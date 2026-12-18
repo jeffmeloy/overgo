@@ -2,6 +2,8 @@ package pilot
 
 import (
 	"errors"
+	"slices"
+	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/curation"
@@ -45,17 +47,100 @@ func ContextSuite(panel curation.ContextPanel, measure string) (any, error) {
 			{"original", c.Original}, {"relevant", c.Relevant}, {"irrelevant", c.Irrelevant},
 		} {
 			name, prompt := c.Family+"/"+v.role, v.Context+"\n\n"+c.Question
-			scored.Cases = append(scored.Cases, evaluation.ProbabilityMassCase{Name: name, Prompt: prompt, Candidates: []string{c.Original.Answer, c.Relevant.Answer}, Positive: []bool{v.Answer == c.Original.Answer, v.Answer == c.Relevant.Answer}})
-			greedy.Cases = append(greedy.Cases, evaluation.GeneratedAnswerCase{Name: name, Prompt: prompt, MaxTokens: len(v.Answer) + 1, Answers: []string{v.Answer}, Group: c.Family})
+			if measure == "continuation" {
+				scored.Cases = append(scored.Cases, evaluation.ProbabilityMassCase{Name: name, Prompt: prompt, Candidates: []string{c.Original.Answer, c.Relevant.Answer}, Positive: []bool{v.Answer == c.Original.Answer, v.Answer == c.Relevant.Answer}})
+			} else {
+				greedy.Cases = append(greedy.Cases, evaluation.GeneratedAnswerCase{Name: name, Prompt: prompt, MaxTokens: len(v.Answer) + 1, Answers: []string{v.Answer}, Group: c.Family})
+			}
 		}
 	}
 	switch measure {
 	case "continuation":
 		return scored, scored.Validate()
+	case "recall":
+		if _, err := memoryQuestions(&greedy, panel, nil); err != nil {
+			return nil, err
+		}
+		return recallSuite(scored, greedy)
 	case "greedy":
 		_, err := evaluation.CompileGeneratedAnswer(greedy)
 		return greedy, err
 	default:
-		return nil, errors.New("evaluation: context measure must be continuation, greedy or retrieval")
+		return nil, errors.New("evaluation: context measure must be continuation, greedy, recall or retrieval")
 	}
+}
+
+// recallSuite compares full decimal strings of equal width so that shorter
+// numbers have no length advantage. An edit to the final digit alone cannot
+// show that the preceding digits were recalled. Never display the choices.
+func recallSuite(out evaluation.ProbabilityMassSuite, questions evaluation.GeneratedAnswerSuite) (evaluation.ProbabilityMassSuite, error) {
+	byWidth := map[int][]string{}
+	for _, q := range questions.Cases {
+		if len(q.Answers) != 1 || len(q.Answers[0]) < 2 || strings.Trim(q.Answers[0], "0123456789") != "" {
+			return out, errors.New("evaluation: expected one complete case number")
+		}
+		n := len(q.Answers[0])
+		byWidth[n] = append(byWidth[n], q.Answers[0])
+	}
+	for n, values := range byWidth {
+		slices.Sort(values)
+		values = slices.Compact(values)
+		if len(values) < 4 || values[0][:n-1] == values[len(values)-1][:n-1] {
+			return out, errors.New("evaluation: recall needs unrelated equal-width case numbers and corrections")
+		}
+		byWidth[n] = values
+	}
+	for _, q := range questions.Cases {
+		answer := q.Answers[0]
+		choices := byWidth[len(answer)]
+		right := make([]bool, len(choices))
+		right[slices.Index(choices, answer)] = true
+		out.Cases = append(out.Cases, evaluation.ProbabilityMassCase{Name: q.Name, Prompt: q.Prompt, Candidates: choices, Positive: right})
+	}
+	return out, out.Validate()
+}
+
+// memoryQuestions shares identical requests within a family. Only an actual
+// retrieval result may add the retrieved role to the fixed controls.
+func memoryQuestions(suite *evaluation.GeneratedAnswerSuite, panel curation.ContextPanel, selected []int) (map[string]string, error) {
+	if len(panel.Cases) < 2 || selected != nil && len(selected) != len(panel.Cases) {
+		return nil, errors.New("evaluation: missing memory families or retrieval results")
+	}
+	type request struct{ family, prompt, answer string }
+	seen := make(map[request]string)
+	cases := make(map[string]string)
+	for _, c := range suite.Cases {
+		cases[c.Name] = c.Name
+		seen[request{c.Group, c.Prompt, c.Answers[0]}] = c.Name
+	}
+	for i, c := range panel.Cases {
+		if c.Original.Answer == c.Relevant.Answer || c.Original.Answer != c.Irrelevant.Answer || len(c.Original.Answer) != len(c.Relevant.Answer) {
+			return nil, errors.New("evaluation: inconsistent memory correction")
+		}
+		if selected != nil && (selected[i] < -1 || selected[i] >= len(panel.Cases)) {
+			return nil, errors.New("evaluation: invalid retrieved document")
+		}
+		base := c.Family + "/"
+		add := func(role string, doc int) {
+			prompt := c.Question
+			if doc >= 0 {
+				prompt = panel.Cases[doc].Original.Context + "\n\n" + prompt
+			}
+			name := base + role
+			key := request{c.Family, prompt, c.Original.Answer}
+			if existing, ok := seen[key]; ok {
+				cases[name] = existing
+				return
+			}
+			suite.Cases = append(suite.Cases, evaluation.GeneratedAnswerCase{Name: name, Group: c.Family, Prompt: prompt, MaxTokens: len(c.Original.Answer) + 1, Answers: []string{c.Original.Answer}})
+			cases[name] = name
+			seen[key] = name
+		}
+		add("native", -1)
+		add("shuffled", (i+1)%len(panel.Cases))
+		if selected != nil {
+			add("retrieved", selected[i])
+		}
+	}
+	return cases, nil
 }

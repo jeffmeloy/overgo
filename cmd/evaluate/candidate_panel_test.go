@@ -167,6 +167,7 @@ func TestSealedTextControlsBindOnlyDevelopmentFamilies(t *testing.T) {
 	}
 	for _, role := range []string{"fit", "audit", "comparison", "eval"} {
 		run(false, sealed.Views[role].Membership)
+		run(false, sealed.Views[role].Membership, "-context-measure", "recall")
 	}
 	run(false, old)
 	dev := sealed.Views["development"]
@@ -211,6 +212,22 @@ func TestSealedTextControlsBindOnlyDevelopmentFamilies(t *testing.T) {
 		g := greedy.Cases[at]
 		if s.Name != g.Name || s.Prompt != g.Prompt || len(s.Candidates) != 2 || len(s.Positive) != 2 || s.Positive[0] == s.Positive[1] || len(g.Answers) != 1 || s.Candidates[slices.Index(s.Positive, true)] != g.Answers[0] {
 			t.Fatalf("mixed cases %+v and %+v", s, g)
+		}
+	}
+	var recall struct {
+		Source string
+		Cases  []question
+	}
+	testcheck.NoError(t, json.Unmarshal(run(true, dev.Membership, "-context-measure", "recall"), &recall))
+	if len(recall.Cases) != 5*dev.Families || recall.Source != scored.Source {
+		t.Fatal("recall controls did not use the development panel")
+	}
+	for i, c := range recall.Cases {
+		if len(c.Candidates) < 4 || !slices.IsSorted(c.Candidates) || len(c.Positive) != len(c.Candidates) || !slices.Contains(c.Positive, true) {
+			t.Fatal("missing whole-answer controls", c)
+		}
+		if i < len(greedy.Cases) && c.Prompt != greedy.Cases[i].Prompt {
+			t.Fatal("changed supplied question", c)
 		}
 	}
 	spec["context_protocol"] = "other"

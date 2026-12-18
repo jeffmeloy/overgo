@@ -12,6 +12,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -239,5 +240,71 @@ func TestMemoryControlScoringChecksRawAnswersAndChargesSharedPromptsOnce(t *test
 	delete(names, "family/retrieved")
 	if _, _, _, err := memoryScores(suite, report, names); err == nil {
 		t.Fatal("missing retrieval condition")
+	}
+}
+
+// TestMemoryRecallUsesWholeAnswersAndUnrelatedNumbers checks equal-length
+// alternatives and the exact released prompts including wrong documents.
+func TestMemoryRecallUsesWholeAnswersAndUnrelatedNumbers(t *testing.T) {
+	t.Parallel()
+	panel := memoryPanel(t)
+	for i, edit := range []string{"12", "23", "34"} {
+		panel.Cases[i].Relevant.Answer = edit
+	}
+	bind := func() {
+		panel.ID = artifact.ID{}
+		panel.ID = testcheck.Must(artifact.JSONID(artifact.KindProfile, panel))(t)
+	}
+	bind()
+	q, target := memoryPairFixture(t)
+	greedy, _, err := q.memoryControls(panel, []int{0, 1, 2}, RetrievalCost{Calls: 6, Elapsed: 123}, planTestCommit, target)
+	testcheck.NoError(t, err)
+	raw := testcheck.Must(ContextSuite(panel, "recall"))(t)
+	suite := raw.(evaluation.ProbabilityMassSuite)
+	if len(suite.Cases) != 15 || suite.Source != panel.ID.String() || suite.Normalization != sequencescore.NormalizationSum || len(greedy.Cases) != len(suite.Cases) {
+		t.Fatal("missing family or full answer", suite)
+	}
+	for i, c := range suite.Cases {
+		g := greedy.Cases[i]
+		if c.Name != g.Name || c.Prompt != g.Prompt || !slices.Equal(c.Candidates, []string{"11", "12", "22", "23", "33", "34"}) || len(c.Positive) != len(c.Candidates) {
+			t.Fatal("changed prompt or choice population", c)
+		}
+		for j, v := range c.Candidates {
+			if c.Positive[j] != (v == g.Answers[0]) {
+				t.Fatal("mislabelled answer", c)
+			}
+		}
+	}
+	if suite.Cases[9].Prompt != "ask a" || suite.Cases[10].Prompt != "b\n\nask a" || suite.Cases[14].Prompt != "a\n\nask c" {
+		t.Fatal("leaked the right answer or broke document rotation")
+	}
+	panel.Cases[1].Question = "different"
+	if _, err := ContextSuite(panel, "recall"); err == nil {
+		t.Fatal("accepted changed input")
+	}
+	panel.Cases[1].Question = "ask b"
+	panel.Cases[2].Original.Answer = "333"
+	panel.Cases[2].Irrelevant.Answer = "333"
+	panel.Cases[2].Relevant.Answer = "334"
+	bind()
+	if _, err := ContextSuite(panel, "recall"); err == nil {
+		t.Fatal("only a last-digit control for one family")
+	}
+	another := panel.Cases[2]
+	another.Family, another.Question = "d", "ask d"
+	another.Original.Answer, another.Irrelevant.Answer, another.Relevant.Answer = "444", "444", "445"
+	another.Original.Context = "d"
+	panel.Cases = append(panel.Cases, another)
+	bind()
+	mixed := testcheck.Must(ContextSuite(panel, "recall"))(t).(evaluation.ProbabilityMassSuite)
+	for _, c := range mixed.Cases {
+		if len(c.Candidates) != 4 || len(c.Candidates[0]) != len(c.Candidates[3]) {
+			t.Fatal("different digit counts competed", c)
+		}
+	}
+	panel.Cases[1].Relevant.Answer = "22"
+	bind()
+	if _, err := ContextSuite(panel, "recall"); err == nil {
+		t.Fatal("indistinguishable correction")
 	}
 }

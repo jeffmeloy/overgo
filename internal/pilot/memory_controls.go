@@ -63,36 +63,9 @@ func (q QualifiedRelease) memoryControls(panel curation.ContextPanel, selected [
 		return empty, artifact.Content{}, err
 	}
 	suite := raw.(evaluation.GeneratedAnswerSuite)
-	type request struct{ family, prompt, answer string }
-	seen := make(map[request]string)
-	cases := make(map[string]string)
-	for _, c := range suite.Cases {
-		cases[c.Name] = c.Name
-		seen[request{c.Group, c.Prompt, c.Answers[0]}] = c.Name
-	}
-	for i, c := range panel.Cases {
-		if selected[i] < -1 || selected[i] >= len(panel.Cases) {
-			return empty, artifact.Content{}, errors.New("evaluation: invalid retrieved document")
-		}
-		base := c.Family + "/"
-		add := func(role string, doc int) {
-			prompt := c.Question
-			if doc >= 0 {
-				prompt = panel.Cases[doc].Original.Context + "\n\n" + prompt
-			}
-			name := base + role
-			key := request{c.Family, prompt, c.Original.Answer}
-			if existing, ok := seen[key]; ok {
-				cases[name] = existing
-				return
-			}
-			suite.Cases = append(suite.Cases, evaluation.GeneratedAnswerCase{Name: name, Group: c.Family, Prompt: prompt, MaxTokens: len(c.Original.Answer) + 1, Answers: []string{c.Original.Answer}})
-			cases[name] = name
-			seen[key] = name
-		}
-		add("native", -1)
-		add("shuffled", (i+1)%len(panel.Cases))
-		add("retrieved", selected[i])
+	cases, err := memoryQuestions(&suite, panel, selected)
+	if err != nil {
+		return empty, artifact.Content{}, err
 	}
 	// Gallery covers the whole text and image run. It cannot be divided
 	// into per-question latency or charged again when a request is shared.

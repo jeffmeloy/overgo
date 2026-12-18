@@ -38,18 +38,29 @@
     },
     {
       "id": "donor-screen",
-      "title": "Isolate the published PlatoKeys photo result on the existing development prompts before any sealed MOSS audit.",
+      "title": "Distinguish what comes from the donor and what comes from the dataset on open development families. Preserve all sealed cases.",
       "steps": [
         {
           "id": "matched-2b",
           "title": "Draw published 2B, matched 2B and matched 4B once each on the ten frozen MOSS development requests. Judge blind, report spatial, photo and full TIFA, then replay on the host.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestMatchedDonorScreenKeepsRequestsAndCostsPaired$' \u0026\u0026 go test -tags=modeltest -count=1 ./internal/pilot -run '^(TestMatchedDonorFitsReplayTheSameOpenCaptions|TestMatchedDonorScreenReplaysAllThreeArms)$'",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestMatchedDonorScreenKeepsRequestsAndCostsPaired$' \u0026\u0026 go test -tags=modeltest -count=1 ./internal/pilot -run '^(TestMatchedDonorFitsReplayTheSameOpenCaptions|TestMatchedDonorCapturesMatchUpstream|TestMatchedDonorScreenReplaysAllThreeArms)$'",
           "card_work": true,
           "files": [
             "internal/pilot",
             "cmd/evaluate"
           ],
           "rationale": "Use the same current projection and renderer for all three arms. Keep prior images historical. Freeze requests, seeds and independent judge. Keep the device cap of 3376.124 seconds and record reloads, attempts and failures. Do not infer unknown upstream training data or promote a recipe."
+        },
+        {
+          "id": "source",
+          "title": "Score all 25 open memory controls once on 0.5B and 4B. Replay against the original Transformers prefixes and summed full-answer likelihoods. Name the source before considering a reader.",
+          "verify": "go test -tags=modeltest -count=1 ./internal/pilot -run '^(TestMemoryReadoutPairsCorrectionWithIrrelevantEdits|TestMemorySourceRequiresUnaidedAdvantage)$'",
+          "card_work": true,
+          "files": [
+            "internal/pilot",
+            "cmd/evaluate"
+          ],
+          "rationale": "Rank exact numbers against the original and edited numbers of the same length with no choices in the prompt. Record every rank and failure, supplied corrections, wrong documents and free generation separately. Five families can reject a premise, not qualify transfer. A lucky forced choice is insufficient evidence of donor knowledge. Dataset-assigned numbers stay dataset-sourced. No fitting, writes or sealed spend."
         }
       ]
     },
@@ -299,7 +310,10 @@
             "internal/evaluation",
             "internal/pilot"
           ],
-          "rationale": "Supplied 0.5B chose 15/15 and generated 0/15. Released 0.8B to 4B-Base was 3/5 unaided with matched, disabled and shifted keys. No gain or reverse credit. Before any fit require a donor advantage by full-answer log probability on development with no facts or choices shown. Report generation separately. Preserve supplied corrections and irrelevant edits. Audit fresh recall, wrong keys, isolation and retention against costed exact lookup. Bind cache identity."
+          "rationale": "Supplied 0.5B chose 15/15 and generated 0/15. Released 0.8B to 4B-Base was 3/5 unaided with matched, disabled and shifted keys. No gain or reverse credit. Before any fit require a donor advantage by full-answer log probability on development with no facts or choices shown. Report generation separately. Preserve supplied corrections and irrelevant edits. Audit fresh recall, wrong keys, isolation and retention against costed exact lookup. Bind cache identity.",
+          "depends_on": [
+            "donor-screen/source"
+          ]
         },
         {
           "id": "memory-writes",

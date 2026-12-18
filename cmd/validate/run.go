@@ -868,7 +868,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		problems = append(problems, fmt.Sprintf("%d have no bound command yet:\n  %s", len(unbound), strings.Join(unbound, "\n  ")))
 	}
 	if len(besideWork) > 0 {
-		problems = append(problems, fmt.Sprintf("%d %s:\n  %s", len(besideWork), errMeasuredBesideWork, strings.Join(besideWork, "\n  ")))
+		reason := fmt.Sprintf("%d %s:\n  %s", len(besideWork), errMeasuredBesideWork, strings.Join(besideWork, "\n  "))
+		// Discarded timings leave work due. A genuine failure alongside them
+		// still needs a fix before the next cycle.
+		if len(problems) == 0 {
+			return fmt.Errorf("validate -run: %w: %s", processcontrol.ErrIncompleteRun, reason)
+		}
+		problems = append(problems, reason)
 	}
 	if len(unsized) > 0 {
 		fmt.Fprintf(output, "validate -run: %d cell(s) at the size a person asks for measured nothing, their models stating no size of their own:\n  %s\n", len(unsized), strings.Join(unsized, "\n  "))

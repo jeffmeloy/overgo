@@ -18,6 +18,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processcontrol"
 	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -118,6 +119,9 @@ func TestAContendedCellIsMeasuredOnceMoreAfterTheOthers(t *testing.T) {
 	var out bytes.Buffer
 	root := recipeModule(t)
 	err := executeMeasured(ctx, &out, root, "C:/stores/selected", nil, plan, scopeCells, measure)
+	if errors.Is(err, processcontrol.ErrIncompleteRun) {
+		t.Fatalf("contention hid a real failure: %v", err)
+	}
 	if err == nil || !strings.Contains(err.Error(), "re-acquired 2 cell(s); 1 failed") || !strings.Contains(err.Error(), "busy-and-failed") || !strings.Contains(err.Error(), failure.Error()) ||
 		!strings.Contains(err.Error(), "1 measured beside other work both times") || !strings.Contains(err.Error(), ":\n  busy-twice") {
 		t.Fatalf("the run ended %v, want two cells acquired, the failed one named with its failure and the twice-contended one reported\n%s", err, out.String())
@@ -151,6 +155,17 @@ func TestAContendedCellIsMeasuredOnceMoreAfterTheOthers(t *testing.T) {
 			t.Errorf("the run's output holds %q, which it must not: only a contended success is measured again, and no store is selected here\n%s", absent, said)
 		}
 	}
+	t.Run("only contention", func(t *testing.T) {
+		var attempts int
+		one := Plan{Run: []Selected{cell("busy-twice")}}
+		err := executeMeasured(ctx, io.Discard, root, "C:/stores/selected", nil, one, scopeCells, func(context.Context, io.Writer, func() error) (landing.Reading, error) {
+			attempts++
+			return landing.Reading{Competing: busy}, nil
+		})
+		if attempts != 2 || !errors.Is(err, processcontrol.ErrIncompleteRun) || !strings.Contains(err.Error(), "busy-twice") {
+			t.Fatalf("after %d contended attempts, want an incomplete run naming the cell, got %v", attempts, err)
+		}
+	})
 	t.Run("publication survives cancellation", func(t *testing.T) {
 		root := t.TempDir()
 		store := overgodbtest.Create(t, root)

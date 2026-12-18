@@ -22,6 +22,74 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "verification",
+      "title": "Retest only affected code and data. Keep the first actionable failure.",
+      "steps": [
+        {
+          "id": "measurement-inputs",
+          "title": "Bind each cell to the datasets and references it read. Check them again before keeping coverage.",
+          "verify": "go test ./internal/dataroot ./internal/artifact ./cmd/validate ./cmd/evaluate ./cmd/train -count=1 -run '^(TestASecondJudgeIsCalibratedOnTheSuitesAnotherJudgeNames|TestRebaseCapturePathAcrossDataRoots|TestADataFileReadIsNoted|TestAvailablePathNotesOnlyItsManagedInputs|TestACellsCreditOutlivesUnrelatedDataWrites|TestCellReadsBindWholeRootsAndRefuseBadNotes|TestFullPublicationBindsTheMeasuredCycle|TestCoverageChecksTheLastReaderOfEachTree)$'",
+          "files": [
+            "internal/dataroot",
+            "internal/artifact",
+            "internal/evaluation",
+            "cmd/evaluate",
+            "cmd/train",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-907. Adding two unrelated reference directories split 114 cells between two root digests and invalidated the publication. Trace files, absent candidates and subtrees through data accessors and store locations. Keep bare roots, legacy credit, libraries and runtimes conservative. Reject partial notes and stale covered inputs. Prove sibling arrivals preserve credit, including across a phase. Land before installing more inputs.",
+          "depends_on": [
+            "pilots/scorecard"
+          ]
+        },
+        {
+          "id": "media-executors",
+          "title": "Construct only the selected task and media module. Share its executor across requests.",
+          "verify": "go test ./internal/landing -count=1 -run '^TestCatalogOnlyReachesTheSelectedGenerator$' \u0026\u0026 go test ./internal/mediacapability -count=1 -run '^(TestCatalogSelectsDiffusionWithoutOtherModels|TestConcurrentCallsShareOneExecutor|TestSpeechCapabilityBindsEachReadingToItsStages)$'",
+          "files": [
+            "internal/mediacapability",
+            "internal/landing"
+          ],
+          "rationale": "SQA-909. Catalog construction reached the picture director in unrelated recipe cells. Use the real covered lane runner to prove a private generator edit keeps diffusion credit. Check lazy routing and concurrent first use without changing validation, metadata, preview or pooling.",
+          "depends_on": [
+            "pilots/scorecard"
+          ]
+        },
+        {
+          "id": "child-inputs",
+          "title": "Keep test credit for covered Go children when unrelated datasets or references arrive.",
+          "verify": "go test ./internal/landing -count=1 -run '^(TestCoveredChildrenKeepTheDataTheyRead|TestAChildsExecutedCodeOwesItsTest|TestARealDataPassFollowsTheFilesItRead|TestAStatOnlyDirectoryHoldsByExistence)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestCellReadsBindWholeRootsAndRefuseBadNotes$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "internal/dataroot",
+            "internal/processcontrol",
+            "internal/audioparity",
+            "cmd/server",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-910. Merge covered children’s read notes with parent test logs. Pin models, checkpoints, libraries and runtimes conservatively. Invalidate on changed inputs. Fall back to the full data digest on unknown processes or incomplete logs. Check mixed file, listing and subtree reads.",
+          "depends_on": [
+            "verification/measurement-inputs"
+          ]
+        },
+        {
+          "id": "phase-cause",
+          "title": "Keep measurement payloads out of logs and record a failed phase’s cause once.",
+          "verify": "go test ./cmd/recipe ./cmd/loop -count=1 -run '^(TestMeasurementOmitsMediaPayload|TestAFailedPhaseKeepsItsCause|TestEachMeasurementWritesItsOwnErrorFile)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestTheReTestRunsAPackageByItsOldestAndNearestTest|TestValidateRunUnbound)$'",
+          "files": [
+            "cmd/recipe",
+            "cmd/loop",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-908. The rejected phase included PNG output and repeated the cause in a 2,440-byte diagnostic. Preserve the handoff, serving response and useful failure text. Give every invocation its own error file. The cells phase at 8356be3be tried to order absent lanes, mixing absolute package paths with a relative checkout. Skip that graph for cells alone and preserve importer order for relative lane roots.",
+          "depends_on": [
+            "pilots/scorecard"
+          ]
+        }
+      ]
+    },
+    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
@@ -32,39 +100,56 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "No content-only Qwen3.5-4B fit qualified. On ten development prompts native scored 7 spatial, supported Procrustes 6, ridge 3 and robust 5 with one failure. All scored zero photo and joint. Keep native. A separate localized ridge probe scored 2/2 spatial versus 1/2 on one selected family. The published 2B key and template-inclusive fits remain unjudged. Hold source and inputs fixed. Reuse exact matches only. Reject partial coverage. Report failures, exclusions and gaps. No activation."
+          "rationale": "The original content-only Qwen3.5-4B fit used FP32 recurrent scales instead of the upstream BF16 load. None qualified. Of ten development prompts native scored 7 spatial, supported Procrustes 6, ridge 3 and robust 5 with one failure. Photo and joint were zero. Keep native. A localized ridge probe scored 2/2 versus 1/2 on a selected family. Corrected 4B and published 2B renders remain unjudged. Hold inputs fixed. Reject partial coverage. Report gaps, failures and exclusions. No activation."
         },
         {
           "id": "reference-encoder",
-          "title": "Compare our Qwen3.5-2B encoder and the published MOSS keys with upstream on the same eleven requests.",
-          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestPublishedPlatoKeysMatchReferenceConditioning$'",
+          "title": "Match the upstream BF16 load of Qwen3.5 recurrent weights and compare both encoders and published MOSS keys on identical inputs.",
+          "verify": "go test ./internal/hfgguf -count=1 -run '^TestConditionalHiddenOutputRequiresNativeTextWeights$' \u0026\u0026 go test -tags=modeltest ./internal/latentimage -count=1 -run '^(TestPublishedPlatoKeysMatchReferenceConditioning|TestPilotDonorMatchesReference)$'",
           "card_work": true,
           "files": [
+            "internal/hfgguf",
             "internal/latentimage"
           ],
-          "rationale": "Use the pinned Qwen3.5-2B 15852e8c and nynxz/PlatoKeys 69c4f73d ridge and Procrustes files with ComfyUI-PlatoKeys 0749065b. Check the empty prompt and ten open development prompts, token bytes, layer, normalization, all 232 final states and mapped rows. Separate differences before and after projection with the same source tensor. Trace the first divergence. Keep the full-rank published keys distinct from fitting a partial isometry. No training or audit.",
+          "rationale": "ComfyUI-PlatoKeys 0749065b loads conditional text weights in BF16. Trace layer zero. Compare exact tokens and states against the same CUDA math on 232 positions from Qwen3.5-2B 15852e8c and 688 from the original 4B panel. Check both published 69c4f73d keys on the same states. Measure upstream default attention separately. Preserve the original captures and the 9B native path. No training or audit.",
           "depends_on": [
-            "pilots/scorecard"
+            "verification/media-executors",
+            "verification/child-inputs"
+          ]
+        },
+        {
+          "id": "calibration-protocol",
+          "title": "Check corrected ridge against the pinned oracle on 232 positions. Add one native cache arm after the reference controls.",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPilotComparisonSeparatesDrawingAndJudging$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^(TestCalibrationReceiptRequiresBothCaptures|TestPilotSearchFreezesOnePassAndChargesSharedAttempts|TestPilotDrawsPairDevelopmentArmsAndResume|TestPilotPanelChargesFailuresAndBindsJudgments)$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSCalibrationMatchesUpstreamAndCachesOnlyFixedRows$'",
+          "files": [
+            "internal/evaluation",
+            "internal/representation",
+            "cmd/evaluate"
+          ],
+          "rationale": "Keep the 4B content-only control. Add templates at fixed alpha, then reproduce upstream weighting, FP16 export and all-token alpha selection. Keep the 2B published key separate. For the last arm reuse the exported 4B projection. Cache all ten empty rows and only the three nonempty template prefix rows from the first fit prompt. Verify them bitwise across both open roles. Preserve captions and seven context-dependent suffix rows. Never fit on the empty prompt. Score on host before rendering.",
+          "depends_on": [
+            "pilots/reference-encoder"
           ]
         },
         {
           "id": "calibration",
-          "title": "Compare the published 2B ridge key and a template-inclusive 4B ridge fit to the frozen content-only pilot on identical MOSS requests.",
+          "title": "Compare the original pilot, corrected 4B fits, published 2B ridge and finally the cached native rows on identical MOSS requests.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSCalibrationKeepsControlsAndRenderedRowsPaired$'",
           "card_work": true,
           "files": [
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "Reuse open captures and original draws. Freeze roles, native fallback, solver, seed, sampler, judge, budget and stop before rendering. Compare the upstream prefix weights, FP16 and all-token alpha selection with changing only template inclusion at fixed alpha. Report content, template and negative errors separately, then paired image scores, failures, costs and protected objectives. Never fit on the empty prompt. No audit, activation or selection on served results.",
+          "rationale": "Use the committed build and prior cap of 3376123682844 ns. Replay native and historical 4B controls. Recapture both donors. Keep pairs, seeds, sampler and judge fixed. Report caption, prefix, suffix and negative errors separately from paired image scores. Compare the cache with its exported key. Charge preparation, 208 KiB cache, draws, failures and judgments. Replay on host from receipts. Keep native. No selection on renders, audit or activation.",
           "depends_on": [
-            "pilots/reference-encoder"
+            "pilots/calibration-protocol"
           ]
         },
         {
           "id": "memory-baseline",
           "title": "Run profile 8cc9da3b with build 43cac0dba on both frozen models before judging a memory transfer.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestReleasedMemoryControlsBindBothModelsAndEveryAnswer$'",
+          "card_work": true,
           "files": [
             "internal/evaluation",
             "cmd/evaluate"
@@ -139,7 +224,7 @@
         {
           "id": "isolate",
           "title": "Move research-only code to a leaf package reached by evaluation commands. Keep answer producers and shared scoring in the execution identity.",
-          "verify": "go test ./internal/inferencesurface -count=1 -run '^TestPilotEditsPreserveEvaluationExecution$' \u0026\u0026 go test -count=1 ./internal/evaluation ./internal/pilot ./cmd/evaluate ./cmd/seam-align",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyStudyCommandsReachPilots$' \u0026\u0026 go test ./internal/inferencesurface -count=1 -run '^TestPilotEditsPreserveEvaluationExecution$' \u0026\u0026 go test -count=1 ./internal/evaluation ./internal/pilot ./cmd/evaluate ./cmd/seam-align",
           "files": [
             "internal/evaluation",
             "internal/pilot",
@@ -148,7 +233,7 @@
             "cmd/evaluate",
             "cmd/seam-align"
           ],
-          "rationale": "SQA-898. Trace real importers before moving files. Compare paired vet and test wall times and package reach for a pilot edit. Verify a research-only edit keeps the evaluation identity and a producer edit changes it. Check both model controls and the MOSS receipts on their original builds. Require no training, serving, validation or loop import of the leaf. Update dependent checks and package lists together.",
+          "rationale": "SQA-898. Trace imports and identifiers before moving code. The shared judge, answer contracts and scoring must stay in evaluation. Compare vet and test times and package reach for the same pilot edit. Check both models and MOSS receipts on their original builds. Require research imports from evaluate and seam-align, none through training, serving, validation or the loop. Pair a pilot-only edit with a scoring edit to check identity. Update dependent checks and package lists together.",
           "depends_on": [
             "pilots/scorecard",
             "pilots/memory-baseline",

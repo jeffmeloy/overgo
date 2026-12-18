@@ -158,6 +158,39 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 	}
 }
 
+// TestUnfinishedCellsKeepTheLanesAndWaitToPublish resumes on the same inputs
+// after the timing collector discarded both attempts at a busy cell.
+func TestUnfinishedCellsKeepTheLanesAndWaitToPublish(t *testing.T) {
+	t.Parallel()
+	trunk := trunkAt(t, t.TempDir())
+	path := testcheck.Must(processlock.CycleState.Place(trunk))(t)
+	var phases []string
+	published := 0
+	busy := true
+	measure := func() error {
+		return measureCyclePhases(t.Context(), path, "commit|store|obligations", io.Discard, func() error {
+			published++
+			return nil
+		}, nil, func(_ context.Context, _ []string, args ...string) error {
+			phases = append(phases, args[1])
+			if busy && slices.Contains(args, "-cells") {
+				return toolExit(processcontrol.IncompleteRunExitCode)
+			}
+			return nil
+		})
+	}
+	err := measure()
+	unfinished, readErr := (improvement{trunk: trunk}).unfinished()
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !unfinished || readErr != nil || published != 0 || !slices.Equal(phases, []string{"-preflight", "-lanes", "-cells"}) {
+		t.Fatalf("unfinished %t, published %d, phases %v, errors %v %v", unfinished, published, phases, err, readErr)
+	}
+	busy, phases = false, nil
+	testcheck.NoError(t, measure())
+	if published != 1 || !slices.Equal(phases, []string{"-preflight", "-cells", "-publish"}) {
+		t.Fatalf("quiet retry published %d times through %v", published, phases)
+	}
+}
+
 // TestValidateToPreservesYieldExitCode holds SQA-644 end-to-end: validateTo
 // builds cmd/validate from the checkout and runs the binary directly so child
 // exit codes (IncompleteRunExitCode 76, ResourceBusyExitCode 75) reach toolExit

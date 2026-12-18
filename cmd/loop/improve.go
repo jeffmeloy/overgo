@@ -827,6 +827,13 @@ func measureCyclePhases(ctx context.Context, statePath, key string, report io.Wr
 	remeasured := !state.Cells
 	if remeasured {
 		state.Cells = phase(plan.PhaseCells, "-run", "-cells", "-reached")
+		// Publishing would finish the cycle and prevent a quiet retry at the
+		// same commit. Keep the passed lanes and the individual cell credits.
+		if err := errors.Join(failed...); errors.Is(err, processcontrol.ErrIncompleteRun) {
+			state.Published = false
+			remember()
+			return errors.Join(failed...)
+		}
 		chosen, err := run.chosen()
 		if err != nil {
 			return errors.Join(append(failed, err)...)

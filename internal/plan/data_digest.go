@@ -177,10 +177,8 @@ func LookedReadDigest(path string) string { return readDigest(path, false) }
 // before its relative name is used to hold a file or a whole directory.
 func NotedPath(base, name string) (string, error) {
 	path := filepath.Join(base, filepath.FromSlash(name))
-	root, _, _ := strings.Cut(name, "/")
-	_, files := dataroot.Inputs()
 	if !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00\r\n") ||
-		(!slices.Contains(files, name) && root != string(dataroot.RoleDatasets) && root != string(dataroot.RoleReferences)) || !IsDataRead(base, path) {
+		!dataroot.NotedInput(name) || !IsDataRead(base, path) {
 		return "", fmt.Errorf("its run noted %q, which is no input of the data root", name)
 	}
 	return path, nil

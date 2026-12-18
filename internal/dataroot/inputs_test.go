@@ -60,7 +60,10 @@ func TestReadNotesFollowTheMonitoredRoot(t *testing.T) {
 	ReadPath(filepath.Join(base, "clip-runtimes.json"))
 	ForBase(base).Dataset("source")
 	ForBase(base).File(TranscriptionPolicy)
-	if got := testcheck.Must(ReadNotes(path, base))(t); !slices.Equal(got, []string{"datasets/source", "references/missing", "clip-runtimes.json", "transcription_policy.json"}) {
+	for _, name := range []string{"models", "checkpoints", "models/sibling/encoder", "checkpoints/initial.pt", "models/sibling/encoder"} {
+		ReadPath(filepath.Join(base, name))
+	}
+	if got := testcheck.Must(ReadNotes(path, base))(t); !slices.Equal(got, []string{"datasets/source", "references/missing", "clip-runtimes.json", "transcription_policy.json", "models/sibling/encoder", "checkpoints/initial.pt"}) {
 		t.Errorf("private root changed the live read set: %q", got)
 	}
 	if _, err := ReadNotes(path, private); err == nil {

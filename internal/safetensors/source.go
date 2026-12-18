@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"overgo/internal/binaryschema"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/extent"
 	"overgo/internal/pathidentity"
 	"overgo/internal/strictjson"
@@ -356,7 +357,7 @@ func validateLimits(limits Limits) error {
 }
 
 func shardPaths(directory string, limits Limits) ([]string, map[string]string, string, error) {
-	entries, err := os.ReadDir(directory)
+	entries, err := os.ReadDir(readnotes.Path(directory))
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("safetensors: read directory: %w", err)
 	}
@@ -368,7 +369,7 @@ func shardPaths(directory string, limits Limits) ([]string, map[string]string, s
 		paths, weightMap, err := unindexedShardPaths(directory, entries, limits)
 		return paths, weightMap, "", err
 	}
-	indexFile, err := os.Open(indexPath)
+	indexFile, err := os.Open(readnotes.Path(indexPath))
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("safetensors: open shard index: %w", err)
 	}
@@ -487,7 +488,7 @@ func OpenFile(path string) (*Source, error) {
 }
 
 func (s *Source) openShard(directory string, path string, limits Limits) error {
-	file, err := os.Open(path)
+	file, err := os.Open(readnotes.Path(path))
 	if err != nil {
 		return fmt.Errorf("safetensors: open %s: %w", filepath.Base(path), err)
 	}

@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataroot"
 	"overgo/internal/hostmath"
 	"overgo/internal/latentimage"
 	"overgo/internal/modelartifact"
@@ -91,7 +92,7 @@ type BridgedPair struct {
 // autoencoder; a held pair whose encoder or collection is absent is refused.
 func ResolveBridgedPair(directory string) (pair BridgedPair, held bool, err error) {
 	directory = filepath.Clean(directory)
-	path := filepath.Join(directory, bridgeFile)
+	path := dataroot.ReadPath(filepath.Join(directory, bridgeFile))
 	if info, err := os.Stat(path); err != nil || info.IsDir() {
 		return BridgedPair{}, false, nil
 	}
@@ -108,12 +109,12 @@ func ResolveBridgedPair(directory string) (pair BridgedPair, held bool, err erro
 		return BridgedPair{}, true, errors.New("rae: the bridge does not name the encoder and the collection it joins")
 	}
 	parent := filepath.Dir(directory)
-	collectionDirectory := filepath.Join(parent, collectionName)
+	collectionDirectory := dataroot.ReadPath(filepath.Join(parent, collectionName))
 	collection, collectionHeld, err := ResolveCollection(collectionDirectory)
 	if err != nil || !collectionHeld {
 		return BridgedPair{}, true, errors.Join(err, fmt.Errorf("rae: the bridge's collection %s is absent", collectionName))
 	}
-	pair = BridgedPair{Bridge: path, SourceEncoder: filepath.Join(parent, encoder), CollectionDirectory: collectionDirectory, Collection: collection}
+	pair = BridgedPair{Bridge: path, SourceEncoder: dataroot.ReadPath(filepath.Join(parent, encoder)), CollectionDirectory: collectionDirectory, Collection: collection}
 	if _, err := os.Stat(pair.SourceEncoder); err != nil {
 		return BridgedPair{}, true, fmt.Errorf("rae: the bridge's encoder %s: %w", encoder, err)
 	}

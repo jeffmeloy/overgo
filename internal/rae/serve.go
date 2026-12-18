@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
@@ -80,7 +81,7 @@ func ResolveCollection(directory string) (collection Collection, held bool, err 
 	}
 	directory = filepath.Clean(directory)
 	checkpoint := filepath.Join(directory, filepath.FromSlash(sampler.Checkpoint))
-	if info, err := os.Stat(checkpoint); err != nil || info.IsDir() {
+	if info, err := os.Stat(dataroot.ReadPath(checkpoint)); err != nil || info.IsDir() {
 		return Collection{}, false, nil
 	}
 	collection = Collection{
@@ -89,7 +90,7 @@ func ResolveCollection(directory string) (collection Collection, held bool, err 
 		Statistics: filepath.Join(directory, filepath.FromSlash(sampler.Statistics)),
 		encoder:    filepath.Join(filepath.Dir(directory), path.Base(sampler.Encoder)),
 	}
-	if _, err := os.Stat(filepath.Join(collection.encoder, processorConfig)); err != nil {
+	if _, err := os.Stat(dataroot.ReadPath(filepath.Join(collection.encoder, processorConfig))); err != nil {
 		return Collection{}, true, fmt.Errorf("rae: the image processor of the collection's encoder %s: %w", sampler.Encoder, err)
 	}
 	return collection, true, nil

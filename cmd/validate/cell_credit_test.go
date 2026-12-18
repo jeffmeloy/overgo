@@ -17,6 +17,7 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
+	"overgo/internal/fixtureasset"
 	"overgo/internal/fsatomic/fsatomictest"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentvideo"
@@ -25,9 +26,11 @@ import (
 	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
 	"overgo/internal/recipe"
+	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/trainingworkflow"
+	"overgo/internal/vitencoder"
 )
 
 // TestCellCreditSurvivesAKilledRun checks persisted credit against declared content; what the code a cell's command runs
@@ -455,7 +458,7 @@ func TestCellReadsBindWholeRootsAndRefuseBadNotes(t *testing.T) {
 	}
 	for _, name := range []string{
 		"", "../datasets", "datasets/../models", "references//a", "references/./x", "/datasets",
-		"datasets/.git/input", "references/line\nbreak", "models/weights", "scratch/other",
+		"datasets/.git/input", "references/line\nbreak", "models", "checkpoints", "models/.cache/hidden", "checkpoints/../other", "scratch/other",
 	} {
 		if _, err := credit.reads(&notes{files: []string{name}}); err == nil {
 			t.Errorf("kept corrupt note %q", name)
@@ -634,6 +637,37 @@ func TestAModelWithNoManifestIsItsOwnBytes(t *testing.T) {
 	if again := testcheck.Must(consumed(cell))(t); again != first {
 		t.Fatalf("unchanged bytes consumed %q, then %q", first, again)
 	}
+	// A managed absolute path and an ordinary checkout path support
+	// the same flag spellings as the recorded training command.
+	extra := filepath.Join(roots.Models, "extra=part.gguf")
+	testcheck.WriteTextFile(t, roots.Models, filepath.Base(extra), "side weights")
+	separate, joined := cell, cell
+	separate.Recorded = &trainingworkflow.RecordedCommand{Route: "dit", Args: []string{"-model", extra, "-fixtures", "fixtures/wan"}}
+	joined.Recorded = &trainingworkflow.RecordedCommand{Route: "dit", Args: []string{"-model=" + extra, "-fixtures=fixtures/wan"}}
+	before := testcheck.Must(consumed(joined))(t)
+	if before == first || before != testcheck.Must(consumed(separate))(t) {
+		t.Error("joined and separate model arguments must bind the same extra weights")
+	}
+	testcheck.WriteTextFile(t, roots.Models, filepath.Base(extra), "changed weights")
+	if testcheck.Must(consumed(joined))(t) == before {
+		t.Error("retained the joined model input after its bytes changed")
+	}
+	repo := t.TempDir()
+	testcheck.WriteTextFile(t, repo, "fixtures/wan/a.json", "{}")
+	reference := func(command ModelValidation) string {
+		t.Helper()
+		args, _, err := boundCommand(command, roots.Store)
+		testcheck.NoError(t, err)
+		return testcheck.Must(repositoryInputs(repo, command, args, map[string]string{}))(t)
+	}
+	old := reference(joined)
+	if old != reference(separate) {
+		t.Error("joined and separate fixture arguments read different paths")
+	}
+	testcheck.WriteTextFile(t, repo, "fixtures/wan/a.json", `{"frame":1}`)
+	if old == reference(joined) {
+		t.Error("retained the joined fixture after its bytes changed")
+	}
 	testcheck.WriteTextFile(t, directory, "model.safetensors", "changed", 0o600)
 	if _, err := consumed(cell); !errors.Is(err, errUnjudged) {
 		t.Errorf("bytes that are not the model's were judged: %v", err)
@@ -729,6 +763,13 @@ func TestCellCreditTracksIndirectManifestInputs(t *testing.T) {
 	// Serial because the command's read log is passed through the environment.
 	base := t.TempDir()
 	roots := dataroot.ForBase(base)
+	checkpoint, golden := "checkpoints/bridge/weights.safetensors", "references/keys/oracle.f32"
+	encoder, depth := "models/encoder/config.json", "models/depth/weights.pth"
+	testcheck.WriteTextFile(t, base, encoder, "{}")
+	testcheck.WriteTextFile(t, base, depth, "truncated checkpoint")
+	testcheck.WriteTextFile(t, base, golden, "\x00\x00\x80\x3f")
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(base, checkpoint)), 0700))
+	testcheck.NoError(t, safetensors.Save(filepath.Join(base, checkpoint), map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
 	manifest := "datasets/clips/list"
 	clip, oracle := "datasets/clips/a.mp4", "references/keys/a"
 	testcheck.WriteTextFile(t, base, manifest, "\"a.mp4\"")
@@ -748,6 +789,15 @@ func TestCellCreditTracksIndirectManifestInputs(t *testing.T) {
 		name, log, _ := strings.Cut(env[0], "=")
 		t.Setenv(name, log)
 		t.Chdir(base)
+		testcheck.Must(fixtureasset.LoadF32(".", golden, artifact.SHA256Hex([]byte("\x00\x00\x80\x3f")), 1))(t)
+		testcheck.NoError(t, testcheck.Must(safetensors.OpenFile(checkpoint))(t).Close())
+		// Even an unsuccessful open must track what the loader chose.
+		if _, err := vitencoder.Load(filepath.Dir(encoder)); err == nil {
+			t.Fatal("accepted incomplete encoder")
+		}
+		if _, err := vitencoder.LoadDepthAnything(depth); err == nil {
+			t.Fatal("accepted incomplete depth weights")
+		}
 		var entry string
 		testcheck.NoError(t, jsonfile.DecodeStrict(dataroot.ReadPath(manifest), &entry))
 		testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(roots.Datasets, "clips", entry)))(t)
@@ -761,11 +811,13 @@ func TestCellCreditTracksIndirectManifestInputs(t *testing.T) {
 		testcheck.NoError(t, reader.Close())
 	}()
 	reads := testcheck.Must(credit.reads(credit.noted))(t)
-	testcheck.WriteTextFile(t, base, "datasets/clips/other.mp4", "unrelated")
+	for _, name := range []string{"datasets/clips/other.mp4", "models/unrelated/weights", "checkpoints/other/weights"} {
+		testcheck.WriteTextFile(t, base, name, "unrelated")
+	}
 	if !testcheck.Must(credit.holds(reads))(t) {
 		t.Fatal("unrelated clip invalidated the manifest")
 	}
-	for _, name := range []string{clip, oracle, manifest, photo, pictures, audio, questions} {
+	for _, name := range []string{clip, oracle, manifest, photo, pictures, audio, questions, golden, checkpoint, encoder, depth} {
 		path := filepath.Join(base, name)
 		held := testcheck.Must(os.Stat(path))(t)
 		original := testcheck.Must(os.ReadFile(path))(t)

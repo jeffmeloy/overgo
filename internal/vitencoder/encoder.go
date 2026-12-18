@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"overgo/internal/checked"
+	"overgo/internal/dataroot"
 	"overgo/internal/hostmath"
 	"overgo/internal/jsonfile"
 	"overgo/internal/patchtower"
@@ -120,7 +121,7 @@ type Encoder struct {
 // checkpoint no reviewed declaration answers for is refused.
 func Load(directory string) (*Encoder, error) {
 	var g geometry
-	if err := jsonfile.Decode(filepath.Join(directory, "config.json"), &g); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(filepath.Join(directory, "config.json")), &g); err != nil {
 		return nil, fmt.Errorf("vitencoder: checkpoint configuration: %w", err)
 	}
 	declaration, known, err := declarationFor(g.ModelType)
@@ -130,7 +131,7 @@ func Load(directory string) (*Encoder, error) {
 	if !known {
 		return nil, fmt.Errorf("vitencoder: no reviewed declaration answers for model type %q", g.ModelType)
 	}
-	p, err := loadPreprocess(filepath.Join(directory, "preprocessor_config.json"))
+	p, err := loadPreprocess(dataroot.ReadPath(filepath.Join(directory, "preprocessor_config.json")))
 	if err != nil {
 		return nil, err
 	}

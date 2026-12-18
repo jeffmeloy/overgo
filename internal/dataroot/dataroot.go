@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/envsetting"
 	"overgo/internal/pathidentity"
 )
@@ -40,13 +41,13 @@ type Role string
 
 const (
 	// RoleModels names the managed models root role.
-	RoleModels Role = "models"
+	RoleModels Role = readnotes.Models
 	// RoleCheckpoints names the managed checkpoints root role.
-	RoleCheckpoints Role = "checkpoints"
+	RoleCheckpoints Role = readnotes.Checkpoints
 	// RoleDatasets names the managed datasets root role.
-	RoleDatasets Role = "datasets"
+	RoleDatasets Role = readnotes.Datasets
 	// RoleReferences names the managed references root role.
-	RoleReferences Role = "references"
+	RoleReferences Role = readnotes.References
 	// RoleExperiments names the managed experiments root role.
 	RoleExperiments Role = "experiments"
 	// RoleStore names the store's own directory (for store-managed objects).

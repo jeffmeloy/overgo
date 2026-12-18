@@ -200,7 +200,12 @@ func logReads(test LaneTest, ran LaneTestRun, base, testLog, notes string) (map[
 		if err != nil {
 			return nil, err
 		}
-		paths[path] = true
+		// Models and checkpoints are already held by their tree for a
+		// covered child. Validate each note before skipping its digest.
+		root, _, _ := strings.Cut(name, "/")
+		if !paths[filepath.Join(base, root)] {
+			paths[path] = true
+		}
 	}
 	for path := range paths {
 		digest, err := plan.TreeReadDigest(path)

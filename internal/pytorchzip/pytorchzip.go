@@ -22,6 +22,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/hostmath"
 	"overgo/internal/tensor/dtype"
 )
@@ -53,7 +54,7 @@ type Catalog struct {
 
 // ReadCatalog: tensor inventory and scalar facts from data.pkl.
 func ReadCatalog(filename string) (Catalog, error) {
-	zr, err := zip.OpenReader(filename)
+	zr, err := zip.OpenReader(readnotes.Path(filename))
 	if err != nil {
 		return Catalog{}, err
 	}
@@ -611,7 +612,7 @@ type readHandle struct {
 
 // Open indexes the checkpoint's storage entries for offset reads.
 func Open(filename string) (*Reader, error) {
-	zr, err := zip.OpenReader(filename)
+	zr, err := zip.OpenReader(readnotes.Path(filename))
 	if err != nil {
 		return nil, err
 	}

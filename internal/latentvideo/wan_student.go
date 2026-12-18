@@ -34,7 +34,7 @@ type wanStudent struct {
 // model directories: Self-Forcing sits in the models beside the store and its base in the configured ones.
 func resolveWanStudent(modelDirectory string) (wanStudent, error) {
 	student := wanStudent{
-		base:       filepath.Join(filepath.Dir(modelDirectory), wanBaseDirectory),
+		base:       dataroot.ReadPath(filepath.Join(filepath.Dir(modelDirectory), wanBaseDirectory)),
 		checkpoint: filepath.Join(modelDirectory, filepath.FromSlash(wanStudentCheckpoint)),
 	}
 	if !IsWan(student.base) {
@@ -42,7 +42,7 @@ func resolveWanStudent(modelDirectory string) (wanStudent, error) {
 		if err != nil {
 			return wanStudent{}, err
 		}
-		if student.base = roots.ResolveModelPath(wanBaseDirectory); !IsWan(student.base) {
+		if student.base = dataroot.ReadPath(roots.ResolveModelPath(wanBaseDirectory)); !IsWan(student.base) {
 			return wanStudent{}, fmt.Errorf("latent video: the student in %s finds no %s beside it or in the data root's models", modelDirectory, wanBaseDirectory)
 		}
 	}

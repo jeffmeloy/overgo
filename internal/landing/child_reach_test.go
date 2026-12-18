@@ -160,6 +160,8 @@ func TestData(t *testing.T) {
    _=roots.File(dataroot.TranscriptionPolicy)
    return
   }
+  read(dataroot.ReadPath(filepath.Join(base,"models","weights")))
+  read(dataroot.ReadPath(filepath.Join(base,"checkpoints","current")))
   read(roots.Dataset("article one"))
   manifest:=roots.Dataset("clips","list")
   name,err:=os.ReadFile(manifest)
@@ -216,6 +218,11 @@ func TestData(t *testing.T) {
 	ran := run("normal", false)
 	if ran.ReadsErr != nil || ran.Reads == nil {
 		t.Fatal("covered child held by the entire root", ran.ReadsErr)
+	}
+	for _, file := range []string{"models/weights", "checkpoints/current"} {
+		if _, found := ran.Reads[filepath.Join(data, file)]; found {
+			t.Errorf("hashed %s twice under the held tree", file)
+		}
 	}
 	scratch := run("scratch", false)
 	if scratch.ReadsErr != nil || scratch.Reads == nil {

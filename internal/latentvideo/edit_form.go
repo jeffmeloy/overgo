@@ -15,6 +15,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
@@ -61,7 +62,7 @@ const (
 // LiveEditArtifacts locates the two artifacts a LiveEdit model directory
 // runs with: the Wan base model beside it and the edit checkpoint inside it.
 func LiveEditArtifacts(modelDirectory string) (wanDirectory, checkpoint string) {
-	return filepath.Join(filepath.Dir(modelDirectory), wanBaseDirectory), filepath.Join(modelDirectory, liveEditCheckpoint)
+	return dataroot.ReadPath(filepath.Join(filepath.Dir(modelDirectory), wanBaseDirectory)), dataroot.ReadPath(filepath.Join(modelDirectory, liveEditCheckpoint))
 }
 
 // resolveEditPolicy reads the declared policy for the checkpoint a LiveEdit

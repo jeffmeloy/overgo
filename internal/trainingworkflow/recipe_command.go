@@ -65,7 +65,7 @@ func RecipeCommand(ctx context.Context, reader artifact.Reader, recipeID artifac
 	}
 	provider, located := reader.(artifact.DataRootProvider)
 	for index, arg := range command.Args {
-		name, value := flagValue(arg)
+		name, value := FlagValue(arg)
 		managed, isManaged := artifact.ParseManagedLocation(value)
 		if !isManaged {
 			continue
@@ -85,7 +85,7 @@ func RecipeCommand(ctx context.Context, reader artifact.Reader, recipeID artifac
 // managedArgument is arg with a path under roots' managed folders spelled as its managed location, whether arg is the
 // path or a flag given it after '='.
 func managedArgument(roots dataroot.Roots, arg string) (string, error) {
-	name, value := flagValue(arg)
+	name, value := FlagValue(arg)
 	if !filepath.IsAbs(value) {
 		return arg, nil
 	}
@@ -96,9 +96,9 @@ func managedArgument(roots dataroot.Roots, arg string) (string, error) {
 	return name + managed.String(), nil
 }
 
-// flagValue splits a flag given its value after '=' into the flag with its '=' and the value; any other argument is
+// FlagValue splits a flag given its value after '=' into the flag with its '=' and the value; any other argument is
 // all value.
-func flagValue(arg string) (name, value string) {
+func FlagValue(arg string) (name, value string) {
 	if flagged, joined, given := strings.Cut(arg, "="); given && strings.HasPrefix(flagged, "-") {
 		return flagged + "=", joined
 	}

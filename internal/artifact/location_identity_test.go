@@ -69,8 +69,10 @@ func TestAvailablePathNotesOnlyItsManagedInputs(t *testing.T) {
 	reader := staticLocationsReader{locations: []Location{{Artifact: id, Kind: LocationFile, Value: path}}}
 	testcheck.Must(AvailablePath(t.Context(), reader, id, LocationFile))(t)
 	testcheck.Must(AvailablePath(t.Context(), reader, id, LocationDirectory))(t)
-	if got := testcheck.Must(dataroot.ReadNotes(notes, base))(t); !slices.Equal(got, []string{"datasets/a panel/input", "references/pin/key", "datasets/a panel"}) {
-		t.Fatalf("managed reads %q, want the resolved dataset file, reference and fallback directory only", got)
+	testcheck.WriteTextFile(t, roots.Models, "used/weights", "one")
+	testcheck.Must(ManagedLocation{Role: dataroot.RoleModels, Relative: "used/weights"}.Resolve(roots))(t)
+	if got := testcheck.Must(dataroot.ReadNotes(notes, base))(t); !slices.Equal(got, []string{"datasets/a panel/input", "references/pin/key", "datasets/a panel", "models/used/weights"}) {
+		t.Fatalf("managed reads %q, want only the dataset, reference, fallback directory and probed weights", got)
 	}
 }
 

@@ -26,32 +26,9 @@
       "title": "Protect carried test and measurement results before changing model code. Narrow invalidation to readers with evidence and keep full coverage when attribution fails.",
       "steps": [
         {
-          "id": "indirect-models",
-          "title": "Bind indirectly loaded model, checkpoint and fixture inputs and both flag spellings to measured cells. Include sibling depth weights in the Wan control inventory.",
-          "verify": "go test ./cmd/validate -count=1 -run '^(TestCellCreditTracksIndirectManifestInputs|TestCellReadsBindWholeRootsAndRefuseBadNotes|TestACellsCreditOutlivesUnrelatedDataWrites)$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestCoveredChildrenKeepTheDataTheyRead$'",
-          "files": [
-            "cmd/validate",
-            "cmd/train",
-            "cmd/recipe",
-            "cmd/evaluate",
-            "internal/dataroot",
-            "internal/plan",
-            "internal/landing",
-            "internal/vitencoder",
-            "internal/rae",
-            "internal/latentvideo",
-            "internal/fixtureasset",
-            "internal/mediacapability",
-            "internal/latentimage",
-            "internal/model",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "SQA-917. Exercise actual shared loaders and both absolute and relative paths. Preserve unrelated edits, refuse whole model trees and avoid redundant child hashes. Check cell identity and dropped-load inputs together."
-        },
-        {
           "id": "runner-reach",
-          "title": "Separate the pinned verification runner from unrelated product subcommands. Derive its dependencies from the Go build and preserve yields on real runner changes.",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestPinnedSweepYieldsForRunnerChangesOnly$'",
+          "title": "Separate the pinned verification runner from unrelated product subcommands. Derive its dependencies from the Go build and preserve yields on real runner changes. Scope test method edits to their callers.",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestPinnedSweepYieldsForRunnerChangesOnly$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestWhatAChangeReruns|TestTestMethodReaders)$'",
           "files": [
             "cmd/loop",
             "cmd/validate",
@@ -60,7 +37,7 @@
             "internal/runrecord",
             "internal/loop"
           ],
-          "rationale": "SQA-915. Reproduce a product import on a sibling command aborting the sweep. Measure the actual closure before and after. Preserve changes to scheduling, card turns, coverage and runner orchestration without hand-maintained exclusions."
+          "rationale": "SQA-915. Reproduce a product import on a sibling command aborting the sweep. Measure the actual closure before and after. Preserve changes to scheduling, card turns, coverage and runner orchestration without hand-maintained exclusions. SQA-919. Keep receiver reach and explicit child test names. Do not propagate fixture methods through unrelated local names or messages. Check both discovery and carried results."
         }
       ]
     },

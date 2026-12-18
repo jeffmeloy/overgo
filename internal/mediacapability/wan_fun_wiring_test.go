@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/latentvideo"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
@@ -71,6 +73,37 @@ func TestStandaloneWanFunDirectoriesResolveDistinctIdentitiesAndDefaults(t *test
 			t.Fatalf("%s shared model ID %s with %s", tc.name, modelID, prev)
 		}
 		seenIDs[modelID] = tc.name
+		// A source clip uses an optional depth encoder. Its identity
+		// follows its bytes independently of the activated denoiser.
+		const depth = "depth_anything_v2_vits.pth"
+		sibling := filepath.Join(filepath.Dir(dir), "depth-anything-v2-small", depth)
+		local := filepath.Join(dir, "depth", depth)
+		writeDepth := func(path, value string) Source {
+			t.Helper()
+			testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
+			testcheck.NoError(t, os.WriteFile(path, torchStateDict(t, value), 0600))
+			got := testcheck.Must(resolveVideoSource(t.Context(), dir, nil))(t)
+			if got.Inventory.Manifest.ID != modelID {
+				t.Fatal("conditional depth input changed the active generator")
+			}
+			return got
+		}
+		with := writeDepth(sibling, "\x00\x00\x80\x3f")
+		if latentvideo.HasOfficialControl(dir) {
+			if len(with.Related) != 1 || !slices.Contains(runrecord.LoadFiles(with.Related...), sibling) {
+				t.Fatal("the dropped load omitted the sibling depth encoder")
+			}
+			replaced := writeDepth(sibling, "\x00\x00\x00\x40")
+			if replaced.Related[0].Manifest.ID == with.Related[0].Manifest.ID {
+				t.Error("changed depth bytes retained their inventory")
+			}
+			preferred := writeDepth(local, "\x00\x00\x80\x3f")
+			if !slices.Equal(runrecord.LoadFiles(preferred.Related...), []string{local}) || preferred.Related[0].Manifest.ID != with.Related[0].Manifest.ID {
+				t.Error("local depth weights did not displace their sibling")
+			}
+		} else if len(with.Related) != 0 {
+			t.Error("a non-control model acquired a depth encoder")
+		}
 
 		profile := testcheck.Must(latentvideo.ResolveProfile(dir))(t)
 		if profile.Generation.Width != tc.wantWidth || profile.Generation.Height != tc.wantHeight ||

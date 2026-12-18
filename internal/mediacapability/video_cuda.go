@@ -213,12 +213,12 @@ func resolveVideoSource(ctx context.Context, path string, identify modelartifact
 		}, profiledDefinition(path, generation))
 	}
 	if latentvideo.IsLiveEdit(path) {
-		wan := filepath.Join(filepath.Dir(path), "Wan2.1-T2V-1.3B")
+		wan, checkpoint := latentvideo.LiveEditArtifacts(path)
 		// The edit composite genuinely spans two sibling repositories --
 		// the LiveEdit weights and the Wan denoiser they condition on --
 		// so the inventory roots at their common parent.
 		return compositeSource(ctx, path, filepath.Dir(path), identify, []modelartifact.FileSpec{
-			{Path: filepath.Join(path, "ar-forcing_002000.pt"), Name: "liveedit/weights", Role: artifact.ComponentWeights},
+			{Path: checkpoint, Name: "liveedit/weights", Role: artifact.ComponentWeights},
 			{Path: filepath.Join(wan, "config.json"), Name: "wan/config", Role: artifact.ComponentConfig},
 			{Path: filepath.Join(wan, "diffusion_pytorch_model.safetensors"), Name: "wan/weights", Role: artifact.ComponentWeights},
 			{Path: latentvideo.AutoencoderWeights(wan), Name: "wan/vae", Role: artifact.ComponentWeights},
@@ -228,11 +228,21 @@ func resolveVideoSource(ctx context.Context, path string, identify modelartifact
 		specs := []modelartifact.FileSpec{
 			{Path: latentvideo.AutoencoderWeights(path), Name: "vae/weights", Role: artifact.ComponentWeights},
 		}
+		var related []modelartifact.Inventory
 		for _, file := range latentvideo.OfficialModelFiles(path) {
-			specs = append(specs, modelartifact.FileSpec{Path: file.Path, Name: file.Name, Role: artifact.ComponentWeights})
+			spec := modelartifact.FileSpec{Path: file.Path, Name: file.Name, Role: artifact.ComponentWeights}
+			if !file.Related {
+				specs = append(specs, spec)
+				continue
+			}
+			inventory, err := modelartifact.FromFiles(ctx, filepath.Dir(file.Path), []modelartifact.FileSpec{spec}, identify)
+			if err != nil {
+				return Source{}, err
+			}
+			related = append(related, inventory)
 		}
 		inventory, err := modelartifact.FromFiles(ctx, path, specs, identify)
-		return Source{Inventory: inventory, Define: profiledDefinition(path, generation)}, err
+		return Source{Inventory: inventory, Related: related, Define: profiledDefinition(path, generation)}, err
 	}
 	if latentvideo.IsWan(path) {
 		inventory, err := modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{

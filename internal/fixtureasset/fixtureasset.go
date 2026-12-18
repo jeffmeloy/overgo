@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"overgo/internal/dataroot/readnotes"
 )
 
 // LoadF32 reads dir/asset, verifies its sha256 against the golden pin, and
@@ -23,7 +25,7 @@ func LoadF32(dir, asset, sha string, elements int) ([]float32, error) {
 	if sha == "" {
 		return nil, fmt.Errorf("fixture asset: %s: golden missing sha256", asset)
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, asset))
+	raw, err := os.ReadFile(readnotes.Path(filepath.Join(dir, asset)))
 	if err != nil {
 		return nil, err
 	}

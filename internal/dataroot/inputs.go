@@ -8,10 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/envsetting"
-	"overgo/internal/pathidentity"
 )
 
 // The data root's directories, beside its store, that are no role a location names (Role): the libraries and runtimes
@@ -94,15 +93,6 @@ func ReadNotes(path, base string) ([]string, error) {
 	return strings.Split(names, "\n"), nil
 }
 
-// readLog holds the monitored base and the names this process has
-// already appended. Each command or test receives a fresh log path.
-type readLog struct {
-	base  string
-	names sync.Map
-}
-
-var logs sync.Map
-
 // File is where the data root keeps file, beside its store, for a reader of it, which it notes (ReadsEnvironment): the
 // way every reader takes a file's path (DataFile), so a read is noted where its path is taken. A writer, which reads
 // none, takes it from Destination.
@@ -116,67 +106,14 @@ func (r Roots) Destination(file DataFile) string {
 	return filepath.Join(filepath.Dir(r.Store), dataFileNames[file])
 }
 
-// ReadPath returns path and notes a file, dataset or reference of the
-// monitored root, including a missing candidate and a managed source path.
+// NotedInput reports whether a relative data name is tracked in read notes.
+func NotedInput(name string) bool {
+	return readnotes.Input(name, dataFileNames[:]...)
+}
+
+// ReadPath returns path and notes a monitored input, including a missing candidate.
 func ReadPath(path string) string {
-	notes := envsetting.Neutral(ReadsEnvironment, "names the file recording reads of the monitored data root")
-	if notes == "" || path == "" {
-		return path
-	}
-	// Resolve a relative input against the reader's working directory.
-	// Preserve the original spelling for the open and its diagnostics.
-	input := path
-	if !filepath.IsAbs(input) {
-		absolute, err := filepath.Abs(input)
-		if err != nil {
-			discardNotes(notes, err)
-			return path
-		}
-		input = absolute
-	}
-	value, ok := logs.Load(notes)
-	if !ok {
-		data, err := os.ReadFile(notes)
-		base, _, bound := strings.Cut(string(data), "\n")
-		if err != nil || !bound || !filepath.IsAbs(base) {
-			discardNotes(notes, errors.Join(err, errors.New("missing data root header")))
-			return path
-		}
-		value, _ = logs.LoadOrStore(notes, &readLog{base: base})
-	}
-	log := value.(*readLog)
-	if rel, ok := pathidentity.Relative(log.base, input); ok {
-		name := filepath.ToSlash(rel)
-		root, _, _ := strings.Cut(name, "/")
-		if root == string(RoleDatasets) || root == string(RoleReferences) || slices.Contains(dataFileNames[:], name) {
-			log.note(notes, name)
-		}
-	}
-	return path
-}
-
-// note appends one complete relative name once per process.
-func (l *readLog) note(notes, name string) {
-	if _, added := l.names.LoadOrStore(name, true); added {
-		return
-	}
-	log, err := os.OpenFile(notes, os.O_WRONLY|os.O_APPEND, 0)
-	if err == nil {
-		if strings.ContainsAny(name, "\r\n") {
-			err = fmt.Errorf("input path %q cannot be noted on one line", name)
-		} else {
-			_, err = log.WriteString(name + "\n")
-		}
-		err = errors.Join(err, log.Close())
-	}
-	if err != nil {
-		discardNotes(notes, err)
-	}
-}
-
-// discardNotes prevents a partial set of reads earning credit.
-func discardNotes(notes string, err error) {
-	fmt.Fprintf(os.Stderr, "dataroot: discarding incomplete read notes %s: %v\n", notes, errors.Join(err, os.Remove(notes)))
+	return readnotes.Path(path, dataFileNames[:]...)
 }
 
 // Inputs are the data root's entries a test's pass depends on, by their slash-separated names under it: the directories

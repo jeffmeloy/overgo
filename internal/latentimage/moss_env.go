@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/devicelibraries"
 )
 
@@ -73,7 +74,7 @@ func resolveMOSSReference(referenceBase string, env devicelibraries.NumericEnvir
 		return "", nil, fmt.Errorf("MOSS has no golden registered for numeric environment %s (cuBLASLt %d, %s, %d SMs); record one from upstream PyTorch with: %s",
 			key, env.CuBLASLtVersion, env.GPUArch, env.SMCount, mossRecordCommand(referenceBase, env))
 	}
-	dir := filepath.Join(filepath.Dir(referenceBase), entry.Directory)
+	dir := dataroot.ReadPath(filepath.Join(filepath.Dir(referenceBase), entry.Directory))
 	if _, err := os.Stat(dir); err != nil {
 		return "", nil, fmt.Errorf("MOSS golden directory for numeric environment %s is absent at %s (%w); record one from upstream PyTorch with: %s",
 			key, dir, err, mossRecordCommand(referenceBase, env))

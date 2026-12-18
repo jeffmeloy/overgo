@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/checked"
+	"overgo/internal/dataroot/readnotes"
 )
 
 // directoryReadBufferBytes bounds one directory read from the source.
@@ -216,7 +217,7 @@ func OpenWithOptions(path string, options Options) (*File, error) {
 }
 
 func openPath(path string, options Options) (*File, error) {
-	handle, err := os.Open(path)
+	handle, err := os.Open(readnotes.Path(path))
 	if err != nil {
 		return nil, err
 	}

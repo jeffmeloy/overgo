@@ -229,7 +229,7 @@ func (m ManagedLocation) Resolve(roots dataroot.Roots) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := os.Stat(candidate); err != nil {
+	if _, err := os.Stat(dataroot.ReadPath(candidate)); err != nil {
 		return "", fmt.Errorf("artifact: managed location %q not found at %s: %w", m.String(), candidate, err)
 	}
 	return candidate, nil

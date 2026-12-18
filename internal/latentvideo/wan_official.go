@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 )
 
 // OfficialPresetInP names the official ComfyUI Wan 2.1 Fun 1.3B InP preset.
@@ -66,18 +67,19 @@ func HasOfficialControl(path string) bool { return hasOfficialConditioned(path, 
 func HasOfficialCamera(path string) bool { return hasOfficialConditioned(path, officialCameraRel) }
 
 func officialDepthModelPath(path string) string {
-	local := filepath.Join(path, filepath.FromSlash(officialDepthRel))
+	local := dataroot.ReadPath(filepath.Join(path, filepath.FromSlash(officialDepthRel)))
 	if regularFileExists(local) {
 		return local
 	}
-	return filepath.Join(filepath.Dir(path), siblingDepthDir, depthCheckpointName)
+	return dataroot.ReadPath(filepath.Join(filepath.Dir(path), siblingDepthDir, depthCheckpointName))
 }
 
-// OfficialModelFile describes one weight file inside an official ComfyUI Wan
-// directory for content-addressed model inventorying.
+// OfficialModelFile names a weight file used by an official ComfyUI Wan model.
 type OfficialModelFile struct {
 	Path string
 	Name string
+	// Related identifies an optional, independently loaded checkpoint.
+	Related bool
 }
 
 // OfficialModelFiles returns the diffusion checkpoint(s) and CLIP Vision
@@ -95,6 +97,13 @@ func OfficialModelFiles(path string) []OfficialModelFile {
 		candidate := filepath.Join(path, filepath.FromSlash(entry.rel))
 		if regularFileExists(candidate) {
 			files = append(files, OfficialModelFile{Path: candidate, Name: entry.name})
+		}
+	}
+	// Only a control request with a source clip runs the depth model.
+	// A tensor-form request can still run without the checkpoint.
+	if HasOfficialControl(path) {
+		if depth := officialDepthModelPath(path); regularFileExists(depth) {
+			files = append(files, OfficialModelFile{Path: depth, Name: "depth/weights", Related: true})
 		}
 	}
 	return files

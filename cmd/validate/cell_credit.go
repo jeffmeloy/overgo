@@ -198,7 +198,8 @@ func consumedFiles(ctx context.Context, store *overgodb.Store, cell ModelValidat
 			return "", err
 		}
 	}
-	for _, path := range append(given, cell.Location) {
+	for _, arg := range append(given, cell.Location) {
+		_, path := trainingworkflow.FlagValue(arg)
 		if path == "" || path != cell.Location && !filepath.IsAbs(path) {
 			continue
 		}
@@ -456,7 +457,7 @@ func (credit *cellCredit) holds(read map[string]string) (bool, error) {
 }
 
 // heldTrees keeps libraries and runtimes whole because the dynamic loader bypasses the read log.
-// A cell's binding covers weights by bytes. Its notes name individual datasets and references.
+// A cell's binding covers weights by bytes. Its notes also bind indirect model and checkpoint reads.
 func (credit *cellCredit) heldTrees() (map[string]string, error) {
 	if credit.trees != nil {
 		return credit.trees, nil
@@ -633,7 +634,11 @@ func commandReads(root string, cell ModelValidation, args []string) ([]string, e
 	}
 	var named []string
 	for _, arg := range append(append(slices.Clone(args[1:]), cell.Grounding), read...) {
-		if arg == "" || built[arg] || strings.HasPrefix(arg, "-") || filepath.IsAbs(arg) {
+		if built[arg] {
+			continue
+		}
+		_, arg = trainingworkflow.FlagValue(arg)
+		if arg == "" || strings.HasPrefix(arg, "-") || filepath.IsAbs(arg) {
 			continue
 		}
 		named = append(named, filepath.ToSlash(arg))

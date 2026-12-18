@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/pathidentity"
 )
 
@@ -90,7 +91,7 @@ func (s *Set) owned(path string) bool {
 // edit, replacement, or deletion invalidates the held handle and re-hashes the live file rather than returning a stale
 // digest. One no owner holds is opened, hashed and closed. An absent file holds nothing and is fs.ErrNotExist.
 func (s *Set) Identity(path string) (artifact.ID, error) {
-	key, err := filepath.Abs(path)
+	key, err := filepath.Abs(dataroot.ReadPath(path))
 	if err != nil {
 		return artifact.ID{}, err
 	}

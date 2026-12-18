@@ -373,7 +373,15 @@ func (credit *cellCredit) reading() (environment []string, ended func(), err err
 		if removed := os.Remove(path); !errors.Is(removed, fs.ErrNotExist) {
 			err = errors.Join(err, removed)
 		}
-		credit.noted, credit.trees = &notes{files: strings.Fields(string(data)), err: err}, nil
+		var files []string
+		if len(data) > 0 {
+			text, complete := strings.CutSuffix(string(data), "\n")
+			if !complete {
+				err = errors.Join(err, errors.New("the last data read is incomplete"))
+			}
+			files = strings.Split(text, "\n")
+		}
+		credit.noted, credit.trees = &notes{files: files, err: err}, nil
 	}
 	return []string{dataroot.ReadsEnvironment + "=" + path}, ended, nil
 }
@@ -394,14 +402,40 @@ func (credit *cellCredit) reads(noted *notes) (map[string]string, error) {
 	if noted.err != nil {
 		return nil, noted.err
 	}
-	_, files := dataroot.Inputs()
 	for _, name := range noted.files {
-		if !slices.Contains(files, name) {
-			return nil, fmt.Errorf("its run noted %q, which is no file of the data root's", name)
+		if _, seen := read[name]; seen {
+			continue
 		}
-		read[name] = plan.DataReadDigest(filepath.Join(filepath.Dir(credit.Store), name))
+		digest, err := credit.readDigest(name, "")
+		if err != nil {
+			return nil, err
+		}
+		read[name] = digest
 	}
 	return read, nil
+}
+
+// readDigest binds a file or absence by its stamp and an opened directory by its whole subtree.
+// The latter also checks earlier credits that held all datasets and references (SQA-907).
+func (credit *cellCredit) readDigest(name, held string) (string, error) {
+	base := filepath.Dir(credit.Store)
+	path := filepath.Join(base, filepath.FromSlash(name))
+	root, _, _ := strings.Cut(name, "/")
+	_, files := dataroot.Inputs()
+	if !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00\r\n") ||
+		(!slices.Contains(files, name) && root != string(dataroot.RoleDatasets) && root != string(dataroot.RoleReferences)) || !plan.IsDataRead(base, path) {
+		return "", fmt.Errorf("its run noted %q, which is no input of the data root", name)
+	}
+	stamp := plan.LookedReadDigest(path)
+	// Legacy entries held a missing root as an empty tree. A new note
+	// distinguishes an absent path from a directory even when it is empty.
+	if stamp == plan.LookedDirectory || stamp == "absent" && name == root && strings.HasPrefix(held, "sha256:") {
+		return plan.TreeDigest(base, name)
+	}
+	if strings.HasPrefix(stamp, "unreadable:") {
+		return "", fmt.Errorf("input %s is %s", name, stamp)
+	}
+	return stamp, nil
 }
 
 // holds says the data root is as it was where a run read it (reads): every tree a cell is held by now, each of which
@@ -417,20 +451,19 @@ func (credit *cellCredit) holds(read map[string]string) (bool, error) {
 		}
 	}
 	for name, digest := range read {
-		if _, tree := trees[name]; !tree && plan.DataReadDigest(filepath.Join(filepath.Dir(credit.Store), name)) != digest {
-			return false, nil
+		if _, tree := trees[name]; tree {
+			continue
+		}
+		current, err := credit.readDigest(name, digest)
+		if err != nil || current != digest {
+			return false, err
 		}
 	}
 	return true, nil
 }
 
-// heldTrees are the data root's input trees every cell is held by whole, each by its digest (plan.TreeDigest), read
-// once until a cell runs: every one but the weights' (models, checkpoints), whose files a cell reads are what its
-// binding judges it consumes, by their bytes (consumedFiles). No read of a tree is noted, as a file's is: its readers
-// reach it through the store's locations and the data root's fields, which name no tree, so no cell's notes could say
-// it read none. The data root is the store's, the one the cell's command is given (cellCommand). Every cell had been
-// held by the whole data root, read once a run, so a cell's own write, the upscale reading, and a training command
-// written beside another model's weights voided every cell a cycle measured (SQA-757).
+// heldTrees keeps libraries and runtimes whole because the dynamic loader bypasses the read log.
+// A cell's binding covers weights by bytes. Its notes name individual datasets and references.
 func (credit *cellCredit) heldTrees() (map[string]string, error) {
 	if credit.trees != nil {
 		return credit.trees, nil
@@ -447,7 +480,8 @@ func (credit *cellCredit) heldTrees() (map[string]string, error) {
 	}
 	trees, _ := dataroot.Inputs()
 	for _, tree := range trees {
-		if tree == string(dataroot.RoleModels) || tree == string(dataroot.RoleCheckpoints) {
+		switch dataroot.Role(tree) {
+		case dataroot.RoleModels, dataroot.RoleCheckpoints, dataroot.RoleDatasets, dataroot.RoleReferences:
 			continue
 		}
 		digest, err := plan.TreeDigest(base, tree)

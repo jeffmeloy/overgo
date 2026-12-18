@@ -185,8 +185,8 @@ func catalogOnce(next capabilityruntime.Executor) capabilityruntime.Executor {
 	}
 }
 
-func imageCapability() Capability {
-	routedDirector, routedErr := capabilityruntime.NewModelSessionDirector[sensenovarecipe.GenerationRequest, *sensenovarecipe.Generator, latentimage.EncodedImage](
+func routedImageExecutor() capabilityruntime.Executor {
+	return sessionExecutor(capabilityruntime.NewModelSessionDirector[sensenovarecipe.GenerationRequest, *sensenovarecipe.Generator, latentimage.EncodedImage](
 		"image-gen", imageDevice, imageSessionCapacity,
 		sensenovarecipe.ValidateGenerationRequest,
 		func(ctx context.Context, store artifact.Repository, path string, program recipe.Program, _ sensenovarecipe.GenerationRequest) (*sensenovarecipe.Generator, error) {
@@ -196,15 +196,23 @@ func imageCapability() Capability {
 			return generator.Reset(ctx, request)
 		},
 		sensenovarecipe.RegisterRuntime,
-	)
-	routed := sessionExecutor(routedDirector, routedErr)
+	))
+}
+
+func latentImageExecutor() capabilityruntime.Executor {
 	pictures, picturesErr := pictureSessions()
-	latent := pictureExecutor(pictures, picturesErr, heldfile.Session, enhancerOpener)
-	oscillator := capabilityruntime.JSONScalar[oscillatorimage.Request, *oscillatorimage.Model, latentimage.EncodedImage](
+	return pictureExecutor(pictures, picturesErr, heldfile.Session, enhancerOpener)
+}
+
+func oscillatorImageExecutor() capabilityruntime.Executor {
+	return capabilityruntime.JSONScalar[oscillatorimage.Request, *oscillatorimage.Model, latentimage.EncodedImage](
 		"image-gen", oscillatorimage.ValidateRequest,
 		capabilityruntime.IgnoreInput[oscillatorimage.Request](oscillatorimage.Load), oscillatorimage.RegisterRuntime,
 	)
-	diffusionDirector, diffusionErr := capabilityruntime.NewModelSessionDirector[diffusionimage.Request, *diffusionimage.ResidentGenerator, latentimage.EncodedImage](
+}
+
+func diffusionImageExecutor() capabilityruntime.Executor {
+	return sessionExecutor(capabilityruntime.NewModelSessionDirector[diffusionimage.Request, *diffusionimage.ResidentGenerator, latentimage.EncodedImage](
 		"image-gen", imageDevice, imageSessionCapacity,
 		diffusionimage.ValidateRequest,
 		func(ctx context.Context, _ artifact.Repository, path string, _ recipe.Program, request diffusionimage.Request) (*diffusionimage.ResidentGenerator, error) {
@@ -214,17 +222,19 @@ func imageCapability() Capability {
 			return generator.Reset(ctx, request)
 		},
 		diffusionimage.RegisterRuntime,
-	)
-	diffusion := sessionExecutor(diffusionDirector, diffusionErr)
+	))
+}
+
+func imageCapability() Capability {
 	return Capability{
 		Resolve:         resolveImageSource,
 		ValidationInput: imageValidationInput,
 		Execute: capabilityruntime.ExecutorCatalog{
-			modelrecipe.ModuleRoutedImagePrepare:     routed,
-			modelrecipe.ModuleLatentImagePrepare:     latent,
-			modelrecipe.ModuleOscillatorImagePrepare: oscillator,
-			modelrecipe.ModuleDiffusionImagePrepare:  diffusion,
-			modelrecipe.ModuleRAEImagePrepare:        raeImage(),
+			modelrecipe.ModuleRoutedImagePrepare:     lazyExecutor(routedImageExecutor),
+			modelrecipe.ModuleLatentImagePrepare:     lazyExecutor(latentImageExecutor),
+			modelrecipe.ModuleOscillatorImagePrepare: lazyExecutor(oscillatorImageExecutor),
+			modelrecipe.ModuleDiffusionImagePrepare:  lazyExecutor(diffusionImageExecutor),
+			modelrecipe.ModuleRAEImagePrepare:        lazyExecutor(raeImage),
 		}.Execute,
 		Preview: capabilityruntime.ExecutorCatalog{modelrecipe.ModuleLatentImagePrepare: depthPreview}.Execute,
 	}

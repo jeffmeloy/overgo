@@ -215,7 +215,11 @@ func (m ManagedLocation) Path(roots dataroot.Roots) (string, error) {
 	if roleRoot == "" {
 		return "", fmt.Errorf("artifact: managed location %q has no root for role %q", m.String(), m.Role)
 	}
-	return joinManagedPath(roleRoot, m.Relative), nil
+	local := joinManagedPath(roleRoot, m.Relative)
+	if m.Role == dataroot.RoleDatasets || m.Role == dataroot.RoleReferences {
+		dataroot.ReadPath(local)
+	}
+	return local, nil
 }
 
 // Resolve returns the local filesystem path for m under roots and verifies that

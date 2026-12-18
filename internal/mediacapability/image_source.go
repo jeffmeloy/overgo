@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
@@ -109,14 +108,14 @@ func raeImageSource(ctx context.Context, path string, collection rae.Collection,
 // The decoder normalizes by the image processor of the encoder beside the
 // collection, which the inventory does not hold, so an answer is kept under
 // that file too.
-var raeImage = sync.OnceValue(func() capabilityruntime.Executor {
+func raeImage() capabilityruntime.Executor {
 	return capabilityruntime.Reading(capabilityruntime.JSONScalar[rae.Request, *rae.Generator, latentimage.EncodedImage](
 		"image-gen", rae.ValidateRequest,
 		capabilityruntime.IgnoreInput[rae.Request](rae.Load), rae.RegisterRuntime,
 	), capabilityruntime.Contents(nil, func(_ context.Context, _ artifact.Repository, path string, _ modelrecipe.CapabilityEvidenceSelection, _ string) ([]string, error) {
 		return rae.ProcessorFiles(path), nil
 	}))
-})
+}
 
 // latentImageComponentBindings slots the latent-image stages onto the
 // diffusers-layout component groups: prepare on the text encoder,

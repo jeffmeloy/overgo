@@ -176,7 +176,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(roots.References(), "Qwen3-VL-Embedding-2B")
+	dir := roots.References("Qwen3-VL-Embedding-2B")
 	files, tokenizer, err := retrievalFiles(dir)
 	if err != nil {
 		return err

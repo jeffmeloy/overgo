@@ -363,7 +363,7 @@ func rebaseCapturePath(roots dataroot.Roots, recorded string) (string, error) {
 	if recorded == "" {
 		return recorded, nil
 	}
-	if _, present, err := pathidentity.Present(recorded); present || err != nil {
+	if _, present, err := pathidentity.Present(dataroot.ReadPath(recorded)); present || err != nil {
 		return recorded, err
 	}
 	slash := strings.ReplaceAll(recorded, "\\", "/")
@@ -377,7 +377,7 @@ func rebaseCapturePath(roots dataroot.Roots, recorded string) (string, error) {
 	} {
 		if _, rel, found := strings.Cut(slash, mapping.marker); found && rel != "" {
 			candidate := filepath.Join(mapping.base, filepath.FromSlash(rel))
-			if _, present, err := pathidentity.Present(candidate); present || err != nil {
+			if _, present, err := pathidentity.Present(dataroot.ReadPath(candidate)); present || err != nil {
 				return candidate, err
 			}
 		}

@@ -59,6 +59,50 @@ func TestEveryLaneRunsThroughOneRunner(t *testing.T) {
 	}
 }
 
+// TestCatalogOnlyReachesTheSelectedGenerator distinguishes registering a
+// constructor from calling it, with an eager catalog as a positive control.
+func TestCatalogOnlyReachesTheSelectedGenerator(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeModule(t, root, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.26\n",
+		"media/catalog.go": `package media
+
+import "sync"
+
+func picture() int { return 1 }
+func diffusion() int { return 2 }
+func selectOne(i int) int {
+	return []func() int{sync.OnceValue(picture), sync.OnceValue(diffusion)}[i]()
+}
+func eager() int { return []int{picture(), diffusion()}[0] }
+`,
+		"media/catalog_test.go": `package media
+
+import "testing"
+
+func TestPicture(t *testing.T) { if selectOne(0) != 1 { t.Fatal("picture") } }
+func TestDiffusion(t *testing.T) { if selectOne(1) != 2 { t.Fatal("diffusion") } }
+func TestEager(t *testing.T) { if eager() != 1 { t.Fatal("eager") } }
+`,
+	})
+	for _, c := range []struct {
+		test               string
+		picture, diffusion bool
+	}{{"TestPicture", true, false}, {"TestDiffusion", false, true}, {"TestEager", true, true}} {
+		ran := testcheck.Must(RunLaneTest(t.Context(), LaneTest{
+			Root: root, Module: "fixture", Scratch: t.TempDir(), Environment: os.Environ(),
+			Lane:    CycleLane{Name: "catalog", Command: []string{"test", "-count=1"}},
+			Package: "./media", Test: c.test,
+		}))(t)
+		testcheck.NoError(t, ran.ReachErr)
+		if slices.Contains(ran.Reach.Functions, "media/catalog.go picture") != c.picture ||
+			slices.Contains(ran.Reach.Functions, "media/catalog.go diffusion") != c.diffusion {
+			t.Errorf("%s reached %q, want picture=%t and diffusion=%t", c.test, ran.Reach.Functions, c.picture, c.diffusion)
+		}
+	}
+}
+
 // TestALandingLaneRecordsWhatEachTestExecuted verifies that the landing records, under the commit it lands as, what
 // each lane test that passed executed, as the re-test runner does (one-rule-decides-what-runs/lane-tests-recorded):
 // the test that calls the package's function has it among its functions; the one that calls nothing keeps the machine

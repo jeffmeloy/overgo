@@ -205,8 +205,7 @@ func (read upscaleScorer) add(original, produced [][]float32, vmaf, psnr *float6
 // upscaleSources are the first upscaleClips VidGen clips VidGen_frames names that decode to upscaleFrames frames at
 // 1280 x 720, each frame planar float32 RGB in [0, 1], and their names.
 func upscaleSources(ctx context.Context, roots dataroot.Roots, ffmpeg string) ([][][]float32, []string, error) {
-	sources := filepath.Join(roots.Datasets, "VidGen")
-	listed, err := os.ReadDir(filepath.Join(roots.Datasets, "VidGen_frames"))
+	listed, err := os.ReadDir(roots.Dataset("VidGen_frames"))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -214,7 +213,7 @@ func upscaleSources(ctx context.Context, roots dataroot.Roots, ffmpeg string) ([
 	var names []string
 	for _, entry := range listed {
 		clip := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
-		pictures, err := media.DecodeVideoFile(ctx, filepath.Join(sources, clip+clipFileExtension), ffmpeg, upscaleFPS, upscaleFrames)
+		pictures, err := media.DecodeVideoFile(ctx, roots.Dataset("VidGen", clip+clipFileExtension), ffmpeg, upscaleFPS, upscaleFrames)
 		switch {
 		case err != nil && ctx.Err() != nil:
 			return nil, nil, err

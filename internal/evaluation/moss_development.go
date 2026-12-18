@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
+
 	"slices"
 	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/strictjson"
 )
@@ -39,8 +40,8 @@ type DevelopmentDraw struct {
 // PrepareMOSSDevelopment checks the exact local TIFA v1.0 source before reading any caption.
 // Yushi-Hu/tifa's benchmark instructions and root Apache-2.0 licence at the
 // pinned revision cover this local benchmark. No original pictures are used.
-func PrepareMOSSDevelopment(path, references string) (MOSSDevelopment, error) {
-	panel, err := loadMOSSDevelopment(path, references)
+func PrepareMOSSDevelopment(path string, roots dataroot.Roots) (MOSSDevelopment, error) {
+	panel, err := loadMOSSDevelopment(path, roots)
 	// Neither a renderer nor its caller receives non-development cases.
 	panel.inputs.Cases = nil
 	panel.comparison = nil
@@ -48,15 +49,15 @@ func PrepareMOSSDevelopment(path, references string) (MOSSDevelopment, error) {
 }
 
 // loadMOSSDevelopment reconstructs the private input for a freeze from its approved source.
-func loadMOSSDevelopment(path, references string) (MOSSDevelopment, error) {
-	in, rows, err := approvedTIFA(path, references)
+func loadMOSSDevelopment(path string, roots dataroot.Roots) (MOSSDevelopment, error) {
+	in, rows, err := approvedTIFA(path, roots)
 	if err != nil {
 		return MOSSDevelopment{}, err
 	}
 	return pairMOSSDevelopment(in, rows)
 }
 
-func approvedTIFA(path, references string) (ControlSliceInputs, []tifaRow, error) {
+func approvedTIFA(path string, roots dataroot.Roots) (ControlSliceInputs, []tifaRow, error) {
 	var in ControlSliceInputs
 	if err := strictjson.DecodeBytes(mossControlSliceJSON, &in); err != nil {
 		return in, nil, err
@@ -65,7 +66,7 @@ func approvedTIFA(path, references string) (ControlSliceInputs, []tifaRow, error
 		return in, nil, errors.New("evaluation: missing TIFA source")
 	}
 	src := in.Sources[0]
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return in, nil, err
 	}
@@ -76,7 +77,7 @@ func approvedTIFA(path, references string) (ControlSliceInputs, []tifaRow, error
 		path string
 		want artifact.ID
 	}{
-		{filepath.Join(references, "tifa", src.Revision, "LICENSE"), src.Licence},
+		{roots.References("tifa", src.Revision, "LICENSE"), src.Licence},
 		{"kernels/manifest.json", in.Kernels},
 	} {
 		id, err := artifact.IdentifyFile(artifact.KindFile, file.path)

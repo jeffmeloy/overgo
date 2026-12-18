@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
@@ -94,7 +93,7 @@ func loadHostPair(path string) (hostPair, error) {
 
 // representationReconstruction passes a picture through a representation
 // autoencoder on the host, the same on every platform.
-var representationReconstruction = sync.OnceValue(func() capabilityruntime.Executor {
+func representationReconstruction() capabilityruntime.Executor {
 	return capabilityruntime.JSONScalar[latentvideo.ReconstructionRequest, hostPair, latentimage.EncodedImage](
 		"reconstruction", latentvideo.ValidateReconstructionRequest,
 		capabilityruntime.IgnoreInput[latentvideo.ReconstructionRequest](loadHostPair),
@@ -105,7 +104,7 @@ var representationReconstruction = sync.OnceValue(func() capabilityruntime.Execu
 				}, latentimage.PNGContent)
 		},
 	)
-})
+}
 
 // reconstructionCapability runs each autoencoder where it runs: a
 // representation autoencoder on the host, a Wan release's on the device.
@@ -113,8 +112,8 @@ func reconstructionCapability() Capability {
 	return Capability{
 		Resolve: resolveAutoencoder,
 		Execute: capabilityruntime.ExecutorCatalog{
-			modelrecipe.ModuleReconstructImage:          deviceReconstruction(),
-			modelrecipe.ModuleReconstructRepresentation: representationReconstruction(),
+			modelrecipe.ModuleReconstructImage:          lazyExecutor(deviceReconstruction),
+			modelrecipe.ModuleReconstructRepresentation: lazyExecutor(representationReconstruction),
 		}.Execute,
 	}
 }

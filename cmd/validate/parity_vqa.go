@@ -37,12 +37,6 @@ func vqaDemoImage(modelDir string) string {
 	return filepath.Join(modelDir, vqaModel, "demo_cases", "bridgev2_move_toy", "input", "obs_1.jpg")
 }
 
-// referenceFixtures is where the reference fixtures a parity ladder reads are
-// kept: too large for git, beside the store.
-func referenceFixtures(roots dataroot.Roots) string {
-	return filepath.Join(roots.References(), "fixtures")
-}
-
 // vqaParity is validate -parity vqa: it walks the RxBrain vision-QA fixture
 // parity ladder IN ORDER on the canonical bridgev2 case against overgo's
 // neutral host packages (patchtower + routedlm + hfbpe), asserting each stage
@@ -54,7 +48,7 @@ func vqaParity(flags *flag.FlagSet, args []string) error {
 		return err
 	}
 	modelDir := flags.String("model", roots.ResolveModelPath(vqaModel), "checkpoint dir")
-	fixturesDir := flags.String("fixtures", referenceFixtures(roots), "fixture dir")
+	fixturesDir := flags.String("fixtures", roots.References("fixtures"), "fixture dir")
 	logPath := flags.String("log", filepath.Join("build", "rxbrain_port_log.txt"), "liveness log path")
 	fromStage := flags.String("from", "", "skip stages before this name")
 	toStage := flags.String("to", "", "stop after this stage name")

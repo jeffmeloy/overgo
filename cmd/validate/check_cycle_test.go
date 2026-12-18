@@ -175,6 +175,26 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 		pastBaseline bool
 	}{
 		"the run's full publication": {},
+		"unrelated data arrived": {change: func(t *testing.T, cycle measuredCycle) {
+			for _, tree := range []string{cycle.roots.Datasets, cycle.roots.References()} {
+				testcheck.WriteTextFile(t, tree, "sibling", "new")
+				t.Cleanup(func() { testcheck.NoError(t, os.Remove(filepath.Join(tree, "sibling"))) })
+			}
+		}},
+		"the reference changed": {change: func(t *testing.T, cycle measuredCycle) {
+			cycle.run(t, func(run *plan.MeasurementRun) {
+				progress(t, run).Reads["references/pin"] = testcheck.Must(plan.TreeDigest(filepath.Dir(cycle.roots.Store), "references/pin"))(t)
+			})
+			testcheck.WriteTextFile(t, cycle.roots.References(), "pin/more", "new")
+			t.Cleanup(func() { testcheck.NoError(t, os.Remove(filepath.Join(cycle.roots.References(), "pin/more"))) })
+		}, want: "the data root no longer holds what its cells read"},
+		"a legacy dataset root changed": {change: func(t *testing.T, cycle measuredCycle) {
+			cycle.run(t, func(run *plan.MeasurementRun) {
+				progress(t, run).Reads["datasets"] = testcheck.Must(plan.TreeDigest(filepath.Dir(cycle.roots.Store), "datasets"))(t)
+			})
+			testcheck.WriteTextFile(t, cycle.roots.Datasets, "more", "new")
+			t.Cleanup(func() { testcheck.NoError(t, os.Remove(filepath.Join(cycle.roots.Datasets, "more"))) })
+		}, want: "the data root no longer holds what its cells read"},
 		"a resumed phase added another command": {change: func(t *testing.T, cycle measuredCycle) {
 			cycle.edit(t, func(phases []map[string]any) {
 				delete(phases[2], "passed")
@@ -230,8 +250,8 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 		}, want: "stale credit: "},
 		"a data root rewritten since its cells read it": {change: func(t *testing.T, cycle measuredCycle) {
 			const name = "written-since.txt"
-			testcheck.WriteTextFile(t, cycle.roots.Datasets, name, "rewritten\n")
-			t.Cleanup(func() { testcheck.NoError(t, os.Remove(filepath.Join(cycle.roots.Datasets, name))) })
+			testcheck.WriteTextFile(t, cycle.roots.Libraries(), name, "rewritten\n")
+			t.Cleanup(func() { testcheck.NoError(t, os.Remove(filepath.Join(cycle.roots.Libraries(), name))) })
 		}, want: "the data root no longer holds what its cells read"},
 		"a cell more measured than a cycle chooses now": {change: func(t *testing.T, cycle measuredCycle) {
 			cycle.run(t, func(run *plan.MeasurementRun) { progress(t, run).Total, progress(t, run).Done = 1, 1 })
@@ -455,6 +475,43 @@ func TestARefiledKeyIsHeldByItsNewestFiling(t *testing.T) {
 			pinned := testcheck.Must(scorecard.ParseTarget(2.5, strings.TrimPrefix(strings.TrimPrefix(test.pinned, "2.5"), " -filed ")))(t)
 			if want := fmt.Sprintf("filed at %v in %.12s; left out in %.12s; filed at ", pinned, revisions[0], revisions[1]); !strings.HasPrefix(life, want) || !strings.HasSuffix(life, fmt.Sprintf("filed at %v in %.12s", test.want, revisions[len(revisions)-1])) {
 				t.Errorf("the key's life in the plan reads %q; want its first filing, its leaving and each filing after, beginning %q and ending with the newest", life, want)
+			}
+		})
+	}
+}
+
+// TestCoverageChecksTheLastReaderOfEachTree holds a phase to a path even when only its first cell read it.
+func TestCoverageChecksTheLastReaderOfEachTree(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"datasets/panel", "references/pin", "datasets", "references"} {
+		t.Run(name, func(t *testing.T) {
+			base := t.TempDir()
+			record := filepath.Join(t.TempDir(), "run.json")
+			began := time.Now()
+			testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Commit: "measured", Started: began, Phases: []plan.MeasurementPhase{{Name: "cells", Started: began}}}, clioptions.PrivateFileMode))
+			ctx := withRecords(t.Context(), runRecords{record: record})
+			credit := testcheck.Must(openCellCredit(filepath.Join(t.TempDir(), "credit.json"), dataroot.ForBase(base).Store, codeOf("v1")))(t)
+			cell := servingCells(t, "cycle")
+			selected := Plan{Run: []Selected{cell("reader"), cell("other")}}
+			testcheck.WriteTextFile(t, base, name+"/deep/file", "before")
+			credit.noted = &notes{files: []string{name}}
+			testcheck.NoError(t, credit.record(selected.Run[0].ModelValidation, false))
+			testcheck.NoError(t, credit.record(selected.Run[1].ModelValidation, false))
+			root := t.TempDir()
+			testcheck.NoError(t, keepCoverage(ctx, root, selected, credit))
+			var run plan.MeasurementRun
+			testcheck.NoError(t, jsonfile.Decode(record, &run))
+			if got := run.Phases[0].Cells.Reads[name]; got != testcheck.Must(plan.TreeDigest(base, name))(t) {
+				t.Fatalf("coverage lost %q: %v", name, run.Phases)
+			}
+			tree, _, subtree := strings.Cut(name, "/")
+			testcheck.WriteTextFile(t, base, tree+"/sibling", "arrival")
+			if subtree {
+				testcheck.NoError(t, keepCoverage(ctx, root, selected, credit))
+				testcheck.WriteTextFile(t, base, name+"/deep/file", "changed data")
+			}
+			if err := keepCoverage(ctx, root, selected, credit); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("coverage after %s changed: %v", name, err)
 			}
 		})
 	}

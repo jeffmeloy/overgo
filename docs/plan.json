@@ -26,30 +26,6 @@
       "title": "Retest only affected code and data. Keep the first actionable failure.",
       "steps": [
         {
-          "id": "measurement-inputs",
-          "title": "Bind each cell to the datasets and references it read. Check them again before keeping coverage.",
-          "verify": "go test ./internal/dataroot ./internal/artifact ./cmd/validate ./cmd/evaluate ./cmd/train -count=1 -run '^(TestASecondJudgeIsCalibratedOnTheSuitesAnotherJudgeNames|TestRebaseCapturePathAcrossDataRoots|TestADataFileReadIsNoted|TestAvailablePathNotesOnlyItsManagedInputs|TestACellsCreditOutlivesUnrelatedDataWrites|TestCellReadsBindWholeRootsAndRefuseBadNotes|TestFullPublicationBindsTheMeasuredCycle|TestCoverageChecksTheLastReaderOfEachTree)$'",
-          "files": [
-            "internal/dataroot",
-            "internal/artifact",
-            "internal/evaluation",
-            "cmd/evaluate",
-            "cmd/train",
-            "cmd/validate"
-          ],
-          "rationale": "SQA-907. Adding two unrelated reference directories split 114 cells between two root digests and invalidated the publication. Trace files, absent candidates and subtrees through data accessors and store locations. Keep bare roots, legacy credit, libraries and runtimes conservative. Reject partial notes and stale covered inputs. Prove sibling arrivals preserve credit, including across a phase. Land before installing more inputs."
-        },
-        {
-          "id": "media-executors",
-          "title": "Construct only the selected task and media module. Share its executor across requests.",
-          "verify": "go test ./internal/landing -count=1 -run '^TestCatalogOnlyReachesTheSelectedGenerator$' \u0026\u0026 go test ./internal/mediacapability -count=1 -run '^(TestCatalogSelectsDiffusionWithoutOtherModels|TestConcurrentCallsShareOneExecutor|TestSpeechCapabilityBindsEachReadingToItsStages)$'",
-          "files": [
-            "internal/mediacapability",
-            "internal/landing"
-          ],
-          "rationale": "SQA-909. Catalog construction reached the picture director in unrelated recipe cells. Use the real covered lane runner to prove a private generator edit keeps diffusion credit. Check lazy routing and concurrent first use without changing validation, metadata, preview or pooling."
-        },
-        {
           "id": "child-inputs",
           "title": "Keep test credit for covered Go children when unrelated datasets or references arrive.",
           "verify": "go test ./internal/landing -count=1 -run '^(TestCoveredChildrenKeepTheDataTheyRead|TestAChildsExecutedCodeOwesItsTest|TestARealDataPassFollowsTheFilesItRead|TestAStatOnlyDirectoryHoldsByExistence)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestCellReadsBindWholeRootsAndRefuseBadNotes$'",
@@ -62,10 +38,7 @@
             "cmd/server",
             "cmd/validate"
           ],
-          "rationale": "SQA-910. Merge covered children’s read notes with parent test logs. Pin models, checkpoints, libraries and runtimes conservatively. Invalidate on changed inputs. Fall back to the full data digest on unknown processes or incomplete logs. Check mixed file, listing and subtree reads.",
-          "depends_on": [
-            "verification/measurement-inputs"
-          ]
+          "rationale": "SQA-910. Merge covered children’s read notes with parent test logs. Pin models, checkpoints, libraries and runtimes conservatively. Invalidate on changed inputs. Fall back to the full data digest on unknown processes or incomplete logs. Check mixed file, listing and subtree reads."
         },
         {
           "id": "phase-cause",
@@ -76,7 +49,22 @@
             "cmd/loop",
             "cmd/validate"
           ],
-          "rationale": "SQA-908. The rejected phase included PNG output and repeated the cause in a 2,440-byte diagnostic. Preserve the handoff, serving response and useful failure text. Give every invocation its own error file. The cells phase at 8356be3be tried to order absent lanes, mixing absolute package paths with a relative checkout. Skip that graph for cells alone and preserve importer order for relative lane roots."
+          "rationale": "SQA-908. The failed 8356be3be123 cells phase repeated its cause and included binary image data. The successful retry logged 3 more full images. Keep measurement payloads out of logs. Preserve handoff and serving bytes. Keep one actionable cause and private error file per command, including incomplete exits. Skip dependency discovery without suites and root real lane packages consistently."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-e1b6dd8ef99a22ad-20261218t040934z",
+      "title": "Restore Un-0 video-gen first-output to 63.354185 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 video-gen first-output to 63.354185 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 63.354185 -filed scorecard-20261218T040934Z.json@88c139c444006c8acc83ba8c59e5b264fbfb9c99abc143064baef9062c6de584",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 55.726033 to 64.683199 (+8.957166, +16.1%, allowed 7.628152; serving time to the whole output, at the size a person asks for, the median of its run's attempts)\nScorecard scorecard-20261218T040934Z.json; verifier reads the stored scorecard."
         }
       ]
     },
@@ -95,7 +83,6 @@
           ],
           "rationale": "ComfyUI-PlatoKeys 0749065b loads conditional text weights in BF16. Trace layer zero. Compare exact tokens and states against the same CUDA math on 232 positions from Qwen3.5-2B 15852e8c and 688 from the original 4B panel. Check both published 69c4f73d keys on the same states. Measure upstream default attention separately. Preserve the original captures and the 9B native path. No training or audit.",
           "depends_on": [
-            "verification/media-executors",
             "verification/child-inputs"
           ]
         },
@@ -245,6 +232,21 @@
             "internal/evaluation"
           ],
           "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-2521f5241b45be0e",
+      "title": "Restore Un-0 video-gen load-time to 0.423559 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 video-gen load-time to 0.423559 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2521f5241b45be0e -target 0.42355899999999996 -filed scorecard-20261218T080043Z.json@d3daf3cc3c5f2d58244c336522327aed334f0c4c2490121f4925b4f2dbac243a",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 0.246759 to 0.475839 (+0.22908, +92.8%, allowed 0.1768; load phase, the median of its run's attempts)\nScorecard scorecard-20261218T080043Z.json; verifier reads the stored scorecard."
         }
       ]
     },
@@ -871,36 +873,6 @@
             "pilots/memory-baseline",
             "pilots/weight-audit"
           ]
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-e1b6dd8ef99a22ad-20261218t040934z",
-      "title": "Restore Un-0 video-gen first-output to 63.354185 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 video-gen first-output to 63.354185 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 63.354185 -filed scorecard-20261218T040934Z.json@88c139c444006c8acc83ba8c59e5b264fbfb9c99abc143064baef9062c6de584",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 55.726033 to 64.683199 (+8.957166, +16.1%, allowed 7.628152; serving time to the whole output, at the size a person asks for, the median of its run's attempts)\nScorecard scorecard-20261218T040934Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-2521f5241b45be0e",
-      "title": "Restore Un-0 video-gen load-time to 0.423559 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 video-gen load-time to 0.423559 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2521f5241b45be0e -target 0.42355899999999996 -filed scorecard-20261218T080043Z.json@d3daf3cc3c5f2d58244c336522327aed334f0c4c2490121f4925b4f2dbac243a",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 0.246759 to 0.475839 (+0.22908, +92.8%, allowed 0.1768; load phase, the median of its run's attempts)\nScorecard scorecard-20261218T080043Z.json; verifier reads the stored scorecard."
         }
       ]
     }

@@ -20,6 +20,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/pathidentity"
+	"overgo/internal/plan"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -298,7 +299,7 @@ func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
 // whose command reads the upscale reading, noting it as the data root's reader does (dataroot.ReadsEnvironment), keeps
 // its credit through a training command written beside another model's weights, a checkpoint written, a change to a
 // file of the data root it does not read and the reading taken again on another day reading what it did; a change to
-// the reading it read, or to a tree every cell is held by, a dataset added, measures it again. Every cell had been held
+// the reading it read, to its dataset or reference, or to the shared runtime measures it again. Every cell had been held
 // by the whole data root's digest, read once a run, and the reading the upscale-reading cell wrote at 15:28 voided all
 // 109 cells a cycle measured, 3h20m of the card, its own among them.
 func TestACellsCreditOutlivesUnrelatedDataWrites(t *testing.T) {
@@ -317,7 +318,7 @@ func main() {
 	}
 	file, err := os.OpenFile(notes, os.O_WRONLY|os.O_APPEND, 0)
 	if err == nil {
-		_, err = file.WriteString("upscale-reading.json\n")
+		_, err = file.WriteString("upscale-reading.json\ndatasets/a panel\nreferences/keys/key\nreferences/optional\n")
 	}
 	if err != nil || file.Close() != nil {
 		os.Exit(1)
@@ -333,6 +334,8 @@ func main() {
 	model := creditModel(t, store, weights)
 	reading := latentvideo.UpscaleReading{Read: "2026-12-10", Levels: []latentvideo.LevelReading{{Level: "high", Factor: 2, VMAF: 99}}}
 	testcheck.Must(latentvideo.WriteUpscaleReading(roots, reading))(t)
+	testcheck.WriteTextFile(t, roots.Datasets, "a panel/nested/rows", "original")
+	testcheck.WriteTextFile(t, roots.References(), "keys/key", "original")
 	bound := func() Plan {
 		t.Helper()
 		cells := []ModelValidation{{
@@ -361,6 +364,8 @@ func main() {
 		{"a training command written beside another model's weights", func() {
 			testcheck.WriteTextFile(t, roots.Models, "other/training-command.json", "{\"args\": []}\n")
 		}},
+		{"an unrelated dataset", func() { testcheck.WriteTextFile(t, roots.Datasets, "added/rows", "new") }},
+		{"a sibling of a read reference", func() { testcheck.WriteTextFile(t, roots.References(), "keys/other", "new") }},
 		{"a checkpoint written", func() { testcheck.WriteTextFile(t, roots.Checkpoints, "trained/model.safetensors", "trained") }},
 		{"a change to a file of the data root it does not read", func() { testcheck.WriteTextFile(t, base, "transcription_policy.json", "{}\n") }},
 		{"the reading taken again on another day, reading what it did", func() {
@@ -383,11 +388,74 @@ func main() {
 			changed.Levels = []latentvideo.LevelReading{{Level: "high", Factor: 2, VMAF: 98}}
 			testcheck.Must(latentvideo.WriteUpscaleReading(roots, changed))(t)
 		}},
-		{"a dataset added", func() { testcheck.WriteTextFile(t, roots.Datasets, "added/rows.jsonl", "{}\n") }},
+		{"a nested dataset edit", func() { testcheck.WriteTextFile(t, roots.Datasets, "a panel/nested/rows", "changed rows") }},
+		{"a read reference changed", func() { testcheck.WriteTextFile(t, roots.References(), "keys/key", "new key") }},
+		{"a missing input arrived", func() { testcheck.WriteTextFile(t, roots.References(), "optional", "new") }},
+		{"a runtime changed", func() { testcheck.WriteTextFile(t, base, "runtimes/bin", "new") }},
+		{"a library changed", func() { testcheck.WriteTextFile(t, roots.Libraries(), "lib", "new") }},
 	} {
 		read.write()
 		if credited() {
 			t.Errorf("the cell was credited after %s", read.what)
+		}
+	}
+}
+
+// TestCellReadsBindWholeRootsAndRefuseBadNotes checks root reads, legacy credit and malformed notes.
+func TestCellReadsBindWholeRootsAndRefuseBadNotes(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	credit := &cellCredit{Store: dataroot.ForBase(base).Store}
+	for _, tree := range []string{"datasets", "references"} {
+		// Whole-tree credit predates read notes. An uninstalled root was
+		// recorded as an empty tree, even on a machine that never used it.
+		legacy := testcheck.Must(credit.reads(nil))(t)
+		legacy[tree] = testcheck.Must(plan.TreeDigest(base, tree))(t)
+		if !testcheck.Must(credit.holds(legacy))(t) {
+			t.Errorf("lost earlier credit for missing %s", tree)
+		}
+		missing := testcheck.Must(credit.reads(&notes{files: []string{tree + "/missing"}}))(t)
+		if missing[tree+"/missing"] != "absent" {
+			t.Fatal("missing subtree was recorded as an empty tree", missing)
+		}
+		testcheck.WriteTextFile(t, base, tree+"/entry", "one")
+		if testcheck.Must(credit.holds(legacy))(t) {
+			t.Errorf("legacy %s ignored a newly installed tree", tree)
+		}
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(base, tree, "missing"), 0o700))
+		if testcheck.Must(credit.holds(missing))(t) {
+			t.Errorf("missed a newly available candidate under %s", tree)
+		}
+		read := testcheck.Must(credit.reads(&notes{files: []string{tree}}))(t)
+		if read[tree] != testcheck.Must(plan.TreeDigest(base, tree))(t) || !testcheck.Must(credit.holds(read))(t) {
+			t.Fatalf("whole %s does not hold: %v", tree, read)
+		}
+		testcheck.WriteTextFile(t, base, tree+"/sibling", "two")
+		if testcheck.Must(credit.holds(read))(t) {
+			t.Errorf("a bare %s read survived a new sibling", tree)
+		}
+	}
+	credit.path = filepath.Join(t.TempDir(), "cycle_credit.json")
+	for _, missing := range []bool{true, false} {
+		env, ended, err := credit.reading()
+		testcheck.NoError(t, err)
+		path := strings.TrimPrefix(env[0], dataroot.ReadsEnvironment+"=")
+		if missing {
+			testcheck.NoError(t, os.Remove(path))
+		} else {
+			testcheck.NoError(t, os.WriteFile(path, []byte("datasets/partial"), 0o600))
+		}
+		ended()
+		if _, err := credit.reads(credit.noted); err == nil {
+			t.Fatal("kept missing or truncated notes")
+		}
+	}
+	for _, name := range []string{
+		"", "../datasets", "datasets/../models", "references//a", "references/./x", "/datasets",
+		"datasets/.git/input", "references/line\nbreak", "models/weights", "scratch/other",
+	} {
+		if _, err := credit.reads(&notes{files: []string{name}}); err == nil {
+			t.Errorf("kept corrupt note %q", name)
 		}
 	}
 }

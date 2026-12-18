@@ -495,7 +495,7 @@ func writeTIFAImages(ctx context.Context, questions, model, repository, judge, d
 }
 
 func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out, weight string) error {
-	sample, err := evaluation.HeldoutTIFA(path, roots.References(), count, seed)
+	sample, err := evaluation.HeldoutTIFA(path, roots, count, seed)
 	if err != nil {
 		return err
 	}
@@ -791,7 +791,7 @@ func verifyRendered(ctx context.Context, store artifact.Reader, directory string
 
 // writeMOSSDevelopment derives both the inspection report and native draws from the same pinned questions.
 func writeMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, out, model, directory, judge string) error {
-	panel, err := evaluation.PrepareMOSSDevelopment(path, roots.References())
+	panel, err := evaluation.PrepareMOSSDevelopment(path, roots)
 	if err != nil {
 		return err
 	}
@@ -824,7 +824,7 @@ func writeMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, out, 
 
 // recordMOSSDevelopment verifies every stored picture against the pinned panel before binding its judged record.
 func recordMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, model, directory, record string) (err error) {
-	panel, err := evaluation.PrepareMOSSDevelopment(path, roots.References())
+	panel, err := evaluation.PrepareMOSSDevelopment(path, roots)
 	if err != nil {
 		return err
 	}

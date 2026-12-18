@@ -416,3 +416,74 @@ func TestOfflinePanelEditsPreserveSpeechPasses(t *testing.T) {
 		}
 	}
 }
+
+// TestDiffusionCreditSurvivesALatentGeneratorEdit measures the real catalog in a
+// fresh process. A private generator field reaches the latent director through
+// its type alias. It must not reach a diffusion-only request.
+func TestDiffusionCreditSurvivesALatentGeneratorEdit(t *testing.T) {
+	t.Parallel()
+	root := testcheck.Must(filepath.Abs("../.."))(t)
+	const pkg = "./internal/mediacapability"
+	const name = "TestCatalogSelectsDiffusionWithoutOtherModels"
+	ran, err := RunLaneTest(t.Context(), LaneTest{
+		Root: root, Module: "overgo", Scratch: t.TempDir(),
+		Lane:    CycleLane{Name: "catalog", Command: []string{"test", "-json", "-count=1"}},
+		Package: pkg, Test: name,
+	})
+	if err != nil || ran.ReachErr != nil || ran.Reach.Spawns || len(ran.Reach.Functions) == 0 {
+		t.Fatal("catalog reach was not measured", err, ran.ReachErr)
+	}
+	const media = "internal/mediacapability/"
+	if !slices.Contains(ran.Reach.Functions, media+"image_cuda.go diffusionImageExecutor") {
+		t.Error("diffusion request did not reach its own executor")
+	}
+	const picture = media + "image_cuda.go pictureSessions"
+	for _, f := range []string{
+		"image_cuda.go pictureSessions", "image_cuda.go routedImageExecutor", "image_cuda.go oscillatorImageExecutor", "image_source.go raeImage",
+		"video_cuda.go wanSessions", "video_cuda.go studentSessions", "video_cuda.go editSessions", "video_cuda.go oscillatorVideoExecutor",
+		"video_cuda.go deviceReconstruction", "video_source.go representationReconstruction",
+		"capabilities.go defaultSpeechExecutor", "capabilities.go thoughtBankExecutor", "capabilities.go forecastExecutor",
+		"capabilities.go tabularExecutor", "capabilities.go seq2seqExecutor", "capabilities.go embeddingExecutor",
+		"capabilities.go activityExecutor", "capabilities.go transcriptionExecutor",
+	} {
+		if slices.Contains(ran.Reach.Functions, media+f) {
+			t.Errorf("diffusion reached %s", f)
+		}
+	}
+	// A real change to an unexported field exercises the same name closure
+	// used for both lane passes and cells, with a positive control for the alias.
+	fixture := t.TempDir()
+	git := fixtureGit(t, fixture)
+	git("init", "-q")
+	const generator = "internal/latentimage/runtime_cuda.go"
+	files := map[string]string{}
+	for _, file := range []string{"go.mod", generator, media + "image_cuda.go", media + "image_cuda_test.go", media + "capabilities.go"} {
+		files[file] = string(testcheck.Must(os.ReadFile(filepath.Join(root, file)))(t))
+	}
+	writeModule(t, fixture, files)
+	git("add", "-A")
+	git("commit", "-q", "-m", "generator")
+	base := git("rev-parse", "HEAD")
+	const declaration = "type Generator struct {"
+	testcheck.WriteTextFile(t, fixture, generator, strings.Replace(files[generator], declaration, declaration+"\n\tprivateField int", 1))
+	changed := testcheck.Must(changesSince(newTreeAt(t.Context(), fixture, ""), base))(t)
+	if !changed.functions[picture] {
+		t.Fatal("generator field did not reach its sessions")
+	}
+	home := trunkAt(t, fixture)
+	ran.Reach.Commit = base
+	key := plan.PassedTest("overgo/internal/mediacapability", name)
+	testcheck.NoError(t, plan.RecordTestReaches(home, map[string]plan.ExecutedReach{key: ran.Reach}))
+	kept := testcheck.Must(plan.ReadTestReach(home))(t)[key]
+	if len(kept.Executed) == 0 {
+		t.Fatal("diffusion pass was not recorded")
+	}
+	if !reachStillHolds(kept, pkg, changed) {
+		for f := range kept.Functions() {
+			if changed.functions[f] {
+				t.Log("affected:", f)
+			}
+		}
+		t.Fatal("generator edit invalidated the recorded diffusion pass")
+	}
+}

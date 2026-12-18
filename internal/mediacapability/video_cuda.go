@@ -18,25 +18,35 @@ import (
 	"overgo/internal/strictjson"
 )
 
-func videoCapability() Capability {
-	// Both read the base model's text encoder and tokenizer, which no inventory
-	// holds, so their answers are kept under those files through heldfile.Session:
-	// hashed once and held open while the session owns their directory.
-	wan := wanVideoExecutor(generationExecutor(sessionExecutor(wanSessions()), sessionExecutor(studentSessions())), heldfile.Session)
-	edit := editVideoExecutor(editExecutor(editSessions()), heldfile.Session)
-	oscillator := capabilityruntime.JSONScalar[oscillatorimage.VideoRequest, *oscillatorimage.Model, oscillatorimage.EncodedVideo](
+// wanGeneration keeps the text pipeline files open across requests.
+// Select the base or student before registering either director.
+func wanGeneration() capabilityruntime.Executor {
+	return wanVideoExecutor(generationExecutor(lazyExecutor(wanExecutor), lazyExecutor(studentExecutor)), heldfile.Session)
+}
+
+func wanExecutor() capabilityruntime.Executor     { return sessionExecutor(wanSessions()) }
+func studentExecutor() capabilityruntime.Executor { return sessionExecutor(studentSessions()) }
+
+func videoEdit() capabilityruntime.Executor {
+	return editVideoExecutor(editExecutor(editSessions()), heldfile.Session)
+}
+
+func oscillatorVideoExecutor() capabilityruntime.Executor {
+	return capabilityruntime.JSONScalar[oscillatorimage.VideoRequest, *oscillatorimage.Model, oscillatorimage.EncodedVideo](
 		"video-gen", oscillatorimage.ValidateVideoRequest,
 		func(_ context.Context, _ artifact.Repository, path string, _ recipe.Program, _ oscillatorimage.VideoRequest) (*oscillatorimage.Model, error) {
 			return oscillatorimage.Load(path)
 		}, oscillatorimage.RegisterRuntime,
 	)
+}
 
+func videoCapability() Capability {
 	return Capability{
 		Resolve: resolveVideoSource,
 		Execute: capabilityruntime.ExecutorCatalog{
-			modelrecipe.ModuleLatentVideoPrepare:     wan,
-			modelrecipe.ModuleReferenceVideoPrepare:  edit,
-			modelrecipe.ModuleOscillatorVideoPrepare: oscillator,
+			modelrecipe.ModuleLatentVideoPrepare:     lazyExecutor(wanGeneration),
+			modelrecipe.ModuleReferenceVideoPrepare:  lazyExecutor(videoEdit),
+			modelrecipe.ModuleOscillatorVideoPrepare: lazyExecutor(oscillatorVideoExecutor),
 		}.Execute,
 	}
 }

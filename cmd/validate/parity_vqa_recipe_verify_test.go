@@ -27,7 +27,7 @@ func TestRxBrainProductionParity(t *testing.T) {
 	image := filepath.Join(model, "Hy-Embodied-RxBrain-1.0", "demo_cases", "bridgev2_move_toy", "input", "obs_1.jpg")
 	l := &campaignContext{
 		Campaign: parity.NewCampaign(filepath.Join(t.TempDir(), "rxbrain.log")),
-		modelDir: model, fixturesDir: referenceFixtures(roots),
+		modelDir: model, fixturesDir: roots.References("fixtures"),
 	}
 	testcheck.NoError(t, verifyActivateVQA(
 		l, ctx, privateRoots.Store, image, "What objects are on the stovetop, and where is the green toy?",

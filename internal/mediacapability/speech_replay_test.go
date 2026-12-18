@@ -142,7 +142,7 @@ func TestSpeechCapabilityBindsEachReadingToItsStages(t *testing.T) {
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskSpeech, model))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
 	var loaded []string
-	capability := speechCapability(func(path string) (*speechsynth.Synthesizer, error) {
+	execute := speechReadings(func(path string) (*speechsynth.Synthesizer, error) {
 		loaded = append(loaded, path)
 		return &speechsynth.Synthesizer{}, nil
 	})
@@ -152,7 +152,7 @@ func TestSpeechCapabilityBindsEachReadingToItsStages(t *testing.T) {
 		{`{"text":"Read me.","voice":"alba","max_frames":2}`, "the bounded preview", "speechsynth: incomplete synthesizer"},
 	} {
 		loaded = nil
-		_, err := capability.Execute(t.Context(), store, directory, modelrecipe.CapabilityEvidenceSelection{Program: program}, request.raw)
+		_, err := execute(t.Context(), store, directory, modelrecipe.CapabilityEvidenceSelection{Program: program}, request.raw)
 		if err == nil || !strings.Contains(err.Error(), request.refusal) {
 			t.Fatalf("%s was not refused as %s refuses a synthesizer with no model (%q): %v", request.raw, request.reading, request.refusal, err)
 		}

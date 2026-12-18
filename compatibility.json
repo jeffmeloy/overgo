@@ -1164,7 +1164,7 @@
      "role": "source"
     },
     {
-     "contains": "modelrecipe.ModuleRoutedImagePrepare:     routed,",
+     "contains": "modelrecipe.ModuleRoutedImagePrepare:     lazyExecutor(routedImageExecutor),",
      "path": "internal/mediacapability/image_cuda.go",
      "role": "source"
     },

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 )
 
@@ -27,12 +28,12 @@ type TIFASample struct {
 
 // HeldoutTIFA reconstructs the historical sample and the control exclusions
 // from the pinned input. Only fresh source questions reach the renderer.
-func HeldoutTIFA(path, references string, count int, seed uint64) (TIFASample, error) {
+func HeldoutTIFA(path string, roots dataroot.Roots, count int, seed uint64) (TIFASample, error) {
 	var v TIFASample
 	if count <= 0 {
 		return v, errors.New("evaluation: a held-out TIFA sample needs a positive family count")
 	}
-	in, rows, err := approvedTIFA(path, references)
+	in, rows, err := approvedTIFA(path, roots)
 	if err != nil {
 		return v, err
 	}

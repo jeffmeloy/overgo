@@ -186,7 +186,7 @@ func (r Roots) RoleRoot(role Role) string {
 		if r.Store == "" {
 			return ""
 		}
-		return r.References()
+		return filepath.Join(filepath.Dir(r.Store), string(RoleReferences))
 	case RoleExperiments:
 		if r.Store == "" {
 			return ""
@@ -199,9 +199,21 @@ func (r Roots) RoleRoot(role Role) string {
 	}
 }
 
-// References returns the references directory beside the store.
-func (r Roots) References() string {
-	return filepath.Join(filepath.Dir(r.Store), string(RoleReferences))
+// Dataset returns the selected dataset path and notes the read, or the entire tree if no path is given.
+func (r Roots) Dataset(parts ...string) string {
+	return r.input(RoleDatasets, parts)
+}
+
+// References returns the selected reference path and notes the read, or the entire tree if no path is given.
+func (r Roots) References(parts ...string) string {
+	return r.input(RoleReferences, parts)
+}
+
+// input notes a reader's choice without counting RoleRoot calls that only classify locations.
+func (r Roots) input(role Role, parts []string) string {
+	relative := filepath.Join(parts...)
+	noteRead(filepath.ToSlash(filepath.Join(string(role), relative)))
+	return filepath.Join(r.RoleRoot(role), relative)
 }
 
 // Libraries returns the libraries directory beside the store.

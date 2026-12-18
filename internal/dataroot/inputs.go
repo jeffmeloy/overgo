@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"overgo/internal/envsetting"
+	"overgo/internal/pathidentity"
 )
 
 // The data root's directories, beside its store, that are no role a location names (Role): the libraries and runtimes
@@ -69,7 +71,7 @@ var noted sync.Map
 // way every reader takes a file's path (DataFile), so a read is noted where its path is taken. A writer, which reads
 // none, takes it from Destination.
 func (r Roots) File(file DataFile) string {
-	noteRead(file)
+	noteRead(dataFileNames[file])
 	return r.Destination(file)
 }
 
@@ -79,24 +81,49 @@ func (r Roots) Destination(file DataFile) string {
 	return filepath.Join(filepath.Dir(r.Store), dataFileNames[file])
 }
 
+// ReadPath returns path and notes a dataset or reference reached by an absolute path, including
+// a missing candidate. Locations in the store and paths passed to commands can bypass Roots.
+func ReadPath(path string) string {
+	if readLog() != "" {
+		base := strings.TrimSpace(envsetting.Neutral(Env, "locates the inputs named in measurement notes"))
+		if rel, ok := pathidentity.Relative(base, path); base != "" && ok {
+			name := filepath.ToSlash(rel)
+			root, _, _ := strings.Cut(name, "/")
+			if root == string(RoleDatasets) || root == string(RoleReferences) {
+				noteRead(name)
+			}
+		}
+	}
+	return path
+}
+
+// readLog returns the private notes file of a measured cell, if any.
+func readLog() string {
+	return envsetting.Neutral(ReadsEnvironment, "names where a process notes the data root's files it reads; it changes nothing it computes")
+}
+
 // noteRead adds file's name to the notes the environment names (ReadsEnvironment), once a process; one that cannot be
 // added removes the notes, whose reader then holds nothing by them.
-func noteRead(file DataFile) {
-	notes := envsetting.Neutral(ReadsEnvironment, "names where a process notes the data root's files it reads; it changes nothing it computes")
+func noteRead(name string) {
+	notes := readLog()
 	if notes == "" {
 		return
 	}
-	if _, added := noted.LoadOrStore(notes+"\x00"+dataFileNames[file], true); added {
+	if _, added := noted.LoadOrStore(notes+"\x00"+name, true); added {
 		return
 	}
 	log, err := os.OpenFile(notes, os.O_WRONLY|os.O_APPEND, 0)
 	if err == nil {
-		_, err = log.WriteString(dataFileNames[file] + "\n")
+		if strings.ContainsAny(name, "\r\n") {
+			err = fmt.Errorf("input path %q cannot be noted on one line", name)
+		} else {
+			_, err = log.WriteString(name + "\n")
+		}
 		err = errors.Join(err, log.Close())
 	}
 	if err != nil {
 		// Notes that missed a read are none: removed, they hold their reader to nothing.
-		fmt.Fprintf(os.Stderr, "dataroot: the read of %s is not noted in %s, so the notes are removed: %v\n", dataFileNames[file], notes, errors.Join(err, os.Remove(notes)))
+		fmt.Fprintf(os.Stderr, "dataroot: the read of %s is not noted in %s, so the notes are removed: %v\n", name, notes, errors.Join(err, os.Remove(notes)))
 	}
 }
 

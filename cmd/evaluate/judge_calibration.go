@@ -154,7 +154,7 @@ func heldCalibrations(datasets string) ([]evaluation.GeneratedAnswerSuite, []eva
 	var calibrations []evaluation.JudgeCalibration
 	for _, calibration := range evaluation.JudgeCalibrations {
 		var source evaluation.GeneratedAnswerSuite
-		switch err := jsonfile.DecodeStrict(filepath.Join(datasets, calibration.Suite), &source); {
+		switch err := jsonfile.DecodeStrict(dataroot.ReadPath(filepath.Join(datasets, calibration.Suite)), &source); {
 		case errors.Is(err, fs.ErrNotExist):
 			continue
 		case err != nil:
@@ -172,7 +172,7 @@ func heldCalibrations(datasets string) ([]evaluation.GeneratedAnswerSuite, []eva
 // calibration's reading of its render (writePairwiseVersions), any other's own questions and the fidelity questions of
 // each version of its first outputs (writeOutputVersions).
 func calibrationSuites(ctx context.Context, ffmpeg string, source evaluation.GeneratedAnswerSuite, calibration evaluation.JudgeCalibration, datasets, root string) ([]evaluation.GeneratedAnswerSuite, error) {
-	outputs := filepath.Join(datasets, calibration.Media)
+	outputs := dataroot.ReadPath(filepath.Join(datasets, calibration.Media))
 	if calibration.Pairwise {
 		suite, err := writePairwiseVersions(outputs, root)
 		return []evaluation.GeneratedAnswerSuite{suite}, err

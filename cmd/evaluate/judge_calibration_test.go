@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelapi"
@@ -320,8 +321,13 @@ func TestAnUnchangedCalibrationLoadsNoJudge(t *testing.T) {
 // same versions of the same outputs stand on its own row beside the first's (measurements-are-not-tests/rest: a
 // second judge's agreement is its calibration, not a test's level); a root that holds none is refused.
 func TestASecondJudgeIsCalibratedOnTheSuitesAnotherJudgeNames(t *testing.T) {
-	t.Parallel()
-	datasets := t.TempDir()
+	// Serial: name the cell's read log.
+	base := t.TempDir()
+	datasets := dataroot.ForBase(base).Datasets
+	notes := filepath.Join(base, "reads")
+	testcheck.NoError(t, os.WriteFile(notes, nil, 0o600))
+	t.Setenv(dataroot.Env, base)
+	t.Setenv(dataroot.ReadsEnvironment, notes)
 	calibration := evaluation.JudgeCalibrations[0]
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(datasets, calibration.Suite)), 0o755))
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(datasets, calibration.Suite), evaluation.GeneratedAnswerSuite{Kind: evaluation.GeneratedAnswerKind,
@@ -330,6 +336,13 @@ func TestASecondJudgeIsCalibratedOnTheSuitesAnotherJudgeNames(t *testing.T) {
 	testcheck.NoError(t, err)
 	if len(sources) != 1 || sources[0].Judge != "first.gguf" || calibrations[0] != calibration {
 		t.Fatalf("the root's calibrations read %+v for %+v, want the one suite, naming the first judge, for any judge", sources, calibrations)
+	}
+	var want string
+	for _, spec := range evaluation.JudgeCalibrations {
+		want += "datasets/" + spec.Suite + "\n"
+	}
+	if got := string(testcheck.Must(os.ReadFile(notes))(t)); got != want {
+		t.Fatalf("calibration read %q, want every suite including absent ones %q", got, want)
 	}
 	if _, _, err := heldCalibrations(t.TempDir()); err == nil {
 		t.Fatal("a root that holds no calibration suite was taken as one")

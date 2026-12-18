@@ -87,16 +87,26 @@ func definitionSource(
 	}}, nil
 }
 
+// lazyExecutor shares a task or module's executor after its first request.
+// Keep model types inside the builder so a catalog lookup neither registers
+// idle sessions nor ties unrelated tests and measurements to those types.
+func lazyExecutor(build func() capabilityruntime.Executor) capabilityruntime.Executor {
+	next := sync.OnceValue(build)
+	return func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
+		return next()(ctx, store, path, selection, raw)
+	}
+}
+
 func inventoryCapability(
 	inventory func(context.Context, string, modelartifact.Identifier) (modelartifact.Inventory, error),
-	execute capabilityruntime.Executor,
+	build func() capabilityruntime.Executor,
 ) Capability {
 	return Capability{
 		Resolve: func(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
 			resolved, err := inventory(ctx, path, identify)
 			return Source{Inventory: resolved}, err
 		},
-		Execute: execute,
+		Execute: lazyExecutor(build),
 	}
 }
 
@@ -112,8 +122,8 @@ func sessionExecutor[Input, Model, Output any](
 	}
 }
 
-func thoughtBankCapability() Capability {
-	director, err := capabilityruntime.NewModelSessionDirector[textgeneration.Request, *thoughtbank.Generator, thoughtbank.Generation](
+func thoughtBankExecutor() capabilityruntime.Executor {
+	return sessionExecutor(capabilityruntime.NewModelSessionDirector[textgeneration.Request, *thoughtbank.Generator, thoughtbank.Generation](
 		"generation", "host", recipe.SessionRequestCapacity,
 		textgeneration.Validate,
 		func(_ context.Context, _ artifact.Repository, path string, _ recipe.Program, _ textgeneration.Request) (*thoughtbank.Generator, error) {
@@ -121,7 +131,10 @@ func thoughtBankCapability() Capability {
 		},
 		func(context.Context, *thoughtbank.Generator, textgeneration.Request) error { return nil },
 		thoughtbank.RegisterRuntime,
-	)
+	))
+}
+
+func thoughtBankCapability() Capability {
 	return Capability{
 		Resolve: func(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
 			inventory, inventoryErr := thoughtBankInventory(ctx, path, identify)
@@ -129,7 +142,7 @@ func thoughtBankCapability() Capability {
 				return modelrecipe.CapabilityDefinition(recipe.TaskGeneration, modelID)
 			})
 		},
-		Execute: sessionExecutor(director, err),
+		Execute: lazyExecutor(thoughtBankExecutor),
 	}
 }
 
@@ -167,55 +180,76 @@ func Projection(ctx context.Context, store overgodb.DocumentReader, projectorPat
 	}}
 }
 
-// activityCapability is the whole-recording activity detector's capability. Its request carries the recording's
+// activityExecutor runs whole-recording activity detection. Its request carries the recording's
 // bytes and the bounds it runs within; a page's names a stored recording instead, and is given both before the
 // detector decodes it (speechactivity.CarriedRequest), so every other caller's request runs as it did.
-func activityCapability() Capability {
+func activityExecutor() capabilityruntime.Executor {
 	detect := capabilityruntime.JSONScalar[speechactivity.DetectionRequest, *speechactivity.OfflineDetector, []recipecontract.ActivitySegment](
 		"activity-detection", speechactivity.ValidateDetectionRequest, loadActivityDetector, speechactivity.RegisterRuntime)
-	return inventoryCapability(activityInventory, func(ctx context.Context, store artifact.Repository, path string, execution modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
+	return func(ctx context.Context, store artifact.Repository, path string, execution modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
 		carried, err := speechactivity.CarriedRequest(ctx, store, raw)
 		if err != nil {
 			return nil, err
 		}
 		return detect(ctx, store, path, execution, carried)
-	})
+	}
 }
 
 // forecastCapability is a forecasting model's capability: its answer is one flat list, read in steps by the levels
 // its model declares.
 func forecastCapability() Capability {
-	capability := inventoryCapability(modelartifact.FromHFPathContext, capabilityruntime.JSONScalar[[]float32, *seriesforecast.Model, seriesforecast.Forecast](
-		"forecast", seriesforecast.ValidateRequest,
-		capabilityruntime.IgnoreInput[[]float32](seriesforecast.Load), seriesforecast.RegisterRuntime))
+	capability := inventoryCapability(modelartifact.FromHFPathContext, forecastExecutor)
 	capability.Levels = seriesforecast.Levels
 	return capability
+}
+
+func forecastExecutor() capabilityruntime.Executor {
+	return capabilityruntime.JSONScalar[[]float32, *seriesforecast.Model, seriesforecast.Forecast](
+		"forecast", seriesforecast.ValidateRequest,
+		capabilityruntime.IgnoreInput[[]float32](seriesforecast.Load), seriesforecast.RegisterRuntime)
+}
+
+func tabularExecutor() capabilityruntime.Executor {
+	return capabilityruntime.JSONScalar[tabularicl.Request, *tabularicl.Model, tabularicl.Prediction](
+		"tabular", tabularicl.ValidateRequest,
+		func(_ context.Context, _ artifact.Repository, path string, _ recipe.Program, request tabularicl.Request) (*tabularicl.Model, error) {
+			return tabularicl.LoadTask(path, request.Task)
+		}, tabularicl.RegisterRuntime)
+}
+
+func seq2seqExecutor() capabilityruntime.Executor {
+	return capabilityruntime.JSONScalar[textgeneration.Request, *seq2seq.Generator, string](
+		"seq2seq", textgeneration.Validate,
+		capabilityruntime.IgnoreInput[textgeneration.Request](seq2seq.LoadGenerator), seq2seq.RegisterRuntime)
+}
+
+func embeddingExecutor() capabilityruntime.Executor {
+	return capabilityruntime.JSONScalar[vitencoder.EmbeddingRequest, *vitencoder.Encoder, []float32](
+		"image-embedding", vitencoder.ValidateEmbeddingRequest,
+		capabilityruntime.IgnoreInput[vitencoder.EmbeddingRequest](vitencoder.Load), vitencoder.RegisterRuntime)
+}
+
+func transcriptionExecutor() capabilityruntime.Executor {
+	return capabilityruntime.JSONScalar[speechrecognition.TranscriptionRequest, *speechrecognition.Recognizer, string](
+		"transcription", speechrecognition.ValidateTranscriptionRequest, loadRecognizer, speechrecognition.RegisterRuntime)
 }
 
 // Catalog binds every registrable task to its capability; cmd/recipe and the
 // server generation workspace execute the same code through it.
 var Catalog = sync.OnceValue(func() map[recipe.Task]Capability {
 	return map[recipe.Task]Capability{
-		recipe.TaskGeneration: thoughtBankCapability(),
-		recipe.TaskForecast:   forecastCapability(),
-		recipe.TaskTabular: inventoryCapability(tabularInventory, capabilityruntime.JSONScalar[tabularicl.Request, *tabularicl.Model, tabularicl.Prediction](
-			"tabular", tabularicl.ValidateRequest,
-			func(_ context.Context, _ artifact.Repository, path string, _ recipe.Program, request tabularicl.Request) (*tabularicl.Model, error) {
-				return tabularicl.LoadTask(path, request.Task)
-			}, tabularicl.RegisterRuntime)),
-		recipe.TaskSeq2Seq: inventoryCapability(modelartifact.FromHFPathContext, capabilityruntime.JSONScalar[textgeneration.Request, *seq2seq.Generator, string](
-			"seq2seq", textgeneration.Validate,
-			capabilityruntime.IgnoreInput[textgeneration.Request](seq2seq.LoadGenerator), seq2seq.RegisterRuntime)),
-		recipe.TaskSpeech:            speechCapability(speechsynth.LoadSynthesizer),
+		recipe.TaskGeneration:        thoughtBankCapability(),
+		recipe.TaskForecast:          forecastCapability(),
+		recipe.TaskTabular:           inventoryCapability(tabularInventory, tabularExecutor),
+		recipe.TaskSeq2Seq:           inventoryCapability(modelartifact.FromHFPathContext, seq2seqExecutor),
+		recipe.TaskSpeech:            inventoryCapability(speechsynth.Inventory, defaultSpeechExecutor),
 		recipe.TaskTranscription:     transcriptionCapability(),
-		recipe.TaskActivityDetection: activityCapability(),
+		recipe.TaskActivityDetection: inventoryCapability(activityInventory, activityExecutor),
 		recipe.TaskImageGen:          imageCapability(),
 		recipe.TaskVideoGen:          videoCapability(),
 		recipe.TaskVQA:               vqaCapability(),
-		recipe.TaskImageEmbedding: inventoryCapability(modelartifact.FromHFPathContext, capabilityruntime.JSONScalar[vitencoder.EmbeddingRequest, *vitencoder.Encoder, []float32](
-			"image-embedding", vitencoder.ValidateEmbeddingRequest,
-			capabilityruntime.IgnoreInput[vitencoder.EmbeddingRequest](vitencoder.Load), vitencoder.RegisterRuntime)),
-		recipe.TaskReconstruction: reconstructionCapability(),
+		recipe.TaskImageEmbedding:    inventoryCapability(modelartifact.FromHFPathContext, embeddingExecutor),
+		recipe.TaskReconstruction:    reconstructionCapability(),
 	}
 })
 
@@ -243,8 +277,7 @@ func transcriptionCapability() Capability {
 				return definition, facts, err
 			}}, nil
 		},
-		Execute: capabilityruntime.JSONScalar[speechrecognition.TranscriptionRequest, *speechrecognition.Recognizer, string](
-			"transcription", speechrecognition.ValidateTranscriptionRequest, loadRecognizer, speechrecognition.RegisterRuntime),
+		Execute: lazyExecutor(transcriptionExecutor),
 	}
 }
 
@@ -424,11 +457,15 @@ func speechExecutor(preview, whole capabilityruntime.Executor) capabilityruntime
 	}
 }
 
-// speechCapability is the catalog's speech entry over the model load gives:
+func defaultSpeechExecutor() capabilityruntime.Executor {
+	return speechReadings(speechsynth.LoadSynthesizer)
+}
+
+// speechReadings binds both readings to the model load gives:
 // the bounded preview and the whole reading, which differ only in the stages
 // each binds. The loader is a parameter so that a test with no model file
 // holds which binding stands on which side of speechExecutor.
-func speechCapability(load func(string) (*speechsynth.Synthesizer, error)) Capability {
+func speechReadings(load func(string) (*speechsynth.Synthesizer, error)) capabilityruntime.Executor {
 	loaded := func(ctx context.Context, repository artifact.Repository, path string, program recipe.Program, request speechsynth.SynthesisRequest) (*speechsynth.Synthesizer, error) {
 		synthesizer, err := load(path)
 		if err == nil {
@@ -439,11 +476,11 @@ func speechCapability(load func(string) (*speechsynth.Synthesizer, error)) Capab
 		}
 		return synthesizer, err
 	}
-	return inventoryCapability(speechsynth.Inventory, speechExecutor(
+	return speechExecutor(
 		capabilityruntime.JSONScalar[speechsynth.SynthesisRequest, *speechsynth.Synthesizer, speechsynth.Audio](
 			"speech", speechsynth.ValidateSynthesisRequest, loaded, speechsynth.RegisterRuntime),
 		capabilityruntime.JSONScalar[speechsynth.SynthesisRequest, *speechsynth.Synthesizer, speechsynth.Audio](
-			"speech", speechsynth.ValidateSynthesisRequest, loaded, speechsynth.RegisterWholeText)))
+			"speech", speechsynth.ValidateSynthesisRequest, loaded, speechsynth.RegisterWholeText))
 }
 
 func tabularInventory(ctx context.Context, path string, identify modelartifact.Identifier) (modelartifact.Inventory, error) {

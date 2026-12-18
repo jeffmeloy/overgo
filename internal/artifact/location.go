@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/pathidentity"
 )
 
@@ -157,7 +158,7 @@ func AvailablePath(ctx context.Context, reader Reader, id ID, kind LocationKind)
 			if fallback {
 				candidate = filepath.Dir(candidate)
 			}
-			canonical, canonicalErr := CanonicalLocalLocation(id, kind, candidate)
+			canonical, canonicalErr := CanonicalLocalLocation(id, kind, dataroot.ReadPath(candidate))
 			switch {
 			case errors.Is(canonicalErr, fs.ErrNotExist) || errors.Is(canonicalErr, syscall.ENOTDIR) || errors.Is(canonicalErr, errLocationKindDiffers):
 			case canonicalErr != nil:

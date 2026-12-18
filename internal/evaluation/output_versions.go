@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/runrecord"
 	"overgo/internal/textcheck"
@@ -54,7 +55,7 @@ func CalibratedJudges(datasets string) (map[string]bool, error) {
 		var suite struct {
 			Judge string `json:"judge"`
 		}
-		if kept, err := jsonfile.DecodeKept(filepath.Join(datasets, calibration.Suite), &suite); err != nil || !kept {
+		if kept, err := jsonfile.DecodeKept(dataroot.ReadPath(filepath.Join(datasets, calibration.Suite)), &suite); err != nil || !kept {
 			if err != nil {
 				return nil, err
 			}

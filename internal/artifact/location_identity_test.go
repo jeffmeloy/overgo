@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/pathidentity"
 	"overgo/internal/testcheck"
 )
@@ -48,6 +49,28 @@ type staticLocationsReader struct {
 
 func (r staticLocationsReader) Locations(context.Context, ID) ([]Location, error) {
 	return r.locations, nil
+}
+
+// TestAvailablePathNotesOnlyItsManagedInputs checks both store resolution and directory fallback.
+func TestAvailablePathNotesOnlyItsManagedInputs(t *testing.T) {
+	// Serial: the child measurement's data root and notes are process settings.
+	base := t.TempDir()
+	roots := dataroot.ForBase(base)
+	t.Setenv(dataroot.Env, base)
+	notes := filepath.Join(base, "reads")
+	testcheck.NoError(t, os.WriteFile(notes, nil, 0o600))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	path := filepath.Join(roots.Datasets, "a panel", "input")
+	testcheck.WriteTextFile(t, roots.Datasets, "a panel/input", "one")
+	id := identifyLocationFixture(t, KindDataset, path)
+	stored := testcheck.Must(CanonicalManagedLocation(roots, id, LocationFile, path))(t)
+	testcheck.Must(ResolveLocationsFor(roots, []Location{stored, {Artifact: id, Kind: LocationFile, Value: "managed:models/unused"}, {Artifact: id, Kind: LocationFile, Value: "managed:references/pin/key"}}))(t)
+	reader := staticLocationsReader{locations: []Location{{Artifact: id, Kind: LocationFile, Value: path}}}
+	testcheck.Must(AvailablePath(t.Context(), reader, id, LocationFile))(t)
+	testcheck.Must(AvailablePath(t.Context(), reader, id, LocationDirectory))(t)
+	if got := string(testcheck.Must(os.ReadFile(notes))(t)); got != "datasets/a panel/input\nreferences/pin/key\ndatasets/a panel\n" {
+		t.Fatalf("managed reads %q, want the resolved dataset file, reference and fallback directory only", got)
+	}
 }
 
 func TestAvailablePathPrefersRecordedDirectory(t *testing.T) {

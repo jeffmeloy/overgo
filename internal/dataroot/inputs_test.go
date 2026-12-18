@@ -24,7 +24,10 @@ func TestADataFileReadIsNoted(t *testing.T) {
 	}
 	roots.File(ClipRuntimes)
 	roots.File(UpscaleReading)
-	if noted := string(testcheck.Must(os.ReadFile(notes))(t)); noted != "upscale-reading.json\nclip-runtimes.json\n" {
+	roots.RoleRoot(RoleReferences)
+	roots.References()
+	roots.References()
+	if noted := string(testcheck.Must(os.ReadFile(notes))(t)); noted != "upscale-reading.json\nclip-runtimes.json\nreferences\n" {
 		t.Fatalf("the reads noted %q; want each file read, once, and no write", noted)
 	}
 	unwritable := filepath.Join(t.TempDir(), "unwritable")

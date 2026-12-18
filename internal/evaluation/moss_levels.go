@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
+
 	"reflect"
 	"slices"
 
@@ -245,7 +245,7 @@ func FreezeMOSSControlSlice(ctx context.Context, store *overgodb.Store, roots da
 }
 
 func nativeDevelopment(roots dataroot.Roots) (MOSSDevelopment, error) {
-	return loadMOSSDevelopment(filepath.Join(roots.Datasets, "tifa_v1.0", "tifa_v1.0_question_answers.json"), roots.References())
+	return loadMOSSDevelopment(roots.Dataset("tifa_v1.0", "tifa_v1.0_question_answers.json"), roots)
 }
 
 func (p MOSSDevelopment) freeze(ctx context.Context, store *overgodb.Store) (ControlSlice, MOSSDifficulty, error) {

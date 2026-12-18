@@ -580,8 +580,13 @@ func TestBoundedRunRecordsLoadPhase(t *testing.T) {
 // a CaptionTrainingCapture JSON rebase cleanly onto the current OVERGO_DATA_ROOT
 // role folders without modifying the capture file bytes or SHA-256 identity.
 func TestRebaseCapturePathAcrossDataRoots(t *testing.T) {
-	t.Parallel()
-	roots := dataroot.ForBase(t.TempDir())
+	// Serial: binds the measurement log in the environment.
+	base := t.TempDir()
+	roots := dataroot.ForBase(base)
+	notes := filepath.Join(base, "reads")
+	testcheck.NoError(t, os.WriteFile(notes, nil, 0o600))
+	t.Setenv(dataroot.Env, base)
+	t.Setenv(dataroot.ReadsEnvironment, notes)
 	modelFile := filepath.Join(roots.Models, "Qwen3.5-9B-Q8_0.gguf")
 	tokenDir := filepath.Join(roots.Datasets, "vision-bridge-capture-9b", "cache")
 	testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))
@@ -592,6 +597,10 @@ func TestRebaseCapturePathAcrossDataRoots(t *testing.T) {
 	}
 	if got := testcheck.Must(rebaseCapturePath(roots, `C:\Users\jeffm\overgo_data\datasets\vision-bridge-capture-9b\cache`))(t); got != tokenDir {
 		t.Fatalf("rebaseCapturePath(tokens) = %q, want %q", got, tokenDir)
+	}
+	testcheck.Must(rebaseCapturePath(roots, tokenDir))(t)
+	if got := string(testcheck.Must(os.ReadFile(notes))(t)); got != "datasets/vision-bridge-capture-9b/cache\n" {
+		t.Fatalf("capture read %q, want only its dataset", got)
 	}
 	if got := testcheck.Must(rebaseCapturePath(roots, modelFile))(t); got != modelFile {
 		t.Fatalf("rebaseCapturePath(existing) = %q, want %q", got, modelFile)

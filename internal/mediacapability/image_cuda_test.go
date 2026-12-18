@@ -1,13 +1,17 @@
 package mediacapability
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -105,5 +109,56 @@ func TestImagePublicationStreamsEncodedArtifact(t *testing.T) {
 	}
 	if capability := imageCapability(); capability.Execute == nil {
 		t.Fatal("typed image runtime has no executor")
+	}
+}
+
+// TestCatalogSelectsDiffusionWithoutOtherModels exercises only the diffusion
+// module. The landing test reads its actual function coverage.
+func TestCatalogSelectsDiffusionWithoutOtherModels(t *testing.T) {
+	t.Parallel()
+	catalog := Catalog()
+	for _, task := range []recipe.Task{recipe.TaskVideoGen, recipe.TaskSpeech, recipe.TaskImageGen, recipe.TaskReconstruction} {
+		c := catalog[task]
+		if c.Resolve == nil || c.Execute == nil {
+			t.Fatalf("missing task %s", task)
+		}
+	}
+	if catalog[recipe.TaskImageGen].ValidationInput == nil || catalog[recipe.TaskImageGen].Preview == nil || catalog[recipe.TaskForecast].Levels == nil {
+		t.Fatal("lost metadata")
+	}
+	model := testutil.ArtifactID(t, artifact.KindModel, "only-diffusion")
+	def := testcheck.Must(modelrecipe.GenerationDefinition(modelrecipe.ModuleDiffusionImagePrepare, model, artifact.ID{}))(t)
+	program := testcheck.Must(modelrecipe.CompileCapability(def))(t)
+	if _, err := catalog[recipe.TaskImageGen].Execute(t.Context(), nil, "", modelrecipe.CapabilityEvidenceSelection{Program: program}, "{"); err == nil {
+		t.Fatal("accepted malformed diffusion input")
+	}
+}
+
+func TestConcurrentCallsShareOneExecutor(t *testing.T) {
+	t.Parallel()
+	var builds, calls atomic.Int64
+	execute := lazyExecutor(func() capabilityruntime.Executor {
+		builds.Add(1)
+		return func(_ context.Context, _ artifact.Repository, _ string, _ modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
+			calls.Add(1)
+			return raw, nil
+		}
+	})
+	if builds.Load() != 0 {
+		t.Fatal("executor built before a request")
+	}
+	const count = 16
+	var requests sync.WaitGroup
+	for range count {
+		requests.Go(func() {
+			got, err := execute(t.Context(), nil, "", modelrecipe.CapabilityEvidenceSelection{}, "request")
+			if err != nil || got != "request" {
+				t.Errorf("execution = %v, %v", got, err)
+			}
+		})
+	}
+	requests.Wait()
+	if builds.Load() != 1 || calls.Load() != count {
+		t.Fatalf("built %d executors for %d calls, want one for %d", builds.Load(), calls.Load(), count)
 	}
 }

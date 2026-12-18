@@ -240,6 +240,7 @@ func keepCoverage(ctx context.Context, root string, selected Plan, credit *cellC
 	if err != nil {
 		return err
 	}
+	credit.trees = nil
 	trees, err := credit.heldTrees()
 	if err != nil {
 		return err
@@ -261,8 +262,20 @@ func keepCoverage(ctx context.Context, root string, selected Plan, credit *cellC
 		if earliest.IsZero() || end.Ended.Before(earliest) {
 			earliest = end.Ended
 		}
+		for tree := range trees {
+			if _, present := end.Reads[tree]; !present {
+				return fmt.Errorf("%s %s has no credit for %s", displayName(sel.ModelValidation), sel.Validation, tree)
+			}
+		}
 		for name, digest := range end.Reads {
-			if earlier, read := reads[name]; read && earlier != digest {
+			earlier, read := reads[name]
+			if !read {
+				earlier, err = credit.readDigest(name, digest)
+				if err != nil {
+					return err
+				}
+			}
+			if earlier != digest {
 				return fmt.Errorf("%s %s read %s as the data root no longer holds it", displayName(sel.ModelValidation), sel.Validation, name)
 			}
 			reads[name] = digest

@@ -110,6 +110,114 @@ func TestPilotFitUsesOnlyAlignedFitContent(t *testing.T) {
 	}
 }
 
+// TestPlatoKeysFitsMatchReferenceOnIdenticalRows compares the actual pilot grid
+// and predictors with Nynxz/ComfyUI-PlatoKeys 0749065bca41213d0a3c54b3ce8b887e346cf029.
+// SufficientStats.update, fit_ridge(val_x, val_y), fit_procrustes(scale_mode="ls")
+// and apply_tensor ran on CPU with torch 2.14.1. Use the first 3 donor and 4 native
+// channels of the paired F32 captures, in zero-based row order.
+// Donor 13ec6567e2eee170157dc1b4d2443a6a75bfa63c2e930227c977e0602b55da8c.
+// Native 388059990b8d183a05335c69962236185ea3d676e609bae0cd44c0b2c82613bb.
+func TestPlatoKeysFitsMatchReferenceOnIdenticalRows(t *testing.T) {
+	t.Parallel()
+	// Fit rows 10,16,18,31 and 54,60,62,79 include both template ends.
+	fit := pilotInputs{source: [][]float64{
+		{23.625, 5.28125, -1},
+		{6.6875, 18.875, -13.5625},
+		{3.5, 12.4375, -8.5},
+		{0.46484375, -3.96875, -4.6875},
+		{23.625, 5.3125, -1.046875},
+		{-1.4140625, 3.75, -14.75},
+		{2.46875, 13.8125, -10.25},
+		{0.140625, -3.84375, -4.875},
+	}, target: [][]float64{
+		{-0.251953125, 2.484375, 2.71875, 0.421875},
+		{0.29296875, -0.2890625, 4.15625, -1.546875},
+		{-1.578125, -1.78125, 2.03125, 1.0234375},
+		{0.7421875, 2.046875, 3.40625, -2.859375},
+		{-0.251953125, 2.484375, 2.71875, 0.421875},
+		{-2.765625, 0.0908203125, 1.1796875, 1.734375},
+		{0.30078125, -3.90625, 2.546875, -0.91796875},
+		{0.90625, 2, 3.140625, -3.109375},
+	}, families: []string{"a", "a", "a", "a", "b", "b", "b", "b"}}
+	// Predict the empty prompt's rows 0 and 9, but select alpha only on
+	// the four development rows 466,472,474,486.
+	inputs := [][]float64{
+		{23.75, 5.3125, -1.015625},
+		{3.625, 0.416015625, -5.5625},
+		{23.625, 5.28125, -1},
+		{-0.06982421875, 13.5, -10.125},
+		{8.75, 17, -13.6875},
+		{0.73046875, -4.03125, -5.40625},
+	}
+	dev := pilotInputs{source: inputs[2:], target: [][]float64{
+		{-0.251953125, 2.484375, 2.71875, 0.421875},
+		{-1.5703125, -3.3125, 2.15625, 1.4453125},
+		{1.0625, -0.51953125, 4.78125, -1.9453125},
+		{0.8828125, 2.046875, 3.359375, -2.953125},
+	}, families: []string{"c", "c", "c", "c"}}
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	var pool PilotSolve
+	testcheck.Must(pool.fitPool(ctx, store, []string{"native", "ridge", "scaled-procrustes"}, fit, dev))(t)
+	check := func(name string, f composition.ThinMap, trial ridgeTrial, alpha float64, want [][]float32) {
+		t.Helper()
+		if trial.Alpha != alpha || trial.Rows != len(dev.source) || len(f.Values) != 3 {
+			t.Fatalf("%s rank %d, selected %+v, want rank 3 and alpha %g on four development positions", name, len(f.Values), trial, alpha)
+		}
+		for i, x := range inputs {
+			got := testcheck.Must(f.Predict(x, trial.Penalty))(t)
+			// FP32 centers, subtraction, weight, three products and sums, then
+			// translation. The largest |W| (|x| + |mu_x|) + |mu_y| is below 6.
+			testcheck.RequireRounded(t, name+" row "+strconv.Itoa(i), got, want[i], 2*len(x)+5, 0, 6)
+		}
+	}
+	var grid []float64
+	for _, trial := range pool.Pool[1].Trials {
+		grid = append(grid, trial.Alpha)
+	}
+	for i, ref := range []struct {
+		alpha float64
+		want  [][]float32
+	}{
+		{1, [][]float32{
+			{-0.10717742, 1.738749, 2.8626351, -0.16898489},
+			{-0.22859983, 0.80456531, 2.6974897, -0.98594576},
+			{-0.10668507, 1.7347507, 2.8620341, -0.17518055},
+			{-0.48095447, -0.83630204, 2.7251561, -0.59605694},
+			{-0.59673613, -0.77344441, 2.7521858, -0.056127787},
+			{-0.1897797, 1.056149, 2.6563745, -1.2432818},
+		}},
+		{0, [][]float32{
+			{0.23189247, 2.2583575, 3.2466879, 0.9717108},
+			{-0.27365744, 0.76140743, 2.5605893, -1.5875788},
+			{0.23400438, 2.250967, 3.24523, 0.95452571},
+			{-0.35415366, -1.1447177, 2.7883966, -0.77451909},
+			{-0.75655234, -0.86202598, 2.7871747, 0.61560595},
+			{-0.37225038, 0.97499621, 2.3550668, -2.2938838},
+		}},
+	} {
+		arm := pool.Pool[i+1]
+		if arm.Failure != "" {
+			t.Fatal(arm.Failure)
+		}
+		f := testcheck.Must(artifact.RequireJSON[composition.ThinMap](ctx, store, poolFactors, arm.Factors))(t)
+		check(arm.Name, f, arm.Trials[arm.Best], ref.alpha, ref.want)
+	}
+	// scripts/calibrate.py downweights the shared prefix in FP32 and
+	// retains the suffix in the solve. The negative control stays out.
+	prefix := float64(float32(0.05))
+	f := testcheck.Must(composition.FitThinRidge(fit.source, fit.target, []float64{prefix, 1, 1, 1, prefix, 1, 1, 1}))(t)
+	arm := testcheck.Must(dev.measure(f, f.TargetCenter, grid))(t)
+	check("weighted ridge", f, arm.Trials[arm.Best], 0.3, [][]float32{
+		{1.4501806, 1.7668369, 4.2053056, -2.6492641},
+		{0.15159377, 0.9736135, 2.9217544, -1.7463019},
+		{1.4473313, 1.7617879, 4.1996279, -2.6495194},
+		{-0.54486448, -1.6564417, 2.6670485, -0.44597131},
+		{-0.63768697, -1.5171509, 2.9547684, -0.042052031},
+		{0.065123379, 1.5257325, 2.7323844, -1.8952153},
+	})
+}
+
 func pilotStore(t *testing.T, q *QualifiedRelease, r pilotRequests) (artifact.Repository, runrecord.Environment) {
 	t.Helper()
 	ctx := t.Context()

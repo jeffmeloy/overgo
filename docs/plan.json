@@ -35,6 +35,33 @@
           "rationale": "Keep the measured sources stable through landing. After green lanes resume interrupted phases and reuse only exact matches. Require current coverage. Compare against the Linux baseline and each prior cell. Reconcile every chosen model and task with held-out evidence or an explicit gap. File each new regression and unscored task once. Report failures, exclusions, missing coverage and the pilot verdict separately. No activation."
         },
         {
+          "id": "reference-encoder",
+          "title": "Compare our Qwen3.5-2B encoder and the published MOSS keys with upstream on the same eleven requests.",
+          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestPublishedPlatoKeysMatchReferenceConditioning$'",
+          "card_work": true,
+          "files": [
+            "internal/latentimage"
+          ],
+          "rationale": "Use the pinned Qwen3.5-2B 15852e8c and nynxz/PlatoKeys 69c4f73d ridge and Procrustes files with ComfyUI-PlatoKeys 0749065b. Check the empty prompt and ten open development prompts, token bytes, layer, normalization, all 232 final states and mapped rows. Separate differences before and after projection with the same source tensor. Trace the first divergence. Keep the full-rank published keys distinct from fitting a partial isometry. No training or audit.",
+          "depends_on": [
+            "pilots/scorecard"
+          ]
+        },
+        {
+          "id": "calibration",
+          "title": "Compare the published 2B ridge key and a template-inclusive 4B ridge fit to the frozen content-only pilot on identical MOSS requests.",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSCalibrationKeepsControlsAndRenderedRowsPaired$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate"
+          ],
+          "rationale": "Reuse open captures and original draws. Freeze roles, native fallback, solver, seed, sampler, judge, budget and stop before rendering. Compare the upstream prefix weights, FP16 and all-token alpha selection with changing only template inclusion at fixed alpha. Report content, template and negative errors separately, then paired image scores, failures, costs and protected objectives. Never fit on the empty prompt. No audit, activation or selection on served results.",
+          "depends_on": [
+            "pilots/reference-encoder"
+          ]
+        },
+        {
           "id": "memory-baseline",
           "title": "Run profile 8cc9da3b with build 43cac0dba on both frozen models before judging a memory transfer.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestReleasedMemoryControlsBindBothModelsAndEveryAnswer$'",

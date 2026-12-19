@@ -54,6 +54,9 @@ type cellCredit struct {
 	// reached is the rule its code reads of what moves a cell's command (codeReach), made once a run; none where the
 	// credit's code is not the checkout's.
 	reached func() (*codeReach, error)
+	// built names the binary a build of the checkout makes (buildIdentity), read once a run with its code's; none where
+	// the credit's code is not the checkout's. What a cell's reach spares is counted from it (captureCell, spared).
+	built func(build []string) (string, error)
 }
 
 // cellEnd is how a cell's measurement ended, under the inputs it was kept by, and what its run read of the data root.
@@ -551,9 +554,10 @@ func failedFirst(cells []Selected, credit *cellCredit) ([]Selected, error) {
 // the re-baseline restarted whole after two one-test fixes (SQA-780). The test verb and the tags had been dropped and relative
 // inputs skipped, so an edited test, a tagged file, a changed corpus or oracle left a cell's pass credited (SQA-687).
 // What it reads of the data root is the credit's to hold (cellCredit.reads): the whole root's digest had been read
-// here, once a run, which a cell's own write left stale (SQA-757).
-func cellCode(ctx context.Context, root, storeRoot string, reached func() (*codeReach, error)) func(ModelValidation) (string, error) {
-	identities, files := map[string]string{}, map[string]string{}
+// here, once a run, which a cell's own write left stale (SQA-757). Each build's identity is read once into identities,
+// which its caller reads too.
+func cellCode(ctx context.Context, root, storeRoot string, reached func() (*codeReach, error), identities map[string]string) func(ModelValidation) (string, error) {
+	files := map[string]string{}
 	// The machine is read once a run (SQA-690).
 	machine := sync.OnceValue(plan.MachineIdentity)
 	return func(cell ModelValidation) (string, error) {
@@ -822,11 +826,12 @@ func cycleCellCredit(ctx context.Context, root, storeRoot string) (*cellCredit, 
 	if err != nil {
 		return nil, err
 	}
-	reached := runReach(ctx, root)
-	credit, err := openCellCredit(path, store, cellCode(ctx, root, storeRoot, reached))
+	reached, identities := runReach(ctx, root), map[string]string{}
+	credit, err := openCellCredit(path, store, cellCode(ctx, root, storeRoot, reached, identities))
 	if err != nil {
 		return nil, err
 	}
 	credit.reached = reached
+	credit.built = func(build []string) (string, error) { return buildIdentity(ctx, root, build, identities) }
 	return credit, nil
 }

@@ -177,16 +177,6 @@
       "title": "Use host replay during device work to remove redundant coverage runs and keep every required measurement current.",
       "steps": [
         {
-          "id": "capture-cost",
-          "title": "Avoid a second model run solely for coverage when it costs more than the measurements it saves.",
-          "verify": "go test ./cmd/validate -count=1 -run '^(TestCoverageCostCountsOnlyObservedReuse|TestSkippingCaptureFallsBackToBuildReach|TestATimedCellRunsTheBuildItAlwaysRan|TestARunCapturesWithOneBuildOnlyWhereNoReachHolds)$'",
-          "files": [
-            "cmd/validate",
-            "internal/plan/test_reach.go"
-          ],
-          "rationale": "In -replay-reach, coverage runs cost 47m57s. Only 44 of 1092 comparisons were bound, with no measured savings. Count observed skips, avoided loads and time saved by path against capture cost. Exclude unknown comparisons. Reuse valid coverage first. Skip extra captures only on demonstrated net loss, falling back to full build reach. Keep timing uninstrumented. Exercise changed children and missing reads. Reject stale credit or any missed invalidation."
-        },
-        {
           "id": "publication-reach",
           "title": "Use the same evidence to decide when a cycle is due and whether its publication still covers every required cell.",
           "verify": "go test ./cmd/validate -count=1 -run '^(TestPublicationRequiresEveryAffectedCell|TestFullPublicationBindsTheMeasuredCycle|TestScorecardFailsWhileMeasuredSurfaceMoved|TestReachedCellsCoverCommandDependencies)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCycleTriggerAgreesWithPublicationCoverage|TestAHandStartedRunWaitsForTheTrigger|TestInterruptedCycleResumesAtItsFirstUnpassedPhase)$'",
@@ -196,10 +186,7 @@
             "internal/scorecard",
             "internal/plan"
           ],
-          "rationale": "Share reach and input checks across -improve, -scorecard and -check-cycle. Replay an unrelated edit, an evaluation fix, a shared kernel change and a data change. Name each due test and cell and why. A new commit alone starts nothing. Preserve ancestry, machine, lane, command, timing, phase, digest and baseline checks. Widen on unknown reach. Any uncovered required cell blocks close. A scoped run cannot certify a full cycle.",
-          "depends_on": [
-            "cycle-coverage/capture-cost"
-          ]
+          "rationale": "Share reach and input checks across -improve, -scorecard and -check-cycle. Replay an unrelated edit, an evaluation fix, a shared kernel change and a data change. Name each due test and cell and why. A new commit alone starts nothing. Preserve ancestry, machine, lane, command, timing, phase, digest and baseline checks. Widen on unknown reach. Any uncovered required cell blocks close. A scoped run cannot certify a full cycle."
         }
       ]
     },

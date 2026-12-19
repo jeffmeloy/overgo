@@ -80,7 +80,7 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cycle_credit.json")
 	record := func() {
 		t.Helper()
-		testcheck.NoError(t, testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root))))(t).record(cell, false))
+		testcheck.NoError(t, testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root), map[string]string{})))(t).record(cell, false))
 	}
 	capture(true)
 	record()
@@ -110,9 +110,9 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 		}
 		testcheck.WriteTextFile(t, root, creditWork, strings.Replace(creditCode, row.from, row.to, 1))
 		git("commit", "-q", "-am", row.name)
-		credited := creditedTo(t, testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root))))(t), cell)
+		credited := creditedTo(t, testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root), map[string]string{})))(t), cell)
 		cells := []ModelValidation{cell}
-		chosen := testcheck.Must(reachedCells(ctx, root, storeRoot, commandRecord(t, base, storeRoot, cells), cells))(t)(cell)
+		chosen := testcheck.Must(chosenCells(ctx, root, storeRoot, commandRecord(t, base, storeRoot, cells), cells))(t)(cell)
 		if credited == row.reached || chosen != row.reached {
 			t.Errorf("after a change to %s the cell is credited %t and chosen %t; want credited %t and chosen %t", row.name, credited, chosen, !row.reached, row.reached)
 		}

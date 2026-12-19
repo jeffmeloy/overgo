@@ -244,6 +244,35 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	}
 	// The run's credit is opened once, at its first ask: its preflight, its cells and its coverage read one.
 	kept := sync.OnceValues(func() (*cellCredit, error) { return cycleCellCredit(ctx, root, storeRoot) })
+	// The measurements the cells' reaches spared this run are counted on the reaches as it ends, in one writing of
+	// their record (plan.RecordCellsSpared), against what their covered runs took (cellCredit.spent).
+	var spared []plan.SparedCell
+	defer func() {
+		if len(spared) == 0 {
+			return
+		}
+		trunk, err := processlock.RepositoryTrunkOf(ctx, root)
+		if err == nil && trunk.Checkout() != "" {
+			err = plan.RecordCellsSpared(trunk, spared)
+		}
+		if err != nil {
+			fmt.Fprintf(output, "validate -run: what the cells' reaches spared is not counted: %v\n", err)
+		}
+	}()
+	// A cycle's cells phase leaves unmeasured the cells only their reaches say no change moved: one measurement each.
+	if scope == scopeCells && recordsOf(ctx).record != "" && len(selected.stood) > 0 {
+		credit, err := kept()
+		if err != nil {
+			return err
+		}
+		for _, cell := range selected.stood {
+			if left, counted, err := credit.spared(cell, false); err != nil {
+				fmt.Fprintf(output, "validate -run: what the reach of %s %s spared is not counted: %v\n", displayName(cell), cell.Validation, err)
+			} else if counted {
+				spared = append(spared, left)
+			}
+		}
+	}
 	switch scope {
 	case scopeBackground:
 		cells, suites = selected.Background, nil
@@ -794,6 +823,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			fmt.Fprintf(output, "validate -run %d/%d: %s %s credited: %s, so it is not run again\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation), why)
 			acquired++
 			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(false) })
+			if stood, counted, err := credit.spared(sel.ModelValidation, true); err != nil {
+				fmt.Fprintf(output, "validate -run: what its reach spared is not counted: %v\n", err)
+			} else if counted {
+				spared = append(spared, stood)
+			}
 			measured()
 			continue
 		}

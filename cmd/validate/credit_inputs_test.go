@@ -89,13 +89,13 @@ func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 		{smokeOraclePath, "[{\"reference_file\": \"docs/verification/smoke-carbon-reference.json\", \"claim\": \"edited\"}]\n", []string{"dna"}},
 		{"docs/verification/smoke-carbon-reference.json", "[{}]\n", []string{"dna"}},
 	} {
-		kept := testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root))))(t)
+		kept := testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root), map[string]string{})))(t)
 		for _, cell := range cells {
 			testcheck.NoError(t, kept.record(cell, false))
 		}
 		files[edit.file] = cmp.Or(edit.content, files[edit.file]+"\n// edited\n")
 		testcheck.WriteTextFile(t, root, edit.file, files[edit.file])
-		after := testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root))))(t)
+		after := testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root), map[string]string{})))(t)
 		for name, cell := range cells {
 			if want := !slices.Contains(edit.stood, name); creditedTo(t, after, cell) != want {
 				t.Errorf("after an edit to %s the %s cell is credited %t; want %t", edit.file, name, !want, want)

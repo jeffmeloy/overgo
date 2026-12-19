@@ -289,7 +289,7 @@ func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
 		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells))
 		return Plan{Run: []Selected{{ModelValidation: cells[0]}}}
 	}
-	testcheck.NoError(t, testcheck.Must(openCellCredit(kept, storeRoot, cellCode(t.Context(), root, storeRoot, runReach(t.Context(), root))))(t).record(bound().Run[0].ModelValidation, false))
+	testcheck.NoError(t, testcheck.Must(openCellCredit(kept, storeRoot, cellCode(t.Context(), root, storeRoot, runReach(t.Context(), root), map[string]string{})))(t).record(bound().Run[0].ModelValidation, false))
 	var out bytes.Buffer
 	if err := executeRun(ctx, &out, root, storeRoot, nil, bound(), scopeCells); err != nil || !strings.Contains(out.String(), "kept credited") {
 		t.Fatalf("a cell whose weights are as they were was started again: %v\n%s", err, out.String())

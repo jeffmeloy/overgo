@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,12 @@ import (
 
 // unboundValidation names a validation no command is bound for.
 const unboundValidation = "no-such-validation"
+
+// chosenCells is the choice reachedCells makes, without the cells only their reaches leave standing.
+func chosenCells(ctx context.Context, root, storeRoot string, compared *scorecard.Record, registered []ModelValidation) (func(ModelValidation) bool, error) {
+	chosen, _, err := reachedCells(ctx, root, storeRoot, compared, registered)
+	return chosen, err
+}
 
 // commandRecord reads the published wire format, including the command
 // bindings of each cell as formed under the earlier store.
@@ -188,7 +195,7 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 			write(change.file, text)
 		}
 		after := commit(change.name)
-		reached := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), cells))(t)
+		reached := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), cells))(t)
 		var got []string
 		for _, each := range cells {
 			if reached(each) {
@@ -224,7 +231,7 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 	// A cell binding could not judge is measured whatever changed, and nothing changed reaches no bound cell.
 	unjudged := cell("unjudged", recipe.TaskInference, servingValidation)
 	unjudged.Withheld = "a component with no live file"
-	reached := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), append(slices.Clone(cells), unjudged)))(t)
+	reached := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), append(slices.Clone(cells), unjudged)))(t)
 	if !reached(unjudged) || reached(cells[0]) {
 		t.Errorf("with nothing changed a cell binding could not judge is reached %t and a serving cell %t, want true and false", reached(unjudged), reached(cells[0]))
 	}
@@ -248,19 +255,19 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 		"argument":    stale("/stores/selected", true),
 		"environment": stale("/other/store", false),
 	} {
-		chosen := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", old, cells))(t)
+		chosen := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", old, cells))(t)
 		if !chosen(first) || chosen(other) {
 			t.Errorf("%s: first reached %t, other %t, want true and false", name, chosen(first), chosen(other))
 		}
 	}
 	for _, old := range []*scorecard.Record{{Commit: before}, commandRecord(t, before, "/other/store", cells)} {
-		chosen := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", old, cells))(t)
+		chosen := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", old, cells))(t)
 		if !chosen(first) || !chosen(other) {
 			t.Error("a legacy record or different environment left a cell unmeasured")
 		}
 	}
 	// Without a record to compare with, every cell is measured.
-	if all := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", nil, cells))(t); !all(cells[0]) {
+	if all := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", nil, cells))(t); !all(cells[0]) {
 		t.Error("with no scorecard record a serving cell is left unmeasured")
 	}
 }
@@ -308,7 +315,7 @@ func TestAssemblyReachesLinkedCells(t *testing.T) {
 		change.make()
 		git("add", "-A")
 		git("commit", "-q", "-m", change.name)
-		reached := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), cells))(t)
+		reached := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), cells))(t)
 		var got []string
 		for _, each := range cells {
 			if reached(each) {

@@ -192,7 +192,7 @@ func TestScopedRunStartsNoUnrelatedWork(t *testing.T) {
 	credit := testcheck.Must(processlock.CycleCredit.Place(cells.trunk))(t)
 	state, record := processlock.CycleState.Path(cells.trunk), processlock.MeasurementRun.Path(cells.trunk)
 	// The cycle's credit holds the other cell's failure, as its cells phase kept it.
-	cycle := testcheck.Must(openCellCredit(credit, cells.storeRoot, cellCode(t.Context(), cells.root, cells.storeRoot, runReach(t.Context(), cells.root))))(t)
+	cycle := testcheck.Must(openCellCredit(credit, cells.storeRoot, cellCode(t.Context(), cells.root, cells.storeRoot, runReach(t.Context(), cells.root), map[string]string{})))(t)
 	testcheck.NoError(t, cycle.record(whole.Run[1].ModelValidation, true))
 	testcheck.WriteTextFile(t, filepath.Dir(state), filepath.Base(state), "{\"key\":\"kept\"}\n")
 	start, read := processcontrol.ProcessStart(os.Getpid())

@@ -83,7 +83,10 @@ type Inputs struct {
 type Plan struct {
 	// commands covers the eligible cells before filtering by reach. Cells
 	// excluded by the measured model list acquire no evidence.
-	commands           map[string]string
+	commands map[string]string
+	// stood are the cells of a run cut to what changes reach (reached) that only what a covered run of them executed
+	// leaves unmeasured: their whole builds have changed. A cycle's cells phase counts each on its reach (executeMeasured).
+	stood              []ModelValidation
 	Scorecard          string     `json:"scorecard"`
 	Run                []Selected `json:"run"`
 	Background         []Selected `json:"background"`

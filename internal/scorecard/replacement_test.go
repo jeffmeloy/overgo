@@ -35,11 +35,12 @@ func TestReplacementEvidenceCannotRewriteHistoricalRecovery(t *testing.T) {
 }
 
 // TestRestorationTargetsHoldToTheConditionsThatSetThem holds a restoration target to the conditions the reading that
-// set it was read under (SQA-848): a cell under another environment, at another request, or timed from another start
-// than a target's recorded one is open for that difference, which its history judges, and no approved matched control
-// stands in for it (ReplacementBarred), whatever the control shows. Only a target's unrecorded start, the one condition
-// nobody can judge, is unverifiable (TestReplacementEvidenceCannotRewriteHistoricalRecovery's dropped-start row). It
-// reads the rows of that test's table that name such a condition (replacementCases).
+// set it was read under (SQA-848): a cell at another request, there or in another environment, or timed from another
+// start than a target's recorded one is open for that difference, which its history judges, and no approved matched
+// control stands in for it (ReplacementBarred), whatever the control shows. Only a target's unrecorded start and an
+// environment that alone is gone, the conditions no reading now can meet, are unverifiable
+// (TestReplacementEvidenceCannotRewriteHistoricalRecovery's rows). It reads the rows of that test's table that name such
+// a condition (replacementCases).
 func TestRestorationTargetsHoldToTheConditionsThatSetThem(t *testing.T) {
 	t.Parallel()
 	held := 0
@@ -51,7 +52,7 @@ func TestRestorationTargetsHoldToTheConditionsThatSetThem(t *testing.T) {
 		t.Run(test.name, test.check)
 	}
 	if held < 3 {
-		t.Fatalf("%d rows hold a target to another environment, request or start; want one of each", held)
+		t.Fatalf("%d rows hold a target to another request, start, or request in another environment; want one of each", held)
 	}
 }
 
@@ -116,7 +117,11 @@ func replacementCases(t *testing.T) []replacementCase {
 	elsewhere := changed(95, func(cell *Cell) {
 		cell.Environment = testutil.ArtifactID(t, artifact.KindEvidence, "another replacement environment")
 	})
-	requested := changed(95, func(cell *Cell) { cell.Preset = media.Preset{Width: 8, Height: 8, Steps: 4, Sampler: "Kuramoto Euler"} })
+	preset := media.Preset{Width: 8, Height: 8, Steps: 4, Sampler: "Kuramoto Euler"}
+	requested := changed(95, func(cell *Cell) { cell.Preset = preset })
+	requestedElsewhere := changed(95, func(cell *Cell) {
+		cell.Preset, cell.Environment = preset, elsewhere.Rows[0].Cells[metric.Load].Environment
+	})
 	protocol := runrecord.RestorationProtocol{ID: testutil.ArtifactID(t, artifact.KindEvidence, "replacement protocol")}
 	other := testutil.ArtifactID(t, artifact.KindEvidence, "another protocol")
 	measured := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
@@ -157,7 +162,20 @@ func replacementCases(t *testing.T) []replacementCase {
 		// read before any start was recorded differs from it in that start alone, which its history cannot verify.
 		{"an approved control restores an unrecorded start's target from a cell's dropped start", unrecorded, record(95, runrecord.LoadStartDropped), unrecordedKey,
 			unrecordedPin, "", standing(ControlRestored), approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementRestored, "", ""},
-		{"an unrecorded start's target from a cell under another environment is the history's", unrecorded, elsewhere, unrecordedKey, unrecordedPin, "",
+		{"an approved control restores a target whose environment is gone", dropped, elsewhere, droppedKey, droppedPin, "",
+			standing(ControlRestored), approval(droppedKey, droppedPin, protocol.ID, before), ReplacementRestored, "", ""},
+		{"an approved control restores a target whose environment is gone and whose start nobody recorded", unrecorded, elsewhere, unrecordedKey, unrecordedPin, "",
+			standing(ControlRestored), approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementRestored, "", ""},
+		{"a control showing a loss is a loss wherever the target was read", dropped, elsewhere, droppedKey, droppedPin, "",
+			standing(ControlRegressed), approval(droppedKey, droppedPin, protocol.ID, before), ReplacementRegressed, "", ""},
+		{"a target whose environment is gone is restored by no control nobody approved", dropped, elsewhere, droppedKey, droppedPin, "",
+			standing(ControlRestored), nil, ReplacementUnapproved, "", ""},
+		{"a value the owner accepted holds a target whose environment is gone", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{},
+			approval(droppedKey, Target{Value: 96}, artifact.ID{}, before), ReplacementAccepted, "", ""},
+		{"a reading past the accepted value is past it wherever it was read", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{},
+			approval(droppedKey, Target{Value: 94}, artifact.ID{}, before), ReplacementPastAccepted, "", ""},
+		{"a better reading elsewhere restores nothing by itself", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{}, nil, ReplacementOmitted, "", ""},
+		{"a cell at another request in another environment is the history's", unrecorded, requestedElsewhere, unrecordedKey, unrecordedPin, "",
 			standing(ControlRestored), approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementBarred, "measured under environment", "another environment"},
 		{"an unrecorded start's target from a cell at another request is the history's", unrecorded, requested, unrecordedKey, unrecordedPin, "",
 			standing(ControlRestored), approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementBarred, "the reference at a request it did not record", "another request"},

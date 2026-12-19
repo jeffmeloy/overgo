@@ -1039,7 +1039,8 @@ func (history History) Restorations(targets map[string]Target) ([]Restoration, e
 // not set it (unbound): against the restoration, of the cell the key names in rows where one does, its start the one its
 // attempts' records state (recordedStart), unknown where nothing judges it and regressed where it is not back. A target
 // whose one reading's start nobody recorded is unverifiable (causeUnrecordedStart) whether its cell's start is recorded
-// or not (unrecordedStartAlone), the cell still open.
+// or not (unrecordedStartAlone), and so is one whose cell differs in its environment beside that alone
+// (causeEnvironmentGone), the cell still open.
 func (history History) restorations(rows []Row, targets map[string]Target, sources map[string][]RestorationSource, unbound map[string]string) ([]CampaignFinding, error) {
 	cells := cellsByKey(rows, targets)
 	byCell := map[string][]string{}
@@ -1082,6 +1083,14 @@ func (history History) restorations(rows []Row, targets map[string]Target, sourc
 			finding.Cause, finding.Why = cause, fmt.Sprintf("its cell is not judged against %s, which set its target %g: %s", set[unlike].From, target, why)
 			if unrecordedStartAlone(now.column, set, now.cell) {
 				finding.Cause = causeUnrecordedStart
+			}
+			// Judged as though the cell had been read where the target was, the target judges it: the environment alone is gone.
+			here := now.cell
+			if len(set) == 1 {
+				here.Environment = set[0].cell.Environment
+			}
+			if cause, _ := unjudgeable(now.column, set[unlike].cell, here); here.Environment != now.cell.Environment && (cause == "" || unrecordedStartAlone(now.column, set, here)) {
+				finding.Cause, finding.value, finding.direction = causeEnvironmentGone, now.cell.Value, direction
 			}
 		case len(set) > 1:
 			froms := make([]string, len(set))

@@ -17,10 +17,17 @@ import (
 // be judged against an approved matched control instead (DecideReplacement).
 const causeUnrecordedStart = "a target from an unrecorded load start"
 
+// causeEnvironmentGone is the cause a restoration is open for when its cell differs from the reading that set its target
+// in the serving environment, and in nothing else but a load start that reading did not record: after a change of driver
+// or library no reading here can be judged against it, so an approved matched control, both of whose arms run in the
+// environment there is now, may stand in, as may a value the owner accepted (DecideReplacement).
+const causeEnvironmentGone = "a target from another environment alone"
+
 // Unverifiable says the history cannot verify the restoration: it is open only because the reading that set its target
-// timed its load from a start its attempts did not record, independent of any control.
+// timed its load from a start its attempts did not record, or was read in an environment the cell was not, independent
+// of any control.
 func (restoration Restoration) Unverifiable() bool {
-	return restoration.Cause == causeUnrecordedStart
+	return restoration.Cause == causeUnrecordedStart || restoration.Cause == causeEnvironmentGone
 }
 
 // OpenByValue says the history finds the restoration not back at its target by its cell's value alone, under the
@@ -153,8 +160,9 @@ type ReplacedRestoration struct {
 // where an answered decision accepted a value in the target's place (Replacement.Accepts) and its cell stands within
 // that value in its direction, and past its accepted value where it has moved beyond it; the history still says it is
 // not back (Restorations). A filed load open by value can instead use
-// its exact approved comparison from the same dropped start and with the original margin. Other than those loads and
-// unrecorded starts the history alone judges the target. A target needing a control, and no
+// its exact approved comparison from the same dropped start and with the original margin. Other than those loads,
+// unrecorded starts and environments that alone are gone (causeEnvironmentGone), where an accepted value holds too, the
+// history alone judges the target. A target needing a control, and no
 // protocol is frozen for, is blocked where blocker records why its control cannot be had and omitted where nothing
 // does; one a protocol is frozen for is judged by its evidence, whatever a blocker says, and unmeasured where that
 // protocol is stale (ControlRecords.Stale); unmeasured where no record of its protocol stands for the code judged;
@@ -174,7 +182,7 @@ func DecideReplacement(restoration Restoration, blocker string, records ControlR
 	switch {
 	case restoration.Open == "":
 		return say(ReplacementHeld, "its history holds its cell back at its target %v", restoration.Target)
-	case restoration.OpenByValue() && accepted != nil:
+	case (restoration.OpenByValue() || restoration.Cause == causeEnvironmentGone) && accepted != nil:
 		decided.Approval = accepted
 		if !accepted.within(restoration.direction, restoration.value) {
 			return say(ReplacementPastAccepted, "its cell reads %.9g, past the value %v %s accepted", restoration.value, accepted.Pin, accepted.Decision)
@@ -314,7 +322,7 @@ func (history History) holds(finding CampaignFinding) bool {
 	}
 	for _, key := range keys {
 		if accepted, accepts := history.accepted[key]; accepts {
-			return finding.Verdict == regressed && accepted.within(finding.direction, finding.value)
+			return (finding.Verdict == regressed || finding.Cause == causeEnvironmentGone) && accepted.within(finding.direction, finding.value)
 		}
 	}
 	return finding.Against == againstRestoration && history.replaced[finding.Key] == ReplacementRestored

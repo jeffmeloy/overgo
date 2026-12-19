@@ -89,6 +89,7 @@ func run(args []string) error {
 	runTestsCard := flags.Bool("card", false, "with -run-tests: the run uses the GPU card: queue for the card's turn as the cycle's card lanes do, then start go test with OVERGO_CUDA_TEST=1 holding it, so its tests ride the turn and time execution alone; an interrupt while queued starts nothing")
 	publishScorecard := flags.Bool("publish-scorecard", false, "publish the scorecard of what the store holds at HEAD and file its gaps as rows, as a measurement run's publication does; cmd/validate publishes only for the loop")
 	improveOnce := flags.Bool("improve", false, "run one improvement cycle now if one is due (HandStartDue says why when none is), for a dispatched measurement row once lanes are green: measure the scorecard, judge each cell against what its earlier readings held, and file the declines and the other gaps as rows")
+	measureBaseline := flags.String("measure-baseline", "", "measure every cell at this earlier commit of the trunk with this checkout's validate and publish it as that commit's cycle, for plan -adopt-baseline to name after the driver or a library changed; runs no lane, files no row")
 	statusView := flags.Bool("status", false, "read the state of the work in this checkout, the dispatched step, the last commit, the decisions waiting for an answer and the week's pace, keep it in the process state as status.json and print it; runs nothing")
 	sessionPrompt := flags.Bool("session-prompt", false, "print the instructions a session the Claude app's scheduled task starts follows, with the environment its commands run in from loop.json; runs nothing")
 	initialize := flags.Bool("init", false, "set this checkout up: in a clone of the repository, switch the commit hook on and refuse, naming everything to give, where git holds no name and email or no data folder holds a store that opens; then write the driver's machine configuration, loop.json and its worker's prompt, into the trunk checkout's process state from the defaults the repository holds, leaving both where they stand")
@@ -241,6 +242,17 @@ func run(args []string) error {
 		return publishThenFile(strings.TrimSpace(string(head)), func(environment []string) error {
 			return validateTo(signalled, os.Stdout, loopWorktree, roots.Store, environment, "-scorecard", "-publish")
 		}, world.file)
+	}
+	if *measureBaseline != "" {
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		world := improvementFor(signalled, trunk, roots.Store)
+		world.run.validate.Source = loopWorktree
+		return world.MeasureBaseline(*measureBaseline, func(ctx context.Context, checkout string, environment []string, arguments ...string) error {
+			return validateTo(ctx, os.Stdout, checkout, roots.Store, environment, arguments...)
+		})
 	}
 	if *improveOnce {
 		roots, err := dataroot.Resolve()

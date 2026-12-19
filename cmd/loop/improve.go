@@ -330,6 +330,44 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 	return &newest, scorecard.Reference(history), measured
 }
 
+// MeasureBaseline measures every cell at the commit revision names, which must be one the trunk holds, and publishes what it measured as that
+// commit's cycle, for plan -adopt-baseline to name: after a change of driver no reading of the closing baseline judges a
+// later one. validate runs this checkout's validate in the cycle checkout (lanerunner.Builds.Source). None of the
+// commit's lanes run, their pins being of the libraries of their day, and no row is filed of what old code lacks. A run
+// cut short continues by the credit of the cells it measured, which a whole one removes, so the next cycle measures
+// its own.
+func (w improvement) MeasureBaseline(revision string, validate func(ctx context.Context, checkout string, environment []string, arguments ...string) error) error {
+	resolved, err := gitauthority.Query(w.ctx, w.root, "rev-parse", "--verify", revision+"^{commit}")
+	commit := strings.TrimSpace(string(resolved))
+	if err == nil {
+		_, err = gitauthority.Query(w.ctx, w.root, "merge-base", "--is-ancestor", commit, "HEAD")
+	}
+	if err != nil {
+		return fmt.Errorf("loop: the baseline %s is no commit the trunk holds: %w", revision, err)
+	}
+	return holdingTheLanes(w.ctx, w.trunk, os.Stdout, func() error {
+		w.run.begin(commit)
+		defer w.run.end()
+		return w.inCycle(commit, func(checkout string) error {
+			environment := append([]string{cycleCreditEnvironment(filepath.Dir(checkout)), plan.PublishedByTheLoopEnvironment + "=1"}, w.run.environment()...)
+			for _, phase := range [][]string{
+				{plan.PhasePreflight, "-run", "-preflight"}, {plan.PhaseCells, "-run", "-cells"}, {plan.PhasePublication, "-scorecard", "-publish"},
+			} {
+				ended := w.run.phase(phase[0])
+				err := validate(w.run.validating(w.ctx), checkout, environment, phase[1:]...)
+				ended(err)
+				if err != nil {
+					return fmt.Errorf("loop: the baseline at %.12s did not pass its %s phase: %w", commit, phase[0], err)
+				}
+			}
+			if err := os.Remove(processlock.CycleCredit.Path(w.trunk)); !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			return nil
+		})
+	}, func() error { return startLanesRunner(w.ctx, w.trunk) })
+}
+
 // unfinished says a run left a cycle unfinished, cut short before its decision: its state is kept beside the cycle
 // checkout from its lanes on, which a cycle that reaches its decision removes (Fill), and the cycle continues, crediting
 // the cells it measured where their inputs are as they were. A cycle that reached its decision with failed cells is

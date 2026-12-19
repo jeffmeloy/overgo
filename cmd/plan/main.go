@@ -70,7 +70,7 @@ func main() {
 	note := flag.Bool("note", false, "add a working note to a step's reasoning, before its closing Serves lines, which -prompt shows with the step: -note -rationale-file <file> <item-id> <step-id>")
 	setdepends := flag.Bool("setdepends", false, "replace an open step's prerequisites with -depends: -setdepends -depends <item/step,...|none> <item/step>")
 	depends := flag.String("depends", "", "with -addstep or -setdepends: comma-separated open item/step prerequisites, or none to clear")
-	adoptBaseline := flag.Bool("adopt-baseline", false, "name a published cycle scorecard as the closing baseline: -adopt-baseline <scorecard-file-name>")
+	adoptBaseline := flag.Bool("adopt-baseline", false, "name a published cycle scorecard as the closing baseline: -adopt-baseline <scorecard-file-name>; loop -measure-baseline <commit> publishes an earlier commit's on this driver")
 	show := flag.Bool("show", false, "print one row whole, with each step's check, what it awaits and the reasoning -prompt leaves out: -show <item-id>")
 	setfiles := flag.Bool("setfiles", false, "replace an open step's files, running no check, so the change that does the step is judged by them; the next landing's message says the change: -setfiles -files <a,b> <item-id> <step-id>")
 	into := flag.String("into", "", "with -retire: the open step (item/step) that carries the retired work, which takes its place in the depends_on of every step that awaited it and the blocks of every decision that blocked it, or none where no step carries it; a retirement another step awaits, or a decision blocks, is refused without it")

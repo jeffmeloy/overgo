@@ -2,6 +2,7 @@
 package lanerunner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -59,6 +60,9 @@ func Changed(ctx context.Context, root string) (func(string) bool, error) {
 // of the run there, the cycle's dry run, its phases and its fill. Each had counted the checkout's identities and built
 // and linked validate again, six times a cycle (SQA-756).
 type Builds struct {
+	// Source is the checkout validate is built from where the run measures an older commit, whose own validate cannot
+	// read what was published after it; empty, each checkout builds its own.
+	Source   string
 	binaries gosource.Binaries
 	// built is the binary of each checkout at its commit.
 	built map[string]string
@@ -85,7 +89,8 @@ func (builds *Builds) Hold(env []string) ([]string, error) {
 // Binary returns validate built from checkout under env at the commit the checkout holds, built on the first ask for that
 // commit. A plain build records no execution identity, and a process without one gives again nothing an earlier
 // process answered, so the checkout's identities are counted and linked into the build, which links them into each
-// command it starts with go run in turn (cmd/validate runTool). It is built and run directly rather than through go
+// command it starts with go run in turn (cmd/validate runTool): checkout's own, whatever Source builds validate, or the
+// store would keep the older code's answers as the newer's. It is built and run directly rather than through go
 // run (SQA-644): go run swallows child exit codes like IncompleteRunExitCode (76) and ResourceBusyExitCode (75) and
 // exits 1, which turned yielded re-tests into false red verdicts.
 func (builds *Builds) Binary(ctx context.Context, checkout string, env []string) (string, error) {
@@ -104,7 +109,7 @@ func (builds *Builds) Binary(ctx context.Context, checkout string, env []string)
 	err = quietmachine.Run(ctx, "the build of validate", os.Stderr, func() error {
 		identities, err := inferencesurface.LinkFlag(ctx, checkout)
 		if err == nil {
-			binary, err = builds.binaries.Binary(ctx, checkout, env, "-ldflags="+identities, "./cmd/validate")
+			binary, err = builds.binaries.Binary(ctx, cmp.Or(builds.Source, checkout), env, "-ldflags="+identities, "./cmd/validate")
 		}
 		return err
 	})

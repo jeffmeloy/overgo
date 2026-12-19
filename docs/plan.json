@@ -26,6 +26,20 @@
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [
         {
+          "id": "matched-baseline",
+          "title": "Measure the closing baseline's own commit on this driver and name that publication as the baseline.",
+          "verify": "go run ./cmd/loop -check-campaign -preflight",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Targets read on driver 615.78.08 judge nothing on 620.85.02. With the card free and the re-test done run go run ./cmd/loop -measure-baseline 2c807fd8be01, then plan -adopt-baseline with the name it publishes, then measure today's code. Four Flash keys take no matched control: read them here. Measure the commit that set them only if this baseline does not read their conditions. Nothing else runs beside a timing. Keep old targets and readings. Never repeat for a better reading.",
+          "depends_on": [
+            "heldout-images/unscored-image-gen-20261210t062902z",
+            "heldout-intake/vidgen",
+            "heldout-intake/captions"
+          ]
+        },
+        {
           "id": "restore",
           "title": "Recover repeat-request throughput to the filed 160.54716609391937 tok/s bound while protecting peak-device-memory for the request and both fresh prompts.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a9a93a6040362289 -target 160.54716609391937 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-206f3f994f77c003 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-417adf549a993830 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-555a40cbf23660d9 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6",
@@ -35,7 +49,10 @@
             "internal/modeldevice",
             "internal/cuda/executor"
           ],
-          "rationale": "Read the four stored results first. The prior 158.36 tok/s missed. Probes at 165.5 to 166.2 cannot close it. For tier edits try TestAStrataSwapMovesItsExpertsAtTokens. For stale or absent evidence use go run ./cmd/validate -run -model 'Qwen3.8 Flash Next' -validation serving. Share a load for repeat, 4096 and 16384 tokens. On a miss trace slots, draft cost and physical and working peaks. Interleave forced IDs with identical answers, recipe and timing. Keep filings and approved memory decisions."
+          "rationale": "Read the four stored results first. The prior 158.36 tok/s missed. Probes at 165.5 to 166.2 cannot close it. For tier edits try TestAStrataSwapMovesItsExpertsAtTokens. For stale or absent evidence use go run ./cmd/validate -run -model 'Qwen3.8 Flash Next' -validation serving. Share a load for repeat, 4096 and 16384 tokens. On a miss trace slots, draft cost and physical and working peaks. Interleave forced IDs with identical answers, recipe and timing. Keep filings and approved memory decisions.",
+          "depends_on": [
+            "flash-serving/matched-baseline"
+          ]
         }
       ]
     },
@@ -54,7 +71,10 @@
             "internal/cuda/executor",
             "internal/scorecard"
           ],
-          "rationale": "Read all five gaps first. Control took 196.55 s and 15.27 GiB against 179.51 s and 14.39 GiB. The 81-frame, camera and inpaint cases took 241.30, 111.79 and 119.85 s against 224.60, 98.50 and 109.82. For conditioning edits try TestWanConditioningBuilderModes. Select each missing workflow with -model NAME -validation video-user-size. Share control time and memory. Match inputs, graphs, precision and full outputs. Separate denoising, transfers and decode. Reuse traces for CUDA waits."
+          "rationale": "Read all five gaps first. Control took 196.55 s and 15.27 GiB against 179.51 s and 14.39 GiB. The 81-frame, camera and inpaint cases took 241.30, 111.79 and 119.85 s against 224.60, 98.50 and 109.82. For conditioning edits try TestWanConditioningBuilderModes. Select each missing workflow with -model NAME -validation video-user-size. Share control time and memory. Match inputs, graphs, precision and full outputs. Separate denoising, transfers and decode. Reuse traces for CUDA waits.",
+          "depends_on": [
+            "flash-serving/matched-baseline"
+          ]
         }
       ]
     },
@@ -148,7 +168,11 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Run go run ./cmd/validate -restoration-controls plan after final edits. Reuse current controls and refresh only authorized stale keys. At 8f933c3b7, 11 of 11 load-time and 4 of 8 first-output keys lacked matches. Resolve inconclusive Gemma evidence under the frozen paired protocol. Verify resolver reads (SQA-929), runner reach (SQA-930) and pinned dispatch (SQA-931) before relying on kept passes. Check all obligations with executed reach. Preserve all pins."
+          "rationale": "Run go run ./cmd/validate -restoration-controls plan after final edits. Reuse current controls and refresh only authorized stale keys. At 8f933c3b7, 11 of 11 load-time and 4 of 8 first-output keys lacked matches. Resolve inconclusive Gemma evidence under the frozen paired protocol. Verify resolver reads (SQA-929), runner reach (SQA-930) and pinned dispatch (SQA-931) before relying on kept passes. Check all obligations with executed reach. Preserve all pins.",
+          "depends_on": [
+            "host-throughput/syncs",
+            "heldout-intake/train-abf3e440cf2c66e0"
+          ]
         },
         {
           "id": "scorecard",

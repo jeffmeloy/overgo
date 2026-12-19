@@ -469,6 +469,66 @@ func TestACycleCutShortAnswersWithNoScorecardItDidNotPublish(t *testing.T) {
 	}
 }
 
+// TestABaselineIsMeasuredAtItsOwnCommit holds a baseline's run to what plan -adopt-baseline can name and to what is left
+// for the cycle after it. It runs in the cycle checkout at the older commit, recorded as that commit's run, and does the
+// preflight, the cells and the publication alone: the commit's lanes hold pins of older libraries. A phase that fails
+// ends it before the next, so nothing is published of cells that did not pass, and leaves the cells' credit to the run
+// that continues it, where a whole run leaves none. A commit the trunk does not hold is refused. The trunk's checkout and plan stand as they were throughout.
+func TestABaselineIsMeasuredAtItsOwnCommit(t *testing.T) {
+	t.Parallel()
+	repository := emptyCheckout(t)
+	older := gitFixture(t, repository, "rev-parse", "HEAD")
+	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "the trunk since")
+	newer, trunk := gitFixture(t, repository, "rev-parse", "HEAD"), trunkAt(t, repository)
+	elsewhere := gitFixture(t, repository, "commit-tree", "-m", "never landed", "-p", older, older+"^{tree}")
+	for _, revision := range []string{elsewhere, "no-such-commit"} {
+		world := improvement{ctx: t.Context(), root: repository, trunk: trunk}
+		if err := world.MeasureBaseline(revision, func(context.Context, string, []string, ...string) error {
+			t.Errorf("a cell was measured at %s, which the trunk does not hold", revision)
+			return nil
+		}); err == nil || !strings.Contains(err.Error(), revision) {
+			t.Errorf("a baseline at %s, which the trunk does not hold, ended with %v; want a refusal naming it", revision, err)
+		}
+	}
+	credit := processlock.CycleCredit.Path(trunk)
+	failed := errors.New("a cell failed")
+	for _, round := range []struct {
+		failing string
+		want    []string
+	}{
+		{"-run -cells", []string{"-run -preflight", "-run -cells"}},
+		{"", []string{"-run -preflight", "-run -cells", "-scorecard -publish"}},
+	} {
+		world := improvement{ctx: t.Context(), root: repository, trunk: trunk, plan: emptyPlan(t), store: judgingStore(t), run: &runRecorder{trunk: trunk}}
+		before := testcheck.Must(os.ReadFile(world.plan))(t)
+		var ran []string
+		err := world.MeasureBaseline(older, func(_ context.Context, checkout string, environment []string, arguments ...string) error {
+			ran = append(ran, strings.Join(arguments, " "))
+			if head := gitFixture(t, checkout, "rev-parse", "HEAD"); head != older || !slices.Contains(environment, clioptions.CycleCreditEnvironment+"="+credit) {
+				t.Errorf("%s ran at %s under %q; want the older commit %s and the credit %s", ran[len(ran)-1], head, environment, older, credit)
+			}
+			testcheck.NoError(t, os.WriteFile(credit, []byte(`{"store": "store", "cells": {}}`), cycleStateMode))
+			if ran[len(ran)-1] == round.failing {
+				return failed
+			}
+			return nil
+		})
+		if !slices.Equal(ran, round.want) || errors.Is(err, failed) != (round.failing != "") || err != nil && round.failing == "" {
+			t.Errorf("the baseline's run failing at %q ran %q and ended with %v; want %q", round.failing, ran, err, round.want)
+		}
+		if _, err := os.Stat(credit); errors.Is(err, os.ErrNotExist) != (round.failing == "") {
+			t.Errorf("after the run failing at %q the cells' credit reads %v; want it kept only for a run to continue", round.failing, err)
+		}
+		run, _, err := plan.ReadMeasurementRun(trunk)
+		if err != nil || run.Commit != older || run.Ended.IsZero() || len(run.Phases) != len(round.want) || run.Phases[len(run.Phases)-1].Passed != (round.failing == "") {
+			t.Errorf("the run failing at %q is on record as %+v, %v; want it ended, of %s, with a phase for each of %q", round.failing, run, err, older, round.want)
+		}
+		if head, after := gitFixture(t, repository, "rev-parse", "HEAD"), testcheck.Must(os.ReadFile(world.plan))(t); head != newer || string(after) != string(before) {
+			t.Errorf("the baseline's run left the trunk at %s with the plan %s; want %s and the plan as it was", head, after, newer)
+		}
+	}
+}
+
 // TestProposeGapRowsFitRationaleCap verifies SQA-574: Propose files gap rows
 // whose rationale stays within plan.MaxStepRationaleBytes even when a scorecard
 // gap carries a multi-kilobyte Detail string.

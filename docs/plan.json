@@ -22,6 +22,52 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "pilots",
+      "title": "Compare the Qwen4 bridge and diagnose the 2B key trade on open prompts. Keep native on a tie, a protected loss or uncertainty. Preserve all sealed families.",
+      "steps": [
+        {
+          "id": "crossover",
+          "title": "Disentangle the positive and empty branches of the published and locally calibrated 2B keys on the identical open requests. Reuse only the corrected matched controls.",
+          "verify": "go test -tags=modeltest ./internal/pilot -count=1 -run '^TestMatchedKeyCrossoverPreservesInputsAndRemainingBudget$'",
+          "card_work": true,
+          "files": [
+            "internal/pilot",
+            "cmd/evaluate"
+          ],
+          "rationale": "At fixed donor and guidance 3, the keys traded five photo for five spatial answers. Require exact current image, judge, kernel, request, seed and projected-row replay against 549516c4. Freeze both crossings. Compare both endpoints by family. Two controls cost 1052.282554570 device seconds. Charge the two missing arms, all attempts and judging against 1799.427619288 seconds remaining. Stop on binding mismatch or insufficient budget. No sealed draw, activation or credit."
+        }
+      ]
+    },
+    {
+      "id": "verification",
+      "title": "Keep credit for unchanged inputs only. Cover indirect metadata before narrowing whole-root holds.",
+      "steps": [
+        {
+          "id": "metadata",
+          "title": "Bind indirect model and checkpoint metadata reads and distinguish absent children under a regular file from unreadable inputs.",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestCellCreditBindsIndirectMetadata$' \u0026\u0026 go test ./internal/plan -count=1 -run '^TestReadDigestBelowAFileIsAbsent$'",
+          "files": [
+            "cmd",
+            "internal"
+          ],
+          "rationale": "SQA-920. Reproduce with adapter and tokenizer reads. Trace JSON and side files through shared host loaders. Preserve unrelated model credit. Retain genuine errors. Check CUDA closure and prior cell tests before relying on narrower reads."
+        },
+        {
+          "id": "specific-reads",
+          "title": "Keep covered child tests and benchmark reads local to their actual inputs. Verify invalidation when those inputs change.",
+          "verify": "go test ./internal/landing -count=1 -run '^TestCoveredChildReadsKeepOnlyTheirModelAndCheckpoint$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestBenchmarkReadsStayWithinTheirFamilies$'",
+          "files": [
+            "internal/landing",
+            "internal/evaluation"
+          ],
+          "rationale": "SQA-921. Reproduce unrelated whole-tree invalidation. Require a proven observation path for child model, checkpoint and MMLU-Pro files. Keep conservative coverage on unknown reach. Check missing candidates and changed family contents.",
+          "depends_on": [
+            "verification/metadata"
+          ]
+        }
+      ]
+    },
+    {
       "id": "qwen4-serving",
       "title": "Use the qualified encoder for donor research before tuning placement or MTP. Separate AtomicChat template, BOS, lexical convolution precision and draft effects at fixed tokens and projector payloads.",
       "steps": [
@@ -56,67 +102,6 @@
           "rationale": "Hold rendered inputs, seeds, sampler, stops, budget and placement fixed. Separate native templates, task and tool accuracy, appropriate and false refusals, unsafe compliance and failures. Report uncertainty by family, output tokens, elapsed time, first-output, throughput and memory. Fix Engram and BF16 projector across trunks. Swap distinct compatible projectors only. Repair LoRA requires AtomicChat v6 with MTP off. Trace logits and routing, reject confounded pairs and name missing factors.",
           "depends_on": [
             "qwen4-serving/serving"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "pilots",
-      "title": "Compare the Qwen4 bridge and diagnose the 2B key trade on open prompts. Keep native on a tie, a protected loss or uncertainty. Preserve all sealed families.",
-      "steps": [
-        {
-          "id": "qwen4-screen",
-          "title": "Capture the Qwen4 mix on the frozen MOSS panel. Check identical-input PlatoKeys parity before rendering. Draw and judge native, matched 2B, matched 4B and Qwen4 with and without invariant rows. Replay on the host.",
-          "verify": "go test -tags=modeltest ./internal/pilot -count=1 -run '^(TestQwen4CalibrationMatchesPublishedSolve|TestQwen4BridgeReplaysDrawsAndDecision)$'",
-          "card_work": true,
-          "files": [
-            "internal/pilot",
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "20 fit, 10 development, content-only diagnostic, template-inclusive export. Check prefix and empty invariance. Cap 3376.123682844 device seconds. Count switching, failures, peak, wall, CPU. Photo and full TIFA diagnostic. Cached arm must improve spatial over native and both controls with zero spatial and protected loss. Ties, failures, excess cost and uncertainty keep native. No memory exception. Only on gain file a powered once-only fresh audit. No activation."
-        },
-        {
-          "id": "crossover",
-          "title": "Disentangle the positive and empty branches of the published and locally calibrated 2B keys on the identical open requests. Reuse only the corrected matched controls.",
-          "verify": "go test -tags=modeltest ./internal/pilot -count=1 -run '^TestMatchedKeyCrossoverPreservesInputsAndRemainingBudget$'",
-          "card_work": true,
-          "files": [
-            "internal/pilot",
-            "cmd/evaluate"
-          ],
-          "rationale": "At fixed donor and guidance 3, the keys traded five photo for five spatial answers. Require exact current image, judge, kernel, request, seed and projected-row replay against 549516c4. Freeze both crossings. Compare both endpoints by family. Two controls cost 1052.282554570 device seconds. Charge the two missing arms, all attempts and judging against 1799.427619288 seconds remaining. Stop on binding mismatch or insufficient budget. No sealed draw, activation or credit.",
-          "depends_on": [
-            "pilots/qwen4-screen"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "verification",
-      "title": "Keep credit for unchanged inputs only. Cover indirect metadata before narrowing whole-root holds.",
-      "steps": [
-        {
-          "id": "metadata",
-          "title": "Bind indirect model and checkpoint metadata reads and distinguish absent children under a regular file from unreadable inputs.",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestCellCreditBindsIndirectMetadata$' \u0026\u0026 go test ./internal/plan -count=1 -run '^TestReadDigestBelowAFileIsAbsent$'",
-          "files": [
-            "cmd",
-            "internal"
-          ],
-          "rationale": "SQA-920. Reproduce with adapter and tokenizer reads. Trace JSON and side files through shared host loaders. Preserve unrelated model credit. Retain genuine errors. Check CUDA closure and prior cell tests before relying on narrower reads."
-        },
-        {
-          "id": "specific-reads",
-          "title": "Keep covered child tests and benchmark reads local to their actual inputs. Verify invalidation when those inputs change.",
-          "verify": "go test ./internal/landing -count=1 -run '^TestCoveredChildReadsKeepOnlyTheirModelAndCheckpoint$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestBenchmarkReadsStayWithinTheirFamilies$'",
-          "files": [
-            "internal/landing",
-            "internal/evaluation"
-          ],
-          "rationale": "SQA-921. Reproduce unrelated whole-tree invalidation. Require a proven observation path for child model, checkpoint and MMLU-Pro files. Keep conservative coverage on unknown reach. Check missing candidates and changed family contents.",
-          "depends_on": [
-            "verification/metadata"
           ]
         }
       ]
@@ -276,53 +261,6 @@
             "internal/pilot"
           ],
           "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights."
-        }
-      ]
-    },
-    {
-      "id": "composition-follow-ons",
-      "title": "Test only measured transfer opportunities. Keep the rank 64 teacher. The rank 48 candidate did not qualify for a combined MOSS experiment.",
-      "steps": [
-        {
-          "id": "dataset-guided-fit",
-          "title": "Only for a measured gap, fit one reversible dataset-derived correction to an admitted bridge.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestDatasetGuidedBridgeBindsFitViewsAndHeldOutVerdict$'",
-          "card_work": true,
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "Use one compatible local target. Reuse pinned captures and the existing fit. Compare native MOSS, unchanged bridge and forward-only residual. Only with training approval compare Muon from scratch and analytical initialization at matched rank, data and total budget. Charge capture, solves, training and serving. Record recipe, data, fit, time to target, independent task gains and protected losses. Retain negative evidence. Stop on no transfer.",
-          "depends_on": [
-            "pilots/qwen4-screen"
-          ]
-        },
-        {
-          "id": "concept-probe",
-          "title": "Test additive concept transfer through the aligned seam",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestConceptTransferUsesMatchedNormAndNativeControls$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "Require an admitted seam in the pilot receipt. Otherwise record the unmet condition and skip execution. Compare additive transfer with matched norm and native controls. Record which attributes changed and which were preserved. Feed only development evidence to the next choice.",
-          "depends_on": [
-            "pilots/qwen4-screen"
-          ]
-        },
-        {
-          "id": "repair",
-          "title": "Localize and repair a measured collapse or regression in a composite",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestLocalizedRepairRetainsTheOriginalMeasuredBenefit$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "Require a reproduced failure with an original gain to preserve. Weight audit e3e9bbe1 found no supported change and no retention loss, so supplies no repair target. Reuse a matched probe for an eligible bridge. Bind the failing recipe, reference and error to an executed site. Retain gains and check recovery on fresh families. Record no target if none qualifies. Never use exposed audit families to qualify a correction.",
-          "depends_on": [
-            "pilots/qwen4-screen"
-          ]
         }
       ]
     },

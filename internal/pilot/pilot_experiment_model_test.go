@@ -781,27 +781,12 @@ func TestMatchedDonorScreenReplaysAllThreeArms(t *testing.T) {
 		}
 		p.report.Arms = append(p.report.Arms, projectionArm{Name: name, Rows: rows[i]})
 	}
-	setup := pilotCost{Wall: prep.Wall, CPU: prep.CPU}
-	for i, c := range prep.Captures {
-		if c.Attempts != 1 || c.Stage == parent.Captures[i].Stage {
-			t.Fatal("missing capture attempt", c)
-		}
-		testcheck.NoError(t, setup.add(pilotExpense{Wall: c.Wall, CPU: c.CPU, Device: c.Device, Peak: c.Peak}))
-	}
-	prior := pilotPass{Draws: studyReading[PilotDraws](t, "draws-pilot"), Judged: studyReading[PilotJudgments](t, "judgments", "judgments-replay")}
-	draws := studyReading[PilotDraws](t, prefix+"draws", prefix+"draws-replay")
-	if draws.Witness != prior.Draws.Witness || len(draws.Draws) != 30 {
-		t.Fatal("incomplete matched image pass")
-	}
-	report := studyReading[TemplateResult](t, prefix+"result", prefix+"result-replay")
-	q := QualifiedRelease{slice: slice}
-	got := testcheck.Must(q.templateResult(p, prior, prep, draws, report.Judged, setup))(t)
-	got.Receipt = testcheck.Must(artifact.JSONID(artifact.KindEvidence, got))(t)
+	got := replayTemplateDraws(t, prefix, slice, p, parent, prep)
 	wantCost := pilotCost{Wall: 1660949292379, CPU: 1606612285000, Device: 1576696063556, Peak: 24746578816}
-	if !reflect.DeepEqual(got, report) || got.Donors == nil || got.Donors.Questions != 20 || len(got.Donors.Effects) != 2 ||
+	if got.Donors == nil || got.Donors.Questions != 20 || len(got.Donors.Effects) != 2 ||
 		got.Receipt.DigestHex() != "549516c4a36778224c53151d8eaf83529cad78b4ae5455c423d9437c5adb6e26" ||
-		got.Cost != wantCost || got.Cap != 3376123682844 || got.Overrun != 0 || got.Judged.Judge != prior.Judged.Judge {
-		t.Fatal("changed costs or verdict", got.Receipt, report.Receipt)
+		got.Cost != wantCost || got.Cap != 3376123682844 || got.Overrun != 0 {
+		t.Fatal("changed costs or verdict", got.Receipt)
 	}
 	check := func(v evaluation.PresetVerdict, wins, losses, ties uint64, tail float64) {
 		t.Helper()
@@ -818,9 +803,48 @@ func TestMatchedDonorScreenReplaysAllThreeArms(t *testing.T) {
 	check(donor.Joint, 0, 0, 10, 1)
 	check(got.Paired[1].Swaps, 3, 1, 6, .375)
 	want := [][4]int{{4, 5, 1, 0}, {9, 0, 0, 0}, {7, 0, 0, 0}}
-	for i, arm := range report.Judged.Arms {
+
+	recountDrawAnswers(t, panel, prefix, got, got.Donors.Correct, got.Donors.Questions, want)
+}
+
+func replayTemplateDraws(t *testing.T, prefix string, slice ControlSlice, p drawPanel, parent, prep TemplateCalibration) TemplateResult {
+	t.Helper()
+	setup := pilotCost{Wall: prep.Wall, CPU: prep.CPU}
+	for i, c := range prep.Captures {
+		if c.Attempts != 1 || c.Stage == parent.Captures[i].Stage {
+			t.Fatal("missing capture attempt", c)
+		}
+		testcheck.NoError(t, setup.add(pilotExpense{Wall: c.Wall, CPU: c.CPU, Device: c.Device, Peak: c.Peak}))
+	}
+	prior := pilotPass{Draws: studyReading[PilotDraws](t, "draws-pilot"), Judged: studyReading[PilotJudgments](t, "judgments", "judgments-replay")}
+	var replay []string
+	if prep.Bridge == nil {
+		replay = []string{prefix + "draws-replay"}
+	}
+	draws := studyReading[PilotDraws](t, prefix+"draws", replay...)
+	if draws.Witness != prior.Draws.Witness || len(draws.Draws) != 10*len(p.report.Arms) {
+		t.Fatal("incomplete matched image pass")
+	}
+	report := studyReading[TemplateResult](t, prefix+"result", prefix+"result-replay")
+	q := QualifiedRelease{slice: slice}
+	got := testcheck.Must(q.templateResult(p, prior, prep, draws, report.Judged, setup))(t)
+	got.Receipt = testcheck.Must(artifact.JSONID(artifact.KindEvidence, got))(t)
+
+	if !reflect.DeepEqual(got, report) || got.Judged.Judge != prior.Judged.Judge {
+		t.Fatal("changed independent judgments, charges or verdict", got.Receipt, report.Receipt)
+	}
+	return got
+}
+
+func recountDrawAnswers(t *testing.T, panel MOSSDevelopment, prefix string, got TemplateResult, correct map[string]int, total int, want [][4]int) {
+	t.Helper()
+	draws := got.Draws
+	if len(want) != len(got.Judged.Arms) || total != 2*len(panel.Draws) || len(correct) != len(want) {
+		t.Fatal("missing answers or questions")
+	}
+	for i, arm := range got.Judged.Arms {
 		n := len(panel.Draws)
-		reading, suite, err := panel.questions(draws.Draws[i*n:(i+1)*n], report.Judged.Judge)
+		reading, suite, err := panel.questions(draws.Draws[i*n:(i+1)*n], got.Judged.Judge)
 		testcheck.NoError(t, err)
 		answers := studyReading[evaluation.GeneratedAnswerReport](t, prefix+arm.Arm+"-answers")
 		if answers.Plan != arm.Plan || testcheck.Must(artifact.JSONID(artifact.KindEvaluation, answers))(t) != arm.Report ||
@@ -843,10 +867,10 @@ func TestMatchedDonorScreenReplaysAllThreeArms(t *testing.T) {
 		testcheck.NoError(t, reading.score(suite.Cases, answers.Observations))
 		if [4]int{reading.Spatial, reading.Photo, reading.Joint, reading.Failed} != want[i] ||
 			!letters["A"] || !letters["B"] || !slices.Equal(reading.Cases, arm.Cases) ||
-			got.Donors.Correct[arm.Arm] != reading.Spatial+reading.Photo || reading.Joint != arm.Joint || reading.Failed != arm.Failed {
+			correct[arm.Arm] != reading.Spatial+reading.Photo || reading.Spatial != arm.Spatial || reading.Photo != arm.Photo || reading.Joint != arm.Joint || reading.Failed != arm.Failed {
 			t.Fatal("changed question order, paired answers or denominators", arm.Arm)
 		}
-		t.Logf("%s spatial %d photo %d joint %d failed %d of %d, full TIFA %d/%d, soft %.6f", arm.Arm, reading.Spatial, reading.Photo, reading.Joint, reading.Failed, n, got.Donors.Correct[arm.Arm], got.Donors.Questions, answers.Soft)
+		t.Logf("%s spatial %d photo %d joint %d failed %d of %d, full TIFA %d/%d, soft %.6f", arm.Arm, reading.Spatial, reading.Photo, reading.Joint, reading.Failed, n, correct[arm.Arm], total, answers.Soft)
 	}
 }
 
@@ -985,4 +1009,105 @@ func TestMemorySourceRequiresUnaidedAdvantage(t *testing.T) {
 		t.Fatal("changed unaided evidence", net)
 	}
 	t.Logf("unaided donor advantage by family %v, paired tail %g", net, tensorstats.GroupedSignTail(net[:]))
+}
+
+// TestDevelopmentJudgeDistinguishesReversedRelations uses the ten
+// published development questions twice. Opposite captions in each family
+// share a question and choice order. Swapping the images therefore tests
+// a wrong relation without new draws or asking the judge again.
+func TestDevelopmentJudgeDistinguishesReversedRelations(t *testing.T) {
+	// Serial: recordedDevelopment changes directory to read the kernel manifest.
+	panel, _ := recordedDevelopment(t)
+	const prefix = "matched-donors/"
+	prior := studyReading[TemplateResult](t, prefix+"result", prefix+"result-replay")
+	id := prior.Receipt
+	prior.Receipt = artifact.ID{}
+	if id.String() != MatchedDonorResult || testcheck.Must(artifact.JSONID(artifact.KindEvidence, prior))(t) != id {
+		t.Fatal("changed development judge or inputs")
+	}
+	for i, arm := range prior.Judged.Arms {
+		n := len(panel.Draws)
+		_, suite, err := panel.questions(prior.Draws.Draws[i*n:(i+1)*n], prior.Judged.Judge)
+		testcheck.NoError(t, err)
+		answers := studyReading[evaluation.GeneratedAnswerReport](t, prefix+arm.Arm+"-answers")
+		if len(answers.Observations) != 2*n || len(suite.Cases) != 2*n || testcheck.Must(artifact.JSONID(artifact.KindEvaluation, answers))(t) != arm.Report || answers.Plan != arm.Plan {
+			t.Fatal("changed development answers", arm.Arm)
+		}
+		var positive, negative [2]int
+		for j, d := range panel.Draws {
+			peer := panel.Draws[j^1]
+			if peer.Family != d.Family || peer.Seed != d.Seed {
+				t.Fatal("unpaired source", d.Item.ID)
+			}
+			for k, q := range d.Item.Questions {
+				other := peer.Item.Questions[k]
+				if q.Question != other.Question || !slices.Equal(q.Choices, other.Choices) || (q.Answer == other.Answer) != (k == 0) {
+					t.Fatal("changed reversal", d.Item.ID, k)
+				}
+				c := suite.Cases[2*j+k]
+				same, swap := answers.Observations[2*j+k], answers.Observations[2*(j^1)+k]
+				if c.Name != same.Name || len(c.Answers) != 1 || same.Generated != 1 || same.Accepted != strings.EqualFold(strings.TrimSpace(same.Raw), c.Answers[0]) {
+					t.Fatal("changed letter or ordering", d.Item.ID, k)
+				}
+				if same.Accepted {
+					positive[k]++
+				}
+				if strings.EqualFold(strings.TrimSpace(swap.Raw), c.Answers[0]) {
+					negative[k]++
+				}
+			}
+		}
+		if positive != [2]int{arm.Photo, arm.Spatial} || positive[0] != negative[0] || arm.Arm == "matched-2b" && (positive[1] != 9 || negative[1] > 1) {
+			t.Fatal("lost the spatial control or discriminated on photo", arm.Arm, positive, negative)
+		}
+		t.Logf("%s over %d prompts, photo and spatial correct %v, reversed %v", arm.Arm, n, positive, negative)
+	}
+}
+
+// TestQwen4BridgeReplaysDrawsAndDecision rebuilds the screen from the
+// requests, independent judge letters and charges, including the fresh
+// native draws. Earlier judgments are controls only.
+func TestQwen4BridgeReplaysDrawsAndDecision(t *testing.T) {
+	// Serial: recordedDevelopment changes directory to read the kernel manifest.
+	panel, slice := recordedDevelopment(t)
+	const prefix = "qwen4/"
+	prep := studyReading[TemplateCalibration](t, prefix+"prepared", prefix+"prepared-replay")
+	parent := studyReading[TemplateCalibration](t, "matched-donors/prepared")
+	if prep.Bridge == nil || prep.Parent.String() != MatchedDonorResult || prep.Build != "29f3bf14865eec062441c63261e94c92ff99eeb0" || prep.Search != parent.Search || prep.Requests != parent.Requests || prep.Cap != parent.Cap || prep.Environment != parent.Environment {
+		t.Fatal("changed matched setup", prep.Receipt)
+	}
+	rows := testcheck.Must(prep.rows())(t)
+	p := drawPanel{}
+	for i, name := range []string{"native", "matched-2b", "matched-4b", "published-format", "cached-native"} {
+		if (i == 1 || i == 2) && rows[i] != parent.Arms[i].Rows {
+			t.Fatal("different small control", name)
+		}
+		p.report.Arms = append(p.report.Arms, projectionArm{Name: name, Rows: rows[i]})
+	}
+	got := replayTemplateDraws(t, prefix, slice, p, parent, prep)
+	prior := studyReading[TemplateResult](t, "matched-donors/result", "matched-donors/result-replay")
+	if prior.Receipt != prep.Parent || got.Bridge == nil || got.Donors != nil || got.Receipt.DigestHex() != "bb71cec7c7d9579d5ad9eb00053c768d02e409a56440d9e3d871378d28ae19aa" {
+		t.Fatal("wrong bridge result", got.Receipt)
+	}
+	seen := map[artifact.ID]bool{}
+	for i, d := range got.Draws.Draws {
+		j := i % len(panel.Draws)
+		old := prior.Draws.Draws[j]
+		if seen[d.Run] || d.Request != old.Request || d.Seed != old.Seed || d.Case != old.Case || d.Arm != p.report.Arms[i/len(panel.Draws)].Name {
+			t.Fatal("unpaired request", i, d.Run)
+		}
+		seen[d.Run] = true
+		if (d.Arm == "matched-2b" || d.Arm == "matched-4b") && (prior.Draws.Draws[i].Image != d.Image || prior.Draws.Draws[i].Run == d.Run) {
+			t.Fatal("changed matched pixels or reused draw", i)
+		}
+	}
+	want := [][4]int{{7, 0, 0, 0}, {9, 0, 0, 0}, {7, 0, 0, 0}, {6, 1, 0, 0}, {7, 1, 0, 0}}
+	recountDrawAnswers(t, panel, prefix, got, got.Bridge.TIFA, got.Bridge.Questions, want)
+	arms := got.Judged.Arms
+	spatial := got.Bridge.Spatial
+	if got.Bridge.Candidate != "cached-native" || got.Bridge.MayAudit || int(spatial.Wins)-int(spatial.Losses) != arms[4].Spatial-arms[0].Spatial ||
+		got.Cost.Device != 2679030238188 || got.Cost.Peak != 37443092056 || got.Cost.Failures != 0 || got.Overrun != max(got.Cost.Device-got.Cap, 0) {
+		t.Fatal("changed audit decision or total", got.Bridge, got.Cost)
+	}
+	t.Logf("current spatial %+v protected %+v cache effect %+v may audit %v cost %+v", spatial, got.Bridge.Protected, got.CacheEffect.Swaps, got.Bridge.MayAudit, got.Cost)
 }

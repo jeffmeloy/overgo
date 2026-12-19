@@ -321,24 +321,8 @@ func TestMatchedDonorCapturesMatchUpstream(t *testing.T) {
 	rows := testcheck.Must(prep.rows())(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	reference := openCalibrationReference(t, filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "control-study", "a6d3f3b506edc67c", prefix, "upstream.safetensors"), "4f6ac0babbd5934ba3d626c1d80033a02e6a6c2fee9a0f202d1b489d1ed32201")
-	capture := func(name string, c PilotCapture) captureRows {
-		t.Helper()
-		stage := testcheck.Must(runrecord.ParseStageReceipt(studyBytes(t, prefix+name+"-stage")))(t)
-		source := studyReading[captureSource](t, prefix+name+"-source")
-		x := studyReading[captureRows](t, prefix+name+"-capture")
-		if stage.ID != c.Stage || stage.State != runrecord.StageCompleted || stage.Attempt != c.Attempts || stage.Node != conditioningNode ||
-			stage.Operation != testcheck.Must(artifact.JSONID(artifact.KindEvidence, source))(t) || stage.Operation != x.Operation ||
-			source.Recipe != stage.Recipe || source.Requests != prep.Requests || source.Environment != prep.Environment || source.Build != prep.Build || source.Width != c.Width || source.Comparison ||
-			len(stage.Outputs) != 1 || !slices.Equal(stage.Outputs[0].Artifacts, []artifact.ID{testcheck.Must(artifact.JSONID(artifact.KindOutput, x))(t)}) {
-			t.Fatal("unbound capture", name)
-		}
-		c.Stage = artifact.ID{}
-		if c != x.Cost || len(x.Matrices) != 31 {
-			t.Fatal("changed costs or rows", name)
-		}
-		return x
-	}
-	small, large := capture("2b", prep.Captures[0]), capture("4b", prep.Captures[1])
+	small := readDonorCapture(t, prep, prefix+"2b-", prep.Captures[0])
+	large := readDonorCapture(t, prep, prefix+"4b-", prep.Captures[1])
 	raw := bytes.Join(large.Matrices, nil)
 	q, data := calibrationRows(t, roots.References("platokeys-0749065b"), large.Cost.Width, capturedValues[float32](raw, len(raw)/4, 0))
 	ids, _ := data.requests.sequences(true)
@@ -378,5 +362,78 @@ func TestMatchedDonorCapturesMatchUpstream(t *testing.T) {
 	testcheck.NoError(t, err)
 	if at != 3 || !reflect.DeepEqual(a, *prep.SmallFit) || !reflect.DeepEqual(b, prep.Fit) {
 		t.Fatal("changed matched fits or output count", at)
+	}
+}
+
+func readDonorCapture(t *testing.T, prep TemplateCalibration, prefix string, c PilotCapture) captureRows {
+	t.Helper()
+	stage := testcheck.Must(runrecord.ParseStageReceipt(studyBytes(t, prefix+"stage")))(t)
+	source := studyReading[captureSource](t, prefix+"source")
+	x := studyReading[captureRows](t, prefix+"capture")
+	if stage.ID != c.Stage || stage.State != runrecord.StageCompleted || stage.Attempt != c.Attempts || stage.Node != conditioningNode ||
+		stage.Operation != testcheck.Must(artifact.JSONID(artifact.KindEvidence, source))(t) || stage.Operation != x.Operation ||
+		source.Recipe != stage.Recipe || prep.Bridge != nil && source.Recipe != prep.Bridge.Encoder || source.Requests != prep.Requests || source.Environment != prep.Environment || source.Build != prep.Build || source.Width != c.Width || source.Comparison ||
+		len(stage.Outputs) != 1 || !slices.Equal(stage.Outputs[0].Artifacts, []artifact.ID{testcheck.Must(artifact.JSONID(artifact.KindOutput, x))(t)}) {
+		t.Fatal("unbound capture", prefix)
+	}
+	c.Stage = artifact.ID{}
+	if c != x.Cost || len(x.Matrices) != 31 {
+		t.Fatal("changed costs or rows", prefix)
+	}
+	return x
+}
+
+// TestQwen4CalibrationMatchesPublishedSolve holds the published calibration
+// code at 0749065b and our solve to identical rows of the open panel. The
+// final comparison also covers the empty and fixed positive prefix cache.
+func TestQwen4CalibrationMatchesPublishedSolve(t *testing.T) {
+	t.Parallel()
+	const prefix = "qwen4/"
+	prep := studyReading[TemplateCalibration](t, prefix+"prepared", prefix+"prepared-replay")
+	receipt := prep.Receipt
+	prep.Receipt = artifact.ID{}
+	if receipt.DigestHex() != "1aa3a2a21171881c3380f820ef66ed2d74841316d13d382de6acafc7abdbb26c" || receipt != testcheck.Must(artifact.JSONID(artifact.KindEvidence, prep))(t) || prep.Bridge == nil || prep.Bridge.Layer != 40 || prep.Parent.String() != MatchedDonorResult {
+		t.Fatal("changed Qwen4 panel", receipt)
+	}
+	rows := testcheck.Must(prep.rows())(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	ref := openCalibrationReference(t, filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "control-study", "a6d3f3b506edc67c", prefix, "upstream.safetensors"), "e8eb11eecfaae931bb3e329b1d8e29ae6ffdc1ac9a9d39a0b5fd9fb2ea8cfd9d")
+	x := readDonorCapture(t, prep, prefix, prep.Captures[0])
+	raw := bytes.Join(x.Matrices, nil)
+	q, data := calibrationRows(t, roots.References("platokeys-0749065b"), x.Cost.Width, capturedValues[float32](raw, len(raw)/4, 0))
+	ids, _ := data.requests.sequences(true)
+	testcheck.NoError(t, x.check(x.Operation, ids, x.Cost, false))
+	if prep.Captures[0].Positions != 688 || data.nativeCacheBytes() != prep.CacheBytes || len(rows) != 5 {
+		t.Fatal("changed request count or cache", prep.Captures)
+	}
+	var exported [][]byte
+	index := 3
+	compare := func(name string, matrices [][]byte) error {
+		t.Helper()
+		arm := prep.Arms[index]
+		index++
+		if name != arm.Name || len(matrices) != 11 || testcheck.Must(data.residuals(matrices))(t) != arm.Errors ||
+			arm.Rows.Valid() && arm.Rows != testcheck.Must(artifact.JSONID(artifact.KindOutput, matrices))(t) {
+			t.Fatal("changed rendered or diagnostic arm", name)
+		}
+		buf := bytes.Join(matrices, nil)
+		got := capturedValues[float32](buf, len(buf)/4, 0)
+		want := testcheck.Must(safetensors.ReadF32(ref.Tensors[name]))(t)
+		compareConditioning(t, name, got, want, x.Cost.Width)
+		if name == "published-format" {
+			exported = matrices
+			if artifact.SHA256Hex(buf) != "08305f9c6fa09aca80aae71e51f2929ecb0ad0e989f0d9fabde6186414b2ce1e" {
+				t.Fatal("changed double product")
+			}
+		}
+		return nil
+	}
+	fit := testcheck.Must(q.calibrateRidge(data, compare))(t)
+	if !reflect.DeepEqual(fit, prep.Fit) || fit.Trials[fit.Best].Alpha != 0.3 {
+		t.Fatal("changed regularization", fit)
+	}
+	testcheck.NoError(t, compare("cached-native", testcheck.Must(data.cachedNative(exported))(t)))
+	if index != len(prep.Arms) {
+		t.Fatal("incomplete fit", index)
 	}
 }

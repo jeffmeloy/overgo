@@ -189,51 +189,71 @@ func yieldAfterTest(lanes *Plan) {
 	lanes.Yields = func() (string, bool, error) { return "newer", finished, nil }
 }
 
-// TestPinnedSweepYieldsForRunnerChangesOnly exercises both sides of a pin
-// using a product edit, a transitive runner edit and an unreadable commit.
-func TestPinnedSweepYieldsForRunnerChangesOnly(t *testing.T) {
-	// Serial because the runner passes its due file and pin in the environment.
+// pinnedEdit is one newer commit a pinned sweep is told of: the fixture's file it writes, and whether the sweep yields
+// to it. One of no file names a commit no one can read.
+type pinnedEdit struct {
+	file, content string
+	yields        bool
+}
+
+// A fixture command starts the runner and reads its contract in the sweep's file, which a second file serves; a
+// sibling mode imports the product it checks.
+const (
+	pinnedEntry  = "package main\nimport _ \"overgo/internal/lanerunner\"\nfunc main(){ sweep() }\n"
+	pinnedSweep  = "package main\nimport (\n\"os\"\n\"overgo/internal/plan\"\n)\nfunc sweep() string { return os.Getenv(plan.LanesDueEnvironment) + turn() }\n"
+	pinnedTurn   = "package main\nfunc turn() string { return \"\" }\n"
+	pinnedParity = "package main\nimport \"overgo/product\"\nfunc parity() int { return product.Value() }\n"
+	pinnedLanes  = "package lanerunner\nimport _ \"overgo/internal/watch\"\n"
+)
+
+// pinnedSweeps runs a pinned sweep of a fixture checkout once for each edit, committed alone over the sweep's own
+// commit and named due as the sweep's first test ends, and holds each to yielding before its second test or to
+// running on through it.
+func pinnedSweeps(t *testing.T, edits []pinnedEdit) {
+	t.Helper()
 	root, prior := fixtureRepository(t)
-	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
-	// Both commands start the runner. A sibling mode imports the product it checks.
-	const entry = "package main\nimport _ \"overgo/internal/lanerunner\"\nfunc main(){}\n"
-	testcheck.WriteTextFile(t, root, "cmd/validate/main.go", entry)
-	testcheck.WriteTextFile(t, root, "cmd/loop/main.go", entry)
-	testcheck.WriteTextFile(t, root, "cmd/validate/parity.go", "package main\nimport \"overgo/product\"\nfunc parity() int { return product.Value() }\n")
-	const controller = "package lanerunner\nimport _ \"overgo/internal/watch\"\n"
-	testcheck.WriteTextFile(t, root, "internal/lanerunner/lanes.go", controller)
-	testcheck.WriteTextFile(t, root, "internal/watch/watch.go", "package watch\nimport _ \"overgo/internal/turn\"\n")
-	testcheck.WriteTextFile(t, root, "internal/turn/turn.go", "package turn\nconst Foreground = false\n")
-	product := "package product\nfunc Value() int {return 1}\n"
-	testcheck.WriteTextFile(t, root, "product/product.go", product)
-	testcheck.WriteTextFile(t, root, "product/product_test.go", `package product
+	base := map[string]string{
+		"go.mod":                       "module overgo\n\ngo 1.26\n",
+		"cmd/validate/main.go":         pinnedEntry,
+		"cmd/validate/sweep.go":        pinnedSweep,
+		"cmd/validate/turn.go":         pinnedTurn,
+		"cmd/validate/parity.go":       pinnedParity,
+		"cmd/loop/main.go":             pinnedEntry,
+		"cmd/loop/sweep.go":            pinnedSweep,
+		"cmd/loop/turn.go":             pinnedTurn,
+		"cmd/loop/status.go":           "package main\nfunc status() string { return \"quiet\" }\n",
+		"internal/plan/plan.go":        "package plan\nconst LanesDueEnvironment = \"OVERGO_LANES_DUE\"\n",
+		"internal/lanerunner/lanes.go": pinnedLanes,
+		"internal/watch/watch.go":      "package watch\nimport _ \"overgo/internal/turn\"\n",
+		"internal/turn/turn.go":        "package turn\nconst Foreground = false\n",
+		"product/product.go":           "package product\nfunc Value() int {return 1}\n",
+		"product/product_test.go": `package product
 import "testing"
 func TestFirst(t *testing.T) { if Value()!=1{t.Fatal(Value())} }
 func TestSecond(t *testing.T) { if Value()!=1{t.Fatal(Value())} }
-`)
+`,
+	}
+	for file, content := range base {
+		testcheck.WriteTextFile(t, root, file, content)
+	}
 	own := commitFixture(t, root, "initial sweep")
-	testcheck.WriteTextFile(t, root, "product/product.go", "package product\nfunc Value() int {return 2}\n")
-	edit := commitFixture(t, root, "product being tested")
-	testcheck.WriteTextFile(t, root, "product/product.go", product)
-	testcheck.WriteTextFile(t, root, "internal/turn/turn.go", "package turn\nconst Foreground = true\n")
-	runner := commitFixture(t, root, "runner scheduling dependency")
-	testcheck.WriteTextFile(t, root, "internal/turn/turn.go", "package turn\nconst Foreground = false\n")
-	testcheck.WriteTextFile(t, root, "internal/lanerunner/lanes.go", controller+"const Pinned = true\n")
-	changed := commitFixture(t, root, "runner controller")
-	testcheck.WriteTextFile(t, root, "internal/lanerunner/lanes.go", controller)
-	testcheck.WriteTextFile(t, root, "cmd/loop/main.go", strings.Replace(entry, "{}", "{println(1)}", 1))
-	loop := commitFixture(t, root, "loop entry point")
-	testcheck.WriteTextFile(t, root, "cmd/loop/main.go", entry)
-	testcheck.WriteTextFile(t, root, "cmd/validate/main.go", strings.Replace(entry, "{}", "{println(1)}", 1))
-	validator := commitFixture(t, root, "validator entry point")
-	if out, err := exec.Command("git", "-C", root, "checkout", "-q", own).CombinedOutput(); err != nil {
-		t.Fatal(err, string(out))
+	checkout := func(commit string) {
+		t.Helper()
+		if out, err := exec.Command("git", "-C", root, "checkout", "-q", commit).CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+	}
+	due := make([]string, len(edits))
+	for index, edit := range edits {
+		if due[index] = "unreadable"; edit.file == "" {
+			continue
+		}
+		testcheck.WriteTextFile(t, root, edit.file, edit.content)
+		due[index] = commitFixture(t, root, edit.file)
+		checkout(own)
 	}
 	t.Setenv("OVERGO_LANES_PINNED", "true")
-	for _, test := range []struct {
-		due   string
-		yield bool
-	}{{edit, false}, {runner, true}, {changed, true}, {loop, true}, {validator, true}, {"unreadable", true}} {
+	for index, edit := range edits {
 		kept := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
 		// Only oldest-first selection runs the slower first test before yielding.
 		testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{
@@ -248,7 +268,7 @@ func TestSecond(t *testing.T) { if Value()!=1{t.Fatal(Value())} }
 			Yields:    lanesYield(t.Context(), root),
 			SharesMachine: func(_ string, work func() error) error {
 				err := work()
-				testcheck.NoError(t, landing.NameLanesDue(kept, test.due))
+				testcheck.NoError(t, landing.NameLanesDue(kept, due[index]))
 				return err
 			},
 		}
@@ -258,8 +278,39 @@ func TestSecond(t *testing.T) { if Value()!=1{t.Fatal(Value())} }
 		first, second := results["overgo/product TestFirst"], results["overgo/product TestSecond"]
 		complete := err == nil && second.Commit == own
 		yielded := errors.Is(err, processcontrol.ErrIncompleteRun) && second.Commit == prior
-		if first.Commit != own || first.Failed || second.Failed || test.yield && !yielded || !test.yield && !complete {
-			t.Errorf("due %s, want yield %t after first pass, got %v, commits %q and %q\n%s", test.due, test.yield, err, first.Commit, second.Commit, out.String())
+		if first.Commit != own || first.Failed || second.Failed || edit.yields && !yielded || !edit.yields && !complete {
+			t.Errorf("due %s, an edit of %q: want yield %t after first pass, got %v, commits %q and %q\n%s", due[index], edit.file, edit.yields, err, first.Commit, second.Commit, out.String())
 		}
 	}
+}
+
+// TestPinnedSweepYieldsForRunnerChangesOnly exercises both sides of a pin
+// using a product edit, a transitive runner edit and an unreadable commit.
+func TestPinnedSweepYieldsForRunnerChangesOnly(t *testing.T) {
+	// Serial: the runner passes its due file and pin in the environment.
+	entered := strings.Replace(pinnedEntry, "sweep() }", "sweep(); println(1) }", 1)
+	pinnedSweeps(t, []pinnedEdit{
+		{"product/product.go", "package product\nfunc Value() int {return 2}\n", false},
+		{"internal/turn/turn.go", "package turn\nconst Foreground = true\n", true},
+		{"internal/lanerunner/lanes.go", pinnedLanes + "const Pinned = true\n", true},
+		{"cmd/loop/main.go", entered, true},
+		{"cmd/validate/main.go", entered, true},
+		{"", "", true},
+	})
+}
+
+// TestASiblingCommandEditYieldsNoPinnedSweep holds a pinned sweep to running on through an edit of a command's other
+// mode, where every file of cmd/validate and cmd/loop had counted as the runner (SQA-930): an edit of the validator's
+// parity or of the loop's status yields nothing, though the parity imports the product under test; an edit of the
+// file that reads the runner's contract, of one that file's code reaches, and a file a newer commit adds to a command,
+// which no reading of the sweep's own commit places, each yield.
+func TestASiblingCommandEditYieldsNoPinnedSweep(t *testing.T) {
+	// Serial: the runner passes its due file and pin in the environment.
+	pinnedSweeps(t, []pinnedEdit{
+		{"cmd/validate/parity.go", pinnedParity + "func parities() int { return 2 * parity() }\n", false},
+		{"cmd/loop/status.go", "package main\nfunc status() string { return \"busy\" }\n", false},
+		{"cmd/validate/turn.go", strings.Replace(pinnedTurn, `""`, `"next"`, 1), true},
+		{"cmd/loop/sweep.go", strings.Replace(pinnedSweep, "+ turn()", "+ turn() + turn()", 1), true},
+		{"cmd/validate/added.go", "package main\nfunc added() {}\n", true},
+	})
 }

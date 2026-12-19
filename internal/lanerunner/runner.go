@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -18,8 +19,9 @@ import (
 
 // Changed reports which files change the runner of a pinned sweep.
 // The shared lane implementation owns scheduling, reach, turns and evidence.
-// Protect the two command entry packages too, including their orchestration,
-// without following imports used only by other modes of those commands.
+// Protect the two command entry packages' orchestration too (commandSurface),
+// without following imports used only by other modes of those commands, and
+// without their other modes' own files.
 func Changed(ctx context.Context, root string) (func(string) bool, error) {
 	runner, err := gosource.ListGraph(ctx, root, true, "./internal/lanerunner")
 	if err != nil {
@@ -38,7 +40,17 @@ func Changed(ctx context.Context, root string) (func(string) bool, error) {
 			return nil, fmt.Errorf("cannot bind the lane runner in %s", cmd.ImportPath)
 		}
 	}
-	files := gosource.BuildFiles(root, append(runner, commands...))
+	files := gosource.BuildFiles(root, runner)
+	for _, cmd := range commands {
+		surface, err := commandSurface(root, cmd)
+		if err != nil {
+			return nil, err
+		}
+		// A file of the command that is no Go file of its build, or whose directory alone names it (one deleted or
+		// added since), counts as before.
+		cmd.GoFiles = slices.DeleteFunc(slices.Clone(cmd.GoFiles), func(name string) bool { return !surface[name] })
+		maps.Copy(files, gosource.BuildFiles(root, []gosource.Package{cmd}))
+	}
 	return func(file string) bool { return gosource.TouchesBuild(root, file, files) }, nil
 }
 

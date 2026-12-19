@@ -26,17 +26,6 @@
       "title": "Close the open SQA findings on runner yields, card dispatch and carried credit while the card runs lanes and measurement.",
       "steps": [
         {
-          "id": "runner-surface",
-          "title": "Yield a pinned sweep only for edits the lanes entry points reach.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestASiblingCommandEditYieldsNoPinnedSweep$'",
-          "files": [
-            "internal/lanerunner",
-            "cmd/validate",
-            "cmd/loop"
-          ],
-          "rationale": "SQA-930. lanerunner.Changed protects every file of cmd/validate and cmd/loop, so an edit to parity_*.go or models_report.go stops a pinned sweep as a runner change; d64f7b461 did. Bind only what the lanes entry points reach, derived, not listed, and stay fail-closed on an unreadable change. Hold an unrelated sibling file to no yield and the orchestration to one."
-        },
-        {
           "id": "pinned-card",
           "title": "Dispatch ready host work while a pinned lanes run holds the card.",
           "verify": "go test -count=1 ./internal/plan -run '^TestAPinnedLanesRunHoldsTheCard$'",

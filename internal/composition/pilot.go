@@ -2,6 +2,7 @@ package composition
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"overgo/internal/artifact"
@@ -58,6 +59,11 @@ func (p PilotBaseline) SealFallback(current, baseline, search, pass artifact.ID,
 	}
 	seen := map[artifact.ID]bool{}
 	for _, v := range fitness {
+		for _, gain := range v.Improved {
+			if slices.Contains(v.Regressed, gain) {
+				return artifact.Content{}, errors.New("composition: conflicting pilot outcomes on the same measure")
+			}
+		}
 		if v.Evaluation != pass || v.Composite.Kind() != artifact.KindModel || seen[v.Composite] || v.Fit ||
 			len(v.Improved) > 0 && len(v.Regressed) == 0 {
 			return artifact.Content{}, errors.New("composition: changed evidence or eligible bridge requires calibration")

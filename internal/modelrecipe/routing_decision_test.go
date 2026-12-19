@@ -43,6 +43,11 @@ func TestRecipeRoutingDecisionContract(t *testing.T) {
 		Derivation: RoutingDerivationCheapestEligible,
 	}
 	decision := testcheck.Must(NewRecipeRoutingDecision(template))(t)
+	forged := template
+	forged.Selected = costly.Recipe
+	if _, err := NewRecipeRoutingDecision(forged); err == nil {
+		t.Fatal("accepted a different selection under the frozen derivation")
+	}
 	if !decision.ID.Valid() || decision.ID.Kind() != artifact.KindEvidence {
 		t.Fatalf("decision identity = %s", decision.ID)
 	}

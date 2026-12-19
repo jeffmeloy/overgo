@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -30,12 +31,31 @@ func SelectServingRecipe(
 	baseline artifact.ID,
 	candidates []artifact.ID,
 ) (modelrecipe.RecipeRoutingDecision, error) {
+	decision, err := deriveServingRecipe(ctx, store, task, metric, baseline, candidates)
+	if err != nil {
+		return modelrecipe.RecipeRoutingDecision{}, err
+	}
+	batch, err := decision.Batch("routing/decision/" + decision.ID.String())
+	if err != nil {
+		return modelrecipe.RecipeRoutingDecision{}, err
+	}
+	if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
+		return modelrecipe.RecipeRoutingDecision{}, err
+	}
+	return decision, nil
+}
+
+func deriveServingRecipe(ctx context.Context, store artifact.Repository, task recipe.Task, metric string, baseline artifact.ID, candidates []artifact.ID) (modelrecipe.RecipeRoutingDecision, error) {
 	if metric == "" || len(candidates) == 0 {
 		return modelrecipe.RecipeRoutingDecision{}, errors.New("evaluation: selection requires a metric and candidate evidence")
 	}
 	base, err := RequireEvaluationEvidence(ctx, store, baseline)
 	if err != nil {
 		return modelrecipe.RecipeRoutingDecision{}, err
+	}
+	subject, err := recipe.RequireDefinition(ctx, store, base.Recipe)
+	if err != nil || subject.Task != task {
+		return modelrecipe.RecipeRoutingDecision{}, errors.Join(err, errors.New("evaluation: routing baseline belongs to another task"))
 	}
 	threshold, direction, measured := admittedMetric(base.Metrics, metric)
 	if !measured {
@@ -47,7 +67,7 @@ func SelectServingRecipe(
 		if err != nil {
 			return modelrecipe.RecipeRoutingDecision{}, err
 		}
-		if evidence.Split != base.Split {
+		if evidence.Split != base.Split || evidence.Dataset != base.Dataset {
 			return modelrecipe.RecipeRoutingDecision{}, fmt.Errorf(
 				"evaluation: candidate evidence %s was measured on another split; the comparison would confound data", id,
 			)
@@ -59,8 +79,8 @@ func SelectServingRecipe(
 			)
 		}
 		definition, err := recipe.RequireDefinition(ctx, store, evidence.Recipe)
-		if err != nil {
-			return modelrecipe.RecipeRoutingDecision{}, err
+		if err != nil || definition.Task != task {
+			return modelrecipe.RecipeRoutingDecision{}, errors.Join(err, errors.New("evaluation: routing option belongs to another task"))
 		}
 		resource, err := routingResourceBytes(ctx, store, definition.Model)
 		if err != nil {
@@ -77,18 +97,7 @@ func SelectServingRecipe(
 		Task: task, Capability: metric,
 		QualityThreshold: signedQuality(threshold, direction), ThresholdEvidence: baseline,
 	}
-	decision, err := modelrecipe.DeriveRecipeRoutingDecision(signal, routingCandidates)
-	if err != nil {
-		return modelrecipe.RecipeRoutingDecision{}, err
-	}
-	batch, err := decision.Batch("routing/decision/" + decision.ID.String())
-	if err != nil {
-		return modelrecipe.RecipeRoutingDecision{}, err
-	}
-	if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
-		return modelrecipe.RecipeRoutingDecision{}, err
-	}
-	return decision, nil
+	return modelrecipe.DeriveRecipeRoutingDecision(signal, routingCandidates)
 }
 
 // routingResourceBytes is a candidate model's resource cost: the recorded
@@ -144,4 +153,20 @@ func admittedMetric(metrics []runrecord.Metric, name string) (float64, runrecord
 		}
 	}
 	return 0, "", false
+}
+
+// ScreenServingRoutes reads the same evidence as fixed selection without
+// publishing a decision or changing any active alias.
+func ScreenServingRoutes(ctx context.Context, store artifact.Repository, task recipe.Task, metric string, baseline artifact.ID, candidates []artifact.ID, workload modelrecipe.RoutingWorkload) (modelrecipe.RoutingScreen, error) {
+	for _, r := range workload.Requests {
+		view, err := dataset.FamilyView(r.Family)
+		if err != nil || view != dataset.SliceViewComparison {
+			return modelrecipe.RoutingScreen{}, errors.New("evaluation: routing requires disjoint comparison families")
+		}
+	}
+	d, err := deriveServingRecipe(ctx, store, task, metric, baseline, candidates)
+	if err != nil {
+		return modelrecipe.RoutingScreen{}, err
+	}
+	return workload.Screen(ctx, store, d, falseGain)
 }

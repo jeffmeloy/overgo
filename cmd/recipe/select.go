@@ -11,6 +11,8 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
+	"overgo/internal/jsonfile"
+	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 )
@@ -25,13 +27,14 @@ func selectServing(arguments []string) error {
 	metricFlag := flags.String("metric", "", "published evaluation metric the selection is judged on")
 	baselineFlag := flags.String("baseline", "", "baseline evaluation evidence artifact ID; its measured value is the threshold")
 	candidatesFlag := flags.String("candidates", "", "comma-separated candidate evaluation evidence artifact IDs")
+	screen := flags.String("screen", "", "freeze fixed, category and request choices for a workload JSON file without publishing a decision")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	if strings.TrimSpace(*metricFlag) == "" || strings.TrimSpace(*baselineFlag) == "" ||
 		strings.TrimSpace(*candidatesFlag) == "" || flags.NArg() != 0 {
 		return errors.New(
-			"usage: recipe select -metric <name> -baseline <evidence-id> -candidates <evidence-id,...> [-task <task>]",
+			"usage: recipe select -metric <name> -baseline <evidence-id> -candidates <evidence-id,...> [-task <task>] [-screen <workload.json>]",
 		)
 	}
 	baseline, err := artifact.ParseID(*baselineFlag)
@@ -51,6 +54,24 @@ func selectServing(arguments []string) error {
 		return err
 	}
 	ctx := context.Background()
+	encoder := json.NewEncoder(os.Stdout)
+	encoder.SetEscapeHTML(false)
+	if *screen != "" {
+		var input modelrecipe.RoutingWorkload
+		if err := jsonfile.DecodeStrict(dataroot.ReadPath(*screen), &input); err != nil {
+			return err
+		}
+		store, err := overgodb.OpenReadOnly(roots.Store)
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		result, err := evaluation.ScreenServingRoutes(ctx, store, recipe.Task(*taskFlag), *metricFlag, baseline, candidates, input)
+		if err != nil {
+			return err
+		}
+		return encoder.Encode(result)
+	}
 	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
@@ -62,8 +83,6 @@ func selectServing(arguments []string) error {
 	if err != nil {
 		return err
 	}
-	encoder := json.NewEncoder(os.Stdout)
-	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(decision); err != nil {
 		return err
 	}

@@ -124,8 +124,12 @@ func canonicalizeRecipeRoutingDecision(value *RecipeRoutingDecision) error {
 	}) {
 		return errors.New("model recipe: routing selection must name a considered candidate")
 	}
-	if value.Derivation != RoutingDerivationCheapestEligible && value.Derivation != RoutingDerivationBestQualityEligible {
-		return fmt.Errorf("model recipe: unregistered routing derivation %q", value.Derivation)
+	selected, err := selectByDerivation(value.Derivation, value.Signal, value.Candidates)
+	if err != nil {
+		return err
+	}
+	if selected.Recipe != value.Selected {
+		return errors.New("model recipe: selection disagrees with routing derivation")
 	}
 	return nil
 }

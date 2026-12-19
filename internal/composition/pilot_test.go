@@ -2,12 +2,14 @@ package composition
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -106,5 +108,45 @@ func TestFoldedBridgeSealsRepresentationFallbackAndCost(t *testing.T) {
 	h.Receipt = search
 	if _, err := freeze(time.Second, v); err == nil {
 		t.Fatal("changed qualified release")
+	}
+}
+
+// TestFollowOnRequiresMeasuredPilotEvidenceOrClosure distinguishes the
+// published key's trade from a gain, even though the totals agree.
+func TestFollowOnRequiresMeasuredPilotEvidenceOrClosure(t *testing.T) {
+	t.Parallel()
+	p, h := pilotBinding(t)
+	baseline := testcheck.Must(p.Freeze(h.Receipt, artifact.ID{}))(t).Descriptor.ID
+	search := testutil.ArtifactID(t, artifact.KindEvidence, "search")
+	pass := testutil.ArtifactID(t, artifact.KindEvidence, "matched-development")
+	score := CompositeScore{Composite: testutil.ArtifactID(t, artifact.KindModel, "fixed-donor"), Evaluation: pass, Dimensions: map[string]CompositeDimension{
+		"spatial": {Baseline: 4, Candidate: 9, Direction: runrecord.DirectionMaximize},
+		"photo":   {Baseline: 5, Candidate: 0, Direction: runrecord.DirectionMaximize},
+	}}
+	rank := func() CompositeFitnessVerdict {
+		t.Helper()
+		return testcheck.Must(ScoreCompositeSelection([]CompositeScore{score}))(t)[0]
+	}
+	seal := func(v CompositeFitnessVerdict) error {
+		_, err := p.SealFallback(h.Receipt, baseline, search, pass, time.Second, time.Second, []CompositeFitnessVerdict{v})
+		return err
+	}
+	v := rank()
+	if v.Fit || !slices.Equal(v.Improved, []string{"spatial"}) || !slices.Equal(v.Regressed, []string{"photo"}) {
+		t.Fatal("trade admitted", v)
+	}
+	testcheck.NoError(t, seal(v))
+	v.Regressed = v.Improved
+	if seal(v) == nil {
+		t.Fatal("accepted a gain and a loss on the same endpoint")
+	}
+	delete(score.Dimensions, "photo")
+	v = rank()
+	if !v.Fit || seal(v) == nil {
+		t.Fatal("closed an eligible improvement", v)
+	}
+	score.Evaluation = artifact.ID{}
+	if _, err := ScoreCompositeSelection([]CompositeScore{score}); err == nil {
+		t.Fatal("ranked an unmeasured candidate")
 	}
 }

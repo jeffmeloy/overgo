@@ -130,6 +130,16 @@ func TestRoutingEvidenceDerivedSelection(t *testing.T) {
 	if err != nil || recorded.ID != decision.ID || recorded.Selected != decision.Selected {
 		t.Fatalf("recorded decision = (%s, %v)", recorded.ID, err)
 	}
+	if _, err := SelectServingRecipe(ctx, store, recipe.TaskImageGen, exactMetricName,
+		baseline, []artifact.ID{cheapStrong, costlyStrong}); err == nil {
+		t.Fatal("inference measurements routed an image request")
+	}
+	workload := modelrecipe.RoutingWorkload{Seeds: [2]uint64{1, 2}, Requests: []modelrecipe.RoutingDemand{{
+		Request: planID(t, artifact.KindFile, "request"), Family: strings.Repeat("f", 64), Bytes: 8192,
+	}}}
+	if _, err := ScreenServingRoutes(ctx, store, recipe.TaskInference, exactMetricName, baseline, []artifact.ID{cheapStrong}, workload); err == nil || !strings.Contains(err.Error(), "comparison families") {
+		t.Fatal("admitted a sealed family", err)
+	}
 
 	if _, err := SelectServingRecipe(
 		ctx, store, recipe.TaskInference, exactMetricName, costlyStrong,

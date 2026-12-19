@@ -23,7 +23,7 @@
   "items": [
     {
       "id": "pilots",
-      "title": "Qualify the Qwen4 bridge and released XMemTransfer reader independently. Freeze each candidate, controls and decision before its own audit. Keep native or exact lookup on uncertainty.",
+      "title": "Compare the Qwen4 bridge and diagnose the 2B key trade on open prompts. Keep native on a tie, a protected loss or uncertainty. Preserve all sealed families.",
       "steps": [
         {
           "id": "qwen4-screen",
@@ -36,6 +36,20 @@
             "internal/evaluation"
           ],
           "rationale": "20 fit, 10 development, content-only diagnostic, template-inclusive export. Check prefix and empty invariance. Cap 3376.123682844 device seconds. Count switching, failures, peak, wall, CPU. Photo and full TIFA diagnostic. Cached arm must improve spatial over native and both controls with zero spatial and protected loss. Ties, failures, excess cost and uncertainty keep native. No memory exception. Only on gain file a powered once-only fresh audit. No activation."
+        },
+        {
+          "id": "crossover",
+          "title": "Disentangle the positive and empty branches of the published and locally calibrated 2B keys on the identical open requests. Reuse only the corrected matched controls.",
+          "verify": "go test -tags=modeltest ./internal/pilot -count=1 -run '^TestMatchedKeyCrossoverPreservesInputsAndRemainingBudget$'",
+          "card_work": true,
+          "files": [
+            "internal/pilot",
+            "cmd/evaluate"
+          ],
+          "rationale": "At fixed donor and guidance 3, the keys traded five photo for five spatial answers. Require exact current image, judge, kernel, request, seed and projected-row replay against 549516c4. Freeze both crossings. Compare both endpoints by family. Two controls cost 1052.282554570 device seconds. Charge the two missing arms, all attempts and judging against 1799.427619288 seconds remaining. Stop on binding mismatch or insufficient budget. No sealed draw, activation or credit.",
+          "depends_on": [
+            "pilots/qwen4-screen"
+          ]
         }
       ]
     },
@@ -237,49 +251,6 @@
       ]
     },
     {
-      "id": "behavior-routing",
-      "title": "Rank every open experiment from pilot evidence. Include concept and combination controls where supported. Keep ranking outside the binder and audit feedback out of selection. Preserve all approvals. Route only among qualified options.",
-      "steps": [
-        {
-          "id": "qualify-options",
-          "title": "Rank studies after calibration by cost and uncertainty. Separate content-only and template-inclusive 4B fits, cached rows and published 2B. Identify the cheapest discriminating test even if no route qualifies. Screen routing separately. Freeze request-only, fixed and category policies before disjoint scoring.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestFollowOnRequiresMeasuredPilotEvidenceOrClosure$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingRequiresTwoQualifiedOptionsForOneTask$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingScreenRejectsSeedNoiseAndKeepsFixedOption$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingPolicyUsesOnlyContextAvailableAtRequestTime$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingRejectsUnqualifiedOrStaleMemoryWithoutBlockingOtherOptions$'",
-          "files": [
-            "internal/modelrecipe",
-            "internal/composition"
-          ],
-          "rationale": "549516c4. Published vs fitted 2B traded five photo for five spatial answers, both 9/20. Fitted 4B 7/20. Unknown upstream data. Initial vs corrected 4B content-only 3 vs 6 spatial. Rank a 2B positive/empty crossover first if guidance and control reuse hold. Only two missing arms on ten open prompts within remaining cap. Exclude rank 48 and dataset-only recall. Require two qualified options, check seed noise, failures and memory freshness. Charge switching and fallback. Keep fixed on doubt."
-        },
-        {
-          "id": "invoke",
-          "title": "Only for a policy that beats fixed selection offline, resolve and execute the chosen qualified recipe through the existing binder",
-          "verify": "go test -tags=modeltest ./internal/capabilityruntime -count=1 -run '^TestBoundRouteHandlesOverridesMissingComponentsAndRetries$'",
-          "files": [
-            "internal/capabilityruntime"
-          ],
-          "rationale": "Keep ResolveCapabilityEvidenceSelector deterministic. Check the resolved recipe, resources and policy against the frozen choice before execution. Reject stale aliases or use a qualified fallback. Replay two contexts, explicit override, component loss and retry on normal requests. Record the actual selection, costs and served identity for the audit.",
-          "depends_on": [
-            "behavior-routing/qualify-options"
-          ]
-        },
-        {
-          "id": "served-audit",
-          "title": "Compare the frozen router with the best fixed recipe and coarse selector on fresh families and realistic request sequences. Decide activation separately.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestServedRouteAuditComparesFallbackAndBestFixedRecipe$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "On fresh paired requests compare the frozen route with fixed and category policies. Require two qualified options, the two-site MOSS probe, image and Wan replay, and component-loss fallback. Reopen the exact decisions, served recipes and costs by run ID. Charge cold loads, switching, parking, failures and fallback. Require gain within quality, throughput, first-output and peak-device-memory limits. Keep fixed on doubt. No finer routing before held-out benefit.",
-          "depends_on": [
-            "behavior-routing/invoke",
-            "forward-fit/media-latent-inspection"
-          ]
-        }
-      ]
-    },
-    {
       "id": "composition-follow-ons",
       "title": "Test only measured transfer opportunities. Keep the rank 64 teacher. The rank 48 candidate did not qualify for a combined MOSS experiment.",
       "steps": [
@@ -444,20 +415,6 @@
           "rationale": "After the MOSS image pilot has a verdict, an admitted Wan recipe has a reproducible quantization or compositing loss, a compatible intact reference and a complete clip evaluator. Credit video recovery only from the served clips and their protected attributes. Table 12's text-to-visual-understanding result motivates this transfer experiment.",
           "depends_on": [
             "forward-fit/media-latent-inspection"
-          ]
-        },
-        {
-          "id": "adaptive-route",
-          "title": "Extend a measured route with cheaper conditioning or additional donors",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestAdaptiveRouteRequiresNewPolicyAndMeasuredImprovement$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "Use served evidence of switching cost, excess residency or a missed task to try one additional qualified route. For Qwen4, compare a shared encoder with task-specific conditioning on matched requests. Admit a video bridge only with independent complete-clip motion, order and reference-swap tests. Measure switching cost, component loss, fallback and retention against the best fixed recipe. Bind any adoption to new policy and recipe identities.",
-          "depends_on": [
-            "behavior-routing/served-audit"
           ]
         },
         {

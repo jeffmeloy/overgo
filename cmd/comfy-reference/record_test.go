@@ -53,6 +53,9 @@ type fakeComfyUI struct {
 	// ending is how the websocket ends the run: empty, its success and then its last word (an executing event of no
 	// node), as ComfyUI does; endsWithoutSuccess, the last word alone; endsClosed, the socket closed before either.
 	ending string
+	// uncached answers a history whose nodes were all computed, and freed takes each body /free is asked with.
+	uncached bool
+	freed    func(asked map[string]bool)
 }
 
 func newFake(free ...uint64) *fakeComfyUI {
@@ -108,6 +111,8 @@ type recorded struct {
 	Cached                []string            `json:"cached"`
 	Clips                 []recordedClip      `json:"clips"`
 	Machine               runrecord.Machine   `json:"machine"`
+	Driver                string              `json:"driver"`
+	LoadCache             runrecord.LoadCache `json:"load_cache"`
 	Files                 []struct {
 		Node, Kind, Type, Name, SHA256 string
 		Bytes                          int
@@ -126,6 +131,14 @@ func (f *fakeComfyUI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		free := f.free[min(f.reads, len(f.free)-1)]
 		f.reads++
 		answer(w, map[string]any{"system": map[string]any{"comfyui_version": f.version}, "devices": []any{map[string]any{"vram_total": 1000, "vram_free": free}}})
+	case r.URL.Path == "/free" && f.freed != nil:
+		// ComfyUI answers with no body.
+		var asked map[string]bool
+		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.freed(asked)
 	case strings.HasPrefix(r.URL.Path, "/models/"):
 		answer(w, append([]string{}, listed[strings.TrimPrefix(r.URL.Path, "/models/")]...))
 	case r.URL.Path == "/prompt":
@@ -149,9 +162,13 @@ func (f *fakeComfyUI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(w, map[string]any{"p1": map[string]any{"status": map[string]any{"status_str": "error", "completed": false,
 			"messages": []any{[]any{"execution_error", map[string]any{"node_id": "598", "exception_message": "out of memory"}}}}, "outputs": map[string]any{}}})
 	case r.URL.Path == "/history/p1":
+		cached := []any{"707:706"}
+		if f.uncached {
+			cached = nil
+		}
 		answer(w, map[string]any{"p1": map[string]any{
 			"status": map[string]any{"status_str": "success", "completed": true, "messages": []any{
-				[]any{"execution_start", map[string]any{"timestamp": 1000}}, []any{"execution_cached", map[string]any{"nodes": []any{"707:706"}, "timestamp": 1001}},
+				[]any{"execution_start", map[string]any{"timestamp": 1000}}, []any{"execution_cached", map[string]any{"nodes": cached, "timestamp": 1001}},
 				[]any{"execution_success", map[string]any{"timestamp": 3500}},
 			}},
 			"outputs": map[string]map[string]any{

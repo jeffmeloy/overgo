@@ -18,10 +18,12 @@ import (
 	"strings"
 	"time"
 
+	"overgo/internal/devicelibraries"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
 	"overgo/internal/pathidentity"
+	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/runrecord"
 )
@@ -75,6 +77,10 @@ type recording struct {
 	// Machine is the machine the recording ran on, as a run's environment names it: its time and memory are that
 	// machine's (references-by-machine). A recording from before this field names none.
 	Machine runrecord.Machine `json:"machine,omitzero"`
+	// Driver is the GPU driver's own report of its version as the run was taken (devicelibraries.DriverReport), and
+	// LoadCache the page-cache state a cold run's model files started from (startCold), none on a run that was not.
+	Driver    string              `json:"driver,omitzero"`
+	LoadCache runrecord.LoadCache `json:"load_cache,omitzero"`
 }
 
 func (taken recording) summary() string {
@@ -138,6 +144,11 @@ type recorder struct {
 	skipQuiet bool
 	// output receives wait notices; nil writes to os.Stderr.
 	output io.Writer
+	// cold is the folder ComfyUI loads the recipe's model files from, by their own folders, where a run starts with none
+	// of them in memory (startCold); empty, a run starts from what ComfyUI holds.
+	cold string
+	// drop overrides processmeasure.DropFromPageCache in tests, where a file stays in memory as long as the test says.
+	drop func(path string) (size, resident uint64, err error)
 }
 
 // latentSaver is the id of the node a recording adds to save node's latent.
@@ -174,7 +185,7 @@ func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, wor
 	}
 	taken := recording{
 		Workflow: workflowHash, WorkflowFile: workflowFile, Section: title, Set: map[string]any{}, Precision: precision, Commits: map[string]string{},
-		Texts: map[string][]string{}, Sigmas: map[string][]float64{}, QuietWaitMilliseconds: quietWaited.Milliseconds(), Machine: machine,
+		Texts: map[string][]string{}, Sigmas: map[string][]float64{}, QuietWaitMilliseconds: quietWaited.Milliseconds(), Machine: machine, Driver: devicelibraries.DriverReport(),
 	}
 	for _, setting := range r.set {
 		at, value, given := strings.Cut(setting, "=")
@@ -252,6 +263,15 @@ func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, wor
 		}
 		taken.Prompt, taken.Resumed = before.Prompt, true
 	} else {
+		if r.cold != "" {
+			if taken.LoadCache, err = r.startCold(ctx, taken.Models); err != nil {
+				return recording{}, err
+			}
+			// What the card holds before the run is read again: ComfyUI has given up the models it held.
+			if stats, err = r.stats(ctx); err != nil {
+				return recording{}, err
+			}
+		}
 		// The socket is open before the request is posted, so it hears the run's every event.
 		if watch, err = watchProgress(ctx, r.server); err != nil {
 			return recording{}, err
@@ -286,6 +306,9 @@ func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, wor
 		return recording{}, err
 	}
 	taken.Cached = cached
+	if r.cold != "" && (taken.Resumed || len(cached) > 0) {
+		return recording{}, fmt.Errorf("comfy-reference: the cold run of %q is no cold run: resumed %t, its nodes %v answered from ComfyUI's cache", title, taken.Resumed, cached)
+	}
 	if taken.Resumed {
 		// History can recover the files, but cannot prove the machine was quiet.
 		taken.ResumedPeakCardBytes = peak
@@ -399,6 +422,44 @@ func (h history) events() (int64, []string, error) {
 }
 
 // systemStats is what ComfyUI's /system_stats says of itself and the card.
+// startCold has ComfyUI give up every model and answer it holds and drops each of models' files under r.cold from the
+// page cache, so the run after it reads them from the disk, as a served cell's load does (cmd/recipe droppedLoad), and
+// returns the state they start from. ComfyUI maps the files it loads and answers the request before it lets them go, and
+// a mapped page stays, so the files are dropped again until none of their bytes is resident. It ends with its caller.
+func (r recorder) startCold(ctx context.Context, models []recordedModel) (runrecord.LoadCache, error) {
+	if err := r.call(ctx, http.MethodPost, "/free", map[string]bool{"unload_models": true, "free_memory": true}, nil); err != nil {
+		return runrecord.LoadCache{}, err
+	}
+	paths := map[string]bool{}
+	for _, model := range models {
+		paths[filepath.Join(r.cold, filepath.FromSlash(model.Folder), model.Name)] = true
+	}
+	drop := r.drop
+	if drop == nil {
+		drop = processmeasure.DropFromPageCache
+	}
+	ticker := time.NewTicker(r.poll)
+	defer ticker.Stop()
+	for {
+		var cache runrecord.LoadCache
+		for path := range paths {
+			size, resident, err := drop(path)
+			if err != nil {
+				return runrecord.LoadCache{}, fmt.Errorf("comfy-reference: drop %s before a cold run: %w", path, err)
+			}
+			cache.FileBytes, cache.ResidentBytes = cache.FileBytes+size, cache.ResidentBytes+resident
+		}
+		if cache.ResidentBytes == 0 {
+			return cache, nil
+		}
+		select {
+		case <-ctx.Done():
+			return runrecord.LoadCache{}, fmt.Errorf("comfy-reference: %d of the model files' %d bytes stayed in memory: %w", cache.ResidentBytes, cache.FileBytes, ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
 type systemStats struct {
 	System struct {
 		Version string `json:"comfyui_version"`
@@ -471,7 +532,7 @@ func (r recorder) keep(ctx context.Context, folder, node, kind, name, subfolder,
 	return kept, data, os.WriteFile(filepath.Join(folder, kept.Name), data, fixtureMode)
 }
 
-// call sends body, JSON where given, to ComfyUI at path and decodes its JSON answer into answer.
+// call sends body, JSON where given, to ComfyUI at path and decodes its JSON answer into answer, nil where none is read.
 func (r recorder) call(ctx context.Context, method, path string, body, answer any) error {
 	var sent io.Reader
 	if body != nil {
@@ -487,7 +548,7 @@ func (r recorder) call(ctx context.Context, method, path string, body, answer an
 	}
 	request.Header.Set("Content-Type", "application/json")
 	data, err := fetch(request)
-	if err != nil {
+	if err != nil || answer == nil {
 		return err
 	}
 	return json.Unmarshal(data, answer)

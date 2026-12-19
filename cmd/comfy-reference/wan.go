@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"overgo/internal/devicelibraries"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
 	"overgo/internal/pathidentity"
@@ -473,19 +474,34 @@ func recordedLatentTensorSHA256(runDir, slug string, taken recording) (string, e
 	return "", errors.New("recording holds no sampler 3 latent")
 }
 
+// driverVersion is the GPU driver's version in its report, the word of it that begins with a digit, as 620.85.02 in
+// "... Kernel Module for x86_64  620.85.02  Release Build"; empty where the report holds none.
+func driverVersion(report string) string {
+	words := strings.Fields(report)
+	if at := slices.IndexFunc(words, func(word string) bool { return word[0] >= '0' && word[0] <= '9' }); at >= 0 {
+		return words[at]
+	}
+	return ""
+}
+
 // recordWanSitting records all four official Wan workflows, their ablations,
 // warm repeats, second seeds, and DiT block captures in a single ComfyUI
 // sitting under one quiet-machine hold. A sitting's receipts and files are kept
 // under the machine it ran on (host-os-arch, as runrecord.ThisMachine names it), in
 // recordings/<machine>/<run> of the fixture and <machine>/<run> of dataOut, apart
 // from another machine's; the Windows sitting of 2026-12-01 named none, and its
-// receipts and files stay in recordings/<run> and <run>.
-func recordWanSitting(ctx context.Context, fixtureDir, dataOut, server, installDir string, recipe modelartifact.LocalImport, filter []string, out io.Writer) error {
+// receipts and files stay in recordings/<run> and <run>. The folder names the GPU driver too, since a time under one
+// is no reference for another's; the Linux sitting of 2026-12-15, under 615.78.08, named none. modelsRoot is the folder
+// of the models ComfyUI loads, where a cold run finds the recipe's files.
+func recordWanSitting(ctx context.Context, fixtureDir, dataOut, modelsRoot, server, installDir string, recipe modelartifact.LocalImport, filter []string, out io.Writer) error {
 	machine, err := runrecord.ThisMachine()
 	if err != nil {
 		return err
 	}
 	folder := machine.Host + "-" + machine.OS + "-" + machine.Arch
+	if version := driverVersion(devicelibraries.DriverReport()); version != "" {
+		folder += "-" + version
+	}
 	receipts, dataOut := filepath.Join(fixtureDir, "recordings", folder), filepath.Join(dataOut, folder)
 	baseRec := recorder{recipe: recipe, server: server, install: installDir, out: dataOut, poll: time.Second, output: out}
 	releaseQuiet, _, err := baseRec.holdQuietMachine(ctx)
@@ -506,15 +522,18 @@ func recordWanSitting(ctx context.Context, fixtureDir, dataOut, server, installD
 		type passJob struct {
 			run  string
 			seed int64
+			cold string
 		}
 		jobs := []passJob{{run: "pass-1", seed: spec.Seed1}}
 		if spec.RecordWarm {
 			// Run seed-2 between pass-1 and pass-2 so ComfyUI's prompt cache does
 			// not return pass-1's cached KSampler output on pass-2 while keeping
 			// the models warm in VRAM and pass-1/pass-2 requests identical.
+			// The cold run is last: it has ComfyUI give up what the others kept warm.
 			jobs = append(jobs,
 				passJob{run: "seed-2", seed: spec.Seed2},
 				passJob{run: "pass-2", seed: spec.Seed1},
+				passJob{run: "cold", seed: spec.Seed1, cold: filepath.Join(modelsRoot, recipe.Name)},
 			)
 		}
 		var pass1Latent string
@@ -549,6 +568,7 @@ func recordWanSitting(ctx context.Context, fixtureDir, dataOut, server, installD
 				poll:       time.Second,
 				skipQuiet:  true,
 				output:     out,
+				cold:       job.cold,
 			}
 			prec := spec.Precision
 			req := spec.Build(job.seed, neg)

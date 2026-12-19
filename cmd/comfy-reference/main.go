@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"cmp"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
@@ -91,14 +92,15 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		dataOut := *out
-		if dataOut == "" {
-			roots, err := dataroot.Resolve()
-			if err != nil {
-				return err
-			}
-			dataOut = filepath.Join(roots.RoleRoot(dataroot.RoleReferences), "comfy", "wan-official")
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
 		}
+		// A cold run drops the files ComfyUI loads, which are these only where the install maps them.
+		if err := validateExtraModelPaths(installDir, roots.Models); err != nil {
+			return err
+		}
+		dataOut := cmp.Or(*out, filepath.Join(roots.RoleRoot(dataroot.RoleReferences), "comfy", "wan-official"))
 		pinned, err := modelartifact.ReadLocalImport(*recipe)
 		if err != nil {
 			return err
@@ -109,7 +111,7 @@ func run() error {
 				filter = append(filter, trimmed)
 			}
 		}
-		return recordWanSitting(context.Background(), *fixture, dataOut, *server, installDir, pinned, filter, os.Stdout)
+		return recordWanSitting(context.Background(), *fixture, dataOut, roots.Models, *server, installDir, pinned, filter, os.Stdout)
 	}
 	if *record == "" {
 		return act(*fixture, *workflow, *objectInfo, *saved, *section)

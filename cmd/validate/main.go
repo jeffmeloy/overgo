@@ -36,6 +36,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
+	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
@@ -87,6 +88,44 @@ type runRecordsKey struct{}
 func recordsOf(ctx context.Context) runRecords {
 	records, _ := ctx.Value(runRecordsKey{}).(runRecords)
 	return records
+}
+
+// scopedCredit is ctx with a run of chosen cells by hand (validate -run -model, -validation) reading and keeping the
+// credit the trunk's cycles keep for the store (processlock.CycleCredit), where no cycle named the run its own. Such a
+// run had kept none, so it measured a cell again whatever its last measurement found, and the cycle after it measured
+// the cell once more. Under the credit, a cell measured under the inputs it has now loads nothing, a cell measured is
+// the next cycle's too, and a failure is the first the cycle runs. The run names no record of a measurement run, so it
+// keeps no coverage, choice or progress of a cycle's. It keeps no credit, as before, while a measurement run lives,
+// whose cells phase writes that file, or where the file is another store's, which an ending kept there would replace
+// whole.
+func scopedCredit(ctx context.Context, output io.Writer, trunk processlock.Trunk, storeRoot string) (context.Context, error) {
+	records := recordsOf(ctx)
+	if records.credit != "" || trunk.Checkout() == "" {
+		return ctx, nil
+	}
+	path, err := processlock.CycleCredit.Place(trunk)
+	if err != nil {
+		return ctx, err
+	}
+	var kept struct {
+		Store string `json:"store"`
+	}
+	if held, err := jsonfile.DecodeKept(path, &kept); err != nil {
+		return ctx, err
+	} else if held && kept.Store != storeRoot {
+		fmt.Fprintf(output, "validate -run: the credit the trunk keeps is of the store %s, so this run of %s reads and keeps none\n", kept.Store, storeRoot)
+		return ctx, nil
+	}
+	run, live, err := plan.ReadMeasurementRun(trunk)
+	if err != nil {
+		return ctx, err
+	}
+	if live && run.HoldsTheCard() {
+		fmt.Fprintf(output, "validate -run: the measurement run at %.12s is running and keeps the trunk's credit, so this run reads and keeps none\n", run.Commit)
+		return ctx, nil
+	}
+	records.credit = path
+	return context.WithValue(ctx, runRecordsKey{}, records), nil
 }
 
 // publishing says args ask for a scorecard's publication (-publish, -publish=true).
@@ -530,6 +569,11 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return executeRun(ctx, output, *root, storeRoot, store, plan.OnlyTrained(), scopeCells)
 	}
 	if *execute {
+		if (*smokeModel != "" || *cellValidation != "") && (scope == scopeCycle || scope == scopeCells) {
+			if ctx, err = scopedCredit(ctx, output, trunk, storeRoot); err != nil {
+				return err
+			}
+		}
 		plan.LanesKept, plan.HoldsCard, plan.SharesMachine = trunk, shareCardTurn(ctx), shareQuietMachine(ctx)
 		return executeRun(ctx, output, *root, storeRoot, store, plan, scope)
 	}

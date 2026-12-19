@@ -242,6 +242,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if scope == scopeCells || scope == scopeCycle {
 		noteChosen(ctx, output, selected)
 	}
+	// The run's credit is opened once, at its first ask: its preflight, its cells and its coverage read one.
+	kept := sync.OnceValues(func() (*cellCredit, error) { return cycleCellCredit(ctx, root, storeRoot) })
 	switch scope {
 	case scopeBackground:
 		cells, suites = selected.Background, nil
@@ -255,8 +257,23 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// The whole cycle by hand runs as the loop runs it: the checks its cells
 		// depend on, the preflight here and the lanes below, before any cell. A
 		// cell the preflight refuses is named now and refused again by its own run.
-		if len(cells) > 0 {
-			if err := preflightCells(ctx, output, root, storeRoot, cells, runCell); err != nil {
+		// A run that keeps credit, of chosen cells by hand (scopedCredit), starts no command of a cell its credit
+		// stands for, its preflight's among them: the cell is not run, so nothing of it is checked.
+		due := cells
+		if recordsOf(ctx).credit != "" {
+			credit, err := kept()
+			if err != nil {
+				return err
+			}
+			due = slices.DeleteFunc(slices.Clone(cells), func(sel Selected) bool {
+				passed, _, err := credit.standing(sel.ModelValidation)
+				return passed && err == nil
+			})
+			// The lanes below may write under a tree the cells are held by, read again as the cells are come to.
+			credit.trees = nil
+		}
+		if len(due) > 0 {
+			if err := preflightCells(ctx, output, root, storeRoot, due, runCell); err != nil {
 				fmt.Fprintln(output, err)
 			}
 		}
@@ -268,7 +285,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			return nil
 		}
 		// A cells phase that a cycle's reach gives no cell covers what it measures as one that measured them all does.
-		credit, err := cycleCellCredit(ctx, root, storeRoot)
+		credit, err := kept()
 		if err != nil {
 			return err
 		}
@@ -699,7 +716,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		fmt.Fprintln(output, "validate -run: a cycle lane did not finish cleanly, so no cell is measured")
 		cells = nil
 	}
-	credit, err := cycleCellCredit(ctx, root, storeRoot)
+	credit, err := kept()
 	if err != nil {
 		return err
 	}
@@ -767,20 +784,24 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				young = append(young, cell)
 			}
 		}
-		passed, _, err := credit.standing(sel.ModelValidation)
+		passed, _, why, err := credit.judged(sel.ModelValidation)
 		if err != nil {
 			failed = append(failed, fmt.Sprintf("%s %s: the inputs its credit is kept by cannot be read: %v", displayName(sel.ModelValidation), sel.Validation, err))
 			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(true) })
 			continue
 		}
 		if passed {
-			fmt.Fprintf(output, "validate -run %d/%d: %s %s credited: a run of this cycle measured it under the inputs it has now, so it is not run again\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation))
+			fmt.Fprintf(output, "validate -run %d/%d: %s %s credited: %s, so it is not run again\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation), why)
 			acquired++
 			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(false) })
 			measured()
 			continue
 		}
 		fmt.Fprintf(output, "validate -run %d/%d: %s %s (%s; %s)\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation), sel.Reason, sel.Promotion)
+		// A run that keeps credit says why none stands for the cell before the cell loads anything.
+		if credit.path != "" {
+			fmt.Fprintf(output, "validate -run: it is measured: %s\n", why)
+		}
 		if sel.Withheld != "" {
 			fmt.Fprintf(output, "validate -run: its credit is withheld, so it is run whatever a run of it found before: %s\n", sel.Withheld)
 		}

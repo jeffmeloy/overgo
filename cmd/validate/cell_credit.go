@@ -317,21 +317,46 @@ func (credit *cellCredit) inputs(cell ModelValidation) (string, error) {
 // standing says whether cell passed under the inputs it has now, the data root as it was where its run read it, which
 // credits it, and whether its last ending, under whatever inputs, failed, which runs it among the first.
 func (credit *cellCredit) standing(cell ModelValidation) (passed, failed bool, err error) {
+	passed, failed, _, err = credit.judged(cell)
+	return passed, failed, err
+}
+
+// judged is standing with why, which a run says before the cell loads anything: when the measurement that credits it
+// ended, or the first part of its last ending that no longer holds: none is kept, it failed, its inputs cannot be
+// judged, what it consumes or the code its command runs is another, or an entry of the data root its run read is.
+func (credit *cellCredit) judged(cell ModelValidation) (passed, failed bool, why string, err error) {
 	end, kept := credit.Cells[cellIdentity(cell)]
-	if !kept || end.Failed {
-		return false, end.Failed, nil
+	ended := "its measurement ended " + end.Ended.Local().Format("Jan 2 15:04 MST")
+	switch {
+	case !kept:
+		return false, false, "no measurement of it is kept", nil
+	case end.Failed:
+		return false, true, ended + " failed", nil
 	}
 	key, err := credit.inputs(cell)
-	if err != nil || key != end.Inputs {
-		return false, false, err
+	switch consumed := cellKey(cell); {
+	case err != nil:
+		return false, false, "", err
+	case key == end.Inputs:
+	case consumed == "":
+		return false, false, "its inputs cannot be judged, so no measurement credits it", nil
+	case strings.HasPrefix(end.Inputs, consumed+" "):
+		return false, false, "the code its command runs has changed since " + ended, nil
+	default:
+		return false, false, "what it consumes has changed since " + ended, nil
 	}
-	passed, err = credit.holds(end.Reads)
-	return passed, false, err
+	moved, err := credit.moved(end.Reads)
+	if err != nil || moved != "" {
+		return false, false, "the data root's " + moved + " has changed since " + ended, err
+	}
+	return true, false, ended + " stands under the inputs it has now and the data root as its run read it", nil
 }
 
 // record keeps how cell's measurement ended under its inputs, and, for a pass, what its run read of the data root
 // (reads), in place of the cell's last ending; with no file the credit is not kept. A pass whose run's reads are not
-// known is kept by none, and the cell's last ending goes with it.
+// known is kept by none, and the cell's last ending goes with it. The ending is kept among the cells the file holds as
+// it is kept, read again: a cycle and a run of chosen cells by hand keep one file (scopedCredit), and each run writing
+// the cells it read as it began put another's later failure back to the pass that run had read.
 func (credit *cellCredit) record(cell ModelValidation, failed bool) error {
 	noted := credit.noted
 	credit.noted = nil
@@ -339,17 +364,24 @@ func (credit *cellCredit) record(cell ModelValidation, failed bool) error {
 	if err != nil || key == "" || credit.path == "" {
 		return err
 	}
-	identity := cellIdentity(cell)
 	end := cellEnd{Inputs: key, Failed: failed, Ended: time.Now()}
+	var unknown error
 	if !failed {
 		if end.Reads, err = credit.reads(noted); err != nil {
-			delete(credit.Cells, identity)
-			return errors.Join(fmt.Errorf("what its run read of the data root is not known, so its pass is kept by none: %w", err),
-				jsonfile.Write(credit.path, credit, cellCreditMode))
+			unknown = fmt.Errorf("what its run read of the data root is not known, so its pass is kept by none: %w", err)
 		}
 	}
-	credit.Cells[identity] = end
-	return jsonfile.Write(credit.path, credit, cellCreditMode)
+	latest, err := openCellCredit(credit.path, credit.Store, nil)
+	if err != nil {
+		return errors.Join(unknown, err)
+	}
+	credit.Cells = latest.Cells
+	if unknown != nil {
+		delete(credit.Cells, cellIdentity(cell))
+	} else {
+		credit.Cells[cellIdentity(cell)] = end
+	}
+	return errors.Join(unknown, jsonfile.Write(credit.path, credit, cellCreditMode))
 }
 
 // reading names the file a cell's run notes the data root's files it reads in (dataroot.ReadsEnvironment), as the
@@ -435,25 +467,32 @@ func (credit *cellCredit) readDigest(name, held string) (string, error) {
 // holds says the data root is as it was where a run read it (reads): every tree a cell is held by now, each of which
 // the run must have kept, and each file it read.
 func (credit *cellCredit) holds(read map[string]string) (bool, error) {
+	moved, err := credit.moved(read)
+	return moved == "" && err == nil, err
+}
+
+// moved names the first entry of the data root, in the order of their names, the trees first, that is not as a run
+// read it (holds); none where every one is.
+func (credit *cellCredit) moved(read map[string]string) (string, error) {
 	trees, err := credit.heldTrees()
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	for tree, digest := range trees {
-		if read[tree] != digest {
-			return false, nil
+	for _, tree := range slices.Sorted(maps.Keys(trees)) {
+		if read[tree] != trees[tree] {
+			return tree, nil
 		}
 	}
-	for name, digest := range read {
+	for _, name := range slices.Sorted(maps.Keys(read)) {
 		if _, tree := trees[name]; tree {
 			continue
 		}
-		current, err := credit.readDigest(name, digest)
-		if err != nil || current != digest {
-			return false, err
+		current, err := credit.readDigest(name, read[name])
+		if err != nil || current != read[name] {
+			return name, err
 		}
 	}
-	return true, nil
+	return "", nil
 }
 
 // heldTrees keeps libraries and runtimes whole because the dynamic loader bypasses the read log.

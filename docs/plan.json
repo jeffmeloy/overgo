@@ -22,23 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Give fast feedback with a focused host test. Reuse valid results and run only the tests and measurements a change can affect.",
-      "steps": [
-        {
-          "id": "scoped-cells",
-          "title": "Let one targeted production measurement satisfy every matching gap and the next cycle's matching cell.",
-          "verify": "go test ./cmd/validate -count=1 -run '^(TestScopedMeasurementIsReusedOnlyForTheSameCell|TestScopedRunStartsNoUnrelatedWork|TestARerunMeasuresOnlyWhatFailedOrChanged|TestOpenGapRefusesIncompatibleRestoration)$'",
-          "files": [
-            "cmd/validate",
-            "cmd/loop",
-            "internal/plan"
-          ],
-          "rationale": "Use -model and -validation with existing preflight, store and cell credit. Explain each reuse or miss before loading. Test zero loads for exact evidence, one selected cell on a miss, and no repeat at close. Preserve required rounds, failures and guards. Reject stale, partial, contended, diagnostic and unbound evidence. Scoped checks start no lanes, training or publication. Keep active cycle state intact. Admit evidence cell by cell only after checking the full contract."
-        }
-      ]
-    },
-    {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [
@@ -215,7 +198,6 @@
           ],
           "rationale": "Share reach and input checks across -improve, -scorecard and -check-cycle. Replay an unrelated edit, an evaluation fix, a shared kernel change and a data change. Name each due test and cell and why. A new commit alone starts nothing. Preserve ancestry, machine, lane, command, timing, phase, digest and baseline checks. Widen on unknown reach. Any uncovered required cell blocks close. A scoped run cannot certify a full cycle.",
           "depends_on": [
-            "verification/scoped-cells",
             "cycle-coverage/capture-cost"
           ]
         }

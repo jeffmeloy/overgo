@@ -149,22 +149,6 @@
       ]
     },
     {
-      "id": "forward-fit",
-      "title": "Screen response attribution, localized MOSS and Wan replay, Engram capacity or recall, quantization or block cuts, and tool selection on development evidence only.",
-      "steps": [
-        {
-          "id": "attribution-account",
-          "title": "Launch the admitted attribution once on Qwen3.5-4B and publish which layers' activations its passage answers rest on.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestResponseAttributionAccountReplaysFromItsRecords$'",
-          "files": [
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "Measure the premise again at the landed build (greedy controls, 25 prompts), declare and admit it, then launch the attribution suite once with -research on the same five families. Export the record, run, plan and report. Report each change as helped, harmed or unresolved with its protected control, how many were tested and that no tail is corrected for that. Five families are the fewest that can show anything. No retry for a better account, no fitting, no activation, no scorecard credit."
-        }
-      ]
-    },
-    {
       "id": "cleanup",
       "title": "Replay on the host during card waits. Reconcile shared error paths once after the affected code has settled.",
       "steps": [
@@ -179,8 +163,7 @@
           ],
           "rationale": "Trace weight audit, memory admission and routing readers from commands, tests and stored receipts. Delete only unreachable or superseded producers. Keep independent judging, host replay, upstream parity, TIFA selection and exclusions, native fallback and the Qwen4 and crossed 2B controls. Compare immutable results byte for byte. Keep any path whose removal breaks replay.",
           "depends_on": [
-            "heldout-images/unscored-image-gen-20261210t062902z",
-            "forward-fit/attribution-account"
+            "heldout-images/unscored-image-gen-20261210t062902z"
           ]
         },
         {

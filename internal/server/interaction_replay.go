@@ -31,7 +31,11 @@ func (h *Handler) interactionReplay(response http.ResponseWriter, request *http.
 		return
 	}
 	interaction, found, err := runrecord.ResolveInteraction(request.Context(), h.repository, request.URL.Query().Get("response"))
-	if err != nil || !found {
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, "overgodb_error", err.Error())
+		return
+	}
+	if !found {
 		writeError(response, http.StatusNotFound, "not_found", "interaction trace not found")
 		return
 	}

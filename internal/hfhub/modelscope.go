@@ -38,7 +38,7 @@ type modelScopeFile struct {
 func (c *Client) resolveModelScope(ctx context.Context, kind RepoKind, repository, revision string) (RepoRevision, error) {
 	commit, err := hex.DecodeString(revision)
 	if err != nil || len(commit) != sha1.Size {
-		return RepoRevision{}, fmt.Errorf("hfhub: ModelScope revision %q must be a full Git SHA-1 commit", revision)
+		return RepoRevision{}, errors.Join(err, fmt.Errorf("hfhub: ModelScope revision %q must be a full Git SHA-1 commit", revision))
 	}
 	if kind != KindModel {
 		return RepoRevision{}, fmt.Errorf("hfhub: ModelScope repository kind %q is unsupported; use models", kind)
@@ -70,7 +70,7 @@ func (c *Client) resolveModelScope(ctx context.Context, kind RepoKind, repositor
 		}
 		digest, err := hex.DecodeString(entry.Sha256)
 		if err != nil || len(digest) != sha256.Size || entry.Size < 0 {
-			return RepoRevision{}, fmt.Errorf("hfhub: ModelScope file %q requires SHA-256 and nonnegative byte size", entry.Path)
+			return RepoRevision{}, errors.Join(err, fmt.Errorf("hfhub: ModelScope file %q requires SHA-256 and nonnegative byte size", entry.Path))
 		}
 		seen[entry.Path] = true
 		resolved.Files = append(resolved.Files, RepoFile{Path: entry.Path, Size: entry.Size, SHA256: strings.ToLower(entry.Sha256)})

@@ -149,7 +149,7 @@ func runTestsHeld(ctx context.Context, opts RunLikeOptions, held string) (_ RunL
 			return RunLikeReport{TempDir: gateTemp.Dir(), Queued: queued}, err
 		}
 		defer func() { err = errors.Join(err, release()) }()
-		_, _ = fmt.Fprintf(log, "run-tests: holds the card's turn after queueing %s\n", queued.Round(time.Millisecond))
+		fmt.Fprintf(log, "run-tests: holds the card's turn after queueing %s\n", queued.Round(time.Millisecond))
 	}
 	env, err := stableTestEnvironment(gateTemp, nil)
 	if err != nil {
@@ -219,7 +219,7 @@ func runTestsHeld(ctx context.Context, opts RunLikeOptions, held string) (_ RunL
 		return RunLikeReport{}, err
 	}
 	outputs := said.directory
-	_, _ = fmt.Fprintf(log, "run-tests: each test's output is kept in %s\n", outputs)
+	fmt.Fprintf(log, "run-tests: each test's output is kept in %s\n", outputs)
 	progress := testProgress(opts.Log, "run-tests")
 	started := time.Now()
 	report, runErr := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: "go", Args: args, Dir: repo, Env: env},
@@ -240,14 +240,14 @@ func runTestsHeld(ctx context.Context, opts RunLikeOptions, held string) (_ RunL
 	unfinished := slices.Concat(report.Unfinished, ended.unfinished)
 	ran := RunLikeReport{Commit: commit, Passed: passed, Failed: failed, Unfinished: unfinished, TempDir: tempDir, Queued: queued,
 		Executed: executed, Output: outputs}
-	_, _ = fmt.Fprintf(log, "run-tests: queued %s, executed %s\n", queued.Round(time.Millisecond), executed.Round(time.Millisecond))
+	fmt.Fprintf(log, "run-tests: queued %s, executed %s\n", queued.Round(time.Millisecond), executed.Round(time.Millisecond))
 	recordErr := outputErr
 	if unkept == "" {
 		unkept = testCreditRefusal(ctx, repo, commit)
 	}
 	if unkept != "" {
 		ran.Unkept = unkept
-		_, _ = fmt.Fprintln(log, "run-tests: "+ran.Unkept)
+		fmt.Fprintln(log, "run-tests: "+ran.Unkept)
 	} else {
 		now, each := time.Now(), map[string]plan.TestResult{}
 		for _, outcome := range []struct {
@@ -258,7 +258,7 @@ func runTestsHeld(ctx context.Context, opts RunLikeOptions, held string) (_ RunL
 				// A lane test the run selected by some of its subtests alone ran part of itself, uncovered: no result of
 				// the whole test is kept of it.
 				if lanes.partial[test] {
-					_, _ = fmt.Fprintf(log, "run-tests: %s ran by some of its subtests alone, so no result of it is kept\n", test)
+					fmt.Fprintf(log, "run-tests: %s ran by some of its subtests alone, so no result of it is kept\n", test)
 					continue
 				}
 				each[test] = plan.TestResult{Commit: ran.Commit, DataDigest: digest, Reads: reads, Failed: outcome.failed, Ended: now}
@@ -280,7 +280,7 @@ func runTestsHeld(ctx context.Context, opts RunLikeOptions, held string) (_ RunL
 		// report, so no separate raw go test is needed to read it.
 		detail := strings.Join(report.Diagnostics, "\n")
 		if detail != "" {
-			_, _ = fmt.Fprintln(log, detail)
+			fmt.Fprintln(log, detail)
 		}
 		failure := fmt.Errorf("go test: %w (%d passed, %d failed, %d did not finish)", runErr, len(passed), len(failed), len(unfinished))
 		if detail != "" {
@@ -518,10 +518,10 @@ func (selected laneSelection) run(ctx context.Context, place laneRunPlace) laneE
 		skipped := slices.ContainsFunc(report.TestCosts(), func(test testevidence.TestExecution) bool { return test.Name == one.test && test.Action == "skip" })
 		if err != nil && !errors.Is(err, testevidence.ErrInapplicable) {
 			if skipped {
-				_, _ = fmt.Fprintf(place.log, "run-tests: %s skipped in the run's environment, which is not its lane's, so nothing of it is kept: %v\n", one.key, err)
+				fmt.Fprintf(place.log, "run-tests: %s skipped in the run's environment, which is not its lane's, so nothing of it is kept: %v\n", one.key, err)
 			} else {
 				if detail := strings.Join(report.Diagnostics, "\n"); detail != "" {
-					_, _ = fmt.Fprintln(place.log, detail)
+					fmt.Fprintln(place.log, detail)
 				}
 				ends.failure = errors.Join(ends.failure, fmt.Errorf("%s: %w", one.key, err))
 			}
@@ -538,7 +538,7 @@ func (selected laneSelection) run(ctx context.Context, place laneRunPlace) laneE
 			continue
 		}
 		if tested.ReadsErr != nil {
-			_, _ = fmt.Fprintf(place.log, "run-tests: what %s read of the data is not kept, so its result is held by the whole data root: %v\n", one.key, tested.ReadsErr)
+			fmt.Fprintf(place.log, "run-tests: what %s read of the data is not kept, so its result is held by the whole data root: %v\n", one.key, tested.ReadsErr)
 		}
 		if outcome.Reads == nil {
 			digest, err := dataDigest()
@@ -549,7 +549,7 @@ func (selected laneSelection) run(ctx context.Context, place laneRunPlace) laneE
 			outcome.DataDigest = digest
 		}
 		if tested.ReachErr != nil {
-			_, _ = fmt.Fprintf(place.log, "run-tests: what %s executed is not read, so its result keeps the machine it ran on alone: %v\n", one.key, tested.ReachErr)
+			fmt.Fprintf(place.log, "run-tests: what %s executed is not read, so its result keeps the machine it ran on alone: %v\n", one.key, tested.ReachErr)
 		}
 		reach := tested.Reach
 		reach.Commit = place.commit
@@ -842,7 +842,7 @@ func queueForCard(ctx context.Context, turn CardTurn, purpose string, output io.
 			return
 		}
 		if err := took.release(); err != nil {
-			_, _ = fmt.Fprintf(output, "run-tests: giving the card's turn back: %v\n", err)
+			fmt.Fprintf(output, "run-tests: giving the card's turn back: %v\n", err)
 		}
 	}
 	select {

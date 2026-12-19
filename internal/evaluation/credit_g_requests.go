@@ -128,6 +128,7 @@ func BuildCreditGRequests(columns []TableColumn) ([][]byte, error) {
 				var value float64
 				if integers[index] != nil {
 					standardized := (float64(integers[index][row]) - means[index]) / max(spreads[index], creditGSpreadFloor)
+					// A number's own text always parses.
 					value, _ = strconv.ParseFloat(strconv.FormatFloat(standardized, 'f', creditGDecimals, cellBits), cellBits)
 				} else {
 					value = codes[index][row]

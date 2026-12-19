@@ -703,7 +703,7 @@ func launchAttentionLayout(
 		if output == left && axis+1 == uint32(node.Shape.Rank) {
 			leftBytes, sizeErr := node.Inputs[0].Shape.Bytes(node.Type)
 			if sizeErr != nil || uint64(output) > math.MaxUint64-leftBytes {
-				return errors.New("concat append offset overflows")
+				return errors.Join(sizeErr, errors.New("concat append offset overflows"))
 			}
 			rightCount := shapeCount32(node.Inputs[1].Shape)
 			destination := output + driver.DevicePtr(leftBytes)

@@ -291,7 +291,7 @@ func (workspace *evaluationWorkspace) loadEvaluation(ctx context.Context, id art
 	}
 	record, err := runrecord.RequireEvaluation(ctx, workspace.repository, id)
 	if err != nil || record.Recipe != workspace.recipe {
-		return runrecord.Evaluation{}, errors.New("evaluation workspace: evaluation is not selected-model evidence")
+		return runrecord.Evaluation{}, errors.Join(err, errors.New("evaluation workspace: evaluation is not selected-model evidence"))
 	}
 	return record, nil
 }
@@ -476,7 +476,7 @@ func (h *Handler) evaluationQuery(
 func parseQueryArtifact(request *http.Request, name string, kind artifact.Kind) (artifact.ID, error) {
 	id, err := artifact.ParseID(request.URL.Query().Get(name))
 	if err != nil || id.Kind() != kind {
-		return artifact.ID{}, fmt.Errorf("evaluation workspace: invalid %s identity", name)
+		return artifact.ID{}, errors.Join(err, fmt.Errorf("evaluation workspace: invalid %s identity", name))
 	}
 	return id, nil
 }

@@ -30,7 +30,7 @@ func selectResponsesTools(
 				Type string `json:"type"`
 			}
 			if err := json.Unmarshal(rawDefinition, &header); err != nil || header.Type == "" {
-				return chatToolSelection{}, fmt.Errorf("tool %d requires a type", index)
+				return chatToolSelection{}, errors.Join(err, fmt.Errorf("tool %d requires a type", index))
 			}
 			if header.Type == "function" {
 				continue
@@ -530,7 +530,7 @@ func decodeResponsesFileData(source string) (responseFile, error) {
 	}
 	data, err := base64.StdEncoding.DecodeString(payload)
 	if err != nil || len(data) == 0 {
-		return responseFile{}, errors.New("content is empty or invalid base64")
+		return responseFile{}, errors.Join(err, errors.New("content is empty or invalid base64"))
 	}
 	return responseFile{Data: data, Filename: "inline", MediaType: mediaType}, nil
 }

@@ -57,7 +57,7 @@ func ReadExpertProfile(path string) (ExpertProfile, error) {
 	read, err := binary.Decode(fields, binary.LittleEndian, &header)
 	if !found || err != nil || header.Version != expertProfileVersion ||
 		uint64(header.Ranked)*uint64(binary.Size(ExpertPair{})) > uint64(len(fields)-read) {
-		return ExpertProfile{}, fmt.Errorf("expert profile %s is no STRP version %d file holding its pairs", path, expertProfileVersion)
+		return ExpertProfile{}, errors.Join(err, fmt.Errorf("expert profile %s is no STRP version %d file holding its pairs", path, expertProfileVersion))
 	}
 	profile := ExpertProfile{Layers: header.Layers, Experts: header.Experts, Pairs: make([]ExpertPair, header.Ranked)}
 	if _, err := binary.Decode(fields[read:], binary.LittleEndian, profile.Pairs); err != nil {

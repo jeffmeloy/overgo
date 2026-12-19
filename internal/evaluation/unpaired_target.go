@@ -163,7 +163,7 @@ func (plan unpairedTargetPlan) Batch(key string) (artifact.Batch, error) {
 // plan order as its partner.
 func scoreUnpairedTargets(plan unpairedTargetPlan, observations []unpairedTargetObservation) (unpairedTargetReport, []float64, error) {
 	if err := unpairedTargetPlanCodec().ValidateIdentity(plan); err != nil || len(observations) != len(plan.Records) {
-		return unpairedTargetReport{}, nil, errors.New("evaluation: unpaired observations differ from plan")
+		return unpairedTargetReport{}, nil, errors.Join(err, errors.New("evaluation: unpaired observations differ from plan"))
 	}
 	observations = slices.Clone(observations)
 	slices.SortFunc(observations, func(a, b unpairedTargetObservation) int { return cmp.Compare(a.Record, b.Record) })

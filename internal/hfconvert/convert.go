@@ -421,7 +421,7 @@ func validateKimiRankDeclaration(file tokenizerFile) error {
 	}
 	var root preTokenizerNode
 	if err := json.Unmarshal(file.PreTokenizer, &root); err != nil || root.Type != "Sequence" || len(root.Pretokenizers) != 2 {
-		return errors.New("HF converter: Kimi rank BPE requires Split then ByteLevel")
+		return errors.Join(err, errors.New("HF converter: Kimi rank BPE requires Split then ByteLevel"))
 	}
 	split, byteLevel := root.Pretokenizers[0], root.Pretokenizers[1]
 	if split.Type != "Split" || split.Pattern.Regex != tokenizer.BPEPatternKimi || split.Behavior != "Isolated" ||
@@ -435,7 +435,7 @@ func validateKimiRankDeclaration(file tokenizerFile) error {
 		Type string `json:"type"`
 	}
 	if err := json.Unmarshal(file.Decoder, &decoder); err != nil || decoder.Type != "ByteLevel" {
-		return errors.New("HF converter: Kimi rank BPE requires a ByteLevel decoder")
+		return errors.Join(err, errors.New("HF converter: Kimi rank BPE requires a ByteLevel decoder"))
 	}
 	return nil
 }
@@ -534,7 +534,7 @@ func mergeStrings(raw []json.RawMessage) ([]string, error) {
 		}
 		var pair []string
 		if err := json.Unmarshal(entry, &pair); err != nil || len(pair) != 2 || pair[0] == "" || pair[1] == "" {
-			return nil, fmt.Errorf("HF converter: merge %d is invalid", index)
+			return nil, errors.Join(err, fmt.Errorf("HF converter: merge %d is invalid", index))
 		}
 		merges[index] = pair[0] + " " + pair[1]
 	}

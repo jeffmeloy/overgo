@@ -46,7 +46,7 @@ func SealCandidate(source artifact.ID, rows []RelatedRecord, evaluation, explore
 		group := families[id]
 		role, err := FamilyView(group)
 		if err != nil || held[group] || role != SliceViewFit && role != SliceViewDevelopment {
-			return CandidateRelease{}, fmt.Errorf("dataset: exploratory record %q outside fit or development", id)
+			return CandidateRelease{}, errors.Join(err, fmt.Errorf("dataset: exploratory record %q outside fit or development", id))
 		}
 	}
 	byRole := map[string][]Record{}
@@ -108,7 +108,7 @@ func (release CandidateRelease) RestoreOpen(source artifact.ID, records map[stri
 		summary := release.Views[role]
 		view, err := NewView(source, &summary.Membership, nil)
 		if err != nil || summary.Membership.Kind() != artifact.KindDatasetShard || summary.Families < 1 || summary.Records < summary.Families {
-			return CandidateRelease{}, errors.New("dataset: invalid role commitment")
+			return CandidateRelease{}, errors.Join(err, errors.New("dataset: invalid role commitment"))
 		}
 		partitions = append(partitions, Partition{Name: role, View: view.ID})
 		if role != SliceViewFit && role != SliceViewDevelopment {
@@ -116,13 +116,13 @@ func (release CandidateRelease) RestoreOpen(source artifact.ID, records map[stri
 		}
 		m, err := NewMembership(source, 0, role, records[role])
 		if err != nil || summary.Membership != m.ID || len(m.Records) != summary.Records {
-			return CandidateRelease{}, errors.New("dataset: changed released membership")
+			return CandidateRelease{}, errors.Join(err, errors.New("dataset: changed released membership"))
 		}
 		groups := map[string]bool{}
 		for _, row := range m.Records {
 			actual, err := FamilyView(row.Group)
 			if err != nil || actual != role {
-				return CandidateRelease{}, errors.New("dataset: protected family in released view")
+				return CandidateRelease{}, errors.Join(err, errors.New("dataset: protected family in released view"))
 			}
 			groups[row.Group] = true
 		}
@@ -133,7 +133,7 @@ func (release CandidateRelease) RestoreOpen(source artifact.ID, records map[stri
 	}
 	split, err := NewSplit(source, partitions)
 	if err != nil || split.ID != release.Split {
-		return CandidateRelease{}, errors.New("dataset: changed released split")
+		return CandidateRelease{}, errors.Join(err, errors.New("dataset: changed released split"))
 	}
 	if err := ValidateSplitIsolation([]Membership{release.open[SliceViewFit], release.open[SliceViewDevelopment]}); err != nil {
 		return CandidateRelease{}, err

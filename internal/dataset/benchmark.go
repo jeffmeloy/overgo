@@ -207,7 +207,7 @@ func compileBenchmarkImport(spec BenchmarkImportSpec) (BenchmarkImportSpec, arti
 	}
 	digest, err := hex.DecodeString(spec.SHA256)
 	if err != nil || len(digest) != sha256.Size {
-		return BenchmarkImportSpec{}, artifact.ID{}, errors.New("dataset: invalid benchmark source hash")
+		return BenchmarkImportSpec{}, artifact.ID{}, errors.Join(err, errors.New("dataset: invalid benchmark source hash"))
 	}
 	spec.Fields = slices.Clone(spec.Fields)
 	sort.Slice(spec.Fields, func(i, j int) bool { return spec.Fields[i].Target < spec.Fields[j].Target })
@@ -242,7 +242,7 @@ func canonicalizeBenchmarkImport(value *BenchmarkImport) error {
 	}
 	spec, profile, err := compileBenchmarkImport(value.Spec)
 	if err != nil || profile != value.Profile {
-		return errors.New("dataset: benchmark import profile differs")
+		return errors.Join(err, errors.New("dataset: benchmark import profile differs"))
 	}
 	value.Spec = spec
 	for _, record := range value.Records {
@@ -279,7 +279,7 @@ func decodeBenchmark(reader io.Reader, format string, observe func(uint64, map[s
 	}
 	token, err := decoder.Token()
 	if err != nil || token != json.Delim('[') {
-		return errors.New("dataset: benchmark JSON array is invalid")
+		return errors.Join(err, errors.New("dataset: benchmark JSON array is invalid"))
 	}
 	var ordinal uint64
 	for decoder.More() {
@@ -294,7 +294,7 @@ func decodeBenchmark(reader io.Reader, format string, observe func(uint64, map[s
 	}
 	token, err = decoder.Token()
 	if err != nil || token != json.Delim(']') {
-		return errors.New("dataset: benchmark JSON array is incomplete")
+		return errors.Join(err, errors.New("dataset: benchmark JSON array is incomplete"))
 	}
 	return nil
 }

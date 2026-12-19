@@ -3,6 +3,7 @@ package safetensors
 import (
 	"cmp"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -53,7 +54,7 @@ func SaveTyped(path string, tensors map[string][]float32, shapes map[string][]in
 		scalar, _ := DTypeBytes(stored)
 		actual, valid := checked.Mul64(uint64(len(tensors[name])), scalar)
 		if err != nil || !valid || actual != size {
-			return fmt.Errorf("safetensors: tensor %q shape %v does not match %d elements", name, shape, len(tensors[name]))
+			return errors.Join(err, fmt.Errorf("safetensors: tensor %q shape %v does not match %d elements", name, shape, len(tensors[name])))
 		}
 		specs[index] = streamTensorSpec{Name: name, DType: stored, Shape: ushape}
 		payloadSizes[name] = size

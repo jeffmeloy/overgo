@@ -209,11 +209,10 @@ func (store *Store) Open(ctx context.Context, id artifact.ID) (artifact.Descript
 	}
 	info, err := file.Stat()
 	if err != nil || uint64(info.Size()) != descriptor.Size {
-		_ = file.Close()
 		if err == nil {
 			err = errors.New("object store: object size differs from descriptor")
 		}
-		return artifact.Descriptor{}, nil, err
+		return artifact.Descriptor{}, nil, errors.Join(err, file.Close())
 	}
 	return descriptor, file, nil
 }
@@ -226,12 +225,10 @@ func (store *Store) install(temporaryPath string, descriptor artifact.Descriptor
 	target := store.objectPath(descriptor.ID)
 	if err := os.Link(temporaryPath, target); err == nil {
 		if err := os.Remove(temporaryPath); err != nil {
-			_ = os.Remove(target)
-			return "", fmt.Errorf("object store: retire staged object: %w", err)
+			return "", errors.Join(fmt.Errorf("object store: retire staged object: %w", err), fsatomic.Remove(target))
 		}
 		if err := fsatomic.SyncDirectory(directory); err != nil {
-			_ = os.Remove(target)
-			return "", err
+			return "", errors.Join(err, fsatomic.Remove(target))
 		}
 		return target, nil
 	} else if !errors.Is(err, os.ErrExist) {

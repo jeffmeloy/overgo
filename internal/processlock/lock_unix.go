@@ -23,6 +23,7 @@ func Acquire(path string, mode fs.FileMode) (*Lock, error) {
 		return nil, err
 	}
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		// It was opened only for the lock it did not get.
 		_ = file.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
 			err = errors.Join(ErrBusy, err)
@@ -104,6 +105,7 @@ func AcquireShared(path string, mode fs.FileMode) (*Lock, error) {
 		return nil, err
 	}
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_SH); err != nil {
+		// It was opened only for the lock it did not get.
 		_ = file.Close()
 		return nil, &os.PathError{Op: "lock", Path: path, Err: err}
 	}

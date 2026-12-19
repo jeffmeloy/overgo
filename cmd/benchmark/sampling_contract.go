@@ -76,7 +76,7 @@ func validateBenchmarkResult(result benchmarkResult) error {
 		ContextShift: result.ContextShift, Speculative: result.Speculative, Temperature: result.Temperature,
 		TopK: result.TopK, DeviceTopK: result.DeviceTopK}, result.AdapterIDs)
 	if err != nil || result.OptionsDigest != optionsDigest {
-		return errors.New("benchmark: options digest differs from measured configuration")
+		return errors.Join(err, errors.New("benchmark: options digest differs from measured configuration"))
 	}
 	if result.Residency == "" || !result.Residency.Valid() || !result.RealizedResidency.Valid() {
 		return errors.New("benchmark: requested or realized residency is unbound")

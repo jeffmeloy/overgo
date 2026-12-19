@@ -918,7 +918,7 @@ func validateWorkflowValue(controlType workflowControlType, raw json.RawMessage)
 			artifactKind = artifact.KindCheckpoint
 		}
 		if err != nil || id.Kind() != artifactKind {
-			return fmt.Errorf("%s artifact required", artifactKind)
+			return errors.Join(err, fmt.Errorf("%s artifact required", artifactKind))
 		}
 		return nil
 	case workflowControlInteger:

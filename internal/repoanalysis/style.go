@@ -133,6 +133,7 @@ func goStyleCensus(snapshot gosyntax.Snapshot) (goStyleReport, error) {
 		var documented *gosyntax.File
 		duplicate := false
 		for _, source := range sources {
+			// Its syntax was read above, where one that does not parse ended the census.
 			file, _ := source.Syntax()
 			if file.Doc != nil && strings.TrimSpace(file.Doc.Text()) != "" {
 				if documented != nil {

@@ -120,7 +120,7 @@ func (parser *schemaPatternParser) parse(group bool) (schemaPatternPart, error) 
 			if text := strings.TrimSpace(fields[0]); text != "" {
 				value, err := strconv.Atoi(text)
 				if err != nil || value < 0 {
-					return schemaPatternPart{}, errors.New("invalid pattern repetition")
+					return schemaPatternPart{}, errors.Join(err, errors.New("invalid pattern repetition"))
 				}
 				minimum = value
 			}
@@ -131,7 +131,7 @@ func (parser *schemaPatternParser) parse(group bool) (schemaPatternPart, error) 
 			} else if len(fields) == 2 && strings.TrimSpace(fields[1]) != "" {
 				value, parseErr := strconv.Atoi(strings.TrimSpace(fields[1]))
 				if parseErr != nil || value < 0 {
-					return schemaPatternPart{}, errors.New("invalid pattern repetition")
+					return schemaPatternPart{}, errors.Join(parseErr, errors.New("invalid pattern repetition"))
 				}
 				maximum = &value
 			} else if len(fields) > 2 {

@@ -113,7 +113,7 @@ func ownerAnswer(ctx context.Context, root, id string) (commit, answer string, e
 func answeredRounds(answer string) (int, error) {
 	var rounds int
 	if _, err := fmt.Sscanf(answer, "%d", &rounds); err != nil || rounds < scorecard.RestorationTrials {
-		return 0, fmt.Errorf("the answer %q states no trials an arm of %d or more, the floor a calibration takes", answer, scorecard.RestorationTrials)
+		return 0, errors.Join(err, fmt.Errorf("the answer %q states no trials an arm of %d or more, the floor a calibration takes", answer, scorecard.RestorationTrials))
 	}
 	return rounds, nil
 }
@@ -122,7 +122,7 @@ func answeredRounds(answer string) (int, error) {
 func answeredCap(answer string) (float64, error) {
 	var cap float64
 	if _, err := fmt.Sscanf(answer, "%g ms", &cap); err != nil || !(cap > 0) || math.IsInf(cap, 0) {
-		return 0, fmt.Errorf("the answer %q states no practical cap in milliseconds above none", answer)
+		return 0, errors.Join(err, fmt.Errorf("the answer %q states no practical cap in milliseconds above none", answer))
 	}
 	return cap, nil
 }
@@ -134,7 +134,7 @@ func answeredLevels(answer string) (confidence, power float64, err error) {
 		_, after, found := strings.Cut(answer, name+" ")
 		var level float64
 		if _, err := fmt.Sscanf(after, "%g", &level); !found || err != nil || !tensorstats.ValidLevel(level) {
-			return 0, fmt.Errorf("the answer %q states no %s that decides something", answer, name)
+			return 0, errors.Join(err, fmt.Errorf("the answer %q states no %s that decides something", answer, name))
 		}
 		return level, nil
 	}
@@ -1021,7 +1021,10 @@ func calibrationAnswered(ctx context.Context, root string, calibration runrecord
 		if err == nil {
 			same, err = held.read(answer)
 		}
-		if err != nil || commit != held.commit || !same {
+		if err != nil {
+			return fmt.Sprintf("whether the owner's decision %s is still answered as it froze, by %.12s, cannot be told: %v", held.decision, held.commit, err), nil
+		}
+		if commit != held.commit || !same {
 			return fmt.Sprintf("the owner's decision %s is no longer answered as it froze, by %.12s; freeze it again", held.decision, held.commit), nil
 		}
 	}
@@ -1454,7 +1457,8 @@ func runControl(ctx context.Context, output io.Writer, root string, roots dataro
 				return err
 			})
 		}
-		setup, _ := clock.Elapsed()
+		setup, clockErr := clock.Elapsed()
+		buildErr = errors.Join(buildErr, clockErr)
 		build := runrecord.RestorationBuild{Arm: arm, Commit: commit, SetupNS: uint64(setup)}
 		if buildErr != nil {
 			build.Failure = buildErr.Error()

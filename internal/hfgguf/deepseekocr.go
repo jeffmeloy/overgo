@@ -123,7 +123,7 @@ func DeepSeekOCRLanguageConfig(repository *hfrepo.Repository) (map[string]json.R
 	}
 	var language map[string]json.RawMessage
 	if err := json.Unmarshal(repository.Config[deepSeekOCRLanguageConfigKey], &language); err != nil || len(language) == 0 {
-		return nil, errors.New("HF/GGUF adapter: DeepSeek-OCR checkpoint declares no language config")
+		return nil, errors.Join(err, errors.New("HF/GGUF adapter: DeepSeek-OCR checkpoint declares no language config"))
 	}
 	return language, nil
 }

@@ -29,7 +29,7 @@ func groupSlice(
 ) (Value, error) {
 	elements, err := shape.Elements()
 	if err != nil || elements > uint64(math.MaxInt) {
-		return Value{}, errors.New("invalid GroupSlice output size")
+		return Value{}, errors.Join(err, errors.New("invalid GroupSlice output size"))
 	}
 	width := int(attributes.Width)
 	groups := int(attributes.Groups)
@@ -56,7 +56,7 @@ func materializeStorageView(
 	if err != nil || elements > uint64(math.MaxInt) ||
 		offset > uint64(len(input.Data)) ||
 		elements > uint64(len(input.Data))-offset {
-		return Value{}, errors.New("invalid storage view range")
+		return Value{}, errors.Join(err, errors.New("invalid storage view range"))
 	}
 	start := int(offset)
 	return Value{

@@ -75,7 +75,7 @@ func loadSpeaker(ctx context.Context, repository artifact.Repository, definition
 	}
 	actual, err := artifact.NewID(artifact.KindTensorSet, digests[0].Digest)
 	if err != nil || actual != weightsID {
-		return nil, errors.New("speaker activity: opened checkpoint identity differs")
+		return nil, errors.Join(err, errors.New("speaker activity: opened checkpoint identity differs"))
 	}
 	activity, err := LoadSpeakerActivity(ctx, source, profile.Encoder, profile.Activity, memory)
 	if err != nil {

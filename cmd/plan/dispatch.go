@@ -179,7 +179,7 @@ func printDispatch(c cli, args []string, output io.Writer) error {
 	if err != nil {
 		stop, stopErr := plan.ReadStop(context.Background(), commandWorktree, "", c.mode)
 		if stopErr != nil || !stop.Blocked {
-			return err
+			return errors.Join(stopErr, err)
 		}
 		dispatch = plan.Dispatch{Stop: &stop, Waiting: stop.String(), Line: "plan waiting: " + stop.String()}
 		err = nil

@@ -165,7 +165,7 @@ func (h *Handler) agentThread(response http.ResponseWriter, request *http.Reques
 	read := h.repository.ReadAtHead()
 	visit := func(_ overgodb.DocumentView, interaction runrecord.Interaction) error {
 		kind, number, named := strings.Cut(strings.TrimPrefix(interaction.Response, sessionID+"-"), "-")
-		if _, err := strconv.Atoi(number); !named || err != nil || (kind != agentTurnEntry && kind != agentStepEntry) {
+		if !named || !numbered(number) || (kind != agentTurnEntry && kind != agentStepEntry) {
 			return nil // another session whose name extends this one's
 		}
 		if len(thread.Entries) == thread.Bound {
@@ -215,3 +215,9 @@ func (h *Handler) agentThread(response http.ResponseWriter, request *http.Reques
 
 // errAgentThreadFull stops a thread's read at the entry past its bound.
 var errAgentThreadFull = errors.New("agent thread holds more entries than its bound")
+
+// numbered says text is a whole number, as a turn's or a step's place in its session is written.
+func numbered(text string) bool {
+	_, err := strconv.Atoi(text)
+	return err == nil
+}

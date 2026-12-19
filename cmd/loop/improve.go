@@ -304,7 +304,9 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 		}
 		commit = strings.TrimSpace(string(head))
 		w.run.begin(commit)
-		before, _ = scorecard.PublishedCount(scorecard.Directory(w.store))
+		if before, err = scorecard.PublishedCount(scorecard.Directory(w.store)); err != nil {
+			return err
+		}
 		return w.inCycle(commit, func(checkout string) error {
 			return w.measure(checkout, func() error { announced = true; return w.file(commit) })
 		})
@@ -419,7 +421,11 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 		// key alone, a landing refuses the row as a landed step reopened, and nine rows the measurement at 3a7b3877d filed
 		// so refused every landing after it (propose-landed-key).
 		id := gap.Key
-		if landed, _ := gitauthority.Query(w.ctx, w.root, "log", "-1", "--format=%h", "--fixed-strings", "--grep=Landed-Row: "+gap.Key+"/"); len(bytes.TrimSpace(landed)) > 0 {
+		landed, err := gitauthority.Query(w.ctx, w.root, "log", "-1", "--format=%h", "--fixed-strings", "--grep=Landed-Row: "+gap.Key+"/")
+		if err != nil {
+			return added, err
+		}
+		if len(bytes.TrimSpace(landed)) > 0 {
 			id = gap.Key + "-" + strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(published.Name, "scorecard-"), ".json"))
 		}
 		document.Items = append(document.Items, plan.Item{ID: id, Title: gap.Title, Steps: []plan.Step{{

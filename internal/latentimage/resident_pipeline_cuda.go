@@ -244,10 +244,10 @@ func latentVAEDecodeBridge(
 ) (*tensor.Tensor, *tensor.Tensor, map[*tensor.Tensor][]float32, error) {
 	patch, patchErr := media.SquarePatchExtent(denoiser.T.InChannels, vae.ZDim)
 	if patchErr != nil || !checked.Equal(vae.H, denoiser.GH*patch) || !checked.Equal(vae.W, denoiser.GW*patch) {
-		return nil, nil, nil, fmt.Errorf(
+		return nil, nil, nil, errors.Join(patchErr, fmt.Errorf(
 			"resident image pipeline: VAE geometry %dx%d/%d is incompatible with denoiser %dx%d/%d",
 			vae.W, vae.H, vae.ZDim, denoiser.GW, denoiser.GH, denoiser.T.InChannels,
-		)
+		))
 	}
 	patchArea, _ := checked.MulInt(patch, patch)
 	builder := tensor.NewBuilder()
@@ -349,8 +349,7 @@ func (p *ResidentImagePipeline) Condition(
 		return nil, err
 	}
 	if err := p.prepareGeneration(ctx); err != nil {
-		_ = conditioning.outputs.Release(ctx)
-		return nil, fmt.Errorf("resident image pipeline: prepare generation: %w", err)
+		return nil, errors.Join(fmt.Errorf("resident image pipeline: prepare generation: %w", err), conditioning.outputs.Release(ctx))
 	}
 	return conditioning, p.retain(ctx, conditioning)
 }
@@ -359,8 +358,7 @@ func (p *ResidentImagePipeline) Condition(
 // conditions is bound, and keeps the conditioning as the pipeline's.
 func (p *ResidentImagePipeline) retain(ctx context.Context, conditioning *ResidentConditioning) error {
 	if err := p.runtime.Release(ctx, p.fusion); err != nil {
-		_ = conditioning.outputs.Release(ctx)
-		return fmt.Errorf("resident image pipeline: retire fusion graph: %w", err)
+		return errors.Join(fmt.Errorf("resident image pipeline: retire fusion graph: %w", err), conditioning.outputs.Release(ctx))
 	}
 	p.fusion = nil
 	p.residentBytes = p.runtime.StaticBytes()
@@ -405,8 +403,7 @@ func (p *ResidentImagePipeline) Recondition(
 		return err
 	}
 	if p.denoiser, err = p.bindDenoiser(ctx, p.denoiser); err != nil {
-		_ = conditioning.outputs.Release(ctx)
-		return fmt.Errorf("resident image pipeline: another prompt's denoiser: %w", err)
+		return errors.Join(fmt.Errorf("resident image pipeline: another prompt's denoiser: %w", err), conditioning.outputs.Release(ctx))
 	}
 	return p.retain(ctx, conditioning)
 }
@@ -526,38 +523,31 @@ func (p *ResidentImagePipeline) fuse(ctx context.Context, embedRows []float32) (
 	for index, rows := range selected {
 		value, ok := rows.outputs.Value(rows.node)
 		if !ok {
-			_ = encoded()
-			return nil, fmt.Errorf("resident image pipeline: selected output %d is unavailable", index)
+			return nil, errors.Join(fmt.Errorf("resident image pipeline: selected output %d is unavailable", index), encoded())
 		}
 		p.bridgePointers[index] = value.Pointer
 	}
 	bridged, err := p.runtime.Retain(ctx, p.bridge, nil, p.bridgePointers)
 	if err != nil {
-		_ = encoded()
-		return nil, fmt.Errorf("resident image pipeline: bridge: %w", err)
+		return nil, errors.Join(fmt.Errorf("resident image pipeline: bridge: %w", err), encoded())
 	}
 	if err := encoded(); err != nil {
-		_ = bridged.Release(ctx)
-		return nil, fmt.Errorf("resident image pipeline: release encoded text: %w", err)
+		return nil, errors.Join(fmt.Errorf("resident image pipeline: release encoded text: %w", err), bridged.Release(ctx))
 	}
 	bridgeValue, ok := bridged.Value(p.bridgeOutput)
 	if !ok {
-		_ = bridged.Release(ctx)
-		return nil, errors.New("resident image pipeline: bridged text is unavailable")
+		return nil, errors.Join(errors.New("resident image pipeline: bridged text is unavailable"), bridged.Release(ctx))
 	}
 	fused, err := p.runtime.Retain(ctx, p.fusion, nil, []driver.DevicePtr{bridgeValue.Pointer})
 	if err != nil {
-		_ = bridged.Release(ctx)
-		return nil, fmt.Errorf("resident image pipeline: fuse: %w", err)
+		return nil, errors.Join(fmt.Errorf("resident image pipeline: fuse: %w", err), bridged.Release(ctx))
 	}
 	if err := bridged.Release(ctx); err != nil {
-		_ = fused.Release(ctx)
-		return nil, fmt.Errorf("resident image pipeline: release bridged text: %w", err)
+		return nil, errors.Join(fmt.Errorf("resident image pipeline: release bridged text: %w", err), fused.Release(ctx))
 	}
 	fusedValue, ok := fused.Value(p.Fusion.Fused)
 	if !ok {
-		_ = fused.Release(ctx)
-		return nil, errors.New("resident image pipeline: fused text is unavailable")
+		return nil, errors.Join(errors.New("resident image pipeline: fused text is unavailable"), fused.Release(ctx))
 	}
 	p.residentBytes = p.runtime.StaticBytes()
 	return &ResidentConditioning{pipeline: p, outputs: fused, value: fusedValue}, nil
@@ -669,8 +659,7 @@ func (p *ResidentImagePipeline) Begin(ctx context.Context, latentPatches []float
 	}
 	value, ok := outputs.Value(p.uploadOutput)
 	if !ok {
-		_ = outputs.Release(ctx)
-		return errors.New("resident image pipeline: uploaded latent is unavailable")
+		return errors.Join(errors.New("resident image pipeline: uploaded latent is unavailable"), outputs.Release(ctx))
 	}
 	p.latent = &residentLatent{outputs: outputs, node: p.uploadOutput, value: value}
 	return nil
@@ -698,8 +687,7 @@ func (p *ResidentImagePipeline) Advance(ctx context.Context, sigma, delta float6
 	embedding, embeddingOK := step.Value(p.timestepPlan.Embedding)
 	modulation, modulationOK := step.Value(p.timestepPlan.Modulation)
 	if !embeddingOK || !modulationOK {
-		_ = step.Release(ctx)
-		return errors.New("resident image pipeline: timestep outputs are unavailable")
+		return errors.Join(errors.New("resident image pipeline: timestep outputs are unavailable"), step.Release(ctx))
 	}
 	program := p.Denoiser
 	p.denoiserInputs = append(p.denoiserInputs[:0], p.latent.value.Pointer, p.conditioning.value.Pointer, embedding.Pointer, modulation.Pointer)
@@ -714,22 +702,17 @@ func (p *ResidentImagePipeline) Advance(ctx context.Context, sigma, delta float6
 		p.denoiserInputs,
 	)
 	if err != nil {
-		_ = step.Release(ctx)
-		return fmt.Errorf("resident image pipeline: denoise: %w", err)
+		return errors.Join(fmt.Errorf("resident image pipeline: denoise: %w", err), step.Release(ctx))
 	}
 	nextValue, ok := next.Value(program.NextLatent)
 	if !ok {
-		_ = next.Release(ctx)
-		_ = step.Release(ctx)
-		return errors.New("resident image pipeline: next latent is unavailable")
+		return errors.Join(errors.New("resident image pipeline: next latent is unavailable"), next.Release(ctx), step.Release(ctx))
 	}
 	if err := step.Release(ctx); err != nil {
-		_ = next.Release(ctx)
-		return fmt.Errorf("resident image pipeline: release timestep: %w", err)
+		return errors.Join(fmt.Errorf("resident image pipeline: release timestep: %w", err), next.Release(ctx))
 	}
 	if err := p.latent.outputs.Release(ctx); err != nil {
-		_ = next.Release(ctx)
-		return fmt.Errorf("resident image pipeline: release prior latent: %w", err)
+		return errors.Join(fmt.Errorf("resident image pipeline: release prior latent: %w", err), next.Release(ctx))
 	}
 	p.latent = &residentLatent{outputs: next, node: program.NextLatent, value: nextValue}
 	return nil
@@ -751,8 +734,7 @@ func (p *ResidentImagePipeline) DecodeHWC(ctx context.Context) ([]float32, int, 
 	}
 	value, ok := bridged.Value(p.vaeOutput)
 	if !ok {
-		_ = bridged.Release(ctx)
-		return nil, 0, 0, errors.New("resident image pipeline: VAE latent is unavailable")
+		return nil, 0, 0, errors.Join(errors.New("resident image pipeline: VAE latent is unavailable"), bridged.Release(ctx))
 	}
 	results, err := p.runtime.ExecuteDevice(ctx, p.vae, nil, []driver.DevicePtr{value.Pointer})
 	releaseErr := bridged.Release(ctx)

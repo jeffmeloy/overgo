@@ -217,7 +217,7 @@ func (runtime *projectedExactRuntime) Generate(ctx context.Context, raw string, 
 		}
 		identity, err := artifact.IdentifyBytes(artifact.KindFile, data)
 		if err != nil || identity != file.Artifact {
-			return nil, "", errors.New("projection: fixture bytes differ from the exact suite")
+			return nil, "", errors.Join(err, errors.New("projection: fixture bytes differ from the exact suite"))
 		}
 		if file.Kind == "image" {
 			picture, _, err := image.Decode(bytes.NewReader(data))

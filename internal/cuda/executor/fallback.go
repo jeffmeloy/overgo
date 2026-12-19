@@ -34,7 +34,7 @@ func launchReferenceNode(
 		}
 		elements, err := input.Shape.Elements()
 		if err != nil || elements > uint64(math.MaxInt) {
-			return errors.New("reference bridge input is too large")
+			return errors.Join(err, errors.New("reference bridge input is too large"))
 		}
 		data := make([]float32, int(elements))
 		if err := state.Driver.MemcpyDtoH(driver.Bytes(data), pointers.input(index)); err != nil {
@@ -303,8 +303,14 @@ func checkLaunchWords(node *tensor.Tensor) error {
 			}
 		}
 	}
-	if elements, _ := counted.Elements(); !uncountedLaunches[node.Op] && elements > launchWordLimit {
-		return fmt.Errorf("CUDA %s (tensor %d) counts %d elements, past the %d a kernel word holds", node.Op, node.ID, elements, uint64(launchWordLimit))
+	if !uncountedLaunches[node.Op] {
+		elements, err := counted.Elements()
+		if err != nil {
+			return fmt.Errorf("CUDA %s (tensor %d) launch count: %w", node.Op, node.ID, err)
+		}
+		if elements > launchWordLimit {
+			return fmt.Errorf("CUDA %s (tensor %d) counts %d elements, past the %d a kernel word holds", node.Op, node.ID, elements, uint64(launchWordLimit))
+		}
 	}
 	return nil
 }

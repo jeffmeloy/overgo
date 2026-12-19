@@ -67,7 +67,7 @@ type TranscriptionWorkspace struct {
 func NewTranscriptionWorkspace(ctx context.Context, store *overgodb.Store, policy TranscriptionPolicy, commit string) (*TranscriptionWorkspace, error) {
 	revision, revisionErr := runrecord.NewCodeRevision(strings.ToLower(commit))
 	if ctx == nil || store == nil || revisionErr != nil {
-		return nil, errors.New("transcription workspace: store, context and source commit required")
+		return nil, errors.Join(revisionErr, errors.New("transcription workspace: store, context and source commit required"))
 	}
 	if err := policy.validate(); err != nil {
 		return nil, err

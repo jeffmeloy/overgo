@@ -121,7 +121,7 @@ func replaySealedSegments(paths []string, apply func(logRecord) error) (replayRe
 		base := strings.TrimSuffix(filepath.Base(path), segmentExtension)
 		segmentEnd, parseErr := strconv.ParseUint(base, segmentNameRadix, segmentNameBitSize)
 		if parseErr != nil || segmentEnd == 0 {
-			return replayResult{}, fmt.Errorf("overgodb: invalid sealed segment name %s", filepath.Base(path))
+			return replayResult{}, errors.Join(parseErr, fmt.Errorf("overgodb: invalid sealed segment name %s", filepath.Base(path)))
 		}
 		file, err := os.Open(path)
 		if err != nil {
@@ -129,6 +129,7 @@ func replaySealedSegments(paths []string, apply func(logRecord) error) (replayRe
 		}
 		segment := &recordLog{file: file, segment: segmentEnd, readOnly: true}
 		result, err := segment.replaySealed(chain, apply)
+		// The file was only read.
 		_ = file.Close()
 		if err != nil {
 			return replayResult{}, fmt.Errorf("overgodb: sealed segment %s: %w", filepath.Base(path), err)
@@ -207,8 +208,7 @@ func openRecordLog(
 		log := &recordLog{file: file, readOnly: true, sealed: paths}
 		result, err := log.replayActive(chain, anchor, apply)
 		if err != nil {
-			_ = file.Close()
-			return nil, replayResult{}, err
+			return nil, replayResult{}, errors.Join(err, file.Close())
 		}
 		return log, result, nil
 	}
@@ -221,33 +221,27 @@ func openRecordLog(
 	}
 	log := &recordLog{file: file, sealed: paths}
 	if err := log.ensureHeader(); err != nil {
-		_ = log.Close()
-		return nil, replayResult{}, err
+		return nil, replayResult{}, errors.Join(err, log.Close())
 	}
 	result, err := log.replayActive(chain, anchor, apply)
 	if err != nil {
-		_ = log.Close()
-		return nil, replayResult{}, err
+		return nil, replayResult{}, errors.Join(err, log.Close())
 	}
 	if result.recovered {
 		info, err := file.Stat()
 		if err != nil {
-			_ = log.Close()
-			return nil, replayResult{}, fmt.Errorf("overgodb: stat torn tail: %w", err)
+			return nil, replayResult{}, errors.Join(fmt.Errorf("overgodb: stat torn tail: %w", err), log.Close())
 		}
 		result.tornBytes = info.Size() - result.validEnd
 		if err := file.Truncate(result.validEnd); err != nil {
-			_ = log.Close()
-			return nil, replayResult{}, fmt.Errorf("overgodb: truncate torn tail: %w", err)
+			return nil, replayResult{}, errors.Join(fmt.Errorf("overgodb: truncate torn tail: %w", err), log.Close())
 		}
 		if err := file.Sync(); err != nil {
-			_ = log.Close()
-			return nil, replayResult{}, fmt.Errorf("overgodb: sync recovered log: %w", err)
+			return nil, replayResult{}, errors.Join(fmt.Errorf("overgodb: sync recovered log: %w", err), log.Close())
 		}
 	}
 	if _, err := file.Seek(0, io.SeekEnd); err != nil {
-		_ = log.Close()
-		return nil, replayResult{}, fmt.Errorf("overgodb: seek log end: %w", err)
+		return nil, replayResult{}, errors.Join(fmt.Errorf("overgodb: seek log end: %w", err), log.Close())
 	}
 	return log, result, nil
 }
@@ -440,7 +434,7 @@ func (l *recordLog) replay(anchor replayAnchor, apply func(logRecord) error) (re
 		}
 		digest, err := l.anchorDigest(anchor.offset)
 		if err != nil || digest != anchor.digest {
-			return replayResult{}, ErrSnapshotAnchor
+			return replayResult{}, errors.Join(err, ErrSnapshotAnchor)
 		}
 		if _, err := l.file.Seek(anchor.offset, io.SeekStart); err != nil {
 			return replayResult{}, fmt.Errorf("overgodb: seek snapshot tail: %w", err)

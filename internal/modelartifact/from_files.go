@@ -69,7 +69,7 @@ func FromFiles(ctx context.Context, directory string, specs []FileSpec, identify
 		}
 		contained, err := pathidentity.Contains(absoluteRoot, absolute)
 		if err != nil || !contained {
-			return Inventory{}, fmt.Errorf("model artifact: component %s escapes inventory root", spec.Name)
+			return Inventory{}, errors.Join(err, fmt.Errorf("model artifact: component %s escapes inventory root", spec.Name))
 		}
 		ordinal := roleOrdinals[spec.Role]
 		roleOrdinals[spec.Role]++

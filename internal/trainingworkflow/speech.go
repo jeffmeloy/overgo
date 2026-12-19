@@ -55,7 +55,7 @@ func executeSpeechTraining(ctx context.Context, request Request) (result Result,
 	}
 	expectedBase, err := modelrecipe.CapabilityDefinition(recipe.TaskSpeech, base.Model)
 	if err != nil || base.ID != expectedBase.ID || spec.Profile.Model != base.Model {
-		return result, errors.New("speech training: canonical speech base and target model differ")
+		return result, errors.Join(err, errors.New("speech training: canonical speech base and target model differ"))
 	}
 	authority, err := ResolveSessionAuthority(ctx, repository, base.Model, request.Recipe)
 	if err != nil {

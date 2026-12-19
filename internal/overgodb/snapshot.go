@@ -68,6 +68,7 @@ func (s *Store) snapshotLocked() (SnapshotInfo, error) {
 	if err := writeProjectionCheckpoints(s.root, &s.state, s.sequence, s.head, s.replayEnd, hex.EncodeToString(anchor[:])); err != nil {
 		return SnapshotInfo{}, err
 	}
+	// The checkpoint just written stands in its place: one left behind costs only its bytes.
 	_ = os.RemoveAll(filepath.Join(s.root, snapshotDirectory))
 	s.anchored = s.sequence
 	return SnapshotInfo{Sequence: s.sequence, Head: s.head, Path: filepath.Join(s.root, checkpointDirectory, checkpointGeneration(s.sequence))}, nil

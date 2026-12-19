@@ -189,7 +189,7 @@ func DeviceTranscriptionDefinition(base recipe.Definition) (recipe.Definition, e
 	inventory, _ := base.PrimaryDependency(recipe.DependencyTensorInventory)
 	expected, err := TranscriptionDefinition(model, contract, processor, tokenizer, inventory)
 	if err != nil || expected.ID != base.ID {
-		return recipe.Definition{}, errors.New("device transcription: canonical unadapted host base required")
+		return recipe.Definition{}, errors.Join(err, errors.New("device transcription: canonical unadapted host base required"))
 	}
 	nodes := slices.Clone(base.Nodes)
 	nodes[0].Placement, nodes[0].Residency = recipe.PlacementHybrid, recipe.ResidencyHybridNative
@@ -269,7 +269,7 @@ func AdaptedTranscriptionDefinition(base recipe.Definition, checkpoint artifact.
 	}
 	expected, err := TranscriptionDefinition(ids[0], ids[1], ids[2], ids[3], ids[4])
 	if err != nil || expected.ID != base.ID || checkpoint.Kind() != artifact.KindCheckpoint {
-		return recipe.Definition{}, errors.New("adapted transcription: base topology or checkpoint differs")
+		return recipe.Definition{}, errors.Join(err, errors.New("adapted transcription: base topology or checkpoint differs"))
 	}
 	return transcriptionDefinition(ids[0], ids[1], ids[2], ids[3], ids[4], checkpoint)
 }

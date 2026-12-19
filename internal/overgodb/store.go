@@ -558,6 +558,7 @@ func (s *Store) refreshLocked() error {
 // reopenLocked rebuilds the view after segment rotation. Writable callers hold
 // process exclusion throughout replay and torn-tail recovery.
 func (s *Store) reopenLocked() error {
+	// The journal it held was rotated away: the replay opens the one that stands now.
 	_ = s.log.Close()
 	if err := s.replayLocked(); err != nil {
 		s.fault = err
@@ -633,19 +634,16 @@ func (s *Store) sealLocked() error {
 	syncErr := staging.Sync()
 	closeErr := staging.Close()
 	if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
-		_ = os.Remove(stagingPath)
-		return fmt.Errorf("overgodb: copy sealed segment: %w", err)
+		return errors.Join(fmt.Errorf("overgodb: copy sealed segment: %w", err), fsatomic.Remove(stagingPath))
 	}
 	sealed := segmentPath(s.root, s.sequence)
 	if _, held, err := pathidentity.Present(sealed); held || err != nil {
-		_ = os.Remove(stagingPath)
-		return errors.Join(err, fmt.Errorf("overgodb: sealed segment %s already exists or cannot be read", filepath.Base(sealed)))
+		return errors.Join(err, fmt.Errorf("overgodb: sealed segment %s already exists or cannot be read", filepath.Base(sealed)), fsatomic.Remove(stagingPath))
 	}
 	// The segment's name reaches the disk before the journal that held its commits is emptied: a rename that had not,
 	// with only the journal's truncation durable, lost every commit the seal held (SyncDirectory does nothing on Windows).
 	if err := fsatomic.Replace(stagingPath, sealed); err != nil {
-		_ = os.Remove(stagingPath)
-		return fmt.Errorf("overgodb: publish sealed segment: %w", err)
+		return errors.Join(fmt.Errorf("overgodb: publish sealed segment: %w", err), fsatomic.Remove(stagingPath))
 	}
 	for index := range s.state.commits.ordered {
 		commit := &s.state.commits.ordered[index]
@@ -803,7 +801,7 @@ func journalRead[T any](ctx context.Context, s *Store, read func() (T, bool, err
 	value, found, err := attempt()
 	if err == nil || s.readOnly || s.closed || s.log == nil || s.fault != nil || errors.Is(err, ErrContentReleased) {
 		s.mu.RUnlock()
-		return value, found, err
+		return value, found, errors.Join(s.fault, err)
 	}
 	// A short or reused frame can fail before decoding its identity. Check
 	// the seal itself before refreshing, preserving errors on an unchanged log.
@@ -990,7 +988,7 @@ func (s *Store) contentLocked(id artifact.ID) (contentRead, bool, error) {
 		return contentRead{}, true, fmt.Errorf("overgodb: read inline content %s: %w", id, err)
 	}
 	if held, err := artifact.IdentifyBytes(id.Kind(), data); err != nil || held != id {
-		return contentRead{}, true, fmt.Errorf("%w: %s: the bytes at its locator hash to another identity", ErrStaleContent, id)
+		return contentRead{}, true, errors.Join(err, fmt.Errorf("%w: %s: the bytes at its locator hash to another identity", ErrStaleContent, id))
 	}
 	return contentRead{inline: data, size: locator.size}, true, nil
 }

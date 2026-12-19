@@ -330,7 +330,10 @@ func (l *landing) enterFrom(ctx context.Context) (release func() error, err erro
 			}
 			return release, fmt.Errorf("land: -from %s: %s holds uncommitted changes, %s, which a landing of its commit would leave behind; commit them there or put them aside (git -C %s status), then land again", l.From, directory, strings.Join(paths, ", "), directory)
 		}
-		named, _ := rows(l.Ref)
+		named, err := rows(l.Ref)
+		if err != nil {
+			return release, err
+		}
 		fetched = "refs/landing/" + named[0].String()
 		if _, err := l.git(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", directory, "+"+there+":"+fetched); err != nil {
 			fetched = ""

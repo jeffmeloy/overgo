@@ -306,7 +306,12 @@ func (h *Handler) conversationLabel(response http.ResponseWriter, request *http.
 	if !h.conversationRepository(response, request) {
 		return
 	}
-	if _, found, err := runrecord.ResolveInteraction(request.Context(), h.repository, body.Root); err != nil || !found {
+	_, found, err := runrecord.ResolveInteraction(request.Context(), h.repository, body.Root)
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, "overgodb_error", err.Error())
+		return
+	}
+	if !found {
 		writeError(response, http.StatusNotFound, "not_found", "conversation not found")
 		return
 	}

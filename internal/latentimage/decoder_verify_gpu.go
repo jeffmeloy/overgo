@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -42,7 +43,7 @@ func verifyMOSSDecoder(ctx context.Context, runtime *graphruntime.ResidentSessio
 	}
 	inputElements, err := p.Latent.Shape.Elements()
 	if err != nil || uint64(len(values)) != latent.Elements() || latent.Elements() != inputElements {
-		return fmt.Errorf("MOSS decoder latent payload differs")
+		return errors.Join(err, fmt.Errorf("MOSS decoder latent payload differs"))
 	}
 	named := map[string]*tensor.Tensor{"vae.unpacked": p.boundaries["unpacked"], "vae.decoded": p.decoded, "pixels": p.pixels}
 	expected := map[string]safetensors.Tensor{}

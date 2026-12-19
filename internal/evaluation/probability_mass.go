@@ -86,7 +86,7 @@ func compileProbabilityMass(suite ProbabilityMassSuite) (probabilityMassPlan, er
 		testCase.Positive = slices.Clone(testCase.Positive)
 		probe := MultipleChoiceCase{Name: testCase.Name, Prompt: testCase.Prompt, Candidates: testCase.Candidates, Answer: 0}
 		if err := validateMultipleChoiceCase(probe); err != nil || len(testCase.Positive) != len(testCase.Candidates) {
-			return probabilityMassPlan{}, errors.New("evaluation: invalid probability-mass case")
+			return probabilityMassPlan{}, errors.Join(err, errors.New("evaluation: invalid probability-mass case"))
 		}
 		positive := 0
 		for _, value := range testCase.Positive {

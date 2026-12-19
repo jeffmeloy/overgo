@@ -103,7 +103,7 @@ func CanonicalArguments(manual Manual, arguments json.RawMessage) (json.RawMessa
 func canonicalObject(data []byte) ([]byte, error) {
 	var value map[string]json.RawMessage
 	if err := strictjson.DecodeBytes(data, &value); err != nil || value == nil {
-		return nil, errors.New("agent tool: arguments are not a strict JSON object")
+		return nil, errors.Join(err, errors.New("agent tool: arguments are not a strict JSON object"))
 	}
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)

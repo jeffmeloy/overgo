@@ -112,7 +112,7 @@ func readPackIndex(file *io.SectionReader) ([]byte, error) {
 func packKey(id artifact.ID) ([]byte, error) {
 	digest, err := hex.DecodeString(id.DigestHex())
 	if err != nil || !id.Valid() || len(digest) != sha256.Size {
-		return nil, errors.New("overgodb: invalid blob identity")
+		return nil, errors.Join(err, errors.New("overgodb: invalid blob identity"))
 	}
 	return append([]byte{byte(id.Kind())}, digest...), nil
 }
@@ -295,6 +295,7 @@ func packBlobsUnder(ctx context.Context, store *Store, limit int64) (PackReport,
 		index := make([]byte, 0, len(small)*packEntryBytes)
 		next := int64(packHeaderBytes + len(small)*packEntryBytes + sha256.Size)
 		for _, id := range small {
+			// Every id here was committed, so its digest is whole.
 			key, _ := packKey(id)
 			size := store.state.contents.locators[id].size
 			index = binary.BigEndian.AppendUint64(append(index, key...), uint64(next))

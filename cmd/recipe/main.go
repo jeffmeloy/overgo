@@ -292,11 +292,11 @@ func parseResidency(text string) (recipe.ResidencyPolicy, error) {
 func parseVerification(gateText, runText string) (modelrecipe.Verification, error) {
 	gate, err := artifact.ParseID(strings.TrimSpace(gateText))
 	if err != nil || gate.Kind() != artifact.KindEvidence {
-		return modelrecipe.Verification{}, errors.New("activate requires -gate with an evidence artifact ID")
+		return modelrecipe.Verification{}, errors.Join(err, errors.New("activate requires -gate with an evidence artifact ID"))
 	}
 	run, err := artifact.ParseID(strings.TrimSpace(runText))
 	if err != nil || run.Kind() != artifact.KindRun {
-		return modelrecipe.Verification{}, errors.New("activate requires -run-id with a run artifact ID")
+		return modelrecipe.Verification{}, errors.Join(err, errors.New("activate requires -run-id with a run artifact ID"))
 	}
 	return modelrecipe.Verification{Gate: gate, Run: run}, nil
 }
@@ -501,9 +501,11 @@ func attemptCapability(
 	cache runrecord.LoadCache,
 ) (any, runrecord.ServingObservation, error) {
 	started := time.Now()
-	begin, _ := processmeasure.Counter()
+	begin, beginErr := processmeasure.Counter()
 	output, err := capability.Execute(ctx, store, path, selected, input)
-	end, _ := processmeasure.Counter()
+	end, endErr := processmeasure.Counter()
+	// A start that could not be read is no time: the run had been recorded as lasting since the counter's zero.
+	err = errors.Join(err, beginErr, endErr)
 	measured, _ := output.(capabilityruntime.Measured)
 	process := processDevicePeak(ctx)
 	peak, peakMeasured := devicePeak(process, measured, err)

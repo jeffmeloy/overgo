@@ -252,6 +252,7 @@ func Run(ctx context.Context, runner *inference.Runner, prompt []tokenizer.Token
 	if err != nil {
 		return Generation{}, err
 	}
+	// As before the run, a host-resident runner has none.
 	after, _ := runner.DeviceExecutionStats()
 	total := finished - started
 	timeToFirst := total

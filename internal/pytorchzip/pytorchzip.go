@@ -733,7 +733,7 @@ func (r *Reader) ReadBF16(binding TensorBinding, reuse []uint16) ([]uint16, erro
 	}
 	meta := binding.Meta
 	if stored, err := StorageType(meta.DType); err != nil || stored != dtype.BF16 {
-		return nil, fmt.Errorf("pytorchzip: %s is stored as %s, not bfloat16", meta.Name, meta.DType)
+		return nil, errors.Join(err, fmt.Errorf("pytorchzip: %s is stored as %s, not bfloat16", meta.Name, meta.DType))
 	}
 	width := int64(unsafe.Sizeof(uint16(0)))
 	if uint64(meta.Numel) > uint64(^uint(0)>>1) || meta.StorageOffset > math.MaxInt64/width {

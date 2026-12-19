@@ -306,7 +306,7 @@ func (r *loadRun) allocate(ctx context.Context) error {
 					elements, err := shape.Elements()
 					bytes, fits := checked.Bytes(elements, destination.bytesPerValue)
 					if err != nil || !fits {
-						return fmt.Errorf("%s tensor %q size overflows", destination.store.kind, info.Name)
+						return errors.Join(err, fmt.Errorf("%s tensor %q size overflows", destination.store.kind, info.Name))
 					}
 					value.Shape, value.Size, size = shape, bytes, bytes
 				}

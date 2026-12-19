@@ -91,13 +91,16 @@ func (reader *AudioPayloadReader) Read(ctx context.Context, reference AudioPaylo
 		}
 		container, err := artifact.IdentifyBytes(reference.Origin.Container.Kind(), data)
 		if err != nil || container != reference.Origin.Container {
-			return nil, errors.New("dataset: audio container identity differs")
+			return nil, errors.Join(err, errors.New("dataset: audio container identity differs"))
 		}
 	} else {
 		if reader.rows == nil || reader.path != reference.Path || reader.column != reference.Origin.Column || reader.container != reference.Origin.Container {
 			if reader.rows != nil {
-				_ = reader.rows.Close()
+				closeErr := reader.rows.Close()
 				reader.rows = nil
+				if closeErr != nil {
+					return nil, closeErr
+				}
 			}
 			rows, err := OpenParquetRows(ctx, reference.Path, []string{reference.Origin.Column}, reader.maximumBytes)
 			if err != nil {
@@ -110,13 +113,11 @@ func (reader *AudioPayloadReader) Read(ctx context.Context, reference AudioPaylo
 				return rows.file.Read(p)
 			}))
 			if err != nil || id != reference.Origin.Container {
-				_ = rows.Close()
-				return nil, errors.Join(errors.New("dataset: parquet container identity differs"), err)
+				return nil, errors.Join(errors.New("dataset: parquet container identity differs"), err, rows.Close())
 			}
 			stamp, err := rows.file.Stat()
 			if err != nil {
-				_ = rows.Close()
-				return nil, err
+				return nil, errors.Join(err, rows.Close())
 			}
 			reader.rows, reader.path, reader.column, reader.container, reader.stamp = rows, reference.Path, reference.Origin.Column, reference.Origin.Container, stamp
 		}
@@ -163,7 +164,7 @@ func (reader *AudioPayloadReader) Read(ctx context.Context, reference AudioPaylo
 	}
 	id, err := artifact.IdentifyBytes(artifact.KindFile, data)
 	if err != nil || id != reference.Audio {
-		return nil, errors.New("dataset: encoded audio identity differs")
+		return nil, errors.Join(err, errors.New("dataset: encoded audio identity differs"))
 	}
 	return data, nil
 }

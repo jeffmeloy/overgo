@@ -177,9 +177,11 @@ func buildSM80(nvcc, compiler string) error {
 		if assembles {
 			tmpCubin := outPath + ".sm80.cubin"
 			if out, err := runToolOutput(ptxas, "-arch=sm_80", outPath, "-o", tmpCubin); err != nil {
+				// The cubin only shows that ptxas takes the PTX: nothing reads one left behind.
 				_ = os.Remove(tmpCubin)
 				return fmt.Errorf("ptxas -arch=sm_80 %s: %v: %s", outPath, err, strings.TrimSpace(string(out)))
 			}
+			// The cubin only shows that ptxas takes the PTX: nothing reads one left behind.
 			_ = os.Remove(tmpCubin)
 		}
 		fmt.Printf("generated and verified %s (compute_80)\n", filepath.ToSlash(outPath))

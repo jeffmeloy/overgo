@@ -358,7 +358,7 @@ func launchRecurrentSelection(
 		width := uint32(node.Inputs[0].Shape.Dims[0])
 		elements, err := node.Inputs[0].Shape.Elements()
 		if err != nil || elements/uint64(width) > uint64(^uint32(0)) {
-			return errors.New("SumRows row count exceeds uint32")
+			return errors.Join(err, errors.New("SumRows row count exceeds uint32"))
 		}
 		rows := uint32(elements / uint64(width))
 		input := pointers.input(0)
@@ -405,7 +405,7 @@ func launchRecurrentSelection(
 		chunks := uint32(node.Inputs[0].Shape.Dims[2])
 		outputElements, err := node.Shape.Elements()
 		if err != nil || outputElements%(uint64(attributes.K)*topKPairWidth) != 0 {
-			return errors.New("TopKPairs output dimensions are invalid")
+			return errors.Join(err, errors.New("TopKPairs output dimensions are invalid"))
 		}
 		rows := uint32(outputElements / (uint64(attributes.K) * topKPairWidth))
 		input := pointers.input(0)
@@ -439,7 +439,7 @@ func launchRecurrentSelection(
 		inputRows := uint32(inputNode.Shape.Dims[inputNode.Shape.Rank-1])
 		inputElements, err := inputNode.Shape.Elements()
 		if err != nil || inputElements%uint64(inputRows) != 0 {
-			return errors.New("GatherLast input dimensions are invalid")
+			return errors.Join(err, errors.New("GatherLast input dimensions are invalid"))
 		}
 		inner, err := uint32Checked(inputElements/uint64(inputRows), "GatherLast inner size")
 		if err != nil {

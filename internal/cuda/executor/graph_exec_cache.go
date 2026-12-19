@@ -83,6 +83,7 @@ func (c *graphExecCache) store(
 		updated, err := state.Driver.GraphExecUpdate(entry.exec, graph)
 		if err != nil || !updated {
 			c.updateFallbacks++
+			// An executable that takes no update is replaced below; one the driver cannot destroy goes with its context.
 			_ = state.Driver.GraphExecDestroy(entry.exec)
 			entry.exec = 0
 		} else {

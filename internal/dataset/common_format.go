@@ -125,6 +125,7 @@ func ImportCommonFormat(ctx context.Context, repository artifact.Repository, nam
 		return RegisteredDataset{}, CommonFormatImport{}, err
 	}
 	conversations, read, err := convertCommonFormat(file)
+	// The file was only read.
 	_ = file.Close()
 	if err != nil {
 		return RegisteredDataset{}, read, err

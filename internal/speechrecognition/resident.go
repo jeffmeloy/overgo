@@ -101,7 +101,7 @@ func (d *residentEncoder) compile(ctx context.Context, e *Encoder, block *reside
 		}
 		bytes, err := node.Shape.Bytes(node.Type)
 		if err != nil || bytes > remaining {
-			return errors.New("encoder: resident activation graph exceeds declared byte budget")
+			return errors.Join(err, errors.New("encoder: resident activation graph exceeds declared byte budget"))
 		}
 		remaining -= bytes
 	}

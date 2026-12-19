@@ -382,7 +382,7 @@ func Validate(d Plan) error {
 				_, step := parseRef(row)
 				return !worklease.ValidPlanID(row) && !step
 			}) {
-			return fmt.Errorf("plan decision %q needs a unique id, a question, two or more options, one of them recommended, the day it was asked, and item or item/step names for what it blocks", decision.ID)
+			return errors.Join(err, fmt.Errorf("plan decision %q needs a unique id, a question, two or more options, one of them recommended, the day it was asked, and item or item/step names for what it blocks", decision.ID))
 		}
 		if decision.OwnersAct != "" && !slices.Contains(ValidOwnersActs, decision.OwnersAct) {
 			return fmt.Errorf("plan decision %q has invalid owners_act %q; want one of %s", decision.ID, decision.OwnersAct, listed(ValidOwnersActs))

@@ -81,6 +81,7 @@ func inspectAudio(ctx context.Context, flags *flag.FlagSet, args []string, outpu
 			return err
 		}
 		err = strictjson.DecodeBounded(configFile, artifact.MaxContentBytes, &config)
+		// The file was only read.
 		_ = configFile.Close()
 		if err != nil {
 			return err
@@ -101,6 +102,7 @@ func inspectAudio(ctx context.Context, flags *flag.FlagSet, args []string, outpu
 	}
 	var policy dataset.AudioInspectionPolicy
 	err = strictjson.DecodeBounded(policyFile, artifact.MaxContentBytes, &policy)
+	// The file was only read.
 	_ = policyFile.Close()
 	if err != nil {
 		return err
@@ -116,6 +118,7 @@ func inspectAudio(ctx context.Context, flags *flag.FlagSet, args []string, outpu
 		}
 		expected = new(inspectionExpectations)
 		err = strictjson.DecodeBounded(expectFile, artifact.MaxContentBytes, expected)
+		// The file was only read.
 		_ = expectFile.Close()
 		if err != nil {
 			return err

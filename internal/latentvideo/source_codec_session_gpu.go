@@ -49,7 +49,7 @@ func (s *vaeEncoderCUDASession) Encode(ctx context.Context, plan sourceCodecPlan
 	sourceElements, err := plan.SourceElements()
 	if err != nil || !checked.Equal(len(source), sourceElements) || !checked.Equal(s.Plan.InputChannels, plan.Source.Channels) ||
 		!checked.Equal(s.Plan.LatentChannels, plan.Latent.Channels) || !checked.Equal(s.Plan.Stride, plan.Profile.Stride) {
-		return nil, stats, errors.New("source codec CUDA session: contract mismatch")
+		return nil, stats, errors.Join(err, errors.New("source codec CUDA session: contract mismatch"))
 	}
 	if err := validateSourceCodecPlan(plan); err != nil {
 		return nil, stats, err

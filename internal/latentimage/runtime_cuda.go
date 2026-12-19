@@ -441,8 +441,7 @@ func loadGenerator(ctx context.Context, modelDir string, profile Profile, reques
 	}
 	schedule, err := flowSchedule(request)
 	if err != nil {
-		_ = pipeline.Close(ctx)
-		return nil, err
+		return nil, errors.Join(err, pipeline.Close(ctx))
 	}
 	generator.pipeline, generator.embed, generator.negative, generator.schedule = pipeline, prompt.embed, prompt.negative, schedule
 	return generator, nil

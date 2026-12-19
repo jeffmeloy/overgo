@@ -172,6 +172,7 @@ func (g *Generator) Generate(ctx context.Context, prompt string, options modelap
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
+		// The status is the failure: what the body adds to it is told where it can be read.
 		detail, _ := io.ReadAll(io.LimitReader(response.Body, bufio.MaxScanTokenSize))
 		return nil, "", fmt.Errorf("remote relay: %s answered %s: %s", g.provider.Name, response.Status, strings.TrimSpace(string(detail)))
 	}

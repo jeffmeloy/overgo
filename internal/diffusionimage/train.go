@@ -1,6 +1,7 @@
 package diffusionimage
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -92,14 +93,12 @@ func NewTrainer(model *Model, config optimizer.Config) (*Trainer, error) {
 	plan := pack.Plan()
 	program, err := trainingprogram.CompileObjectiveProgram(trainingprogram.ObjectiveFlowMatching, nil, plan)
 	if err != nil {
-		_ = update.Close()
-		return nil, err
+		return nil, errors.Join(err, update.Close())
 	}
 	trainer := &Trainer{model: model, pack: pack, update: update, program: program}
 	execution, err := trainingprogram.BindObjective(program, trainer.forward, trainer.backward, trainer.optimize)
 	if err != nil {
-		_ = update.Close()
-		return nil, err
+		return nil, errors.Join(err, update.Close())
 	}
 	trainer.execution = execution
 	return trainer, nil

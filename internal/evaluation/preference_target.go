@@ -131,7 +131,7 @@ func (plan preferenceTargetPlan) Batch(key string) (artifact.Batch, error) {
 // scorePreferenceTargets evaluates preference observations against frozen authorities.
 func scorePreferenceTargets(plan preferenceTargetPlan, observations []preferenceTargetObservation) (preferenceTargetReport, error) {
 	if err := preferenceTargetPlanCodec().ValidateIdentity(plan); err != nil || len(observations) != len(plan.Records) {
-		return preferenceTargetReport{}, errors.New("evaluation: preference observations differ from plan")
+		return preferenceTargetReport{}, errors.Join(err, errors.New("evaluation: preference observations differ from plan"))
 	}
 	observations = slices.Clone(observations)
 	slices.SortFunc(observations, func(a, b preferenceTargetObservation) int { return cmp.Compare(a.Record, b.Record) })

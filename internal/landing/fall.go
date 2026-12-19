@@ -87,7 +87,7 @@ func watchWritten(root string, extraWatch ...string) (written func() uint64, sto
 		end, watchErr := processcontrol.WatchChanges(dir, read)
 		if watchErr != nil {
 			for _, prior := range ends {
-				_ = prior()
+				watchErr = errors.Join(watchErr, prior())
 			}
 			return nil, nil, watchErr
 		}

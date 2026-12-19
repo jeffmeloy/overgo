@@ -1143,7 +1143,7 @@ func resolveRetainedStorageView(output *tensor.Tensor) (retainedStorageView, boo
 		}
 		offset, err := view.ByteOffset(current.Type)
 		if err != nil || byteOffset > math.MaxUint64-offset {
-			return retainedStorageView{}, false, errors.New("CUDA retained view offset overflows")
+			return retainedStorageView{}, false, errors.Join(err, errors.New("CUDA retained view offset overflows"))
 		}
 		byteOffset += offset
 		current = current.Inputs[view.Input]
@@ -1255,7 +1255,7 @@ func retainedOutputLayout(
 		}
 		bytes, err := node.Shape.Bytes(node.Type)
 		if err != nil || offset > math.MaxUint64-bytes {
-			return 0, errors.New("CUDA retained output size overflows")
+			return 0, errors.Join(err, errors.New("CUDA retained output size overflows"))
 		}
 		offsets[index] = offset
 		total = offset + bytes
@@ -1518,7 +1518,7 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			elements, elementErr := node.Inputs[1].Shape.Elements()
 			if elementErr != nil || elements%q8InputTraits().BlockSize != 0 ||
 				elements/q8InputTraits().BlockSize > math.MaxUint64/q8InputTraits().TypeSize {
-				return nil, fmt.Errorf("%s mul_mat input storage overflows", node.Inputs[0].Type)
+				return nil, errors.Join(elementErr, fmt.Errorf("%s mul_mat input storage overflows", node.Inputs[0].Type))
 			}
 			compiled.q8InputBytes = max(
 				compiled.q8InputBytes,
@@ -2531,7 +2531,7 @@ func execute(
 				source, sourceErr := newDeviceAddressRange(pointer, bytes)
 				target, targetErr := newDeviceAddressRange(inputTarget, bytes)
 				if sourceErr != nil || targetErr != nil || deviceRangesOverlap(source, target) {
-					return nil, errors.New("retained input target overlaps its source or has an invalid range")
+					return nil, errors.Join(sourceErr, targetErr, errors.New("retained input target overlaps its source or has an invalid range"))
 				}
 				if err := state.Driver.MemcpyDtoD(inputTarget, pointer, bytes); err != nil {
 					return nil, err
@@ -2663,7 +2663,7 @@ func execute(
 			offset, offsetErr := frame.view.ByteOffset(node.Type)
 			input := pointers.get(node.Inputs[frame.view.Input])
 			if offsetErr != nil || uint64(input) > math.MaxUint64-offset {
-				return nil, errors.New("CUDA storage view offset is invalid")
+				return nil, errors.Join(offsetErr, errors.New("CUDA storage view offset is invalid"))
 			}
 			retainedAlias := retainedOutput && ownsOutput(outputIndex) && compiled.outputAliases[outputIndex]
 			retainedView := compiled.outputViews[outputIndex]
@@ -3135,19 +3135,14 @@ func (e *Executor) ensureResources(
 		}
 		handle, err := library.Create()
 		if err != nil {
-			_ = library.Close()
-			return nil, err
+			return nil, errors.Join(err, library.Close())
 		}
 		if err := library.SetStream(handle, state.Stream); err != nil {
-			_ = library.Destroy(handle)
-			_ = library.Close()
-			return nil, err
+			return nil, errors.Join(err, library.Destroy(handle), library.Close())
 		}
 		lt, err := library.CreateLt()
 		if err != nil {
-			_ = library.Destroy(handle)
-			_ = library.Close()
-			return nil, err
+			return nil, errors.Join(err, library.Destroy(handle), library.Close())
 		}
 		e.resources.blas.library, e.resources.blas.handle, e.resources.blas.lt = library, handle, lt
 	}
@@ -3175,12 +3170,10 @@ func (e *Executor) ensureResources(
 		}
 		if e.resources.blas.staging != 0 {
 			if err := e.resources.graphExecs.drop(state); err != nil {
-				_ = state.Driver.MemFree(staging)
-				return nil, err
+				return nil, errors.Join(err, state.Driver.MemFree(staging))
 			}
 			if err := state.Driver.MemFree(e.resources.blas.staging); err != nil {
-				_ = state.Driver.MemFree(staging)
-				return nil, err
+				return nil, errors.Join(err, state.Driver.MemFree(staging))
 			}
 		}
 		e.resources.blas.staging = staging
@@ -3207,12 +3200,10 @@ func (e *Executor) ensureResources(
 		}
 		if e.resources.blas.scores != 0 {
 			if err := e.resources.graphExecs.drop(state); err != nil {
-				_ = state.Driver.MemFree(scores)
-				return nil, err
+				return nil, errors.Join(err, state.Driver.MemFree(scores))
 			}
 			if err := state.Driver.MemFree(e.resources.blas.scores); err != nil {
-				_ = state.Driver.MemFree(scores)
-				return nil, err
+				return nil, errors.Join(err, state.Driver.MemFree(scores))
 			}
 		}
 		e.resources.blas.scores = scores
@@ -3225,12 +3216,10 @@ func (e *Executor) ensureResources(
 		}
 		if e.resources.q8Input.staging != 0 {
 			if err := e.resources.graphExecs.drop(state); err != nil {
-				_ = state.Driver.MemFree(staging)
-				return nil, err
+				return nil, errors.Join(err, state.Driver.MemFree(staging))
 			}
 			if err := state.Driver.MemFree(e.resources.q8Input.staging); err != nil {
-				_ = state.Driver.MemFree(staging)
-				return nil, err
+				return nil, errors.Join(err, state.Driver.MemFree(staging))
 			}
 		}
 		e.resources.q8Input.staging = staging

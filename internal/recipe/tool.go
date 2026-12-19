@@ -42,7 +42,7 @@ func (call ToolCall) Validate() error {
 	}
 	var object map[string]json.RawMessage
 	if err := strictjson.DecodeBytes(call.Arguments, &object); err != nil || object == nil {
-		return errors.New("recipe: tool arguments must be a strict JSON object")
+		return errors.Join(err, errors.New("recipe: tool arguments must be a strict JSON object"))
 	}
 	return nil
 }

@@ -136,8 +136,7 @@ func NewResidentSession(ordinal int) (*ResidentSession, error) {
 	}
 	runtime, err := executor.NewWithWorker(worker)
 	if err != nil {
-		_ = worker.Close()
-		return nil, err
+		return nil, errors.Join(err, worker.Close())
 	}
 	return NewResidentSessionOn(worker, runtime), nil
 }

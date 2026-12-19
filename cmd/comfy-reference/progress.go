@@ -97,6 +97,7 @@ func watchProgress(ctx context.Context, server string) (_ *progressWatch, err er
 		}
 	}()
 	key := make([]byte, 16)
+	// crypto/rand's Read never returns an error.
 	_, _ = rand.Read(key)
 	encoded := base64.StdEncoding.EncodeToString(key)
 	handshake := "GET /ws?clientId=" + url.QueryEscape(clientID) + " HTTP/1.1\r\nHost: " + address.Host +
@@ -109,6 +110,7 @@ func watchProgress(ctx context.Context, server string) (_ *progressWatch, err er
 	if err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
+	// The answer to an upgrade carries no body.
 	_ = response.Body.Close()
 	sum := sha1.Sum([]byte(encoded + socketAccept))
 	if response.StatusCode != http.StatusSwitchingProtocols || response.Header.Get("Sec-WebSocket-Accept") != base64.StdEncoding.EncodeToString(sum[:]) {
@@ -244,6 +246,7 @@ func (w *progressWatch) send(opcode byte, payload []byte) error {
 		return errors.New("comfy-reference: a control frame holds at most 125 bytes")
 	}
 	var mask [4]byte
+	// crypto/rand's Read never returns an error.
 	_, _ = rand.Read(mask[:])
 	frame := append([]byte{0x80 | opcode, 0x80 | byte(len(payload))}, mask[:]...)
 	for index, value := range payload {

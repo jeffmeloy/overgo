@@ -67,7 +67,7 @@ func (w WanClock) Check(t Timing, commit string, machine Machine) error {
 	}
 	names := [...]string{"pass-1", "pass-2", "seed-2"}
 	if _, err := time.Parse(time.RFC3339, t.At); err != nil || !t.Committed || len(t.Changed) != 0 || commit == "" || t.Commit != commit || t.Machine != machine || len(t.Runs) != len(names) {
-		return fmt.Errorf("incomplete or mismatched Wan clock %s at %q", w.Name(), t.At)
+		return errors.Join(err, fmt.Errorf("incomplete or mismatched Wan clock %s at %q", w.Name(), t.At))
 	}
 	traced, allocated := w.Mode == "launches" || w.Mode == "profile", w.Mode == "allocations"
 	for i, run := range t.Runs {

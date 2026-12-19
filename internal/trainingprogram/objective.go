@@ -222,7 +222,7 @@ func canonicalizeObjective(value *ObjectiveDocument) error {
 		return errors.New("training objective: invalid authority")
 	}
 	if err := value.Signature.Validate(); err != nil || len(value.Signature.Inputs) != 1 || len(value.Signature.Outputs) != 1 {
-		return errors.New("training objective: one input and one output modality required")
+		return errors.Join(err, errors.New("training objective: one input and one output modality required"))
 	}
 	if !metricValidForModality(value.Signature.Outputs[0], value.Metric) {
 		return fmt.Errorf("training objective: metric %q differs from output modality", value.Metric)

@@ -413,6 +413,7 @@ func (r heldRunner) generateStrataRound(
 			// (prefetch_ple): the pending token's before the draft, then each draft's as it is read; one that fails reads
 			// nothing ahead, the window's own read failing as it would
 			ahead := []int32{out[kept-1]}
+			// What is not read ahead the window reads itself.
 			_ = r.strataRoundPrefetch(ctx, round, ahead)
 			draft, loopErr = r.cuda.DraftStrata(ctx, round.drafter, out[:len(window)], position, kept-1, strataDraftMinP, commit, func(token int32) {
 				ahead = append(ahead, token)

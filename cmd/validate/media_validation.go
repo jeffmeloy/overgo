@@ -69,7 +69,7 @@ func checkMediaReceiptProvenance(ctx context.Context, reader artifact.Reader, ch
 	}
 	for path, digest := range check.SourceFiles {
 		if _, err := artifact.ParseID("evidence:sha256:" + digest); err != nil || !filepath.IsLocal(path) {
-			return fmt.Errorf("media validation: invalid changed-source binding for %q", path)
+			return errors.Join(err, fmt.Errorf("media validation: invalid changed-source binding for %q", path))
 		}
 	}
 	var ids []artifact.ID

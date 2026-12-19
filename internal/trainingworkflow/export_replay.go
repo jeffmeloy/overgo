@@ -120,7 +120,7 @@ func readExport(root *os.Root, name, digest string) (exportManifest, map[string]
 	}
 	encoded, err := artifact.EncodeRecordJSON(pairs)
 	if err != nil || artifact.SHA256Hex(encoded.Bytes()) != manifest.Generation {
-		return manifest, nil, errors.New("generation differs from its file list")
+		return manifest, nil, errors.Join(err, errors.New("generation differs from its file list"))
 	}
 	return manifest, contents, nil
 }
@@ -190,7 +190,7 @@ func (request ExportReplay) Read(ctx context.Context, base string) (map[string]e
 		if name == "export-rollouts" {
 			_, id, err := manifest.evidence()
 			if err != nil || id != manifest.Evaluator {
-				return nil, errors.New("export-rollouts: wrong reward evaluator")
+				return nil, errors.Join(err, errors.New("export-rollouts: wrong reward evaluator"))
 			}
 		}
 		seen := map[string]bool{}

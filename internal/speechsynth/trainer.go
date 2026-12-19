@@ -70,8 +70,7 @@ func NewJointTrainer(model *Model, config optimizer.Config, host bool) (*JointTr
 	}
 	execution, err := trainingprogram.BindObjective(program, trainer.forward, trainer.backward, trainer.optimize)
 	if err != nil {
-		_ = trainer.Close()
-		return nil, err
+		return nil, errors.Join(err, trainer.Close())
 	}
 	trainer.execution = execution
 	return trainer, nil

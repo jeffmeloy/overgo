@@ -178,7 +178,7 @@ func decodeNativeAudioData(ctx context.Context, encoded string) ([]float32, erro
 	}
 	decoded, err := base64.StdEncoding.DecodeString(payload)
 	if err != nil || len(decoded) == 0 {
-		return nil, errors.New("multimodal_data audio is not valid base64")
+		return nil, errors.Join(err, errors.New("multimodal_data audio is not valid base64"))
 	}
 	if len(decoded) > maxMediaBytes {
 		return nil, errors.New("multimodal_data audio exceeds decoded media limit")

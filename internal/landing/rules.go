@@ -53,7 +53,10 @@ func (l *landing) rules(ctx context.Context) error {
 		return err
 	}
 	if len(strays) != 0 {
-		named, _ := rows(l.Ref)
+		named, err := rows(l.Ref)
+		if err != nil {
+			return err
+		}
 		row := PlanOnlyRef
 		if len(named) > 0 {
 			row = named[0].item

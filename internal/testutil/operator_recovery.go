@@ -56,7 +56,7 @@ func validateRecoveryBlock(block operatoraction.Block) error {
 	seenActions := map[string]bool{}
 	for _, action := range block.Actions {
 		if err := validateRecoveryAction(action); err != nil || seenActions[action.Code] {
-			return errors.New("operator action: invalid or duplicate recovery action")
+			return errors.Join(err, errors.New("operator action: invalid or duplicate recovery action"))
 		}
 		seenActions[action.Code] = true
 	}

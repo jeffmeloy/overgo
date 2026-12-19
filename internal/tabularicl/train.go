@@ -69,8 +69,7 @@ func NewTrainer(head *Head, config optimizer.Config) (*Trainer, error) {
 	}
 	program, err := trainingprogram.CompileObjectiveProgram(trainingprogram.ObjectiveTablePrediction, nil, pack.Plan())
 	if err != nil {
-		_ = stepper.Close()
-		return nil, err
+		return nil, errors.Join(err, stepper.Close())
 	}
 	trainer := &Trainer{head: head, pack: pack, gradients: gradients, stepper: stepper, config: config, program: program}
 	trainer.execution, err = trainingprogram.BindObjective(program, trainer.forward, trainer.backward, func(state *decoderTrainingStep) error {
@@ -83,8 +82,7 @@ func NewTrainer(head *Head, config optimizer.Config) (*Trainer, error) {
 		return nil
 	})
 	if err != nil {
-		_ = stepper.Close()
-		return nil, err
+		return nil, errors.Join(err, stepper.Close())
 	}
 	return trainer, nil
 }

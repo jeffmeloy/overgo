@@ -518,7 +518,7 @@ func concat(shape tensor.Shape, left, right Value, axis uint32) (Value, error) {
 	}
 	outputElements, shapeErr := shape.Elements()
 	if shapeErr != nil || outputElements > uint64(math.MaxInt) {
-		return Value{}, errors.New("invalid concat output size")
+		return Value{}, errors.Join(shapeErr, errors.New("invalid concat output size"))
 	}
 	inner := 1
 	for dimension := range axis {
@@ -552,15 +552,15 @@ func cacheAppend(
 	}
 	outputElements, err := shape.Elements()
 	if err != nil || outputElements > uint64(math.MaxInt) {
-		return Value{}, errors.New("invalid cache append storage")
+		return Value{}, errors.Join(err, errors.New("invalid cache append storage"))
 	}
 	leftElements, err := left.Shape.Elements()
 	if err != nil || leftElements > outputElements || leftElements > uint64(len(left.Data)) {
-		return Value{}, errors.New("invalid cache append source storage")
+		return Value{}, errors.Join(err, errors.New("invalid cache append source storage"))
 	}
 	rightElements, err := right.Shape.Elements()
 	if err != nil || rightElements > uint64(len(right.Data)) {
-		return Value{}, errors.New("invalid cache append value storage")
+		return Value{}, errors.Join(err, errors.New("invalid cache append value storage"))
 	}
 	inner := uint64(1)
 	for dimension := uint32(0); dimension < attributes.Axis; dimension++ {

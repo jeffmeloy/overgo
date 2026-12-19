@@ -16,6 +16,7 @@ import (
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/pathidentity"
 	"overgo/internal/strictjson"
 	"overgo/internal/torchrng"
 	"overgo/internal/workflowruntime"
@@ -81,7 +82,11 @@ func ResolveCollection(directory string) (collection Collection, held bool, err 
 	}
 	directory = filepath.Clean(directory)
 	checkpoint := filepath.Join(directory, filepath.FromSlash(sampler.Checkpoint))
-	if info, err := os.Stat(dataroot.ReadPath(checkpoint)); err != nil || info.IsDir() {
+	info, present, err := pathidentity.Present(dataroot.ReadPath(checkpoint))
+	if err != nil {
+		return Collection{}, false, err
+	}
+	if !present || info.IsDir() {
 		return Collection{}, false, nil
 	}
 	collection = Collection{

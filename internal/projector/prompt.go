@@ -400,8 +400,7 @@ func openAs[T Projector](
 	}
 	projector, ok := selected.(T)
 	if !ok {
-		_ = selected.Close()
-		return zero, errors.New("projector: selected artifact does not implement the requested contract")
+		return zero, errors.Join(errors.New("projector: selected artifact does not implement the requested contract"), selected.Close())
 	}
 	return projector, nil
 }

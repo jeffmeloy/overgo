@@ -41,6 +41,7 @@ func LoadImportanceMatrix(path string) (*ImportanceMatrix, error) {
 	}
 	var magic [4]byte
 	_, readErr := io.ReadFull(file, magic[:])
+	// The file was only read.
 	_ = file.Close()
 	if readErr != nil {
 		return nil, errors.New("importance matrix is truncated")
@@ -178,13 +179,13 @@ func loadLegacyImportanceMatrix(path string) (*ImportanceMatrix, error) {
 	}
 	entryCount, err := readInt32()
 	if err != nil || entryCount < 1 || entryCount > maxLegacyIMatrixEntries {
-		return nil, errors.New("legacy importance matrix entry count is invalid")
+		return nil, errors.Join(err, errors.New("legacy importance matrix entry count is invalid"))
 	}
 	result := &ImportanceMatrix{Entries: make(map[string][]float32, entryCount), Legacy: true}
 	for entryIndex := range entryCount {
 		nameLength, err := readInt32()
 		if err != nil || nameLength < 1 || nameLength > maxLegacyIMatrixNameBytes {
-			return nil, fmt.Errorf("legacy importance entry %d name length is invalid", entryIndex)
+			return nil, errors.Join(err, fmt.Errorf("legacy importance entry %d name length is invalid", entryIndex))
 		}
 		nameBytes := make([]byte, int(nameLength))
 		if _, err := io.ReadFull(reader, nameBytes); err != nil {
@@ -196,11 +197,11 @@ func loadLegacyImportanceMatrix(path string) (*ImportanceMatrix, error) {
 		}
 		calls, err := readInt32()
 		if err != nil || calls < 0 {
-			return nil, fmt.Errorf("legacy importance entry %q call count is invalid", name)
+			return nil, errors.Join(err, fmt.Errorf("legacy importance entry %q call count is invalid", name))
 		}
 		valueCount, err := readInt32()
 		if err != nil || valueCount < 1 || uint64(valueCount) > uint64(math.MaxInt)/4 {
-			return nil, fmt.Errorf("legacy importance entry %q value count is invalid", name)
+			return nil, errors.Join(err, fmt.Errorf("legacy importance entry %q value count is invalid", name))
 		}
 		values := make([]float32, int(valueCount))
 		if err := binary.Read(reader, binary.LittleEndian, values); err != nil {

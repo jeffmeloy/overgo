@@ -46,7 +46,7 @@ func OpenParquetRows(ctx context.Context, path string, columns []string, maximum
 	if err != nil {
 		return nil, err
 	}
-	fail := func(err error) (*ParquetRows, error) { _ = file.Close(); return nil, err }
+	fail := func(err error) (*ParquetRows, error) { return nil, errors.Join(err, file.Close()) }
 	metadata, err := readParquetFooter(file, maximumBytes)
 	if err != nil {
 		return fail(err)

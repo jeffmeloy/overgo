@@ -67,7 +67,7 @@ func (authority AgentAuthority) PublishDefinition(ctx context.Context, key strin
 	identified, identifyErr := recipe.NewAgentDefinition(definition)
 	if ctx == nil || authority.Repository == nil || key == "" || definition.ValidateIdentity() != nil ||
 		identifyErr != nil || identified.ID != definition.ID {
-		return errors.New("run record: invalid agent definition publication")
+		return errors.Join(identifyErr, errors.New("run record: invalid agent definition publication"))
 	}
 	content, err := definition.ArtifactContent()
 	if err != nil {
@@ -111,7 +111,7 @@ func (authority AgentAuthority) Activate(ctx context.Context, key string, defini
 	identified, identifyErr := recipe.NewAgentDefinition(definition)
 	if ctx == nil || authority.Repository == nil || key == "" || decision.Kind() != artifact.KindEvidence ||
 		definition.ValidateIdentity() != nil || identifyErr != nil || identified.ID != definition.ID {
-		return ActiveAgent{}, errors.New("run record: invalid agent activation")
+		return ActiveAgent{}, errors.Join(identifyErr, errors.New("run record: invalid agent activation"))
 	}
 	current, found, err := authority.Resolve(ctx, definition.Name)
 	if err != nil {

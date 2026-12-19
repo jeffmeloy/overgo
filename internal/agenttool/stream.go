@@ -360,7 +360,7 @@ func (adapter *httpJSONStreamAdapter) open(
 	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || mediaType != HTTPJSONStreamMediaType {
 		response.Body.Close()
-		return nil, errors.New("stream endpoint returned an incompatible media type")
+		return nil, errors.Join(err, errors.New("stream endpoint returned an incompatible media type"))
 	}
 	return response.Body, nil
 }

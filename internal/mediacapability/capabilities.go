@@ -443,6 +443,7 @@ func speechExecutor(preview, whole capabilityruntime.Executor) capabilityruntime
 			if err := json.Unmarshal([]byte(raw), &fields); err != nil {
 				return nil, err
 			}
+			// A string always encodes.
 			fields["voice"], _ = json.Marshal(voice)
 			named, err := json.Marshal(fields)
 			if err != nil {

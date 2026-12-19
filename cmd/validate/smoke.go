@@ -29,7 +29,7 @@ func runSmoke(ctx context.Context, output io.Writer, storeRoot string, budget ti
 	if model != "" {
 		id, err := artifact.ParseID(model)
 		if err != nil || id.Kind() != artifact.KindModel {
-			return errors.New("smoke: -model requires an exact model identity")
+			return errors.Join(err, errors.New("smoke: -model requires an exact model identity"))
 		}
 	}
 	ctx, cancel := clioptions.Limited(ctx, budget, errors.New("smoke: execution budget exhausted"))
@@ -189,7 +189,7 @@ func recordSmokeTransaction(ctx context.Context, path string, entry discovery.En
 		}
 		id, err := artifact.IdentifyBytes(artifact.KindEvidence, data)
 		if err != nil || id != oracle.Reference {
-			return errors.New("smoke: native reference changed during execution")
+			return errors.Join(err, errors.New("smoke: native reference changed during execution"))
 		}
 		contents = append(contents, artifact.Content{Descriptor: artifact.Descriptor{ID: id, Size: uint64(len(data))}, Data: data})
 		inputs = append(inputs, id)

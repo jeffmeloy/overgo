@@ -98,22 +98,16 @@ func (b blobStore) prepare(id artifact.ID, payload []byte) error {
 	}
 	stagingPath := staging.Name()
 	if err := writeAll(staging, payload); err != nil {
-		_ = staging.Close()
-		_ = os.Remove(stagingPath)
-		return fmt.Errorf("overgodb: write blob: %w", err)
+		return errors.Join(fmt.Errorf("overgodb: write blob: %w", err), staging.Close(), fsatomic.Remove(stagingPath))
 	}
 	if err := staging.Sync(); err != nil {
-		_ = staging.Close()
-		_ = os.Remove(stagingPath)
-		return fmt.Errorf("overgodb: sync blob: %w", err)
+		return errors.Join(fmt.Errorf("overgodb: sync blob: %w", err), staging.Close(), fsatomic.Remove(stagingPath))
 	}
 	if err := staging.Close(); err != nil {
-		_ = os.Remove(stagingPath)
-		return fmt.Errorf("overgodb: close blob: %w", err)
+		return errors.Join(fmt.Errorf("overgodb: close blob: %w", err), fsatomic.Remove(stagingPath))
 	}
 	if err := fsatomic.Replace(stagingPath, destination); err != nil {
-		_ = os.Remove(stagingPath)
-		return fmt.Errorf("overgodb: publish blob: %w", err)
+		return errors.Join(fmt.Errorf("overgodb: publish blob: %w", err), fsatomic.Remove(stagingPath))
 	}
 	return nil
 }
@@ -126,8 +120,7 @@ func (b blobStore) open(id artifact.ID, size uint64) (io.ReadCloser, error) {
 		return nil, err
 	}
 	if uint64(reader.remaining) != size {
-		_ = reader.Close()
-		return nil, fmt.Errorf("overgodb: blob %s size differs from descriptor", id)
+		return nil, errors.Join(fmt.Errorf("overgodb: blob %s size differs from descriptor", id), reader.Close())
 	}
 	return reader, nil
 }
@@ -166,14 +159,12 @@ func (b blobStore) reader(id artifact.ID) (*blobReader, error) {
 	if !found {
 		info, statErr := file.Stat()
 		if statErr != nil {
-			_ = file.Close()
-			return nil, statErr
+			return nil, errors.Join(statErr, file.Close())
 		}
 		size = info.Size()
 	}
 	if _, err := file.Seek(offset, io.SeekStart); err != nil {
-		_ = file.Close()
-		return nil, err
+		return nil, errors.Join(err, file.Close())
 	}
 	return &blobReader{file: file, remaining: size}, nil
 }
@@ -199,6 +190,7 @@ func (r *blobReader) Read(buffer []byte) (int, error) {
 	r.remaining -= int64(count)
 	if (errors.Is(err, io.EOF) || r.remaining <= 0) && !r.done {
 		r.done = true
+		// Every byte expected of it was read, and it was only read.
 		_ = r.file.Close()
 		if err == nil {
 			return count, nil

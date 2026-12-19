@@ -163,16 +163,14 @@ func openWanCheckpoint(path string) (wanCheckpoint, error) {
 			}
 			mapped, ok := mapUMT5KeyToAuthors(name)
 			if !ok {
-				_ = source.Close()
-				return nil, fmt.Errorf("wan safetensors open: unexpected UMT5 tensor %q", name)
+				return nil, errors.Join(fmt.Errorf("wan safetensors open: unexpected UMT5 tensor %q", name), source.Close())
 			}
 			tensors[mapped] = t
 			if t.DType == "F8_E4M3" {
 				scaleName := strings.TrimSuffix(name, ".weight") + ".scale_weight"
 				scaleTensor, ok := source.Tensors[scaleName]
 				if !ok {
-					_ = source.Close()
-					return nil, fmt.Errorf("wan safetensors open: FP8 tensor %q missing %s", name, scaleName)
+					return nil, errors.Join(fmt.Errorf("wan safetensors open: FP8 tensor %q missing %s", name, scaleName), source.Close())
 				}
 				scales[mapped] = scaleTensor
 			}
@@ -372,8 +370,7 @@ func loadEmbeddedSentencePieceTokenizer(checkpoint string, length int) (*fixedUn
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
 	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-		return nil, err
+		return nil, errors.Join(err, tmp.Close())
 	}
 	if err := tmp.Close(); err != nil {
 		return nil, err

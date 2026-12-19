@@ -50,7 +50,7 @@ var tensorInventoryCodec = artifact.DocumentCodec[TensorInventoryDocument]{
 			// exactly this: readers follow the document, not the calendar.
 			var legacy tensorInventoryBodyV1
 			if legacyErr := strictjson.DecodeBytes(data, &legacy); legacyErr != nil || legacy.Version != 1 {
-				return err
+				return errors.Join(legacyErr, err)
 			}
 			*value = TensorInventoryDocument{
 				Version: legacy.Version, Owner: legacy.Model, Format: legacy.Format, Tensors: legacy.Tensors,

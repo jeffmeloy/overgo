@@ -89,7 +89,7 @@ func (f ThinMap) CompileResidual(capture artifact.Content) (ThinMap, error) {
 	}
 	id, err := artifact.JSONID(artifact.KindProfile, f)
 	if err != nil || id != c.Factors || f.adapterShape() != nil || len(c.Hidden) == 0 || len(c.Input) != len(c.Hidden) || len(c.Residual) != len(c.Input) {
-		return out, errors.New("composition: changed teacher or incomplete residual capture")
+		return out, errors.Join(err, errors.New("composition: changed teacher or incomplete residual capture"))
 	}
 	for _, row := range c.Hidden {
 		if len(row) != len(f.Values) {
@@ -140,7 +140,7 @@ func (f ThinMap) ResidualError(capture artifact.Content) (float64, error) {
 	for i, x := range c.Input {
 		got, err := f.Predict(x, 0)
 		if err != nil || len(got) != len(c.Residual[i]) {
-			return 0, errors.New("composition: incompatible residual export")
+			return 0, errors.Join(err, errors.New("composition: incompatible residual export"))
 		}
 		residual.add(got, c.Residual[i])
 	}

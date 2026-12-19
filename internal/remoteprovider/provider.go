@@ -84,7 +84,7 @@ func canonicalizeProvider(provider *Provider) error {
 	}
 	endpoint, err := url.Parse(provider.Endpoint)
 	if err != nil || endpoint.Host == "" || (endpoint.Scheme != "https" && endpoint.Scheme != "http") {
-		return fmt.Errorf("remote provider: endpoint %q must be an http(s) URL", provider.Endpoint)
+		return errors.Join(err, fmt.Errorf("remote provider: endpoint %q must be an http(s) URL", provider.Endpoint))
 	}
 	if provider.KeyEnvironment == "" || provider.Model == "" {
 		return errors.New("remote provider: key environment variable and model id are required")

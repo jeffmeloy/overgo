@@ -105,7 +105,7 @@ func (v Value) RemoveTrailingRange(start, count uint64) (Value, error) {
 	}
 	elements, err := v.Shape.Elements()
 	if err != nil || elements != uint64(len(v.Data)) {
-		return Value{}, errors.New("reference storage is invalid")
+		return Value{}, errors.Join(err, errors.New("reference storage is invalid"))
 	}
 	stride := elements / extent
 	firstEnd, firstOK := checked.Mul64(start, stride)

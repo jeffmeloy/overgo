@@ -240,7 +240,7 @@ func (r *llama4VisionRunner) encodeTile(ctx context.Context, input llama4VisionT
 		len(input.PixelValues), input.GridH, input.GridW, r.spec.PatchSize, media.RGBChannels,
 	)
 	if err != nil || input.GridH != input.GridW {
-		return reference.Value{}, errors.New("projector: Llama-4 tile shape is inconsistent")
+		return reference.Value{}, errors.Join(err, errors.New("projector: Llama-4 tile shape is inconsistent"))
 	}
 	patchWeight, err := r.load(ctx, visionPatchWeightTensor)
 	if err != nil {

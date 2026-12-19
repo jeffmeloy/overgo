@@ -766,6 +766,7 @@ func currentDirtyFacts() ([]dirtyFact, error) {
 	}
 	facts := make([]dirtyFact, 0, len(paths))
 	for _, path := range paths {
+		// A path git cannot list has no identity in the index, which still differs from one that has.
 		index, _ := processcontrol.Output(context.Background(), processcontrol.Command{Path: "git", Args: []string{"ls-files", "--stage", "--", path.Path}})
 		facts = append(facts, dirtyFact{
 			Path: path.Path, OriginalPath: path.OriginalPath,

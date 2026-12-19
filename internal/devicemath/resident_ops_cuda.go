@@ -44,23 +44,18 @@ func NewResidentOpsSession(worker *device.Worker) (*ResidentOpsSession, error) {
 		session.library = library
 		handle, err := library.Create()
 		if err != nil {
-			_ = library.Close()
 			session.library = nil
-			return err
+			return errors.Join(err, library.Close())
 		}
 		session.handle = handle
 		if err := library.SetStream(handle, state.Stream); err != nil {
-			_ = library.Destroy(handle)
-			_ = library.Close()
 			session.library, session.handle = nil, 0
-			return err
+			return errors.Join(err, library.Destroy(handle), library.Close())
 		}
 		module, err := kernel.LoadModule(state.Driver, kernel.OpsF32PTX)
 		if err != nil {
-			_ = library.Destroy(handle)
-			_ = library.Close()
 			session.library, session.handle = nil, 0
-			return err
+			return errors.Join(err, library.Destroy(handle), library.Close())
 		}
 		session.module = module
 		return nil

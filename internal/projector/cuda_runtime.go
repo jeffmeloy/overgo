@@ -47,8 +47,7 @@ func openProjectorCUDA(
 	}
 	state := &projectorCUDA{worker: worker}
 	fail := func(cause error) (*projectorCUDA, error) {
-		_ = state.Close()
-		return nil, cause
+		return nil, errors.Join(cause, state.Close())
 	}
 	state.executor, err = executor.NewWithWorker(worker)
 	if err != nil {

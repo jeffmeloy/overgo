@@ -182,8 +182,7 @@ func (s *referenceEditDenoiserCUDASession) prepareHistoryCache(totalFrames int) 
 		}
 		value, err := s.cuda.AllocateDeviceBuffer(s.ctx, cacheBytes)
 		if err != nil {
-			_ = key.Release(s.ctx)
-			return err
+			return errors.Join(err, key.Release(s.ctx))
 		}
 		s.cacheKeys = append(s.cacheKeys, key)
 		s.cacheValues = append(s.cacheValues, value)

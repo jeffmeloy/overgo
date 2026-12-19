@@ -29,3 +29,25 @@ func TestReplayGUI(t *testing.T) {
 		t.Fatalf("replay response = %+v", replay)
 	}
 }
+
+// TestAStoreThatCannotBeReadIsNotReportedAsMissing holds the handlers that look an interaction up by its name to say
+// which of the two it was: one the store does not hold is not found, and a store that cannot be read is the server's
+// failure, where each had answered that the trace or the conversation does not exist.
+func TestAStoreThatCannotBeReadIsNotReportedAsMissing(t *testing.T) {
+	t.Parallel()
+	handler := newTestHandlerWithRepository(t, responseRecipeGenerator(t, &fakeGenerator{}))
+	ask := func(want int) {
+		t.Helper()
+		for _, asked := range [][3]string{
+			{http.MethodGet, "/interactions/replay?response=resp_absent", ""},
+			{http.MethodPost, "/interactions/label", `{"root":"resp_absent","title":"kept"}`},
+		} {
+			if response := serveTestRequest(handler, asked[0], asked[1], asked[2]); response.Code != want {
+				t.Errorf("%s %s: status %d, want %d: %s", asked[0], asked[1], response.Code, want, response.Body.String())
+			}
+		}
+	}
+	ask(http.StatusNotFound)
+	testcheck.NoError(t, handler.repository.Close())
+	ask(http.StatusInternalServerError)
+}

@@ -2,6 +2,7 @@ package vqaserve
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -254,7 +255,10 @@ func RunPipeline(
 
 	// device-resident KV capacity buffers seeded from the device prefill K/V.
 	kvShape := tensor.MustShape(uint64(hd), uint64(kvHeads), uint64(capacity))
-	kvBytes, _ := kvShape.Bytes(dtype.F32)
+	kvBytes, err := kvShape.Bytes(dtype.F32)
+	if err != nil {
+		return res, err
+	}
 	caches := make([]DeviceKV, cfg.NumHiddenLayers)
 	targets := dCompiled.NewRetainedTargets()
 	defer ReleaseDeviceKV(ctx, caches)
@@ -291,7 +295,10 @@ func RunPipeline(
 		}
 	}
 	attrs := dCompiled.NewRuntimeAttributes()
-	statsBefore, _ := worker.ExecutionStats()
+	statsBefore, err := worker.ExecutionStats()
+	if err != nil {
+		return res, err
+	}
 
 	eos := map[int]bool{}
 	for _, id := range opts.EOSIDs {
@@ -317,10 +324,9 @@ func RunPipeline(
 			return res, fmt.Errorf("device full decode step %d: %w", step, err)
 		}
 		logitsVal, err := retained.CopyToHost(ctx, dgraph.Logits)
-		if err != nil {
+		if err = errors.Join(err, retained.Release(ctx)); err != nil {
 			return res, err
 		}
-		_ = retained.Release(ctx)
 		devTop := ArgmaxF32(logitsVal.Data)
 		if len(opts.Expected) > 0 && devTop != opts.Expected[step+1] {
 			return res, fmt.Errorf("device full decode step %d top %d != golden %d", step, devTop, opts.Expected[step+1])
@@ -336,7 +342,10 @@ func RunPipeline(
 	res.E2EWall = time.Since(e2eStart)
 	res.Steps = len(generated) - 1
 	res.Generated = generated
-	statsAfter, _ := worker.ExecutionStats()
+	statsAfter, err := worker.ExecutionStats()
+	if err != nil {
+		return res, err
+	}
 	res.Launches = statsAfter.GraphLaunches - statsBefore.GraphLaunches
 	res.Instantiations = statsAfter.GraphInstantiations - statsBefore.GraphInstantiations
 	res.Updates = statsAfter.GraphUpdates - statsBefore.GraphUpdates
@@ -373,7 +382,9 @@ func runMerger(
 		return nil, fmt.Errorf("device full merger execute: %w", err)
 	}
 	merged := append([]float32(nil), mgOut[mg.Merged].Data...) // [imageRows*O] row-major
-	_ = allocations.Close(ctx)
+	if err := allocations.Close(ctx); err != nil {
+		return nil, err
+	}
 	return merged, nil
 }
 
@@ -419,13 +430,14 @@ func runPrefill(
 		}
 		out, err := exe.ExecuteCompiled(ctx, pgCompiled, hostFeeds, inputs)
 		if err != nil {
-			_ = allocations.Close(ctx)
-			return nil, nil, nil, fmt.Errorf("device full prefill layer %d: %w", layer, err)
+			return nil, nil, nil, errors.Join(fmt.Errorf("device full prefill layer %d: %w", layer, err), allocations.Close(ctx))
 		}
 		row = append([]float32(nil), out[pg.Output].Data...)
 		seedKeys[layer] = append([]float32(nil), out[pg.KeyKV].Data[:pc.PromptLen*kvOut]...)
 		seedValues[layer] = append([]float32(nil), out[pg.ValueKV].Data[:pc.PromptLen*kvOut]...)
-		_ = allocations.Close(ctx)
+		if err := allocations.Close(ctx); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	lastRow = row[(pc.PromptLen-1)*H : pc.PromptLen*H]
 	return lastRow, seedKeys, seedValues, nil

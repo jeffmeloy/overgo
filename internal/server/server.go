@@ -721,7 +721,7 @@ func New(config Config, generator modelapi.Generator) (*Handler, error) {
 	)
 	if err != nil {
 		if browseRepository != nil {
-			_ = browseRepository.Close()
+			err = errors.Join(err, browseRepository.Close())
 		}
 		return nil, err
 	}
@@ -779,28 +779,24 @@ func New(config Config, generator modelapi.Generator) (*Handler, error) {
 		handler.modelState = stated.ModelState()
 	}
 	if err := handler.seedResponseIdentifiers(context.Background()); err != nil {
-		_ = handler.Close()
-		return nil, fmt.Errorf("server response identity seed: %w", err)
+		return nil, errors.Join(fmt.Errorf("server response identity seed: %w", err), handler.Close())
 	}
 	handler.buildAgentRuntime()
 	handler.operations, err = operation.NewManager(config.MaxStoredResponses)
 	if err != nil {
-		_ = handler.Close()
-		return nil, err
+		return nil, errors.Join(err, handler.Close())
 	}
 	handler.operations.Notify(events.observeOperation)
 	events.pump(handler.runtimeSessionsSnapshot)
 	if config.ToolAdapter != nil {
 		if repository == nil {
-			_ = handler.Close()
-			return nil, errors.New("server: tool runtime requires a repository")
+			return nil, errors.Join(errors.New("server: tool runtime requires a repository"), handler.Close())
 		}
 		handler.tools, err = workflowruntime.NewToolExecutor(
 			repository, config.ToolProgram, config.MaxStoredResponses, config.ToolAdapter,
 		)
 		if err != nil {
-			_ = handler.Close()
-			return nil, fmt.Errorf("server tool runtime: %w", err)
+			return nil, errors.Join(fmt.Errorf("server tool runtime: %w", err), handler.Close())
 		}
 	}
 	return handler, nil
@@ -1242,7 +1238,7 @@ func parseBiasValue(raw json.RawMessage) (float32, error) {
 	}
 	var value float32
 	if err := json.Unmarshal(raw, &value); err != nil || !checked.Finite32(value) {
-		return 0, errors.New("server: logit bias must be a finite number or false")
+		return 0, errors.Join(err, errors.New("server: logit bias must be a finite number or false"))
 	}
 	return value, nil
 }

@@ -161,7 +161,7 @@ func ScreenServingRoutes(ctx context.Context, store artifact.Repository, task re
 	for _, r := range workload.Requests {
 		view, err := dataset.FamilyView(r.Family)
 		if err != nil || view != dataset.SliceViewComparison {
-			return modelrecipe.RoutingScreen{}, errors.New("evaluation: routing requires disjoint comparison families")
+			return modelrecipe.RoutingScreen{}, errors.Join(err, errors.New("evaluation: routing requires disjoint comparison families"))
 		}
 	}
 	d, err := deriveServingRecipe(ctx, store, task, metric, baseline, candidates)

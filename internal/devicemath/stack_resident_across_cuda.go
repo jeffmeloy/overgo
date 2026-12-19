@@ -67,16 +67,13 @@ func AllocResidentF32(worker *device.Worker, count int, init []float32) (driver.
 		}
 		if init != nil {
 			if err := state.Driver.MemcpyHtoD(p, driver.Bytes(init)); err != nil {
-				_ = state.Driver.MemFree(p)
-				return err
+				return errors.Join(err, state.Driver.MemFree(p))
 			}
 		} else if err := state.Driver.MemsetD32Async(p, 0, uint64(count), state.Stream); err != nil {
-			_ = state.Driver.MemFree(p)
-			return err
+			return errors.Join(err, state.Driver.MemFree(p))
 		}
 		if err := state.Driver.StreamSynchronize(state.Stream); err != nil {
-			_ = state.Driver.MemFree(p)
-			return err
+			return errors.Join(err, state.Driver.MemFree(p))
 		}
 		ptr = p
 		return nil

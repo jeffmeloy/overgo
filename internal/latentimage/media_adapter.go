@@ -163,7 +163,7 @@ func (a *mediaAdapter) readPatches(source *safetensors.Source) error {
 		case strings.HasSuffix(base, adapterAlpha):
 			values, err := safetensors.ReadF32(value)
 			if err != nil || len(values) != 1 {
-				return fmt.Errorf("media adapter %s: alpha %s is no scalar", path, name)
+				return errors.Join(err, fmt.Errorf("media adapter %s: alpha %s is no scalar", path, name))
 			}
 			alphas[strings.TrimSuffix(base, adapterAlpha)] = scaleTensor{name, values[0]}
 		case strings.HasSuffix(base, adapterDiffB):

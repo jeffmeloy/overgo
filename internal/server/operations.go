@@ -97,7 +97,11 @@ func (h *Handler) operationDAG(response http.ResponseWriter, request *http.Reque
 		return
 	}
 	content, found, err := artifact.ReadContent(request.Context(), store, recipeID)
-	if err != nil || !found {
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, "overgodb_error", err.Error())
+		return
+	}
+	if !found {
 		writeError(response, http.StatusNotFound, "recipe_not_found", "the operation's recipe definition is not committed")
 		return
 	}

@@ -2,6 +2,7 @@ package devicemath
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"unsafe"
@@ -88,9 +89,9 @@ func NewCausalTrainingSession(
 	})
 	if err != nil {
 		if result.cuda != nil {
-			_ = worker.Do(context.Background(), func(_ *device.State) error {
+			err = errors.Join(err, worker.Do(context.Background(), func(_ *device.State) error {
 				return result.cuda.close()
-			})
+			}))
 		}
 		return nil, err
 	}

@@ -31,13 +31,11 @@ func (s *Stream) ensureLoaded(state *device.State) error {
 	}
 	function, err := state.Driver.ModuleFunction(module, kernelName)
 	if err != nil {
-		_ = state.Driver.ModuleUnload(module)
-		return err
+		return errors.Join(err, state.Driver.ModuleUnload(module))
 	}
 	smCount, threadsPerSM, err := state.Driver.DeviceProfile(state.Device)
 	if err != nil {
-		_ = state.Driver.ModuleUnload(module)
-		return err
+		return errors.Join(err, state.Driver.ModuleUnload(module))
 	}
 	s.module = uintptr(module)
 	s.function = uintptr(function)

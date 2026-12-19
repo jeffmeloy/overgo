@@ -67,7 +67,7 @@ func assembleRegistration(ctx context.Context, root, directory, spdx string, sou
 	path := filepath.Join(root, filepath.FromSlash(directory))
 	contained, err := pathidentity.Contains(root, path)
 	if err != nil || !contained || !filepath.IsLocal(directory) {
-		return nil, fmt.Errorf("assemble %s: model directory escapes root", directory)
+		return nil, errors.Join(err, fmt.Errorf("assemble %s: model directory escapes root", directory))
 	}
 	var declared registrationDeclaration
 	declared.Directory = filepath.ToSlash(directory)

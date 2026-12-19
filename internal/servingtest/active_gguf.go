@@ -93,19 +93,16 @@ func publishActiveGGUF(
 	}
 	inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
 	if err != nil {
-		_ = file.Close()
-		return modelartifact.Inventory{}, err
+		return modelartifact.Inventory{}, errors.Join(err, file.Close())
 	}
 	spec, err := model.ReadSpec(file)
 	if err != nil {
-		_ = file.Close()
-		return modelartifact.Inventory{}, err
+		return modelartifact.Inventory{}, errors.Join(err, file.Close())
 	}
 	profile := spec.Profile()
 	profileDocument, err := modelrecipe.NewProfileDocument(profile)
 	if err != nil {
-		_ = file.Close()
-		return modelartifact.Inventory{}, err
+		return modelartifact.Inventory{}, errors.Join(err, file.Close())
 	}
 	document, err := modelrecipe.NewModelDefinitionDocument(profileDocument, inventory.TensorInventory, spec)
 	closeErr := file.Close()

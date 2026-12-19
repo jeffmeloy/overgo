@@ -24,7 +24,7 @@ type TokenID int32
 func ParseTokenID(text string) (TokenID, error) {
 	value, err := strconv.Atoi(text)
 	if err != nil || int(TokenID(value)) != value {
-		return NullToken, fmt.Errorf("token ID %q is invalid", text)
+		return NullToken, errors.Join(err, fmt.Errorf("token ID %q is invalid", text))
 	}
 	return TokenID(value), nil
 }

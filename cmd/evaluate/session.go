@@ -121,14 +121,12 @@ func openEvaluationSession(ctx context.Context, value manifest, request modelReq
 	}
 	description, err := runner.RecipeRuntimeDescription(recipe.TaskInference)
 	if err != nil {
-		_ = runner.Close()
-		return fail(err)
+		return fail(errors.Join(err, runner.Close()))
 	}
 	identity := description.Identity
 	environment, err := processReading().onCard(value.Device)
 	if err != nil {
-		_ = runner.Close()
-		return fail(err)
+		return fail(errors.Join(err, runner.Close()))
 	}
 	campaign, err := nativeCampaign(store, identity, value, environment, func(chatShaped bool) evaluation.Runtime {
 		if chatShaped {
@@ -137,8 +135,7 @@ func openEvaluationSession(ctx context.Context, value manifest, request modelReq
 		return runner
 	})
 	if err != nil {
-		_ = runner.Close()
-		return fail(err)
+		return fail(errors.Join(err, runner.Close()))
 	}
 	return &nativeSession{store: store, runner: runner, campaign: campaign, model: identity.Model, commit: value.CodeCommit}, nil
 }

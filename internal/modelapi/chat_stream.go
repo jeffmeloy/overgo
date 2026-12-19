@@ -492,6 +492,7 @@ func (h *hermesStream) read(payload string, tools []ChatTool) (chatToolSnapshot,
 			if h.arguments.Len() > 1 {
 				h.arguments.WriteByte(',')
 			}
+			// A string always encodes.
 			encoded, _ := json.Marshal(key)
 			h.arguments.Write(encoded)
 			h.arguments.WriteByte(':')
@@ -514,6 +515,7 @@ func (h *hermesStream) read(payload string, tools []ChatTool) (chatToolSnapshot,
 		}
 		if value != "" {
 			if h.quoted {
+				// A string always encodes.
 				encoded, _ := json.Marshal(value)
 				h.arguments.Write(encoded[1 : len(encoded)-1])
 			} else {

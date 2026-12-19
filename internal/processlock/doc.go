@@ -26,6 +26,7 @@ func contendedCause(cause error, path string, mode fs.FileMode) error {
 	if errors.Is(err, ErrBusy) {
 		return errors.Join(cause, ErrBusy)
 	}
+	// It was taken only to learn whether another handle holds it.
 	_ = lock.Close()
 	return cause
 }

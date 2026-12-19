@@ -22,6 +22,7 @@ func openRefusals(name string) (refused func() (bool, error), closed func() erro
 	if err != nil {
 		return nil, nil, err
 	}
+	// One an ended process of this number left: a removal that fails here fails again, and says so, as the refusals are read.
 	_ = os.Remove(path)
 	refused = func() (bool, error) {
 		err := os.Remove(path)

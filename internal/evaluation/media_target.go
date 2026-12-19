@@ -181,7 +181,7 @@ func (plan mediaTargetPlan) Batch(key string) (artifact.Batch, error) {
 // scoreMediaTargets verifies media observations against a compiled plan.
 func scoreMediaTargets(plan mediaTargetPlan, observations []mediaTargetObservation) (mediaTargetReport, error) {
 	if err := mediaTargetPlanCodec().ValidateIdentity(plan); err != nil || len(observations) != len(plan.Cases) {
-		return mediaTargetReport{}, errors.New("evaluation: media target observations differ from plan")
+		return mediaTargetReport{}, errors.Join(err, errors.New("evaluation: media target observations differ from plan"))
 	}
 	observations = cloneMediaObservations(observations)
 	slices.SortFunc(observations, func(a, b mediaTargetObservation) int { return cmp.Compare(a.Record, b.Record) })

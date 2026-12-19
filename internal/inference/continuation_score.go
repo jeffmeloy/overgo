@@ -308,24 +308,27 @@ func (r heldRunner) scoreContinuationsDeviceLocked(
 			for index, token := range continuation[:len(continuation)-1] {
 				next, stepErr := r.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{token}, cache, nil)
 				if cache != prompt {
-					_ = cache.Release(context.Background())
+					stepErr = errors.Join(stepErr, cache.Release(context.Background()))
 				}
 				if stepErr != nil {
+					if next != nil {
+						stepErr = errors.Join(stepErr, next.Release(context.Background()))
+					}
 					return nil, stepErr
 				}
 				cache = next
 				value, err := negativeLogProbability(cache.Logits, int(continuation[index+1]))
 				if err != nil {
-					_ = cache.Release(context.Background())
-					return nil, err
+					return nil, errors.Join(err, cache.Release(context.Background()))
 				}
 				if err := score.Observe(-value); err != nil {
-					_ = cache.Release(context.Background())
-					return nil, err
+					return nil, errors.Join(err, cache.Release(context.Background()))
 				}
 			}
 			if cache != prompt {
-				_ = cache.Release(context.Background())
+				if err := cache.Release(context.Background()); err != nil {
+					return nil, err
+				}
 			}
 		}
 		result[candidateIndex], err = score.Result()

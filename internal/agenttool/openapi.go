@@ -144,7 +144,7 @@ func CompileOpenAPI(reader io.Reader, baseURL string) (OpenAPICompilation, error
 	}
 	base, err := url.Parse(baseURL)
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" || base.RawQuery != "" || base.Fragment != "" {
-		return OpenAPICompilation{}, errors.New("agent tool: openapi base URL must be an exact http(s) endpoint")
+		return OpenAPICompilation{}, errors.Join(err, errors.New("agent tool: openapi base URL must be an exact http(s) endpoint"))
 	}
 	paths := make([]string, 0, len(document.Paths))
 	for path := range document.Paths {

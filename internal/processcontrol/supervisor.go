@@ -171,14 +171,17 @@ func Start(ctx context.Context, command Command) (*Supervised, error) {
 		}
 	}
 	if sharedWrite != nil {
+		// The child holds its own end of the pipe.
 		_ = sharedWrite.Close()
 	}
 	supervised := &Supervised{command: run, clock: processmeasure.NewStopwatch(), covered: folder != ""}
 	tree, err := newProcessTree(run, bound)
 	if err != nil {
 		if sharedStream {
+			// The process is ended uncontained, so nothing it wrote is read.
 			_ = stdout.Close()
 		}
+		// How it ends is the kill's doing: the failure to contain it is what is told.
 		_ = run.Process.Kill()
 		_ = run.Wait()
 		return nil, fmt.Errorf("processcontrol: contain %s: %w", command.Path, err)
@@ -290,8 +293,10 @@ func (s *Supervised) Wait(ctx context.Context) (Receipt, error) {
 		// training command and train's measurement had, each started without the flag that asked (SQA-723, SQA-731).
 		// Nothing ends the wait on a clock; a tree that will not end is killed by hand.
 		if errors.As(context.Cause(ctx), new(SignalError)) {
+			// A tree that has ended cannot be asked to: the wait below says how it ended.
 			_ = s.interrupt()
 		} else {
+			// A tree that has ended cannot be ended again: the wait below says how it ended.
 			_ = s.Terminate()
 		}
 		<-s.exited
@@ -303,6 +308,7 @@ func (s *Supervised) Wait(ctx context.Context) (Receipt, error) {
 	if s.finished {
 		return s.receipt, s.receiptErr
 	}
+	// The receipt says how the run ended: what held its tree together has nothing left to hold.
 	_ = s.tree.close()
 	s.finished = true
 	wall, wallErr := s.clock.Elapsed()

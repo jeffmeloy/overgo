@@ -258,7 +258,11 @@ func (s *nativeSession) EvaluateDerived(ctx context.Context, family string) erro
 	// runner derives it from the model's own metadata, and the store
 	// records it as the authority every consumer reads.
 	if prefix := s.runner.ScoringPrefix(); prefix != "" {
-		if _, declared, _ := evaluation.LoadPromptTemplate(ctx, s.store, s.model); !declared {
+		_, declared, err := evaluation.LoadPromptTemplate(ctx, s.store, s.model)
+		if err != nil {
+			return err
+		}
+		if !declared {
 			if _, err := evaluation.PublishPromptTemplate(ctx, s.store, evaluation.PromptTemplate{
 				Model: s.model, Source: "tokenizer-metadata", ScoringPrefix: prefix,
 			}); err != nil {

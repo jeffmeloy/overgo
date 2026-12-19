@@ -85,8 +85,7 @@ func newFastWeightBankTrainer(weights *FastWeightBankWeights, config optimizer.C
 	trainer := &FastWeightBankTrainer{weights: weights, pack: pack, stepper: stepper}
 	execution, err := trainingprogram.BindObjective(program, trainer.forward, trainer.backward, trainer.optimize)
 	if err != nil {
-		_ = stepper.Close()
-		return nil, err
+		return nil, errors.Join(err, stepper.Close())
 	}
 	trainer.execution = execution
 	return trainer, nil

@@ -107,7 +107,7 @@ func (r heldRunner) addPositionEmbeddings(
 	_, positionsUnheld := reference.BorrowedValue(positionRows.Shape, positionRows.Data)
 	_, activationUnheld := reference.BorrowedValue(activation.Shape, activation.Data)
 	if !positionRows.Shape.Equal(activation.Shape) || positionsUnheld != nil || activationUnheld != nil {
-		return reference.Value{}, errors.New("inference: position embedding shape differs from token embeddings")
+		return reference.Value{}, errors.Join(positionsUnheld, activationUnheld, errors.New("inference: position embedding shape differs from token embeddings"))
 	}
 	for index := range activation.Data {
 		activation.Data[index] += positionRows.Data[index]
@@ -129,7 +129,7 @@ func (r heldRunner) addTokenTypeEmbedding(
 	width, tokens, valid := activation.MatrixExtents()
 	if _, unheld := reference.BorrowedValue(typeRow.Shape, typeRow.Data); !valid ||
 		!tensor.IsMatrix(typeRow.Shape, uint64(width), tensor.SingletonExtent) || unheld != nil {
-		return reference.Value{}, errors.New("inference: token-type embedding shape is incompatible")
+		return reference.Value{}, errors.Join(unheld, errors.New("inference: token-type embedding shape is incompatible"))
 	}
 	for token := range tokens {
 		start := token * width

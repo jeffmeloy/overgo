@@ -156,7 +156,7 @@ func subsample(ctx context.Context, layers []spatialConvolution, features []floa
 	}
 	count, err := shape.Elements()
 	if err != nil || count > available/(2*binaryschema.Uint32Bytes) {
-		return nil, 0, 0, errors.New("spatial subsampling layout conversion exceeds byte budget")
+		return nil, 0, 0, errors.Join(err, errors.New("spatial subsampling layout conversion exceeds byte budget"))
 	}
 	peak = max(peak, count*2*binaryschema.Uint32Bytes)
 	for index, layer := range layers {

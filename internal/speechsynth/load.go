@@ -22,6 +22,7 @@ package speechsynth
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -388,29 +389,29 @@ func deriveDims(shapes map[string][]int, config artifactConfig) (Dims, error) {
 	}
 	lin1, err := tensorcatalog.Dimensions(shapes, layerPrefix+"0.linear1.weight", tensor.PairedExtent)
 	if err != nil || !checked.Equal(lin1[tensor.SingletonExtent], d.DModel) {
-		return d, fmt.Errorf("speechsynth: layer-0 linear1 incompatible with d_model %d", d.DModel)
+		return d, errors.Join(err, fmt.Errorf("speechsynth: layer-0 linear1 incompatible with d_model %d", d.DModel))
 	}
 	d.FF = lin1[tensor.FirstOffset]
 	inProj, err := tensorcatalog.Dimensions(shapes, layerPrefix+"0.self_attn.in_proj.weight", tensor.PairedExtent)
 	if err != nil || !checked.Equal(inProj[tensor.FirstOffset], tensor.TripleExtent*d.DModel) || !checked.Equal(inProj[tensor.SingletonExtent], d.DModel) {
-		return d, fmt.Errorf("speechsynth: layer-0 in_proj %v is not fused [3d, d]", inProj)
+		return d, errors.Join(err, fmt.Errorf("speechsynth: layer-0 in_proj %v is not fused [3d, d]", inProj))
 	}
 
 	embed, err := tensorcatalog.Dimensions(shapes, "flow_lm.conditioner.embed.weight", tensor.PairedExtent)
 	if err != nil || !checked.Equal(embed[tensor.SingletonExtent], d.DModel) {
-		return d, fmt.Errorf("speechsynth: conditioner embed missing or width != d_model")
+		return d, errors.Join(err, fmt.Errorf("speechsynth: conditioner embed missing or width != d_model"))
 	}
 	d.TextVocab = embed[tensor.FirstOffset]
 
 	inputLinear, err := tensorcatalog.Dimensions(shapes, "flow_lm.input_linear.weight", tensor.PairedExtent)
 	if err != nil || !checked.Equal(inputLinear[tensor.FirstOffset], d.DModel) {
-		return d, fmt.Errorf("speechsynth: input_linear missing or rows != d_model")
+		return d, errors.Join(err, fmt.Errorf("speechsynth: input_linear missing or rows != d_model"))
 	}
 	d.LatentDim = inputLinear[tensor.SingletonExtent]
 
 	inputProj, err := tensorcatalog.Dimensions(shapes, "flow_lm.flow_net.input_proj.weight", tensor.PairedExtent)
 	if err != nil || !checked.Equal(inputProj[tensor.SingletonExtent], d.LatentDim) {
-		return d, fmt.Errorf("speechsynth: flow input_proj missing or columns != latent dim %d", d.LatentDim)
+		return d, errors.Join(err, fmt.Errorf("speechsynth: flow input_proj missing or columns != latent dim %d", d.LatentDim))
 	}
 	d.FlowDim = inputProj[tensor.FirstOffset]
 

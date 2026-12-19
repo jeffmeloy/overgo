@@ -13,6 +13,7 @@ import (
 	"overgo/internal/hostmath"
 	"overgo/internal/latentimage"
 	"overgo/internal/modelartifact"
+	"overgo/internal/pathidentity"
 	"overgo/internal/safetensors"
 	"overgo/internal/vitencoder"
 )
@@ -93,7 +94,11 @@ type BridgedPair struct {
 func ResolveBridgedPair(directory string) (pair BridgedPair, held bool, err error) {
 	directory = filepath.Clean(directory)
 	path := dataroot.ReadPath(filepath.Join(directory, bridgeFile))
-	if info, err := os.Stat(path); err != nil || info.IsDir() {
+	info, present, err := pathidentity.Present(path)
+	if err != nil {
+		return BridgedPair{}, false, err
+	}
+	if !present || info.IsDir() {
 		return BridgedPair{}, false, nil
 	}
 	source, err := safetensors.OpenFile(path)

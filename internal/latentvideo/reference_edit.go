@@ -202,7 +202,7 @@ func runEditSampler(ctx context.Context, request editSamplerRequest) ([]float32,
 	sourceElements, err := checkedProduct(plan.SourceChannels, latent.LatentFrames, latent.LatentHeight, latent.LatentWidth)
 	if err != nil || !checked.Equal(len(request.InitialNoise), fullElements) || !checked.Equal(len(request.Source), sourceElements) ||
 		!checked.Equal(len(request.Sigmas), len(plan.Timesteps)) || request.Denoise == nil || checked.Multiple(len(plan.Timesteps)) && request.Noise == nil {
-		return nil, stats, errors.New("reference edit sampler: incomplete request")
+		return nil, stats, errors.Join(err, errors.New("reference edit sampler: incomplete request"))
 	}
 	if err := quantizeEdit(nil, request.Arithmetic); err != nil {
 		return nil, stats, err

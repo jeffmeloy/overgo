@@ -796,7 +796,10 @@ func compileAuthority(
 			return compiledAuthority{}, err
 		}
 	}
-	rngAlgorithm, _ := artifact.IdentifyBytes(artifact.KindProfile, []byte("overgo/counter-rng/v1"))
+	rngAlgorithm, err := artifact.IdentifyBytes(artifact.KindProfile, []byte("overgo/counter-rng/v1"))
+	if err != nil {
+		return compiledAuthority{}, err
+	}
 	rng := append([]trainingprogram.RNGState(nil), resumed.RNG...)
 	if len(rng) == 0 {
 		rng = []trainingprogram.RNGState{{Name: "augmentation", Algorithm: rngAlgorithm}, {Name: "data", Algorithm: rngAlgorithm}}

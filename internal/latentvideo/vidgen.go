@@ -123,8 +123,7 @@ func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVide
 		Stderr: &stderr,
 	})
 	if err != nil {
-		_ = sink.Close()
-		return nil, err
+		return nil, errors.Join(err, sink.Close())
 	}
 	go func() {
 		_, _ = supervised.Wait(ctx)
@@ -134,6 +133,7 @@ func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVide
 	pixels := make([]float32, elements)
 	for frame := 0; frame < shape.Frames; frame++ {
 		if _, err := io.ReadFull(stdout, frameBytes); err != nil {
+			// The frame that broke off is the failure: the decoder is only stopped.
 			_ = supervised.Terminate()
 			_, _ = supervised.Wait(ctx)
 			return nil, fmt.Errorf("vidgen: decode %q frame %d/%d: %w: %s",
@@ -145,6 +145,7 @@ func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVide
 			}
 		}
 	}
+	// What follows the last frame is read so the decoder can end: the wait says how it did.
 	_, _ = io.Copy(io.Discard, stdout)
 	receipt, err := supervised.Wait(ctx)
 	if err != nil || receipt.ExitCode != 0 {

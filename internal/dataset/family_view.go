@@ -3,6 +3,7 @@ package dataset
 import (
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 )
 
@@ -23,7 +24,7 @@ const (
 func FamilyView(family string) (string, error) {
 	digest, err := hex.DecodeString(family)
 	if err != nil || len(digest) < binary.Size(uint64(0)) {
-		return "", fmt.Errorf("dataset: family %q is no digest", family)
+		return "", errors.Join(err, fmt.Errorf("dataset: family %q is no digest", family))
 	}
 	views := [...]string{SliceViewFit, SliceViewDevelopment, SliceViewComparison, SliceViewAudit}
 	return views[binary.BigEndian.Uint64(digest)%uint64(len(views))], nil

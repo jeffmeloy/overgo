@@ -196,7 +196,7 @@ func RemoveTemporary(folder string) error {
 	resolved, resolveErr := filepath.Abs(folder)
 	if err != nil || resolveErr != nil || filepath.Dir(resolved) != temporary ||
 		!strings.HasPrefix(filepath.Base(resolved), temporaryPrefix) {
-		return errors.New("webui lane: cleanup path is not an owned temporary profile")
+		return errors.Join(err, resolveErr, errors.New("webui lane: cleanup path is not an owned temporary profile"))
 	}
 	return os.RemoveAll(resolved)
 }

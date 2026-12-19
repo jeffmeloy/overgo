@@ -390,7 +390,7 @@ func evaluatedRecord(said io.Reader, suite string) (string, error) {
 		}
 		id, err := artifact.ParseID(record)
 		if err != nil || id.Kind() != artifact.KindEvaluation {
-			return "", fmt.Errorf("the judged run named %q for %s, which is no evaluation record", record, suite)
+			return "", errors.Join(err, fmt.Errorf("the judged run named %q for %s, which is no evaluation record", record, suite))
 		}
 		return id.String(), nil
 	}

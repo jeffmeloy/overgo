@@ -169,7 +169,7 @@ func (r heldRunner) recordStrataDraftPromptLocked(ctx context.Context, streams e
 	width := uint64(strataRoundStreams * strataRoundEmbedding)
 	rows := uint64(len(tokens))
 	if elements, err := streams.Shape.Elements(); err != nil || kind != dtype.F32 || rows == 0 || streams.Pointer == 0 || elements != rows*width {
-		return errors.New("inference: a prompt read's draft streams are incompatible")
+		return errors.Join(err, errors.New("inference: a prompt read's draft streams are incompatible"))
 	}
 	rowBytes := width * strataDraftF32Bytes
 	if prompt.pending && prompt.position+1 == first && prompt.position >= prompt.from {

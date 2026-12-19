@@ -91,8 +91,7 @@ func Open() (*Library, error) {
 	}
 	lib.dll = dll
 	if lib.ltDLL, err = LoadAny(ltNames, lib.lt.bindings()); err != nil {
-		_ = dll.Close()
-		return nil, err
+		return nil, errors.Join(err, dll.Close())
 	}
 	// The build the process loaded is the one its products run on: the library's own answer names it.
 	devicelibraries.LoadedCuBLASLt(lib.LtVersion())
@@ -140,8 +139,7 @@ func Load(name string, bindings []Binding) (*dynlib.Library, error) {
 	for _, item := range bindings {
 		proc, err := dll.Find(item.Name)
 		if err != nil {
-			_ = dll.Close()
-			return nil, errors.New("resolve " + item.Name + ": " + err.Error())
+			return nil, errors.Join(errors.New("resolve "+item.Name+": "+err.Error()), dll.Close())
 		}
 		*item.Proc = proc
 	}

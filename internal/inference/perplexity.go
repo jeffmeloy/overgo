@@ -279,7 +279,7 @@ func (r heldRunner) logitsBatch(
 	}
 	result := results[output]
 	if _, unheld := reference.BorrowedValue(result.Shape, result.Data); !result.Shape.Equal(shape) || unheld != nil {
-		return reference.Value{}, errors.New("inference: batched logits output is incompatible")
+		return reference.Value{}, errors.Join(unheld, errors.New("inference: batched logits output is incompatible"))
 	}
 	result.Data = r.finalizeLogits(result.Data)
 	return result, nil

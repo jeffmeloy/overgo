@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -21,7 +22,7 @@ type BatchFlush struct {
 func (f BatchFlush) Interval() (time.Duration, error) {
 	interval, err := time.ParseDuration(f.MaxInterval)
 	if err != nil || min(int64(interval), int64(f.MaxSize), f.MaxBytes) <= 0 || !textcheck.LowerIdentifier(f.Key, worklease.AutomationTextMaxBytes) {
-		return 0, fmt.Errorf("plan: batch flush requires a valid key and positive bounds: %+v", f)
+		return 0, errors.Join(err, fmt.Errorf("plan: batch flush requires a valid key and positive bounds: %+v", f))
 	}
 	return interval, nil
 }

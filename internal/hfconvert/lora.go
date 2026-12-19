@@ -3,6 +3,7 @@ package hfconvert
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -101,7 +102,7 @@ func loRATensors(adapter peft.Adapter, name string, profile archProfile, config 
 		return nil, fmt.Errorf("HF converter: adapter module %q is not a linear projection of a %s decoder layer", name, profile.prefix)
 	}
 	if layer, err := strconv.Atoi(strings.Split(strings.TrimPrefix(destination, "blk."), ".")[0]); err != nil || layer >= int(config.HiddenLayers) {
-		return nil, fmt.Errorf("HF converter: adapter module %q is past the checkpoint's %d layers", name, config.HiddenLayers)
+		return nil, errors.Join(err, fmt.Errorf("HF converter: adapter module %q is past the checkpoint's %d layers", name, config.HiddenLayers))
 	}
 	scale, err := adapter.Scale(name)
 	if err != nil {

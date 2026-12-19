@@ -1,6 +1,7 @@
 package media
 
 import (
+	"errors"
 	"fmt"
 	"math"
 
@@ -17,7 +18,7 @@ func SquarePatchExtent(vectorWidth, channels int) (int, error) {
 	patch := int(math.Sqrt(float64(area)))
 	want, err := PatchVectorWidth(channels, patch)
 	if err != nil || !checked.Equal(want, vectorWidth) {
-		return 0, fmt.Errorf("media: patch vector does not describe a square patch")
+		return 0, errors.Join(err, fmt.Errorf("media: patch vector does not describe a square patch"))
 	}
 	return patch, nil
 }

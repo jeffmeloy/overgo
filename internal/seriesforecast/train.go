@@ -109,8 +109,7 @@ func NewTrainer(model *Model, config optimizer.Config) (*Trainer, error) {
 	}
 	trainer.program, err = trainingprogram.CompileObjectiveProgram(trainingprogram.ObjectiveForecast, nil, pack.Plan())
 	if err != nil {
-		_ = trainer.stepper.Close()
-		return nil, err
+		return nil, errors.Join(err, trainer.stepper.Close())
 	}
 	trainer.execution, err = trainingprogram.BindObjective(
 		trainer.program, trainer.forwardStep, trainer.backwardStep, func(state *trainingStep) error {
@@ -124,8 +123,7 @@ func NewTrainer(model *Model, config optimizer.Config) (*Trainer, error) {
 		},
 	)
 	if err != nil {
-		_ = trainer.stepper.Close()
-		return nil, err
+		return nil, errors.Join(err, trainer.stepper.Close())
 	}
 	return trainer, nil
 }

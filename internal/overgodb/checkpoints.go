@@ -115,9 +115,9 @@ func writeProjectionCheckpoints(
 		return err
 	}
 	for _, entry := range entries {
-		// A generation a reader still holds open stays until the next write;
-		// the loader takes the newest, so a leftover costs only its bytes.
 		if !slices.Contains(written, entry.Name()) {
+			// A generation a reader still holds open stays until the next write;
+			// the loader takes the newest, so a leftover costs only its bytes.
 			_ = os.RemoveAll(filepath.Join(parent, entry.Name()))
 		}
 	}
@@ -145,12 +145,10 @@ func writeGeneration(directory string, state *catalogState, document func(regist
 		syncErr := staging.Sync()
 		closeErr := staging.Close()
 		if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
-			_ = os.Remove(stagingPath)
-			return fmt.Errorf("overgodb: write checkpoint %s: %w", registered.name, err)
+			return errors.Join(fmt.Errorf("overgodb: write checkpoint %s: %w", registered.name, err), fsatomic.Remove(stagingPath))
 		}
 		if err := fsatomic.Replace(stagingPath, destination); err != nil {
-			_ = os.Remove(stagingPath)
-			return fmt.Errorf("overgodb: publish checkpoint %s: %w", registered.name, err)
+			return errors.Join(fmt.Errorf("overgodb: publish checkpoint %s: %w", registered.name, err), fsatomic.Remove(stagingPath))
 		}
 	}
 	return fsatomic.SyncDirectory(directory)
@@ -167,7 +165,7 @@ func binaryDocument(registered, proof registeredProjection, header binaryCheckpo
 		return nil, fmt.Errorf("overgodb: checkpoint %s does not restore: %w", registered.name, err)
 	}
 	if canonical, err := proof.view.checkpoint(); err != nil || !bytes.Equal(canonical, payload) {
-		return nil, fmt.Errorf("overgodb: checkpoint %s is non-canonical", registered.name)
+		return nil, errors.Join(err, fmt.Errorf("overgodb: checkpoint %s is non-canonical", registered.name))
 	}
 	header.name, header.version, header.payloadDigest = registered.name, registered.version, sha256.Sum256(payload)
 	return encodeBinaryMember(header, payload), nil
@@ -184,7 +182,7 @@ func jsonDocument(registered, proof registeredProjection, header binaryCheckpoin
 		return nil, fmt.Errorf("overgodb: JSON checkpoint %s does not restore: %w", registered.name, err)
 	}
 	if canonical, err := proof.encodeJSON(); err != nil || !bytes.Equal(canonical, payload) {
-		return nil, fmt.Errorf("overgodb: JSON checkpoint %s is non-canonical", registered.name)
+		return nil, errors.Join(err, fmt.Errorf("overgodb: JSON checkpoint %s is non-canonical", registered.name))
 	}
 	digest := sha256.Sum256(payload)
 	line, err := json.Marshal(checkpointHeader{

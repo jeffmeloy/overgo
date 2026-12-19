@@ -522,6 +522,14 @@ func servedDefinition(ctx context.Context, reader artifact.Reader, accepted []ac
 	return artifact.ID{}, nil
 }
 
+// documentModel is the model a document's model field names by its identity, and whether it names one so: a document of
+// another kind keeps something else under that name.
+func documentModel(field json.RawMessage) (artifact.ID, bool) {
+	var model artifact.ID
+	err := json.Unmarshal(field, &model)
+	return model, err == nil && model.Kind() == artifact.KindModel
+}
+
 func collectModalityProtocols(ctx context.Context, reader artifact.Reader, data []byte, accepted []acceptedModel, models map[artifact.ID][]modalityProtocolProjection) error {
 	var header struct {
 		Model         json.RawMessage
@@ -533,8 +541,8 @@ func collectModalityProtocols(ctx context.Context, reader artifact.Reader, data 
 	if len(header.Cells) == 0 && len(header.Claims) == 0 {
 		return nil
 	}
-	var model artifact.ID
-	if err := json.Unmarshal(header.Model, &model); err != nil || model.Kind() != artifact.KindModel {
+	model, named := documentModel(header.Model)
+	if !named {
 		return nil
 	}
 	if !slices.ContainsFunc(accepted, func(value acceptedModel) bool { return value.Model == model }) {
@@ -601,8 +609,11 @@ func collectModalityProtocols(ctx context.Context, reader artifact.Reader, data 
 		}
 		prior := slices.IndexFunc(models[model], func(p modalityProtocolProjection) bool { return p.Name == value.Name })
 		if prior >= 0 {
-			left, _ := json.Marshal(models[model][prior])
-			right, _ := json.Marshal(value)
+			left, leftErr := json.Marshal(models[model][prior])
+			right, rightErr := json.Marshal(value)
+			if err := errors.Join(leftErr, rightErr); err != nil {
+				return err
+			}
 			if !bytes.Equal(left, right) {
 				return errors.New("coverage: contradictory protocol declarations")
 			}
@@ -748,7 +759,7 @@ func projectResourceCaseCounts(value *modalityProtocolProjection, gate runrecord
 	for _, axis := range []string{"reloads", "cycles", "actions"} {
 		n, err := strconv.ParseUint(fields[axis], 10, 64)
 		if err != nil || n == 0 {
-			return errors.New("coverage: invalid resource axis")
+			return errors.Join(err, errors.New("coverage: invalid resource axis"))
 		}
 		high, low := bits.Mul64(required, n)
 		if high != 0 {

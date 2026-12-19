@@ -118,7 +118,7 @@ func prepareStructuredOutput(
 	if nativeJSONSchemaConfigured(responseFormat) {
 		var format map[string]json.RawMessage
 		if err := json.Unmarshal(responseFormat, &format); err != nil || format == nil {
-			return errors.New("response_format must be an object")
+			return errors.Join(err, errors.New("response_format must be an object"))
 		}
 		var responseType string
 		if rawType, ok := format["type"]; ok {
@@ -142,7 +142,7 @@ func prepareStructuredOutput(
 			if rawWrapper, ok := format["json_schema"]; ok {
 				var wrapper map[string]json.RawMessage
 				if err := json.Unmarshal(rawWrapper, &wrapper); err != nil || wrapper == nil {
-					return errors.New("response_format.json_schema must be an object")
+					return errors.Join(err, errors.New("response_format.json_schema must be an object"))
 				}
 				if rawSchema, ok := wrapper["schema"]; ok {
 					schema = rawSchema

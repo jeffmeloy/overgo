@@ -508,7 +508,7 @@ func AdaptedSpeechDefinition(base recipe.Definition, checkpoint artifact.ID) (re
 	}
 	expected, err := CapabilityDefinition(recipe.TaskSpeech, base.Model)
 	if err != nil || expected.ID != base.ID || checkpoint.Kind() != artifact.KindCheckpoint {
-		return recipe.Definition{}, errors.New("adapted speech: canonical base and checkpoint required")
+		return recipe.Definition{}, errors.Join(err, errors.New("adapted speech: canonical base and checkpoint required"))
 	}
 	return linearCapabilities[recipe.TaskSpeech].definition(recipe.TaskSpeech, base.Model,
 		recipe.Dependency{Role: recipe.DependencyCheckpoint, Artifact: checkpoint})
@@ -789,7 +789,7 @@ func (p Plan) ValidateServing() error {
 	}
 	decode, residency, err := compileRuntimePolicies(p.Nodes, p.Model, p.Identity.Placement)
 	if err != nil || decode != p.Decode || residency != p.Residency || residency != p.Identity.Residency {
-		return errors.New("model recipe: serving runtime program differs")
+		return errors.Join(err, errors.New("model recipe: serving runtime program differs"))
 	}
 	return nil
 }

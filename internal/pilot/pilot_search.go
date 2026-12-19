@@ -339,7 +339,7 @@ func (slice ControlSlice) choosePilots(pass artifact.ID, setup pilotCost, pool [
 	for key, e := range judged.PriorFailures {
 		id, err := artifact.ParseID(key)
 		if err != nil || id.Kind() != artifact.KindRun || e.Failure == "" {
-			return out, errors.New("evaluation: invalid failed attempt")
+			return out, errors.Join(err, errors.New("evaluation: invalid failed attempt"))
 		}
 		if err := paid.charge(&cost, id, e); err != nil {
 			return out, err

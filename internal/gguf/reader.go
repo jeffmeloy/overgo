@@ -84,7 +84,7 @@ var ErrNotGGUF = errors.New("invalid GGUF magic")
 // OpenThrough opens a GGUF file as Open does, and a model directory through directory, the opener its caller gives,
 // whose refusal names the directory; with none a directory is refused with ErrDirectory.
 func OpenThrough(path string, directory DirectoryOpener) (*File, error) {
-	if info, err := os.Stat(path); err != nil || !info.IsDir() || directory == nil {
+	if directory == nil || !isDirectory(path) {
 		return Open(path)
 	}
 	file, err := directory(path)
@@ -92,6 +92,12 @@ func OpenThrough(path string, directory DirectoryOpener) (*File, error) {
 		return nil, fmt.Errorf("GGUF: directory %s: %w", path, err)
 	}
 	return file, nil
+}
+
+// isDirectory says path is a directory. One that cannot be told is no directory here: opening it as a file says why.
+func isDirectory(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 // Shard is one physical file of a logical GGUF: its length, where its tensor
@@ -223,17 +229,14 @@ func openPath(path string, options Options) (*File, error) {
 	}
 	stat, err := handle.Stat()
 	if err != nil {
-		_ = handle.Close()
-		return nil, err
+		return nil, errors.Join(err, handle.Close())
 	}
 	if stat.Size() < 0 {
-		_ = handle.Close()
-		return nil, errors.New("GGUF file has a negative size")
+		return nil, errors.Join(errors.New("GGUF file has a negative size"), handle.Close())
 	}
 	file, err := Parse(handle, uint64(stat.Size()), options)
 	if err != nil {
-		_ = handle.Close()
-		return nil, err
+		return nil, errors.Join(err, handle.Close())
 	}
 	file.closers = []io.Closer{handle}
 	file.sourcePaths = []string{path}

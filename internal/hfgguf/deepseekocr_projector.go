@@ -142,7 +142,7 @@ func deepSeekOCRTowers(config map[string]json.RawMessage) (sam, clip deepSeekOCR
 		Width map[string]deepSeekOCRTower `json:"width"`
 	}
 	if err := json.Unmarshal(config[deepSeekOCRVisionConfig], &vision); err != nil || len(vision.Width) != 2 {
-		return sam, clip, errors.New("HF/GGUF adapter: DeepSeek-OCR vision config does not declare two towers")
+		return sam, clip, errors.Join(err, errors.New("HF/GGUF adapter: DeepSeek-OCR vision config does not declare two towers"))
 	}
 	samFound, clipFound := false, false
 	for _, tower := range vision.Width {

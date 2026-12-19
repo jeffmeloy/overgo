@@ -2,6 +2,7 @@ package curation
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -402,7 +403,7 @@ func (g areaGraph) selectAreas(ids []string, cfg AreaSettings) ([]int, float64, 
 	for _, raw := range cfg.Resolutions {
 		gamma, err := strconv.ParseFloat(raw, 64)
 		if err != nil || !checked.PositiveFinite64(gamma) {
-			return nil, 0, 0, fmt.Errorf("dataset: invalid graph resolution %q", raw)
+			return nil, 0, 0, errors.Join(err, fmt.Errorf("dataset: invalid graph resolution %q", raw))
 		}
 		labels := g.communities(gamma, cfg)
 		if selected == nil {

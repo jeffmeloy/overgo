@@ -237,8 +237,7 @@ func Open() (*Library, error) {
 	for _, item := range required {
 		proc, findErr := dll.Find(item.name)
 		if findErr != nil {
-			_ = dll.Close()
-			return nil, errors.New("resolve " + item.name + ": " + findErr.Error())
+			return nil, errors.Join(errors.New("resolve "+item.name+": "+findErr.Error()), dll.Close())
 		}
 		*item.dst = proc
 	}

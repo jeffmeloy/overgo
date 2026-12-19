@@ -298,8 +298,7 @@ func decodeFFmpegFiltered(ctx context.Context, ffmpeg, input string, stdin io.Re
 		Stderr: &stderr,
 	})
 	if err != nil {
-		_ = frameSink.Close()
-		return nil, err
+		return nil, errors.Join(err, frameSink.Close())
 	}
 	waitDone := make(chan struct{})
 	go func() {
@@ -315,6 +314,7 @@ func decodeFFmpegFiltered(ctx context.Context, ffmpeg, input string, stdin io.Re
 			break
 		}
 		if decodeErr != nil {
+			// The frame that would not decode is the failure: the decoder is only stopped.
 			_ = supervised.Terminate()
 			<-waitDone
 			return nil, decodeErr

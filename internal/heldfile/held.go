@@ -109,6 +109,7 @@ func (s *Set) Identity(path string) (artifact.ID, error) {
 			os.SameFile(existing.info, current) && existing.info.Size() == current.Size() && existing.info.ModTime().Equal(current.ModTime()) {
 			return existing.id, nil
 		}
+		// The file was only read, and is identified again below.
 		_ = existing.file.Close()
 		delete(s.files, key)
 	}

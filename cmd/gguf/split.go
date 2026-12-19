@@ -121,7 +121,7 @@ func parseSize(value string) (uint64, error) {
 	value = strings.TrimSpace(value)
 	number, err := strconv.ParseUint(value, binaryschema.DecimalRadix, binaryschema.Width64Bits)
 	if err != nil || number == 0 {
-		return 0, fmt.Errorf("gguf split:invalid max size %q", original)
+		return 0, errors.Join(err, fmt.Errorf("gguf split:invalid max size %q", original))
 	}
 	if number > math.MaxUint64/multiplier {
 		return 0, errors.New("gguf split:max size overflows uint64")

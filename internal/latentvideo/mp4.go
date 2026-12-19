@@ -155,8 +155,7 @@ func (s *mp4Encoder) start(height, width int) error {
 		Stderr: &s.errors,
 	})
 	if err != nil {
-		_ = frameSource.Close()
-		return err
+		return errors.Join(err, frameSource.Close())
 	}
 	go func() {
 		<-supervised.Done()
@@ -311,12 +310,14 @@ func (s *mp4Encoder) Close() error {
 		return nil
 	}
 	if s.input != nil {
+		// The encoder is stopped unfinished, so what its input still held is thrown away.
 		_ = s.input.Close()
 		s.input = nil
 	}
 	if s.supervised == nil {
 		return nil
 	}
+	// One that has ended cannot be ended again: the wait says how it went.
 	_ = s.supervised.Terminate()
 	_, err := s.supervised.Wait(s.wait)
 	s.supervised = nil

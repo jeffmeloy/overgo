@@ -70,7 +70,7 @@ func (s mixedShard) open() (dataset.CandidateRelease, error) {
 	for _, c := range s.Controls.Cases {
 		role, err := dataset.FamilyView(c.Family)
 		if err != nil || role != dataset.SliceViewDevelopment || seen[c.Conversation] != c.Family {
-			return dataset.CandidateRelease{}, errors.New("evaluation: protected context family")
+			return dataset.CandidateRelease{}, errors.Join(err, errors.New("evaluation: protected context family"))
 		}
 	}
 	return release, nil

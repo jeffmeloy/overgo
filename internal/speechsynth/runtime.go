@@ -143,7 +143,7 @@ func (s *Synthesizer) RestoreRecipe(ctx context.Context, repository artifact.Rep
 	}
 	expected, err := modelrecipe.AdaptedSpeechDefinition(base, id)
 	if err != nil || expected.ID != definition.ID {
-		return errors.New("speechsynth: trained recipe topology differs")
+		return errors.Join(err, errors.New("speechsynth: trained recipe topology differs"))
 	}
 	inventory, err := Inventory(ctx, s.directory, nil)
 	if err != nil || inventory.Manifest.ID != base.Model {

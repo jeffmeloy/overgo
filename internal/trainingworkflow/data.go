@@ -205,7 +205,7 @@ func parseRollouts(raw []byte, encode func(string) ([]int, error)) ([]encodedRol
 		evaluator, err := artifact.ParseID(document.Evaluator)
 		if document.ID == "" || document.Group == "" ||
 			err != nil || evaluator.Kind() != artifact.KindEvidence || math.IsNaN(document.Reward) || math.IsInf(document.Reward, 0) {
-			return nil, nil, errors.New("training workflow: rollout facts are incomplete")
+			return nil, nil, errors.Join(err, errors.New("training workflow: rollout facts are incomplete"))
 		}
 		prompt, tokens, err := encodeAtPrompt(encode, document.Prompt, document.Completion)
 		if err != nil {

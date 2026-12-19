@@ -443,7 +443,10 @@ func recordStands(code func() (*codeReach, error), protocol runrecord.Restoratio
 		return fmt.Sprintf("the changes from its candidate %.12s to %.12s cannot be read: %v", candidate, judged, err), nil
 	}
 	moved, err := reach.moved(build, judged, candidate, changed, nil)
-	if err != nil || moved {
+	if err != nil {
+		return fmt.Sprintf("whether a change from its candidate %.12s to %.12s moves the code %s builds cannot be told: %v", candidate, judged, strings.Join(build, " "), err), nil
+	}
+	if moved {
 		return fmt.Sprintf("a change from its candidate %.12s to %.12s moves the code %s builds", candidate, judged, strings.Join(build, " ")), nil
 	}
 	return "", nil
@@ -481,7 +484,7 @@ func claimedKeys(ctx context.Context, store artifact.Reader, claim runrecord.Res
 	if err != nil {
 		content, found, readErr := artifact.ReadContent(ctx, store, claim.Protocol)
 		if readErr != nil || !found || content.Descriptor.MediaType != runrecord.RestorationCalibrationMediaType {
-			return nil, err
+			return nil, errors.Join(readErr, err)
 		}
 		var calibration runrecord.RestorationCalibration
 		if decodeErr := json.Unmarshal(content.Data, &calibration); decodeErr != nil {

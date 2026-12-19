@@ -175,7 +175,7 @@ func ValidateState(state State, planIdentity string, parameterCount int) error {
 	}
 	identity, err := hex.DecodeString(state.PlanIdentity)
 	if err != nil || len(identity) != sha256.Size {
-		return errors.New("optimizer state: invalid plan identity")
+		return errors.Join(err, errors.New("optimizer state: invalid plan identity"))
 	}
 	if err := state.Config.Validate(); err != nil {
 		return err

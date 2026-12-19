@@ -165,7 +165,7 @@ func (plan textTargetPlan) Batch(key string) (artifact.Batch, error) {
 // scoreTextTargets evaluates text observations with declared scorers.
 func scoreTextTargets(plan textTargetPlan, observations []textTargetObservation) (textTargetReport, error) {
 	if err := textTargetPlanCodec().ValidateIdentity(plan); err != nil || len(observations) != len(plan.Cases) {
-		return textTargetReport{}, errors.New("evaluation: text target observations differ from plan")
+		return textTargetReport{}, errors.Join(err, errors.New("evaluation: text target observations differ from plan"))
 	}
 	observations = cloneTextObservations(observations)
 	slices.SortFunc(observations, func(a, b textTargetObservation) int { return cmp.Compare(a.Record, b.Record) })

@@ -48,7 +48,7 @@ func JSONTextPairProcessor(inputField, targetField string) (Processor, error) {
 			}
 			var value string
 			if err := json.Unmarshal(raw, &value); err != nil || strings.TrimSpace(value) == "" {
-				return "", fmt.Errorf("training data: JSON field %q is not nonempty text", name)
+				return "", errors.Join(err, fmt.Errorf("training data: JSON field %q is not nonempty text", name))
 			}
 			return value, nil
 		}

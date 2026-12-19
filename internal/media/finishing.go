@@ -1,6 +1,7 @@
 package media
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -127,7 +128,7 @@ func (c Canvas) Size() (width, height int, err error) {
 	ratioWidth, widthErr := strconv.Atoi(across)
 	ratioHeight, heightErr := strconv.Atoi(down)
 	if !found || widthErr != nil || heightErr != nil {
-		return 0, 0, fmt.Errorf("media: a canvas's aspect is a ratio of two whole numbers such as 16:9, not %q", c.Aspect)
+		return 0, 0, errors.Join(widthErr, heightErr, fmt.Errorf("media: a canvas's aspect is a ratio of two whole numbers such as 16:9, not %q", c.Aspect))
 	}
 	return AspectSize(ratioWidth, ratioHeight, c.Megapixels, c.Multiple)
 }

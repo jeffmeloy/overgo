@@ -380,7 +380,7 @@ func (m *Model) RestoreWeights(directory string) error {
 		}
 		values, err := safetensors.ReadF32(tensor)
 		if err != nil || len(values) != len(binding.dst) {
-			return fmt.Errorf("adapter training: checkpoint tensor %q differs", binding.name)
+			return errors.Join(err, fmt.Errorf("adapter training: checkpoint tensor %q differs", binding.name))
 		}
 		copy(binding.dst, values)
 	}

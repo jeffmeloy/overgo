@@ -2,10 +2,12 @@ package routedlm
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"overgo/internal/tensor/dtype"
 	"sync"
 	"time"
+
+	"overgo/internal/tensor/dtype"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
@@ -85,8 +87,7 @@ func NewDeviceGenerationSession(
 		resources: device.NewAllocationSet(worker),
 	}
 	fail := func(err error) (*DeviceGenerationSession, error) {
-		_ = session.resources.Close(context.WithoutCancel(ctx))
-		return nil, err
+		return nil, errors.Join(err, session.resources.Close(context.WithoutCancel(ctx)))
 	}
 	inputBytes := uint64(image.Tokens) * uint64(cfg.HiddenSize) * 4
 	for index, prefix := range prefixes {
@@ -255,8 +256,7 @@ func (s *DeviceGenerationSession) run(
 			if selected[layer] || layer == s.cfg.NumHiddenLayers-1 {
 				value, err := retained.CopyToHost(ctx, branch.graph.Output)
 				if err != nil {
-					_ = retained.Release(context.WithoutCancel(ctx))
-					return nil, stats, fmt.Errorf("routed lm generation stack: branch=%d layer=%d copy: %w", index, layer, err)
+					return nil, stats, errors.Join(fmt.Errorf("routed lm generation stack: branch=%d layer=%d copy: %w", index, layer, err), retained.Release(context.WithoutCancel(ctx)))
 				}
 				stats.DeviceToHost += uint64(len(value.Data)) * 4
 				if selected[layer] {

@@ -77,7 +77,7 @@ func TestASetAsideReadingIsNoReference(t *testing.T) {
 	testcheck.Must(scorecard.SetAsideContended(ctx, store, aside, []string{"go.exe"}))(t)
 	testcheck.NoError(t, store.Close())
 
-	world := improvement{ctx: ctx, root: t.TempDir(), plan: emptyPlan(t), store: storeRoot}
+	world := improvement{ctx: ctx, root: emptyCheckout(t), plan: emptyPlan(t), store: storeRoot}
 	testcheck.NoError(t, world.file("measured"))
 	document := testcheck.Must(plan.Load(world.plan))(t)
 	filed := slices.DeleteFunc(document.Items, func(item plan.Item) bool { return !strings.HasPrefix(item.ID, "scorecard-regressed-") })

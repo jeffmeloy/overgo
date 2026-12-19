@@ -11,6 +11,7 @@ package speechsynth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 
@@ -104,12 +105,12 @@ func loadCodecDecoder(read func(name string, want ...int) ([]float32, error), sh
 	mimi := config.Mimi
 	quantDimensions, err := tensorcatalog.Dimensions(shapes, quantizerProjName, tensor.TripleExtent)
 	if err != nil || !checked.Equal(quantDimensions[tensor.SingletonExtent], latentDim) || !checked.Equal(quantDimensions[tensor.PairedExtent], tensor.SingletonExtent) {
-		return nil, fmt.Errorf("speechsynth: quantizer output_proj %v incompatible with latent dim %d", quantDimensions, latentDim)
+		return nil, errors.Join(err, fmt.Errorf("speechsynth: quantizer output_proj %v incompatible with latent dim %d", quantDimensions, latentDim))
 	}
 	outerDim := quantDimensions[tensor.FirstOffset]
 	upDimensions, err := tensorcatalog.Dimensions(shapes, upsampleName, tensor.TripleExtent)
 	if err != nil || !checked.Equal(upDimensions[tensor.FirstOffset], outerDim) || !checked.Equal(upDimensions[tensor.SingletonExtent], tensor.SingletonExtent) {
-		return nil, fmt.Errorf("speechsynth: upsample convtr %v is not depthwise [outer,1,k]", upDimensions)
+		return nil, errors.Join(err, fmt.Errorf("speechsynth: upsample convtr %v is not depthwise [outer,1,k]", upDimensions))
 	}
 	upsampleK := upDimensions[tensor.PairedExtent]
 	if !checked.EvenInt(upsampleK) {
@@ -182,7 +183,7 @@ func loadCodecDecoder(read func(name string, want ...int) ([]float32, error), sh
 func loadCodecTransformer(read func(string, ...int) ([]float32, error), shapes map[string][]int, config artifactConfig, prefix string, outerDim int, normalization media.NormalizationProgram) (*codecTransformer, error) {
 	norm1, err := tensorcatalog.Dimensions(shapes, prefix+"0.norm1.weight", tensor.SingletonExtent)
 	if err != nil || !checked.Equal(norm1[tensor.FirstOffset], outerDim) {
-		return nil, fmt.Errorf("speechsynth: codec transformer width %v != outer dim %d", norm1, outerDim)
+		return nil, errors.Join(err, fmt.Errorf("speechsynth: codec transformer width %v != outer dim %d", norm1, outerDim))
 	}
 	d := norm1[tensor.FirstOffset]
 	nLayers, err := tensorcatalog.IndexedCount(shapes, prefix, ".norm1.weight")
@@ -191,7 +192,7 @@ func loadCodecTransformer(read func(string, ...int) ([]float32, error), shapes m
 	}
 	lin1, err := tensorcatalog.Dimensions(shapes, prefix+"0.linear1.weight", tensor.PairedExtent)
 	if err != nil || !checked.Equal(lin1[tensor.SingletonExtent], d) {
-		return nil, fmt.Errorf("speechsynth: codec transformer linear1 incompatible with d %d", d)
+		return nil, errors.Join(err, fmt.Errorf("speechsynth: codec transformer linear1 incompatible with d %d", d))
 	}
 	ff := lin1[tensor.FirstOffset]
 

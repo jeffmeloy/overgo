@@ -144,7 +144,7 @@ func manifestRun(ctx context.Context, store *overgodb.Store, value manifest, bud
 func launchResearch(ctx context.Context, admission string, value manifest, budget time.Duration, recipeOf func(context.Context, *overgodb.Store, modelRequest) (artifact.ID, error), run func(context.Context) error) error {
 	id, err := artifact.ParseID(admission)
 	if err != nil || id.Kind() != artifact.KindEvidence {
-		return fmt.Errorf("evaluate: -research names an admission ID, not %q", admission)
+		return errors.Join(err, fmt.Errorf("evaluate: -research names an admission ID, not %q", admission))
 	}
 	store, err := overgodb.OpenReadOnly(value.Repository)
 	if err != nil {

@@ -210,7 +210,7 @@ func (s *DenoiserCUDASession) uploadWeights() (map[string]driver.DevicePtr, erro
 		}
 		elements, err := node.Shape.Elements()
 		if err != nil || uint64(len(data)) != elements {
-			return fmt.Errorf("denoiser session weight %s: have %d elements, need %d", name, len(data), elements)
+			return errors.Join(err, fmt.Errorf("denoiser session weight %s: have %d elements, need %d", name, len(data), elements))
 		}
 		payload, err := encodeWeightPayload(data, node.Type)
 		if err != nil {
@@ -482,7 +482,7 @@ func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGra
 	if s.skip != nil && s.skip.tapBuffer != nil {
 		if err := s.skip.tapBuffer.Release(s.ctx); err != nil {
 			if next.tapBuffer != nil {
-				_ = next.tapBuffer.Release(s.ctx)
+				err = errors.Join(err, next.tapBuffer.Release(s.ctx))
 			}
 			return nil, err
 		}

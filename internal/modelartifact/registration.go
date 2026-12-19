@@ -107,7 +107,7 @@ func registrationInventory(ctx context.Context, root string, specification model
 	directory := filepath.Join(root, filepath.FromSlash(specification.Directory))
 	contained, err := pathidentity.Contains(root, directory)
 	if err != nil || !contained || !filepath.IsLocal(specification.Directory) {
-		return empty, noLicense, errors.New("model directory escapes root")
+		return empty, noLicense, errors.Join(err, errors.New("model directory escapes root"))
 	}
 	if specification.SourceReceipt != nil {
 		verified, err := specification.SourceReceipt.Verify(ctx, directory)
@@ -130,7 +130,7 @@ func registrationInventory(ctx context.Context, root string, specification model
 			var output strings.Builder
 			receipt, err := processcontrol.Run(ctx, processcontrol.Command{Path: "git", Args: arguments, Env: gitauthority.ReaderEnvironment(), Stdout: &output})
 			if err != nil || receipt.ExitCode != 0 || strings.TrimSpace(output.String()) != check.expected {
-				return empty, noLicense, errors.New("source repository, commit or tracked bytes differ")
+				return empty, noLicense, errors.Join(err, errors.New("source repository, commit or tracked bytes differ"))
 			}
 		}
 		if err := verifyGitTrackedBytes(ctx, directory); err != nil {
@@ -170,7 +170,7 @@ func registrationInventory(ctx context.Context, root string, specification model
 	licensePath := filepath.Join(directory, filepath.FromSlash(specification.License.Path))
 	contained, err = pathidentity.Contains(directory, licensePath)
 	if err != nil || !contained || !filepath.IsLocal(specification.License.Path) {
-		return empty, noLicense, errors.New("license path escapes model directory")
+		return empty, noLicense, errors.Join(err, errors.New("license path escapes model directory"))
 	}
 	data, err := artifact.ReadContentFile(licensePath)
 	if err != nil {
@@ -206,7 +206,7 @@ func verifyGitTrackedBytes(ctx context.Context, directory string) error {
 		Env: gitauthority.ReaderEnvironment(), Stdout: &diffOut,
 	})
 	if err != nil || receipt.ExitCode != 0 {
-		return errors.New("git diff failed")
+		return errors.Join(err, errors.New("git diff failed"))
 	}
 	if diffOut.Len() == 0 {
 		return nil
@@ -222,7 +222,7 @@ func verifyGitTrackedBytes(ctx context.Context, directory string) error {
 		target := filepath.Join(directory, filepath.FromSlash(relative))
 		contained, err := pathidentity.Contains(directory, target)
 		if err != nil || !contained {
-			return errors.New("tracked path escapes repository")
+			return errors.Join(err, errors.New("tracked path escapes repository"))
 		}
 		var blob bytes.Buffer
 		blobReceipt, err := processcontrol.Run(ctx, processcontrol.Command{

@@ -538,7 +538,7 @@ func (state *materializeState) openInventoryAsset(
 		path := filepath.Join(root, filepath.FromSlash(file.Path))
 		digest, err := hex.DecodeString(file.Digest)
 		if err != nil || len(digest) != sha256.Size {
-			return nil, fmt.Errorf("training data: inventory file %q records no content digest; register the dataset again", file.Path)
+			return nil, errors.Join(err, fmt.Errorf("training data: inventory file %q records no content digest; register the dataset again", file.Path))
 		}
 		size, ok := checked.Int(file.Bytes)
 		if !ok || size == 0 {
@@ -597,8 +597,7 @@ func (f *lazyFile) openVerified() (*os.File, error) {
 		}
 	}
 	if err != nil {
-		_ = file.Close()
-		return nil, err
+		return nil, errors.Join(err, file.Close())
 	}
 	f.file = file
 	return file, nil
@@ -658,8 +657,7 @@ func openIndexedFile(path string, expectedBytes, records uint64, wanted keptAsse
 		return nil, err
 	}
 	fail := func(err error) (*indexedFile, error) {
-		_ = file.Close()
-		return nil, err
+		return nil, errors.Join(err, file.Close())
 	}
 	info, err := file.Stat()
 	if err != nil {

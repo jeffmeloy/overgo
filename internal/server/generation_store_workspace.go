@@ -240,6 +240,7 @@ func (workspace *storeGenerationWorkspace) WorkflowCapabilities(ctx context.Cont
 				}
 				refusal, state = executionErr.Error(), modelrecipe.StateBroken
 			}
+			// One with no directory here is listed without it.
 			directory, _ := workspace.executionPath(ctx, entry.Model, entry.Location)
 			if listing, staged := workspace.listing(entry, directory, program, selection, refusal, state); staged {
 				capabilities = append(capabilities, listing)
@@ -386,7 +387,7 @@ func (workspace *storeGenerationWorkspace) ExecuteWorkflow(ctx context.Context, 
 	// the run's inputs beside its request, so the original stays its source.
 	sources := workflowSources(ctx)
 	started := time.Now()
-	begin, _ := processmeasure.Counter()
+	begin, beginErr := processmeasure.Counter()
 	var repository artifact.Repository = workspace.store
 	phases := generationPhases(capability.Stages)
 	if len(phases) != 0 {
@@ -400,7 +401,9 @@ func (workspace *storeGenerationWorkspace) ExecuteWorkflow(ctx context.Context, 
 		reporter.Progress(uint64(done), &steps)
 	})
 	output, err := execute(stepped, repository, capability.directory, capability.execution, string(raw))
-	end, _ := processmeasure.Counter()
+	end, endErr := processmeasure.Counter()
+	// A start that could not be read is no time: the run had been recorded as lasting since the counter's zero.
+	err = errors.Join(err, beginErr, endErr)
 	measured, _ := output.(capabilityruntime.Measured)
 	var content artifact.Content
 	if err == nil {

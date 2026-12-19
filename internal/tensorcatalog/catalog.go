@@ -1,6 +1,7 @@
 package tensorcatalog
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -38,7 +39,7 @@ func IndexedCount(shapes map[string][]int, prefix, suffix string) (int, error) {
 		indexText := strings.TrimSuffix(strings.TrimPrefix(name, prefix), suffix)
 		index, err := strconv.Atoi(indexText)
 		if err != nil || index < 0 {
-			return 0, fmt.Errorf("malformed indexed tensor %q", name)
+			return 0, errors.Join(err, fmt.Errorf("malformed indexed tensor %q", name))
 		}
 		indices = append(indices, index)
 	}

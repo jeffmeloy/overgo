@@ -119,7 +119,7 @@ func (r heldRunner) liveDeviceCache(ctx context.Context, past *deviceKVCache) (*
 		}
 		bytes, err := source.Shape.Bytes(dtype.F32)
 		if err != nil || source.Pointer == 0 || bytes > target.CapacityBytes {
-			return errors.New("inference: a cache's fixed state does not fit its sequence's live state")
+			return errors.Join(err, errors.New("inference: a cache's fixed state does not fit its sequence's live state"))
 		}
 		copies = append(copies, executor.DeviceRangeCopy{Target: target.Pointer, Source: source.Pointer, Bytes: bytes})
 		return nil
@@ -223,7 +223,10 @@ func (r heldRunner) newQSALive(ctx context.Context, past *deviceKVCache) (*qsaLi
 	}
 	place := qsaRegions(whole)
 	for _, region := range regions {
-		bytes, _ := region.shape.Bytes(dtype.F32)
+		bytes, err := region.shape.Bytes(dtype.F32)
+		if err != nil {
+			return nil, errors.Join(err, live.release(context.WithoutCancel(ctx)))
+		}
 		*region.into = place(region.shape, bytes)
 	}
 	for layer, states := range past.States {
@@ -304,7 +307,7 @@ func (r heldRunner) qsaWindowControl(ctx context.Context) (*qsaWindowScratch, er
 func qsaWindowRowBytes(part qsaWindowPart, node *tensor.Tensor, tokens uint64) (uint64, error) {
 	elements, err := node.Shape.Elements()
 	if err != nil || tokens == 0 {
-		return 0, errors.New("inference: a window's kept rows are invalid")
+		return 0, errors.Join(err, errors.New("inference: a window's kept rows are invalid"))
 	}
 	most := uint64(tensor.GatedDeltaWindowTokens)
 	if part == qsaWindowFull {
@@ -337,7 +340,7 @@ func (r heldRunner) bindWindowRows(ctx context.Context, targets *executor.Retain
 				held := r.qsaWindow.parts[layer][part]
 				bytes, err := node.Shape.Bytes(dtype.F32)
 				if err != nil || held.Pointer == 0 || bytes > held.CapacityBytes {
-					return errors.New("inference: a window's rows outgrow the runner's")
+					return errors.Join(err, errors.New("inference: a window's rows outgrow the runner's"))
 				}
 				if err := targets.Set(node, executor.DeviceValue{Pointer: held.Pointer, Shape: node.Shape, CapacityBytes: held.CapacityBytes}); err != nil {
 					return err

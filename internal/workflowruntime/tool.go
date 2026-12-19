@@ -123,6 +123,7 @@ func (executor *ToolExecutor) ExecuteToolOperation(ctx context.Context, call rec
 	status, waitErr := executor.operations.Wait(ctx, operationID)
 	if waitErr != nil {
 		executor.operations.Cancel(operationID)
+		// The caller's wait ended: this one only sees the operation out.
 		_, _ = executor.operations.Wait(context.Background(), operationID)
 		<-completed
 		return ToolExecution{}, waitErr

@@ -178,6 +178,7 @@ func (campaign *Campaign) CompileSuite(ctx context.Context, data []byte) (Compil
 			delete(document, field)
 		}
 	}
+	// The cases were decoded from JSON, so they encode.
 	document["cases"], _ = json.Marshal(methodCases)
 	methodData, err := json.Marshal(document)
 	if err != nil {
@@ -189,6 +190,7 @@ func (campaign *Campaign) CompileSuite(ctx context.Context, data []byte) (Compil
 	}
 	authorities.media = &mediaAuthority{Method: method.plan.body.CaseProfile, Inputs: inputs}
 	authorities.mediaProfile = method.plan.authorities[0]
+	// The cases were decoded from JSON, so they encode.
 	document["cases"], _ = json.Marshal(cases)
 	if err := bindObservations(document, observed, judged); err != nil {
 		return CompiledSuite{}, err

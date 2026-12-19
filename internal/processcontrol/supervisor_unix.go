@@ -67,8 +67,7 @@ func lockFile(path string, how int) (*os.File, error) {
 			return nil, err
 		}
 		if err := flockRetry(int(f.Fd()), how); err != nil {
-			_ = f.Close()
-			return nil, err
+			return nil, errors.Join(err, f.Close())
 		}
 		named, err := namesFile(path, f)
 		if err != nil {
@@ -77,6 +76,7 @@ func lockFile(path string, how int) (*os.File, error) {
 		if named {
 			return f, nil
 		}
+		// The file lost its name before it was locked: the next pass opens the one that stands there now.
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()
 	}
@@ -111,6 +111,7 @@ func unlock(path string, f *os.File) error {
 			return errors.Join(err, syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
 		}
 		if named {
+			// A name left behind is a file no one has locked, which the next taker opens.
 			_ = os.Remove(path)
 		}
 	}
@@ -205,6 +206,7 @@ func resourceTransactionHeld(name string) (bool, error) {
 	defer f.Close()
 	err = flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if err == nil {
+		// Closing the file lets the lock go as well.
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		return false, nil
 	}

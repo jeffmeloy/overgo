@@ -70,7 +70,7 @@ func validateGeneration(ctx context.Context, store *overgodb.Store, reporter ope
 	definition := execution.Program.Definition()
 	var extent struct{ Width, Height int }
 	if err := json.Unmarshal([]byte(input), &extent); err != nil || extent.Width <= 0 || extent.Height <= 0 {
-		return operation.Completion{}, errors.New("library: validation request has no positive image extent")
+		return operation.Completion{}, errors.Join(err, errors.New("library: validation request has no positive image extent"))
 	}
 	stages := []string{"generate", "repeat", "publish", "activate"}
 	total := uint64(len(stages))
@@ -117,7 +117,7 @@ func validateGeneration(ctx context.Context, store *overgodb.Store, reporter ope
 		}
 		stored, present, err := artifact.ReadContent(ctx, store, content.Descriptor.ID)
 		if err != nil || !present || !bytes.Equal(stored.Data, content.Data) {
-			return fail(errors.New("library: generated image was not durably published"))
+			return fail(errors.Join(err, errors.New("library: generated image was not durably published")))
 		}
 		if pass == 0 {
 			first, firstInput = content, measured.Input.Descriptor.ID

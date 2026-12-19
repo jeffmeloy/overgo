@@ -92,7 +92,7 @@ func (p CenteredProjection) Project(values []float32) ([]float32, error) {
 	x, y := len(p.Source), len(p.Target)
 	rows, err := checked.Rows(values, x)
 	if err != nil || checked.Length(p.Weight, y, x) != nil {
-		return nil, errors.New("representation: invalid centered projection geometry")
+		return nil, errors.Join(err, errors.New("representation: invalid centered projection geometry"))
 	}
 	n, ok := checked.MulInt(rows, y)
 	if !ok {

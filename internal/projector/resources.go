@@ -121,8 +121,7 @@ func buildProjectorResource[R any](file *gguf.File, build func(*gguf.File) (R, e
 	var zero R
 	result, err := build(file)
 	if err != nil {
-		_ = file.Close()
-		return zero, err
+		return zero, errors.Join(err, file.Close())
 	}
 	return result, nil
 }

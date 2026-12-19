@@ -192,7 +192,7 @@ func identifyContained(root, relative string, kind artifact.Kind) (artifact.ID, 
 	}
 	contained, err := pathidentity.Contains(absoluteRoot, absolute)
 	if err != nil || !contained {
-		return artifact.ID{}, 0, fmt.Errorf("audio parity: file %q escapes its root", relative)
+		return artifact.ID{}, 0, errors.Join(err, fmt.Errorf("audio parity: file %q escapes its root", relative))
 	}
 	file, err := os.Open(dataroot.ReadPath(absolute))
 	if err != nil {

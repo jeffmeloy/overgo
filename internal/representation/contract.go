@@ -287,7 +287,7 @@ func LoadContract(ctx context.Context, reader artifact.Reader, id artifact.ID) (
 	}
 	canonical, err := NewContract(contract)
 	if err != nil || contract.ID != id || canonical.ID != id {
-		return Contract{}, errors.New("representation: contract content identity differs")
+		return Contract{}, errors.Join(err, errors.New("representation: contract content identity differs"))
 	}
 	return contract, nil
 }

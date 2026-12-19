@@ -19,9 +19,9 @@ func CompileProjectedInputs(
 	shape, shapeErr := tensor.NewShape(uint64(prompt.EmbeddingWidth), uint64(mediaTokens))
 	embeddings := reference.Value{Shape: shape, Data: prompt.Embeddings}
 	if shapeErr != nil || !embeddings.IsMatrixWidth(uint64(embeddingWidth)) {
-		return nil, ProjectedInputs{}, fmt.Errorf(
+		return nil, ProjectedInputs{}, errors.Join(shapeErr, fmt.Errorf(
 			"inference: projector width %d differs from model width", prompt.EmbeddingWidth,
-		)
+		))
 	}
 	if _, err := reference.BorrowedValue(shape, prompt.Embeddings); err != nil {
 		return nil, ProjectedInputs{}, fmt.Errorf("inference: projector embeddings: %w", err)

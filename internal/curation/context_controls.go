@@ -48,7 +48,7 @@ func (panel CandidatePanel) DevelopmentControls(membership artifact.ID) (Context
 	p := panel.controls
 	id, err := artifact.JSONID(artifact.KindProfile, p)
 	if err != nil || id != panel.ControlID || membership != p.Membership || p.Source != panel.Source || p.Split != panel.Split {
-		return ContextPanel{}, errors.New("dataset: stale or sealed control membership")
+		return ContextPanel{}, errors.Join(err, errors.New("dataset: stale or sealed control membership"))
 	}
 	if _, err := panel.View(dataset.SliceViewDevelopment, membership); err != nil {
 		return ContextPanel{}, err

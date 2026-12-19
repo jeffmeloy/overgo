@@ -110,11 +110,11 @@ func OpenBase(base string) (Roots, error) {
 	}
 	info, err := os.Stat(abs)
 	if err != nil || !info.IsDir() {
-		return Roots{}, fmt.Errorf("dataroot: %s=%q is not a directory", Env, abs)
+		return Roots{}, errors.Join(err, fmt.Errorf("dataroot: %s=%q is not a directory", Env, abs))
 	}
 	storeInfo, err := os.Stat(filepath.Join(abs, string(RoleStore)))
 	if err != nil || !storeInfo.IsDir() {
-		return Roots{}, fmt.Errorf("dataroot: %s=%q holds no overgodb-store directory", Env, abs)
+		return Roots{}, errors.Join(err, fmt.Errorf("dataroot: %s=%q holds no overgodb-store directory", Env, abs))
 	}
 	return held, nil
 }

@@ -1,6 +1,7 @@
 package safetensors
 
 import (
+	"errors"
 	"fmt"
 
 	"overgo/internal/binaryschema"
@@ -73,7 +74,7 @@ func TensorRowsF32(tensor Tensor, rowWidth int, rows []int) ([]float32, error) {
 	name := tensor.Name
 	_, width, shapeErr := MatrixShape(tensor)
 	if shapeErr != nil || rowWidth <= extent.FirstOffset || width != uint64(rowWidth) {
-		return nil, fmt.Errorf("safetensors: tensor %s shape %v, want [*,%d]", name, tensor.Shape, rowWidth)
+		return nil, errors.Join(shapeErr, fmt.Errorf("safetensors: tensor %s shape %v, want [*,%d]", name, tensor.Shape, rowWidth))
 	}
 	elementBytes := binaryschema.Uint16Bytes
 	switch tensor.DType {

@@ -266,8 +266,7 @@ func initialize(ordinal int) (*State, error) {
 		return nil, err
 	}
 	fail := func(cause error) (*State, error) {
-		_ = lib.Close()
-		return nil, cause
+		return nil, errors.Join(cause, lib.Close())
 	}
 	if err := lib.Init(); err != nil {
 		return fail(err)
@@ -281,13 +280,11 @@ func initialize(ordinal int) (*State, error) {
 		return fail(err)
 	}
 	if err := lib.ContextSetCurrent(cudaContext); err != nil {
-		_ = lib.ContextDestroy(cudaContext)
-		return fail(err)
+		return fail(errors.Join(err, lib.ContextDestroy(cudaContext)))
 	}
 	stream, err := lib.StreamCreate(0)
 	if err != nil {
-		_ = lib.ContextDestroy(cudaContext)
-		return fail(err)
+		return fail(errors.Join(err, lib.ContextDestroy(cudaContext)))
 	}
 	return &State{
 		Driver:  lib,

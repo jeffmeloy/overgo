@@ -283,9 +283,8 @@ func (g *Generator) prepare(ctx context.Context, request GenerationRequest) (*ge
 		g.terminal.FinalNorm[1], g.config.RMSNormEps,
 	)
 	if err != nil {
-		_ = session.Close(context.WithoutCancel(ctx))
 		g.active = nil
-		return nil, err
+		return nil, errors.Join(err, session.Close(context.WithoutCancel(ctx)))
 	}
 	g.activeFlow = flow
 	var z []float32
@@ -296,10 +295,8 @@ func (g *Generator) prepare(ctx context.Context, request GenerationRequest) (*ge
 		z, seedErr = routedlm.SeededFlowLatent(stream, state, g.flow, image)
 		return seedErr
 	}); err != nil {
-		_ = flow.Close(context.WithoutCancel(ctx))
-		_ = session.Close(context.WithoutCancel(ctx))
 		g.active, g.activeFlow = nil, nil
-		return nil, err
+		return nil, errors.Join(err, flow.Close(context.WithoutCancel(ctx)), session.Close(context.WithoutCancel(ctx)))
 	}
 	return &generationPlan{request: request, guidance: guidance, image: image, schedule: schedule, z: z, session: session, flow: flow}, nil
 }

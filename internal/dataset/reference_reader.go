@@ -162,6 +162,7 @@ func (record *rawRecord) finish(position int, problem string) RawRecord {
 func ReadRawRecords(source io.Reader, limits RecordLimits, yield func(RawRecord) error) error {
 	reader := bufio.NewReader(source)
 	var offset int64
+	// A source shorter than the mark holds none, and one that cannot be read fails again at its first record.
 	if mark, _ := reader.Peek(len(byteOrderMark)); string(mark) == byteOrderMark {
 		_, _ = reader.Discard(len(byteOrderMark))
 		offset = int64(len(byteOrderMark))

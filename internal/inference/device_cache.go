@@ -462,8 +462,7 @@ func (r heldRunner) compactDeviceCacheForAppend(
 		}
 	}
 	if err := rebuildDeviceCachePages(next, r.program.Decode.Session, r.cacheType); err != nil {
-		_ = next.Release(context.Background())
-		return nil, err
+		return nil, errors.Join(err, next.Release(context.Background()))
 	}
 	return next, nil
 }

@@ -217,14 +217,12 @@ func openRunner(
 	closeErr := store.Close()
 	resolved()
 	if resolveErr != nil || closeErr != nil {
-		_ = loaded.Close()
-		return nil, errors.Join(resolveErr, closeErr)
+		return nil, errors.Join(resolveErr, closeErr, loaded.Close())
 	}
 	if options.ExpertProfile == "" {
 		profile, err := heldExpertProfile(path)
 		if err != nil {
-			_ = loaded.Close()
-			return nil, err
+			return nil, errors.Join(err, loaded.Close())
 		}
 		options.ExpertProfile = profile
 	}

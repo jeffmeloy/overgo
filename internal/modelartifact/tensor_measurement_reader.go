@@ -139,7 +139,7 @@ func sampleGGUFTensorValues(file *gguf.File, tensor gguf.TensorInfo, maxSamples 
 	elements, err := tensor.ElementCount()
 	blocks, aligned := traits.BlockCount(elements)
 	if err != nil || !aligned {
-		return nil, 0, fmt.Errorf("model artifact: tensor %q has invalid block geometry", tensor.Name)
+		return nil, 0, errors.Join(err, fmt.Errorf("model artifact: tensor %q has invalid block geometry", tensor.Name))
 	}
 	blockSamples := min(blocks, maxSamples/traits.BlockSize)
 	sampleElements, elementOK := checked.Mul64(blockSamples, traits.BlockSize)

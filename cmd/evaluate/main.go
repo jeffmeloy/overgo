@@ -292,7 +292,7 @@ func run() error {
 		if *replayWeights != "" {
 			options.weightReceipt, err = artifact.ParseID(*replayWeights)
 			if err != nil || options.weightReceipt.Kind() != artifact.KindEvidence {
-				return errors.New("evaluate: expected a weight judgment receipt")
+				return errors.Join(err, errors.New("evaluate: expected a weight judgment receipt"))
 			}
 		}
 		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, options)

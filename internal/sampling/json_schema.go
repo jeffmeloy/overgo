@@ -616,7 +616,7 @@ func schemaInteger(object orderedJSONObject, name string, fallback int) (int, er
 	}
 	parsed, err := strconv.Atoi(string(number))
 	if err != nil || parsed < 0 {
-		return 0, fmt.Errorf("%s is not a non-negative integer", name)
+		return 0, errors.Join(err, fmt.Errorf("%s is not a non-negative integer", name))
 	}
 	return parsed, nil
 }
@@ -660,7 +660,7 @@ func (converter *schemaConverter) indexRefs(root orderedJSONObject) error {
 						case []any:
 							index, err := strconv.Atoi(selector)
 							if err != nil || index < 0 || index >= len(current) {
-								return fmt.Errorf("ref %q has no array index %q", ref, selector)
+								return errors.Join(err, fmt.Errorf("ref %q has no array index %q", ref, selector))
 							}
 							target = current[index]
 						default:
@@ -836,6 +836,7 @@ func (converter *schemaConverter) visitObject(
 		if err != nil {
 			return "", err
 		}
+		// A string always encodes.
 		keyJSON, _ := json.Marshal(property.Name)
 		propertyRules[property.Name] = converter.addRule(
 			prefix+property.Name+"-kv",

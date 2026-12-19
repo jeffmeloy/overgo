@@ -149,7 +149,7 @@ func (m MemoryLayout) measure(ctx context.Context, fit, development Membership, 
 		for _, record := range view.Records {
 			role, err := FamilyView(record.Group)
 			if err != nil || role != view.Partition || !artifact.ValidHexDigest(record.Group) {
-				return nil, fmt.Errorf("dataset: family %q outside %s", record.Group, view.Partition)
+				return nil, errors.Join(err, fmt.Errorf("dataset: family %q outside %s", record.Group, view.Partition))
 			}
 		}
 	}

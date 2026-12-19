@@ -63,8 +63,8 @@ const (
 // given that recording's bytes and the server's bounds. Any other is returned as it came, to be decoded, and refused
 // if it is no request, by the detector's own reader.
 func CarriedRequest(ctx context.Context, reader artifact.Reader, raw string) (string, error) {
-	var named RecordingRequest
-	if err := strictjson.DecodeBytes([]byte(raw), &named); err != nil || !named.Recording.Valid() {
+	named, isPage := pageRequest(raw)
+	if !isPage {
 		return raw, nil
 	}
 	content, found, err := artifact.ReadContent(ctx, reader, named.Recording)
@@ -79,6 +79,13 @@ func CarriedRequest(ctx context.Context, reader artifact.Reader, raw string) (st
 	}
 	carried, err := json.Marshal(DetectionRequest{Audio: content.Data, MaximumSamples: PageSamples, MemoryBytes: PageMemoryBytes})
 	return string(carried), err
+}
+
+// pageRequest is the stored recording a page's request names, and whether raw is such a request.
+func pageRequest(raw string) (RecordingRequest, bool) {
+	var named RecordingRequest
+	err := strictjson.DecodeBytes([]byte(raw), &named)
+	return named, err == nil && named.Recording.Valid()
 }
 
 // OfflineDetector runs whole recordings through a classifier loaded from a

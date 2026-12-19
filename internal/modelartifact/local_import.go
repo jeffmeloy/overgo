@@ -68,7 +68,7 @@ func ImportLocal(ctx context.Context, declaration LocalImport, from, root string
 			return artifact.Batch{}, fmt.Errorf("model artifact: the local import's file %s has an unknown role or a path outside its folder: %v", file.Path, err)
 		}
 		if digest, err := hex.DecodeString(file.SHA256); err != nil || len(digest) != sha256.Size || file.Bytes <= 0 {
-			return artifact.Batch{}, fmt.Errorf("model artifact: the local import's file %s declares %q of %d bytes, which no file is", file.Path, file.SHA256, file.Bytes)
+			return artifact.Batch{}, errors.Join(err, fmt.Errorf("model artifact: the local import's file %s declares %q of %d bytes, which no file is", file.Path, file.SHA256, file.Bytes))
 		}
 		info, err := os.Stat(readnotes.Path(filepath.Join(from, filepath.FromSlash(file.Source))))
 		if err != nil {

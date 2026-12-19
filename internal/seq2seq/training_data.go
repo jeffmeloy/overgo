@@ -144,8 +144,7 @@ func NewTrainer(model *Model, config optimizer.Config) (*Trainer, error) {
 		{Operator: trainingMuon, Execute: trainer.optimize},
 	})
 	if err != nil {
-		_ = muon.Close()
-		return nil, err
+		return nil, errors.Join(err, muon.Close())
 	}
 	trainer.execution = execution
 	return trainer, nil

@@ -482,7 +482,7 @@ func boundedResult(name string, result json.RawMessage) (json.RawMessage, error)
 func validateArguments(manual Manual, arguments json.RawMessage) error {
 	var supplied map[string]json.RawMessage
 	if err := strictjson.DecodeBytes(arguments, &supplied); err != nil || supplied == nil {
-		return fmt.Errorf("agent tool: %q arguments must be a strict JSON object", manual.Name)
+		return errors.Join(err, fmt.Errorf("agent tool: %q arguments must be a strict JSON object", manual.Name))
 	}
 	declared := map[string]Field{}
 	for _, field := range manual.Arguments {
@@ -532,7 +532,7 @@ func checkFieldKind(field Field, value json.RawMessage) error {
 	case FieldObject:
 		var object map[string]json.RawMessage
 		if err := strictjson.DecodeBytes(trimmed, &object); err != nil || object == nil {
-			return errors.New("expected a strict JSON object")
+			return errors.Join(err, errors.New("expected a strict JSON object"))
 		}
 	default:
 		return errors.New("undeclared field kind")

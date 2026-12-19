@@ -128,7 +128,7 @@ func loadShardReports(
 		report.ID = target
 		canonical, err := newShardReport(shards[index], report.Observations, report.Metrics)
 		if err != nil || !reflect.DeepEqual(canonical, report) {
-			return errors.New("evaluation: completed shard report differs from plan")
+			return errors.Join(err, errors.New("evaluation: completed shard report differs from plan"))
 		}
 		for _, observation := range report.Observations {
 			outputs = append(outputs, pendingOutput{caseID: observation.Case, output: observation.Output})
@@ -153,7 +153,7 @@ func loadShardReports(
 		output.ID = pending.output
 		canonicalOutput, err := newTextOutput(plan.identity, pending.caseID, output.Text)
 		if err != nil || canonicalOutput != output {
-			return errors.New("evaluation: completed shard output differs from plan")
+			return errors.Join(err, errors.New("evaluation: completed shard output differs from plan"))
 		}
 		return nil
 	}); err != nil {

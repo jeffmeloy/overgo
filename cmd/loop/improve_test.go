@@ -53,6 +53,16 @@ func scoredRow(t *testing.T, source artifact.ID, name string, task recipe.Task, 
 	return scorecard.Row{Model: testutil.ArtifactID(t, artifact.KindModel, name), Name: name, Task: task, Cells: cells}
 }
 
+// emptyCheckout is a repository with one commit that landed no row: a gap's filing asks git whether the gap's row landed
+// before, and a question git cannot answer files nothing.
+func emptyCheckout(t *testing.T) string {
+	t.Helper()
+	directory := t.TempDir()
+	gitFixture(t, directory, "init", "-q", "-b", "master")
+	gitFixture(t, directory, "commit", "-q", "--allow-empty", "-m", "nothing landed")
+	return directory
+}
+
 // emptyPlan writes a lane's plan with no rows at a path of its own.
 func emptyPlan(t *testing.T) string {
 	t.Helper()
@@ -81,7 +91,7 @@ func TestScorecardGapsBecomeProposals(t *testing.T) {
 		scoredRow(t, source, "beta", recipe.TaskInference, 0.7, 0, unmeasured),
 		image,
 	}}
-	improver := improvement{ctx: t.Context(), root: t.TempDir(), plan: emptyPlan(t)}
+	improver := improvement{ctx: t.Context(), root: emptyCheckout(t), plan: emptyPlan(t)}
 	added, err := improver.Propose(published, published.Gaps(&baseline))
 	if err != nil || added != 4 {
 		t.Fatalf("proposed %d rows, %v; want four", added, err)
@@ -464,7 +474,7 @@ func TestACycleCutShortAnswersWithNoScorecardItDidNotPublish(t *testing.T) {
 // gap carries a multi-kilobyte Detail string.
 func TestProposeGapRowsFitRationaleCap(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
+	root := emptyCheckout(t)
 	planPath := filepath.Join(root, filepath.FromSlash(plan.Path))
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(planPath), 0o755))
 	testcheck.NoError(t, plan.Save(planPath, plan.Plan{Campaign: "fixture"}))
@@ -495,7 +505,7 @@ func TestProposeGapRowsFitRationaleCap(t *testing.T) {
 func TestGapRowsDoNotAskForSetfiles(t *testing.T) {
 	t.Parallel()
 	for _, detail := range []string{"", "held-out quality fell", strings.Repeat("verbose scorecard breakdown detail ", 80)} {
-		improver := improvement{ctx: t.Context(), root: t.TempDir(), plan: emptyPlan(t)}
+		improver := improvement{ctx: t.Context(), root: emptyCheckout(t), plan: emptyPlan(t)}
 		gap := scorecard.Gap{Key: "scorecard-regressed-fixture", Title: "Restore the fixture", Detail: detail}
 		if added := testcheck.Must(improver.Propose(scorecard.Record{Name: "scorecard-fixture.json"}, []scorecard.Gap{gap}))(t); added != 1 {
 			t.Fatalf("the gap filed %d rows, want one", added)

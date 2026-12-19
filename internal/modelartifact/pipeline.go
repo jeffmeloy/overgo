@@ -36,7 +36,7 @@ func ReadPipelineComponents(directory string) ([]PipelineComponent, error) {
 	}
 	var class string
 	if err := strictjson.DecodeBytes(index["_class_name"], &class); err != nil || class == "" {
-		return nil, errors.New("model artifact: pipeline requires a nonempty _class_name")
+		return nil, errors.Join(err, errors.New("model artifact: pipeline requires a nonempty _class_name"))
 	}
 	var components []PipelineComponent
 	for name, encoded := range index {
@@ -68,7 +68,7 @@ func ReadPipelineComponents(directory string) ([]PipelineComponent, error) {
 		}
 		var pair []*string
 		if err := strictjson.DecodeBytes(encoded, &pair); err != nil || len(pair) != pipelineComponentFields {
-			return nil, fmt.Errorf("model artifact: pipeline component %q requires a library/class pair", name)
+			return nil, errors.Join(err, fmt.Errorf("model artifact: pipeline component %q requires a library/class pair", name))
 		}
 		if pair[0] == nil && pair[1] == nil {
 			continue
@@ -79,7 +79,7 @@ func ReadPipelineComponents(directory string) ([]PipelineComponent, error) {
 		componentDir := filepath.Join(directory, name)
 		contained, err := pathidentity.Contains(directory, componentDir)
 		if err != nil || !contained {
-			return nil, fmt.Errorf("model artifact: pipeline component %q escapes its root", name)
+			return nil, errors.Join(err, fmt.Errorf("model artifact: pipeline component %q escapes its root", name))
 		}
 		if strings.ContainsAny(*pair[0], "/\\") || strings.HasPrefix(*pair[0], ".") {
 			return nil, fmt.Errorf("model artifact: invalid component module %q", *pair[0])

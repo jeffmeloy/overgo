@@ -158,6 +158,7 @@ func appendOrderedJSON(output *bytes.Buffer, value any, depth int) error {
 			if index > 0 {
 				output.WriteByte(',')
 			}
+			// A string always encodes.
 			name, _ := json.Marshal(member.Name)
 			output.Write(name)
 			output.WriteByte(':')
@@ -178,6 +179,7 @@ func appendOrderedJSON(output *bytes.Buffer, value any, depth int) error {
 		}
 		output.WriteByte(']')
 	case string:
+		// A string always encodes.
 		encoded, _ := json.Marshal(typed)
 		output.Write(encoded)
 	case json.Number:

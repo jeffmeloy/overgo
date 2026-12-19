@@ -217,7 +217,7 @@ func newRemoteMediaFetcher(policy *RemoteMediaPolicy) (*remoteMediaFetcher, erro
 			}
 			addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 			if err != nil || len(addresses) == 0 {
-				return nil, fmt.Errorf("remote media DNS lookup failed")
+				return nil, errors.Join(err, fmt.Errorf("remote media DNS lookup failed"))
 			}
 			for _, address := range addresses {
 				if !copyPolicy.AllowPrivateNetworks && !agenttool.PublicAddress(address) {
@@ -276,7 +276,7 @@ func (f *remoteMediaFetcher) validateURL(target *url.URL) error {
 	}
 	portNumber, err := strconv.Atoi(port)
 	if err != nil || !slices.Contains(f.policy.AllowedPorts, portNumber) {
-		return errors.New("remote media URL port is not allowed")
+		return errors.Join(err, errors.New("remote media URL port is not allowed"))
 	}
 	return nil
 }

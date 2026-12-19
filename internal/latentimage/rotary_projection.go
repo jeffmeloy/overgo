@@ -108,7 +108,7 @@ func (n *projectionNodes) check() error {
 	elements, err := node.Shape.Elements()
 	end, ok := checked.AddInt(n.Offset, size)
 	if err != nil || !ok || uint64(end) > elements {
-		return errors.New("rotary text: edit outside projection")
+		return errors.Join(err, errors.New("rotary text: edit outside projection"))
 	}
 	return nil
 }
@@ -141,7 +141,7 @@ func (p *rotaryTextProgram) projectWeight(raw []byte) error {
 	n := p.probe
 	size, err := n.weight.Shape.Bytes(dtype.BF16)
 	if err != nil || uint64(len(raw)) != size {
-		return errors.New("rotary text: incomplete BF16 payload")
+		return errors.Join(err, errors.New("rotary text: incomplete BF16 payload"))
 	}
 	for i, delta := range n.Weight {
 		at := raw[2*(n.Offset+i):]

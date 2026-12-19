@@ -17,7 +17,7 @@ func AlignmentDefinition(base recipe.Definition, alignmentProfile artifact.ID) (
 	canonical, err := canonicalTranscription(base.Dependencies)
 	_, adapted := base.PrimaryDependency(recipe.DependencyCheckpoint)
 	if err != nil || canonical.ID != base.ID || adapted || alignmentProfile.Kind() != artifact.KindProfile {
-		return recipe.Definition{}, errors.New("alignment: standalone base recognizer and alignment profile required")
+		return recipe.Definition{}, errors.Join(err, errors.New("alignment: standalone base recognizer and alignment profile required"))
 	}
 	dependencies := append(slices.Clone(base.Dependencies),
 		recipe.Dependency{Role: recipe.DependencyExecutionRecipe, Artifact: base.ID},

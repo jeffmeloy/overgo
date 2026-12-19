@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,7 @@ import (
 
 func writeSourceReceipt(ctx context.Context, provider, endpoint string, kind hfhub.RepoKind, resolved hfhub.RepoRevision, directory, output string) error {
 	if inside, err := pathidentity.Contains(directory, output); err != nil || inside {
-		return fmt.Errorf("hf-hub: receipt %q must be outside the downloaded model directory", output)
+		return errors.Join(err, fmt.Errorf("hf-hub: receipt %q must be outside the downloaded model directory", output))
 	}
 	if endpoint == "" {
 		endpoint = hfhub.PublicEndpoint

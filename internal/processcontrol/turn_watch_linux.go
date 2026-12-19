@@ -20,13 +20,11 @@ func watchTurnDir(_ string, onEvent func()) (func(), error) {
 	}
 	const mask = syscall.IN_MOVED_TO | syscall.IN_DELETE
 	if _, err := syscall.InotifyAddWatch(fd, dir, mask); err != nil {
-		_ = syscall.Close(fd)
-		return nil, err
+		return nil, errors.Join(err, syscall.Close(fd))
 	}
 	stopRead, stopWrite, err := os.Pipe()
 	if err != nil {
-		_ = syscall.Close(fd)
-		return nil, err
+		return nil, errors.Join(err, syscall.Close(fd))
 	}
 	done := make(chan struct{})
 	go func() {

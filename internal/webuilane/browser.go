@@ -186,6 +186,7 @@ func (browser *Browser) Close() error {
 		return nil
 	}
 	if browser.socket != nil {
+		// The page goes with its browser: how that ended is returned.
 		_ = browser.socket.close()
 	}
 	var disposed error
@@ -193,6 +194,7 @@ func (browser *Browser) Close() error {
 		if browser.context != "" {
 			disposed = browser.control.call(context.WithoutCancel(browser.wait), "Target.disposeBrowserContext", map[string]any{"browserContextId": browser.context}, nil)
 		}
+		// The page goes with its browser: how that ended is returned.
 		_ = browser.control.close()
 	}
 	ended := browser.own.Close()

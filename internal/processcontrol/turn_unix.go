@@ -212,6 +212,7 @@ func isUnixTurnLive(name string, pid uint32) (bool, error) {
 		return false, fmt.Errorf("processcontrol: the lock of turn %q: %w", name, err)
 	}
 	if alone {
+		// Closing the file lets the lock go as well.
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		return false, nil
 	}
@@ -241,8 +242,7 @@ func recordTurn(name string, record turnRecord) (func(turnRecord) error, func() 
 			return fmt.Errorf("processcontrol: write turn %q: %w", name, err)
 		}
 		if err := fsatomic.Replace(tmp, recordPath); err != nil {
-			_ = os.Remove(tmp)
-			return fmt.Errorf("processcontrol: commit turn %q: %w", name, err)
+			return errors.Join(fmt.Errorf("processcontrol: commit turn %q: %w", name, err), fsatomic.Remove(tmp))
 		}
 		return nil
 	}
@@ -258,6 +258,7 @@ func recordTurn(name string, record turnRecord) (func(turnRecord) error, func() 
 		// The last sharer of the turn removes its record, and its lock as it lets it go (unlock).
 		last, lockErr := tryLock(turnLock)
 		if last {
+			// A record left behind names a turn whose lock no one holds, which is no turn (isUnixTurnLive).
 			_ = os.Remove(recordPath)
 		}
 		return errors.Join(holderErr, lockErr, unlock(lockPath, turnLock))
@@ -330,18 +331,16 @@ func markTurnMember(name, token string) (func() error, error) {
 		return nil, fmt.Errorf("processcontrol: open turn member %q: %w", name, err)
 	}
 	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return nil, fmt.Errorf("processcontrol: lock turn member %q: %w", name, err)
+		return nil, errors.Join(fmt.Errorf("processcontrol: lock turn member %q: %w", name, err), f.Close(), fsatomic.Remove(tmp))
 	}
 	if err := fsatomic.Replace(tmp, path); err != nil {
+		// Closing the file lets the lock go as well.
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return nil, fmt.Errorf("processcontrol: publish turn member %q: %w", name, err)
+		return nil, errors.Join(fmt.Errorf("processcontrol: publish turn member %q: %w", name, err), f.Close(), fsatomic.Remove(tmp))
 	}
 	return sync.OnceValue(func() error {
 		err := errors.Join(syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
+		// Unlocked, it is a stale member, which the next reader removes (turnMembers).
 		_ = os.Remove(path)
 		return err
 	}), nil
@@ -405,6 +404,7 @@ func turnMembers(name, token string, foregroundOnly bool) ([]uint32, error) {
 			_ = os.Remove(path)
 			continue
 		}
+		// It was opened only to ask after its lock.
 		_ = f.Close()
 		// A lock another process holds guarantees a live process holds an exclusive lock
 		// on path; trust the kernel lock rather than guessing via ProcessAlive (SQA-641).

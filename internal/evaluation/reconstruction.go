@@ -136,7 +136,7 @@ func compileReconstruction(suite ReconstructionSuite) (reconstructionPlan, error
 	for _, testCase := range suite.Cases {
 		digest, err := hex.DecodeString(testCase.SHA256)
 		if strings.TrimSpace(testCase.Name) == "" || !filepath.IsLocal(testCase.Clip) || err != nil || len(digest) != sha256.Size {
-			return reconstructionPlan{}, errors.New("evaluation: invalid reconstruction case")
+			return reconstructionPlan{}, errors.Join(err, errors.New("evaluation: invalid reconstruction case"))
 		}
 		if _, duplicate := names[testCase.Name]; duplicate {
 			return reconstructionPlan{}, errors.New("evaluation: duplicate reconstruction case")

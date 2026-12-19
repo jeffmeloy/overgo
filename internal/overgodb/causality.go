@@ -139,7 +139,7 @@ func (f *causalityFacet) restoreLinks(links []artifact.CausalLink) error {
 	*f = newCausalityFacet()
 	for index, link := range links {
 		if err := link.Validate(); err != nil || index > 0 && artifact.CompareID(links[index-1].Execution, link.Execution) >= 0 {
-			return errors.New("causality checkpoint: invalid link order")
+			return errors.Join(err, errors.New("causality checkpoint: invalid link order"))
 		}
 		f.add(link)
 	}

@@ -593,8 +593,10 @@ func recordWanBlock(ctx context.Context, fixtureDir, dataOut, server, installDir
 	// structured block capture receipt is tracked in fixtures/comfy/wan-official/blocks/.
 	// Remove any partial previous block run when the final block receipt is absent.
 	blockRunDir := filepath.Join(dataOut, "block-runs")
-	_ = os.Remove(filepath.Join(blockRunDir, prefix+".json"))
-	_ = os.RemoveAll(filepath.Join(blockRunDir, prefix))
+	// What an earlier run left would be read as this one's.
+	if err := errors.Join(os.RemoveAll(filepath.Join(blockRunDir, prefix+".json")), os.RemoveAll(filepath.Join(blockRunDir, prefix))); err != nil {
+		return err
+	}
 	rec := recorder{
 		recipe:     recipe,
 		server:     server,

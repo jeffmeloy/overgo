@@ -201,7 +201,7 @@ func Objects(ctx context.Context, repository string, names []string) (map[string
 		}
 		size, err := strconv.Atoi(fields[2])
 		if err != nil || size > len(after) {
-			return nil, fmt.Errorf("git cat-file --batch: %q answers %s", header, name)
+			return nil, errors.Join(err, fmt.Errorf("git cat-file --batch: %q answers %s", header, name))
 		}
 		if fields[1] == "blob" {
 			objects[name] = after[:size]

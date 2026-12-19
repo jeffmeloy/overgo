@@ -38,6 +38,7 @@ func (l *landing) followRenames(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		// A document the base did not hold matches nothing here, and is rewritten only where the scope lists it.
 		held, _ := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.builtOn()+":"+document)
 		writable := bytes.Equal(held, data) || l.scope == nil || plan.Lists(l.scope, document)
 		text, rewrote, printed := string(data), 0, maps.Clone(unread)

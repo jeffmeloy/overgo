@@ -269,6 +269,7 @@ func servedAs(request *http.Request, opening []byte, served string) error {
 	if err := json.Unmarshal(opening, &record); err != nil {
 		return fmt.Errorf("model swap: invalid routing envelope: %w", err)
 	}
+	// A string always encodes.
 	record["model"], _ = json.Marshal(served)
 	rewritten, err := json.Marshal(record)
 	if err != nil {
@@ -297,6 +298,7 @@ func routingEnvelope(request *http.Request) ([]byte, error) {
 	original := request.Body
 	reader := bufio.NewReader(original)
 	var prefix []byte
+	// A content type that does not parse is not the one asked for.
 	mediaType, _, _ := mime.ParseMediaType(request.Header.Get("Content-Type"))
 	if mediaType == "application/x-ndjson" {
 		for {

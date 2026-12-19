@@ -184,14 +184,12 @@ func OpenSourceWithLimits(directory string, limits Limits) (*Source, error) {
 	}
 	for _, path := range paths {
 		if err := source.openShard(directory, path, limits); err != nil {
-			_ = source.Close()
-			return nil, err
+			return nil, errors.Join(err, source.Close())
 		}
 	}
 	if weightMap != nil {
 		if err := validateIndexCatalog(source.Tensors, weightMap); err != nil {
-			_ = source.Close()
-			return nil, err
+			return nil, errors.Join(err, source.Close())
 		}
 	}
 	return source, nil
@@ -481,8 +479,7 @@ func OpenFile(path string) (*Source, error) {
 	}
 	source := &Source{Tensors: make(map[string]Tensor), Metadata: make(map[string]map[string]string)}
 	if err := source.openShard(filepath.Dir(path), path, limits); err != nil {
-		_ = source.Close()
-		return nil, err
+		return nil, errors.Join(err, source.Close())
 	}
 	return source, nil
 }

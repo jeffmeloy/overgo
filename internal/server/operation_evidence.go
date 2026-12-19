@@ -212,7 +212,7 @@ func summarizeOperationEvidence(projection operationEvidenceProjection) (operati
 			addOperationEvidenceMetric(&summary.Resources.HostToDeviceBytes, observation.Resources.HostToDeviceBytes) != nil ||
 			addOperationEvidenceMetric(&summary.Resources.DeviceToHostBytes, observation.Resources.DeviceToHostBytes) != nil ||
 			addOperationEvidenceMetric(&summary.TotalMeasuredNS, observation.MeasuredNS) != nil {
-			return operationEvidenceSummary{}, errors.New("server: operation evidence summary overflow")
+			return operationEvidenceSummary{}, errors.Join(err, errors.New("server: operation evidence summary overflow"))
 		}
 		summary.Resources.PeakHostBytes = max(summary.Resources.PeakHostBytes, observation.Resources.PeakHostBytes)
 		summary.Resources.PeakDeviceBytes = max(summary.Resources.PeakDeviceBytes, observation.Resources.PeakDeviceBytes)

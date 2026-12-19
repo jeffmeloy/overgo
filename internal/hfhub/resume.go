@@ -41,8 +41,7 @@ func (c *Client) openPartial(ctx context.Context, book string, request DownloadR
 	partial := &downloadPartial{file: handle, digest: sha256.New()}
 	raw, err := os.ReadFile(path + ".etag")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		_ = handle.Close()
-		return nil, err
+		return nil, errors.Join(err, handle.Close())
 	}
 	partial.etag = strongETag(string(raw))
 	// An ETag validates the remote representation, not the retained local
@@ -56,8 +55,7 @@ func (c *Client) openPartial(ctx context.Context, book string, request DownloadR
 		}
 	}
 	if err != nil {
-		_ = handle.Close()
-		return nil, err
+		return nil, errors.Join(err, handle.Close())
 	}
 	return partial, nil
 }
@@ -116,7 +114,7 @@ func (partial *downloadPartial) acceptResponse(response *http.Response, file *Re
 		start, end, total, err := parseContentRange(response.Header.Get("Content-Range"))
 		if err != nil || partial.received == 0 || start != partial.received || end != total-1 ||
 			(file.Size > 0 && total != file.Size) || (response.ContentLength >= 0 && response.ContentLength != total-start) {
-			return errors.New("hfhub: invalid resumed Content-Range or length")
+			return errors.Join(err, errors.New("hfhub: invalid resumed Content-Range or length"))
 		}
 		if etag := response.Header.Get("ETag"); partial.etag != "" && etag != "" && etag != partial.etag {
 			return errors.New("hfhub: resumed ETag differs from If-Range")
@@ -125,7 +123,7 @@ func (partial *downloadPartial) acceptResponse(response *http.Response, file *Re
 	case http.StatusRequestedRangeNotSatisfiable:
 		total, err := strconv.ParseInt(strings.TrimPrefix(response.Header.Get("Content-Range"), "bytes */"), 10, 64)
 		if !strings.HasPrefix(response.Header.Get("Content-Range"), "bytes */") || err != nil || total <= 0 || total != partial.received || file.Size != total || file.SHA256 == "" {
-			return errors.New("hfhub: unverified or incomplete prefix at range refusal")
+			return errors.Join(err, errors.New("hfhub: unverified or incomplete prefix at range refusal"))
 		}
 		// The caller still checks the rehashed digest before publishing.
 		return nil
@@ -152,7 +150,7 @@ func parseContentRange(raw string) (start, end, total int64, err error) {
 	end, endErr := strconv.ParseInt(endText, 10, 64)
 	total, totalErr := strconv.ParseInt(totalText, 10, 64)
 	if startErr != nil || endErr != nil || totalErr != nil || start < 0 || end < start || total <= end {
-		return 0, 0, 0, errors.New("invalid Content-Range bounds")
+		return 0, 0, 0, errors.Join(startErr, endErr, totalErr, errors.New("invalid Content-Range bounds"))
 	}
 	return start, end, total, nil
 }

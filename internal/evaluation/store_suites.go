@@ -104,7 +104,7 @@ func spacedFamily(name string) (string, int, error) {
 	}
 	spaced, err := strconv.Atoi(count)
 	if err != nil || spaced <= 0 {
-		return "", 0, fmt.Errorf("evaluation: family %q ends in %q; a family's name ends in %s or in a count of its cases", name, count, wholeFamily)
+		return "", 0, errors.Join(err, fmt.Errorf("evaluation: family %q ends in %q; a family's name ends in %s or in a count of its cases", name, count, wholeFamily))
 	}
 	return family, spaced, nil
 }

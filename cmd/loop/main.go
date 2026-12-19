@@ -175,7 +175,11 @@ func run(args []string) error {
 	}
 	if *initialize {
 		if *configPath == "" {
-			*configPath, _ = processlock.LoopConfig.Place(trunk)
+			placed, err := processlock.LoopConfig.Place(trunk)
+			if err != nil {
+				return err
+			}
+			*configPath = placed
 		}
 		return writeDefaultConfig(signalled, *configPath, os.Stdout)
 	}

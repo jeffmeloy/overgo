@@ -205,7 +205,7 @@ func parseSettings(text string) (map[string]float64, error) {
 		name, value, found := strings.Cut(setting, "=")
 		number, err := strconv.ParseFloat(strings.TrimSpace(value), settingBits)
 		if !found || strings.TrimSpace(name) == "" || err != nil {
-			return nil, fmt.Errorf("evaluate: setting %q is not name=number", setting)
+			return nil, errors.Join(err, fmt.Errorf("evaluate: setting %q is not name=number", setting))
 		}
 		settings[strings.TrimSpace(name)] = number
 	}
@@ -746,7 +746,7 @@ func verifyRendered(ctx context.Context, store artifact.Reader, directory string
 	held, found := manifest.Draws[key]
 	request, err := artifact.JSONID(artifact.KindFile, held.Request)
 	if !found || err != nil || request.DigestHex() != key || held.Run.Kind() != artifact.KindRun || held.Output.Kind() != artifact.KindOutput || !held.Input.Valid() {
-		return renderedMedia{}, errors.New("evaluate: render request or producer provenance is unknown")
+		return renderedMedia{}, errors.Join(err, errors.New("evaluate: render request or producer provenance is unknown"))
 	}
 	path, err := mediaPath(directory, held.File)
 	if err != nil {

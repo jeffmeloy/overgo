@@ -259,7 +259,7 @@ func (s *DeviceFlowPeripheralSession) run(ctx context.Context, program flowDevic
 	for index, node := range program.dynamic {
 		elements, err := node.Shape.Elements()
 		if err != nil || uint64(len(values[index])) != elements {
-			return nil, fmt.Errorf("routed lm flow peripheral: input %q elements=%d want=%d", node.Name, len(values[index]), elements)
+			return nil, errors.Join(err, fmt.Errorf("routed lm flow peripheral: input %q elements=%d want=%d", node.Name, len(values[index]), elements))
 		}
 	}
 	if err := s.worker.Do(ctx, func(state *device.State) error {

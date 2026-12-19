@@ -609,7 +609,7 @@ func (r heldRunner) beginHyperDraftPromptLocked(ctx context.Context, prompt, cac
 func (r heldRunner) recordHyperDraftPromptLocked(ctx context.Context, streams executor.DeviceValue, kind dtype.Type, tokens []tokenizer.TokenID, first uint32) error {
 	prompt, width, rows := r.hyperDraft.prompt, r.hyperDraftWidth(), uint64(len(tokens))
 	if elements, err := streams.Shape.Elements(); err != nil || kind != dtype.F32 || rows == 0 || streams.Pointer == 0 || elements != rows*width {
-		return errors.New("inference: a prompt read's draft streams are incompatible")
+		return errors.Join(err, errors.New("inference: a prompt read's draft streams are incompatible"))
 	}
 	if prompt.pending && prompt.position+1 == first && prompt.position >= prompt.from {
 		if _, err := r.draftHyperFromHistoryLocked(ctx, prompt.last, tokens[:1], prompt.position); err != nil {

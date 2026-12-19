@@ -188,6 +188,7 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 // stood, leaving 159 Windows readings in the first Linux scorecard (linux-baseline). With no record of this machine every
 // cell is measured.
 func reachedFrom(ctx context.Context, root, storeRoot string) (*scorecard.Record, error) {
+	// A checkout git cannot read names no commit to leave out: the newest record is compared (comparedBefore).
 	checkedOut, _ := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
 	head := strings.TrimSpace(string(checkedOut))
 	machine, err := runrecord.ThisMachine()

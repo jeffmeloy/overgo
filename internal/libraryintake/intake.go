@@ -111,7 +111,7 @@ func ModelFiles(path, explicitProjector string) (model, projectorPath string, er
 	}
 	if explicitProjector = strings.TrimSpace(explicitProjector); explicitProjector != "" {
 		if describes, err := projector.DescribesProjection(explicitProjector); err != nil || !describes {
-			return "", "", fmt.Errorf("library: %s does not declare a projector", explicitProjector)
+			return "", "", errors.Join(err, fmt.Errorf("library: %s does not declare a projector", explicitProjector))
 		}
 		return models[0], explicitProjector, nil
 	}
@@ -277,7 +277,7 @@ func Validate(ctx context.Context, repository *overgodb.Store, path, projectorPa
 	projectorPath = strings.TrimSpace(projectorPath)
 	if projectorPath != "" {
 		if describes, err := projector.DescribesProjection(projectorPath); err != nil || !describes {
-			return operation.Request{}, nil, refusal{fmt.Errorf("library: %s does not declare a projector", projectorPath)}
+			return operation.Request{}, nil, refusal{errors.Join(err, fmt.Errorf("library: %s does not declare a projector", projectorPath))}
 		}
 	}
 	revision, err := modelintake.CleanRevision(ctx)

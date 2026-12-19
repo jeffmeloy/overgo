@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -78,7 +79,7 @@ func parseTargets(data []byte) ([]TrainingTarget, error) {
 		wall, err := time.ParseDuration(target.MaxWall)
 		if target.Model.Kind() != artifact.KindModel || !target.Objective.Valid() || strings.TrimSpace(target.Name) == "" || strings.TrimSpace(target.Alias) == "" ||
 			target.Steps <= 0 || target.Sequence <= 0 || target.Order == 0 || err != nil || wall <= 0 || !(target.Gain > 0) || math.IsInf(target.Gain, 0) || seen[target.key()] {
-			return nil, fmt.Errorf("scorecard: the training target of %q on %s is repeated or incomplete", target.Name, target.Alias)
+			return nil, errors.Join(err, fmt.Errorf("scorecard: the training target of %q on %s is repeated or incomplete", target.Name, target.Alias))
 		}
 		seen[target.key()] = true
 	}

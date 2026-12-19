@@ -31,7 +31,7 @@ func validClosingBaseline(baseline *ClosingBaseline) error {
 	if baseline.Name == "" || path.Base(baseline.Name) != baseline.Name || strings.TrimSpace(baseline.Name) != baseline.Name ||
 		!worklease.ValidCommit(baseline.Commit) || decodeErr != nil || len(baseline.Digest) != hex.EncodedLen(sha256.Size) ||
 		strings.ToLower(baseline.Digest) != baseline.Digest {
-		return fmt.Errorf("plan: the closing baseline %+v names no scorecard file, full commit and lower-case SHA-256", *baseline)
+		return errors.Join(decodeErr, fmt.Errorf("plan: the closing baseline %+v names no scorecard file, full commit and lower-case SHA-256", *baseline))
 	}
 	return nil
 }

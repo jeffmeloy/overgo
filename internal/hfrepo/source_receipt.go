@@ -54,13 +54,13 @@ func (r SourceReceipt) Verify(ctx context.Context, directory string) (SourceRece
 		}
 		digest, err := hex.DecodeString(file.SHA256)
 		if file.Path == "" || file.Path == previous || !filepath.IsLocal(file.Path) || filepath.ToSlash(filepath.Clean(file.Path)) != file.Path || strings.ContainsAny(file.Path, "\\:\x00") || err != nil || len(digest) != sha256.Size || file.Bytes < 0 {
-			return SourceReceipt{}, fmt.Errorf("model repository: invalid or duplicate source payload %q", file.Path)
+			return SourceReceipt{}, errors.Join(err, fmt.Errorf("model repository: invalid or duplicate source payload %q", file.Path))
 		}
 		previous = file.Path
 		filename := filepath.Join(directory, filepath.FromSlash(file.Path))
 		contained, err := pathidentity.Contains(directory, filename)
 		if err != nil || !contained {
-			return SourceReceipt{}, fmt.Errorf("model repository: source payload %q escapes its directory", file.Path)
+			return SourceReceipt{}, errors.Join(err, fmt.Errorf("model repository: source payload %q escapes its directory", file.Path))
 		}
 		handle, err := os.Open(readnotes.Path(filename))
 		if err != nil {

@@ -387,7 +387,7 @@ func (e *Executor) CopyDeviceRanges(ctx context.Context, copies []DeviceRangeCop
 		source, sourceErr := newDeviceAddressRange(copySpec.Source, copySpec.Bytes)
 		target, targetErr := newDeviceAddressRange(copySpec.Target, copySpec.Bytes)
 		if copySpec.Bytes == 0 || sourceErr != nil || targetErr != nil || deviceRangesOverlap(source, target) {
-			return fmt.Errorf("CUDA device range copy %d is empty, invalid or overlaps its source", index)
+			return errors.Join(sourceErr, targetErr, fmt.Errorf("CUDA device range copy %d is empty, invalid or overlaps its source", index))
 		}
 	}
 	return e.transfer(ctx, func(state *device.State) error {

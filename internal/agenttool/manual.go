@@ -318,7 +318,7 @@ func (transport Transport) validate(name string) error {
 	case TransportHTTP, TransportHTTPJSONStream:
 		parsed, err := url.Parse(transport.URL)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return fmt.Errorf("agent tool: http manual %q requires an absolute http(s) endpoint", name)
+			return errors.Join(err, fmt.Errorf("agent tool: http manual %q requires an absolute http(s) endpoint", name))
 		}
 		if transport.Program != "" || len(transport.Args) != 0 || transport.Target != "" ||
 			transport.Protocol != "" && !textcheck.Bounded(transport.Protocol, len(transport.Protocol), "\x00\r\n") {
@@ -343,7 +343,7 @@ func (transport Transport) validate(name string) error {
 	case TransportMCPHTTP:
 		parsed, err := url.Parse(transport.URL)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return fmt.Errorf("agent tool: mcp manual %q requires an absolute http(s) endpoint", name)
+			return errors.Join(err, fmt.Errorf("agent tool: mcp manual %q requires an absolute http(s) endpoint", name))
 		}
 		if transport.Program != "" || len(transport.Args) != 0 ||
 			!validManualName(transport.Target) ||

@@ -273,7 +273,7 @@ func CompileOutputTargetContract(node *Tensor) (OutputTargetContract, error) {
 		writeOffset, offsetErr := view.ByteOffset(node.Type)
 		if sizeErr != nil || writeErr != nil || offsetErr != nil || inputBytes > bytes ||
 			writeOffset > bytes || writeBytes > bytes-writeOffset {
-			return OutputTargetContract{}, errors.New("cache append output target extent is invalid")
+			return OutputTargetContract{}, errors.Join(sizeErr, writeErr, offsetErr, errors.New("cache append output target extent is invalid"))
 		}
 		contract.Alias = &OutputAliasContract{
 			Input: 0, InitializedBytes: inputBytes,
@@ -294,7 +294,7 @@ func CompileOutputTargetContract(node *Tensor) (OutputTargetContract, error) {
 	}
 	rightBytes, err := node.Inputs[1].Shape.Bytes(node.Inputs[1].Type)
 	if err != nil || leftBytes > bytes || rightBytes != bytes-leftBytes {
-		return OutputTargetContract{}, errors.New("concat output target extent is invalid")
+		return OutputTargetContract{}, errors.Join(err, errors.New("concat output target extent is invalid"))
 	}
 	contract.Alias = &OutputAliasContract{
 		Input: 0, InitializedBytes: leftBytes,

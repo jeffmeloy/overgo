@@ -158,7 +158,7 @@ func (r xmemRecord) products(table safetensors.Tensor, data map[string][]float32
 	width := len(data["hidden_norm"])
 	features, err := checked.Rows(memory, n)
 	if err != nil || checked.Length(data["key"], width, features) != nil {
-		return liveProducts{}, errors.New("xmemtransfer: invalid live key shape")
+		return liveProducts{}, errors.Join(err, errors.New("xmemtransfer: invalid live key shape"))
 	}
 	key, value := xmemProducts(memory, data, n, features, width)
 	return liveProducts{key, value}, nil

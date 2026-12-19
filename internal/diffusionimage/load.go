@@ -269,7 +269,7 @@ func Compile(tensors map[string][]float32) (*Model, error) {
 		v, err := bind(name)
 		value, found := checked.First(v)
 		if err != nil || !found {
-			return 0, fmt.Errorf("diffusionimage: scalar %s missing or empty", name)
+			return 0, errors.Join(err, fmt.Errorf("diffusionimage: scalar %s missing or empty", name))
 		}
 		return value, nil
 	}
@@ -361,8 +361,7 @@ func Compile(tensors map[string][]float32) (*Model, error) {
 				if err != nil {
 					return nil, err
 				}
-				bias, _ := bind(name + ".bias")
-				levels[l].transition = convBinding{name: name, weight: weight, bias: bias}
+				levels[l].transition = convBinding{name: name, weight: weight, bias: tensors[name+".bias"]}
 				module++
 			}
 		}
@@ -375,12 +374,12 @@ func Compile(tensors map[string][]float32) (*Model, error) {
 		return nil, err2
 	}
 	m.patch.name = "patch_embed"
-	m.patch.bias, _ = bind("patch_embed.bias")
+	m.patch.bias = tensors["patch_embed.bias"]
 	if m.final.weight, err2 = bind("final_proj.weight"); err2 != nil {
 		return nil, err2
 	}
 	m.final.name = "final_proj"
-	m.final.bias, _ = bind("final_proj.bias")
+	m.final.bias = tensors["final_proj.bias"]
 	if m.middleResidual, err2 = scalar("learned_middle_residual_scale"); err2 != nil {
 		return nil, err2
 	}

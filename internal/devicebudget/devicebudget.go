@@ -4,6 +4,7 @@
 package devicebudget
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -31,7 +32,7 @@ func Declared() (uint64, error) {
 	}
 	whole, err := strconv.ParseUint(text, declaredBase, declaredBits)
 	if err != nil || whole == 0 {
-		return 0, fmt.Errorf("device budget: OVERGO_DEVICE_BUDGET_GIB=%q names no whole number of GiB above zero", text)
+		return 0, errors.Join(err, fmt.Errorf("device budget: OVERGO_DEVICE_BUDGET_GIB=%q names no whole number of GiB above zero", text))
 	}
 	return whole * gibibyte, nil
 }

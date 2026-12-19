@@ -49,7 +49,7 @@ func New(endpoint, token string) (*Client, error) {
 	}
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return nil, fmt.Errorf("hfhub: invalid endpoint %q", endpoint)
+		return nil, errors.Join(err, fmt.Errorf("hfhub: invalid endpoint %q", endpoint))
 	}
 	return &Client{
 		endpoint: strings.TrimRight(endpoint, "/"),
@@ -253,6 +253,7 @@ func (c *Client) authorize(request *http.Request) {
 }
 
 func statusError(response *http.Response) error {
+	// The status is the failure: what the body adds to it is told where it can be read.
 	detail, _ := io.ReadAll(io.LimitReader(response.Body, 512))
 	text := strings.TrimSpace(string(detail))
 	if text == "" {

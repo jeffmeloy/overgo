@@ -242,6 +242,7 @@ func (l *landing) trunkFollows(ctx context.Context, landed string) (func(moved b
 			if err := atomicfile.Write(planPath, held, clioptions.PrivateFileMode); err != nil {
 				return err
 			}
+			// It answers with a failure where a file differs, which the merge below refuses for itself.
 			_, _ = there("update-index", "-q", "--refresh")
 		}
 		if _, err := there("read-tree", "-m", "-u", own, merged); err != nil {

@@ -117,8 +117,7 @@ func NewResidentTrainer(construction scratchmodel.Construction, totalSteps int, 
 	}
 	config, err := construction.OptimizerConfig(policy, totalSteps)
 	if err != nil {
-		_ = worker.Close()
-		return nil, err
+		return nil, errors.Join(err, worker.Close())
 	}
 	trainer := &ResidentTrainer{
 		construction: construction, worker: worker,

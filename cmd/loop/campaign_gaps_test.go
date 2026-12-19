@@ -75,7 +75,7 @@ func TestAPublicationFilesOnlyItsCampaignsGaps(t *testing.T) {
 			[]string{"scorecard-unscored-image-gen", "is the work of the campaign that takes it"}},
 		{"a plan that declares no kind", nil, nil, []string{"failing", "regressed", "uncompared", "unmeasured", "unscored"}, nil},
 	} {
-		improver := improvement{ctx: t.Context(), root: t.TempDir(), plan: declaredPlan(t, held.takes, held.items)}
+		improver := improvement{ctx: t.Context(), root: emptyCheckout(t), plan: declaredPlan(t, held.takes, held.items)}
 		printed, added, err := printedBy(t, func() (int, error) { return improver.Propose(published, gaps) })
 		if err != nil {
 			t.Fatalf("%s: Propose: %v", held.name, err)

@@ -153,7 +153,7 @@ func (plan numericTargetPlan) Batch(key string) (artifact.Batch, error) {
 // scoreNumericTargets evaluates numeric observations with declared scorers.
 func scoreNumericTargets(plan numericTargetPlan, observations []numericTargetObservation) (numericTargetReport, error) {
 	if err := numericTargetPlanCodec().ValidateIdentity(plan); err != nil || len(observations) != len(plan.Cases) {
-		return numericTargetReport{}, errors.New("evaluation: numeric target observations differ from plan")
+		return numericTargetReport{}, errors.Join(err, errors.New("evaluation: numeric target observations differ from plan"))
 	}
 	observations = cloneNumericObservations(observations)
 	slices.SortFunc(observations, func(a, b numericTargetObservation) int { return cmp.Compare(a.Record, b.Record) })

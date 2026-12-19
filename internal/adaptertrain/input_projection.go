@@ -111,7 +111,7 @@ func LoadInputProjection(directory string, binding InputProjectionBinding, weigh
 	}
 	actual, err := artifact.NewID(artifact.KindTensorSet, digests[0].Digest)
 	if err != nil || actual != weightsID {
-		return nil, errors.New("input projection: opened weights identity differs")
+		return nil, errors.Join(err, errors.New("input projection: opened weights identity differs"))
 	}
 	weights, err := safetensors.ReadF32(tensor)
 	if err != nil {

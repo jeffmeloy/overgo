@@ -93,7 +93,7 @@ func (c transducerCapture) validate() error {
 	for _, paths := range []map[string]string{c.Files, c.Runtime.Sources, {c.Dataset.Path: c.Dataset.SHA256}} {
 		for name := range paths {
 			if err := validateRelativePath(name); err != nil || name == "." || name == ".." || strings.Contains(name, ":") {
-				return fmt.Errorf("transducer capture: invalid member path %q", name)
+				return errors.Join(err, fmt.Errorf("transducer capture: invalid member path %q", name))
 			}
 		}
 	}

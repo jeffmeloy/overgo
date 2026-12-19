@@ -63,7 +63,7 @@ func (s SkipLayerGuidance) ParsedBlocks() ([]int, error) {
 		}
 		idx, err := strconv.Atoi(token)
 		if err != nil || idx < 0 {
-			return nil, fmt.Errorf("guidance: skip-layer block %q is not a non-negative integer", token)
+			return nil, errors.Join(err, fmt.Errorf("guidance: skip-layer block %q is not a non-negative integer", token))
 		}
 		if !slices.Contains(blocks, idx) {
 			blocks = append(blocks, idx)

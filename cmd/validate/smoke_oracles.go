@@ -118,7 +118,7 @@ func readSmokeReference(oracle smokeOracle) ([]smokeReferenceCase, error) {
 	}
 	id, err := artifact.IdentifyBytes(artifact.KindEvidence, data)
 	if err != nil || id != oracle.Reference {
-		return nil, errors.New("smoke: native reference identity differs")
+		return nil, errors.Join(err, errors.New("smoke: native reference identity differs"))
 	}
 	var reference struct {
 		Model  artifact.ID          `json:"model"`

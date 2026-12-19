@@ -620,7 +620,7 @@ func unmarshalCache(data []byte) (*KVCache, error) {
 		}
 		elements, err := shape.Elements()
 		if err != nil || elements != count {
-			return reference.Value{}, errors.New("inference: KV cache tensor element count differs from shape")
+			return reference.Value{}, errors.Join(err, errors.New("inference: KV cache tensor element count differs from shape"))
 		}
 		values := make([]float32, int(count))
 		for index := range values {

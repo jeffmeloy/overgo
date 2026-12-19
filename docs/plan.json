@@ -137,27 +137,6 @@
       ]
     },
     {
-      "id": "cleanup",
-      "title": "Replay on the host during card waits. Reconcile shared error paths once after the affected code has settled.",
-      "steps": [
-        {
-          "id": "errors",
-          "title": "Reconcile the archived blank-error and compound-condition fixes in one pass over the final production paths.",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestNoBlankDiscardsAnError|TestNoErrorIsJoinedToAnotherReasonAndDropped)$'",
-          "files": [
-            "internal",
-            "cmd"
-          ],
-          "rationale": "Reproduce both checks and estimate retests from executed paths before intake. Reconcile overgo-preset/blank-errors (fe947527e, 08b8729d0), overgo-servev/or-conditions (b10d0afff) and 4e4e3b951. Reuse or-on-blank edits only on matching bases. Keep concurrent serving changes. Handle errors at their owning boundary and protect cancellation and atomic replacement. Require failing assertions on undo.",
-          "depends_on": [
-            "host-throughput/syncs",
-            "heldout-intake/vidgen",
-            "heldout-intake/captions"
-          ]
-        }
-      ]
-    },
-    {
       "id": "campaign-closeout",
       "title": "Publish and verify the final Linux scorecard against the frozen campaign baseline.",
       "steps": [
@@ -169,10 +148,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Run go run ./cmd/validate -restoration-controls plan after final edits. Reuse current controls and refresh only authorized stale keys. At 8f933c3b7, 11 of 11 load-time and 4 of 8 first-output keys lacked matches. Resolve inconclusive Gemma evidence under the frozen paired protocol. Verify resolver reads (SQA-929), runner reach (SQA-930) and pinned dispatch (SQA-931) before relying on kept passes. Check all obligations with executed reach. Preserve all pins.",
-          "depends_on": [
-            "cleanup/errors"
-          ]
+          "rationale": "Run go run ./cmd/validate -restoration-controls plan after final edits. Reuse current controls and refresh only authorized stale keys. At 8f933c3b7, 11 of 11 load-time and 4 of 8 first-output keys lacked matches. Resolve inconclusive Gemma evidence under the frozen paired protocol. Verify resolver reads (SQA-929), runner reach (SQA-930) and pinned dispatch (SQA-931) before relying on kept passes. Check all obligations with executed reach. Preserve all pins."
         },
         {
           "id": "scorecard",
@@ -187,25 +163,6 @@
           ]
         }
       ]
-    }
-  ],
-  "decisions": [
-    {
-      "id": "timing-environment",
-      "question": "The 2026-12-19 11:24 system update moved the NVIDIA driver 615.78.08 to 620.85.02 and CUDA 13.4.3 to 13.5.0. Restore the environment the closing baseline and every filed target were read in, or set a new baseline under this one?",
-      "options": [
-        "restore driver 615.78.08, CUDA 13.4.3 and kernel 7.2.15 until the campaign closes",
-        "stay on driver 620.85.02 and CUDA 13.5.0 and set a new baseline measured under it"
-      ],
-      "recommendation": "restore driver 615.78.08, CUDA 13.4.3 and kernel 7.2.15 until the campaign closes",
-      "blocks": [
-        "flash-serving/restore",
-        "wan-reference/matched",
-        "campaign-closeout/refresh",
-        "campaign-closeout/scorecard"
-      ],
-      "asked": "2026-12-19",
-      "owners_act": "scope-change"
     }
   ],
   "replacements": [

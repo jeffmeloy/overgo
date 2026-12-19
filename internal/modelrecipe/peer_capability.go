@@ -48,7 +48,7 @@ func canonicalizeRemotePeerCapability(value *RemotePeerCapability) error {
 	endpoint, err := url.ParseRequestURI(value.Endpoint)
 	if err != nil || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.Host == "" ||
 		endpoint.User != nil || endpoint.Fragment != "" {
-		return errors.New("model recipe: invalid remote peer endpoint")
+		return errors.Join(err, errors.New("model recipe: invalid remote peer endpoint"))
 	}
 	return nil
 }

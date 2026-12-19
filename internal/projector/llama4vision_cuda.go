@@ -16,7 +16,7 @@ func (r *llama4VisionRunner) encodeTileCUDA(ctx context.Context, input llama4Vis
 		len(input.PixelValues), input.GridH, input.GridW, r.spec.PatchSize, media.RGBChannels,
 	)
 	if err != nil || input.GridH != input.GridW {
-		return reference.Value{}, errors.New("projector: Llama-4 CUDA tile shape is inconsistent")
+		return reference.Value{}, errors.Join(err, errors.New("projector: Llama-4 CUDA tile shape is inconsistent"))
 	}
 	mergePlan, err := newPixelMergePlan(input.GridH, input.GridW, r.spec.MergeSize)
 	if err != nil {

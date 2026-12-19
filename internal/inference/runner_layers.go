@@ -368,7 +368,10 @@ func (r heldRunner) runLFM2LayerNonCausal(
 		stateShape := tensor.MustShape(
 			uint64(r.spec.ShortConvCacheLength-1), uint64(r.spec.EmbeddingLength),
 		)
-		stateElements, _ := stateShape.Elements()
+		stateElements, err := stateShape.Elements()
+		if err != nil {
+			return reference.Value{}, err
+		}
 		stateValue := reference.Value{
 			Shape: stateShape, Data: make([]float32, int(stateElements)),
 		}

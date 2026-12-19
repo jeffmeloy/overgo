@@ -70,13 +70,10 @@ func openCUDABLAS(scope *cudaScope) (*cudaBLAS, error) {
 	}
 	handle, err := blas.Create()
 	if err != nil {
-		_ = blas.Close()
-		return nil, err
+		return nil, errors.Join(err, blas.Close())
 	}
 	if err := blas.SetStream(handle, scope.state.Stream); err != nil {
-		_ = blas.Destroy(handle)
-		_ = blas.Close()
-		return nil, err
+		return nil, errors.Join(err, blas.Destroy(handle), blas.Close())
 	}
 	return &cudaBLAS{cudaScope: scope, library: blas, handle: handle}, nil
 }

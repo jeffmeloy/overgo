@@ -280,7 +280,7 @@ func mediaLimits() (map[string]float64, error) {
 		}
 		value, err := strconv.ParseFloat(row.Value, 64)
 		if _, duplicate := limits[name]; duplicate || row.Status != "uncalibrated" || err != nil || !checked.Finite64(value) || value < 0 {
-			return nil, fmt.Errorf("dataset: invalid media default %q", row.Name)
+			return nil, errors.Join(err, fmt.Errorf("dataset: invalid media default %q", row.Name))
 		}
 		limits[name] = value
 	}

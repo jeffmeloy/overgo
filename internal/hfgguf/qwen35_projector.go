@@ -235,7 +235,7 @@ func qwen35ProjectorTensors(source *safetensors.Source, config qwen35VisionConfi
 		if index, suffix, found := safetensors.LayerName(sourceName, "model.visual.deepstack_merger_list."); found {
 			i, err := strconv.Atoi(index)
 			if err != nil || i < 0 || i >= len(config.DeepstackIndexes) {
-				return nil, fmt.Errorf("HF/GGUF adapter: invalid deepstack index %s", index)
+				return nil, errors.Join(err, fmt.Errorf("HF/GGUF adapter: invalid deepstack index %s", index))
 			}
 			switch suffix {
 			case "norm.weight", "norm.bias", "linear_fc1.weight", "linear_fc1.bias", "linear_fc2.weight", "linear_fc2.bias":

@@ -124,7 +124,10 @@ type execRowWorld struct {
 // (endedWithout).
 func (w *execRowWorld) tool(echo, said io.Writer, arguments ...string) (string, error) {
 	errorFile := filepath.Join(os.TempDir(), fmt.Sprintf("overgo-loop-%d.error", os.Getpid()))
-	_ = os.Remove(errorFile)
+	// One left by an ended process of this number would be read as this run's refusal.
+	if err := os.RemoveAll(errorFile); err != nil {
+		return err.Error(), err
+	}
 	// A failed run's file is read below and is then nobody's: it does not outlive the run.
 	defer os.Remove(errorFile)
 	progress := new(processcontrol.TailWriter)
@@ -147,6 +150,7 @@ func (w *execRowWorld) tool(echo, said io.Writer, arguments ...string) (string, 
 	if err == nil {
 		return "", nil
 	}
+	// A tool that ended before it could say why wrote none.
 	final, _ := os.ReadFile(errorFile)
 	if refusal := strings.TrimSpace(string(final)); refusal != "" {
 		return refusal, err

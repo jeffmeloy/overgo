@@ -3,6 +3,7 @@ package peft
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -165,7 +166,7 @@ func Load(directory string) (Adapter, error) {
 		downShape, downErr := safetensors.HostShape(*pair.down, factorRank)
 		upShape, upErr := safetensors.HostShape(*pair.up, factorRank)
 		if downErr != nil || upErr != nil || downShape[0] != upShape[1] {
-			return Adapter{}, fmt.Errorf("peft: module %q has factors of shapes %v and %v, want rank-by-inputs and outputs-by-rank", name, pair.down.Shape, pair.up.Shape)
+			return Adapter{}, errors.Join(downErr, upErr, fmt.Errorf("peft: module %q has factors of shapes %v and %v, want rank-by-inputs and outputs-by-rank", name, pair.down.Shape, pair.up.Shape))
 		}
 		rank := downShape[0]
 		if want := patterned(doc.RankPattern, name, doc.Rank); rank != want {

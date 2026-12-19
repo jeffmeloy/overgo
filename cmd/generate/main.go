@@ -236,7 +236,7 @@ func run() error {
 		}
 		token, parseErr := tokenizer.ParseTokenID(tokenText)
 		if parseErr != nil || token < 0 {
-			return fmt.Errorf("generate: invalid logit-bias token %q", tokenText)
+			return errors.Join(parseErr, fmt.Errorf("generate: invalid logit-bias token %q", tokenText))
 		}
 		var bias float64
 		if strings.EqualFold(biasText, "-inf") {
@@ -287,7 +287,7 @@ func run() error {
 		for index, raw := range grammarTriggerTokenValues {
 			value, parseErr := tokenizer.ParseTokenID(raw)
 			if parseErr != nil || value < 0 {
-				return fmt.Errorf("generate: invalid grammar trigger token %q", raw)
+				return errors.Join(parseErr, fmt.Errorf("generate: invalid grammar trigger token %q", raw))
 			}
 			triggerTokens[index] = value
 		}
@@ -443,7 +443,7 @@ func run() error {
 		for raw := range strings.SplitSeq(*promptIDsFlag, ",") {
 			value, parseErr := tokenizer.ParseTokenID(strings.TrimSpace(raw))
 			if parseErr != nil || value < 0 {
-				return fmt.Errorf("generate: invalid prompt token id %q", raw)
+				return errors.Join(parseErr, fmt.Errorf("generate: invalid prompt token id %q", raw))
 			}
 			options.PromptTokenIDs = append(options.PromptTokenIDs, value)
 		}

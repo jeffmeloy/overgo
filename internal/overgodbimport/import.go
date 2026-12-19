@@ -153,15 +153,15 @@ func importRecords(
 	}
 	lines, err := canonicalLines(raw)
 	if err != nil || len(lines) < 2 {
-		return Result{}, errors.New("repodb import: invalid JSONL stream")
+		return Result{}, errors.Join(err, errors.New("repodb import: invalid JSONL stream"))
 	}
 	var header Header
 	if err := strictjson.DecodeBytes(lines[0], &header); err != nil || header.Type != "manifest" ||
 		header.Version != Version || !validCommit(header.SourceCommit) || len(header.Counts) == 0 {
-		return Result{}, errors.New("repodb import: invalid manifest")
+		return Result{}, errors.Join(err, errors.New("repodb import: invalid manifest"))
 	}
-	if canonical, _ := json.Marshal(header); !bytes.Equal(canonical, lines[0]) {
-		return Result{}, errors.New("repodb import: non-canonical manifest")
+	if canonical, err := json.Marshal(header); err != nil || !bytes.Equal(canonical, lines[0]) {
+		return Result{}, errors.Join(err, errors.New("repodb import: non-canonical manifest"))
 	}
 	records := make([]wireRecord, len(lines)-1)
 	actualCounts := make(map[string]uint64)
@@ -169,8 +169,8 @@ func importRecords(
 		if err := strictjson.DecodeBytes(line, &records[index]); err != nil {
 			return Result{}, fmt.Errorf("repodb import: record %d: %w", index+1, err)
 		}
-		if canonical, _ := json.Marshal(records[index]); !bytes.Equal(canonical, line) {
-			return Result{}, fmt.Errorf("repodb import: record %d is not canonical", index+1)
+		if canonical, err := json.Marshal(records[index]); err != nil || !bytes.Equal(canonical, line) {
+			return Result{}, errors.Join(err, fmt.Errorf("repodb import: record %d is not canonical", index+1))
 		}
 		actualCounts[recordCountKey(records[index])]++
 	}
@@ -186,7 +186,7 @@ func importRecords(
 		case "artifact":
 			kind, err := artifact.ParseKind(record.Kind)
 			if err != nil || !textcheck.Bounded(record.Name, 512, "\x00\r\n") {
-				return Result{}, errors.New("repodb import: invalid artifact record")
+				return Result{}, errors.Join(err, errors.New("repodb import: invalid artifact record"))
 			}
 			if _, duplicate := names[record.Name]; duplicate || containsPending(pending, record.Name) {
 				return Result{}, errors.New("repodb import: duplicate logical name")
@@ -216,7 +216,7 @@ func importRecords(
 			kind, err := artifact.ParseKind(record.Kind)
 			if err != nil || !textcheck.Bounded(record.Name, 512, "\x00\r\n") || len(record.Components) == 0 ||
 				containsPending(pending, record.Name) {
-				return Result{}, errors.New("repodb import: invalid manifest record")
+				return Result{}, errors.Join(err, errors.New("repodb import: invalid manifest record"))
 			}
 			if _, duplicate := names[record.Name]; duplicate {
 				return Result{}, errors.New("repodb import: duplicate logical name")
@@ -265,7 +265,7 @@ func importRecords(
 			parent, parentOK := names[record.Parent]
 			relation, err := artifact.ParseRelation(record.Relation)
 			if err != nil || !childOK || !parentOK {
-				return Result{}, errors.New("repodb import: invalid lineage record")
+				return Result{}, errors.Join(err, errors.New("repodb import: invalid lineage record"))
 			}
 			batch.Lineage = append(batch.Lineage, artifact.Lineage{
 				Child: child, Parent: parent, Relation: relation,
@@ -539,12 +539,12 @@ func upgradeRenamedProfile(data []byte) ([]byte, error) {
 	}
 	var stages map[string]json.RawMessage
 	if err := json.Unmarshal(rawStages, &stages); err != nil || stages == nil {
-		return nil, errors.New("renamed model profile: dense stages are absent")
+		return nil, errors.Join(err, errors.New("renamed model profile: dense stages are absent"))
 	}
 	if legacy, present := stages["PostRotaryRMSNon128"]; present {
 		var applied *bool
 		if err := json.Unmarshal(legacy, &applied); err != nil || applied == nil {
-			return nil, errors.New("renamed model profile: PostRotaryRMSNon128 is not boolean")
+			return nil, errors.Join(err, errors.New("renamed model profile: PostRotaryRMSNon128 is not boolean"))
 		}
 		delete(stages, "PostRotaryRMSNon128")
 		excluded := uint32(tensor.FirstOffset)

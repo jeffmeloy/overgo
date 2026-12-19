@@ -182,7 +182,7 @@ func (record exportRecord) check() error {
 	}
 	key, err := record.Context.Key()
 	if err != nil || key != record.ContextKey {
-		return fmt.Errorf("training workflow: export record %q has a different context key", record.ID)
+		return errors.Join(err, fmt.Errorf("training workflow: export record %q has a different context key", record.ID))
 	}
 	return nil
 }

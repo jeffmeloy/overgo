@@ -122,18 +122,15 @@ func RunDevicePrefixStacks(
 			}
 			hiddenValue, err := retained.CopyToHost(ctx, branch.graph.Output)
 			if err != nil {
-				_ = retained.Release(cleanup)
-				return nil, stats, err
+				return nil, stats, errors.Join(err, retained.Release(cleanup))
 			}
 			keyValue, err := retained.CopyToHost(ctx, branch.graph.KeyKV)
 			if err != nil {
-				_ = retained.Release(cleanup)
-				return nil, stats, err
+				return nil, stats, errors.Join(err, retained.Release(cleanup))
 			}
 			valueValue, err := retained.CopyToHost(ctx, branch.graph.ValueKV)
 			if err != nil {
-				_ = retained.Release(cleanup)
-				return nil, stats, err
+				return nil, stats, errors.Join(err, retained.Release(cleanup))
 			}
 			if err := retained.Release(cleanup); err != nil {
 				return nil, stats, err

@@ -37,6 +37,7 @@ func imageProjectedPrompt(
 		return nil, modelapi.ProjectedInputs{}, fmt.Errorf("generate: open image: %w", err)
 	}
 	input, _, err := image.Decode(file)
+	// The file was only read.
 	_ = file.Close()
 	if err != nil {
 		return nil, modelapi.ProjectedInputs{}, fmt.Errorf("generate: decode image: %w", err)
@@ -150,6 +151,7 @@ func videoProjectedPrompt(
 				return nil, modelapi.ProjectedInputs{}, fmt.Errorf("generate: open video frame %d: %w", index, openErr)
 			}
 			frames[index], _, openErr = image.Decode(file)
+			// The file was only read.
 			_ = file.Close()
 			if openErr != nil {
 				return nil, modelapi.ProjectedInputs{}, fmt.Errorf("generate: decode video frame %d: %w", index, openErr)

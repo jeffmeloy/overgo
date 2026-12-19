@@ -779,7 +779,7 @@ func (p *DenoiserProgram) buildStepGraph(startLayer int, skipBlocks []int) (step
 func feedValue(node *tensor.Tensor, data []float32, what string) (reference.Value, error) {
 	elements, err := node.Shape.Elements()
 	if err != nil || uint64(len(data)) != elements {
-		return reference.Value{}, fmt.Errorf("denoiser feed %s: have %d elements, need %d", what, len(data), elements)
+		return reference.Value{}, errors.Join(err, fmt.Errorf("denoiser feed %s: have %d elements, need %d", what, len(data), elements))
 	}
 	return reference.Value{Shape: node.Shape, Data: data}, nil
 }

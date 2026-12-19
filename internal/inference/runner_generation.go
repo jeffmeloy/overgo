@@ -463,7 +463,7 @@ func (r heldRunner) generateHeld(
 					err = oldDeviceCache.Release(ctx)
 				}
 			} else if nextDeviceCache != nil {
-				_ = nextDeviceCache.Release(context.Background())
+				err = errors.Join(err, nextDeviceCache.Release(context.Background()))
 			}
 			if err != nil {
 				loopErr = err

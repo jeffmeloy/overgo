@@ -20,7 +20,7 @@ func ContextSuite(panel curation.ContextPanel, measure string) (any, error) {
 	source := panel.ID
 	panel.ID = artifact.ID{}
 	if id, err := artifact.JSONID(artifact.KindProfile, panel); err != nil || id != source {
-		return nil, errors.New("evaluation: context controls changed")
+		return nil, errors.Join(err, errors.New("evaluation: context controls changed"))
 	}
 	if measure == "retrieval" {
 		if panel.Membership.Kind() != artifact.KindDatasetShard || len(panel.Cases) < 2 {

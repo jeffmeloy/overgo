@@ -113,6 +113,18 @@
           "rationale": "SQA-927. Reuse passes since f2f440349 with all clips bound. Refresh missing tests only via loop -run-tests -card -tags modeltest -packages ./cmd/evaluate -run with both names anchored. Score Wan2.1-T2V-1.3B and LiveEdit for adherence, motion, order and unedited content. Keep Self-Forcing separate. Measure paired eight-bit pixel MSE by shape and frame for ViTXL_n08, Wan2.1_VAE.pth and webssl-dino-to-rae-bridge. Keep failed clips and reconstructions in each denominator."
         },
         {
+          "id": "several-media",
+          "title": "Ask a projection about several pictures, and about a picture with a recording, and build the picture, several-picture and mixed matching sets.",
+          "verify": "go test ./internal/evaluation ./internal/projector ./cmd/evaluate -count=1 -run '^(TestMediaMatchingAnswersNameEachMediumsOwnText|TestACaseOfSeveralMediaBindsEachInOrder|TestAudioSamplesAreTheRecordingsAtTheProjectorsRate|TestSeveralPicturesReachTheProjectorInOrder)$'",
+          "files": [
+            "internal/evaluation",
+            "internal/projector",
+            "cmd/evaluate",
+            "cmd/recipe"
+          ],
+          "rationale": "captions asks for picture, clip, several-picture and picture-with-recording retrieval, each scored apart, and evaluate could ask about one picture or one clip a case. Let a case name several media in order, read recordings through the projector's one sound reader, and build the three sets the store lacks from the same draw as the frozen clip set. Split from captions because a reading binds the landed commit that took it."
+        },
+        {
           "id": "captions",
           "title": "Share admitted images across VQA, projection and embedding. Verify terms, labels and split independence before any model load.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-projection \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-image-embedding",
@@ -122,7 +134,10 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Bind Hy-Embodied-RxBrain-1.0 answer normalization and split. Keep A-OKVQA multiple choice separate if admitted. Freeze negatives for gemma-4-E4B-it, Qwen3.8 Flash Next and Qwen3.8-27B. Score image, video, multi-image and mixed retrieval separately. For webssl-dino300m-full2b-224 use admitted Imagenette 160 px with disjoint index and query families, fixed distance and nearest-neighbor accuracy. Count missing images. Isolate any unavailable input and continue eligible tasks."
+          "rationale": "Bind Hy-Embodied-RxBrain-1.0 answer normalization and split. Keep A-OKVQA multiple choice separate if admitted. Freeze negatives for gemma-4-E4B-it, Qwen3.8 Flash Next and Qwen3.8-27B. Score image, video, multi-image and mixed retrieval separately. For webssl-dino300m-full2b-224 use admitted Imagenette 160 px with disjoint index and query families, fixed distance and nearest-neighbor accuracy. Count missing images. Isolate any unavailable input and continue eligible tasks.",
+          "depends_on": [
+            "heldout-intake/several-media"
+          ]
         },
         {
           "id": "train-abf3e440cf2c66e0",

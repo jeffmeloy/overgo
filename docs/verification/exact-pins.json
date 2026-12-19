@@ -9,10 +9,27 @@
       "recorded_by": "TestServedEditMatchesTheModelsOwnEdit"
     },
     {
+      "case": "adaptiveparity/TestServedEditMatchesTheModelsOwnEdit/B0Beq2uk74o-Scene-0166",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "0e3339fa4ad75095753b85bdc2f84c47eaf03ebf2d5b676deece720e65d9ca62",
+      "reference": "LiveEdit's own edit of the clip (fixtures/liveedit/own_edit.json), its square means",
+      "gap": "38.72 dB over 16-pixel squares, its floor 34",
+      "recorded_by": "TestServedEditMatchesTheModelsOwnEdit"
+    },
+    {
       "case": "executor/TestExecutorMoEOutputBitsArePinned/gelu",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "51c6670faa75e6c294ac195c72d092d8bfe1f3b74305e614c2cce4b2e4293430",
       "inputs": "d0f59ca1ee6e9d356853188e2d1bb941d58a1b9b057ce8e07a589fc46117f483",
+      "reference": "the host reference (reference.Execute) of the F32 banks",
+      "gap": "value[95] differs by 8.653849363327026e-06, within accuracyModel",
+      "recorded_by": "TestExecutorMoEOutputBitsArePinned/gelu"
+    },
+    {
+      "case": "executor/TestExecutorMoEOutputBitsArePinned/gelu",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "51c6670faa75e6c294ac195c72d092d8bfe1f3b74305e614c2cce4b2e4293430",
+      "inputs": "ecca6a13bd0be1fe2d66e0e17a39040347d747d46f4bf44fc92bbfb8a1829f7c",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[95] differs by 8.653849363327026e-06, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/gelu"
@@ -27,10 +44,28 @@
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/grouped-relu-squared"
     },
     {
+      "case": "executor/TestExecutorMoEOutputBitsArePinned/grouped-relu-squared",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "f2448f5f3fe386cce4e82486ab3e1c14ec2efbe8cde7010947fb7b7299173680",
+      "inputs": "656dad54834b683206150bb1671c838706aaa9e1d3ac075828b0044be80a3aaf",
+      "reference": "the host reference (reference.Execute) of the F32 banks",
+      "gap": "value[4] differs by 1.1920928955078125e-06, within accuracyModel",
+      "recorded_by": "TestExecutorMoEOutputBitsArePinned/grouped-relu-squared"
+    },
+    {
       "case": "executor/TestExecutorMoEOutputBitsArePinned/many-experts",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "631b08ca5de2a032145799cf8cb391508e26e855bdadc311ea2ff0034a229527",
       "inputs": "27f26ce33b14f234f9177bfe62643b27d13eb42e6d71917f9d752cf99b349703",
+      "reference": "the host reference (reference.Execute) of the F32 banks",
+      "gap": "value[24] differs by 2.384185791015625e-07, within accuracyModel",
+      "recorded_by": "TestExecutorMoEOutputBitsArePinned/many-experts"
+    },
+    {
+      "case": "executor/TestExecutorMoEOutputBitsArePinned/many-experts",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "631b08ca5de2a032145799cf8cb391508e26e855bdadc311ea2ff0034a229527",
+      "inputs": "c68bace56d19e23915a511d2b494609e185305ac135f40a2f31c05a7790446cf",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[24] differs by 2.384185791015625e-07, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/many-experts"
@@ -45,10 +80,28 @@
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/normalized-scaled"
     },
     {
+      "case": "executor/TestExecutorMoEOutputBitsArePinned/normalized-scaled",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "640ea20b02c7661d9652975cd2edc2af866d3baaa856172b434295b815c12749",
+      "inputs": "c8bf61ac5bf19fb058b2dd9e7c09c3415590875b2e0171ac8f3c6948c2a2ec7b",
+      "reference": "the host reference (reference.Execute) of the F32 banks",
+      "gap": "value[77] differs by 1.9371509552001953e-07, within accuracyModel",
+      "recorded_by": "TestExecutorMoEOutputBitsArePinned/normalized-scaled"
+    },
+    {
       "case": "executor/TestExecutorMoEOutputBitsArePinned/openai",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "4cc7a250477280ae72ea113dc262d2e0edd52bb061f86f1e63f6643e54463cbb",
       "inputs": "484c14a19d0a51552ee515432065ee4f098710b0f8571597ca45b920f2ce7daf",
+      "reference": "the host reference (reference.Execute) of the F32 banks",
+      "gap": "value[9] differs by 7.152557373046875e-07, within accuracyModel",
+      "recorded_by": "TestExecutorMoEOutputBitsArePinned/openai"
+    },
+    {
+      "case": "executor/TestExecutorMoEOutputBitsArePinned/openai",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "4cc7a250477280ae72ea113dc262d2e0edd52bb061f86f1e63f6643e54463cbb",
+      "inputs": "856bf4317d9923e7179be3c5b7884aa7514322e109a594fa7b74d7259e1c9fa1",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[9] differs by 7.152557373046875e-07, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/openai"
@@ -63,10 +116,28 @@
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/relu"
     },
     {
+      "case": "executor/TestExecutorMoEOutputBitsArePinned/relu",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "354125a8456ac723740d45746522ae7244b90b0940e7069ba0378760949fa835",
+      "inputs": "cef51b6fc57b021a4a8afb442f7d2ed596cf45bfa81baefab9b4040084110ada",
+      "reference": "the host reference (reference.Execute) of the F32 banks",
+      "gap": "value[14] differs by 3.5762786865234375e-07, within accuracyModel",
+      "recorded_by": "TestExecutorMoEOutputBitsArePinned/relu"
+    },
+    {
       "case": "executor/TestExecutorMoEOutputBitsArePinned/selected-clamped",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "bfa6d790cc1f1ae664718c651a0efa865922f091e12b3274be2fb81d92186a32",
       "inputs": "49bb264a67c8bde284b7ba5a8fdd1240aafe7bb8a162341a6003404a4c4db858",
+      "reference": "the host reference (reference.Execute) of the F32 banks",
+      "gap": "value[77] differs by 3.725290298461914e-08, within accuracyModel",
+      "recorded_by": "TestExecutorMoEOutputBitsArePinned/selected-clamped"
+    },
+    {
+      "case": "executor/TestExecutorMoEOutputBitsArePinned/selected-clamped",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "bfa6d790cc1f1ae664718c651a0efa865922f091e12b3274be2fb81d92186a32",
+      "inputs": "63b0376f1fbbabd819c75bf50e83e73b57518493c1f78b377874f420fe2eb683",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[77] differs by 3.725290298461914e-08, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/selected-clamped"
@@ -81,10 +152,28 @@
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/sigmoid-fused-biased"
     },
     {
+      "case": "executor/TestExecutorMoEOutputBitsArePinned/sigmoid-fused-biased",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "45d83c6d13ad937bc48f0d610a381002eec7670beb805c83b55aeb972ff4f2d5",
+      "inputs": "a37b2887cb9f199541190ef331417019a98cc36546697c46f73747c6acfbc8e0",
+      "reference": "the host reference (reference.Execute) of the F32 banks",
+      "gap": "value[32] differs by 8.940696716308594e-07, within accuracyModel",
+      "recorded_by": "TestExecutorMoEOutputBitsArePinned/sigmoid-fused-biased"
+    },
+    {
       "case": "executor/TestExecutorMoEOutputBitsArePinned/token-groups",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "8bd27bb1dec8dabefb79dc85c263d2e650b81b43c812e19ff1e7f4ac4ba8d7cb",
       "inputs": "2b175593608d29bf9a16bb4b315b755aa1295dcf0ee2c2d4a61859f2d995351c",
+      "reference": "the host reference (reference.Execute) of the F32 banks",
+      "gap": "value[228] differs by 1.7881393432617188e-06, within accuracyModel",
+      "recorded_by": "TestExecutorMoEOutputBitsArePinned/token-groups"
+    },
+    {
+      "case": "executor/TestExecutorMoEOutputBitsArePinned/token-groups",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "8bd27bb1dec8dabefb79dc85c263d2e650b81b43c812e19ff1e7f4ac4ba8d7cb",
+      "inputs": "d661115c272b7aafe6bf04bc79b593f88cb8602e90c3496790a649ba7cf7f7ec",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[228] differs by 1.7881393432617188e-06, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/token-groups"
@@ -99,10 +188,28 @@
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/ungated"
     },
     {
+      "case": "executor/TestExecutorMoEOutputBitsArePinned/ungated",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "39402f6fb65ba43a17ec952c92ee4f9865db08da2052ad048815533938a08336",
+      "inputs": "94a8672db3d5ae1278cac4661564e484340837edf64b2307148a191e2efd1159",
+      "reference": "the host reference (reference.Execute) of the F32 banks",
+      "gap": "value[40] differs by 5.960464477539062e-07, within accuracyModel",
+      "recorded_by": "TestExecutorMoEOutputBitsArePinned/ungated"
+    },
+    {
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/attention-key",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "e18fec210ed28125f1288291796493be8feb7ba46a0295171acdaf7215d90d8f",
       "inputs": "431616938443be56b65f57aa646fbd9f7c949cf4559f56e94fb1219d938e5c7c",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[989] differs by 8.969618647824973e-07, its bound 0.00025759503100797576",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/attention-key"
+    },
+    {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/attention-key",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "e18fec210ed28125f1288291796493be8feb7ba46a0295171acdaf7215d90d8f",
+      "inputs": "8cb27c35c574c4901eaa5e1530e93e183b628c9b892a97a950c61712f6778cc0",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[989] differs by 8.969618647824973e-07, its bound 0.00025759503100797576",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/attention-key"
@@ -117,10 +224,28 @@
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/columns-31"
     },
     {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/columns-31",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "f2c23c8b65cc0e53930efbad21f4f4c1acb1db2b322f4e076bdb8b399d2e67d8",
+      "inputs": "6fd186101a09882859aea4517d1d74045050a487cd79d8db8091a597d3ca7516",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[1212] differs by 2.3566826712340117e-07, its bound 9.107359661284932e-05",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/columns-31"
+    },
+    {
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/columns-5",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "551c1f21f79ad6dc9272538f8c295e868b61013c5002afa92a8bdb9f06b1205c",
       "inputs": "beab47e69fc9130acad5120d866c5cf717da4368d714e610d167f6a20c3c3b22",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[2184] differs by 8.66346454131417e-07, its bound 0.00025759503100797576",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/columns-5"
+    },
+    {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/columns-5",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "551c1f21f79ad6dc9272538f8c295e868b61013c5002afa92a8bdb9f06b1205c",
+      "inputs": "4d5bf5dd9cded010558ec525d426ff68550f2e648a6398213f1cd2ae655183d4",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[2184] differs by 8.66346454131417e-07, its bound 0.00025759503100797576",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/columns-5"
@@ -135,10 +260,28 @@
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/columns-past-floor"
     },
     {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/columns-past-floor",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "543728462ccfeb4aa0fbf6f27ceb62fe9d041e24a4bc6a6991efa37c9a5b8b15",
+      "inputs": "40d2ae63742bcbfab8007c0683cb940b568d26c97986115ffd7421b37955bb26",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[177] differs by 8.736606105230749e-08, its bound 5.76e-05",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/columns-past-floor"
+    },
+    {
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/delta-alpha",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "706a3cb3e1b878eee09b2c32dde53a8f68cf2f4ad6f498d3714d63cd8d318d14",
       "inputs": "5c30d977c1dc5024405e78ddecd9327ed8ce4d7f15c65fd57d330f5eddab63c4",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[20] differs by 6.423642844310962e-07, its bound 0.00025759503100797576",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/delta-alpha"
+    },
+    {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/delta-alpha",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "706a3cb3e1b878eee09b2c32dde53a8f68cf2f4ad6f498d3714d63cd8d318d14",
+      "inputs": "4050753a3aaebccfc203dce7dcd969a3bc072ddb87a07e164d837caac01df6e3",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[20] differs by 6.423642844310962e-07, its bound 0.00025759503100797576",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/delta-alpha"
@@ -153,10 +296,28 @@
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/delta-out"
     },
     {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/delta-out",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "6832b2b04a4bb8108f589eed67c82809a14032cf468b3c4aafb02945330983b5",
+      "inputs": "07fad9441f44dbfea71366712b0461ba804391c86861365729a03c0f8a632797",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[1770] differs by 1.0956355254165828e-06, its bound 0.00028218121836862207",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/delta-out"
+    },
+    {
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/delta-qkv",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "ad9f1da534d640d9a3ab2a000bd34cd0fdfa3257d6c202c206276f8666c54fd4",
       "inputs": "604800ee691f91ecebc123f9e79191b229bda4dd4b042d75c6b4639279cb91ae",
+      "reference": "the products evaluated in float64 from the block bytes, every 2-th output and the last",
+      "gap": "value[6538] differs by 9.556533768773079e-07, its bound 0.00025759503100797576",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/delta-qkv"
+    },
+    {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/delta-qkv",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "ad9f1da534d640d9a3ab2a000bd34cd0fdfa3257d6c202c206276f8666c54fd4",
+      "inputs": "4509c2632a9f0e6e686e02aed68e4b0e549c8a9515d602dbc0cc6ee1b7cb23df",
       "reference": "the products evaluated in float64 from the block bytes, every 2-th output and the last",
       "gap": "value[6538] differs by 9.556533768773079e-07, its bound 0.00025759503100797576",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/delta-qkv"
@@ -171,10 +332,28 @@
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/ffn-down"
     },
     {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/ffn-down",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "a7a7cd5e351cf84a150d0efae203b22e85dbc389678417bafe1fa3578e6cbef4",
+      "inputs": "de1c8f6405590891023a0a62c8c149a337736419228e5114a2b1b573a0ced36a",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[651] differs by 3.676401775010163e-06, its bound 0.0004749817680711545",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/ffn-down"
+    },
+    {
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/ffn-gate",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "2a8e72a7e192d7c39e0822dfae467a0b6e82df01707fd5190d608c5148274d81",
       "inputs": "fbb71ff28dbf67c39caee1b6eff83d9b291d202e3a13e6451f05121740ca70ad",
+      "reference": "the products evaluated in float64 from the block bytes, every 4-th output and the last",
+      "gap": "value[17308] differs by 9.079476512852125e-07, its bound 0.00025759503100797576",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/ffn-gate"
+    },
+    {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/ffn-gate",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "2a8e72a7e192d7c39e0822dfae467a0b6e82df01707fd5190d608c5148274d81",
+      "inputs": "43a26aeb6cac045c74bfe5e12331ddbef977f622302a79de0f830340cb2ef54d",
       "reference": "the products evaluated in float64 from the block bytes, every 4-th output and the last",
       "gap": "value[17308] differs by 9.079476512852125e-07, its bound 0.00025759503100797576",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/ffn-gate"
@@ -189,10 +368,28 @@
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/five-blocks"
     },
     {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/five-blocks",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "f90beebc2a8465fb7abfdfcc49539c0ae26818f57d37d46167a0f3317effec6a",
+      "inputs": "748c0a6d2c1194a3733013ded745181e4a40ba5b0f48a993170ca6660da311ff",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[5] differs by 7.962444215081632e-08, its bound 9.107359661284932e-05",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/five-blocks"
+    },
+    {
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/grouped",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "e4f39586c61b4d4195b258810e6d796e4c461e677255a3343bb3616da9a01dcc",
       "inputs": "7e4b678bf8f7cd96ca2061c60c7dc45db736da04dbf9841f70fde326b82ee072",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[74] differs by 4.745015758089721e-08, its bound 5.76e-05",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/grouped"
+    },
+    {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/grouped",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "e4f39586c61b4d4195b258810e6d796e4c461e677255a3343bb3616da9a01dcc",
+      "inputs": "4a63699c6dace263aedb515aa52c34f797f87639e0498897e264c144b816e5d7",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[74] differs by 4.745015758089721e-08, its bound 5.76e-05",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/grouped"
@@ -207,10 +404,28 @@
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/head"
     },
     {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/head",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "f12901912b9b8650ac5f95862a17e44fdce1bfd479b10fb89150ed86dafb0dde",
+      "inputs": "bb74072baa5a92ce5c091f54e797d2c05484111f4f9a1c453860d8c39bc8a52c",
+      "reference": "the products evaluated in float64 from the block bytes, every 60-th output and the last",
+      "gap": "value[51660] differs by 9.06607965589501e-07, its bound 0.00025759503100797576",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/head"
+    },
+    {
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/one-block-one-row",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "7d9cea668cfe03624fe8339a443181cee788d0ddb7bb0fa2d37f5a1170261551",
       "inputs": "e8584128c8b1c91fa94456864d5fb7258114e71ac2802b662db15ba923bbdd2f",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[0] differs by 3.738023224286735e-10, its bound 4.072935059634514e-05",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/one-block-one-row"
+    },
+    {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/one-block-one-row",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "7d9cea668cfe03624fe8339a443181cee788d0ddb7bb0fa2d37f5a1170261551",
+      "inputs": "f965c834a10832af92c0ce381916a6ae41aae3063d17342112ca8530355c508d",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[0] differs by 3.738023224286735e-10, its bound 4.072935059634514e-05",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/one-block-one-row"
@@ -225,10 +440,28 @@
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/seven-blocks"
     },
     {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/seven-blocks",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "b425c9a78e231c2a32ed2061b77f148d83f927341cc1e8ee7c1b7d9f9e75fe50",
+      "inputs": "a3544a63ded07f18295bfe57e5231671dfaf9e9bc2325e8288a5218edb478b65",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[4] differs by 5.906258593313396e-08, its bound 0.0001077597327390895",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/seven-blocks"
+    },
+    {
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/three-blocks",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "5eb3deb05cff9bb210ee567f699102a9e19cbf1d9a3ba7f8491df023d8708ed4",
       "inputs": "cc26f98f4e59f0b585d115182dab78d6706faae511f3048a3a0a55213dfd5587",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[8] differs by 6.317850420600735e-08, its bound 7.054530459215552e-05",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/three-blocks"
+    },
+    {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/three-blocks",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "5eb3deb05cff9bb210ee567f699102a9e19cbf1d9a3ba7f8491df023d8708ed4",
+      "inputs": "8e32f5160a00ecd1d95e399f1c7222e133b47d95f1a764a65176a72e2d8c2235",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[8] differs by 6.317850420600735e-08, its bound 7.054530459215552e-05",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/three-blocks"
@@ -243,8 +476,25 @@
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/two-blocks"
     },
     {
+      "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/two-blocks",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "4c8a0b7ffa49b3c54eef73922bb6f4c00d97f40e3e30edefd4a17cfbf2ebe212",
+      "inputs": "fa9483963453e3a4700c60a50f740b57160e828ad633c294254be659d272e26e",
+      "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
+      "gap": "value[2] differs by 1.557600626256317e-08, its bound 5.76e-05",
+      "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/two-blocks"
+    },
+    {
       "case": "hybridtrain/TestTheHybridReferenceIsTheServedNineB",
       "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "0666ae861b885bfca72989f158d4f4241acb3280af7c62481910322a8e99419e",
+      "reference": "the host hybrid reference loaded from the same file: its logits at the last position over the served token and 512 ids through the vocabulary",
+      "gap": "reference leads with [279 279], served greedy [279 279]; other placed rows moved the reference state by 16.866228299345153",
+      "recorded_by": "TestTheHybridReferenceIsTheServedNineB"
+    },
+    {
+      "case": "hybridtrain/TestTheHybridReferenceIsTheServedNineB",
+      "environment": "cublaslt-131000-sm89-114sm",
       "sha256": "0666ae861b885bfca72989f158d4f4241acb3280af7c62481910322a8e99419e",
       "reference": "the host hybrid reference loaded from the same file: its logits at the last position over the served token and 512 ids through the vocabulary",
       "gap": "reference leads with [279 279], served greedy [279 279]; other placed rows moved the reference state by 16.866228299345153",
@@ -259,8 +509,24 @@
       "recorded_by": "TestContinuationScoringMatchesReferenceBackend/sequence_from_the_scoring_prefix"
     },
     {
+      "case": "inference/TestContinuationScoringMatchesReferenceBackend/sequence_from_the_scoring_prefix",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "8c1d2860c12d2170a17612b43e5b195d018bd667e6e1e0de8062b39e2a89105f",
+      "reference": "the host-reference residency's scores of the same request, every operator on the CPU reference backend",
+      "gap": "at most 0.000446 nats a token",
+      "recorded_by": "TestContinuationScoringMatchesReferenceBackend/sequence_from_the_scoring_prefix"
+    },
+    {
       "case": "inference/TestContinuationScoringPathsAgreeOnAModel/sequence_from_the_scoring_prefix",
       "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "8c1d2860c12d2170a17612b43e5b195d018bd667e6e1e0de8062b39e2a89105f",
+      "reference": "the host-cache path's scores of the same request on the same runner",
+      "gap": "at most 0.000379 nats a token",
+      "recorded_by": "TestContinuationScoringPathsAgreeOnAModel/sequence_from_the_scoring_prefix"
+    },
+    {
+      "case": "inference/TestContinuationScoringPathsAgreeOnAModel/sequence_from_the_scoring_prefix",
+      "environment": "cublaslt-131000-sm89-114sm",
       "sha256": "8c1d2860c12d2170a17612b43e5b195d018bd667e6e1e0de8062b39e2a89105f",
       "reference": "the host-cache path's scores of the same request on the same runner",
       "gap": "at most 0.000379 nats a token",
@@ -275,8 +541,24 @@
       "recorded_by": "TestTheUltraEncoderDecodesItsWeightsOnTheCard"
     },
     {
+      "case": "latentimage/TestTheUltraEncoderDecodesItsWeightsOnTheCard/conditioning",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "a4770c327e0bdd05ebe71fdd93e7d3d5cdcdcabd03ed6fcd7b077707403bea33",
+      "reference": "ComfyUI's MOSS Ultra encoder states of the workflow's prompt and negative prompt (fixtures/comfy/moss-ultra/encoder.json)",
+      "gap": "\"unwanted rendering artifacts, unintended distortion, accidental duplicate subjects, inconsistent perspective, unrequested text overlays, unwanted watermarks\"'s 33 tokens at relative L2 1.17e-06 of ComfyUI's, the lowest token at cosine 1.000000000; \"\"'s 10 tokens at relative L2 2.05e-06 of ComfyUI's, the lowest token at cosine 1.000000000",
+      "recorded_by": "TestTheUltraEncoderDecodesItsWeightsOnTheCard"
+    },
+    {
       "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-1",
       "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "42c49b6d3a6425616b724dfd1df355726ea64eeee63bef066d7fb92248cd69bd",
+      "reference": "Wan2.1's own generation of the request on this card (fixtures/wan/frozen_own_generation.json), its pass-1 frames",
+      "gap": "5 frames, the least at 21.33 dB and the first at 21.90 dB over 8-pixel squares (21.13 dB from its float32 run), the floor 12.67 dB from Wan's own second pass (+Inf dB), its float32 run (17.87 dB) and its plan's next seed (7.46 dB)",
+      "recorded_by": "TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-1"
+    },
+    {
+      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-1",
+      "environment": "cublaslt-131000-sm89-114sm",
       "sha256": "42c49b6d3a6425616b724dfd1df355726ea64eeee63bef066d7fb92248cd69bd",
       "reference": "Wan2.1's own generation of the request on this card (fixtures/wan/frozen_own_generation.json), its pass-1 frames",
       "gap": "5 frames, the least at 21.33 dB and the first at 21.90 dB over 8-pixel squares (21.13 dB from its float32 run), the floor 12.67 dB from Wan's own second pass (+Inf dB), its float32 run (17.87 dB) and its plan's next seed (7.46 dB)",
@@ -291,8 +573,24 @@
       "recorded_by": "TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-2"
     },
     {
+      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-2",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "eefaf9e35effd30530f99110b4d69bc9c05b52e73fcdf8a77cc2e9959f2854b9",
+      "reference": "Wan2.1's own generation of the request on this card (fixtures/wan/frozen_own_generation.json), its pass-1 frames",
+      "gap": "5 frames, the least at 13.46 dB and the first at 13.46 dB over 8-pixel squares (19.43 dB from its float32 run), the floor 10.62 dB from Wan's own second pass (+Inf dB), its float32 run (15.44 dB) and its plan's next seed (5.79 dB)",
+      "recorded_by": "TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-2"
+    },
+    {
       "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-3",
       "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "09fd8549de1cb3f1058532d914a38a6ffd3435850e214c15c7e81b9f5e95629f",
+      "reference": "Wan2.1's own generation of the request on this card (fixtures/wan/frozen_own_generation.json), its pass-1 frames",
+      "gap": "81 frames, the least at 32.55 dB and the first at 36.72 dB over 8-pixel squares (37.92 dB from its float32 run), the floor 20.94 dB from Wan's own second pass (+Inf dB), its float32 run (32.84 dB) and its plan's next seed (9.04 dB)",
+      "recorded_by": "TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-3"
+    },
+    {
+      "case": "latentvideo/TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-3",
+      "environment": "cublaslt-131000-sm89-114sm",
       "sha256": "09fd8549de1cb3f1058532d914a38a6ffd3435850e214c15c7e81b9f5e95629f",
       "reference": "Wan2.1's own generation of the request on this card (fixtures/wan/frozen_own_generation.json), its pass-1 frames",
       "gap": "81 frames, the least at 32.55 dB and the first at 36.72 dB over 8-pixel squares (37.92 dB from its float32 run), the floor 20.94 dB from Wan's own second pass (+Inf dB), its float32 run (32.84 dB) and its plan's next seed (9.04 dB)",
@@ -307,8 +605,24 @@
       "recorded_by": "TestFrozenSenseNovaGeneration/case-1"
     },
     {
+      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-1",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "039cb7c12becaa4ebf734afa991debea0872871d29325b7f720a553e969bd109",
+      "reference": "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.999907060, the largest difference 3.125e-02",
+      "recorded_by": "TestFrozenSenseNovaGeneration/case-1"
+    },
+    {
       "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-2",
       "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "ae806765d0738400f86d746964db9ffa7703f24cde4bd1648b5d62da7e2a791d",
+      "reference": "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.998070767, the largest difference 1.211e-01",
+      "recorded_by": "TestFrozenSenseNovaGeneration/case-2"
+    },
+    {
+      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-2",
+      "environment": "cublaslt-131000-sm89-114sm",
       "sha256": "ae806765d0738400f86d746964db9ffa7703f24cde4bd1648b5d62da7e2a791d",
       "reference": "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
       "gap": "the latent the picture decodes, 16 probes at cosine 0.998070767, the largest difference 1.211e-01",
@@ -323,6 +637,14 @@
       "recorded_by": "TestFrozenSenseNovaGeneration/case-3"
     },
     {
+      "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-3",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "677cc4ea1d35d335aeeedefbf5b05e4315e88fe0ee933a01399a8b2e6e8802c6",
+      "reference": "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.999182449, the largest difference 8.594e-02",
+      "recorded_by": "TestFrozenSenseNovaGeneration/case-3"
+    },
+    {
       "case": "sensenovarecipe/TestSenseNovaGenerationLeadership/terminal",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "6fb90cd3c7bb5d89a5ecbe8ba82b2a5dda8aa8cb0aa36634db2907912602ffef",
@@ -331,8 +653,24 @@
       "recorded_by": "TestSenseNovaGenerationLeadership"
     },
     {
+      "case": "sensenovarecipe/TestSenseNovaGenerationLeadership/terminal",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "6fb90cd3c7bb5d89a5ecbe8ba82b2a5dda8aa8cb0aa36634db2907912602ffef",
+      "reference": "upstream SenseNova's native probes (fixtures/sensenova/generation_native_256.json) and the adaptive body's (fixtures/sensenova/generation_body_adaptive.json)",
+      "gap": "every probe within its floor, the final latent's 16 probes at cosine 0.998322755, the largest difference 1.172e-01",
+      "recorded_by": "TestSenseNovaGenerationLeadership"
+    },
+    {
       "case": "sensenovarecipe/production",
       "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "c15b6f91f336e0dceabbf61dd34e446b27198b9fb57aec412429dc997bf47e3e",
+      "reference": "upstream SenseNova's native trajectory (fixtures/sensenova/generation_native_256.json), its last step's next latent",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.998274515, the largest difference 7.422e-02",
+      "recorded_by": "TestSenseNovaProductionImageGeneration"
+    },
+    {
+      "case": "sensenovarecipe/production",
+      "environment": "cublaslt-131000-sm89-114sm",
       "sha256": "c15b6f91f336e0dceabbf61dd34e446b27198b9fb57aec412429dc997bf47e3e",
       "reference": "upstream SenseNova's native trajectory (fixtures/sensenova/generation_native_256.json), its last step's next latent",
       "gap": "the latent the picture decodes, 16 probes at cosine 0.998274515, the largest difference 7.422e-02",

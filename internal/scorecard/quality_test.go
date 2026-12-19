@@ -441,6 +441,31 @@ func testQualityReadsHeldoutVerdict(t *testing.T, complete, losing, missingCheck
 		newer = later.ID
 	}
 
+	// The same verdicts judge the one approved attempt at a target of the trained model on the objective, begun as its
+	// session was: the verdict's gain meets it, a loss falls short, a verdict that cannot be reconstructed is inconclusive,
+	// one of a session that trained another model is none of its own, and one whose session cannot be read judges nothing.
+	outcome := AttemptMet
+	switch {
+	case losing:
+		outcome = AttemptShortfall
+	case missingCheckpoint:
+		outcome = AttemptInconclusive
+	case wrongModel:
+		outcome = AttemptFailed
+	}
+	target := TrainingTarget{Model: trainedWeights, Name: "head", Alias: "objective.credit-g", Objective: objective.ID, Steps: 1, Sequence: 1, Order: 1, MaxWall: "1m", Gain: 0.01}
+	if reading := attemptReading(t, store, target, session.StartedUnixNS); reading.Outcome != outcome || (outcome != AttemptFailed) != (reading.Observation == session.ID) {
+		t.Errorf("the attempt at the verdict's target reads %+v, want it %s, judged on its session %s where a verdict judged it", reading, outcome, session.ID)
+	}
+	// The record's training row of the model holds that reading, no other row does, and a spent one keeps the target a gap.
+	attempted := []Row{{Model: trainedWeights, Task: recipe.TaskTraining}, {Model: trainedWeights, Task: recipe.TaskInference}, {Model: id(artifact.KindModel, "unrelated"), Task: recipe.TaskTraining}}
+	testcheck.NoError(t, readAttempts(ctx, store, attempted, []TrainingTarget{target}, func(int, int64) bool { return false }))
+	if attempted[0].Attempt == nil || attempted[0].Attempt.Outcome != outcome || attempted[1].Attempt != nil || attempted[2].Attempt != nil {
+		t.Fatalf("the rows hold the attempts %+v, %+v and %+v, want the %s attempt on the model's training row alone", attempted[0].Attempt, attempted[1].Attempt, attempted[2].Attempt, outcome)
+	}
+	if open := (Record{Rows: attempted[:1]}).trainingGaps([]TrainingTarget{target}); len(open) != 1 || (open[0].Spent != "") != (outcome != AttemptMet) {
+		t.Errorf("a %s attempt leaves the target's gap %+v, want it spent exactly where the attempt is", outcome, open)
+	}
 	records, err := heldoutRecords(ctx, store, []discovery.CatalogEntry{
 		{Model: trainedWeights, Capabilities: []discovery.Capability{{Task: recipe.TaskTraining, Recipe: training}}},
 		{Model: directory.ID, Capabilities: []discovery.Capability{{Task: recipe.TaskTabular, Recipe: tabular}, {Task: recipe.TaskInference, Recipe: inference}}},

@@ -443,6 +443,11 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 // scorecard is open (plan.JudgedByEveryModel), since that step's measurement measures it: the same publication had filed
 // three such rows beside the baseline's own measurement step.
 func leftBecause(document plan.Plan, gap scorecard.Gap) string {
+	// A target whose one approved attempt is spent stays unmet on the scorecard and asks for no run: its row, retired
+	// with the attempt's receipt, is not filed again.
+	if gap.Spent != "" {
+		return gap.Spent + ": the target stays unmet and no row asks for a run of it again"
+	}
 	if !document.TakesGap(gap.Kind) {
 		return fmt.Sprintf("a gap of kind %s is the work of the campaign that takes it, and this one takes %v", gap.Kind, document.CampaignGaps)
 	}

@@ -1376,6 +1376,9 @@ type Gap struct {
 	Kind    metric.GapKind
 	Target  float64
 	Restore bool
+	// Spent is the receipt of a training target's one approved attempt that ended without meeting it
+	// (TrainingAttemptReading.Receipt): the target stays unmet, and no row asks for a run of it again.
+	Spent string
 	// filed is the comparison a decline was filed from, of its column: Target is the bar of its reference (Then), the
 	// reading whose measurement conditions a restoration is held to (History.Restored).
 	filed *filing

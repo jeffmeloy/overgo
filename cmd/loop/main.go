@@ -103,6 +103,9 @@ func run(args []string) error {
 	lanesRevive := flags.Bool("lanes-revive", false, "start the re-test's runner where a commit is due, no runner runs or is being started and nothing holds the lanes, as after the machine stopped or a runner was killed; nothing where the re-test is caught up or runs. The session's hooks ask it, and -run-tests does once its tests end")
 	checkCampaign := flags.Bool("check-campaign", false, "the verdict of a campaign's close against the closing baseline the plan names (closing_baseline): report the campaign's history from the plan's baseline commit, never refusing for it, and certify current behaviour apart: the restoration controls of both timings, the plan's paired protocols and obligations, the newest record's observations, and, without -preflight, the publication against the baseline, the lanes at the measured commit and the zero targets since the measurement run; reads and writes nothing, and grants no cycle credit")
 	campaignPreflight := flags.Bool("preflight", false, "with -check-campaign: check before a cycle that its criteria can be met, requiring no publication, no lanes and no measurement run of it")
+	trainReference := flags.String("train-attempt", "", "start the one approved run at a declared training target, or say how its attempt stands where one was started: -train-attempt <item>/<step> -model <the model's directory> -out <a new directory, by its whole path>; the row's check reads the target's gap and its words hold the target's run; the start is recorded in the store before the run is launched, a second start is refused, and nothing is retried, activated or published")
+	trainModel := flags.String("model", "", "with -train-attempt: the directory of the model to train")
+	trainOut := flags.String("out", "", "with -train-attempt: the new directory the run writes, by its whole path")
 	campaignRoot := flags.String("root", loopWorktree, "with -check-campaign: the checkout whose plan, trunk records and tools the verdict reads")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -207,6 +210,12 @@ func run(args []string) error {
 			return errors.Join(ran, context.Cause(signalled))
 		}, func() error { return startLanesRunner(signalled, trunk) })
 		return errors.Join(ran, gateTemp.Release())
+	}
+	if *trainReference != "" {
+		return trainAttemptCommand(signalled, trunk, *trainReference, *trainModel, *trainOut, os.Stdout)
+	}
+	if *trainModel != "" || *trainOut != "" {
+		return errors.New("usage: loop -train-attempt <item>/<step> -model <directory> -out <new directory>: -model and -out go with -train-attempt")
 	}
 	if *pushCommit != "" {
 		commit, err := pushNamed(signalled, loopWorktree, *pushCommit, pushRemote, *confirmPush, os.Getenv(plan.AutomationWorkerEnvironment) != "")

@@ -173,21 +173,6 @@
           "rationale": "Use held-out VidGen captions for Self-Forcing and instructions for LiveEdit. Measure adherence, motion, temporal order and preservation outside the requested edit. Replay the identical manifest through ViTXL_n08 and Wan2.1_VAE.pth. Report paired pixel MSE in eight-bit levels by decoder, shape and frame. Keep failed clips and reconstructions in their own denominators."
         },
         {
-          "id": "one-attempt",
-          "title": "Enforce the single authorized Linux training attempt and preserve an unmet target after any negative outcome.",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestOneApprovedAttemptCannotBeStartedTwice$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestSpentAttemptCannotCloseAnUnmetTrainingTarget$'",
-          "files": [
-            "cmd/loop",
-            "cmd/train",
-            "internal/loop",
-            "internal/trainingworkflow",
-            "internal/runrecord",
-            "internal/scorecard",
-            "internal/plan"
-          ],
-          "rationale": "Use existing run records and the plan retirement path. Bind approval, Linux recipe, objective, seed, budget and fresh output before launch. Refuse duplicate starts across crashes. Reconcile ambiguous starts from durable evidence. On a recorded failure, inconclusive verdict or shortfall retire the spent attempt with its receipt and leave the target unmet. Only a supported gain of at least 0.01 closes the gap. Prove all outcomes on host fixtures without starting training."
-        },
-        {
           "id": "train-abf3e440cf2c66e0",
           "title": "Judge one approved Qwen2.5-0.5B candidate on Linux. Require a supported gain of at least 0.01 on objective.registered.text-text.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
@@ -195,10 +180,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Approved once at this exact budget in one GPU turn. Use a fresh directory. The prior seed 25 verdict was on Windows. Check for a Linux attempt first. Retire a spent unsuccessful attempt with its receipt and keep the target unmet. No retry, activation or publication.",
-          "depends_on": [
-            "heldout-intake/one-attempt"
-          ]
+          "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Approved once at this exact budget in one GPU turn. Use a fresh directory. The prior seed 25 verdict was on Windows. Check for a Linux attempt first. Retire a spent unsuccessful attempt with its receipt and keep the target unmet. No retry, activation or publication."
         }
       ]
     },

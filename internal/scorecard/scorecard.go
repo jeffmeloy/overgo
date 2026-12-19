@@ -22,6 +22,7 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -492,6 +493,9 @@ type Row struct {
 	Unchosen bool `json:"unchosen,omitempty"`
 	// Stale says why the activation behind the row cannot be trusted, or why it is not measured.
 	Stale string `json:"stale,omitzero"`
+	// Attempt is how the one approved attempt at a declared training target of the row's model stands, on a training
+	// row whose target has one (ReadTrainingAttempt): an attempt spent keeps its target unmet (trainingGaps).
+	Attempt *TrainingAttemptReading `json:"training_attempt,omitempty"`
 }
 
 // The measures of an inference row's first output and throughput: a request read again on a loaded model, its prompt
@@ -615,7 +619,13 @@ func build(ctx context.Context, store *overgodb.Store, entries []discovery.Catal
 		return Record{}, err
 	}
 	rows, err := machineRows(ctx, store, entries, machine)
-	return Record{Machine: machine, Rows: rows}, err
+	if err != nil {
+		return Record{Machine: machine, Rows: rows}, err
+	}
+	if err := readAttempts(ctx, store, rows, declaredTargets(), processcontrol.Running); err != nil {
+		return Record{}, err
+	}
+	return Record{Machine: machine, Rows: rows}, nil
 }
 
 // machineRows are the scorecard's rows of entries, each cell read from the readings machine took alone (environmentsOf).

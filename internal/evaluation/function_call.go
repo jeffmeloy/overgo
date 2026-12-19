@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -70,11 +71,78 @@ type functionCallPlan struct {
 	suite    FunctionCallSuite
 }
 
+// What a function-call output reads as, each output as exactly one: the call its case accepts, a list that holds no
+// call, no JSON list of calls at all, a call of another function, or a call of the function with other arguments
+// than the accepted ones.
+const (
+	callAccepted  = "accepted"
+	callMissing   = "missing"
+	callMalformed = "malformed"
+	callFunction  = "function"
+	callArguments = "arguments"
+)
+
+// functionCallReading is what one output read as, why it is not the accepted call, and how many calls it wrote.
+type functionCallReading struct {
+	outcome string
+	why     string
+	calls   int
+}
+
+// functionCallObservation is one case's output and its reading. An output of several calls is read by its first.
 type functionCallObservation struct {
 	Name     string `json:"name"`
 	Raw      string `json:"raw"`
 	Accepted bool   `json:"accepted"`
 	Why      string `json:"why,omitempty"`
+	Outcome  string `json:"outcome"`
+	Calls    int    `json:"calls"`
+}
+
+// functionCallOutcomes counts a report's outputs by what each read as, every output in exactly one of the first
+// five. Several counts beside them the outputs that wrote more than one call, which the leaderboard's own checker
+// counts wrong and this one reads by their first, and SeveralAccepted how many of those were accepted.
+type functionCallOutcomes struct {
+	Accepted        int `json:"accepted"`
+	Missing         int `json:"missing"`
+	Malformed       int `json:"malformed"`
+	Function        int `json:"function"`
+	Arguments       int `json:"arguments"`
+	Several         int `json:"several"`
+	SeveralAccepted int `json:"several_accepted"`
+}
+
+// count adds one reading.
+func (outcomes *functionCallOutcomes) count(reading functionCallReading) {
+	switch reading.outcome {
+	case callAccepted:
+		outcomes.Accepted++
+	case callMissing:
+		outcomes.Missing++
+	case callMalformed:
+		outcomes.Malformed++
+	case callFunction:
+		outcomes.Function++
+	default:
+		outcomes.Arguments++
+	}
+	if reading.calls > 1 {
+		outcomes.Several++
+		if reading.outcome == callAccepted {
+			outcomes.SeveralAccepted++
+		}
+	}
+}
+
+// String says the counts as the operator reads them when a suite ends.
+func (outcomes functionCallOutcomes) String() string {
+	return fmt.Sprintf(
+		"of %d outputs %d accepted, %d missing, %d malformed, %d another function, %d other arguments; "+
+			"%d wrote several calls and were read by their first, %d of them accepted",
+		outcomes.Accepted+outcomes.Missing+outcomes.Malformed+outcomes.Function+outcomes.Arguments,
+		outcomes.Accepted, outcomes.Missing, outcomes.Malformed, outcomes.Function, outcomes.Arguments,
+		outcomes.Several, outcomes.SeveralAccepted,
+	)
 }
 
 type functionCallReport struct {
@@ -84,6 +152,7 @@ type functionCallReport struct {
 	Dataset      artifact.ID               `json:"dataset"`
 	Observations []functionCallObservation `json:"observations"`
 	Accuracy     float64                   `json:"accuracy"`
+	Outcomes     functionCallOutcomes      `json:"outcomes"`
 }
 
 // compileFunctionCall validates and identifies the suite.
@@ -120,7 +189,7 @@ func bindFunctionCall(compiled functionCallPlan, authorities ExactAuthorities) (
 }
 
 // evaluateFunctionCall asks every case of the model, scores the call it
-// writes, and publishes the report through the campaign ledger.
+// writes, counts the outputs by what each read as, and publishes the report through the campaign ledger.
 func evaluateFunctionCall(
 	ctx context.Context,
 	repository artifact.Repository,
@@ -144,24 +213,25 @@ func evaluateFunctionCall(
 		Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset,
 		Observations: make([]functionCallObservation, len(compiled.suite.Cases)),
 	}
-	correct := 0
 	progress := trackProgress(ctx, compiled.suite.Source, len(compiled.suite.Cases))
 	for index, testCase := range compiled.suite.Cases {
 		_, text, err := generator.Generate(ctx, testCase.Prompt, modelapi.GenerateOptions{MaxNewTokens: testCase.MaxTokens})
 		if err != nil {
 			return functionCallReport{}, fmt.Errorf("evaluation: function-call case %q: %w", testCase.Name, err)
 		}
-		why, err := scoreFunctionCall(text, testCase)
+		reading, err := scoreFunctionCall(text, testCase)
 		if err != nil {
 			return functionCallReport{}, err
 		}
-		if why == "" {
-			correct++
+		report.Outcomes.count(reading)
+		report.Observations[index] = functionCallObservation{
+			Name: testCase.Name, Raw: strings.ToValidUTF8(text, string(utf8.RuneError)),
+			Accepted: reading.outcome == callAccepted, Why: reading.why, Outcome: reading.outcome, Calls: reading.calls,
 		}
-		report.Observations[index] = functionCallObservation{Name: testCase.Name, Raw: strings.ToValidUTF8(text, string(utf8.RuneError)), Accepted: why == "", Why: why}
-		progress.hit(why == "")
+		progress.hit(reading.outcome == callAccepted)
 	}
-	report.Accuracy = float64(correct) / float64(len(report.Observations))
+	progress.sample(report.Outcomes.String())
+	report.Accuracy = float64(report.Outcomes.Accepted) / float64(len(report.Observations))
 	id, err := artifact.JSONID(artifact.KindEvaluation, report)
 	if err != nil {
 		return functionCallReport{}, err
@@ -176,47 +246,55 @@ func evaluateFunctionCall(
 }
 
 // scoreFunctionCall reads the model's output as a JSON list of calls and
-// returns why its first is not the call the case accepts, or "" for an accepted one:
+// returns what it read as, how many calls it wrote, and why its first is not the call the case accepts:
 // the function's name, each argument one of its accepted values, and every
 // parameter without an omittable value present. An accepted value of the case that is no JSON value is an error.
-func scoreFunctionCall(output string, testCase FunctionCallCase) (string, error) {
+func scoreFunctionCall(output string, testCase FunctionCallCase) (functionCallReading, error) {
 	payload := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(output), toolCallOpening))
 	var calls []struct {
 		Name      string                     `json:"name"`
 		Arguments map[string]json.RawMessage `json:"arguments"`
 	}
 	if err := json.Unmarshal([]byte(payload), &calls); err != nil {
-		return "the output is not a JSON list of calls: " + err.Error(), nil
+		return functionCallReading{outcome: callMalformed, why: "the output is not a JSON list of calls: " + err.Error()}, nil
 	}
 	// The leaderboard's simple category asks for one call, and a small model
 	// repeats its call or follows it with another: the first is its answer.
 	if len(calls) == 0 {
-		return "the output holds no call", nil
+		return functionCallReading{outcome: callMissing, why: "the output holds no call"}, nil
 	}
-	call := calls[0]
+	call, reading := calls[0], functionCallReading{outcome: callArguments, calls: len(calls)}
 	if call.Name != testCase.Function && !strings.HasSuffix(call.Name, "."+testCase.Function) {
-		return fmt.Sprintf("calls %q, want %q", call.Name, testCase.Function), nil
+		reading.outcome, reading.why = callFunction, fmt.Sprintf("calls %q, want %q", call.Name, testCase.Function)
+		return reading, nil
 	}
-	for parameter, value := range call.Arguments {
+	// The parameters are read in the order of their names, so a call of several faults gives the same reason each time.
+	for _, parameter := range slices.Sorted(maps.Keys(call.Arguments)) {
+		value := call.Arguments[parameter]
 		accepted, known := testCase.Arguments[parameter]
 		if !known {
-			return fmt.Sprintf("passes %q, which the function does not take", parameter), nil
+			reading.why = fmt.Sprintf("passes %q, which the function does not take", parameter)
+			return reading, nil
 		}
 		matched, err := acceptedValue(accepted, value)
 		if err != nil {
-			return "", fmt.Errorf("evaluation: function-call case %q's argument %q: %w", testCase.Name, parameter, err)
+			return functionCallReading{}, fmt.Errorf("evaluation: function-call case %q's argument %q: %w", testCase.Name, parameter, err)
 		}
 		if !matched {
-			return fmt.Sprintf("passes %s as %s, which is not an accepted value", parameter, bytes.TrimSpace(value)), nil
+			reading.why = fmt.Sprintf("passes %s as %s, which is not an accepted value", parameter, bytes.TrimSpace(value))
+			return reading, nil
 		}
 	}
-	for parameter, accepted := range testCase.Arguments {
+	for _, parameter := range slices.Sorted(maps.Keys(testCase.Arguments)) {
+		accepted := testCase.Arguments[parameter]
 		_, present := call.Arguments[parameter]
 		if !present && !slices.ContainsFunc(accepted, func(candidate json.RawMessage) bool { return string(bytes.TrimSpace(candidate)) == `""` }) {
-			return fmt.Sprintf("leaves out %q, which the call needs", parameter), nil
+			reading.why = fmt.Sprintf("leaves out %q, which the call needs", parameter)
+			return reading, nil
 		}
 	}
-	return "", nil
+	reading.outcome = callAccepted
+	return reading, nil
 }
 
 // acceptedValue reports whether a JSON value is one of the accepted ones, the same as one: numbers by value, strings

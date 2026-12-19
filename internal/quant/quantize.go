@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"overgo/internal/binaryschema"
+	"overgo/internal/quant/ggml"
 	"overgo/internal/tensor/dtype"
 )
 
@@ -369,12 +370,10 @@ func quantizeIQ3Group(
 	for _, value := range absoluteValues[1:] {
 		maximum = max(maximum, value)
 	}
-	epsilon := float32(0)
-	if paritySigns {
-		epsilon = iq2MinimumMagnitude
-	}
-	if maximum <= epsilon {
-		return indices, signs, 0, nil
+	// ggml skips an IQ3_XXS group below GROUP_MAX_EPS_IQ3_XXS, 1e-8, and an IQ3_S group of zeros alone, before it
+	// writes the group's signs: the group skipped keeps none.
+	if paritySigns && maximum < ggml.GroupMaxEpsIQ3XXS || !paritySigns && maximum == 0 {
+		return indices, [iqWideGroupWidth / iqCodebookLaneWidth]byte{}, 0, nil
 	}
 	best := float32(0)
 	scale := maximum / binaryschema.NibbleMask
@@ -533,10 +532,11 @@ func iqFindBest(
 	}
 	threshold := tiers[len(tiers)-1]
 	bestError := float32(math.MaxFloat32)
-	bestIndex := -1
+	bestIndex, bestDistance := -1, 0
 	for index := range gridCount {
 		grid := codebook.lane(index)
-		if distance(grid) > threshold {
+		gridDistance := distance(grid)
+		if gridDistance > threshold {
 			continue
 		}
 		currentError := float32(0)
@@ -544,9 +544,10 @@ func iqFindBest(
 			difference := scale*float32(grid[lane]) - values[lane]
 			currentError += weights[lane] * difference * difference
 		}
-		if currentError < bestError {
-			bestError = currentError
-			bestIndex = index
+		// ggml reads a point's neighbours nearest first, the lower index first among the equally near, and keeps the
+		// first of the least error: among equal errors, which weights of zero make of every neighbour, the nearer one.
+		if currentError < bestError || currentError == bestError && gridDistance < bestDistance {
+			bestError, bestIndex, bestDistance = currentError, index, gridDistance
 		}
 	}
 	for lane, value := range codebook.lane(bestIndex) {
@@ -603,6 +604,9 @@ func quantizeIQ2S(values []float32, output []byte) error {
 				maximum = max(maximum, absoluteValues[index])
 			}
 			if maximum < iq2MinimumMagnitude {
+				// The scales are one buffer for every block: a skipped group's is zero, as ggml sets it, not what the
+				// block before left there.
+				scales[group] = 0
 				continue
 			}
 			best := float32(0)

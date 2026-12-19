@@ -1,13 +1,17 @@
 package quant
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
+	"fmt"
 	"math"
 	"slices"
 	"testing"
 
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 func TestFloat32ToFloat16(t *testing.T) {
@@ -73,10 +77,7 @@ func TestQuantizeMatchesPinnedGGMLReference(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.dataType.String(), func(t *testing.T) {
 			input := quantizeOracleValues(test.elements)
-			output, err := Quantize(test.dataType, input)
-			if err != nil {
-				t.Fatal(err)
-			}
+			output := testcheck.Must(Quantize(test.dataType, input))(t)
 			if got := hashHex(output); got != test.wantHash {
 				t.Fatalf("SHA256 = %s, want %s\nbytes = %x",
 					got, test.wantHash, output)
@@ -101,10 +102,7 @@ func TestQuantizeWeightedMatchesPinnedGGMLHashes(t *testing.T) {
 		{dtype.IQ1M, "c4b106d3d0afb73bc8a07960a220946c8c4f44a87039074d8be9dc6a510dc6db"},
 	} {
 		t.Run(test.dataType.String(), func(t *testing.T) {
-			output, err := QuantizeWeighted(test.dataType, values, weights)
-			if err != nil {
-				t.Fatal(err)
-			}
+			output := testcheck.Must(QuantizeWeighted(test.dataType, values, weights))(t)
 			if got := hashHex(output); got != test.wantHash {
 				t.Fatalf("SHA256 = %s, want %s", got, test.wantHash)
 			}
@@ -114,10 +112,7 @@ func TestQuantizeWeightedMatchesPinnedGGMLHashes(t *testing.T) {
 
 func TestQuantizeScalarStorage(t *testing.T) {
 	values := []float32{-2.5, 0, 1.25, float32(math.Inf(1))}
-	f32, err := Quantize(dtype.F32, values)
-	if err != nil {
-		t.Fatal(err)
-	}
+	f32 := testcheck.Must(Quantize(dtype.F32, values))(t)
 	for index, value := range values {
 		if got := binary.LittleEndian.Uint32(f32[index*4:]); got != math.Float32bits(value) {
 			t.Fatalf("F32[%d] = %08x, want %08x",
@@ -125,10 +120,7 @@ func TestQuantizeScalarStorage(t *testing.T) {
 		}
 	}
 
-	f16, err := Quantize(dtype.F16, values)
-	if err != nil {
-		t.Fatal(err)
-	}
+	f16 := testcheck.Must(Quantize(dtype.F16, values))(t)
 	wantF16 := []uint16{0xc100, 0x0000, 0x3d00, 0x7c00}
 	for index, want := range wantF16 {
 		if got := binary.LittleEndian.Uint16(f16[index*2:]); got != want {
@@ -136,10 +128,7 @@ func TestQuantizeScalarStorage(t *testing.T) {
 		}
 	}
 
-	bf16, err := Quantize(dtype.BF16, values)
-	if err != nil {
-		t.Fatal(err)
-	}
+	bf16 := testcheck.Must(Quantize(dtype.BF16, values))(t)
 	wantBF16 := []uint16{0xc020, 0x0000, 0x3fa0, 0x7f80}
 	for index, want := range wantBF16 {
 		if got := binary.LittleEndian.Uint16(bf16[index*2:]); got != want {
@@ -225,4 +214,176 @@ func fmtHash(value [sha256.Size]byte) string {
 		result[index*2+1] = digits[item&0xf]
 	}
 	return string(result)
+}
+
+// smallGroupFormat is a codebook format whose quantizer skips a group of small values, with ggml's encodings of
+// smallGroupBlock on each side of its cutoff: quantize_iq2_xxs and quantize_iq2_xs with every importance weight one,
+// quantize_iq2_s, quantize_iq3_xxs and quantize_iq3_s with none, of llama.cpp
+// 42fc243060709331ff9b158a9ed2cbe37219ae83's ggml/src/ggml-quants.c built with gcc -O2 -ffp-contract=off.
+type smallGroupFormat struct {
+	dataType dtype.Type
+	weighted bool
+	// cutoff is the magnitude ggml skips a group below, and small the magnitudes its encodings were taken at: for a
+	// cutoff, the float32 below it, the cutoff and the float32 above it.
+	cutoff float32
+	small  [3]float32
+	// full is the encoding of a block of full size and pinned those of the block whose first group is of each small
+	// magnitude.
+	full   string
+	pinned [3]string
+}
+
+// smallGroupFormats are the formats with their pinned encodings. IQ3_S skips a group of zeros alone, so its magnitudes
+// are zero and two above it; the least magnitude above zero fails an assertion in ggml's nearest_int and has no
+// encoding there.
+func smallGroupFormats() map[string]smallGroupFormat {
+	sides := func(cutoff float32) [3]float32 {
+		return [3]float32{math.Nextafter32(cutoff, 0), cutoff, math.Nextafter32(cutoff, 1)}
+	}
+	return map[string]smallGroupFormat{
+		// ggml's GROUP_MAX_EPS.
+		"iq2_xxs": {
+			dataType: dtype.IQ2XXS, weighted: true, cutoff: 1e-15, small: sides(1e-15),
+			full: "521fcdd16b39876138de39b1b1cd789ee7f0d16b3939c3701ccfb1b1cdd13ccf61f86b3939b1e1389ed7b1cdff6b9ec330ec3939b1b1713ccfe3cdd16b39876138de",
+			pinned: [3]string{
+				"541f000000000000000039b1b1cd789ee7f0ff6b3939c3701ccfb1b1cdd13ccf61f86b3939b1e1389ed7b1cdd16b9ec330ec3939b1b1713ccfe3cdd16b39876138de",
+				"541fcdd16b398761380e39b1b1cd789ee7f0ff6b3939c3701ccfb1b1cdd13ccf61f86b3939b1e1389ed7b1cdd16b9ec330ec3939b1b1713ccfe3cdd16b39876138de",
+				"541fcdff6b398761380e39b1b1cd789ee7f0ff6b3939c3701ccfb1b1cdd13ccf61f86b3939b1e1389ed7b1cdd16b9ec330ec3939b1b1713ccfe3cdd16b39876138de",
+			},
+		},
+		// ggml's GROUP_MAX_EPS.
+		"iq2_xs": {
+			dataType: dtype.IQ2XS, weighted: true, cutoff: 1e-15, small: sides(1e-15),
+			full: "9f20f30f8d87cbc284e22ff01079e43df30f8d87cbc260e22ff09e79e43df30f8d87cbc284e22ff01079e43df30f8d87cbc260e22ff09e79e43df30f8d87cbc284e2999df999d9999f99",
+			pinned: [3]string{
+				"a12000000000000000002ff01079e43df30f8d87cbc260e22ff09e79e43df30f8d87cbc284e22ff01079e43df30f8d87cbc260e22ff09e79e43df30f8d87cbc284e2009df999d9999f99",
+				"a120f30f8d87cbc284e22ff01079e43df30f8d87cbc260e22ff09e79e43df30f8d87cbc284e22ff01079e43df30f8d87cbc260e22ff09e79e43df30f8d87cbc284e2009df999d9999f99",
+				"a120f30f8d87cbc284e22ff01079e43df30f8d87cbc260e22ff09e79e43df30f8d87cbc284e22ff01079e43df30f8d87cbc260e22ff09e79e43df30f8d87cbc284e2009df999d9999f99",
+			},
+		},
+		// ggml's GROUP_MAX_EPS_IQ2_S.
+		"iq2_s": {
+			dataType: dtype.IQ2S, weighted: false, cutoff: 1e-8, small: sides(1e-8),
+			full: "131ff4ce729d3debdaf4ed729d3debb0f4ce729d3debdaf4ed729d3debb0f4ce729d87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e17017f4067d416fd017eddfefdefefdeeed",
+			pinned: [3]string{
+				"121f000000003debdaf4ed729d3debb0f42a729d3debdaf4ed729d3debb0f42a729d00000000381c0e87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e17000f406fd416fd01f00dfefdefefdeeed",
+				"121fbfed729d3debdaf4ed729d3debb0f42a729d3debdaf4ed729d3debb0f42a729d87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e1701af406fd416fd01f00dfefdefefdeeed",
+				"121fbfed729d3debdaf4ed729d3debb0f42a729d3debdaf4ed729d3debb0f42a729d87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e1701af406fd416fd01f00dfefdefefdeeed",
+			},
+		},
+		// ggml's GROUP_MAX_EPS_IQ3_XXS.
+		"iq3_xxs": {
+			dataType: dtype.IQ3XXS, weighted: false, cutoff: 1e-8, small: sides(1e-8),
+			full: "5b1955e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255876138fe789ee7f0c3701cff3ccf61f8e1389ef79ec330fc713ccff3876138fe",
+			pinned: [3]string{
+				"5b190000000000000000e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d25500000000789ee7f0c3701cff3ccf61f8e1389ef79ec330fc713ccff3876138fe",
+				"5b1955e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d2558761380e789ee7f0c3701cff3ccf61f8e1389ef79ec330fc713ccff3876138fe",
+				"5b1955e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d255e83fab9556d2558761380e789ee7f0c3701cff3ccf61f8e1389ef79ec330fc713ccff3876138fe",
+			},
+		},
+		// ggml has no cutoff: a group of zeros alone.
+		"iq3_s": {
+			dataType: dtype.IQ3S, weighted: false, cutoff: 0, small: [3]float32{0, 1e-30, 1e-20},
+			full: "731936fecb5365fcf936bacb5365fcd035bacb5365fcd036bacb5365fcd035bacb5365fcd036bacb5365fcd035bacb5365fcd035bacb5365fcd036fecb5365fcf9365aad56abd56ab55a87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e170fefefeef",
+			pinned: [3]string{
+				"7319bacb5365fcd035bacb5365fcd036bacb5365fcd035bacb5365fcd036bacb5365fcd035bacb5365fcd035bacb5365fcd036fecb5365fcf936000000000000000000ad56abd56ab55a381c0e87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e17000000000f0fefeef",
+				"731936fecb5365fcf936bacb5365fcd035bacb5365fcd036bacb5365fcd035bacb5365fcd036bacb5365fcd035bacb5365fcd035bacb5365fcd036fecb5365fcf9365aad56abd56ab55a87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e170f0fefeef",
+				"731936fce153a905f936bacb5365fcd035bacb5365fcd036bacb5365fcd035bacb5365fcd036bacb5365fcd035bacb5365fcd035bacb5365fcd036fecb5365fcf9367aad56abd56ab55a87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e170381c0e87c3e170f0fefeef",
+			},
+		},
+	}
+}
+
+// smallGroupBlock is a block of 256 values whose first 32, a group or two of every format, are scaled by small and the
+// rest by one: positive, negative and zero values in each group.
+func smallGroupBlock(small float32) []float32 {
+	values := make([]float32, 256)
+	for index := range values {
+		scale := float32(1)
+		if index < 32 {
+			scale = small
+		}
+		values[index] = float32(index%7-3) / 3 * scale
+	}
+	return values
+}
+
+// encode quantizes values as the format's reference was called: with every importance weight one, or with none.
+func (f smallGroupFormat) encode(t *testing.T, values []float32) []byte {
+	t.Helper()
+	if !f.weighted {
+		return testcheck.Must(Quantize(f.dataType, values))(t)
+	}
+	weights := make([]float32, len(values))
+	for index := range weights {
+		weights[index] = 1
+	}
+	return testcheck.Must(QuantizeWeighted(f.dataType, values, weights))(t)
+}
+
+// TestSmallGroupsMatchPinnedGGML holds the encoding of a group of small values to ggml's, byte for byte, below, at and
+// above the magnitude ggml skips a group at, beside a block of full size. IQ2_XXS and IQ2_XS had skipped a group below
+// 1e-8 where ggml skips one below 1e-15; IQ3_XXS had skipped a group at its cutoff, which ggml encodes, and had written
+// the signs of a group it skipped, which ggml leaves unwritten; and a group whose values' weights are zero, as the
+// squares of IQ3_S's small values are, took the lowest grid index of its neighbours where ggml takes the nearest
+// (SQA-901).
+//
+// One encoding is not ggml's. An IQ3_S group of zeros is skipped in ggml before its grid and sign pointers advance, so
+// every group after it is written a group early and decodes as its neighbour. Ours is ggml's with each later group at
+// its own place.
+func TestSmallGroupsMatchPinnedGGML(t *testing.T) {
+	t.Parallel()
+	for name, format := range smallGroupFormats() {
+		if got := hex.EncodeToString(format.encode(t, smallGroupBlock(1))); got != format.full {
+			t.Errorf("%s of a block of full size is\n%s, and ggml's is\n%s", name, got, format.full)
+		}
+		for side, small := range format.small {
+			want := format.pinned[side]
+			if format.dataType == dtype.IQ3S && small == 0 {
+				want = iq3SGroupsInPlace(t, want)
+			}
+			if got := hex.EncodeToString(format.encode(t, smallGroupBlock(small))); got != want {
+				t.Errorf("%s of a block whose first values are of magnitude %g, by a cutoff of %g, is\n%s, want\n%s", name, small, format.cutoff, got, want)
+			}
+		}
+	}
+}
+
+// iq3SGroupsInPlace is ggml's IQ3_S encoding of a block whose first group it skipped, with the grid indices and signs
+// of the seven groups after it moved from a group early to their own places, and the first group's left zero.
+func iq3SGroupsInPlace(t *testing.T, pinned string) string {
+	t.Helper()
+	block := testcheck.Must(hex.DecodeString(pinned))(t)
+	for _, field := range []struct{ start, group int }{{iqPackedGridStart, 8}, {iq3SSignStart, 4}} {
+		groups := block[field.start : field.start+8*field.group]
+		copy(groups[field.group:], groups[:7*field.group])
+		clear(groups[:field.group])
+	}
+	return hex.EncodeToString(block)
+}
+
+// TestSkippedGroupsAreIndependentOfEarlierBlocks holds a block's encoding to its own values: after a block of full
+// size, a block with a small group, and a block of zeros, are encoded as they are alone, as ggml encodes them. An IQ2_S
+// group skipped had kept the scale the same group of the block before left in the quantizer's buffer (SQA-901).
+func TestSkippedGroupsAreIndependentOfEarlierBlocks(t *testing.T) {
+	t.Parallel()
+	for name, format := range smallGroupFormats() {
+		later := map[string][]float32{"of zeros": make([]float32, 256)}
+		for _, small := range format.small {
+			later[fmt.Sprintf("whose first values are of magnitude %g", small)] = smallGroupBlock(small)
+		}
+		for said, block := range later {
+			alone := format.encode(t, block)
+			both := format.encode(t, slices.Concat(smallGroupBlock(1), block))
+			if first := hex.EncodeToString(both[:len(alone)]); first != format.full {
+				t.Errorf("%s of a block of full size before a block %s is\n%s, and ggml's is\n%s", name, said, first, format.full)
+			}
+			if !bytes.Equal(both[len(alone):], alone) {
+				t.Errorf("%s of a block %s is\n%x after a block of full size and\n%x alone", name, said, both[len(alone):], alone)
+			}
+		}
+		if zeros := format.encode(t, make([]float32, 256)); !bytes.Equal(zeros, make([]byte, len(zeros))) {
+			t.Errorf("%s of a block of zeros is %x, and ggml's is zeros", name, zeros)
+		}
+	}
 }

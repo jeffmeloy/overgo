@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"overgo/internal/binaryschema"
+	"overgo/internal/quant/ggml"
 	"overgo/internal/tensor/dtype"
 )
 
@@ -128,7 +129,8 @@ func quantizeIQ2Weighted(dataType dtype.Type, values, importance []float32, outp
 			for _, value := range absoluteValues[1:] {
 				maximum = max(maximum, value)
 			}
-			if maximum < iq2MinimumMagnitude {
+			// ggml skips an IQ2_XXS or IQ2_XS group below GROUP_MAX_EPS, 1e-15; 1e-8 is IQ2_S's and IQ3_XXS's cutoff.
+			if maximum < ggml.GroupMaxEps {
 				continue
 			}
 			scale := maximum / 5

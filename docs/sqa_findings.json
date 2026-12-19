@@ -3,36 +3,55 @@
   "branch": "master",
   "findings": [
     {
-      "actual": "RunLaneTest (internal/landing/lane_reach.go:130-136) creates a data-reads log and sets OVERGO_DATA_READS for every covered test binary, but logReads (internal/landing/lane_reach.go:183) returns early whenever ran.Reach.Children == 0 and silently discards those read notes. Any covered lane test that passes data-root inputs through dataroot.ReadPath to a non-Go subprocess invisible to Go's -test.testlogfile (such as ffmpeg in media.DecodeVideoFile at internal/media/video.go:293) omits all those inputs from its recorded Reads and grants false carried credit when those files change — observed live in .overgo-runtime/test_passes.json on TestTheScreenSetsACandidateThatLostItsPromptFarther (0 of 32 VidGen .mp4 clips recorded) and TestAClipRecordsItsFrameToFrameSimilarity (clips[1] omitted).",
-      "expected": "In internal/landing/lane_reach.go:182-209 (logReads), whenever notes != \"\" (including when ran.Reach.Children == 0), read dataroot.ReadNotes(notes, base) and bind every noted path not already present in reads via plan.TreeReadDigest(path), while keeping dataroot.WholeInputTrees() (libraries, runtimes) gated to ran.Reach.Children \u003e 0 so unrelated Go-only tests are not over-widened and Go-opened paths already in reads retain their exact LookedReadDigest/DataReadDigest stamps. Extend existing internal/landing/child_reach_test.go (no new test file) with a regression test proving that a covered test with Children == 0 that calls dataroot.ReadPath on a data-root file without Go os.Open/os.Stat records that path in reads and invalidates carried credit (matchingData returns false) once the file changes; any further dropped read note on a zero-child test means the class remains open.",
+      "actual": "Six shared internal data and model resolvers -- modelcli.OpenRunner probing \u003cmodel\u003e.experts.strp (internal/modelcli/model.go:224), dataroot.Roots.ResolveModelPath probing models/\u003cref\u003e then checkpoints/\u003cref\u003e (internal/dataroot/dataroot.go:243), discovery.moved probing recorded before falling back to underModelRoots (internal/discovery/servable.go:364), trainingdata.localLocation probing candidate locations (internal/trainingdata/materializer.go:756), dataset.InspectCatalog and ReferenceSource.identifyMedia (internal/dataset/catalog.go:94, internal/dataset/reference_mapping.go:1061), and server.readBoundedFile and newEvaluationWorkspace (internal/server/resource_policy.go:142, internal/server/evaluation_workspace.go:108) -- call pathidentity.Present, os.Open, or os.ReadFile on OVERGO_DATA_ROOT paths without dataroot.ReadPath. Under OVERGO_DATA_READS (both scorecard cellCredit and covered Go children), those absent or fallback probes and reads leave zero notes in the read log, so installing an .experts.strp profile beside a served GGUF, shadowing a checkpoint under models/, restoring an earlier location, or modifying an explicit transcription_policy.json or dataset suite grants false carried credit.",
+      "expected": "Wrap each path argument in dataroot.ReadPath (or ReadPath inside internal/dataroot/dataroot.go:243) at all eight sites (all six packages already import overgo/internal/dataroot; zero new packages or abstractions and negligible cost when OVERGO_DATA_READS is unset). Extend existing internal/dataroot/dataroot_test.go, internal/modelcli/model_test.go, internal/discovery/memo_test.go, internal/trainingdata/materializer_test.go, internal/dataset/catalog_test.go, and internal/server/audio_transcriptions_test.go (no new test files) with regression assertions proving each probe or read notes its OVERGO_DATA_ROOT path under OVERGO_DATA_READS and invalidates carried credit (plan.DataReadDigest / plan.TreeReadDigest changes) when an absent file arrives or a read file mutates; any further unnoted data-root probe or read in an internal resolver means the class remains open.",
       "files": [
-        "internal/landing/lane_reach.go",
-        "internal/landing/child_reach_test.go",
-        "internal/media/video.go",
-        "cmd/evaluate/screen_model_test.go",
-        "cmd/evaluate/motion_model_test.go"
+        "internal/modelcli/model.go",
+        "internal/modelcli/model_test.go",
+        "internal/dataroot/dataroot.go",
+        "internal/dataroot/dataroot_test.go",
+        "internal/discovery/servable.go",
+        "internal/discovery/memo_test.go",
+        "internal/trainingdata/materializer.go",
+        "internal/trainingdata/materializer_test.go",
+        "internal/dataset/catalog.go",
+        "internal/dataset/reference_mapping.go",
+        "internal/dataset/catalog_test.go",
+        "internal/server/resource_policy.go",
+        "internal/server/evaluation_workspace.go",
+        "internal/server/audio_transcriptions_test.go"
       ],
-      "id": "SQA-927",
-      "input": "HEAD a7b3ac54c and live .overgo-runtime/test_passes.json: (1) overgo/cmd/evaluate TestTheScreenSetsACandidateThatLostItsPromptFarther decodes 32 datasets/VidGen/*.mp4 clips through media.DecodeVideoFile (cmd/evaluate/screen_model_test.go:45 -\u003e internal/media/video.go:293), yet its live test_passes.json entry (children=0) records only 7 reads (clip-runtimes.json, datasets/VidGen_frames, and 5 webssl-dino300m-full2b-224 files) and 0 of the 32 .mp4 clips; (2) overgo/cmd/evaluate TestAClipRecordsItsFrameToFrameSimilarity decodes 2 VidGen clips (cmd/evaluate/motion_model_test.go:45-46) yet records only clips[0] (read via os.ReadFile at line 74) and omits clips[1]. Reproduced at clean HEAD a7b3ac54c: calling dataroot.ReadPath on datasets/VidGen/clip.mp4 recorded [datasets/VidGen/clip.mp4] in notes, logReads with ran.Reach.Children == 0 returned map[], and matchingData returned true after mutating clip.mp4."
+      "id": "SQA-929",
+      "input": "Reproduced at clean HEAD d64f7b461 under dataroot.StartReadNotes(notes, base) and OVERGO_DATA_READS=notes: (1) roots.ResolveModelPath(\"my-model\") resolved checkpoints/my-model and roots.ResolveModelPath(\"absent-model\") returned \"absent-model\", both with dataroot.ReadNotes(notes, base) == [] (missing models/my-model, models/absent-model, and checkpoints/absent-model); (2) modelcli.OpenRunner (internal/modelcli/model.go:224) probes pathidentity.Present(ExpertProfilePath(model)) without dataroot.ReadPath (noted == [] when absent, bypassing modeldevice.ReadExpertProfile's readnotes.Path); (3) trainingdata.localLocation fell back from absent datasets/a.jsonl to datasets/b.jsonl with noted == []; (4) server.LoadTranscriptionPolicy on transcription_policy.json under base read through readBoundedFile (os.Open) with noted == []. Sibling sweep at d64f7b461 confirms the same unnoted calls at internal/discovery/servable.go:364, internal/dataset/catalog.go:94, internal/dataset/reference_mapping.go:1061, and internal/server/evaluation_workspace.go:108."
     },
     {
-      "actual": "Four covered command readers — openThoughtBankSession (cmd/evaluate/capability.go:271), benchmarkPrompts (cmd/benchmark/prompt_suite.go:24), benchmarkAdapterIDs (cmd/benchmark/identity.go:69), vqaParity's demo-image lookup/read (cmd/validate/parity_vqa.go:154,167), and ggufPrototype (cmd/validate/models_report.go:281) — call os.Stat, os.Open, os.ReadFile, or pathidentity.Present on OVERGO_DATA_ROOT paths without dataroot.ReadPath. When run as covered Go children under OVERGO_DATA_READS, those probes and file reads leave zero entries in the read log, so installing a ThoughtBank checkpoint into a probed directory or mutating a prompt suite, LoRA adapter, or VQA demo image fails to invalidate carried credit.",
-      "expected": "Wrap the path arguments in dataroot.ReadPath at cmd/evaluate/capability.go:271, cmd/benchmark/prompt_suite.go:24, cmd/benchmark/identity.go:69, cmd/validate/parity_vqa.go:154,167, and cmd/validate/models_report.go:281 (zero new abstractions and negligible overhead when OVERGO_DATA_READS is unset; sibling internal/latentvideo/wan_student.go:38 / edit_form.go:86 is already in scope of open row verification/absent-probes). Extend existing cmd/evaluate/capability_test.go, cmd/benchmark/main_test.go, and cmd/validate/parity_test.go (no new test files) with regression assertions proving each call records its probed or read OVERGO_DATA_ROOT path under OVERGO_DATA_READS and invalidates carried credit once that input is added or mutated; any further unnoted data-root os.Stat/os.Open/os.ReadFile in a covered command means the class remains open.",
+      "actual": "lanerunner.Changed (internal/lanerunner/runner.go:24-43) watches every compiled production Go file of both monolithic command packages (./cmd/validate: 56 files; ./cmd/loop: 15 files) rather than only the verification-runner code reached by validate -run -lanes and loop -lanes-due. Edits to unrelated subcommands such as parity_*.go, models_report.go, scorecard.go, restoration_*.go, status.go, or push.go trigger over-wide pinned sweep yields (\"it changes the verification runner\"), aborting in-flight multi-hour models sweeps, rebuilding validate, and restarting sweeps unnecessarily -- observed live at HEAD d64f7b461.",
+      "expected": "Scope lanerunner.Changed (internal/lanerunner/runner.go:24-43) to the actual lane-runner execution surface without hand-maintained file lists -- either move the thin -lanes-due and -run -lanes orchestration into internal/lanerunner (or separate unrelated command subpackages) or derive the exact file closure inside ./cmd/validate and ./cmd/loop reachable from the lane-runner entry points via internal/gosyntax (already imported by internal/lanerunner), while preserving gosource.ListGraph(ctx, root, true, \"./internal/lanerunner\") and fail-closed yields on unreadable changes. Extend existing cmd/validate/lanes_yield_test.go (TestPinnedSweepYieldsForRunnerChangesOnly, which already creates cmd/validate/parity.go; no new test file) with a regression assertion proving editing an unrelated sibling file such as cmd/validate/parity.go does not yield a pinned sweep while editing actual runner orchestration still yields; any further pinned-sweep yield on a non-runner subcommand edit means the class remains open.",
       "files": [
-        "cmd/evaluate/capability.go",
-        "cmd/evaluate/capability_test.go",
-        "cmd/benchmark/prompt_suite.go",
-        "cmd/benchmark/identity.go",
-        "cmd/benchmark/main_test.go",
-        "cmd/validate/parity_vqa.go",
-        "cmd/validate/models_report.go",
-        "cmd/validate/parity_test.go"
+        "internal/lanerunner/runner.go",
+        "cmd/validate/lanes_yield.go",
+        "cmd/validate/lanes_yield_test.go",
+        "cmd/validate/main.go",
+        "cmd/loop/lanes_on_close.go",
+        "cmd/loop/lanes_run.go",
+        "cmd/loop/main.go"
       ],
-      "id": "SQA-928",
-      "input": "Reproduced at clean HEAD a7b3ac54c with dataroot.StartReadNotes(notes, base) and OVERGO_DATA_READS=notes: (1) openThoughtBankSession (cmd/evaluate/capability.go:271) on an empty models/gen-model directory returned ok=false with dataroot.ReadNotes(notes, base) == [] (zero notes for probed model.pt); (2) benchmarkPrompts (cmd/benchmark/prompt_suite.go:24) on datasets/prompts.json and benchmarkAdapterIDs (cmd/benchmark/identity.go:69) on models/lora/adapter.safetensors both succeeded (len=1) with dataroot.ReadNotes(notes, base) == []. Sibling inspection at HEAD a7b3ac54c confirms the same unnoted calls in cmd/validate/parity_vqa.go:154,167 (pathidentity.Present and os.ReadFile on pg.Request.Images and vqaDemoImage) and cmd/validate/models_report.go:281 (ggufPrototype's os.Stat early return)."
+      "id": "SQA-930",
+      "input": "Live .overgo-runtime/lanes.log:90473-90478 at 2026-12-19 05:47:18: verification/command-reads (d64f7b461) edited only cmd/validate/models_report.go, cmd/validate/parity_vqa.go, cmd/evaluate/capability.go, cmd/benchmark/{identity,prompt_suite}.go, and tests -- zero runner code -- yet cycle lane models yielded to d64f7b4615e7 with \"it changes the verification runner\" after 6m16s, skipping model-journey and models-host and rebuilding validate. Reproduced at clean HEAD d64f7b461: lanerunner.Changed returned true for cmd/validate/parity_vqa.go, cmd/validate/models_report.go, cmd/validate/scorecard.go, cmd/validate/restoration_controls.go, cmd/loop/status.go, and cmd/loop/push.go (9 of the last 80 commits edited non-runner files in ./cmd/validate or ./cmd/loop)."
+    },
+    {
+      "actual": "cardHolder (internal/plan/card.go:74-81, called by besideThePlan at internal/plan/dispatch.go:336-340) checks only MeasurementRun.HoldsTheCard() and ignores an active pinned re-test runner in .overgo-runtime/lanes_run.json (pinned: true, live process). Because a pinned models sweep holds the GPU for hours without yielding to product commits and cmd/loop -improve blocks on lanes.lock until it finishes, cmd/plan -next dispatches full-scorecard or card steps such as flash-serving/measure while ready host-only rows sit blocked behind them.",
+      "expected": "In internal/plan/dispatch.go (besideThePlan) and internal/plan/card.go (cardHolder), also read processlock.LanesRun (via jsonfile.DecodeKept and processcontrol.Running, already used by internal/plan) and treat an active pinned lanes run (Ended.IsZero() \u0026\u0026 Pinned \u0026\u0026 Running) as holding the card for NeedsTheCard() steps, while keeping unpinned background lane runs non-blocking per SQA-584 and still dispatching the first card step when no host-only step is ready. Extend existing internal/plan/card_dispatch_test.go (no new test file) with a regression test proving that during an active pinned lanes run dispatch yields full-scorecard and card_work steps to ready host-only steps, while unpinned lane runs and ended pinned runs preserve plan order.",
+      "files": [
+        "internal/plan/card.go",
+        "internal/plan/dispatch.go",
+        "internal/plan/card_dispatch_test.go"
+      ],
+      "id": "SQA-931",
+      "input": "Live go run ./cmd/plan -next at HEAD d64f7b461 (2026-12-19 05:51 EST): dispatched flash-serving/measure (go run ./cmd/validate -scorecard, NeedsTheCard() == true via JudgedByEveryModel) while the card was held by validate (pid 2096880) running a pinned cycle lane models sweep (.overgo-runtime/lanes_run.json pinned=true, ~78 models tests owed, multi-hour GPU run), leaving five ready host-only steps (host-throughput/simd, heldout-intake/one-attempt, forward-fit/admission, cleanup/schedule, cleanup/quant) un-dispatched behind it."
     }
   ],
-  "next_finding_number": 929,
+  "next_finding_number": 932,
   "priority_assessment": "The register is ordered by severity, most severe first, with no labels. Priority is the lead's, and is the order of docs/plan.json.",
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Neon (Antigravity) session in T3 Code. The same model previously led the Wan 2.1 1.3B close and reordered /home/ai/Projects/overgo_plans/cleanup_plan.json on 2026-12-06; that overlap is disclosed, not independent third-party review.",

@@ -22,6 +22,46 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "verification",
+      "title": "Close the open SQA findings on runner yields, card dispatch and carried credit while the card runs lanes and measurement.",
+      "steps": [
+        {
+          "id": "runner-surface",
+          "title": "Yield a pinned sweep only for edits the lanes entry points reach.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestASiblingCommandEditYieldsNoPinnedSweep$'",
+          "files": [
+            "internal/lanerunner",
+            "cmd/validate",
+            "cmd/loop"
+          ],
+          "rationale": "SQA-930. lanerunner.Changed protects every file of cmd/validate and cmd/loop, so an edit to parity_*.go or models_report.go stops a pinned sweep as a runner change; d64f7b461 did. Bind only what the lanes entry points reach, derived, not listed, and stay fail-closed on an unreadable change. Hold an unrelated sibling file to no yield and the orchestration to one."
+        },
+        {
+          "id": "pinned-card",
+          "title": "Dispatch ready host work while a pinned lanes run holds the card.",
+          "verify": "go test -count=1 ./internal/plan -run '^TestAPinnedLanesRunHoldsTheCard$'",
+          "files": [
+            "internal/plan"
+          ],
+          "rationale": "SQA-931. cardHolder reads a measurement run alone. A pinned re-test holds the card for hours and -improve waits on its lanes, yet -next dispatches a scorecard or card step ahead of ready host rows. Treat a live pinned lanes run as holding the card; keep unpinned and ended runs in plan order and dispatch the first card step when no host step is ready."
+        },
+        {
+          "id": "resolver-reads",
+          "title": "Note the data root paths eight shared resolvers probe and read.",
+          "verify": "go test -count=1 ./internal/dataroot ./internal/modelcli ./internal/discovery ./internal/trainingdata ./internal/dataset ./internal/server -run '^TestResolverProbesAreReads$'",
+          "files": [
+            "internal/dataroot",
+            "internal/modelcli",
+            "internal/discovery",
+            "internal/trainingdata",
+            "internal/dataset",
+            "internal/server"
+          ],
+          "rationale": "SQA-929. Eight probes and reads in shared resolvers note nothing: modelcli.OpenRunner, Roots.ResolveModelPath, discovery.moved, trainingdata.localLocation, dataset.InspectCatalog and identifyMedia, server.readBoundedFile and newEvaluationWorkspace. Ask through dataroot.ReadPath and hold each to its note and to credit moving when the file arrives or changes."
+        }
+      ]
+    },
+    {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [
@@ -319,15 +359,6 @@
             "cmd/comfy-reference"
           ],
           "rationale": "SQA-901. Reproduce the boundary at 0.9999 and compare to pinned comfy/samplers.py on both sides. Verify a cancelled caller releases the wait and no clock ends a legitimate recording. Limit edits to affected paths."
-        },
-        {
-          "id": "quant",
-          "title": "Match pinned GGML encodings of tiny IQ2 and IQ3 groups, including skipped groups in reused buffers.",
-          "verify": "go test ./internal/quant -count=1 -run '^(TestSmallGroupsMatchPinnedGGML|TestSkippedGroupsAreIndependentOfEarlierBlocks)$'",
-          "files": [
-            "internal/quant"
-          ],
-          "rationale": "SQA-901. Six of nine exact encodings disagreed with llama.cpp 42fc2430 at the group cutoff. Check bytes below, at and above the cutoff and after nonzero blocks. Preserve independent dequantization checks. Keep unrelated formats unchanged."
         },
         {
           "id": "pilot-wiring",

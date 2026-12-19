@@ -74,6 +74,40 @@ Inspired clean-room by multi-shot continuity studios (`H3 Continuity Studio v2.2
 - **Keyframe-first "Fix Frame" loop:** `Runner.FixShotFrame` extracts the exact frame at `time_sec`, generates a fast `MiniMax-H3-Image` repair, verifies it via controlling VLM (`Swift-Qwen4-35B-A3B`), and pins it at `frame_idx=fixOffset` during range repair.
 - **Non-destructive NLE timeline & take comping in HTML GUI:** `GET /continuity`, `POST /script-auto-repair`, `POST /script-edit`, `POST /fix-frame`, `POST /repair-range`, and `POST /select-take` wired directly into `internal/bookstudio/ui/app.js`.
 
+### Colab Expansion Milestones (C1–C4, Base `a0a25647e` — Zero Local 48 GiB Contention)
+Runs 100% on Colab L4 + sub-2s host checks (`./scripts/bookstudio_check.sh`) while Overgo `master` finishes its local 48 GiB campaign. Proves the **Two-Layer Native Latent Reference Library** (`OvergoDB` canonical asset cards → derived native conditioning cache) end-to-end before generalizing the contract to arbitrary Overgo models and modalities.
+
+#### C1 — Finish & Freeze the Baseline Golden Chapter (*The Monkey's Paw*)
+- **Scope:** Finish remaining chapter clips on the resumable Colab L4 runner (v3 2-pass pinned-overlap core, 5-frame closed-lip tail anchors, real xfade/fade transitions); run `-audit-project` (full visual + full audio) across every clip and resolve remaining defects via `FixShotFrame` or `[In, Out]` range repair.
+- **Artifact:** Export a frozen Golden Bundle (screenplay, `SceneState`, asset bible digests, per-clip inputs/seeds/reference bindings, rendered clips, muxed MP4, `.srt`, and audit sheets) with a SHA-256 manifest, explicitly tagged `colab-l4` provenance (kept separate from later local RTX 4090 D parity captures).
+- **Done when:** Complete chapter plays cleanly end-to-end with zero unresolved `-audit-project` visual/audio defects, human approval, and a reproducible manifest.
+
+#### C2 — Generalized Two-Layer Reference Library (Canonical Cards → Cached Native Conditioning)
+- **Typed, versioned entity bible:** Standardize 4 immutable card kinds with explicit state variants:
+  - `character` (multi-angle sheet + state variants, e.g. `@hero:default`, `@hero:injured`, `@companion:sunglasses_on`),
+  - `voice` (clean reference audio clip + speaker profile + measured WPM),
+  - `location` (establishing views + structured interior/exterior & door-state constraints—preventing exterior leaks like `a0a25647e` structurally),
+  - `prop` (isolated object card + explicit ownership/placement state `held_by` vs. `resting_on`—preventing prop duplication like `b9f91ea62`).
+- **Automated per-clip reference assembler:** Resolve each shot's `@handles`, `SceneState`, and `prev_shot_tail_frame` into the backend's exact conditioning slot budget automatically (zero story-specific `period_rules` or manual prompt patching).
+- **Derived native latent cache (`asset_digest + backend_model_digest`):** Cache encoded image/VAE/vision/voice conditioning tensors on Colab/Drive so recurring assets encode once; editing one card invalidates **only** clips referencing that card digest.
+- **Story-agnostic pre-render lints:** Generalize earned fixes (`a0a25647e`, `b9f91ea62`, `5981df35c`, `409fcc82c`) into schema-driven lints.
+- **Done when:** Re-rendering a 2–3 clip C1 slice through the automated assembler matches C1 quality with zero hand-patched `period_rules`, and editing one prop card invalidates only shots referencing it.
+
+#### C3 — Automated Multi-Modal Continuity Judge & Bounded Repair Loop
+- **Structured per-clip verifier (`-audit-project`):** Check four axes against canonical cards and screenplay:
+  1. **Identity/prop/set fidelity** (VLM compares sampled frames against active `character`/`prop`/`location` cards),
+  2. **Boundary & transition integrity** (frame-1 cut/door state, 5-frame overlap seam, closed-lip voice isolation),
+  3. **Dialogue parity** (ASR transcript & timing vs. screenplay lines),
+  4. **Defect routing** (`script_defect` → script/lint fix; `asset_defect` → card regen; `render_defect` → bounded `FixShotFrame` or `[In, Out]` range patch, capped at 2 retries per shot before human handoff).
+- **Failure ledger:** Record every failure, classification, repair action, and before/after score so recurring defects graduate into pre-render lints.
+- **Done when:** Three seeded regressions (prop state drift, exterior leak, dialogue mismatch) are caught and routed/repaired automatically within budget.
+
+#### C4 — "Integration Test from Hell²": Unseen Dungeon-Crawler Stress Test
+- **Scope:** Run an unseen 1–2 minute mini-chapter with hard continuity demands: **human protagonist + non-human speaking companion + recurring props + glowing dungeon corridors + safe room + gear/state change + distinct character voices**. Use an original dungeon-crawler mini-chapter for any committed/shared fixture (keep private runs on owned books separate).
+- **Zero story-specific code edits:** Raw text → automated screenplay & entity/state graph → automated asset bible (1 human approval checkpoint on cards) → automated per-clip latent-conditioned render → C3 continuity audit + bounded range repair → final muxed movie.
+- **Accounting:** Report first-pass clip pass rate, automated-repair recovery rate, human interventions required, Colab L4 GPU-minutes, and every new failure class exposed.
+- **Done when:** Coherent multi-shot sequence completes with consistent cast, companion, props, voices, and state transition, yielding a clean gap list and second golden fixture for Overgo's `bookstudio/serving-and-parity`.
+
 ### M7 — Clean Upstream Merge into Overgo `master`
 - Rebase/sync cleanly with `upstream-local/master`.
 - Contribute reusable low-VRAM block-streaming, LRU MoE caching, tiled-VAE, and Drama 3 Codebook-MTP / ModifiedDAC CUDA primitives to Overgo `master`.

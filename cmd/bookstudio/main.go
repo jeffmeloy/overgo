@@ -26,6 +26,10 @@ func main() {
 	hostRAMGB := flag.Float64("host-ram-gb", 53.0, "Available host RAM in GB for block streaming calculations")
 	live := flag.Bool("live", false, "Default new projects to live Overgo HTTP mode instead of dry-run mode")
 	verifyGolden := flag.String("verify-golden", "", "Verify a pinned BookStudio golden manifest JSON and exit")
+	freezeGoldenID := flag.String("freeze-golden", "", "Export a SHA-256 verified Golden Bundle (screenplay, assets, clips, master MP4/SRT, audit sheets) for a project ID and exit")
+	goldenOutDir := flag.String("golden-out", "", "Output directory for -freeze-golden")
+	goldenReleaseID := flag.String("golden-release-id", "", "Release ID for -freeze-golden manifest")
+	goldenProvenance := flag.String("golden-provenance", "colab-l4", "Hardware provenance tag for -freeze-golden (e.g. colab-l4, local-rtx4090d)")
 	goldenRoot := flag.String("golden-root", "", "Optional base directory for -verify-golden / -verify-parity relative paths (defaults to manifest directory)")
 	verifyParity := flag.String("verify-parity", "", "Verify stage-by-stage Overgo parity of -parity-project against a pinned golden manifest JSON and exit")
 	parityProjectID := flag.String("parity-project", "", "Candidate BookStudio project ID for -verify-parity")
@@ -176,6 +180,29 @@ func main() {
 		if !rep.Pass {
 			os.Exit(1)
 		}
+		return
+	}
+	if *freezeGoldenID != "" {
+		manifest, manifestPath, err := bookstudio.FreezeProjectGoldenBundle(store, *freezeGoldenID, bookstudio.GoldenFreezeOptions{
+			ReleaseID:  *goldenReleaseID,
+			Provenance: *goldenProvenance,
+			MasterMP4:  *outMP4,
+			MasterSRT:  *outSRT,
+			AuditDir:   *auditDir,
+			OutDir:     *goldenOutDir,
+		})
+		if err != nil {
+			log.Fatalf("freeze golden %s: %v", *freezeGoldenID, err)
+		}
+		out, _ := json.MarshalIndent(map[string]any{
+			"release_id":    manifest.ReleaseID,
+			"project_id":    manifest.ProjectID,
+			"provenance":    manifest.Provenance,
+			"machine":       manifest.Machine,
+			"fixtures":      len(manifest.Fixtures),
+			"manifest_path": manifestPath,
+		}, "", "  ")
+		fmt.Println(string(out))
 		return
 	}
 	if *preRenderGateID != "" {

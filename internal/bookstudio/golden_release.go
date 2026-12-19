@@ -49,13 +49,14 @@ type GoldenFixtureEntry struct {
 // GoldenReleaseManifest records one pinned BookStudio reference release so Overgo native
 // stages can verify parity strictly against data with zero external engines installed.
 type GoldenReleaseManifest struct {
-	Schema    string               `json:"schema"`
-	ReleaseID string               `json:"release_id"`
-	ProjectID string               `json:"project_id"`
-	CreatedAt time.Time            `json:"created_at"`
-	Machine   string               `json:"machine"`
-	Engines   map[string]string    `json:"engines,omitempty"`
-	Fixtures  []GoldenFixtureEntry `json:"fixtures"`
+	Schema     string               `json:"schema"`
+	ReleaseID  string               `json:"release_id"`
+	ProjectID  string               `json:"project_id"`
+	Provenance string               `json:"provenance,omitempty"`
+	CreatedAt  time.Time            `json:"created_at"`
+	Machine    string               `json:"machine"`
+	Engines    map[string]string    `json:"engines,omitempty"`
+	Fixtures   []GoldenFixtureEntry `json:"fixtures"`
 }
 
 // GoldenFixtureInput describes one file on disk to record into a GoldenReleaseManifest.
@@ -287,4 +288,249 @@ func hashFileSHA256(path string) (string, int64, error) {
 		return "", 0, err
 	}
 	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+// GoldenFreezeOptions configures FreezeProjectGoldenBundle for exporting an audited project
+// into a self-contained SHA-256 verified Golden Bundle directory.
+type GoldenFreezeOptions struct {
+	ReleaseID  string
+	Provenance string // e.g. "colab-l4" or "local-rtx4090d"
+	Machine    string // e.g. "colab-l4-sm89"
+	MasterMP4  string
+	MasterSRT  string
+	AuditDir   string
+	OutDir     string
+}
+
+// FreezeProjectGoldenBundle exports a project's screenplay, SceneState, canonical asset bible,
+// per-clip inputs/seeds/bindings, rendered clips, muxed master MP4/SRT, and audit sheets into
+// outDir with a verified SHA-256 GoldenReleaseManifest (manifest.json).
+func FreezeProjectGoldenBundle(store *Store, projectID string, opts GoldenFreezeOptions) (GoldenReleaseManifest, string, error) {
+	if store == nil {
+		return GoldenReleaseManifest{}, "", errors.New("store is required")
+	}
+	p, err := store.Load(projectID)
+	if err != nil {
+		return GoldenReleaseManifest{}, "", fmt.Errorf("load project %s: %w", projectID, err)
+	}
+	outDir := strings.TrimSpace(opts.OutDir)
+	if outDir == "" {
+		return GoldenReleaseManifest{}, "", errors.New("out_dir is required")
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return GoldenReleaseManifest{}, "", err
+	}
+	releaseID := strings.TrimSpace(opts.ReleaseID)
+	if releaseID == "" {
+		releaseID = p.ID + "-golden"
+	}
+	provenance := strings.TrimSpace(opts.Provenance)
+	if provenance == "" {
+		provenance = "colab-l4"
+	}
+	machine := strings.TrimSpace(opts.Machine)
+	if machine == "" {
+		if strings.TrimSpace(p.Config.GPUName) != "" {
+			machine = p.Config.GPUName
+		} else {
+			machine = provenance
+		}
+	}
+
+	var inputs []GoldenFixtureInput
+	seenRel := map[string]bool{}
+	addCopied := func(id string, stage GoldenStage, srcAbs, dstRel, engine, model string, seed int64, det bool, note string) error {
+		cleanRel, err := cleanGoldenRelPath(dstRel)
+		if err != nil {
+			return err
+		}
+		if seenRel[cleanRel] {
+			return nil
+		}
+		dstAbs := filepath.Join(outDir, filepath.FromSlash(cleanRel))
+		if err := copyFileAtomic(srcAbs, dstAbs); err != nil {
+			return err
+		}
+		seenRel[cleanRel] = true
+		inputs = append(inputs, GoldenFixtureInput{
+			ID:            id,
+			Stage:         stage,
+			RelPath:       cleanRel,
+			Engine:        engine,
+			Model:         model,
+			Seed:          seed,
+			Deterministic: det,
+			ToleranceNote: note,
+		})
+		return nil
+	}
+	addBytes := func(id string, stage GoldenStage, data []byte, dstRel string, det bool) error {
+		cleanRel, err := cleanGoldenRelPath(dstRel)
+		if err != nil {
+			return err
+		}
+		dstAbs := filepath.Join(outDir, filepath.FromSlash(cleanRel))
+		if err := os.MkdirAll(filepath.Dir(dstAbs), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dstAbs, data, 0o644); err != nil {
+			return err
+		}
+		seenRel[cleanRel] = true
+		inputs = append(inputs, GoldenFixtureInput{
+			ID:            id,
+			Stage:         stage,
+			RelPath:       cleanRel,
+			Deterministic: det,
+		})
+		return nil
+	}
+
+	// 1. Screenplay + SceneState + per-clip bindings/prompts/seeds
+	pjRaw, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return GoldenReleaseManifest{}, "", err
+	}
+	if err := addBytes("screenplay:project", GoldenStageScreenplay, append(pjRaw, '\n'), "screenplay/project.json", true); err != nil {
+		return GoldenReleaseManifest{}, "", err
+	}
+	contRep := ValidateScreenplayContinuity(p)
+	md := FormatScreenplayReviewMarkdown(p, contRep)
+	if err := addBytes("screenplay:markdown", GoldenStageScreenplay, []byte(md), "screenplay/screenplay.md", true); err != nil {
+		return GoldenReleaseManifest{}, "", err
+	}
+
+	// 2. Canonical asset bible (character cards/portraits/fullbody, locations, props)
+	for _, c := range p.Characters {
+		for _, pair := range [][2]string{
+			{"card", c.TurnaroundSheetPath},
+			{"face", c.FaceImagePath},
+			{"body", c.BodyImagePath},
+			{"voice", c.VoiceAudioPath},
+		} {
+			rel := strings.TrimSpace(pair[1])
+			if rel == "" {
+				continue
+			}
+			src := filepath.Join(store.ProjectDir(p.ID), filepath.FromSlash(rel))
+			if st, statErr := os.Stat(src); statErr == nil && !st.IsDir() {
+				dstRel := "assets/" + filepath.Base(src)
+				if err := addCopied(fmt.Sprintf("assets:%s:%s", c.ID, pair[0]), GoldenStageAssets, src, dstRel, "studio-card", p.Config.ImageModel, 0, true, ""); err != nil {
+					return GoldenReleaseManifest{}, "", err
+				}
+			}
+		}
+	}
+	for _, l := range p.Locations {
+		for _, pair := range [][2]string{
+			{"image", l.ImagePath},
+			{"grid", l.GridSheetPath},
+		} {
+			rel := strings.TrimSpace(pair[1])
+			if rel == "" {
+				continue
+			}
+			src := filepath.Join(store.ProjectDir(p.ID), filepath.FromSlash(rel))
+			if st, statErr := os.Stat(src); statErr == nil && !st.IsDir() {
+				dstRel := "assets/" + filepath.Base(src)
+				if err := addCopied(fmt.Sprintf("assets:%s:%s", l.ID, pair[0]), GoldenStageAssets, src, dstRel, "studio-card", p.Config.ImageModel, 0, true, ""); err != nil {
+					return GoldenReleaseManifest{}, "", err
+				}
+			}
+		}
+	}
+
+	// 3. Per-clip rendered MP4s + shot provenance metadata
+	for _, ch := range p.Chapters {
+		for _, sc := range ch.Scenes {
+			for _, sh := range sc.Shots {
+				att := latestSelectedAttempt(sh)
+				if att == nil || strings.TrimSpace(att.VideoPath) == "" {
+					continue
+				}
+				src := filepath.Join(store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath))
+				if st, statErr := os.Stat(src); statErr != nil || st.IsDir() {
+					continue
+				}
+				dstRel := fmt.Sprintf("video/%s/%s", sh.ID, filepath.Base(src))
+				note := fmt.Sprintf("mode=%s transition_in=%s overlap_frames=%d", sh.Mode, sh.TransitionIn, att.GuideOverlapFrames)
+				if err := addCopied("video:"+sh.ID, GoldenStageVideo, src, dstRel, string(p.Config.VideoEngine), p.Config.VideoModel, att.Seed, false, note); err != nil {
+					return GoldenReleaseManifest{}, "", err
+				}
+			}
+		}
+	}
+
+	// 4. Composite master MP4 & SRT
+	if mp4 := strings.TrimSpace(opts.MasterMP4); mp4 != "" {
+		if err := addCopied("composite:master_mp4", GoldenStageComposite, mp4, "composite/"+filepath.Base(mp4), "ffmpeg", "libx264+aac48k", 0, true, "cinema master"); err != nil {
+			return GoldenReleaseManifest{}, "", err
+		}
+	}
+	if srt := strings.TrimSpace(opts.MasterSRT); srt != "" {
+		if err := addCopied("composite:master_srt", GoldenStageComposite, srt, "composite/"+filepath.Base(srt), "bookstudio", "srt", 0, true, "synchronized subtitles"); err != nil {
+			return GoldenReleaseManifest{}, "", err
+		}
+	}
+
+	// 5. Audit report + seam sheets + per-clip grids (review stage)
+	if auditDir := strings.TrimSpace(opts.AuditDir); auditDir != "" {
+		entries, err := os.ReadDir(auditDir)
+		if err != nil {
+			return GoldenReleaseManifest{}, "", fmt.Errorf("read audit_dir %s: %w", auditDir, err)
+		}
+		for _, ent := range entries {
+			if ent.IsDir() {
+				continue
+			}
+			name := ent.Name()
+			ext := strings.ToLower(filepath.Ext(name))
+			if ext != ".json" && ext != ".png" && ext != ".md" {
+				continue
+			}
+			src := filepath.Join(auditDir, name)
+			if err := addCopied("review:"+name, GoldenStageReview, src, "review/"+name, "bookstudio-audit", "", 0, true, ""); err != nil {
+				return GoldenReleaseManifest{}, "", err
+			}
+		}
+	}
+
+	engines := map[string]string{
+		"provenance":  provenance,
+		"llm_model":   p.Config.LLMModel,
+		"image_model": p.Config.ImageModel,
+		"tts_model":   p.Config.TTSModel,
+		"video":       string(p.Config.VideoEngine) + ":" + p.Config.VideoModel,
+	}
+	manifest, err := BuildGoldenManifest(releaseID, p.ID, outDir, machine, engines, inputs)
+	if err != nil {
+		return GoldenReleaseManifest{}, "", err
+	}
+	manifest.Provenance = provenance
+	manifestPath := filepath.Join(outDir, "manifest.json")
+	if err := SaveGoldenManifest(manifest, manifestPath); err != nil {
+		return GoldenReleaseManifest{}, "", err
+	}
+	reader, err := OpenGoldenRelease(manifestPath)
+	if err != nil {
+		return GoldenReleaseManifest{}, "", err
+	}
+	if err := reader.VerifyAll(); err != nil {
+		return GoldenReleaseManifest{}, "", fmt.Errorf("self-verify frozen golden bundle: %w", err)
+	}
+	return manifest, manifestPath, nil
+}
+
+func latestSelectedAttempt(sh Shot) *ShotAttempt {
+	if len(sh.Attempts) == 0 {
+		return nil
+	}
+	if sel := strings.TrimSpace(sh.SelectedAttemptID); sel != "" {
+		for i := range sh.Attempts {
+			if sh.Attempts[i].ID == sel {
+				return &sh.Attempts[i]
+			}
+		}
+	}
+	return &sh.Attempts[len(sh.Attempts)-1]
 }

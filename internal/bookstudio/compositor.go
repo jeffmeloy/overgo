@@ -131,11 +131,12 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 	resolveFadeSec := func(it ShotTimelineItem, prevDur, curDur float64) float64 {
 		tr := strings.TrimSpace(strings.ToLower(it.TransitionIn))
 		fade := it.OverlapFadeSec
-		if fade <= 0 && (tr == "dissolve" || tr == "fade") {
-			if opts.CrossfadeSec > 0 {
+		if fade <= 0 && (tr == "dissolve" || tr == "fade" || tr == "fade_black") {
+			if tr == "fade" || tr == "fade_black" {
+				// Deliberate fade-through-black conveying passage of time.
+				fade = 1.20
+			} else if opts.CrossfadeSec >= 0.40 {
 				fade = opts.CrossfadeSec
-			} else if tr == "fade" {
-				fade = 0.65
 			} else {
 				fade = 0.55
 			}
@@ -434,7 +435,8 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 				if d >= 0.08 {
 					offset := math.Max(0.05, cumDur-d)
 					xtype := "fade"
-					if strings.EqualFold(strings.TrimSpace(assembled[k].transIn), "fade") {
+					trLow := strings.ToLower(strings.TrimSpace(assembled[k].transIn))
+					if trLow == "fade" || trLow == "fade_black" {
 						xtype = "fadeblack"
 					}
 					fc = append(fc,

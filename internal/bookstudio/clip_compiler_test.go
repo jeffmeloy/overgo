@@ -461,12 +461,19 @@ func TestImportMonkeysPawV6MasterLowCutAndScreenplayFocus(t *testing.T) {
 	if compRep.CompiledClips != 14 {
 		t.Fatalf("expected 14 low-cut clips in v6 master, got %d (%+v)", compRep.CompiledClips, compRep)
 	}
-	if compRep.ContinuousJoins != 7 {
-		t.Fatalf("expected 7 continuous intra-scene joins (zero intra-scene t2v cuts), got %d (%+v)", compRep.ContinuousJoins, compRep)
+	if compRep.ContinuousJoins != 6 {
+		t.Fatalf("expected 6 real-time continuous intra-scene joins (plus 1 explicit time-passage fade before ch2-sc1-sh02), got %d (%+v)", compRep.ContinuousJoins, compRep)
 	}
 	if !contRep.Pass || contRep.ErrorCount != 0 || contRep.WarningCount != 0 {
 		t.Fatalf("expected v6 master to pass continuity gate with 0 errors and 0 warnings, got pass=%v errors=%d warnings=%d issues=%+v",
 			contRep.Pass, contRep.ErrorCount, contRep.WarningCount, contRep.Issues)
+	}
+
+	// Verify Act II Scene 1 uses a time-passage fade-through-black between Herbert leaving for work
+	// and the Maw & Meggins Representative arriving at the gate later that afternoon.
+	sc4 := &p.Chapters[1].Scenes[0]
+	if len(sc4.Shots) != 2 || sc4.Shots[1].Mode != "t2v" || sc4.Shots[1].TransitionIn != "fade" {
+		t.Fatalf("expected Act II Scene 1 shot 2 to be a time-passage fade (mode=t2v, transition_in=fade), got %+v", sc4.Shots)
 	}
 
 	// Verify Scene 2 (Morris & Paw) stays seamlessly continuous within the room (t2v -> continue -> continue)

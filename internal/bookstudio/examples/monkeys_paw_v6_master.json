@@ -554,13 +554,14 @@
             {
               "id": "ch2-sc1-b02",
               "kind": "dialogue",
+              "transition_in": "fade",
               "duration_sec": 11.0,
               "speaker_id": "char-mrs-white",
               "dialog_text": "Look at the gate — a tall gentleman in black has paused three times already.",
               "vocal_direction": "gentle crisp 58-year-old English matron laced with rising unease",
-              "visual_beat": "Continuing smoothly in the quiet morning parlour right after the far-right door shuts behind Herbert, Mrs. White rises from the breakfast table and steps over to the open crimson velvet drapes gazing intently out the frosty leaded bay windows as Mr. White rises to join her; outside beyond the wet winter garden gate, the tall Maw and Meggins Representative in his tailored black wool greatcoat hesitates gravely with his hand on the iron latch before finally stepping inside.",
-              "camera_note": "Smooth continuous pan and gentle dolly toward the frosty leaded bay window following Mrs. White and Mr. White as they spot the black-coated Representative outside at the garden gate.",
-              "soundscape_cue": "Quiet ticking parlour clock, distant metallic click of the wet iron garden gate latch opening outside.",
+              "visual_beat": "Later that cold winter afternoon with the breakfast table now cleared and pale overcast daylight dimming outside, Mrs. White stands quietly beside the frosty leaded bay windows holding back the crimson velvet drape and gazing anxiously down the garden path as Mr. White rises from his armchair near the unlit hearth to join her at the glass; outside beyond the wet iron garden gate, the tall Maw and Meggins Representative in his tailored black wool greatcoat hesitates gravely with his hand on the iron latch before finally stepping inside.",
+              "camera_note": "Steady eye-level medium-wide slowly pushing in toward the frosty leaded bay window framing Mrs. White and Mr. White on screen-left watching the black-coated Representative hesitate outside at the garden gate.",
+              "soundscape_cue": "Quiet afternoon stillness, steady parlour clock ticking, distant metallic click of the wet iron garden gate latch opening outside.",
               "character_ids": ["char-mrs-white", "char-mr-white"],
               "background_character_ids": ["char-stranger"],
               "asset_refs": ["@mrs_white", "@mr_white", "@stranger", "@parlour_morning"],
@@ -583,7 +584,7 @@
                   "emotion": "sober foreboding"
                 }
               ],
-              "entry_state": "Quiet winter morning parlour with Mrs. White and Mr. White alone by the frosty leaded bay window.",
+              "entry_state": "Quiet winter afternoon parlour hours after breakfast, table cleared, Mrs. White peering out the frosty leaded bay window.",
               "exit_state": "Both parents turning tensely toward the far-right parlour door as the visitor walks up the garden path."
             }
           ]

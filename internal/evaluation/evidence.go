@@ -317,6 +317,16 @@ func evaluationReportShards(
 
 // LoadEvidencePlan verifies a recorded plan and the authorities it names.
 func LoadEvidencePlan(ctx context.Context, reader artifact.Reader, id artifact.ID) (Plan, error) {
+	return loadEvidencePlan(ctx, reader, id, func(id artifact.ID, contract artifact.DocumentContract) error {
+		_, err := storedAuthority(ctx, reader, id, contract)
+		return err
+	})
+}
+
+// loadEvidencePlan is LoadEvidencePlan, with stored saying why the plan's case profile or its scorer is not content of
+// its contract the store holds: one read asks the store, and a scan of many plans holds what each of the authorities
+// they share said (evaluationScan).
+func loadEvidencePlan(ctx context.Context, reader artifact.Reader, id artifact.ID, stored func(artifact.ID, artifact.DocumentContract) error) (Plan, error) {
 	body, err := artifact.RequireJSON[planBody](ctx, reader, evaluationPlanContract, id)
 	if err != nil {
 		return Plan{}, err
@@ -325,13 +335,22 @@ func LoadEvidencePlan(ctx context.Context, reader artifact.Reader, id artifact.I
 	if err := plan.ValidateIdentity(); err != nil {
 		return Plan{}, errors.Join(err, errors.New("evaluation: stored plan identity differs"))
 	}
-	if err := validateStoredPlanAuthorities(ctx, reader, plan); err != nil {
+	if err := validateStoredPlanAuthorities(ctx, reader, plan, stored); err != nil {
 		return Plan{}, err
 	}
 	return plan, nil
 }
 
-func validateStoredPlanAuthorities(ctx context.Context, reader artifact.Reader, plan Plan) error {
+// storedAuthority reads the content of a plan's case profile or scorer as its contract's.
+func storedAuthority(ctx context.Context, reader artifact.Reader, id artifact.ID, contract artifact.DocumentContract) (artifact.Content, error) {
+	content, found, err := artifact.ReadContent(ctx, reader, id)
+	if err != nil || !found {
+		return artifact.Content{}, errors.Join(err, fmt.Errorf("evaluation: plan authority content %s is absent", id))
+	}
+	return content, contract.ValidateContent(content, id)
+}
+
+func validateStoredPlanAuthorities(ctx context.Context, reader artifact.Reader, plan Plan, stored func(artifact.ID, artifact.DocumentContract) error) error {
 	for _, id := range []artifact.ID{
 		plan.body.ModelDefinition, plan.body.RuntimeRecipe, plan.body.Dataset, plan.body.Split,
 		plan.body.CaseProfile, plan.body.Scorer, plan.body.Execution, plan.body.Environment,
@@ -340,17 +359,11 @@ func validateStoredPlanAuthorities(ctx context.Context, reader artifact.Reader, 
 			return errors.Join(err, fmt.Errorf("evaluation: plan authority %s is absent", id))
 		}
 	}
-	for id, contract := range map[artifact.ID]artifact.DocumentContract{
-		plan.body.CaseProfile: caseProfileContract,
-		plan.body.Scorer:      scorerProfileContract,
-	} {
-		content, found, err := artifact.ReadContent(ctx, reader, id)
-		if err != nil || !found {
-			return errors.Join(err, fmt.Errorf("evaluation: plan authority content %s is absent", id))
-		}
-		if err := contract.ValidateContent(content, id); err != nil {
-			return err
-		}
+	if err := stored(plan.body.CaseProfile, caseProfileContract); err != nil {
+		return err
+	}
+	if err := stored(plan.body.Scorer, scorerProfileContract); err != nil {
+		return err
 	}
 	if _, err := ReadExecutionPolicy(ctx, reader, plan.body.Execution); err != nil {
 		return errors.Join(err, errors.New("evaluation: execution authority is invalid"))

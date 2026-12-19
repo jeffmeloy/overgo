@@ -1,7 +1,6 @@
 package evaluation
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 
@@ -41,18 +40,14 @@ func HeadsItsMeasure(protocol string) bool {
 
 // mmluProPrefix reads a plan's case profile as MMLU-Pro's: the demonstrations
 // every question follows, and whether the profile is MMLU-Pro's at all.
-func mmluProPrefix(ctx context.Context, reader artifact.Reader, plan Plan) (prefix string, mmluPro bool, err error) {
-	profile, err := RequireContent(ctx, reader, plan.body.CaseProfile)
-	if err != nil {
-		return "", false, err
-	}
+func mmluProPrefix(profile artifact.Content) (prefix string, mmluPro bool, err error) {
 	var suite struct {
 		Kind   string `json:"kind"`
 		Schema string `json:"schema"`
 		Prefix string `json:"prefix"`
 	}
 	if err := json.Unmarshal(profile.Data, &suite); err != nil {
-		return "", false, fmt.Errorf("evaluation: the suite %s: %w", plan.body.CaseProfile, err)
+		return "", false, fmt.Errorf("evaluation: the suite %s: %w", profile.Descriptor.ID, err)
 	}
 	if suite.Kind != MultipleChoiceKind || suite.Schema != mmluProSchema {
 		return "", false, nil
@@ -60,24 +55,17 @@ func mmluProPrefix(ctx context.Context, reader artifact.Reader, plan Plan) (pref
 	return suite.Prefix, true, nil
 }
 
-// scoredGlued reports whether a plan is a likelihood scoring of MMLU-Pro
-// that glued each option letter to the answer cue: the suite of that task,
-// under a scorer that names no method, which is every likelihood plan of it
+// scoredGlued reports whether a likelihood scoring of MMLU-Pro (mmluProPrefix)
+// under scorer glued each option letter to the answer cue: a scorer that
+// names no method, which is every likelihood plan of that task
 // bound before the delimiter was. Such a record is not a reading of the
 // benchmark as its harness asks it, and its label says so.
-func scoredGlued(ctx context.Context, reader artifact.Reader, plan Plan) (bool, error) {
-	if _, mmluPro, err := mmluProPrefix(ctx, reader, plan); err != nil || !mmluPro {
-		return false, err
-	}
-	scorer, err := RequireContent(ctx, reader, plan.body.Scorer)
-	if err != nil {
-		return false, err
-	}
+func scoredGlued(scorer artifact.Content) (bool, error) {
 	var method struct {
 		Method string `json:"method"`
 	}
 	if err := json.Unmarshal(scorer.Data, &method); err != nil {
-		return false, fmt.Errorf("evaluation: the scorer %s: %w", plan.body.Scorer, err)
+		return false, fmt.Errorf("evaluation: the scorer %s: %w", scorer.Descriptor.ID, err)
 	}
 	return method.Method == "", nil
 }

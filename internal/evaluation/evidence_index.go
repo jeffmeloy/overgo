@@ -139,52 +139,119 @@ type EvalSummary struct {
 // is never an execution policy accepted by a plan.
 const unknownPrompting = "unknown"
 
-// recordExecution reads execution facts through their existing typed owners.
+// evidenceStore is what an index of evaluations reads: a store's records, newest first, and what each names.
+type evidenceStore interface {
+	artifact.Reader
+	overgodb.DocumentReader
+}
+
+// evaluationScan is one pass over a store's evaluation records, here naming the environments whose readings it keeps
+// (nil keeps every one). Every plan of a suite names the same case profile and scorer, each content-addressed, so a
+// scan reads each once and holds what it said: a scorecard gap read spent 44 of its 49 seconds reading and parsing six
+// profiles up to five times for each of 2,770 records, 2,120 of them another machine's (SQA-922).
+type evaluationScan struct {
+	store evidenceStore
+	here  func(environment artifact.ID) bool
+	held  map[artifact.ID]*authorityFacts
+}
+
+func newEvaluationScan(store evidenceStore, here func(environment artifact.ID) bool) *evaluationScan {
+	return &evaluationScan{store: store, here: here, held: map[artifact.ID]*authorityFacts{}}
+}
+
+// authorityFacts is what a scan holds of one case profile or scorer: why the store holds no such content of its
+// contract, which leaves the rest unread, or what a record's execution asks of it, each with why it cannot be told.
+type authorityFacts struct {
+	stored error
+	// Of a case profile: whether a case names structured media (namesMedia), the normalization a speech round trip's
+	// texts were written by (namedCounting), and MMLU-Pro's demonstrations, where it is that task's (mmluProPrefix).
+	media       bool
+	mediaErr    error
+	counting    []string
+	countingErr error
+	prefix      string
+	mmluPro     bool
+	mmluProErr  error
+	// Of a scorer: whether it names no method (scoredGlued).
+	glued    bool
+	gluedErr error
+}
+
+// authority reads the case profile or scorer id once a scan, as its contract's.
+func (scan *evaluationScan) authority(ctx context.Context, id artifact.ID, contract artifact.DocumentContract) *authorityFacts {
+	if facts, read := scan.held[id]; read {
+		return facts
+	}
+	facts := &authorityFacts{}
+	scan.held[id] = facts
+	content, err := storedAuthority(ctx, scan.store, id, contract)
+	switch {
+	case err != nil:
+		facts.stored = err
+	case contract == caseProfileContract:
+		facts.media, facts.mediaErr = namesMedia(content.Data)
+		facts.counting, facts.countingErr = namedCounting(content)
+		facts.prefix, facts.mmluPro, facts.mmluProErr = mmluProPrefix(content)
+	default:
+		facts.glued, facts.gluedErr = scoredGlued(content)
+	}
+	return facts
+}
+
+// execution reads a record's execution facts through their existing typed owners.
 // Unknown authority retains the measurement and any identified replay receipt,
 // without inventing a protocol or a reproducible environment, and names each
-// fact it could not read and why (EvalSummary.Unknown).
-func recordExecution(ctx context.Context, store *overgodb.Store, record runrecord.Evaluation) EvalSummary {
-	summary := EvalSummary{Record: record.ID, Prompting: unknownPrompting}
+// fact it could not read and why (EvalSummary.Unknown). generated is the run of a
+// generated reading, whose answers the index reads once it keeps the record
+// (readAnswers). A record an environment the scan does not keep took is answered
+// by its run alone: its environment, with its plan unopened.
+func (scan *evaluationScan) execution(ctx context.Context, record runrecord.Evaluation) (summary EvalSummary, generated *runrecord.Run) {
+	summary = EvalSummary{Record: record.ID, Prompting: unknownPrompting}
 	// unknown names a fact the record's reading could not read, and why, and answers the summary as it stands.
-	unknown := func(fact string, err error) EvalSummary {
+	unknown := func(fact string, err error) (EvalSummary, *runrecord.Run) {
 		summary.Unknown = append(summary.Unknown, fact+": "+err.Error())
-		return summary
+		return summary, nil
 	}
-	bound, err := runrecord.RequireRun(ctx, store, record.Run)
+	bound, err := runrecord.RequireRun(ctx, scan.store, record.Run)
 	if err != nil {
 		return unknown("its execution", err)
 	}
 	// The environment the run recorded is where it was measured, its execution known or not: a reader that holds one
 	// machine's readings alone tells by it whose this is.
 	summary.Environment = bound.Environment
+	if scan.here != nil && !scan.here(bound.Environment) {
+		return summary, nil
+	}
 	// A receipt that cannot be read stays named: the result is carried, by a run its chain cannot name (ScoredCommit
 	// empty), and no execution of it is known.
-	receipt, carried, err := carriedReceipt(ctx, store, bound)
+	receipt, carried, err := carriedReceipt(ctx, scan.store, bound)
 	summary.Carried = receipt
 	if err != nil {
 		return unknown("its execution", err)
 	}
 	if carried.Valid() {
-		if summary.ScoredCommit, err = scoredCommit(ctx, store, carried); err != nil {
+		if summary.ScoredCommit, err = scoredCommit(ctx, scan.store, carried); err != nil {
 			unknown("the commit that scored its carried result", err)
 		}
 	}
 	if bound.Outcome != runrecord.OutcomeSucceeded || bound.Recipe != record.Recipe || len(bound.Inputs) != 1 {
-		return summary
+		return summary, nil
 	}
-	plan, err := LoadEvidencePlan(ctx, store, bound.Inputs[0])
+	plan, err := loadEvidencePlan(ctx, scan.store, bound.Inputs[0], func(id artifact.ID, contract artifact.DocumentContract) error {
+		return scan.authority(ctx, id, contract).stored
+	})
 	if err != nil {
 		return unknown("its execution", err)
 	}
 	if plan.body.RuntimeRecipe != record.Recipe || plan.body.Dataset != record.Dataset ||
 		plan.body.CodeCommit != bound.CodeCommit || plan.body.Environment != bound.Environment {
-		return summary
+		return summary, nil
 	}
-	policy, err := ReadExecutionPolicy(ctx, store, plan.Execution())
+	policy, err := ReadExecutionPolicy(ctx, scan.store, plan.Execution())
 	if err != nil {
 		return unknown("its execution", err)
 	}
-	environment, err := runrecord.RequireEnvironment(ctx, store, bound.Environment)
+	environment, err := runrecord.RequireEnvironment(ctx, scan.store, bound.Environment)
 	if err != nil {
 		return unknown("its execution", err)
 	}
@@ -192,35 +259,30 @@ func recordExecution(ctx context.Context, store *overgodb.Store, record runrecor
 	if err != nil {
 		return unknown("its execution", err)
 	}
+	profile := scan.authority(ctx, plan.body.CaseProfile, caseProfileContract)
 	if plan.body.Media == nil {
-		profile, err := RequireContent(ctx, store, plan.body.CaseProfile)
-		if err != nil {
-			return unknown("its execution", err)
+		if profile.mediaErr != nil {
+			return unknown("its execution", profile.mediaErr)
 		}
-		named, err := namesMedia(profile.Data)
-		if err != nil {
-			return unknown("its execution", err)
-		}
-		if named {
-			return summary
+		if profile.media {
+			return summary, nil
 		}
 	}
 	summary.Comparison, summary.CodeCommit = comparison, bound.CodeCommit
 	summary.Prompting, summary.Reproducible, summary.ExecutionKnown = policy.Prompting.Label(), environment.Reproducible(), true
-	counting, err := namedCounting(ctx, store, plan)
-	if err != nil {
-		unknown("how its protocol counted", err)
+	if profile.countingErr != nil {
+		unknown("how its protocol counted", profile.countingErr)
 	}
-	if len(counting) != 0 {
-		summary.Prompting = strings.Join(append([]string{summary.Prompting}, counting...), protocolSeparator)
+	if len(profile.counting) != 0 {
+		summary.Prompting = strings.Join(append([]string{summary.Prompting}, profile.counting...), protocolSeparator)
 	}
 	if policy.Prompting == PromptingRawCompletion {
-		prefix, mmluPro, err := mmluProPrefix(ctx, store, plan)
-		if err == nil && mmluPro {
-			var glued bool
-			if glued, err = scoredGlued(ctx, store, plan); glued {
+		err := profile.mmluProErr
+		if err == nil && profile.mmluPro {
+			scorer := scan.authority(ctx, plan.body.Scorer, scorerProfileContract)
+			if err = scorer.gluedErr; scorer.glued {
 				summary.Prompting += protocolSeparator + gluedLetters
-			} else if err == nil && prefix == "" {
+			} else if err == nil && profile.prefix == "" {
 				summary.Prompting += protocolSeparator + withoutDemonstrations
 			}
 		}
@@ -228,20 +290,16 @@ func recordExecution(ctx context.Context, store *overgodb.Store, record runrecor
 			unknown("how its protocol asked", err)
 		}
 	}
-	// The report of the run that scored the cases says which generated answers named no option and which cases were
-	// asked; a report that cannot be read counts none, saying so (Unknown), and stands in no reading's way.
 	if policy.Prompting == PromptingChatTemplate || policy.Prompting == PromptingReasoning {
-		if err := summary.readAnswers(ctx, store, bound, record.Dataset); err != nil {
-			unknown("its unread and developed answers", err)
-		}
+		return summary, &bound
 	}
-	return summary
+	return summary, nil
 }
 
 // readAnswers counts, from the report of the run that scored a generated reading's cases (scoredReport), the answers
 // that named no option, by why (sortUnread), and the cases that are development evidence of its dataset
 // (developedCases).
-func (summary *EvalSummary) readAnswers(ctx context.Context, store *overgodb.Store, bound runrecord.Run, source artifact.ID) error {
+func (summary *EvalSummary) readAnswers(ctx context.Context, store artifact.Reader, bound runrecord.Run, source artifact.ID) error {
 	_, report, err := scoredReport(ctx, store, bound)
 	if err != nil {
 		return err
@@ -306,7 +364,7 @@ func developedCases(ctx context.Context, reader artifact.Reader, source artifact
 // scoredReport reads the report of the run that scored a run's cases, and that run.
 //   - run that carried an earlier result forward => followed to the run that scored it
 //   - err <=> a link of that chain or the report cannot be read, or the scoring run has no one output
-func scoredReport(ctx context.Context, store *overgodb.Store, bound runrecord.Run) (scoring runrecord.Run, report artifact.Content, err error) {
+func scoredReport(ctx context.Context, store artifact.Reader, bound runrecord.Run) (scoring runrecord.Run, report artifact.Content, err error) {
 	for {
 		_, earlier, err := carriedReceipt(ctx, store, bound)
 		if err != nil {
@@ -405,7 +463,7 @@ func CaseMedia(ctx context.Context, store *overgodb.Store, record artifact.ID) (
 }
 
 // evaluatedRun is the run an evaluation record names.
-func evaluatedRun(ctx context.Context, store *overgodb.Store, record artifact.ID) (runrecord.Run, error) {
+func evaluatedRun(ctx context.Context, store artifact.Reader, record artifact.ID) (runrecord.Run, error) {
 	evaluated, err := runrecord.RequireEvaluation(ctx, store, record)
 	if err != nil {
 		return runrecord.Run{}, err
@@ -564,7 +622,7 @@ func scoredTieBreak(ctx context.Context, store *overgodb.Store, scoring runrecor
 // receipt carried forward; both are zero for a run that scored its own cases.
 // err is why a run reports a receipt it cannot read, which is no run that
 // scored its own: the receipt it reports is still named.
-func carriedReceipt(ctx context.Context, store *overgodb.Store, bound runrecord.Run) (receipt, carried artifact.ID, err error) {
+func carriedReceipt(ctx context.Context, store artifact.Reader, bound runrecord.Run) (receipt, carried artifact.ID, err error) {
 	if len(bound.Outputs) != 1 {
 		return artifact.ID{}, artifact.ID{}, nil
 	}
@@ -590,7 +648,7 @@ func carriedReceipt(ctx context.Context, store *overgodb.Store, bound runrecord.
 // whose run carried nothing, or why a link cannot be read, a run that reports a
 // receipt it cannot read being one. Each record's identity holds the one it
 // carried, so a chain cannot loop.
-func scoredCommit(ctx context.Context, store *overgodb.Store, carried artifact.ID) (string, error) {
+func scoredCommit(ctx context.Context, store artifact.Reader, carried artifact.ID) (string, error) {
 	for carried.Valid() {
 		bound, err := evaluatedRun(ctx, store, carried)
 		if err != nil {
@@ -905,8 +963,25 @@ func LatestEvidence(
 	if err != nil {
 		unread("the model verifications: %v", err)
 	}
+	if index.EvaluationsByRecipe, err = indexEvaluations(ctx, store, suiteNames, limit, here); err != nil {
+		unread("the evaluations: %v", err)
+	}
+	return index
+}
+
+// indexEvaluations is, by recipe, the newest evaluation of each comparison the suites named were read under, of the
+// readings here keeps (LatestEvidence), and what was read before a read of the records failed.
+func indexEvaluations(
+	ctx context.Context,
+	store evidenceStore,
+	suiteNames map[artifact.ID]string,
+	limit int,
+	here func(environment artifact.ID) bool,
+) (map[artifact.ID][]EvalSummary, error) {
+	byRecipe := map[artifact.ID][]EvalSummary{}
+	scan := newEvaluationScan(store, here)
 	seenSuite := map[artifact.ID]map[artifact.ID]bool{}
-	_, err = overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
+	_, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
 		Contracts: []artifact.DocumentContract{{
 			Kind: artifact.KindEvaluation, MediaType: runrecord.EvaluationMediaType, Schema: runrecord.EvaluationSchema,
 		}},
@@ -916,7 +991,7 @@ func LatestEvidence(
 		if !named {
 			return nil
 		}
-		summary := recordExecution(ctx, store, record)
+		summary, generated := scan.execution(ctx, record)
 		if here != nil && !here(summary.Environment) {
 			return nil
 		}
@@ -932,19 +1007,24 @@ func LatestEvidence(
 			return nil
 		}
 		seenSuite[record.Recipe][key] = true
+		// The report of the run that scored the cases says which generated answers named no option and which cases were
+		// asked; a report that cannot be read counts none, saying so (Unknown), and stands in no reading's way. Only a
+		// record the index keeps is asked: a superseded one's answers are read by no one.
+		if generated != nil {
+			if err := summary.readAnswers(ctx, store, *generated, record.Dataset); err != nil {
+				summary.Unknown = append(summary.Unknown, "its unread and developed answers: "+err.Error())
+			}
+		}
 		metrics := make(map[string]float64, len(record.Metrics))
 		directions := make(map[string]runrecord.Direction, len(record.Metrics))
 		for _, metric := range record.Metrics {
 			metrics[metric.Name], directions[metric.Name] = metric.Value, metric.Direction
 		}
 		summary.Suite, summary.Metrics, summary.Directions, summary.Verification = suite, metrics, directions, record.Verification
-		index.EvaluationsByRecipe[record.Recipe] = append(index.EvaluationsByRecipe[record.Recipe], summary)
+		byRecipe[record.Recipe] = append(byRecipe[record.Recipe], summary)
 		return nil
 	})
-	if err != nil {
-		unread("the evaluations: %v", err)
-	}
-	return index
+	return byRecipe, err
 }
 
 // modelLocations is where a model's weights are registered: on the model

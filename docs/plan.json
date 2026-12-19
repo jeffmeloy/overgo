@@ -43,25 +43,6 @@
       ]
     },
     {
-      "id": "verification",
-      "title": "Cut repeated scorecard reads before the grouped serving and held-out checks.",
-      "steps": [
-        {
-          "id": "gap-reads",
-          "title": "Evaluate adjacent compatible scorecard gap checks against one read-only snapshot per verifier.",
-          "verify": "go test ./internal/planverify -count=1 -run '^TestOnlyCompatibleGapChecksShareARead$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestSharedGapReadMatchesIndividualVerdicts$'",
-          "files": [
-            "internal/planverify",
-            "internal/verifycmd",
-            "cmd/validate",
-            "internal/scorecard",
-            "internal/commanddoc"
-          ],
-          "rationale": "Profile the four Flash and five Wan checks first. Preserve each original command, independent key, filing, target, replacement and failure order. Compare live, missing, stale and mixed results to separate invocations. Never share across a write, changed binding, process restart or undo. Fall back on ambiguity. Require fewer store scans and lower total wall time on identical inputs without changing credit."
-        }
-      ]
-    },
-    {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [

@@ -1,9 +1,12 @@
 package evaluation
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +14,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/benchmarkrecord"
 	"overgo/internal/dataroot"
+	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -457,5 +461,102 @@ func TestTheNewestRecordIsThisMachines(t *testing.T) {
 	}
 	if read := LatestEvidence(t.Context(), store, nil, 0, nil).BenchmarksByLocation[path]; read.Environment != there || read.LoadMS != 300 {
 		t.Errorf("every machine's newest reading reads %+v; want the other machine's 300 ms", read)
+	}
+}
+
+// countedStore counts the contents a reader of a store opens, by identity.
+type countedStore struct {
+	*overgodb.Store
+	opened map[artifact.ID]int
+}
+
+func (store countedStore) OpenContent(ctx context.Context, id artifact.ID) (artifact.Descriptor, io.Reader, bool, error) {
+	store.opened[id]++
+	return store.Store.OpenContent(ctx, id)
+}
+
+// recordExecution is one record's execution as a scan of the store reads it.
+func recordExecution(ctx context.Context, store *overgodb.Store, record runrecord.Evaluation) EvalSummary {
+	summary, _ := newEvaluationScan(store, nil).execution(ctx, record)
+	return summary
+}
+
+// TestAnEvidenceScanReadsEachSharedAuthorityOnce holds one scan of the evaluation records to one read of the case
+// profile and the scorer its plans share, to no read of the plan of a record another machine took, and to no read of
+// the answers of a record a newer one supersedes, while the index keeps what it kept. A scorecard gap read took 52.7 s
+// of wall reading and parsing six profiles up to five times for each of 2,770 records, 2,120 of them another machine's
+// (SQA-922).
+func TestAnEvidenceScanReadsEachSharedAuthorityOnce(t *testing.T) {
+	t.Parallel()
+	store := overgodbtest.Open(t, t.TempDir())
+	exact := testcheck.Must(CompileExact(exactFixture()))(t)
+	authorities := ListingAuthorities()
+	authorities.CodeCommit = planTestCommit
+	authorities.Execution.Prompting = PromptingChatTemplate
+	type reading struct{ record, plan, report, environment artifact.ID }
+	read := map[string]reading{}
+	var profile, scorer artifact.ID
+	// Committed oldest first: this machine's earlier reading, the one that supersedes it, and another machine's newer one.
+	for _, name := range []string{"superseded", "kept", "elsewhere"} {
+		host := "here"
+		if name == "elsewhere" {
+			host = "there"
+		}
+		platform := testcheck.Must(runrecord.NewEnvironment(runrecord.Environment{
+			Host: host, OS: "linux", Arch: "amd64", Device: "cpu", Backend: "host", Driver: "fixture",
+		}))(t)
+		bound := authorities
+		bound.Environment = platform
+		plan := testcheck.Must(BindExact(exact, bound))(t)
+		if name != "kept" {
+			_ = testcheck.Must(store.Commit(t.Context(), testcheck.Must(platform.Batch("scan/environment/"+name))(t)))(t)
+			publishPlanFixtureAuthorities(t, store, plan)
+			testcheck.NoError(t, publishAuthorities(t.Context(), store, exact, plan))
+		}
+		report := planID(t, artifact.KindEvaluation, "scan-report/"+name)
+		_ = testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "scan/report/" + name, Artifacts: []artifact.Descriptor{{ID: report}}}))(t)
+		run := testcheck.Must(runrecord.NewBoundRun(bound.RuntimeRecipe, runrecord.OutcomeSucceeded, []artifact.ID{plan.Identity()}, []artifact.ID{report}, "", bound.CodeCommit, platform.ID, 1, nil))(t)
+		_ = testcheck.Must(store.Commit(t.Context(), testcheck.Must(artifact.NewDocumentBatch("scan/run/"+name, []artifact.Content{testcheck.Must(run.Content())(t)}, run.Lineage(), nil))(t)))(t)
+		record := testcheck.Must(runrecord.NewEvaluation(bound.RuntimeRecipe, run.ID, exact.dataset, []runrecord.Metric{{Name: "accuracy", Value: 0.5, Direction: runrecord.DirectionMaximize}}))(t)
+		_ = testcheck.Must(store.Commit(t.Context(), testcheck.Must(artifact.NewDocumentBatch("scan/evaluation/"+name, []artifact.Content{testcheck.Must(record.Content())(t)}, record.Lineage(),
+			[]artifact.AliasBinding{{Name: runrecord.EvaluationRunAlias(record.Run), Target: record.ID}}))(t)))(t)
+		read[name] = reading{record: record.ID, plan: plan.Identity(), report: report, environment: platform.ID}
+		profile, scorer = plan.body.CaseProfile, plan.body.Scorer
+	}
+	suites := map[artifact.ID]string{exact.dataset: "fixture"}
+	kept, elsewhere, superseded := read["kept"], read["elsewhere"], read["superseded"]
+
+	counted := countedStore{Store: store, opened: map[artifact.ID]int{}}
+	summaries, err := indexEvaluations(t.Context(), counted, suites, 0, func(environment artifact.ID) bool { return environment == kept.environment })
+	ours := summaries[authorities.RuntimeRecipe]
+	// The report the fixture names holds no content, so a kept generated reading says its answers are unread: the
+	// scan still asks for them.
+	if err != nil || len(ours) != 1 || ours[0].Record != kept.record || !ours[0].ExecutionKnown || ours[0].Prompting != PromptingChatTemplate.Label() ||
+		len(ours[0].Unknown) != 1 || !strings.HasPrefix(ours[0].Unknown[0], "its unread and developed answers: ") {
+		t.Fatalf("this machine's readings = %+v (%v), want its newest alone, known, its answers asked for", ours, err)
+	}
+	if counted.opened[profile] != 1 || counted.opened[scorer] != 1 {
+		t.Errorf("one scan of three records opened their case profile %d times and their scorer %d times, want each once", counted.opened[profile], counted.opened[scorer])
+	}
+	if counted.opened[elsewhere.plan] != 0 {
+		t.Errorf("the plan of another machine's record was opened %d times, want none: its run says whose it is", counted.opened[elsewhere.plan])
+	}
+	if counted.opened[superseded.report] != 0 || counted.opened[kept.report] != 1 {
+		t.Errorf("the superseded record's report was opened %d times and the kept one's %d, want 0 and 1", counted.opened[superseded.report], counted.opened[kept.report])
+	}
+
+	// Read for every machine, each machine's newest stands, and the shared authorities are still read once.
+	counted = countedStore{Store: store, opened: map[artifact.ID]int{}}
+	summaries, err = indexEvaluations(t.Context(), counted, suites, 0, nil)
+	every := summaries[authorities.RuntimeRecipe]
+	if err != nil || len(every) != 2 || every[0].Record != elsewhere.record || every[1].Record != kept.record {
+		t.Fatalf("every machine's readings = %+v (%v), want the other machine's and then this one's newest", every, err)
+	}
+	if counted.opened[profile] != 1 || counted.opened[scorer] != 1 || counted.opened[superseded.report] != 0 {
+		t.Errorf("a scan of every machine opened the case profile %d times, the scorer %d and the superseded report %d, want 1, 1 and 0",
+			counted.opened[profile], counted.opened[scorer], counted.opened[superseded.report])
+	}
+	if whole := LatestEvidence(t.Context(), store, suites, 0, nil).EvaluationsByRecipe[authorities.RuntimeRecipe]; !reflect.DeepEqual(whole, every) {
+		t.Errorf("the index reads %+v, want what its scan of the evaluations read: %+v", whole, every)
 	}
 }

@@ -1,7 +1,6 @@
 package evaluation
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -38,19 +37,15 @@ func WordCounting(metric, protocol string) (string, bool) {
 // namedCounting is the normalization a speech round-trip plan's suite names
 // for its texts, which is part of how its reading was taken and so of its
 // protocol label. A suite that names none, as every suite did before one
-// could, adds nothing, and its label stays what it was; a profile that cannot be read is an error.
-func namedCounting(ctx context.Context, reader artifact.Reader, plan Plan) ([]string, error) {
-	profile, err := RequireContent(ctx, reader, plan.body.CaseProfile)
-	if err != nil {
-		return nil, err
-	}
+// could, adds nothing, and its label stays what it was; a profile that cannot be parsed is an error.
+func namedCounting(profile artifact.Content) ([]string, error) {
 	kind, err := suiteKind(profile.Data)
 	if err != nil || kind != speechRoundTripKind {
 		return nil, err
 	}
 	var suite SpeechRoundTripSuite
 	if err := json.Unmarshal(profile.Data, &suite); err != nil {
-		return nil, fmt.Errorf("evaluation: the speech round trip suite %s: %w", plan.body.CaseProfile, err)
+		return nil, fmt.Errorf("evaluation: the speech round trip suite %s: %w", profile.Descriptor.ID, err)
 	}
 	steps := make([]string, 0, len(suite.Normalization))
 	for _, step := range suite.Normalization {

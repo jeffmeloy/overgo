@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -384,4 +385,36 @@ func testAudioTranscriptionsCancellation(t *testing.T) {
 		t.Fatalf("cancelled run=%+v err=%v", run, err)
 	}
 	testcheck.NoError(t, lease.Release())
+}
+
+// TestResolverProbesAreReads holds two files a server reads of the data root to the read notes a covered run's credit
+// is carried on (SQA-929): the transcription policy beside the store, read through the bounded reader every policy
+// document and response file takes, and an evaluation suite under the datasets. A server that found neither notes
+// where it asked for each, so a policy or a suite that arrives, or one read that changes, moves what the run is held
+// by.
+func TestResolverProbesAreReads(t *testing.T) {
+	// Serial: the notes a process keeps are named by a setting of the process.
+	roots, store := overgodbtest.DataRoot(t)
+	base, notes := filepath.Dir(roots.Store), filepath.Join(t.TempDir(), "reads")
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	if policy, err := LoadTranscriptionPolicy(roots.Destination(dataroot.TranscriptionPolicy)); err == nil {
+		t.Fatalf("a transcription policy no file holds was read as %+v", policy)
+	}
+	model, definition := testutil.ArtifactID(t, artifact.KindModel, "model"), testutil.ArtifactID(t, artifact.KindModelDefinition, "definition")
+	evaluated := testutil.ArtifactID(t, artifact.KindRecipe, "evaluation recipe")
+	_, err := store.Commit(t.Context(), artifact.Batch{Key: "fixture/resolver-reads/evaluated", Artifacts: []artifact.Descriptor{{ID: model}, {ID: definition}, {ID: evaluated}}})
+	testcheck.NoError(t, err)
+	environment := testcheck.Must(runrecord.NewEnvironment(runrecord.Environment{Host: "fixture", OS: "fixture", Arch: "fixture", Device: "fixture", Backend: "fixture", Driver: "fixture"}))(t)
+	identity := modelrecipe.ProgramIdentity{Model: model, Definition: definition, Recipe: evaluated}
+	suite := filepath.Join(roots.Datasets, "suites", "absent.json")
+	if _, err := NewEvaluationWorkspace(store, identity, environment, evaluationTestCommit, 1, []string{suite}); err == nil {
+		t.Fatal("an evaluation suite no file holds was compiled")
+	}
+	noted := testcheck.Must(dataroot.ReadNotes(notes, base))(t)
+	for _, want := range []string{"transcription_policy.json", "datasets/suites/absent.json"} {
+		if !slices.Contains(noted, want) {
+			t.Errorf("the asking after the absent %s is not noted; the notes are %q", want, noted)
+		}
+	}
 }

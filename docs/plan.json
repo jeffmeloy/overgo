@@ -22,26 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Close the open SQA findings on runner yields, card dispatch and carried credit while the card runs lanes and measurement.",
-      "steps": [
-        {
-          "id": "resolver-reads",
-          "title": "Note the data root paths eight shared resolvers probe and read.",
-          "verify": "go test -count=1 ./internal/dataroot ./internal/modelcli ./internal/discovery ./internal/trainingdata ./internal/dataset ./internal/server -run '^TestResolverProbesAreReads$'",
-          "files": [
-            "internal/dataroot",
-            "internal/modelcli",
-            "internal/discovery",
-            "internal/trainingdata",
-            "internal/dataset",
-            "internal/server"
-          ],
-          "rationale": "SQA-929. Eight probes and reads in shared resolvers note nothing: modelcli.OpenRunner, Roots.ResolveModelPath, discovery.moved, trainingdata.localLocation, dataset.InspectCatalog and identifyMedia, server.readBoundedFile and newEvaluationWorkspace. Ask through dataroot.ReadPath and hold each to its note and to credit moving when the file arrives or changes."
-        }
-      ]
-    },
-    {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [

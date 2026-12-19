@@ -3,6 +3,7 @@ package dataroot
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -92,5 +93,27 @@ func TestOvergoDBRuntimeAuthority(t *testing.T) {
 	want := filepath.Join(base, "overgodb-store")
 	if roots.Store != want {
 		t.Fatalf("store = %q, want %q", roots.Store, want)
+	}
+}
+
+// TestResolverProbesAreReads holds ResolveModelPath's asking after a reference, under the models and then under the
+// checkpoints, to the read notes a covered run's credit is carried on (SQA-929): a reference found under the
+// checkpoints notes the models' candidate it passed over with the one it took, and one found nowhere notes both it
+// asked after, so a model that arrives under either root, or shadows a checkpoint from under the models, moves what
+// the run is held by.
+func TestResolverProbesAreReads(t *testing.T) {
+	// Serial: the notes a process keeps are named by a setting of the process.
+	base := t.TempDir()
+	notes := filepath.Join(t.TempDir(), "reads")
+	testcheck.NoError(t, StartReadNotes(notes, base))
+	t.Setenv(ReadsEnvironment, notes)
+	roots := ForBase(base)
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(roots.Checkpoints, "tuned"), 0o755))
+	if taken, unfound := roots.ResolveModelPath("tuned"), roots.ResolveModelPath("absent"); taken != filepath.Join(roots.Checkpoints, "tuned") || unfound != "absent" {
+		t.Fatalf("a checkpoint's reference resolved to %q and an absent one to %q", taken, unfound)
+	}
+	want := []string{"models/tuned", "checkpoints/tuned", "models/absent", "checkpoints/absent"}
+	if noted := testcheck.Must(ReadNotes(notes, base))(t); !slices.Equal(noted, want) {
+		t.Errorf("resolving the two references noted %q; want each candidate asked after, %q", noted, want)
 	}
 }

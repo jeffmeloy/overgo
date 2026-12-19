@@ -126,3 +126,28 @@ func TestInspectCatalogResolvesManagedDatasetLocations(t *testing.T) {
 		t.Fatalf("InspectCatalog(managed:datasets/fixture.txt) = %+v, want Available=true Location=%q", coverage.Entries, corpus)
 	}
 }
+
+// TestResolverProbesAreReads holds the catalog inspection's asking after each registered dataset's local file to the
+// read notes a covered run's credit is carried on (SQA-929): an inspection that found a dataset's file gone and
+// reported it unavailable notes where it asked, so the file's arrival moves what the run is held by. The file is one
+// kept beside a model: a location under the datasets is noted as its path is taken (artifact.ManagedLocation.Path),
+// and one under the models was noted nowhere.
+func TestResolverProbesAreReads(t *testing.T) {
+	// Serial: the notes a process keeps are named by a setting of the process.
+	roots, store := overgodbtest.DataRoot(t)
+	testcheck.WriteTextFile(t, roots.Models, "bundled/fixture.txt", "x")
+	corpus := filepath.Join(roots.Models, "bundled", "fixture.txt")
+	ctx := t.Context()
+	testcheck.NoError(t, publishCatalog(ctx, store, testCompiledCatalog(t, corpus)))
+	testcheck.NoError(t, os.Remove(corpus))
+	base, notes := filepath.Dir(roots.Store), filepath.Join(t.TempDir(), "reads")
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	coverage := testcheck.Must(InspectCatalog(ctx, store))(t)
+	if len(coverage.Entries) != 1 || coverage.Entries[0].Available {
+		t.Fatalf("a dataset whose file is gone is inspected as %+v; want it registered and unavailable", coverage.Entries)
+	}
+	if noted, want := testcheck.Must(dataroot.ReadNotes(notes, base))(t), "models/bundled/fixture.txt"; !slices.Contains(noted, want) {
+		t.Errorf("the asking after the absent %s is not noted; the notes are %q", want, noted)
+	}
+}

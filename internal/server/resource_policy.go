@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/pathidentity"
 	"overgo/internal/textcheck"
@@ -139,7 +140,7 @@ func resolvePolicyPath(base, path string) (string, error) {
 }
 
 func readBoundedFile(path string, maximum int64, rejectEmpty bool) ([]byte, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return nil, err
 	}

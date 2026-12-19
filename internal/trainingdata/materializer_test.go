@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
@@ -281,5 +283,26 @@ func sha256Sum(data []byte) [sha256.Size]byte { return sha256.Sum256(data) }
 func textSignature() recipecontract.ModalitySignature {
 	return recipecontract.ModalitySignature{
 		Inputs: []recipecontract.Modality{recipecontract.ModalityText}, Outputs: []recipecontract.Modality{recipecontract.ModalityText},
+	}
+}
+
+// TestResolverProbesAreReads holds the choosing of a dataset's local file among its recorded locations to the read
+// notes a covered run's credit is carried on (SQA-929): the location passed over because no file is there is noted
+// with the one taken, so a file that arrives at the first moves what a run that read the second is held by.
+func TestResolverProbesAreReads(t *testing.T) {
+	// Serial: the notes a process keeps are named by a setting of the process.
+	base := t.TempDir()
+	notes := filepath.Join(t.TempDir(), "reads")
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	first, second := filepath.Join(base, "datasets", "a.jsonl"), filepath.Join(base, "datasets", "b.jsonl")
+	testcheck.WriteTextFile(t, base, "datasets/b.jsonl", "{}")
+	locations := []artifact.Location{{Kind: artifact.LocationFile, Value: second}, {Kind: artifact.LocationFile, Value: first}}
+	if taken := localLocation(locations, artifact.LocationFile); taken != second {
+		t.Fatalf("with no file at %s the location taken is %q; want %s", first, taken, second)
+	}
+	want := []string{"datasets/a.jsonl", "datasets/b.jsonl"}
+	if noted := testcheck.Must(dataroot.ReadNotes(notes, base))(t); !slices.Equal(noted, want) {
+		t.Errorf("choosing the location noted %q; want the one passed over and the one taken, %q", noted, want)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/pathidentity"
 )
 
@@ -91,7 +92,7 @@ func InspectCatalog(ctx context.Context, reader artifact.Reader) (CatalogCoverag
 			if location.Kind != artifact.LocationFile && location.Kind != artifact.LocationDirectory {
 				continue
 			}
-			_, present, statErr := pathidentity.Present(location.Value)
+			_, present, statErr := pathidentity.Present(dataroot.ReadPath(location.Value))
 			if statErr != nil {
 				return CatalogCoverage{}, statErr
 			}

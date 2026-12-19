@@ -3,10 +3,12 @@ package discovery
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 )
 
@@ -69,5 +71,24 @@ func TestMemoClaimNamesTheRememberedIdentityWithoutReadingTheFile(t *testing.T) 
 	testcheck.NoError(t, os.Remove(path))
 	if _, _, ok := memo.Claim(path); ok {
 		t.Fatal("an absent file kept its claim")
+	}
+}
+
+// TestResolverProbesAreReads holds the asking after a component's recorded file, before its bytes are looked for under
+// the model roots, to the read notes a covered run's credit is carried on (SQA-929): a listing that found the file gone
+// notes where it asked, so the file's return to its recorded place moves what the run is held by.
+func TestResolverProbesAreReads(t *testing.T) {
+	// Serial: the notes a process keeps are named by a setting of the process.
+	base := t.TempDir()
+	notes := filepath.Join(t.TempDir(), "reads")
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	recorded := filepath.Join(base, "models", "kept", "model.gguf")
+	search := &bytesSearch{identities: map[string]fileIdentity{}}
+	if found, err := moved(recorded, dataroot.ForBase(base), artifact.Descriptor{}, search); err != nil || found != "" {
+		t.Fatalf("the bytes recorded at an absent file were found at %q: %v", found, err)
+	}
+	if noted, want := testcheck.Must(dataroot.ReadNotes(notes, base))(t), "models/kept/model.gguf"; !slices.Contains(noted, want) {
+		t.Errorf("the asking after the absent recorded %s is not noted; the notes are %q", want, noted)
 	}
 }

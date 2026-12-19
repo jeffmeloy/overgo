@@ -753,7 +753,7 @@ func localLocation(locations []artifact.Location, kind artifact.LocationKind) st
 	}
 	// A path that cannot be stated is the one taken, for its reader to say why.
 	for _, raw := range paths {
-		if _, present, err := pathidentity.Present(raw); present || err != nil {
+		if _, present, err := pathidentity.Present(dataroot.ReadPath(raw)); present || err != nil {
 			return raw
 		}
 	}

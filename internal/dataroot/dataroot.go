@@ -240,7 +240,7 @@ func (r Roots) ResolveModelPath(reference string) string {
 		}
 		// A candidate that cannot be stated is returned too, for its opener to say why.
 		candidate := filepath.Join(root, reference)
-		if _, present, err := pathidentity.Present(candidate); present || err != nil {
+		if _, present, err := pathidentity.Present(ReadPath(candidate)); present || err != nil {
 			return candidate
 		}
 	}

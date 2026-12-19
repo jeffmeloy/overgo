@@ -361,7 +361,7 @@ func withinDirectories(path string, dirs []string) bool {
 // lies in (underModelRoots), so a model directory moved between roots keeps resolving; a candidate that cannot be read
 // is an error.
 func moved(recorded string, roots dataroot.Roots, descriptor artifact.Descriptor, search *bytesSearch) (string, error) {
-	if _, held, err := pathidentity.Present(recorded); held || err != nil {
+	if _, held, err := pathidentity.Present(dataroot.ReadPath(recorded)); held || err != nil {
 		return "", err
 	}
 	found := underModelRoots(recorded, roots, func(candidate string) bool { return search.holds(candidate, descriptor) })

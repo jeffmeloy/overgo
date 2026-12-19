@@ -11,6 +11,7 @@ import (
 	"sort"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -105,7 +106,7 @@ func NewEvaluationWorkspace(
 		return nil
 	}
 	for _, path := range suitePaths {
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(dataroot.ReadPath(path))
 		if err != nil {
 			return nil, err
 		}

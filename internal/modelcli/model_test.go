@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/dataroot"
@@ -60,5 +61,28 @@ func TestModelFlagsRejectEmptyLoRA(t *testing.T) {
 	AddModelFlags(flags, "adapter")
 	if err := flags.Parse([]string{"-lora", "  "}); err == nil {
 		t.Fatal("expected empty LoRA path rejection")
+	}
+}
+
+// TestResolverProbesAreReads holds the asking after a served model's expert profile, beside the model, to the read
+// notes a covered run's credit is carried on (SQA-929): a load that found no profile notes where it asked, so a
+// profile installed there later moves what the run is held by, and the next load takes it.
+func TestResolverProbesAreReads(t *testing.T) {
+	// Serial: the notes a process keeps are named by a setting of the process.
+	base := t.TempDir()
+	notes := filepath.Join(t.TempDir(), "reads")
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	model := filepath.Join(base, "models", "served", "model.gguf")
+	if profile := testcheck.Must(heldExpertProfile(model))(t); profile != "" {
+		t.Fatalf("a model with no profile beside it is given %q", profile)
+	}
+	if noted, want := testcheck.Must(dataroot.ReadNotes(notes, base))(t), "models/served/model.gguf.experts.strp"; !slices.Contains(noted, want) {
+		t.Errorf("the asking after the absent %s is not noted; the notes are %q", want, noted)
+	}
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(model), 0o755))
+	testcheck.NoError(t, os.WriteFile(ExpertProfilePath(model), []byte("profile"), 0o644))
+	if profile := testcheck.Must(heldExpertProfile(model))(t); profile != ExpertProfilePath(model) {
+		t.Errorf("a model with a profile beside it is given %q", profile)
 	}
 }

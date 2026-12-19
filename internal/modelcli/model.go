@@ -220,15 +220,13 @@ func openRunner(
 		_ = loaded.Close()
 		return nil, errors.Join(resolveErr, closeErr)
 	}
-	if profile := ExpertProfilePath(path); options.ExpertProfile == "" {
-		_, held, err := pathidentity.Present(profile)
+	if options.ExpertProfile == "" {
+		profile, err := heldExpertProfile(path)
 		if err != nil {
 			_ = loaded.Close()
 			return nil, err
 		}
-		if held {
-			options.ExpertProfile = profile
-		}
+		options.ExpertProfile = profile
 	}
 	derivation, derived := loaded.Derived()
 	inventory, hashed := loaded.Hashed()
@@ -291,6 +289,16 @@ func noteModelState(path string, state modelrecipe.ModelState) {
 // ExpertProfilePath is where the expert profile of the model at path lies, beside it: a load of the model that finds
 // one there fills the card from it (cmd/expert-profile writes it).
 func ExpertProfilePath(path string) string { return path + ".experts.strp" }
+
+// heldExpertProfile is the expert profile beside the model at path where one lies there, else none. The asking is a
+// read of the data root (dataroot.ReadPath): a run that found none is not carried over one's arrival (SQA-929).
+func heldExpertProfile(path string) (string, error) {
+	profile := ExpertProfilePath(path)
+	if _, held, err := pathidentity.Present(dataroot.ReadPath(profile)); err != nil || !held {
+		return "", err
+	}
+	return profile, nil
+}
 
 // ModelReserve answers the memory reserve of a projector opened before its model: reserve asks the runner bind binds,
 // once it opens, for room as its own allocations do, however much context it holds (a screenshot's 663 MB beside a

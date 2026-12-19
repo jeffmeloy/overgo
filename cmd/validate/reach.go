@@ -31,7 +31,7 @@ func boundCommand(cell ModelValidation, store string) (args []string, digest str
 // reached keeps the command identities of eligible cells that the cycle
 // measures or leaves standing. Publication takes them from the phase itself.
 func (plan Plan) reached(ctx context.Context, root, store string, compared *scorecard.Record, registered []ModelValidation) (Plan, error) {
-	chosen, stood, err := reachedCells(ctx, root, store, compared, registered)
+	reach, err := reachedCells(ctx, root, store, compared, registered)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -52,13 +52,13 @@ func (plan Plan) reached(ctx context.Context, root, store string, compared *scor
 		plan.commands[cellKey(cell)] = digest
 	}
 	run := plan.Run
-	plan = plan.Chosen(chosen, compared)
+	plan = plan.Chosen(reach.chosen, compared)
 	// The cells of the run that only their reach leaves unmeasured, which a cycle's cells phase counts on it (executeMeasured).
 	for _, sel := range run {
 		same := func(other Selected) bool {
 			return cellIdentity(other.ModelValidation) == cellIdentity(sel.ModelValidation)
 		}
-		if stood[cellKey(sel.ModelValidation)] && !slices.ContainsFunc(plan.Run, same) {
+		if reach.stood[cellKey(sel.ModelValidation)] && !slices.ContainsFunc(plan.Run, same) {
 			plan.stood = append(plan.stood, sel.ModelValidation)
 		}
 	}
@@ -74,78 +74,108 @@ func (plan Plan) reached(ctx context.Context, root, store string, compared *scor
 // beside the task's own package, so an edit to the evaluation, the serving attempt or the capability runtime reached no
 // cell that runs it, and its row was published unchosen with the reading it had (SQA-780). A cell whose command cannot
 // be read, or runs no Go build of this checkout, is reached: what would move it is unknown. Without a record every cell
-// is reached. stood are the keys of the cells a change to their whole build would have moved and what a covered run of
-// them executed leaves standing: the measurements their reaches spare.
-func reachedCells(ctx context.Context, root, storeRoot string, compared *scorecard.Record, registered []ModelValidation) (chosen func(ModelValidation) bool, stood map[string]bool, err error) {
+// is reached.
+func reachedCells(ctx context.Context, root, storeRoot string, compared *scorecard.Record, registered []ModelValidation) (cellReach, error) {
 	if compared == nil || compared.Commit == "" {
-		return func(ModelValidation) bool { return true }, nil, nil
+		return cellReach{every: true}, nil
 	}
 	code, err := newCodeReach(ctx, root)
 	if err != nil {
-		return nil, nil, err
+		return cellReach{}, err
 	}
 	changed, err := code.changed(compared.Commit)
 	if err != nil {
-		return nil, nil, err
+		return cellReach{}, err
 	}
 	// A checkout whose commands cannot be listed chooses no cells: its run stops on the refusal, and carries none
 	// unchosen.
-	reached, stood := map[string]bool{}, map[string]bool{}
+	reach := cellReach{why: map[string]string{}, stood: map[string]bool{}}
 	for _, cell := range registered {
 		if cell.Withheld != "" {
 			continue
 		}
-		moved, byReach, err := reaches(code, compared, storeRoot, cell, changed)
+		why, byReach, err := reaches(code, compared, storeRoot, cell, changed)
 		if err != nil {
-			return nil, nil, err
+			return cellReach{}, err
 		}
-		if moved {
-			reached[cellKey(cell)] = true
+		if why != "" {
+			reach.why[cellKey(cell)] = why
 		}
 		if byReach {
-			stood[cellKey(cell)] = true
+			reach.stood[cellKey(cell)] = true
 		}
 	}
-	// A cell binding could not judge has no key (cellKey), and runs whatever a run of it found before.
-	return func(cell ModelValidation) bool { return cell.Withheld != "" || reached[cellKey(cell)] }, stood, nil
+	return reach, nil
 }
 
-// reaches says one of the files changed since the commit base moves cell (reachedCells), and, of a cell none moves,
-// whether only what a covered run of it executed says so (stood): its whole build has changed.
-func reaches(code *codeReach, compared *scorecard.Record, storeRoot string, cell ModelValidation, changed []string) (moved, stood bool, err error) {
+// cellReach is what reachedCells says of the registered cells against a record: why, by its key (cellKey), each cell a
+// change since the record's commit can move, and stood, the keys of the cells a change to their whole build would have
+// moved and what a covered run of them executed leaves standing, the measurements their reaches spare. With no record
+// every cell is reached.
+type cellReach struct {
+	every bool
+	why   map[string]string
+	stood map[string]bool
+}
+
+// chosen says the cell is reached. A cell binding could not judge has no key (cellKey), and runs whatever a run of it
+// found before.
+func (reach cellReach) chosen(cell ModelValidation) bool {
+	return reach.every || cell.Withheld != "" || reach.why[cellKey(cell)] != ""
+}
+
+// reaches says why one of the files changed since the commit base moves cell (reachedCells), nothing where none does,
+// and, of a cell none moves, whether only what a covered run of it executed says so (stood): its whole build has
+// changed. A cell judged by its whole build because no covered run of it at the record's commit says all it executed
+// under the inputs it has now is said to be: its reach is not known, so it is widened.
+func reaches(code *codeReach, compared *scorecard.Record, storeRoot string, cell ModelValidation, changed []string) (why string, stood bool, err error) {
 	args, digest, err := boundCommand(cell, storeRoot)
 	build := commandBuild(args)
-	if err != nil || build == nil || compared.Commands[cellKey(cell)] != digest {
-		// What would move a command that cannot be formed, or builds nothing of this checkout, is unknown: the cell
-		// is chosen, and its run refuses by name a command it cannot form (preflightCells).
-		return true, false, nil
+	// What would move a command that cannot be formed, or builds nothing of this checkout, is unknown: the cell is
+	// chosen, and its run refuses by name a command it cannot form (preflightCells).
+	switch kept, bound := compared.Commands[cellKey(cell)]; {
+	case err != nil:
+		return "its command cannot be formed: " + err.Error(), false, nil
+	case build == nil:
+		return "its command builds nothing of this checkout, so what moves it is not known", false, nil
+	case !bound:
+		return "the record names no command of the cell as it is registered now", false, nil
+	case kept != digest:
+		return "its command is not the one the record names", false, nil
 	}
 	reads, err := commandReads(code.root, cell, args)
 	if err != nil {
-		return false, false, fmt.Errorf("the files %s %s reads: %w", cell.Model, cell.Validation, err)
+		return "", false, fmt.Errorf("the files %s %s reads: %w", cell.Model, cell.Validation, err)
 	}
-	if slices.ContainsFunc(changed, func(file string) bool { return readBy(reads, file) }) {
-		return true, false, nil
+	if at := slices.IndexFunc(changed, func(file string) bool { return readBy(reads, file) }); at >= 0 {
+		return changed[at] + ", which its command reads, changed", false, nil
 	}
 	base := compared.Commit
 	reach, err := code.reach(cell, build, base)
 	if err != nil {
-		return false, false, err
+		return "", false, err
 	}
 	if reach != nil {
 		inputs, err := reachInputs(code.root, cell, args, digest, map[string]string{})
 		if err != nil {
-			return false, false, err
+			return "", false, err
 		}
 		if reach.Inputs != inputs {
 			reach = nil
 		}
 	}
-	if moved, err = code.moved(build, "HEAD", base, changed, reach); err != nil || moved || reach == nil {
-		return moved, false, err
+	why, err = code.movedBy(build, "HEAD", base, changed, reach)
+	if err != nil || reach == nil {
+		if why != "" {
+			why += "; no covered run of the cell at the record's commit says what it executed, so it is judged by all its command builds"
+		}
+		return why, false, err
+	}
+	if why != "" {
+		return why, false, nil
 	}
 	stood, err = code.moved(build, "HEAD", base, changed, nil)
-	return false, stood, err
+	return "", stood, err
 }
 
 // codeReach is the one rule a cell's credit (cellCode) and its choice (reachedCells) read of whether a change moves the
@@ -259,27 +289,50 @@ func (code *codeReach) reach(cell ModelValidation, build []string, at string) (*
 // (TouchesSurface), judged, where reach is a cell's reach at base, by what it executed (landing.ExecutionHolds). Changes
 // that cannot be read move it.
 func (code *codeReach) moved(build []string, at, base string, changed []string, reach *plan.TestReach) (bool, error) {
+	why, err := code.movedBy(build, at, base, changed, reach)
+	return why != "", err
+}
+
+// movedBy says what of the paths changed from base to at moves the code build's binary runs (moved), nothing where
+// nothing does.
+func (code *codeReach) movedBy(build []string, at, base string, changed []string, reach *plan.TestReach) (string, error) {
 	// Nothing changed moves nothing, and its closure need not be listed: a cell's reach read at the commit it was kept
 	// at, as the next run at that commit reads it (captureCell).
 	if len(changed) == 0 {
-		return false, nil
+		return "", nil
 	}
 	named := strings.Join(build, " ")
 	closure, listed := code.closures[named]
 	if !listed {
 		var err error
 		if closure, err = scorecard.CommandClosure(code.ctx, code.root, build...); err != nil {
-			return false, err
+			return "", err
 		}
 		code.closures[named] = closure
 	}
 	built := func(file string) bool { return scorecard.TouchesSurface(code.root, file, closure) }
-	if !slices.ContainsFunc(changed, built) || reach == nil {
-		return slices.ContainsFunc(changed, built), nil
+	first := slices.IndexFunc(changed, built)
+	if first < 0 {
+		return "", nil
+	}
+	if reach == nil {
+		return changed[first] + ", which its command builds, changed", nil
 	}
 	holds, paths, err := code.executionAt(at, base, *reach)
 	surface := func(file string) bool { return scorecard.TouchesSurface(code.root, file, nil) }
-	return err != nil || !holds || slices.ContainsFunc(paths, built) || slices.ContainsFunc(changed, surface), nil
+	switch {
+	case err != nil:
+		return "what changed in the code its covered run executed cannot be read: " + err.Error(), nil
+	case !holds:
+		return "code its covered run executed changed", nil
+	}
+	if shared := slices.IndexFunc(changed, surface); shared >= 0 {
+		return changed[shared] + ", which every command's computation reads, changed", nil
+	}
+	if level := slices.IndexFunc(paths, built); level >= 0 {
+		return paths[level] + ", which changes a package its command builds at the package's level, changed", nil
+	}
+	return "", nil
 }
 
 // executed names what cell's command runs by the commit a covered run of it said all it executed at, where nothing that

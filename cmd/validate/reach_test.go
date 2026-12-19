@@ -27,8 +27,8 @@ const unboundValidation = "no-such-validation"
 
 // chosenCells is the choice reachedCells makes, without the cells only their reaches leave standing.
 func chosenCells(ctx context.Context, root, storeRoot string, compared *scorecard.Record, registered []ModelValidation) (func(ModelValidation) bool, error) {
-	chosen, _, err := reachedCells(ctx, root, storeRoot, compared, registered)
-	return chosen, err
+	reach, err := reachedCells(ctx, root, storeRoot, compared, registered)
+	return reach.chosen, err
 }
 
 // commandRecord reads the published wire format, including the command

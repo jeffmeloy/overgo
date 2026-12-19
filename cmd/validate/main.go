@@ -155,6 +155,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	inventory := flags.String("inventory", "", "comma-separated model roots: report each directory beneath them as activated, registered, unregistered or not a model, with the commands that would advance it; loads no model")
 	onboardPath := flags.String("onboard", "", "a model directory or GGUF: convert a Hugging Face directory, register, record and replay an exact suite, activate, and run the long-form guard, in one command")
 	draftOf := flags.String("draft", "", "a model GGUF the library has activated: register the draft layer GGUF beside it, replay the library's validation prompts speculatively through it, and activate it when the trunk keeps its share of the drafts; records nothing of the model's own")
+	cycleDue := flags.Bool("cycle-due", false, "print as JSON whether a measurement cycle is due against the newest published scorecard: each cell it no longer covers, and why, by the rule -check-cycle holds a publication to and a cells phase chooses by, and each lane test a re-test would run now, which starts no cycle; loop -improve reads it")
 	checkCycle := flags.Bool("check-cycle", false, "fail unless the newest scorecard is the publication of the newest measurement run, whole, on this Linux machine, and still covers what a cycle measures; given the closing baseline's file name the plan names (closing_baseline) as its argument, fail too unless that baseline is published as the plan names it and every cell holds against it, the rolling reference and each decline's restoration target. Reads records alone: runs and writes nothing")
 	scorecardView := flags.Bool("scorecard", false, "print the user scorecard: for every activated model and task, time to first output, throughput, held-out quality, failures, load time, peak device memory and setup steps, each read from the store or listed as a gap with its reason, and the share of served models supported by declaration alone; without -publish or -gap, fails while no published scorecard covers what a cycle measures at -root")
 	readme := flags.Bool("readme", false, "write the README's written parts, each between its two marker lines: the served-model table and the speed table from the newest scorecard record beside the store, and the training line from the training specifications and that record; reads them alone and runs nothing")
@@ -217,7 +218,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			"-smoke loads each selected model on the device and, without -diagnostic, records its run at the checked-out commit into the store",
 			"-parity, -tests and -receipt take their arguments after the flags; -receipt alone writes the store",
 			"-set-aside-siblings writes the store: a record of a contended reading for each observation it sets aside",
-			"-check-cycle and -replay-campaign open the store read-only and write nothing",
+			"-check-cycle, -cycle-due and -replay-campaign open the store read-only and write nothing",
 			"-check-restoration-controls opens the store read-only and writes nothing",
 			"-restoration-controls plan opens the store read-only and writes nothing; freeze writes the store a protocol for each key; run writes the store, the data root's scratch and the worktrees git registers there, which it removes",
 			"help opens no store and reads nothing",
@@ -257,6 +258,13 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			pinned = flags.Arg(0)
 		}
 		return restorationControls(ctx, output, *root, roots, restorationOptions{verb: *restoration, substitution: *substitution, candidate: *candidate, keys: keys, pinned: pinned})
+	}
+	if *cycleDue {
+		roots, err := resolveRoots()
+		if err != nil {
+			return err
+		}
+		return answerCycleDue(ctx, output, *root, roots.Store)
 	}
 	if *checkCycle {
 		var closing *plan.ClosingBaseline
@@ -329,7 +337,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		if err != nil {
 			return err
 		}
-		return errors.Join(writeReadme(ctx, store, *root, scorecard.Directory(roots.Store), *readmeCheck, output), store.Close())
+		return errors.Join(writeReadme(ctx, store, *root, roots.Store, *readmeCheck, output), store.Close())
 	}
 	if *scorecardView {
 		roots, err := resolveRoots()
@@ -591,7 +599,7 @@ func registeredCells(ctx context.Context, store *overgodb.Store) ([]ModelValidat
 }
 
 // registeredOver is registeredCells with each file judged through memo, which the caller keeps or not: a check that
-// writes nothing reads the store's memo and keeps none (measuredSelection); none is the store's own, kept.
+// writes nothing reads the store's memo and keeps none (eligibleCells); none is the store's own, kept.
 func registeredOver(ctx context.Context, store *overgodb.Store, memo *discovery.Memo) ([]ModelValidation, error) {
 	entries, truncated, err := discovery.RegisteredCatalog(ctx, store, catalogLimit, memo)
 	if err != nil {

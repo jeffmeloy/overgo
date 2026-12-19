@@ -759,6 +759,12 @@ func codeOf(code string) func(ModelValidation) (string, error) {
 	return func(ModelValidation) (string, error) { return code, nil }
 }
 
+// holds says the data root is as it was where a run read it (cellCredit.moved).
+func (credit *cellCredit) holds(read map[string]string) (bool, error) {
+	moved, err := credit.moved(read)
+	return moved == "" && err == nil, err
+}
+
 // creditedTo says credit holds a pass of cell under the inputs it has now.
 func creditedTo(t *testing.T, credit *cellCredit, cell ModelValidation) bool {
 	t.Helper()

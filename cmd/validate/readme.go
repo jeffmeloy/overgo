@@ -64,11 +64,12 @@ var readmeParts = []readmePart{
 }
 
 // writeReadme writes the README beneath root's written parts, each between its two marker lines, from the newest
-// scorecard record in records, as the store judges its readings now (scorecard.ReadHistory), and the training
+// scorecard record published beside the store at storeRoot, as the store judges its readings now (scorecard.ReadHistory), and the training
 // specifications beneath root: a reading the store set aside after its record was published is no figure of the
 // README's (SQA-764). With check it writes nothing and refuses a README any part of which is not what they give, so a
 // hand-typed figure, a cold one among them, cannot stand in it. A README holding none of the parts is refused.
-func writeReadme(ctx context.Context, store *overgodb.Store, root, records string, check bool, output io.Writer) error {
+func writeReadme(ctx context.Context, store *overgodb.Store, root, storeRoot string, check bool, output io.Writer) error {
+	records := scorecard.Directory(storeRoot)
 	history, err := scorecard.ReadHistory(ctx, store, records)
 	if err != nil {
 		return err
@@ -86,7 +87,7 @@ func writeReadme(ctx context.Context, store *overgodb.Store, root, records strin
 			return statErr
 		}
 		if checkout {
-			if err := scorecard.CheckPublishedCoversSurface(ctx, root, records); err != nil {
+			if err := checkCovered(ctx, root, storeRoot, store, history); err != nil {
 				return err
 			}
 		}

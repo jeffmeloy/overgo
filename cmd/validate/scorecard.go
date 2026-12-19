@@ -145,7 +145,10 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 		return err
 	}
 	if !publish {
-		return scorecard.CheckPublishedCoversSurface(ctx, root, records)
+		if published, err = scorecard.ReadHistory(ctx, store, records); err != nil {
+			return err
+		}
+		return checkCovered(ctx, root, storeRoot, store, published)
 	}
 	path, err := scorecard.Publish(records, time.Now(), current)
 	if err != nil {

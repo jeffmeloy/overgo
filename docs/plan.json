@@ -173,24 +173,6 @@
       ]
     },
     {
-      "id": "cycle-coverage",
-      "title": "Use host replay during device work to remove redundant coverage runs and keep every required measurement current.",
-      "steps": [
-        {
-          "id": "publication-reach",
-          "title": "Use the same evidence to decide when a cycle is due and whether its publication still covers every required cell.",
-          "verify": "go test ./cmd/validate -count=1 -run '^(TestPublicationRequiresEveryAffectedCell|TestFullPublicationBindsTheMeasuredCycle|TestScorecardFailsWhileMeasuredSurfaceMoved|TestReachedCellsCoverCommandDependencies)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCycleTriggerAgreesWithPublicationCoverage|TestAHandStartedRunWaitsForTheTrigger|TestInterruptedCycleResumesAtItsFirstUnpassedPhase)$'",
-          "files": [
-            "cmd/loop",
-            "cmd/validate",
-            "internal/scorecard",
-            "internal/plan"
-          ],
-          "rationale": "Share reach and input checks across -improve, -scorecard and -check-cycle. Replay an unrelated edit, an evaluation fix, a shared kernel change and a data change. Name each due test and cell and why. A new commit alone starts nothing. Preserve ancestry, machine, lane, command, timing, phase, digest and baseline checks. Widen on unknown reach. Any uncovered required cell blocks close. A scoped run cannot certify a full cycle."
-        }
-      ]
-    },
-    {
       "id": "forward-fit",
       "title": "Screen response attribution, localized MOSS and Wan replay, Engram capacity or recall, quantization or block cuts, and tool selection on development evidence only.",
       "steps": [
@@ -241,8 +223,7 @@
             "heldout-intake/librispeech",
             "heldout-intake/vidgen",
             "heldout-intake/captions",
-            "forward-fit/premises",
-            "cycle-coverage/publication-reach"
+            "forward-fit/premises"
           ]
         }
       ]

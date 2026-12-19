@@ -38,9 +38,9 @@ const restorationPlan = "11e4f6a25823bb3834a4601520825f3fe803b69f^"
 var measurementPhases = []string{plan.PhasePreflight, plan.PhaseLanes, plan.PhaseCells, plan.PhasePublication}
 
 // checkPublication refuses the newest scorecard published beside the store at storeRoot unless it is the publication
-// of the newest measurement run the trunk of root keeps, whole (fullPublication), at a commit HEAD descends from, with
-// no commit since that moved what a cycle measures (scorecard.CheckPublishedCoversSurface), and still covering what a
-// cycle's cells phase would measure now (checkCoverage). With closing it also judges the record for the campaign's
+// of the newest measurement run the trunk of root keeps, whole (fullPublication), at a commit HEAD descends from, and
+// still covering every cell a cycle measures (uncovered, the rule a cycle's trigger reads too), each one it does not
+// named with why. With closing it also judges the record for the campaign's
 // close against the plan's closing baseline (checkCampaign). It reads records alone: it measures, admits and keeps
 // nothing.
 func checkPublication(ctx context.Context, output io.Writer, root, storeRoot string, closing *plan.ClosingBaseline) error {
@@ -81,11 +81,12 @@ func checkPublication(ctx context.Context, output io.Writer, root, storeRoot str
 	if _, err := gitauthority.Query(ctx, root, "merge-base", "--is-ancestor", run.Commit, "HEAD"); err != nil {
 		return fmt.Errorf("validate -check-cycle: the measured commit %.12s is not an ancestor of HEAD: %w", run.Commit, err)
 	}
-	if err := scorecard.CheckPublishedCoversSurface(ctx, root, scorecard.Directory(storeRoot)); err != nil {
-		return fmt.Errorf("validate -check-cycle: %w", err)
-	}
 	cells := run.Phases[slices.Index(measurementPhases, plan.PhaseCells)]
-	if err := checkCoverage(ctx, root, storeRoot, store, history, record, cells); err != nil {
+	due, err := uncovered(ctx, root, storeRoot, store, history, record, &cells)
+	if err == nil && len(due) > 0 {
+		err = notCovered(record, due)
+	}
+	if err != nil {
 		return fmt.Errorf("validate -check-cycle: %w", err)
 	}
 	fmt.Fprintf(output, "%s (sha256 %s) is the full Linux publication of the run at %.12s: %d cells measured or credited, %d rows\n",
@@ -134,74 +135,66 @@ func fullPublication(run plan.MeasurementRun, record scorecard.Record, machine r
 	return nil
 }
 
-// checkCoverage refuses a record whose run's cells phase (cells) no longer covers what a cells phase would measure now:
-// the cells it would choose and their inputs (cycleInputs) are not those the phase kept, or the data root no
-// longer holds what their runs read (cellCredit.holds). Where the phase was credited from the interrupted run of its
-// key, the credit is stale.
-func checkCoverage(ctx context.Context, root, storeRoot string, store *overgodb.Store, history scorecard.History, record scorecard.Record, cells plan.MeasurementPhase) error {
-	selected, err := measuredSelection(ctx, root, storeRoot, store, history, record)
-	if err != nil {
-		return err
-	}
+// coverage says how record's cells phase (cells) no longer covers what a cells phase would measure now, selected,
+// nothing where it does: the cells it would choose and their inputs (cycleInputs) are not those the phase kept, or the
+// data root no longer holds what their runs read, the first entry that moved named (cellCredit.moved). Where the phase
+// was credited from the interrupted run of its key, the credit is stale.
+func coverage(root, storeRoot string, selected Plan, record scorecard.Record, cells plan.MeasurementPhase) (string, error) {
 	inputs, err := cycleInputs(selected, root, storeRoot)
 	if err != nil {
-		return err
+		return "", err
 	}
 	stale := ""
 	if cells.Credited {
 		stale = "stale credit: "
 	}
 	if !maps.Equal(selected.commands, cells.Cells.Commands) || !maps.Equal(record.Commands, cells.Cells.Commands) {
-		return fmt.Errorf("%s%s does not cover the commands of the current cells phase", stale, record.Name)
+		return fmt.Sprintf("%s%s does not cover the commands of the current cells phase", stale, record.Name), nil
 	}
 	if len(selected.Run) != cells.Cells.Total || inputs != cells.Cells.Inputs {
-		return fmt.Errorf("%s%s does not cover what a cycle measures now: its cells phase measured %d cells under inputs %s, and one now measures %d under %s",
-			stale, record.Name, cells.Cells.Total, cells.Cells.Inputs, len(selected.Run), inputs)
+		return fmt.Sprintf("%s%s does not cover what a cycle measures now: its cells phase measured %d cells under inputs %s, and one now measures %d under %s",
+			stale, record.Name, cells.Cells.Total, cells.Cells.Inputs, len(selected.Run), inputs), nil
 	}
-	holds, err := (&cellCredit{Store: storeRoot}).holds(cells.Cells.Reads)
-	if err != nil {
-		return err
+	moved, err := (&cellCredit{Store: storeRoot}).moved(cells.Cells.Reads)
+	if err != nil || moved == "" {
+		return "", err
 	}
-	if !holds {
-		return fmt.Errorf("%s%s does not cover what a cycle measures now: the data root no longer holds what its cells read", stale, record.Name)
-	}
-	return nil
+	return fmt.Sprintf("%s%s does not cover what a cycle measures now: the data root no longer holds what its cells read: %s changed", stale, record.Name, moved), nil
 }
 
-// measuredSelection is what a cells phase at record's commit would choose now, as runArgs chooses for -run -cells
-// -reached: the registered cells and the machine's own, joined to the contracts of the record it compares with (the
-// newest of record's machine at another commit, comparedBefore), the measured models list's choice, bound, then those
-// a change since that record reaches. Its files are judged through the store's digest memo, read and never kept, and no
-// trained model is admitted, so the check writes nothing to the store.
-func measuredSelection(ctx context.Context, root, storeRoot string, store *overgodb.Store, history scorecard.History, record scorecard.Record) (Plan, error) {
+// eligibleCells are the cells a cells phase that compares with compared could choose now, as runArgs forms them for
+// -run -cells, before a change reaches any, with the registered cells they are of: the registered cells and the
+// machine's own, joined to compared's contracts, the measured models list's choice, bound. Their files are judged
+// through the store's digest memo, read and never kept, and no trained model is admitted, so a check writes nothing to
+// the store.
+func eligibleCells(ctx context.Context, root string, store *overgodb.Store, compared *scorecard.Record) (Plan, []ModelValidation, error) {
 	memo := discovery.LoadMemo(ctx, store)
 	if err := memo.Unread(); err != nil {
-		return Plan{}, err
+		return Plan{}, nil, err
 	}
 	registered, err := registeredOver(ctx, store, memo)
 	if err != nil {
-		return Plan{}, err
+		return Plan{}, nil, err
 	}
-	compared := comparedBefore(history, record.Machine, record.Commit)
 	registered = compareContracts(append(registered, upscaleReadingCells(store.DataRoots())...), compared)
 	chosen, listed, err := chosenModels(ctx, store, root, registered)
 	if err != nil {
-		return Plan{}, err
+		return Plan{}, nil, err
 	}
 	if err := bindOver(ctx, root, store, registered, memo); err != nil {
-		return Plan{}, err
+		return Plan{}, nil, err
 	}
 	selected := SelectValidation(Inputs{Registered: registered, Scorecard: compared})
 	if listed {
 		selected = selected.Chosen(chosen, compared)
 	}
-	return selected.reached(ctx, root, storeRoot, compared, registered)
+	return selected, registered, nil
 }
 
 // cycleInputs names what the cells selected runs are measured under, whatever order their cost gives them: the store, the
 // machine (plan.MachineIdentity), the record their choice compared with and, for each cell, what it consumes (cellKey)
 // and the checkout's files its command reads (repositoryInputs). The code they run is no part of it: a commit that moves
-// what a cycle measures is read from the commits since (scorecard.CheckPublishedCoversSurface), so a plan's edit alone
+// what a cycle measures is read from the changes since (uncovered), so a plan's edit alone
 // keeps a publication's coverage. A cell whose inputs binding could not judge (Withheld) has none to name.
 func cycleInputs(selected Plan, root, store string) (string, error) {
 	files := map[string]string{}

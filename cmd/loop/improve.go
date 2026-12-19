@@ -50,8 +50,8 @@ type improvement struct {
 	// in the cycle checkout it is given.
 	measure func(checkout string, published func() error) error
 	fill    func(checkout string) error
-	// surface reads the packages a cycle's commands depend on; nil reads them with go list.
-	surface func(ctx context.Context, root string) (map[string]bool, error)
+	// due answers what the newest published scorecard no longer covers of what a cycle measures (cycleDue).
+	due func() (plan.CycleDue, error)
 	// watch says the loop gates its cycles on what moved: an empty plan with nothing moved since
 	// the last cycle that completed starts none. The loop's world sets it; a bare improvement
 	// runs a cycle whenever the plan empties, as before.
@@ -250,18 +250,19 @@ func (r *runRecorder) choose(chosen []string) {
 	r.write()
 }
 
-// movedSince is the commit of the newest scorecard published and how many commits since it
-// moved what a cycle measures.
-func (w *improvement) movedSince() (last string, moved int, err error) {
-	read := scorecard.SurfaceClosure
-	if w.surface != nil {
-		read = w.surface
+// cycleDue asks the checkout's validate, over store, what the newest published scorecard no longer covers of what a
+// cycle measures (validate -cycle-due): the rule its own publication is held to (validate -check-cycle), so a cycle is
+// due exactly where that check would refuse. An answer that cannot be read is an error, never that none is due.
+func cycleDue(ctx context.Context, checkout, store string) (plan.CycleDue, error) {
+	var output bytes.Buffer
+	if err := validateTo(ctx, &output, checkout, store, nil, "-cycle-due"); err != nil {
+		return plan.CycleDue{}, err
 	}
-	closure, err := read(w.ctx, w.root)
-	if err != nil {
-		return "", 0, err
+	var due plan.CycleDue
+	if err := json.Unmarshal(output.Bytes(), &due); err != nil {
+		return plan.CycleDue{}, fmt.Errorf("loop: what validate -cycle-due answered is not read: %w", err)
 	}
-	return scorecard.LandingsThatMovedTheSurface(w.ctx, w.root, scorecard.Directory(w.store), closure)
+	return due, nil
 }
 
 // improvementFor builds the loop's improvement world over store: this checkout's plan, the store's published
@@ -270,6 +271,7 @@ func improvementFor(ctx context.Context, trunk processlock.Trunk, store string) 
 	run := &runRecorder{trunk: trunk}
 	return improvement{
 		ctx: ctx, watch: true, root: loopWorktree, trunk: trunk, plan: plan.Path, store: store, run: run,
+		due: func() (plan.CycleDue, error) { return cycleDue(ctx, loopWorktree, store) },
 		measure: func(checkout string, published func() error) error {
 			return measureScorecard(ctx, checkout, store, published, run, trunk, validateTo)
 		},

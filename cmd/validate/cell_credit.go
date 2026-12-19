@@ -467,15 +467,9 @@ func (credit *cellCredit) readDigest(name, held string) (string, error) {
 	return stamp, nil
 }
 
-// holds says the data root is as it was where a run read it (reads): every tree a cell is held by now, each of which
-// the run must have kept, and each file it read.
-func (credit *cellCredit) holds(read map[string]string) (bool, error) {
-	moved, err := credit.moved(read)
-	return moved == "" && err == nil, err
-}
-
 // moved names the first entry of the data root, in the order of their names, the trees first, that is not as a run
-// read it (holds); none where every one is.
+// read it (reads): every tree a cell is held by now, each of which the run must have kept, and each file it read; none
+// where every one is.
 func (credit *cellCredit) moved(read map[string]string) (string, error) {
 	trees, err := credit.heldTrees()
 	if err != nil {

@@ -74,7 +74,7 @@ func TestCycleSurfaceNamesTheFilesItsCommandsEmbed(t *testing.T) {
 // a newer scorecard published at c2 after a surface-moving commit while carrying
 // a re-measured serving reading taken at c1 (either via CodeCommit or a legacy
 // Carried flag) does not cover HEAD — LandingsThatMovedTheSurface counts the
-// surface move since c1 and CheckPublishedCoversSurface refuses it, while
+// surface move since c1, while
 // Unchosen/MeasuredOnce rows carrying c1 readings and fresh c2 readings pass.
 func TestPublishedRecordCarryingOlderReadingLeavesSurfaceUncovered(t *testing.T) {
 	t.Parallel()
@@ -93,9 +93,6 @@ func TestPublishedRecordCarryingOlderReadingLeavesSurfaceUncovered(t *testing.T)
 	testcheck.NoError(t, err)
 	if last != c1 || moved != 1 {
 		t.Fatalf("CodeCommit carried case: got (last=%s, moved=%d), want (%s, 1)", last, moved, c1)
-	}
-	if err := CheckPublishedCoversSurface(t.Context(), root, records); err == nil {
-		t.Fatal("CheckPublishedCoversSurface passed a record carrying a pre-move CodeCommit reading")
 	}
 
 	// Case 2: legacy carried cell (empty CodeCommit, Carried=true, Newest from t1).
@@ -119,7 +116,6 @@ func TestPublishedRecordCarryingOlderReadingLeavesSurfaceUncovered(t *testing.T)
 	if last != c2 || moved != 0 {
 		t.Fatalf("fresh c2 case: got (last=%s, moved=%d), want (%s, 0)", last, moved, c2)
 	}
-	testcheck.NoError(t, CheckPublishedCoversSurface(t.Context(), root, records))
 }
 
 // surfaceRepository is a repository whose every cycle command reads one package, and move, which commits that package
@@ -189,23 +185,19 @@ func TestACyclesRecordCoversWhatItCredited(t *testing.T) {
 	published := time.Date(2026, time.December, 11, 18, 44, 0, 0, time.UTC)
 	credited := Record{Commit: c2, Rows: []Row{row(c1, false, taken.UnixNano())}}
 	testcheck.Must(Publish(records, published, credited))(t)
-	if err := CheckPublishedCoversSurface(t.Context(), root, records); err == nil {
-		t.Fatal("a record naming no cycle covers HEAD with a reading taken before a landing that moved what a cycle measures")
+	closure := testcheck.Must(SurfaceClosure(t.Context(), root))(t)
+	if _, moved, err := LandingsThatMovedTheSurface(t.Context(), root, records, closure); err != nil || moved == 0 {
+		t.Fatalf("a record naming no cycle counts %d moves (%v) with a reading taken before a landing that moved what a cycle measures", moved, err)
 	}
 	credited.Cycle = c2
 	testcheck.Must(Publish(records, published.Add(time.Minute), credited))(t)
-	closure := testcheck.Must(SurfaceClosure(t.Context(), root))(t)
 	last, moved, err := LandingsThatMovedTheSurface(t.Context(), root, records, closure)
 	if err != nil || last != c2 || moved != 0 {
 		t.Fatalf("a cycle's record that credited an earlier reading = (%s, %d, %v), want it counted from its cycle %s with no move since", last, moved, err, c2)
 	}
-	testcheck.NoError(t, CheckPublishedCoversSurface(t.Context(), root, records))
 	move(3)
 	if last, moved, err = LandingsThatMovedTheSurface(t.Context(), root, records, closure); err != nil || last != c2 || moved != 1 {
 		t.Fatalf("after a landing that moved what a cycle measures the cycle's record = (%s, %d, %v), want one move since its cycle %s", last, moved, err, c2)
-	}
-	if err := CheckPublishedCoversSurface(t.Context(), root, records); err == nil {
-		t.Fatal("a cycle's record covers HEAD after a later landing moved what a cycle measures")
 	}
 }
 

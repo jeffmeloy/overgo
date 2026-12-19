@@ -23,9 +23,6 @@ var (
 	surfacePrefixes = []string{"kernels/"}
 )
 
-// surfaceCommitAbbreviation bounds the commit hash length printed in surface diagnostics.
-const surfaceCommitAbbreviation = 12
-
 // SurfaceClosure lists cycle packages and resolved embedded files through the package graph.
 //   - declared patterns retain conservative coverage for deleted inputs
 func SurfaceClosure(ctx context.Context, root string) (map[string]bool, error) {
@@ -35,7 +32,7 @@ func SurfaceClosure(ctx context.Context, root string) (map[string]bool, error) {
 // CommandClosure lists what the binary go builds for build, a go list's arguments, reads of the checkout at root: each
 // package of the module root declares it links, by its directory under root, the files each compiles (gosource.Package.Compiled: its Go and assembly among them, and, where
 // build asks for a test binary (-test), the test files compiled into it), its sources the build's constraints leave
-// out, the files those embed and the patterns that named them. It is the one closure a cycle's trigger (SurfaceClosure) and a cell's reach
+// out, the files those embed and the patterns that named them. It is the one closure the surface of a record that names no cells (SurfaceClosure) and a cell's reach
 // (cmd/validate reachedCells) both read, each through TouchesSurface, so a change the trigger counts inside a cell's
 // command reaches that cell: reach had read a table of one package a task, which left out what cmd/evaluate and
 // cmd/recipe import beside it (SQA-780).
@@ -171,29 +168,4 @@ func carriedCommit(earlier []Record, newestUnixNS int64) string {
 		}
 	}
 	return earlier[len(earlier)-1].Commit
-}
-
-// CheckPublishedCoversSurface verifies that the newest published scorecard in records covers
-// what a cycle measures at root's HEAD, failing when no record is published or when commits
-// since that record's commit touched the measured surface.
-func CheckPublishedCoversSurface(ctx context.Context, root, records string) error {
-	published, err := readRecords(records)
-	if err != nil {
-		return err
-	}
-	if len(published) == 0 {
-		return fmt.Errorf("no published scorecard in %s covers %s; run a measurement cycle first", records, root)
-	}
-	closure, err := SurfaceClosure(ctx, root)
-	if err != nil {
-		return err
-	}
-	last, moved, err := LandingsThatMovedTheSurface(ctx, root, records, closure)
-	if err != nil {
-		return err
-	}
-	if moved > 0 {
-		return fmt.Errorf("what a cycle measures moved in %d commit(s) since published scorecard %s; run a measurement cycle before landing", moved, last[:min(len(last), surfaceCommitAbbreviation)])
-	}
-	return nil
 }

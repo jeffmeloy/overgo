@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -18,6 +17,11 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
+
+// coveredCycle answers that the last publication covers every cell a cycle measures (cycleDue).
+func coveredCycle() (plan.CycleDue, error) {
+	return plan.CycleDue{Record: "scorecard-covered.json", Commit: "fc0a24612d07aaaa"}, nil
+}
 
 // TestAFailedCycleKeepsItsCredit holds SQA-688's first half: a cycle whose cells failed reaches its decision, publishing
 // and filing what it measured, and keeps the credit of the cells that passed, so the cycle after a fix measures only the
@@ -43,10 +47,7 @@ func TestAFailedCycleKeepsItsCredit(t *testing.T) {
 	kept := filepath.Join(repository, processlock.StateDirectory, processlock.CycleCredit.Name())
 	failed := errors.New("validate -run -cells: one cell failed")
 	cellsFail := true
-	surface := func(context.Context, string) (map[string]bool, error) {
-		return map[string]bool{"internal/evaluation": true}, nil
-	}
-	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: planPath, store: store, surface: surface, fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: planPath, store: store, due: coveredCycle, fill: func(string) error { return nil }}
 	improver.measure = func(checkout string, _ func() error) error {
 		// The cycle passes its lanes, keeps its cells' ends and publishes what it measured, as measureCyclePhases does.
 		credit := `{"store": "store", "cells": {"a passing cell's inputs": {"ended": "2026-12-08T00:00:00Z"}}}`
@@ -105,9 +106,7 @@ func TestFailedCycleFillStrandsNoState(t *testing.T) {
 	published := `{"key": "measured", "lanes": true, "cells": true, "published": true, "chosen": null}`
 	var duringFill error
 	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: planPath, store: store,
-		surface: func(context.Context, string) (map[string]bool, error) {
-			return map[string]bool{"internal/evaluation": true}, nil
-		},
+		due: coveredCycle,
 		fill: func(string) error {
 			_, duringFill = os.Stat(state)
 			return nil

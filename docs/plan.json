@@ -26,21 +26,6 @@
       "title": "Measure placement and MTP on the verified Q8_0 trunk before comparing releases. Separate AtomicChat template, BOS, lexical convolution precision and draft effects at fixed tokens and projector payloads.",
       "steps": [
         {
-          "id": "serving",
-          "title": "Measure Qwen4 placement against untuned serving first. Then test the verified MTP head against ordinary decode at the same placement. Preserve both verdicts and the Flash Next control.",
-          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ExpertPlacementPreservesBothModels$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4DraftAndRollbackMatchOrdinaryDecode$'",
-          "card_work": true,
-          "files": [
-            "internal/inference",
-            "internal/modeldevice",
-            "internal/hostexpert",
-            "internal/cuda/executor",
-            "internal/scorecard",
-            "internal/model"
-          ],
-          "rationale": "Profile development routes across short and long requests with all experts resident where possible and with bounded VRAM. Count misses, transfers, grouped products, CPU overlap, prefetch, lending and graphs. Bind draft geometry to the verified Q8_0 first shard. Check acceptance, sampled and greedy parity, rollback, n-gram, recurrent and KV state, reuse and cancellation. Keep ordinary decode on loss. Report context, first-output, throughput, memory, quality and changed captures."
-        },
-        {
           "id": "comparison",
           "title": "Run one paired text, reasoning, tool and image panel. Report release differences separately from single-component effects and refusal behavior. Compare each MTP head with its own ordinary decode.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4BehaviorPairsMatchInputsAndSeparateRefusalsFromQuality$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor$'",
@@ -53,10 +38,7 @@
             "internal/modelrecipe",
             "internal/projector"
           ],
-          "rationale": "Hold rendered inputs, seeds, sampler, stops, budget and placement fixed. Separate native templates, task and tool accuracy, appropriate and false refusals, unsafe compliance and failures. Report uncertainty by family, output tokens, elapsed time, first-output, throughput and memory. Fix Engram and BF16 projector across trunks. Swap distinct compatible projectors only. Repair LoRA requires AtomicChat v6 with MTP off. Trace logits and routing, reject confounded pairs and name missing factors.",
-          "depends_on": [
-            "qwen4-serving/serving"
-          ]
+          "rationale": "Hold rendered inputs, seeds, sampler, stops, budget and placement fixed. Separate native templates, task and tool accuracy, appropriate and false refusals, unsafe compliance and failures. Report uncertainty by family, output tokens, elapsed time, first-output, throughput and memory. Fix Engram and BF16 projector across trunks. Swap distinct compatible projectors only. Repair LoRA requires AtomicChat v6 with MTP off. Trace logits and routing, reject confounded pairs and name missing factors."
         }
       ]
     },

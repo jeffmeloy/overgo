@@ -368,7 +368,12 @@ func (r heldRunner) generateDeviceSpeculative(
 		stopped = ended || triggered
 		return nil
 	}
+	// A verified span can deliver several tokens without another device
+	// call. Honor cancellation before advancing the grammar or sampler.
 	emit := func(id tokenizer.TokenID) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if lazy {
 			if err := options.Sampler.AcceptToken(int(id)); err != nil {
 				return err
@@ -380,6 +385,9 @@ func (r heldRunner) generateDeviceSpeculative(
 	// draw samples a row, its logits or the card's top K of them, after the ids emitted so far, at the position of the
 	// last: the sampler's draw is keyed by it.
 	draw := func(logits []float32, candidates []LogitCandidate) (modelapi.TokenEvent, error) {
+		if err := ctx.Err(); err != nil {
+			return modelapi.TokenEvent{}, err
+		}
 		return r.sampleGenerationRow(logits, candidates, ids, options)
 	}
 	boundary := prefill

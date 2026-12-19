@@ -247,7 +247,7 @@ type OpenOptions struct {
 	// Zero: selects default capacity of one
 	PromptCacheEntries int
 	LoRAAdapters       []LoRAConfig
-	// Draft names an attached draft file or the exact loaded trunk path
+	// Draft names an attached draft file or the loaded trunk file
 	// to request its embedded draft layer. Empty leaves it detached.
 	Draft string
 	// ExpertProfile names an expert profile file (STRP) whose top-ranked experts a file-backed expert residency

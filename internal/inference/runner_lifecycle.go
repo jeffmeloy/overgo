@@ -11,11 +11,13 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modeldevice"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor/dtype"
@@ -81,7 +83,13 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 		if !residency.deviceF32 && !residency.deviceNative {
 			return fail(errors.New("inference: a draft layer needs device-resident weights"))
 		}
-		if options.Draft == path {
+		// A staged first shard can be a hard link to the requested
+		// trunk. Only that file can supply this program's own head.
+		embedded, err := pathidentity.Same(readnotes.Path(options.Draft), path)
+		if err != nil {
+			return fail(err)
+		}
+		if embedded {
 			weights, err := program.Model.EmbeddedHyperDraft(file)
 			if err != nil {
 				return fail(err)

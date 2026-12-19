@@ -522,6 +522,10 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 		}
 	}
 
+	// 6. C2 story-agnostic schema-driven continuity lints (exterior leak on closed interior,
+	// held prop resting conflict, unsafe speaking continue overlap, canonical slot drift).
+	rep.Issues = append(rep.Issues, LintSchemaContinuityRules(p)...)
+
 	if rep.TotalDuration > 0 {
 		rep.AverageWPM = round2((float64(totalWords) / rep.TotalDuration) * 60.0)
 	}

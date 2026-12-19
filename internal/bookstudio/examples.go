@@ -89,11 +89,14 @@ func extractOpeningBeats(full string, count int) string {
 // that can be imported directly into BookStudio, compiled to clips, and reviewed in Markdown
 // before spending any GPU render time.
 type MasterScreenplayJSON struct {
-	Title      string          `json:"title,omitempty"`
-	Author     string          `json:"author,omitempty"`
-	Characters []CharacterCard `json:"characters"`
-	Locations  []AssetCard     `json:"locations"`
-	Chapters   []Chapter       `json:"chapters"`
+	Title        string          `json:"title,omitempty"`
+	Author       string          `json:"author,omitempty"`
+	FlavourSkill string          `json:"flavour_skill,omitempty"`
+	VisualStyle  string          `json:"visual_style,omitempty"`
+	Characters   []CharacterCard `json:"characters"`
+	Voices       []VoiceCard     `json:"voices,omitempty"`
+	Locations    []AssetCard     `json:"locations"`
+	Chapters     []Chapter       `json:"chapters"`
 }
 
 // ImportMasterScreenplay loads a curated MasterScreenplayJSON file into the BookStudio store,
@@ -114,9 +117,17 @@ func ImportMasterScreenplay(store *Store, masterPath string, cfg ProjectConfig) 
 		return nil, ClipCompileReport{}, ContinuityReport{}, err
 	}
 	p.Characters = m.Characters
+	p.Voices = m.Voices
 	p.Locations = m.Locations
 	p.Chapters = m.Chapters
+	if s := strings.TrimSpace(m.FlavourSkill); s != "" {
+		p.Config.FlavourSkill = s
+	}
+	if s := strings.TrimSpace(m.VisualStyle); s != "" {
+		p.Config.VisualStyle = s
+	}
 	p.VRAMPlan = DeriveVRAMPlan(p.Config)
+	RefreshCanonicalCardDigests(p, store.ProjectDir(p.ID))
 
 	needsCompile := false
 	for _, ch := range p.Chapters {

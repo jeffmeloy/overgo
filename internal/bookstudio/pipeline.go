@@ -446,7 +446,7 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				}
 				c := &p.Characters[i]
 				if c.FaceImagePath == "" {
-					rel, err := refBackend.GenerateSizedImage(ctx, p, buildCharacterHeroPortraitPrompt(*c), fmt.Sprintf("assets/%s_portrait.png", c.ID), 1024, 1024)
+					rel, err := refBackend.GenerateSizedImage(ctx, p, buildCharacterHeroPortraitPromptForStyle(p, *c), fmt.Sprintf("assets/%s_portrait.png", c.ID), 1024, 1024)
 					if err != nil {
 						return err
 					}
@@ -466,7 +466,7 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
 						loc.SheetLayout = "standalone_prop"
 					} else {
-						locPrompt = buildLocationEstablishingPrompt(*loc)
+						locPrompt = buildLocationEstablishingPromptForStyle(p, *loc)
 						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
 						loc.SheetLayout = "single_room"
 					}
@@ -492,7 +492,7 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				}
 				c := &p.Characters[i]
 				if (c.TurnaroundSheetPath == "" || c.TurnaroundSheetPath == c.FaceImagePath) && c.FaceImagePath != "" {
-					bodyRel, err := refBackend.GenerateRefGuidedImage(ctx, p, buildCharacterFullBodyFromPortraitPrompt(*c), c.FaceImagePath, fmt.Sprintf("assets/%s_fullbody.png", c.ID), 768, 1024)
+					bodyRel, err := refBackend.GenerateRefGuidedImage(ctx, p, buildCharacterFullBodyPromptForStyle(p, *c), c.FaceImagePath, fmt.Sprintf("assets/%s_fullbody.png", c.ID), 768, 1024)
 					if err != nil {
 						return err
 					}
@@ -521,7 +521,7 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				}
 				c := &p.Characters[i]
 				if c.TurnaroundSheetPath == "" {
-					cardPrompt := buildCharacterTurnaroundPrompt(*c)
+					cardPrompt := buildCharacterTurnaroundPromptForStyle(p, *c)
 					rel, err := backend.GenerateImage(ctx, p, cardPrompt, fmt.Sprintf("assets/%s_card.png", c.ID))
 					if err != nil {
 						return err
@@ -546,7 +546,7 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 						locPrompt = loc.VisualPrompt
 						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
 					} else {
-						locPrompt = buildLocationEstablishingPrompt(*loc)
+						locPrompt = buildLocationEstablishingPromptForStyle(p, *loc)
 						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
 					}
 					rel, err := backend.GenerateImage(ctx, p, locPrompt, outRel)
@@ -1224,6 +1224,66 @@ func cleanCharacterVisualPrompt(c CharacterCard) string {
 	return strings.TrimRight(strings.TrimSpace(clean), ".,; ")
 }
 
+func isStylizedProject(p *Project) bool {
+	if p == nil {
+		return false
+	}
+	s := strings.ToLower(strings.TrimSpace(p.Config.FlavourSkill + " " + p.Config.VisualStyle))
+	return strings.Contains(s, "cartoon") || strings.Contains(s, "anime") || strings.Contains(s, "cel") || strings.Contains(s, "animated") || strings.Contains(s, "comic")
+}
+
+func buildCharacterHeroPortraitPromptForStyle(p *Project, c CharacterCard) string {
+	if isStylizedProject(p) {
+		clean := cleanCharacterVisualPrompt(c)
+		skill := director.FindFlavourSkill(p.Config.FlavourSkill)
+		styleLead := nonEmpty(strings.TrimSpace(p.Config.VisualStyle), nonEmpty(skill.AssetStyleLead, "High-budget stylized adult-animated 2D/3D cartoon character model sheet art with crisp dark ink outlines and bold cel shading"))
+		return fmt.Sprintf(
+			"%s — close-up head-and-shoulders character portrait on a plain solid neutral mid-grey backdrop with clean even studio lighting, expressive face looking slightly off-camera: %s. Sharp clean ink lines, bold color blocking, zero photorealism.",
+			styleLead, clean,
+		)
+	}
+	return buildCharacterHeroPortraitPrompt(c)
+}
+
+func buildCharacterFullBodyPromptForStyle(p *Project, c CharacterCard) string {
+	if isStylizedProject(p) {
+		clean := cleanCharacterVisualPrompt(c)
+		skill := director.FindFlavourSkill(p.Config.FlavourSkill)
+		styleLead := nonEmpty(strings.TrimSpace(p.Config.VisualStyle), nonEmpty(skill.AssetStyleLead, "High-budget stylized adult-animated 2D/3D cartoon character model sheet art with crisp dark ink outlines and bold cel shading"))
+		return fmt.Sprintf(
+			"Keep the exact same stylized cartoon character, identical face, hair/fur, silhouette, and proportions from the reference portrait, now shown head-to-toe in a single full-body standing turnaround view centered on the exact same plain solid neutral mid-grey backdrop with clean cel-shaded lighting: %s. %s.",
+			clean, styleLead,
+		)
+	}
+	return buildCharacterFullBodyFromPortraitPrompt(c)
+}
+
+func buildCharacterTurnaroundPromptForStyle(p *Project, c CharacterCard) string {
+	if isStylizedProject(p) {
+		clean := cleanCharacterVisualPrompt(c)
+		skill := director.FindFlavourSkill(p.Config.FlavourSkill)
+		styleLead := nonEmpty(strings.TrimSpace(p.Config.VisualStyle), nonEmpty(skill.AssetStyleLead, "High-budget stylized adult-animated 2D/3D cartoon character model sheet art with crisp dark ink outlines and bold cel shading"))
+		return fmt.Sprintf(
+			"16:9 %s two-panel character reference sheet on a plain solid neutral mid-grey backdrop: left panel shows one large expressive close-up portrait, right panel shows one single full-body head-to-toe standing view of the exact same character wearing identical outfit: %s. Crisp ink linework, vibrant cel shading, zero photorealism.",
+			styleLead, clean,
+		)
+	}
+	return buildCharacterTurnaroundPrompt(c)
+}
+
+func buildLocationEstablishingPromptForStyle(p *Project, l AssetCard) string {
+	if isStylizedProject(p) {
+		clean := strings.TrimRight(strings.TrimSpace(l.VisualPrompt), ". ")
+		skill := director.FindFlavourSkill(p.Config.FlavourSkill)
+		styleLead := nonEmpty(strings.TrimSpace(p.Config.VisualStyle), nonEmpty(skill.AssetStyleLead, "High-budget stylized adult-animated 2D/3D cartoon background production art with crisp ink outlines and bold cel-shaded atmospheric lighting"))
+		return fmt.Sprintf(
+			"Single full-frame 16:9 wide-angle %s of ONE unified empty environment with zero people (never split-screen or multi-panel): %s. Crisp architectural ink lines, vivid dramatic color contrast, atmospheric lighting, zero photorealism.",
+			styleLead, clean,
+		)
+	}
+	return buildLocationEstablishingPrompt(l)
+}
+
 func buildCharacterHeroPortraitPrompt(c CharacterCard) string {
 	clean := cleanCharacterVisualPrompt(c)
 	return fmt.Sprintf(
@@ -1749,6 +1809,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 		BlockingNote:     blockingNote,
 		DurationSec:      dur,
 		FlavourSkillID:   nonEmpty(p.Config.FlavourSkill, "gothic_suspense"),
+		VisualStyle:      strings.TrimSpace(p.Config.VisualStyle),
 		Bindings:         bindings,
 		Dialogue:         dialogue,
 		ActorPositions:   stagePositions,

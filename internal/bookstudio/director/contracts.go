@@ -76,35 +76,60 @@ type ContinuityContext struct {
 	PinEndFrame      string `json:"pin_end_frame,omitempty"`
 }
 
-// FlavourSkill selects creative directing emphasis for Pass 2 prompt composition.
+// FlavourSkill selects creative directing emphasis for Pass 2 prompt composition
+// and visual/asset rendering style (live-action cinema, stylized cartoon, 2D anime, etc.).
 type FlavourSkill struct {
-	ID         string `json:"id"`
-	Label      string `json:"label"`
-	Directives string `json:"directives"`
+	ID              string `json:"id"`
+	Label           string `json:"label"`
+	Directives      string `json:"directives"`
+	VisualStyleLead string `json:"visual_style_lead,omitempty"`
+	AssetStyleLead  string `json:"asset_style_lead,omitempty"`
 }
 
 // BuiltinFlavourSkills returns curated directing styles for BookStudio productions.
 func BuiltinFlavourSkills() []FlavourSkill {
 	return []FlavourSkill{
 		{
-			ID:         "gothic_suspense",
-			Label:      "Gothic Suspense & Period Drama",
-			Directives: "Emphasize chiaroscuro firelight, textured period fabrics, restrained micro-expressions, deliberate camera push-ins, atmospheric weather ambience, and sparse dread-laden strings.",
+			ID:              "gothic_suspense",
+			Label:           "Gothic Suspense & Period Drama",
+			Directives:      "Emphasize chiaroscuro firelight, textured period fabrics, restrained micro-expressions, deliberate camera push-ins, atmospheric weather ambience, and sparse dread-laden strings.",
+			VisualStyleLead: "a realistic live-action period cinema style",
+			AssetStyleLead:  "Authentic 35mm cinema photography",
 		},
 		{
-			ID:         "cinematic_realism",
-			Label:      "Cinematic Realism",
-			Directives: "Prioritize naturalistic lens physics, motivated practical lighting, grounded human posture and eye-line matches, subtle handheld breathing, and crisp diegetic room tone.",
+			ID:              "cinematic_realism",
+			Label:           "Cinematic Realism",
+			Directives:      "Prioritize naturalistic lens physics, motivated practical lighting, grounded human posture and eye-line matches, subtle handheld breathing, and crisp diegetic room tone.",
+			VisualStyleLead: "a realistic live-action cinema style",
+			AssetStyleLead:  "Authentic 35mm cinema photography",
 		},
 		{
-			ID:         "intimate_dialogue",
-			Label:      "Intimate Dialogue & Lip-Sync Performance",
-			Directives: "Favor clear medium close-ups with unobstructed mouth and facial visibility, deliberate turn-taking eye contact, synchronized lip articulation on every <d> line, and quiet ambient bed.",
+			ID:              "stylized_cartoon",
+			Label:           "Stylized Adult Animation & Comic Cel-Shading",
+			Directives:      "Render in bold stylized adult-animated 2D/3D cartoon series style with clean dark ink outlines, crisp cel-shaded color blocking, expressive comic facial acting, dynamic silhouettes, vivid atmospheric lighting, and clear readable motion.",
+			VisualStyleLead: "a bold stylized adult-animated cartoon series style with crisp dark ink linework, vibrant cel-shaded lighting, and expressive comic animation",
+			AssetStyleLead:  "High-budget stylized adult-animated 2D/3D cartoon production art with crisp ink outlines, bold cel-shaded lighting, and expressive character design (zero photorealism)",
 		},
 		{
-			ID:         "action_choreography",
-			Label:      "Action & Spatial Blocking",
-			Directives: "Follow the 3D spatial blocking trajectory strictly, preserve screen-direction continuity across cuts, emphasize weight transfer, dynamic camera tracking, and impactful foley.",
+			ID:              "2d_anime_adventure",
+			Label:           "2D Hand-Drawn Anime Adventure",
+			Directives:      "Render in theatrical 2D hand-drawn anime style with clean line art, luminous key/rim cel shading, dramatic perspective framing, expressive eyes and mouth animation, and painted atmospheric backgrounds.",
+			VisualStyleLead: "a theatrical 2D hand-drawn anime style with crisp line art, luminous cel shading, and painted backgrounds",
+			AssetStyleLead:  "Theatrical 2D hand-drawn anime character & background production art with clean line art and crisp cel shading",
+		},
+		{
+			ID:              "intimate_dialogue",
+			Label:           "Intimate Dialogue & Lip-Sync Performance",
+			Directives:      "Favor clear medium close-ups with unobstructed mouth and facial visibility, deliberate turn-taking eye contact, synchronized lip articulation on every <d> line, and quiet ambient bed.",
+			VisualStyleLead: "a realistic live-action cinema style",
+			AssetStyleLead:  "Authentic 35mm cinema photography",
+		},
+		{
+			ID:              "action_choreography",
+			Label:           "Action & Spatial Blocking",
+			Directives:      "Follow the 3D spatial blocking trajectory strictly, preserve screen-direction continuity across cuts, emphasize weight transfer, dynamic camera tracking, and impactful foley.",
+			VisualStyleLead: "a realistic live-action cinema style",
+			AssetStyleLead:  "Authentic 35mm cinema photography",
 		},
 	}
 }
@@ -192,6 +217,7 @@ type DirectRequest struct {
 	BlockingNote     string                 `json:"blocking_note,omitempty"`
 	DurationSec      float64            `json:"duration_sec"`
 	FlavourSkillID   string             `json:"flavour_skill_id,omitempty"`
+	VisualStyle      string             `json:"visual_style,omitempty"` // optional explicit style phrase overriding FlavourSkill.VisualStyleLead
 	Bindings         []ReferenceBinding     `json:"bindings"`
 	Dialogue         []DialogueLine         `json:"dialogue,omitempty"`
 	ActorPositions   []StageActorPosition   `json:"actor_positions,omitempty"`

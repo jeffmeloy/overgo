@@ -357,6 +357,8 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 				var actorPositions []ActorPosition
 				var perfBeats []PerformanceBeat
 				var dialogueTurns []DialogueTurn
+				var shotDoorState string
+				var shotPropStates map[string]PropPlacementState
 				speakerID := ""
 
 				for bi, b := range grp {
@@ -391,9 +393,21 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 							refSet[ref] = true
 							assetRefs = append(assetRefs, ref)
 						}
-						if pid, ok := propByHandle[strings.ToLower(strings.TrimSpace(ref))]; ok && !propSet[pid] {
+						baseRef, _ := ParseVariantHandle(ref)
+						if pid, ok := propByHandle[baseRef]; ok && !propSet[pid] {
 							propSet[pid] = true
 							propIDs = append(propIDs, pid)
+						}
+					}
+					if s := strings.TrimSpace(b.DoorState); s != "" {
+						shotDoorState = s
+					}
+					if len(b.PropStates) > 0 {
+						if shotPropStates == nil {
+							shotPropStates = map[string]PropPlacementState{}
+						}
+						for pid, ps := range b.PropStates {
+							shotPropStates[pid] = ps
 						}
 					}
 					for _, ap := range b.ActorPositions {
@@ -542,6 +556,8 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 					PropIDs:                propIDs,
 					ExitingCharacterIDs:    exitIDs,
 					AssetRefs:              assetRefs,
+					DoorState:              shotDoorState,
+					PropStates:             shotPropStates,
 					SpeakerID:              speakerID,
 					DialogText:             strings.Join(dlgParts, " "),
 					DialogueTurns:          dialogueTurns,

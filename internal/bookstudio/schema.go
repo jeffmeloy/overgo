@@ -70,6 +70,7 @@ type Project struct {
 	LastError     string                 `json:"last_error,omitempty"`
 	StageStatus   map[Stage]StageSummary `json:"stage_status"`
 	Characters    []CharacterCard        `json:"characters"`
+	Voices        []VoiceCard            `json:"voices,omitempty"`
 	Locations     []AssetCard            `json:"locations"`
 	Chapters      []Chapter              `json:"chapters"`
 	CompositePath string                 `json:"composite_path,omitempty"`
@@ -133,6 +134,7 @@ type ProjectConfig struct {
 	TargetBeatWords          int             `json:"target_beat_words,omitempty"`
 	VideoSteps               int             `json:"video_steps,omitempty"`
 	FlavourSkill             string          `json:"flavour_skill,omitempty"`
+	VisualStyle              string          `json:"visual_style,omitempty"` // optional explicit style override (e.g. "stylized_cartoon", "live_action_cinema", or custom prose)
 	CrossfadeSec             float64         `json:"crossfade_sec,omitempty"`
 	LatentUpscale            bool            `json:"latent_upscale,omitempty"`
 	RefineWidth              int             `json:"refine_width,omitempty"`
@@ -163,41 +165,101 @@ type StageSummary struct {
 	Note       string    `json:"note,omitempty"`
 }
 
-// CharacterCard holds canonical identity anchors for cross-shot consistency.
-// Screenplays reference characters via canonical @handles (e.g. @mr_white) bound to
-// multi-view 16:9 turnaround sheets (2 portraits + 4 full-body views).
-type CharacterCard struct {
-	ID                  string   `json:"id"`
-	Handle              string   `json:"handle,omitempty"` // canonical screenplay token e.g. "@mr_white"
-	Name                string   `json:"name"`
-	Description         string   `json:"description"`
-	VisualPrompt        string   `json:"visual_prompt"`
-	VoiceProfile        string   `json:"voice_profile"`
-	VoiceAudioPath      string   `json:"voice_audio_path,omitempty"` // canonical 3-5s standalone voice actor reference WAV (<Audio K> in H3 Ref2VA)
-	SheetLayout         string   `json:"sheet_layout,omitempty"` // "turnaround_16x9" (2 portraits + 4 full-body) or "portrait_fullbody"
-	TurnaroundSheetPath string   `json:"turnaround_sheet_path,omitempty"`
-	FaceImagePath       string   `json:"face_image_path,omitempty"`
-	BodyImagePath       string   `json:"body_image_path,omitempty"`
-	ConsistencyNote     string   `json:"consistency_note,omitempty"`
-	ConsistencyPass     bool     `json:"consistency_pass"`
-	SlotIndex           int      `json:"slot_index"`
-	Tags                []string `json:"tags,omitempty"`
+// EntityCardKind enumerates the four standardized immutable card kinds in BookStudio's
+// Two-Layer Reference Library (Canonical Cards -> Derived Native Conditioning Cache).
+type EntityCardKind string
+
+const (
+	EntityCardCharacter EntityCardKind = "character"
+	EntityCardVoice     EntityCardKind = "voice"
+	EntityCardLocation  EntityCardKind = "location"
+	EntityCardProp      EntityCardKind = "prop"
+)
+
+// CardStateVariant captures an explicit visual/costume/prop state variant of a canonical card
+// (referenced in screenplays as "@handle:variant", e.g. "@hero:injured" or "@companion:sunglasses_on").
+type CardStateVariant struct {
+	Name                string `json:"name"`
+	VisualPrompt        string `json:"visual_prompt"`
+	TurnaroundSheetPath string `json:"turnaround_sheet_path,omitempty"`
+	ImagePath           string `json:"image_path,omitempty"`
+	FaceImagePath       string `json:"face_image_path,omitempty"`
+	BodyImagePath       string `json:"body_image_path,omitempty"`
+	Notes               string `json:"notes,omitempty"`
 }
 
-// AssetCard holds a canonical location (2x2 empty set grid + optional reverse angle)
-// or hero prop reference sheet referenced in the screenplay via @handles (e.g. @parlour_night, @paw).
+// VoiceCard is the immutable voice-identity card in the Two-Layer Reference Library.
+type VoiceCard struct {
+	ID                 string  `json:"id"`
+	Handle             string  `json:"handle,omitempty"`
+	CharacterID        string  `json:"character_id,omitempty"`
+	Name               string  `json:"name"`
+	VoiceProfile       string  `json:"voice_profile"`
+	ReferenceAudioPath string  `json:"reference_audio_path,omitempty"`
+	MeasuredWPM        float64 `json:"measured_wpm,omitempty"`
+	CardDigest         string  `json:"card_digest,omitempty"`
+}
+
+// LocationConstraints captures structured interior/exterior & door-state invariants on a
+// location card so pre-render lints and reference assembly prevent exterior leaks structurally.
+type LocationConstraints struct {
+	SettingKind            string   `json:"setting_kind,omitempty"`             // "interior", "exterior", "hybrid"
+	DefaultDoorState       string   `json:"default_door_state,omitempty"`       // "closed", "open", "ajar", "none"
+	ExteriorVisibility     string   `json:"exterior_visibility,omitempty"`      // "none", "window_only", "open_threshold", "full"
+	ForbiddenExteriorTerms []string `json:"forbidden_exterior_terms,omitempty"` // extra exterior phrases blocked when door_state=="closed"
+}
+
+// PropPlacementState captures explicit ownership/placement state for a hero prop in a scene or shot,
+// structurally preventing duplicate table/handheld spawns.
+type PropPlacementState struct {
+	Placement               string `json:"placement,omitempty"` // "held_by", "resting_on", "worn_by", "floating", "hidden"
+	HolderID                string `json:"holder_id,omitempty"` // character_id when held_by or worn_by
+	Surface                 string `json:"surface,omitempty"`   // furniture/surface name when resting_on
+	ExclusiveSingleInstance bool   `json:"exclusive_single_instance,omitempty"`
+}
+
+// CharacterCard holds canonical identity anchors for cross-shot consistency.
+// Screenplays reference characters via canonical @handles (e.g. @mr_white or @hero:injured)
+// bound to multi-view turnaround sheets.
+type CharacterCard struct {
+	ID                  string                      `json:"id"`
+	Handle              string                      `json:"handle,omitempty"` // canonical screenplay token e.g. "@mr_white"
+	Name                string                      `json:"name"`
+	Description         string                      `json:"description"`
+	VisualPrompt        string                      `json:"visual_prompt"`
+	VoiceProfile        string                      `json:"voice_profile"`
+	VoiceAudioPath      string                      `json:"voice_audio_path,omitempty"` // canonical 3-5s standalone voice actor reference WAV (<Audio K> in H3 Ref2VA)
+	MeasuredWPM         float64                     `json:"measured_wpm,omitempty"`
+	SheetLayout         string                      `json:"sheet_layout,omitempty"` // "turnaround_16x9" (2 portraits + 4 full-body) or "portrait_fullbody"
+	TurnaroundSheetPath string                      `json:"turnaround_sheet_path,omitempty"`
+	FaceImagePath       string                      `json:"face_image_path,omitempty"`
+	BodyImagePath       string                      `json:"body_image_path,omitempty"`
+	StateVariants       map[string]CardStateVariant `json:"state_variants,omitempty"`
+	CardDigest          string                      `json:"card_digest,omitempty"`
+	ConsistencyNote     string                      `json:"consistency_note,omitempty"`
+	ConsistencyPass     bool                        `json:"consistency_pass"`
+	SlotIndex           int                         `json:"slot_index"`
+	Tags                []string                    `json:"tags,omitempty"`
+}
+
+// AssetCard holds a canonical location (empty set plate + structured interior/exterior constraints)
+// or hero prop reference sheet (with default ownership/placement state) referenced via @handles.
 type AssetCard struct {
-	ID                  string `json:"id"`
-	Handle              string `json:"handle,omitempty"` // canonical screenplay token e.g. "@parlour_night", "@paw"
-	Kind                string `json:"kind"`             // "location" or "prop"
-	Name                string `json:"name"`
-	SheetLayout         string `json:"sheet_layout,omitempty"` // "grid_2x2", "dual_view", or "macro_prop"
-	VisualPrompt        string `json:"visual_prompt"`
-	ReverseVisualPrompt string `json:"reverse_visual_prompt,omitempty"`
-	GridSheetPath       string `json:"grid_sheet_path,omitempty"`
-	ImagePath           string `json:"image_path,omitempty"`
-	ReverseImagePath    string `json:"reverse_image_path,omitempty"`
-	SlotIndex           int    `json:"slot_index"`
+	ID                  string                      `json:"id"`
+	Handle              string                      `json:"handle,omitempty"` // canonical screenplay token e.g. "@parlour_night", "@paw"
+	Kind                string                      `json:"kind"`             // "location" or "prop"
+	Name                string                      `json:"name"`
+	SheetLayout         string                      `json:"sheet_layout,omitempty"` // "grid_2x2", "dual_view", or "macro_prop"
+	VisualPrompt        string                      `json:"visual_prompt"`
+	ReverseVisualPrompt string                      `json:"reverse_visual_prompt,omitempty"`
+	GridSheetPath       string                      `json:"grid_sheet_path,omitempty"`
+	ImagePath           string                      `json:"image_path,omitempty"`
+	ReverseImagePath    string                      `json:"reverse_image_path,omitempty"`
+	Constraints         *LocationConstraints        `json:"constraints,omitempty"`
+	DefaultPropState    *PropPlacementState         `json:"default_prop_state,omitempty"`
+	StateVariants       map[string]CardStateVariant `json:"state_variants,omitempty"`
+	CardDigest          string                      `json:"card_digest,omitempty"`
+	SlotIndex           int                         `json:"slot_index"`
 }
 
 // Chapter groups ordered scenes derived from the source book.
@@ -263,19 +325,24 @@ type StoryBeat struct {
 	AssetRefs              []string          `json:"asset_refs,omitempty"`
 	ActorPositions         []ActorPosition   `json:"actor_positions,omitempty"`
 	PerformanceBeats       []PerformanceBeat `json:"performance_beats,omitempty"`
-	EntryState             string            `json:"entry_state,omitempty"`
-	ExitState              string            `json:"exit_state,omitempty"`
-	TransitionIn           string            `json:"transition_in,omitempty"` // optional explicit cut boundary ("match_cut", "cut", "reverse_angle", "dissolve") to start a fresh t2v clip
+	EntryState             string               `json:"entry_state,omitempty"`
+	ExitState              string               `json:"exit_state,omitempty"`
+	DoorState              string               `json:"door_state,omitempty"` // optional shot-level override ("closed", "open", "ajar")
+	PropStates             map[string]PropPlacementState `json:"prop_states,omitempty"`
+	TransitionIn           string               `json:"transition_in,omitempty"` // optional explicit cut boundary ("match_cut", "cut", "reverse_angle", "dissolve", "fade") to start a fresh t2v clip
 }
 
 // SceneState tracks physical room continuity across a scene so characters, props,
-// lighting, and wet/dry wardrobe states never drift silently between shots.
+// lighting, door states, and variant states never drift silently between shots.
 type SceneState struct {
-	PresentCharacterIDs []string          `json:"present_character_ids,omitempty"`
-	PropOwners          map[string]string `json:"prop_owners,omitempty"`     // prop_id -> character_id or mark
-	LightingState       string            `json:"lighting_state,omitempty"`  // e.g. "warm_coal_hearth"
-	WeatherState        string            `json:"weather_state,omitempty"`   // e.g. "dry_indoors", "storm_outside"
-	WardrobeStates      map[string]string `json:"wardrobe_states,omitempty"` // character_id -> e.g. "dry_wool", "wet_trench_coat", "drying_by_hearth"
+	PresentCharacterIDs []string             `json:"present_character_ids,omitempty"`
+	PropOwners          map[string]string    `json:"prop_owners,omitempty"`        // prop_id -> character_id or mark
+	PropStates          map[string]PropPlacementState `json:"prop_states,omitempty"`        // prop_id -> structured held_by/resting_on/worn_by state
+	CharacterVariants   map[string]string    `json:"character_variants,omitempty"` // character_id -> variant name (e.g. "injured", "sunglasses_on")
+	DoorState           string               `json:"door_state,omitempty"`         // "closed", "open", "ajar"
+	LightingState       string               `json:"lighting_state,omitempty"`     // e.g. "warm_coal_hearth"
+	WeatherState        string               `json:"weather_state,omitempty"`      // e.g. "dry_indoors", "storm_outside"
+	WardrobeStates      map[string]string    `json:"wardrobe_states,omitempty"`    // character_id -> e.g. "dry_wool", "wet_trench_coat", "drying_by_hearth"
 }
 
 // ScriptLine is an immutable screenplay line with a stable ID (action, dialogue, or explicit state_cue)
@@ -340,11 +407,15 @@ type Shot struct {
 	PropIDs                []string                   `json:"prop_ids,omitempty"`                 // explicit hero props visibly on screen in this shot
 	ExitingCharacterIDs    []string                   `json:"exiting_character_ids,omitempty"`    // characters who leave/exit the room during this shot (not carried as background ghosts)
 	LineIDs                []string                   `json:"line_ids,omitempty"`                 // stable screenplay ScriptLine IDs this shot compiles from
-	AssetRefs              []string                   `json:"asset_refs,omitempty"`               // canonical screenplay @handles (@mr_white, @parlour_night, @paw, @chunk)
+	AssetRefs              []string                   `json:"asset_refs,omitempty"`               // canonical screenplay @handles (@mr_white, @hero:injured, @parlour_night, @paw)
+	DoorState              string                     `json:"door_state,omitempty"`               // optional shot-level door invariant ("closed", "open", "ajar")
+	PropStates             map[string]PropPlacementState `json:"prop_states,omitempty"`              // optional shot-level prop placement/ownership overrides
+	InputCardDigests       map[string]string          `json:"input_card_digests,omitempty"`       // card_id -> SHA-256 digest of canonical card+media bound at last render (C2 surgical invalidation)
 	InputDigest            string                     `json:"input_digest,omitempty"`             // SHA-256 of lines + scene state + bound @assets + timing for exact staleness checks
 	RenderedDigest         string                     `json:"rendered_digest,omitempty"`          // InputDigest when selected take was rendered
 	Stale                  bool                       `json:"stale,omitempty"`                    // true when InputDigest != RenderedDigest
 	StaleReason            string                     `json:"stale_reason,omitempty"`
+	RepairCount            int                        `json:"repair_count,omitempty"`             // bounded C3 automated repair attempts executed on this shot (capped at 2)
 	VideoContinuity        *bool                      `json:"video_continuity,omitempty"` // inherits rendered parent video continuity frame into I2I still anchor composition (default true on continue)
 	FrameAnchors           []ShotFrameAnchor          `json:"frame_anchors,omitempty"`    // screenplay-referenced I2I anchor frames (first/last/shot/fix) composed from active cast+set+video continuity
 	EditStack              []ClipEditPatch            `json:"edit_stack,omitempty"`       // non-destructive surgical range edits (ai_chunk, keyframe_chunk, audio_cpu, audio_ai) with A/B eye toggle

@@ -764,11 +764,18 @@ func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) strin
 	if len(req.PerformanceBeats) > 0 {
 		mood := nonEmpty(strings.TrimSpace(req.SceneMood), "natural low-key lighting")
 		mood = strings.TrimSuffix(mood, ".")
+		stylePhrase := strings.TrimSpace(req.VisualStyle)
+		if stylePhrase == "" {
+			skill := FindFlavourSkill(req.FlavourSkillID)
+			stylePhrase = nonEmpty(strings.TrimSpace(skill.VisualStyleLead), "a realistic live-action period cinema style")
+		} else if !strings.HasPrefix(strings.ToLower(stylePhrase), "a ") && !strings.HasPrefix(strings.ToLower(stylePhrase), "an ") {
+			stylePhrase = "a " + stylePhrase
+		}
 		var styleLead string
-		if len(mood) > 0 && (strings.HasPrefix(mood, "Lit ") || strings.HasPrefix(mood, "Clean ") || strings.HasPrefix(mood, "Cold ") || strings.HasPrefix(mood, "Pale ") || strings.HasPrefix(mood, "Steady ")) {
-			styleLead = fmt.Sprintf("The target video uses a realistic live-action period cinema style with crisp natural image clarity. %s.", mood)
+		if len(mood) > 0 && (strings.HasPrefix(mood, "Lit ") || strings.HasPrefix(mood, "Clean ") || strings.HasPrefix(mood, "Cold ") || strings.HasPrefix(mood, "Pale ") || strings.HasPrefix(mood, "Steady ") || strings.HasPrefix(mood, "Vivid ") || strings.HasPrefix(mood, "Neon ") || strings.HasPrefix(mood, "High-contrast ")) {
+			styleLead = fmt.Sprintf("The target video uses %s with crisp visual clarity. %s.", stylePhrase, mood)
 		} else {
-			styleLead = fmt.Sprintf("The target video uses a realistic live-action period cinema style with %s and crisp natural image clarity.", mood)
+			styleLead = fmt.Sprintf("The target video uses %s with %s and crisp visual clarity.", stylePhrase, mood)
 		}
 
 		var parts []string

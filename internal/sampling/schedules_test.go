@@ -156,3 +156,135 @@ func TestTheSimpleScheduleGivesTheRecordedSigmas(t *testing.T) {
 		}
 	}
 }
+
+// TestADenoiseAtComfysBoundaryCutsTheSchedule holds the denoise at which a schedule is drawn whole to ComfyUI's own
+// (comfy/samplers.py at 7cebca52, KSampler.set_steps, lines 1434 to 1442: "if denoise is None or denoise > 0.9999" draws
+// the whole schedule, and below it "new_steps = int(steps/denoise)" is drawn and "sigmas[-(steps + 1):]" kept). The
+// comparison is strict, so at 0.9999 itself the schedule is cut. The two agree until steps / 0.9999 reaches steps + 1,
+// at 9999 steps and more: there the cut schedule starts one sigma down a schedule one step longer. Drawn whole at
+// 0.9999, as it was, 10000 steps sampled another schedule than ComfyUI's.
+func TestADenoiseAtComfysBoundaryCutsTheSchedule(t *testing.T) {
+	t.Parallel()
+	const boundary = 0.9999
+	above, below := math.Nextafter(boundary, 1), math.Nextafter(boundary, 0)
+	if !CutsSchedule(boundary) || !CutsSchedule(below) || CutsSchedule(above) || CutsSchedule(1) {
+		t.Errorf("a schedule is cut at %g: %t, just below: %t, just above: %t, at 1: %t; want it cut at ComfyUI's boundary and below, and whole above",
+			boundary, CutsSchedule(boundary), CutsSchedule(below), CutsSchedule(above), CutsSchedule(1))
+	}
+	// ramp is a schedule whose sigmas tell its steps: count + 1 of them, from 1 down to 0.
+	var drew []int
+	ramp := func(count int) ([]float32, error) {
+		drew = append(drew, count)
+		sigmas := make([]float32, count+1)
+		for index := range sigmas {
+			sigmas[index] = float32(count-index) / float32(count)
+		}
+		return sigmas, nil
+	}
+	const steps = 10000
+	whole := testcheck.Must(ramp(steps))(t)
+	longer := testcheck.Must(ramp(steps + 1))(t)
+	for name, test := range map[string]struct {
+		denoise float64
+		drawn   int
+		want    []float32
+	}{
+		"at the boundary":         {boundary, steps + 1, longer[1:]},
+		"just below the boundary": {below, steps + 1, longer[1:]},
+		"just above the boundary": {above, steps, whole},
+		"at 1":                    {1, steps, whole},
+	} {
+		drew = nil
+		sigmas, err := Denoised(ramp, steps, test.denoise)
+		if err != nil || !slices.Equal(drew, []int{test.drawn}) || !slices.Equal(sigmas, test.want) {
+			t.Errorf("%s (%v): %d steps drew schedules of %v steps and kept %d sigmas from %g (%v); want one of %d steps and its last %d sigmas, from %g",
+				name, test.denoise, steps, drew, len(sigmas), first(sigmas), err, test.drawn, len(test.want), test.want[0])
+		}
+		if drawn, err := DrawnSteps(steps, test.denoise); err != nil || drawn != test.drawn {
+			t.Errorf("%s (%v): %d steps are drawn from a schedule of %d (%v), want %d", name, test.denoise, steps, drawn, err, test.drawn)
+		}
+	}
+	// Below 9999 steps the cut keeps the whole of a schedule no longer than the one asked for.
+	drew = nil
+	if sigmas := testcheck.Must(Denoised(ramp, 10, boundary))(t); !slices.Equal(drew, []int{10}) || len(sigmas) != 11 || sigmas[0] != 1 {
+		t.Errorf("10 steps at the boundary drew %v and kept %v, want the whole of a 10 step schedule", drew, sigmas)
+	}
+	// A named schedule is cut the same way: bong_tangent's last steps + 1 sigmas of the schedule one step longer.
+	named := testcheck.Must(NamedSchedule(ScheduleBongTangent, steps, boundary, nil))(t)
+	if bong := testcheck.Must(BongTangent(steps + 1))(t); !slices.Equal(named, bong[1:]) {
+		t.Errorf("bong_tangent at %d steps and the boundary starts at %g over %d sigmas, want %g over %d, the last of its %d step schedule",
+			steps, first(named), len(named), bong[1], len(bong)-1, steps+1)
+	}
+}
+
+// first is a schedule's first sigma, or no number for one that holds none.
+func first(sigmas []float32) float32 {
+	if len(sigmas) == 0 {
+		return float32(math.NaN())
+	}
+	return sigmas[0]
+}
+
+// TestScheduleNumericsRejectUnrepresentableResults holds a schedule's arithmetic to results that are numbers. A
+// denoise so small that steps / denoise passes what an int holds converted to no number in particular, and a schedule
+// was drawn for it; one a little larger drew a schedule of billions of steps. A count of steps or levels past 2^24,
+// which float32 no longer tells apart, is refused before anything is made for it. A shift float32 rounds to nothing,
+// to no number, or so near nothing that a level divides by zero made a flow table of levels that are none.
+func TestScheduleNumericsRejectUnrepresentableResults(t *testing.T) {
+	t.Parallel()
+	var drew []int
+	two := func(count int) ([]float32, error) {
+		drew = append(drew, count)
+		return []float32{1, 0}, nil
+	}
+	for name, test := range map[string]struct {
+		steps   int
+		denoise float64
+		drawn   int
+	}{
+		"a quotient past an int":                     {10, 1e-300, 0},
+		"a quotient past a schedule's points":        {10, 1e-9, 0},
+		"one more step than a schedule's points":     {schedulePoints/2 + 1, 0.5, 0},
+		"steps past a schedule's points drawn whole": {schedulePoints + 1, 1, 0},
+		"the most a schedule holds, cut":             {schedulePoints / 2, 0.5, schedulePoints},
+		"the most a schedule holds, whole":           {schedulePoints, 1, schedulePoints},
+		"an ordinary cut":                            {30, 0.72, 41},
+	} {
+		drew = nil
+		sigmas, err := Denoised(two, test.steps, test.denoise)
+		if refused := test.drawn == 0; refused != (err != nil) || refused != (len(drew) == 0) || !refused && (!slices.Equal(drew, []int{test.drawn}) || len(sigmas) != 2) {
+			t.Errorf("%s: %d steps at denoise %g drew %v and answered %v (%v), want %d drawn, none where it is refused", name, test.steps, test.denoise, drew, sigmas, err, test.drawn)
+		}
+	}
+	table := testcheck.Must(ShiftedFlowTable(flowTableLevels, 5))(t)
+	if _, err := BongTangent(schedulePoints + 1); err == nil {
+		t.Error("bong_tangent drew more steps than a schedule holds")
+	}
+	if _, err := SimpleSchedule(table, schedulePoints+1); err == nil {
+		t.Error("a simple schedule drew more steps than a schedule holds")
+	}
+	if _, err := BetaSchedule(table, schedulePoints+1, beta57Alpha, beta57Beta); err == nil {
+		t.Error("a beta schedule drew more steps than a schedule holds")
+	}
+	if _, err := NamedSchedule(ScheduleBongTangent, 10, 1e-300, table); err == nil {
+		t.Error("a named schedule was drawn at a denoise whose steps no int holds")
+	}
+	if _, err := ShiftedFlowTable(schedulePoints+1, 5); err == nil {
+		t.Error("a flow table holds more levels than float32 tells apart")
+	}
+	for name, shift := range map[string]float64{
+		"a shift float32 rounds to no number":      1e300,
+		"a shift float32 rounds to nothing":        1e-300,
+		"a shift whose last level divides by zero": 1e-30,
+	} {
+		if levels, err := ShiftedFlowTable(flowTableLevels, shift); err == nil {
+			t.Errorf("%s (%g) made a flow table ending in %g", name, shift, levels[len(levels)-1])
+		}
+	}
+	for _, shift := range []float64{0.5, 1, 5, 17} {
+		levels, err := ShiftedFlowTable(flowTableLevels, shift)
+		if err != nil || len(levels) != flowTableLevels || levels[len(levels)-1] != 1 || !slices.IsSorted(levels) {
+			t.Errorf("a shift of %g makes %d levels ending in %g (%v), want %d rising to 1", shift, len(levels), first(levels[max(len(levels)-1, 0):]), err, flowTableLevels)
+		}
+	}
+}

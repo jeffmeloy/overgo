@@ -62,6 +62,8 @@ type heard struct {
 type progressWatch struct {
 	conn   net.Conn
 	reader *bufio.Reader
+	// abandon stops the watch of the caller's context that closes the connection at its end (watchProgress).
+	abandon func() bool
 	// writing orders the frames the reader's pong and close write.
 	writing sync.Mutex
 	mu      sync.Mutex
@@ -72,8 +74,11 @@ type progressWatch struct {
 	done    chan error
 }
 
-// watchProgress opens ComfyUI's websocket at server as the recorder's client and hears its events until closed.
-func watchProgress(ctx context.Context, server string) (*progressWatch, error) {
+// watchProgress opens ComfyUI's websocket at server as the recorder's client and hears its events until closed. The
+// socket lives no longer than ctx: its end closes the connection, so the handshake with a ComfyUI that takes the
+// connection and says nothing, and the reader's wait for the next event, end with the caller. No clock ends either: a
+// recording is silent for minutes.
+func watchProgress(ctx context.Context, server string) (_ *progressWatch, err error) {
 	address, err := url.Parse(server)
 	if err != nil {
 		return nil, err
@@ -83,6 +88,14 @@ func watchProgress(ctx context.Context, server string) (*progressWatch, error) {
 	if err != nil {
 		return nil, err
 	}
+	abandon := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer func() {
+		if err != nil {
+			abandon()
+			// A handshake the caller's end cut short failed for that end, whatever the closed connection says.
+			err = errors.Join(context.Cause(ctx), err)
+		}
+	}()
 	key := make([]byte, 16)
 	_, _ = rand.Read(key)
 	encoded := base64.StdEncoding.EncodeToString(key)
@@ -101,7 +114,7 @@ func watchProgress(ctx context.Context, server string) (*progressWatch, error) {
 	if response.StatusCode != http.StatusSwitchingProtocols || response.Header.Get("Sec-WebSocket-Accept") != base64.StdEncoding.EncodeToString(sum[:]) {
 		return nil, errors.Join(fmt.Errorf("comfy-reference: ComfyUI's websocket answered %s, not the upgrade", response.Status), conn.Close())
 	}
-	w := &progressWatch{conn: conn, reader: reader, changed: make(chan struct{}, 1), done: make(chan error, 1)}
+	w := &progressWatch{conn: conn, reader: reader, abandon: abandon, changed: make(chan struct{}, 1), done: make(chan error, 1)}
 	go func() {
 		err := w.hear()
 		w.mu.Lock()
@@ -244,6 +257,7 @@ func (w *progressWatch) send(opcode byte, payload []byte) error {
 
 // close ends the watch: it tells ComfyUI the socket closes and waits for hear to end.
 func (w *progressWatch) close() {
+	w.abandon()
 	_ = w.send(opClose, nil)
 	_ = w.conn.Close()
 	<-w.done

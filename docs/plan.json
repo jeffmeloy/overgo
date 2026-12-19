@@ -85,7 +85,7 @@
             "internal/quant",
             "internal/hostmath"
           ],
-          "rationale": "Rank Q8_0, Q4_K, Q6_K and BF16/FP16 conversion by measured load cost. Compare forced scalar and AVX2 paths on boundary values, tails, unaligned inputs and real blocks. Require feature detection and a portable fallback. Benchmark identical data on the host and confirm load-time on the affected serving cells. Reject changes without a reproducible benefit."
+          "rationale": "Rank Q8_0, Q4_K, Q6_K and BF16/FP16 conversion by measured load cost. Compare forced scalar and AVX2 paths on boundary values, tails, unaligned inputs and real blocks. Require feature detection and a portable fallback. Benchmark identical data on the host and confirm load-time on the affected serving cells. Reject changes without a reproducible benefit.\n\nNote: Waits for the card: load cost needs a profiled real load. Host decode in a load is modeldevice convertBlocks alone."
         }
       ]
     },
@@ -289,19 +289,6 @@
       "id": "cleanup",
       "title": "Use GPU waits for narrow host fixes and replay checks. Finish broad error handling in one pass before the closing measurement.",
       "steps": [
-        {
-          "id": "schedule",
-          "title": "Match the strict ComfyUI schedule cutoff and preserve cancellation while waiting for a recording.",
-          "verify": "go test ./internal/sampling -count=1 -run '^(TestADenoiseAtComfysBoundaryCutsTheSchedule|TestScheduleNumericsRejectUnrepresentableResults)$' \u0026\u0026 go test ./cmd/comfy-reference -count=1 -run '^TestAWaitOnComfyUIEndsWithItsCaller$'",
-          "files": [
-            "internal/sampling/schedules.go",
-            "internal/sampling/schedules_test.go",
-            "internal/latentimage/runtime_cuda.go",
-            "internal/latentimage/request_schedule_test.go",
-            "cmd/comfy-reference"
-          ],
-          "rationale": "SQA-901. Reproduce the boundary at 0.9999 and compare to pinned comfy/samplers.py on both sides. Verify a cancelled caller releases the wait and no clock ends a legitimate recording. Limit edits to affected paths."
-        },
         {
           "id": "pilot-wiring",
           "title": "Remove unused pilot entry points after checking their consumers and replaying the frozen evidence on the host.",

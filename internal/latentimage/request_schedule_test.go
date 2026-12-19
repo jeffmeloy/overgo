@@ -2,6 +2,7 @@ package latentimage
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"testing"
 
@@ -72,9 +73,16 @@ func TestADenoiseCutsTheScheduleAsComfyUIDoes(t *testing.T) {
 	if !slices.Equal(full.Sigmas, ten.Sigmas) {
 		t.Errorf("a denoise above 0.9999 sampled %v; want the whole schedule, %v", full.Sigmas, ten.Sigmas)
 	}
+	// The boundary is ComfyUI's, strict: 0.9999 itself cuts, the next number above samples the whole schedule.
+	if !(Request{Denoise: 0.9999}).cutsSchedule() || (Request{Denoise: math.Nextafter(0.9999, 1)}).cutsSchedule() || (Request{Denoise: 1}).cutsSchedule() || (Request{}).cutsSchedule() {
+		t.Error("a request cuts its schedule at 0.9999 and below, and not above it, at 1 or with no denoise")
+	}
 	for _, request := range []Request{
 		{Prompt: "a lighthouse", Width: 1024, Height: 576, Denoise: 1.5},
 		{Prompt: "a lighthouse", Width: 1024, Height: 576, Denoise: -0.2},
+		// A denoise whose schedule would be drawn for more steps than one holds, or than an int does.
+		{Prompt: "a lighthouse", Width: 1024, Height: 576, Denoise: 1e-300},
+		{Prompt: "a lighthouse", Width: 1024, Height: 576, Steps: 30, Denoise: 1e-6},
 		{Prompt: "a lighthouse", Width: 1024, Height: 576, Denoise: 0.5, Schedule: &sampling.Schedule{Sigmas: []float32{1, 0.5, 0}}},
 	} {
 		if ValidateRequest(request) == nil {
@@ -82,6 +90,8 @@ func TestADenoiseCutsTheScheduleAsComfyUIDoes(t *testing.T) {
 		}
 	}
 	testcheck.NoError(t, ValidateRequest(Request{Width: 1024, Height: 576, Image: "cGljdHVyZQ==", Denoise: 0.6}))
+	// The same denoise at one step draws a schedule that holds: the steps decide.
+	testcheck.NoError(t, ValidateRequest(Request{Prompt: "a lighthouse", Width: 1024, Height: 576, Steps: 1, Denoise: 1e-6}))
 	testcheck.NoError(t, ValidateRequest(Request{Width: 1024, Height: 576}))
 	if err := (&Generator{}).Reset(t.Context(), Request{Width: 1024, Height: 576}); !errors.Is(err, errEmptyPrompt) {
 		t.Errorf("a flow session took a request of no prompt with %v; want it refused", err)

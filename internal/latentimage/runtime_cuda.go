@@ -105,9 +105,6 @@ var errBuilderWithoutLayout = errors.New("latent image: prompt mode builder make
 // writes it first (EnhanceRequest).
 var errNotEnhanced = errors.New("latent image: a request asking prompt mode 2 is enhanced (EnhanceRequest) before a picture session draws it")
 
-// denoiseWhole is the denoise above which ComfyUI samples the whole schedule (KSampler.set_steps).
-const denoiseWhole = 0.9999
-
 // prompt is what the request's text encoder reads: its prompt, or the layout prompt its layout makes on its canvas.
 func (r Request) prompt() string {
 	if r.Layout == nil {
@@ -116,8 +113,9 @@ func (r Request) prompt() string {
 	return r.Layout.prompt(r.Width, r.Height)
 }
 
-// cutsSchedule is whether the request samples part of its schedule.
-func (r Request) cutsSchedule() bool { return r.Denoise != 0 && r.Denoise <= denoiseWhole }
+// cutsSchedule is whether the request samples part of its schedule: it names a denoise ComfyUI's KSampler cuts a
+// schedule at (sampling.CutsSchedule), 0.9999 among them.
+func (r Request) cutsSchedule() bool { return r.Denoise != 0 && sampling.CutsSchedule(r.Denoise) }
 
 // Beside are the files a request's picture reads from its model's folder at root beyond the model's components, with
 // what its preset fills from catalog (withPreset), in the order it reads them: the adapters it applies (adapterPath)
@@ -319,6 +317,13 @@ func ValidateRequest(request Request) error {
 	}
 	if !(request.Denoise >= 0 && request.Denoise <= 1) {
 		return fmt.Errorf("latent image: denoise %g is not a share of the schedule, above 0 and at most 1", request.Denoise)
+	}
+	if request.cutsSchedule() {
+		// A profile fills a request's steps with one or more: a denoise that draws past what a schedule holds for one
+		// step does for any.
+		if _, err := sampling.DrawnSteps(max(request.Steps, 1), request.Denoise); err != nil {
+			return fmt.Errorf("latent image: %w", err)
+		}
 	}
 	if request.cutsSchedule() && request.Schedule != nil && request.Schedule.Name == "" && len(request.Schedule.Sigmas) != 0 {
 		return errors.New("latent image: a request that lists its own sigmas samples them all; denoise cuts a drawn schedule")

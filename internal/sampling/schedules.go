@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"overgo/internal/checked"
+	"overgo/internal/sampling/ksampler"
 )
 
 // Named schedules a flow request may sample by, as ComfyUI's KSampler names them (moss-ultra-sections/schedules).
@@ -34,8 +35,22 @@ const (
 // beta57's distribution (Lee et al., "Beta Sampling is All You Need", 2024, at the pack's alpha 0.5 and beta 0.7).
 const beta57Alpha, beta57Beta = 0.5, 0.7
 
-// fullDenoise is the denoise at and above which a schedule is drawn whole, as ComfyUI's KSampler draws it.
-const fullDenoise = 0.9999
+// schedulePoints is the most steps a schedule is drawn for: float32 holds every whole number to 2^24 and no further,
+// and torch's linspace and the flow table count their points in it, so a longer schedule would name two points alike.
+// A count past it, or one an int cannot hold, is refused before anything is made for it.
+const schedulePoints = 1 << 24
+
+// drawable refuses a count of steps or levels a schedule cannot be drawn for (schedulePoints).
+func drawable(count int) error {
+	if count > schedulePoints {
+		return fmt.Errorf("sampling: a schedule holds at most %d points, which float32 tells apart, not %d", schedulePoints, count)
+	}
+	return nil
+}
+
+// CutsSchedule is whether ComfyUI's KSampler cuts a schedule drawn at denoise (Denoised) where it does not draw it
+// whole: at 0.9999 (ksampler.FullDenoise) and below.
+func CutsSchedule(denoise float64) bool { return denoise <= ksampler.FullDenoise }
 
 // BongTangent is the bong_tangent schedule of steps steps: steps + 1 sigmas from 1 to 0 in two arctangent segments
 // joined at 0.5, written from its formula (RES4LYF names it; its code, AGPL-3.0 with a clause against use in a
@@ -48,6 +63,9 @@ const fullDenoise = 0.9999
 func BongTangent(steps int) ([]float32, error) {
 	if steps < 2 {
 		return nil, fmt.Errorf("sampling: bong_tangent draws at least 2 steps, not %d: its first segment would be one point", steps)
+	}
+	if err := drawable(steps); err != nil {
+		return nil, err
 	}
 	points := steps + bongExtraPoints
 	slope := bongSlope / (float64(points) / bongSlopeSteps)
@@ -99,12 +117,19 @@ func ShiftedFlowTable(total int, shift float64) ([]float32, error) {
 	if total < 2 || !checked.PositiveFinite64(shift) {
 		return nil, fmt.Errorf("sampling: a flow table needs at least 2 levels and a positive shift, not %d and %g", total, shift)
 	}
+	if err := drawable(total); err != nil {
+		return nil, err
+	}
 	table := make([]float32, total)
 	scale, bend := float32(shift), float32(shift-1)
 	for i := range table {
 		t := float32(i+1) / float32(total)
 		// Each conversion rounds, so no multiply and add fuse where torch rounds between them.
 		table[i] = float32(scale*t) / float32(1+float32(bend*t))
+		// A shift float32 rounds to nothing or to no number leaves a level that is no noise level.
+		if !checked.PositiveFinite32(table[i]) {
+			return nil, fmt.Errorf("sampling: a shift of %g makes level %d of %d the noise level %g, which is none", shift, i+1, total, table[i])
+		}
 	}
 	return table, nil
 }
@@ -115,6 +140,9 @@ func ShiftedFlowTable(total int, shift float64) ([]float32, error) {
 func SimpleSchedule(table []float32, steps int) ([]float32, error) {
 	if len(table) < 2 || steps < 1 {
 		return nil, fmt.Errorf("sampling: a simple schedule needs a table of levels and steps, not %d and %d", len(table), steps)
+	}
+	if err := drawable(steps); err != nil {
+		return nil, err
 	}
 	stride := float64(len(table)) / float64(steps)
 	sigmas := make([]float32, steps+1)
@@ -142,6 +170,9 @@ func SimpleScheduleForUniPC(table []float32, steps int) ([]float32, error) {
 func BetaSchedule(table []float32, steps int, alpha, beta float64) ([]float32, error) {
 	if len(table) < 2 || steps < 1 || !checked.PositiveFinite64(alpha) || !checked.PositiveFinite64(beta) {
 		return nil, fmt.Errorf("sampling: a beta schedule needs a table of levels, steps and a positive alpha and beta, not %d, %d, %g and %g", len(table), steps, alpha, beta)
+	}
+	if err := drawable(steps); err != nil {
+		return nil, err
 	}
 	last := float64(len(table) - 1)
 	sigmas := make([]float32, 0, steps+1)
@@ -225,20 +256,40 @@ func regularizedBeta(x, a, b float64) float64 {
 }
 
 // Denoised is a schedule of steps steps at denoise below 1, as ComfyUI's KSampler draws one: the full schedule of
-// ⌊steps / denoise⌋ steps, its last steps + 1 sigmas, so the sampling starts part way down. At a denoise of 0.9999 or
-// more it is the full schedule of steps.
+// ⌊steps / denoise⌋ steps, its last steps + 1 sigmas, so the sampling starts part way down. Above a denoise of 0.9999
+// it is the full schedule of steps; at 0.9999 it is cut as below it (CutsSchedule), which differs from the full one
+// where steps / 0.9999 reaches steps + 1. A denoise so small that the steps to draw pass what a schedule holds, or
+// what an int does, is refused (DrawnSteps).
 func Denoised(full func(steps int) ([]float32, error), steps int, denoise float64) ([]float32, error) {
-	if steps < 1 || !checked.PositiveFinite64(denoise) || denoise > 1 {
-		return nil, fmt.Errorf("sampling: a schedule draws a step or more at a denoise above 0 and at most 1, not %d at %g", steps, denoise)
+	drawn, err := DrawnSteps(steps, denoise)
+	if err != nil {
+		return nil, err
 	}
-	if denoise >= fullDenoise {
-		return full(steps)
-	}
-	sigmas, err := full(int(float64(steps) / denoise))
+	sigmas, err := full(drawn)
 	if err != nil {
 		return nil, err
 	}
 	return sigmas[max(len(sigmas)-(steps+1), 0):], nil
+}
+
+// DrawnSteps is the steps ComfyUI's KSampler draws a schedule for, to sample steps of it at denoise: steps where it
+// draws the schedule whole, else ⌊steps / denoise⌋, of which the last steps are sampled.
+func DrawnSteps(steps int, denoise float64) (int, error) {
+	if steps < 1 || !checked.PositiveFinite64(denoise) || denoise > 1 {
+		return 0, fmt.Errorf("sampling: a schedule draws a step or more at a denoise above 0 and at most 1, not %d at %g", steps, denoise)
+	}
+	if err := drawable(steps); err != nil {
+		return 0, err
+	}
+	if !CutsSchedule(denoise) {
+		return steps, nil
+	}
+	// The quotient is compared before it is an int: one past an int's range converts to no number in particular.
+	quotient := float64(steps) / denoise
+	if !(quotient <= schedulePoints) {
+		return 0, fmt.Errorf("sampling: %d steps at denoise %g draw a schedule of %g steps, past the %d points one holds", steps, denoise, quotient, schedulePoints)
+	}
+	return int(quotient), nil
 }
 
 // NamedSchedule is the schedule a name gives at steps and denoise, over a model's noise levels (table, least first),

@@ -582,6 +582,9 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				return json.NewEncoder(os.Stdout).Encode(result)
 			}
 			if o.template != "" {
+				if operation.String() == pilot.MatchedDonorResult {
+					return prepareQwen4(ctx, roots, store, qualified, native, build, operation)
+				}
 				dir := roots.References("Qwen3.5-2B-15852e8c")
 				small, err := modelintake.PrepareInferenceCandidate(ctx, store, dir, modelintake.SessionOverride{}, recipe.ResidencyHybridNative)
 				if err != nil {

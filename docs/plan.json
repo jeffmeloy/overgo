@@ -26,16 +26,16 @@
       "title": "Qualify the Qwen4 bridge and released XMemTransfer reader independently. Freeze each candidate, controls and decision before its own audit. Keep native or exact lookup on uncertainty.",
       "steps": [
         {
-          "id": "qwen4",
-          "title": "Test template-inclusive Qwen4 conditioning against native MOSS and small controls. Keep content-only diagnostic. Compare matched exports with and without verified native rows. Drop the floor-level photo question from the joint objective before sealing.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$' \u0026\u0026 go test ./internal/pilot -count=1 -run '^TestBridgeAuditRequiresDiscriminationAndPredeclaredTieRule$'",
+          "id": "qwen4-screen",
+          "title": "Capture the Qwen4 mix on the frozen MOSS panel. Check identical-input PlatoKeys parity before rendering. Draw and judge native, matched 2B, matched 4B and Qwen4 with and without invariant rows. Replay on the host.",
+          "verify": "go test -tags=modeltest ./internal/pilot -count=1 -run '^(TestQwen4CalibrationMatchesPublishedSolve|TestQwen4BridgeReplaysDrawsAndDecision)$'",
           "card_work": true,
           "files": [
-            "internal/composition",
-            "internal/evaluation",
-            "internal/pilot"
+            "internal/pilot",
+            "cmd/evaluate",
+            "internal/evaluation"
           ],
-          "rationale": "549516c4. Matched 2B control 9/10 vs native 7/10 had paired tail 0.375. Keep photo diagnostic. Cache vs export 1/0/9. Verify prefix and empty invariance. Freeze power, cost, fallback and zero allowed loss on spatial and protected tasks. Require paired gain. Ties keep native unless approved before sealing for lower whole-recipe peak-device-memory beyond noise with the donor already loaded. Count cache, switching, latency, failures and retention. Audit fresh families once."
+          "rationale": "20 fit, 10 development, content-only diagnostic, template-inclusive export. Check prefix and empty invariance. Cap 3376.123682844 device seconds. Count switching, failures, peak, wall, CPU. Photo and full TIFA diagnostic. Cached arm must improve spatial over native and both controls with zero spatial and protected loss. Ties, failures, excess cost and uncertainty keep native. No memory exception. Only on gain file a powered once-only fresh audit. No activation."
         },
         {
           "id": "frozen-memory",
@@ -327,7 +327,7 @@
           ],
           "rationale": "Use one compatible local target. Reuse pinned captures and the existing fit. Compare native MOSS, unchanged bridge and forward-only residual. Only with training approval compare Muon from scratch and analytical initialization at matched rank, data and total budget. Charge capture, solves, training and serving. Record recipe, data, fit, time to target, independent task gains and protected losses. Retain negative evidence. Stop on no transfer.",
           "depends_on": [
-            "pilots/qwen4"
+            "pilots/qwen4-screen"
           ]
         },
         {
@@ -341,7 +341,7 @@
           ],
           "rationale": "Require an admitted seam in the pilot receipt. Otherwise record the unmet condition and skip execution. Compare additive transfer with matched norm and native controls. Record which attributes changed and which were preserved. Feed only development evidence to the next choice.",
           "depends_on": [
-            "pilots/qwen4"
+            "pilots/qwen4-screen"
           ]
         },
         {
@@ -355,7 +355,7 @@
           ],
           "rationale": "Require a reproduced failure with an original gain to preserve. Weight audit e3e9bbe1 found no supported change and no retention loss, so supplies no repair target. Reuse a matched probe for an eligible bridge. Bind the failing recipe, reference and error to an executed site. Retain gains and check recovery on fresh families. Record no target if none qualifies. Never use exposed audit families to qualify a correction.",
           "depends_on": [
-            "pilots/qwen4"
+            "pilots/qwen4-screen"
           ]
         }
       ]

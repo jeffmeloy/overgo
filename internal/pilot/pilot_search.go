@@ -241,7 +241,7 @@ func pairedPilotVerdict(cases []SliceCase, native, arm PilotReading, metric stri
 		if a.Family == "" || a.Family != b.Family || c.Swaps == "" || a.Case != b.Case {
 			return evaluation.PresetVerdict{}, errors.New("evaluation: unpaired pilot verdict")
 		}
-		if metric == "protected" && !c.Protected {
+		if (metric == "protected" || metric == "protected-spatial") && !c.Protected {
 			continue
 		}
 		before, after := a.Spatial, b.Spatial
@@ -250,7 +250,7 @@ func pairedPilotVerdict(cases []SliceCase, native, arm PilotReading, metric stri
 			before, after = a.Photo, b.Photo
 		case "joint", "protected":
 			before, after = before && a.Photo, after && b.Photo
-		case "swaps":
+		case "swaps", "protected-spatial":
 		default:
 			return evaluation.PresetVerdict{}, errors.New("evaluation: unknown paired pilot metric")
 		}

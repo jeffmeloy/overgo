@@ -67,21 +67,22 @@ type templateArm struct {
 // TemplateCalibration freezes the host comparison before any new image is drawn.
 // The original development pass supplies the native and historical ridge controls.
 type TemplateCalibration struct {
-	Receipt      artifact.ID     `json:"receipt,omitzero"`
-	Parent       artifact.ID     `json:"parent,omitzero"`
-	Search       artifact.ID     `json:"search"`
-	Requests     artifact.ID     `json:"requests"`
-	Build        string          `json:"build"`
-	Environment  artifact.ID     `json:"capture_environment"`
-	PublishedKey string          `json:"published_ridge_sha256"`
-	Captures     []PilotCapture  `json:"captures"`
-	Cap          time.Duration   `json:"cap_ns"`
-	Fit          calibrationFit  `json:"fit"`
-	SmallFit     *calibrationFit `json:"small_fit,omitempty"`
-	Arms         []templateArm   `json:"arms"`
-	CacheBytes   int             `json:"native_cache_bytes"`
-	Wall         time.Duration   `json:"wall_ns"`
-	CPU          time.Duration   `json:"cpu_ns"`
+	Bridge       *evaluation.BridgeAudit `json:"bridge,omitempty"`
+	Receipt      artifact.ID             `json:"receipt,omitzero"`
+	Parent       artifact.ID             `json:"parent,omitzero"`
+	Search       artifact.ID             `json:"search"`
+	Requests     artifact.ID             `json:"requests"`
+	Build        string                  `json:"build"`
+	Environment  artifact.ID             `json:"capture_environment"`
+	PublishedKey string                  `json:"published_ridge_sha256"`
+	Captures     []PilotCapture          `json:"captures"`
+	Cap          time.Duration           `json:"cap_ns"`
+	Fit          calibrationFit          `json:"fit"`
+	SmallFit     *calibrationFit         `json:"small_fit,omitempty"`
+	Arms         []templateArm           `json:"arms"`
+	CacheBytes   int                     `json:"native_cache_bytes"`
+	Wall         time.Duration           `json:"wall_ns"`
+	CPU          time.Duration           `json:"cpu_ns"`
 }
 
 // templateOrder keeps the two intermediate weighting and export checks host-only.
@@ -138,17 +139,26 @@ func (r TemplateCalibration) rows() ([]artifact.ID, error) {
 	order := templateOrder
 	if r.Parent.Valid() {
 		order = matchedOrder
-		if r.Parent.Kind() != artifact.KindEvidence || r.CacheBytes != 0 || r.SmallFit == nil || !r.SmallFit.matched() || !r.Fit.matched() ||
-			len(r.Captures) != 2 || r.Captures[0].Stage == r.Captures[1].Stage {
+		widths := []int{2048, 2560}
+		if r.Bridge != nil {
+			order = qwen4Order
+			widths = widths[:1]
+			if r.Parent.String() != MatchedDonorResult || r.CacheBytes != 212992 || r.SmallFit != nil {
+				return nil, errors.New("evaluation: incomplete Qwen4 fit")
+			}
+		} else if r.CacheBytes != 0 || r.SmallFit == nil || !r.SmallFit.matched() {
 			return nil, errors.New("evaluation: incomplete matched donor fits")
 		}
+		if r.Parent.Kind() != artifact.KindEvidence || !r.Fit.matched() || len(r.Captures) != len(widths) {
+			return nil, errors.New("evaluation: changed donor count or fit")
+		}
 		for i, c := range r.Captures {
-			if c.Width != [2]int{2048, 2560}[i] || c.Stage.Kind() != artifact.KindEvidence || c.Positions != 688 || c.FitPositions != 256 ||
+			if c.Width != widths[i] || c.Stage.Kind() != artifact.KindEvidence || i > 0 && c.Stage == r.Captures[0].Stage || c.Positions != 688 || c.FitPositions != 256 ||
 				c.Attempts == 0 || c.Device <= 0 || c.Wall < c.Device || c.Peak == 0 || c.CPU < 0 || c.Reused {
 				return nil, errors.New("evaluation: incomplete matched donor capture")
 			}
 		}
-	} else if r.CacheBytes <= 0 || r.SmallFit != nil {
+	} else if r.CacheBytes <= 0 || r.SmallFit != nil || r.Bridge != nil {
 		return nil, errors.New("evaluation: changed historical calibration")
 	}
 	if len(r.Arms) != len(order) {
@@ -158,7 +168,7 @@ func (r TemplateCalibration) rows() ([]artifact.ID, error) {
 		if a.Name == "cached-native" && (a.Errors.Negative.Relative != 0 || a.Errors.Prefix.Relative != 0) {
 			return nil, errors.New("evaluation: native cache failed to recover fixed rows")
 		}
-		draw := a.Name != "weighted" && a.Name != "selected"
+		draw := r.renders(a.Name)
 		if a.Name != order[i] || a.Rows.Valid() != draw || draw && a.Rows.Kind() != artifact.KindOutput || r.Parent.Valid() && slices.Contains(ids, a.Rows) {
 			return nil, errors.New("evaluation: changed calibration order or render controls")
 		}
@@ -199,7 +209,8 @@ func (q QualifiedRelease) originalTemplate(ctx context.Context, store artifact.R
 // donors on the original calibration's open captions under a new stage.
 func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, env runrecord.Environment, operation artifact.ID, replay pilotReplay, check projectionCheck, smallRecipe artifact.ID, tokenize pilotEncoder, small, donor captureEncoder) (TemplateCalibration, error) {
 	var out TemplateCalibration
-	if build == "" || env.ValidateIdentity() != nil || smallRecipe.String() != PublishedDonorRecipe || tokenize == nil {
+	bridge := operation.String() == MatchedDonorResult
+	if build == "" || env.ValidateIdentity() != nil || !bridge && smallRecipe.String() != PublishedDonorRecipe || tokenize == nil {
 		return out, errors.New("evaluation: incomplete template calibration inputs")
 	}
 	desc, found, err := store.Artifact(ctx, operation)
@@ -209,7 +220,19 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 	search := operation
 	var parent TemplateCalibration
 	matched := desc.Schema == templateReport.Schema
-	if matched {
+	var policy *evaluation.BridgeAudit
+	if bridge {
+		prior, err := artifact.RequireJSON[TemplateResult](ctx, store, templateResult, operation)
+		if err != nil || len(prior.Controls) != 2 {
+			return out, errors.Join(err, errors.New("evaluation: missing matched result"))
+		}
+		audit, err := q.bridgeAudit(smallRecipe, prior.Controls[0])
+		if err != nil {
+			return out, err
+		}
+		policy = &audit
+		parent.Receipt, parent.Cap, search = operation, prior.Cap, prior.Search
+	} else if matched {
 		parent, err = q.originalTemplate(ctx, store, operation)
 		if err != nil {
 			return out, err
@@ -220,7 +243,7 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 	if err != nil {
 		return out, err
 	}
-	if matched && parent.Cap != frozen.Cap {
+	if (matched || bridge) && parent.Cap != frozen.Cap {
 		return out, errors.New("evaluation: changed matched search budget")
 	}
 	prior, found, err := runrecord.ResolveStageReceipt(ctx, store, operation, templateNode)
@@ -229,7 +252,7 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 	}
 	if found {
 		out, err = q.loadTemplate(ctx, store, prior, search, build, frozen.Cap)
-		if err != nil || out.Environment != env.ID {
+		if err != nil || out.Environment != env.ID || out.Parent != parent.Receipt || !reflect.DeepEqual(out.Bridge, policy) {
 			return TemplateCalibration{}, errors.Join(err, errors.New("evaluation: changed calibration capture environment"))
 		}
 		return out, nil
@@ -237,7 +260,7 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 	r := p.requests
 	cases := q.slice.Cases(composition.DevelopmentView)
 	pairs := r.Development
-	if matched {
+	if matched || bridge {
 		if len(r.Fit) != 20 || len(r.Development) != 10 {
 			return out, errors.New("evaluation: changed matched caption panel")
 		}
@@ -268,17 +291,29 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 	if err = env.Publish(ctx, store, templateNode); err != nil {
 		return out, err
 	}
-	out = TemplateCalibration{Parent: parent.Receipt, Search: search, Requests: q.requests, Build: build, Environment: env.ID, PublishedKey: publishedRidgeDigest, Cap: frozen.Cap}
+	out = TemplateCalibration{Bridge: policy, Parent: parent.Receipt, Search: search, Requests: q.requests, Build: build, Environment: env.ID, PublishedKey: publishedRidgeDigest, Cap: frozen.Cap}
+	var controls TemplateCalibration
+	if bridge {
+		controls, err = q.bridgeControls(ctx, store, out)
+		if err != nil {
+			return out, err
+		}
+	}
 	var lesser captureRows
 	d := q.slice.Declaration
-	for _, side := range []struct {
+	sides := []struct {
 		recipe  artifact.ID
 		width   int
 		capture captureEncoder
 		into    *captureRows
 	}{
 		{smallRecipe, len(key.Source), small, &lesser}, {d.Control.Recipe, q.donorWidth, donor, &data.donor},
-	} {
+	}
+	if bridge {
+		sides = sides[:1]
+		sides[0].into = &data.donor
+	}
+	for _, side := range sides {
 		controlOnly := side.into == &lesser && !matched
 		ids, fit := r.templateSequences(controlOnly)
 		source := captureSource{Requests: q.requests, Recipe: side.recipe, Kernels: d.Kernels, Environment: env.ID, Build: build, Width: side.width, Comparison: controlOnly}
@@ -300,7 +335,7 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 		return out, errors.Join(err, errors.New("evaluation: no calibration CPU reading"))
 	}
 	emit := func(name string, matrices [][]byte) error {
-		if err := data.checkMatrices(false, matrices, check); err != nil {
+		if err := data.checkMatrices(name == "native", matrices, check); err != nil {
 			return err
 		}
 		residual, err := data.residuals(matrices)
@@ -308,7 +343,7 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 			return err
 		}
 		a := templateArm{Name: name, Errors: residual}
-		if name != "weighted" && name != "selected" {
+		if out.renders(name) {
 			content, err := artifact.JSONContent(projectionOutput, matrices)
 			if err != nil {
 				return err
@@ -321,7 +356,10 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 		out.Arms = append(out.Arms, a)
 		return nil
 	}
-	if matched {
+	if bridge {
+		out.CacheBytes = data.nativeCacheBytes()
+		out.Fit, err = q.bridgeArms(ctx, store, data, controls, emit)
+	} else if matched {
 		out.SmallFit = new(calibrationFit)
 		*out.SmallFit, out.Fit, err = q.matchedDonors(data, lesser, key, emit)
 	} else {
@@ -351,8 +389,15 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 }
 
 func (r TemplateCalibration) stage(native artifact.ID, ids []artifact.ID) runrecord.StageReceipt {
+	inputs := []artifact.ID{r.Requests, r.Environment}
+	for _, c := range r.Captures {
+		inputs = append(inputs, c.Stage)
+	}
+	if r.Bridge != nil {
+		inputs = append(inputs, r.Parent)
+	}
 	return runrecord.StageReceipt{Node: templateNode, Operation: r.operation(), Recipe: native, State: runrecord.StageCompleted, Attempt: 1,
-		Inputs:  []runrecord.StageBinding{{Port: "captures", Artifacts: []artifact.ID{r.Requests, r.Environment, r.Captures[0].Stage, r.Captures[1].Stage}}},
+		Inputs:  []runrecord.StageBinding{{Port: "captures", Artifacts: inputs}},
 		Outputs: []runrecord.StageBinding{{Port: "matrices", Artifacts: append([]artifact.ID{r.Receipt}, ids...)}}}
 }
 
@@ -363,7 +408,7 @@ func (q QualifiedRelease) loadTemplate(ctx context.Context, reader artifact.Read
 	}
 	id := stage.Outputs[0].Artifacts[0]
 	out, err := artifact.RequireJSON[TemplateCalibration](ctx, reader, templateReport, id)
-	if err != nil || out.Receipt.Valid() || out.Search != search || out.Requests != q.requests || out.Build != build || out.PublishedKey != publishedRidgeDigest || out.Cap != cap || cap <= 0 || len(out.Captures) != 2 || out.CPU < 0 || out.Wall <= 0 {
+	if err != nil || out.Receipt.Valid() || out.Search != search || out.Requests != q.requests || out.Build != build || out.PublishedKey != publishedRidgeDigest || out.Cap != cap || cap <= 0 || out.Bridge == nil && len(out.Captures) != 2 || out.CPU < 0 || out.Wall <= 0 {
 		return out, errors.Join(err, errors.New("evaluation: changed calibration bindings"))
 	}
 	out.Receipt = id
@@ -387,7 +432,13 @@ func (q QualifiedRelease) templatePanel(ctx context.Context, store artifact.Repo
 	if err != nil {
 		return p, prior, report, err
 	}
-	if report.Parent.Valid() {
+	var controls TemplateCalibration
+	if report.Bridge != nil {
+		controls, err = q.bridgeControls(ctx, store, report)
+		if err != nil {
+			return p, prior, report, err
+		}
+	} else if report.Parent.Valid() {
 		parent, err := q.originalTemplate(ctx, store, report.Parent)
 		if err != nil || parent.Search != report.Search || parent.Cap != report.Cap {
 			return p, prior, report, errors.Join(err, errors.New("evaluation: changed matched calibration parent"))
@@ -409,14 +460,16 @@ func (q QualifiedRelease) templatePanel(ctx context.Context, store artifact.Repo
 	if err != nil {
 		return p, prior, report, err
 	}
-	if !report.Parent.Valid() && report.CacheBytes != data.nativeCacheBytes() || data.native.Cost.Width != q.nativeWidth {
+	if (!report.Parent.Valid() || report.Bridge != nil) && report.CacheBytes != data.nativeCacheBytes() || data.native.Cost.Width != q.nativeWidth {
 		return p, prior, report, errors.New("evaluation: changed native cache size or width")
 	}
 	for i, c := range report.Captures {
 		controlOnly := i == 0 && !report.Parent.Valid()
 		ids, fit := data.requests.templateSequences(controlOnly)
 		expected := captureSource{Requests: q.requests, Build: build, Kernels: q.slice.Declaration.Kernels, Environment: report.Environment, Recipe: q.slice.Declaration.Control.Recipe, Width: q.donorWidth, Comparison: controlOnly}
-		if i == 0 {
+		if report.Bridge != nil {
+			expected.Width, expected.Recipe = 2048, report.Bridge.Encoder
+		} else if i == 0 {
 			expected.Width = 2048
 			expected.Recipe, err = artifact.ParseID(PublishedDonorRecipe)
 			if err != nil {
@@ -433,7 +486,10 @@ func (q QualifiedRelease) templatePanel(ctx context.Context, store artifact.Repo
 	p.pool.Captures = report.Captures
 	p.report = PilotConditioning{Requests: id, Development: len(data.requests.Development), Width: q.nativeWidth, Wall: report.Wall, CPU: report.CPU}
 	var exported [][]byte
-	for _, arm := range report.Arms {
+	for i, arm := range report.Arms {
+		if report.Bridge != nil && (i == 1 || i == 2) && arm != controls.Arms[i] {
+			return p, prior, report, errors.New("evaluation: foreign small donor control")
+		}
 		if !arm.Rows.Valid() {
 			continue
 		}
@@ -442,7 +498,7 @@ func (q QualifiedRelease) templatePanel(ctx context.Context, store artifact.Repo
 			return p, prior, report, err
 		}
 		var prompts []PilotPrompt
-		if err := data.checkMatrices(false, matrices, check.collect(&prompts)); err != nil {
+		if err := data.checkMatrices(arm.Name == "native", matrices, check.collect(&prompts)); err != nil {
 			return p, prior, report, err
 		}
 		scores, err := data.residuals(matrices)
@@ -499,6 +555,7 @@ func (q QualifiedRelease) DrawTemplateCalibration(ctx context.Context, store art
 // TemplateResult records the paired development outcome without selecting
 // an arm or releasing any audit family.
 type TemplateResult struct {
+	Bridge      *bridgeScreen  `json:"bridge,omitempty"`
 	Receipt     artifact.ID    `json:"receipt,omitzero"`
 	Search      artifact.ID    `json:"search"`
 	Controls    []PilotReading `json:"original_controls"`
@@ -632,7 +689,17 @@ func (q QualifiedRelease) templateResult(p drawPanel, prior pilotPass, report Te
 			}
 		}
 	}
-	if report.Parent.Valid() {
+	if report.Bridge != nil {
+		if out.CacheEffect.Arm != "cached-native" || len(rows) != 0 {
+			return out, errors.New("evaluation: incomplete bridge comparison")
+		}
+		screen, err := screenBridge(cases, judged.Arms, out.Cost)
+		if err != nil {
+			return out, err
+		}
+		screen.MayAudit = screen.MayAudit && out.Cost.Device <= report.Cap
+		out.Bridge = &screen
+	} else if report.Parent.Valid() {
 		var err error
 		out.Donors, err = compareDonors(cases, prior.Draws.Draws, drawn.Draws, judged.Arms)
 		if err != nil {

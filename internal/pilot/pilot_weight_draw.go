@@ -16,16 +16,6 @@ import (
 
 var weightPanelContract = artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-weight-panel/v1"}
 
-// DrawWeights reopens the reserved panel for the checked adapter package.
-// A nil renderer only reads previous attempts, including failed requests.
-func (q QualifiedRelease) DrawWeights(ctx context.Context, store artifact.Repository, build string, env runrecord.Environment, panel, pack, estimator artifact.ID, draw pilotRenderer) (PilotDraws, error) {
-	trial, err := q.weightTrial(ctx, store, panel, pack, env)
-	if err != nil {
-		return PilotDraws{}, err
-	}
-	return trial.draw(ctx, store, q.slice.Declaration.Protocol.NativeReceipt, estimator, build, env, draw)
-}
-
 type weightTrial struct {
 	weightPanel
 	fit   PilotWeight

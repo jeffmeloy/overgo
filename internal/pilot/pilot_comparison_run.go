@@ -152,15 +152,6 @@ func (c *PilotComparison) comparisonPanel(ctx context.Context, store artifact.Re
 	return panel, requests, nil
 }
 
-// Draw renders the frozen choices once, reusing the verified parity witness.
-func (c *PilotComparison) Draw(ctx context.Context, store artifact.Repository, build string, env runrecord.Environment, check projectionCheck, donor, native captureEncoder, draw pilotRenderer) (PilotDraws, error) {
-	p, requests, err := c.comparisonPanel(ctx, store, build, env, check, donor, native, true)
-	if err != nil {
-		return PilotDraws{}, err
-	}
-	return p.render(ctx, store, build, env, requests, draw)
-}
-
 // ComparisonResult keeps the fresh panel separate from the one-pass search cap.
 type ComparisonResult struct {
 	Receipt    artifact.ID              `json:"receipt,omitzero"`

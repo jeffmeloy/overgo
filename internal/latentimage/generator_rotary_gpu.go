@@ -242,12 +242,6 @@ func (g *Generator) DrawProjected(ctx context.Context, positive, negative Projec
 	return g.drawRotary(ctx, []ProjectionRows{positive, negative})
 }
 
-// DrawNative renders the configured rotary request with the model's own
-// text encoder and the adapters selected at load or reset.
-func (g *Generator) DrawNative(ctx context.Context) (EncodedImage, error) {
-	return g.drawRotary(ctx, nil)
-}
-
 func (g *Generator) drawRotary(ctx context.Context, rows []ProjectionRows) (EncodedImage, error) {
 	if g == nil || g.rotary == nil || g.profile.Rotary == nil {
 		return EncodedImage{}, errors.New("latent image: draw requires a rotary generator")

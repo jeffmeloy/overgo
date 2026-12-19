@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
-	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -130,43 +128,4 @@ func TestPilotDrawsPairDevelopmentArmsAndResume(t *testing.T) {
 	if len(earlier) != 1 || earlier[result.Draws[1].Run.String()].Failure != "fixture failed" {
 		t.Fatal("lost failure charge outside the current attempt", earlier)
 	}
-	t.Run("lost publication", func(t *testing.T) {
-		// A new build completes its witness, then loses the first search
-		// image after admission. Only that position may be closed.
-		build := strings.Repeat("a", 40)
-		d := result.Draws[0]
-		source := drawSource{panel.stage, projection.Arms[0].Rows, d.Case, d.Request, build, env.ID}
-		op := testcheck.Must(artifact.JSONContent(drawInput, source))(t)
-		stage := testcheck.Must(runrecord.PublishStageReceipt(ctx, store, runrecord.StageReceipt{Recipe: panel.recipe, Operation: op.Descriptor.ID, Node: drawNode, State: runrecord.StageRunning, Attempt: 1}, []artifact.Content{op}, nil))(t)
-		calls := 0
-		render := func(_ context.Context, p PilotPicture) (artifact.Content, uint64, time.Duration, error) {
-			calls++
-			if p.Index == 2 {
-				t.Fatal("redrew the lost position")
-			}
-			return image, 2, time.Nanosecond, nil
-		}
-		partial, stopped := panel.render(ctx, store, build, env, requests, render)
-		if stopped == nil || calls != 1 {
-			t.Fatal("missed interruption", stopped)
-		}
-		log := fmt.Sprintf("pilot image 2/%d, device 1.25s, peak 1024 bytes, error <nil>\n%s: %s: read 0 of 248 bytes\n", len(pool.Pool)+1, overgodb.ErrStaleContent, stage.ID)
-		for _, bad := range []string{log + "continued\n", strings.Replace(log, "1.25s", "-1s", 1), strings.Replace(log, "1024", "0", 1)} {
-			if _, err := lostDraw(bad); err == nil {
-				t.Fatal("accepted a partial or invalid log")
-			}
-		}
-		p := testcheck.Must(lostDraw(log))(t)
-		bad := p
-		bad.index++
-		if _, err := bad.closeLost(ctx, store, stage, source, partial, stopped); err == nil {
-			t.Fatal("closed a different position")
-		}
-		lost := testcheck.Must(p.closeLost(ctx, store, stage, source, partial, stopped))(t)
-		finished := testcheck.Must(panel.render(ctx, store, build, env, requests, render))(t)
-		again := testcheck.Must(p.closeLost(ctx, store, stage, source, finished, nil))(t)
-		if lost != again || finished.Draws[0] != lost || lost.Image.Valid() || !strings.Contains(lost.Failure, "lower bounds") || lost.Device != 1250*time.Millisecond || lost.Peak != 1024 || lost.Wall != lost.Device || lost.CPU != 0 {
-			t.Fatal("lost expense or changed outcome", lost, again)
-		}
-	})
 }

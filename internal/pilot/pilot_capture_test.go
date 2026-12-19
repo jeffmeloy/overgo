@@ -2,6 +2,8 @@ package pilot
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"testing"
@@ -90,4 +92,29 @@ func TestPilotCaptureBindsRowsToFrozenRequests(t *testing.T) {
 	if seq.IDs[0] != 4 || seq.Ends[0] != 1 {
 		t.Fatal("later tokenization changed the rows of a frozen request")
 	}
+}
+
+// CapturePilots runs the smaller donor first and preserves both roles and the negative control.
+func (q QualifiedRelease) CapturePilots(ctx context.Context, store artifact.Repository, build string, env runrecord.Environment, donor, native captureEncoder) ([]PilotCapture, error) {
+	requests, err := artifact.RequireJSON[pilotRequests](ctx, store, requestContract, q.requests)
+	if err != nil || requests.Baseline != q.baseline || !q.baseline.Valid() || build == "" || env.ValidateIdentity() != nil {
+		return nil, errors.Join(err, errors.New("evaluation: unbound conditioning requests"))
+	}
+	d := q.slice.Declaration
+	source := captureSource{Requests: q.requests, Kernels: d.Kernels, Environment: env.ID, Build: build}
+	var captures []PilotCapture
+	for _, side := range []struct {
+		recipe artifact.ID
+		width  int
+		run    captureEncoder
+	}{{d.Control.Recipe, q.donorWidth, donor}, {d.Native.Recipe, q.nativeWidth, native}} {
+		source.Recipe, source.Width = side.recipe, side.width
+		seq, fit := requests.sequences(side.recipe == d.Control.Recipe)
+		cost, err := source.capture(ctx, store, env, seq, fit, side.run)
+		captures = append(captures, cost)
+		if err != nil {
+			return captures, fmt.Errorf("evaluation: capture %s stage %s: %w", side.recipe, cost.Stage, err)
+		}
+	}
+	return captures, nil
 }

@@ -33,14 +33,6 @@ type pilotIntervention struct {
 	reading   representation.ProjectionReading
 }
 
-// Intervention returns the selected rows, source and destination for an instrumented draw.
-func (p PilotPicture) Intervention() (string, []int, PilotPrompt, *representation.ProjectionReading) {
-	if v := p.probe; v != nil {
-		return v.site, slices.Clone(v.positions), v.donor, &v.reading
-	}
-	return "", nil, PilotPrompt{}, nil
-}
-
 var probeInput = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-probe/v1"}
 var probeReading = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-projection-reading/v1"}
 
@@ -182,22 +174,6 @@ func (p drawPanel) probePanel(ctx context.Context, store artifact.Repository, se
 	}
 	err = add("", "native")
 	return panel, requests, first, err
-}
-
-// DrawProbes replays the frozen development evidence before drawing its paired interventions.
-func (q QualifiedRelease) DrawProbes(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, env runrecord.Environment, search artifact.ID, sites [2]string, replay pilotReplay, check projectionCheck, draw pilotRenderer) (PilotDraws, error) {
-	if env.ID != q.native.Environment {
-		return PilotDraws{}, errors.New("evaluation: changed probe renderer")
-	}
-	p, pass, _, err := q.openSearch(ctx, store, roots, search, replay, check)
-	if err != nil {
-		return PilotDraws{}, err
-	}
-	panel, requests, _, err := p.probePanel(ctx, store, search, pass, sites)
-	if err != nil {
-		return PilotDraws{}, err
-	}
-	return panel.render(ctx, store, build, env, requests, draw)
 }
 
 // ProbeResult links the two original controls to the executed edits and both recovery images.

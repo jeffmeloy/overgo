@@ -188,9 +188,7 @@ func run() error {
 	bindPilots := flag.String("bind-pilots", "", "with -qualify-release and -model-path, freeze the current handoff ID and local generator for composition")
 	pilotBaseline := flag.String("pilot-baseline", "", "with -bind-pilots, require the exact previously frozen profile ID")
 	pilotDonor := flag.String("pilot-donor", "", "with -pilot-baseline, pair open prompts with the local donor's token sequences")
-	capturePilots := flag.String("capture-pilots", "", "with -pilot-donor, capture both encoders for the exact frozen request profile ID")
-	solvePilots := flag.String("solve-pilots", "", "with -pilot-donor, freeze the control pool on the host from the JSON written by -capture-pilots")
-	recoverPilot := flag.String("recover-pilot-draw", "", "with -pilot-donor, close the first interrupted development draw as failed from its original terminal log")
+	solvePilots := flag.String("solve-pilots", "", "with -pilot-donor, freeze the control pool on the host from the recorded pair of conditioning captures")
 	valuePilots := flag.String("pilot-values", "", "with -pilot-donor, measure native and donor value reconstruction on the host from a frozen pool input ID")
 	conditionPilots := flag.String("condition-pilots", "", "with -pilot-donor, prepare complete development matrices from the frozen pool input ID")
 	replayTemplate := flag.String("replay-pilot-calibration", "", "with -pilot-donor, replay a calibration result from its stored draws and answers without a live judge")
@@ -199,20 +197,13 @@ func run() error {
 	judgeTemplate := flag.String("judge-pilot-calibration", "", "with -pilot-donor, -judge and -projector, judge the recorded calibration draws")
 	calibratePilots := flag.String("calibrate-pilots", "", "with -pilot-donor, recheck all development matrices and freeze the native fallback if no bridge qualified")
 	packagePilots := flag.String("package-pilots", "", "with -pilot-donor, verify and assemble the complete control adapter from a frozen weight fit receipt")
-	judgeWeights := flag.String("judge-weights", "", "with -check-weight-inputs, -judge and -projector, grade the recorded weight draws in this JSON file")
 	replayWeights := flag.String("replay-weights", "", "with -check-weight-inputs, replay a weight judgment receipt on the host")
-	drawWeights := flag.String("draw-weights", "", "with -check-weight-inputs, draw the reserved depth and retention pairs for this frozen panel ID")
 	weightInputs := flag.String("check-weight-inputs", "", "with -pilot-baseline, verify a frozen adapter package, its parent and depth estimator on the native layout without rendering")
 	compilePilots := flag.String("compile-pilots", "", "with -pilot-donor, compile the local control teacher's attention patch from a development probe receipt")
-	probePilots := flag.String("probe-pilots", "", "with -pilot-donor, draw the paired development interventions for a frozen search receipt")
-	judgeProbes := flag.String("judge-probes", "", "with -pilot-donor, -judge and -projector, judge the recorded development interventions")
-	drawPilots := flag.String("draw-pilots", "", "with -pilot-donor, reproduce native PNG and draw the development arms from a projection input ID")
-	judgePilots := flag.String("judge-pilots", "", "with -pilot-donor, -judge and -projector, judge the development receipts from -draw-pilots")
+	judgePilots := flag.String("judge-pilots", "", "with -pilot-donor and -search-pilots, the recorded development draws whose judgments are replayed")
 	searchPilots := flag.String("search-pilots", "", "with -judge-pilots, replay the recorded judgments on the host and freeze both search choices")
 	comparePilots := flag.String("compare-pilots", "", "with -pilot-donor, bind fresh paired comparison inputs to a frozen search receipt")
-	drawComparison := flag.String("draw-comparison", "", "with -pilot-donor, draw the frozen comparison profile once")
 	replayComparison := flag.String("replay-comparison", "", "with -pilot-donor, rebuild the comparison receipt from immutable draws and judgments without loading either model")
-	judgeComparison := flag.String("judge-comparison", "", "with -pilot-donor, -judge and -projector, judge the recorded comparison draws")
 	probeProjection := flag.String("probe-projection", "", "with -model-path, read a positive text projection for one JSON request and optional edit, printing its tensors and completed PNG")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
@@ -289,34 +280,24 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
-	if *weightInputs != "" || *drawWeights != "" || *judgeWeights != "" || *replayWeights != "" {
+	if *weightInputs != "" || *replayWeights != "" {
 		count := 5
-		switch {
-		case *drawWeights != "" || *replayWeights != "":
+		if *replayWeights != "" {
 			count++
-		case *judgeWeights != "" && *speechJudge != "" && *judgeProjector != "":
-			count += 3
 		}
 		if *weightInputs == "" || *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || *pilotBaseline == "" || flag.NArg() != 0 || flag.NFlag() != count {
-			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> -pilot-baseline <profile id> -check-weight-inputs <package id> [-draw-weights <panel id> | -judge-weights <draws.json> -judge <model> -projector <file> | -replay-weights <receipt id>]")
+			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> -pilot-baseline <profile id> -check-weight-inputs <package id> [-replay-weights <receipt id>]")
 		}
 		options := pilotOptions{bind: *bindPilots, model: *modelPath, baseline: *pilotBaseline, weightInputs: *weightInputs}
-		if *drawWeights != "" {
-			options.weightPanel, err = artifact.ParseID(*drawWeights)
-			if err != nil || options.weightPanel.Kind() != artifact.KindProfile {
-				return errors.New("evaluate: expected a frozen weight panel")
-			}
-		}
 		if *replayWeights != "" {
 			options.weightReceipt, err = artifact.ParseID(*replayWeights)
 			if err != nil || options.weightReceipt.Kind() != artifact.KindEvidence {
 				return errors.New("evaluate: expected a weight judgment receipt")
 			}
 		}
-		options.judgeWeights, options.judge, options.projector = *judgeWeights, *speechJudge, *judgeProjector
 		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, options)
 	}
-	operation := *replayTemplate != "" || *templatePilots != "" || *drawTemplate != "" || *judgeTemplate != "" || *packagePilots != "" || *compilePilots != "" || *calibratePilots != "" || *probePilots != "" || *judgeProbes != "" || *capturePilots != "" || *solvePilots != "" || *recoverPilot != "" || *valuePilots != "" || *conditionPilots != "" || *drawPilots != "" || *judgePilots != "" || *comparePilots != "" || *drawComparison != "" || *judgeComparison != "" || *replayComparison != ""
+	operation := *replayTemplate != "" || *templatePilots != "" || *drawTemplate != "" || *judgeTemplate != "" || *packagePilots != "" || *compilePilots != "" || *calibratePilots != "" || *solvePilots != "" || *valuePilots != "" || *conditionPilots != "" || *judgePilots != "" || *comparePilots != "" || *replayComparison != ""
 	if *bindPilots != "" || *pilotBaseline != "" || *pilotDonor != "" || operation || *searchPilots != "" {
 		count := 3
 		if *pilotBaseline != "" {
@@ -333,21 +314,24 @@ func run() error {
 				return errors.New("usage: -search-pilots requires -judge-pilots without a live judge or projector")
 			}
 			count++
-		} else if (*judgePilots != "" || *judgeComparison != "" || *judgeProbes != "" || *judgeTemplate != "") && *speechJudge != "" && *judgeProjector != "" {
+		} else if *judgePilots != "" {
+			return errors.New("usage: -judge-pilots names the recorded draws -search-pilots reads")
+		} else if *judgeTemplate != "" {
+			if *speechJudge == "" || *judgeProjector == "" {
+				return errors.New("usage: judging a calibration requires -judge and -projector")
+			}
 			count += 2
-		} else if *judgePilots != "" || *judgeComparison != "" || *judgeProbes != "" || *judgeTemplate != "" {
-			return errors.New("usage: judging pilots or comparisons requires -judge and -projector")
 		}
 		if *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || flag.NArg() != 0 || flag.NFlag() != count {
-			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id> | -solve-pilots <capture.json> | -recover-pilot-draw <terminal log> | -pilot-values <pool input id> | -condition-pilots <pool input id> | -replay-pilot-calibration <result receipt> | -prepare-pilot-calibration <search, calibration or repeated panel receipt> | -draw-pilot-calibration <calibration receipt> | -judge-pilot-calibration <draws.json> -judge <model> -projector <file> | -calibrate-pilots <search receipt> | -compile-pilots <probe receipt> | -package-pilots <fit receipt> | -probe-pilots <search receipt> | -judge-probes <draws.json> -judge <model> -projector <file> | -draw-pilots <projection input id> | -judge-pilots <draws.json> (-judge <model> -projector <file> | -search-pilots <judgments.json>) | -compare-pilots <search receipt> | -draw-comparison <comparison profile> | -judge-comparison <draws.json> -judge <model> -projector <file> | -replay-comparison <comparison receipt>]]]")
+			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-solve-pilots <capture.json> | -pilot-values <pool input id> | -condition-pilots <pool input id> | -replay-pilot-calibration <result receipt> | -prepare-pilot-calibration <search, calibration or repeated panel receipt> | -draw-pilot-calibration <calibration receipt> | -judge-pilot-calibration <draws.json> -judge <model> -projector <file> | -calibrate-pilots <search receipt> | -compile-pilots <probe receipt> | -package-pilots <fit receipt> | -judge-pilots <draws.json> -search-pilots <judgments.json> | -compare-pilots <search receipt> | -replay-comparison <comparison receipt>]]]")
 		}
 		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{
 			bind: *bindPilots, model: *modelPath, baseline: *pilotBaseline, donor: *pilotDonor,
-			capture: *capturePilots, solve: *solvePilots, condition: *conditionPilots, draw: *drawPilots, panel: *judgePilots,
+			solve: *solvePilots, condition: *conditionPilots, panel: *judgePilots,
 			judge: *speechJudge, projector: *judgeProjector, search: *searchPilots, compare: *comparePilots,
-			drawComparison: *drawComparison, judgeComparison: *judgeComparison, replayComparison: *replayComparison,
-			replayTemplate: *replayTemplate, template: *templatePilots, drawTemplate: *drawTemplate, judgeTemplate: *judgeTemplate,
-			values: *valuePilots, recoverDraw: *recoverPilot, probe: *probePilots, judgeProbes: *judgeProbes, calibrate: *calibratePilots, compile: *compilePilots, pack: *packagePilots,
+			replayComparison: *replayComparison,
+			replayTemplate:   *replayTemplate, template: *templatePilots, drawTemplate: *drawTemplate, judgeTemplate: *judgeTemplate,
+			values: *valuePilots, calibrate: *calibratePilots, compile: *compilePilots, pack: *packagePilots,
 		})
 	}
 	if *contextMeasure == "memory" {

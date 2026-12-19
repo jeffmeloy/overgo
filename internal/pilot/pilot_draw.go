@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	"overgo/internal/composition"
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
@@ -172,24 +171,6 @@ func (p drawPanel) requestsForDraws(ctx context.Context, store artifact.Reader, 
 	return requests, nil
 }
 
-// DrawPilots requires native PNG parity before spending a search draw.
-// The same fixed-order pass supplies the outcomes of all shared attempts.
-func (q QualifiedRelease) DrawPilots(ctx context.Context, store artifact.Repository, build string, env runrecord.Environment, id artifact.ID, check projectionCheck, draw pilotRenderer) (PilotDraws, error) {
-	p, err := q.openDraws(ctx, store, id, check)
-	if err != nil {
-		return PilotDraws{}, err
-	}
-	judged, _, err := evaluation.JudgedMedia(ctx, store, q.native.Evaluation)
-	if err != nil {
-		return PilotDraws{}, err
-	}
-	requests, err := p.requestsForDraws(ctx, store, q.slice.Cases(composition.DevelopmentView), judged)
-	if err != nil {
-		return PilotDraws{}, err
-	}
-	return p.render(ctx, store, build, env, requests, draw)
-}
-
 func (p drawPanel) render(ctx context.Context, store artifact.Repository, build string, env runrecord.Environment, requests []drawRequest, draw pilotRenderer) (PilotDraws, error) {
 	var cost pilotCost
 	var charges pilotCharges
@@ -310,7 +291,7 @@ func (d PilotDraw) attempt(ctx context.Context, store artifact.Repository, recip
 	inputs := evaluation.UniqueArtifactIDs([]artifact.ID{id, source.Projection, source.Rows, d.Request})
 	if found {
 		if stage.State == runrecord.StageRunning && stage.Recipe == recipe && stage.Operation == id && stage.Node == drawNode {
-			return d, &pendingDraw{stage.ID, d, picture.Index, picture.Total}
+			return d, fmt.Errorf("evaluation: pilot draw %d/%d has no terminal receipt (%s)", picture.Index, picture.Total, stage.ID)
 		}
 		if stage.Operation != id || stage.Recipe != recipe || stage.Node != drawNode || len(stage.Outputs) != 1 || stage.Outputs[0].Port != "run" || len(stage.Outputs[0].Artifacts) != 2 {
 			return d, errors.New("evaluation: incomplete pilot draw stage")

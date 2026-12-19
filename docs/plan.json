@@ -141,20 +141,6 @@
       "title": "Replay on the host during card waits. Reconcile shared error paths once after the affected code has settled.",
       "steps": [
         {
-          "id": "pilot-wiring",
-          "title": "Remove unused pilot entry points after checking their consumers and replaying the frozen evidence on the host.",
-          "verify": "go test ./internal/pilot -count=1 -run '^TestRetainedPilotEvidenceReplaysWithoutGeneration$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^TestPilotReplayKeepsHeldoutControls$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/pilot",
-            "internal/commanddoc"
-          ],
-          "rationale": "Trace weight audit, memory admission and routing readers from commands, tests and stored receipts. Delete only unreachable or superseded producers. Keep independent judging, host replay, upstream parity, TIFA selection and exclusions, native fallback and the Qwen4 and crossed 2B controls. Compare immutable results byte for byte. Keep any path whose removal breaks replay.",
-          "depends_on": [
-            "heldout-images/unscored-image-gen-20261210t062902z"
-          ]
-        },
-        {
           "id": "errors",
           "title": "Reconcile the archived blank-error and compound-condition fixes in one pass over the final production paths.",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestNoBlankDiscardsAnError|TestNoErrorIsJoinedToAnotherReasonAndDropped)$'",
@@ -165,7 +151,6 @@
           "rationale": "Reproduce both checks and estimate retests from executed paths before intake. Reconcile overgo-preset/blank-errors (fe947527e, 08b8729d0), overgo-servev/or-conditions (b10d0afff) and 4e4e3b951. Reuse or-on-blank edits only on matching bases. Keep concurrent serving changes. Handle errors at their owning boundary and protect cancellation and atomic replacement. Require failing assertions on undo.",
           "depends_on": [
             "host-throughput/syncs",
-            "cleanup/pilot-wiring",
             "heldout-intake/vidgen",
             "heldout-intake/captions"
           ]

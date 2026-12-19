@@ -257,16 +257,14 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 }
 
 type pilotOptions struct {
-	judgeWeights                                                        string
-	weightReceipt, weightPackage                                        artifact.ID
-	weightPanel, depth                                                  artifact.ID
-	template, drawTemplate, judgeTemplate, replayTemplate               string
-	weightInputs                                                        string
-	bind, model, baseline, donor, capture, solve, condition, draw       string
-	panel, judge, projector, search, compare, drawComparison            string
-	judgeComparison, replayComparison, values, recoverDraw              string
-	probe, judgeProbes, calibrate, compile, pack, memory, memoryResults string
-	memoryControls                                                      bool
+	weightReceipt                                         artifact.ID
+	template, drawTemplate, judgeTemplate, replayTemplate string
+	weightInputs                                          string
+	bind, model, baseline, donor, solve, condition        string
+	panel, judge, projector, search, compare              string
+	replayComparison, values                              string
+	calibrate, compile, pack, memory, memoryResults       string
+	memoryControls                                        bool
 }
 
 type pilotReceipt struct {
@@ -288,13 +286,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 			return errors.New("evaluate: expected a frozen comparison receipt")
 		}
 	}
-	if options.drawComparison != "" {
-		operation, err = artifact.ParseID(options.drawComparison)
-		if err != nil || operation.Kind() != artifact.KindProfile {
-			return errors.New("evaluate: expected a frozen comparison profile")
-		}
-	}
-	if id := cmp.Or(options.template, options.replayTemplate, options.drawTemplate, options.compare, options.probe, options.calibrate, options.compile, options.pack, options.weightInputs); id != "" {
+	if id := cmp.Or(options.template, options.replayTemplate, options.drawTemplate, options.compare, options.calibrate, options.compile, options.pack, options.weightInputs); id != "" {
 		operation, err = artifact.ParseID(id)
 		if err != nil || operation.Kind() != artifact.KindEvidence {
 			if options.weightInputs != "" {
@@ -323,32 +315,19 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 			return errors.New("evaluate: expected recorded judgments including the native plan")
 		}
 	}
-	if path := cmp.Or(options.judgeWeights, options.judgeComparison, options.judgeProbes, options.panel, options.judgeTemplate); path != "" {
-		kind := artifact.KindEvidence
-		if options.judgeWeights != "" || options.judgeComparison != "" {
-			kind = artifact.KindProfile
-		}
+	if path := cmp.Or(options.panel, options.judgeTemplate); path != "" {
 		if err := jsonfile.DecodeStrict(dataroot.ReadPath(path), &drawn); err != nil {
 			return err
 		}
-		if drawn.Projection.Kind() != kind || drawn.Witness.Run.Kind() != artifact.KindRun || len(drawn.Draws) == 0 {
+		if drawn.Projection.Kind() != artifact.KindEvidence || drawn.Witness.Run.Kind() != artifact.KindRun || len(drawn.Draws) == 0 {
 			return errors.New("evaluate: expected complete pilot draw receipts")
 		}
-		if options.judgeWeights == "" {
-			operation = drawn.Projection
-		}
+		operation = drawn.Projection
 	}
-	if options.condition != "" || options.draw != "" || options.values != "" {
-		id, kind := options.condition, "pool"
-		if options.values != "" {
-			id = options.values
-		}
-		if options.draw != "" {
-			id, kind = options.draw, "projection"
-		}
+	if id := cmp.Or(options.values, options.condition); id != "" {
 		operation, err = artifact.ParseID(id)
 		if err != nil || operation.Kind() != artifact.KindEvidence {
-			return fmt.Errorf("evaluate: expected a frozen %s input ID", kind)
+			return errors.New("evaluate: expected a frozen pool input ID")
 		}
 	}
 	if options.solve != "" {
@@ -490,7 +469,7 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		if err != nil {
 			return err
 		}
-		return withWeightInputs(ctx, roots, model, source.Inventory.Manifest, weight, patch, request.Data, witness.Image, func(root string, inputs weightInputs) error {
+		return withWeightInputs(ctx, roots, model, source.Inventory.Manifest, weight, patch, request.Data, witness.Image, func(inputs weightInputs) error {
 			if o.weightReceipt.Valid() {
 				report, err := qualified.ReplayWeightAudit(ctx, store, o.weightReceipt, operation, inputs.Depth, pilotReplayer(store))
 				if err != nil {
@@ -499,23 +478,10 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				fmt.Fprintln(os.Stderr, report.Summary())
 				return json.NewEncoder(os.Stdout).Encode(report)
 			}
-			if !o.weightPanel.Valid() && o.judgeWeights == "" {
-				return json.NewEncoder(os.Stdout).Encode(inputs)
-			}
-			build, err := runrecord.ExecutableCodeCommit(".")
-			if err != nil {
-				return err
-			}
-			o.model, o.depth = root, inputs.Depth
-			if o.judgeWeights != "" {
-				o.weightPackage = operation
-				return o.judgePilotImages(ctx, store, roots, qualified, build, drawn, judged, nil, nil)
-			}
-			return o.drawPilotImages(ctx, store, roots, qualified, profile, build, operation, nil, nil, nil)
+			return json.NewEncoder(os.Stdout).Encode(inputs)
 		})
 	}
 	var requests artifact.ID
-	var captures []pilot.PilotCapture
 	closeEncoder := func(c *latentimage.ConditioningEncoder) { err = errors.Join(err, c.Close()) }
 	if o.donor != "" {
 		// Prove the local file against the frozen hybrid recipe without
@@ -537,17 +503,6 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		requests, err = qualified.RecordPilotRequests(ctx, store, candidate.Definition, native.Tokenize, donor.Tokenize)
 		if err != nil {
 			return err
-		}
-		if o.recoverDraw != "" {
-			log, err := os.ReadFile(dataroot.ReadPath(o.recoverDraw))
-			if err != nil {
-				return err
-			}
-			lost, err := qualified.RecoverPilotDraw(ctx, store, string(log), native.CheckRows)
-			if err != nil {
-				return err
-			}
-			return json.NewEncoder(os.Stdout).Encode(lost)
 		}
 		if operation.Valid() {
 			prepare := pilotReplayer(store)
@@ -640,47 +595,24 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				}
 				return json.NewEncoder(os.Stdout).Encode(values)
 			}
-			var comparison *pilot.PilotComparison
-			if o.compare != "" || o.drawComparison != "" || o.judgeComparison != "" {
-				comparison, err = qualified.PreparePilotComparison(ctx, store, roots, build, operation, prepare, native.CheckRows, native.NextBatch(), donor.NextBatch())
+			if o.compare != "" {
+				comparison, err := qualified.PreparePilotComparison(ctx, store, roots, build, operation, prepare, native.CheckRows, native.NextBatch(), donor.NextBatch())
 				if err != nil {
 					return err
 				}
-				if o.compare != "" {
-					return json.NewEncoder(os.Stdout).Encode(comparison.ComparisonInputs)
-				}
+				return json.NewEncoder(os.Stdout).Encode(comparison.ComparisonInputs)
 			}
-			if o.judgeTemplate != "" || o.panel != "" || o.judgeComparison != "" || o.judgeProbes != "" {
-				return o.judgePilotImages(ctx, store, roots, qualified, build, drawn, judged, native, comparison)
+			if o.judgeTemplate != "" || o.panel != "" {
+				return o.judgePilotImages(ctx, store, roots, qualified, build, drawn, judged, native)
 			}
-			if o.drawTemplate != "" || o.draw != "" || o.drawComparison != "" || o.probe != "" {
-				return o.drawPilotImages(ctx, store, roots, qualified, profile, build, operation, native, donor, comparison)
+			if o.drawTemplate != "" {
+				return o.drawPilotImages(ctx, store, roots, qualified, profile, build, operation, native)
 			}
 			rows, err := qualified.ConditionPilots(ctx, store, build, operation, native.CheckRows)
 			if err != nil {
 				return err
 			}
 			return json.NewEncoder(os.Stdout).Encode(rows)
-		}
-		if o.capture != "" {
-			if requests.String() != o.capture {
-				return errors.New("evaluate: capture requests differ from the frozen profile")
-			}
-			build, err := runrecord.ExecutableCodeCommit(".")
-			if err != nil {
-				return err
-			}
-			env, err := processReading().onCard(0)
-			if err != nil {
-				return err
-			}
-			if err := env.Publish(ctx, store, "conditioning-capture"); err != nil {
-				return err
-			}
-			captures, err = qualified.CapturePilots(ctx, store, build, env, donor.Capture, native.Capture)
-			if err != nil {
-				return err
-			}
 		}
 	}
 	if o.solve != "" {
@@ -697,5 +629,5 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		}
 		return json.NewEncoder(os.Stdout).Encode(fit)
 	}
-	return json.NewEncoder(os.Stdout).Encode(pilotReceipt{frozen, qualified.Handoff, site, requests, captures})
+	return json.NewEncoder(os.Stdout).Encode(pilotReceipt{Baseline: frozen, Handoff: qualified.Handoff, Site: site, Requests: requests})
 }

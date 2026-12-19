@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
 	"io"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,7 +32,7 @@ func TestPilotSolveRequiresFrozenCaptures(t *testing.T) {
 		"-pilot-baseline", "baseline", "-pilot-donor", "donor", "-solve-pilots", filepath.Join(dir, "one.json")); err == nil || !strings.Contains(err.Error(), "capture pair") {
 		t.Fatalf("incomplete capture pair reached release work: %v", err)
 	}
-	for _, extra := range [][]string{nil, {"-capture-pilots", "requests"}, {"-publish-release"}} {
+	for _, extra := range [][]string{nil, {"-condition-pilots", "pool"}, {"-publish-release"}} {
 		args := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-solve-pilots", "receipt.json"}
 		if len(extra) > 0 {
 			args = append(args, "-pilot-donor", "donor")
@@ -49,24 +52,9 @@ func TestPilotConditioningRequiresAStoredPool(t *testing.T) {
 	if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "pool input") {
 		t.Fatalf("an unbound request reached the release: %v", err)
 	}
-	for _, other := range []string{"-capture-pilots", "-solve-pilots"} {
+	for _, other := range []string{"-compile-pilots", "-solve-pilots"} {
 		if err := runEvaluationCommand(append(args, other, "extra")...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("allowed conditioning beside %s: %v", other, err)
-		}
-	}
-}
-
-// TestPilotDrawsRequireFrozenConditioning checks that no bare or ambiguous draw reaches the models.
-func TestPilotDrawsRequireFrozenConditioning(t *testing.T) {
-	roots, _ := overgodbtest.DataRoot(t)
-	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
-	args := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor", "-draw-pilots", "unrecorded"}
-	if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "projection input") {
-		t.Fatalf("an unbound draw reached the release: %v", err)
-	}
-	for _, other := range []string{"-capture-pilots", "-solve-pilots", "-condition-pilots"} {
-		if err := runEvaluationCommand(append(args, other, "extra")...); err == nil || !strings.Contains(err.Error(), "usage:") {
-			t.Fatalf("allowed a draw beside %s: %v", other, err)
 		}
 	}
 }
@@ -77,11 +65,11 @@ func TestPilotJudgeChecksEveryProducer(t *testing.T) {
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	dir := t.TempDir()
 	testcheck.WriteTextFile(t, dir, "draws.json", `{"draws":[{"arm":"native"}]}`)
-	args := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor", "-judge-pilots", filepath.Join(dir, "draws.json"), "-judge", "judge", "-projector", "projector"}
+	args := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor", "-judge-pilot-calibration", filepath.Join(dir, "draws.json"), "-judge", "judge", "-projector", "projector"}
 	if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "draw receipts") {
 		t.Fatalf("incomplete producers reached the release: %v", err)
 	}
-	for _, other := range []string{"-capture-pilots", "-solve-pilots", "-condition-pilots", "-draw-pilots"} {
+	for _, other := range []string{"-judge-pilots", "-solve-pilots", "-condition-pilots", "-draw-pilot-calibration"} {
 		if err := runEvaluationCommand(append(args, other, "extra")...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("allowed judging beside %s: %v", other, err)
 		}
@@ -128,7 +116,7 @@ func TestPilotSearchRequiresRecordedJudgments(t *testing.T) {
 	dir := t.TempDir()
 	testcheck.WriteTextFile(t, dir, "judgments.json", `{"arms":[{"arm":"native"}]}`)
 	args := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor", "-search-pilots", filepath.Join(dir, "judgments.json")}
-	for _, extra := range [][]string{nil, {"-judge-pilots", "draws", "-judge", "model"}, {"-draw-pilots", "projection"}, {"-judge-pilots", "draws", "-projector", "file"}} {
+	for _, extra := range [][]string{nil, {"-judge-pilots", "draws", "-judge", "model"}, {"-draw-pilot-calibration", "calibration"}, {"-judge-pilots", "draws", "-projector", "file"}} {
 		if err := runEvaluationCommand(append(args, extra...)...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("incomplete or live search request reached release: %v", err)
 		}
@@ -146,7 +134,7 @@ func TestPilotComparisonRequiresFrozenSearch(t *testing.T) {
 	if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "frozen search receipt") {
 		t.Fatalf("comparison took a chosen name instead of a frozen pass: %v", err)
 	}
-	for _, key := range []string{"-draw-pilots", "-judge-pilots", "-search-pilots", "-solve-pilots", "-capture-pilots"} {
+	for _, key := range []string{"-draw-pilot-calibration", "-judge-pilots", "-search-pilots", "-solve-pilots"} {
 		if err := runEvaluationCommand(append(args, key, "other")...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("comparison also accepted %s: %v", key, err)
 		}
@@ -158,13 +146,10 @@ func TestPilotComparisonSeparatesDrawingAndJudging(t *testing.T) {
 	roots, _ := overgodbtest.DataRoot(t)
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	flags := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor"}
-	for key, want := range map[string]string{"-replay-pilot-calibration": "evaluate: expected a calibration receipt", "-prepare-pilot-calibration": "evaluate: expected a frozen search or original calibration receipt", "-draw-pilot-calibration": "evaluate: expected a calibration receipt", "-judge-pilot-calibration": "usage: judging pilots or comparisons requires -judge and -projector"} {
+	for key, want := range map[string]string{"-replay-pilot-calibration": "evaluate: expected a calibration receipt", "-prepare-pilot-calibration": "evaluate: expected a frozen search or original calibration receipt", "-draw-pilot-calibration": "evaluate: expected a calibration receipt", "-judge-pilot-calibration": "usage: judging a calibration requires -judge and -projector"} {
 		if err := runEvaluationCommand(append(flags, key, "ridge")...); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s accepted an unbound name or gave the wrong refusal: %v", key, err)
 		}
-	}
-	if err := runEvaluationCommand(append(flags, "-draw-comparison", "ridge")...); err == nil || !strings.Contains(err.Error(), "comparison profile") {
-		t.Fatalf("drawing needs a bound comparison profile: %v", err)
 	}
 	if err := runEvaluationCommand(append(flags, "-replay-comparison", "ridge")...); err == nil || !strings.Contains(err.Error(), "comparison receipt") {
 		t.Fatalf("replaying needs a comparison receipt: %v", err)
@@ -178,7 +163,7 @@ func TestPilotComparisonSeparatesDrawingAndJudging(t *testing.T) {
 	if err := runEvaluationCommand(append(flags, "-package-pilots", "ridge")...); err == nil || !strings.Contains(err.Error(), "frozen weight fit receipt") {
 		t.Fatalf("package accepted an arm name as a frozen weight fit: %v", err)
 	}
-	for _, more := range [][]string{{"-replay-pilot-calibration", "receipt", "-judge", "judge", "-projector", "projector"}, {"-prepare-pilot-calibration", "search", "-draw-pilot-calibration", "calibration"}, {"-draw-pilot-calibration", "calibration", "-judge", "judge", "-projector", "projector"}, {"-package-pilots", "fit", "-compile-pilots", "probe"}, {"-package-pilots", "fit", "-draw-pilots", "input"}, {"-compile-pilots", "probe", "-draw-pilots", "input"}, {"-compile-pilots", "probe", "-judge", "model", "-projector", "projection"}, {"-calibrate-pilots", "search", "-compare-pilots", "search"}, {"-calibrate-pilots", "search", "-judge", "model", "-projector", "projection"}, {"-judge-comparison", "draws"}, {"-draw-comparison", "profile", "-judge", "judge", "-projector", "projector"}, {"-judge-comparison", "draws", "-judge", "judge", "-projector", "projector", "-search-pilots", "ratings"}} {
+	for _, more := range [][]string{{"-replay-pilot-calibration", "receipt", "-judge", "judge", "-projector", "projector"}, {"-prepare-pilot-calibration", "search", "-draw-pilot-calibration", "calibration"}, {"-draw-pilot-calibration", "calibration", "-judge", "judge", "-projector", "projector"}, {"-package-pilots", "fit", "-compile-pilots", "probe"}, {"-compile-pilots", "probe", "-judge", "model", "-projector", "projection"}, {"-calibrate-pilots", "search", "-compare-pilots", "search"}, {"-calibrate-pilots", "search", "-judge", "model", "-projector", "projection"}} {
 		if err := runEvaluationCommand(append(flags, more...)...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("ambiguous comparison accepted %v: %v", more, err)
 		}
@@ -208,5 +193,48 @@ func TestKeyCrossingRefusesAnUnverifiedPanelBeforeCapture(t *testing.T) {
 	_, err = q.PrepareTemplateCalibration(ctx, store, roots, "build", env, body.Descriptor.ID, pilotReplayer(store), nil, artifact.ID{}, nil, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "missing repeated Qwen4 panel") {
 		t.Fatal("stale panel not rejected by the crossover check", err)
+	}
+}
+
+// TestPilotReplayKeepsHeldoutControls holds the command to what the finished pilots leave. Each replay and host check
+// still asks for its own frozen receipt, the held-out TIFA selection still takes nothing beside it, and no flag starts
+// a draw or a live judgment of a study whose results are recorded: only a calibration is drawn and judged.
+func TestPilotReplayKeepsHeldoutControls(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	bound := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline"}
+	weights := append(slices.Clone(bound), "-check-weight-inputs", "evidence:sha256:"+strings.Repeat("a", 64))
+	donor := append(slices.Clone(bound), "-pilot-donor", "donor")
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{append(slices.Clone(donor), "-replay-comparison", "name"), "frozen comparison receipt"},
+		{append(slices.Clone(donor), "-replay-pilot-calibration", "name"), "expected a calibration receipt"},
+		{append(slices.Clone(donor), "-calibrate-pilots", "name"), "frozen search receipt"},
+		{append(slices.Clone(donor), "-pilot-values", "name"), "frozen pool input"},
+		{append(slices.Clone(weights), "-replay-weights", "name"), "weight judgment receipt"},
+		{append(slices.Clone(donor), "-judge-pilots", "draws.json"), "-search-pilots reads"},
+		{[]string{"-render-tifa", "file", "-heldout-tifa", "prepare", "-replay-comparison", "name"}, "-heldout-tifa prepare"},
+	} {
+		if err := runEvaluationCommand(test.args...); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%v: %v, want a refusal naming %q", test.args[len(test.args)-2:], err, test.want)
+		}
+	}
+	held, args := flag.CommandLine, os.Args
+	defer func() { flag.CommandLine, os.Args = held, args }()
+	flag.CommandLine, os.Args = flag.NewFlagSet("evaluate", flag.ContinueOnError), []string{"evaluate", "-heldout-tifa", "prepare"}
+	if err := run(); err == nil {
+		t.Fatal("a selection that names no questions was prepared")
+	}
+	for _, name := range []string{"draw-pilot-calibration", "judge-pilot-calibration", "replay-pilot-calibration", "replay-comparison", "replay-weights", "heldout-tifa", "weight-panel"} {
+		if flag.CommandLine.Lookup(name) == nil {
+			t.Errorf("-%s is gone", name)
+		}
+	}
+	for _, name := range []string{"capture-pilots", "recover-pilot-draw", "draw-pilots", "probe-pilots", "judge-probes", "draw-comparison", "judge-comparison", "draw-weights", "judge-weights"} {
+		if flag.CommandLine.Lookup(name) != nil {
+			t.Errorf("-%s starts work of a finished study", name)
+		}
 	}
 }

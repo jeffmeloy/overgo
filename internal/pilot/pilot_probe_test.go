@@ -133,3 +133,11 @@ func TestDevelopmentProbeBindsItsPairSitesAndRecovery(t *testing.T) {
 		t.Fatal("accepted a fit case in the development pair")
 	}
 }
+
+// Intervention returns the selected rows, source and destination for an instrumented draw.
+func (p PilotPicture) Intervention() (string, []int, PilotPrompt, *representation.ProjectionReading) {
+	if v := p.probe; v != nil {
+		return v.site, slices.Clone(v.positions), v.donor, &v.reading
+	}
+	return "", nil, PilotPrompt{}, nil
+}

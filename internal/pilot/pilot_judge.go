@@ -186,16 +186,6 @@ func (p drawPanel) earlierFailures(ctx context.Context, store artifact.Reader, d
 
 type judgeMeter func(context.Context, func() error) (time.Duration, uint64, error)
 
-// JudgePilots replays the stored draws without a renderer and uses the pinned
-// questions, judge and scorer. The reports are development observations only.
-func (q QualifiedRelease) JudgePilots(ctx context.Context, roots dataroot.Roots, campaign *evaluation.Campaign, claimed PilotDraws, check projectionCheck, meter judgeMeter) (PilotJudgments, error) {
-	p, err := q.openDraws(ctx, campaign.Repository(), claimed.Projection, check)
-	if err != nil {
-		return PilotJudgments{}, err
-	}
-	return q.judgePanel(ctx, roots, campaign, claimed, p, meter)
-}
-
 func (q QualifiedRelease) nativeJudgePlan(ctx context.Context, store artifact.Reader) (evaluation.Plan, error) {
 	evidence, err := evaluation.RequireEvaluationEvidence(ctx, store, q.native.Evidence)
 	if err != nil || evidence.Evaluation != q.native.Evaluation {

@@ -252,6 +252,10 @@ func TestAJudgedRuntimeAnswersOnlyAboutAVerifiedPicture(t *testing.T) {
 	if _, _, err := judge.Generate(t.Context(), "Which?", modelapi.GenerateOptions{}); err == nil {
 		t.Error("a prompt that names no picture was answered")
 	}
+	drawn, undrawn := "<overgo-media kind=image name="+reference+">", "<overgo-media kind=image name=undrawn>"
+	if _, _, err := judge.Generate(t.Context(), strings.Join([]string{drawn, undrawn, "Which?"}, "\n"), modelapi.GenerateOptions{}); err == nil || !strings.Contains(err.Error(), "provenance") {
+		t.Errorf("a second picture no manifest binds was shown to the judge: %v", err)
+	}
 	foreign := judge
 	foreign.recipe = testutil.ArtifactID(t, artifact.KindRecipe, "another-recipe")
 	if _, err := foreign.ResolveMedia(t.Context(), evaluation.MediaImage, name); err == nil {

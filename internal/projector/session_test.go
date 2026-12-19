@@ -1,10 +1,13 @@
 package projector
 
 import (
+	"context"
+	"errors"
 	"image"
 	"reflect"
 	"testing"
 
+	"overgo/internal/media"
 	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
@@ -78,4 +81,31 @@ func TestCompiledSessionOwnsPromptDispatch(t *testing.T) {
 			t.Fatalf("session images prompt = width %d indices %v", prompt.EmbeddingWidth, prompt.EmbeddingTokenIndices)
 		}
 	})
+}
+
+// TestAudioSamplesAreTheRecordingsAtTheProjectorsRate holds a recording to what its projector reads: a mono one at its
+// rate decodes to its samples, and one at another rate, one that is no recording, and one for a projector that reads no
+// sound are refused.
+func TestAudioSamplesAreTheRecordingsAtTheProjectorsRate(t *testing.T) {
+	t.Parallel()
+	session := &compiledSession{prompt: promptDispatch{audioSampleRate: func() (int, error) { return fixtureAudioSampleRate, nil }}}
+	spoken := []float32{0, 0.5, -0.5, 0.25}
+	recording := testcheck.Must(media.EncodeWAVPCM16(spoken, fixtureAudioSampleRate))(t)
+	if samples := testcheck.Must(AudioSamples(t.Context(), session, recording))(t); !reflect.DeepEqual(samples, spoken) {
+		t.Errorf("the recording reads as %v, want %v", samples, spoken)
+	}
+	for name, read := range map[string]func(context.Context) ([]float32, error){
+		"another rate": func(ctx context.Context) ([]float32, error) {
+			return AudioSamples(ctx, session, testcheck.Must(media.EncodeWAVPCM16(spoken, fixtureAudioSampleRate/2))(t))
+		},
+		"no recording": func(ctx context.Context) ([]float32, error) { return AudioSamples(ctx, session, []byte("words")) },
+		"a projector that reads no sound": func(ctx context.Context) ([]float32, error) {
+			deaf := &compiledSession{prompt: promptDispatch{audioSampleRate: func() (int, error) { return 0, errors.New("no sound") }}}
+			return AudioSamples(ctx, deaf, recording)
+		},
+	} {
+		if samples, err := read(t.Context()); err == nil {
+			t.Errorf("%s read as %v", name, samples)
+		}
+	}
 }

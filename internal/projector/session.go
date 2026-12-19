@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/devicestats"
+	"overgo/internal/media"
 	"overgo/internal/modelapi"
 )
 
@@ -172,6 +173,28 @@ func AudioSampleRate(session modelapi.ProjectorSession) (int, error) {
 	}
 	return provider.audioInputSampleRate()
 }
+
+// AudioSamples decodes an encoded recording for a session's projector, refused unless it is mono at the rate the
+// projector reads.
+func AudioSamples(ctx context.Context, session modelapi.ProjectorSession, data []byte) ([]float32, error) {
+	decoded, _, err := media.DecodeAudio(ctx, data, uint64(len(data))*maximumAudioExpansion)
+	if err != nil {
+		return nil, err
+	}
+	rate, err := AudioSampleRate(session)
+	if err != nil {
+		return nil, err
+	}
+	if decoded.Format.Channels != 1 || decoded.Format.SampleRate != uint64(rate) {
+		return nil, fmt.Errorf("projector: a recording is %d channels at %d Hz, want one at the projector's %d Hz",
+			decoded.Format.Channels, decoded.Format.SampleRate, rate)
+	}
+	return decoded.Samples, nil
+}
+
+// maximumAudioExpansion bounds the samples a recording may decode to by its encoded bytes: a lossless encoding of
+// speech takes no fewer than a quarter of a byte for each.
+const maximumAudioExpansion = 4
 
 func (s *compiledSession) BuildMediaHistoryPrompt(
 	ctx context.Context,

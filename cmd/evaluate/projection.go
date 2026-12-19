@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"overgo/internal/artifact"
@@ -158,54 +159,83 @@ func (m projectedModel) ChoiceTokens(choices []string) ([]tokenizer.TokenID, err
 	return tokens, nil
 }
 
-// Generate asks the question of the video or image the prompt names.
-func (m projectedModel) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	kind, name, question, named := evaluation.ParseMediaPrompt(prompt)
-	if !named {
-		return nil, "", errors.New("evaluate: a projection case names the video or image its question asks about")
-	}
-	// A question's time is named by stage (judge-speed/gemma-split): its media read and decoded, the projector's
-	// encode, the prompt read and the answer written.
+// several is the prompt of a question about several media, shown in the order the case names them: pictures through the
+// projector's own several-picture prompt, and pictures with recordings as the ordered history the projector reads, the
+// question framed as the model's own chat template frames a user's turn.
+func (m projectedModel) several(ctx context.Context, named []evaluation.NamedMedia, question string) (modelapi.MultimodalPrompt, error) {
 	decoded := processmeasure.Stage(ctx, "media decode")
-	raw, err := m.files.read(name)
+	inputs, pictures, err := m.decode(ctx, named)
+	decoded()
 	if err != nil {
-		decoded()
-		return nil, "", err
+		return modelapi.MultimodalPrompt{}, err
+	}
+	defer processmeasure.Stage(ctx, "vision tower")()
+	text := make([]string, len(named)+1)
+	capabilities := m.vision.Capabilities()
+	if len(pictures) == len(named) {
+		if !capabilities.MultiImage {
+			return modelapi.MultimodalPrompt{}, errors.New("evaluate: the model's projector reads one picture a question")
+		}
+		text[len(named)] = question
+		return m.vision.BuildImagesPrompt(ctx, m.runner, pictures, text, modelapi.PromptOptions{})
+	}
+	if !capabilities.MediaHistory {
+		return modelapi.MultimodalPrompt{}, errors.New("evaluate: the model's projector reads no picture and recording together")
+	}
+	turn, err := modelapi.FormatUserTurn(m.runner, question, false)
+	if err != nil {
+		return modelapi.MultimodalPrompt{}, err
+	}
+	opening, closing, framed := strings.Cut(turn, question)
+	if !framed {
+		return modelapi.MultimodalPrompt{}, errors.New("evaluate: the model's chat template does not hold the question it was given")
+	}
+	text[0], text[len(named)] = opening, question+closing
+	return m.vision.BuildMediaHistoryPrompt(ctx, m.runner, inputs, text)
+}
+
+// decode reads the pictures and recordings named, in order, and the pictures among them.
+func (m projectedModel) decode(ctx context.Context, named []evaluation.NamedMedia) (inputs []modelapi.MediaInput, pictures []image.Image, err error) {
+	for _, medium := range named {
+		raw, err := m.files.read(medium.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		switch medium.Kind {
+		case evaluation.MediaImage:
+			picture, _, err := image.Decode(bytes.NewReader(raw))
+			if err != nil {
+				return nil, nil, fmt.Errorf("evaluate: decode image %s: %w", medium.Name, err)
+			}
+			inputs, pictures = append(inputs, modelapi.NewImageMediaInput(picture)), append(pictures, picture)
+		case evaluation.MediaAudio:
+			samples, err := projector.AudioSamples(ctx, m.vision, raw)
+			if err != nil {
+				return nil, nil, fmt.Errorf("evaluate: decode recording %s: %w", medium.Name, err)
+			}
+			inputs = append(inputs, modelapi.NewAudioMediaInput(samples))
+		default:
+			return nil, nil, fmt.Errorf("evaluate: a question about several media names a %s", medium.Kind)
+		}
+	}
+	return inputs, pictures, nil
+}
+
+// Generate asks the question of the media the prompt names.
+func (m projectedModel) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+	named, question := evaluation.ParseMediaPrompts(prompt)
+	if len(named) == 0 {
+		return nil, "", errors.New("evaluate: a projection case names the media its question asks about")
 	}
 	var built modelapi.MultimodalPrompt
-	switch kind {
-	case evaluation.MediaVideo:
-		video := m.runner.RuntimePolicy().Interactive.Video
-		if expected := m.files.files[name].input.Decode.Tool; expected.Valid() {
-			path, err := media.ResolveFFmpeg(m.ffmpeg)
-			if err != nil {
-				return nil, "", err
-			}
-			actual, err := artifact.IdentifyFile(artifact.KindFile, path)
-			if err != nil || actual != expected {
-				return nil, "", errors.Join(err, errors.New("evaluate: video decoder changed after binding"))
-			}
-		}
-		frames, decodeErr := media.DecodeEncodedVideo(ctx, raw, m.ffmpeg, video.FPS, video.MaxFrames)
-		decoded()
-		if decodeErr != nil {
-			return nil, "", fmt.Errorf("evaluate: decode video %s: %w", name, decodeErr)
-		}
-		projected := processmeasure.Stage(ctx, "vision tower")
-		built, err = m.vision.BuildVideoPrompt(ctx, m.runner, frames, "", question, video.FPS, false)
-		projected()
-	case evaluation.MediaImage:
-		picture, _, decodeErr := image.Decode(bytes.NewReader(raw))
-		decoded()
-		if err := decodeErr; err != nil {
-			return nil, "", fmt.Errorf("evaluate: decode image %s: %w", name, err)
-		}
-		projected := processmeasure.Stage(ctx, "vision tower")
-		built, err = m.vision.BuildImagePrompt(ctx, m.runner, picture, "", question, false)
-		projected()
+	var err error
+	if len(named) == 1 {
+		built, err = m.one(ctx, named[0], question)
+	} else {
+		built, err = m.several(ctx, named, question)
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("evaluate: project %s %s: %w", kind, name, err)
+		return nil, "", err
 	}
 	promptIDs, projected, err := modelapi.CompileProjectedInputs(built, m.runner.Spec().EmbeddingLength)
 	if err != nil {
@@ -224,6 +254,58 @@ func (m projectedModel) Generate(ctx context.Context, prompt string, options mod
 	ids, text, err := m.runner.Generate(ctx, question, options)
 	answered()
 	return ids, text, err
+}
+
+// one is the prompt of a question about one medium, as the projector frames it.
+func (m projectedModel) one(ctx context.Context, medium evaluation.NamedMedia, question string) (modelapi.MultimodalPrompt, error) {
+	kind, name := medium.Kind, medium.Name
+	// A question's time is named by stage (judge-speed/gemma-split): its media read and decoded, the projector's
+	// encode, the prompt read and the answer written.
+	decoded := processmeasure.Stage(ctx, "media decode")
+	raw, err := m.files.read(name)
+	if err != nil {
+		decoded()
+		return modelapi.MultimodalPrompt{}, err
+	}
+	var built modelapi.MultimodalPrompt
+	switch kind {
+	case evaluation.MediaVideo:
+		video := m.runner.RuntimePolicy().Interactive.Video
+		if expected := m.files.files[name].input.Decode.Tool; expected.Valid() {
+			path, err := media.ResolveFFmpeg(m.ffmpeg)
+			if err != nil {
+				return modelapi.MultimodalPrompt{}, err
+			}
+			actual, err := artifact.IdentifyFile(artifact.KindFile, path)
+			if err != nil || actual != expected {
+				return modelapi.MultimodalPrompt{}, errors.Join(err, errors.New("evaluate: video decoder changed after binding"))
+			}
+		}
+		frames, decodeErr := media.DecodeEncodedVideo(ctx, raw, m.ffmpeg, video.FPS, video.MaxFrames)
+		decoded()
+		if decodeErr != nil {
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("evaluate: decode video %s: %w", name, decodeErr)
+		}
+		projected := processmeasure.Stage(ctx, "vision tower")
+		built, err = m.vision.BuildVideoPrompt(ctx, m.runner, frames, "", question, video.FPS, false)
+		projected()
+	case evaluation.MediaImage:
+		picture, _, decodeErr := image.Decode(bytes.NewReader(raw))
+		decoded()
+		if err := decodeErr; err != nil {
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("evaluate: decode image %s: %w", name, err)
+		}
+		projected := processmeasure.Stage(ctx, "vision tower")
+		built, err = m.vision.BuildImagePrompt(ctx, m.runner, picture, "", question, false)
+		projected()
+	default:
+		decoded()
+		err = errors.New("a projection case asks about one video or image, or about several media")
+	}
+	if err != nil {
+		return modelapi.MultimodalPrompt{}, fmt.Errorf("evaluate: project %s %s: %w", kind, name, err)
+	}
+	return built, nil
 }
 
 // Close gives back the projector, then the model.

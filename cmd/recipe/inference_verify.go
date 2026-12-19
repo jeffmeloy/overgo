@@ -30,7 +30,6 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
-	"overgo/internal/media"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
@@ -199,23 +198,6 @@ func requireProjectionCoverage(suite evaluation.ExactSuite, capabilities modelap
 // docs/verification admits and a person can play, where audio-f32le is raw samples.
 const audioWAVFixture = "audio-wav"
 
-// wavFixture is a WAV fixture's samples, refused unless mono at the rate the session's projector reads.
-func (runtime *projectedExactRuntime) wavFixture(ctx context.Context, data []byte) ([]float32, error) {
-	decoded, _, err := media.DecodeAudio(ctx, data, uint64(len(data)))
-	if err != nil {
-		return nil, err
-	}
-	rate, err := projector.AudioSampleRate(runtime.projection)
-	if err != nil {
-		return nil, err
-	}
-	if decoded.Format.Channels != 1 || decoded.Format.SampleRate != uint64(rate) {
-		return nil, fmt.Errorf("projection: a WAV fixture is %d channels at %d Hz, want one at the projector's %d Hz",
-			decoded.Format.Channels, decoded.Format.SampleRate, rate)
-	}
-	return decoded.Samples, nil
-}
-
 // Generate validates fixture identities and executes projection-to-language generation.
 func (runtime *projectedExactRuntime) Generate(ctx context.Context, raw string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	input, err := decodeProjectionInput(raw, runtime.projection.Capabilities())
@@ -245,7 +227,7 @@ func (runtime *projectedExactRuntime) Generate(ctx context.Context, raw string, 
 			pictures = append(pictures, picture)
 			ordered = append(ordered, modelapi.NewImageMediaInput(picture))
 		} else if file.Kind == audioWAVFixture {
-			if waveform, err = runtime.wavFixture(ctx, data); err != nil {
+			if waveform, err = projector.AudioSamples(ctx, runtime.projection, data); err != nil {
 				return nil, "", err
 			}
 			ordered = append(ordered, modelapi.NewAudioMediaInput(waveform))

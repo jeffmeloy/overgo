@@ -116,6 +116,33 @@ func transcriptionCorpus(
 	return suite, inputs, nil
 }
 
+// pickedUtterances are the recordings of the LibriSpeech parquet file at path that cases and seed pick
+// (evaluation.PickLibriSpeech), in the order picked, decoding no more than memory bytes at once.
+func pickedUtterances(ctx context.Context, path string, cases int, seed, memory uint64) (utterances []utterance, returnErr error) {
+	picks, err := evaluation.PickLibriSpeech(ctx, path, cases, seed)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := dataset.OpenParquetRows(ctx, path, []string{libriSpeechNameColumn, libriSpeechTextColumn, libriSpeechAudioColumn}, memory)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, rows.Close()) }()
+	for _, pick := range picks {
+		values, err := rows.Read(ctx, pick.Row)
+		if err != nil {
+			return nil, err
+		}
+		name, text, audio := values[libriSpeechNameColumn], values[libriSpeechTextColumn], values[libriSpeechAudioColumn]
+		// A pick counts the rows that hold a transcript; a file with a row that holds none would put its recording elsewhere.
+		if name == nil || text == nil || audio == nil || *text != pick.Text {
+			return nil, fmt.Errorf("evaluate: row %d of %s is not the recording of the text picked there", pick.Row, path)
+		}
+		utterances = append(utterances, utterance{Row: pick.Row, Name: *name, Text: *text, Payload: []byte(*audio)})
+	}
+	return utterances, nil
+}
+
 // writeTranscriptionCorpus builds the transcription corpus of a LibriSpeech parquet file and writes its resource
 // manifest to out with the suite beside it: the recordings of the texts a round-trip suite of the same cases and
 // seed reads aloud, counted as that suite is, admitted under the policy the store's recognizers are served under.
@@ -129,27 +156,9 @@ func writeTranscriptionCorpus(ctx context.Context, repository, parquet, out stri
 	if err != nil {
 		return err
 	}
-	picks, err := evaluation.PickLibriSpeech(ctx, path, cases, seed)
+	utterances, err := pickedUtterances(ctx, path, cases, seed, policy.MemoryBytes)
 	if err != nil {
 		return err
-	}
-	rows, err := dataset.OpenParquetRows(ctx, path, []string{libriSpeechNameColumn, libriSpeechTextColumn, libriSpeechAudioColumn}, policy.MemoryBytes)
-	if err != nil {
-		return err
-	}
-	defer func() { returnErr = errors.Join(returnErr, rows.Close()) }()
-	utterances := make([]utterance, len(picks))
-	for index, pick := range picks {
-		values, err := rows.Read(ctx, pick.Row)
-		if err != nil {
-			return err
-		}
-		name, text, audio := values[libriSpeechNameColumn], values[libriSpeechTextColumn], values[libriSpeechAudioColumn]
-		// A pick counts the rows that hold a transcript; a file with a row that holds none would put its recording elsewhere.
-		if name == nil || text == nil || audio == nil || *text != pick.Text {
-			return fmt.Errorf("evaluate: row %d of %s is not the recording of the text picked there", pick.Row, path)
-		}
-		utterances[index] = utterance{Row: pick.Row, Name: *name, Text: *text, Payload: []byte(*audio)}
 	}
 	container, err := artifact.IdentifyFile(artifact.KindFile, path)
 	if err != nil {

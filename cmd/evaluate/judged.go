@@ -39,16 +39,17 @@ func (r judgedRuntime) Judge() string { return r.Answerer() }
 // Generate answers the prompt's question about its picture once the picture is
 // shown to be one the evaluated recipe drew.
 func (r judgedRuntime) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	_, name, _, named := evaluation.ParseMediaPrompt(prompt)
-	if !named {
+	named, _ := evaluation.ParseMediaPrompts(prompt)
+	if len(named) == 0 {
 		return nil, "", errors.New("evaluate: a judged case names the picture its question asks about")
 	}
 	if r.mediaFiles == nil {
 		return nil, "", errors.New("evaluate: media was not bound")
 	}
-	bound, found := r.files[name]
-	if !found || !bound.input.Producer.Valid() {
-		return nil, "", errors.New("evaluate: rendered provenance was not bound")
+	for _, medium := range named {
+		if bound, found := r.files[medium.Name]; !found || !bound.input.Producer.Valid() {
+			return nil, "", errors.New("evaluate: rendered provenance was not bound")
+		}
 	}
 	return r.projectionRuntime.Generate(ctx, prompt, options)
 }

@@ -89,7 +89,7 @@ func (r projectionRuntime) bindMedia(ctx context.Context, kind evaluation.MediaK
 		return evaluation.MediaInput{}, err
 	}
 	input.Runtime = r.identity
-	input.Decode = evaluation.MediaDecode{Format: "image"}
+	input.Decode = evaluation.MediaDecode{Format: string(kind)}
 	if kind == evaluation.MediaVideo {
 		video := r.policy.Interactive.Video
 		decode, err := videoDecode(path, r.ffmpeg, video.FPS, video.MaxFrames)

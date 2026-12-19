@@ -154,6 +154,8 @@ func run() error {
 	screenReference := flag.String("reference", "", "with -screen: the reference path's render directory")
 	screenReseeded := flag.String("reseeded", "", "with -screen: the reference path's render directory at another seed of each prompt")
 	screenEncoder := flag.String("encoder", "", "with -screen or -frame-similarity: the image encoder's directory, webssl-dino300m; with -render-vidgen or -render-edits, the clips drawn are measured with it as -frame-similarity measures them, against their source clips")
+	matchingClips := flag.String("build-media-matching", "", "write the matching suites of the clips in this directory that ask about a picture, about two pictures in order, and about a picture with a recording of the LibriSpeech file -recordings names, to image-, images- and mixed-suite.json of the directory -media-out names, their frames and recordings beside them: -cases of each, picked by -seed")
+	matchingRecordings := flag.String("recordings", "", "with -build-media-matching: the LibriSpeech test-clean parquet file the recordings come from")
 	sceneClips := flag.String("build-scene-retrieval", "", "write the scene-retrieval suite of the clips in this directory to -suite-out, the frames to -media-out: a frame of every clip with a sibling scene of its source video, and of -distractors clips with none")
 	sceneDistractors := flag.Int("distractors", defaultSceneDistractors, "with -build-scene-retrieval: clips of a source video with no other scene to add to the gallery")
 	reconstructionClips := flag.String("build-reconstruction", "", "write the reconstruction suite of the clips in this directory to -suite-out: -cases clips, picked by -seed and bound to the digest of their files, each cut to -frames frames for an autoencoder to take into its latent and give back")
@@ -466,6 +468,13 @@ func run() error {
 			return errors.New("usage: evaluate -read-suite <suite.json> -media <picture directory> -reader <OCR model file> -reader-projector <projector file> -suite-out <suite.json> [-device N]")
 		}
 		return writeSuiteReadings(ctx, repository, suite, pictures, model, projectorPath, *device, out)
+	}
+	if clips := strings.TrimSpace(*matchingClips); clips != "" {
+		if flag.NArg() != 0 || strings.TrimSpace(*matchingRecordings) == "" || strings.TrimSpace(*mediaOut) == "" {
+			return errors.New("usage: evaluate -build-media-matching <clip directory> -recordings <LibriSpeech parquet> -media-out <directory> [-captions <file>] [-cases N] [-seed N]")
+		}
+		spec := evaluation.CaptionMatchingSpec{Clips: clips, Captions: cmp.Or(strings.TrimSpace(*captionSource), filepath.Join(clips, captionFile)), Cases: *captionCases, Seed: *captionSeed}
+		return writeMediaMatching(ctx, spec, strings.TrimSpace(*matchingRecordings), strings.TrimSpace(*mediaOut))
 	}
 	if clips := strings.TrimSpace(*sceneClips); clips != "" {
 		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" || strings.TrimSpace(*mediaOut) == "" {

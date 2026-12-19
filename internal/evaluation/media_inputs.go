@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -46,16 +47,25 @@ func (input MediaInput) Reference() (string, error) {
 	return id.DigestHex(), err
 }
 
+// mediaFormats are the formats that name a medium's own decoder, which samples no frames; a clip's are every other.
+var mediaFormats = map[MediaKind]string{MediaImage: "image", MediaAudio: "audio"}
+
+// reads says the input is decoded as a medium of kind is.
+func (input MediaInput) reads(kind MediaKind) bool {
+	if format, whole := mediaFormats[kind]; whole {
+		return input.Decode == MediaDecode{Format: format}
+	}
+	return kind == MediaVideo && checked.PositiveFinite64(input.Decode.FPS) && input.Decode.Frames > 0 &&
+		(input.Decode.Format == "gif" && !input.Decode.Tool.Valid() || input.Decode.Format == "ffmpeg" && input.Decode.Tool.Kind() == artifact.KindFile)
+}
+
 func (input MediaInput) valid() bool {
 	generated := input.Request.Kind() == artifact.KindFile && input.Producer.Kind() == artifact.KindRun && input.Content.Kind() == artifact.KindOutput
 	fixed := !input.Request.Valid() && !input.Producer.Valid() && input.Content.Kind() == artifact.KindFile
-	image := input.Decode.Format == "image" && input.Decode.FPS == 0 && input.Decode.Frames == 0 && !input.Decode.Tool.Valid()
-	video := checked.PositiveFinite64(input.Decode.FPS) && input.Decode.Frames > 0 &&
-		(input.Decode.Format == "gif" && !input.Decode.Tool.Valid() || input.Decode.Format == "ffmpeg" && input.Decode.Tool.Kind() == artifact.KindFile)
 	return (generated || fixed) &&
 		input.Runtime.Model.Kind() == artifact.KindModel && input.Runtime.Recipe.Kind() == artifact.KindRecipe &&
 		(!input.Runtime.Projection.Valid() || input.Runtime.Projection.Kind() == artifact.KindRecipe || input.Runtime.Projection.Kind() == artifact.KindAdapter) &&
-		(image || video)
+		(input.reads(MediaImage) || input.reads(MediaAudio) || input.reads(MediaVideo))
 }
 
 type mediaAuthority struct {
@@ -87,10 +97,7 @@ func (campaign *Campaign) CompileSuite(ctx context.Context, data []byte) (Compil
 	methodCases := make([]map[string]json.RawMessage, len(cases))
 	var inputs []MediaInput
 	var judged []judgedMedia
-	resolved := map[struct {
-		kind MediaKind
-		name string
-	}]MediaInput{}
+	resolved := map[NamedMedia]MediaInput{}
 	for index, testCase := range cases {
 		if err := ctx.Err(); err != nil {
 			return CompiledSuite{}, err
@@ -102,61 +109,61 @@ func (campaign *Campaign) CompileSuite(ctx context.Context, data []byte) (Compil
 				return CompiledSuite{}, err
 			}
 		}
-		kind, name, question, named := ParseMediaPrompt(prompt)
-		if !named {
+		named, question := ParseMediaPrompts(prompt)
+		if len(named) == 0 {
 			continue
 		}
-		key := struct {
-			kind MediaKind
-			name string
-		}{kind, name}
-		input, known := resolved[key]
-		if !known {
-			var err error
-			input, err = resolver.ResolveMedia(ctx, kind, name)
+		// Each medium a case names is bound by its own reference, in the case as asked and in its method.
+		bound, methods := slices.Clone(named), slices.Clone(named)
+		for place, medium := range named {
+			input, known := resolved[medium]
+			if !known {
+				var err error
+				input, err = resolver.ResolveMedia(ctx, medium.Kind, medium.Name)
+				if err != nil {
+					return CompiledSuite{}, err
+				}
+				resolved[medium] = input
+			}
+			if !input.valid() || !input.reads(medium.Kind) {
+				return CompiledSuite{}, errors.New("evaluation: media input authority is incomplete")
+			}
+			inputs = append(inputs, input)
+			reference, err := input.Reference()
 			if err != nil {
 				return CompiledSuite{}, err
 			}
-			resolved[key] = input
-		}
-		if !input.valid() || (kind == MediaImage) != (input.Decode.Format == "image") {
-			return CompiledSuite{}, errors.New("evaluation: media input authority is incomplete")
-		}
-		inputs = append(inputs, input)
-		reference, err := input.Reference()
-		if err != nil {
-			return CompiledSuite{}, err
-		}
-		judged = append(judged, judgedMedia{kind: kind, name: name, reference: reference, content: input.Content.DigestHex(), motionKey: motionKey(testCase)})
-		testCase["prompt"], err = json.Marshal(mediaPrompt(kind, reference, question))
-		if err != nil {
-			return CompiledSuite{}, err
-		}
-		method := input
-		method.Producer = artifact.ID{}
-		if method.Request.Valid() {
-			method.Content = artifact.ID{}
-		} else {
-			method.Runtime = MediaRuntime{}
-		}
-		methodID, err := artifact.JSONID(artifact.KindProfile, method)
-		if err != nil {
-			return CompiledSuite{}, err
-		}
-		methodCases[index]["prompt"], err = json.Marshal(mediaPrompt(kind, methodID.DigestHex(), question))
-		if err != nil {
-			return CompiledSuite{}, err
-		}
-		if input.Request.Valid() {
-			// The session's admitted judge replaces a suite's descriptive label.
-			judge, err := artifact.JSONID(artifact.KindProfile, input.Runtime)
+			judged = append(judged, judgedMedia{kind: medium.Kind, name: medium.Name, reference: reference, content: input.Content.DigestHex(), motionKey: motionKey(testCase)})
+			method := input
+			method.Producer = artifact.ID{}
+			if method.Request.Valid() {
+				method.Content = artifact.ID{}
+			} else {
+				method.Runtime = MediaRuntime{}
+			}
+			methodID, err := artifact.JSONID(artifact.KindProfile, method)
 			if err != nil {
 				return CompiledSuite{}, err
 			}
-			document["judge"], err = json.Marshal(judge.String())
-			if err != nil {
-				return CompiledSuite{}, err
+			bound[place].Name, methods[place].Name = reference, methodID.DigestHex()
+			if input.Request.Valid() {
+				// The session's admitted judge replaces a suite's descriptive label.
+				judge, err := artifact.JSONID(artifact.KindProfile, input.Runtime)
+				if err != nil {
+					return CompiledSuite{}, err
+				}
+				document["judge"], err = json.Marshal(judge.String())
+				if err != nil {
+					return CompiledSuite{}, err
+				}
 			}
+		}
+		var err error
+		if testCase["prompt"], err = json.Marshal(mediaPrompts(bound, question)); err != nil {
+			return CompiledSuite{}, err
+		}
+		if methodCases[index]["prompt"], err = json.Marshal(mediaPrompts(methods, question)); err != nil {
+			return CompiledSuite{}, err
 		}
 	}
 	if len(inputs) == 0 {

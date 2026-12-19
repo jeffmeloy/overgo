@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/lanerunner"
 	"overgo/internal/plan"
@@ -170,6 +171,56 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 	}, func() error { return nil }))
 	if runs != 1 {
 		t.Fatalf("runner reran commit %d times after verdict; want 1 total", runs)
+	}
+}
+
+// TestADeadLanesRunIsRevivedOnce holds reviveLanes to SQA-926: a runner ended before its verdict, by the machine's stop
+// or a kill, leaves its commit due, and nothing started the next runner until the next landing. Asked while the commit
+// is due with no runner left, reviveLanes starts one a call. It starts none while a process holds the lanes, whose end
+// starts the next runner; none while a runner is being started, which holds its own directory's lock from the
+// directory's making; and none once the commit has its verdict.
+func TestADeadLanesRunIsRevivedOnce(t *testing.T) {
+	t.Parallel()
+	root, commitPlan := closingFixture(t, `{"models": "C:/fixture/models"}`)
+	commitPlan("kept", "closing")
+	closed := commitPlan("kept")
+	trunk := trunkAt(t, root)
+	revived := func() (starts int) {
+		t.Helper()
+		testcheck.NoError(t, reviveLanes(trunk, io.Discard, func() error { starts++; return nil }))
+		return starts
+	}
+	if starts := revived(); starts != 0 {
+		t.Fatalf("a runner was started %d times where no commit is due; want none", starts)
+	}
+	testcheck.Must(lanesAfterLanding(trunk, "closing/do", closed, func() error { return nil }))(t)
+	var panicked any
+	func() {
+		defer func() { panicked = recover() }()
+		_ = runLanesDue(t.Context(), trunk, io.Discard, func(string) error { panic("the runner is killed") }, func() error { return nil })
+	}()
+	if panicked == nil {
+		t.Fatal("the fixture's runner was not ended before its verdict")
+	}
+	lanes := testcheck.Must(processlock.Acquire(processlock.LanesLock.Path(trunk), clioptions.PrivateFileMode))(t)
+	if starts := revived(); starts != 0 {
+		t.Fatalf("a runner was started %d times while a process holds the lanes; want none", starts)
+	}
+	testcheck.NoError(t, lanes.Close())
+	starting := testcheck.Must(processlock.LanesRunner.Place(trunk, "starting"))(t)
+	testcheck.NoError(t, os.MkdirAll(starting, 0o755))
+	begun := testcheck.Must(processlock.AcquireFresh(filepath.Join(starting, runnerLock), clioptions.PrivateFileMode))(t)
+	if starts := revived(); starts != 0 {
+		t.Fatalf("a runner was started %d times while another is being started; want none", starts)
+	}
+	testcheck.NoError(t, begun.Close())
+	if starts := revived(); starts != 1 {
+		t.Fatalf("the commit a killed runner left due was given %d runners; want one", starts)
+	}
+	runs := 0
+	testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { runs++; return nil }, func() error { return nil }))
+	if starts := revived(); runs != 1 || starts != 0 {
+		t.Fatalf("the commit ran %d times, and with its verdict a runner was started %d times; want one run and no start", runs, starts)
 	}
 }
 

@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/gitauthority"
@@ -58,4 +61,67 @@ func NameLanesDue(trunk processlock.Trunk, commit string) error {
 		return err
 	}
 	return jsonfile.Write(path, LanesDue{Commit: commit}, clioptions.PrivateFileMode)
+}
+
+// LanesRun is one run of the lanes: the commit it ran at, the runner's process by its id and start
+// (processcontrol.Running), when it began, and, once it ended, when and how.
+type LanesRun struct {
+	Commit  string    `json:"commit"`
+	Runner  string    `json:"runner"`
+	Process int       `json:"process"`
+	Start   int64     `json:"process_start,omitempty"`
+	Began   time.Time `json:"began"`
+	Pinned  bool      `json:"pinned,omitempty"`
+	Ended   time.Time `json:"ended,omitzero"`
+	How     string    `json:"how,omitempty"`
+}
+
+// Completed says the run reached a verdict at its commit: it passed or did not pass, neither yielding nor ending without
+// one. A run that completed its commit is one no runner runs again.
+func (run LanesRun) Completed() bool {
+	return !run.Ended.IsZero() && (run.How == RetestPassed || strings.HasPrefix(run.How, RetestFailed))
+}
+
+// LanesRunnerLock is the lock in each runner's directory (processlock.LanesRunner): the start that makes the directory
+// holds it from the directory's making and passes it to the runner it starts, which keeps it while it runs.
+const LanesRunnerLock = "runner.lock"
+
+// LanesStalled names the commit the re-test owes and nothing is left to run: a commit is due that no run completed
+// (processlock.LanesDue, processlock.LanesRun), no runner runs or is being started (each holds the lock of its own
+// directory, LanesRunnerLock), and no process holds the lanes, whose end would start the next runner. It is empty where
+// the re-test is caught up, runs, or waits on a holder. A runner the machine's stop or a kill ended left its commit due
+// with no runner until the next landing: 48 and 40 minutes on 2026-12-18 and 19, 199 tests owed (SQA-926). The locks
+// are asked for without waiting and let go at once, so the question changes nothing and a caught-up re-test costs two
+// reads.
+func LanesStalled(trunk processlock.Trunk) (commit string, err error) {
+	var due LanesDue
+	if err := jsonfile.Decode(processlock.LanesDue.Path(trunk), &due); errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	var last LanesRun
+	if err := jsonfile.Decode(processlock.LanesRun.Path(trunk), &last); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	if due.Commit == "" || last.Commit == due.Commit && last.Completed() {
+		return "", nil
+	}
+	held, err := filepath.Glob(filepath.Join(processlock.LanesRunner.Path(trunk, "*"), LanesRunnerLock))
+	if err != nil {
+		return "", err
+	}
+	for _, path := range append(held, processlock.LanesLock.Path(trunk)) {
+		lock, err := processlock.Acquire(path, clioptions.PrivateFileMode)
+		if errors.Is(err, processlock.ErrBusy) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if err := lock.Close(); err != nil {
+			return "", err
+		}
+	}
+	return due.Commit, nil
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
@@ -18,7 +19,9 @@ import (
 // to printing the newest measurement run's record, so a run's end and times are
 // read and never reckoned: a run that ended says when, each phase's wall and
 // the rows it filed; a running one its phase's expected end; and one whose
-// process is gone with no end recorded, that it was cut short.
+// process is gone with no end recorded, that it was cut short. A re-test whose runner is gone with its commit still due
+// is given a runner by the prompt and by the session's start, and said: none while a process holds the lanes, and none
+// once the commit has its verdict (SQA-926).
 func TestTheHooksPrintTheRunsEnd(t *testing.T) {
 	sessionCheckout(t)
 	record := testcheck.Must(processlock.MeasurementRun.Place(testcheck.Must(processlock.TrunkOf(t.Context(), "."))(t)))(t)
@@ -69,5 +72,34 @@ func TestTheHooksPrintTheRunsEnd(t *testing.T) {
 	keep(plan.MeasurementRun{Commit: "bc1d47e13606fddb", Process: finished.Process.Pid, Started: began, Phases: []plan.MeasurementPhase{lanes, cells}})
 	if printed := prompted(); !strings.Contains(printed, "the run was cut short") {
 		t.Fatalf("the prompt hook printed %q for a run whose process is gone", printed)
+	}
+
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), "."))(t)
+	started, start := 0, startLanesRevival
+	startLanesRevival = func(*os.File) error { started++; return nil }
+	t.Cleanup(func() { startLanesRevival = start })
+	const due, revival = "c7d16c8438c6dcc6c7d16c8438c6dcc6c7d16c84", "OVERGO LANES: the re-test owed c7d16c8438c6 with no runner left"
+	if printed := prompted(); started != 0 || strings.Contains(printed, "OVERGO LANES") {
+		t.Fatalf("with no commit due the prompt hook started %d runners and printed %q", started, printed)
+	}
+	// The runner's process is gone with no end recorded, as after the machine stopped, and its commit is still due.
+	testcheck.NoError(t, landing.NameLanesDue(trunk, due))
+	run := landing.LanesRun{Commit: due, Runner: "fixture", Process: finished.Process.Pid, Began: began}
+	testcheck.NoError(t, jsonfile.Write(processlock.LanesRun.Path(trunk), run, stateFileMode))
+	held := testcheck.Must(processlock.Acquire(processlock.LanesLock.Path(trunk), stateFileMode))(t)
+	if printed := prompted(); started != 0 || strings.Contains(printed, "OVERGO LANES") {
+		t.Fatalf("while a process holds the lanes the prompt hook started %d runners and printed %q", started, printed)
+	}
+	testcheck.NoError(t, held.Close())
+	if printed := prompted(); started != 1 || !strings.Contains(printed, revival) {
+		t.Fatalf("for a commit due with no runner left the prompt hook started %d runners and printed %q; want one, said", started, printed)
+	}
+	if printed := captured(&os.Stdout, func() { runDoctrine(`{"session_id": "lead"}`) }); started != 2 || !strings.Contains(printed, revival) {
+		t.Fatalf("for a commit due with no runner left the session's start started %d runners in all and printed %q; want a second, said", started, printed)
+	}
+	run.Ended, run.How = began.Add(time.Hour), landing.RetestPassed
+	testcheck.NoError(t, jsonfile.Write(processlock.LanesRun.Path(trunk), run, stateFileMode))
+	if printed := prompted(); started != 2 || strings.Contains(printed, "OVERGO LANES") {
+		t.Fatalf("once the commit due has its verdict the prompt hook started %d runners in all and printed %q", started, printed)
 	}
 }

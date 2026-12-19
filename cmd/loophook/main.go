@@ -596,6 +596,9 @@ func runDoctrine(hookJSON string) {
 		for _, line := range plan.BuildSessionNotice(trunk, dispatch, docPtr).Lines() {
 			fmt.Println(line)
 		}
+		if revival := lanesRevival(); revival != "" {
+			fmt.Println(revival)
+		}
 	}
 	// The day's delivery, read from Git and the gate's run records, so the work's cost and progress are in sight without
 	// being asked for (review-fixes/status-measures); a checkout it cannot be read in says why.
@@ -667,6 +670,41 @@ func measurementRunNotice() string {
 	return plan.MeasurementRunNotice(trunk)
 }
 
+// startLanesRevival starts loop -lanes-revive as a process that outlives the hook, which waits on none of it, its output
+// appended to the lanes log; a test of the hooks names what it would have started.
+var startLanesRevival = func(log *os.File) error {
+	_, err := processcontrol.StartDetached(processcontrol.Command{Path: "go", Args: []string{"run", "./cmd/loop", "-lanes-revive"}, Stdout: log, Stderr: log})
+	return err
+}
+
+// lanesRevival gives a re-test nothing is left to run its runner again (landing.LanesStalled), and is what the session
+// is told of it: nothing where the re-test is caught up, runs or waits on a holder, which two reads say. A runner the
+// machine's stop or a kill ended left its commit due until the next landing, through sessions that began and prompted
+// meanwhile (SQA-926). The loop command asks the question again before it starts the runner, so a runner started
+// between the two is not started twice.
+func lanesRevival() string {
+	trunk, err := processlock.TrunkOf(context.Background(), ".")
+	if err != nil {
+		return "OVERGO LANES: the trunk's checkout is not resolved, so whether the re-test has a runner is unread: " + err.Error() + "."
+	}
+	commit, err := landing.LanesStalled(trunk)
+	if err != nil {
+		return "OVERGO LANES: whether the re-test has a runner is unread: " + err.Error() + "."
+	}
+	if commit == "" {
+		return ""
+	}
+	said := processlock.LanesLog.Path(trunk)
+	log, err := os.OpenFile(said, os.O_APPEND|os.O_CREATE|os.O_WRONLY, stateFileMode)
+	if err == nil {
+		err = errors.Join(startLanesRevival(log), log.Close())
+	}
+	if err != nil {
+		return fmt.Sprintf("OVERGO LANES: the re-test owes %.12s and no runner is left to run it; none could be started (%v): go run ./cmd/loop -lanes-revive starts one.", commit, err)
+	}
+	return fmt.Sprintf("OVERGO LANES: the re-test owed %.12s with no runner left to run it (the machine stopped, or its runner was killed); one is starting, said in %s.", commit, said)
+}
+
 func runPrompt(hookJSON string) {
 	input := parseHook(hookJSON)
 	if reason, err := takePassedBlock(input.Session); err != nil {
@@ -684,6 +722,9 @@ func runPrompt(hookJSON string) {
 	}
 	if run := measurementRunNotice(); run != "" {
 		fmt.Println(run)
+	}
+	if revival := lanesRevival(); revival != "" {
+		fmt.Println(revival)
 	}
 	_, _ = processcontrol.Run(context.Background(), processcontrol.Command{
 		Path:   "go",

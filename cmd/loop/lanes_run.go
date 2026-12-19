@@ -17,18 +17,8 @@ import (
 	"overgo/internal/processlock"
 )
 
-// lanesRun is one run of the lanes: the commit it ran at, the runner's process by its id and start
-// (processcontrol.Running), when it began, and, once it ended, when and how.
-type lanesRun struct {
-	Commit  string    `json:"commit"`
-	Runner  string    `json:"runner"`
-	Process int       `json:"process"`
-	Start   int64     `json:"process_start,omitempty"`
-	Began   time.Time `json:"began"`
-	Pinned  bool      `json:"pinned,omitempty"`
-	Ended   time.Time `json:"ended,omitzero"`
-	How     string    `json:"how,omitempty"`
-}
+// lanesRun is one run of the lanes, as its record keeps it (landing.LanesRun).
+type lanesRun landing.LanesRun
 
 // watchEnvironment keeps the due file visible even on a pinned sweep.
 func (run lanesRun) watchEnvironment(trunk processlock.Trunk) []string {
@@ -86,9 +76,7 @@ func lastLanesRun(trunk processlock.Trunk) (lanesRun, bool, error) {
 
 // completed says the run reached a verdict at its commit: it passed or did not pass, neither yielding nor ending without
 // one. A run that completed its commit is one no runner runs again (lanesRecords).
-func (run lanesRun) completed() bool {
-	return !run.Ended.IsZero() && (run.How == landing.RetestPassed || strings.HasPrefix(run.How, landing.RetestFailed))
-}
+func (run lanesRun) completed() bool { return landing.LanesRun(run).Completed() }
 
 // passed says the run completed passing.
 func (run lanesRun) passed() bool { return run.completed() && run.How == landing.RetestPassed }

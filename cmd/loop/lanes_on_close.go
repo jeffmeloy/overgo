@@ -173,7 +173,7 @@ func startLanesRunner(ctx context.Context, trunk processlock.Trunk) (err error) 
 // runnerLock is the lock in each runner's directory (processlock.LanesRunner): the start that makes the directory
 // holds it from the directory's making and passes it to the runner it starts (processlock.Lock.Pass), which keeps it
 // while it runs (runLanesDue, processlock.TakePassed).
-const runnerLock = "runner.lock"
+const runnerLock = landing.LanesRunnerLock
 
 // reapRunners removes the runners' directories pattern names whose lock no process holds, which taking it proves: those
 // of runners that ended, and of starts that failed. A directory whose lock is held stays, the running runner's and one
@@ -284,6 +284,19 @@ func laterDue(ctx context.Context, trunk processlock.Trunk, output io.Writer, ne
 	}
 	fmt.Fprintln(output, "loop: a later commit is due; the runner built from the trunk runs it")
 	return next()
+}
+
+// reviveLanes starts the runner (start) where the re-test is stalled (landing.LanesStalled): a commit is due, no runner
+// runs or is being started, and nothing holds the lanes. A runner ended by the machine's stop or by a kill starts
+// nothing after it, and its commit stayed due until the next landing (SQA-926). Where the re-test is caught up, runs or
+// waits on a holder, nothing starts and nothing is said.
+func reviveLanes(trunk processlock.Trunk, output io.Writer, start func() error) error {
+	commit, err := landing.LanesStalled(trunk)
+	if err != nil || commit == "" {
+		return err
+	}
+	fmt.Fprintf(output, "loop: the re-test owes %.12s and no runner is left to run it; one starts, said in %s\n", commit, processlock.LanesLog.Path(trunk))
+	return start()
 }
 
 // holdingTheLanes runs work, a measurement's phases, holding the lanes lock a close's runner holds (runLanesDue), waited

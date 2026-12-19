@@ -26,16 +26,6 @@
       "title": "Close the open SQA findings on gate isolation, lane revival and carried credit while the card runs lanes and measurement.",
       "steps": [
         {
-          "id": "lanes-revive",
-          "title": "Revive a dead lanes run that still owes a commit once, without blocking and without a second runner.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestADeadLanesRunIsRevivedOnce$'",
-          "files": [
-            "cmd/loop",
-            "cmd/loophook"
-          ],
-          "rationale": "SQA-926. After a reboot or kill, lanes_due.json names a commit, lanes_run.json a dead runner, and nothing restarts it until the next landing: coverage stalled 48 and 40 minutes on Dec 18 and 19 with 199 tests owed. Reuse the due and run records and the non-blocking lanes lock so the session hook or -run-tests starts the existing runner once. Keep -status read-only. Prove no spawn while the lock is held."
-        },
-        {
           "id": "symlinked-inputs",
           "title": "Make data and repository input digests follow symlinked files and directories.",
           "verify": "go test -count=1 ./internal/plan -run '^TestDataDigestFollowsSymlinks$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestRepositoryInputsFollowSymlinks$'",

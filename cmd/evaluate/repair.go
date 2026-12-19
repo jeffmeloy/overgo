@@ -24,10 +24,6 @@ func repairPanel(ctx context.Context, through, replay string) (err error) {
 	} else if !gitauthority.ValidObjectID(through) {
 		return errors.New("evaluate: expected full history commit")
 	}
-	build, err := runrecord.ExecutableCodeCommit(".")
-	if err != nil {
-		return err
-	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -37,7 +33,16 @@ func repairPanel(ctx context.Context, through, replay string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
-	summary, err := pilot.FreezeRepairs(ctx, store, ".", through, build, receipt)
+	var summary pilot.RepairSummary
+	if receipt.Valid() {
+		summary, err = pilot.ReplayRepairs(ctx, store, ".", receipt)
+	} else {
+		build, buildErr := runrecord.ExecutableCodeCommit(".")
+		if buildErr != nil {
+			return buildErr
+		}
+		summary, err = pilot.FreezeRepairs(ctx, store, ".", through, build)
+	}
 	if err != nil {
 		return err
 	}

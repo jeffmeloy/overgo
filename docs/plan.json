@@ -433,17 +433,6 @@
             "internal/inference/strata_round_tier.go"
           ],
           "rationale": "SQA-901. Compare observed accepted tokens and verification cost against the current policy. Retain negative results and leave policy unchanged absent a reproducible gain. Require exact real-model tokens and interleaved timings for a policy change. Exclude unrelated tolerances."
-        },
-        {
-          "id": "repair-contracts",
-          "title": "Retire unused Stage 0 distillation and usage-capture schemas and inactive tool declarations if the owner has not filed Stage 1 by campaign cleanup.",
-          "verify": "go test ./internal/pilot -count=1 -run '^(TestRepairLedgerCountsFailuresAndExpiresEvidence|TestRepairBaselineSurvivesRetirementOfUnusedContracts)$'",
-          "files": [
-            "internal/pilot",
-            "internal/agenttool",
-            "cmd/evaluate"
-          ],
-          "rationale": "Preserve cb757d371 baseline 91681c27, historical replay by digest, chronological panel, gate charges and expiry checks. Remove unconsumed declarations and tests with no remaining caller. Keep only contracts a filed stage actually uses. No tool activation, usage capture, solver or training."
         }
       ]
     }

@@ -2,6 +2,7 @@ package pilot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -69,26 +70,19 @@ type repairLedger struct {
 	Excluded  string     `json:"excluded,omitempty"`
 }
 
-// repairSchema gives each required field its wire type and identifies the
-// binding to recheck before reuse. Corrections can propose work. Admission
-// still needs a separately authored check.
-type repairSchema struct {
-	Expiry    string            `json:"expiry_field"`
-	Required  map[string]string `json:"required"`
-	Admission string            `json:"admission"`
-}
-
 type repairHarness struct {
-	Build        string             `json:"build"`
-	Coordinator  string             `json:"coordinator"`
-	Policy       artifact.ID        `json:"serving_policy"`
-	Catalog      artifact.ID        `json:"catalog"`
-	Manuals      []agenttool.Manual `json:"inactive_manuals"`
+	Build       string      `json:"build"`
+	Coordinator string      `json:"coordinator"`
+	Policy      artifact.ID `json:"serving_policy"`
+	// Historical panels carry their original catalog and inactive fields in
+	// this order. Only replay reads them. New panels freeze just the bounds.
+	Catalog      artifact.ID        `json:"catalog,omitzero"`
+	Manuals      []agenttool.Manual `json:"inactive_manuals,omitempty"`
 	Turns        int                `json:"turns"`
 	Context      int                `json:"context_tokens"`
-	Distillation repairSchema       `json:"distillation"`
-	Usage        repairSchema       `json:"opt_in_failure"`
-	Capture      bool               `json:"capture_enabled"`
+	Distillation json.RawMessage    `json:"distillation,omitempty"`
+	Usage        json.RawMessage    `json:"opt_in_failure,omitempty"`
+	Capture      *bool              `json:"capture_enabled,omitempty"`
 }
 
 // RepairSummary describes a historical gate baseline, with the solver and
@@ -117,10 +111,7 @@ type repairPanel struct {
 	Ledger  []repairLedger `json:"ledger"`
 }
 
-// Freeze only the local tool contracts. The coordinator still requires the
-// registered manual, an inspection and an exact decision before mutation.
-// Take the turn limit from the server's coordinator and use the generation
-// token budget as the common context allowance for this experiment.
+// freezeHarness records the policy and bounds used to identify one series.
 func freezeHarness(build string) (repairHarness, error) {
 	policy, found, err := modelrecipe.CatalogRuntimePolicy(recipe.TaskGeneration)
 	if err != nil || !found || !gitauthority.ValidObjectID(build) {
@@ -129,18 +120,8 @@ func freezeHarness(build string) (repairHarness, error) {
 	h := repairHarness{
 		Build: build, Coordinator: "internal/agentloop", Policy: policy.ID,
 		Turns: policy.Serving.StoredResponses, Context: policy.Serving.MaxTokens,
-		Distillation: repairSchema{Expiry: "base_commit", Admission: "earlier wave with independent assertion evidence",
-			Required: map[string]string{"base_commit": "git object ID", "symptom": "text", "invariant": "text", "minimal_fix": "patch digest", "independent_check": "command digest", "evidence": "evidence ID"}},
-		Usage: repairSchema{Expiry: "model_digest", Admission: "local opt-in only, proposal until independently checked",
-			Required: map[string]string{"opt_in_decision": "decision ID", "model_digest": "model ID", "interaction": "interaction ID", "correction_or_retake": "interaction ID"}},
 	}
-	h.Manuals, err = agenttool.RepairManuals()
-	if err != nil {
-		return repairHarness{}, err
-	}
-	snapshot, err := agenttool.NewCatalogSnapshot(h.Manuals)
-	h.Catalog = snapshot.ID
-	return h, err
+	return h, nil
 }
 
 func (c *repairCost) add(a repairAttempt) error {
@@ -359,55 +340,95 @@ func (s repairSource) assemble(commits []repairCommit, source artifact.ID) (repa
 var repairInputs = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/repair-attempts/v1"}
 var repairEvidence = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/repair-panel/v1"}
 
-// bindManuals stages an inert catalog and reads every declared manual back
-// by identity. Aliases and execution authorities are outside this study.
-func (p repairPanel) bindManuals(ctx context.Context, store artifact.Repository, stage bool) error {
+var repairBounds = artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo/repair-harness/v1"}
+
+// checkArchive checks the exact recorded series before accepting its
+// chronological replay. An archived catalog confers no execution rights.
+func (p repairPanel) checkArchive(ctx context.Context, store artifact.Reader, bounds repairHarness) error {
 	h := p.Harness
-	source, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo/repair-harness/v1"), h)
-	if err != nil || source.Descriptor.ID != p.Summary.Series {
+	if h.Build != bounds.Build || h.Policy != bounds.Policy || h.Coordinator != bounds.Coordinator || h.Context != bounds.Context || h.Turns != bounds.Turns {
+		return errors.New("evaluation: expired repair series")
+	}
+	content, err := artifact.RequireTypedContent(ctx, store, p.Summary.Series)
+	if err != nil {
+		return err
+	}
+	if err := repairBounds.ValidateContent(content, p.Summary.Series); err != nil {
+		return err
+	}
+	id, err := artifact.JSONID(artifact.KindFile, h)
+	if err != nil || id != p.Summary.Series {
 		return errors.Join(err, errors.New("evaluation: changed repair harness"))
 	}
-	if stage {
-		staged, err := agenttool.StageManualCandidates(ctx, store, source, h.Manuals)
-		if err != nil || staged.SnapshotID != h.Catalog {
-			return errors.Join(err, errors.New("evaluation: changed repair tool set"))
-		}
+	if !h.Catalog.Valid() && len(h.Manuals) == 0 && h.Capture == nil && h.Distillation == nil && h.Usage == nil {
+		return nil
 	}
-	if _, err := artifact.RequireTypedContent(ctx, store, p.Summary.Series); err != nil {
-		return err
+	if h.Capture == nil || *h.Capture || len(h.Manuals) == 0 || h.Distillation == nil || h.Usage == nil {
+		return errors.New("evaluation: invalid archived repair panel")
 	}
 	if _, err := agenttool.RequireCatalogSnapshot(ctx, store, h.Catalog); err != nil {
 		return err
 	}
-	for _, manual := range h.Manuals {
-		if _, err := agenttool.RequireManual(ctx, store, manual.ID); err != nil {
+	manuals := make([]agenttool.Manual, len(h.Manuals))
+	for i, m := range h.Manuals {
+		id, err := artifact.JSONID(artifact.KindRecipe, m)
+		if err != nil {
 			return err
 		}
+		manuals[i], err = agenttool.RequireManual(ctx, store, id)
+		if err != nil {
+			return err
+		}
+	}
+	expected, err := agenttool.NewCatalogSnapshot(manuals)
+	if err != nil || expected.ID != h.Catalog {
+		return errors.Join(err, errors.New("evaluation: changed repair tool set"))
 	}
 	return nil
 }
 
-// FreezeRepairs records historical costs and the sealed checks together.
-// Replay uses the recorded gate observations even if later rows have landed.
-// Changing the coordinator, manuals or bounds starts another series.
-func FreezeRepairs(ctx context.Context, store artifact.Repository, root, through, build string, receipt artifact.ID) (RepairSummary, error) {
-	var s repairSource
+// ReplayRepairs reconstructs a historical receipt using its recorded build.
+// It can read the original evidence but cannot publish it for a new build.
+func ReplayRepairs(ctx context.Context, store artifact.Reader, root string, receipt artifact.ID) (RepairSummary, error) {
 	var zero RepairSummary
-	var err error
-	if receipt.Valid() {
-		held, err := artifact.RequireJSON[repairPanel](ctx, store, repairEvidence, receipt)
-		if err != nil {
-			return zero, err
-		}
-		s, err = artifact.RequireJSON[repairSource](ctx, store, repairInputs, held.Summary.Source)
-		if err != nil || through != "" || build != s.Build {
-			return zero, errors.Join(err, errors.New("evaluation: expired repair series"))
-		}
-	} else {
-		s, err = gateHistory(ctx, root, through, build)
-		if err != nil {
-			return zero, err
-		}
+	held, err := artifact.RequireJSON[repairPanel](ctx, store, repairEvidence, receipt)
+	if err != nil {
+		return zero, err
+	}
+	s, err := artifact.RequireJSON[repairSource](ctx, store, repairInputs, held.Summary.Source)
+	if err != nil {
+		return zero, err
+	}
+	source, err := artifact.JSONID(artifact.KindEvidence, s)
+	if err != nil || source != held.Summary.Source {
+		return zero, errors.Join(err, errors.New("evaluation: changed repair attempts"))
+	}
+	history, err := s.readRepairHistory(ctx, root)
+	if err != nil {
+		return zero, err
+	}
+	p, err := s.assemble(history, source)
+	if err != nil {
+		return zero, err
+	}
+	if err := held.checkArchive(ctx, store, p.Harness); err != nil {
+		return zero, err
+	}
+	p.Harness, p.Summary.Series = held.Harness, held.Summary.Series
+	id, err := artifact.JSONID(artifact.KindEvidence, p)
+	if err != nil || id != receipt {
+		return zero, errors.Join(err, errors.New("evaluation: repair panel replay changed"))
+	}
+	p.Summary.Receipt = receipt
+	return p.Summary, nil
+}
+
+// FreezeRepairs records the historical gate costs and chronological tasks.
+func FreezeRepairs(ctx context.Context, store artifact.Repository, root, through, build string) (RepairSummary, error) {
+	var zero RepairSummary
+	s, err := gateHistory(ctx, root, through, build)
+	if err != nil {
+		return zero, err
 	}
 	input, err := artifact.JSONContent(repairInputs, s)
 	if err != nil {
@@ -421,7 +442,8 @@ func FreezeRepairs(ctx context.Context, store artifact.Repository, root, through
 	if err != nil {
 		return zero, err
 	}
-	if err := p.bindManuals(ctx, store, !receipt.Valid()); err != nil {
+	bounds, err := artifact.JSONContent(repairBounds, p.Harness)
+	if err != nil {
 		return zero, err
 	}
 	record, err := artifact.JSONContent(repairEvidence, p)
@@ -429,15 +451,9 @@ func FreezeRepairs(ctx context.Context, store artifact.Repository, root, through
 		return zero, err
 	}
 	id := record.Descriptor.ID
-	if receipt.Valid() {
-		if receipt != id {
-			return zero, errors.New("evaluation: repair panel replay changed")
-		}
-	} else {
-		_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/repair-panel/" + id.String(), Contents: []artifact.Content{input, record}, Lineage: artifact.DependencyLineage(id, input.Descriptor.ID, p.Summary.Series, p.Harness.Catalog)})
-		if err != nil {
-			return zero, err
-		}
+	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/repair-panel/" + id.String(), Contents: []artifact.Content{input, bounds, record}, Lineage: artifact.DependencyLineage(id, input.Descriptor.ID, p.Summary.Series)})
+	if err != nil {
+		return zero, err
 	}
 	p.Summary.Receipt = id
 	return p.Summary, nil

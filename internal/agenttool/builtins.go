@@ -79,36 +79,3 @@ func RegisterStandardBuiltins(executor *Executor, store HeadReader) error {
 		return json.Marshal(map[string]any{"name": request.Name, "target": target})
 	})
 }
-
-// RepairManuals declares the local repair study’s inactive tool contracts.
-// They are not standard builtins and grant no right to invoke them.
-func RepairManuals() ([]Manual, error) {
-	var manuals []Manual
-	for _, tool := range []struct {
-		name, description string
-		args              []string
-	}{
-		{"file", "Read a file from the assigned base and patch.", []string{"path"}},
-		{"symbol", "Look up one symbol in the assigned tree.", []string{"path", "symbol"}},
-		{"patch", "Apply one patch inside the admitted production files.", []string{"path", "diff"}},
-		{"check", "Compile and run only the pinned checks outside the worker's write scope.", nil},
-	} {
-		target := EffectTargetBinding{Scope: EffectScopeWorkspace, Value: "assigned-tree"}
-		if len(tool.args) > 0 {
-			target.Argument, target.Value = "path", ""
-		}
-		m := Manual{Name: "repair." + tool.name, Description: tool.description, Effect: EffectInspection, Ceiling: EffectCeiling{Targets: []EffectTargetBinding{target}}, Transport: Transport{Kind: TransportBuiltin}}
-		if tool.name == "patch" {
-			m.Effect = EffectMutation
-		}
-		for _, name := range tool.args {
-			m.Arguments = append(m.Arguments, Field{Name: name, Kind: FieldString, Required: true})
-		}
-		manual, err := NewManual(m)
-		if err != nil {
-			return nil, err
-		}
-		manuals = append(manuals, manual)
-	}
-	return manuals, nil
-}

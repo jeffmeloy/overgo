@@ -9,9 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"overgo/internal/agenttool"
 	"overgo/internal/artifact"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -68,25 +66,11 @@ func TestRepairPanelFreezesChronologicalWavesAndHarness(t *testing.T) {
 		}
 	}
 	h := p.Harness
-	store := overgodbtest.Open(t, t.TempDir())
-	if err := p.bindManuals(t.Context(), store, false); err == nil {
-		t.Fatal("replayed an absent catalog")
-	}
-	testcheck.NoError(t, p.bindManuals(t.Context(), store, true))
-	testcheck.NoError(t, p.bindManuals(t.Context(), store, false))
-	for _, m := range h.Manuals {
-		if _, found, err := store.ResolveAlias(t.Context(), agenttool.RegisteredAlias(m.Name)); err != nil || found {
-			t.Fatal("staging changed an active tool", m.Name, err)
-		}
-	}
-	if h.Coordinator != "internal/agentloop" || h.Turns <= 0 || h.Context <= 0 || h.Capture || len(h.Manuals) != 4 || h.Manuals[2].Effect != agenttool.EffectMutation || testcheck.Must(agenttool.NewCatalogSnapshot(h.Manuals))(t).ID != h.Catalog {
-		t.Fatal("unbound manual or budget", h)
-	}
-	if h.Distillation.Expiry != "base_commit" || h.Distillation.Required[h.Distillation.Expiry] == "" || h.Usage.Required["opt_in_decision"] == "" || h.Usage.Expiry != "model_digest" || h.Usage.Required[h.Usage.Expiry] == "" {
-		t.Fatal("missing expiry or consent")
+	if h.Coordinator != "internal/agentloop" || h.Turns <= 0 || h.Context <= 0 {
+		t.Fatal("unbound coordinator or budget", h)
 	}
 	for _, change := range []func(*repairHarness){
-		func(h *repairHarness) { h.Build = s.Through }, func(h *repairHarness) { h.Turns++ }, func(h *repairHarness) { h.Context++ }, func(h *repairHarness) { h.Manuals = h.Manuals[1:] },
+		func(h *repairHarness) { h.Build = s.Through }, func(h *repairHarness) { h.Turns++ }, func(h *repairHarness) { h.Context++ }, func(h *repairHarness) { h.Coordinator = "other" },
 	} {
 		changed := h
 		change(&changed)
@@ -129,5 +113,30 @@ func TestRepairLedgerCountsFailuresAndExpiresEvidence(t *testing.T) {
 		if _, err := corrupted.assemble(history, source); err == nil {
 			t.Fatal("credited mismatched history")
 		}
+	}
+}
+
+// TestRepairBaselineSurvivesRetirementOfUnusedContracts checks what a new
+// repair series publishes. Only the replay reader needs the retired fields.
+func TestRepairBaselineSurvivesRetirementOfUnusedContracts(t *testing.T) {
+	t.Parallel()
+	s, commits := repairFixture()
+	source := testcheck.Must(artifact.JSONID(artifact.KindEvidence, s))(t)
+	p := testcheck.Must(s.assemble(commits, source))(t)
+	data := testcheck.Must(json.Marshal(p.Harness))(t)
+	var fields map[string]json.RawMessage
+	testcheck.NoError(t, json.Unmarshal(data, &fields))
+	for _, name := range []string{"catalog", "inactive_manuals", "distillation", "opt_in_failure", "capture_enabled"} {
+		if _, found := fields[name]; found {
+			t.Errorf("new repair series still includes %s", name)
+		}
+	}
+	if len(fields) != 5 || p.Summary.Series != testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, data))(t) || p.Harness.Build != s.Build || !p.Harness.Policy.Valid() {
+		t.Fatal("lost baseline identity", p.Summary.Series)
+	}
+	s.Build = commits[0].id
+	changed := testcheck.Must(s.assemble(commits, testcheck.Must(artifact.JSONID(artifact.KindEvidence, s))(t)))(t)
+	if changed.Summary.Series == p.Summary.Series || !reflect.DeepEqual(changed.Ledger, p.Ledger) || !reflect.DeepEqual(changed.Tasks, p.Tasks) {
+		t.Fatal("reused expired series or changed historical task evidence")
 	}
 }

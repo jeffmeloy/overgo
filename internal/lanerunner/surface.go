@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"maps"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -152,22 +151,26 @@ func (syntax commandSyntax) initializes(declared declaration) (calls bool) {
 	return calls
 }
 
-// readCommand parses the Go files a build of cmd compiles and gathers its package-level declarations.
+// readCommand parses the Go files a build of cmd compiles and gathers its package-level declarations. The command's
+// folder is its import path under the module's, as the build's files are named (gosource.BuildFiles), and not the way
+// from root to the folder go list names: a sweep names its checkout "." and go list names the folder from the file
+// system's root, and no way leads from the one to the other (SQA-930).
 func readCommand(root string, cmd gosource.Package) (commandSyntax, error) {
-	directory, err := filepath.Rel(root, cmd.Dir)
-	if err != nil {
-		return commandSyntax{}, err
+	module := gomodule.Declared(root)
+	directory, inside := strings.CutPrefix(cmd.ImportPath, module+"/")
+	if !inside {
+		return commandSyntax{}, fmt.Errorf("%s is no package of the module %q at %s", cmd.ImportPath, module, root)
 	}
 	relatives := make([]string, len(cmd.GoFiles))
 	for index, name := range cmd.GoFiles {
-		relatives[index] = path.Join(filepath.ToSlash(directory), name)
+		relatives[index] = path.Join(directory, name)
 	}
 	snapshot, err := gosyntax.LoadGo(root, relatives)
 	if err != nil {
 		return commandSyntax{}, err
 	}
 	syntax := commandSyntax{declared: map[string]declaration{}, methods: map[string][]string{}, files: map[string]*ast.File{}, contract: map[string]string{}}
-	contract := gomodule.Declared(root) + "/" + contractPackage
+	contract := module + "/" + contractPackage
 	for _, file := range snapshot.Files {
 		parsed, err := file.Syntax()
 		if err != nil {

@@ -26,16 +26,6 @@
       "title": "Give fast feedback with a focused host test. Reuse valid results and run only the tests and measurements a change can affect.",
       "steps": [
         {
-          "id": "runner-root",
-          "title": "Keep a pinned test run going through unrelated landings when the runner starts from the checkout directory.",
-          "verify": "go test ./internal/lanerunner -count=1 -run '^(TestRunnerReachAgreesForRelativeAndAbsoluteRoots|TestACommandsRunnerIsWhatItsContractReaches|TestTheCommandsOtherModesAreNoRunner)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestPinnedSweepYieldsForRunnerChangesOnly|TestASiblingCommandEditYieldsNoPinnedSweep)$'",
-          "files": [
-            "internal/lanerunner",
-            "cmd/validate/lanes_yield_test.go"
-          ],
-          "rationale": "SQA-930. At 68639d9c6 a pinned sweep yielded when filepath.Rel compared . with an absolute package path. Reproduce with Changed from . and the absolute root, including a linked worktree. Normalize once. Prove unrelated product and sibling command edits cause zero restarts. Yield at a test boundary for runner or dependency changes and when the runner cannot be verified. Keep completed results."
-        },
-        {
           "id": "host-smoke",
           "title": "Use the row's first host assertion as a smoke test. Check its result before starting a device test or reading gaps.",
           "verify": "go test ./internal/planverify -count=1 -run '^(TestHostSmokeStopsAMixedVerifier|TestEmptySelectorStopsTheNextTest|TestAdjacentDeviceBuildsShareOneTurn|TestMixedVerifierRepeatEvidence|TestACheckRunsOnce)$'",
@@ -293,7 +283,6 @@
             "heldout-intake/vidgen",
             "heldout-intake/captions",
             "forward-fit/premises",
-            "verification/runner-root",
             "verification/host-smoke",
             "cycle-coverage/publication-reach"
           ]

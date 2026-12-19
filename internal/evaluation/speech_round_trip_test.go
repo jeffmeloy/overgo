@@ -38,6 +38,21 @@ func (s echoSpeaker) Judge() string { return s.judge }
 
 func (s echoSpeaker) JudgeRecipe() artifact.ID { return s.identity }
 
+// fadingSpeaker is an echoSpeaker whose judge hears the first texts it is read, as many as clear, and nothing of any
+// after: a suite it reads twice is heard otherwise the second time.
+type fadingSpeaker struct {
+	echoSpeaker
+	clear int
+	trips *int
+}
+
+func (s fadingSpeaker) RoundTrip(ctx context.Context, text, voice string, seed int64) (string, error) {
+	if *s.trips++; *s.trips > s.clear {
+		return "", nil
+	}
+	return s.echoSpeaker.RoundTrip(ctx, text, voice, seed)
+}
+
 func (echoSpeaker) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("a speech session generates no text")
 }
@@ -58,11 +73,12 @@ func TestSpeechRoundTripScoresTheWordsThatSurviveTheTrip(t *testing.T) {
 		{Name: "two wrong", Text: "The cat sat on the mat."},
 	}}
 	compiled := testcheck.Must(compileSpeechRoundTrip(suite))(t)
-	plan := testcheck.Must(bindSpeechRoundTrip(compiled, ExactAuthorities{
+	authorities := ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"),
 		CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
-	}))(t)
+	}
+	plan := testcheck.Must(bindSpeechRoundTrip(compiled, authorities))(t)
 	store := overgodbtest.Open(t, t.TempDir())
 	publishPlanFixtureAuthorities(t, store, plan)
 	speaker := echoSpeaker{judge: "recognizer-a", identity: judge, heard: map[string]string{
@@ -98,6 +114,33 @@ func TestSpeechRoundTripScoresTheWordsThatSurviveTheTrip(t *testing.T) {
 	}
 	if _, err := evaluateSpeechRoundTrip(t.Context(), store, textOnlyRuntime{}, compiled, plan); err == nil {
 		t.Fatal("a runtime that cannot speak was evaluated")
+	}
+	// Both suites built before a judge was pinned name the recognizer alone. Such a suite is another plan over the
+	// same texts, claims nothing of the recognizer's recipe, and is read under a campaign of its own; a rerun of
+	// either leaves its campaign with its first reading.
+	unpinned := suite
+	unpinned.JudgeRecipe = artifact.ID{}
+	open := testcheck.Must(compileSpeechRoundTrip(unpinned))(t)
+	if open.identity == compiled.identity || open.dataset != compiled.dataset || open.split != compiled.split {
+		t.Fatal("a suite that pins no judge recipe is the pinned suite's plan, or reads other texts than it")
+	}
+	openPlan := testcheck.Must(bindSpeechRoundTrip(open, authorities))(t)
+	publishPlanFixtureAuthorities(t, store, openPlan)
+	for _, identity := range []artifact.ID{{}, judge, planID(t, artifact.KindRecipe, "recognizer-a-v2")} {
+		other = speaker
+		other.identity = identity
+		if heard, err := evaluateSpeechRoundTrip(t.Context(), store, other, open, openPlan); err != nil || heard.Errors != report.Errors {
+			t.Fatalf("a suite that pins no judge recipe, judged under recipe %s, counts %d errors (%v), want the %d its texts are heard with", identity, heard.Errors, err, report.Errors)
+		}
+	}
+	trips := 0
+	campaign, held := fixtureCampaign(t, "speech", fadingSpeaker{echoSpeaker: speaker, clear: len(suite.Cases), trips: &trips})
+	first, again := evaluatedTwice(t, campaign, held, campaignSuite(t, campaign, suite))
+	if again == first {
+		t.Fatal("the rerun that was heard as nothing reports what the first reading did: the campaign's hold tries nothing")
+	}
+	if other, _ := evaluatedTwice(t, campaign, held, campaignSuite(t, campaign, unpinned)); other == first || other == again {
+		t.Fatalf("the suite that pins no judge recipe reports %s, a reading of the pinned suite", other)
 	}
 }
 
@@ -203,6 +246,15 @@ func TestSpeechRoundTripSuiteIsPickedBySeedFromTheUsableTexts(t *testing.T) {
 	spec := SpeechRoundTripSpec{Parquet: "corpus.parquet", Cases: 5, Seed: 17, Voice: "alba", SynthesisSeed: 7, Judge: "granite"}
 	first := testcheck.Must(speechRoundTripSuiteOf(texts, spec))(t)
 	again, _ := speechRoundTripSuiteOf(texts, spec)
+	// A pinned judge picks the same texts and is written into the suite; a suite that pins none is written without
+	// one, as the suites built before the pin are, so their identities do not move.
+	pinned := spec
+	pinned.JudgeRecipe = planID(t, artifact.KindRecipe, "granite-v1")
+	judged := testcheck.Must(speechRoundTripSuiteOf(texts, pinned))(t)
+	plain, named := testcheck.Must(json.Marshal(first))(t), testcheck.Must(json.Marshal(judged))(t)
+	if !slices.Equal(caseTexts(first), caseTexts(judged)) || bytes.Contains(plain, []byte("judge_recipe")) || !bytes.Contains(named, []byte(pinned.JudgeRecipe.String())) {
+		t.Fatalf("a pinned judge picks other texts, is left out of its suite, or a suite that pins none names one:%s%s%s%s", "\n", plain, "\n", named)
+	}
 	spec.Seed++
 	other, _ := speechRoundTripSuiteOf(texts, spec)
 	if len(first.Cases) != 5 || !slices.Equal(caseTexts(first), caseTexts(again)) || slices.Equal(caseTexts(first), caseTexts(other)) {

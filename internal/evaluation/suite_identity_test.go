@@ -1,9 +1,16 @@
 package evaluation
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"testing"
 
+	"overgo/internal/artifact"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
 
@@ -21,8 +28,15 @@ type pinnedSuite struct {
 //   - multiple choice and grouped choice are left out because TestEvaluationProtocolCapturesAllPolicyInputs and TestMMLUProIsAGroupedChoiceWithItsIdentitiesUnchanged pin them
 //   - a speech round trip counted one way is a second fixture because its dataset is the texts with their normalization
 //   - a changed identity is refused because stored plans, campaigns and answers name the identities
+//   - a document spaced another way binds what it bound, because a stored suite is read again as its writer spaced it and
+//     its campaign is bound under its plan: WikiText-2's passages lie on disk spaced as no builder writes them now
+//   - the leaderboard's calls with each tool described are a second fixture because the suite built first, of the same
+//     case names with each tool's parameter types alone, is still on disk beside it: the two are different sets
+//   - a speech round trip whose judge is pinned by its recipe is a third because both suites built before the pin name
+//     the judge alone: the pin makes another plan over the same texts, and the unpinned suites stay the plans they were
 func TestSuiteKindsBindTheirPinnedIdentities(t *testing.T) {
 	t.Parallel()
+	binds := map[string][6]string{}
 	for label, pinned := range map[string]pinnedSuite{
 		"exact-generation": {document: `{"schema":"fixture/v1","source":"fixture","cases":[
 			{"name":"one","prompt":"Say ok.","max_tokens":4,"text":"ok","prompt_tokens":3,"generated_tokens":2},
@@ -96,6 +110,21 @@ func TestSuiteKindsBindTheirPinnedIdentities(t *testing.T) {
 				"dataset:sha256:f4b21ed04ccc0d71e7c931348a7a0f2c7eb28f96e6032ca913d69948815ffca5", "dataset-shard:sha256:5eec4d35ffe77a397bb0665c7035d7d54ddfce23e6874451b0e15b11b74ece5c",
 				"profile:sha256:748ad14f47691a3803e3eafa5a04e4acecce511b70faa24e0a11c29634eda2d5", "profile:sha256:6164d2ca4e0a26e054a40a160067cfc2abc77f5ef9cb5035cbdbc9a2a5be3d51",
 			}},
+		"function-call described": {document: `{"kind":"function-call","schema":"fixture/v1","source":"fixture","cases":[
+			{"name":"weather","prompt":"What is the weather in Oslo? <tools> [{\"name\":\"get_weather\",\"description\":\"The weather of a city.\",\"parameters\":{\"city\":{\"type\":\"string\",\"description\":\"The city.\",\"required\":true}}}]","max_tokens":16,"function":"get_weather","arguments":{"city":["Oslo"],"unit":["celsius","c"]}}]}`,
+			descriptor: "function-call fixture 1", identities: [6]string{
+				"profile:sha256:9900552280d49ea10d0046d5336d84f599c1522c200dfbd5402ed09de0bd8b0c", "profile:sha256:300742b4d479961dcb6c40558a813a6c1ac14c84eb9824fa473c3c58e1feb5c2",
+				"dataset:sha256:d5b050cb30a5aa4fe594de20e0406da5638ca66c4043e9d918f1955806e230ef", "dataset-shard:sha256:ee23eb8e83a7f5a9244e922a5984c8922bfee997557fcedadcbfb565eab378d8",
+				"profile:sha256:4c359e40efca61ee9572f00a9715e3b7b73117aec69c06f4afd55ef98c5b88ff", "profile:sha256:6164d2ca4e0a26e054a40a160067cfc2abc77f5ef9cb5035cbdbc9a2a5be3d51",
+			}},
+		"speech-round-trip judged by a pinned recipe": {document: `{"kind":"speech-round-trip","schema":"fixture/v1","source":"fixture","voice":"alba","seed":7,"judge":"recognizer-a",
+			"judge_recipe":"recipe:sha256:abababababababababababababababababababababababababababababababab",
+			"normalization":["whisper-english"],"cases":[{"name":"numbers","text":"She counted ten boats."}]}`,
+			descriptor: "speech-round-trip fixture 1", identities: [6]string{
+				"profile:sha256:f1c3564793b0b76a474d42f6c32ad29b6e3f369938fe0ddeb3ede586f75c6d31", "profile:sha256:05929e678697de82f30208057684606f01eeb1acd85534c1594a16619c9ea6a7",
+				"dataset:sha256:c42afb0f1df6df7aa49050876898ef2ce6a44f39f5fa683efc243c67717564bb", "dataset-shard:sha256:4299f5ba5e1c6c881a47b0d1aa1d8373d1ed077ce5771a36663bb1d4264eb9af",
+				"profile:sha256:fbea25fc3cebf2659cc450b8c86a34f449aa97423a897f6c49afbfc48bcf1959", "profile:sha256:7e15a7ca03d8ca16c02a512ea8ce4fac4965069e9026f55f6d343eb62a69d139",
+			}},
 		"generated-answer": {document: `{"kind":"generated-answer","schema":"fixture/v1","source":"fixture","transforms":["trim-space","lowercase"],"cases":[
 			{"name":"capital","prompt":"The capital of France is","max_tokens":4,"answers":["paris","Paris."]}]}`,
 			descriptor: "generated-answer fixture 1", identities: [6]string{
@@ -127,20 +156,92 @@ func TestSuiteKindsBindTheirPinnedIdentities(t *testing.T) {
 				"profile:sha256:c76f484a387fe3de4a3e77ccdfc6791c3ff96c17df721bf288125bbddc6cd393", "profile:sha256:99b95a37f9115fbeef6eecfc08e030a9be8962714d7d9d8cfe1277215220230d",
 			}},
 	} {
-		suite, err := CompileSuite([]byte(pinned.document), ListingAuthorities())
+		got, bound, err := boundIdentities(t, pinned.document)
 		if err != nil {
 			t.Errorf("the %s fixture does not compile: %v", label, err)
 			continue
 		}
-		plan := suite.Plan()
-		comparison := testcheck.Must(plan.comparisonIdentity())(t)
-		bound := [6]string{}
-		for index, id := range [6]fmt.Stringer{plan.Identity(), comparison, plan.body.Dataset, plan.body.Split, plan.body.CaseProfile, plan.body.Scorer} {
-			bound[index] = id.String()
-		}
-		descriptor := suite.Descriptor()
-		if got := fmt.Sprintf("%s %s %d", descriptor.Kind, descriptor.Source, descriptor.Cases); got != pinned.descriptor || bound != pinned.identities {
+		if got != pinned.descriptor || bound != pinned.identities {
 			t.Errorf("the %s fixture compiles to %q and binds\n%q\nwant %q and\n%q", label, got, bound, pinned.descriptor, pinned.identities)
 		}
+		var spaced bytes.Buffer
+		testcheck.NoError(t, json.Indent(&spaced, []byte(pinned.document), "", "  "))
+		if _, again, err := boundIdentities(t, spaced.String()); err != nil || again != bound {
+			t.Errorf("the %s fixture spaced another way binds\n%q (%v)\nwant what it bound\n%q", label, again, err, bound)
+		}
+		binds[label] = bound
 	}
+	for _, held := range []struct {
+		first, second string
+		apart         [6]bool
+	}{
+		// Another prompt under the same case name is another set, split and case profile, read by the same scorer.
+		{"function-call", "function-call described", [6]bool{true, true, true, true, true, false}},
+		// A pinned judge is another case profile, and so another plan, over the same texts, split and scorer.
+		{"speech-round-trip counted one way", "speech-round-trip judged by a pinned recipe", [6]bool{true, true, false, false, true, false}},
+	} {
+		var apart [6]bool
+		for index := range apart {
+			apart[index] = binds[held.first][index] != binds[held.second][index]
+		}
+		if apart != held.apart {
+			t.Errorf("%s and %s bind apart %v of their plan, comparison, dataset, split, case profile and scorer, want %v", held.first, held.second, apart, held.apart)
+		}
+	}
+}
+
+// boundIdentities compiles a suite document under ListingAuthorities and says what it bound: its kind, source and case
+// count, and its plan, comparison, dataset, split, case profile and scorer, in that order.
+func boundIdentities(t *testing.T, document string) (string, [6]string, error) {
+	t.Helper()
+	suite, err := CompileSuite([]byte(document), ListingAuthorities())
+	if err != nil {
+		return "", [6]string{}, err
+	}
+	plan := suite.Plan()
+	comparison := testcheck.Must(plan.comparisonIdentity())(t)
+	bound := [6]string{}
+	for index, id := range [6]fmt.Stringer{plan.Identity(), comparison, plan.body.Dataset, plan.body.Split, plan.body.CaseProfile, plan.body.Scorer} {
+		bound[index] = id.String()
+	}
+	descriptor := suite.Descriptor()
+	return fmt.Sprintf("%s %s %d", descriptor.Kind, descriptor.Source, descriptor.Cases), bound, nil
+}
+
+// fixtureCampaign opens a campaign of a fixture model named by label over a store of its own, as one evaluation command
+// opens it at one commit.
+func fixtureCampaign(t *testing.T, label string, runtime Runtime) (*Campaign, *overgodb.Store) {
+	t.Helper()
+	store := overgodbtest.Open(t, t.TempDir())
+	identity := modelrecipe.ProgramIdentity{
+		Model:      planID(t, artifact.KindModel, label+" model"),
+		Definition: planID(t, artifact.KindModelDefinition, label+" definition"),
+		Recipe:     planID(t, artifact.KindRecipe, label+" recipe"),
+	}
+	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "fixture/" + label, Artifacts: []artifact.Descriptor{{ID: identity.Model}, {ID: identity.Definition}, {ID: identity.Recipe}}}))(t)
+	environment := testcheck.Must(runrecord.NewEnvironment(runrecord.Environment{Host: "fixture", OS: "fixture", Arch: "fixture", Device: "fixture", Backend: "fixture", Driver: "fixture"}))(t)
+	return testcheck.Must(newCampaign(store, runtime, identity, environment, runtimeLedgerCommit, LifecycleIsolated))(t), store
+}
+
+// campaignSuite compiles a suite value under a campaign's authorities, as an evaluation compiles the file it was read from.
+func campaignSuite(t *testing.T, campaign *Campaign, suite any) CompiledSuite {
+	t.Helper()
+	return testcheck.Must(CompileSuite(testcheck.Must(json.Marshal(suite))(t), campaign.Authorities()))(t)
+}
+
+// evaluatedTwice evaluates a suite twice in one campaign, as a cycle rerun at an unchanged commit does, and returns
+// both reports. It holds the plan's campaign to the first evaluation's report whatever the second reported: the
+// second is not refused where the first bound the campaign, and a rerun that reads otherwise takes no campaign.
+func evaluatedTwice(t *testing.T, campaign *Campaign, store artifact.Reader, suite CompiledSuite) (first, again artifact.ID) {
+	t.Helper()
+	first = testcheck.Must(campaign.Evaluate(t.Context(), suite))(t).Report
+	second, err := campaign.Evaluate(t.Context(), suite)
+	if err != nil {
+		t.Fatalf("a second evaluation of an unchanged suite at the same commit: %v", err)
+	}
+	bound, found, err := artifact.ResolveAlias(t.Context(), store, campaignAlias(suite.Plan().Identity()))
+	if err != nil || !found || bound != first {
+		t.Errorf("the plan's campaign is bound to %s (found %t, %v), want the first evaluation's report %s", bound, found, err, first)
+	}
+	return first, second.Report
 }

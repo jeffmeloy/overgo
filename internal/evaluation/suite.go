@@ -234,6 +234,8 @@ func compileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 				report, err := evaluateSeriesForecast(ctx, repository, runtime, compiled, plan)
 				return suiteResult{Report: report.ID, Metrics: seriesForecastMetrics(report.MeanAbsoluteError)}, err
 			})
+	case TablePredictionKind:
+		return compileKind(data, envelope, authorities, compileTablePrediction, bindTablePrediction, accuracyMetrics(0, nil), evaluateTablePrediction)
 	case ResponseAttributionKind:
 		return compileKind(data, envelope, authorities, compileResponseAttribution, bindResponseAttribution, responseAttributionMetrics(nil), evaluateResponseAttribution)
 	case carriedContinuationKind:

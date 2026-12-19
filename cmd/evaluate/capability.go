@@ -7,10 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 
 	"overgo/internal/artifact"
+	"overgo/internal/checked"
 	"overgo/internal/cuda/cublas"
 	"overgo/internal/cuda/device"
 	"overgo/internal/dataroot"
@@ -26,6 +28,7 @@ import (
 	"overgo/internal/seq2seq"
 	"overgo/internal/sequencescore"
 	"overgo/internal/seriesforecast"
+	"overgo/internal/tabularicl"
 	"overgo/internal/textgeneration"
 	"overgo/internal/thoughtbank"
 	"overgo/internal/tokenizer"
@@ -113,6 +116,49 @@ func (forecastRuntime) Generate(context.Context, string, modelapi.GenerateOption
 // ScoreContinuations refuses: a forecasting model scores no text.
 func (forecastRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
 	return nil, errors.New("evaluate: a forecasting model scores no continuation")
+}
+
+// tabularRuntime is a tabular model's classification head as an evaluation runtime: it classes rows after labelled ones,
+// and generates and scores no text.
+type tabularRuntime struct {
+	forecastRuntime
+	model *tabularicl.Model
+}
+
+// PredictClasses is the most likely class of each row after the labelled ones, the one the head scores highest, as the
+// tabular objective judges it (cmd/train predictQueryRows). The head reads a label for every row and is given zero for
+// those asked about.
+func (r tabularRuntime) PredictClasses(rows [][]float32, labels, categorical []int) ([]int, error) {
+	if len(rows) <= len(labels) || len(labels) == 0 {
+		return nil, errors.New("evaluate: a table names its labelled rows and at least one to class")
+	}
+	request := tabularicl.Request{Task: tabularicl.TaskClassification, X: slices.Concat(rows...), Y: make([]float32, len(rows)),
+		Rows: len(rows), Cols: len(rows[0]), TrainRows: len(labels), CatCols: categorical}
+	for index, label := range labels {
+		request.Y[index] = float32(label)
+	}
+	outputs, width, err := r.model.Predict(request)
+	if err != nil {
+		return nil, err
+	}
+	classes := make([]int, 0, len(rows)-len(labels))
+	for row := len(labels); row < len(rows); row++ {
+		scores := outputs[row*width : (row+1)*width]
+		if !checked.AllFinite32(scores) {
+			return nil, fmt.Errorf("evaluate: the table model scored row %d with no finite value", row)
+		}
+		classes = append(classes, slices.Index(scores, slices.Max(scores)))
+	}
+	return classes, nil
+}
+
+// openTabularSession opens the tabular model at the request's path under its active tabular recipe, its classification
+// head loaded.
+func openTabularSession(ctx context.Context, store *overgodb.Store, value manifest, request modelRequest) (evaluationSession, error) {
+	return openPathCapability(ctx, store, value, request, recipe.TaskTabular, func(path string) (evaluation.Runtime, error) {
+		model, err := tabularicl.LoadTask(path, tabularicl.TaskClassification)
+		return tabularRuntime{model: model}, err
+	})
 }
 
 // capabilitySession evaluates a capability model under its active recipe:
@@ -254,6 +300,7 @@ var capabilitySessions = sync.OnceValue(func() map[string]func(context.Context, 
 	return map[string]func(context.Context, *overgodb.Store, manifest, modelRequest) (evaluationSession, error){
 		string(recipe.TaskSeq2Seq):        openSeq2SeqSession,
 		string(recipe.TaskForecast):       openForecastSession,
+		string(recipe.TaskTabular):        openTabularSession,
 		string(recipe.TaskVQA):            openVQASession,
 		string(recipe.TaskSpeech):         openSpeechSession,
 		string(recipe.TaskImageGen):       judgedSession(recipe.TaskImageGen),

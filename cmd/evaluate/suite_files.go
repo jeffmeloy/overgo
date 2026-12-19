@@ -82,8 +82,9 @@ const (
 )
 
 // writeTabularRequests builds the classification requests of the credit-g
-// parquet table and writes each to directory, numbered in order.
-func writeTabularRequests(ctx context.Context, parquet, directory string) error {
+// parquet table and writes each to directory, numbered in order, or, where
+// out is named, the one suite that asks about every row they ask about.
+func writeTabularRequests(ctx context.Context, parquet, directory, out string) error {
 	leaves, err := dataset.ParquetLeaves(parquet)
 	if err != nil {
 		return err
@@ -109,6 +110,13 @@ func writeTabularRequests(ctx context.Context, parquet, directory string) error 
 			}
 			columns[index].Cells = append(columns[index].Cells, *cells[name])
 		}
+	}
+	if out != "" {
+		suite, err := evaluation.BuildCreditGPrediction(columns)
+		if err != nil {
+			return err
+		}
+		return writeSuite(out, suite, len(suite.Cases), "table-prediction")
 	}
 	requests, err := evaluation.BuildCreditGRequests(columns)
 	if err != nil {

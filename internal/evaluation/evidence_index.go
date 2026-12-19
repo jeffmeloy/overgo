@@ -397,6 +397,7 @@ var choiceReportSchemas = []string{multipleChoiceReportContract.Schema, groupedC
 // acceptedReportSchemas name the reports each of whose cases says whether its answer was accepted.
 var acceptedReportSchemas = []string{
 	generatedAnswerReportContract.Schema, functionCallReportContract.Schema, descriptionMatchingReportContract.Schema, structuredGeneratedReportContract.Schema,
+	tablePredictionReportContract.Schema,
 }
 
 // CaseMedia reads, by case name, what each case an evaluation record's share rests on asks about, from the dataset of

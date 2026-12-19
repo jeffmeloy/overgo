@@ -169,7 +169,7 @@ func run() error {
 	seriesHorizon := flag.Int("horizon", defaultSeriesHorizon, "with -build-series-forecast: readings each window asks for")
 	passagesParquet := flag.String("build-passages", "", "write the held-out likelihood suite of this WikiText-2 test parquet file to -suite-out: passages evenly spaced through the split, each starting on a line and ending on a word")
 	documentsParquet := flag.String("build-carried-documents", "", "write the carried-continuation suite of this WikiText-2 test parquet file to -suite-out: the start of every article long enough for a model to write four chunks into its memory and be asked, shown nothing, for the opening of the fifth")
-	tabularParquet := flag.String("build-tabular-requests", "", "write the held-out classification requests of this credit-g parquet table to the directory -requests-out names: disjoint requests of context rows with their classes and query rows to answer")
+	tabularParquet := flag.String("build-tabular-requests", "", "write the held-out classification requests of this credit-g parquet table to the directory -requests-out names: disjoint requests of context rows with their classes and query rows to answer; with -suite-out instead, the one suite that asks a tabular model for the class of each of those query rows")
 	requestsOut := flag.String("requests-out", "", "with -build-tabular-requests: the directory the request files are written to")
 	promptCases := flag.String("read-prompts", "", "print, as JSON, each multiple-choice case of this file as the model file -model-path names is given it, read from that file's chat template and vocabulary without loading the model: under -protocol chat-template the question as one user turn with the answer opened, and the tokens a generation starts from; else the prompt's tokens and each candidate's continuation, as raw completion scores them; a case that is a bare sequence, as a sequence-scoring suite holds, is read whole after the prefix the vocabulary declares")
 	exportPath := flag.String("replay-exports", "", "print offline counts and token boundaries for a request naming four pinned M6 manifests, a template and a tokenizer, without training")
@@ -586,10 +586,10 @@ func run() error {
 		return writeFunctionCalls(directory, strings.TrimSpace(*suiteOut))
 	}
 	if parquet := strings.TrimSpace(*tabularParquet); parquet != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*requestsOut) == "" {
-			return errors.New("usage: evaluate -build-tabular-requests <credit-g dataset.parquet> -requests-out <directory>")
+		if flag.NArg() != 0 || (strings.TrimSpace(*requestsOut) == "") == (strings.TrimSpace(*suiteOut) == "") {
+			return errors.New("usage: evaluate -build-tabular-requests <credit-g dataset.parquet> {-requests-out <directory> | -suite-out <suite.json>}")
 		}
-		return writeTabularRequests(ctx, parquet, strings.TrimSpace(*requestsOut))
+		return writeTabularRequests(ctx, parquet, strings.TrimSpace(*requestsOut), strings.TrimSpace(*suiteOut))
 	}
 	if parquet := strings.TrimSpace(*passagesParquet); parquet != "" {
 		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" {

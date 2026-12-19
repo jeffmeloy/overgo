@@ -189,16 +189,6 @@
       "title": "Admit only demonstrated opportunities for forward-only interventions. Reuse development captures and protect independent evaluation.",
       "steps": [
         {
-          "id": "admission",
-          "title": "Screen the remaining experiments on the host using the recorded controls before reserving the GPU.",
-          "verify": "go test ./internal/pilot -count=1 -run '^TestResearchAdmissionRequiresBoundDevelopmentEvidence$'",
-          "files": [
-            "internal/pilot",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use pilot admission and replay. Bind each arm to a measured gap or discriminating control, parent, development inputs, cost ceiling, scope and protected bounds. Reject missing, stale, confounded or sealed evidence before device acquisition. Keep pending inputs distinct from a failed premise. Retire unsupported arms without credit and record re-entry conditions. Recheck at launch, including finalists. Prove denied cases make zero device calls and admitted cases retain exact bindings."
-        },
-        {
           "id": "response-attribution",
           "title": "Use a labelled development contrast to identify activations that change one measurable response quality.",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestResponseAttributionUsesMatchedPrefixesAndProtectedControls$'",

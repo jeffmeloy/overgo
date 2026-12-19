@@ -46,16 +46,18 @@ type TrainingAttempt struct {
 	ID            artifact.ID `json:"-"`
 }
 
+// SingleLine says text names something on one line of a record: not empty, not padded and without a line break.
+func SingleLine(text string) bool {
+	return text != "" && text == strings.TrimSpace(text) && !strings.ContainsAny(text, "\r\n")
+}
+
 var trainingAttemptCodec = sync.OnceValue(func() artifact.DocumentCodec[TrainingAttempt] {
 	return artifact.JSONDocumentCodec(
 		"training attempt", artifact.KindEvidence, TrainingAttemptMediaType, TrainingAttemptSchema,
 		func(value *TrainingAttempt) error {
-			named := func(text string) bool {
-				return text != "" && text == strings.TrimSpace(text) && !strings.ContainsAny(text, "\r\n")
-			}
-			if value == nil || value.Version != artifact.InitialDocumentVersion || !named(value.Target) || !named(value.Approval) ||
+			if value == nil || value.Version != artifact.InitialDocumentVersion || !SingleLine(value.Target) || !SingleLine(value.Approval) ||
 				value.Model.Kind() != artifact.KindModel || !value.Objective.Valid() || len(value.Arguments) == 0 || slices.Contains(value.Arguments, "") ||
-				!filepath.IsAbs(value.Output) || !named(value.OS) || !validCodeCommit(value.CodeCommit) || value.Process <= 0 || value.StartedUnixNS <= 0 ||
+				!filepath.IsAbs(value.Output) || !SingleLine(value.OS) || !validCodeCommit(value.CodeCommit) || value.Process <= 0 || value.StartedUnixNS <= 0 ||
 				value.EndedUnixNS != 0 && value.EndedUnixNS < value.StartedUnixNS {
 				return errors.New("run record: invalid training attempt")
 			}

@@ -215,7 +215,22 @@ func run() error {
 	readingsPath := flag.String("readings", "", "run the preset-readings campaign this file declares (guidance-ops/preset-readings): each model's reference and each preset drawn at a person's size, judged once, and each preset read against the reference, every step a process of this build; its records, verdicts and logs go to the campaign's out directory, from which a run again resumes")
 	repairs := flag.String("repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
 	replayRepairs := flag.String("replay-repairs", "", "reconstruct a frozen repair panel from its evidence ID and immutable history")
+	admitArms := flag.String("admit-research", "", "screen the research arms a declaration file names against the store on the host, recording each as admitted, pending or denied; it runs no model")
+	research := flag.String("research", "", "with -manifest, run the manifest as the device work of the admitted research arm whose admission ID this is: the admission is checked again first, and the run ends at the arm's cost ceiling")
 	flag.Parse()
+	if path := strings.TrimSpace(*admitArms); path != "" {
+		if flag.NFlag() != 1 || flag.NArg() != 0 {
+			return errors.New("usage: evaluate -admit-research <declaration.json>")
+		}
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		return admitResearch(ctx, roots.Store, path)
+	}
+	if strings.TrimSpace(*research) != "" && strings.TrimSpace(*manifestPath) == "" {
+		return errors.New("usage: evaluate -manifest manifest.json -research <admission id> -budget <a limit within the arm's ceiling>")
+	}
 	if *repairs != "" || *replayRepairs != "" {
 		if flag.NFlag() != 1 || flag.NArg() != 0 {
 			return errors.New("usage: evaluate -repair-panel <commit> | -replay-repairs <evidence>")
@@ -678,9 +693,23 @@ func run() error {
 		return nil
 	}
 	if strings.TrimSpace(*manifestPath) == "" || flag.NArg() != 0 {
-		return errors.New("usage: evaluate -manifest manifest.json")
+		return errors.New("usage: evaluate -manifest manifest.json [-research <admission id> -budget <a limit within the arm's ceiling>]")
 	}
-	compiled, err := readManifest(*manifestPath)
+	evaluate := func(ctx context.Context) error { return evaluateManifest(ctx, *manifestPath, *worker, *modelIndex) }
+	if admission := strings.TrimSpace(*research); admission != "" {
+		return launchResearch(ctx, repository, admission, *budget, func(ctx context.Context) error {
+			ctx, cancel := clioptions.Limited(ctx, *budget, errors.New("the research arm's run reached the limit -budget set"))
+			defer cancel()
+			return evaluate(ctx)
+		})
+	}
+	return evaluate(ctx)
+}
+
+// evaluateManifest runs the manifest at path: one model's worker where worker, the model at index, and else the parent
+// that catalogs the benchmarks, checks the judges and runs each model in a worker process of its own.
+func evaluateManifest(ctx context.Context, path string, worker bool, index int) error {
+	compiled, err := readManifest(path)
 	if err != nil {
 		return err
 	}
@@ -691,11 +720,11 @@ func run() error {
 	if err := requireProducer(compiled.CodeCommit, executableCommit); err != nil {
 		return err
 	}
-	if *worker {
-		if *modelIndex < 0 || *modelIndex >= len(compiled.Models) {
+	if worker {
+		if index < 0 || index >= len(compiled.Models) {
 			return errors.New("evaluate: worker model index is invalid")
 		}
-		return executeModel(ctx, compiled, compiled.Models[*modelIndex], openEvaluationSession)
+		return executeModel(ctx, compiled, compiled.Models[index], openEvaluationSession)
 	}
 	if err := catalogBenchmarks(ctx, compiled); err != nil {
 		return err
@@ -707,7 +736,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	absoluteManifest, err := filepath.Abs(*manifestPath)
+	absoluteManifest, err := filepath.Abs(path)
 	if err != nil {
 		return err
 	}

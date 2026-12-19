@@ -242,11 +242,11 @@ func bindPinnedRecipe(pin pinnedRecipe, trunk, projector *gguf.File) (Recipe, er
 	}
 	recipe := Recipe{pin: pin, spec: spec}
 	if spec.NextNPredictLayers > tensor.FirstOffset {
-		projection, err := bindEmbeddedHyperDraft(catalog, spec)
+		draft, err := bindEmbeddedHyperDraft(catalog, spec)
 		if err != nil {
 			return fail("embedded draft layer: %w", err)
 		}
-		recipe.draftShard = projection.Shard
+		recipe.draftShard = draft.EmbeddingProjection.Shard
 	}
 	if spec.NGram != nil {
 		table, err := ngramTable(catalog, spec)
@@ -264,11 +264,13 @@ func bindPinnedRecipe(pin pinnedRecipe, trunk, projector *gguf.File) (Recipe, er
 	return recipe, nil
 }
 
-// bindEmbeddedHyperDraft checks the head of a draft layer a trunk embeds after its blocks (blk.<blocks>.nextn.*)
-// against the trunk's geometry and returns its input projection: the tensors a separate qwen4exp-mtp file holds as
-// HyperDraftWeights' norms, input projections and head mix, its two projections stored as one (eh_proj, the
-// embedding's rows then the streams'). The attention and expert layer the head drives sits at the same block.
-func bindEmbeddedHyperDraft(catalog weightCatalog, spec Spec) (gguf.TensorInfo, error) {
+// bindEmbeddedHyperDraft binds the extra attention block with the trunk's
+// loader. Keep it separate from ordinary serving weights. The input joins
+// the embedding and hidden projections along the input dimension.
+func bindEmbeddedHyperDraft(catalog weightCatalog, spec Spec) (HyperDraftWeights, error) {
+	if spec.NextNPredictLayers != tensor.SingletonExtent || spec.Profile().LayerTopology != layerTopologyGatedHyper {
+		return HyperDraftWeights{}, errors.New("expected a single embedded hyper-connection draft block")
+	}
 	width, wide := uint64(spec.EmbeddingLength), uint64(spec.EmbeddingLength)*uint64(spec.HyperConnectionCount)
 	rank := uint64(spec.HyperConnectionRank)
 	var draft HyperDraftWeights
@@ -280,7 +282,22 @@ func bindEmbeddedHyperDraft(catalog weightCatalog, spec Spec) (gguf.TensorInfo, 
 		requiredTensor("hc_head_down.weight", &draft.MixerDown, wide, rank),
 		requiredTensor("hc_head_up.weight", &draft.MixerUp, rank, wide),
 	})
-	return draft.EmbeddingProjection, err
+	if err != nil {
+		return HyperDraftWeights{}, err
+	}
+	profile := spec.Profile()
+	loader := layerCatalogLoader{catalog: catalog, spec: spec, profile: profile, firstBlock: spec.BlockCount, normPlan: profile.Runtime.normalizationPlan(spec, profile)}
+	bound, err := loader.loadLayerCatalogs(Weights{Layers: make([]LayerWeights, 1)})
+	if err != nil {
+		return HyperDraftWeights{}, err
+	}
+	draft.Layer = bound.Layers[0]
+	for _, info := range draft.Tensors() {
+		if info.Shard != draft.EmbeddingProjection.Shard {
+			return HyperDraftWeights{}, fmt.Errorf("draft tensor %q in shard %d differs from the input projection in shard %d", info.Name, info.Shard, draft.EmbeddingProjection.Shard)
+		}
+	}
+	return draft, nil
 }
 
 // matchPinnedFiles holds a parsed file's shards to the pinned files: each one's size, tensor count and tensor table.

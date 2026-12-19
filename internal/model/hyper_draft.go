@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 
 	"overgo/internal/gguf"
 	"overgo/internal/tensor"
@@ -106,15 +105,25 @@ func (p ModelPlan) HyperDraftProgram() (CompiledLayerProgram, error) {
 	if p.spec.HyperConnectionCount < tensor.PairedExtent {
 		return CompiledLayerProgram{}, errors.New("model plan has no hyper-connection trunk to draft for")
 	}
-	for _, plan := range slices.Backward(p.layers) {
-
-		if plan.Recurrent {
-			continue
-		}
-		plan.Layer, plan.AttentionGraph.BlockSize = p.spec.BlockCount, 0
-		return CompiledLayerProgram{spec: p.spec, plan: plan}, nil
+	block, err := lastHyperAttention(uint32(len(p.layers)), func(i uint32) bool { return p.layers[i].Recurrent })
+	if err != nil {
+		return CompiledLayerProgram{}, err
 	}
-	return CompiledLayerProgram{}, errors.New("model plan has no attention layer to draft with")
+	plan := p.layers[block]
+	plan.Layer, plan.AttentionGraph.BlockSize = p.spec.BlockCount, 0
+	return CompiledLayerProgram{spec: p.spec, plan: plan}, nil
+}
+
+// lastHyperAttention selects the same trunk geometry for binding and
+// execution. Draft blocks have no entry in the trunk's sparse schedule.
+func lastHyperAttention(count uint32, recurrent func(uint32) bool) (uint32, error) {
+	for count > 0 {
+		count--
+		if !recurrent(count) {
+			return count, nil
+		}
+	}
+	return 0, errors.New("model plan has no attention layer to draft with")
 }
 
 // BuildHyperDraftInput fuses each cell's next token's embedding, [embedding, cells], with the trunk's residual streams, [embedding*streams, cells], into the draft layer's streams, [embedding, streams, cells].

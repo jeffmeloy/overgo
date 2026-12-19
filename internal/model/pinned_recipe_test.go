@@ -560,3 +560,47 @@ func recordMetadata(t *testing.T, file *gguf.File, item gguf.Metadata) recordedM
 	}
 	return recorded
 }
+
+// TestEmbeddedDraftChecksEveryTensorAgainstTheTrunk changes each extent
+// separately, without relying on the pinned table hash to catch the change.
+func TestEmbeddedDraftChecksEveryTensorAgainstTheTrunk(t *testing.T) {
+	t.Parallel()
+	pin := testcheck.Must(lookupPinnedRecipe("Qwen4-35B-A3B"))(t)
+	root := layOutRecipe(t, t.TempDir(), "draft", pin, pinnedHeaderFiles(t), nil)
+	recipe := testcheck.Must(OpenPinnedRecipe(pin.Name, root))(t)
+	file := testcheck.Must(gguf.Open(recipe.Paths()[0]))(t)
+	defer func() { testcheck.NoError(t, file.Close()) }()
+	spec := recipe.Spec()
+	catalog := testcheck.Must(newWeightCatalog(file))(t)
+	testcheck.Must(bindEmbeddedHyperDraft(catalog, spec))(t)
+	prefix := fmt.Sprintf("blk.%d.", spec.BlockCount)
+	count := 0
+	for i, original := range catalog.items {
+		name := original.Name
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		if original.Shard != 0 {
+			t.Fatal("embedded draft outside first shard", name)
+		}
+		count++
+		for axis := range original.Dimensions {
+			changed := original
+			changed.Shape[axis]--
+			catalog.items[i] = changed
+			if _, err := bindEmbeddedHyperDraft(catalog, spec); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("changed %s axis %d returned %v", name, axis, err)
+			}
+		}
+		moved := original
+		moved.Shard++
+		catalog.items[i] = moved
+		if _, err := bindEmbeddedHyperDraft(catalog, spec); err == nil {
+			t.Errorf("accepted draft split across shards at %s", name)
+		}
+		catalog.items[i] = original
+	}
+	if count != 30 {
+		t.Fatal("changed embedded layer inventory", count)
+	}
+}

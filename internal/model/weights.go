@@ -342,7 +342,7 @@ type layerCatalogLoader struct {
 	profile           ArchitectureProfile
 	draftPlan         DraftPlan
 	normPlan          normalizationPlan
-	trunkBlockCount   uint32
+	firstBlock        uint32
 	hasOptionalDraft  bool
 	optionalDraftOnly bool
 	mtpOnly           bool
@@ -522,7 +522,6 @@ func (l *layerCatalogLoader) loadModelCatalog(result Weights) (Weights, error) {
 		trunkBlockCount = tensor.FirstOffset
 	}
 	result.Layers = make([]LayerWeights, trunkBlockCount)
-	l.trunkBlockCount = trunkBlockCount
 	l.hasOptionalDraft = hasOptionalDraft
 	l.optionalDraftOnly = optionalDraftOnly
 	l.mtpOnly = mtpOnly
@@ -532,18 +531,26 @@ func (l *layerCatalogLoader) loadModelCatalog(result Weights) (Weights, error) {
 func (l *layerCatalogLoader) loadLayerCatalogs(result Weights) (Weights, error) {
 	catalog := l.catalog
 	spec, profile, normPlan := l.spec, l.profile, l.normPlan
-	trunkBlockCount, optionalDraftOnly := l.trunkBlockCount, l.optionalDraftOnly
-	for block := range trunkBlockCount {
-		if optionalDraftOnly && block < spec.BlockCount {
+	for i := range result.Layers {
+		block := l.firstBlock + uint32(i)
+		if l.optionalDraftOnly && block < spec.BlockCount {
 			continue
 		}
 		prefix := fmt.Sprintf("blk.%d.", block)
 		isDraftBlock := block >= spec.BlockCount
-		layerPlan, planErr := spec.planLayer(profile, block, false)
+		geometry := block
+		if isDraftBlock && profile.LayerTopology == layerTopologyGatedHyper {
+			var err error
+			geometry, err = lastHyperAttention(spec.BlockCount, spec.IsRecurrentLayer)
+			if err != nil {
+				return Weights{}, err
+			}
+		}
+		layerPlan, planErr := spec.planLayer(profile, geometry, false)
 		if planErr != nil {
 			return Weights{}, planErr
 		}
-		shapes := spec.TensorShapes(block)
+		shapes := spec.TensorShapes(geometry)
 		queryLength := shapes.QueryProjectionWidth()
 		keyLength := shapes.KeyProjectionWidth()
 		valueLength := shapes.ValueProjectionWidth()
@@ -569,7 +576,7 @@ func (l *layerCatalogLoader) loadLayerCatalogs(result Weights) (Weights, error) 
 				)
 			}
 		}
-		layer := &result.Layers[block]
+		layer := &result.Layers[i]
 		if profile.LayerTopology == layerTopologyGatedHyper {
 			if err := bindGatedHyperWeights(catalog, prefix, spec, layer, block); err != nil {
 				return Weights{}, err

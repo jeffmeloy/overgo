@@ -37,6 +37,9 @@ func ContextSuite(panel curation.ContextPanel, measure string) (any, error) {
 		}
 		return pairs, nil
 	}
+	if measure == "attribution" {
+		return attributionSuite(panel, schema, source), nil
+	}
 	scored := evaluation.ProbabilityMassSuite{Kind: evaluation.ProbabilityMassKind, Schema: schema, Source: source.String(), Normalization: sequencescore.NormalizationSum}
 	greedy := evaluation.GeneratedAnswerSuite{Kind: evaluation.GeneratedAnswerKind, Schema: schema, Source: source.String(), Transforms: []string{evaluation.TransformTrimSpace}}
 	for _, c := range panel.Cases {
@@ -66,8 +69,28 @@ func ContextSuite(panel curation.ContextPanel, measure string) (any, error) {
 		_, err := evaluation.CompileGeneratedAnswer(greedy)
 		return greedy, err
 	default:
-		return nil, errors.New("evaluation: context measure must be continuation, greedy, recall or retrieval")
+		return nil, errors.New("evaluation: context measure must be continuation, greedy, recall, retrieval or attribution")
 	}
+}
+
+// attributionLayers are the layers an attribution suite changes the input of: every one after the first of a model of
+// thirty-two blocks, as the panel's measured parent has.
+const attributionLayers = 32
+
+// attributionSuite asks, of each family's question, which activations its answer rests on: the original passage against
+// the one that changes the asked number alone, protected by the one that changes the other number alone. Each case keeps
+// the name its original question is asked by, so it is the same development input (ResearchInput).
+func attributionSuite(panel curation.ContextPanel, schema string, source artifact.ID) evaluation.ResponseAttributionSuite {
+	suite := evaluation.ResponseAttributionSuite{Kind: evaluation.ResponseAttributionKind, Schema: schema, Source: source.String()}
+	for layer := 1; layer < attributionLayers; layer++ {
+		suite.Layers = append(suite.Layers, layer)
+	}
+	for _, c := range panel.Cases {
+		asking := func(v curation.ContextVariant) string { return v.Context + "\n\n" + c.Question }
+		suite.Cases = append(suite.Cases, evaluation.ResponseAttributionCase{Name: c.Family + "/original", Group: c.Family, Prompt: asking(c.Original), Answer: c.Original.Answer,
+			Edited: asking(c.Relevant), EditedAnswer: c.Relevant.Answer, Control: asking(c.Irrelevant)})
+	}
+	return suite
 }
 
 // recallSuite compares full decimal strings of equal width so that shorter

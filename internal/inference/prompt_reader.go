@@ -48,7 +48,7 @@ func (p *PromptReader) GenerationTokens(prompt string, parseSpecial bool) ([]tok
 // reads: the context every candidate shares, and each candidate's own
 // continuation of it.
 func (p *PromptReader) ContinuationTokens(prompt string, candidates []string, parseSpecial bool) ([]tokenizer.TokenID, [][]tokenizer.TokenID, error) {
-	return p.runner.continuationTokens(prompt, candidates, parseSpecial)
+	return p.runner.ContinuationTokens(prompt, candidates, parseSpecial)
 }
 
 // ScoringPrefix is what the file's vocabulary declares a bare sequence is

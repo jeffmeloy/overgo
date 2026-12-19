@@ -102,6 +102,15 @@ func (r heldRunner) scoreContinuationTokensHeld(
 	return r.scoreContinuationsHostLocked(ctx, promptIDs, continuations)
 }
 
+// ContinuationTokens is the tokens ScoreContinuations reads a prompt and each candidate after it as, for a caller that
+// runs the sequence itself (ProbeLayerLogits).
+func (r *Runner) ContinuationTokens(prompt string, candidates []string, parseSpecial bool) ([]tokenizer.TokenID, [][]tokenizer.TokenID, error) {
+	if r == nil || r.vocab == nil {
+		return nil, nil, errRunnerNil
+	}
+	return r.continuationTokens(prompt, candidates, parseSpecial)
+}
+
 // continuationTokens encodes a scoring request into the scored context
 // and one continuation per candidate.
 func (r *Runner) continuationTokens(

@@ -987,8 +987,10 @@ func indexEvaluations(
 		}},
 		Order: overgodb.DocumentNewestFirst, MaxResults: limit,
 	}, runrecord.ParseEvaluation, func(_ overgodb.DocumentView, record runrecord.Evaluation) error {
+		// A record whose every metric is neutral accounts for something other than how well the model answers, as what
+		// changes of its activations did (ResponseAttributionKind), and is no reading of it.
 		suite, named := suiteNames[record.Dataset]
-		if !named {
+		if !named || !slices.ContainsFunc(record.Metrics, func(metric runrecord.Metric) bool { return metric.Direction != runrecord.DirectionNeutral }) {
 			return nil
 		}
 		summary, generated := scan.execution(ctx, record)

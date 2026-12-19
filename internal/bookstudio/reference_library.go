@@ -705,7 +705,7 @@ func LintSchemaContinuityRules(p *Project) []ContinuityIssue {
 					}
 				}
 
-				// Rule 2: held_prop_resting_conflict (b9f91ea62)
+				// Rule 2: held_prop_resting_conflict (b9f91ea62) & worn_prop_card_redundancy (C4)
 				promptLow := strings.ToLower(sh.VisualPrompt + "\n" + sh.DirectorPrompt)
 				for _, pid := range sh.PropIDs {
 					prop, ok := assetByID[pid]
@@ -724,15 +724,63 @@ func LintSchemaContinuityRules(p *Project) []ContinuityIssue {
 								Suggestion: "Replace with 'The single <prop> appearing in this shot is <Subject K>.'",
 							})
 						}
+						// Graduated from C4: when a worn_by prop is already depicted on its holder's active
+						// character card, double-binding a standalone prop card slot risks spawning a 3rd stray copy.
+						if strings.EqualFold(ps.Placement, "worn_by") && strings.TrimSpace(ps.HolderID) != "" {
+							for _, c := range p.Characters {
+								if c.ID != ps.HolderID {
+									continue
+								}
+								_, activePrompt := ResolveCharacterVariantForShot(sc, &sh, c)
+								propWord := strings.ToLower(strings.TrimSpace(prop.Name))
+								// Check significant token overlap between worn prop name and active character card description.
+								activeLow := strings.ToLower(activePrompt)
+								matched := false
+								for _, tok := range strings.Fields(propWord) {
+									if len(tok) >= 5 && strings.Contains(activeLow, tok) {
+										matched = true
+										break
+									}
+								}
+								if matched {
+									issues = append(issues, ContinuityIssue{
+										Code:        "worn_prop_card_redundancy",
+										Severity:    "warn",
+										SceneID:     sc.ID,
+										ShotID:      sh.ID,
+										CharacterID: c.ID,
+										Detail:      fmt.Sprintf("worn_by prop %q is bound as a standalone card slot even though %s's active card already depicts it (risks spawning a duplicate stray copy)", prop.ID, c.Name),
+										Suggestion:  "Omit the redundant standalone prop card slot when the worn item is already baked into the character's variant card.",
+									})
+								}
+								break
+							}
+						}
 					}
 				}
 
-				// Rule 3: speaking_continue_unsafe_overlap (5981df35c)
+				// Rule 3: speaking_continue_unsafe_overlap (5981df35c) & silent_shot_voice_leak (C4)
 				hasSpeech := strings.TrimSpace(sh.DialogText) != "" || len(sh.DialogueTurns) > 0
 				if !hasSpeech {
 					for _, pb := range sh.PerformanceBeats {
 						if strings.TrimSpace(pb.Dialog) != "" {
 							hasSpeech = true
+							break
+						}
+					}
+				}
+				if !hasSpeech {
+					sndLow := strings.ToLower(sh.Soundscape)
+					for _, voiceLeak := range []string{"ai voice", "announcer voice", "robotic voice", "voice echoing", "speaking"} {
+						if strings.Contains(sndLow, voiceLeak) {
+							issues = append(issues, ContinuityIssue{
+								Code:       "silent_shot_voice_leak",
+								Severity:   "error",
+								SceneID:    sc.ID,
+								ShotID:     sh.ID,
+								Detail:     fmt.Sprintf("silent shot inherits voice phrase %q in soundscape (causes AudioVAE hallucinated speech)", voiceLeak),
+								Suggestion: "Strip voice/announcer cues from shared world.ambient_soundscape or override soundscape cleanly on silent shots.",
+							})
 							break
 						}
 					}

@@ -245,3 +245,47 @@ func TestSchemaContinuityLintsCatchEarnedRegressions(t *testing.T) {
 		}
 	}
 }
+
+func TestGraduatedC4LintsWornPropRedundancyAndSilentVoiceLeak(t *testing.T) {
+	p := &Project{
+		ID: "proj-c4-graduated-lints",
+		Characters: []CharacterCard{{
+			ID:           "char-crawler",
+			Handle:       "@crawler",
+			Name:         "Crawler",
+			VisualPrompt: "Adventurer wearing bright neon boots and heavy armor jacket",
+		}},
+		Locations: []AssetCard{{
+			ID:   "prop-boots",
+			Kind: "prop",
+			Name: "Neon Boots",
+			DefaultPropState: &PropPlacementState{
+				Placement: "worn_by",
+				HolderID:  "char-crawler",
+			},
+		}},
+		Chapters: []Chapter{{
+			ID: "ch1",
+			Scenes: []Scene{{
+				ID: "sc1",
+				Shots: []Shot{{
+					ID:           "sh-silent",
+					Mode:         "continue",
+					CharacterIDs: []string{"char-crawler"},
+					PropIDs:      []string{"prop-boots"},
+					Soundscape:   "Howling dungeon wind, booming electronic AI voice echoing overhead.",
+				}},
+			}},
+		}},
+	}
+	issues := LintSchemaContinuityRules(p)
+	codes := map[string]bool{}
+	for _, iss := range issues {
+		codes[iss.Code] = true
+	}
+	for _, want := range []string{"worn_prop_card_redundancy", "silent_shot_voice_leak"} {
+		if !codes[want] {
+			t.Fatalf("expected graduated C4 lint %q in %+v", want, issues)
+		}
+	}
+}

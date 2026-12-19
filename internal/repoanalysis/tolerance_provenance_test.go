@@ -42,7 +42,7 @@ var toleranceAllowance = map[string]int{
 	"internal/devicemath":       14,
 	"internal/diffusionimage":   43,
 	"internal/e4btrain":         2,
-	"internal/evaluation":       11,
+	"internal/evaluation":       9,
 	"internal/hfconvert":        1,
 	"internal/hfgguf":           1,
 	"internal/hostmath":         10,

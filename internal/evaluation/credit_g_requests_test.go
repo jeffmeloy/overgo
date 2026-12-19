@@ -32,15 +32,40 @@ func creditGFixture() []TableColumn {
 	return []TableColumn{identity, purpose, amount, class}
 }
 
+// creditGRequest is a built request as the tabular objective reads it.
+type creditGRequest struct {
+	Task        string    `json:"task"`
+	X           []float64 `json:"x"`
+	Y           []float64 `json:"y"`
+	Rows        int       `json:"rows"`
+	Cols        int       `json:"cols"`
+	TrainRows   int       `json:"train_rows"`
+	Categorical []int     `json:"categorical_columns"`
+}
+
+// creditGRequestsOf builds a table's requests and reads each.
+func creditGRequestsOf(t *testing.T, table []TableColumn) []creditGRequest {
+	t.Helper()
+	var requests []creditGRequest
+	for _, document := range testcheck.Must(BuildCreditGRequests(table))(t) {
+		var request creditGRequest
+		testcheck.NoError(t, json.Unmarshal(document, &request))
+		requests = append(requests, request)
+	}
+	return requests
+}
+
 // TestCreditGRequestsAreDisjointAndStandardized holds the requests to their
 // construction: sixteen requests, each asking about thirty rows, nine bad and
 // twenty-one good customers; no row asked about twice; the context of every
 // request the same rows, all those no request asks about, at the table's own
 // share of each class, so that no query row's class is shown anywhere; a text
-// column its value's index in the column's sorted values; an integer column
-// standardized by the context rows; the same table building the same bytes;
-// and a table without the classes, with a third class, with too few rows of
-// one, or with no row left for the context refused.
+// column its value's index in the sorted values the context rows hold, and
+// the unknown code in a query row whose value none of them holds, as every
+// query row's identity is; an integer column standardized by the context
+// rows; the same table building the same bytes; and a table without the
+// classes, with a third class, with too few rows of one, or with no row left
+// for the context refused.
 func TestCreditGRequestsAreDisjointAndStandardized(t *testing.T) {
 	t.Parallel()
 	table := creditGFixture()
@@ -48,64 +73,57 @@ func TestCreditGRequestsAreDisjointAndStandardized(t *testing.T) {
 	if again, _ := BuildCreditGRequests(table); len(built) != creditGRequests || !slices.EqualFunc(built, again, slices.Equal[[]byte]) {
 		t.Fatalf("the same table built %d requests, and not the same bytes twice", len(built))
 	}
-	asked, query := map[float64]int{}, creditGBadRows+creditGGoodRows
-	context := len(table[0].Cells) - creditGRequests*query
-	var shown []float64
-	for index, document := range built {
-		var request struct {
-			Task        string    `json:"task"`
-			X           []float64 `json:"x"`
-			Y           []float64 `json:"y"`
-			Rows        int       `json:"rows"`
-			Cols        int       `json:"cols"`
-			TrainRows   int       `json:"train_rows"`
-			Categorical []int     `json:"categorical_columns"`
-		}
-		testcheck.NoError(t, json.Unmarshal(document, &request))
-		rows := context + query
-		if request.Task != "classification" || request.Rows != rows || request.Cols != 3 || request.TrainRows != context ||
-			len(request.X) != rows*request.Cols || len(request.Y) != rows || !slices.Equal(request.Categorical, []int{0, 1}) {
+	context, queries, err := creditGSplit(table[3].Cells)
+	testcheck.NoError(t, err)
+	query := creditGBadRows + creditGGoodRows
+	if len(context) != len(table[0].Cells)-creditGRequests*query || len(queries) != creditGRequests {
+		t.Fatalf("the split shows %d context rows to %d requests", len(context), len(queries))
+	}
+	// A context row's identity is its place among the context rows' identities, which sort as their rows do.
+	place := map[int]float64{}
+	for index, row := range slices.Sorted(slices.Values(context)) {
+		place[row] = float64(index)
+	}
+	asked := map[int]int{}
+	for index, request := range creditGRequestsOf(t, table) {
+		order := slices.Concat(context, queries[index])
+		if request.Task != "classification" || request.Rows != len(order) || request.Cols != 3 || request.TrainRows != len(context) ||
+			len(request.X) != len(order)*request.Cols || len(request.Y) != len(order) || !slices.Equal(request.Categorical, []int{0, 1}) {
 			t.Fatalf("request %d = %s rows %d cols %d train %d categorical %v", index, request.Task, request.Rows, request.Cols, request.TrainRows, request.Categorical)
 		}
 		var sum, squares, contextGood, queryGood float64
-		var identities []float64
-		for row := range rows {
-			identity, purpose, amount := request.X[row*3], request.X[row*3+1], request.X[row*3+2]
-			source := int(identity)
-			if purpose != float64(source%3) || request.Y[row] != creditGClassOf(table, source) {
-				t.Fatalf("request %d row %d: purpose %v class %v do not belong to source row %d", index, row, purpose, request.Y[row], source)
+		for position, source := range order {
+			identity, purpose, amount := request.X[position*3], request.X[position*3+1], request.X[position*3+2]
+			known, shown := place[source]
+			if !shown {
+				known = creditGUnknown
 			}
-			if row >= context {
-				if asked[identity]++; asked[identity] > 1 {
-					t.Fatalf("row %v is asked about twice", identity)
+			if identity != known || purpose != float64(source%3) || request.Y[position] != creditGClassOf(table, source) {
+				t.Fatalf("request %d row %d: identity %v purpose %v class %v do not belong to source row %d, whose identity is %v", index, position, identity, purpose, request.Y[position], source, known)
+			}
+			if position >= len(context) {
+				if asked[source]++; asked[source] > 1 || shown {
+					t.Fatalf("row %d is asked about twice, or shown as context and asked about", source)
 				}
-				queryGood += request.Y[row]
+				queryGood += request.Y[position]
 				continue
 			}
-			identities = append(identities, identity)
-			sum, squares, contextGood = sum+amount, squares+amount*amount, contextGood+request.Y[row]
-		}
-		if shown == nil {
-			shown = identities
+			sum, squares, contextGood = sum+amount, squares+amount*amount, contextGood+request.Y[position]
 		}
 		// The table's seven good rows in ten, in the query and in the context.
-		if !slices.Equal(identities, shown) || queryGood != creditGGoodRows || contextGood*float64(query) != creditGGoodRows*float64(context) {
-			t.Fatalf("request %d shows %d context rows with %v good and asks about %v good, want the same context as the first request and the table's share of each class", index, len(identities), contextGood, queryGood)
+		if queryGood != creditGGoodRows || contextGood*float64(query) != creditGGoodRows*float64(len(context)) {
+			t.Fatalf("request %d shows %v good context rows and asks about %v good, want the table's share of each class", index, contextGood, queryGood)
 		}
-		// Standardized by the context rows: their mean is zero and their
-		// spread one, to the six decimals a value keeps.
-		mean := sum / float64(context)
-		if spread := math.Sqrt(squares/float64(context) - mean*mean); math.Abs(mean) > 1e-5 || math.Abs(spread-1) > 1e-5 {
+		// Standardized by the context rows: their mean is zero and their spread one, to the last decimal a value
+		// keeps. Each value is rounded by at most half of it, and the mean and the spread move by no more.
+		kept := math.Pow10(-creditGDecimals)
+		mean := sum / float64(len(context))
+		if spread := math.Sqrt(squares/float64(len(context)) - mean*mean); math.Abs(mean) > kept || math.Abs(spread-1) > kept {
 			t.Fatalf("request %d context amounts have mean %v and spread %v, want 0 and 1", index, mean, spread)
 		}
 	}
 	if len(asked) != creditGRequests*query {
 		t.Fatalf("the requests ask about %d distinct rows", len(asked))
-	}
-	for _, identity := range shown {
-		if asked[identity] != 0 {
-			t.Fatalf("row %v is shown as context and asked about", identity)
-		}
 	}
 	for name, change := range map[string]func([]TableColumn) []TableColumn{
 		"no class column": func(columns []TableColumn) []TableColumn { return columns[:3] },
@@ -134,6 +152,45 @@ func TestCreditGRequestsAreDisjointAndStandardized(t *testing.T) {
 	} {
 		if _, err := BuildCreditGRequests(change(creditGFixture())); err == nil {
 			t.Errorf("a table with %s built requests", name)
+		}
+	}
+}
+
+// TestCreditGQueryCategoriesCannotChangeContext holds a request's context to the context rows alone. A value only one
+// query row holds, sorting before every other, is given the unknown code where that row is asked about and changes
+// nothing else: no cell of any request's context, all sixteen of which it renumbered when a value was numbered among
+// every row's, and no other query row. The same value held by a context row is numbered, first, and every other value
+// moves up one in the context and the query rows alike.
+func TestCreditGQueryCategoriesCannotChangeContext(t *testing.T) {
+	t.Parallel()
+	table := creditGFixture()
+	context, queries, err := creditGSplit(table[3].Cells)
+	testcheck.NoError(t, err)
+	before := creditGRequestsOf(t, table)
+	const first = "appliance"
+	asked, held := queries[len(queries)/2][0], context[len(context)/2]
+	queried, shown := creditGFixture(), creditGFixture()
+	queried[1].Cells[asked], shown[1].Cells[held] = first, first
+	unknown, numbered := creditGRequestsOf(t, queried), creditGRequestsOf(t, shown)
+	for request, was := range before {
+		for position, source := range slices.Concat(context, queries[request]) {
+			at := position*was.Cols + 1
+			alone, moved := was.X[at], was.X[at]+1
+			if source == asked {
+				alone = creditGUnknown
+			}
+			if source == held {
+				moved = 0
+			}
+			if unknown[request].X[at] != alone || numbered[request].X[at] != moved {
+				t.Fatalf("request %d row %d, source row %d, reads purpose %v with the value held by a query row alone and %v with it held by a context row, want %v and %v",
+					request, position, source, unknown[request].X[at], numbered[request].X[at], alone, moved)
+			}
+		}
+		for at := range was.X {
+			if at%was.Cols != 1 && (unknown[request].X[at] != was.X[at] || numbered[request].X[at] != was.X[at]) {
+				t.Fatalf("request %d cell %d of another column changed with one row's purpose", request, at)
+			}
 		}
 	}
 }

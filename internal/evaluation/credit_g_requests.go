@@ -38,6 +38,9 @@ const (
 	// creditGRootBits is the precision a standard deviation's square root is
 	// taken at before it is rounded to a float once.
 	creditGRootBits = 256
+	// creditGUnknown numbers a text value no context row holds, as the model's own encoder numbers a category its
+	// training rows never showed (TabFM 1.0.0 classifier_and_regressor.py, CategoricalOrdinalEncoder's unknown_value).
+	creditGUnknown = -1
 	// decimalBase is the base a table's integer cells are written in, and
 	// cellBits the width they and the standardized values are read at.
 	decimalBase = 10
@@ -60,9 +63,12 @@ type TableColumn struct {
 // row's class off the training ones; the context rows, every row no request
 // asks about, are the same in all of them, as the rows of a table a model has
 // been shown are the same for every new row it is asked about. A text column
-// is its value's index in the column's sorted values; an integer column is
-// standardized by the context rows. Rows and order come from a seeded
-// generator, so the same table builds the same bytes.
+// is its value's index in the sorted values the context rows hold, and
+// creditGUnknown where no context row holds it; an integer column is
+// standardized by the context rows. So nothing a query row holds reaches a
+// context row: numbered among every row's values, a value only a query row
+// held renumbered the context of all sixteen requests. Rows and order come
+// from a seeded generator, so the same table builds the same bytes.
 func BuildCreditGRequests(columns []TableColumn) ([][]byte, error) {
 	label := slices.IndexFunc(columns, func(column TableColumn) bool { return column.Name == creditGLabel })
 	if label < 0 || columns[label].Integer {
@@ -70,7 +76,6 @@ func BuildCreditGRequests(columns []TableColumn) ([][]byte, error) {
 	}
 	classes := columns[label].Cells
 	features := slices.Delete(slices.Clone(columns), label, label+1)
-	codes := make([][]float64, len(features))
 	integers := make([][]int64, len(features))
 	var categorical []string
 	for index, column := range features {
@@ -79,11 +84,6 @@ func BuildCreditGRequests(columns []TableColumn) ([][]byte, error) {
 		}
 		if !column.Integer {
 			categorical = append(categorical, strconv.Itoa(index))
-			vocabulary := slices.Compact(slices.Sorted(slices.Values(column.Cells)))
-			for _, cell := range column.Cells {
-				code, _ := slices.BinarySearch(vocabulary, cell)
-				codes[index] = append(codes[index], float64(code))
-			}
 			continue
 		}
 		for _, cell := range column.Cells {
@@ -94,39 +94,33 @@ func BuildCreditGRequests(columns []TableColumn) ([][]byte, error) {
 			integers[index] = append(integers[index], value)
 		}
 	}
-	var bad, good []int
-	for row, class := range classes {
-		switch class {
-		case creditGBad:
-			bad = append(bad, row)
-		case creditGGood:
-			good = append(good, row)
-		default:
-			return nil, fmt.Errorf("evaluation: row %d has class %q, neither %s nor %s", row, class, creditGBad, creditGGood)
-		}
+	context, queries, err := creditGSplit(classes)
+	if err != nil {
+		return nil, err
 	}
-	if len(bad) < creditGRequests*creditGBadRows || len(good) < creditGRequests*creditGGoodRows {
-		return nil, fmt.Errorf("evaluation: %d %s and %d %s rows are too few for %d requests of %d and %d", len(bad), creditGBad, len(good), creditGGood, creditGRequests, creditGBadRows, creditGGoodRows)
-	}
-	random := seededPythonRandom(creditGSeed)
-	random.shuffle(bad)
-	random.shuffle(good)
-	// The rows after every request's query rows are asked about by none.
-	context := slices.Concat(bad[creditGRequests*creditGBadRows:], good[creditGRequests*creditGGoodRows:])
-	if len(context) == 0 {
-		return nil, fmt.Errorf("evaluation: the table's %d rows leave none for the requests' context", len(classes))
-	}
-	random.shuffle(context)
+	codes := make([][]float64, len(features))
 	means, spreads := make([]float64, len(features)), make([]float64, len(features))
 	for index, column := range integers {
 		if column != nil {
 			means[index], spreads[index] = meanAndSpread(column, context)
+			continue
+		}
+		var shown []string
+		for _, row := range context {
+			shown = append(shown, features[index].Cells[row])
+		}
+		slices.Sort(shown)
+		vocabulary := slices.Compact(shown)
+		for _, cell := range features[index].Cells {
+			code, held := slices.BinarySearch(vocabulary, cell)
+			if !held {
+				code = creditGUnknown
+			}
+			codes[index] = append(codes[index], float64(code))
 		}
 	}
 	var requests [][]byte
-	for request := range creditGRequests {
-		query := slices.Concat(bad[request*creditGBadRows:(request+1)*creditGBadRows], good[request*creditGGoodRows:(request+1)*creditGGoodRows])
-		random.shuffle(query)
+	for _, query := range queries {
 		order := slices.Concat(context, query)
 		var x, y []string
 		for _, row := range order {
@@ -150,6 +144,41 @@ func BuildCreditGRequests(columns []TableColumn) ([][]byte, error) {
 			strings.Join(x, ","), strings.Join(y, ","), len(order), len(features), len(context), strings.Join(categorical, ",")))
 	}
 	return requests, nil
+}
+
+// creditGSplit deals a table's rows by their classes: the context rows every request shows, in the order it shows
+// them, and each request's query rows in the order it asks about them. A request asks about creditGBadRows bad and
+// creditGGoodRows good rows no other asks about, and the context is every row none asks about.
+func creditGSplit(classes []string) (context []int, queries [][]int, err error) {
+	var bad, good []int
+	for row, class := range classes {
+		switch class {
+		case creditGBad:
+			bad = append(bad, row)
+		case creditGGood:
+			good = append(good, row)
+		default:
+			return nil, nil, fmt.Errorf("evaluation: row %d has class %q, neither %s nor %s", row, class, creditGBad, creditGGood)
+		}
+	}
+	if len(bad) < creditGRequests*creditGBadRows || len(good) < creditGRequests*creditGGoodRows {
+		return nil, nil, fmt.Errorf("evaluation: %d %s and %d %s rows are too few for %d requests of %d and %d", len(bad), creditGBad, len(good), creditGGood, creditGRequests, creditGBadRows, creditGGoodRows)
+	}
+	random := seededPythonRandom(creditGSeed)
+	random.shuffle(bad)
+	random.shuffle(good)
+	// The rows after every request's query rows are asked about by none.
+	context = slices.Concat(bad[creditGRequests*creditGBadRows:], good[creditGRequests*creditGGoodRows:])
+	if len(context) == 0 {
+		return nil, nil, fmt.Errorf("evaluation: the table's %d rows leave none for the requests' context", len(classes))
+	}
+	random.shuffle(context)
+	for request := range creditGRequests {
+		query := slices.Concat(bad[request*creditGBadRows:(request+1)*creditGBadRows], good[request*creditGGoodRows:(request+1)*creditGGoodRows])
+		random.shuffle(query)
+		queries = append(queries, query)
+	}
+	return context, queries, nil
 }
 
 // meanAndSpread are the mean and the population standard deviation of a

@@ -205,15 +205,6 @@
       "title": "Replay on the host during card waits. Reconcile shared error paths once after the affected code has settled.",
       "steps": [
         {
-          "id": "strata",
-          "title": "Replay measured Strata draft windows on the host and charge rejected tokens and verification time.",
-          "verify": "go test ./internal/strataspec -count=1 -run '^(TestDraftPolicy|TestDraftPolicyReplaysMeasuredAcceptance)$'",
-          "files": [
-            "internal/strataspec/draft_policy_test.go"
-          ],
-          "rationale": "SQA-901. Use recorded per-window proposals, acceptances and cost with TestDraftPolicy. If only totals exist, defer without credit until the next required matched Flash run captures windows. Never infer a gain from synthetic inputs. Keep the policy unchanged. Only a repeatable opportunity warrants a separate tuning step with exact real-model tokens and interleaved timings."
-        },
-        {
           "id": "pilot-wiring",
           "title": "Remove unused pilot entry points after checking their consumers and replaying the frozen evidence on the host.",
           "verify": "go test ./internal/pilot -count=1 -run '^TestRetainedPilotEvidenceReplaysWithoutGeneration$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^TestPilotReplayKeepsHeldoutControls$'",

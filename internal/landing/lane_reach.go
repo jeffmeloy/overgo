@@ -178,26 +178,38 @@ func logReads(test LaneTest, ran LaneTestRun, base, testLog, notes string) (map[
 		return nil, nil
 	}
 	reads, err := dataReads(base, filepath.Join(test.Root, filepath.FromSlash(strings.TrimPrefix(test.Package, "./"))), testLog)
-	if err != nil || ran.Reach.Children == 0 {
+	children := ran.Reach.Children > 0
+	if err != nil || notes == "" && !children {
 		return reads, err
 	}
 
 	// A Go child's file log is private. Bind its recorded input
 	// choices, and hold the trees whose readers can bypass those accessors.
+	// A test that started no covered child keeps its own notes too: a path it named and handed to a program that is no
+	// Go process, as a clip to ffmpeg, is in no file log, and the notes had been dropped whole for it (SQA-927). What
+	// its own log already holds keeps that stamp, so a folder it only looked at is not widened to all it holds, and
+	// the whole trees are a child's loader's alone.
 	names, err := dataroot.ReadNotes(notes, base)
 	if err != nil {
 		return nil, err
 	}
+	if reads == nil {
+		reads = map[string]string{}
+	}
 	paths := map[string]bool{}
-	for _, tree := range dataroot.WholeInputTrees() {
-		paths[filepath.Join(base, tree)] = true
+	if children {
+		for _, tree := range dataroot.WholeInputTrees() {
+			paths[filepath.Join(base, tree)] = true
+		}
 	}
 	for _, name := range names {
 		path, err := plan.NotedPath(base, name)
 		if err != nil {
 			return nil, err
 		}
-		paths[path] = true
+		if _, logged := reads[path]; children || !logged {
+			paths[path] = true
+		}
 	}
 	for path := range paths {
 		digest, err := plan.TreeReadDigest(path)

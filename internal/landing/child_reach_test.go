@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -378,6 +379,78 @@ func TestProbe(t *testing.T) {
 	testcheck.WriteTextFile(t, data, "models/wan-official/vae/wan_2.1_vae.safetensors", "the autoencoder")
 	if holds() {
 		t.Error("the pass kept its credit after the file its probe found absent came to be")
+	}
+}
+
+// TestAChildlessTestKeepsItsNotedReads runs a lane test that starts no covered child and names a clip of the data root
+// through dataroot.ReadPath without opening it, as a test does that hands the path to ffmpeg, which go test's log does
+// not see (SQA-927). The pass holds the clip, and loses its credit when the clip changes. The notes of a test with no
+// covered child had been dropped whole: 0 of the 32 VidGen clips TestTheScreenSetsACandidateThatLostItsPromptFarther
+// decodes were in its pass. What the test opened or looked at itself keeps the stamp its own log gives it, a folder it
+// only looked at is not widened to all it holds, and the trees held whole for a child's loader are not held for it.
+func TestAChildlessTestKeepsItsNotedReads(t *testing.T) {
+	t.Parallel()
+	checkout := testcheck.Must(filepath.Abs("../.."))(t)
+	root, data := t.TempDir(), t.TempDir()
+	writeModule(t, root, map[string]string{
+		"go.mod":  "module " + childModule + "\n\ngo 1.26\n",
+		"go.work": "go " + gomodule.GoVersion(checkout) + "\n\nuse (\n\t.\n\t" + checkout + "\n)\n",
+		childWork: childCode,
+		"internal/work/work_test.go": `package work
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"overgo/internal/dataroot"
+)
+
+func TestNotes(t *testing.T) {
+	_ = Parent()
+	clips := filepath.Join(os.Getenv(dataroot.Env), "datasets", "VidGen")
+	// Named for a decoder that is no Go process, and never opened here.
+	_ = dataroot.ReadPath(filepath.Join(clips, "handed.mp4"))
+	if _, err := os.ReadFile(dataroot.ReadPath(filepath.Join(clips, "opened.mp4"))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dataroot.ReadPath(clips)); err != nil {
+		t.Fatal(err)
+	}
+}
+`,
+	})
+	for _, file := range []string{"datasets/VidGen/handed.mp4", "datasets/VidGen/opened.mp4", "libraries/lib", "runtimes/tool"} {
+		testcheck.WriteTextFile(t, data, file, "original")
+	}
+	test := LaneTest{Root: root, Module: childModule, Scratch: t.TempDir(), Package: "./internal/work", Test: "TestNotes", Reads: true,
+		Lane:        CycleLane{Name: "models", Command: []string{"test", "-json", "-count=1"}, Tags: "modeltest"},
+		Environment: append(os.Environ(), "GOWORK="+filepath.Join(root, "go.work"), "OVERGO_DATA_ROOT="+data)}
+	ran, err := RunLaneTest(t.Context(), test)
+	if err != nil || ran.ReachErr != nil || ran.ReadsErr != nil {
+		t.Fatal(err, ran.ReachErr, ran.ReadsErr)
+	}
+	if ran.Reach.Spawns || ran.Reach.Children != 0 {
+		t.Fatalf("want no covered child, got %+v", ran.Reach)
+	}
+	clips := filepath.Join(data, "datasets", "VidGen")
+	handed, opened := filepath.Join(clips, "handed.mp4"), filepath.Join(clips, "opened.mp4")
+	want := map[string]string{handed: plan.DataReadDigest(handed), opened: plan.DataReadDigest(opened), clips: plan.LookedDirectory}
+	if !maps.Equal(ran.Reads, want) {
+		t.Fatalf("the pass holds %v, want the clip it named, the clip it opened and the folder it looked at: %v", ran.Reads, want)
+	}
+	holds := func() bool {
+		t.Helper()
+		return matchingData(func() (string, error) { t.Fatal("unexpected whole digest"); return "", nil })(plan.TestResult{Reads: ran.Reads})
+	}
+	testcheck.WriteTextFile(t, data, "datasets/VidGen/another.mp4", "beside the clips read")
+	testcheck.WriteTextFile(t, data, "libraries/lib", "a library no child loaded")
+	if !holds() {
+		t.Error("a clip beside the ones read, or a library no child loaded, cost the pass its credit")
+	}
+	testcheck.WriteTextFile(t, data, "datasets/VidGen/handed.mp4", "a changed clip of another size")
+	if holds() {
+		t.Error("the pass kept its credit after the clip it named for its decoder changed")
 	}
 }
 

@@ -26,15 +26,6 @@
       "title": "Close the open SQA findings on gate isolation, lane revival and carried credit while the card runs lanes and measurement.",
       "steps": [
         {
-          "id": "childless-notes",
-          "title": "Hold a test that started no covered child by the data root reads it noted.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAChildlessTestKeepsItsNotedReads$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "SQA-927. logReads drops a test's read notes when it started no covered child, so inputs passed through dataroot.ReadPath to a program Go's test log does not see, as ffmpeg's clips, are in no pass: 0 of 32 VidGen clips held. Bind every noted path whenever notes exist, keep the whole trees to tests with children, and keep the stamps of paths Go opened."
-        },
-        {
           "id": "command-reads",
           "title": "Note the data root paths five covered command readers probe and read.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestAThoughtBankProbeIsARead$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestBenchmarkInputsAreReads$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestParityInputsAreReads$'",

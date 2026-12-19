@@ -101,18 +101,6 @@
       "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
       "steps": [
         {
-          "id": "unscored-generation-20261210t062902z",
-          "title": "Score Fractale-350M-base on WikiText-2 and needle on BFCL v3 simple using separate frozen splits.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-generation \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-seq2seq",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Use -build-passages on Salesforce/wikitext wikitext-2-raw-v1 test and -build-function-calls on BFCL v3 simple with descriptions. Match served tokenizers. Report windows, scored tokens and perplexity from total log likelihood. For scorer edits use TestFunctionCallOutcomesAreCountedApart. Freeze parsing and exact tool matches. Report missing, malformed, wrong function, wrong arguments, multiple calls and failures separately."
-        },
-        {
           "id": "forecast-tabular",
           "title": "Evaluate both TimesFM recipes on ETTh1 and TabFM on credit-g. Keep independent splits and metrics.",
           "verify": "go test ./internal/evaluation -count=1 -run '^(TestCreditGQueryCategoriesCannotChangeContext|TestCreditGRequestsAreDisjointAndStandardized|TestETTWindowsAreConsecutiveAndDoNotOverlap)$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-forecast \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-tabular",
@@ -219,7 +207,6 @@
           "depends_on": [
             "host-throughput/syncs",
             "cleanup/pilot-wiring",
-            "heldout-intake/unscored-generation-20261210t062902z",
             "heldout-intake/forecast-tabular",
             "heldout-intake/librispeech",
             "heldout-intake/vidgen",

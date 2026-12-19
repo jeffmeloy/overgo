@@ -86,22 +86,47 @@ func (v Verifier) Execute(ctx context.Context, directory, command string, overri
 	cuda := func(test verifycmd.VerifySegment) bool {
 		return v.CUDA != nil && test.BuildsCardTags()
 	}
-	plain := !parsed.Composite && len(tests) == len(parsed.Segments) && !strings.ContainsAny(command, "#\r\n")
-	if plain && (len(tests) > 1 || len(tests) == 1 && cuda(tests[0])) {
+	// A chain of go commands alone is run a command at a time too: a gap read or another go run between or after its
+	// tests is a process of its own, as each test is, so the first host test's evidence is read before a model test
+	// takes the card or a gap is read. heldout-images' check, a host test, a model test and a gap read, went whole to
+	// one shell: with the host test skipped, the model test and the gap read both ran, the model test with no turn of
+	// the card, before the check was refused. Commands that are not tests run together, in the shell's own && chain.
+	chain := !parsed.Composite && len(tests) > 0 && !strings.ContainsAny(command, "#\r\n") && !slices.ContainsFunc(parsed.Segments, leavesShellState)
+	plain := chain && len(tests) == len(parsed.Segments)
+	if chain && (len(parsed.Segments) > 1 || cuda(tests[0])) {
 		single := v
 		single.CUDA = nil // a command inherits its group's turn
-		for len(tests) > 0 {
-			device := cuda(tests[0])
+		const host, device, other = 0, 1, 2
+		kind := func(segment verifycmd.VerifySegment) int {
+			switch {
+			case segment.Kind != verifycmd.SegmentGoTest:
+				return other
+			case cuda(segment):
+				return device
+			}
+			return host
+		}
+		for rest := parsed.Segments; len(rest) > 0; {
+			group, count := kind(rest[0]), 1
+			for count < len(rest) && kind(rest[count]) == group {
+				count++
+			}
+			commands := make([]string, count)
+			for index, segment := range rest[:count] {
+				commands[index] = segment.Source
+			}
+			if group == other {
+				commands = []string{strings.Join(commands, " && ")}
+			}
 			run := func() error {
-				for len(tests) > 0 && cuda(tests[0]) == device {
-					if _, err := single.Execute(ctx, directory, tests[0].Source, overrides); err != nil {
+				for _, one := range commands {
+					if _, err := single.Execute(ctx, directory, one, overrides); err != nil {
 						return err
 					}
-					tests = tests[1:]
 				}
 				return nil
 			}
-			if device {
+			if group == device {
 				err = v.CUDA(run)
 			} else {
 				err = run()
@@ -109,6 +134,7 @@ func (v Verifier) Execute(ctx context.Context, directory, command string, overri
 			if err != nil {
 				return "", err
 			}
+			rest = rest[count:]
 		}
 		return verifycmd.ClassifyVerifyCommand(command), nil
 	}
@@ -228,6 +254,12 @@ func (progress *progressLines) show(line []byte) {
 // test among it, is a word to the parse, so neither its -json evidence nor its tests' passing is read.
 func handsAShellAString(segment verifycmd.VerifySegment) bool {
 	return len(segment.Fields) > 1 && slices.Contains([]string{"sh", "bash"}, segment.Fields[0]) && slices.Contains(segment.Fields[1:], "-c")
+}
+
+// leavesShellState says a segment may leave the shell something its next command reads: any command but go, which is a
+// process of its own. A cd, an export or a function is the shell's, and a chain holding one stays in one shell.
+func leavesShellState(segment verifycmd.VerifySegment) bool {
+	return len(segment.Fields) == 0 || segment.Fields[0] != "go"
 }
 
 func executeShell(ctx context.Context, shell, directory, command string, environment []string, shown io.Writer, began func()) (string, error) {

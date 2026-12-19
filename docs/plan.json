@@ -26,16 +26,6 @@
       "title": "Give fast feedback with a focused host test. Reuse valid results and run only the tests and measurements a change can affect.",
       "steps": [
         {
-          "id": "host-smoke",
-          "title": "Use the row's first host assertion as a smoke test. Check its result before starting a device test or reading gaps.",
-          "verify": "go test ./internal/planverify -count=1 -run '^(TestHostSmokeStopsAMixedVerifier|TestEmptySelectorStopsTheNextTest|TestAdjacentDeviceBuildsShareOneTurn|TestMixedVerifierRepeatEvidence|TestACheckRunsOnce)$'",
-          "files": [
-            "internal/planverify",
-            "internal/verifycmd"
-          ],
-          "rationale": "A skipped test followed by a second test and a gap read ran both before failing. Reproduce the heldout-images command shape with tiny fixtures. In plain \u0026\u0026 chains of tests and gap reads, a missing, skipped or failing host test must start zero later commands. On success run each segment once, share one turn for adjacent device tests and preserve exact lane credit. Keep gap reads together, check order, quoting, undo and composite shell behavior. Add no extra gate."
-        },
-        {
           "id": "scoped-cells",
           "title": "Let one targeted production measurement satisfy every matching gap and the next cycle's matching cell.",
           "verify": "go test ./cmd/validate -count=1 -run '^(TestScopedMeasurementIsReusedOnlyForTheSameCell|TestScopedRunStartsNoUnrelatedWork|TestARerunMeasuresOnlyWhatFailedOrChanged|TestOpenGapRefusesIncompatibleRestoration)$'",
@@ -283,7 +273,6 @@
             "heldout-intake/vidgen",
             "heldout-intake/captions",
             "forward-fit/premises",
-            "verification/host-smoke",
             "cycle-coverage/publication-reach"
           ]
         }

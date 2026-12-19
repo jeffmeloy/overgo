@@ -101,18 +101,6 @@
       "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
       "steps": [
         {
-          "id": "forecast-tabular",
-          "title": "Evaluate both TimesFM recipes on ETTh1 and TabFM on credit-g. Keep independent splits and metrics.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^(TestCreditGQueryCategoriesCannotChangeContext|TestCreditGRequestsAreDisjointAndStandardized|TestETTWindowsAreConsecutiveAndDoNotOverlap)$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-forecast \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-tabular",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Use the landed context-only category codes and unknown value for credit-g. Rebuild any requests made before the fix. For encoding edits run TestCreditGQueryCategoriesCannotChangeContext. Preserve the BeyondArena split and report accuracy and failures. Use disjoint chronological targets for TimesFM 2.5 and 3.0. Bind horizon, scaling, missing windows and mean absolute error. Use admitted routes only."
-        },
-        {
           "id": "vidgen",
           "title": "Verify post-fix VidGen clip reads, then share the frozen manifest across video generation, editing and reconstruction.",
           "verify": "go run ./cmd/validate -passed-since f2f440349 overgo/cmd/evaluate.TestTheScreenSetsACandidateThatLostItsPromptFarther overgo/cmd/evaluate.TestAClipRecordsItsFrameToFrameSimilarity \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-video-gen \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-reconstruction",
@@ -178,7 +166,6 @@
           "depends_on": [
             "host-throughput/syncs",
             "cleanup/pilot-wiring",
-            "heldout-intake/forecast-tabular",
             "heldout-intake/vidgen",
             "heldout-intake/captions"
           ]

@@ -14,17 +14,24 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/pilot/pilottest"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
-// researchFixture is a store that holds a parent, an environment and the record both readings of a premise were scored
-// from, with six development inputs, each of a development family of its own.
+// researchBuild is the build the fixture's premises are measured and its arms launched at.
+const researchBuild = planTestCommit
+
+// researchFixture is a store that holds a parent and an environment, with six development inputs, each asked by a case
+// and of a development family of its own. evidence stands for a record not yet kept (measured).
 type researchFixture struct {
-	store                         *overgodb.Store
-	parent, environment, evidence artifact.ID
-	inputs                        []artifact.ID
-	families                      []string
+	store            *overgodb.Store
+	environment      runrecord.Environment
+	parent, evidence artifact.ID
+	cases            []string
+	inputs           []artifact.ID
+	families         []string
 }
 
 // researchFamilies are the first count families, by the number their digest starts with, that dataset.FamilyView
@@ -45,27 +52,56 @@ func newResearchFixture(t *testing.T) *researchFixture {
 	t.Helper()
 	f := &researchFixture{
 		store:       overgodbtest.Open(t, t.TempDir()),
+		environment: planEnvironment(t, "research"),
 		parent:      testutil.ArtifactID(t, artifact.KindRecipe, "parent"),
-		environment: testutil.ArtifactID(t, artifact.KindEvidence, "environment"),
-		evidence:    testutil.ArtifactID(t, artifact.KindEvidence, "development report"),
+		evidence:    testutil.ArtifactID(t, artifact.KindEvidence, "a record to keep"),
 		families:    researchFamilies(t, dataset.SliceViewDevelopment, 6),
 	}
-	for _, id := range []artifact.ID{f.parent, f.environment, f.evidence} {
+	for _, id := range []artifact.ID{f.parent, f.evidence} {
 		testutil.PublishArtifact(t, f.store, id)
 	}
 	for index := range f.families {
-		f.inputs = append(f.inputs, testutil.ArtifactID(t, artifact.KindEvidence, fmt.Sprintf("input %d", index)))
+		name := fmt.Sprintf("input %d/passage", index)
+		f.cases, f.inputs = append(f.cases, name), append(f.inputs, testcheck.Must(ResearchInput(name))(t))
 	}
 	return f
+}
+
+// measured is premise with the record of each reading kept where it names none yet: an evaluation of the fixture's
+// parent, at its build in its environment, that answered each case of the reading as the reading scores it.
+func (f *researchFixture) measured(t *testing.T, premise ResearchPremise) ResearchPremise {
+	t.Helper()
+	for _, reading := range []*ResearchReading{&premise.Reference, &premise.Contrast} {
+		if reading.Evidence != f.evidence {
+			continue
+		}
+		right := map[string]bool{}
+		for _, score := range reading.Scores {
+			right[score.Case] = score.Score == 1
+		}
+		reading.Evidence = pilottest.RecordAnswers(t, f.store, f.parent, f.environment, researchBuild, "fixture/"+reading.Name, right)
+	}
+	return premise
+}
+
+// publish stores premise, measured.
+func (f *researchFixture) publish(t *testing.T, premise ResearchPremise) ResearchPremise {
+	t.Helper()
+	return testcheck.Must(PublishResearchPremise(t.Context(), f.store, f.measured(t, premise)))(t)
+}
+
+// planned is the run that launches arm as it is declared.
+func planned(arm ResearchArm) ResearchRun {
+	return ResearchRun{Parent: arm.Parent, Build: researchBuild, Development: arm.Development, Scope: arm.Scope, Protected: arm.Protected, Budget: arm.Cap}
 }
 
 // premise is the fixture's premise that holds, unpublished: the reference scores one and the contrast none on each of
 // the six inputs, a gain in six families, which chance gives one time in sixty-four.
 func (f *researchFixture) premise() ResearchPremise {
 	reading := func(name string, score float64) ResearchReading {
-		read := ResearchReading{Name: name, Parent: f.parent, Build: "0123456789abcdef0123456789abcdef01234567", Environment: f.environment, Evidence: f.evidence}
+		read := ResearchReading{Name: name, Parent: f.parent, Build: researchBuild, Environment: f.environment.ID, Evidence: f.evidence}
 		for index, input := range f.inputs {
-			read.Scores = append(read.Scores, ResearchScore{Input: input, Family: f.families[index], Score: score})
+			read.Scores = append(read.Scores, ResearchScore{Input: input, Case: f.cases[index], Family: f.families[index], Score: score})
 		}
 		return read
 	}
@@ -85,12 +121,21 @@ func (f *researchFixture) arm(premise artifact.ID) ResearchArm {
 	}
 }
 
-// launched launches admission and returns what the launch ended with and how often its device work was called.
+// launched launches admission with the run its arm declares and returns what the launch ended with and how often its
+// device work was called.
 func (f *researchFixture) launched(t *testing.T, admission artifact.ID) (ResearchLaunch, int, error) {
+	t.Helper()
+	held, _, err := researchAdmissionCodec().Read(t.Context(), f.store, admission)
+	testcheck.NoError(t, err)
+	return f.launchedAs(t, admission, planned(held.Arm))
+}
+
+// launchedAs is launched with the run given.
+func (f *researchFixture) launchedAs(t *testing.T, admission artifact.ID, run ResearchRun) (ResearchLaunch, int, error) {
 	t.Helper()
 	var bound ResearchLaunch
 	calls := 0
-	err := LaunchResearch(t.Context(), f.store, admission, func(_ context.Context, launch ResearchLaunch) error {
+	err := LaunchResearch(t.Context(), f.store, admission, run, func(_ context.Context, launch ResearchLaunch) error {
 		bound = launch
 		calls++
 		return nil
@@ -140,6 +185,10 @@ func TestResearchAdmissionRequiresBoundDevelopmentEvidence(t *testing.T) {
 		}},
 		{name: "no premise measured", unmeasured: true, outcome: ResearchPending, reason: ReasonMissing, says: "no premise is measured",
 			arm: func(_ *testing.T, _ *researchFixture, arm *ResearchArm) { arm.Premise = artifact.ID{} }},
+		{name: "no development input and no premise", unmeasured: true, outcome: ResearchPending, reason: ReasonMissing, says: "no development input is admitted",
+			arm: func(_ *testing.T, _ *researchFixture, arm *ResearchArm) {
+				arm.Premise, arm.Development = artifact.ID{}, nil
+			}},
 		{name: "a premise the store does not hold", unmeasured: true, outcome: ResearchPending, reason: ReasonMissing, says: "holds no premise"},
 		{name: "a premise measured for another arm", outcome: ResearchPending, reason: ReasonMissing, says: "and none for arm",
 			premise: func(_ *testing.T, _ *researchFixture, premise *ResearchPremise) { premise.Arm = "another" }},
@@ -228,7 +277,7 @@ func TestResearchAdmissionRequiresBoundDevelopmentEvidence(t *testing.T) {
 			}
 			premise = testcheck.Must(researchPremiseCodec().NewInitial(premise))(t)
 			if !screening.unmeasured {
-				premise = testcheck.Must(PublishResearchPremise(t.Context(), f.store, premise))(t)
+				premise = f.publish(t, premise)
 			}
 			arm := f.arm(premise.ID)
 			if screening.arm != nil {
@@ -264,7 +313,7 @@ func TestResearchAdmissionRequiresBoundDevelopmentEvidence(t *testing.T) {
 		failed := f.premise()
 		failed.Contrast = failed.Reference
 		failed.Contrast.Name = "without it"
-		failed = testcheck.Must(PublishResearchPremise(t.Context(), f.store, failed))(t)
+		failed = f.publish(t, failed)
 		arm := f.arm(failed.ID)
 		denied := testcheck.Must(ScreenResearch(t.Context(), f.store, arm))(t)
 		if denied.Outcome != ResearchDenied || !strings.Contains(denied.Says, "without credit") || !strings.Contains(denied.Says, arm.Reentry) {
@@ -277,7 +326,7 @@ func TestResearchAdmissionRequiresBoundDevelopmentEvidence(t *testing.T) {
 		if again := testcheck.Must(ScreenResearch(t.Context(), f.store, arm))(t); again.ID != denied.ID {
 			t.Errorf("the denied arm screened again as %s, want the same denial %s", again.ID, denied.ID)
 		}
-		held := testcheck.Must(PublishResearchPremise(t.Context(), f.store, f.premise()))(t)
+		held := f.publish(t, f.premise())
 		if admitted := testcheck.Must(ScreenResearch(t.Context(), f.store, f.arm(held.ID)))(t); admitted.Outcome != ResearchAdmitted {
 			t.Errorf("the arm screened %s on a premise measured again that holds (%s)", admitted.Outcome, admitted.Says)
 		}
@@ -290,7 +339,7 @@ func TestResearchAdmissionRequiresBoundDevelopmentEvidence(t *testing.T) {
 		if pending.Outcome != ResearchPending || pending.Reason != ReasonMissing || strings.Contains(pending.Says, "without credit") {
 			t.Fatalf("an unmeasured arm screened %s for %q, saying %q, want pending on a missing input and no word of a failed premise", pending.Outcome, pending.Reason, pending.Says)
 		}
-		held := testcheck.Must(PublishResearchPremise(t.Context(), f.store, f.premise()))(t)
+		held := f.publish(t, f.premise())
 		admitted := testcheck.Must(ScreenResearch(t.Context(), f.store, f.arm(held.ID)))(t)
 		if admitted.Outcome != ResearchAdmitted || admitted.Wins != uint64(len(f.inputs)) || admitted.Families != len(f.families) {
 			t.Fatalf("the measured arm screened %s with %d wins over %d families (%s)", admitted.Outcome, admitted.Wins, admitted.Families, admitted.Says)
@@ -304,7 +353,7 @@ func TestResearchAdmissionRequiresBoundDevelopmentEvidence(t *testing.T) {
 	t.Run("an admission is checked again at each launch", func(t *testing.T) {
 		t.Parallel()
 		f := newResearchFixture(t)
-		held := testcheck.Must(PublishResearchPremise(t.Context(), f.store, f.premise()))(t)
+		held := f.publish(t, f.premise())
 		arm := f.arm(held.ID)
 		admitted := testcheck.Must(ScreenResearch(t.Context(), f.store, arm))(t)
 		if _, calls, err := f.launched(t, admitted.ID); err != nil || calls != 1 {
@@ -331,7 +380,7 @@ func TestResearchAdmissionRequiresBoundDevelopmentEvidence(t *testing.T) {
 		failed := f.premise()
 		failed.Difference = "the passage is supplied, measured again"
 		failed.Contrast.Scores = append([]ResearchScore(nil), failed.Reference.Scores...)
-		testcheck.Must(PublishResearchPremise(t.Context(), f.store, failed))(t)
+		f.publish(t, failed)
 		if _, calls, err := f.launched(t, reraised.ID); !errors.Is(err, ErrResearchRefused) || calls != 0 {
 			t.Errorf("an arm whose premise was measured again launched with %d device calls and %v", calls, err)
 		}
@@ -343,7 +392,7 @@ func TestResearchAdmissionRequiresBoundDevelopmentEvidence(t *testing.T) {
 	t.Run("a declaration that leaves a binding out is not screened", func(t *testing.T) {
 		t.Parallel()
 		f := newResearchFixture(t)
-		held := testcheck.Must(PublishResearchPremise(t.Context(), f.store, f.premise()))(t)
+		held := f.publish(t, f.premise())
 		for name, unbind := range map[string]func(arm *ResearchArm){
 			"no name":              func(arm *ResearchArm) { arm.Name = "" },
 			"a name of two words":  func(arm *ResearchArm) { arm.Name = "arm two" },
@@ -384,6 +433,8 @@ func TestResearchAdmissionRequiresBoundDevelopmentEvidence(t *testing.T) {
 			"a reading of nothing":  func(premise *ResearchPremise) { premise.Contrast.Scores = nil },
 			"an unidentified input": func(premise *ResearchPremise) { premise.Reference.Scores[0].Input = artifact.ID{} },
 			"a score of no number":  func(premise *ResearchPremise) { premise.Reference.Scores[0].Score = math.Inf(1) },
+			"a score between both":  func(premise *ResearchPremise) { premise.Reference.Scores[0].Score = 0.5 },
+			"an unnamed case":       func(premise *ResearchPremise) { premise.Contrast.Scores[0].Case = "" },
 		} {
 			premise := f.premise()
 			unmeasure(&premise)
@@ -395,4 +446,87 @@ func TestResearchAdmissionRequiresBoundDevelopmentEvidence(t *testing.T) {
 			t.Errorf("a refused premise was left as the arm's, %s (bound %v, %v)", id, bound, err)
 		}
 	})
+}
+
+// TestResearchScoresReplayFromCitedEvidence holds a premise to the evaluation records its readings cite: each score is
+// what the record answered, by a run of the parent, build and environment the reading names. A premise had been taken
+// from its record as its writer read it, the record only held to be stored, so a score no record yields admitted an arm.
+// A record of the same answers under another question, as the passage taken away, is replayed by its own cases. Each
+// defect leaves the arm pending, says nothing of its premise, and launches nothing.
+func TestResearchScoresReplayFromCitedEvidence(t *testing.T) {
+	t.Parallel()
+	record := func(t *testing.T, f *researchFixture, reading ResearchReading, build string, environment runrecord.Environment, recipe artifact.ID, right bool) artifact.ID {
+		t.Helper()
+		answers := map[string]bool{}
+		for _, score := range reading.Scores {
+			answers[score.Case] = right
+		}
+		return pilottest.RecordAnswers(t, f.store, recipe, environment, build, "fixture/"+reading.Name, answers)
+	}
+	for _, replay := range []struct {
+		name   string
+		change func(t *testing.T, f *researchFixture, premise *ResearchPremise)
+		// says is what the verdict says of the reading, and nothing where the arm is admitted.
+		says string
+	}{
+		{name: "both readings as their records answered"},
+		{name: "a contrast that asks each input by another case", change: func(_ *testing.T, _ *researchFixture, premise *ResearchPremise) {
+			for index := range premise.Contrast.Scores {
+				premise.Contrast.Scores[index].Case = strings.Replace(premise.Contrast.Scores[index].Case, "passage", "unaided", 1)
+			}
+		}},
+		{"a contrast its record answered right", func(t *testing.T, f *researchFixture, premise *ResearchPremise) {
+			premise.Contrast.Evidence = record(t, f, premise.Contrast, researchBuild, f.environment, f.parent, true)
+		}, "right: true, and it is scored 0"},
+		{"a reference its record answered wrong", func(t *testing.T, f *researchFixture, premise *ResearchPremise) {
+			premise.Reference.Evidence = record(t, f, premise.Reference, researchBuild, f.environment, f.parent, false)
+		}, "right: false, and it is scored 1"},
+		{"a case its record never asked", func(t *testing.T, f *researchFixture, premise *ResearchPremise) {
+			premise.Contrast.Evidence = record(t, f, premise.Contrast, researchBuild, f.environment, f.parent, false)
+			premise.Contrast.Scores[0].Case = "a case of no suite"
+		}, "answered no case a case of no suite"},
+		{"two inputs scored by one case", func(_ *testing.T, _ *researchFixture, premise *ResearchPremise) {
+			premise.Contrast.Scores[1].Case = premise.Contrast.Scores[0].Case
+		}, "two inputs by the one case"},
+		{"an input scored by the case of another", func(_ *testing.T, _ *researchFixture, premise *ResearchPremise) {
+			scores := premise.Reference.Scores
+			scores[0].Case, scores[1].Case = scores[1].Case, scores[0].Case
+		}, "which asks input"},
+		{"a record run at another build", func(t *testing.T, f *researchFixture, premise *ResearchPremise) {
+			premise.Reference.Evidence = record(t, f, premise.Reference, strings.Repeat("f", len(researchBuild)), f.environment, f.parent, true)
+		}, "ran at build ffff"},
+		{"a record run in another environment", func(t *testing.T, f *researchFixture, premise *ResearchPremise) {
+			premise.Reference.Evidence = record(t, f, premise.Reference, researchBuild, planEnvironment(t, "elsewhere"), f.parent, true)
+		}, "ran in environment"},
+		{"a record of another parent", func(t *testing.T, f *researchFixture, premise *ResearchPremise) {
+			premise.Reference.Evidence = record(t, f, premise.Reference, researchBuild, f.environment, testutil.ArtifactID(t, artifact.KindRecipe, "another"), true)
+		}, "evaluated recipe:"},
+		{"a record that is no evaluation", func(t *testing.T, f *researchFixture, premise *ResearchPremise) {
+			premise.Contrast.Evidence = testutil.ArtifactID(t, artifact.KindEvidence, "a note")
+			testutil.PublishArtifact(t, f.store, premise.Contrast.Evidence)
+		}, "read as no evaluation"},
+	} {
+		t.Run(replay.name, func(t *testing.T) {
+			t.Parallel()
+			f := newResearchFixture(t)
+			premise := f.premise()
+			if replay.change != nil {
+				replay.change(t, f, &premise)
+			}
+			screened := testcheck.Must(ScreenResearch(t.Context(), f.store, f.arm(f.publish(t, premise).ID)))(t)
+			_, calls, err := f.launched(t, screened.ID)
+			if replay.says == "" {
+				if screened.Outcome != ResearchAdmitted || calls != 1 || err != nil {
+					t.Fatalf("screened %s (%s) and launched %d times (%v), want it admitted and launched once", screened.Outcome, screened.Says, calls, err)
+				}
+				return
+			}
+			if screened.Outcome != ResearchPending || screened.Reason != ReasonUnreplayed || !strings.Contains(screened.Says, replay.says) || screened.Families != 0 {
+				t.Errorf("screened %s for %q over %d families (%s), want pending as %s, saying %q", screened.Outcome, screened.Reason, screened.Families, screened.Says, ReasonUnreplayed, replay.says)
+			}
+			if !errors.Is(err, ErrResearchRefused) || calls != 0 {
+				t.Errorf("it launched with %d device calls and %v, want none and a refusal", calls, err)
+			}
+		})
+	}
 }

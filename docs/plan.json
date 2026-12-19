@@ -177,14 +177,14 @@
       "title": "Screen response attribution, localized MOSS and Wan replay, Engram capacity or recall, quantization or block cuts, and tool selection on development evidence only.",
       "steps": [
         {
-          "id": "premises",
-          "title": "Replay the cited scores, bind the actual launch manifest and screen all five hypotheses on the host.",
-          "verify": "go test ./internal/pilot -count=1 -run '^(TestResearchScoresReplayFromCitedEvidence|TestResearchAdmissionRequiresBoundDevelopmentEvidence)$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^(TestResearchManifestMustMatchAdmission|TestAResearchRunLaunchesOnlyUnderItsAdmission)$'",
+          "id": "response-attribution",
+          "title": "Use a labelled development contrast to identify activations that change one measurable response quality.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestResponseAttributionUsesMatchedPrefixesAndProtectedControls$'",
           "files": [
-            "internal/pilot",
-            "cmd/evaluate"
+            "internal/evaluation",
+            "internal/pilot"
           ],
-          "rationale": "Recompute contrasts from cited receipts. Match the actual parent, build, inputs, scope, bounds and budget at launch, including finalists. Prove mismatches make zero device calls. Run -admit-research for each arm. Record missing inputs as pending and failed premises as denied with re-entry conditions. Restore each admitted step, rationale and checks from 8f933c3b7 before cleanup. Route cleanup through any new production edits. Audit steering only after improved finalists freeze."
+          "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights."
         }
       ]
     },
@@ -203,7 +203,8 @@
           ],
           "rationale": "Trace weight audit, memory admission and routing readers from commands, tests and stored receipts. Delete only unreachable or superseded producers. Keep independent judging, host replay, upstream parity, TIFA selection and exclusions, native fallback and the Qwen4 and crossed 2B controls. Compare immutable results byte for byte. Keep any path whose removal breaks replay.",
           "depends_on": [
-            "heldout-images/unscored-image-gen-20261210t062902z"
+            "heldout-images/unscored-image-gen-20261210t062902z",
+            "forward-fit/response-attribution"
           ]
         },
         {
@@ -223,7 +224,7 @@
             "heldout-intake/librispeech",
             "heldout-intake/vidgen",
             "heldout-intake/captions",
-            "forward-fit/premises"
+            "forward-fit/response-attribution"
           ]
         }
       ]
@@ -258,6 +259,25 @@
           ]
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "timing-environment",
+      "question": "The 2026-12-19 11:24 system update moved the NVIDIA driver 615.78.08 to 620.85.02 and CUDA 13.4.3 to 13.5.0. Restore the environment the closing baseline and every filed target were read in, or set a new baseline under this one?",
+      "options": [
+        "restore driver 615.78.08, CUDA 13.4.3 and kernel 7.2.15 until the campaign closes",
+        "stay on driver 620.85.02 and CUDA 13.5.0 and set a new baseline measured under it"
+      ],
+      "recommendation": "restore driver 615.78.08, CUDA 13.4.3 and kernel 7.2.15 until the campaign closes",
+      "blocks": [
+        "flash-serving/restore",
+        "wan-reference/matched",
+        "campaign-closeout/refresh",
+        "campaign-closeout/scorecard"
+      ],
+      "asked": "2026-12-19",
+      "owners_act": "scope-change"
     }
   ],
   "replacements": [

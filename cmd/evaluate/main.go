@@ -49,6 +49,8 @@ type manifest struct {
 	// raw completion when empty.
 	//   - raw completion = the recorded anchor because template presence does not distinguish base from instruct artifacts
 	Protocol string `json:"protocol,omitzero"`
+	// Research says what a research arm's device work changes and keeps; such a manifest runs only as one (-research).
+	Research *researchBinding `json:"research,omitempty"`
 }
 
 type modelRequest struct {
@@ -217,7 +219,7 @@ func run() error {
 	repairs := flag.String("repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
 	replayRepairs := flag.String("replay-repairs", "", "reconstruct a frozen repair panel from its evidence ID and immutable history")
 	admitArms := flag.String("admit-research", "", "screen the research arms a declaration file names against the store on the host, recording each as admitted, pending or denied; it runs no model")
-	research := flag.String("research", "", "with -manifest, run the manifest as the device work of the admitted research arm whose admission ID this is: the admission is checked again first, and the run ends at the arm's cost ceiling")
+	research := flag.String("research", "", "with -manifest, run the manifest as the device work of the admitted research arm whose admission ID this is: the admission is checked again first and the manifest held to it, its recipe, commit, cases, the scope and bounds it says under research, and -budget, so one that runs anything else starts nothing")
 	flag.Parse()
 	if path := strings.TrimSpace(*admitArms); path != "" {
 		if flag.NFlag() != 1 || flag.NArg() != 0 {
@@ -702,24 +704,30 @@ func run() error {
 	if strings.TrimSpace(*manifestPath) == "" || flag.NArg() != 0 {
 		return errors.New("usage: evaluate -manifest manifest.json [-research <admission id> -budget <a limit within the arm's ceiling>]")
 	}
-	evaluate := func(ctx context.Context) error { return evaluateManifest(ctx, *manifestPath, *worker, *modelIndex) }
+	compiled, err := readManifest(*manifestPath)
+	if err != nil {
+		return err
+	}
+	evaluate := func(ctx context.Context) error {
+		return evaluateManifest(ctx, compiled, *manifestPath, *worker, *modelIndex)
+	}
 	if admission := strings.TrimSpace(*research); admission != "" {
-		return launchResearch(ctx, repository, admission, *budget, func(ctx context.Context) error {
+		return launchResearch(ctx, admission, compiled, *budget, requestRecipe, func(ctx context.Context) error {
 			ctx, cancel := clioptions.Limited(ctx, *budget, errors.New("the research arm's run reached the limit -budget set"))
 			defer cancel()
 			return evaluate(ctx)
 		})
 	}
+	// The parent launched under an admission starts the workers: one runs no manifest the launch did not hold.
+	if compiled.Research != nil && !*worker {
+		return errors.New("evaluate: this manifest is a research arm's device work: run it with -research <admission id> -budget <a limit within the arm's ceiling>")
+	}
 	return evaluate(ctx)
 }
 
-// evaluateManifest runs the manifest at path: one model's worker where worker, the model at index, and else the parent
-// that catalogs the benchmarks, checks the judges and runs each model in a worker process of its own.
-func evaluateManifest(ctx context.Context, path string, worker bool, index int) error {
-	compiled, err := readManifest(path)
-	if err != nil {
-		return err
-	}
+// evaluateManifest runs the manifest compiled, read at path: one model's worker where worker, the model at index, and
+// else the parent that catalogs the benchmarks, checks the judges and runs each model in a worker process of its own.
+func evaluateManifest(ctx context.Context, compiled manifest, path string, worker bool, index int) error {
 	executableCommit, err := runrecord.ExecutableCodeCommit(".")
 	if err != nil {
 		return err

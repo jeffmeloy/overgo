@@ -1593,14 +1593,21 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 		if c, ok := byID[pb.ActorID]; ok {
 			name = c.Name
 		}
+		isOff := pb.Offscreen || IsOffscreenSpeakerID(pb.ActorID)
+		audioIdx := charToAudio[pb.ActorID]
+		if isOff {
+			audioIdx = 0
+		}
 		stageBeats = append(stageBeats, director.StagePerformanceBeat{
 			SubjectIndex:   sub,
-			AudioIndex:     charToAudio[pb.ActorID],
+			AudioIndex:     audioIdx,
 			CharacterName:  name,
 			PhysicalAction: pb.PhysicalAction,
 			Emotion:        pb.Emotion,
 			Dialog:         pb.Dialog,
 			VocalTone:      pb.VocalTone,
+			Offscreen:      isOff,
+			OffscreenLabel: pb.OffscreenSpeaker,
 		})
 	}
 	var sceneTitle, sceneMood string

@@ -796,6 +796,30 @@ func LintSchemaContinuityRules(p *Project) []ContinuityIssue {
 					})
 				}
 
+				// Rule 3b: offscreen_voice_bound_to_onscreen_subject (C4): block disembodied/AI/narrator
+				// vocal tones assigned to an on-screen character without Offscreen=true (which causes H3
+				// to animate the on-screen character's lips speaking the AI/narrator's line!).
+				for _, pb := range sh.PerformanceBeats {
+					if strings.TrimSpace(pb.Dialog) == "" || pb.Offscreen || IsOffscreenSpeakerID(pb.ActorID) {
+						continue
+					}
+					toneLow := strings.ToLower(strings.TrimSpace(pb.VocalTone))
+					for _, cue := range []string{"disembodied", "robotic announcer", "synthetic robotic", "off-screen", "offscreen", "voiceover", "narrator", "intercom", "echoing overhead"} {
+						if strings.Contains(toneLow, cue) {
+							issues = append(issues, ContinuityIssue{
+								Code:        "offscreen_voice_bound_to_onscreen_subject",
+								Severity:    "error",
+								SceneID:     sc.ID,
+								ShotID:      sh.ID,
+								CharacterID: pb.ActorID,
+								Detail:      fmt.Sprintf("disembodied/off-screen vocal cue %q is bound to on-screen actor %q without offscreen=true (causes on-screen character lips to move during voiceover)", cue, pb.ActorID),
+								Suggestion:  "Set offscreen=true and offscreen_speaker on this PerformanceBeat so (SN) is detached from <Subject K> and on-screen actors keep their lips closed.",
+							})
+							break
+						}
+					}
+				}
+
 				// Rule 4: canonical_slot_drift (409fcc82c)
 				curOrder := sceneCanonicalCharacterIDs(p, sc, sh)
 				if len(prevOrder) > 0 && len(curOrder) > 0 {

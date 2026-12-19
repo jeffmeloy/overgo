@@ -288,4 +288,38 @@ func TestGraduatedC4LintsWornPropRedundancyAndSilentVoiceLeak(t *testing.T) {
 			t.Fatalf("expected graduated C4 lint %q in %+v", want, issues)
 		}
 	}
+
+	// Verify offscreen_voice_bound_to_onscreen_subject catches disembodied AI/narrator voice bound to on-screen actor
+	p2 := &Project{
+		ID: "proj-offscreen-lint",
+		Characters: []CharacterCard{{
+			ID: "char-hero", Handle: "@hero", Name: "Hero",
+		}},
+		Chapters: []Chapter{{
+			ID: "ch1",
+			Scenes: []Scene{{
+				ID: "sc1",
+				Shots: []Shot{{
+					ID:           "sh-ai",
+					Mode:         "t2v",
+					CharacterIDs: []string{"char-hero"},
+					PerformanceBeats: []PerformanceBeat{{
+						ActorID:   "char-hero",
+						Dialog:    "System announcement.",
+						VocalTone: "booming synthetic robotic announcer echoing overhead",
+					}},
+				}},
+			}},
+		}},
+	}
+	issues2 := LintSchemaContinuityRules(p2)
+	foundOff := false
+	for _, iss := range issues2 {
+		if iss.Code == "offscreen_voice_bound_to_onscreen_subject" {
+			foundOff = true
+		}
+	}
+	if !foundOff {
+		t.Fatalf("expected offscreen_voice_bound_to_onscreen_subject lint, got %+v", issues2)
+	}
 }

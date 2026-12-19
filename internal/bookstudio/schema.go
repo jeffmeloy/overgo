@@ -3,6 +3,7 @@
 package bookstudio
 
 import (
+	"strings"
 	"time"
 
 	"overgo/internal/bookstudio/action3d"
@@ -362,9 +363,11 @@ type ScriptLine struct {
 // enabling multi-speaker back-and-forth exchanges without mashing multiple characters
 // into one voice or truncating mid-sentence.
 type DialogueTurn struct {
-	SpeakerID      string `json:"speaker_id"`
-	Line           string `json:"line"`
-	VocalDirection string `json:"vocal_direction,omitempty"`
+	SpeakerID        string `json:"speaker_id"`
+	Line             string `json:"line"`
+	VocalDirection   string `json:"vocal_direction,omitempty"`
+	Offscreen        bool   `json:"offscreen,omitempty"`
+	OffscreenSpeaker string `json:"offscreen_speaker,omitempty"` // e.g. "Syndicate Observer AI", "Narrator"
 }
 
 // ActorPosition locks one actor's physical placement and posture inside the room for a shot
@@ -378,12 +381,23 @@ type ActorPosition struct {
 // PerformanceBeat represents one chronological, camera-observable beat inside a shot.
 // It separates concrete physical action and observable facial emotion from verbatim spoken
 // dialogue so video+audio models never confuse literary narrator prose with spoken speech.
+// Set Offscreen=true for disembodied voices (AI announcers, narrators, intercoms, radio)
+// so on-screen characters keep their lips closed while listening.
 type PerformanceBeat struct {
-	ActorID        string `json:"actor_id"`
-	PhysicalAction string `json:"physical_action"`      // strictly observable physical movement
-	Emotion        string `json:"emotion"`              // observable facial expression & body language
-	Dialog         string `json:"dialog,omitempty"`     // exact spoken words only (empty for silent beat)
-	VocalTone      string `json:"vocal_tone,omitempty"` // vocal delivery when Dialog != ""
+	ActorID          string `json:"actor_id"`
+	PhysicalAction   string `json:"physical_action"`                // strictly observable physical movement
+	Emotion          string `json:"emotion"`                        // observable facial expression & body language
+	Dialog           string `json:"dialog,omitempty"`               // exact spoken words only (empty for silent beat)
+	VocalTone        string `json:"vocal_tone,omitempty"`           // vocal delivery when Dialog != ""
+	Offscreen        bool   `json:"offscreen,omitempty"`            // true for disembodied/off-screen voiceover (AI, narrator, radio)
+	OffscreenSpeaker string `json:"offscreen_speaker,omitempty"`    // descriptive label for off-screen voice (e.g. "disembodied robotic announcer")
+}
+
+// IsOffscreenSpeakerID reports whether a speaker/actor ID designates a disembodied/off-screen voice
+// (narrator, AI announcer, voiceover, intercom) rather than an on-screen character card.
+func IsOffscreenSpeakerID(id string) bool {
+	s := strings.ToLower(strings.TrimSpace(id))
+	return s == "offscreen" || s == "narrator" || s == "voiceover" || s == "ai_voice" || s == "system_ai" || strings.HasPrefix(s, "offscreen:")
 }
 
 // Shot is one atomic renderable clip in the timeline with immutable attempt history,

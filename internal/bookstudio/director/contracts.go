@@ -38,12 +38,14 @@ type ReferenceBinding struct {
 // DialogueLine represents one authoritative spoken line with speaker attribution and vocal cue
 // for synchronized joint audio-video generation (<d>[S1, vocal_cue] verbatim text</d>).
 type DialogueLine struct {
-	SpeakerTag    string `json:"speaker_tag"`          // e.g. "S1", "S2"
-	SubjectIndex  int    `json:"subject_index"`        // 1-based <Subject N> who speaks
-	CharacterName string `json:"character_name"`       // e.g. "Mr. White"
-	VocalCue      string `json:"vocal_cue,omitempty"`  // e.g. "tense, gruff, whispered"
-	Text          string `json:"text"`                 // verbatim authoritative line
-	AudioPath     string `json:"audio_path,omitempty"` // optional Drama 3 / TTS WAV path
+	SpeakerTag     string `json:"speaker_tag"`               // e.g. "S1", "S2"
+	SubjectIndex   int    `json:"subject_index"`             // 1-based <Subject N> who speaks (0 when Offscreen)
+	CharacterName  string `json:"character_name"`            // e.g. "Mr. White"
+	VocalCue       string `json:"vocal_cue,omitempty"`       // e.g. "tense, gruff, whispered"
+	Text           string `json:"text"`                      // verbatim authoritative line
+	AudioPath      string `json:"audio_path,omitempty"`      // optional Drama 3 / TTS WAV path
+	Offscreen      bool   `json:"offscreen,omitempty"`       // true for disembodied AI/narrator/radio voiceover
+	OffscreenLabel string `json:"offscreen_label,omitempty"` // descriptive voice label when Offscreen
 }
 
 // StageActorPosition describes one actor's physical position and posture in the room for H3 prompting.
@@ -58,12 +60,14 @@ type StageActorPosition struct {
 // for interleaved MiniMax H3 audio-video prompting (zero literary narrator commentary).
 type StagePerformanceBeat struct {
 	SubjectIndex   int    `json:"subject_index"`
-	AudioIndex     int    `json:"audio_index,omitempty"` // 1-based <Audio K> when speaking
+	AudioIndex     int    `json:"audio_index,omitempty"`     // 1-based <Audio K> when speaking
 	CharacterName  string `json:"character_name"`
 	PhysicalAction string `json:"physical_action"`
 	Emotion        string `json:"emotion"`
 	Dialog         string `json:"dialog,omitempty"`
 	VocalTone      string `json:"vocal_tone,omitempty"`
+	Offscreen      bool   `json:"offscreen,omitempty"`       // true for disembodied/off-screen voiceover (AI, narrator, radio)
+	OffscreenLabel string `json:"offscreen_label,omitempty"` // e.g. "synthetic robotic announcer voice"
 }
 
 // ContinuityContext supplies nonlinear neighboring shot boundaries (extend, prepend, bridge)

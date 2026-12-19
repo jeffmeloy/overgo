@@ -827,9 +827,20 @@ func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) strin
 			}
 		}
 
-		// Assign sequential speaker IDs (S1, S2, ...) strictly in playback order.
-		subToSpk := map[int]string{}
+		// Assign sequential speaker IDs (S1, S2, ...) strictly in playback order, keeping
+		// off-screen/disembodied voices (AI announcers, narrators, intercoms) completely separate
+		// from on-screen <Subject K> actors so on-screen lips NEVER move during voiceover!
+		spkKeyToTag := map[string]string{}
 		spkCount := 0
+		nextSpkTag := func(key string) string {
+			if tag := spkKeyToTag[key]; tag != "" {
+				return tag
+			}
+			spkCount++
+			tag := fmt.Sprintf("S%d", spkCount)
+			spkKeyToTag[key] = tag
+			return tag
+		}
 		for _, pb := range req.PerformanceBeats {
 			subj := pb.CharacterName
 			if pb.SubjectIndex > 0 {
@@ -841,13 +852,29 @@ func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) strin
 			tone := strings.TrimSuffix(strings.TrimSpace(pb.VocalTone), ".")
 
 			var beat strings.Builder
-			if dlg != "" {
-				spTag := subToSpk[pb.SubjectIndex]
-				if spTag == "" {
-					spkCount++
-					spTag = fmt.Sprintf("S%d", spkCount)
-					subToSpk[pb.SubjectIndex] = spTag
+			if dlg != "" && (pb.Offscreen || pb.SubjectIndex <= 0) {
+				// Disembodied / off-screen voiceover: first describe any on-screen listener reaction
+				// with an explicit closed-mouth lock, then attach (SN) strictly to the off-screen voice
+				// (NEVER prefixing <Subject K> before (SN)!).
+				if pb.SubjectIndex > 0 && act != "" {
+					fmt.Fprintf(&beat, "%s %s", subj, act)
+					if emo != "" {
+						fmt.Fprintf(&beat, ", showing vivid %s while keeping their lips completely closed listening silently.", emo)
+					} else {
+						beat.WriteString(", keeping their lips completely closed while listening silently.")
+					}
+					beat.WriteByte(' ')
 				}
+				offLbl := nonEmpty(strings.TrimSpace(pb.OffscreenLabel), "disembodied off-screen voice")
+				spTag := nextSpkTag("off:" + strings.ToLower(offLbl))
+				cleanDlg := SanitizeH3Dialogue(dlg)
+				if tone != "" {
+					fmt.Fprintf(&beat, "An off-screen %s (%s) echoes overhead (%s) while every on-screen character keeps their mouth shut listening in silence: <d>[English] %s</d>", offLbl, spTag, tone, cleanDlg)
+				} else {
+					fmt.Fprintf(&beat, "An off-screen %s (%s) echoes overhead while every on-screen character keeps their mouth shut listening in silence: <d>[English] %s</d>", offLbl, spTag, cleanDlg)
+				}
+			} else if dlg != "" {
+				spTag := nextSpkTag(fmt.Sprintf("sub:%d", pb.SubjectIndex))
 				fmt.Fprintf(&beat, "%s (%s)", subj, spTag)
 				if act != "" {
 					fmt.Fprintf(&beat, " %s", act)

@@ -131,3 +131,47 @@ N/A`
 		t.Fatalf("expected merged dialogue split into explicit (S1)/(S2) turns, got:\n%s", sec.DetailedDescription)
 	}
 }
+
+func TestOffscreenVoiceDetachesFromOnscreenSubjectAndLocksClosedLips(t *testing.T) {
+	req := DirectRequest{
+		ShotID:         "ch1-sc3-sh01",
+		FlavourSkillID: "stylized_cartoon",
+		Bindings: []ReferenceBinding{
+			{Picture: 1, Subject: 1, Role: RoleCharacter, Label: "Hero", RequiredInShot: true},
+			{Picture: 2, Subject: 2, Role: RoleEnvironment, Label: "Void", RequiredInShot: true},
+		},
+		PerformanceBeats: []StagePerformanceBeat{
+			{
+				SubjectIndex:   1,
+				CharacterName:  "Hero",
+				PhysicalAction: "freezes wide-eyed staring at glowing floating text",
+				Emotion:        "stunned bewilderment",
+				Dialog:         "Surviving humans take note.",
+				VocalTone:      "booming synthetic robotic male announcer",
+				Offscreen:      true,
+				OffscreenLabel: "disembodied synthetic robotic AI voice",
+			},
+			{
+				SubjectIndex:   1,
+				CharacterName:  "Hero",
+				PhysicalAction: "shouts upward waving his hand",
+				Emotion:        "frantic panic",
+				Dialog:         "Who is there?",
+				VocalTone:      "shouting bewildered American baritone",
+			},
+		},
+	}
+	desc := composeFallbackDescription(req, SceneAnalysis{})
+	if strings.Contains(desc, "<Subject 1> (S1)") {
+		t.Fatalf("off-screen AI voice must NEVER attach <Subject 1> to (S1):\n%s", desc)
+	}
+	if !strings.Contains(desc, "keeping their lips completely closed listening silently") {
+		t.Fatalf("expected explicit closed-lip listener lock on <Subject 1>:\n%s", desc)
+	}
+	if !strings.Contains(desc, "An off-screen disembodied synthetic robotic AI voice (S1)") {
+		t.Fatalf("expected detached off-screen (S1) voiceover:\n%s", desc)
+	}
+	if !strings.Contains(desc, "<Subject 1> (S2)") {
+		t.Fatalf("expected on-screen Hero reply to receive distinct speaker tag (S2):\n%s", desc)
+	}
+}

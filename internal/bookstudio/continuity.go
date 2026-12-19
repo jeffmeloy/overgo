@@ -357,7 +357,7 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 				// Validate every turn in DialogueTurns when populated; otherwise validate legacy SpeakerID.
 				checkSpeaker := func(spk, text string) {
 					spk = strings.TrimSpace(spk)
-					if spk == "" || strings.TrimSpace(text) == "" {
+					if spk == "" || strings.TrimSpace(text) == "" || IsOffscreenSpeakerID(spk) {
 						return
 					}
 					inFG := false

@@ -26,6 +26,8 @@ import (
 // inputs and the upstream numerical controls use the same unpadded tokens.
 const (
 	templateNode = "pilot-template"
+	// TemplateResultSchema identifies the completed panels used for host-only crossings.
+	TemplateResultSchema = "overgo/pilot-template-result/v1"
 	// PublishedDonorRecipe identifies the local 2B donor for the released ridge.
 	PublishedDonorRecipe = "recipe:sha256:b2d92136fe93aac26724a696a3ffba90b58b860acf0e22a295ee199d7889ed83"
 	publishedRidgeDigest = "f38d9545188a600acf6d5726d6966042420f53f3e226977bbff42ed64a1b57df"
@@ -33,7 +35,7 @@ const (
 
 var (
 	templateReport = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-template/v1"}
-	templateResult = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-template-result/v1"}
+	templateResult = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: TemplateResultSchema}
 )
 
 // publishedRidge checks the same open handle that supplies every coefficient.
@@ -67,6 +69,7 @@ type templateArm struct {
 // TemplateCalibration freezes the host comparison before any new image is drawn.
 // The original development pass supplies the native and historical ridge controls.
 type TemplateCalibration struct {
+	Cross        *keyCrossing            `json:"crossing,omitempty"`
 	Bridge       *evaluation.BridgeAudit `json:"bridge,omitempty"`
 	Receipt      artifact.ID             `json:"receipt,omitzero"`
 	Parent       artifact.ID             `json:"parent,omitzero"`
@@ -137,7 +140,13 @@ func (data pilotData) nativeCacheBytes() int {
 func (r TemplateCalibration) rows() ([]artifact.ID, error) {
 	var ids []artifact.ID
 	order := templateOrder
-	if r.Parent.Valid() {
+	if c := r.Cross; c != nil {
+		if c.Source.String() != MatchedDonorResult || c.Paid <= 0 || r.Parent.Kind() != artifact.KindEvidence || r.Bridge != nil ||
+			len(r.Captures) != 0 || r.CacheBytes != 0 || r.SmallFit != nil || !reflect.DeepEqual(r.Fit, calibrationFit{}) {
+			return nil, errors.New("evaluation: changed crossing sources or added a fit")
+		}
+		order = crossedKeys
+	} else if r.Parent.Valid() {
 		order = matchedOrder
 		widths := []int{2048, 2560}
 		if r.Bridge != nil {
@@ -210,17 +219,21 @@ func (q QualifiedRelease) originalTemplate(ctx context.Context, store artifact.R
 func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, env runrecord.Environment, operation artifact.ID, replay pilotReplay, check projectionCheck, smallRecipe artifact.ID, tokenize pilotEncoder, small, donor captureEncoder) (TemplateCalibration, error) {
 	var out TemplateCalibration
 	bridge := operation.String() == MatchedDonorResult
-	if build == "" || env.ValidateIdentity() != nil || !bridge && smallRecipe.String() != PublishedDonorRecipe || tokenize == nil {
+	if build == "" || env.ValidateIdentity() != nil || tokenize == nil {
 		return out, errors.New("evaluation: incomplete template calibration inputs")
 	}
 	desc, found, err := store.Artifact(ctx, operation)
 	if err != nil || !found {
 		return out, errors.Join(err, errors.New("evaluation: missing calibration input"))
 	}
+	if !bridge && desc.Schema != TemplateResultSchema && smallRecipe.String() != PublishedDonorRecipe {
+		return out, errors.New("evaluation: changed published donor recipe")
+	}
 	search := operation
 	var parent TemplateCalibration
 	matched := desc.Schema == templateReport.Schema
 	var policy *evaluation.BridgeAudit
+	var cross *keyCrossing
 	if bridge {
 		prior, err := artifact.RequireJSON[TemplateResult](ctx, store, templateResult, operation)
 		if err != nil || len(prior.Controls) != 2 {
@@ -232,6 +245,16 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 		}
 		policy = &audit
 		parent.Receipt, parent.Cap, search = operation, prior.Cap, prior.Search
+	} else if desc.Schema == TemplateResultSchema {
+		if env.Device != "cpu" || smallRecipe.Valid() || small != nil || donor != nil {
+			return out, errors.New("evaluation: key crossing requires frozen rows on the host")
+		}
+		c, repeat, err := q.crossingInputs(ctx, store, operation)
+		if err != nil {
+			return out, err
+		}
+		cross = &c
+		parent.Receipt, parent.Cap, search = operation, repeat.Cap, repeat.Search
 	} else if matched {
 		parent, err = q.originalTemplate(ctx, store, operation)
 		if err != nil {
@@ -243,19 +266,30 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 	if err != nil {
 		return out, err
 	}
-	if (matched || bridge) && parent.Cap != frozen.Cap {
+	if parent.Receipt.Valid() && parent.Cap != frozen.Cap {
 		return out, errors.New("evaluation: changed matched search budget")
+	}
+	limit := frozen.Cap
+	if cross != nil {
+		limit -= cross.Paid
 	}
 	prior, found, err := runrecord.ResolveStageReceipt(ctx, store, operation, templateNode)
 	if err != nil {
 		return out, err
 	}
 	if found {
-		out, err = q.loadTemplate(ctx, store, prior, search, build, frozen.Cap)
-		if err != nil || out.Environment != env.ID || out.Parent != parent.Receipt || !reflect.DeepEqual(out.Bridge, policy) {
+		out, err = q.loadTemplate(ctx, store, prior, search, build, limit)
+		if err != nil || out.Environment != env.ID || out.Parent != parent.Receipt || !reflect.DeepEqual(out.Bridge, policy) || !reflect.DeepEqual(out.Cross, cross) {
 			return TemplateCalibration{}, errors.Join(err, errors.New("evaluation: changed calibration capture environment"))
 		}
 		return out, nil
+	}
+	if cross != nil {
+		for _, id := range []artifact.ID{cross.Source, operation} {
+			if _, err := q.ReplayTemplateCalibration(ctx, store, roots, id, replay, check); err != nil {
+				return out, err
+			}
+		}
 	}
 	r := p.requests
 	cases := q.slice.Cases(composition.DevelopmentView)
@@ -284,14 +318,17 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 	if err != nil {
 		return out, err
 	}
-	key, err := publishedRidge(roots)
-	if err != nil {
-		return out, err
+	var key representation.CenteredProjection
+	if cross == nil {
+		key, err = publishedRidge(roots)
+		if err != nil {
+			return out, err
+		}
 	}
 	if err = env.Publish(ctx, store, templateNode); err != nil {
 		return out, err
 	}
-	out = TemplateCalibration{Bridge: policy, Parent: parent.Receipt, Search: search, Requests: q.requests, Build: build, Environment: env.ID, PublishedKey: publishedRidgeDigest, Cap: frozen.Cap}
+	out = TemplateCalibration{Cross: cross, Bridge: policy, Parent: parent.Receipt, Search: search, Requests: q.requests, Build: build, Environment: env.ID, PublishedKey: publishedRidgeDigest, Cap: limit}
 	var controls TemplateCalibration
 	if bridge {
 		controls, err = q.bridgeControls(ctx, store, out)
@@ -312,6 +349,8 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 	if bridge {
 		sides = sides[:1]
 		sides[0].into = &data.donor
+	} else if cross != nil {
+		sides = nil
 	}
 	for _, side := range sides {
 		controlOnly := side.into == &lesser && !matched
@@ -356,7 +395,17 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 		out.Arms = append(out.Arms, a)
 		return nil
 	}
-	if bridge {
+	if cross != nil {
+		values, err := cross.matrices(ctx, store)
+		if err != nil {
+			return out, err
+		}
+		for i, name := range crossedKeys {
+			if err := emit(name, values[i]); err != nil {
+				return out, err
+			}
+		}
+	} else if bridge {
 		out.CacheBytes = data.nativeCacheBytes()
 		out.Fit, err = q.bridgeArms(ctx, store, data, controls, emit)
 	} else if matched {
@@ -395,6 +444,8 @@ func (r TemplateCalibration) stage(native artifact.ID, ids []artifact.ID) runrec
 	}
 	if r.Bridge != nil {
 		inputs = append(inputs, r.Parent)
+	} else if r.Cross != nil {
+		inputs = append(inputs, r.Parent, r.Cross.Source, r.Cross.Rows[0], r.Cross.Rows[1])
 	}
 	return runrecord.StageReceipt{Node: templateNode, Operation: r.operation(), Recipe: native, State: runrecord.StageCompleted, Attempt: 1,
 		Inputs:  []runrecord.StageBinding{{Port: "captures", Artifacts: inputs}},
@@ -408,7 +459,7 @@ func (q QualifiedRelease) loadTemplate(ctx context.Context, reader artifact.Read
 	}
 	id := stage.Outputs[0].Artifacts[0]
 	out, err := artifact.RequireJSON[TemplateCalibration](ctx, reader, templateReport, id)
-	if err != nil || out.Receipt.Valid() || out.Search != search || out.Requests != q.requests || out.Build != build || out.PublishedKey != publishedRidgeDigest || out.Cap != cap || cap <= 0 || out.Bridge == nil && len(out.Captures) != 2 || out.CPU < 0 || out.Wall <= 0 {
+	if err != nil || out.Receipt.Valid() || out.Search != search || out.Requests != q.requests || out.Build != build || out.PublishedKey != publishedRidgeDigest || out.Cap != cap || cap <= 0 || !out.Parent.Valid() && len(out.Captures) != 2 || out.CPU < 0 || out.Wall <= 0 {
 		return out, errors.Join(err, errors.New("evaluation: changed calibration bindings"))
 	}
 	out.Receipt = id
@@ -433,7 +484,17 @@ func (q QualifiedRelease) templatePanel(ctx context.Context, store artifact.Repo
 		return p, prior, report, err
 	}
 	var controls TemplateCalibration
-	if report.Bridge != nil {
+	var crossed [2][][]byte
+	if report.Cross != nil {
+		c, repeat, err := q.crossingInputs(ctx, store, report.Parent)
+		if err != nil || repeat.Search != report.Search || !reflect.DeepEqual(*report.Cross, c) || repeat.Cap-c.Paid != report.Cap {
+			return p, prior, report, errors.Join(err, errors.New("evaluation: changed crossover controls"))
+		}
+		crossed, err = c.matrices(ctx, store)
+		if err != nil {
+			return p, prior, report, err
+		}
+	} else if report.Bridge != nil {
 		controls, err = q.bridgeControls(ctx, store, report)
 		if err != nil {
 			return p, prior, report, err
@@ -452,7 +513,11 @@ func (q QualifiedRelease) templatePanel(ctx context.Context, store artifact.Repo
 	if err != nil {
 		return p, prior, report, err
 	}
-	report, err = q.loadTemplate(ctx, store, stage, report.Search, build, search.Cap)
+	limit := search.Cap
+	if report.Cross != nil {
+		limit -= report.Cross.Paid
+	}
+	report, err = q.loadTemplate(ctx, store, stage, report.Search, build, limit)
 	if err != nil || report.Receipt != id {
 		return p, prior, report, errors.Join(err, errors.New("evaluation: different template report"))
 	}
@@ -496,6 +561,9 @@ func (q QualifiedRelease) templatePanel(ctx context.Context, store artifact.Repo
 		matrices, err := artifact.RequireJSON[[][]byte](ctx, store, projectionOutput, arm.Rows)
 		if err != nil {
 			return p, prior, report, err
+		}
+		if report.Cross != nil && !slices.EqualFunc(crossed[i], matrices, bytes.Equal) {
+			return p, prior, report, errors.New("evaluation: changed crossover branch")
 		}
 		var prompts []PilotPrompt
 		if err := data.checkMatrices(arm.Name == "native", matrices, check.collect(&prompts)); err != nil {
@@ -611,22 +679,28 @@ func compareDonors(cases []SliceCase, original, draws []PilotDraw, arms []PilotR
 		if i == 0 {
 			continue
 		}
-		before := arms[i-1]
-		effect := donorEffect{From: before.Arm, To: r.Arm}
-		var err error
-		effect.Spatial, err = pairedPilotVerdict(cases, before, r, "swaps")
-		if err == nil {
-			effect.Photo, err = pairedPilotVerdict(cases, before, r, "photo")
-		}
-		if err == nil {
-			effect.Joint, err = pairedPilotVerdict(cases, before, r, "joint")
-		}
-		if err != nil {
+		if err := out.effect(cases, arms[i-1], r); err != nil {
 			return nil, err
 		}
-		out.Effects = append(out.Effects, effect)
 	}
 	return out, nil
+}
+
+func (out *donorScreen) effect(cases []SliceCase, before, r PilotReading) error {
+	effect := donorEffect{From: before.Arm, To: r.Arm}
+	var err error
+	effect.Spatial, err = pairedPilotVerdict(cases, before, r, "swaps")
+	if err == nil {
+		effect.Photo, err = pairedPilotVerdict(cases, before, r, "photo")
+	}
+	if err == nil {
+		effect.Joint, err = pairedPilotVerdict(cases, before, r, "joint")
+	}
+	if err != nil {
+		return err
+	}
+	out.Effects = append(out.Effects, effect)
+	return nil
 }
 
 func (q QualifiedRelease) templateResult(p drawPanel, prior pilotPass, report TemplateCalibration, drawn PilotDraws, judged PilotJudgments, cost pilotCost) (TemplateResult, error) {
@@ -699,6 +773,12 @@ func (q QualifiedRelease) templateResult(p drawPanel, prior pilotPass, report Te
 		}
 		screen.MayAudit = screen.MayAudit && out.Cost.Device <= report.Cap
 		out.Bridge = &screen
+	} else if report.Cross != nil {
+		var err error
+		out.Donors, err = report.Cross.compare(cases, judged.Arms)
+		if err != nil {
+			return out, err
+		}
 	} else if report.Parent.Valid() {
 		var err error
 		out.Donors, err = compareDonors(cases, prior.Draws.Draws, drawn.Draws, judged.Arms)

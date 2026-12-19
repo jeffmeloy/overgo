@@ -12,6 +12,8 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/pilot"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -180,5 +182,27 @@ func TestPilotComparisonSeparatesDrawingAndJudging(t *testing.T) {
 		if err := runEvaluationCommand(append(flags, more...)...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("ambiguous comparison accepted %v: %v", more, err)
 		}
+	}
+}
+
+// TestKeyCrossingRefusesAnUnverifiedPanelBeforeCapture checks the evaluation
+// entry with a real stored result and no live model or device callbacks.
+func TestKeyCrossingRefusesAnUnverifiedPanelBeforeCapture(t *testing.T) {
+	t.Parallel()
+	roots, store := overgodbtest.DataRoot(t)
+	ctx := t.Context()
+	result := map[string]any{"draws": map[string]artifact.ID{"projection": testutil.ArtifactID(t, artifact.KindEvidence, "stale")}, "bridge": struct{}{}}
+	contract := artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-template-result/v1"}
+	body := testcheck.Must(artifact.JSONContent(contract, result))(t)
+	testcheck.Must(artifact.Publish(ctx, store, artifact.Batch{Key: "test/stale-panel", Contents: []artifact.Content{body}}))(t)
+	env := testcheck.Must(runrecord.CurrentEnvironment("cpu", "go-host"))(t)
+	tokenize := func(string) (string, []int, []int, error) {
+		t.Fatal("started tokenizing without a verified panel")
+		return "", nil, nil, nil
+	}
+	q := pilot.QualifiedRelease{}
+	_, err := q.PrepareTemplateCalibration(ctx, store, roots, "build", env, body.Descriptor.ID, pilotReplayer(store), nil, artifact.ID{}, tokenize, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "missing repeated Qwen4 panel") {
+		t.Fatal("stale panel not rejected by the crossover check", err)
 	}
 }

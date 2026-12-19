@@ -585,6 +585,21 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				if operation.String() == pilot.MatchedDonorResult {
 					return prepareQwen4(ctx, roots, store, qualified, native, build, operation)
 				}
+				desc, found, err := store.Artifact(ctx, operation)
+				if err != nil || !found {
+					return errors.Join(err, errors.New("evaluate: missing calibration input"))
+				}
+				if desc.Schema == pilot.TemplateResultSchema {
+					env, err := runrecord.CurrentEnvironment("cpu", "go-host")
+					if err != nil {
+						return err
+					}
+					result, err := qualified.PrepareTemplateCalibration(ctx, store, roots, build, env, operation, prepare, native.CheckRows, artifact.ID{}, native.NextBatch(), nil, nil)
+					if err != nil {
+						return err
+					}
+					return json.NewEncoder(os.Stdout).Encode(result)
+				}
 				dir := roots.References("Qwen3.5-2B-15852e8c")
 				small, err := modelintake.PrepareInferenceCandidate(ctx, store, dir, modelintake.SessionOverride{}, recipe.ResidencyHybridNative)
 				if err != nil {

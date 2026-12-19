@@ -113,18 +113,6 @@
           "rationale": "Use the landed context-only category codes and unknown value for credit-g. Rebuild any requests made before the fix. For encoding edits run TestCreditGQueryCategoriesCannotChangeContext. Preserve the BeyondArena split and report accuracy and failures. Use disjoint chronological targets for TimesFM 2.5 and 3.0. Bind horizon, scaling, missing windows and mean absolute error. Use admitted routes only."
         },
         {
-          "id": "librispeech",
-          "title": "Share the local LibriSpeech test-clean manifest and normalization across synthesis and transcription.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-speech \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-transcription",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Rebuild with -build-speech-round-trip, seed 17, the Granite judge recipe and frozen normalization. Score pocket-tts by round-trip word error. Independently transcribe complete source utterances with granite-speech-5.0-470m-turboctc and nemotron-3.5-asr-streaming-0.6b. Bind references and split. Report errors and missing utterances by model."
-        },
-        {
           "id": "vidgen",
           "title": "Verify post-fix VidGen clip reads, then share the frozen manifest across video generation, editing and reconstruction.",
           "verify": "go run ./cmd/validate -passed-since f2f440349 overgo/cmd/evaluate.TestTheScreenSetsACandidateThatLostItsPromptFarther overgo/cmd/evaluate.TestAClipRecordsItsFrameToFrameSimilarity \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-video-gen \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-reconstruction",
@@ -208,7 +196,6 @@
             "host-throughput/syncs",
             "cleanup/pilot-wiring",
             "heldout-intake/forecast-tabular",
-            "heldout-intake/librispeech",
             "heldout-intake/vidgen",
             "heldout-intake/captions"
           ]

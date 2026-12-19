@@ -56,7 +56,7 @@ type DispatchRequest struct {
 }
 
 // AutomationWorkerEnvironment is inherited by a driver and its gate subprocesses.
-const AutomationWorkerEnvironment = "OVERGO_AUTOMATION_WORKER"
+const AutomationWorkerEnvironment = worklease.AutomationWorkerEnvironment
 
 func dispatchWorker(explicit string) (string, error) {
 	worker := cmp.Or(strings.TrimSpace(explicit), strings.TrimSpace(os.Getenv(AutomationWorkerEnvironment)))

@@ -15,6 +15,9 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// sessionEnvironment names the settings a calling session is known by: its lane role, its worker and its execution mode.
+var sessionEnvironment = []string{plan.AutomationRoleEnvironment, plan.AutomationWorkerEnvironment, plan.AutomationModeEnvironment}
+
 // fakeRowWorld scripts each step's answer and records the order of calls.
 type fakeRowWorld struct {
 	gate string
@@ -111,6 +114,10 @@ func TestRowSequenceStateMachine(t *testing.T) {
 // ref across a failed preflight, its repair and Git confirmation. Only a
 // confirmed landing advances the plan. No checkout of the branch is needed.
 func TestDispatchRecoversAndLandsFromACleanRef(t *testing.T) {
+	// The fixture's dispatch is no session's: the calling session's lane role, worker and mode are not its own (SQA-923).
+	for _, name := range sessionEnvironment {
+		t.Setenv(name, "")
+	}
 	root, seed := closingFixture(t, "")
 	seed("first", "second")
 	t.Chdir(root)

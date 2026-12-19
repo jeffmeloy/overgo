@@ -22,9 +22,52 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "verification",
+      "title": "Close the open SQA findings on gate isolation, lane revival and carried credit while the card runs lanes and measurement.",
+      "steps": [
+        {
+          "id": "lanes-revive",
+          "title": "Revive a dead lanes run that still owes a commit once, without blocking and without a second runner.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestADeadLanesRunIsRevivedOnce$'",
+          "files": [
+            "cmd/loop",
+            "cmd/loophook"
+          ],
+          "rationale": "SQA-926. After a reboot or kill, lanes_due.json names a commit, lanes_run.json a dead runner, and nothing restarts it until the next landing: coverage stalled 48 and 40 minutes on Dec 18 and 19 with 199 tests owed. Reuse the due and run records and the non-blocking lanes lock so the session hook or -run-tests starts the existing runner once. Keep -status read-only. Prove no spawn while the lock is held."
+        },
+        {
+          "id": "symlinked-inputs",
+          "title": "Make data and repository input digests follow symlinked files and directories.",
+          "verify": "go test -count=1 ./internal/plan -run '^TestDataDigestFollowsSymlinks$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestRepositoryInputsFollowSymlinks$'",
+          "files": [
+            "internal/plan",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-924. treeEntries, readDigest's listing and repositoryInputs read a symlink's own entry, so a changed target file or a file added under a linked directory, such as the Wan reference's model link, leaves the digest and its carried credit unchanged. Stat symlink entries only, follow linked directories with a visited set, skip admin trees and stamp an unreadable target. Regular entries take no extra call."
+        },
+        {
+          "id": "absent-probes",
+          "title": "Record a probe of an absent Wan checkpoint or media adapter as a read.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAnAbsentModelProbeIsARead$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/latentimage",
+            "internal/landing"
+          ],
+          "rationale": "SQA-925. regularFileExists, openDenoiserSource and modelAdapter call os.Stat without dataroot.ReadPath, so a child that returns early for an absent checkpoint notes nothing and installing the file later keeps stale credit. Wrap the three probes and sweep the remaining existence guards on model inputs in both packages. Prove the probed path is noted and that adding the file invalidates the credit."
+        }
+      ]
+    },
+    {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [
+        {
+          "id": "measure",
+          "title": "Publish a production scorecard at the landed tier change with go run ./cmd/loop -improve once lanes are green.",
+          "verify": "go run ./cmd/validate -scorecard",
+          "rationale": "flash-serving/moves landed at 18bbe123e with the cell at 165.5 to 166.2 tok/s on a probe of the scorecard protocol. restore reads a published cell, and -improve starts only for a row judged by every model. Run it once lanes are green at the landed commit, let it file what it finds, and leave restore to read the publication. No target changes; a decline it files is a row, not an exception."
+        },
         {
           "id": "restore",
           "title": "Recover repeat-request throughput to the filed 160.54716609391937 tok/s bound while protecting peak-device-memory for the request and both fresh prompts.",

@@ -19,6 +19,9 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// sessionEnvironment names the settings a calling session is known by: its lane role, its worker and its execution mode.
+var sessionEnvironment = []string{plan.AutomationRoleEnvironment, plan.AutomationWorkerEnvironment, plan.AutomationModeEnvironment}
+
 const nextHolderHelperEnv = "OVERGO_NEXT_HOLDER_HELPER"
 
 // TestNextSaysWhatTheHooksSayHelper is the subprocess side of
@@ -42,6 +45,10 @@ func TestNextSaysWhatTheHooksSayHelper(t *testing.T) {
 // session hooks report: the dispatched step with its land command, an active measurement run, live card and quiet-machine holders, and
 // open decisions.
 func TestNextSaysWhatTheHooksSay(t *testing.T) {
+	// The fixture's dispatch is no session's: the calling session's lane role, worker and mode are not its own (SQA-923).
+	for _, name := range sessionEnvironment {
+		t.Setenv(name, "")
+	}
 	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("next-notice"))
 	document := plan.Plan{
 		Campaign: "harness neutral notice test",

@@ -17,6 +17,9 @@ func TestTheGateWorksOnTheDataRootsFilesystem(t *testing.T) {
 	t.Parallel()
 	root, session := t.TempDir(), t.TempDir()
 	base := []string{dataroot.Env + "=" + root, "TMPDIR=" + session, "GOTMPDIR=" + session, "TEMP=" + session, "TMP=" + session, "PATH=" + os.Getenv("PATH")}
+	for _, name := range sessionEnvironment {
+		base = append(base, name+"=the-calling-session")
+	}
 	want := filepath.Join(root, "scratch", "overgo-gate-tmp")
 	for range 2 {
 		gateTemp := testcheck.Must(HoldGateTemp(base))(t)
@@ -25,6 +28,11 @@ func TestTheGateWorksOnTheDataRootsFilesystem(t *testing.T) {
 		for _, name := range []string{"TMPDIR", "GOTMPDIR", "TEMP", "TMP"} {
 			if got := envLookup(environment, name); got != want {
 				t.Fatalf("%s = %q, want the data root's %q", name, got, want)
+			}
+		}
+		for _, name := range sessionEnvironment {
+			if got := envLookup(environment, name); got != "" {
+				t.Fatalf("the gate's tests run as the calling session: %s = %q (SQA-923)", name, got)
 			}
 		}
 		for _, entry := range environment {

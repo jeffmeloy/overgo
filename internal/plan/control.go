@@ -24,7 +24,7 @@ const stopFileMode = 0o600
 
 const (
 	// AutomationModeEnvironment follows the driver into dispatch and gate subprocesses.
-	AutomationModeEnvironment = "OVERGO_AUTOMATION_MODE"
+	AutomationModeEnvironment = worklease.AutomationModeEnvironment
 	// ExecutionInteractive identifies supervised work; the loop sets unattended explicitly.
 	ExecutionInteractive = "interactive"
 	// ExecutionUnattended identifies the loop's own work.

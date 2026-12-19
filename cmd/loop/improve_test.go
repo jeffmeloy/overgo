@@ -515,6 +515,10 @@ func TestGapRowsDoNotAskForSetfiles(t *testing.T) {
 // From a linked worktree both read the trunk's records (SQA-796): they had read the worktree's own, which kept none, so
 // a cycle started there measured a red trunk and dispatch named no failure.
 func TestAMeasurementIsRefusedOnlyWhileATestFails(t *testing.T) {
+	// The fixture's dispatch is no session's: the calling session's lane role, worker and mode are not its own (SQA-923).
+	for _, name := range sessionEnvironment {
+		t.Setenv(name, "")
+	}
 	// Serial: the one rule reads the data root, none here.
 	t.Setenv("OVERGO_DATA_ROOT", "")
 	repository, key := redTrunk(t)

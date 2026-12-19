@@ -61,6 +61,7 @@ import (
 	"overgo/internal/strictjson"
 	"overgo/internal/testevidence"
 	"overgo/internal/verifycmd"
+	"overgo/internal/worklease"
 )
 
 // Options names the row a landing serves, its authored message, and where
@@ -1315,7 +1316,8 @@ func (l *landing) treeIdentity(ctx context.Context) (string, error) {
 
 // stableTestEnvironment builds an environment for gate go test runs, in the held gate's folder, whose PATH and temp
 // directories come from the host rather than the invoking session, so unchanged packages replay from Go's test cache
-// across sessions (SQA-613).
+// across sessions (SQA-613), and without the session's lane role, worker and mode: a test that dispatches or lands in a
+// fixture took them for its own, and go test kept each package's pass under their values (SQA-923).
 func stableTestEnvironment(held GateTemp, base []string) ([]string, error) {
 	if base == nil {
 		base = os.Environ()
@@ -1324,7 +1326,7 @@ func stableTestEnvironment(held GateTemp, base []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withSettings(held.Environment(base), [][2]string{{"PATH", path}}), nil
+	return withSettings(held.Environment(worklease.WithoutSession(base)), [][2]string{{"PATH", path}}), nil
 }
 
 // withSettings returns base without any entry naming one of settings, in any case, followed by settings in order.

@@ -21,11 +21,18 @@ func TestVerifyFailureSummary(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(module, name), []byte(content), 0o644))
 	}
 	write("go.mod", "module verifyfailurefixture\n\ngo 1.25\n")
-	write("fixture_test.go", "package fixture\n\nimport \"testing\"\n\n"+
-		"func TestPasses(t *testing.T) {}\n\n"+
+	// TestPasses fails where the check runs as a session: a check is given no lane role, worker or execution mode,
+	// whether its caller's process holds one or binds one (SQA-923).
+	var session []string
+	for _, name := range sessionEnvironment {
+		session = append(session, name+"=the-calling-session")
+	}
+	write("fixture_test.go", "package fixture\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n"+
+		"func TestPasses(t *testing.T) {\n\tfor _, entry := range os.Environ() {\n"+
+		"\t\tif strings.HasPrefix(entry, \"OVERGO_AUTOMATION_\") {\n\t\t\tt.Fatal(\"the check ran as a session: \" + entry)\n\t\t}\n\t}\n}\n\n"+
 		"func TestFails(t *testing.T) { t.Fatal(\"seeded assertion sentinel\") }\n")
 
-	_, err := planverify.Execute(t.Context(), module, "go test . -run '^(TestPasses|TestFails)$' -count=1", nil)
+	_, err := planverify.Execute(t.Context(), module, "go test . -run '^(TestPasses|TestFails)$' -count=1", session)
 	if err == nil {
 		t.Fatal("a failing verifier reported success")
 	}

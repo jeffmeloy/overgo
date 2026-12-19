@@ -21,6 +21,7 @@ import (
 	"overgo/internal/testevidence"
 	"overgo/internal/testskip"
 	"overgo/internal/verifycmd"
+	"overgo/internal/worklease"
 )
 
 // ErrFailed marks a verifier whose command exited unsuccessfully, so a caller
@@ -118,7 +119,8 @@ func (v Verifier) Execute(ctx context.Context, directory, command string, overri
 			return verifycmd.ClassifyVerifyCommand(command), nil
 		}
 	}
-	environment := append(gitauthority.RepositoryEnvironment(), overrides...)
+	// A check answers for the tree, whoever asks: it is given no session's lane role, worker or mode (SQA-923).
+	environment := worklease.WithoutSession(append(gitauthority.RepositoryEnvironment(), overrides...))
 	structuredGoTest := len(tests) != 0
 	// A check that runs no go test of its own (a wrapper command, a shell pipeline) starts no test
 	// binary go test's JSON would say began, so its caller's clock starts with the check (overrun-every-check): on

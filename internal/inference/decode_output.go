@@ -32,6 +32,7 @@ const (
 // deviceOutputPlan: graph reduction and publication contract.
 //   - streams keeps every row's draft streams on the card too, as a span does: a prompt read whose request drafts over it
 type deviceOutputPlan struct {
+	encoder *deviceEncoder
 	mode    deviceOutputMode
 	topK    uint32
 	streams bool
@@ -109,6 +110,9 @@ func (p deviceOutputPlan) graphOutput(graph deviceBatchGraph) *tensor.Tensor {
 // graphOutputs are the graph's outputs the plan publishes: its own (graphOutput), and a greedy plan's logits beside its
 // selection where it reads its rows back.
 func (p deviceOutputPlan) graphOutputs(graph deviceBatchGraph) []*tensor.Tensor {
+	if p.encoder != nil {
+		return p.encoder.nodes
+	}
 	if p.rows && p.is(deviceOutputGreedy) {
 		return []*tensor.Tensor{graph.selection, graph.logits}
 	}
@@ -140,6 +144,9 @@ func collectRows(ctx context.Context, r heldRunner, retained *executor.RetainedO
 func (p deviceOutputPlan) readBack(compiled *executor.CompiledGraph, graphs ...deviceBatchGraph) error {
 	var outputs []*tensor.Tensor
 	for _, graph := range graphs {
+		if p.encoder != nil && (graph.logits != nil || graph.hidden != nil || len(graph.keys) != 0) {
+			return errors.New("inference: encoder graph includes generation outputs")
+		}
 		outputs = append(outputs, p.graphOutputs(graph)...)
 		if p.span() && graph.hidden != nil {
 			outputs = append(outputs, graph.hidden)

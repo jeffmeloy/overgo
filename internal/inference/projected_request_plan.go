@@ -50,6 +50,9 @@ func (r *Runner) compileProjectedRequestPlan(
 	if tokens == 0 {
 		return projectedRequestPlan{}, errors.New("inference: token sequence is empty")
 	}
+	if err := validateEmbeddingOverrides(tokens, int(r.spec.EmbeddingLength), inputs.EmbeddingOverrides); err != nil {
+		return projectedRequestPlan{}, err
+	}
 	program := r.program.Model.ProjectedInput()
 	if inputs.MultiAxisPositions != nil {
 		if !program.MultiAxis {

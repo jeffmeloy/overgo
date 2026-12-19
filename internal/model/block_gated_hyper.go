@@ -28,21 +28,38 @@ func buildGatedHyperMix(builder *tensor.Builder, input, norm, down, up, inject *
 	}
 	low = builder.SiLU(builder.Scale(low, tensor.UnitScale/float32(streams)))
 	gated := builder.Multiply(normalized, builder.Sigmoid(builder.MulMat(up, low)))
+	mixed := meanStreams(builder, gated, width, streams, tokens)
+	if injection != nil {
+		injection = builder.Scale(builder.Sigmoid(builder.Scale(injection, tensor.UnitScale/float32(streams))), tensor.PairedExtent)
+		injection = builder.Reshape(injection, tensor.SingletonExtent, streams, tokens)
+	}
+	return mixed, injection, builder.Err()
+}
+
+// GatedHyper reports whether the trunk uses gated residual streams and a learned final mixer.
+func (s Spec) GatedHyper() bool {
+	return s.Profile().LayerTopology == layerTopologyGatedHyper
+}
+
+// MeanResidualStreams reduces a pre-layer residual to one FP32 row per token.
+// The embedding and the learned head mix already have that shape.
+func (s Spec) MeanResidualStreams(builder *tensor.Builder, input *tensor.Tensor) *tensor.Tensor {
+	width, streams := uint64(s.EmbeddingLength), uint64(s.HyperConnectionCount)
+	tokens := input.Shape.Dims[tensor.PairedExtent]
+	return meanStreams(builder, builder.Reshape(input, width*streams, tokens), width, streams, tokens)
+}
+
+func meanStreams(builder *tensor.Builder, rows *tensor.Tensor, width, streams, tokens uint64) *tensor.Tensor {
 	var mixed *tensor.Tensor
 	for stream := range streams {
-		part := builder.Reshape(builder.GroupSlice(gated, stream*width, width, tensor.SingletonExtent, width), width, tokens)
+		part := builder.Reshape(builder.GroupSlice(rows, stream*width, width, tensor.SingletonExtent, width), width, tokens)
 		if mixed == nil {
 			mixed = part
 		} else {
 			mixed = builder.Add(mixed, part)
 		}
 	}
-	mixed = builder.Scale(mixed, tensor.UnitScale/float32(streams))
-	if injection != nil {
-		injection = builder.Scale(builder.Sigmoid(builder.Scale(injection, tensor.UnitScale/float32(streams))), tensor.PairedExtent)
-		injection = builder.Reshape(injection, tensor.SingletonExtent, streams, tokens)
-	}
-	return mixed, injection, builder.Err()
+	return builder.Scale(mixed, tensor.UnitScale/float32(streams))
 }
 
 // repeatHyperStreams copies each token's row of a [width, tokens] tensor into every stream, on the device.

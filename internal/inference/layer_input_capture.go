@@ -7,8 +7,10 @@ import (
 	"slices"
 
 	"overgo/internal/checked"
+	"overgo/internal/cuda/executor"
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
+	"overgo/internal/representation"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
@@ -98,34 +100,82 @@ func (r *Runner) ExtractLayerInputs(
 	tokenIDs []tokenizer.TokenID,
 	layerIDs []int32,
 ) (reference.Value, error) {
-	_, _, features, err := r.ForwardCachedExtractLayerInputs(ctx, tokenIDs, nil, layerIDs)
-	return features, err
+	return r.ExtractProjectedLayerInputs(ctx, tokenIDs, modelapi.ProjectedInputs{}, layerIDs)
 }
 
-// ForwardCachedExtractLayerInputs: cached forward plus pre-layer rows.
-func (r *Runner) ForwardCachedExtractLayerInputs(
-	ctx context.Context,
-	tokenIDs []tokenizer.TokenID,
-	cache *KVCache,
-	layerIDs []int32,
-) (reference.Value, *KVCache, reference.Value, error) {
-	if r == nil {
-		return reference.Value{}, nil, reference.Value{}, errRunnerNil
-	}
-	held, err := r.lockOpen()
+// ExtractProjectedLayerInputs reads the selected hidden rows of one complete prompt.
+// On a gated trunk layer zero is the embedding, intermediate rows are the mean of
+// the residual streams, and the last index gives the learned mix before output norm.
+func (r *Runner) ExtractProjectedLayerInputs(ctx context.Context, ids []tokenizer.TokenID, inputs modelapi.ProjectedInputs, layers []int32) (reference.Value, error) {
+	h, err := r.lockOpen()
 	if err != nil {
-		return reference.Value{}, nil, reference.Value{}, err
+		return reference.Value{}, err
 	}
 	defer r.mu.Unlock()
-	return held.forwardCachedExtractLayerInputsHeld(ctx, tokenIDs, cache, layerIDs)
+	if !r.spec.GatedHyper() {
+		_, _, rows, err := h.forwardCachedExtractLayerInputsHeld(ctx, ids, nil, layers, inputs)
+		return rows, err
+	}
+	if !r.persistentDeviceCache() || !r.deviceProjectable(inputs, len(ids)) || inputs.Continues() || inputs.BlocksSplit() {
+		return reference.Value{}, errors.New("inference: residual capture requires a complete device prompt")
+	}
+	if _, err := r.compileProjectedRequestPlan(len(ids), false, inputs); err != nil {
+		return reference.Value{}, err
+	}
+	capture, err := newLayerInputCapture(layers, len(r.weights.Layers)+1)
+	if err != nil {
+		return reference.Value{}, err
+	}
+	// Keep the prompt's product and placement policy but give neither the
+	// output head nor a speculative session any hidden rows or state.
+	plan := h.promptReadPlan(deviceOutputPlan{}, len(ids))
+	plan.streams = false
+	plan.encoder = &deviceEncoder{layerInputCapture: capture, limit: int(slices.Max(layers))}
+	request := deviceBatchAppend{Tokens: ids, Projected: &inputs}
+	if _, err := h.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{request}, plan); err != nil {
+		return reference.Value{}, err
+	}
+	return capture.result(int(r.spec.EmbeddingLength), len(ids))
 }
 
-// forwardCachedExtractLayerInputsHeld is ForwardCachedExtractLayerInputs with the runner held.
+// deviceEncoder keeps only the requested taps. The device reduces the
+// streams before readback, then layerInputCapture restores caller order.
+type deviceEncoder struct {
+	*layerInputCapture
+	limit  int
+	nodes  []*tensor.Tensor
+	layers []int
+}
+
+func (e *deviceEncoder) tap(b *tensor.Builder, spec model.Spec, layer int, current *tensor.Tensor) {
+	if !e.wants(layer) || current == nil {
+		return
+	}
+	if current.Shape.Rank == tensor.TripleExtent {
+		current = spec.MeanResidualStreams(b, current)
+	}
+	e.nodes = append(e.nodes, current)
+	e.layers = append(e.layers, layer)
+}
+
+func (e *deviceEncoder) collect(ctx context.Context, retained *executor.RetainedOutputs) error {
+	for i, node := range e.nodes {
+		row, err := retained.CopyToHost(ctx, node)
+		if err != nil {
+			return err
+		}
+		e.set(e.layers[i], row)
+	}
+	return nil
+}
+
+// forwardCachedExtractLayerInputsHeld reads pre-layer rows with the runner held.
 func (r heldRunner) forwardCachedExtractLayerInputsHeld(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 	cache *KVCache,
 	layerIDs []int32,
+	inputs modelapi.ProjectedInputs,
 ) (reference.Value, *KVCache, reference.Value, error) {
 	if !r.forwardProgram().LayerCapture() {
 		return reference.Value{}, nil, reference.Value{}, errors.New("inference: cached layer extraction is unsupported for this architecture")
@@ -135,7 +185,7 @@ func (r heldRunner) forwardCachedExtractLayerInputsHeld(
 		return reference.Value{}, nil, reference.Value{}, err
 	}
 	hidden, next, err := r.forwardCachedProjectedChunkModeLocked(
-		ctx, tokenIDs, cache, modelapi.ProjectedInputs{}, true, capture,
+		ctx, tokenIDs, cache, inputs, true, capture,
 	)
 	if err != nil {
 		return reference.Value{}, nil, reference.Value{}, err
@@ -181,27 +231,11 @@ func (c *layerInputCapture) set(layer int, value reference.Value) {
 	c.values[int32(layer)] = value
 }
 
-func (c *layerInputCapture) result(expectedExtent, expectedTokens int) (reference.Value, error) {
-	if c == nil || expectedExtent <= 0 || expectedTokens <= 0 {
-		return reference.Value{}, errors.New("inference: layer extraction state is invalid")
+func (c *layerInputCapture) result(width, tokens int) (reference.Value, error) {
+	if c == nil {
+		return reference.Value{}, errors.New("inference: missing layer capture")
 	}
-	result := reference.Value{
-		Shape: tensor.MustShape(uint64(expectedExtent*len(c.order)), uint64(expectedTokens)),
-		Data:  make([]float32, expectedExtent*len(c.order)*expectedTokens),
-	}
-	for order, layer := range c.order {
-		value, ok := c.values[layer]
-		extent, tokens, valid := value.MatrixExtents()
-		if !ok || !valid || extent != expectedExtent || tokens != expectedTokens {
-			return reference.Value{}, fmt.Errorf("inference: extraction layer %d was not captured", layer)
-		}
-		for token := range expectedTokens {
-			source := token * expectedExtent
-			destination := (token*len(c.order) + order) * expectedExtent
-			copy(result.Data[destination:destination+expectedExtent], value.Data[source:source+expectedExtent])
-		}
-	}
-	return result, nil
+	return representation.StackTaps(c.order, c.values, width, tokens)
 }
 
 // intervene isolates a single edit from the activation that produced it.

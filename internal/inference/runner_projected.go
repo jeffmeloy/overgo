@@ -75,6 +75,19 @@ func applyEmbeddingOverrides(activation *reference.Value, overrides []modelapi.E
 	if !valid {
 		return errors.New("inference: token embeddings have invalid storage")
 	}
+	if err := validateEmbeddingOverrides(tokens, width, overrides); err != nil {
+		return err
+	}
+	for _, override := range overrides {
+		start := int(override.TokenIndex) * width
+		copy(activation.Data[start:start+width], override.Embedding)
+	}
+	return nil
+}
+
+// validateEmbeddingOverrides checks a projected prompt before either
+// backend indexes its token rows or a chunk drops an out-of-range row.
+func validateEmbeddingOverrides(tokens, width int, overrides []modelapi.EmbeddingOverride) error {
 	seen := make(map[uint32]struct{}, len(overrides))
 	for overrideIndex, override := range overrides {
 		if uint64(override.TokenIndex) >= uint64(tokens) {
@@ -101,8 +114,6 @@ func applyEmbeddingOverrides(activation *reference.Value, overrides []modelapi.E
 				)
 			}
 		}
-		start := int(override.TokenIndex) * width
-		copy(activation.Data[start:start+width], override.Embedding)
 	}
 	return nil
 }

@@ -59,9 +59,9 @@ func TestPreloadedCachedLayerInputsMatchFullExtraction(t *testing.T) {
 	tokens := []tokenizer.TokenID{9707, 27}
 	ctx := t.Context()
 	full := testcheck.Must(runner.ExtractLayerInputs(ctx, tokens, layers))(t)
-	_, cache, first, err := runner.ForwardCachedExtractLayerInputs(ctx, tokens[:1], nil, layers)
+	_, cache, first, err := heldForTest(runner).forwardCachedExtractLayerInputsHeld(ctx, tokens[:1], nil, layers, modelapi.ProjectedInputs{})
 	testcheck.NoError(t, err)
-	_, _, second, err := runner.ForwardCachedExtractLayerInputs(ctx, tokens[1:], cache, layers)
+	_, _, second, err := heldForTest(runner).forwardCachedExtractLayerInputsHeld(ctx, tokens[1:], cache, layers, modelapi.ProjectedInputs{})
 	testcheck.NoError(t, err)
 	width := int(full.Shape.Dims[0])
 	assertMaximumDifference(t, "prefix layer inputs", first.Data, full.Data[:width], 1e-2)

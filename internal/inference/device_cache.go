@@ -1214,6 +1214,10 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 	if err != nil {
 		return nil, errors.Join(err, releaseStorages(storages))
 	}
+	if plan.encoder != nil {
+		err := plan.encoder.collect(ctx, retained)
+		return nil, errors.Join(err, retained.Release(context.WithoutCancel(ctx)), releaseStorages(storages))
+	}
 	next, err := r.assembleDeviceBatchCaches(
 		ctx, retained, storages, graphs, appends, targetPlans, sessions, hostFeeds, plan,
 	)
@@ -1832,7 +1836,13 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	if decodeCatalog {
 		bindLayerTensor = r.decodeDeviceInput
 	}
-	for layerIndex, info := range r.weights.Layers {
+	layers := r.weights.Layers
+	encoder := plan.encoder
+	if encoder != nil {
+		encoder.tap(builder, r.spec, 0, current)
+		layers = layers[:encoder.limit]
+	}
+	for layerIndex, info := range layers {
 		program := r.layerProgram(layerIndex)
 		plan := program.Layer()
 		graphWeights, layerFeeds, layerErr := modeldevice.BindDeviceLayerGraphInputs(
@@ -1933,6 +1943,9 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		}
 		current, streams = result.Output, result.Streams
 		current = addDeepstackRows(builder, prefix+fmt.Sprintf("blk.%d.deepstack_output", layerIndex), current, plan.DeepstackAfter, projected.DeepstackEmbeddings, hostFeeds)
+		if encoder != nil {
+			encoder.tap(builder, r.spec, layerIndex+1, current)
+		}
 		keys[layerIndex], values[layerIndex] = result.Key, result.Value
 		// A prompt without a past writes its F32 keys and values to a BF16 cache as BF16; an append writes them so itself.
 		if r.cacheType == dtype.BF16 && result.Key != nil && result.Key.Type == dtype.F32 {
@@ -1943,6 +1956,15 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		if window {
 			windowRows[layerIndex] = result.Window
 		}
+	}
+	if encoder != nil {
+		// Attention still needs its cells during this call. No cache,
+		// draft streams, normalization or logit projection survives it.
+		return deviceBatchGraph{
+			loadInputs: loadInputs, qsaInputs: qsaInputs, qsaStageCapacity: qsaStageCapacity,
+			qsaPositions: qsaPositions, cellInputs: cellInputs, tokenCount: uint32(tokensPerSequence),
+			nextPosition: nextPosition, positionAfter: positionAfter, sequences: uint32(sequences),
+		}, builder.Err()
 	}
 	// Span plans retain the pre-output-norm hidden rows: the NextN draft
 	// head normalizes the trunk hidden itself, so speculation seeds from

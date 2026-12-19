@@ -158,3 +158,35 @@ func fedInput(builder *tensor.Builder, feeds map[*tensor.Tensor]reference.Value)
 		return node
 	}
 }
+
+// TestResidualMeanKeepsTokenAndChannelOrder checks distinct streams against
+// an explicit FP32 sum. A reduction across tokens or channels would mix them.
+func TestResidualMeanKeepsTokenAndChannelOrder(t *testing.T) {
+	spec := qwen35TestSpec()
+	spec.HyperConnectionCount = 4
+	builder := tensor.NewBuilder()
+	width := int(spec.EmbeddingLength)
+	const tokens = 3
+	input := builder.Input("streams", dtype.F32, tensor.MustShape(uint64(width), 4, tokens))
+	got := spec.MeanResidualStreams(builder, input)
+	testcheck.NoError(t, builder.Err())
+	feed := reference.Value{Shape: input.Shape, Data: make([]float32, width*4*tokens)}
+	for i := range feed.Data {
+		feed.Data[i] = float32(i*i - i + 3)
+	}
+	out := testcheck.Must(reference.Execute([]*tensor.Tensor{got}, map[*tensor.Tensor]reference.Value{input: feed}))(t)[got]
+	if out.Shape != tensor.MustShape(uint64(width), tokens) {
+		t.Fatalf("unexpected residual mean shape %v", out.Shape)
+	}
+	for row := range tokens {
+		for channel := range width {
+			var want float32
+			for stream := range 4 {
+				want += feed.Data[(row*4+stream)*width+channel]
+			}
+			if v := out.Data[row*width+channel]; v != want/4 {
+				t.Errorf("row %d channel %d got %g want %g", row, channel, v, want/4)
+			}
+		}
+	}
+}

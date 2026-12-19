@@ -393,3 +393,20 @@ func TestAddDeepstackEmbedding(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectedPromptRejectsInvalidRowsBeforeDeviceGather(t *testing.T) {
+	r := fixtureRunner(model.Spec{CommonSpec: model.CommonSpec{Architecture: "qwen4exp", ContextLength: 2, EmbeddingLength: 4}}, model.Weights{})
+	row := modelapi.EmbeddingOverride{TokenIndex: 1, Embedding: []float32{1, 2, 3, 4}}
+	check := func(rows ...modelapi.EmbeddingOverride) error {
+		_, err := r.compileProjectedRequestPlan(2, false, modelapi.ProjectedInputs{EmbeddingOverrides: rows})
+		return err
+	}
+	testcheck.NoError(t, check(row))
+	for _, rows := range [][]modelapi.EmbeddingOverride{
+		{row, row}, {{TokenIndex: 2, Embedding: row.Embedding}}, {{Embedding: row.Embedding[:3]}}, {{Embedding: []float32{1, 2, 3, float32(math.Inf(1))}}},
+	} {
+		if check(rows...) == nil {
+			t.Errorf("accepted invalid projected rows %v", rows)
+		}
+	}
+}

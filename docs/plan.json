@@ -22,26 +22,66 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "pilots",
+      "title": "Qualify the Qwen4 bridge and released XMemTransfer reader independently. Freeze each candidate, controls and decision before its own audit. Keep native or exact lookup on uncertainty.",
+      "steps": [
+        {
+          "id": "qwen4",
+          "title": "Test template-inclusive Qwen4 conditioning against native MOSS and small controls. Keep content-only diagnostic. Compare matched exports with and without verified native rows. Drop the floor-level photo question from the joint objective before sealing.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$' \u0026\u0026 go test ./internal/pilot -count=1 -run '^TestBridgeAuditRequiresDiscriminationAndPredeclaredTieRule$'",
+          "card_work": true,
+          "files": [
+            "internal/composition",
+            "internal/evaluation",
+            "internal/pilot"
+          ],
+          "rationale": "549516c4. Matched 2B control 9/10 vs native 7/10 had paired tail 0.375. Keep photo diagnostic. Cache vs export 1/0/9. Verify prefix and empty invariance. Freeze power, cost, fallback and zero allowed loss on spatial and protected tasks. Require paired gain. Ties keep native unless approved before sealing for lower whole-recipe peak-device-memory beyond noise with the donor already loaded. Count cache, switching, latency, failures and retention. Audit fresh families once."
+        },
+        {
+          "id": "frozen-memory",
+          "title": "Keep exact lookup on dataset-assigned numbers. Only test frozen 4B to 0.5B transfer on a distinct admitted fact set after establishing donor-only recall and locating a compatible table and reader. Stop if either is missing. Require separate approval, budget and cmd/train for any fit.",
+          "verify": "go test ./internal/composition -count=1 -run '^TestRepresentationBridgePromotion$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestFrozenMemoryTransferRequiresCostedRetrievalAndFreshFamilies$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestMemoryWritesRequireAuditedGainRecurringStaleFactsAndApproval$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestMemoryChangesInvalidatePrefixKVAndRecurrentState$' \u0026\u0026 go test ./internal/pilot -count=1 -run '^TestMemoryTransferSeparatesDonorRecallFromDatasetReadout$'",
+          "card_work": true,
+          "files": [
+            "internal/representation",
+            "internal/composition",
+            "internal/bridgetrain",
+            "internal/inference",
+            "internal/modelrecipe",
+            "internal/evaluation",
+            "internal/pilot"
+          ],
+          "rationale": "b9544328 and 2154705f. Dataset is the source. Both ranked 15/15 supplied and 0/5 shuffled. Unaided 0/5 vs 2/5, paired tail 0.25. Neither generated any unaided answer. Released 0.8B to 4B-Base had no gain. No reverse credit. Require full-answer log probability without context or choices. Report generation separately. Protect corrections and irrelevant edits. Audit fresh recall, wrong keys, isolation and retention against costed lookup. Bind cache identity."
+        },
+        {
+          "id": "memory-writes",
+          "title": "Test SharedEngramMemorySite writes only if a new fact set qualifies and frozen transfer wins, stale facts recur in development and training has separate approval and budget. Otherwise keep exact lookup. Freeze models and readers. Use cmd/train on approved revisions. Measure write time and require sustained gains on the smaller model after repeated writes.",
+          "verify": "go test ./internal/bridgetrain -count=1 -run '^TestBridgeOnlyTrainingPreservesFrozenModels$' \u0026\u0026 go test ./internal/bridgetrain -count=1 -run '^TestSharedMemoryUpdatesPreserveUntouchedRowsAndOptimizerState$' \u0026\u0026 go test ./internal/overgodb -count=1 -run '^TestMemoryDeltasRecoverAndRollBackByGeneration$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestSharedMemoryWritesRequireTransferRetentionAndIsolation$'",
+          "card_work": true,
+          "files": [
+            "internal/bridgetrain",
+            "internal/overgodb",
+            "internal/evaluation",
+            "internal/modelrecipe",
+            "cmd/train",
+            "internal/pilot"
+          ],
+          "rationale": "Reject prompt and audit writes. Mask gradients and optimizer state by row. Verify untouched bytes. Bind OvergoDB row deltas to parent, source, project and readers. Test interruption and rollback. Compare updates with frozen memory and retrieval at equal cost including KL replay. Audit the non-writer once on fresh free and reverse recall, corrections, collisions and retention. On admitted Book Studio fixtures test aliases, prop transfers, edits and book isolation. Exact records govern chronology.",
+          "depends_on": [
+            "pilots/frozen-memory"
+          ]
+        }
+      ]
+    },
+    {
       "id": "qwen4-serving",
       "title": "Use the qualified encoder for donor research before tuning placement or MTP. Separate AtomicChat template, BOS, lexical convolution precision and draft effects at fixed tokens and projector payloads.",
       "steps": [
         {
-          "id": "encoder",
-          "title": "Reproduce selected Qwen4 hidden states without generation or draft execution",
-          "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestQwen4EncoderReplaysBoundTextAndVisionTaps$'",
-          "files": [
-            "internal/representation",
-            "internal/inference",
-            "internal/modelrecipe",
-            "internal/projector",
-            "internal/cuda/executor"
-          ],
-          "rationale": "Study https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders at 8a38d362380bac49107579136ecf8ea12dced72e for lazy rows, early exit and stream merging. Compare encoder-only captures to full prefill at each requested layer. Bind stream reduction, positions, masks, token roles, normalization, precision and visual grid. Check replay after unload and no LM head or MTP execution. Keep text and vision paths distinct. No H3 dependency."
-        },
-        {
           "id": "serving",
           "title": "Measure Qwen4 placement against untuned serving first. Then test the verified MTP head against ordinary decode at the same placement. Preserve both verdicts and the Flash Next control.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ExpertPlacementPreservesBothModels$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4DraftAndRollbackMatchOrdinaryDecode$'",
+          "card_work": true,
           "files": [
             "internal/inference",
             "internal/modeldevice",
@@ -56,6 +96,7 @@
           "id": "comparison",
           "title": "Run one paired text, reasoning, tool and image panel. Report release differences separately from single-component effects and refusal behavior. Compare each MTP head with its own ordinary decode.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4BehaviorPairsMatchInputsAndSeparateRefusalsFromQuality$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor$'",
+          "card_work": true,
           "files": [
             "internal/evaluation",
             "internal/inference",
@@ -198,61 +239,6 @@
             "docs/plan.json"
           ],
           "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01\n\nNote: Approved once for this exact budget, in one GPU turn after attention. Use a fresh output directory. Record failure or inconclusive quality as observed. No retry, activation or publication is authorized."
-        }
-      ]
-    },
-    {
-      "id": "pilots",
-      "title": "Qualify the Qwen4 bridge and released XMemTransfer reader independently. Freeze each candidate, controls and decision before its own audit. Keep native or exact lookup on uncertainty.",
-      "steps": [
-        {
-          "id": "qwen4",
-          "title": "Test template-inclusive Qwen4 conditioning against native MOSS and small controls. Keep content-only diagnostic. Compare matched exports with and without verified native rows. Drop the floor-level photo question from the joint objective before sealing.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$' \u0026\u0026 go test ./internal/pilot -count=1 -run '^TestBridgeAuditRequiresDiscriminationAndPredeclaredTieRule$'",
-          "card_work": true,
-          "files": [
-            "internal/composition",
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "549516c4. Matched 2B control 9/10 vs native 7/10 had paired tail 0.375. Keep photo diagnostic. Cache vs export 1/0/9. Verify prefix and empty invariance. Freeze power, cost, fallback and zero allowed loss on spatial and protected tasks. Require paired gain. Ties keep native unless approved before sealing for lower whole-recipe peak-device-memory beyond noise with the donor already loaded. Count cache, switching, latency, failures and retention. Audit fresh families once.",
-          "depends_on": [
-            "qwen4-serving/encoder"
-          ]
-        },
-        {
-          "id": "frozen-memory",
-          "title": "Keep exact lookup on dataset-assigned numbers. Only test frozen 4B to 0.5B transfer on a distinct admitted fact set after establishing donor-only recall and locating a compatible table and reader. Stop if either is missing. Require separate approval, budget and cmd/train for any fit.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestRepresentationBridgePromotion$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestFrozenMemoryTransferRequiresCostedRetrievalAndFreshFamilies$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestMemoryWritesRequireAuditedGainRecurringStaleFactsAndApproval$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestMemoryChangesInvalidatePrefixKVAndRecurrentState$' \u0026\u0026 go test ./internal/pilot -count=1 -run '^TestMemoryTransferSeparatesDonorRecallFromDatasetReadout$'",
-          "card_work": true,
-          "files": [
-            "internal/representation",
-            "internal/composition",
-            "internal/bridgetrain",
-            "internal/inference",
-            "internal/modelrecipe",
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "b9544328 and 2154705f. Dataset is the source. Both ranked 15/15 supplied and 0/5 shuffled. Unaided 0/5 vs 2/5, paired tail 0.25. Neither generated any unaided answer. Released 0.8B to 4B-Base had no gain. No reverse credit. Require full-answer log probability without context or choices. Report generation separately. Protect corrections and irrelevant edits. Audit fresh recall, wrong keys, isolation and retention against costed lookup. Bind cache identity."
-        },
-        {
-          "id": "memory-writes",
-          "title": "Test SharedEngramMemorySite writes only if a new fact set qualifies and frozen transfer wins, stale facts recur in development and training has separate approval and budget. Otherwise keep exact lookup. Freeze models and readers. Use cmd/train on approved revisions. Measure write time and require sustained gains on the smaller model after repeated writes.",
-          "verify": "go test ./internal/bridgetrain -count=1 -run '^TestBridgeOnlyTrainingPreservesFrozenModels$' \u0026\u0026 go test ./internal/bridgetrain -count=1 -run '^TestSharedMemoryUpdatesPreserveUntouchedRowsAndOptimizerState$' \u0026\u0026 go test ./internal/overgodb -count=1 -run '^TestMemoryDeltasRecoverAndRollBackByGeneration$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestSharedMemoryWritesRequireTransferRetentionAndIsolation$'",
-          "card_work": true,
-          "files": [
-            "internal/bridgetrain",
-            "internal/overgodb",
-            "internal/evaluation",
-            "internal/modelrecipe",
-            "cmd/train",
-            "internal/pilot"
-          ],
-          "rationale": "Reject prompt and audit writes. Mask gradients and optimizer state by row. Verify untouched bytes. Bind OvergoDB row deltas to parent, source, project and readers. Test interruption and rollback. Compare updates with frozen memory and retrieval at equal cost including KL replay. Audit the non-writer once on fresh free and reverse recall, corrections, collisions and retention. On admitted Book Studio fixtures test aliases, prop transfers, edits and book isolation. Exact records govern chronology.",
-          "depends_on": [
-            "pilots/frozen-memory"
-          ]
         }
       ]
     },
@@ -433,10 +419,7 @@
             "internal/modelrecipe",
             "internal/pilot"
           ],
-          "rationale": "Reuse 391bfc239 for hash, collision, chunk and rollback checks. For memory pressure compare quantized and intact rows. For a repeatable gap try an exact-span residual bound to the admitted dataset, tokenizer and parent. Use development data only. Compare off, matched, shuffled and removed. Reject stale bindings and audit leakage. Require independent rare-token or domain transfer or lower cost after reload with protected quality, latency and memory. Revert on failure.",
-          "depends_on": [
-            "qwen4-serving/encoder"
-          ]
+          "rationale": "Reuse 391bfc239 for hash, collision, chunk and rollback checks. For memory pressure compare quantized and intact rows. For a repeatable gap try an exact-span residual bound to the admitted dataset, tokenizer and parent. Use development data only. Compare off, matched, shuffled and removed. Reject stale bindings and audit leakage. Require independent rare-token or domain transfer or lower cost after reload with protected quality, latency and memory. Revert on failure."
         },
         {
           "id": "quantized-projection",

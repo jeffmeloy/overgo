@@ -22,27 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "qwen4-serving",
-      "title": "Compare Unsloth Q8_0 and AtomicChat Uncensored Q8_0 at fixed placement. Isolate template, BOS, lexical convolution precision and embedded draft effects.",
-      "steps": [
-        {
-          "id": "comparison",
-          "title": "Reuse one paired text, reasoning, tool and image panel. Compare each embedded head against its own ordinary decode. Record tool selection, formatting and output-cap errors separately for later screening.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4BehaviorPairsMatchInputsAndSeparateRefusalsFromQuality$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/inference",
-            "internal/scorecard",
-            "docs/verification",
-            "internal/modelrecipe",
-            "internal/projector"
-          ],
-          "rationale": "Fix rendered inputs, seeds, sampler, stops, placement and budget. Verify identical Engram and all 334 projector tensors. Isolate template, BOS and lexical convolution rounding from value-weight changes. Trace logits and routing. Reject confounds and report missing factors. Repair LoRA requires AtomicChat v6 with MTP off. Score task accuracy, appropriate and false refusals, unsafe compliance and failures by family. Report uncertainty, tokens, elapsed time, first-output, throughput and memory."
-        }
-      ]
-    },
-    {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [

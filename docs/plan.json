@@ -32,9 +32,8 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Targets read on driver 615.78.08 judge nothing on 620.85.02. With the card free and the re-test done run go run ./cmd/loop -measure-baseline 2c807fd8be01, then plan -adopt-baseline with the name it publishes, then measure today's code. Four Flash keys take no matched control: read them here. Measure the commit that set them only if this baseline does not read their conditions. Nothing else runs beside a timing. Keep old targets and readings. Never repeat for a better reading.",
+          "rationale": "Targets read on driver 615.78.08 judge nothing on 620.85.02. With the card free and the re-test done run go run ./cmd/loop -measure-baseline 2c807fd8be01, then plan -adopt-baseline with the name it publishes, then measure today's code. Flash fell before that commit: 163.90 tok/s at 0d367fde956a, 159.43 at 652a36c34e07. Read its cell there too with its own recipe measure. Nothing else runs beside a timing. Keep old targets and readings. Never repeat for a better reading.",
           "depends_on": [
-            "heldout-images/unscored-image-gen-20261210t062902z",
             "heldout-intake/vidgen",
             "heldout-intake/captions"
           ]
@@ -94,25 +93,6 @@
             "flash-serving/restore",
             "wan-reference/matched"
           ]
-        }
-      ]
-    },
-    {
-      "id": "heldout-images",
-      "title": "Before sealing, compare crossed 2B keys (5/10 photo versus 0/10 under both empty branches) with native (0/10). Exclude photo only from the joint pilot objective. Stop the pilot comparison if discrimination remains unresolved.",
-      "steps": [
-        {
-          "id": "unscored-image-gen-20261210t062902z",
-          "title": "Score native MOSS, Krea and SenseNova on the same 64 fresh families and all 402 TIFA questions per model. Verify the three stored results without rendering again.",
-          "verify": "go test ./internal/pilot -count=1 -run '^TestImageObjectivesKeepFullTIFAAndExcludeFloorQuestions$' \u0026\u0026 go test -tags=modeltest ./cmd/evaluate -count=1 -run '^TestHeldoutTIFAReceiptCoversAllThreeGenerators$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-image-gen",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/pilot"
-          ],
-          "rationale": "Check TIFA v1.0 terms for local unpublished MOSS-Image-SFT. Use -heldout-tifa with seed 17 and profile:sha256:5842ea86171de7e3943965e6a8c4eba91cd7ae430b0a17a01c95e82192640457. Bind the frozen judge, split and questions. Exclude pilot, comparison and development families. Keep answers, failures and denominators. The old MOSS result cannot count. Report photo separately for the pilot only. For SQA-912 count reloads with a validator containing dac681bc4 and separate foreground handoffs."
         }
       ]
     },

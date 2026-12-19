@@ -190,3 +190,53 @@ func TestResidualMeanKeepsTokenAndChannelOrder(t *testing.T) {
 		}
 	}
 }
+
+// TestJoinedDraftMatchesBothProjectionsPerStreamAndToken uses a sparse
+// basis so that each output has one product from each half. The two
+// reductions then agree exactly, even when the hidden streams differ.
+func TestJoinedDraftMatchesBothProjectionsPerStreamAndToken(t *testing.T) {
+	t.Parallel()
+	spec := qwen35TestSpec()
+	spec.HyperConnectionCount = 4
+	const tokens = 3
+	width, count := int(spec.EmbeddingLength), int(spec.HyperConnectionCount)
+	builder := tensor.NewBuilder()
+	feeds := map[*tensor.Tensor]reference.Value{}
+	input := fedInput(builder, feeds)
+	data := func(name string, w, h int, values []float32) *tensor.Tensor {
+		shape := tensor.MustShape(uint64(w), uint64(h))
+		if h == 1 {
+			shape = tensor.MustShape(uint64(w))
+		}
+		if values == nil {
+			values = make([]float32, w*h)
+			for i := range values {
+				values[i] = float32(i + 1)
+			}
+		}
+		return input(name, reference.Value{Shape: shape, Data: values})
+	}
+	e := data("embedding", width, tokens, nil)
+	h := data("streams", width*count, tokens, nil)
+	en := data("enorm", width, 1, nil)
+	hn := data("hnorm", width*count, 1, nil)
+	a, b := make([]float32, width*width), make([]float32, width*width)
+	var joined []float32
+	for j := range width {
+		a[j*width+j] = 1
+		b[j*width+width-1-j] = -1
+		joined = append(joined, a[j*width:(j+1)*width]...)
+		joined = append(joined, b[j*width:(j+1)*width]...)
+	}
+	split := testcheck.Must(BuildHyperDraftInput(builder, spec, e, h, en, hn, data("e", width, width, a), data("h", width, width, b)))(t)
+	fused := testcheck.Must(BuildHyperDraftInput(builder, spec, e, h, en, hn, data("eh", 2*width, width, joined), nil))(t)
+	values := testcheck.Must(reference.Execute([]*tensor.Tensor{split, fused}, feeds))(t)
+	if fused.Shape != tensor.MustShape(uint64(width), uint64(count), tokens) || len(values[fused].Data) != width*count*tokens {
+		t.Fatal("wrong fused draft dimensions", fused.Shape)
+	}
+	for i, v := range values[split].Data {
+		if v != values[fused].Data[i] || math.IsInf(float64(v), 0) {
+			t.Fatalf("joined draft at %d = %g, separate projections %g", i, values[fused].Data[i], v)
+		}
+	}
+}

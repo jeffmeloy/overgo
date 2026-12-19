@@ -18,7 +18,7 @@ import (
 	"overgo/internal/tokenizer"
 )
 
-// hyperDraft is the draft layer a draft file attaches to a hyper-connection trunk (Flash-Next's MTP layer).
+// hyperDraft holds the draft layer of a hyper-connection trunk. A nil file uses the trunk's own tensors.
 //   - vocabulary, when a file names it, is the token ids whose rows of the trunk's head the draft's head reads, head
 //     those rows on the card, so a draft step reads that share of the head (Flash-Next: 106,299 of 248,320 tokens)
 type hyperDraft struct {
@@ -347,6 +347,9 @@ func (r heldRunner) compileHyperDraftStep(rows uint32, drafts bool) (*hyperDraft
 		return node
 	}
 	offset := func(node *tensor.Tensor) *tensor.Tensor {
+		if draft.file == nil {
+			return node
+		}
 		return builder.Add(node, host("hyper_draft.unit_offset", node.Shape, 1))
 	}
 	past := func(name string, value executor.DeviceValue) *tensor.Tensor {
@@ -362,9 +365,13 @@ func (r heldRunner) compileHyperDraftStep(rows uint32, drafts bool) (*hyperDraft
 	} else {
 		step.streams = builder.Input("hyper_draft.streams", dtype.F32, tensor.MustShape(r.hyperDraftWidth(), uint64(rows)))
 	}
+	var hiddenProjection *tensor.Tensor
+	if draft.file != nil {
+		hiddenProjection = weight(w.HiddenProjection)
+	}
 	current, err := model.BuildHyperDraftInput(
 		builder, r.spec, embedding, step.streams, offset(weight(w.EmbeddingNorm)), offset(weight(w.HiddenNorm)),
-		weight(w.EmbeddingProjection), weight(w.HiddenProjection),
+		weight(w.EmbeddingProjection), hiddenProjection,
 	)
 	if err = errors.Join(err, bindErr); err != nil {
 		return nil, err

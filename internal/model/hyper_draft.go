@@ -22,11 +22,11 @@ func DescribesHyperDraft(file *gguf.File) bool {
 	return ok && value.Data == hyperDraftArchitecture
 }
 
-// HyperDraftWeights is the draft layer a draft file attaches to a hyper-connection trunk.
+// HyperDraftWeights holds an attached or embedded hyper-connection draft layer.
 //   - Layer has the shape of one of the trunk's attention layers: gated attention, both hyper-connection mixes, and routed experts in one gate-and-up bank
 //   - the layer's input fuses the next token's embedding (EmbeddingNorm, EmbeddingProjection) with the trunk's residual streams (HiddenNorm over all streams at once, then HiddenProjection on each)
 //   - Mixer mixes the layer's streams for the trunk's head
-//   - each one-dimensional norm is stored as the checkpoint holds it: its scale is one plus the stored weight, an offset the trunk's file folds in.
+//   - an embedded layer stores both projections in EmbeddingProjection, embedding first, with the unit offset folded into its norms. An attached layer stores separate projections and needs the unit offset added.
 type HyperDraftWeights struct {
 	Layer                                 LayerWeights
 	EmbeddingNorm, HiddenNorm             gguf.TensorInfo
@@ -92,6 +92,16 @@ func BindHyperDraftWeights(file *gguf.File, spec Spec) (HyperDraftWeights, error
 	return draft, nil
 }
 
+// EmbeddedHyperDraft binds a trunk's own draft block without adding it
+// to ordinary inference or opening a separate file.
+func (p ModelPlan) EmbeddedHyperDraft(trunk *gguf.File) (HyperDraftWeights, error) {
+	catalog, err := newWeightCatalog(trunk)
+	if err != nil {
+		return HyperDraftWeights{}, err
+	}
+	return bindEmbeddedHyperDraft(catalog, p.spec)
+}
+
 // Tensors lists every tensor the draft layer reads.
 func (w *HyperDraftWeights) Tensors() []gguf.TensorInfo {
 	var result []gguf.TensorInfo
@@ -127,18 +137,28 @@ func lastHyperAttention(count uint32, recurrent func(uint32) bool) (uint32, erro
 }
 
 // BuildHyperDraftInput fuses each cell's next token's embedding, [embedding, cells], with the trunk's residual streams, [embedding*streams, cells], into the draft layer's streams, [embedding, streams, cells].
+// A nil hidden projection means the embedding projection holds both
+// inputs in each row, with the embedding first.
 func BuildHyperDraftInput(
 	builder *tensor.Builder,
 	spec Spec,
 	embedding, streams, embeddingNorm, hiddenNorm, embeddingProjection, hiddenProjection *tensor.Tensor,
 ) (*tensor.Tensor, error) {
-	if err := (graphWeights{embedding, streams, embeddingNorm, hiddenNorm, embeddingProjection, hiddenProjection}).validate("hyper-connection draft input"); err != nil {
+	if err := (graphWeights{embedding, streams, embeddingNorm, hiddenNorm, embeddingProjection}).validate("hyper-connection draft input"); err != nil {
 		return nil, err
 	}
 	width, count, tokens := uint64(spec.EmbeddingLength), uint64(spec.HyperConnectionCount), embedding.Shape.Dims[embedding.Shape.Rank-tensor.SingletonExtent]
-	fused := builder.MulMat(embeddingProjection, builder.WeightedRMSNorm(embedding, embeddingNorm, spec.RMSNormEpsilon))
+	token := builder.WeightedRMSNorm(embedding, embeddingNorm, spec.RMSNormEpsilon)
 	normalized := builder.WeightedRMSNorm(builder.Reshape(streams, width*count, tokens), hiddenNorm, spec.RMSNormEpsilon)
-	hidden := builder.MulMat(hiddenProjection, builder.Reshape(normalized, width, count*tokens))
+	residual := builder.Reshape(normalized, width, count*tokens)
+	if hiddenProjection == nil {
+		repeated := builder.Reshape(repeatHyperStreams(builder, token, spec.HyperConnectionCount), width, count*tokens)
+		joint := builder.Concat(repeated, residual, 0)
+		output := builder.Reshape(builder.MulMat(embeddingProjection, joint), width, count, tokens)
+		return output, builder.Err()
+	}
+	fused := builder.MulMat(embeddingProjection, token)
+	hidden := builder.MulMat(hiddenProjection, residual)
 	output := builder.Add(builder.Reshape(hidden, width, count, tokens), repeatHyperStreams(builder, fused, spec.HyperConnectionCount))
 	return output, builder.Err()
 }

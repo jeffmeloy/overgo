@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 )
 
@@ -137,9 +139,17 @@ func scratchCitation(path, line string) bool {
 		if strings.HasPrefix(field, "tmp/<") {
 			continue
 		}
-		if strings.Contains("/"+field, "/tmp/") || strings.Contains("/"+field, "/scratch/") || strings.Contains("/"+field, "/overgo_lead/") ||
-			strings.HasPrefix(field, "/home/") && !strings.Contains(field, "/overgo_data/inputs/") {
+		if strings.Contains("/"+field, "/tmp/") || strings.Contains("/"+field, "/scratch/") || strings.Contains("/"+field, "/overgo_lead/") {
 			return true
+		}
+		if strings.HasPrefix(field, "/home/") && !strings.Contains(field, "/overgo_data/inputs/") {
+			// Read logs name the monitored directories themselves. A file
+			// beneath one still needs retained provenance.
+			_, name, found := strings.Cut(field, "/overgo_data/")
+			trees, _ := dataroot.Inputs()
+			if !found || !slices.Contains(trees, name) {
+				return true
+			}
 		}
 	}
 	return false
@@ -169,13 +179,15 @@ func TestNoTrackedFileCitesUnversionedScratch(t *testing.T) {
 			}
 		}
 	}
-	for _, example := range []string{"tmp/run/a", "../overgo_lead/a", "/home/user/log", "scratch/result"} {
+	for _, example := range []string{"tmp/run/a", "../overgo_lead/a", "/home/user/log", "scratch/result",
+		"/home/user/overgo_data/models/file", "/home/user/overgo_data/scratch", "/home/user/tmp/overgo_data/models"} {
 		if !scratchCitation("origin.json", example) || !scratchCitation("test.go", "// recorded by "+example) ||
 			scratchCitation("test.go", `reject("`+example+`")`) {
 			t.Errorf("misclassified %q", example)
 		}
 	}
-	if scratchCitation("test.go", `os.Create("tmp/run/out")`) || scratchCitation("origin.json", "/home/user/overgo_data/inputs/model") {
+	if scratchCitation("test.go", `os.Create("tmp/run/out")`) || scratchCitation("origin.json", "/home/user/overgo_data/inputs/model") ||
+		scratchCitation("read.json", "/home/user/overgo_data/models") || scratchCitation("read.json", "/home/user/overgo_data/datasets") {
 		t.Fatal("refused a runtime path or input")
 	}
 }

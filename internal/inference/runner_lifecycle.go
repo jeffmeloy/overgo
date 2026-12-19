@@ -81,7 +81,17 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 		if !residency.deviceF32 && !residency.deviceNative {
 			return fail(errors.New("inference: a draft layer needs device-resident weights"))
 		}
-		if draft, err = openHyperDraft(options.Draft, program.Model, spec); err != nil {
+		if options.Draft == path {
+			weights, err := program.Model.EmbeddedHyperDraft(file)
+			if err != nil {
+				return fail(err)
+			}
+			step, err := program.Model.HyperDraftProgram()
+			if err != nil {
+				return fail(err)
+			}
+			draft = &hyperDraft{weights: weights, program: step}
+		} else if draft, err = openHyperDraft(options.Draft, program.Model, spec); err != nil {
 			return fail(err)
 		}
 	}
@@ -526,11 +536,15 @@ func loadResidentWeights(
 			return err
 		}
 	}
-	if err := loadHyperDraft(ctx, draft, file, outputProjection, *rawWeights, *deviceWeights); err != nil {
+	selected := selectedModelTensors(file, weights)
+	if draft != nil && draft.file == nil {
+		// Embedded tensors belong to the same verified shard pass. Include
+		// them in the allocation estimate before sizing the expert cache.
+		selected = append(selected, draft.weights.Tensors()...)
+	} else if err := loadHyperDraft(ctx, draft, file, outputProjection, *rawWeights, *deviceWeights); err != nil {
 		return err
 	}
 	loader := modeldevice.NewLoader(file)
-	selected := selectedModelTensors(file, weights)
 	f32Tensors := selected
 	var fileBackedExperts []gguf.TensorInfo
 	if residency.deviceNative {

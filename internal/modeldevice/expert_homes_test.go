@@ -98,14 +98,45 @@ func TestACardExpertWithoutAHostCopyStaysOnTheCard(t *testing.T) {
 	}
 	readsItsBytes(t, cache, mem, f.payloads)
 	// The adaptive tier's swap out of down expert 0 is refused; out of expert 2 it is queued.
-	queued := testcheck.Must(weights.SwapExperts(t.Context(), nil, []ExpertSwap{{Layer: 1, In: 1, Out: 0}}))(t)
+	queued := testcheck.Must(weights.SwapExperts(t.Context(), nil, []ExpertSwap{{Layer: 1, In: 1, Out: 0}}, nil))(t)
 	if queued != 0 || cache.banks[down].entries[0] == nil {
 		t.Fatalf("a swap out of a card expert without a copy queued %d", queued)
 	}
-	if queued := testcheck.Must(weights.SwapExperts(t.Context(), nil, []ExpertSwap{{Layer: 1, In: 1, Out: 2}}))(t); queued != 1 {
-		t.Fatalf("a swap out of a card expert with a copy queued %d", queued)
+	// An opened swap leaves the expert out's bytes in the card slot it answers until the copies start: the tables name
+	// both experts in host memory, and a window still reads the expert out in that slot for the tokens before its move.
+	bank := cache.banks[down]
+	holds := func(slot driver.DevicePtr, expert uint64) bool {
+		actual, err := mem.at(slot, bank.bytes)
+		return err == nil && bytes.Equal(actual, f.payloads[down][expert*bank.bytes:(expert+1)*bank.bytes])
 	}
+	slots := []driver.DevicePtr{1, 1}
+	swaps := []ExpertSwap{{Layer: 1, In: 1, Out: 0}, {Layer: 1, In: 1, Out: 2}}
+	if queued := testcheck.Must(weights.SwapExperts(t.Context(), nil, swaps, slots))(t); queued != 1 || slots[0] != 0 || slots[1] == 0 {
+		t.Fatalf("the swaps out of a card expert without a copy and of one with a copy opened %d and answered the slots %v", queued, slots)
+	}
+	if got := onCard(cache, down); !slices.Equal(got, []uint32{0}) || len(mem.queued) != 0 || !holds(slots[1], 2) {
+		t.Fatalf("the opened swap leaves %v on the card by the tables and %d copies queued, its slot holding the expert out: %t; want expert 0 alone, no copy and the expert out's bytes",
+			got, len(mem.queued), holds(slots[1], 2))
+	}
+	readsItsBytes(t, cache, mem, f.payloads)
+	// The copies start when asked, and waiting for them places nothing: the slot holds the expert in, which the tables
+	// name in host memory until it lands.
+	mem.hold = true
+	testcheck.NoError(t, weights.StartExpertCopies(t.Context(), nil))
+	if len(mem.queued) != 1 || !holds(slots[1], 2) {
+		t.Fatalf("starting the swap's copy queued %d copies, the slot holding the expert out until it lands: %t", len(mem.queued), holds(slots[1], 2))
+	}
+	testcheck.NoError(t, weights.SettleExpertCopies(t.Context(), nil))
+	if got := onCard(cache, down); !slices.Equal(got, []uint32{0}) || len(mem.queued) != 0 || !holds(slots[1], 1) {
+		t.Fatalf("waiting for the swap's copy leaves %v on the card by the tables and %d copies queued, its slot holding the expert in: %t; want expert 0 alone, no copy and the expert in's bytes",
+			got, len(mem.queued), holds(slots[1], 1))
+	}
+	readsItsBytes(t, cache, mem, f.payloads)
+	mem.hold = false
 	testcheck.NoError(t, weights.LandExperts(t.Context(), nil))
+	if bank.pointers[1] != slots[1] {
+		t.Fatalf("the expert in landed at %#x, want the slot the swap answered, %#x", bank.pointers[1], slots[1])
+	}
 	if got := onCard(cache, down); !slices.Equal(got, []uint32{0, 1}) {
 		t.Fatalf("the swaps left %v on the card, want experts 0 and 1", got)
 	}
@@ -137,7 +168,6 @@ func TestACardExpertWithoutAHostCopyStaysOnTheCard(t *testing.T) {
 	for len(cache.cards) > 0 {
 		testcheck.NoError(t, cache.release(t.Context()))
 	}
-	bank := cache.banks[down]
 	if len(onCard(cache, down)) != 0 || len(cache.pinned) != pinned+1 || !bytes.Equal(bank.hosted[0][:bank.bytes], f.payloads[down][:bank.bytes]) {
 		t.Fatalf("releasing the card left %v of down on it and pinned %d allocations, want expert 0 in host memory with its bytes in one",
 			onCard(cache, down), len(cache.pinned)-pinned)

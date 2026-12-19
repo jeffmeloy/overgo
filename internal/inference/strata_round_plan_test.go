@@ -146,14 +146,16 @@ func TestAStrataRoundPlansByItsRequestAlone(t *testing.T) {
 	}
 }
 
-// strataTierTestLayer is a routed layer whose experts the tier's swaps move: an expert on the card where onCard holds it.
+// strataTierTestLayer is a routed layer as the tables have it while the tier's swaps move its experts: each expert's
+// address, its card slot or its host copy, and whether the card holds it.
 type strataTierTestLayer struct {
 	strataPlanTestLayer
-	onCard []bool
+	onCard  []bool
+	pointer []driver.DevicePtr
 }
 
 func (l strataTierTestLayer) Blob(expert int) (driver.DevicePtr, bool) {
-	return driver.DevicePtr(1<<20 + expert), l.onCard[expert]
+	return l.pointer[expert], l.onCard[expert]
 }
 
 func (l strataTierTestLayer) Host(expert int, parts [][]byte) [][]byte {
@@ -163,103 +165,249 @@ func (l strataTierTestLayer) Host(expert int, parts [][]byte) [][]byte {
 	return append(parts, l.gateUp, l.gateUp, l.down)
 }
 
-// strataTierRun is what a decode of the committed stream showed the tier: each adaptation's committed token, the counts
-// it read and the swaps it chose, the counts at the end, and where each layer computed its committed tokens' routes.
-type strataTierRun struct {
-	adaptations []strataTierAdaptation
-	usage       []float32
-	places      [][]string
+// strataTierTestResidency is the residency the tier's swaps move in (strataResidency): the layers' tables, what each
+// card slot holds - the expert whose bytes it has, or strataTierTestCopying while a copy into it is in flight - and the
+// experts in flight. Every third expert begins on the card, and one of those in seven has no host copy: no swap moves
+// it out.
+type strataTierTestResidency struct {
+	t       *testing.T
+	layers  []strataTierTestLayer
+	holds   []map[driver.DevicePtr]int
+	flights []strataTierTestFlight
+	refused int
 }
 
-type strataTierAdaptation struct {
-	committed int64
-	usage     []float32
-	swaps     []modeldevice.ExpertSwap
+type strataTierTestFlight struct {
+	layer, in int
+	slot      driver.DevicePtr
+	started   bool
+}
+
+const strataTierTestCopying = -1
+
+func strataTierTestHostCopy(expert int) driver.DevicePtr { return driver.DevicePtr(1<<30 + expert) }
+
+func newStrataTierTestResidency(t *testing.T, layers int) *strataTierTestResidency {
+	plan := newStrataPlanTestLayer(t)
+	residency := &strataTierTestResidency{t: t}
+	for range layers {
+		layer := strataTierTestLayer{plan, make([]bool, strataRoundExperts), make([]driver.DevicePtr, strataRoundExperts)}
+		holds := map[driver.DevicePtr]int{}
+		for e := range strataRoundExperts {
+			layer.onCard[e], layer.pointer[e] = e%3 == 0, strataTierTestHostCopy(e)
+			if layer.onCard[e] {
+				layer.pointer[e] = driver.DevicePtr(1<<20 + e)
+				holds[layer.pointer[e]] = e
+			}
+		}
+		residency.layers, residency.holds = append(residency.layers, layer), append(residency.holds, holds)
+	}
+	return residency
+}
+
+func (r *strataTierTestResidency) Swap(swaps []modeldevice.ExpertSwap, slots []driver.DevicePtr) error {
+	for index, swap := range swaps {
+		layer := r.layers[swap.Layer]
+		if layer.onCard[swap.In] || !layer.onCard[swap.Out] {
+			r.t.Fatalf("the tier swaps layer %d's expert %d (on the card: %t) for its expert %d (on the card: %t), want a host expert for a card one",
+				swap.Layer, swap.In, layer.onCard[swap.In], swap.Out, layer.onCard[swap.Out])
+		}
+		if swap.Out%21 == 0 {
+			r.refused++
+			continue
+		}
+		slots[index] = layer.pointer[swap.Out]
+		layer.onCard[swap.Out], layer.pointer[swap.Out] = false, strataTierTestHostCopy(swap.Out)
+		r.flights = append(r.flights, strataTierTestFlight{swap.Layer, swap.In, slots[index], false})
+	}
+	return nil
+}
+
+func (r *strataTierTestResidency) Start() error {
+	for index, flight := range r.flights {
+		if !flight.started {
+			r.flights[index].started, r.holds[flight.layer][flight.slot] = true, strataTierTestCopying
+		}
+	}
+	return nil
+}
+
+func (r *strataTierTestResidency) Settle() error {
+	testcheck.NoError(r.t, r.Start())
+	for _, flight := range r.flights {
+		r.holds[flight.layer][flight.slot] = flight.in
+	}
+	return nil
+}
+
+func (r *strataTierTestResidency) Land() error {
+	testcheck.NoError(r.t, r.Settle())
+	for _, flight := range r.flights {
+		r.layers[flight.layer].onCard[flight.in], r.layers[flight.layer].pointer[flight.in] = true, flight.slot
+	}
+	r.flights = r.flights[:0]
+	return nil
+}
+
+// strataTierRun is what a decode of the committed stream showed the tier: each adaptation's swaps, the counts at the
+// end, where each layer computed its committed tokens' routes, and how often a window read a moving expert on the
+// card: an expert out the tables have in host memory, an expert in before it landed, and windows that computed one
+// such expert on the card for one token and off it for another.
+type strataTierRun struct {
+	adaptations      [][]modeldevice.ExpertSwap
+	usage            []float32
+	places           [][]string
+	outs, ins, split int
 }
 
 // TestStrataAdaptFollowsCommittedTokensAlone holds the adaptive tier to the committed tokens: two decodes of the same
-// committed stream, cut into different windows and verifying different rejected drafts, as two machines' draft
-// policies cut one greedy request by their round times, count the same routes, adapt at the same committed tokens to
-// the same swaps, and compute each committed token's routes in the same places. Strata's tier counted every verified
-// row, rejected drafts too, and adapted every 4 windows, so the swaps, and where a later token's experts were
-// computed, followed the clock.
+// requests' committed stream, cut into different windows and verifying different rejected drafts, as two machines'
+// draft policies cut one greedy request by their round times, count the same routes, adapt at the same committed
+// tokens to the same swaps, and compute each committed token's routes in the same places, on the card only where the
+// slot read holds that expert's bytes. Strata's tier counted every verified row, rejected drafts too, and adapted every
+// 4 windows, so the swaps, and where a later token's experts were computed, followed the clock. No window is cut for
+// an adaptation: a window holds tokens on both sides of a swap's moves and finds each token its expert where that
+// token has it. A window cut at each adaptation cost the repeat request its filed rate (flash-serving/restore).
 func TestStrataAdaptFollowsCommittedTokensAlone(t *testing.T) {
 	t.Parallel()
 	const layers = 2
-	committed := 3 * strataAdaptTokens
+	// the requests' committed tokens, ending inside and at an adaptation's reach
+	requests := []int{150, 37, 5 * strataAdaptTokens, 3, 50}
 	// hot is a layer's experts the stream routes, some on the card and most in host memory
 	hot := func(layer, index int) int32 { return int32(5*index + 1 + layer) }
 	const hotExperts = 2 * strataPoolRouted
-	// route is the stream's committed token's slot: ten distinct hot experts a token
-	route := func(layer, token, slot int) int32 { return hot(layer, (3*token+2*slot+layer)%hotExperts) }
+	// route is the stream's committed token's slot: ten distinct hot experts a token, the hot experts changing each 40
+	// tokens and returning after 200, so the adaptations go on swapping and a swap's experts go on being routed
+	route := func(layer, token, slot int) int32 {
+		return hot(layer, (3*token+2*slot+layer)%hotExperts+hotExperts*(token/40%5))
+	}
 	// rejected is a rejected draft's slot, its experts outside the hot ones, differing by run
 	rejected := func(run, layer, token, slot int) int32 {
-		return int32((run*97 + token*11 + slot*29 + layer*7 + 200) % strataRoundExperts)
+		return int32(5*((run*97+token*11+slot*29+layer*7)%100) + 3)
 	}
 	cpu := hostexpert.NewPool(1)
 	t.Cleanup(cpu.Close)
-	plan := newStrataPlanTestLayer(t)
-	// decode decodes the stream in windows of the sizes wants gives, each keeping the tokens keeps gives
-	decode := func(run int, wants, keeps []int) strataTierRun {
+	// decode decodes the requests in windows of the sizes wants gives, each keeping the tokens keeps gives, as
+	// generateStrataRound drives the tier
+	decode := func(run int, wants, keeps []int) (strataTierRun, *strataTierTestResidency) {
+		residency := newStrataTierTestResidency(t, layers)
 		tierLayers := make([]strataPoolLayer, layers)
-		cards := make([]strataTierTestLayer, layers)
 		for l := range layers {
-			cards[l] = strataTierTestLayer{plan, make([]bool, strataRoundExperts)}
-			for e := range strataRoundExperts {
-				cards[l].onCard[e] = e%3 == 0
-			}
-			tierLayers[l] = cards[l]
+			tierLayers[l] = residency.layers[l]
 		}
-		pool := testcheck.Must(newStrataRoundPool(cards, cpu, strataRoundPCIeNum(strataRoundPCIeShare), nil))(t)
-		tier := newStrataTier(cards)
+		pool := testcheck.Must(newStrataRoundPool(residency.layers, cpu, strataRoundPCIeNum(strataRoundPCIeShare), nil))(t)
+		tier := newStrataTier(residency.layers)
 		pool.tier = tier
 		seen := strataTierRun{places: make([][]string, layers)}
-		for window := 0; int(tier.committed) < committed; window++ {
-			size := min(wants[window%len(wants)], tier.room())
-			kept := min(keeps[window%len(keeps)], size, committed-int(tier.committed))
-			for l := range layers {
-				ids := make([]int32, size*strataPoolRouted)
-				for token := range size {
-					for slot := range strataPoolRouted {
-						if token < kept {
-							ids[token*strataPoolRouted+slot] = route(l, int(tier.committed)+token, slot)
-						} else {
-							ids[token*strataPoolRouted+slot] = rejected(run, l, window*strataRoundMaxTokens+token, slot)
+		swapping, window := false, 0
+		for _, request := range requests {
+			for asked := 0; asked < request; window++ {
+				// strataLand: what an earlier request left lands, or the open swaps' copies settle
+				if swapping {
+					swapping = false
+					testcheck.NoError(t, residency.Land())
+				} else {
+					testcheck.NoError(t, tier.settle(residency))
+				}
+				size := min(wants[window%len(wants)], request-asked)
+				kept := min(keeps[window%len(keeps)], size)
+				for l := range layers {
+					ids := make([]int32, size*strataPoolRouted)
+					for token := range size {
+						for slot := range strataPoolRouted {
+							if token < kept {
+								ids[token*strataPoolRouted+slot] = route(l, int(tier.committed)+token, slot)
+							} else {
+								ids[token*strataPoolRouted+slot] = rejected(run, l, window*strataRoundMaxTokens+token, slot)
+							}
 						}
 					}
+					x := make([]float32, size*strataPoolHidden)
+					sink := strataServe(t, pool, l, x, ids, make([]float32, len(ids)*strataPoolHidden))
+					where := make([]string, len(ids))
+					for entry := range where {
+						where[entry] = "cpu"
+					}
+					// every entry the card computes reads a slot that holds its expert's bytes
+					onCard, offCard := map[int32]bool{}, map[int32]bool{}
+					for g := range sink.Counts[strataPlanGroups] {
+						for _, entry := range sink.Dst[sink.Start[g]:sink.Start[g+1]] {
+							e, slot := ids[entry], driver.DevicePtr(sink.Pointers[g])
+							where[entry] = fmt.Sprintf("card %#x", slot)
+							if holds, found := residency.holds[l][slot]; !found || holds != int(e) {
+								t.Fatalf("run %d: the window after committed token %d reads layer %d's expert %d for its token %d in card slot %#x, which holds %d (%d while a copy is in flight; a slot: %t)",
+									run, tier.committed, l, e, entry/strataPoolRouted, slot, holds, strataTierTestCopying, found)
+							}
+							onCard[e] = true
+							if index := tier.moving[l*strataRoundExperts+int(e)]; index != 0 && int(e) == tier.open[index-1].Out {
+								seen.outs++
+							} else if index != 0 {
+								seen.ins++
+							}
+						}
+					}
+					for q := range sink.Counts[strataPlanFetches] {
+						for _, entry := range sink.Dst[sink.PCIeStart[q]:sink.PCIeStart[q+1]] {
+							where[entry] = fmt.Sprintf("pcie %#x", sink.PCIe[q])
+						}
+					}
+					for entry, place := range where {
+						if !strings.HasPrefix(place, "card") {
+							offCard[ids[entry]] = true
+						}
+					}
+					for e := range onCard {
+						if offCard[e] {
+							seen.split++
+						}
+					}
+					seen.places[l] = append(seen.places[l], where[:kept*strataPoolRouted]...)
 				}
-				seen.places[l] = append(seen.places[l], strataServePlaces(t, pool, l, ids)[:kept*strataPoolRouted]...)
+				step, due := tier.commit(kept, tierLayers)
+				if step.adapted {
+					seen.adaptations = append(seen.adaptations, step.swaps)
+				}
+				if due {
+					testcheck.NoError(t, tier.follow(step, residency))
+				}
+				asked += kept
 			}
-			if !tier.commit(kept) {
-				continue
-			}
-			counts := slices.Clone(tier.usage)
-			swaps := tier.adapt(tierLayers)
-			seen.adaptations = append(seen.adaptations, strataTierAdaptation{tier.committed, counts, swaps})
-			// the swaps land before the next window
-			for _, swap := range swaps {
-				cards[swap.Layer].onCard[swap.In], cards[swap.Layer].onCard[swap.Out] = true, false
+			open := testcheck.Must(tier.end(residency))(t)
+			swapping = swapping || open
+		}
+		testcheck.NoError(t, residency.Land())
+		seen.usage = tier.usage
+		return seen, residency
+	}
+	wide, residency := decode(0, []int{strataRoundMaxTokens, 3, 5}, []int{4, 1, 2})
+	narrow, _ := decode(1, []int{2, 1, 4}, []int{1, 1, 3})
+	committed, swapping := 0, 0
+	for _, request := range requests {
+		committed += request
+	}
+	for _, swaps := range wide.adaptations {
+		if len(swaps) > 0 {
+			swapping++
+		}
+	}
+	if len(wide.adaptations) != committed/strataAdaptTokens || swapping < 4 || wide.ins == 0 || wide.split == 0 || residency.refused == 0 {
+		t.Fatalf("the stream's %d committed tokens adapted %d times, %d with swaps, %d refused; its windows read an expert in on the card before it landed %d times and split an expert between the card and the host %d times; want one adaptation each %d tokens, several swapping, some refused, and windows that hold a swap's move",
+			committed, len(wide.adaptations), swapping, residency.refused, wide.ins, wide.split, strataAdaptTokens)
+	}
+	// every expert the tables end with on the card is in the slot they name
+	for l, layer := range residency.layers {
+		for e, onCard := range layer.onCard {
+			if holds, found := residency.holds[l][layer.pointer[e]]; onCard && (!found || holds != e) {
+				t.Errorf("layer %d's expert %d ends on the card in slot %#x, which holds %d", l, e, layer.pointer[e], holds)
 			}
 		}
-		seen.usage = tier.usage
-		return seen
-	}
-	wide := decode(0, []int{strataRoundMaxTokens, 3, 5}, []int{4, 1, 2})
-	narrow := decode(1, []int{2, 1, 4}, []int{1, 1, 3})
-	if len(wide.adaptations) != committed/strataAdaptTokens || !slices.ContainsFunc(wide.adaptations, func(a strataTierAdaptation) bool {
-		return len(a.swaps) > 0
-	}) {
-		t.Fatalf("the stream's %d committed tokens adapted %d times with swaps %v, want one adaptation each %d tokens, some swapping",
-			committed, len(wide.adaptations), wide.adaptations, strataAdaptTokens)
 	}
 	if len(narrow.adaptations) != len(wide.adaptations) {
 		t.Fatalf("one stream adapted %d times in wide windows and %d in narrow ones", len(wide.adaptations), len(narrow.adaptations))
 	}
-	for index, w := range wide.adaptations {
-		n := narrow.adaptations[index]
-		if w.committed != n.committed || !slices.Equal(w.usage, n.usage) || !slices.Equal(w.swaps, n.swaps) {
-			t.Errorf("adaptation %d: at committed token %d with swaps %v in wide windows, at %d with swaps %v in narrow ones (same counts: %v)",
-				index, w.committed, w.swaps, n.committed, n.swaps, slices.Equal(w.usage, n.usage))
+	for index, swaps := range wide.adaptations {
+		if !slices.Equal(swaps, narrow.adaptations[index]) {
+			t.Errorf("adaptation %d swaps %v in wide windows and %v in narrow ones", index, swaps, narrow.adaptations[index])
 		}
 	}
 	if !slices.Equal(wide.usage, narrow.usage) {
@@ -273,6 +421,59 @@ func TestStrataAdaptFollowsCommittedTokensAlone(t *testing.T) {
 				break
 			}
 		}
+	}
+}
+
+// TestAStrataSwapMovesItsExpertsAtTokens holds a swap's two moves to the tokens every window agrees on, and its copy
+// to the time between them. A window that began before the adaptation, the swap unknown to it, read the expert out on
+// the card for every token it held, so a window that knows the swap reads it there for those tokens too. While a window
+// can read the expert out in its card slot the copy into that slot has not started, and before a window reads the
+// expert in there the copy has started and been waited for.
+func TestAStrataSwapMovesItsExpertsAtTokens(t *testing.T) {
+	t.Parallel()
+	const adapted, in, out = 3 * strataAdaptTokens, 7, 9
+	slot, host := driver.DevicePtr(1<<20), driver.DevicePtr(1<<30)
+	tier := newStrataTier([]strataPlanTestLayer{newStrataPlanTestLayer(t)})
+	tier.committed = adapted
+	tier.opened([]modeldevice.ExpertSwap{{Layer: 0, In: in, Out: out}, {Layer: 0, In: 11, Out: 12}}, []driver.DevicePtr{slot, 0})
+	if len(tier.open) != 1 || tier.moving[11] != 0 || tier.moving[12] != 0 {
+		t.Fatalf("a swap the residency refused is open: %+v", tier.open)
+	}
+	moves := 0
+	for began := adapted; began <= adapted+strataAdaptTokens; began++ {
+		tier.committed = int64(began)
+		starts := tier.starts()
+		tier.started = tier.started || starts
+		settles := tier.settles()
+		tier.settled = tier.settled || settles
+		for row := range strataRoundMaxTokens {
+			token := began + row
+			outSlot, outOnCard := tier.place(0, out, row, host, false)
+			inSlot, inOnCard := tier.place(0, in, row, host, false)
+			if outOnCard && inOnCard || outOnCard && outSlot != slot || inOnCard && inSlot != slot || !outOnCard && outSlot != host || !inOnCard && inSlot != host {
+				t.Fatalf("token %d after the adaptation at %d finds the expert out at %#x (card: %t) and the expert in at %#x (card: %t)",
+					token, adapted, outSlot, outOnCard, inSlot, inOnCard)
+			}
+			// a window that began before the adaptation held tokens through adapted+strataRoundMaxTokens-2
+			if token < adapted+strataRoundMaxTokens-1 && !outOnCard {
+				t.Errorf("token %d finds the expert out off the card; a window begun at %d, before the adaptation at %d, read it there", token, adapted-1, adapted)
+			}
+			if outOnCard && tier.started {
+				t.Errorf("the window begun at %d reads the expert out in its slot for token %d after the copy into it started", began, token)
+			}
+			if inOnCard && !(tier.started && tier.settled) {
+				t.Errorf("the window begun at %d reads the expert in on the card for token %d, its copy started: %t, waited for: %t", began, token, tier.started, tier.settled)
+			}
+			if inOnCard {
+				moves++
+			}
+		}
+	}
+	if !tier.started || !tier.settled || moves == 0 {
+		t.Errorf("by the next adaptation the swap's copy started: %t, was waited for: %t, and %d tokens found the expert in on the card", tier.started, tier.settled, moves)
+	}
+	if _, onCard := tier.place(0, in, 0, host, false); !onCard {
+		t.Errorf("the expert in is off the card at the next adaptation's token")
 	}
 }
 

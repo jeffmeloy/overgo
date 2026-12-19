@@ -989,11 +989,13 @@ func (w *DeviceWeights) AdvanceExperts(ctx context.Context, state *device.State,
 // expert In moves into the card slot of its card expert Out.
 type ExpertSwap struct{ Layer, In, Out int }
 
-// SwapExperts queues the adaptive tier's swaps: each Out goes to its host copy at once (the CPU computes it meanwhile),
-// each In is copied into Out's card slot on the residency's stream and stays in host memory until its copy lands
-// (LandExperts); the tables are published. A held residency swaps nothing, nor a swap whose In is not in host memory or
-// whose Out is not on the card with a host copy (HomeExperts). It answers the swaps queued.
-func (w *DeviceWeights) SwapExperts(ctx context.Context, state *device.State, swaps []ExpertSwap) (int, error) {
+// SwapExperts opens the adaptive tier's swaps: each Out goes to its host copy at once, which the tables name, its card
+// slot keeping its bytes until the copies start (StartExpertCopies); each In is then copied into that slot on the
+// residency's stream and stays in host memory until it lands (LandExperts); the tables are published. A held residency
+// swaps nothing, nor a swap whose In is not in host memory or whose Out is not on the card with a host copy
+// (HomeExperts). It answers the swaps opened and, where slots is given, each one's card slot, zero for a swap it did
+// not open.
+func (w *DeviceWeights) SwapExperts(ctx context.Context, state *device.State, swaps []ExpertSwap, slots []driver.DevicePtr) (int, error) {
 	if w == nil || w.experts == nil || w.experts.state != state {
 		return 0, errors.New("expert residency requires its owning CUDA worker")
 	}
@@ -1001,8 +1003,9 @@ func (w *DeviceWeights) SwapExperts(ctx context.Context, state *device.State, sw
 	if c.held {
 		return 0, nil
 	}
+	clear(slots)
 	queued := 0
-	for _, swap := range swaps {
+	for index, swap := range swaps {
 		layer, found := w.ExpertBlobLayer(swap.Layer)
 		if !found {
 			return queued, fmt.Errorf("expert swap: no blob names layer %d", swap.Layer)
@@ -1014,14 +1017,31 @@ func (w *DeviceWeights) SwapExperts(ctx context.Context, state *device.State, sw
 			continue
 		}
 		c.promoting = append(c.promoting, expertMove{expertKey{head, in}, head.pointers[out], expertSlot{head.pointers[in], head.hosted[in]}})
+		if slots != nil {
+			slots[index] = head.pointers[out]
+		}
 		layer.blob.setMoving(in, true)
 		c.demote(head.entries[out])
 		queued++
 	}
-	if err := c.start(ctx); err != nil {
-		return queued, errors.Join(err, c.publish(context.WithoutCancel(ctx)))
-	}
 	return queued, c.publish(ctx)
+}
+
+// SettleExpertCopies waits for the copies in flight and places nothing: the tables keep naming the experts they copy in
+// host memory, their card slots holding their bytes, until LandExperts.
+func (w *DeviceWeights) SettleExpertCopies(ctx context.Context, state *device.State) error {
+	if w == nil || w.experts == nil || w.experts.state != state {
+		return errors.New("expert residency requires its owning CUDA worker")
+	}
+	c := w.experts
+	if err := c.start(ctx); err != nil {
+		return errors.Join(err, c.publish(context.WithoutCancel(ctx)))
+	}
+	if len(c.promoting) == 0 {
+		return nil
+	}
+	_, err := c.mem.copied(ctx, c.copies, true)
+	return err
 }
 
 // RefillExperts is the prompt path's refill after its loan (src/program/generate.cpp's refill): the experts moved to

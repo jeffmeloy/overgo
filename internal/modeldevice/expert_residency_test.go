@@ -862,7 +862,7 @@ func TestExpertReclaimFollowsRoutesAlone(t *testing.T) {
 		t.Cleanup(residencyClosed(t, cache, mem))
 		weights.TierExperts()
 		swaps := []ExpertSwap{{Layer: 0, In: 3, Out: 2}}
-		if queued := testcheck.Must(weights.SwapExperts(t.Context(), nil, swaps))(t); queued != 1 {
+		if queued := testcheck.Must(weights.SwapExperts(t.Context(), nil, swaps, nil))(t); queued != 1 {
 			t.Fatalf("queued %d committed swaps, want one", queued)
 		}
 		testcheck.NoError(t, weights.LandExperts(t.Context(), nil))

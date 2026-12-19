@@ -21,7 +21,8 @@ import (
 //   - unlike Strata's, which takes the PCIe share of the window's misses together, a token's entries are planned as its
 //     own one-token window plans them: where an expert is computed decides its products' bits (the card's against the
 //     CPU's), and the draft policy cuts a request into windows by its measured round times, so a share of the
-//     window's misses had made a greedy request's text depend on the machine's speed
+//     window's misses had made a greedy request's text depend on the machine's speed. For the same reason a token
+//     finds an expert the adaptive tier is moving where that token's place in the request has it (strataTier.place)
 type strataRoundPool struct {
 	layers []strataPoolLayer
 	cpu    *hostexpert.Pool
@@ -128,6 +129,9 @@ func (p *strataRoundPool) ServeLayer(layer int, x []float32, ids []int32, tokens
 			kind[i] = strataKindCPU
 			if e := ids[i]; e >= 0 && e < experts {
 				blob, onCard := blobs.Blob(int(e))
+				if p.tier != nil {
+					blob, onCard = p.tier.place(layer, int(e), t, blob, onCard)
+				}
 				blobOf[i] = uint64(blob)
 				if onCard {
 					kind[i] = strataKindVRAM

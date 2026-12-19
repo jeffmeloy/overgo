@@ -311,7 +311,7 @@ func (r heldRunner) generateStrataRound(
 		var drafted []tokenizer.TokenID
 		fromLookup, match := false, 0
 		if source != nil && !first {
-			drafted = source(ids, min(strataRoundMaxTokens, options.MaxNewTokens-generated, round.tier.room())-1)
+			drafted = source(ids, min(strataRoundMaxTokens, options.MaxNewTokens-generated)-1)
 		} else if drafting && !first {
 			// a repeat of earlier context (prompt lookup) where the MTP's own first guess agrees: the policy takes it
 			// when its expected tokens per ms, from the measured acceptance and window costs, beat the MTP window's
@@ -324,7 +324,7 @@ func (r heldRunner) generateStrataRound(
 				}
 			}
 			drafted = make([]tokenizer.TokenID, 0, strataRoundMaxTokens-1)
-			for _, token := range proposal[:min(size, options.MaxNewTokens-generated, round.tier.room())-1] {
+			for _, token := range proposal[:min(size, options.MaxNewTokens-generated)-1] {
 				drafted = append(drafted, tokenizer.TokenID(token))
 			}
 		}
@@ -336,7 +336,7 @@ func (r heldRunner) generateStrataRound(
 		if loopErr = r.strataRoundPrefetch(ctx, round, window); loopErr != nil {
 			break
 		}
-		// the adaptive tier's copies land before the window reads the table
+		// the copies a window's tokens read on the card have landed before it runs
 		if loopErr = r.strataLand(ctx, round); loopErr != nil {
 			break
 		}
@@ -382,12 +382,12 @@ func (r heldRunner) generateStrataRound(
 		if loopErr != nil || kept == 0 {
 			break
 		}
-		// the tier counts the kept tokens' routes, and at each strataAdaptTokens of them follows the conversation on a
-		// goroutine of its own, its choice and copies beside the commit and the draft, as Strata's adapt thread runs
-		// (joined before the next window lands its copies)
-		if round.tier.commit(kept) {
+		// the tier counts the kept tokens' routes and at each strataAdaptTokens of them chooses its swaps, which follow
+		// the conversation on a goroutine of their own, their tables and copies beside the commit and the draft, as
+		// Strata's adapt thread runs (joined before the next window)
+		if step, due := round.tier.commit(kept, round.pool.layers); due {
 			adapting = make(chan error, 1)
-			go func() { adapting <- r.strataAdapt(ctx, round) }()
+			go func() { adapting <- r.strataAdapt(ctx, round, step) }()
 		}
 		// a window that drafts the next one commits in the draft's first run, as Strata's commit and first draft step run
 		// as one; any other commits alone
@@ -431,6 +431,8 @@ func (r heldRunner) generateStrataRound(
 	if adapting != nil {
 		loopErr = errors.Join(loopErr, <-adapting)
 	}
+	// the open swaps land with the request's end, whatever ended it
+	loopErr = errors.Join(loopErr, r.strataClose(context.WithoutCancel(ctx), round))
 	// every token delivered before the request ends
 	if pipe != nil {
 		close(pipe)

@@ -202,6 +202,10 @@ func TestKeyCrossingRefusesAnUnverifiedPanelBeforeCapture(t *testing.T) {
 	}
 	q := pilot.QualifiedRelease{}
 	_, err := q.PrepareTemplateCalibration(ctx, store, roots, "build", env, body.Descriptor.ID, pilotReplayer(store), nil, artifact.ID{}, tokenize, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "key crossing requires frozen rows") {
+		t.Fatal("admitted a replacement for the recorded native batch", err)
+	}
+	_, err = q.PrepareTemplateCalibration(ctx, store, roots, "build", env, body.Descriptor.ID, pilotReplayer(store), nil, artifact.ID{}, nil, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "missing repeated Qwen4 panel") {
 		t.Fatal("stale panel not rejected by the crossover check", err)
 	}

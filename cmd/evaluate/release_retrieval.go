@@ -594,7 +594,7 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 					if err != nil {
 						return err
 					}
-					result, err := qualified.PrepareTemplateCalibration(ctx, store, roots, build, env, operation, prepare, native.CheckRows, artifact.ID{}, native.NextBatch(), nil, nil)
+					result, err := qualified.PrepareTemplateCalibration(ctx, store, roots, build, env, operation, prepare, native.CheckRows, artifact.ID{}, nil, nil, nil)
 					if err != nil {
 						return err
 					}

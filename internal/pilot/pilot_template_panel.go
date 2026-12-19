@@ -219,7 +219,7 @@ func (q QualifiedRelease) originalTemplate(ctx context.Context, store artifact.R
 func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, env runrecord.Environment, operation artifact.ID, replay pilotReplay, check projectionCheck, smallRecipe artifact.ID, tokenize pilotEncoder, small, donor captureEncoder) (TemplateCalibration, error) {
 	var out TemplateCalibration
 	bridge := operation.String() == MatchedDonorResult
-	if build == "" || env.ValidateIdentity() != nil || tokenize == nil {
+	if build == "" || env.ValidateIdentity() != nil {
 		return out, errors.New("evaluation: incomplete template calibration inputs")
 	}
 	desc, found, err := store.Artifact(ctx, operation)
@@ -232,6 +232,10 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 	search := operation
 	var parent TemplateCalibration
 	matched := desc.Schema == templateReport.Schema
+	crossing := !bridge && desc.Schema == TemplateResultSchema
+	if !crossing && tokenize == nil {
+		return out, errors.New("evaluation: missing calibration tokenizer")
+	}
 	var policy *evaluation.BridgeAudit
 	var cross *keyCrossing
 	if bridge {
@@ -245,8 +249,8 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 		}
 		policy = &audit
 		parent.Receipt, parent.Cap, search = operation, prior.Cap, prior.Search
-	} else if desc.Schema == TemplateResultSchema {
-		if env.Device != "cpu" || smallRecipe.Valid() || small != nil || donor != nil {
+	} else if crossing {
+		if env.Device != "cpu" || tokenize != nil || smallRecipe.Valid() || small != nil || donor != nil {
 			return out, errors.New("evaluation: key crossing requires frozen rows on the host")
 		}
 		c, repeat, err := q.crossingInputs(ctx, store, operation)
@@ -309,7 +313,12 @@ func (q QualifiedRelease) PrepareTemplateCalibration(ctx context.Context, store 
 		if i > 0 {
 			prompt = cases[i-1].Prompt
 		}
-		_, seq, err := tokenize.read(prompt)
+		// RecordPilotRequests has already checked the native batch. A crossing
+		// must preserve its fit offset for projections at development indices.
+		seq := pair.Native
+		if cross == nil {
+			_, seq, err = tokenize.read(prompt)
+		}
 		if err != nil || !pair.complete() || !reflect.DeepEqual(seq, pair.Native) || !reflect.DeepEqual(seq, pair.Donor) {
 			return out, errors.Join(err, fmt.Errorf("evaluation: published donor tokenization differs at request %d", i))
 		}

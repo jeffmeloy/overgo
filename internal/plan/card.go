@@ -3,7 +3,9 @@ package plan
 import (
 	"slices"
 	"strings"
+	"time"
 
+	"overgo/internal/processcontrol"
 	"overgo/internal/verifycmd"
 )
 
@@ -71,6 +73,25 @@ func validateRuns(verify string) ([]validateRun, error) {
 // OnTheCard's.
 func (step Step) NeedsTheCard() bool {
 	return step.CardWork || OnTheCard(step.Verify) || JudgedByEveryModel(step.Verify) || step.Run != "" && OnTheCard(step.Run)
+}
+
+// lanesSweep is what dispatch reads of the run record the re-test's runner keeps (processlock.LanesRun, written as
+// landing.LanesRun, whose package imports this one): the runner's process, whether its sweep is pinned, and its end.
+type lanesSweep struct {
+	Process int       `json:"process"`
+	Start   int64     `json:"process_start"`
+	Pinned  bool      `json:"pinned"`
+	Ended   time.Time `json:"ended"`
+}
+
+// holder names a pinned sweep that runs now as the card's holder, else no one: pinned, it runs on through product
+// commits with the card until its tests are done, and a measurement waits on the lanes it holds (SQA-931: 78 model
+// tests owed on 2026-12-19, hours of it). An unpinned run yields to the next commit and holds nothing.
+func (sweep lanesSweep) holder() string {
+	if sweep.Pinned && sweep.Ended.IsZero() && processcontrol.Running(sweep.Process, sweep.Start) {
+		return "the pinned re-test"
+	}
+	return ""
 }
 
 // cardHolder names who holds the graphics card at this reading: the measurement

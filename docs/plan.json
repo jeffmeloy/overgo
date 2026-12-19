@@ -26,15 +26,6 @@
       "title": "Close the open SQA findings on runner yields, card dispatch and carried credit while the card runs lanes and measurement.",
       "steps": [
         {
-          "id": "pinned-card",
-          "title": "Dispatch ready host work while a pinned lanes run holds the card.",
-          "verify": "go test -count=1 ./internal/plan -run '^TestAPinnedLanesRunHoldsTheCard$'",
-          "files": [
-            "internal/plan"
-          ],
-          "rationale": "SQA-931. cardHolder reads a measurement run alone. A pinned re-test holds the card for hours and -improve waits on its lanes, yet -next dispatches a scorecard or card step ahead of ready host rows. Treat a live pinned lanes run as holding the card; keep unpinned and ended runs in plan order and dispatch the first card step when no host step is ready."
-        },
-        {
           "id": "resolver-reads",
           "title": "Note the data root paths eight shared resolvers probe and read.",
           "verify": "go test -count=1 ./internal/dataroot ./internal/modelcli ./internal/discovery ./internal/trainingdata ./internal/dataset ./internal/server -run '^TestResolverProbesAreReads$'",

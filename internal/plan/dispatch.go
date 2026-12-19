@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/jsonfile"
 	"overgo/internal/processlock"
 	"overgo/internal/worklease"
 )
@@ -331,12 +332,15 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 }
 
 // besideThePlan is document with what the repository records beside it in its trunk's checkout, which dispatch and
-// admission both read from whichever worktree they run in: the card's holder while a measurement run measures
-// (cardHolder). Read from the worktree's own state, a linked worktree saw no run and handed out card steps (SQA-795).
+// admission both read from whichever worktree they run in: the card's holder while a measurement run measures or a
+// pinned sweep of the lanes runs (cardHolder, lanesSweep.holder). Read from the worktree's own state, a linked
+// worktree saw no run and handed out card steps (SQA-795). A record that cannot be read is no free card.
 func besideThePlan(document Plan, trunk processlock.Trunk) (Plan, error) {
 	run, recorded, err := ReadMeasurementRun(trunk)
-	document.cardHolder = cardHolder(run, recorded)
-	return document, err
+	var sweep lanesSweep
+	_, sweepErr := jsonfile.DecodeKept(processlock.LanesRun.Path(trunk), &sweep)
+	document.cardHolder = cmp.Or(cardHolder(run, recorded), sweep.holder())
+	return document, errors.Join(err, sweepErr)
 }
 
 // AdmitLanding refuses refs, landed together on document in the worktree at root, that dispatch would not give the

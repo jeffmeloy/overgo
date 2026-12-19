@@ -310,6 +310,77 @@ func TestData(t *testing.T) {
 	}
 }
 
+// TestAnAbsentModelProbeIsARead runs a lane test whose covered child asks whether a folder of the data root's models is
+// an official Wan layout, and finds it is not (SQA-925). The pass is held by the absent file the probe asked for, so
+// the file's coming owes the test again, and a file coming beside it does not. The probe had noted nothing: the pass
+// held nothing of the folder, and the checkpoint's arrival left its credit carried.
+func TestAnAbsentModelProbeIsARead(t *testing.T) {
+	t.Parallel()
+	checkout := testcheck.Must(filepath.Abs("../.."))(t)
+	root, data := t.TempDir(), t.TempDir()
+	writeModule(t, root, map[string]string{
+		"go.mod":  "module " + childModule + "\n\ngo 1.26\n",
+		"go.work": "go " + gomodule.GoVersion(checkout) + "\n\nuse (\n\t.\n\t" + checkout + "\n)\n",
+		childWork: childCode,
+		"internal/work/work_test.go": `package work
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"overgo/internal/dataroot"
+	"overgo/internal/latentvideo"
+	"overgo/internal/processcontrol"
+)
+
+func TestProbe(t *testing.T) {
+	base := os.Getenv(dataroot.Env)
+	if os.Getenv("PROBE_CHILD") != "" {
+		_ = Deeper()
+		official := filepath.Join(base, "models", "wan-official")
+		if latentvideo.IsWanOfficial(official) || latentvideo.HasOfficialControl(official) {
+			t.Fatal("an empty folder reads as an official Wan layout")
+		}
+		return
+	}
+	_ = Parent()
+	command := processcontrol.Command{Path: os.Args[0], Args: []string{"-test.run=^TestProbe$"}, Env: []string{dataroot.Env + "=" + base, "PROBE_CHILD=1"}}
+	if result, err := processcontrol.Run(t.Context(), command); err != nil || result.ExitCode != 0 {
+		t.Fatal(err, result.ExitCode)
+	}
+}
+`,
+	})
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(data, "models", "wan-official"), 0o755))
+	test := LaneTest{Root: root, Module: childModule, Scratch: t.TempDir(), Package: "./internal/work", Test: "TestProbe", Reads: true,
+		Lane:        CycleLane{Name: "models", Command: []string{"test", "-json", "-count=1"}, Tags: "modeltest"},
+		Environment: append(os.Environ(), "GOWORK="+filepath.Join(root, "go.work"), "OVERGO_DATA_ROOT="+data)}
+	ran, err := RunLaneTest(t.Context(), test)
+	if err != nil || ran.ReachErr != nil || ran.ReadsErr != nil {
+		t.Fatal(err, ran.ReachErr, ran.ReadsErr)
+	}
+	if ran.Reach.Spawns || ran.Reach.Children != 1 {
+		t.Fatalf("want one covered child, got %+v", ran.Reach)
+	}
+	probed := filepath.Join(data, "models", "wan-official", "vae", "wan_2.1_vae.safetensors")
+	if held := ran.Reads[probed]; held != "absent" {
+		t.Fatalf("the pass holds the probed %s by %q, want it held absent; its reads are %v", probed, held, ran.Reads)
+	}
+	holds := func() bool {
+		t.Helper()
+		return matchingData(func() (string, error) { t.Fatal("unexpected whole digest"); return "", nil })(plan.TestResult{Reads: ran.Reads})
+	}
+	testcheck.WriteTextFile(t, data, "models/wan-official/README.md", "beside what was probed")
+	if !holds() {
+		t.Error("a file beside the probed one cost the pass its credit")
+	}
+	testcheck.WriteTextFile(t, data, "models/wan-official/vae/wan_2.1_vae.safetensors", "the autoencoder")
+	if holds() {
+		t.Error("the pass kept its credit after the file its probe found absent came to be")
+	}
+}
+
 // TestCoveredChildReadsKeepOnlyTheirModelAndCheckpoint verifies that a
 // parent's stat cannot hide a child's directory read or an absent candidate.
 func TestCoveredChildReadsKeepOnlyTheirModelAndCheckpoint(t *testing.T) {

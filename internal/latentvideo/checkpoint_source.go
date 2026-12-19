@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/binaryschema"
+	"overgo/internal/dataroot"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor/dtype"
@@ -398,7 +399,8 @@ func loadEmbeddedSentencePieceTokenizer(checkpoint string, length int) (*fixedUn
 // "model.diffusion_model." prefix when present so all Wan loaders consume one
 // canonical tensor name contract.
 func openDenoiserSource(path string) (*safetensors.Source, error) {
-	info, err := os.Stat(path)
+	// The asking is a read of the data root, whether or not anything is there (SQA-925).
+	info, err := os.Stat(dataroot.ReadPath(path))
 	if err != nil {
 		return nil, err
 	}

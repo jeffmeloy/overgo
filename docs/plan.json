@@ -26,15 +26,24 @@
       "title": "Close the open SQA findings on gate isolation, lane revival and carried credit while the card runs lanes and measurement.",
       "steps": [
         {
-          "id": "absent-probes",
-          "title": "Record a probe of an absent Wan checkpoint or media adapter as a read.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAnAbsentModelProbeIsARead$'",
+          "id": "childless-notes",
+          "title": "Hold a test that started no covered child by the data root reads it noted.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAChildlessTestKeepsItsNotedReads$'",
           "files": [
-            "internal/latentvideo",
-            "internal/latentimage",
             "internal/landing"
           ],
-          "rationale": "SQA-925. regularFileExists, openDenoiserSource and modelAdapter call os.Stat without dataroot.ReadPath, so a child that returns early for an absent checkpoint notes nothing and installing the file later keeps stale credit. Wrap the three probes and sweep the remaining existence guards on model inputs in both packages. Prove the probed path is noted and that adding the file invalidates the credit."
+          "rationale": "SQA-927. logReads drops a test's read notes when it started no covered child, so inputs passed through dataroot.ReadPath to a program Go's test log does not see, as ffmpeg's clips, are in no pass: 0 of 32 VidGen clips held. Bind every noted path whenever notes exist, keep the whole trees to tests with children, and keep the stamps of paths Go opened."
+        },
+        {
+          "id": "command-reads",
+          "title": "Note the data root paths five covered command readers probe and read.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestAThoughtBankProbeIsARead$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestBenchmarkInputsAreReads$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestParityInputsAreReads$'",
+          "files": [
+            "cmd/evaluate",
+            "cmd/benchmark",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-928. Five covered command readers stat, open or read data root paths without dataroot.ReadPath: the ThoughtBank session, benchmark prompts and adapter ids, the VQA demo image and the GGUF prototype. Their probes and reads leave no note, so a checkpoint installed or an input changed keeps carried credit. Wrap each path and prove each note and its invalidation by test."
         }
       ]
     },

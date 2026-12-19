@@ -9,10 +9,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
 )
@@ -274,5 +276,36 @@ func TestSourceVideoFromGIFDisposesItsPartialFrames(t *testing.T) {
 	}
 	if refused, err := sourceVideoFromGIF([]byte("not a GIF"), editPolicy{}, Profile{}); err == nil {
 		t.Fatalf("bytes that are no GIF were read as a source clip of %d frames", refused.Frames)
+	}
+}
+
+// TestAnAbsentWanFileProbedIsNoted holds the probes of a Wan layout to noting what they ask for as reads of the data
+// root, there or not (SQA-925): the official layout's files, a denoiser's source and a student's checkpoint. A covered
+// run that found none had noted nothing, so the file's coming later left its credit carried.
+func TestAnAbsentWanFileProbedIsNoted(t *testing.T) {
+	// Serial: the notes a process keeps are named by a setting of the process.
+	base := t.TempDir()
+	notes := filepath.Join(t.TempDir(), "reads")
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	official := filepath.Join(base, "models", "wan-official")
+	testcheck.NoError(t, os.MkdirAll(official, 0o755))
+	if IsWanOfficial(official) || HasOfficialControl(official) {
+		t.Fatal("an empty folder reads as an official Wan layout")
+	}
+	denoiser := filepath.Join(official, "diffusion_models", "wan2.1_t2v_1.3B_bf16.safetensors")
+	if _, err := openDenoiserSource(denoiser); err == nil {
+		t.Fatal("an absent denoiser was opened")
+	}
+	student := filepath.Join(base, "models", "student", "self_forcing_dmd.pt")
+	if _, err := checkpointEditPolicy(student); err == nil {
+		t.Fatal("an absent student checkpoint was given its policy")
+	}
+	noted := testcheck.Must(dataroot.ReadNotes(notes, base))(t)
+	for _, probed := range []string{filepath.Join(official, "vae", "wan_2.1_vae.safetensors"), denoiser, student} {
+		name := filepath.ToSlash(testcheck.Must(filepath.Rel(base, probed))(t))
+		if !slices.Contains(noted, name) {
+			t.Errorf("the probe of the absent %s is not noted; the notes are %q", name, noted)
+		}
 	}
 }

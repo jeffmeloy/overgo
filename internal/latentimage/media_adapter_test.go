@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -114,4 +115,21 @@ func writeAdapter(t *testing.T, name string, tensors map[string][]float32, shape
 	path := filepath.Join(t.TempDir(), name+".safetensors")
 	testcheck.NoError(t, safetensors.Save(path, tensors, shapes, nil))
 	return path
+}
+
+// TestAnAbsentAdapterProbedIsNoted holds the lookup of a model's adapter to noting the file it asks for as a read of
+// the data root, there or not (SQA-925): a covered run refused for an absent adapter had noted nothing, so the
+// adapter's coming later left its credit carried.
+func TestAnAbsentAdapterProbedIsNoted(t *testing.T) {
+	// Serial: the notes a process keeps are named by a setting of the process.
+	base := t.TempDir()
+	notes := filepath.Join(t.TempDir(), "reads")
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	if _, err := modelAdapter(filepath.Join(base, "models", "moss"), "style", nil); err == nil {
+		t.Fatal("an absent adapter was read")
+	}
+	if noted, want := testcheck.Must(dataroot.ReadNotes(notes, base))(t), "models/moss/adapters/style.safetensors"; !slices.Contains(noted, want) {
+		t.Errorf("the probe of the absent %s is not noted; the notes are %q", want, noted)
+	}
 }

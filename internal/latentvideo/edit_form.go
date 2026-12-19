@@ -83,7 +83,8 @@ func checkpointEditPolicy(checkpoint string) (editPolicy, error) {
 		if policy.Checkpoint != filepath.Base(checkpoint) {
 			continue
 		}
-		if _, err := os.Stat(checkpoint); err != nil {
+		// The asking is a read of the data root, whether or not the checkpoint is there (SQA-925).
+		if _, err := os.Stat(dataroot.ReadPath(checkpoint)); err != nil {
 			return editPolicy{}, err
 		}
 		return policy, policy.validate()

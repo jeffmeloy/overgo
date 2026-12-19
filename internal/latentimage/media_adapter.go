@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/heldfile"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -311,7 +312,8 @@ func modelAdapter(modelRoot, name string, previous *mediaAdapter) (*mediaAdapter
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(path); err != nil {
+	// The asking is a read of the data root, whether or not the adapter is there (SQA-925).
+	if _, err := os.Stat(dataroot.ReadPath(path)); err != nil {
 		return nil, fmt.Errorf("latent image: the model holds no adapter %q: %w", name, err)
 	}
 	return adapterCatalog(path, previous)

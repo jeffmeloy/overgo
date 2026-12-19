@@ -32,8 +32,11 @@ const (
 	wanDepthResolution    = 512
 )
 
+// regularFileExists says a file stands at path, and notes the asking as a read of the data root (dataroot.ReadPath): a
+// layout probed and found without one of its files is held by that file's absence, so the file's coming owes the run
+// again. Probes of an official Wan layout had noted nothing, and a checkpoint added later left credit carried (SQA-925).
 func regularFileExists(path string) bool {
-	info, err := os.Stat(path)
+	info, err := os.Stat(dataroot.ReadPath(path))
 	return err == nil && !info.IsDir()
 }
 

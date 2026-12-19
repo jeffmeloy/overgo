@@ -13,6 +13,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/plan"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -205,11 +206,11 @@ func TestTheReadmeRefusesAStalePublishedScorecard(t *testing.T) {
 	}
 	t1 := time.Date(2026, time.December, 4, 14, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, time.December, 6, 17, 0, 0, 0, time.UTC)
-	testcheck.Must(scorecard.Publish(records, t1, scorecard.Record{Commit: c1, Rows: []scorecard.Row{makeRow(c1)}}))(t)
-	testcheck.Must(scorecard.Publish(records, t2, scorecard.Record{Commit: c2, Rows: []scorecard.Row{makeRow(c1)}}))(t)
+	testcheck.Must(scorecard.Publish(records, t1, scorecard.Record{Commit: c1, MachineIdentity: plan.MachineIdentity(), Rows: []scorecard.Row{makeRow(c1)}}))(t)
+	testcheck.Must(scorecard.Publish(records, t2, scorecard.Record{Commit: c2, MachineIdentity: plan.MachineIdentity(), Rows: []scorecard.Row{makeRow(c1)}}))(t)
 	if err := runArgsIn(t.Context(), roots, []string{"-root", root, "-readme"}, io.Discard); err == nil {
 		t.Fatal("cmd/validate -readme accepted a scorecard carrying pre-move readings")
 	}
-	testcheck.Must(scorecard.Publish(records, t2.Add(time.Minute), scorecard.Record{Commit: c2, Rows: []scorecard.Row{makeRow(c2)}}))(t)
+	testcheck.Must(scorecard.Publish(records, t2.Add(time.Minute), scorecard.Record{Commit: c2, MachineIdentity: plan.MachineIdentity(), Rows: []scorecard.Row{makeRow(c2)}}))(t)
 	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-root", root, "-readme"}, io.Discard))
 }

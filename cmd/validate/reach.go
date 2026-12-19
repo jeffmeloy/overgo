@@ -73,10 +73,10 @@ func (plan Plan) reached(ctx context.Context, root, store string, compared *scor
 // package a task and five command directories without their imports had left out what cmd/evaluate and cmd/recipe import
 // beside the task's own package, so an edit to the evaluation, the serving attempt or the capability runtime reached no
 // cell that runs it, and its row was published unchosen with the reading it had (SQA-780). A cell whose command cannot
-// be read, or runs no Go build of this checkout, is reached: what would move it is unknown. Without a record every cell
-// is reached.
+// be read, or runs no Go build of this checkout, is reached: what would move it is unknown. Without a record, or with
+// one read under another driver or device library than this machine has now (SQA-932), every cell is reached.
 func reachedCells(ctx context.Context, root, storeRoot string, compared *scorecard.Record, registered []ModelValidation) (cellReach, error) {
-	if compared == nil || compared.Commit == "" {
+	if compared == nil || compared.Commit == "" || compared.MachineIdentity != plan.MachineIdentity() {
 		return cellReach{every: true}, nil
 	}
 	code, err := newCodeReach(ctx, root)

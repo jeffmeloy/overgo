@@ -35,6 +35,9 @@ func uncovered(ctx context.Context, root, storeRoot string, store *overgodb.Stor
 	var due []plan.DueCell
 	bound, kept := record.Cycle != "" && len(record.Commands) > 0, cells != nil && cells.Cells != nil
 	if !bound {
+		if due := underAnotherDriver(record); due != nil {
+			return due, nil
+		}
 		closure, err := scorecard.SurfaceClosure(ctx, root)
 		if err != nil {
 			return nil, err
@@ -77,12 +80,24 @@ func uncovered(ctx context.Context, root, storeRoot string, store *overgodb.Stor
 	return due, nil
 }
 
+// underAnotherDriver is the one finding of a record read under another driver, card or device library than this machine
+// has now, or one that names none (scorecard.Record's MachineIdentity), and nothing where they are the same. No file of
+// the checkout changes as a driver does, so every cell had kept its credit through the upgrade of 2026-12-19 (SQA-932).
+func underAnotherDriver(record scorecard.Record) []plan.DueCell {
+	identity := plan.MachineIdentity()
+	if record.MachineIdentity == identity {
+		return nil
+	}
+	return []plan.DueCell{{Why: fmt.Sprintf("%s was read under %q, not under this machine's driver, cards and device libraries, %q, so every cell is due",
+		record.Name, record.MachineIdentity, identity)}}
+}
+
 // dueCells names, of the cells selected for a cycle of the checkout at root, each the scorecard record no longer covers,
 // with why, by the rule a cells phase that compares with record chooses its cells by (reachedCells): its command or what
 // it consumes is not what the record names, a file its command reads changed, or code its command runs changed, judged
 // by what a covered run of it at the record's commit executed and, where none says, by everything its command builds; a
 // cell whose inputs cannot be judged; and a cell the record covers that a cycle no longer chooses. A record read on
-// another machine covers no cell.
+// another machine, or under another driver than it has now (underAnotherDriver), covers no cell.
 func dueCells(ctx context.Context, root, storeRoot string, record scorecard.Record, selected Plan, registered []ModelValidation) ([]plan.DueCell, error) {
 	machine, err := runrecord.ThisMachine()
 	if err != nil {
@@ -90,6 +105,9 @@ func dueCells(ctx context.Context, root, storeRoot string, record scorecard.Reco
 	}
 	if record.Machine != machine {
 		return []plan.DueCell{{Why: fmt.Sprintf("%s was read on %+v, not on this machine, %+v, so every cell is due", record.Name, record.Machine, machine)}}, nil
+	}
+	if due := underAnotherDriver(record); due != nil {
+		return due, nil
 	}
 	reach, err := reachedCells(ctx, root, storeRoot, &record, registered)
 	if err != nil {

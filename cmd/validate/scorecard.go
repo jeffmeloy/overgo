@@ -116,6 +116,7 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 		if current.Commit, err = revParse(ctx, root, "HEAD"); err != nil {
 			return err
 		}
+		current.MachineIdentity = plan.MachineIdentity()
 		if phase, chosen, err = publishingCells(ctx, current.Commit); err != nil {
 			return err
 		}

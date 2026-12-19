@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/plan"
 	"overgo/internal/recipe"
 	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
@@ -32,7 +33,8 @@ func chosenCells(ctx context.Context, root, storeRoot string, compared *scorecar
 }
 
 // commandRecord reads the published wire format, including the command
-// bindings of each cell as formed under the earlier store.
+// bindings of each cell as formed under the earlier store and the driver,
+// cards and device libraries of this machine.
 func commandRecord(t *testing.T, commit, store string, cells []ModelValidation) *scorecard.Record {
 	t.Helper()
 	commands := map[string]string{}
@@ -45,7 +47,7 @@ func commandRecord(t *testing.T, commit, store string, cells []ModelValidation) 
 		input := fmt.Sprintf("%q %q %q", name, args, cellEnvironment(cell.Validation, env))
 		commands[cellKey(cell)] = fmt.Sprintf("%x", sha256.Sum256([]byte(input)))
 	}
-	data := testcheck.Must(json.Marshal(map[string]any{"commit": commit, "cell_commands": commands}))(t)
+	data := testcheck.Must(json.Marshal(map[string]any{"commit": commit, "cell_commands": commands, "machine_identity": plan.MachineIdentity()}))(t)
 	var record scorecard.Record
 	testcheck.NoError(t, json.Unmarshal(data, &record))
 	return &record
@@ -260,10 +262,12 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 			t.Errorf("%s: first reached %t, other %t, want true and false", name, chosen(first), chosen(other))
 		}
 	}
-	for _, old := range []*scorecard.Record{{Commit: before}, commandRecord(t, before, "/other/store", cells)} {
+	upgraded := commandRecord(t, before, "/stores/selected", cells)
+	upgraded.MachineIdentity = "another driver"
+	for _, old := range []*scorecard.Record{{Commit: before}, commandRecord(t, before, "/other/store", cells), upgraded} {
 		chosen := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", old, cells))(t)
 		if !chosen(first) || !chosen(other) {
-			t.Error("a legacy record or different environment left a cell unmeasured")
+			t.Error("a legacy record, a different environment or another driver left a cell unmeasured")
 		}
 	}
 	// Without a record to compare with, every cell is measured.

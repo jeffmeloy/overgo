@@ -26,7 +26,8 @@ import (
 // every cell due; the guard's corpus the guard; and a change to a function no covered run of one serving cell executed
 // leaves that cell covered and makes the other, whose reach is not known, due. Each names the cell and why. A cell the
 // record's command or inputs no longer name, a cell a cycle no longer chooses, one whose inputs cannot be judged and a
-// record of another machine are not covered. Over a whole fixture cycle the trigger's answer (-cycle-due), the
+// record of another machine are not covered, and nor is any cell of a record read under another driver or device library,
+// or naming none, at its very commit (SQA-932). Over a whole fixture cycle the trigger's answer (-cycle-due), the
 // publication's check (-check-cycle) and the scorecard's (-scorecard) agree: a commit alone and an unread file of the
 // data root leave it covered, and a kernel and a library its cells could load do not.
 func TestPublicationRequiresEveryAffectedCell(t *testing.T) {
@@ -135,6 +136,18 @@ func TestPublicationRequiresEveryAffectedCell(t *testing.T) {
 	elsewhere.Machine.Host = "another"
 	if got := testcheck.Must(dueCells(t.Context(), fixture.root, fixture.store, elsewhere, selected(cells), cells))(t); len(got) != 1 || !strings.Contains(got[0].Why, "not on this machine") {
 		t.Errorf("a record of another machine leaves %v due; want every cell", got)
+	}
+	for _, identity := range []string{"", "another driver"} {
+		upgraded := *record
+		upgraded.MachineIdentity = identity
+		got := testcheck.Must(dueCells(t.Context(), fixture.root, fixture.store, upgraded, selected(cells), cells))(t)
+		if len(got) != 1 || !strings.Contains(got[0].Why, "every cell is due") || !strings.Contains(got[0].Why, "driver") {
+			t.Errorf("a record read under %q leaves %v due; want every cell, the driver named", identity, got)
+		}
+		reach := testcheck.Must(reachedCells(t.Context(), fixture.root, fixture.store, &upgraded, cells))(t)
+		if slices.ContainsFunc(cells, func(cell ModelValidation) bool { return !reach.chosen(cell) }) {
+			t.Errorf("a cycle that compares with a record read under %q leaves a cell unmeasured; want every cell chosen", identity)
+		}
 	}
 
 	// A whole cycle: its trigger, its publication's check and its scorecard read one answer.

@@ -44,8 +44,12 @@ type Record[Row any] struct {
 	// before records named theirs, whose cells came from any machine the store's readings were taken on, and which is
 	// compared with no workflow reference (WorkflowReference.Machine).
 	Machine runrecord.Machine `json:"machine,omitzero"`
-	Rows    []Row             `json:"rows"`
-	Name    string            `json:"-"`
+	// MachineIdentity is the GPU driver, the cards and the device libraries the record was published under, in
+	// plan.MachineIdentity's words, which Machine does not name: a cycle under others measures every cell (cmd/validate
+	// reachedCells). None on a record published before records named it, which covers no cell of any.
+	MachineIdentity string `json:"machine_identity,omitzero"`
+	Rows            []Row  `json:"rows"`
+	Name            string `json:"-"`
 	// Digest is the hex SHA-256 of the file it was read from, as published, whatever the store judges of its readings
 	// since (History): what a measurement run's record names its publication by (cmd/validate -check-cycle).
 	Digest string `json:"-"`

@@ -70,7 +70,7 @@
             "internal/cuda/executor",
             "internal/scorecard"
           ],
-          "rationale": "First read ComfyUI's four workflows again on driver 620.85.02 with the same install (892d255e7) and saved requests. The stored times are of 615.78.08, and a reference names its machine but no driver. Then read all five gaps. Before, Control took 196.55 s and 15.27 GiB against 179.51 s and 14.39 GiB. Select each workflow with -model NAME -validation video-user-size. Match inputs, graphs, precision and outputs. Separate denoising, transfers and decode. Reuse traces for CUDA waits.",
+          "rationale": "The four time gaps set our cold run, files dropped and load included, against ComfyUI's warm time. Warm on 2026-12-15 ours were 234.5, 107.0, 174.1 and 98.9 s against 224.6, 109.8, 179.5 and 98.5. First read ComfyUI cold and warm on driver 620.85.02 with cmd/comfy-reference (892d255e7, saved requests), name each reference's load start and judge like with like. Then close what remains: 81-frame sampling and Control's 15.27 GiB against 14.39. Match inputs, graphs, precision and outputs.",
           "depends_on": [
             "flash-serving/matched-baseline"
           ]

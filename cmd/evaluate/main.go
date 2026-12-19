@@ -118,6 +118,7 @@ func run() error {
 	captionSeed := flag.Uint64("seed", defaultCaptionSeed, "with -build-caption-matching: the seed that picks the clips and the distractors")
 	framesOut := flag.String("frames-out", "", "with -build-caption-matching: cut each case's clip to its middle frame in this directory and ask for a description of the frame, for a model that reads one image and describes it")
 	speechParquet := flag.String("build-speech-round-trip", "", "write the speech round-trip suite of this LibriSpeech parquet file's transcripts to -suite-out: -cases of them, read aloud and judged by the recognizer -judge names")
+	transcriptionParquet := flag.String("build-transcription", "", "write the transcription resource manifest of this LibriSpeech parquet file's recordings to -suite-out, its suite beside it: the recordings of the -cases texts -build-speech-round-trip picks by the same -seed, counted as that suite is, for -transcription-resource-manifest to run with the recognizer -model-path names")
 	speechJudge := flag.String("judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
 	tifaQuestions := flag.String("render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
 	heldoutTIFA := flag.String("heldout-tifa", "", "with -render-tifa, prepare prints the disjoint sample identity and coverage without rendering. Pass the resulting selection ID to draw only these source families")
@@ -430,11 +431,11 @@ func run() error {
 	}
 	if path := strings.TrimSpace(*transcriptionResourceManifest); path != "" {
 		if flag.NArg() != 0 || *worker || strings.TrimSpace(*manifestPath) != "" || *allModels {
-			return errors.New("usage: evaluate -transcription-resource-manifest <manifest.json>")
+			return errors.New("usage: evaluate -transcription-resource-manifest <manifest.json> [-model-path <recognizer directory> for a manifest that names no model]")
 		}
 		ctx, cancel := clioptions.Limited(ctx, *budget, errors.New("transcription evaluation budget exhausted"))
 		defer cancel()
-		return evaluateTranscriptionResourceManifest(ctx, repository, path)
+		return evaluateTranscriptionResourceManifest(ctx, repository, path, strings.TrimSpace(*modelPath), *device)
 	}
 	if candidate := strings.TrimSpace(*screenCandidate); candidate != "" {
 		reference, reseeded, encoder := strings.TrimSpace(*screenReference), strings.TrimSpace(*screenReseeded), strings.TrimSpace(*screenEncoder)
@@ -557,6 +558,12 @@ func run() error {
 		}
 		// VidGen's source clips lie beside its caption file, each named by its caption's identity.
 		return writeMotion(ctx, strings.TrimSpace(*suiteOut), strings.TrimSpace(*mediaOut), filepath.Dir(source), strings.TrimSpace(*screenEncoder), *device, strings.TrimSpace(*suiteOut))
+	}
+	if parquet := strings.TrimSpace(*transcriptionParquet); parquet != "" {
+		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" {
+			return errors.New("usage: evaluate -build-transcription <test.parquet> -suite-out <manifest.json> [-cases N] [-seed N]")
+		}
+		return writeTranscriptionCorpus(ctx, repository, parquet, strings.TrimSpace(*suiteOut), *captionCases, *captionSeed)
 	}
 	if parquet := strings.TrimSpace(*speechParquet); parquet != "" {
 		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" || strings.TrimSpace(*speechJudge) == "" {

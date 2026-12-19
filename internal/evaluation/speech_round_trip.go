@@ -269,32 +269,84 @@ func BuildLibriSpeechRoundTrip(ctx context.Context, spec SpeechRoundTripSpec) (S
 	if spec.Cases <= 0 {
 		return SpeechRoundTripSuite{}, errors.New("evaluation: a round-trip suite reads at least one text aloud")
 	}
-	var texts []string
-	err := dataset.ReadParquetTextRows(ctx, spec.Parquet, libriSpeechTextColumn, libriSpeechRows, func(_ uint64, text string) error {
-		if words := len(strings.Fields(text)); words >= roundTripMinimumWords && words <= roundTripMaximumWords {
-			texts = append(texts, sentence(text))
-		}
-		return nil
-	})
+	usable, err := usableLibriSpeech(ctx, spec.Parquet)
 	if err != nil {
 		return SpeechRoundTripSuite{}, err
+	}
+	texts := make([]string, len(usable))
+	for index, recording := range usable {
+		texts[index] = sentence(recording.Text)
 	}
 	return speechRoundTripSuiteOf(texts, spec)
 }
 
+// LibriSpeechPick is one recording a LibriSpeech suite picked: which of the file's transcripts it is, counted from
+// zero over the rows that hold one, and the transcript as the corpus writes it.
+type LibriSpeechPick struct {
+	Row  uint64
+	Text string
+}
+
+// LibriSpeechNormalization is how a suite of LibriSpeech's recordings is counted: as its round-trip suite is, so a
+// recognizer heard directly and one heard through a speech model are charged for the same differences.
+func LibriSpeechNormalization() []TranscriptionNormalization { return slices.Clone(writtenOneWay) }
+
+// PickLibriSpeech picks cases of the file's recordings by seed, in the order picked: the recordings of the texts
+// BuildLibriSpeechRoundTrip reads aloud for the same cases and seed, so the two suites share one selection.
+func PickLibriSpeech(ctx context.Context, parquet string, cases int, seed uint64) ([]LibriSpeechPick, error) {
+	if cases <= 0 {
+		return nil, errors.New("evaluation: a LibriSpeech suite picks at least one recording")
+	}
+	usable, err := usableLibriSpeech(ctx, parquet)
+	if err != nil {
+		return nil, err
+	}
+	return pickedBySeed(usable, parquet, cases, seed)
+}
+
+// usableLibriSpeech reads the file's recordings a suite may pick, in row order: those whose transcripts hold between
+// six and twenty-five words.
+func usableLibriSpeech(ctx context.Context, parquet string) ([]LibriSpeechPick, error) {
+	var usable []LibriSpeechPick
+	err := dataset.ReadParquetTextRows(ctx, parquet, libriSpeechTextColumn, libriSpeechRows, func(row uint64, text string) error {
+		if usableTranscript(text) {
+			usable = append(usable, LibriSpeechPick{Row: row, Text: text})
+		}
+		return nil
+	})
+	return usable, err
+}
+
+// usableTranscript says a transcript is one a suite may pick: a phrase long enough to say something and short enough
+// to sit in one segment.
+func usableTranscript(text string) bool {
+	words := len(strings.Fields(text))
+	return words >= roundTripMinimumWords && words <= roundTripMaximumWords
+}
+
+// pickedBySeed returns the first cases of the usable values as the seed shuffles them. The shuffle reads nothing of
+// a value, so two lists of one length are picked alike.
+func pickedBySeed[T any](usable []T, parquet string, cases int, seed uint64) ([]T, error) {
+	if len(usable) < cases {
+		return nil, fmt.Errorf("evaluation: %d usable texts in %s, fewer than the %d asked", len(usable), parquet, cases)
+	}
+	usable = slices.Clone(usable)
+	rng := rand.New(rand.NewPCG(seed, seed))
+	rng.Shuffle(len(usable), func(left, right int) { usable[left], usable[right] = usable[right], usable[left] })
+	return usable[:cases], nil
+}
+
 // speechRoundTripSuiteOf picks the spec's cases from the usable texts by its seed.
 func speechRoundTripSuiteOf(texts []string, spec SpeechRoundTripSpec) (SpeechRoundTripSuite, error) {
-	if len(texts) < spec.Cases {
-		return SpeechRoundTripSuite{}, fmt.Errorf("evaluation: %d usable texts in %s, fewer than the %d asked", len(texts), spec.Parquet, spec.Cases)
+	texts, err := pickedBySeed(texts, spec.Parquet, spec.Cases, spec.Seed)
+	if err != nil {
+		return SpeechRoundTripSuite{}, err
 	}
-	texts = slices.Clone(texts)
-	rng := rand.New(rand.NewPCG(spec.Seed, spec.Seed))
-	rng.Shuffle(len(texts), func(left, right int) { texts[left], texts[right] = texts[right], texts[left] })
 	suite := SpeechRoundTripSuite{
 		Kind: speechRoundTripKind, Schema: libriSpeechSchema, Source: libriSpeechSource,
 		Voice: spec.Voice, Seed: spec.SynthesisSeed, Judge: spec.Judge, JudgeRecipe: spec.JudgeRecipe, Normalization: slices.Clone(writtenOneWay),
 	}
-	for index, text := range texts[:spec.Cases] {
+	for index, text := range texts {
 		suite.Cases = append(suite.Cases, SpeechRoundTripCase{Name: fmt.Sprintf("%s/%03d", libriSpeechSource, index), Text: text})
 	}
 	return suite, nil

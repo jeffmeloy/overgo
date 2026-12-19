@@ -272,6 +272,68 @@ func TestSpeechRoundTripSuiteIsPickedBySeedFromTheUsableTexts(t *testing.T) {
 	}
 }
 
+// TestLibriSpeechPicksTheRecordingsOfTheRoundTripsTexts: for one count and seed, the recordings a LibriSpeech suite
+// picks are the recordings of the texts the round-trip suite reads aloud, in its order, each at its own row; another
+// seed picks others; a suite of them is counted as the round trip is; too few usable recordings are refused; and a
+// transcript is usable between six and twenty-five words.
+func TestLibriSpeechPicksTheRecordingsOfTheRoundTripsTexts(t *testing.T) {
+	t.Parallel()
+	// The rows seed 17 picks first, second and last of sixteen among forty recordings three rows apart.
+	const pinnedFirst, pinnedSecond, pinnedLast = 18, 105, 93
+	var usable []LibriSpeechPick
+	var texts []string
+	for index := range 40 {
+		recording := LibriSpeechPick{Row: uint64(3 * index), Text: fmt.Sprintf("RECORDING NUMBER %d OF THE CORPUS AS SPOKEN", index)}
+		usable, texts = append(usable, recording), append(texts, sentence(recording.Text))
+	}
+	for _, picked := range []struct {
+		cases int
+		seed  uint64
+	}{{1, 17}, {16, 17}, {16, 18}, {40, 3}} {
+		spec := SpeechRoundTripSpec{Parquet: "corpus.parquet", Cases: picked.cases, Seed: picked.seed}
+		recordings := testcheck.Must(pickedBySeed(usable, spec.Parquet, spec.Cases, spec.Seed))(t)
+		read := caseTexts(testcheck.Must(speechRoundTripSuiteOf(texts, spec))(t))
+		rows := map[uint64]bool{}
+		for index, recording := range recordings {
+			if index >= len(read) || sentence(recording.Text) != read[index] || !slices.Contains(usable, recording) || rows[recording.Row] {
+				t.Fatalf("%d cases by seed %d: recording %d is %+v, want the recording of the round trip's text %d, %q, at a row of its own", picked.cases, picked.seed, index, recording, index, read)
+			}
+			rows[recording.Row] = true
+		}
+		if len(recordings) != picked.cases || len(read) != picked.cases {
+			t.Fatalf("%d cases by seed %d: %d recordings and %d texts", picked.cases, picked.seed, len(recordings), len(read))
+		}
+	}
+	first, other := testcheck.Must(pickedBySeed(usable, "corpus.parquet", 16, 17))(t), testcheck.Must(pickedBySeed(usable, "corpus.parquet", 16, 18))(t)
+	if slices.Equal(first, other) || usable[0].Row != 0 || usable[39].Row != 117 {
+		t.Errorf("seeds 17 and 18 pick the same recordings, or picking moved the recordings it was given: %v", first)
+	}
+	// How a seed picks is pinned: another shuffle would move every suite already built and scored.
+	if rows := []uint64{first[0].Row, first[1].Row, first[15].Row}; !slices.Equal(rows, []uint64{pinnedFirst, pinnedSecond, pinnedLast}) {
+		t.Errorf("seed 17 picks rows %v first, second and last of 16, want %d, %d and %d", rows, pinnedFirst, pinnedSecond, pinnedLast)
+	}
+	if _, err := pickedBySeed(usable, "corpus.parquet", 41, 17); err == nil || !strings.Contains(err.Error(), "fewer than the 41") {
+		t.Errorf("asking for more recordings than are usable: %v", err)
+	}
+	if _, err := PickLibriSpeech(t.Context(), "corpus.parquet", 0, 17); err == nil {
+		t.Error("a pick of no recording is taken")
+	}
+	counted := LibriSpeechNormalization()
+	suite := testcheck.Must(speechRoundTripSuiteOf(texts, SpeechRoundTripSpec{Parquet: "corpus.parquet", Cases: 1, Seed: 17}))(t)
+	if !slices.Equal(counted, suite.Normalization) || len(counted) == 0 {
+		t.Errorf("a suite of recordings is counted by %v and the round trip by %v, want one way", counted, suite.Normalization)
+	}
+	counted[0] = TranscriptionLowercase
+	if slices.Equal(LibriSpeechNormalization(), counted) {
+		t.Error("changing the normalization a caller was given changed the one the next is given")
+	}
+	for words, want := range map[int]bool{5: false, 6: true, 25: true, 26: false} {
+		if got := usableTranscript(strings.Repeat("WORD ", words)); got != want {
+			t.Errorf("a transcript of %d words is usable: %t, want %t", words, got, want)
+		}
+	}
+}
+
 func caseTexts(suite SpeechRoundTripSuite) []string {
 	var texts []string
 	for _, testCase := range suite.Cases {

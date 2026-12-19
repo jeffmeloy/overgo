@@ -30,7 +30,6 @@ func prepareTranscriptionSelection(ctx context.Context, store artifact.Repositor
 		}
 		byName[input.Name] = input
 	}
-	records := make([]dataset.Record, 0, len(suite.Cases))
 	for _, testCase := range suite.Cases {
 		input, found := byName[testCase.Name]
 		if !found || input.Reference.Audio != testCase.Source.Audio {
@@ -39,15 +38,8 @@ func prepareTranscriptionSelection(ctx context.Context, store artifact.Repositor
 		if _, err := source.Read(ctx, input.Reference, input.Policy.MaximumEncodedBytes); err != nil {
 			return fmt.Errorf("evaluate: transcription prerequisite %q at %q: %w", testCase.Name, input.Reference.Path, err)
 		}
-		coordinate, err := artifact.JSONID(artifact.KindEvidence, input.Reference.Origin)
-		if err != nil {
-			return err
-		}
-		records = append(records, dataset.Record{ID: testCase.Name + "/" + input.Reference.Audio.String() + "/" + coordinate.DigestHex(), Group: cmp.Or(testCase.Group, "all")})
 	}
-	// No random partitioning occurs: zero is the identity seed for an explicit
-	// caller-selected membership, not a statistical sampling policy.
-	membership, err := dataset.NewMembership(suite.Dataset, 0, "transcription-selected", records)
+	membership, err := selectedMembership(suite.Dataset, suite.Cases, byName)
 	if err != nil {
 		return err
 	}
@@ -76,4 +68,24 @@ func prepareTranscriptionSelection(ctx context.Context, store artifact.Repositor
 	}
 	suite.Split = membership.ID
 	return nil
+}
+
+// selectedMembership is the split a suite's selection is, from exact, target-free identities: each case's name, its
+// audio and the coordinate its input reads the audio at. A case with no input of its own audio has no membership.
+func selectedMembership(source artifact.ID, cases []evaluation.TranscriptionCase, inputs map[string]evaluation.TranscriptionResourceInput) (dataset.Membership, error) {
+	records := make([]dataset.Record, 0, len(cases))
+	for _, testCase := range cases {
+		input, found := inputs[testCase.Name]
+		if !found || input.Reference.Audio != testCase.Source.Audio {
+			return dataset.Membership{}, fmt.Errorf("evaluate: transcription source differs for %q", testCase.Name)
+		}
+		coordinate, err := artifact.JSONID(artifact.KindEvidence, input.Reference.Origin)
+		if err != nil {
+			return dataset.Membership{}, err
+		}
+		records = append(records, dataset.Record{ID: testCase.Name + "/" + input.Reference.Audio.String() + "/" + coordinate.DigestHex(), Group: cmp.Or(testCase.Group, "all")})
+	}
+	// No random partitioning occurs: zero is the identity seed for an explicit
+	// caller-selected membership, not a statistical sampling policy.
+	return dataset.NewMembership(source, 0, "transcription-selected", records)
 }

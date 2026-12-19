@@ -687,6 +687,44 @@ func TestAModelWithNoManifestIsItsOwnBytes(t *testing.T) {
 	}
 }
 
+// TestRepositoryInputsFollowSymlinks holds a cell's repository inputs to what the links under a tree its command reads
+// name (SQA-924): a linked file by the bytes of the file it names, and a linked folder by every file under it. The walk
+// had passed every link as no regular file, so a suite's linked case or linked pictures changed and the cell's credit
+// carried. A link back into the tree ends the walk, and a link that names nothing is no input until it names one.
+func TestRepositoryInputsFollowSymlinks(t *testing.T) {
+	t.Parallel()
+	repo, elsewhere := t.TempDir(), t.TempDir()
+	suite := filepath.Join(repo, "fixtures", "suite")
+	testcheck.WriteTextFile(t, suite, "own.json", "{}")
+	testcheck.WriteTextFile(t, elsewhere, "case.json", "{}")
+	testcheck.WriteTextFile(t, elsewhere, "pictures/a.png", "first")
+	testcheck.NoError(t, os.Symlink(filepath.Join(elsewhere, "case.json"), filepath.Join(suite, "case.json")))
+	testcheck.NoError(t, os.Symlink(filepath.Join(elsewhere, "pictures"), filepath.Join(suite, "pictures")))
+	testcheck.NoError(t, os.Symlink(filepath.Join(repo, "fixtures"), filepath.Join(suite, "back")))
+	testcheck.NoError(t, os.Symlink(filepath.Join(elsewhere, "later.json"), filepath.Join(suite, "names_nothing")))
+	inputs := func() string {
+		t.Helper()
+		return testcheck.Must(repositoryInputs(repo, ModelValidation{}, []string{"evaluate", "-suite", "fixtures/suite"}, map[string]string{}))(t)
+	}
+	held := inputs()
+	if again := inputs(); again != held {
+		t.Fatalf("unchanged inputs read as %q, then %q", held, again)
+	}
+	for _, step := range []struct{ said, name, content string }{
+		{"the file a link names was rewritten", "case.json", `{"frame":1}`},
+		{"a file under the linked folder was rewritten", "pictures/a.png", "second"},
+		{"a file was added under the linked folder", "pictures/b.png", "added"},
+		{"the file a link named came to be", "later.json", "{}"},
+	} {
+		testcheck.WriteTextFile(t, elsewhere, step.name, step.content)
+		now := inputs()
+		if now == held {
+			t.Errorf("after %s, the inputs read as before", step.said)
+		}
+		held = now
+	}
+}
+
 func creditModel(t *testing.T, store *overgodb.Store, paths ...string) artifact.ID {
 	t.Helper()
 	var batch artifact.Batch

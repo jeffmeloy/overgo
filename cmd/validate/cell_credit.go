@@ -650,7 +650,7 @@ func commandReads(root string, cell ModelValidation, args []string) ([]string, e
 }
 
 // repositoryInputs names, by their bytes, the files in the checkout at root a cell's command reads (commandReads), a
-// directory read whole. files keeps each file's digest for the run. A default directory, a
+// directory read whole, with what its links name. files keeps each file's digest for the run. A default directory, a
 // manifest's media and the smoke oracles had been left out, then every sibling of a file taken in, which missed a
 // suite's pictures in another directory and voided cells on an unrelated edit beside their grounding (SQA-687).
 func repositoryInputs(root string, cell ModelValidation, args []string, files map[string]string) (string, error) {
@@ -675,7 +675,14 @@ func repositoryInputs(root string, cell ModelValidation, args []string, files ma
 		}
 	}
 	for _, tree := range trees {
-		err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(tree)), func(path string, entry fs.DirEntry, err error) error {
+		// Links are followed (pathidentity.WalkFiles): a linked file is one of the tree's by the bytes of the file it
+		// names, and a linked directory's files are the tree's under the link's name. Every link had been passed over as
+		// no regular file, so what it named changed and the cell's credit carried (SQA-924). A link that names nothing
+		// is no file to read, as an argument naming none is not.
+		err := pathidentity.WalkFiles(filepath.Join(root, filepath.FromSlash(tree)), nil, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil && entry != nil && entry.Type()&fs.ModeSymlink != 0 && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil || !entry.Type().IsRegular() {
 				return err
 			}

@@ -80,8 +80,11 @@ func TreeDigest(base, tree string) (string, error) {
 }
 
 // treeEntries are the files under the data root at base's tree, its checkout's administration left out
-// (dataroot.WalkData), each by its slash-separated name under base, size and time; none where the tree is absent, or
-// for a file gone while it is walked.
+// (dataroot.IsAdmin), each by its slash-separated name under base, size and time; none where the tree is absent, or
+// for a file gone while it is walked. Links are followed (pathidentity.WalkFiles): a linked file is held by the size
+// and time of the file it names, a linked folder by every file under it, named under the link, and a link that names
+// nothing readable by that (linkFailure). A link had been held by its own name's size and time, so the Wan
+// reference's link to its model's folder held none of the model's files (SQA-924).
 func treeEntries(base, tree string) ([]string, error) {
 	root := filepath.Join(base, tree)
 	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
@@ -90,15 +93,20 @@ func treeEntries(base, tree string) ([]string, error) {
 		return nil, err
 	}
 	var entries []string
-	err := dataroot.WalkData(root, func(full string, entry fs.DirEntry, walkErr error) error {
+	err := pathidentity.WalkFiles(root, dataroot.IsAdmin, func(full string, entry fs.DirEntry, walkErr error) error {
+		rel, err := filepath.Rel(base, full)
+		if err != nil {
+			return err
+		}
 		if walkErr != nil {
-			if errors.Is(walkErr, fs.ErrNotExist) {
+			switch {
+			case entry != nil && entry.Type()&fs.ModeSymlink != 0:
+				entries = append(entries, filepath.ToSlash(rel)+"\x00"+linkFailure(walkErr))
+				return nil
+			case errors.Is(walkErr, fs.ErrNotExist):
 				return nil
 			}
 			return walkErr
-		}
-		if entry.IsDir() {
-			return nil
 		}
 		st, err := entry.Info()
 		if err != nil {
@@ -107,14 +115,19 @@ func treeEntries(base, tree string) ([]string, error) {
 			}
 			return err
 		}
-		rel, err := filepath.Rel(base, full)
-		if err != nil {
-			return err
-		}
 		entries = append(entries, filepath.ToSlash(rel)+"\x00"+strconv.FormatInt(st.Size(), 10)+"\x00"+strconv.FormatInt(st.ModTime().UnixNano(), 10))
 		return nil
 	})
 	return entries, err
+}
+
+// linkFailure is what a link that names nothing readable is held by: why asking failed, without the path asked, so the
+// digest moves when the link's target comes to be and stands while it does not.
+func linkFailure(err error) string {
+	if failed, ok := errors.AsType[*fs.PathError](err); ok {
+		err = failed.Err
+	}
+	return "unreadable: " + err.Error()
 }
 
 // entriesHasher is a hash of entries, in order, a line each.
@@ -236,8 +249,13 @@ func readDigest(path string, listed bool) string {
 		if dataroot.IsAdmin(entry.Name()) {
 			continue
 		}
-		// An entry that cannot be read is held by its failure, so the digest moves with it.
-		if entryInfo, err := entry.Info(); err != nil {
+		// A link is held by what it names, as a file read by its own path is (pathidentity.Present); an entry that is no
+		// link costs no call more. An entry that cannot be read is held by its failure, so the digest moves with it.
+		stat := entry.Info
+		if entry.Type()&fs.ModeSymlink != 0 {
+			stat = func() (fs.FileInfo, error) { return os.Stat(filepath.Join(path, entry.Name())) }
+		}
+		if entryInfo, err := stat(); err != nil {
 			fmt.Fprintf(hasher, "%s\x00unreadable: %v\n", entry.Name(), err)
 		} else {
 			fmt.Fprintf(hasher, "%s\x00%d\x00%d\n", entry.Name(), entryInfo.Size(), entryInfo.ModTime().UnixNano())

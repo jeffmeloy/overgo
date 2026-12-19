@@ -26,16 +26,6 @@
       "title": "Close the open SQA findings on gate isolation, lane revival and carried credit while the card runs lanes and measurement.",
       "steps": [
         {
-          "id": "symlinked-inputs",
-          "title": "Make data and repository input digests follow symlinked files and directories.",
-          "verify": "go test -count=1 ./internal/plan -run '^TestDataDigestFollowsSymlinks$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestRepositoryInputsFollowSymlinks$'",
-          "files": [
-            "internal/plan",
-            "cmd/validate"
-          ],
-          "rationale": "SQA-924. treeEntries, readDigest's listing and repositoryInputs read a symlink's own entry, so a changed target file or a file added under a linked directory, such as the Wan reference's model link, leaves the digest and its carried credit unchanged. Stat symlink entries only, follow linked directories with a visited set, skip admin trees and stamp an unreadable target. Regular entries take no extra call."
-        },
-        {
           "id": "absent-probes",
           "title": "Record a probe of an absent Wan checkpoint or media adapter as a read.",
           "verify": "go test -count=1 ./internal/landing -run '^TestAnAbsentModelProbeIsARead$'",

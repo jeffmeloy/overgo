@@ -3,6 +3,7 @@ package plan
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -136,6 +137,68 @@ func TestAdminTreesAreNotData(t *testing.T) {
 	if testcheck.Must(DataDigest(root))(t) == first || DataReadDigest(model) == listing || !IsDataRead(root, filepath.Join(model, "README.md")) {
 		t.Error("a file of the model's beside its administration was not held as data")
 	}
+}
+
+// TestDataDigestFollowsSymlinks holds every digest of the data root to what its links name (SQA-924): a reference
+// suite that links a model's weights and a model's folder, as the Wan reference links its model's, is held by the
+// weights' size and time and by every file under the linked folder, its administration left out. A link had been held
+// by its own name's size and time and nothing under a linked folder was read, so a changed or added target left
+// DataDigest, TreeDigest, TreeReadDigest and a folder's DataReadDigest as they were and its credit carried. A link that
+// names nothing is held as that, and a link back into the tree ends the walk.
+func TestDataDigestFollowsSymlinks(t *testing.T) {
+	t.Parallel()
+	root, elsewhere := t.TempDir(), t.TempDir()
+	wan := filepath.Join(elsewhere, "wan")
+	testcheck.WriteTextFile(t, wan, "weights.bin", "ab")
+	suite := filepath.Join(root, "references", "suite")
+	testcheck.WriteTextFile(t, suite, "own.json", "{}")
+	testcheck.WriteTextFile(t, elsewhere, "single.bin", "cd")
+	testcheck.NoError(t, os.Symlink(filepath.Join(elsewhere, "single.bin"), filepath.Join(suite, "linked_file.bin")))
+	testcheck.NoError(t, os.Symlink(wan, filepath.Join(suite, "linked_dir")))
+	testcheck.NoError(t, os.Symlink(filepath.Join(root, "references"), filepath.Join(suite, "back")))
+	testcheck.NoError(t, os.Symlink(filepath.Join(elsewhere, "later.bin"), filepath.Join(suite, "names_nothing")))
+	digests := func() map[string]string {
+		t.Helper()
+		return map[string]string{
+			"DataDigest":               testcheck.Must(DataDigest(root))(t),
+			"TreeDigest":               testcheck.Must(TreeDigest(root, "references"))(t),
+			"TreeReadDigest":           testcheck.Must(TreeReadDigest(suite))(t),
+			"TreeReadDigest of a link": testcheck.Must(TreeReadDigest(filepath.Join(suite, "linked_dir")))(t),
+			"DataReadDigest":           DataReadDigest(suite),
+		}
+	}
+	// The suite's listing holds a folder in it, linked or not, by the folder's own size and time, which a file written
+	// under it may or may not move: where it is not said to move, it is not asked.
+	const listing = "DataReadDigest"
+	moved := func(step string, before map[string]string, listed bool, names ...string) map[string]string {
+		t.Helper()
+		after := digests()
+		for name, digest := range after {
+			if changed, want := digest != before[name], slices.Contains(names, name); changed != want && (listed || name != listing) {
+				t.Errorf("after %s, %s changed: %t, want %t", step, name, changed, want)
+			}
+		}
+		return after
+	}
+	trees := []string{"DataDigest", "TreeDigest", "TreeReadDigest", "TreeReadDigest of a link"}
+	held := moved("nothing", digests(), true)
+	later := time.Now().Add(10 * time.Second)
+	testcheck.WriteTextFile(t, elsewhere, "single.bin", "a longer file than it was")
+	testcheck.NoError(t, os.Chtimes(filepath.Join(elsewhere, "single.bin"), later, later))
+	held = moved("the linked file's target was rewritten", held, true, "DataDigest", "TreeDigest", "TreeReadDigest", listing)
+	testcheck.WriteTextFile(t, wan, "weights.bin", "a longer file of the weights")
+	testcheck.NoError(t, os.Chtimes(filepath.Join(wan, "weights.bin"), later, later))
+	held = moved("a file under the linked folder was rewritten", held, false, trees...)
+	testcheck.WriteTextFile(t, wan, "added.bin", "added")
+	held = moved("a file was added under the linked folder", held, false, trees...)
+	testcheck.WriteTextFile(t, wan, "deeper/config.json", "{}")
+	held = moved("a file was added in a folder under the linked folder", held, false, trees...)
+	testcheck.WriteTextFile(t, wan, ".git/lfs/objects/aa/weights", "a fetch")
+	held = moved("the linked folder's administration was written", held, false)
+	testcheck.WriteTextFile(t, elsewhere, "later.bin", "now there")
+	held = moved("the file a link named came to be", held, true, "DataDigest", "TreeDigest", "TreeReadDigest", listing)
+	testcheck.NoError(t, os.Symlink(filepath.Join(elsewhere, "never.bin"), filepath.Join(suite, "names_nothing_too")))
+	moved("a link that names nothing was added", held, true, "DataDigest", "TreeDigest", "TreeReadDigest", listing)
 }
 
 // TestReadDigestBelowAFileIsAbsent checks optional metadata probes on a

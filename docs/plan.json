@@ -36,40 +36,6 @@
             "internal/evaluation"
           ],
           "rationale": "20 fit, 10 development, content-only diagnostic, template-inclusive export. Check prefix and empty invariance. Cap 3376.123682844 device seconds. Count switching, failures, peak, wall, CPU. Photo and full TIFA diagnostic. Cached arm must improve spatial over native and both controls with zero spatial and protected loss. Ties, failures, excess cost and uncertainty keep native. No memory exception. Only on gain file a powered once-only fresh audit. No activation."
-        },
-        {
-          "id": "frozen-memory",
-          "title": "Keep exact lookup on dataset-assigned numbers. Only test frozen 4B to 0.5B transfer on a distinct admitted fact set after establishing donor-only recall and locating a compatible table and reader. Stop if either is missing. Require separate approval, budget and cmd/train for any fit.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestRepresentationBridgePromotion$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestFrozenMemoryTransferRequiresCostedRetrievalAndFreshFamilies$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestMemoryWritesRequireAuditedGainRecurringStaleFactsAndApproval$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestMemoryChangesInvalidatePrefixKVAndRecurrentState$' \u0026\u0026 go test ./internal/pilot -count=1 -run '^TestMemoryTransferSeparatesDonorRecallFromDatasetReadout$'",
-          "card_work": true,
-          "files": [
-            "internal/representation",
-            "internal/composition",
-            "internal/bridgetrain",
-            "internal/inference",
-            "internal/modelrecipe",
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "b9544328 and 2154705f. Dataset is the source. Both ranked 15/15 supplied and 0/5 shuffled. Unaided 0/5 vs 2/5, paired tail 0.25. Neither generated any unaided answer. Released 0.8B to 4B-Base had no gain. No reverse credit. Require full-answer log probability without context or choices. Report generation separately. Protect corrections and irrelevant edits. Audit fresh recall, wrong keys, isolation and retention against costed lookup. Bind cache identity."
-        },
-        {
-          "id": "memory-writes",
-          "title": "Test SharedEngramMemorySite writes only if a new fact set qualifies and frozen transfer wins, stale facts recur in development and training has separate approval and budget. Otherwise keep exact lookup. Freeze models and readers. Use cmd/train on approved revisions. Measure write time and require sustained gains on the smaller model after repeated writes.",
-          "verify": "go test ./internal/bridgetrain -count=1 -run '^TestBridgeOnlyTrainingPreservesFrozenModels$' \u0026\u0026 go test ./internal/bridgetrain -count=1 -run '^TestSharedMemoryUpdatesPreserveUntouchedRowsAndOptimizerState$' \u0026\u0026 go test ./internal/overgodb -count=1 -run '^TestMemoryDeltasRecoverAndRollBackByGeneration$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestSharedMemoryWritesRequireTransferRetentionAndIsolation$'",
-          "card_work": true,
-          "files": [
-            "internal/bridgetrain",
-            "internal/overgodb",
-            "internal/evaluation",
-            "internal/modelrecipe",
-            "cmd/train",
-            "internal/pilot"
-          ],
-          "rationale": "Reject prompt and audit writes. Mask gradients and optimizer state by row. Verify untouched bytes. Bind OvergoDB row deltas to parent, source, project and readers. Test interruption and rollback. Compare updates with frozen memory and retrieval at equal cost including KL replay. Audit the non-writer once on fresh free and reverse recall, corrections, collisions and retention. On admitted Book Studio fixtures test aliases, prop transfers, edits and book isolation. Exact records govern chronology.",
-          "depends_on": [
-            "pilots/frozen-memory"
-          ]
         }
       ]
     },

@@ -137,3 +137,25 @@ func TestAdminTreesAreNotData(t *testing.T) {
 		t.Error("a file of the model's beside its administration was not held as data")
 	}
 }
+
+// TestReadDigestBelowAFileIsAbsent checks optional metadata probes on a
+// single-file checkpoint, then on a directory at that same path.
+func TestReadDigestBelowAFileIsAbsent(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "weights.safetensors")
+	testcheck.NoError(t, os.WriteFile(file, []byte("weights"), 0600))
+	child := filepath.Join(file, "nested", "config.json")
+	for _, path := range []string{filepath.Join(file, "config.json"), child} {
+		if stamp := testcheck.Must(TreeReadDigest(path))(t); stamp != "absent" || HeldReadDigest(path, stamp) != stamp {
+			t.Fatalf("metadata under a file is %q", stamp)
+		}
+	}
+	testcheck.NoError(t, os.Remove(file))
+	testcheck.WriteTextFile(t, file, "nested/config.json", "{}")
+	if HeldReadDigest(child, "absent") == "absent" {
+		t.Fatal("missed metadata after replacing the file with a directory")
+	}
+	if _, err := TreeReadDigest(child + "\x00"); err == nil {
+		t.Fatal("invalid path treated as optional metadata")
+	}
+}

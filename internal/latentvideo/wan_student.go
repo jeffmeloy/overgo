@@ -19,7 +19,7 @@ const unguidedScale = 1
 
 // IsWanStudent recognizes a directory holding a few-step student of Wan without loading weights.
 func IsWanStudent(path string) bool {
-	info, err := os.Stat(filepath.Join(path, filepath.FromSlash(wanStudentCheckpoint)))
+	info, err := os.Stat(dataroot.ReadPath(filepath.Join(path, filepath.FromSlash(wanStudentCheckpoint))))
 	return err == nil && !info.IsDir()
 }
 

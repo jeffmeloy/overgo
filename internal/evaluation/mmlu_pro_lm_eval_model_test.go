@@ -56,10 +56,9 @@ func TestMMLUProReadsAsLmEvalReadsIt(t *testing.T) {
 
 	// The MMLU-Pro splits under the bound datasets root, imported into a store of the test's own.
 	var declarations []benchmarkDeclaration
-	for _, seed := range testcheck.Must(deriveHFCacheBenchmarks(roots.Datasets))(t) {
-		if strings.HasPrefix(seed.Name, "mmlu-pro/") {
-			declarations = append(declarations, benchmarkDeclaration{Name: seed.Name, Path: seed.Path, Spec: seed.Spec})
-		}
+	const family = "TIGER-Lab___mmlu-pro"
+	for _, seed := range testcheck.Must(deriveFamilySeeds(roots.Dataset(family), hfCacheFamilies[family]))(t) {
+		declarations = append(declarations, benchmarkDeclaration{Name: seed.Name, Path: seed.Path, Spec: seed.Spec})
 	}
 	repository := t.TempDir()
 	answers := testcheck.Must(overgodb.Open(repository))(t)

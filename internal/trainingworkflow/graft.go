@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/composition"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/densecausal"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/organ"
@@ -251,7 +252,7 @@ type viabilityResource struct {
 }
 
 func modelBytes(directory string) (uint64, error) {
-	info, err := os.Stat(filepath.Join(directory, trainingprogram.CheckpointWeights))
+	info, err := os.Stat(readnotes.Path(filepath.Join(directory, trainingprogram.CheckpointWeights)))
 	if err != nil || info.IsDir() || info.Size() <= 0 {
 		return 0, errors.Join(errors.New("graft: model extent is unavailable"), err)
 	}

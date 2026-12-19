@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/atomicfile"
 	"overgo/internal/cuda/device"
+	"overgo/internal/dataroot/readnotes"
 )
 
 // ExpertProfile ranks a model's (layer, expert) pairs, the most routed first, as Strata's expert profile does
@@ -47,7 +48,7 @@ const (
 
 // ReadExpertProfile reads a profile file, refusing one whose pairs fall outside its own geometry.
 func ReadExpertProfile(path string) (ExpertProfile, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(readnotes.Path(path))
 	if err != nil {
 		return ExpertProfile{}, err
 	}

@@ -18,6 +18,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/atomicfile"
 	"overgo/internal/binaryschema"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/fsatomic"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/modelartifact"
@@ -221,7 +222,7 @@ func (c Checkpoint) Batch(key, directory string) (artifact.Batch, error) {
 		contract artifact.DocumentContract
 		id       artifact.ID
 	}{{CheckpointFilename, c.contract(), c.id}, {resumeFilename, resumeContract, c.Resume}} {
-		data, err := os.ReadFile(filepath.Join(directory, document.name))
+		data, err := os.ReadFile(readnotes.Path(filepath.Join(directory, document.name)))
 		if err != nil {
 			return artifact.Batch{}, err
 		}
@@ -474,7 +475,7 @@ func PublishCheckpoint(target string, spec CheckpointSpec, writeWeights func(str
 
 // ReadCheckpoint verifies published metadata and weights without reading optimizer payloads.
 func ReadCheckpoint(directory string) (Checkpoint, error) {
-	data, err := os.ReadFile(filepath.Join(directory, CheckpointFilename))
+	data, err := os.ReadFile(readnotes.Path(filepath.Join(directory, CheckpointFilename)))
 	if err != nil {
 		return Checkpoint{}, err
 	}
@@ -495,7 +496,7 @@ func LoadCheckpoint(directory string) (Checkpoint, error) {
 	if err != nil {
 		return Checkpoint{}, err
 	}
-	data, err := os.ReadFile(filepath.Join(directory, resumeFilename))
+	data, err := os.ReadFile(readnotes.Path(filepath.Join(directory, resumeFilename)))
 	if err != nil {
 		return Checkpoint{}, fmt.Errorf("training checkpoint: resume sidecar: %w", err)
 	}
@@ -613,7 +614,7 @@ func writeMomentum(path string, parts [][]byte) error {
 func CheckpointWeightsPath(directory string) (string, error) {
 	for _, name := range []string{CheckpointModel, "model.gguf", CheckpointWeights} {
 		path := filepath.Join(directory, name)
-		if _, err := os.Stat(path); err == nil {
+		if _, err := os.Stat(readnotes.Path(path)); err == nil {
 			return path, nil
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return "", err
@@ -641,7 +642,7 @@ func identifyCheckpointWeights(directory string, legacy bool) (artifact.ID, mode
 		manifest, err := artifact.NewManifest(artifact.KindTensorSet, inventory.Manifest.Components)
 		return manifest.ID, inventory, err
 	}
-	file, err := os.Open(path)
+	file, err := os.Open(readnotes.Path(path))
 	if err != nil {
 		return artifact.ID{}, modelartifact.Inventory{}, err
 	}
@@ -673,7 +674,7 @@ func readMomentum(path string, resume resumeDocument, parameters int) (hostoptim
 		return state, fmt.Errorf("training checkpoint: momentum of dtype %q with %d f32 values of %d is none a trainer steps", resume.DType, resume.F32Values, parameters)
 	}
 	parts, _ := momentumParts(state)
-	file, err := os.Open(path)
+	file, err := os.Open(readnotes.Path(path))
 	if err != nil {
 		return state, fmt.Errorf("training checkpoint: resume sidecar: %w", err)
 	}

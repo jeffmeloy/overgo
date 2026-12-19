@@ -21,12 +21,8 @@ const (
 	scratchTree   = "scratch"
 )
 
-// inputTrees are the data root's directories every file under which a test's pass depends on: the models, datasets and
-// checkpoints it loads (Roots.Models, Datasets, Checkpoints), the references it is compared with (References), the
-// libraries it loads (Libraries), and the runtimes unpacked there, which the clip runtimes' record names (ClipRuntimes).
-// What else is under the root, the store, scratch, experiments and scorecards, is written by runs, and no pass is held
-// by it.
-var inputTrees = []string{string(RoleModels), string(RoleDatasets), string(RoleCheckpoints), string(RoleReferences), librariesTree, runtimesTree}
+// WholeInputTrees names the trees read by native loaders outside the Go read log.
+func WholeInputTrees() []string { return []string{librariesTree, runtimesTree} }
 
 // DataFile is a file of the data root, beside its store, that a test's pass depends on. Its readers find it through
 // Roots.File, which takes no other name, and Inputs holds every one, so no file a reader names is left out of what a
@@ -116,10 +112,11 @@ func ReadPath(path string) string {
 	return readnotes.Path(path, dataFileNames[:]...)
 }
 
-// Inputs are the data root's entries a test's pass depends on, by their slash-separated names under it: the directories
-// every file under which it reads (inputTrees), and its files (DataFile).
+// Inputs names the trees and files that can invalidate a test.
+// The store, scratch, experiments and scorecards contain run outputs.
 func Inputs() (trees, files []string) {
-	return slices.Clone(inputTrees), slices.Clone(dataFileNames[:])
+	tracked := []string{string(RoleModels), string(RoleDatasets), string(RoleCheckpoints), string(RoleReferences)}
+	return slices.Concat(tracked, WholeInputTrees()), slices.Clone(dataFileNames[:])
 }
 
 // adminNames are what a checkout of a model, dataset or reference keeps its administration under, beside its data:

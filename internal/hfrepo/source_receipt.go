@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gitauthority"
 	"overgo/internal/pathidentity"
 )
@@ -61,7 +62,7 @@ func (r SourceReceipt) Verify(ctx context.Context, directory string) (SourceRece
 		if err != nil || !contained {
 			return SourceReceipt{}, fmt.Errorf("model repository: source payload %q escapes its directory", file.Path)
 		}
-		handle, err := os.Open(filename)
+		handle, err := os.Open(readnotes.Path(filename))
 		if err != nil {
 			return SourceReceipt{}, err
 		}

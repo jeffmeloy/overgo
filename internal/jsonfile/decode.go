@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"overgo/internal/atomicfile"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/strictjson"
 )
 
@@ -37,7 +38,7 @@ func DecodeStrict(path string, destination any) error {
 }
 
 func decode(path string, destination any, decode func([]byte, any) error) error {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(readnotes.Path(path))
 	if err != nil {
 		return err
 	}

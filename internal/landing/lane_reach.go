@@ -182,30 +182,22 @@ func logReads(test LaneTest, ran LaneTestRun, base, testLog, notes string) (map[
 		return reads, err
 	}
 
-	// A Go child's file log is private. Bind its dataset and reference
+	// A Go child's file log is private. Bind its recorded input
 	// choices, and hold the trees whose readers can bypass those accessors.
 	names, err := dataroot.ReadNotes(notes, base)
 	if err != nil {
 		return nil, err
 	}
-	trees, _ := dataroot.Inputs()
 	paths := map[string]bool{}
-	for _, tree := range trees {
-		if tree != string(dataroot.RoleDatasets) && tree != string(dataroot.RoleReferences) {
-			paths[filepath.Join(base, tree)] = true
-		}
+	for _, tree := range dataroot.WholeInputTrees() {
+		paths[filepath.Join(base, tree)] = true
 	}
 	for _, name := range names {
 		path, err := plan.NotedPath(base, name)
 		if err != nil {
 			return nil, err
 		}
-		// Models and checkpoints are already held by their tree for a
-		// covered child. Validate each note before skipping its digest.
-		root, _, _ := strings.Cut(name, "/")
-		if !paths[filepath.Join(base, root)] {
-			paths[path] = true
-		}
+		paths[path] = true
 	}
 	for path := range paths {
 		digest, err := plan.TreeReadDigest(path)

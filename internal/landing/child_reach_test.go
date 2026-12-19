@@ -149,8 +149,10 @@ func TestData(t *testing.T) {
    for _,loc:=range []artifact.ManagedLocation{
     {Source:true,Role:dataroot.RoleDatasets,Relative:"article one"},
     {Source:true,Role:dataroot.RoleReferences,Relative:"oracle/nested/target"},
+    {Source:true,Role:dataroot.RoleModels,Relative:"weights"},
+    {Source:true,Role:dataroot.RoleCheckpoints,Relative:"current"},
    }{
-    path,err:=loc.Path(roots)
+    path,err:=loc.Resolve(roots)
     if err!=nil{t.Fatal(err)}
     read(path)
    }
@@ -220,8 +222,8 @@ func TestData(t *testing.T) {
 		t.Fatal("covered child held by the entire root", ran.ReadsErr)
 	}
 	for _, file := range []string{"models/weights", "checkpoints/current"} {
-		if _, found := ran.Reads[filepath.Join(data, file)]; found {
-			t.Errorf("hashed %s twice under the held tree", file)
+		if _, found := ran.Reads[filepath.Join(data, file)]; !found {
+			t.Errorf("missing concrete child read of %s", file)
 		}
 	}
 	scratch := run("scratch", false)
@@ -233,7 +235,7 @@ func TestData(t *testing.T) {
 			t.Errorf("private setup charged to live %s", file)
 		}
 	}
-	for _, file := range inputs[:4] {
+	for _, file := range inputs[:6] {
 		if _, found := scratch.Reads[filepath.Join(data, file)]; !found {
 			t.Errorf("child lost live %s", file)
 		}
@@ -243,7 +245,7 @@ func TestData(t *testing.T) {
 			t.Errorf("%s child left partial reads %v", mode, other.Reads)
 		}
 	}
-	for _, file := range []string{"datasets/other", "datasets/clips/other.mp4", "references/other"} {
+	for _, file := range []string{"datasets/other", "datasets/clips/other.mp4", "references/other", "models/other", "checkpoints/other"} {
 		testcheck.WriteTextFile(t, data, file, "new")
 	}
 	byReads := plan.TestResult{Reads: ran.Reads}
@@ -305,5 +307,41 @@ func TestData(t *testing.T) {
 	testcheck.NoError(t, os.Mkdir(filepath.Join(data, "references", "candidate"), 0700))
 	if match()(byReads) {
 		t.Error("kept after a missing candidate appeared")
+	}
+}
+
+// TestCoveredChildReadsKeepOnlyTheirModelAndCheckpoint verifies that a
+// parent's stat cannot hide a child's directory read or an absent candidate.
+func TestCoveredChildReadsKeepOnlyTheirModelAndCheckpoint(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	model := filepath.Join(base, "models", "chosen")
+	testcheck.WriteTextFile(t, base, "models/chosen/encoder/config.json", "{}")
+	testcheck.WriteTextFile(t, base, "parent.log", "stat "+model+"\n")
+	testcheck.WriteTextFile(t, base, "child.log", base+"\nmodels/chosen\ncheckpoints/optional/adapter_config.json\n")
+	ran := LaneTestRun{Reach: plan.ExecutedReach{Children: 1}}
+	reads := testcheck.Must(logReads(LaneTest{Root: base}, ran, base, filepath.Join(base, "parent.log"), filepath.Join(base, "child.log")))(t)
+	holds := func() bool {
+		t.Helper()
+		match := matchingData(func() (string, error) { t.Fatal("unknown input set"); return "", nil })
+		return match(plan.TestResult{Reads: reads})
+	}
+	for _, name := range []string{"models/other/file", "checkpoints/other/config.json"} {
+		testcheck.WriteTextFile(t, base, name, "other")
+	}
+	if !holds() {
+		t.Fatal("unrelated install revoked a child pass")
+	}
+	testcheck.WriteTextFile(t, base, "checkpoints/optional/adapter_config.json", "{}")
+	if holds() {
+		t.Fatal("new optional adapter did not revoke credit")
+	}
+	testcheck.NoError(t, os.Remove(filepath.Join(base, "checkpoints", "optional", "adapter_config.json")))
+	if !holds() {
+		t.Fatal("did not recover after restoring absence")
+	}
+	testcheck.WriteTextFile(t, base, "models/chosen/encoder/config.json", "changed config")
+	if holds() {
+		t.Fatal("parent stat hid a child model edit")
 	}
 }

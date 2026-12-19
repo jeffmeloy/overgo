@@ -11,6 +11,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/atomicfile"
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/densecausal"
 	"overgo/internal/fsatomic"
 	"overgo/internal/hostoptimizer"
@@ -127,7 +128,7 @@ func averageCompanion(average *optimizer.Average, plan optimizer.Plan) func(stag
 // readAverage restores the moving average a checkpoint holds over the optimizer
 // plan's layout, or nil when the checkpoint holds none.
 func readAverage(directory string, plan optimizer.Plan) (*optimizer.Average, error) {
-	encoded, err := os.ReadFile(filepath.Join(directory, averageDirectory, averageStateFile))
+	encoded, err := os.ReadFile(readnotes.Path(filepath.Join(directory, averageDirectory, averageStateFile)))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	} else if err != nil {

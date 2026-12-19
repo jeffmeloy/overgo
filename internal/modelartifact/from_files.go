@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/pathidentity"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/safetensors"
@@ -230,7 +231,7 @@ func shardTensorFacts(source *safetensors.Source, base, namespace string) []Tens
 // FromSafetensorsDirectory inventories one weight file and its declared companions, each identified by identify
 // (Identifier).
 func FromSafetensorsDirectory(ctx context.Context, label, path, config string, identify Identifier, companions ...FileSpec) (Inventory, error) {
-	entries, err := os.ReadDir(path)
+	entries, err := os.ReadDir(readnotes.Path(path))
 	if err != nil {
 		return Inventory{}, err
 	}

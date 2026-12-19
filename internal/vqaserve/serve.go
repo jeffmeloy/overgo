@@ -17,6 +17,7 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/hfbpe"
 	"overgo/internal/patchtower"
 	"overgo/internal/routedlm"
@@ -69,7 +70,7 @@ func DecodeChain(modelDir string, ids []int) (string, error) {
 
 // readEOSTokenIDs reads the scalar or list generation stop tokens.
 func readEOSTokenIDs(modelDir string) ([]int, error) {
-	raw, err := os.ReadFile(filepath.Join(modelDir, "generation_config.json"))
+	raw, err := os.ReadFile(readnotes.Path(filepath.Join(modelDir, "generation_config.json")))
 	if err != nil {
 		return nil, err
 	}

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/safetensors"
 )
 
@@ -84,7 +85,7 @@ type PromptRoleLiterals struct {
 // LoadPromptSpecials: resolves each role literal to its id via
 // tokenizer_config.json added_tokens_decoder.
 func LoadPromptSpecials(modelDir string, roles PromptRoleLiterals) (PromptSpecials, error) {
-	raw, err := os.ReadFile(filepath.Join(modelDir, "tokenizer_config.json"))
+	raw, err := os.ReadFile(readnotes.Path(filepath.Join(modelDir, "tokenizer_config.json")))
 	if err != nil {
 		return PromptSpecials{}, err
 	}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
 	"overgo/internal/hfrepo"
 	"overgo/internal/pathidentity"
@@ -47,7 +48,7 @@ func FromHFPathContext(ctx context.Context, path string, identify Identifier) (I
 	if err := ctx.Err(); err != nil {
 		return Inventory{}, err
 	}
-	if _, err := os.Stat(filepath.Join(path, "model_index.json")); err == nil {
+	if _, err := os.Stat(readnotes.Path(filepath.Join(path, "model_index.json"))); err == nil {
 		return fromHFPipeline(ctx, path, identify)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Inventory{}, err
@@ -319,7 +320,7 @@ func fromHFRepository(ctx context.Context, repository *hfrepo.Repository, identi
 		role: artifact.ComponentConfig, kind: artifact.KindFile, mediaType: jsonMediaType,
 	}}
 	indexPath := filepath.Join(repository.Directory, "model.safetensors.index.json")
-	if info, err := os.Stat(indexPath); err == nil && !info.IsDir() {
+	if info, err := os.Stat(readnotes.Path(indexPath)); err == nil && !info.IsDir() {
 		specs = append(specs, fileSpec{
 			path: indexPath, name: "shard-index", role: artifact.ComponentShardIndex,
 			kind: artifact.KindFile, mediaType: jsonMediaType,
@@ -412,7 +413,7 @@ func ReadIdentity(ctx context.Context, path string, kind artifact.Kind) (artifac
 	if err := ctx.Err(); err != nil {
 		return artifact.ID{}, nil, err
 	}
-	before, err := os.Stat(path)
+	before, err := os.Stat(readnotes.Path(path))
 	if err != nil {
 		return artifact.ID{}, nil, err
 	}

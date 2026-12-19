@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/strictjson"
 )
 
@@ -188,7 +189,7 @@ func (d ModelConfigDocument) Batch(key string) (artifact.Batch, error) {
 func ReadModelConfigComponents(directory string) (*SequenceExtensionConfig, *GenerationEssentials, []ConfigSource, error) {
 	var sources []ConfigSource
 	read := func(name string) ([]byte, bool, error) {
-		data, err := os.ReadFile(filepath.Join(directory, name))
+		data, err := os.ReadFile(readnotes.Path(filepath.Join(directory, name)))
 		if os.IsNotExist(err) {
 			return nil, false, nil
 		}

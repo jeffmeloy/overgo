@@ -19,6 +19,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/media"
 	"overgo/internal/tensor"
 )
@@ -351,7 +352,7 @@ func (s *Spec) crossCheckConfig() error {
 }
 
 func readJSON(path string, dst any) error {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(readnotes.Path(path))
 	if err != nil {
 		return fmt.Errorf("latentimage: read %s: %w", filepath.Base(filepath.Dir(path))+"/"+filepath.Base(path), err)
 	}

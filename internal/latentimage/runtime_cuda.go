@@ -14,6 +14,7 @@ import (
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/graphruntime"
 	"overgo/internal/heldfile"
 	"overgo/internal/hfbpe"
@@ -160,7 +161,7 @@ func enhancerFiles(folder string) ([]string, error) {
 	files := []string{filepath.Join(folder, "config.json"), filepath.Join(folder, "tokenizer.json")}
 	for _, name := range []string{"tokenizer_config.json", "chat_template.jinja", "generation_config.json", "special_tokens_map.json"} {
 		file := filepath.Join(folder, name)
-		_, err := os.Stat(file)
+		_, err := os.Stat(readnotes.Path(file))
 		if err == nil {
 			files = append(files, file)
 		} else if !errors.Is(err, fs.ErrNotExist) {

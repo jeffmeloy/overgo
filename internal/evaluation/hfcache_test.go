@@ -3,9 +3,13 @@ package evaluation
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -60,5 +64,46 @@ func TestHFCacheBenchmarkCatalog(t *testing.T) {
 	active, bound, err := artifact.ResolveAlias(ctx, store, "evaluation/catalogs/active")
 	if err != nil || !bound || active != catalog {
 		t.Fatalf("active alias = (%s, %t, %v)", active, bound, err)
+	}
+}
+
+// TestBenchmarkReadsStayWithinTheirFamilies checks the discovery log and
+// the isolated benchmark's reads under the same monitored data root.
+func TestBenchmarkReadsStayWithinTheirFamilies(t *testing.T) {
+	// Serial because the log is bound to the process environment.
+	base := t.TempDir()
+	root := filepath.Join(base, "datasets")
+	const family = "TIGER-Lab___mmlu-pro"
+	split := filepath.Join(family, "default", "1", "pin", "mmlu-pro-test.arrow")
+	testcheck.WriteTextFile(t, root, split, "first")
+	for _, single := range []bool{false, true} {
+		log := filepath.Join(t.TempDir(), "notes")
+		testcheck.NoError(t, dataroot.StartReadNotes(log, base))
+		t.Setenv(dataroot.ReadsEnvironment, log)
+		discover := func() []benchmarkSeed {
+			if single {
+				return testcheck.Must(deriveFamilySeeds(filepath.Join(root, family), hfCacheFamilies[family]))(t)
+			}
+			return testcheck.Must(deriveHFCacheBenchmarks(root))(t)
+		}
+		before := discover()
+		notes := testcheck.Must(dataroot.ReadNotes(log, base))(t)
+		if len(before) != 1 || len(notes) == 0 || !slices.Contains(notes, "datasets/"+family) {
+			t.Fatal("missing family read", notes)
+		}
+		for _, name := range notes {
+			if name == "datasets" || single && name != "datasets/"+family && !strings.HasPrefix(name, "datasets/"+family+"/") {
+				t.Errorf("pinned unrelated dataset input %s", name)
+			}
+		}
+		testcheck.WriteTextFile(t, root, "other/download", "unrelated")
+		if !reflect.DeepEqual(discover(), before) {
+			t.Fatal("unrelated data changed the benchmark")
+		}
+		testcheck.WriteTextFile(t, root, split, "different split")
+		if discover()[0].Spec.SHA256 == before[0].Spec.SHA256 {
+			t.Fatal("changed benchmark kept its digest")
+		}
+		testcheck.WriteTextFile(t, root, split, "first")
 	}
 }

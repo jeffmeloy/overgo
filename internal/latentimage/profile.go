@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/media"
 	"overgo/internal/sampling"
 	"overgo/internal/strictjson"
@@ -179,7 +180,7 @@ func ResolveProfile(modelDir string) (Profile, error) {
 		if scheduler.Invert || scheduler.Stochastic || scheduler.Beta || scheduler.Exponential || scheduler.Karras || scheduler.Terminal != nil {
 			return Profile{}, errors.New("latent image: unsupported training-grid scheduler policy")
 		}
-		text, err := os.ReadFile(filepath.Join(modelDir, "tokenizer", "chat_template.jinja"))
+		text, err := os.ReadFile(readnotes.Path(filepath.Join(modelDir, "tokenizer", "chat_template.jinja")))
 		if err != nil {
 			return Profile{}, err
 		}

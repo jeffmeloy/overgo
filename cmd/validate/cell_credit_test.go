@@ -19,11 +19,13 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/fixtureasset"
 	"overgo/internal/fsatomic/fsatomictest"
+	"overgo/internal/hfbpe"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentvideo"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/pathidentity"
+	"overgo/internal/peft"
 	"overgo/internal/plan"
 	"overgo/internal/recipe"
 	"overgo/internal/safetensors"
@@ -833,6 +835,66 @@ func TestCellCreditTracksIndirectManifestInputs(t *testing.T) {
 		testcheck.NoError(t, os.Chtimes(path, held.ModTime(), held.ModTime()))
 		if !testcheck.Must(credit.holds(reads))(t) {
 			t.Fatalf("did not recover after restoring %s", name)
+		}
+	}
+}
+
+// TestCellCreditBindsIndirectMetadata exercises the loaders used by a measured
+// process, including optional files absent when it ran.
+func TestCellCreditBindsIndirectMetadata(t *testing.T) {
+	// Serial because a cell passes its read log to loaders in the environment.
+	base := t.TempDir()
+	roots := dataroot.ForBase(base)
+	adapter := filepath.Join(roots.Checkpoints, "adapter-a")
+	testcheck.NoError(t, peft.Save(adapter, peft.Adapter{
+		Config:  peft.Config{Rank: 1, Alpha: 8, BaseModel: "fixture"},
+		Modules: map[string]peft.Module{"layer.q_proj": {Rank: 1, In: 1, Out: 1, Alpha: 8, Down: []float32{1}, Up: []float32{2}}},
+	}))
+	tokenizer := "models/sibling-tok/tokenizer.json"
+	testcheck.WriteTextFile(t, base, tokenizer, `{"model":{"type":"BPE","vocab":{"x":0}}}`)
+	testcheck.WriteTextFile(t, base, "models/split/vocab.json", `{"a":0,"b":1,"ab":2}`)
+	testcheck.WriteTextFile(t, base, "models/split/merges.txt", "a b\n")
+	const checkpoint = "models/wan.safetensors"
+	testcheck.WriteTextFile(t, base, checkpoint, "single file")
+	credit := &cellCredit{Store: roots.Store, path: filepath.Join(base, "credit.json")}
+	func() {
+		env, end, err := credit.reading()
+		testcheck.NoError(t, err)
+		defer end()
+		name, log, _ := strings.Cut(env[0], "=")
+		t.Setenv(name, log)
+		testcheck.Must(peft.Load(adapter))(t)
+		testcheck.Must(hfbpe.Load(filepath.Join(roots.Models, "sibling-tok")))(t)
+		testcheck.Must(hfbpe.LoadSplit(filepath.Join(roots.Models, "split")))(t)
+		if err := jsonfile.Decode(filepath.Join(base, checkpoint, "config.json"), new(any)); err == nil {
+			t.Fatal("read a config under a single file")
+		}
+	}()
+	reads := testcheck.Must(credit.reads(credit.noted))(t)
+	if reads[checkpoint+"/config.json"] != "absent" {
+		t.Errorf("missing checkpoint config probe in %v", reads)
+	}
+	for _, name := range []string{"models/other/tokenizer.json", "checkpoints/other/adapter_config.json"} {
+		testcheck.WriteTextFile(t, base, name, "{}")
+	}
+	if !testcheck.Must(credit.holds(reads))(t) {
+		t.Fatal("unrelated input revoked credit")
+	}
+	for name, value := range map[string]string{
+		"checkpoints/adapter-a/adapter_config.json": `{"peft_type":"LORA","r":1,"lora_alpha":64}`,
+		tokenizer:                        `{"model":{"type":"BPE","vocab":{"x":0,"y":1}}}`,
+		"models/split/vocab.json":        `{"a":0,"b":1,"ab":2,"c":3}`,
+		"models/split/merges.txt":        "a b\nb c\n",
+		"models/split/added_tokens.json": `{"<reserved>":3}`,
+	} {
+		testcheck.WriteTextFile(t, base, name, value)
+		if testcheck.Must(credit.holds(reads))(t) {
+			t.Errorf("retained credit after changing %s", name)
+		}
+		// Refresh just this file before checking the next independent edit.
+		reads[name] = testcheck.Must(credit.readDigest(name, ""))(t)
+		if !testcheck.Must(credit.holds(reads))(t) {
+			t.Fatalf("unexpected dependency on %s", name)
 		}
 	}
 }

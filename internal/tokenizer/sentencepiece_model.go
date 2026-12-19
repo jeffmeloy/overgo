@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"math"
 	"os"
+
+	"overgo/internal/dataroot/readnotes"
 )
 
 // The protobuf wire format as SentencePiece model files are written in it: a field's key is its number shifted past
@@ -121,7 +123,7 @@ func parsePieceEntry(body []byte) (UnigramPiece, int, error) {
 // ReadSentencePieceModel parses a vendor tokenizer.model and derives the
 // unknown piece id from the entry typed UNKNOWN rather than assuming an index.
 func ReadSentencePieceModel(path string) ([]UnigramPiece, int, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(readnotes.Path(path))
 	if err != nil {
 		return nil, 0, err
 	}

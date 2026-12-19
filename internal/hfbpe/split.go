@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/jsonfile"
 	"overgo/internal/tokenizer"
 )
@@ -20,7 +21,7 @@ func LoadSplit(dir string) (*Tokenizer, error) {
 	if err := jsonfile.Decode(filepath.Join(dir, "vocab.json"), &vocab); err != nil {
 		return nil, fmt.Errorf("parse vocab.json: %w", err)
 	}
-	file, err := os.Open(filepath.Join(dir, "merges.txt"))
+	file, err := os.Open(readnotes.Path(filepath.Join(dir, "merges.txt")))
 	if err != nil {
 		return nil, err
 	}

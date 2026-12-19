@@ -16,6 +16,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+
+	"overgo/internal/dataroot/readnotes"
 )
 
 type Config struct {
@@ -45,7 +47,7 @@ func (cfg Config) RopeBase(key string) (float64, bool) {
 // LoadConfig: LM fields from config.json, descending the binding's config
 // section path (nil = flat top-level fields).
 func LoadConfig(modelDir string, b BranchBinding) (Config, error) {
-	raw, err := os.ReadFile(filepath.Join(modelDir, "config.json"))
+	raw, err := os.ReadFile(readnotes.Path(filepath.Join(modelDir, "config.json")))
 	if err != nil {
 		return Config{}, err
 	}

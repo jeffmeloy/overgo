@@ -642,7 +642,7 @@ func IdentifyModelWeights(directory string) (string, error) {
 // isPipelineInput says directory is a Diffusers pipeline: model_index.json names
 // the components that hold its weights.
 func isPipelineInput(directory string) (bool, error) {
-	_, err := os.Stat(filepath.Join(directory, "model_index.json"))
+	_, err := os.Stat(dataroot.ReadPath(filepath.Join(directory, "model_index.json")))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -662,7 +662,7 @@ func identifyWeights(ctx context.Context, input string) (artifact.ID, artifact.B
 		inventory, err = modelartifact.FromGGUFPath(input, nil)
 	} else {
 		directory := input
-		info, statErr := os.Stat(input)
+		info, statErr := os.Stat(dataroot.ReadPath(input))
 		if statErr != nil {
 			return artifact.ID{}, artifact.Batch{}, statErr
 		}

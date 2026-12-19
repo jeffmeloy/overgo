@@ -7,9 +7,11 @@ import (
 	"io"
 	"maps"
 	"os"
+
 	"overgo/internal/comfyquant"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
 	"overgo/internal/graphruntime"
 	"overgo/internal/hfbpe"
@@ -91,7 +93,7 @@ func loadModelConditioner(root string, template textTemplate) (_ *modelCondition
 	if err != nil {
 		return nil, err
 	}
-	text, err := os.ReadFile(filepath.Join(root, "tokenizer", "chat_template.jinja"))
+	text, err := os.ReadFile(readnotes.Path(filepath.Join(root, "tokenizer", "chat_template.jinja")))
 	if err != nil {
 		return nil, err
 	}

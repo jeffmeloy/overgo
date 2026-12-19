@@ -39,35 +39,6 @@
       ]
     },
     {
-      "id": "verification",
-      "title": "Keep credit for unchanged inputs only. Cover indirect metadata before narrowing whole-root holds.",
-      "steps": [
-        {
-          "id": "metadata",
-          "title": "Bind indirect model and checkpoint metadata reads and distinguish absent children under a regular file from unreadable inputs.",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestCellCreditBindsIndirectMetadata$' \u0026\u0026 go test ./internal/plan -count=1 -run '^TestReadDigestBelowAFileIsAbsent$'",
-          "files": [
-            "cmd",
-            "internal"
-          ],
-          "rationale": "SQA-920. Reproduce with adapter and tokenizer reads. Trace JSON and side files through shared host loaders. Preserve unrelated model credit. Retain genuine errors. Check CUDA closure and prior cell tests before relying on narrower reads."
-        },
-        {
-          "id": "specific-reads",
-          "title": "Keep covered child tests and benchmark reads local to their actual inputs. Verify invalidation when those inputs change.",
-          "verify": "go test ./internal/landing -count=1 -run '^TestCoveredChildReadsKeepOnlyTheirModelAndCheckpoint$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestBenchmarkReadsStayWithinTheirFamilies$'",
-          "files": [
-            "internal/landing",
-            "internal/evaluation"
-          ],
-          "rationale": "SQA-921. Reproduce unrelated whole-tree invalidation. Require a proven observation path for child model, checkpoint and MMLU-Pro files. Keep conservative coverage on unknown reach. Check missing candidates and changed family contents.",
-          "depends_on": [
-            "verification/metadata"
-          ]
-        }
-      ]
-    },
-    {
       "id": "qwen4-serving",
       "title": "Use the qualified encoder for donor research before tuning placement or MTP. Separate AtomicChat template, BOS, lexical convolution precision and draft effects at fixed tokens and projector payloads.",
       "steps": [

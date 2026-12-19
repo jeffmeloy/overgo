@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"overgo/internal/checked"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/pathidentity"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -113,7 +114,7 @@ func ResolveVoicePath(directory, name string) (string, error) {
 	if trimmed == "" || trimmed != filepath.Base(trimmed) || strings.ContainsAny(trimmed, `/\.`) {
 		return "", fmt.Errorf("speechsynth: invalid voice name %q", name)
 	}
-	entries, err := os.ReadDir(directory)
+	entries, err := os.ReadDir(readnotes.Path(directory))
 	if err != nil {
 		return "", err
 	}

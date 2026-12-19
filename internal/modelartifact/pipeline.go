@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/pathidentity"
 	"overgo/internal/strictjson"
 )
@@ -103,7 +104,7 @@ func fromHFPipeline(ctx context.Context, directory string, identify Identifier) 
 	for _, component := range components {
 		name := component.Name
 		componentDir := filepath.Join(directory, name)
-		entries, err := os.ReadDir(componentDir)
+		entries, err := os.ReadDir(readnotes.Path(componentDir))
 		if err != nil {
 			return Inventory{}, err
 		}
@@ -144,7 +145,7 @@ func fromHFPipeline(ctx context.Context, directory string, identify Identifier) 
 			files[weight] = role
 		}
 		source := component.Library + ".py"
-		if info, err := os.Stat(filepath.Join(directory, source)); err == nil && !info.IsDir() {
+		if info, err := os.Stat(readnotes.Path(filepath.Join(directory, source))); err == nil && !info.IsDir() {
 			files[source] = artifact.ComponentCompanion
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return Inventory{}, err

@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"overgo/internal/checked"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/hostmath"
 	"overgo/internal/media"
 	"overgo/internal/model"
@@ -90,7 +91,7 @@ func LoadDenoiserConfig(dir string, policy DenoiserPolicy) (DenoiserConfig, erro
 		patchShape[tensor.TripleExtent],
 		patchShape[tensor.MaxDimensions],
 	}
-	raw, readErr := os.ReadFile(filepath.Join(dir, "config.json"))
+	raw, readErr := os.ReadFile(readnotes.Path(filepath.Join(dir, "config.json")))
 	if readErr != nil {
 		if !isSafetensorsPath(dir) {
 			return DenoiserConfig{}, readErr

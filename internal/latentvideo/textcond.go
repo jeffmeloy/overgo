@@ -15,6 +15,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/processmeasure"
 	"overgo/internal/representation"
 	"overgo/internal/safetensors"
@@ -157,7 +158,7 @@ type fixedUnigramTokenizer struct {
 }
 
 func loadFixedUnigramTokenizer(dir string, length int) (*fixedUnigramTokenizer, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, tokenizerRoles))
+	raw, err := os.ReadFile(readnotes.Path(filepath.Join(dir, tokenizerRoles)))
 	if err != nil {
 		return nil, err
 	}

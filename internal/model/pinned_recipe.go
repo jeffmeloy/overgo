@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
 	"overgo/internal/hfrepo"
 	"overgo/internal/strictjson"
@@ -165,7 +166,7 @@ func OpenPinnedRecipe(name, directory string) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, err
 	}
-	data, err := os.ReadFile(filepath.Clean(directory) + ".source.json")
+	data, err := os.ReadFile(readnotes.Path(filepath.Clean(directory) + ".source.json"))
 	if err != nil {
 		return Recipe{}, fmt.Errorf("model: recipe %s has no download receipt: %w", name, err)
 	}
@@ -181,7 +182,7 @@ func OpenPinnedRecipe(name, directory string) (Recipe, error) {
 		if !receipt.Covers(file) {
 			return Recipe{}, fmt.Errorf("model: recipe %s file %s: the receipt does not name its pinned SHA-256 and size", name, file.Path)
 		}
-		info, err := os.Stat(filepath.Join(directory, filepath.FromSlash(file.Path)))
+		info, err := os.Stat(readnotes.Path(filepath.Join(directory, filepath.FromSlash(file.Path))))
 		if err != nil {
 			return Recipe{}, fmt.Errorf("model: recipe %s: %w", name, err)
 		}

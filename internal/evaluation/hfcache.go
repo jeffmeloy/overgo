@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -114,17 +115,21 @@ type benchmarkSeed struct {
 // are skipped -- the cache also holds processing scratch -- but a
 // recognized family with no importable split refuses loudly.
 func deriveHFCacheBenchmarks(root string) ([]benchmarkSeed, error) {
-	entries, err := os.ReadDir(dataroot.ReadPath(root))
-	if err != nil {
-		return nil, err
-	}
-	seeds := make([]benchmarkSeed, 0, len(entries))
-	for _, entry := range entries {
-		family, recognized := hfCacheFamilies[entry.Name()]
-		if !entry.IsDir() || !recognized || len(family.splits) == 0 {
+	var seeds []benchmarkSeed
+	for _, name := range slices.Sorted(maps.Keys(hfCacheFamilies)) {
+		family := hfCacheFamilies[name]
+		if len(family.splits) == 0 {
 			continue
 		}
-		familySeeds, err := deriveFamilySeeds(filepath.Join(root, entry.Name()), family)
+		dir := filepath.Join(root, name)
+		info, err := os.Lstat(dataroot.ReadPath(dir))
+		if errors.Is(err, os.ErrNotExist) || err == nil && !info.IsDir() {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		familySeeds, err := deriveFamilySeeds(dir, family)
 		if err != nil {
 			return nil, fmt.Errorf("evaluation: derive %s benchmarks: %w", family.family, err)
 		}

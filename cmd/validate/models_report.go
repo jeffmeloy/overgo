@@ -15,6 +15,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/compatibility"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
 	"overgo/internal/jsonfile"
@@ -237,7 +238,7 @@ func safetensorsPrototype(path string) (string, error) {
 		return "", nil
 	}
 	config := filepath.Join(filepath.Dir(path), "config.json")
-	raw, err := os.ReadFile(config)
+	raw, err := os.ReadFile(readnotes.Path(config))
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}

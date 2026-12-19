@@ -472,12 +472,7 @@ func (credit *cellCredit) heldTrees() (map[string]string, error) {
 	if err := dataroot.Admit(base); err != nil {
 		return nil, err
 	}
-	trees, _ := dataroot.Inputs()
-	for _, tree := range trees {
-		switch dataroot.Role(tree) {
-		case dataroot.RoleModels, dataroot.RoleCheckpoints, dataroot.RoleDatasets, dataroot.RoleReferences:
-			continue
-		}
+	for _, tree := range dataroot.WholeInputTrees() {
 		digest, err := plan.TreeDigest(base, tree)
 		if err != nil {
 			return nil, err

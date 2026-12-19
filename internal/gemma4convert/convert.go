@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"overgo/internal/binaryschema"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
@@ -380,7 +381,7 @@ func modelMetadata(directory, name string, config modelConfig) ([]gguf.Metadata,
 }
 
 func tokenizerMetadata(directory string, vocabulary uint32) ([]gguf.Metadata, error) {
-	encoded, err := os.ReadFile(filepath.Join(directory, "tokenizer.json"))
+	encoded, err := os.ReadFile(readnotes.Path(filepath.Join(directory, "tokenizer.json")))
 	if err != nil {
 		return nil, fmt.Errorf("Gemma 4 converter: read tokenizer: %w", err)
 	}
@@ -476,7 +477,7 @@ func tokenizerMetadata(directory string, vocabulary uint32) ([]gguf.Metadata, er
 		gguf.BoolMetadata("tokenizer.ggml.add_eos_token", false),
 		gguf.BoolMetadata("tokenizer.ggml.add_space_prefix", false),
 	}
-	if template, readErr := os.ReadFile(filepath.Join(directory, "chat_template.jinja")); readErr == nil {
+	if template, readErr := os.ReadFile(readnotes.Path(filepath.Join(directory, "chat_template.jinja"))); readErr == nil {
 		metadata = append(metadata, gguf.StringMetadata("tokenizer.chat_template", string(template)))
 	} else if !errors.Is(readErr, os.ErrNotExist) {
 		return nil, fmt.Errorf("Gemma 4 converter: read chat template: %w", readErr)

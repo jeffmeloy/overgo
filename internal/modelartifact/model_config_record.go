@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/overgodb"
 )
 
@@ -60,7 +61,7 @@ func WeightsKey(sources []ConfigSource) string {
 // weightSourcePrefix: what RecordModelConfig records beside the config files, read once where a model is converted or
 // registered, never where the catalog is walked.
 func weightSources(directory string) ([]ConfigSource, error) {
-	entries, err := os.ReadDir(directory)
+	entries, err := os.ReadDir(readnotes.Path(directory))
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +81,7 @@ func weightSources(directory string) ([]ConfigSource, error) {
 
 // fileSHA256 is a file's digest, read whole.
 func fileSHA256(path string) (string, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(readnotes.Path(path))
 	if err != nil {
 		return "", err
 	}

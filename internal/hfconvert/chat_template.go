@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
 	"overgo/internal/strictjson"
 )
@@ -49,7 +50,7 @@ func chatTemplateMetadata(directory string) ([]gguf.Metadata, error) {
 			}
 		}
 	}
-	encoded, err := os.ReadFile(filepath.Join(directory, "chat_template.jinja"))
+	encoded, err := os.ReadFile(readnotes.Path(filepath.Join(directory, "chat_template.jinja")))
 	if err == nil {
 		templates["default"] = string(encoded)
 	} else if !errors.Is(err, os.ErrNotExist) {

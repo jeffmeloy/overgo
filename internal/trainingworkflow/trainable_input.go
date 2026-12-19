@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/densecausal"
 	"overgo/internal/gguf"
 	"overgo/internal/hfbpe"
@@ -164,7 +165,7 @@ func loadTrainableTokenizerFor(input string, chat bool) (trainableTokenizer, err
 // checkpoint carries config.json alone, so its declaration still reads.
 func declaredEnd(directory string) (int, bool, error) {
 	for _, name := range []string{"generation_config.json", "config.json"} {
-		data, err := os.ReadFile(filepath.Join(directory, name))
+		data, err := os.ReadFile(readnotes.Path(filepath.Join(directory, name)))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

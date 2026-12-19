@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
 	"overgo/internal/hfrepo"
 	"overgo/internal/safetensors"
@@ -99,7 +100,7 @@ func QwenProjectorView(repository *hfrepo.Repository) ([]gguf.Metadata, []gguf.V
 		return nil, nil, err
 	}
 	var processor qwen35VisionProcessor
-	file, err := os.Open(filepath.Join(repository.Directory, "preprocessor_config.json"))
+	file, err := os.Open(readnotes.Path(filepath.Join(repository.Directory, "preprocessor_config.json")))
 	if err != nil {
 		return nil, nil, fmt.Errorf("HF/GGUF adapter: Qwen 3.5 processor: %w", err)
 	}

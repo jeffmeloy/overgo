@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/checked"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/extent"
 	"overgo/internal/quant"
 	"overgo/internal/tensor/dtype"
@@ -34,7 +35,7 @@ type ImportanceMatrix struct {
 
 // LoadImportanceMatrix: pinned GGUF or legacy imatrix loader.
 func LoadImportanceMatrix(path string) (*ImportanceMatrix, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(readnotes.Path(path))
 	if err != nil {
 		return nil, fmt.Errorf("open importance matrix: %w", err)
 	}
@@ -164,7 +165,7 @@ func readImportanceTensor(file *File, info TensorInfo) ([]float32, error) {
 }
 
 func loadLegacyImportanceMatrix(path string) (*ImportanceMatrix, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(readnotes.Path(path))
 	if err != nil {
 		return nil, err
 	}

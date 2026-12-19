@@ -24,6 +24,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/processmeasure"
@@ -342,7 +343,7 @@ func (p Profile) validate() error {
 // IsWan recognizes the production checkpoint boundary without loading weights.
 func IsWan(path string) bool {
 	for _, file := range []string{filepath.Join(path, "config.json"), filepath.Join(path, "diffusion_pytorch_model.safetensors"), AutoencoderWeights(path)} {
-		if info, err := os.Stat(file); err != nil || info.IsDir() {
+		if info, err := os.Stat(readnotes.Path(file)); err != nil || info.IsDir() {
 			return false
 		}
 	}
@@ -351,7 +352,7 @@ func IsWan(path string) bool {
 
 // IsLiveEdit recognizes a LiveEdit checkpoint directory.
 func IsLiveEdit(path string) bool {
-	info, err := os.Stat(filepath.Join(path, "ar-forcing_002000.pt"))
+	info, err := os.Stat(readnotes.Path(filepath.Join(path, "ar-forcing_002000.pt")))
 	return err == nil && !info.IsDir()
 }
 

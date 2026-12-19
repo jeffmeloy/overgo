@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"overgo/internal/checked"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/graphruntime"
 	"overgo/internal/hfbpe"
 	"overgo/internal/hfgguf"
@@ -49,7 +50,7 @@ func (p Profile) OpenConditioningEncoder(directory, encoder string, width uint64
 	if err != nil {
 		return nil, err
 	}
-	template, err := os.ReadFile(filepath.Join(directory, "chat_template.jinja"))
+	template, err := os.ReadFile(readnotes.Path(filepath.Join(directory, "chat_template.jinja")))
 	if err != nil {
 		return nil, err
 	}

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
 	"overgo/internal/hfgguf"
 	"overgo/internal/hfrepo"
@@ -222,7 +223,7 @@ func noSpecialTokens() specialTokenIDs {
 // tokenizerMetadata retains the complete EOS declaration, with generation
 // configuration taking precedence over the model configuration.
 func tokenizerMetadata(directory string, vocabulary uint32, configuredEOS json.RawMessage, embedding bool) ([]gguf.Metadata, error) {
-	encoded, err := os.ReadFile(filepath.Join(directory, "tokenizer.json"))
+	encoded, err := os.ReadFile(readnotes.Path(filepath.Join(directory, "tokenizer.json")))
 	if err != nil {
 		return nil, fmt.Errorf("HF converter: read tokenizer: %w", err)
 	}
@@ -338,7 +339,7 @@ type dnaTokenizerConfig struct {
 
 func dnaTokenizerMetadata(directory string, modelVocabulary uint32) ([]gguf.Metadata, error) {
 	path := filepath.Join(directory, "dna_config.json")
-	encoded, err := os.ReadFile(path)
+	encoded, err := os.ReadFile(readnotes.Path(path))
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -706,7 +707,7 @@ func decodeTokenContent(raw json.RawMessage) (string, bool, error) {
 }
 
 func readOptionalJSON(path string, destination any) error {
-	encoded, err := os.ReadFile(path)
+	encoded, err := os.ReadFile(readnotes.Path(path))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

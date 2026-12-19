@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/tokenizer"
 )
 
@@ -58,7 +59,7 @@ type pieceMerges struct {
 // that does not declare byte-pair merges, which its caller segments as a
 // unigram table.
 func loadPieceMerges(path string, pieces []tokenizer.UnigramPiece, unknown int) (table *pieceMerges, merges bool, err error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(readnotes.Path(path))
 	if err != nil {
 		return nil, false, err
 	}

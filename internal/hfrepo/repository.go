@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"overgo/internal/comfyquant"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/safetensors"
 	"overgo/internal/strictjson"
 )
@@ -48,7 +49,7 @@ func InspectIdentity(directory string) (Identity, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Identity{}, err
 	}
-	file, err := os.Open(filepath.Join(directory, "model_index.json"))
+	file, err := os.Open(readnotes.Path(filepath.Join(directory, "model_index.json")))
 	if errors.Is(err, os.ErrNotExist) {
 		return identity, nil
 	}
@@ -116,7 +117,7 @@ func (r *Repository) Close() error {
 }
 
 func readConfig(path string) (map[string]json.RawMessage, Identity, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(readnotes.Path(path))
 	if err != nil {
 		return nil, Identity{}, fmt.Errorf("model repository: open config: %w", err)
 	}
@@ -172,7 +173,7 @@ func decodeOptional(values map[string]json.RawMessage, key string, destination a
 func CompanionFiles(directory string) ([]string, error) {
 	files := make([]string, 0, len(companionNames))
 	for _, name := range companionNames {
-		info, err := os.Stat(filepath.Join(directory, name))
+		info, err := os.Stat(readnotes.Path(filepath.Join(directory, name)))
 		if err == nil && !info.IsDir() {
 			files = append(files, name)
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {

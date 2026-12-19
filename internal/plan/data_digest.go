@@ -214,12 +214,12 @@ func HeldReadDigest(path, held string) string {
 // readDigest is what a pass holds path by, a folder by its listing where the test listed it and as a folder where it
 // only looked at it.
 func readDigest(path string, listed bool) string {
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "absent"
-	}
+	info, present, err := pathidentity.Present(path)
 	if err != nil {
 		return "unreadable: " + err.Error()
+	}
+	if !present {
+		return "absent"
 	}
 	if !info.IsDir() {
 		return fmt.Sprintf("file:%d:%d", info.Size(), info.ModTime().UnixNano())

@@ -22,25 +22,8 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "pilots",
-      "title": "Compare the Qwen4 bridge and diagnose the 2B key trade on open prompts. Keep native on a tie, a protected loss or uncertainty. Preserve all sealed families.",
-      "steps": [
-        {
-          "id": "crossover",
-          "title": "Disentangle the positive and empty branches of the published and locally calibrated 2B keys on the identical open requests. Reuse only the corrected matched controls.",
-          "verify": "go test -tags=modeltest ./internal/pilot -count=1 -run '^TestMatchedKeyCrossoverPreservesInputsAndRemainingBudget$'",
-          "card_work": true,
-          "files": [
-            "internal/pilot",
-            "cmd/evaluate"
-          ],
-          "rationale": "At fixed donor and guidance 3, the keys traded five photo for five spatial answers. Require exact current image, judge, kernel, request, seed and projected-row replay against 549516c4. Freeze both crossings. Compare both endpoints by family. Two controls cost 1052.282554570 device seconds. Charge the two missing arms, all attempts and judging against 1799.427619288 seconds remaining. Stop on binding mismatch or insufficient budget. No sealed draw, activation or credit."
-        }
-      ]
-    },
-    {
       "id": "qwen4-serving",
-      "title": "Use the qualified encoder for donor research before tuning placement or MTP. Separate AtomicChat template, BOS, lexical convolution precision and draft effects at fixed tokens and projector payloads.",
+      "title": "Measure placement and MTP on the verified Q8_0 trunk before comparing releases. Separate AtomicChat template, BOS, lexical convolution precision and draft effects at fixed tokens and projector payloads.",
       "steps": [
         {
           "id": "serving",
@@ -127,7 +110,7 @@
             "internal/scorecard",
             "internal/pilot"
           ],
-          "rationale": "Native and all 4B arms scored photo 0/10. Check positive and negative controls on development before sealing, freeze a discriminating objective or stop. Preserve every original TIFA v1.0 answer, denominator and failure for Krea-2-Turbo, MOSS-Image-SFT and SenseNova-U1 separately with the frozen judge. Exclude all pilot, comparison and development families. For SQA-912 count reloads beside a validator containing dac681bc4 and distinguish foreground handoffs."
+          "rationale": "Use the 2B positive keys (5/10 vs 0/10 photo under both empty branches) and native (0/10) as controls. Verify discrimination apart from spatial before sealing or stop. Preserve every original TIFA v1.0 answer, denominator and failure for Krea-2-Turbo, MOSS-Image-SFT and SenseNova-U1 separately with the frozen judge. Exclude all pilot, comparison and development families. For SQA-912 count reloads beside a validator containing dac681bc4 and distinguish foreground handoffs."
         }
       ]
     },

@@ -818,7 +818,7 @@ func replayTemplateDraws(t *testing.T, prefix string, slice ControlSlice, p draw
 	}
 	prior := pilotPass{Draws: studyReading[PilotDraws](t, "draws-pilot"), Judged: studyReading[PilotJudgments](t, "judgments", "judgments-replay")}
 	var replay []string
-	if prep.Bridge == nil {
+	if prep.Bridge == nil && prep.Cross == nil {
 		replay = []string{prefix + "draws-replay"}
 	}
 	draws := studyReading[PilotDraws](t, prefix+"draws", replay...)
@@ -1110,4 +1110,135 @@ func TestQwen4BridgeReplaysDrawsAndDecision(t *testing.T) {
 		t.Fatal("changed audit decision or total", got.Bridge, got.Cost)
 	}
 	t.Logf("current spatial %+v protected %+v cache effect %+v may audit %v cost %+v", spatial, got.Bridge.Protected, got.CacheEffect.Swaps, got.Bridge.MayAudit, got.Cost)
+}
+
+// TestMatchedKeyCrossoverPreservesInputsAndRemainingBudget checks every
+// positive and empty matrix against the actual matched endpoints.
+func TestMatchedKeyCrossoverPreservesInputsAndRemainingBudget(t *testing.T) {
+	// Serial: recordedDevelopment changes the working directory.
+	panel, slice := recordedDevelopment(t)
+	if len(panel.Draws) != 10 || len(slice.Cases(composition.DevelopmentView)) != len(panel.Draws) {
+		t.Fatal("changed development panel")
+	}
+	const prefix = "crossover/"
+	prep := studyReading[TemplateCalibration](t, prefix+"prepared", prefix+"prepared-replay")
+	original := studyReading[TemplateResult](t, "matched-donors/result", "matched-donors/result-replay")
+	repeat := studyReading[TemplateResult](t, "qwen4/result", "qwen4/result-replay")
+	parent := studyReading[TemplateCalibration](t, "matched-donors/prepared", "matched-donors/prepared-replay")
+	for _, prior := range []TemplateResult{original, repeat} {
+		id := prior.Receipt
+		prior.Receipt = artifact.ID{}
+		if !id.Valid() || id != testcheck.Must(artifact.JSONID(artifact.KindEvidence, prior))(t) {
+			t.Fatal("changed prior evidence", id)
+		}
+	}
+	left := testcheck.Must(crossingBudget(original, repeat))(t)
+	c := prep.Cross
+	if c == nil || original.Donors == nil || prep.Build != "f31a7a48ca2a337258284d01b53fe27e72647085" || c.Paid != original.Cost.Device || c.Source != original.Receipt || c.Source.String() != MatchedDonorResult ||
+		prep.Parent != repeat.Receipt || repeat.Draws.Projection.String() != repeatedPanel || prep.Search != parent.Search || prep.Requests != parent.Requests ||
+		left != 1799427619288 || prep.Cap != left || !reflect.DeepEqual(c.Controls[:], original.Judged.Arms[:2]) {
+		t.Fatal("changed control pair or prior expense", prep.Receipt)
+	}
+	ids := testcheck.Must(prep.rows())(t)
+	receipt := prep.Receipt
+	prep.Receipt = artifact.ID{}
+	if receipt != testcheck.Must(artifact.JSONID(artifact.KindEvidence, prep))(t) || receipt.DigestHex() != "ad222dc51898eab43a490f24cbcbe79514acff185d0026905a86bac6a3521728" {
+		t.Fatal("changed frozen crossing", receipt)
+	}
+	prep.Receipt = receipt
+	sources := [2][][]byte{studyReading[[][]byte](t, prefix+"source-0"), studyReading[[][]byte](t, prefix+"source-1")}
+	p := drawPanel{}
+	for i, name := range []string{"published-positive-local-empty", "local-positive-published-empty"} {
+		if c.Rows[i] != parent.Arms[i].Rows || c.Rows[i] != testcheck.Must(artifact.JSONID(artifact.KindOutput, sources[i]))(t) || len(sources[i]) != 1+len(panel.Draws) {
+			t.Fatal("different original matrices", i)
+		}
+		values := studyReading[[][]byte](t, prefix+[]string{"mixed-0", "mixed-1"}[i])
+		if len(values) != len(sources[i]) || ids[i] != testcheck.Must(artifact.JSONID(artifact.KindOutput, values))(t) {
+			t.Fatal("different mixed matrices", name)
+		}
+		for j, matrix := range values {
+			from := i
+			if j == 0 {
+				from = 1 - i
+			}
+			if !bytes.Equal(matrix, sources[from][j]) {
+				t.Fatal("changed conditioning", name, j)
+			}
+		}
+		p.report.Arms = append(p.report.Arms, projectionArm{Name: name, Rows: ids[i]})
+	}
+	got := replayTemplateDraws(t, prefix, slice, p, parent, prep)
+	wantCost := pilotCost{Wall: 1176226746257, CPU: 1079992198000, Device: 1068658417733, Peak: 24746578816}
+	if got.Receipt.DigestHex() != "398bfc24700b7633a64ae2f09f5355e5814f8812dae9fd9cc22bbb0cc5cd7173" || got.Cost != wantCost || got.Cap != left || got.Overrun != 0 ||
+		c.Paid+got.Cost.Device > original.Cap || got.Donors == nil || len(got.Donors.Effects) != 4 || len(got.Donors.Correct) != 4 ||
+		got.Judged.Judge != original.Judged.Judge || got.Bridge != nil {
+		t.Fatal("changed crossing result or budget", got.Receipt, got.Cost)
+	}
+	seen := map[artifact.ID]bool{}
+	for _, prior := range []TemplateResult{original, repeat} {
+		for _, d := range prior.Draws.Draws {
+			seen[d.Run] = true
+		}
+	}
+	for i, d := range got.Draws.Draws {
+		old := original.Draws.Draws[i]
+		arm := p.report.Arms[i/len(panel.Draws)]
+		if seen[d.Run] || d.Run.Kind() != artifact.KindRun || d.Case != old.Case || d.Seed != old.Seed || d.Request != old.Request ||
+			d.Arm != arm.Name || d.Image.Kind() != artifact.KindOutput || d.Device <= 0 || d.Failure != "" {
+			t.Fatal("unpaired or repeated draw", i, d.Run)
+		}
+		seen[d.Run] = true
+	}
+	for _, a := range c.Controls {
+		if got.Donors.Correct[a.Arm] != original.Donors.Correct[a.Arm] {
+			t.Fatal("changed control answers", a.Arm)
+		}
+	}
+	correct := map[string]int{}
+	for _, a := range got.Judged.Arms {
+		correct[a.Arm] = got.Donors.Correct[a.Arm]
+	}
+	want := [][4]int{{4, 5, 1, 0}, {7, 0, 0, 0}}
+	recountDrawAnswers(t, panel, prefix, got, correct, got.Donors.Questions, want)
+
+	// Count each change from its case answers independently of the
+	// aggregate, including ties and both directions within each family.
+	a, b := c.Controls[0], c.Controls[1]
+	x, y := got.Judged.Arms[0], got.Judged.Arms[1]
+	for i, pair := range [][2]PilotReading{{a, x}, {y, b}, {a, y}, {x, b}} {
+		e := got.Donors.Effects[i]
+		if e.From != pair[0].Arm || e.To != pair[1].Arm {
+			t.Fatal("reversed comparison", i)
+		}
+		var counts [3][3]uint64
+		families := map[string]int{}
+		for j, u := range pair[0].Cases {
+			v := pair[1].Cases[j]
+			if u.Case != v.Case || u.Family != v.Family || u.Family == "" {
+				t.Fatal("unpaired answers", i, j)
+			}
+			families[u.Family]++
+			for k, answers := range [][2]bool{{u.Spatial, v.Spatial}, {u.Photo, v.Photo}, {u.Spatial && u.Photo, v.Spatial && v.Photo}} {
+				switch {
+				case answers[0] == answers[1]:
+					counts[k][2]++
+				case answers[1]:
+					counts[k][0]++
+				default:
+					counts[k][1]++
+				}
+			}
+		}
+		for family, n := range families {
+			if n != 2 {
+				t.Fatal("incomplete swap", family, n)
+			}
+		}
+		for k, v := range []evaluation.PresetVerdict{e.Spatial, e.Photo, e.Joint} {
+			if len(families) != 5 || v.Media != 5 || [3]uint64{v.Wins, v.Losses, v.Ties} != counts[k] {
+				t.Fatal("changed conditional effect", e, counts)
+			}
+		}
+		t.Logf("%s to %s, spatial, photo and joint wins/losses/ties %v", e.From, e.To, counts)
+	}
 }

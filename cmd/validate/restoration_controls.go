@@ -664,6 +664,15 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 		if stale {
 			fmt.Fprintf(output, "   its frozen protocol %s builds %.12s, not %.12s, whose attempt set its target: freeze it again\n", standing.protocol.ID,
 				standing.protocol.Control, draft.control)
+		} else if standing.protocol != nil && standing.reused == nil && standing.conflict == "" {
+			// A run would refuse it (controlChanges), where a record that stands needs no run.
+			here, err := controlMachine()
+			if err != nil {
+				return err
+			}
+			if stale = standing.protocol.Machine != here; stale {
+				fmt.Fprintf(output, "   its frozen protocol %s was frozen on another machine than this one (plan.MachineIdentity and the host's name): freeze it again\n", standing.protocol.ID)
+			}
 		}
 		// A record that stands is reused whether or not a command could measure the cell now: reuse freezes nothing.
 		switch {

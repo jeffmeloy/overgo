@@ -393,6 +393,45 @@ func TestARestorationControlSaysWhatItCouldNotRead(t *testing.T) {
 	}
 }
 
+// TestAPlanAsksForAFreezeOnThisMachine holds a plan to the run it names: a run refuses a protocol frozen on another
+// machine (controlChanges), so a plan over one asks for its freeze, where after the driver moved on 2026-12-19 it printed
+// the run of eleven controls that could not start. One frozen here is not asked for again, and a record that stands for
+// the candidate is reused whatever machine its protocol names, since it needs no run.
+func TestAPlanAsksForAFreezeOnThisMachine(t *testing.T) {
+	t.Parallel()
+	const elsewhere = "frozen on another machine"
+	for name, test := range map[string]struct {
+		here, measured bool
+		says, not      string
+	}{
+		"a protocol frozen elsewhere is frozen again": {says: elsewhere, not: "reuses"},
+		"a protocol frozen here stands":               {here: true, not: elsewhere},
+		"a record that stands is reused":              {measured: true, says: "reuses", not: elsewhere},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fixture := newControlFixture(t, func(protocol *runrecord.RestorationProtocol) {
+				if test.here {
+					protocol.Machine = testcheck.Must(controlMachine())(t)
+				}
+			})
+			if test.measured {
+				fixture.run(fixture.candidate, 105, nil, nil, nil)
+			}
+			targets := map[string]scorecard.Target{}
+			for _, comparison := range fixture.protocol.Comparisons {
+				targets[comparison.Key] = scorecard.Target{Value: comparison.Target}
+			}
+			var said bytes.Buffer
+			testcheck.NoError(t, planControls(fixture.ctx, &said, "", fixture.store, []controlDraft{{comparisons: fixture.protocol.Comparisons, model: fixture.model,
+				recipe: fixture.recipe, task: recipe.TaskImageGen, control: fixture.historical, wall: time.Second}}, nil, targets, restorationOptions{candidate: fixture.candidate}))
+			if !strings.Contains(said.String(), test.says) || strings.Contains(said.String(), test.not) {
+				t.Errorf("the plan says:\n%s\nwant it to say %q and not %q", said.String(), test.says, test.not)
+			}
+		})
+	}
+}
+
 // TestAControlTrialReadsItsInputsBytesBeforeItsDrop holds a control's trial to the bytes the store records of its inputs
 // (controlIdentities, controlChanges): each input is the file of one artifact among the protocol's model and its
 // manifest's components, or the protocol's model itself where it is one file, and before a trial's cache preparation

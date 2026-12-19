@@ -1931,7 +1931,8 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	var refAudioPaths []string
 	for _, cid := range sceneCanonicalCharacterIDs(p, shotScene, shot) {
 		if c, ok := byID[cid]; ok {
-			addRef(characterCardImagePath(c))
+			varImg, _ := ResolveCharacterVariantForShot(shotScene, &shot, c)
+			addRef(varImg)
 			if speakers[cid] && strings.TrimSpace(c.VoiceAudioPath) != "" && len(refAudioPaths) < 3 {
 				absVoice := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(c.VoiceAudioPath))
 				if _, err := os.Stat(absVoice); err == nil {

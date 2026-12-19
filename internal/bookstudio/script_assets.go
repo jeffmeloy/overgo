@@ -355,6 +355,26 @@ func ResolveShotAssets(p *Project, sc *Scene, sh *Shot) ResolvedShotAssets {
 			SheetLayout:    nonEmpty(c.SheetLayout, "turnaround_16x9"),
 			ReferencePaths: paths,
 		}
+		for vKey, sv := range c.StateVariants {
+			vHandle := strings.ToLower(h + ":" + strings.TrimSpace(vKey))
+			var vPaths []string
+			for _, vp := range []string{sv.TurnaroundSheetPath, sv.ImagePath, sv.FaceImagePath, sv.BodyImagePath} {
+				if strings.TrimSpace(vp) != "" {
+					vPaths = append(vPaths, vp)
+				}
+			}
+			if len(vPaths) == 0 {
+				vPaths = paths
+			}
+			byHandle[vHandle] = ResolvedAssetBinding{
+				Handle:         vHandle,
+				Kind:           "character",
+				EntityID:       c.ID,
+				Name:           c.Name + " (" + nonEmpty(sv.Name, vKey) + ")",
+				SheetLayout:    nonEmpty(c.SheetLayout, "turnaround_16x9"),
+				ReferencePaths: vPaths,
+			}
+		}
 	}
 	for _, l := range p.Locations {
 		h := CanonicalAssetHandle(l.Handle, l.ID, l.Name)
@@ -376,6 +396,26 @@ func ResolveShotAssets(p *Project, sc *Scene, sh *Shot) ResolvedShotAssets {
 			Name:           l.Name,
 			SheetLayout:    l.SheetLayout,
 			ReferencePaths: paths,
+		}
+		for vKey, sv := range l.StateVariants {
+			vHandle := strings.ToLower(h + ":" + strings.TrimSpace(vKey))
+			var vPaths []string
+			for _, vp := range []string{sv.ImagePath, sv.TurnaroundSheetPath} {
+				if strings.TrimSpace(vp) != "" {
+					vPaths = append(vPaths, vp)
+				}
+			}
+			if len(vPaths) == 0 {
+				vPaths = paths
+			}
+			byHandle[vHandle] = ResolvedAssetBinding{
+				Handle:         vHandle,
+				Kind:           kind,
+				EntityID:       l.ID,
+				Name:           l.Name + " (" + nonEmpty(sv.Name, vKey) + ")",
+				SheetLayout:    l.SheetLayout,
+				ReferencePaths: vPaths,
+			}
 		}
 	}
 

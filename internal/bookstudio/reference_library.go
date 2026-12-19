@@ -127,6 +127,36 @@ func lookupStateVariant(m map[string]CardStateVariant, name string) (CardStateVa
 	return CardStateVariant{}, false
 }
 
+// ResolveCharacterVariantForShot resolves the active card image path and visual description for
+// CharacterCard c on (sc, sh), honoring shot @handle:variant refs and SceneState.CharacterVariants.
+func ResolveCharacterVariantForShot(sc *Scene, sh *Shot, c CharacterCard) (imageRel string, visualPrompt string) {
+	imageRel = characterCardImagePath(c)
+	visualPrompt = strings.TrimSpace(c.VisualPrompt)
+	variant := ""
+	if sc != nil && sc.SceneState != nil {
+		variant = strings.ToLower(strings.TrimSpace(sc.SceneState.CharacterVariants[c.ID]))
+	}
+	baseHandle, _ := ParseVariantHandle(nonEmpty(c.Handle, CanonicalAssetHandle(c.Handle, c.ID, c.Name)))
+	if sh != nil {
+		for _, ref := range sh.AssetRefs {
+			h, v := ParseVariantHandle(ref)
+			if h == baseHandle && v != "" {
+				variant = v
+				break
+			}
+		}
+	}
+	if sv, ok := lookupStateVariant(c.StateVariants, variant); ok {
+		if s := nonEmpty(sv.TurnaroundSheetPath, nonEmpty(sv.ImagePath, nonEmpty(sv.FaceImagePath, sv.BodyImagePath))); s != "" {
+			imageRel = s
+		}
+		if strings.TrimSpace(sv.VisualPrompt) != "" {
+			visualPrompt = strings.TrimSpace(sv.VisualPrompt)
+		}
+	}
+	return imageRel, visualPrompt
+}
+
 // RefreshCanonicalCardDigests recomputes and stamps CardDigest across all 4 card kinds on Project.
 func RefreshCanonicalCardDigests(p *Project, projectDir string) {
 	if p == nil {

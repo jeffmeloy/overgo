@@ -1558,14 +1558,15 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 				aPath = c.VoiceAudioPath
 				charToAudio[cid] = aSlot
 			}
+			varImg, varPrompt := ResolveCharacterVariantForShot(sc, sh, c)
 			bindings = append(bindings, director.ReferenceBinding{
 				Picture:        picSlot,
 				Subject:        subSlot,
 				Audio:          aSlot,
 				Role:           director.RoleCharacter,
 				Label:          c.Name,
-				IdentityPrompt: c.VisualPrompt,
-				ImagePath:      characterCardImagePath(c),
+				IdentityPrompt: varPrompt,
+				ImagePath:      varImg,
 				AudioPath:      aPath,
 				RequiredInShot: true,
 			})

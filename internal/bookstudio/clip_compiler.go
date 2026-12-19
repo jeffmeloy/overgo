@@ -264,6 +264,9 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 
 			for bi, b := range normBeats {
 				explicitCut, hasCut := beatHasExplicitCut(b)
+				if bi == 0 && len(cur) == 0 && hasCut {
+					curCutIn = explicitCut
+				}
 				// Under legacy multi-second 50% overlap (overlapFrames > 22), an exited actor is still
 				// visible inside the carried prefix, so break to a clean t2v match_cut. Under the
 				// standard 5-frame (0.21s) closed-lip tail anchor, the exited actor has already left

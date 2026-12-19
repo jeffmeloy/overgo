@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"overgo/internal/dataroot"
 )
 
 const (
@@ -21,7 +23,8 @@ func benchmarkPrompts(options options) ([]string, error) {
 		}
 		return []string{options.Prompt}, nil
 	}
-	file, err := os.Open(options.PromptSuite)
+	// A suite under the data root is a read of it (SQA-928).
+	file, err := os.Open(dataroot.ReadPath(options.PromptSuite))
 	if err != nil {
 		return nil, err
 	}

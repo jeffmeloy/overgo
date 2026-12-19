@@ -13,6 +13,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/cublas"
 	"overgo/internal/cuda/device"
+	"overgo/internal/dataroot"
 	"overgo/internal/devicelibraries"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
@@ -268,7 +269,9 @@ var capabilitySessions = sync.OnceValue(func() map[string]func(context.Context, 
 // cannot open is an error.
 func openThoughtBankSession(ctx context.Context, store *overgodb.Store, value manifest, path string) (evaluationSession, bool, error) {
 	for _, name := range thoughtBankFiles {
-		if _, err := os.Stat(filepath.Join(path, name)); errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		// The asking is a read of the data root, whether or not the file is there: a folder found to be no Fractale
+		// model is held by the file it lacks (SQA-928).
+		if _, err := os.Stat(dataroot.ReadPath(filepath.Join(path, name))); errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			return nil, false, nil
 		} else if err != nil {
 			return nil, false, err

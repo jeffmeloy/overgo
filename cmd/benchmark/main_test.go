@@ -3,10 +3,16 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/devicestats"
+	"overgo/internal/plan"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
@@ -107,5 +113,48 @@ func TestSummarizeRuns(t *testing.T) {
 	})
 	if summary != want {
 		t.Fatalf("summary = %+v, want %+v", summary, want)
+	}
+}
+
+// TestBenchmarkInputsAreReads holds the two files a benchmark run opens by a path of its options, its prompt suite and
+// each adapter it applies, to the read notes a covered test's credit is carried on: each is noted whether it is there
+// or not, and what a pass holds it by moves once it is added or changed, so a pass is not carried over another suite or
+// another adapter under the same name (SQA-928).
+func TestBenchmarkInputsAreReads(t *testing.T) {
+	// Serial: the notes a process keeps are named by a setting of the process.
+	base := t.TempDir()
+	notes := filepath.Join(t.TempDir(), "reads")
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	suite := filepath.Join(base, "datasets", "prompts", "suite.json")
+	adapter := filepath.Join(base, "models", "lora", "adapter.safetensors")
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(suite), 0o755))
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(adapter), 0o755))
+	if prompts, err := benchmarkPrompts(options{PromptSuite: suite}); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("an absent prompt suite read as %q: %v", prompts, err)
+	}
+	if ids, err := benchmarkAdapterIDs([]string{adapter}); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("an absent adapter was identified as %v: %v", ids, err)
+	}
+	noted := testcheck.Must(dataroot.ReadNotes(notes, base))(t)
+	for _, name := range []string{"datasets/prompts/suite.json", "models/lora/adapter.safetensors"} {
+		if !slices.Contains(noted, name) {
+			t.Errorf("the absent %s a run asked for is not noted; the notes are %q", name, noted)
+		}
+	}
+	absent := plan.DataReadDigest(suite)
+	testcheck.NoError(t, os.WriteFile(suite, []byte(`["one"]`), 0o644))
+	if prompts := testcheck.Must(benchmarkPrompts(options{PromptSuite: suite}))(t); !slices.Equal(prompts, []string{"one"}) {
+		t.Fatalf("the suite reads as %q", prompts)
+	}
+	added := plan.DataReadDigest(suite)
+	testcheck.NoError(t, os.WriteFile(suite, []byte(`["one", "two"]`), 0o644))
+	if changed := plan.DataReadDigest(suite); absent == added || added == changed {
+		t.Errorf("a pass over the suite is held as %q absent, %q added and %q changed, want three", absent, added, changed)
+	}
+	held := plan.DataReadDigest(adapter)
+	testcheck.NoError(t, os.WriteFile(adapter, []byte("weights"), 0o644))
+	if plan.DataReadDigest(adapter) == held {
+		t.Errorf("a pass that found no adapter is still held as %q once it is there", held)
 	}
 }

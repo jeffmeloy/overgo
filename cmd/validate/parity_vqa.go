@@ -144,25 +144,9 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 		if err != nil {
 			return "", err
 		}
-		imagePath := ""
-		for _, candidate := range []string{
-			firstOrEmpty(pg.Request.Images),
-			vqaDemoImage(l.modelDir),
-		} {
-			if candidate == "" {
-				continue
-			}
-			_, present, err := pathidentity.Present(candidate)
-			if err != nil {
-				return "", err
-			}
-			if present {
-				imagePath = candidate
-				break
-			}
-		}
-		if imagePath == "" {
-			return "", fmt.Errorf("demo image not found")
+		imagePath, err := firstPresentImage(firstOrEmpty(pg.Request.Images), vqaDemoImage(l.modelDir))
+		if err != nil {
+			return "", err
 		}
 		raw, err := os.ReadFile(imagePath)
 		if err != nil {
@@ -587,6 +571,25 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 		return fmt.Sprintf("text=%q", text), nil
 	})
 	return nil
+}
+
+// firstPresentImage is the first of the candidate image paths that is there. Each one asked after is a read of the data
+// root, whether or not it is there, and so is the one chosen: a pass that found no request image and read the demo
+// case's is held by both (SQA-928).
+func firstPresentImage(candidates ...string) (string, error) {
+	for _, candidate := range candidates {
+		if candidate == "" {
+			continue
+		}
+		_, present, err := pathidentity.Present(dataroot.ReadPath(candidate))
+		if err != nil {
+			return "", err
+		}
+		if present {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("demo image not found")
 }
 
 func firstOrEmpty(values []string) string {

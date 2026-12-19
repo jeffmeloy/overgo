@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/devicelibraries"
 	"overgo/internal/evaluation"
 	"overgo/internal/mediacapability"
@@ -19,6 +21,7 @@ import (
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/plan"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/seriesforecast"
@@ -265,6 +268,36 @@ func TestADirectoryThatIsNoFractaleModelOpensNoThoughtBankSession(t *testing.T) 
 	session, opened, err := openThoughtBankSession(t.Context(), store, manifest{}, t.TempDir())
 	if session != nil || opened || err != nil {
 		t.Fatalf("an empty directory opened (%v, %t, %v), want no session and no error", session, opened, err)
+	}
+}
+
+// TestAThoughtBankProbeIsARead holds the dispatch's asking after a Fractale model's files to the read notes a covered
+// test's credit is carried on: the file a folder lacks is noted, absent as it is, and what a pass holds it by moves once
+// it is added, so the pass that found no Fractale model there is not carried over the model's arrival. Then the next
+// file asked after is noted the same way (SQA-928).
+func TestAThoughtBankProbeIsARead(t *testing.T) {
+	// Serial: the notes a process keeps are named by a setting of the process.
+	base := t.TempDir()
+	notes := filepath.Join(t.TempDir(), "reads")
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	model := filepath.Join(base, "models", "gen-model")
+	testcheck.NoError(t, os.MkdirAll(model, 0o755))
+	for index, lacked := range thoughtBankFiles[:2] {
+		session, opened, err := openThoughtBankSession(t.Context(), nil, manifest{}, model)
+		if session != nil || opened || err != nil {
+			t.Fatalf("a folder lacking %s opened (%v, %t, %v), want no session and no error", lacked, session, opened, err)
+		}
+		noted := testcheck.Must(dataroot.ReadNotes(notes, base))(t)
+		if name := "models/gen-model/" + lacked; !slices.Contains(noted, name) {
+			t.Fatalf("probe %d of the absent %s is not noted; the notes are %q", index, name, noted)
+		}
+		path := filepath.Join(model, lacked)
+		held := plan.DataReadDigest(path)
+		testcheck.NoError(t, os.WriteFile(path, []byte("arrived"), 0o644))
+		if plan.DataReadDigest(path) == held {
+			t.Fatalf("the pass that found no %s is still held as %q once the file is there", lacked, held)
+		}
 	}
 }
 

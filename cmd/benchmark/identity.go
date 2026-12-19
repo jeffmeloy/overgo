@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/benchmarkrecord"
+	"overgo/internal/dataroot"
 	"overgo/internal/tokenizer"
 )
 
@@ -66,7 +67,8 @@ func benchmarkModuleDigest() (string, error) {
 func benchmarkAdapterIDs(paths []string) ([]artifact.ID, error) {
 	var ids []artifact.ID
 	for _, path := range paths {
-		file, err := os.Open(path)
+		// An adapter under the data root is a read of it (SQA-928).
+		file, err := os.Open(dataroot.ReadPath(path))
 		if err != nil {
 			return nil, err
 		}

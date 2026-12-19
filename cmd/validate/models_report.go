@@ -278,7 +278,8 @@ func ggufPrototype(path string) (string, error) {
 	if path == "" || strings.HasSuffix(path, ".safetensors") {
 		return "", nil
 	}
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+	// The asking is a read of the data root, whether or not the file is there (SQA-928).
+	if _, err := os.Stat(readnotes.Path(path)); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	} else if err != nil {
 		return "", err

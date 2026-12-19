@@ -22,23 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Close the open SQA findings on gate isolation, lane revival and carried credit while the card runs lanes and measurement.",
-      "steps": [
-        {
-          "id": "command-reads",
-          "title": "Note the data root paths five covered command readers probe and read.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestAThoughtBankProbeIsARead$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestBenchmarkInputsAreReads$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestParityInputsAreReads$'",
-          "files": [
-            "cmd/evaluate",
-            "cmd/benchmark",
-            "cmd/validate"
-          ],
-          "rationale": "SQA-928. Five covered command readers stat, open or read data root paths without dataroot.ReadPath: the ThoughtBank session, benchmark prompts and adapter ids, the VQA demo image and the GGUF prototype. Their probes and reads leave no note, so a checkpoint installed or an input changed keeps carried credit. Wrap each path and prove each note and its invalidation by test."
-        }
-      ]
-    },
-    {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [

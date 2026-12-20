@@ -875,6 +875,18 @@ func TestAnAcceptedValueHoldsOnlyOnceALandingAnsweredIt(t *testing.T) {
 	if !strings.Contains(inventory, "accepted by replace-pin-accepted at "+landing+": "+reason) || !strings.Contains(inventory, "past its accepted value") {
 		t.Errorf("the inventory says %q; want the acceptance said with its decision, its landing and its reason, and the risen load past its value", inventory)
 	}
+	// An acceptance that names an environment is for readings under it alone: the driver changed on 2026-12-19, and a
+	// value accepted for the old one says nothing of the new.
+	rows := records[len(records)-1].Rows
+	at := slices.IndexFunc(rows, func(row scorecard.Row) bool { return row.Cells[metric.Load].Measured() })
+	for environment, holds := range map[string]bool{rows[at].Cells[metric.Load].Environment.String(): true, "evidence:sha256:" + strings.Repeat("d", 64): false} {
+		named := acceptance("accepted", true)
+		named["environment"] = environment
+		fixture.commitPlan("the acceptance names "+environment, planMembers(t, []map[string]any{named, approved[1]}, nil))
+		if open, _, _, err := judged(); err != nil || open["accepted"] == holds {
+			t.Errorf("with the value accepted under %s -gap finds %v (%v); want the accepted load held %t", environment, open, err, holds)
+		}
+	}
 	fixture.commitPlan("the plan claims an acceptance no landing answered", planMembers(t, append(approved, map[string]any{"key": fixture.keys["accepted"] + "0", "pin": 1,
 		"reason": reason, "decision": "replace-pin-unasked"}), nil))
 	if _, _, _, err := judged(); err == nil || !strings.Contains(err.Error(), "replace-pin-unasked") {

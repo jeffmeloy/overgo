@@ -17,9 +17,24 @@ import (
 	"overgo/internal/processlock"
 )
 
+// savePlanMutation writes an edit of the plan at root, refusing one that changes the campaign's scope without its
+// owner's approval of exactly that change (plan.RequireEditScope).
 // Called only inside withPlanMutation's process-owned critical section.
 func savePlanMutation(root string, document plan.Plan) error {
-	return plan.Save(filepath.Join(root, filepath.FromSlash(plan.Path)), document)
+	return saveApproved(root, document, plan.Approvals{})
+}
+
+// saveApproved is savePlanMutation with the owner's approvals read from approvals.
+func saveApproved(root string, document plan.Plan, approvals plan.Approvals) error {
+	file := filepath.Join(root, filepath.FromSlash(plan.Path))
+	before, err := plan.Load(file)
+	if err != nil {
+		return err
+	}
+	if err := plan.RequireEditScope(context.Background(), root, before, document, approvals); err != nil {
+		return err
+	}
+	return plan.Save(file, document)
 }
 
 // Stop controls remain usable when the live plan cannot load. They publish

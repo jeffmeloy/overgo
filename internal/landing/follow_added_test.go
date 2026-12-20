@@ -50,7 +50,7 @@ func TestAWorktreesAddedRowLandsBesideTheLeadsEditedPlan(t *testing.T) {
 
 	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
 	land := func(reference string) (string, error) {
-		return Run(ctx, Options{Repo: linked.repo, Ref: reference, Message: message, Log: io.Discard})
+		return Run(ctx, Options{Repo: linked.repo, Ref: reference, Message: message, Log: io.Discard, Approvals: linked.approves()})
 	}
 	// edit writes a checkout's working plan in place, uncommitted.
 	edit := func(checkout *repoFixture, change func(*plan.Plan)) { editPlan(t, checkout, change) }

@@ -9,9 +9,11 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestAFindingIsAnsweredOnlyByARowNamingIt verifies SQA-630: dispatch keeps docs/plan.json order first
-// without any severity-label override, and names beside the step every open finding no row names, in register order;
-// a row naming a finding's id answers it, the register being the reviewer's alone (register-is-the-reviewers).
+// TestAFindingIsAnsweredOnlyByARowNamingIt verifies that a review's findings never enter the queue by themselves:
+// dispatch keeps docs/plan.json's order, naming no finding beside the step and asking for no row of one. It had told
+// every session to file each open finding as a row, and 170 of the campaign's 575 changes of the plan added steps. A
+// finding is answered by a row naming it, which the owner accepts as any other work: a row written into the plan file
+// for one is given to nobody, the accepted step goes on, and dispatch says what waits and the command that approves it.
 func TestAFindingIsAnsweredOnlyByARowNamingIt(t *testing.T) {
 	t.Parallel()
 	repository := planRepository(t, Plan{Campaign: "fixture", Items: []Item{
@@ -22,7 +24,19 @@ func TestAFindingIsAnsweredOnlyByARowNamingIt(t *testing.T) {
 		{"id": "SQA-12", "actual": "a second-rank defect"},
 		{"id": "SQA-10", "actual": "a third-rank defect"}]}`), 0o644))
 	line := testcheck.Must(ResolveDispatch(t.Context(), repository, DispatchRequest{Mode: ExecutionInteractive}, noneFailing))(t).Line
-	if !strings.HasPrefix(line, "row / do:") || !strings.HasSuffix(line, "(findings no row names: SQA-12, SQA-10)") || strings.Contains(line, "SQA-7") {
-		t.Fatalf("the dispatch reads %q, want row/do first and SQA-12 then SQA-10 named, SQA-7 answered by its row", line)
+	if !strings.HasPrefix(line, "row / do:") || strings.Contains(line, "SQA-") {
+		t.Fatalf("the dispatch reads %q, want row/do and no finding of the register", line)
+	}
+	path := filepath.Join(repository, filepath.FromSlash(Path))
+	document := testcheck.Must(Load(path))(t)
+	document.Items = append([]Item{{ID: "tidy", Title: "Answer SQA-12", Steps: []Step{{ID: "do", Title: "Fix it", Verify: "true"}}}}, document.Items...)
+	testcheck.NoError(t, Save(path, document))
+	dispatch := testcheck.Must(ResolveDispatch(t.Context(), repository, DispatchRequest{Mode: ExecutionInteractive}, noneFailing))(t)
+	waits := ScopeChanges(Plan{Campaign: "fixture", Items: document.Items[1:]}, document)
+	if dispatch.Item != "row" || len(waits) != 2 || !strings.Contains(dispatch.Line, ApproveWith(waits)) {
+		t.Fatalf("with a row written for a finding the dispatch reads %+v, want row/do and the two changes %q left to the owner", dispatch, waits)
+	}
+	if asked := testcheck.Must(ResolveDispatch(t.Context(), repository, DispatchRequest{Mode: ExecutionInteractive, Reference: "tidy/do"}, noneFailing))(t); asked.Item != "" {
+		t.Fatalf("a row nobody accepted was dispatched by name: %+v", asked)
 	}
 }

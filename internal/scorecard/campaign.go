@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/artifact"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
 )
@@ -22,12 +23,14 @@ type CampaignFinding struct {
 	Measure                 string
 	Verdict                 Verdict
 	Cause, Why              string
-	// value and direction are what the newest cell of a decline reads and the way it improves, and keys the keys a
-	// decline of that cell is filed under (regressionKeys), each set where the finding is one: by these an accepted value
-	// holds the cell, whichever reference finds it not back (History.unreplaced).
-	value     float64
-	direction runrecord.Direction
-	keys      []string
+	// value and direction are what the newest cell of a decline reads and the way it improves, environment the serving
+	// environment it was read in, and keys the keys a decline of that cell is filed under (regressionKeys), each set where
+	// the finding is one: by these an accepted value holds the cell, whichever reference finds it not back
+	// (History.unreplaced).
+	value       float64
+	direction   runrecord.Direction
+	environment artifact.ID
+	keys        []string
 }
 
 // What found a campaign finding (CampaignFinding.Against): the frozen baseline, the rolling reference, a decline's
@@ -128,6 +131,7 @@ func (history History) CampaignFindings(baseline string, targets map[string]Targ
 						own, inherited := regressionKeys(*pair.After, column, comparison.Now)
 						finding.keys = append(own, inherited...)
 						finding.value, finding.direction = comparison.Now.Value, cmp.Or(comparison.Now.Direction, columnDirections[column])
+						finding.environment = comparison.Now.Environment
 					}
 					findings = append(findings, finding)
 				}

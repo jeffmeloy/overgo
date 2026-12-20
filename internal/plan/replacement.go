@@ -33,6 +33,17 @@ type Replacement struct {
 	Control  string  `json:"control"`
 	Reason   string  `json:"reason"`
 	Decision string  `json:"decision,omitzero"`
+	// Environment is the serving environment, by its identity, whose readings an accepted value holds for, where that is
+	// another than the one its target was read under. A value accepted under one driver says nothing of another's.
+	Environment string `json:"environment,omitzero"`
+}
+
+// elsewhere says the environment an accepted value names, nothing where it names none.
+func (replacement Replacement) elsewhere() string {
+	if replacement.Environment == "" {
+		return ""
+	}
+	return " under environment " + replacement.Environment
 }
 
 // Accepts says the replacement names no matched control: its pin is the value the owner accepts, its reason the
@@ -61,6 +72,8 @@ func validReplacement(replacement Replacement) error {
 		return fmt.Errorf("plan: the replacement of %s names no pin", replacement.Key)
 	case strings.TrimSpace(replacement.Reason) == "":
 		return fmt.Errorf("plan: the replacement of %s gives no reason", replacement.Key)
+	case replacement.Environment != "" && !replacement.Accepts():
+		return fmt.Errorf("plan: the matched control of %s names an environment, and both its arms run in the one there is", replacement.Key)
 	}
 	return nil
 }
@@ -103,16 +116,17 @@ func ValidateReplacements(document Plan) error {
 		}
 		asked[replacement.Key] = decision.ID
 	}
-	approved := map[[2]string]bool{}
+	type approval struct{ key, control, environment string }
+	approved := map[approval]bool{}
 	for _, replacement := range document.Replacements {
 		if err := validReplacement(replacement); err != nil {
 			return err
 		}
-		pair := [2]string{replacement.Key, replacement.Control}
-		if replacement.Decision == "" || approved[pair] {
-			return errors.New("plan: an approved replacement names the decision that approved it, once for its key and control")
+		given := approval{replacement.Key, replacement.Control, replacement.Environment}
+		if replacement.Decision == "" || approved[given] {
+			return errors.New("plan: an approved replacement names the decision that approved it, once for its key, control and environment")
 		}
-		approved[pair] = true
+		approved[given] = true
 	}
 	return nil
 }

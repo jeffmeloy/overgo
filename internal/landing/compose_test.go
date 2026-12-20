@@ -39,7 +39,7 @@ func TestTheLandingWritesItsOwnMessage(t *testing.T) {
 		document.Retired = []plan.Retirement{{Row: "later/do", Reason: "the fixture needs it no more"}}
 	})
 
-	lead := &landing{Options: Options{Repo: fixture.repo, Ref: "row/do", Message: []byte("Words of the lead.\n\nCause: the lead's own cause.\n"), Log: io.Discard},
+	lead := &landing{Options: Options{Repo: fixture.repo, Ref: "row/do", Message: []byte("Words of the lead.\n\nCause: the lead's own cause.\n"), Log: io.Discard, Approvals: fixture.approves()},
 		scratch: t.TempDir(), details: map[string]string{}}
 	testcheck.NoError(t, lead.parents(t.Context()))
 	testcheck.NoError(t, lead.shipSet(t.Context()))
@@ -48,7 +48,7 @@ func TestTheLandingWritesItsOwnMessage(t *testing.T) {
 		t.Errorf("with the lead's words the message reads:\n%s\nwant the step's title, the words, their own cause and the other sections", lead.composed)
 	}
 
-	testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: io.Discard}))(t)
+	testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: io.Discard, Approvals: fixture.approves()}))(t)
 	body := fixture.git("log", "-1", "--format=%B")
 	for _, want := range []string{"row/do: the fixture's step\n", causeSection + "\n- A fixture needs a landing.", "p/p.go", "tests added: TestNew",
 		"later/do retired: the fixture needs it no more",

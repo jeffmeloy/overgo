@@ -231,7 +231,7 @@ func TestPlanOnlyLandingNeedsNoPlaceholderStep(t *testing.T) {
 		})
 	})
 	fixture.write(findingsRegister, `{"findings":[]}`+"\n")
-	landed := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: PlanOnlyRef, Log: io.Discard}))(t)
+	landed := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: PlanOnlyRef, Log: io.Discard, Approvals: fixture.approves()}))(t)
 	changed := strings.Fields(fixture.git("diff-tree", "--no-commit-id", "--name-only", "-r", landed))
 	if !slices.Equal(changed, []string{plan.Path, findingsRegister}) {
 		t.Fatalf("plan-only commit touched %v, want [%s %s]", changed, plan.Path, findingsRegister)
@@ -257,7 +257,7 @@ func TestPlanOnlyLandingNeedsNoPlaceholderStep(t *testing.T) {
 	editPlan(t, fixture, func(document *plan.Plan) {
 		document.Campaign = "next-campaign"
 	})
-	second := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "", Log: io.Discard}))(t)
+	second := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "", Log: io.Discard, Approvals: fixture.approves()}))(t)
 	if !strings.Contains(fixture.git("log", "-1", "--format=%B", second), "the campaign is now: next-campaign") {
 		t.Fatalf("second plan-only landing missing campaign delta")
 	}

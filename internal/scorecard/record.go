@@ -992,10 +992,12 @@ type Restoration struct {
 	Column             metric.Name
 	Sources            []RestorationSource
 	Open, Cause        string
-	// value and direction are the cell's reading and the way it improves, where its value alone keeps it from its
-	// target (CampaignFinding), which an accepted value judges (DecideReplacement).
-	value     float64
-	direction runrecord.Direction
+	// value, direction and environment are the cell's reading, the way it improves and the environment it was read in,
+	// where its value or that environment alone keeps it from its target (CampaignFinding), which an accepted value judges
+	// (DecideReplacement).
+	value       float64
+	direction   runrecord.Direction
+	environment artifact.ID
 }
 
 // Restorations are what the history says of each restoration target of targets, once each, in the order of their keys
@@ -1029,7 +1031,7 @@ func (history History) Restorations(targets map[string]Target) ([]Restoration, e
 	for _, key := range slices.Sorted(maps.Keys(targets)) {
 		keyed := named[key]
 		inventory = append(inventory, Restoration{Key: key, Target: targets[key], Row: keyed.row.Name, Task: string(keyed.row.Task), Column: keyed.column,
-			Measure: keyed.cell.Contract.Metric, Sources: sources[key], Open: open[key].Why, Cause: open[key].Cause, value: open[key].value, direction: open[key].direction})
+			Measure: keyed.cell.Contract.Metric, Sources: sources[key], Open: open[key].Why, Cause: open[key].Cause, value: open[key].value, direction: open[key].direction, environment: open[key].environment})
 	}
 	return inventory, nil
 }
@@ -1058,7 +1060,8 @@ func (history History) restorations(rows []Row, targets map[string]Target, sourc
 				return nil, err
 			}
 		}
-		finding := CampaignFinding{Against: againstRestoration, Key: key, Row: now.row.Name, Task: string(now.row.Task), Column: now.column, Measure: now.cell.Contract.Metric, Verdict: Unknown}
+		finding := CampaignFinding{Against: againstRestoration, Key: key, Row: now.row.Name, Task: string(now.row.Task), Column: now.column, Measure: now.cell.Contract.Metric, Verdict: Unknown,
+			environment: now.cell.Environment}
 		twice := byCell[regressionKey(now.row, now.column, now.cell)]
 		if len(set) == 1 && set[0].cell.excludesFillingExperts {
 			now.cell = now.cell.workingPeak()

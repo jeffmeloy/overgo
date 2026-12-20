@@ -67,7 +67,7 @@ func emptyCheckout(t *testing.T) string {
 func emptyPlan(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "plan.json")
-	testcheck.NoError(t, plan.Save(path, plan.Plan{Campaign: "improvement", Lane: "master-lead"}))
+	testcheck.NoError(t, plan.Save(path, plan.Plan{Campaign: "improvement", CampaignGaps: metric.GapKinds, Lane: "master-lead"}))
 	return path
 }
 
@@ -163,7 +163,7 @@ func TestAGapThatOpensAgainIsFiledUnderANewID(t *testing.T) {
 	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "scorecard-unmeasured-inference/do: measured\n\nLanded-Row: scorecard-unmeasured-inference/do")
 	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t)}
 	published := scorecard.Record{Name: "scorecard-20261128T121402Z.json"}
-	gaps := []scorecard.Gap{{Key: "scorecard-unmeasured-inference", Title: "Measure inference's unmeasured cells"}, {Key: "scorecard-unmeasured-training", Title: "Measure training's unmeasured cells"}}
+	gaps := []scorecard.Gap{{Key: "scorecard-unmeasured-inference", Kind: metric.Unmeasured, Title: "Measure inference's unmeasured cells"}, {Key: "scorecard-unmeasured-training", Kind: metric.Unmeasured, Title: "Measure training's unmeasured cells"}}
 	if added := testcheck.Must(improver.Propose(published, gaps))(t); added != 2 {
 		t.Fatalf("proposed %d rows; want both gaps", added)
 	}
@@ -257,7 +257,7 @@ func TestCycleRunsInItsOwnCheckout(t *testing.T) {
 	git := func(directory string, arguments ...string) string { return gitFixture(t, directory, arguments...) }
 	git(repository, "init", "-q", "-b", "master")
 	planPath := filepath.Join(repository, "plan.json")
-	testcheck.NoError(t, plan.Save(planPath, plan.Plan{Campaign: "improvement", Lane: "master-lead"}))
+	testcheck.NoError(t, plan.Save(planPath, plan.Plan{Campaign: "improvement", CampaignGaps: metric.GapKinds, Lane: "master-lead"}))
 	git(repository, "add", "plan.json")
 	git(repository, "commit", "-q", "-m", "measured")
 	mainCheckout := git(repository, "rev-parse", "--show-toplevel")
@@ -286,7 +286,7 @@ func TestCycleRunsInItsOwnCheckout(t *testing.T) {
 				t.Errorf("round %d: the %s ran at %s with status %q while the main checkout landed; want the measured commit %s, clean", round, stage, head, status, measured)
 			}
 			landed := fmt.Sprintf("landed-during-%s-%d", stage, round)
-			if added, err := improver.Propose(scorecard.Record{Name: "another session"}, []scorecard.Gap{{Key: landed, Title: "a row another session lands", Detail: "written while the cycle runs"}}); err != nil || added != 1 {
+			if added, err := improver.Propose(scorecard.Record{Name: "another session"}, []scorecard.Gap{{Key: landed, Kind: metric.Failing, Title: "a row another session lands", Detail: "written while the cycle runs"}}); err != nil || added != 1 {
 				t.Errorf("round %d: the main checkout's plan took %d row(s) during the %s, %v; want one", round, added, stage, err)
 			}
 			git(repository, "commit", "-q", "-am", "landed during the "+stage)
@@ -377,7 +377,7 @@ func TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds(t *testing.T) {
 	git := func(directory string, arguments ...string) string { return gitFixture(t, directory, arguments...) }
 	git(repository, "init", "-q", "-b", "master")
 	planPath := filepath.Join(repository, "plan.json")
-	testcheck.NoError(t, plan.Save(planPath, plan.Plan{Campaign: "improvement", Lane: "master-lead"}))
+	testcheck.NoError(t, plan.Save(planPath, plan.Plan{Campaign: "improvement", CampaignGaps: metric.GapKinds, Lane: "master-lead"}))
 	git(repository, "add", "plan.json")
 	git(repository, "commit", "-q", "-m", "begun")
 	begun := git(repository, "rev-parse", "HEAD")
@@ -537,9 +537,10 @@ func TestProposeGapRowsFitRationaleCap(t *testing.T) {
 	root := emptyCheckout(t)
 	planPath := filepath.Join(root, filepath.FromSlash(plan.Path))
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(planPath), 0o755))
-	testcheck.NoError(t, plan.Save(planPath, plan.Plan{Campaign: "fixture"}))
+	testcheck.NoError(t, plan.Save(planPath, plan.Plan{Campaign: "fixture", CampaignGaps: metric.GapKinds}))
 	w := improvement{ctx: t.Context(), root: root, trunk: trunkAt(t, root), plan: planPath}
 	added := testcheck.Must(w.Propose(scorecard.Record{Name: "scorecard-abc123.json"}, []scorecard.Gap{{
+		Kind:   metric.Failing,
 		Key:    "scorecard-regressed-long-detail",
 		Title:  "Restore throughput on fixture model",
 		Detail: strings.Repeat("verbose scorecard breakdown detail ", 80),
@@ -566,7 +567,7 @@ func TestGapRowsDoNotAskForSetfiles(t *testing.T) {
 	t.Parallel()
 	for _, detail := range []string{"", "held-out quality fell", strings.Repeat("verbose scorecard breakdown detail ", 80)} {
 		improver := improvement{ctx: t.Context(), root: emptyCheckout(t), plan: emptyPlan(t)}
-		gap := scorecard.Gap{Key: "scorecard-regressed-fixture", Title: "Restore the fixture", Detail: detail}
+		gap := scorecard.Gap{Key: "scorecard-regressed-fixture", Kind: metric.Regressed, Title: "Restore the fixture", Detail: detail}
 		if added := testcheck.Must(improver.Propose(scorecard.Record{Name: "scorecard-fixture.json"}, []scorecard.Gap{gap}))(t); added != 1 {
 			t.Fatalf("the gap filed %d rows, want one", added)
 		}

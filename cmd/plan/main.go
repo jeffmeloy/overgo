@@ -254,7 +254,11 @@ func run(c cli, args []string) error {
 		return nil
 	case c.decisions:
 		printDecisions(os.Stdout, document, time.Now())
-		return nil
+		waits, err := plan.ScopeWaits(context.Background(), commandWorktree, document)
+		if err == nil && len(waits) > 0 {
+			fmt.Printf("the plan file changes the campaign's scope, and no landing carries it without approval:\n  - %s\n  %s\n", strings.Join(waits, "\n  - "), plan.ApproveWith(waits))
+		}
+		return err
 	case c.doctrine || c.reserved != "":
 		if len(args) != 1 || c.doctrine && c.reserved != "" {
 			return errors.New("usage: plan -doctrine <decision-id>, or plan -reserved <act> <decision-id>")

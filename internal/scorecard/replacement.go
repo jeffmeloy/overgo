@@ -20,7 +20,7 @@ const causeUnrecordedStart = "a target from an unrecorded load start"
 // causeEnvironmentGone is the cause a restoration is open for when its cell differs from the reading that set its target
 // in the serving environment, and in nothing else but a load start that reading did not record: after a change of driver
 // or library no reading here can be judged against it, so an approved matched control, both of whose arms run in the
-// environment there is now, may stand in, as may a value the owner accepted (DecideReplacement).
+// environment there is now, may stand in, as may a value the owner accepted for that environment (DecideReplacement).
 const causeEnvironmentGone = "a target from another environment alone"
 
 // Unverifiable says the history cannot verify the restoration: it is open only because the reading that set its target
@@ -46,7 +46,8 @@ func (restoration Restoration) NeedsControl(approvals []Replacement) bool {
 		len(restoration.Sources) != 1 || restoration.Sources[0].Start != runrecord.LoadStartDropped {
 		return false
 	}
-	return acceptanceOf(approvals, restoration.Key) == nil && slices.ContainsFunc(approvals, func(approval Replacement) bool {
+	accepted, _ := acceptanceOf(approvals, restoration)
+	return accepted == nil && slices.ContainsFunc(approvals, func(approval Replacement) bool {
 		return approval.Key == restoration.Key && approval.Pin == restoration.Target && !approval.Accepts() && approval.answered()
 	})
 }
@@ -62,6 +63,9 @@ type Replacement struct {
 	Control               artifact.ID
 	Approved              time.Time
 	Landing               string
+	// Environment is the serving environment whose readings an accepted value holds for: none named is the one its
+	// target was read under (acceptanceOf).
+	Environment artifact.ID
 }
 
 // Accepts says the replacement names no matched control: its pin is the value the owner accepts in the key's target's
@@ -161,8 +165,8 @@ type ReplacedRestoration struct {
 // that value in its direction, and past its accepted value where it has moved beyond it; the history still says it is
 // not back (Restorations). A filed load open by value can instead use
 // its exact approved comparison from the same dropped start and with the original margin. Other than those loads,
-// unrecorded starts and environments that alone are gone (causeEnvironmentGone), where an accepted value holds too, the
-// history alone judges the target. A target needing a control, and no
+// unrecorded starts and environments that alone are gone (causeEnvironmentGone), where a value accepted for the cell's
+// own environment holds too and one accepted for another says nothing, the history alone judges the target. A target needing a control, and no
 // protocol is frozen for, is blocked where blocker records why its control cannot be had and omitted where nothing
 // does; one a protocol is frozen for is judged by its evidence, whatever a blocker says, and unmeasured where that
 // protocol is stale (ControlRecords.Stale); unmeasured where no record of its protocol stands for the code judged;
@@ -178,7 +182,7 @@ func DecideReplacement(restoration Restoration, blocker string, records ControlR
 		decided.Outcome, decided.Why = outcome, fmt.Sprintf(format, args...)
 		return decided
 	}
-	accepted := acceptanceOf(approvals, restoration.Key)
+	accepted, elsewhere := acceptanceOf(approvals, restoration)
 	switch {
 	case restoration.Open == "":
 		return say(ReplacementHeld, "its history holds its cell back at its target %v", restoration.Target)
@@ -194,9 +198,9 @@ func DecideReplacement(restoration Restoration, blocker string, records ControlR
 	case restoration.OpenByValue() && records.Protocol == nil:
 		return say(ReplacementUnmeasured, "no frozen comparison stands for the filed load")
 	case records.Protocol == nil && blocker != "":
-		return say(ReplacementBlocked, "%s", blocker)
+		return say(ReplacementBlocked, "%s%s", blocker, elsewhere)
 	case records.Protocol == nil:
-		return say(ReplacementOmitted, "no matched control is frozen for it and nothing records why")
+		return say(ReplacementOmitted, "no matched control is frozen for it and nothing records why%s", elsewhere)
 	case records.Stale != "":
 		return say(ReplacementUnmeasured, "%s", records.Stale)
 	case records.Standing == nil:
@@ -249,15 +253,29 @@ func ApprovalOf(approvals []Replacement, key string, pin Target, control artifac
 	return approval, named
 }
 
-// acceptanceOf is the answered acceptance, of approvals, of a value in key's target's place (Replacement.Accepts), none
-// where none is: a replacement no decision has answered (Replacement.answered) accepts nothing.
-func acceptanceOf(approvals []Replacement, key string) *Replacement {
-	for _, held := range approvals {
-		if held.Key == key && held.Accepts() && held.answered() {
-			return &held
-		}
+// acceptanceOf is the answered acceptance, of approvals, of a value in the restoration's target's place
+// (Replacement.Accepts) for the environment its cell was read in, that environment named in it, none where none is: a
+// replacement no decision has answered (Replacement.answered) accepts nothing, and a value accepted for the readings of
+// one driver and library holds none of another's, which elsewhere says. An acceptance that names no environment was
+// given for the one its target was read under.
+func acceptanceOf(approvals []Replacement, restoration Restoration) (accepted *Replacement, elsewhere string) {
+	var set artifact.ID
+	if len(restoration.Sources) == 1 {
+		set = restoration.Sources[0].cell.Environment
 	}
-	return nil
+	for _, held := range approvals {
+		if held.Key != restoration.Key || !held.Accepts() || !held.answered() {
+			continue
+		}
+		if held.Environment == (artifact.ID{}) {
+			held.Environment = set
+		}
+		if held.Environment == restoration.environment {
+			return &held, ""
+		}
+		elsewhere = fmt.Sprintf("; the value %v %s accepted is for readings under environment %s, and the owner accepts one for another by name", held.Pin, held.Decision, held.Environment)
+	}
+	return nil, elsewhere
 }
 
 // Precedes says the trunk held the approval, in the interval it has held it since, before started: a candidate first
@@ -311,8 +329,8 @@ func (history History) unreplaced(findings []CampaignFinding) []CampaignFinding 
 }
 
 // holds says the history's replacements hold a finding: a decline, against a restoration target or a reference, of a
-// cell whose key an answered decision accepted a value for, while the cell, the one the finding judged, stands within
-// that value; and a restoration target an approved matched control restores (ReplacementRestored). A key its history
+// cell whose key an answered decision accepted a value for, in the environment it was accepted for, while the cell, the
+// one the finding judged, stands within that value; and a restoration target an approved matched control restores (ReplacementRestored). A key its history
 // held (ReplacementHeld) holds no finding: a finding is of rows that history did not read, and a key another record
 // held, read regressed or lost now, had read closed (SQA-854).
 func (history History) holds(finding CampaignFinding) bool {
@@ -322,7 +340,7 @@ func (history History) holds(finding CampaignFinding) bool {
 	}
 	for _, key := range keys {
 		if accepted, accepts := history.accepted[key]; accepts {
-			return (finding.Verdict == regressed || finding.Cause == causeEnvironmentGone) && accepted.within(finding.direction, finding.value)
+			return (finding.Verdict == regressed || finding.Cause == causeEnvironmentGone) && finding.environment == accepted.Environment && accepted.within(finding.direction, finding.value)
 		}
 	}
 	return finding.Against == againstRestoration && history.replaced[finding.Key] == ReplacementRestored

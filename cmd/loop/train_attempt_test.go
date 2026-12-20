@@ -21,6 +21,7 @@ import (
 	"overgo/internal/processlock"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
+	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -270,12 +271,13 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 	})
 
 	// A spent target's gap is left unfiled: its row, retired with the receipt, does not come back asking for a run.
-	spent := scorecard.Gap{Key: target.GapKey(), Title: "Train small", Spent: "the one approved attempt is failed"}
-	if why := leftBecause(plan.Plan{}, spent); !strings.Contains(why, spent.Spent) {
+	spent := scorecard.Gap{Key: target.GapKey(), Kind: metric.Training, Title: "Train small", Spent: "the one approved attempt is failed"}
+	training := plan.Plan{CampaignGaps: []metric.GapKind{metric.Training}}
+	if why := leftBecause(training, spent); !strings.Contains(why, spent.Spent) {
 		t.Errorf("a spent target's gap is filed again (%q)", why)
 	}
 	spent.Spent = ""
-	if why := leftBecause(plan.Plan{}, spent); why != "" {
+	if why := leftBecause(training, spent); why != "" {
 		t.Errorf("an unspent target's gap is left unfiled: %s", why)
 	}
 }

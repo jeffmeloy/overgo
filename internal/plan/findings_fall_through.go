@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode"
 
 	"overgo/internal/strictjson"
 )
@@ -63,41 +62,4 @@ func FindingsTouching(register []byte, paths []string) ([]string, error) {
 		}
 	}
 	return touching, err
-}
-
-// FindingsToFile returns every open finding in register order (the reviewer's severity order, most severe first) that
-// no row of the plan names yet, written "SQA-n: what actually happens": a row naming a finding's id is the lead's answer
-// to it, and the register is the reviewer's alone, rewritten after each review with the open findings only
-// (register-is-the-reviewers, owner 2026-12-06).
-func FindingsToFile(document Plan, register []byte) ([]string, error) {
-	findings, err := readFindings(register)
-	if err != nil {
-		return nil, err
-	}
-	findings = slices.DeleteFunc(findings, func(finding openFinding) bool { return namedByARow(document, finding.ID) })
-	filed := make([]string, len(findings))
-	for index, finding := range findings {
-		filed[index] = finding.named()
-	}
-	return filed, nil
-}
-
-// namedByARow says a row of the plan names the finding: its title, a step's title or a step's reasoning holds the id,
-// not followed by another digit, so SQA-33 is not named by SQA-334.
-func namedByARow(document Plan, id string) bool {
-	names := func(text string) bool {
-		for rest := text; ; {
-			at := strings.Index(rest, id)
-			if at < 0 {
-				return false
-			}
-			rest = rest[at+len(id):]
-			if rest == "" || !unicode.IsDigit([]rune(rest)[0]) {
-				return true
-			}
-		}
-	}
-	return slices.ContainsFunc(document.Items, func(item Item) bool {
-		return names(item.Title) || slices.ContainsFunc(item.Steps, func(step Step) bool { return names(step.Title) || names(step.Rationale) })
-	})
 }

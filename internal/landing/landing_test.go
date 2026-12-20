@@ -71,7 +71,7 @@ func (f *repoFixture) candidate() *landing { return f.candidateOf("row/do") }
 // candidateOf takes the dirty tree as a landing of the named steps at HEAD takes it.
 func (f *repoFixture) candidateOf(reference string) *landing {
 	f.t.Helper()
-	l := &landing{home: trunkAt(f.t, f.repo), Options: Options{Repo: f.repo, Ref: reference, Message: []byte("change"), Log: io.Discard},
+	l := &landing{home: trunkAt(f.t, f.repo), Options: Options{Repo: f.repo, Ref: reference, Message: []byte("change"), Log: io.Discard, Approvals: f.approves()},
 		scratch: f.t.TempDir(), details: map[string]string{}}
 	// A stage that took a worktree for the candidate gives it back, as a landing does as it ends.
 	f.t.Cleanup(func() {

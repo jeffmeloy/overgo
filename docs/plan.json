@@ -18,30 +18,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Fix pause, evidence and scope controls in four host landings. Share one successful retest sweep before GPU work.",
-      "steps": [
-        {
-          "id": "scope",
-          "title": "Require independent owner approval for scope changes at edit and landing. Keep incidental gaps and SQA notes out of the queue. Block affected credit on protected losses or broken checks until fixed or explicitly waived by the owner.",
-          "verify": "go test -count=1 ./cmd/loop ./internal/plan ./internal/scorecard -run '^(TestAPublicationFilesOnlyItsCampaignsGaps|TestAFindingIsAnsweredOnlyByARowNamingIt|TestADecisionTakesItsDefaultUnlessItIsTheOwners|TestReplacementEvidenceCannotRewriteHistoricalRecovery)$' \u0026\u0026 go test -count=1 ./cmd/plan ./internal/landing -run '^(TestAWorkerCannotApproveItsOwnScopeChange|TestALandingRejectsUnauthorizedScopeChanges)$'",
-          "files": [
-            "cmd/plan",
-            "cmd/loop",
-            "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go",
-            "internal/plan",
-            "internal/landing/landing.go",
-            "internal/landing/terms.go",
-            "internal/landing/terms_test.go",
-            "internal/scorecard",
-            "skill.md"
-          ],
-          "rationale": "Note: Bind approval to the exact change using owner input outside worker control. Reject worker self-approval of scope-change via -title or -reason, forged approvals and unauthorized CLI or JSON edits to campaign, items, campaign_gaps or bounds. Test the approved change and allow in-scope splits and reordering. Align Propose, dispatch and closeout. Preserve coverage and history. Tighten e9e10aa96. Require explicit owner approval for cross-driver fixed values. Keep exact preapproved matched controls."
-        }
-      ]
-    },
-    {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [
@@ -130,10 +106,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Bind Hy-Embodied-RxBrain-1.0 answer normalization and split. Keep A-OKVQA multiple choice separate if admitted. Freeze negatives for gemma-4-E4B-it, Qwen3.8 Flash Next and Qwen3.8-27B. Score image, video, multi-image and mixed retrieval separately. For webssl-dino300m-full2b-224 use admitted Imagenette 160 px with disjoint index and query families, fixed distance and nearest-neighbor accuracy. Count missing images. Isolate any unavailable input and continue eligible tasks.",
-          "depends_on": [
-            "verification/scope"
-          ]
+          "rationale": "Note: Bind Hy-Embodied-RxBrain-1.0 answer normalization and split. Keep A-OKVQA multiple choice separate if admitted. Freeze negatives for gemma-4-E4B-it, Qwen3.8 Flash Next and Qwen3.8-27B. Score image, video, multi-image and mixed retrieval separately. For webssl-dino300m-full2b-224 use admitted Imagenette 160 px with disjoint index and query families, fixed distance and nearest-neighbor accuracy. Count missing images. Isolate any unavailable input and continue eligible tasks."
         },
         {
           "id": "train-abf3e440cf2c66e0",
@@ -143,10 +116,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication.",
-          "depends_on": [
-            "verification/scope"
-          ]
+          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication."
         }
       ]
     },

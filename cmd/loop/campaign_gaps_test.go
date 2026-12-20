@@ -21,7 +21,8 @@ import (
 // TestAPublicationFilesOnlyItsCampaignsGaps holds Propose to the campaign the plan serves (campaign-gap-kinds): a plan
 // that declares the kinds of gap its campaign takes is filed a row for each gap of those kinds, and a gap of another
 // kind, an evaluation to build among them, is printed as left to the campaign that takes it; a plan that declares no
-// kind takes every kind; and an unmeasured cell is no row while a step whose check reads the whole scorecard is open,
+// kind takes the losses alone, a decline and a failure; each row so filed is in the campaign's scope, and the same row
+// for a gap of another kind is not; and an unmeasured cell is no row while a step whose check reads the whole scorecard is open,
 // whatever the plan declares, and is printed naming that step, but is one once no such step is. The publication of
 // 2026-12-10 01:29 filed sixteen rows into the cleanup campaign: three unmeasured cells its baseline's own measurement
 // step covered, twelve held-out evaluations to build and a training target, which are the dataset campaign's.
@@ -67,13 +68,13 @@ func TestAPublicationFilesOnlyItsCampaignsGaps(t *testing.T) {
 		filed []string
 		said  []string
 	}{
-		{"a plan that declares no kind, its measurement step open", nil, []plan.Item{measurement}, []string{"failing", "regressed", "uncompared", "unscored"},
-			[]string{"scorecard-unmeasured-inference", "linux-baseline/complete is open"}},
+		{"a plan that declares no kind, its measurement step open", nil, []plan.Item{measurement}, []string{"failing", "regressed"},
+			[]string{"scorecard-unmeasured-inference", "scorecard-unscored-image-gen", "is the work of the campaign that takes it"}},
 		{"a campaign whose measurement step is open", cleanup, []plan.Item{measurement}, []string{"failing", "regressed", "uncompared"},
 			[]string{"scorecard-unmeasured-inference", "linux-baseline/complete is open", "scorecard-unscored-image-gen", "a gap of kind unscored is the work of the campaign that takes it"}},
 		{"a campaign measuring nothing", cleanup, nil, []string{"failing", "regressed", "uncompared", "unmeasured"},
 			[]string{"scorecard-unscored-image-gen", "is the work of the campaign that takes it"}},
-		{"a plan that declares no kind", nil, nil, []string{"failing", "regressed", "uncompared", "unmeasured", "unscored"}, nil},
+		{"a plan that declares no kind", nil, nil, []string{"failing", "regressed"}, []string{"scorecard-uncompared-vqa", "scorecard-unmeasured-inference"}},
 	} {
 		improver := improvement{ctx: t.Context(), root: emptyCheckout(t), plan: declaredPlan(t, held.takes, held.items)}
 		printed, added, err := printedBy(t, func() (int, error) { return improver.Propose(published, gaps) })
@@ -81,8 +82,19 @@ func TestAPublicationFilesOnlyItsCampaignsGaps(t *testing.T) {
 			t.Fatalf("%s: Propose: %v", held.name, err)
 		}
 		var filed []string
-		for _, item := range testcheck.Must(plan.Load(improver.plan))(t).Items[len(held.items):] {
+		after := testcheck.Must(plan.Load(improver.plan))(t)
+		for _, item := range after.Items[len(held.items):] {
 			filed = append(filed, kindOf(item.ID))
+		}
+		before := after
+		before.Items = held.items
+		if changes := plan.ScopeChanges(before, after); len(changes) != 0 {
+			t.Errorf("%s: the rows filed change the scope: %q", held.name, changes)
+		}
+		incidental := after
+		incidental.Items = append(slices.Clone(held.items), plan.Item{ID: "scorecard-unscored-vqa", Title: "Define it", Steps: []plan.Step{{ID: "do", Title: "Define it", Verify: "go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa"}}})
+		if changes := plan.ScopeChanges(before, incidental); len(changes) != 2 {
+			t.Errorf("%s: a row for an incidental gap changes %q, want it left to the owner", held.name, changes)
 		}
 		if !slices.Equal(filed, held.filed) || added != len(held.filed) {
 			t.Errorf("%s: filed %d rows of the kinds %q; want %q", held.name, added, filed, held.filed)

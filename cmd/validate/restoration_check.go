@@ -111,6 +111,11 @@ func approvalsOf(ctx context.Context, root, pinned string) ([]scorecard.Replacem
 			if approval.Landing, _, _, err = decided.AnsweringLanding(ctx, root, replacement.Decision); err != nil {
 				return nil, document, fmt.Errorf("the acceptance of %s by %s: %w", replacement.Key, replacement.Decision, err)
 			}
+			if replacement.Environment != "" {
+				if approval.Environment, err = artifact.ParseID(replacement.Environment); err != nil {
+					return nil, document, fmt.Errorf("the acceptance of %s by %s names environment %q: %w", replacement.Key, replacement.Decision, replacement.Environment, err)
+				}
+			}
 			approvals = append(approvals, approval)
 			continue
 		}

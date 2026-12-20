@@ -95,6 +95,9 @@ type Options struct {
 	// but the dispatched one are refused (plan.AdmitLanding). The landing command sets it from its environment; a
 	// fixture that tests something else leaves it off.
 	Dispatch *plan.DispatchRequest
+	// Approvals is where the owner approves a change of the campaign's scope; the landing command names none, which is the
+	// owner's own (plan.Approvals).
+	Approvals plan.Approvals
 }
 
 type landing struct {
@@ -897,6 +900,9 @@ func (l *landing) row(ctx context.Context) error {
 		if err := l.awaitsLanded(ctx, before, document); err != nil {
 			return err
 		}
+		if err := l.ownersScope(ctx, before, document); err != nil {
+			return err
+		}
 	}
 	named, err := rows(l.Ref)
 	if err != nil {
@@ -933,6 +939,32 @@ func (l *landing) row(ctx context.Context) error {
 	l.advanced.Retired, l.advanced.Answered, l.planned = nil, nil, data
 	l.composed, err = l.compose(ctx, before, judged, named)
 	return err
+}
+
+// ownersScope refuses a change whose plan changes the campaign's scope without its owner's approval of exactly that
+// change (plan.RequireScope), whoever wrote the plan and however, and names an approved one in a trailer. The steps a
+// merge's other line landed left the plan by landing.
+func (l *landing) ownersScope(ctx context.Context, before, document plan.Plan) error {
+	if len(l.merging) > 0 {
+		landed, err := landedRows(ctx, l.Repo, rowChanges(before, document), l.merging...)
+		if err != nil {
+			return err
+		}
+		items := make([]plan.Item, 0, len(before.Items))
+		for _, item := range before.Items {
+			item.Steps = slices.DeleteFunc(slices.Clone(item.Steps), func(step plan.Step) bool { return landed[item.ID+"/"+step.ID] != "" })
+			items = append(items, item)
+		}
+		before.Items = items
+	}
+	digest, err := plan.RequireScope(before, document, l.Approvals)
+	if err != nil {
+		return fmt.Errorf("land: %w", err)
+	}
+	if digest != "" {
+		l.changedTerms = append(l.changedTerms, approvedScopeTrailer+": "+digest)
+	}
+	return nil
 }
 
 // landedAgain refuses a change whose plan holds a step the trunk's plan does not, which a landing on the trunk

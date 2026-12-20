@@ -9,11 +9,13 @@ import (
 	"overgo/internal/verifycmd"
 )
 
-// The trailers a commit states a row's altered terms with, and a step it removes without landing it.
+// The trailers a commit states a row's altered terms with, a step it removes without landing it, and the change of the
+// campaign's scope its owner approved.
 const (
-	changedCheckTrailer = "Changed-Check"
-	changedFilesTrailer = "Changed-Files"
-	retiredRowTrailer   = "Retired-Row"
+	changedCheckTrailer  = "Changed-Check"
+	changedFilesTrailer  = "Changed-Files"
+	retiredRowTrailer    = "Retired-Row"
+	approvedScopeTrailer = "Approved-Scope"
 )
 
 // listedFilesLabel formats a step's file list for commit trailers and plan change notes, naming an open list explicitly.
@@ -88,12 +90,35 @@ func preserveChecks(before, after plan.Plan) error {
 			if prior.Verify == next.Verify || live && answeredCheck(before, after, plan.Ref{Item: item.ID, Step: prior.ID}, next.Verify) {
 				continue
 			}
-			if err := carriedCheck(prior.Verify, next.Verify); err != nil {
+			// A step split in its row keeps its check in the parts together. One removed whole is retired by name.
+			whole := next.Verify
+			if live {
+				whole = splitCheck(before, after, item.ID, next)
+			}
+			if err := carriedCheck(prior.Verify, whole); err != nil {
 				return fmt.Errorf("land: %s %s: %w, restore the accepted check or explicitly retire the step without credit", row, weakensACheck, err)
 			}
 		}
 	}
 	return nil
+}
+
+// splitCheck is the check a step of the row item has in after with the checks of the steps the row gained beside it: the
+// whole a step split in its row is held to. One whose parts cannot be read as one plain chain is held to its own.
+func splitCheck(before, after plan.Plan, item string, next plan.Step) string {
+	checks := []string{next.Verify}
+	for _, row := range after.Items {
+		for _, step := range row.Steps {
+			if _, held := plan.ExactStep(before, item, step.ID); row.ID == item && !held && step.Verify != "" {
+				checks = append(checks, step.Verify)
+			}
+		}
+	}
+	whole := strings.Join(slices.DeleteFunc(checks, func(check string) bool { return check == "" }), " && ")
+	if parsed, err := verifycmd.ParseVerify(whole); err != nil || parsed.Composite {
+		return next.Verify
+	}
+	return whole
 }
 
 // answeredCheck requires an answer to a question already blocking this step, with the exact replacement

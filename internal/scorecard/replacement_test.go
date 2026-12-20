@@ -133,6 +133,13 @@ func replacementCases(t *testing.T) []replacementCase {
 		return []Replacement{{Key: key, Pin: pin, Control: control, Reason: "its load start was never recorded", Decision: "replace-pin", Approved: approved}}
 	}
 	before := measured.Add(-time.Hour)
+	// accepting is the owner's acceptance of value for the dropped key's readings under environment.
+	accepting := func(value float64, environment artifact.ID) []Replacement {
+		accepted := approval(droppedKey, Target{Value: value}, artifact.ID{}, before)
+		accepted[0].Environment = environment
+		return accepted
+	}
+	gone := elsewhere.Rows[0].Cells[metric.Load].Environment
 	return []replacementCase{
 		{"an approved control restores a target its history cannot verify", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", standing(ControlRestored),
 			approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementRestored, "", ""},
@@ -170,10 +177,16 @@ func replacementCases(t *testing.T) []replacementCase {
 			standing(ControlRegressed), approval(droppedKey, droppedPin, protocol.ID, before), ReplacementRegressed, "", ""},
 		{"a target whose environment is gone is restored by no control nobody approved", dropped, elsewhere, droppedKey, droppedPin, "",
 			standing(ControlRestored), nil, ReplacementUnapproved, "", ""},
-		{"a value the owner accepted holds a target whose environment is gone", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{},
-			approval(droppedKey, Target{Value: 96}, artifact.ID{}, before), ReplacementAccepted, "", ""},
-		{"a reading past the accepted value is past it wherever it was read", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{},
-			approval(droppedKey, Target{Value: 94}, artifact.ID{}, before), ReplacementPastAccepted, "", ""},
+		{"a value the owner accepted for the environment there is now holds a target whose environment is gone", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{},
+			accepting(96, gone), ReplacementAccepted, "", ""},
+		{"a reading past the value accepted for its environment is past it", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{},
+			accepting(94, gone), ReplacementPastAccepted, "", ""},
+		{"a value accepted before the environment changed holds nothing after it", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{},
+			approval(droppedKey, Target{Value: 96}, artifact.ID{}, before), ReplacementOmitted, "", ""},
+		{"a value accepted for a third environment holds nothing in this one", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{},
+			accepting(96, testutil.ArtifactID(t, artifact.KindEvidence, "a third environment")), ReplacementOmitted, "", ""},
+		{"an approved control restores a target whose environment is gone beside a value accepted for the old one", dropped, elsewhere, droppedKey, droppedPin, "",
+			standing(ControlRestored), append(approval(droppedKey, Target{Value: 96}, artifact.ID{}, before), approval(droppedKey, droppedPin, protocol.ID, before)...), ReplacementRestored, "", ""},
 		{"a better reading elsewhere restores nothing by itself", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{}, nil, ReplacementOmitted, "", ""},
 		{"a cell at another request in another environment is the history's", unrecorded, requestedElsewhere, unrecordedKey, unrecordedPin, "",
 			standing(ControlRestored), approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementBarred, "measured under environment", "another environment"},

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,8 +30,9 @@ type Dispatch struct {
 	Waiting   string      `json:"waiting,omitzero"`
 	// Decided names each unanswered decision the row goes on under, at its recommended option (byRecommendation).
 	Decided []string `json:"decided,omitempty"`
-	// Findings are the open findings in register order that no row names and no answer covers (FindingsToFile).
-	Findings []string `json:"findings,omitempty"`
+	// Scope says what the plan file changes of the campaign's scope that waits for the owner, and how the owner approves
+	// it (withheldScope).
+	Scope string `json:"scope,omitzero"`
 	// FailedTests names every test failing on the trunk (Failing) that no open row names (SQA-618).
 	FailedTests []string `json:"failed_tests,omitempty"`
 	// Answer names each explicit lead decision holding a waiting row: the lead answers it
@@ -69,7 +69,7 @@ func dispatchWorker(explicit string) (string, error) {
 
 // DispatchOf is the step the plan alone dispatches, as -next selects it: the first ready by prerequisite and decision,
 // not the first open, which a decision may hold. What the repository records beside the plan, a stop, the
-// card's holder and the findings register, is ResolveDispatch's.
+// card's holder and the owner's approvals, is ResolveDispatch's.
 func DispatchOf(document Plan) Dispatch {
 	dispatch, err := selectDispatch(document, "")
 	if err != nil {
@@ -92,24 +92,25 @@ func dispatchLine(dispatch Dispatch) string {
 	case len(dispatch.Answer) > 0:
 		return "lead action: " + dispatch.Waiting
 	case dispatch.Waiting != "":
-		return "plan waiting: " + dispatch.Waiting
-	case dispatch.Complete && (len(dispatch.FailedTests) != 0 || len(dispatch.Findings) != 0):
-		var parts []string
-		if len(dispatch.FailedTests) != 0 {
-			parts = append(parts, "fix or retire the failed lane tests: "+strings.Join(dispatch.FailedTests, ", "))
-		}
-		if len(dispatch.Findings) != 0 {
-			parts = append(parts, "file as rows the open findings no row names: "+strings.Join(dispatch.Findings, "; "))
-		}
-		return "plan complete: every item is done; " + strings.Join(parts, "; and ")
+		return "plan waiting: " + dispatch.Waiting + scopeNote(dispatch)
+	case dispatch.Complete && len(dispatch.FailedTests) != 0:
+		return "plan complete: every item is done; fix or retire the failed lane tests: " + strings.Join(dispatch.FailedTests, ", ")
 	case dispatch.Complete:
 		return "plan complete: every item is done"
 	case dispatch.Step == ".":
 		return fmt.Sprintf("%s: %s -- open the rung (define its steps)", dispatch.Item, dispatch.ItemTitle) + decidedNote(dispatch)
 	default:
 		return fmt.Sprintf("%s / %s: %s -- %s", dispatch.Item, dispatch.Step, dispatch.ItemTitle, dispatch.StepTitle) +
-			decidedNote(dispatch) + failedTestsNote(dispatch) + findingsNote(dispatch)
+			decidedNote(dispatch) + failedTestsNote(dispatch) + scopeNote(dispatch)
 	}
+}
+
+// scopeNote says beside the dispatched step which changes of scope wait for the owner.
+func scopeNote(dispatch Dispatch) string {
+	if dispatch.Scope == "" {
+		return ""
+	}
+	return " (" + dispatch.Scope + ")"
 }
 
 func failedTestsNote(dispatch Dispatch) string {
@@ -117,19 +118,6 @@ func failedTestsNote(dispatch Dispatch) string {
 		return ""
 	}
 	return " (failed lane tests: " + strings.Join(dispatch.FailedTests, ", ") + ")"
-}
-
-// findingsNote names by id the open findings no row names, in register order, beside the dispatched step.
-func findingsNote(dispatch Dispatch) string {
-	ids := make([]string, 0, len(dispatch.Findings))
-	for _, finding := range dispatch.Findings {
-		id, _, _ := strings.Cut(finding, ": ")
-		ids = append(ids, id)
-	}
-	if len(ids) == 0 {
-		return ""
-	}
-	return " (findings no row names: " + strings.Join(ids, ", ") + ")"
 }
 
 // decidedNote says which unanswered decisions a row goes on under, at their recommended options.
@@ -191,22 +179,15 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest, 
 	if other := otherLane(document, role); other != "" {
 		return finishDispatch(Dispatch{Waiting: other}), nil
 	}
+	document, waits, err := withheldScope(ctx, repository, document)
+	if err != nil {
+		return Dispatch{}, err
+	}
 	dispatch, err := selectDispatch(document, request.Reference)
 	if err != nil {
 		return Dispatch{}, err
 	}
-	// Every dispatch reads the register's open findings no row names, in register order, so the lead files or answers
-	// them in docs/plan.json without any label overriding plan order (SQA-630).
-	// A checkout without the register has no findings to file.
-	register, readErr := os.ReadFile(filepath.Join(repository, filepath.FromSlash(FindingsRegister)))
-	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
-		return Dispatch{}, readErr
-	}
-	if readErr == nil {
-		if dispatch.Findings, err = FindingsToFile(document, register); err != nil {
-			return Dispatch{}, err
-		}
-	}
+	dispatch.Scope = waits
 	failed, err := failing(ctx, trunk)
 	if err != nil {
 		return Dispatch{}, err

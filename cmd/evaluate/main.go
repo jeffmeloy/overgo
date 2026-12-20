@@ -234,40 +234,8 @@ func run() error {
 		}
 		return repairPanel(ctx, *repairs, *replayRepairs)
 	}
-	var heldout, weight, renderArgs, unrelated bool
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "heldout-tifa":
-			heldout = true
-		case "weight-panel":
-			weight = true
-		case "render-tifa", "cases", "seed":
-		case "model-path", "media-out", "judge", "suite-out", "reference-render":
-			renderArgs = true
-		default:
-			unrelated = true
-		}
-	})
-	if heldout || weight {
-		var valid bool
-		switch {
-		case *heldoutTIFA == "prepare":
-			valid = !renderArgs && !weight
-		case weight:
-			valid = !renderArgs && *weightPanel != ""
-		case *referenceRender != "":
-			valid = *modelPath == "" && *mediaOut == "" && *speechJudge != "" && *suiteOut != ""
-		default:
-			valid = *modelPath != "" && *mediaOut != "" && *speechJudge != "" && *suiteOut != ""
-		}
-		if !valid || *heldoutTIFA == "" || *tifaQuestions == "" || flag.NArg() != 0 || unrelated {
-			return errors.New("usage: evaluate -render-tifa <questions> [-cases N] [-seed N] -heldout-tifa prepare | -heldout-tifa <selection ID> {-weight-panel <package ID> | {-model-path <generator> -media-out <directory> | -reference-render <directory>} -judge <model> -suite-out <suite>}")
-		}
-		roots, err := dataroot.Resolve()
-		if err != nil {
-			return err
-		}
-		return heldoutImages(ctx, roots, *tifaQuestions, *heldoutTIFA, *captionCases, *captionSeed, *modelPath, *speechJudge, *mediaOut, *suiteOut, *weightPanel, *referenceRender)
+	if given := clioptions.ExplicitOverrides(flag.CommandLine); given.Has("heldout-tifa") || given.Has("weight-panel") {
+		return runHeldoutImages(ctx, given, *tifaQuestions, *heldoutTIFA, *captionCases, *captionSeed, *modelPath, *speechJudge, *mediaOut, *suiteOut, *weightPanel, *referenceRender)
 	}
 	if *probeProjection != "" {
 		if *modelPath == "" || flag.NFlag() != 2 || flag.NArg() != 0 {
@@ -1051,4 +1019,35 @@ func transcriptionFlagsRefused(transcription, transcriptionResource, cpuProfile 
 		return errors.New("evaluate: CPU profiling is not allowed during timed transcription evaluation")
 	}
 	return nil
+}
+
+// runHeldoutImages checks the flags for a single held-out image operation.
+func runHeldoutImages(ctx context.Context, given clioptions.Overrides, questions, selection string, count int, seed uint64, model, judge, directory, out, weight, reference string) error {
+	var renderArgs, unrelated bool
+	for name := range given {
+		switch name {
+		case "heldout-tifa", "weight-panel", "render-tifa", "cases", "seed":
+		case "model-path", "media-out", "judge", "suite-out", "reference-render":
+			renderArgs = true
+		default:
+			unrelated = true
+		}
+	}
+	var valid bool
+	switch {
+	case selection == "prepare":
+		valid = !renderArgs && !given.Has("weight-panel")
+	case given.Has("weight-panel"):
+		valid = !renderArgs && weight != ""
+	default:
+		valid = judge != "" && out != "" && (reference != "" && model == "" && directory == "" || reference == "" && model != "" && directory != "")
+	}
+	if !valid || selection == "" || questions == "" || flag.NArg() != 0 || unrelated {
+		return errors.New("usage: evaluate -render-tifa <questions> [-cases N] [-seed N] -heldout-tifa prepare | -heldout-tifa <selection ID> {-weight-panel <package ID> | {-model-path <generator> -media-out <directory> | -reference-render <directory>} -judge <model> -suite-out <suite>}")
+	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	return heldoutImages(ctx, roots, questions, selection, count, seed, model, judge, directory, out, weight, reference)
 }

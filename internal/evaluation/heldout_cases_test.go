@@ -46,6 +46,9 @@ func TestHeldoutVerdictSummaryCountsItsRecords(t *testing.T) {
 	commit("test-trained", trained.Batch)
 	verdict := testcheck.Must(JudgeHeldout(forecast.objective, forecast.view, forecast.plan, base, trained, session))(t)
 	commit("test-verdict", verdict.Batch)
+	if got := testcheck.Must(ReadingPlan(ctx, store, verdict.ID))(t).Identity(); got.Valid() {
+		t.Fatalf("a training verdict unexpectedly used media plan %s", got)
+	}
 
 	records := trained.RecordScores()
 	if len(records) != len(forecast.cases) || len(records) < 2 {

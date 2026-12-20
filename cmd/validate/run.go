@@ -389,7 +389,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				return handoff, err
 			}
 			if benchmark(sel.ModelValidation) {
-				return nil, acquireEvaluation(ctx, output, root, name, args, environment...)
+				handoff, err = acquireEvaluation(ctx, output, root, name, args, environment...)
+				return handoff, err
 			}
 			_, err = acquire(ctx, output, root, name, args, environment...)
 			return nil, err
@@ -1255,22 +1256,34 @@ var errProtocolCannotServe = errors.New("a protocol the model's output cannot se
 
 // acquireEvaluation runs a benchmark cell's evaluator, naming it a file for a protocol's refusal
 // (evaluation.RefusalEnvironment), and is errProtocolCannotServe with the refusal's words where the evaluator wrote one.
-func acquireEvaluation(ctx context.Context, output io.Writer, root, name string, args []string, environment ...string) (err error) {
+func acquireEvaluation(ctx context.Context, output io.Writer, root, name string, args []string, environment ...string) (records []artifact.ID, err error) {
 	scratch, err := os.MkdirTemp("", "overgo-validate-evaluation-")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	path := filepath.Join(scratch, "refusal.txt")
-	err = runCell(ctx, output, root, name, args, append(slices.Clone(environment), evaluation.RefusalEnvironment+"="+path)...)
-	switch refusal, read := os.ReadFile(path); {
-	case errors.Is(read, fs.ErrNotExist):
-		return err
-	case read != nil:
-		return errors.Join(err, fmt.Errorf("the cell's refusal cannot be read: %w", read))
-	default:
-		return fmt.Errorf("%w: %s", errProtocolCannotServe, refusal)
+	result := filepath.Join(scratch, "records.json")
+	err = runCell(ctx, output, root, name, args, append(slices.Clone(environment), evaluation.RefusalEnvironment+"="+path, evaluation.RecordsEnvironment+"="+result)...)
+	if refusal, read := os.ReadFile(path); read == nil {
+		return nil, fmt.Errorf("%w: %s", errProtocolCannotServe, refusal)
+	} else if !errors.Is(read, fs.ErrNotExist) {
+		return nil, errors.Join(err, fmt.Errorf("the cell's refusal cannot be read: %w", read))
 	}
+	if err != nil {
+		return nil, err
+	}
+	// A historical baseline worker hands off nothing. Its reads cannot
+	// be attributed to any one evaluation in the store.
+	if _, err = jsonfile.DecodeKept(result, &records); err != nil {
+		return nil, err
+	}
+	for _, id := range records {
+		if id.Kind() != artifact.KindEvaluation {
+			return nil, fmt.Errorf("benchmark handed off %s instead of an evaluation", id)
+		}
+	}
+	return records, nil
 }
 
 // youngCell is a timed cell a run measured, young in the run until the run has taken enough attempts of it: the recipe

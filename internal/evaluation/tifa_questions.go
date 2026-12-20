@@ -15,9 +15,10 @@ import (
 
 const (
 	// TIFASource identifies the TIFA image question set.
-	TIFASource   = "tifa-v1.0/image-questions"
-	tifaSchema   = "overgo/tifa-v1.0-image-questions/v1"
-	permutedTIFA = "tifa-v1.0/permuted-questions"
+	TIFASource         = "tifa-v1.0/image-questions"
+	tifaSchema         = "overgo/tifa-v1.0-image-questions/v1"
+	permutedTIFA       = "tifa-v1.0/permuted-questions"
+	questionNameFormat = "%s/%s/%d"
 	// tifaAnswerTokens is the generated length of an answer: its letter.
 	tifaAnswerTokens = 1
 	// TIFAMinimumChoices is the fewest answers a question offers.
@@ -111,7 +112,15 @@ func BuildTIFAQuestions(items []TIFAItem, images map[string]string, judge string
 // BuildPermutedTIFAQuestions asks about the same pictures under a distinct
 // protocol so the original, predominantly first-position keys remain readable.
 func BuildPermutedTIFAQuestions(items []TIFAItem, images map[string]string, judge string) (GeneratedAnswerSuite, error) {
-	return buildPictureQuestions(permutedTIFA, tifaSchema, items, images, judge)
+	ordered := slices.Clone(items)
+	for i, item := range ordered {
+		questions := slices.Clone(item.Questions)
+		for j, q := range questions {
+			questions[j].Choices = permutedChoices(fmt.Sprintf(questionNameFormat, permutedTIFA, item.ID, j), q.Choices)
+		}
+		ordered[i].Questions = questions
+	}
+	return buildPictureQuestions(permutedTIFA, tifaSchema, ordered, images, judge)
 }
 
 // permutedChoices orders positions by the SHA-256 of the case name and
@@ -158,17 +167,13 @@ func questionCases(source string, kind MediaKind, items []TIFAItem, drawn map[st
 			return nil, fmt.Errorf("evaluation: caption %s has no %s drawn", item.ID, kind)
 		}
 		for number, question := range item.Questions {
-			caseName := fmt.Sprintf("%s/%s/%d", source, item.ID, number)
-			if source == permutedTIFA {
-				question.Choices = permutedChoices(caseName, question.Choices)
-			}
 			var listing, letters []string
 			for position, choice := range question.Choices {
 				listing = append(listing, fmt.Sprintf("%c. %s", TIFALetters[position], choice))
 				letters = append(letters, string(TIFALetters[position]))
 			}
 			cases = append(cases, GeneratedAnswerCase{
-				Name:      caseName,
+				Name:      fmt.Sprintf(questionNameFormat, source, item.ID, number),
 				Prompt:    mediaPrompt(kind, name, fmt.Sprintf("%s\n%s\nAnswer with the letter only.", question.Question, strings.Join(listing, "\n"))),
 				MaxTokens: tifaAnswerTokens,
 				Answers:   []string{string(TIFALetters[slices.Index(question.Choices, question.Answer)])},

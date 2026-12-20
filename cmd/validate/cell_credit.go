@@ -62,8 +62,9 @@ type cellCredit struct {
 
 // cellEnd is how a cell's measurement ended, under the inputs it was kept by, and what its run read of the data root.
 type cellEnd struct {
-	// Attempts are the serving observations handed off by this measurement
-	// and its required repeats. A different run can use the same recipe.
+	// Attempts are this worker's serving observations (including required
+	// repeats) or benchmark evaluation records. Other workers can measure
+	// the same recipe and protocol.
 	Attempts []artifact.ID `json:"attempts,omitempty"`
 	Inputs   string        `json:"inputs"`
 	// Reads are the data root's entries the run is held by, each by what it was when the run ended: every tree a cell is

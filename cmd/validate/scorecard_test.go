@@ -184,6 +184,9 @@ func TestProposedGapVerifierReadsTheStore(t *testing.T) {
 			}
 		}
 		check(unscored, "")
+		reading.Environment = artifact.ID{}
+		check(unscored, "environment")
+		reading.Environment = host.ID
 		reading.CodeCommit = commitTestFile(t, repo, "cmd/train/main.go", "package main\nfunc main() { println(2) }\n")
 		check(unscored, "")
 		head = commitTestFile(t, repo, "cmd/evaluate/main.go", "package main\nfunc main() { println(3) }\n")
@@ -229,8 +232,21 @@ func TestProposedGapVerifierReadsTheStore(t *testing.T) {
 		credit := testcheck.Must(openCellCredit(filepath.Join(t.TempDir(), "credit"), roots.Store, codeOf("toolkit")))(t)
 		tool := filepath.Join(t.TempDir(), "ffmpeg")
 		testcheck.NoError(t, os.WriteFile(tool, []byte("original"), 0o700))
+		// A stale benchmark for the same family cannot veto an independent manifest.
+		set := testutil.ArtifactID(t, artifact.KindDataset, "pictures")
+		recipeID := testutil.ArtifactID(t, artifact.KindRecipe, "fixture model")
+		report := testutil.ArtifactID(t, artifact.KindOutput, "fixture report")
+		for _, id := range []artifact.ID{set, recipeID, report} {
+			testutil.PublishArtifact(t, store, id)
+		}
+		run := testcheck.Must(runrecord.NewBoundRun(recipeID, runrecord.OutcomeSucceeded, []artifact.ID{set}, []artifact.ID{report}, "", head, host.ID, 1, []runrecord.PhaseMetric{{Phase: runrecord.PhasePrefill, DurationNS: 1}}))(t)
+		evaluation := testcheck.Must(runrecord.NewEvaluation(recipeID, run.ID, set, []runrecord.Metric{{Name: "accuracy", Value: 0.5, Direction: runrecord.DirectionMaximize}}))(t)
+		batch := testcheck.Must(artifact.NewDocumentBatch("fixture/report", []artifact.Content{testcheck.Must(run.Content())(t), testcheck.Must(evaluation.Content())(t)}, slices.Concat(run.Lineage(), evaluation.Lineage()), nil))(t)
+		testcheck.Must(store.Commit(ctx, batch))(t)
+		reading.Source = evaluation.ID
+		issued := testutil.ArtifactID(t, artifact.KindEvaluation, "another evaluation")
 		credit.noted = &notes{files: []string{"runtime:" + tool}}
-		testcheck.NoError(t, credit.record(cell, false))
+		testcheck.NoError(t, credit.record(cell, false, issued))
 		checkInput := func(want string) {
 			t.Helper()
 			why := testcheck.Must(credit.servedHere(ctx, store, cells, reading))(t)
@@ -240,6 +256,14 @@ func TestProposedGapVerifierReadsTheStore(t *testing.T) {
 		}
 		checkInput("")
 		testcheck.NoError(t, os.WriteFile(tool, []byte("replaced"), 0o700))
+		checkInput("")
+		// Only a result named by this run is held to these reads.
+		end := credit.Cells[cellIdentity(cell)]
+		end.Attempts = nil
+		credit.Cells[cellIdentity(cell)] = end
+		checkInput("")
+		end.Attempts = []artifact.ID{issued, reading.Source}
+		credit.Cells[cellIdentity(cell)] = end
 		checkInput("ffmpeg")
 	})
 	t.Run("both the target and its answer used an earlier driver", func(t *testing.T) {

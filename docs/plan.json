@@ -56,26 +56,6 @@
       "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
       "steps": [
         {
-          "id": "sources",
-          "title": "Check each quality reading against its own producer and separate image question ordering from unrelated evaluations.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestProposedGapVerifierReadsTheStore$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestDerivedQualityRunsWithoutPerformanceQualification$'",
-          "files": [
-            "cmd/validate/scorecard.go",
-            "cmd/validate/scorecard_test.go",
-            "cmd/validate/cell_credit.go",
-            "cmd/validate/run.go",
-            "cmd/validate/protocol_refusal_test.go",
-            "cmd/evaluate/all.go",
-            "cmd/evaluate/quality_admission_test.go",
-            "cmd/evaluate/main.go",
-            "internal/evaluation/evidence.go",
-            "internal/evaluation/transcription_test.go",
-            "internal/evaluation/heldout_cases_test.go",
-            "internal/evaluation/tifa_questions.go"
-          ],
-          "rationale": "Note: SQA-943. Verify the source schema and environment. Attribute benchmark reads only to its own evaluation IDs. Check transcription, verdict and manifest paths. SQA-944. Separate choice ordering and held-out command checks from clips and audio before their shared sweep. Preserve frozen suite bytes. Leave other commands alone until touched."
-        },
-        {
           "id": "train-abf3e440cf2c66e0",
           "title": "Require the shared passing sweep before recording or launching the one approved Qwen2.5-0.5B attempt on Linux. Require a supported gain of at least 0.01 on objective.registered.text-text.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
@@ -83,10 +63,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication.",
-          "depends_on": [
-            "heldout-intake/sources"
-          ]
+          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication."
         },
         {
           "id": "captions",
@@ -98,10 +75,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Check the frozen suite, recipe, split, scorer, media, raw answers and all failures. Recount scene matches from the saved neighbours of 83 queries among 483 images. Keep frame descriptions and scene retrieval separate from unadmitted A-OKVQA and Imagenette. For Gemma E4B, Flash Next and Qwen3.8-27B report each eligible 64-case set separately. Count shared clips once for independence and name unsupported audio. No task substitutions.",
-          "depends_on": [
-            "heldout-intake/sources"
-          ]
+          "rationale": "Note: Check the frozen suite, recipe, split, scorer, media, raw answers and all failures. Recount scene matches from the saved neighbours of 83 queries among 483 images. Keep frame descriptions and scene retrieval separate from unadmitted A-OKVQA and Imagenette. For Gemma E4B, Flash Next and Qwen3.8-27B report each eligible 64-case set separately. Count shared clips once for independence and name unsupported audio. No task substitutions."
         },
         {
           "id": "image-judge",
@@ -113,10 +87,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions.",
-          "depends_on": [
-            "heldout-intake/sources"
-          ]
+          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions."
         }
       ]
     },

@@ -80,7 +80,7 @@ func TestTIFAQuestionsAskAboutThePictureOfEachCaption(t *testing.T) {
 	}}
 	for _, known := range []struct{ image, answer, letter string }{{"first", "green", "A"}, {"second", "red", "C"}} {
 		item.Questions[1].Answer = known.answer
-		cases := testcheck.Must(questionCases("tifa-v1.0/permuted-questions", MediaImage, []TIFAItem{item}, map[string]string{item.ID: known.image}))(t)
+		cases := testcheck.Must(BuildPermutedTIFAQuestions([]TIFAItem{item}, map[string]string{item.ID: known.image}, "judge-a"))(t).Cases
 		_, picture, prompt, _ := ParseMediaPrompt(cases[1].Prompt)
 		if picture != known.image || prompt != "colour?\nA. green\nB. blue\nC. red\nD. black\nAnswer with the letter only." || cases[1].Answers[0] != known.letter {
 			t.Fatalf("got %q with key %v, want the same order and key %s for %s", cases[1].Prompt, cases[1].Answers, known.letter, known.answer)

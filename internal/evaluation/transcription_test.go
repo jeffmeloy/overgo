@@ -30,6 +30,9 @@ func TestStoredTranscriptionReportRejectsAlteredScoresAndDenominators(t *testing
 		[]TranscriptionPrediction{prediction}))(t)
 	store := fixture.store.(*overgodb.Store)
 	head, sequence := store.Head()
+	if got := testcheck.Must(ReadingPlan(t.Context(), store, report.ID))(t).Identity(); got != report.Plan {
+		t.Fatalf("transcription reading uses plan %s, want %s", got, report.Plan)
+	}
 	actual, err := RequireTranscriptionReport(t.Context(), store, report.ID)
 	if err != nil || !reflect.DeepEqual(actual, report) {
 		t.Fatalf("read-only replay: %v", err)

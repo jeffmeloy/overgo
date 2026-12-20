@@ -10,6 +10,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodb"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
 
@@ -34,6 +35,8 @@ func TestDerivedQualityRunsWithoutPerformanceQualification(t *testing.T) {
 	if err != nil || len(suites) != 1 || len(dropped) != 0 {
 		t.Fatalf("quality inputs: suites=%d dropped=%v err=%v", len(suites), dropped, err)
 	}
+	path := filepath.Join(t.TempDir(), "records.json")
+	t.Setenv("OVERGO_EVALUATION_OUTPUT", path)
 	testcheck.NoError(t, native.EvaluateDerived(t.Context(), "mmlu"))
 	var aliases []overgodb.AliasView
 	testcheck.NoError(t, hosted.store.VisitAliases(t.Context(), "evaluation/campaigns/", func(view overgodb.AliasView) error {
@@ -49,6 +52,18 @@ func TestDerivedQualityRunsWithoutPerformanceQualification(t *testing.T) {
 	testcheck.NoError(t, json.Unmarshal(content.Data, &report))
 	if "evaluation/campaigns/"+report.Plan.String() != aliases[0].Name || len(report.Observations) == 0 || uint64(len(report.Observations)) != suites[0].Descriptor().Cases {
 		t.Fatalf("incomplete quality report: %+v", report)
+	}
+	// This worker must identify the evaluation it produced, even when
+	// other workers measured the same family.
+	var records []artifact.ID
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &records) != nil || len(records) != 1 {
+		t.Fatalf("worker handed off %s (%v), want one evaluation", data, err)
+	}
+	scored := testcheck.Must(runrecord.RequireEvaluation(t.Context(), hosted.store, records[0]))(t)
+	run := testcheck.Must(runrecord.RequireRun(t.Context(), hosted.store, scored.Run))(t)
+	if len(run.Outputs) != 1 || run.Outputs[0] != reportID {
+		t.Fatalf("worker named outputs %v, want %s", run.Outputs, reportID)
 	}
 	if err := native.EvaluateDerived(t.Context(), "absent-family"); err == nil {
 		t.Fatal("missing quality suite was accepted")

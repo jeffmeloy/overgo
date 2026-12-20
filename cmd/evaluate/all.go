@@ -16,7 +16,9 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
+	"overgo/internal/envsetting"
 	"overgo/internal/evaluation"
+	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
@@ -371,6 +373,7 @@ func campaignDerivedSuites(ctx context.Context, campaign *evaluation.Campaign, s
 	for name, dropped := range skipped {
 		fmt.Printf("suite %s: %d case(s) outside the exact vocabulary skipped\n", name, dropped)
 	}
+	var records []artifact.ID
 	selected := 0
 	for _, suite := range suites {
 		descriptor := suite.Descriptor()
@@ -393,6 +396,10 @@ func campaignDerivedSuites(ctx context.Context, campaign *evaluation.Campaign, s
 			fmt.Printf("  %s = %v %s\n", metric.Name, metric.Value, metric.Unit)
 		}
 		fmt.Print(unreadLine(result))
+		records = append(records, result.Evaluation)
+	}
+	if path := envsetting.Neutral(evaluation.RecordsEnvironment, "reports the evaluations of a worker to its parent without changing its answers"); path != "" {
+		return selected, jsonfile.Write(path, records, clioptions.PrivateFileMode)
 	}
 	return selected, nil
 }

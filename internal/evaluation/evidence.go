@@ -315,6 +315,48 @@ func evaluationReportShards(
 	return UniqueArtifactIDs(shards), nil
 }
 
+// RecordsEnvironment names the worker's private handoff of benchmark evaluation IDs.
+const RecordsEnvironment = "OVERGO_EVALUATION_OUTPUT"
+
+// ReadingPlan resolves the execution plan behind a scorecard reading.
+// A held-out training verdict compares two retained reports and has no media
+// plan. A legacy benchmark can have a run whose first input is not a plan.
+func ReadingPlan(ctx context.Context, reader artifact.Reader, source artifact.ID) (Plan, error) {
+	d, ok, err := reader.Artifact(ctx, source)
+	if err != nil || !ok {
+		return Plan{}, errors.Join(err, fmt.Errorf("evaluation: reading %s is unavailable", source))
+	}
+	switch d.Schema {
+	case heldoutVerdictSchema:
+		return Plan{}, nil
+	case transcriptionReportSchema:
+		report, err := RequireTranscriptionReport(ctx, reader, source)
+		if err != nil {
+			return Plan{}, err
+		}
+		return LoadEvidencePlan(ctx, reader, report.Plan)
+	case runrecord.EvaluationSchema:
+		evaluated, err := runrecord.RequireEvaluation(ctx, reader, source)
+		if err != nil {
+			return Plan{}, err
+		}
+		run, err := runrecord.RequireRun(ctx, reader, evaluated.Run)
+		if err != nil || len(run.Inputs) == 0 {
+			return Plan{}, err
+		}
+		first, found, err := reader.Artifact(ctx, run.Inputs[0])
+		if err != nil || !found {
+			return Plan{}, errors.Join(err, fmt.Errorf("evaluation: input %s of %s is unavailable", run.Inputs[0], source))
+		}
+		if first.Schema != EvaluationPlanSchema {
+			return Plan{}, nil
+		}
+		return LoadEvidencePlan(ctx, reader, first.ID)
+	default:
+		return Plan{}, fmt.Errorf("evaluation: unknown reading %s of schema %q", source, d.Schema)
+	}
+}
+
 // LoadEvidencePlan verifies a recorded plan and the authorities it names.
 func LoadEvidencePlan(ctx context.Context, reader artifact.Reader, id artifact.ID) (Plan, error) {
 	return loadEvidencePlan(ctx, reader, id, func(id artifact.ID, contract artifact.DocumentContract) error {

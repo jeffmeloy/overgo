@@ -456,7 +456,7 @@ func readHere(ctx context.Context, store *overgodb.Store, root, storeRoot, key s
 			return err
 		}
 		why, err := code.movedSince(cells, storeRoot, answer.Cell, uncommitted)
-		if err == nil && why == "" && (answer.Cell.Served() || answer.Cell.Environment.Valid()) {
+		if err == nil && why == "" {
 			why, err = credit.servedHere(ctx, store, cells, answer.Cell)
 		}
 		if err != nil {
@@ -476,6 +476,9 @@ func readHere(ctx context.Context, store *overgodb.Store, root, storeRoot, key s
 // servedHere checks an answering cell's driver and the reads of its
 // measurement. A manifest evaluation has its own plan and no serving attempts.
 func (credit *cellCredit) servedHere(ctx context.Context, store artifact.Reader, cells []ModelValidation, reading scorecard.Cell) (string, error) {
+	if !reading.Environment.Valid() {
+		return "has no recorded environment", nil
+	}
 	environment, err := runrecord.RequireEnvironment(ctx, store, reading.Environment)
 	if err != nil {
 		return "", err
@@ -491,7 +494,9 @@ func (credit *cellCredit) servedHere(ctx context.Context, store artifact.Reader,
 	}
 	for _, cell := range cells {
 		end, kept := credit.Cells[cellIdentity(cell)]
-		if !kept {
+		// A manifest may have measured this suite independently. Only the
+		// worker that returned this record can speak for its external reads.
+		if !kept || !reading.Served() && !slices.Contains(end.Attempts, reading.Source) {
 			continue
 		}
 		if !device {
@@ -526,22 +531,7 @@ func (credit *cellCredit) servedHere(ctx context.Context, store artifact.Reader,
 // decoderChanged checks the decoder held by a manifest's evaluation plan.
 // These runs need no cycle entry and pictures alone need no video decoder.
 func decoderChanged(ctx context.Context, store artifact.Reader, source artifact.ID) (string, error) {
-	evaluated, err := runrecord.RequireEvaluation(ctx, store, source)
-	if err != nil {
-		return "", err
-	}
-	run, err := runrecord.RequireRun(ctx, store, evaluated.Run)
-	if err != nil || len(run.Inputs) == 0 {
-		return "", err
-	}
-	first, found, err := store.Artifact(ctx, run.Inputs[0])
-	if err != nil || !found {
-		return "", errors.Join(err, fmt.Errorf("the input %s of evaluation %s is unavailable", run.Inputs[0], source))
-	}
-	if first.Schema != evaluation.EvaluationPlanSchema {
-		return "", nil
-	}
-	plan, err := evaluation.LoadEvidencePlan(ctx, store, first.ID)
+	plan, err := evaluation.ReadingPlan(ctx, store, source)
 	if err != nil {
 		return "", err
 	}

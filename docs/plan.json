@@ -107,19 +107,6 @@
       "title": "Reduce repeated verification work and unnecessary dependencies. Use the existing native Go gate. Keep all independent checks, stops, evidence and model bounds. Retire a proposal without credit when the dependency is necessary, the defect is covered or the saving cannot be shown.",
       "steps": [
         {
-          "id": "decisions",
-          "title": "Audit credit and protected losses against independent answers. Check the shared data reads on real callers.",
-          "verify": "go test ./internal/scorecard -run '^(TestComparisonIsTyped|TestServingCountsWhatUsersHit)$' \u0026\u0026 go test ./cmd/validate -run '^(TestRestorationReusesOnlyExactEvidence|TestOpenGapRefusesIncompatibleRestoration|TestACellsCreditOutlivesUnrelatedDataWrites|TestCellCreditCoversADirectoryView|TestCellCreditTracksIndirectManifestInputs)$' \u0026\u0026 go test ./internal/landing -run '^(TestAStatOnlyDirectoryHoldsByExistence|TestAnAbsentModelProbeIsARead)$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/validate",
-            "internal/dataroot",
-            "internal/plan",
-            "internal/landing"
-          ],
-          "rationale": "Note: Use live SQA, hand counts and filed controls. Inject a stale pin, an omitted failed request and a gain hiding a protected loss, including paths with no undo assertion. Trace resolver and child reads through InputTreeDigest. Preserve hash roots, old records, absence, stat, listings, trees and failure handling. Change a manifest target, create a missing input and add an unrelated sibling. Report caught, missed and unknown cases. Fix only misses and remove duplicated setup."
-        },
-        {
           "id": "native-go",
           "title": "Share immutable discovery within one build context and simplify overlapping verifier fixtures.",
           "verify": "go test -tags=wholetree ./internal/landing -run '^(TestReachInvariants|TestEveryTestRunsSomewhere|TestSelectionPreservesPortableBuildsAndCoverage)$' \u0026\u0026 go test ./internal/planverify -run '^(TestHostSmokeStopsAMixedVerifier|TestACheckRunsOnce|TestEmptySelectorStopsTheNextTest)$' \u0026\u0026 go test ./internal/testevidence -run '^(TestVerifyGoTestEvidencePairsSelectorsPerInvocation|TestEveryNamedTestNeedsPassingEvidence)$'",
@@ -131,10 +118,7 @@
             "internal/testevidence",
             "internal/verifycmd"
           ],
-          "rationale": "Note: Reach was among the slow checks on 93 of 100 commits through 4b010d920. Freeze helper, tag, new test and unrelated edits. Compare exact names, owed tests, process starts and elapsed time on the same host, Go and cache. Keep native caching, portable builds, tagged lanes and whole-tree isolation. Use one tiny module for identical setup. Check invocation counts, quoting, skips, failures, empty matches and card order. Keep the improvement only beyond measured noise.",
-          "depends_on": [
-            "architecture-cleanup/decisions"
-          ]
+          "rationale": "Note: Reach was among the slow checks on 93 of 100 commits through 4b010d920. Freeze helper, tag, new test and unrelated edits. Compare exact names, owed tests, process starts and elapsed time on the same host, Go and cache. Keep native caching, portable builds, tagged lanes and whole-tree isolation. Use one tiny module for identical setup. Check invocation counts, quoting, skips, failures, empty matches and card order. Keep the improvement only beyond measured noise."
         },
         {
           "id": "recovery",

@@ -56,7 +56,7 @@ func TestServingCountsWhatUsersHit(t *testing.T) {
 		}
 		return observation
 	}
-	const peak, wholeOutputNS = 3 << 20, 2_000_000
+	const peak, wholeOutputNS = 3 << 20, 2_750_000
 	observe("fixed", runrecord.ServingObservation{Outcome: runrecord.OutcomeFailed, Failure: "execution_failed", StartedUnixNS: 1, MeasuredNS: 1})
 	observe("success", runrecord.ServingObservation{Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: 2, MeasuredNS: wholeOutputNS,
 		Resources: runrecord.ServingResources{PeakDeviceBytes: peak}, Preset: media.Preset{Width: 64, Height: 64, Steps: 2, Sampler: "flow Euler"}})
@@ -83,8 +83,8 @@ func TestServingCountsWhatUsersHit(t *testing.T) {
 	if cell := failureCell(&servingSummary{failureTally: failureTally{attempts: 2, failures: 2}}); cell.Value != 1 || cell.Label != "2 failed and 0 cancelled of the newest 2 attempts, and none succeeded" {
 		t.Fatalf("failure cell of a recipe that never succeeded = %+v, want every attempt failed", cell)
 	}
-	if cell := firstOutputCell(recipe.TaskImageGen, none, false, summary); cell.Value != milliseconds(wholeOutputNS) || cell.Unit != "ms" {
-		t.Fatalf("first-output cell = %+v, want the whole output's time", cell)
+	if cell := firstOutputCell(recipe.TaskImageGen, none, false, summary); cell.Value != 2.75 || cell.Unit != "ms" {
+		t.Fatalf("first-output cell = %+v, want the whole output in 2.75 ms", cell)
 	}
 	if cell := peakMemoryCell(none, false, summary); cell.Value != peak {
 		t.Fatalf("peak-memory cell = %+v, want %d bytes", cell, peak)
@@ -285,8 +285,8 @@ func TestPeakMemoryReadsASampledZero(t *testing.T) {
 	if cell := peakMemoryCell(none, false, host); !cell.Measured() || !reflect.DeepEqual(cell, want) {
 		t.Fatalf("peak-memory cell of an attempt that sampled a device holding nothing = %+v, want the measured zero %+v", cell, want)
 	}
-	if cell := firstOutputCell(recipe.TaskForecast, none, false, host); cell.Value != milliseconds(wall) {
-		t.Fatalf("first-output cell = %+v, want the whole output's time: the finish sample is no prefill", cell)
+	if cell := firstOutputCell(recipe.TaskForecast, none, false, host); cell.Value != 2 || cell.Unit != "ms" {
+		t.Fatalf("first-output cell = %+v, want 2 ms for the whole output", cell)
 	}
 	for _, name := range []string{"unsampled", "prefill"} {
 		if cell := peakMemoryCell(none, false, summaries[recipes[name]]); cell.Measured() || cell.Reason != "no benchmark or serving peak device memory" {

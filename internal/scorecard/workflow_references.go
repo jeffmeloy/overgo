@@ -30,7 +30,9 @@ var workflowReferencesJSON []byte
 //   - model, task and variant: the served model, its task and the workflow the reference ran;
 //   - reference: what ran it, such as ComfyUI 0.46.0;
 //   - machine: {host, os, arch}, the machine it was measured on, as a run's environment names one (runrecord.Machine);
-//   - warm_ms and peak_card_bytes: its warm wall time and its peak device memory.
+//   - driver: the GPU driver's version it ran under, none where its recording names none;
+//   - warm_ms and peak_card_bytes: its warm wall time and its peak device memory;
+//   - cold_ms: its wall time from model files dropped from memory, their load included, none where none was recorded.
 type WorkflowReference struct {
 	Model     string      `json:"model"`
 	Task      recipe.Task `json:"task"`
@@ -41,9 +43,28 @@ type WorkflowReference struct {
 	// the Linux baseline on 2026-12-10 filed five rows comparing Linux times with ComfyUI's on Windows, whose references
 	// named no machine (references-by-machine). A reference that names none is compared with nothing, and the scorecard
 	// says so (Record.WorkflowReferenceNotes).
-	Machine       runrecord.Machine `json:"machine,omitzero"`
-	WarmMs        float64           `json:"warm_ms"`
-	PeakCardBytes uint64            `json:"peak_card_bytes"`
+	Machine runrecord.Machine `json:"machine,omitzero"`
+	// Driver is judged with Machine where it is named: a time under another driver is no bar for this one's, as a served
+	// cell's is not (unjudgeable). The four Linux references of 2026-12-15 ran under 615.78.08.
+	Driver string  `json:"driver,omitzero"`
+	WarmMs float64 `json:"warm_ms"`
+	// ColdMs is the bar of a reading whose load started from dropped files (timeBar).
+	ColdMs        float64 `json:"cold_ms,omitzero"`
+	PeakCardBytes uint64  `json:"peak_card_bytes"`
+}
+
+// timeBar is the reference's time a reading of cell's load start is judged against, zero where none is: a reading from
+// dropped files is judged against the reference's own cold time, never its warm one, which holds no load. The scorecard
+// had filed four Wan gaps of 7 to 13% so, where our warm runs matched or beat ComfyUI's on three of the four. A reading
+// whose start nobody recorded is judged against the warm time, as before starts were recorded.
+func (ref WorkflowReference) timeBar(cell Cell) float64 {
+	switch cell.Start {
+	case runrecord.LoadStartDropped:
+		return ref.ColdMs
+	case "":
+		return ref.WarmMs
+	}
+	return 0
 }
 
 // workflowReferenceKeyPrefix begins the key of a gap filed when a user-size
@@ -57,13 +78,15 @@ func (ref WorkflowReference) key(metricName string) string {
 	return workflowReferenceKeyPrefix + hex.EncodeToString(sum[:])[:regressionDigits]
 }
 
-// standsOn says the reference is compared with the readings of a record of machine: both name one, and the same.
-func (ref WorkflowReference) standsOn(machine runrecord.Machine) bool {
-	return machine != (runrecord.Machine{}) && ref.Machine == machine
+// standsOn says the reference is compared with record's readings: both name a machine, and the same, and the driver the
+// reference names is the one the record was read under.
+func (ref WorkflowReference) standsOn(record Record) bool {
+	return record.Machine != (runrecord.Machine{}) && ref.Machine == record.Machine &&
+		(ref.Driver == "" || slices.Contains(strings.Fields(record.MachineIdentity), ref.Driver))
 }
 
 // parseWorkflowReferences reads and validates a workflow references document: each reference complete, a machine it
-// names named whole, and one reference of a model and task on each machine.
+// names named whole, and one reference of a model and task on each machine under each driver.
 func parseWorkflowReferences(data []byte) ([]WorkflowReference, error) {
 	var document struct {
 		References []WorkflowReference `json:"references"`
@@ -75,14 +98,15 @@ func parseWorkflowReferences(data []byte) ([]WorkflowReference, error) {
 		model   string
 		task    recipe.Task
 		machine runrecord.Machine
+		driver  string
 	}
 	blank := func(text string) bool { return strings.TrimSpace(text) == "" }
 	seen := map[slot]bool{}
 	for _, ref := range document.References {
-		at := slot{ref.Model, ref.Task, ref.Machine}
+		at := slot{ref.Model, ref.Task, ref.Machine, ref.Driver}
 		partial := ref.Machine != (runrecord.Machine{}) && (blank(ref.Machine.Host) || blank(ref.Machine.OS) || blank(ref.Machine.Arch))
 		if blank(ref.Model) || !ref.Task.Valid() || blank(ref.Variant) || blank(ref.Reference) || partial ||
-			!(ref.WarmMs > 0) || math.IsInf(ref.WarmMs, 0) || ref.PeakCardBytes == 0 || seen[at] {
+			!(ref.WarmMs > 0) || math.IsInf(ref.WarmMs, 0) || !(ref.ColdMs >= 0) || math.IsInf(ref.ColdMs, 0) || ref.PeakCardBytes == 0 || seen[at] {
 			return nil, fmt.Errorf("scorecard: workflow reference for %q %s is repeated or incomplete", ref.Model, ref.Task)
 		}
 		seen[at] = true
@@ -105,7 +129,7 @@ var declaredWorkflowReferences = sync.OnceValue(func() []WorkflowReference {
 func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap {
 	var gaps []Gap
 	for _, ref := range references {
-		if !ref.standsOn(record.Machine) {
+		if !ref.standsOn(record) {
 			continue
 		}
 		for _, row := range record.Rows {
@@ -118,14 +142,14 @@ func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap
 				}
 				switch cell.Contract.Metric {
 				case userSizeTimeMetric:
-					if worse(runrecord.DirectionMinimize, cell.Value, ref.WarmMs, 0) {
+					if bar := ref.timeBar(cell); bar > 0 && worse(runrecord.DirectionMinimize, cell.Value, bar, 0) {
 						gaps = append(gaps, Gap{
 							Key:    ref.key(userSizeTimeMetric),
 							Kind:   metric.Reference,
-							Target: ref.WarmMs,
-							Title:  fmt.Sprintf("Match %s wall time on %s (%.1fs vs %.1fs)", ref.Reference, ref.Model, cell.Value/1000, ref.WarmMs/1000),
+							Target: bar,
+							Title:  fmt.Sprintf("Match %s wall time on %s (%.1fs vs %.1fs)", ref.Reference, ref.Model, cell.Value/1000, bar/1000),
 							Detail: fmt.Sprintf("- %s %s (%s): %.1f ms exceeds %s reference %.1f ms (%.2fx) on %s\n",
-								ref.Model, userSizeTimeMetric, ref.Variant, cell.Value, ref.Reference, ref.WarmMs, cell.Value/ref.WarmMs, ref.Machine),
+								ref.Model, userSizeTimeMetric, ref.Variant, cell.Value, ref.Reference, bar, cell.Value/bar, ref.Machine),
 						})
 					}
 				case userSizeMemoryMetric:
@@ -164,7 +188,7 @@ func (record Record) workflowReferenceNotes(references []WorkflowReference) stri
 	var lines strings.Builder
 	for _, ref := range references {
 		if slices.ContainsFunc(references, func(other WorkflowReference) bool {
-			return other.Model == ref.Model && other.Task == ref.Task && other.standsOn(record.Machine)
+			return other.Model == ref.Model && other.Task == ref.Task && other.standsOn(record)
 		}) {
 			continue
 		}
@@ -182,13 +206,16 @@ func (ref WorkflowReference) measuredOn() string {
 	if ref.Machine == (runrecord.Machine{}) {
 		return "names no machine it was measured on"
 	}
+	if ref.Driver != "" {
+		return "was measured on " + ref.Machine.String() + " under driver " + ref.Driver
+	}
 	return "was measured on " + ref.Machine.String()
 }
 
 // workflowReadings yields the live measurements displayed beside a local reference.
 func (record Record) workflowReadings(ref WorkflowReference) iter.Seq[Cell] {
 	return func(yield func(Cell) bool) {
-		if !ref.standsOn(record.Machine) {
+		if !ref.standsOn(record) {
 			return
 		}
 		for _, row := range record.Rows {
@@ -204,8 +231,9 @@ func (record Record) workflowReadings(ref WorkflowReference) iter.Seq[Cell] {
 	}
 }
 
-// JudgesReference requires a local reference and a reading of the exact metric before absence from Gaps can
-// close a workflow gap. Time and peak memory have separate keys even when measured in the same run.
+// JudgesReference requires a local reference and a reading of the exact metric it has a bar for before absence from Gaps
+// can close a workflow gap: a cold time no cold reference judges closes none. Time and peak memory have separate keys
+// even when measured in the same run.
 func (record Record) JudgesReference(key string) error {
 	if !strings.HasPrefix(key, workflowReferenceKeyPrefix) {
 		return nil
@@ -223,12 +251,12 @@ func (record Record) JudgesReference(key string) error {
 		}
 		keyed = append(keyed, ref)
 		for cell := range record.workflowReadings(ref) {
-			if cell.Contract.Metric == name {
+			if cell.Contract.Metric == name && (name != userSizeTimeMetric || ref.timeBar(cell) > 0) {
 				return nil
 			}
 		}
-		if ref.standsOn(record.Machine) {
-			return fmt.Errorf("%s is not judged here: no measured %s for %s (%s) on %s", key, name, ref.Model, ref.Variant, record.Machine)
+		if ref.standsOn(record) {
+			return fmt.Errorf("%s is not judged here: no measured %s for %s (%s) on %s whose load started as one of the reference's times did", key, name, ref.Model, ref.Variant, record.Machine)
 		}
 	}
 	if len(keyed) == 0 {
@@ -247,23 +275,33 @@ func (record Record) WorkflowParityTable() string {
 	for _, ref := range declaredWorkflowReferences() {
 		warmTime, warmMem, measuredOn := unreadSpeed, unreadSpeed, unreadSpeed
 		if ref.Machine != (runrecord.Machine{}) {
-			measuredOn = ref.Machine.String()
+			measuredOn = strings.TrimPrefix(ref.measuredOn(), "was measured on ")
 		}
 		for cell := range record.workflowReadings(ref) {
 			switch cell.Contract.Metric {
 			case userSizeTimeMetric:
-				warmTime = fmt.Sprintf("%.1f s (%.2fx)", cell.Value/1000, cell.Value/ref.WarmMs)
+				warmTime = fmt.Sprintf("%.1f s", cell.Value/1000)
+				if cell.Start != "" {
+					warmTime += " from " + string(cell.Start) + " files"
+				}
+				if bar := ref.timeBar(cell); bar > 0 {
+					warmTime += fmt.Sprintf(" (%.2fx)", cell.Value/bar)
+				}
 			case userSizeMemoryMetric:
 				limit := float64(ref.PeakCardBytes)
 				warmMem = fmt.Sprintf("%.1f GiB (%.2fx)", cell.Value/bytesPerGiB, cell.Value/limit)
 			}
 		}
-		fmt.Fprintf(&lines, "| %s | `%s` | %s | %s | %s | %.1f s | %s | %.1f GiB |\n",
-			ref.Model, ref.Variant, ref.Reference, measuredOn, warmTime, ref.WarmMs/1000, warmMem, float64(ref.PeakCardBytes)/bytesPerGiB)
+		referenceTime := fmt.Sprintf("%.1f s", ref.WarmMs/1000)
+		if ref.ColdMs > 0 {
+			referenceTime += fmt.Sprintf(", %.1f s from dropped files", ref.ColdMs/1000)
+		}
+		fmt.Fprintf(&lines, "| %s | `%s` | %s | %s | %s | %s | %s | %.1f GiB |\n",
+			ref.Model, ref.Variant, ref.Reference, measuredOn, warmTime, referenceTime, warmMem, float64(ref.PeakCardBytes)/bytesPerGiB)
 	}
 	if lines.Len() == 0 {
 		return ""
 	}
-	return "| Model | Workflow | Reference | Measured on | Overgo warm time | Reference warm time | Overgo peak memory | Reference peak memory |\n" +
+	return "| Model | Workflow | Reference | Measured on | Overgo time | Reference warm time | Overgo peak memory | Reference peak memory |\n" +
 		"| --- | --- | --- | --- | --- | --- | --- | --- |\n" + lines.String() + record.workflowReferenceNotes(declaredWorkflowReferences())
 }

@@ -62,6 +62,7 @@
         "os": "linux",
         "arch": "amd64"
       },
+      "driver": "615.78.08",
       "warm_ms": 224598.22,
       "peak_card_bytes": 12907545802
     },
@@ -75,6 +76,7 @@
         "os": "linux",
         "arch": "amd64"
       },
+      "driver": "615.78.08",
       "warm_ms": 109820.58,
       "peak_card_bytes": 14500709066
     },
@@ -88,6 +90,7 @@
         "os": "linux",
         "arch": "amd64"
       },
+      "driver": "615.78.08",
       "warm_ms": 179508.73,
       "peak_card_bytes": 15445840586
     },
@@ -101,6 +104,7 @@
         "os": "linux",
         "arch": "amd64"
       },
+      "driver": "615.78.08",
       "warm_ms": 98499.33,
       "peak_card_bytes": 15280513754
     }

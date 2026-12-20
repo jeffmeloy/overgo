@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -117,6 +118,69 @@ func TestWorkflowReferenceGapsFireOnTimeOrMemoryShortfall(t *testing.T) {
 	}
 	if gaps[0].Key == gaps[1].Key {
 		t.Error("time and memory reference gaps share a key")
+	}
+}
+
+// TestAWorkflowReadingIsJudgedAgainstItsOwnStart holds a reading at a person's size to a reference of its own driver and
+// load start. A reading from dropped files holds its load, so it is judged against the reference's cold time: against
+// the warm one our Wan cells read 7 to 13% slow where our warm runs matched or beat ComfyUI's on three of the four. A
+// reference with no cold time, or one taken under another driver, judges no such reading: it files no gap, and its key
+// is refused as not judged, never read as closed. A partly resident start is neither and judged by none. The peak is
+// judged whatever the start.
+func TestAWorkflowReadingIsJudgedAgainstItsOwnStart(t *testing.T) {
+	t.Parallel()
+	machine := runrecord.Machine{Host: "linux", OS: "linux", Arch: "amd64"}
+	source := testutil.ArtifactID(t, artifact.KindEvaluation, "wan-load-start")
+	// The reference of the old driver is a declared one, whose keys JudgesReference knows.
+	var declared WorkflowReference
+	for _, ref := range declaredWorkflowReferences() {
+		if ref.Machine == machine && ref.Variant == "t2v-81f" {
+			declared = ref
+		}
+	}
+	if declared.Driver != "615.78.08" || declared.ColdMs != 0 {
+		t.Fatalf("the Linux reference of t2v-81f is %+v; want the one of driver 615.78.08, which has no cold time", declared)
+	}
+	cold := declared
+	cold.WarmMs, cold.ColdMs, cold.PeakCardBytes = 200, 220, 1000
+	const here = "NVRM version: for x86_64  615.78.08  Release Build"
+	read := func(identity string, start runrecord.LoadStart, ms, bytes float64) Record {
+		return Record{Machine: machine, MachineIdentity: identity, Rows: []Row{{Name: cold.Model, Task: cold.Task, Warm: []Cell{
+			{Value: ms, Unit: "ms", Direction: runrecord.DirectionMinimize, Source: source, Start: start, Contract: Contract{Metric: userSizeTimeMetric}},
+			{Value: bytes, Unit: "bytes", Direction: runrecord.DirectionMinimize, Source: source, Contract: Contract{Metric: userSizeMemoryMetric}},
+		}}}}
+	}
+	for _, test := range []struct {
+		name    string
+		record  Record
+		targets []float64
+	}{
+		{"a cold reading between the warm and the cold time", read(here, runrecord.LoadStartDropped, 210, 900), nil},
+		{"a cold reading past the cold time", read(here, runrecord.LoadStartDropped, 230, 900), []float64{220}},
+		{"a reading whose start nobody recorded", read(here, "", 210, 900), []float64{200}},
+		{"a partly resident reading", read(here, runrecord.LoadStartResident, 1000, 900), nil},
+		{"a peak past the reference's", read(here, runrecord.LoadStartDropped, 210, 1100), []float64{1000}},
+		{"another driver", read("NVRM version: for x86_64  620.85.02  Release Build", runrecord.LoadStartDropped, 1000, 1100), nil},
+		{"no driver named", read("", runrecord.LoadStartDropped, 1000, 1100), nil},
+	} {
+		var targets []float64
+		for _, gap := range test.record.workflowReferenceGaps([]WorkflowReference{cold}) {
+			targets = append(targets, gap.Target)
+		}
+		if !slices.Equal(targets, test.targets) {
+			t.Errorf("%s files gaps with the bars %v; want %v", test.name, targets, test.targets)
+		}
+	}
+	for name, record := range map[string]Record{
+		"a cold reading the reference has no cold time for": read(here, runrecord.LoadStartDropped, 1, 1),
+		"a reading under another driver":                    read("620.85.02", "", 1, 1),
+	} {
+		if err := record.JudgesReference(declared.key(userSizeTimeMetric)); err == nil || !strings.Contains(err.Error(), "is not judged here") {
+			t.Errorf("%s closes the time's gap (%v); want it refused as not judged", name, err)
+		}
+	}
+	if err := read(here, runrecord.LoadStartDropped, 1, 1).JudgesReference(declared.key(userSizeMemoryMetric)); err != nil {
+		t.Errorf("a peak under the reference's driver is refused: %v", err)
 	}
 }
 

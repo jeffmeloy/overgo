@@ -216,6 +216,68 @@ func TestControlTrialsRequireDistinctOrderedAttempts(t *testing.T) {
 			}
 		}
 	}
+	// One trial can supply several independent measurements. A faster
+	// decoder cannot offset a lost request, a higher peak or a longer prefill.
+	protocol.Task = recipe.TaskInference
+	short := runrecord.ServingUsage{InputTokens: 42, OutputTokens: 16}
+	long := runrecord.ServingUsage{InputTokens: 4096, OutputTokens: 24}
+	warm := runrecord.ServingUsage{InputTokens: 256, OutputTokens: 128}
+	protocol.Comparisons = []runrecord.RestorationComparison{
+		{Key: "first", Reading: runrecord.ReadingRequestPeak, Request: short, Target: 300},
+		{Key: "prompt", Reading: runrecord.ReadingPromptPeak, Request: long, Target: 400},
+		{Key: "prefill", Reading: runrecord.ReadingPromptPrefill, Request: long, Target: 100, Margin: 3},
+		{Key: "rate", Reading: runrecord.ReadingWarmRate, Request: warm, Target: 128, Tolerance: 4},
+	}
+	for _, check := range []struct {
+		name   string
+		change func(*runrecord.ServingObservation, *runrecord.ServingObservation)
+		want   ControlOutcome
+	}{
+		{"twice as fast", func(_, rate *runrecord.ServingObservation) { rate.Phases[0].DurationNS /= 2 }, ControlRestored},
+		{"slower decode", func(_, rate *runrecord.ServingObservation) { rate.Phases[0].DurationNS *= 2 }, ControlRegressed},
+		{"past prefill margin", func(prompt, _ *runrecord.ServingObservation) {
+			prompt.Hardware[0].ElapsedNS += uint64(4 * time.Millisecond)
+		}, ControlRegressed},
+		{"one extra byte", func(prompt, _ *runrecord.ServingObservation) { prompt.Resources.PeakDeviceBytes++ }, ControlRegressed},
+		{"absent prefill", func(prompt, _ *runrecord.ServingObservation) { prompt.Hardware = nil }, ControlInconclusive},
+		{"other prompt", func(prompt, _ *runrecord.ServingObservation) { prompt.Usage.InputTokens++ }, ControlInconclusive},
+		{"other machine", func(_, rate *runrecord.ServingObservation) {
+			rate.Environment = testutil.ArtifactID(t, artifact.KindEvidence, "elsewhere")
+		}, ControlRejected},
+		{"other commit", func(prompt, _ *runrecord.ServingObservation) { prompt.CodeCommit = control }, ControlRejected},
+	} {
+		verdict := run(func(record *runrecord.RestorationRecord, attempts map[artifact.ID]runrecord.ServingObservation) {
+			for i := range record.Trials {
+				trial := &record.Trials[i]
+				request := attempts[trial.Attempt]
+				request.Usage, request.Resources.PeakDeviceBytes = short, 300
+				attempts[trial.Attempt] = request
+				prompt, rate := request, request
+				prompt.ID = testutil.ArtifactID(t, artifact.KindEvidence, fmt.Sprintf("prompt %d", i))
+				prompt.Usage, prompt.SessionReused, prompt.Resources.PeakDeviceBytes = long, true, 400
+				prompt.StartedUnixNS++
+				prompt.Hardware = []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: uint64(100 * time.Millisecond)}}
+				rate.ID = testutil.ArtifactID(t, artifact.KindEvidence, fmt.Sprintf("rate %d", i))
+				rate.Usage, rate.SessionReused = warm, true
+				rate.StartedUnixNS += 2
+				rate.Phases = []runrecord.PhaseMetric{{Phase: runrecord.PhaseDecode, DurationNS: uint64(time.Second)}}
+				if trial.Arm == runrecord.ArmCandidate {
+					check.change(&prompt, &rate)
+				}
+				trial.Requests = []artifact.ID{prompt.ID, rate.ID}
+				attempts[prompt.ID], attempts[rate.ID] = prompt, rate
+			}
+		})
+		if verdict.Outcome != check.want {
+			t.Errorf("%s: got %s, want %s (%v %v)", check.name, verdict.Outcome, check.want, verdict.Short, verdict.Rejected)
+		}
+		if check.want == ControlRestored {
+			if got := verdict.Comparisons[3]; got.Control != 128 || got.Candidate != 256 || got.Margin != 4 {
+				t.Errorf("rate comparison: %v", got)
+			}
+		}
+	}
+
 }
 
 // TestMatchedLoadsRejectUnequalResidentBytes holds a restoration control to comparing loads that started from one

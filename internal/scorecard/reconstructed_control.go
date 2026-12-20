@@ -12,6 +12,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/scorecard/metric"
 )
 
 // RestorationTrials is how many trials each arm of a restoration control runs: as many attempts as judge a cell under
@@ -52,6 +53,12 @@ type ControlComparison struct {
 	Target, Margin     float64
 	Control, Candidate float64
 	Outcome            ControlOutcome
+}
+
+// String reports both measurements and the allowance in their native unit.
+func (c ControlComparison) String() string {
+	unit := c.Reading.Unit()
+	return fmt.Sprintf("%s %s control %.6g %s, candidate %.6g %s, margin %g %s: %s", c.Key, c.Reading, c.Control, unit, c.Candidate, unit, c.Margin, unit, c.Outcome)
 }
 
 // ControlCost is one protected cost: the control's median and the candidate's, how far the candidate may stand above
@@ -102,7 +109,7 @@ type ControlTrial struct {
 
 // controlRead is what one compared trial read: each reading the protocol's comparisons take, and each cost.
 type controlRead struct {
-	readings map[runrecord.RestorationReading]float64
+	readings map[string]float64
 	costs    map[runrecord.RestorationCost]float64
 }
 
@@ -117,7 +124,7 @@ type controlRead struct {
 // an attempt fell back to another residency or lost part of its record. A record judged again later is judged by the
 // same rules, so a duplicate trial is rejected on replay as on its run. It is inconclusive when it ran fewer trials than the protocol froze, a trial
 // handed off no attempt or recorded no wall, processor time or peak memory, an arm's build failed, or fewer than the
-// frozen trials of an arm both succeeded, read every reading it compares (unreadReadings), and started from the
+// frozen trials of an arm both succeeded, read every reading it compares (trialReadings), and started from the
 // protocol's page-cache state: a partly resident or unrecorded start is kept apart (Starts), never compared with a
 // dropped one, and where the protocol starts resident, a trial whose inputs were not resident whole as it began, to the
 // count's own resolution (residentResolution), did not begin from that start, which the run prepares before each trial:
@@ -183,6 +190,7 @@ func judgeTrials(protocol runrecord.RestorationProtocol, record runrecord.Restor
 		sequence int
 		started  int64
 	}
+trials:
 	for index, trial := range record.Trials {
 		verdict.Trials = append(verdict.Trials, ControlTrial{Sequence: trial.Sequence, Arm: trial.Arm, Attempt: trial.Attempt, WallNS: trial.WallNS,
 			ProcessorNS: trial.UserNS + trial.SystemNS, PeakHostBytes: trial.PeakHostBytes, Failure: cmp.Or(trial.Failure, trial.Changed)})
@@ -197,13 +205,6 @@ func judgeTrials(protocol runrecord.RestorationProtocol, record runrecord.Restor
 		if trial.Changed != "" {
 			reject("trial %d found its frozen inputs or machine changed: %s", trial.Sequence, trial.Changed)
 			continue
-		}
-		if first, again := handed[trial.Attempt]; trial.Attempt.Valid() && again {
-			reject("trial %d handed off attempt %s, which trial %d handed off already: an attempt is one trial's, counted once", trial.Sequence, trial.Attempt, first)
-			continue
-		}
-		if trial.Attempt.Valid() {
-			handed[trial.Attempt] = trial.Sequence
 		}
 		starts := verdict.Starts[arm]
 		start := trial.Cache.Start()
@@ -228,52 +229,70 @@ func judgeTrials(protocol runrecord.RestorationProtocol, record runrecord.Restor
 		if len(trial.Competing) > 0 {
 			short("trial %d was measured beside %s, so it is kept apart", trial.Sequence, strings.Join(trial.Competing, ", "))
 		}
-		observation, found := attempts[trial.Attempt]
-		if found {
-			if observation.StartedUnixNS <= before.started {
-				reject("trial %d's attempt started at %d ns, no later than trial %d's at %d: its attempts ran in another order than its trials",
-					trial.Sequence, observation.StartedUnixNS, before.sequence, before.started)
+		if !trial.Attempt.Valid() {
+			if trial.Failure != "" {
+				verdict.Failed[arm] = append(verdict.Failed[arm], trial.Sequence)
+			} else {
+				short("trial %d handed off no serving attempt and records no failure", trial.Sequence)
 			}
-			before.sequence, before.started = trial.Sequence, observation.StartedUnixNS
-			environments[observation.Environment] = append(environments[observation.Environment], trial.Sequence)
-		}
-		switch {
-		case trial.Failure != "":
-			verdict.Failed[arm] = append(verdict.Failed[arm], trial.Sequence)
-			continue
-		case !trial.Attempt.Valid():
-			short("trial %d handed off no serving attempt and records no failure", trial.Sequence)
-			continue
-		case !found:
-			short("trial %d's serving attempt %s is not in the store", trial.Sequence, trial.Attempt)
 			continue
 		}
-		if differs := controlInputsDiffer(protocol, observation); differs != "" {
-			reject("trial %d's attempt %s measured another %s than the protocol froze", trial.Sequence, observation.ID, differs)
-			continue
-		}
-		if observation.CodeCommit != commits[arm] {
-			reject("trial %d's attempt was made by commit %q, not its %s arm's %.12s", trial.Sequence, observation.CodeCommit, arm, commits[arm])
-			continue
-		}
-		if observation.StartedUnixNS < protocol.FrozenUnixNS {
-			reject("trial %d's attempt started before its protocol was frozen", trial.Sequence)
-			continue
-		}
-		if fallback := controlFallback(observation); fallback != "" {
-			reject("trial %d's attempt %s", trial.Sequence, fallback)
-			continue
-		}
-		if observation.RealizedResidency != "" {
-			residencies[observation.RealizedResidency] = append(residencies[observation.RealizedResidency], trial.Sequence)
-		}
-		switch observation.Outcome {
-		case runrecord.OutcomeFailed:
-			verdict.Failed[arm] = append(verdict.Failed[arm], trial.Sequence)
-			continue
-		case runrecord.OutcomeCancelled:
-			short("trial %d's attempt was cancelled", trial.Sequence)
-			continue
+		var requests []runrecord.ServingObservation
+		for i, id := range trial.Attempts() {
+			if first, again := handed[id]; again {
+				reject("trial %d handed off attempt %s, which trial %d handed off already: an attempt is one trial's, counted once", trial.Sequence, id, first)
+				continue trials
+			}
+			handed[id] = trial.Sequence
+			observation, found := attempts[id]
+			if found {
+				if observation.StartedUnixNS <= before.started {
+					reject("trial %d's attempt started at %d ns, no later than trial %d's at %d: its attempts ran in another order than its trials",
+						trial.Sequence, observation.StartedUnixNS, before.sequence, before.started)
+				}
+				before.sequence, before.started = trial.Sequence, observation.StartedUnixNS
+				environments[observation.Environment] = append(environments[observation.Environment], trial.Sequence)
+			}
+			if trial.Failure != "" {
+				verdict.Failed[arm] = append(verdict.Failed[arm], trial.Sequence)
+				continue trials
+			}
+			if !found {
+				short("trial %d's serving attempt %s is not in the store", trial.Sequence, id)
+				continue trials
+			}
+			if i > 0 && (protocol.Task != recipe.TaskInference || !observation.SessionReused) || i == 0 && protocol.Task == recipe.TaskInference && observation.SessionReused {
+				reject("trial %d's request %d does not belong at this position on the load", trial.Sequence, i+1)
+				continue trials
+			}
+			if differs := controlInputsDiffer(protocol, observation); differs != "" {
+				reject("trial %d's attempt %s measured another %s than the protocol froze", trial.Sequence, observation.ID, differs)
+				continue trials
+			}
+			if observation.CodeCommit != commits[arm] {
+				reject("trial %d's attempt was made by commit %q, not its %s arm's %.12s", trial.Sequence, observation.CodeCommit, arm, commits[arm])
+				continue trials
+			}
+			if observation.StartedUnixNS < protocol.FrozenUnixNS {
+				reject("trial %d's attempt started before its protocol was frozen", trial.Sequence)
+				continue trials
+			}
+			if fallback := controlFallback(observation); fallback != "" {
+				reject("trial %d's attempt %s", trial.Sequence, fallback)
+				continue trials
+			}
+			if observation.RealizedResidency != "" {
+				residencies[observation.RealizedResidency] = append(residencies[observation.RealizedResidency], trial.Sequence)
+			}
+			switch observation.Outcome {
+			case runrecord.OutcomeFailed:
+				verdict.Failed[arm] = append(verdict.Failed[arm], trial.Sequence)
+				continue trials
+			case runrecord.OutcomeCancelled:
+				short("trial %d's attempt was cancelled", trial.Sequence)
+				continue trials
+			}
+			requests = append(requests, observation)
 		}
 		if start != protocol.Start {
 			continue
@@ -284,7 +303,8 @@ func judgeTrials(protocol runrecord.RestorationProtocol, record runrecord.Restor
 				trial.Sequence, trial.Cache.ResidentBytes, trial.Cache.FileBytes)
 			continue
 		}
-		if unread := unreadReadings(protocol, observation); unread != "" {
+		readings, peak, unread := trialReadings(protocol, requests)
+		if unread != "" {
 			short("trial %d's attempt %s", trial.Sequence, unread)
 			continue
 		}
@@ -295,10 +315,7 @@ func judgeTrials(protocol runrecord.RestorationProtocol, record runrecord.Restor
 			verdict.Trials[len(verdict.Trials)-1].Apart = fmt.Sprintf("trial %d was measured beside %s", trial.Sequence, strings.Join(trial.Competing, ", "))
 			continue
 		}
-		peak, _ := devicePeakRead(observation)
-		read := controlRead{
-			readings: map[runrecord.RestorationReading]float64{runrecord.ReadingLoad: AttemptReading(observation, runrecord.ReadingLoad),
-				runrecord.ReadingWholeOutput: AttemptReading(observation, runrecord.ReadingWholeOutput)},
+		read := controlRead{readings: readings,
 			costs: map[runrecord.RestorationCost]float64{runrecord.CostPeakDevice: float64(peak), runrecord.CostPeakHost: float64(trial.PeakHostBytes),
 				runrecord.CostProcessor: float64(trial.UserNS + trial.SystemNS)},
 		}
@@ -351,12 +368,12 @@ func (verdict *RestorationControlVerdict) judge(protocol runrecord.RestorationPr
 	}
 	outcome := ControlRestored
 	for _, comparison := range protocol.Comparisons {
-		judgedComparison := ControlComparison{Key: comparison.Key, Reading: comparison.Reading, Target: comparison.Target, Margin: comparison.Margin, Outcome: ControlInconclusive}
+		judgedComparison := ControlComparison{Key: comparison.Key, Reading: comparison.Reading, Target: comparison.Target, Margin: comparison.Allowance(), Outcome: ControlInconclusive}
 		if judged {
-			read := func(one controlRead) float64 { return one.readings[comparison.Reading] }
+			read := func(one controlRead) float64 { return one.readings[comparison.Key] }
 			judgedComparison.Control, judgedComparison.Candidate = median(of(runrecord.ArmControl, read)), median(of(runrecord.ArmCandidate, read))
 			switch {
-			case judgedComparison.Candidate > judgedComparison.Control+comparison.Margin:
+			case worse(comparison.Reading.Direction(), judgedComparison.Candidate, judgedComparison.Control, judgedComparison.Margin):
 				judgedComparison.Outcome, outcome = ControlRegressed, ControlRegressed
 			case !held:
 				judgedComparison.Outcome = ControlDisplaced
@@ -389,25 +406,46 @@ func residentResolution(protocol runrecord.RestorationProtocol) uint64 {
 	return uint64(len(protocol.Inputs)) * uint64(os.Getpagesize())
 }
 
-// unreadReadings names what an attempt read none of that the protocol compares, empty where it read all: a timing its
-// comparisons take (AttemptReading) that its record names as zero, no load phase or no wall, and, where the protocol
-// protects device memory, a peak its device was never sampled for (devicePeakRead). A zero read so is no reading, and a
-// trial with one is short, never compared: a 0 ms candidate would have restored its key, and a control whose peak went
-// unsampled, as builds from before ServingObservation.Lost dropped a failed sample silently, regressed a healthy one.
-func unreadReadings(protocol runrecord.RestorationProtocol, observation runrecord.ServingObservation) string {
+// trialReadings matches each frozen request exactly once on this load.
+// Every request contributes to the protected peak, including ones that
+// supply no comparison. Missing samples cannot make a cost look smaller.
+func trialReadings(protocol runrecord.RestorationProtocol, requests []runrecord.ServingObservation) (map[string]float64, uint64, string) {
+	readings := map[string]float64{}
+	var peak uint64
 	var unread []string
+	for i, observation := range requests {
+		memory, sampled := devicePeakRead(observation)
+		peak = max(peak, memory)
+		if !sampled && slices.Contains(protocol.Protected, runrecord.CostPeakDevice) {
+			unread = append(unread, "no device peak, its device never sampled")
+		}
+		for _, comparison := range protocol.Comparisons {
+			if comparison.Request == (runrecord.ServingUsage{}) {
+				if i != 0 {
+					continue
+				}
+			} else if comparison.Request != observation.Usage {
+				continue
+			}
+			value := AttemptReading(observation, comparison.Reading)
+			if value == 0 {
+				continue
+			}
+			if _, seen := readings[comparison.Key]; seen {
+				unread = append(unread, "more than one "+string(comparison.Reading))
+			}
+			readings[comparison.Key] = value
+		}
+	}
 	for _, comparison := range protocol.Comparisons {
-		if AttemptReading(observation, comparison.Reading) == 0 && !slices.Contains(unread, "no "+string(comparison.Reading)) {
+		if readings[comparison.Key] == 0 {
 			unread = append(unread, "no "+string(comparison.Reading))
 		}
 	}
-	if _, read := devicePeakRead(observation); !read && slices.Contains(protocol.Protected, runrecord.CostPeakDevice) {
-		unread = append(unread, "no device peak, its device never sampled")
+	if len(unread) > 0 {
+		return nil, 0, "names " + strings.Join(unread, " and ")
 	}
-	if len(unread) == 0 {
-		return ""
-	}
-	return "names " + strings.Join(unread, " and ")
+	return readings, peak, ""
 }
 
 // controlInputsDiffer names what of the cell an attempt measured differs from the protocol's: its model, recipe, task,
@@ -441,15 +479,58 @@ func controlFallback(observation runrecord.ServingObservation) string {
 	return ""
 }
 
-// AttemptReading is the reading a restoration comparison takes of an attempt, in milliseconds: the load phase its
-// record names, none where it names none, or the time to its whole output.
-func AttemptReading(observation runrecord.ServingObservation, reading runrecord.RestorationReading) float64 {
-	if reading == runrecord.ReadingWholeOutput {
-		return milliseconds(observation.MeasuredNS)
+// ControlReading identifies a restoration's exact scorecard measure on one historical attempt.
+func (restoration Restoration) ControlReading(observation runrecord.ServingObservation) runrecord.RestorationReading {
+	source := restoration.Sources[0]
+	switch {
+	case restoration.Column == metric.Load:
+		return runrecord.ReadingLoad
+	case restoration.Column == metric.FirstOutput && source.TimesItsLoad:
+		return runrecord.ReadingWholeOutput
+	case observation.Task != recipe.TaskInference || observation.UserSize || source.ByHand || source.cell.excludesFillingExperts:
+		return ""
 	}
-	for _, phase := range observation.Phases {
-		if phase.Phase == runrecord.PhaseLoad {
-			return milliseconds(phase.DurationNS)
+	length, long := longPrompt(observation.Task, observation.Usage.InputTokens-min(observation.Usage.InputTokens, observation.Usage.CachedTokens))
+	var reading runrecord.RestorationReading
+	switch {
+	case !observation.SessionReused && !long && restoration.Column == metric.PeakMemory && restoration.Measure == "peak device memory":
+		reading = runrecord.ReadingRequestPeak
+	case observation.SessionReused && !long && restoration.Column == metric.Throughput && restoration.Measure == warmRateMetric:
+		reading = runrecord.ReadingWarmRate
+	case observation.SessionReused && length > 0 && restoration.Column == metric.PeakMemory && restoration.Measure == lengthPeakMetric(length):
+		reading = runrecord.ReadingPromptPeak
+	case observation.SessionReused && length > 0 && restoration.Column == metric.FirstOutput && restoration.Measure == lengthFirstMetric(length):
+		reading = runrecord.ReadingPromptPrefill
+	}
+	if reading.Unit() != source.Unit || source.cell.Direction != "" && source.cell.Direction != reading.Direction() {
+		return ""
+	}
+	return reading
+}
+
+// AttemptReading reads one request in the scorecard's units. A missing
+// sample, an unknown measurement or a request of another kind gives no value.
+func AttemptReading(observation runrecord.ServingObservation, reading runrecord.RestorationReading) float64 {
+	switch reading {
+	case runrecord.ReadingWholeOutput:
+		return milliseconds(observation.MeasuredNS)
+	case runrecord.ReadingLoad:
+		for _, phase := range observation.Phases {
+			if phase.Phase == runrecord.PhaseLoad {
+				return milliseconds(phase.DurationNS)
+			}
+		}
+	case runrecord.ReadingWarmRate:
+		if observation.SessionReused {
+			return warmRate(observation)
+		}
+	case runrecord.ReadingPromptPrefill:
+		if observation.SessionReused {
+			return milliseconds(promptPrefill(observation))
+		}
+	case runrecord.ReadingRequestPeak, runrecord.ReadingPromptPeak:
+		if observation.SessionReused == (reading == runrecord.ReadingPromptPeak) {
+			return float64(observedPeak(observation))
 		}
 	}
 	return 0

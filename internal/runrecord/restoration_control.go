@@ -41,7 +41,7 @@ const (
 	ArmCandidate RestorationArm = "candidate"
 )
 
-// RestorationReading is what a comparison reads of an attempt: the load phase its record names, or the time to its
+// RestorationReading names what a comparison measures on its request, including the load phase or time to its
 // whole output, which includes that load.
 type RestorationReading string
 
@@ -50,7 +50,36 @@ const (
 	ReadingLoad RestorationReading = "load phase"
 	// ReadingWholeOutput is the attempt's time to its whole output, load included.
 	ReadingWholeOutput RestorationReading = "time to the whole output"
+	// ReadingWarmRate measures decode throughput on a repeated request.
+	ReadingWarmRate RestorationReading = "repeat decode rate"
+	// ReadingRequestPeak measures device bytes at the peak of the verified request.
+	ReadingRequestPeak RestorationReading = "verified request peak"
+	// ReadingPromptPeak measures device bytes at the peak of a fresh prompt.
+	ReadingPromptPeak RestorationReading = "fresh prompt peak"
+	// ReadingPromptPrefill measures the prefill time of a fresh prompt.
+	ReadingPromptPrefill RestorationReading = "fresh prompt prefill"
 )
+
+// Unit returns the native unit of the scorecard measurement.
+func (reading RestorationReading) Unit() string {
+	switch reading {
+	case ReadingLoad, ReadingWholeOutput, ReadingPromptPrefill:
+		return "ms"
+	case ReadingWarmRate:
+		return "tok/s"
+	case ReadingRequestPeak, ReadingPromptPeak:
+		return "bytes"
+	}
+	return ""
+}
+
+// Direction says which way a measured value improves.
+func (reading RestorationReading) Direction() Direction {
+	if reading == ReadingWarmRate {
+		return DirectionMaximize
+	}
+	return DirectionMinimize
+}
 
 // RestorationOrder is the order a control's trials run in. Its one value alternates the arms, the control first, so
 // what drifts over the run (the card's clocks, the machine's other work) falls on both arms alike.
@@ -84,20 +113,50 @@ const (
 var RestorationCosts = []RestorationCost{CostPeakDevice, CostPeakHost, CostProcessor, CostFailures}
 
 // RestorationComparison is one restoration key a control decides: the reading it compares, the target the plan holds
-// the key to, which the verdict reports beside the arms and never compares, and the margin, in milliseconds, by which
-// the candidate may stand slower than the control and still restore it: the allowance the decline was filed with, or,
+// the key to, which the verdict reports beside the arms and never compares, and the margin in its own unit by which
+// the candidate may stand worse than the control and still restore it: the allowance the decline was filed with, or,
 // for a target set to a reading by hand, the allowance its substitution is given.
 type RestorationComparison struct {
 	Key     string             `json:"key"`
 	Reading RestorationReading `json:"reading"`
 	Target  float64            `json:"target"`
 	Margin  float64            `json:"margin_ms"`
+	// Keep the original millisecond field and encoding of frozen protocols.
+	// Other units and inference requests are explicit when present.
+	Tolerance float64      `json:"tolerance,omitzero"`
+	Request   ServingUsage `json:"request,omitzero"`
+}
+
+// Allowance is the maximum loss in the reading's own unit.
+func (comparison RestorationComparison) Allowance() float64 {
+	if comparison.Reading.Unit() == "ms" {
+		return comparison.Margin
+	}
+	return comparison.Tolerance
+}
+
+func (comparison RestorationComparison) valid(task recipe.Task) bool {
+	unit := comparison.Reading.Unit()
+	if unit == "" || !finiteNonNegative(comparison.Target) || !finiteNonNegative(comparison.Allowance()) ||
+		unit == "ms" && comparison.Tolerance != 0 || unit != "ms" && comparison.Margin != 0 {
+		return false
+	}
+	switch comparison.Reading {
+	case ReadingLoad, ReadingWholeOutput:
+		return comparison.Request == (ServingUsage{})
+	default:
+		r := comparison.Request
+		return task == recipe.TaskInference && r.InputTokens > 0 && r.CachedTokens <= r.InputTokens && r.OutputTokens > 0
+	}
 }
 
 // RestorationInput is one file a measured load of the cell reads, by its path and its size when the protocol froze.
 type RestorationInput struct {
 	Path  string `json:"path"`
 	Bytes uint64 `json:"bytes"`
+	// File binds a native directory view's physical inputs. Its stored
+	// component names the converted image, which has no file of its own.
+	File artifact.ID `json:"file,omitzero"`
 }
 
 // RestorationProtocol is a matched restoration control frozen before any candidate result: the keys it decides; the
@@ -168,18 +227,28 @@ type RestorationBuild struct {
 // resident memory it peaked at; the build and test work the measurement saw beside it; and why the trial failed,
 // where it did.
 type RestorationTrial struct {
-	Sequence      int            `json:"sequence"`
-	Arm           RestorationArm `json:"arm"`
-	Changed       string         `json:"changed,omitzero"`
-	Cache         LoadCache      `json:"cache,omitzero"`
-	SetupNS       uint64         `json:"setup_ns"`
-	Attempt       artifact.ID    `json:"attempt,omitzero"`
-	WallNS        uint64         `json:"wall_ns,omitzero"`
-	UserNS        uint64         `json:"user_ns,omitzero"`
-	SystemNS      uint64         `json:"system_ns,omitzero"`
-	PeakHostBytes uint64         `json:"peak_host_bytes,omitzero"`
-	Competing     []string       `json:"competing,omitempty"`
-	Failure       string         `json:"failure,omitzero"`
+	Sequence int            `json:"sequence"`
+	Arm      RestorationArm `json:"arm"`
+	Changed  string         `json:"changed,omitzero"`
+	Cache    LoadCache      `json:"cache,omitzero"`
+	SetupNS  uint64         `json:"setup_ns"`
+	Attempt  artifact.ID    `json:"attempt,omitzero"`
+	// Requests follow the first request on the same inference load, in order.
+	Requests      []artifact.ID `json:"requests,omitempty"`
+	WallNS        uint64        `json:"wall_ns,omitzero"`
+	UserNS        uint64        `json:"user_ns,omitzero"`
+	SystemNS      uint64        `json:"system_ns,omitzero"`
+	PeakHostBytes uint64        `json:"peak_host_bytes,omitzero"`
+	Competing     []string      `json:"competing,omitempty"`
+	Failure       string        `json:"failure,omitzero"`
+}
+
+// Attempts returns every observation handed off by this trial, in order.
+func (trial RestorationTrial) Attempts() []artifact.ID {
+	if !trial.Attempt.Valid() {
+		return nil
+	}
+	return append([]artifact.ID{trial.Attempt}, trial.Requests...)
 }
 
 var restorationProtocolCodec = sync.OnceValue(func() artifact.DocumentCodec[RestorationProtocol] {
@@ -212,8 +281,7 @@ func canonicalizeRestorationProtocol(value *RestorationProtocol) error {
 	var keys []string
 	for _, comparison := range value.Comparisons {
 		if strings.TrimSpace(comparison.Key) == "" || slices.Contains(keys, comparison.Key) ||
-			comparison.Reading != ReadingLoad && comparison.Reading != ReadingWholeOutput ||
-			!finiteNonNegative(comparison.Target) || !finiteNonNegative(comparison.Margin) {
+			!comparison.valid(value.Task) {
 			return fmt.Errorf("run record: restoration comparison %q is unnamed, repeated or reads no known reading", comparison.Key)
 		}
 		keys = append(keys, comparison.Key)
@@ -224,7 +292,8 @@ func canonicalizeRestorationProtocol(value *RestorationProtocol) error {
 		return errors.New("run record: a restoration protocol names no cell, machine, control commit, package, request or input")
 	}
 	for _, input := range value.Inputs {
-		if strings.TrimSpace(input.Path) == "" || input.Bytes == 0 {
+		if strings.TrimSpace(input.Path) == "" || input.Bytes == 0 && !input.File.Valid() ||
+			input.File.Valid() != value.Inputs[0].File.Valid() || input.File.Valid() && (input.File.Kind() != artifact.KindFile || value.Task != recipe.TaskInference) {
 			return fmt.Errorf("run record: restoration input %q names no file or no bytes", input.Path)
 		}
 	}
@@ -263,7 +332,8 @@ func canonicalizeRestorationRecord(value *RestorationRecord) error {
 		}
 	}
 	for _, trial := range value.Trials {
-		if trial.Sequence <= 0 || trial.Arm != ArmControl && trial.Arm != ArmCandidate || trial.Attempt.Valid() && trial.Attempt.Kind() != artifact.KindEvidence {
+		if trial.Sequence <= 0 || trial.Arm != ArmControl && trial.Arm != ArmCandidate || trial.Attempt.Valid() && trial.Attempt.Kind() != artifact.KindEvidence ||
+			len(trial.Requests) != 0 && !trial.Attempt.Valid() || slices.ContainsFunc(trial.Requests, func(id artifact.ID) bool { return id.Kind() != artifact.KindEvidence }) {
 			return errors.New("run record: a restoration trial names no place, arm or serving attempt")
 		}
 	}
@@ -337,8 +407,10 @@ func PublishRestorationRecord(ctx context.Context, repository artifact.Repositor
 	}
 	parents := []artifact.ID{record.Protocol}
 	for _, trial := range record.Trials {
-		if trial.Attempt.Valid() && !slices.Contains(parents, trial.Attempt) {
-			parents = append(parents, trial.Attempt)
+		for _, id := range trial.Attempts() {
+			if !slices.Contains(parents, id) {
+				parents = append(parents, id)
+			}
 		}
 	}
 	batch, err := restorationRecordCodec().DependentBatch("restoration/controls/"+record.ID.String(), record, parents...)

@@ -22,6 +22,7 @@ import (
 	"overgo/internal/landing"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
+	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
@@ -239,6 +240,8 @@ func replacedRestorations(ctx context.Context, root string, store artifact.Reade
 		case protocol.Control != draft.control:
 			records.Stale = fmt.Sprintf("its frozen protocol %s builds %.12s, not %.12s, whose attempt set its target: freeze it again", protocol.ID,
 				protocol.Control, draft.control)
+		case draft.task == recipe.TaskInference && !draft.matchesRequest(*protocol, restoration.Key):
+			records.Stale = fmt.Sprintf("protocol %s differs from the filed request, metric, inputs or allowance", protocol.ID)
 		case restoration.OpenByValue() && (protocol.Start != restoration.Sources[0].Start || len(protocol.Comparisons) != 1 ||
 			!slices.Contains(draft.comparisons, protocol.Comparisons[0]) || protocol.Comparisons[0].Key != restoration.Key ||
 			protocol.Model != draft.model || protocol.Recipe != draft.recipe || protocol.Task != draft.task ||
@@ -266,6 +269,17 @@ func replacedRestorations(ctx context.Context, root string, store artifact.Reade
 		replaced = append(replaced, scorecard.DecideReplacement(restoration, blockers[restoration.Key], records, approvals))
 	}
 	return replaced, nil
+}
+
+// matchesRequest checks the exact term for this key. A shared protocol
+// may also carry the other readings of the same inference load.
+func (draft controlDraft) matchesRequest(protocol runrecord.RestorationProtocol, key string) bool {
+	return protocol.Model == draft.model && protocol.Recipe == draft.recipe && protocol.Task == draft.task &&
+		protocol.Preset == draft.preset && protocol.Policy == draft.policy && protocol.UserSize == draft.userSize &&
+		protocol.Start == runrecord.LoadStartDropped &&
+		slices.ContainsFunc(protocol.Comparisons, func(c runrecord.RestorationComparison) bool {
+			return c.Key == key && slices.Contains(draft.comparisons, c)
+		})
 }
 
 // controlRecords is what store holds of key's matched control for the commit judged (scorecard.ControlRecords): the
@@ -317,6 +331,16 @@ func standingRecords(ctx context.Context, store artifact.Reader, code func() (*c
 	if err != nil {
 		return nil, nil, err
 	}
+	// A store by itself can describe history. A checkout can reuse it
+	// only on the machine on which the two arms were compared.
+	var elsewhere bool
+	if code != nil {
+		here, err := controlMachine()
+		if err != nil {
+			return nil, nil, err
+		}
+		elsewhere = protocol.Machine != here
+	}
 	for _, record := range published {
 		attempts, err := trialAttempts(ctx, store, record)
 		if err != nil {
@@ -330,6 +354,8 @@ func standingRecords(ctx context.Context, store artifact.Reader, code func() (*c
 			}
 		}
 		switch {
+		case elsewhere:
+			one.why = "the protocol was frozen on another machine"
 		case one.verdict.Outcome == scorecard.ControlRejected:
 			one.why = "no evidence of its protocol: " + strings.Join(one.verdict.Rejected, "; ")
 		case contendedOnly(protocol, record, one.verdict, one.verdict.Outcome == scorecard.ControlInconclusive) != "":

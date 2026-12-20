@@ -43,7 +43,7 @@ func JudgeRestorationCalibration(calibration runrecord.RestorationCalibration, r
 	protocol := calibration.Protocol()
 	trials, compared := judgeTrials(protocol, record, attempts, true)
 	verdict := CalibrationVerdict{Calibration: calibration.ID, Record: record.ID, Trials: trials}
-	reading := protocol.Comparisons[0].Reading
+	reading := protocol.Comparisons[0].Key
 	first, second := compared[runrecord.ArmControl], compared[runrecord.ArmCandidate]
 	var ordered, losses []float64
 	for index := range min(len(first), len(second)) {

@@ -22,19 +22,6 @@
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [
         {
-          "id": "matched-controls",
-          "title": "Make all six unsupported historical targets judgeable by preapproved same-machine comparisons.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestRestorationReusesOnlyExactEvidence$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestControlPlanningAndJudgmentAgreeAcrossRetries$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestReplacementEvidenceCannotRewriteHistoricalRecovery$'",
-          "files": [
-            "cmd/validate",
-            "internal/scorecard",
-            "internal/runrecord",
-            "internal/plan",
-            "cmd/loop"
-          ],
-          "rationale": "Note: Keep original keys, histories and bounds. Extend the existing control path to Flash repeat throughput and all three peaks, Bonsai prompt prefill and Carbon throughput where the environment alone changed. Reuse each matching trial. Use the exact original source, request, metric, units, direction and protected bounds. Reject unrelated changes, missing measurements and a loss. Record protocol approval before trials. No implicit cross-driver acceptance."
-        },
-        {
           "id": "matched-baseline",
           "title": "Adopt one verified publication of 2c807fd8be01 on the current driver. Keep baseline and candidate measurements separate.",
           "verify": "go run ./cmd/validate -passed-since f2f440349 overgo/cmd/evaluate.TestTheScreenSetsACandidateThatLostItsPromptFarther overgo/cmd/evaluate.TestAClipRecordsItsFrameToFrameSimilarity \u0026\u0026 go run ./cmd/validate -replay-campaign scorecard-NAME-THE-MATCHED-BASELINE.json",
@@ -44,8 +31,7 @@
           ],
           "rationale": "Note: Read the two VidGen passes with -passed-since. Refresh only evidence invalidated since handoff. Reuse a matching cycle or run go run ./cmd/loop -measure-baseline 2c807fd8be01 once in isolation. Confirm commit and machine. Use go run ./cmd/plan -adopt-baseline with the publication name and put it in the replay check in this landing. Keep the original pins. Replay is diagnostic. Measure only affected candidate cells in their own steps.",
           "depends_on": [
-            "heldout-intake/captions",
-            "flash-serving/matched-controls"
+            "heldout-intake/captions"
           ]
         },
         {
@@ -372,6 +358,54 @@
       "control": "evidence:sha256:ad8f28a011a1ec1b32eb0451c19efbdd5315a2d122f22b5533c5ddc8916af837",
       "reason": "The production median at 2a9e9d842 was 1.640914 ms. Before any tensor parsing, the first eight bytes alone took a median 1.284725 ms after one second idle versus 0.050495 ms without delay, 12 cold reads each. Rebuild the original control and run alongside the candidate under the same dropped start and protected costs.",
       "decision": "un0-load-control"
+    },
+    {
+      "key": "scorecard-regressed-8fb527a98386f21b",
+      "pin": 513.6464274659272,
+      "filing": "scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
+      "control": "evidence:sha256:c7a5a56983c97651b7be867df04cfb048bf1b2684d8cd3a6fe312ee3ec6b9f64",
+      "reason": "Measure repeat decode rate (256 input, 0 cached, 128 output tokens) on both builds from the same dropped start with the frozen 5.4338145776209785 tok/s allowance and all protected costs.",
+      "decision": "compare-8fb527a98386f21b-c7a5a56983c9"
+    },
+    {
+      "key": "scorecard-regressed-76960ca5714b05b4",
+      "pin": 2210.438762,
+      "filing": "scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
+      "control": "evidence:sha256:a642c908619b09736aebd5e6b3bb722e0e68f7a800bc641cacbf55cc6767b627",
+      "reason": "Measure fresh prompt prefill (4096 input, 0 cached, 24 output tokens) on both builds from the same dropped start with the frozen 38.29894400000012 ms allowance and all protected costs.",
+      "decision": "compare-76960ca5714b05b4-a642c908619b"
+    },
+    {
+      "key": "scorecard-regressed-206f3f994f77c003",
+      "pin": 50066327760,
+      "filing": "scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6",
+      "control": "evidence:sha256:2b6aa15dd7926c732e86ffc718457a34a74f540331d19f0b6fa23d06d98b18b9",
+      "reason": "Measure verified request peak (42 input, 0 cached, 16 output tokens) on both builds from the same dropped start with the frozen 0 bytes allowance and all protected costs.",
+      "decision": "compare-206f3f994f77c003-2b6aa15dd792"
+    },
+    {
+      "key": "scorecard-regressed-417adf549a993830",
+      "pin": 50066327760,
+      "filing": "scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6",
+      "control": "evidence:sha256:2b6aa15dd7926c732e86ffc718457a34a74f540331d19f0b6fa23d06d98b18b9",
+      "reason": "Measure fresh prompt peak (4096 input, 0 cached, 24 output tokens) on both builds from the same dropped start with the frozen 0 bytes allowance and all protected costs.",
+      "decision": "compare-417adf549a993830-2b6aa15dd792"
+    },
+    {
+      "key": "scorecard-regressed-555a40cbf23660d9",
+      "pin": 50066327760,
+      "filing": "scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6",
+      "control": "evidence:sha256:2b6aa15dd7926c732e86ffc718457a34a74f540331d19f0b6fa23d06d98b18b9",
+      "reason": "Measure fresh prompt peak (16384 input, 0 cached, 24 output tokens) on both builds from the same dropped start with the frozen 0 bytes allowance and all protected costs.",
+      "decision": "compare-555a40cbf23660d9-2b6aa15dd792"
+    },
+    {
+      "key": "scorecard-regressed-a9a93a6040362289",
+      "pin": 160.54716609391937,
+      "filing": "scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6",
+      "control": "evidence:sha256:2b6aa15dd7926c732e86ffc718457a34a74f540331d19f0b6fa23d06d98b18b9",
+      "reason": "Measure repeat decode rate (256 input, 0 cached, 128 output tokens) on both builds from the same dropped start with the frozen 2.962723502197605 tok/s allowance and all protected costs.",
+      "decision": "compare-a9a93a6040362289-2b6aa15dd792"
     }
   ],
   "campaign_obligations": [

@@ -203,7 +203,7 @@ func (fixture *restorationFixture) freezeWithMargin(name string, margin float64,
 	protocol := runrecord.RestorationProtocol{
 		Version: artifact.InitialDocumentVersion, Comparisons: comparisons,
 		Model: fixture.models[name], Recipe: fixture.scopes[name], Task: recipe.TaskForecast, Inputs: []runrecord.RestorationInput{cmp.Or(fixture.inputs[name], runrecord.RestorationInput{Path: "/models/" + name, Bytes: 1000})},
-		Machine: cmp.Or(fixture.machine, "host fixture"), Control: fixture.historical, Package: "./cmd/recipe", Arguments: []string{"measure", "-task", "forecast", "/models/" + name},
+		Machine: cmp.Or(fixture.machine, testcheck.Must(controlMachine())(fixture.t)), Control: fixture.historical, Package: "./cmd/recipe", Arguments: []string{"measure", "-task", "forecast", "/models/" + name},
 		Start: cmp.Or(fixture.start, runrecord.LoadStartDropped), Trials: scorecard.RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
 		Stop: runrecord.RestorationEveryTrial, FrozenUnixNS: fixture.frozen.UnixNano(), Sources: map[string]string{},
 	}

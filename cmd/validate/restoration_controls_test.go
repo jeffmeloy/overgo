@@ -153,6 +153,54 @@ func (fixture *controlFixture) run(candidate string, candidateLoad float64, atte
 // its trials, one failure being chance (failureNoise); one that fails two displaced its cost, which is evidence too.
 func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 	t.Parallel()
+	t.Run("the verified request, fresh prompts and repeat share one build", func(t *testing.T) {
+		t.Parallel()
+		fixture := newControlFixture(t, func(p *runrecord.RestorationProtocol) {
+			p.Task, p.Preset = recipe.TaskInference, media.Preset{}
+		})
+		var targets []scorecard.Restoration
+		for _, request := range []struct {
+			measure       string
+			column        metric.Name
+			input, output uint64
+			value, margin float64
+			unit          string
+		}{
+			{"peak device memory", metric.PeakMemory, 42, 16, 1 << 20, 0, "bytes"},
+			{"peak device memory, a fresh prompt of 4096 tokens, its size read once before on the loaded model", metric.PeakMemory, 4096, 24, 1 << 20, 0, "bytes"},
+			{"time to prefill, a fresh prompt of 4096 tokens, its size read once before on the loaded model", metric.FirstOutput, 4096, 24, 70, 2, "ms"},
+			{"output tokens over decode time, a request again on a loaded model", metric.Throughput, 256, 128, 256, 5, "tok/s"},
+		} {
+			id := fixture.attempt(fixture.historical, 1, 800, func(a *runrecord.ServingObservation) {
+				a.Task, a.SessionReused = recipe.TaskInference, request.input != 42
+				a.Usage = runrecord.ServingUsage{InputTokens: request.input, OutputTokens: request.output}
+				a.Phases = []runrecord.PhaseMetric{{Phase: runrecord.PhaseDecode, DurationNS: uint64(time.Second / 2)}}
+				a.Hardware = []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: uint64(70 * time.Millisecond)}}
+			})
+			targets = append(targets, scorecard.Restoration{Key: request.measure, Measure: request.measure, Column: request.column,
+				Target: scorecard.Target{Value: request.value}, Sources: []scorecard.RestorationSource{{Value: request.value, Allowed: request.margin, Unit: request.unit, Attempts: []artifact.ID{id}}}})
+		}
+		drafts, blocked, err := controlDrafts(t.Context(), fixture.store, targets, "")
+		if err != nil || len(blocked) != 0 || len(drafts) != 1 || drafts[0].control != fixture.historical || len(drafts[0].comparisons) != len(targets) {
+			t.Fatalf("want one exact control for four readings, got %d controls, blocked %v, error %v", len(drafts), blocked, err)
+		}
+		for i, target := range targets {
+			if c := drafts[0].comparisons[i]; c.Target != target.Target.Value || target.Sources[0].Unit == "ms" && c.Margin != target.Sources[0].Allowed {
+				t.Fatalf("%s lost its target or allowance: %+v", target.Key, c)
+			}
+		}
+		for _, altered := range []func(*scorecard.Restoration){
+			func(r *scorecard.Restoration) { r.Sources = slices.Clone(r.Sources); r.Sources[0].Unit = "ms" },
+			func(r *scorecard.Restoration) { r.Measure = targets[1].Measure; r.Column = metric.PeakMemory },
+			func(r *scorecard.Restoration) { r.Measure = "decode of an unknown request" },
+		} {
+			r := targets[3]
+			altered(&r)
+			if _, why, err := draftOf(t.Context(), fixture.store, r, ""); err != nil || why == "" {
+				t.Errorf("an unrelated request or unit was admitted: %v %v", why, err)
+			}
+		}
+	})
 	keys := []string{"scorecard-regressed-load", "scorecard-regressed-output"}
 	for _, test := range []struct {
 		name      string
@@ -396,7 +444,7 @@ func TestARestorationControlSaysWhatItCouldNotRead(t *testing.T) {
 // TestAPlanAsksForAFreezeOnThisMachine holds a plan to the run it names: a run refuses a protocol frozen on another
 // machine (controlChanges), so a plan over one asks for its freeze, where after the driver moved on 2026-12-19 it printed
 // the run of eleven controls that could not start. One frozen here is not asked for again, and a record that stands for
-// the candidate is reused whatever machine its protocol names, since it needs no run.
+// the candidate is reused only on the same machine.
 func TestAPlanAsksForAFreezeOnThisMachine(t *testing.T) {
 	t.Parallel()
 	const elsewhere = "frozen on another machine"
@@ -406,7 +454,8 @@ func TestAPlanAsksForAFreezeOnThisMachine(t *testing.T) {
 	}{
 		"a protocol frozen elsewhere is frozen again": {says: elsewhere, not: "reuses"},
 		"a protocol frozen here stands":               {here: true, not: elsewhere},
-		"a record that stands is reused":              {measured: true, says: "reuses", not: elsewhere},
+		"a record on this machine is reused":          {here: true, measured: true, says: "reuses", not: elsewhere},
+		"a record on a previous machine is history":   {measured: true, says: elsewhere, not: "reuses"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -478,6 +527,26 @@ func TestAControlTrialReadsItsInputsBytesBeforeItsDrop(t *testing.T) {
 	elsewhere := runrecord.RestorationProtocol{Model: manifest.ID, Inputs: []runrecord.RestorationInput{{Path: singlePath, Bytes: uint64(len(singleBytes))}}, Machine: machine}
 	if _, err := controlIdentities(ctx, store, elsewhere); err == nil || !strings.Contains(err.Error(), "records no single identity of "+singlePath) {
 		t.Errorf("an input no artifact of the model is located at resolved with %v, want it named, so the control does not run", err)
+	}
+	// A directory view's manifest identifies its logical image. Its
+	// physical inputs are frozen in the protocol on disk.
+	directory := filepath.Join(roots.Models, "view")
+	testcheck.WriteTextFile(t, directory, "weights", "abc")
+	view := runrecord.RestorationProtocol{Model: creditView(t, store, directory), Task: recipe.TaskInference, Machine: machine, Arguments: []string{"measure", directory}}
+	inputs := []map[string]any{{"path": filepath.Join(directory, "weights"), "bytes": 3, "file": testutil.ArtifactID(t, artifact.KindFile, "abc")}}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(inputs))(t), &view.Inputs))
+	viewIDs := testcheck.Must(controlIdentities(ctx, store, view))(t)
+	if why := controlChanges(view, viewIDs); why != "" {
+		t.Fatal(why)
+	}
+	testcheck.WriteTextFile(t, directory, "weights", "xyz")
+	if controlChanges(view, viewIDs) == "" {
+		t.Fatal("a same-size change kept the view's comparison")
+	}
+	testcheck.WriteTextFile(t, directory, "weights", "abc")
+	testcheck.WriteTextFile(t, directory, "added", "new")
+	if controlChanges(view, viewIDs) == "" {
+		t.Fatal("an added file kept the view's comparison")
 	}
 }
 
@@ -688,6 +757,7 @@ func TestAResumedControlSetsAsideWhatItsTrialLeft(t *testing.T) {
 		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
 	testcheck.NoError(t, store.Close())
 	fixture.models["resumed"], fixture.inputs = model, map[string]runrecord.RestorationInput{"resumed": {Path: path, Bytes: uint64(len(weights))}}
+	fixture.machine = "host before the interrupted run"
 	protocol := fixture.freeze("resumed")
 	head := fixture.commitPlan("the owner approves the replacement", planMembers(t, []map[string]any{
 		fixture.replacement("resumed", "replace-resumed", fixture.targets["resumed"], protocol.ID, "its load start was never recorded")}, nil))

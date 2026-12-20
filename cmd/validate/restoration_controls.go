@@ -24,9 +24,11 @@ import (
 	"overgo/internal/decided"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
+	"overgo/internal/hfconvert"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/media"
+	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
@@ -37,7 +39,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
-	"overgo/internal/scorecard/metric"
 	"overgo/internal/servingattempt"
 	"overgo/internal/tensorstats"
 	"overgo/internal/trainingworkflow"
@@ -250,15 +251,6 @@ func draftOf(ctx context.Context, store artifact.Reader, restoration scorecard.R
 		return controlDraft{}, fmt.Sprintf("%d readings set its target, so no one cell and commit is its control", len(restoration.Sources)), nil
 	}
 	source := restoration.Sources[0]
-	var reading runrecord.RestorationReading
-	switch {
-	case restoration.Column == metric.Load:
-		reading = runrecord.ReadingLoad
-	case restoration.Column == metric.FirstOutput && source.TimesItsLoad:
-		reading = runrecord.ReadingWholeOutput
-	default:
-		return controlDraft{}, fmt.Sprintf("its %s timing %q includes no load a control's start decides", restoration.Column, restoration.Measure), nil
-	}
 	if len(source.Attempts) == 0 {
 		return controlDraft{}, "the reading that set its target names no attempt", nil
 	}
@@ -275,22 +267,31 @@ func draftOf(ctx context.Context, store artifact.Reader, restoration scorecard.R
 	}
 	slices.SortFunc(observations, func(a, b runrecord.ServingObservation) int { return cmp.Compare(a.StartedUnixNS, b.StartedUnixNS) })
 	first := observations[0]
+	reading := restoration.ControlReading(first)
+	if reading == "" {
+		return controlDraft{}, fmt.Sprintf("its %s timing %q includes no load a control's start decides and names no supported inference request", restoration.Column, restoration.Measure), nil
+	}
+	inference := reading != runrecord.ReadingLoad && reading != runrecord.ReadingWholeOutput
 	for _, observation := range observations {
 		switch {
 		case observation.Model != first.Model || observation.Recipe != first.Recipe || observation.Task != first.Task || observation.UserSize != first.UserSize ||
-			observation.Preset != first.Preset || observation.Policy != first.Policy:
+			observation.Preset != first.Preset || observation.Policy != first.Policy ||
+			inference && (observation.Usage != first.Usage || restoration.ControlReading(observation) != reading || observation.Environment != first.Environment ||
+				observation.Outcome != runrecord.OutcomeSucceeded || len(observation.Lost) != 0):
 			return controlDraft{}, fmt.Sprintf("the attempts that set its target measured different cells (%s and %s)", first.ID, observation.ID), nil
 		case observation.CodeCommit == "":
 			return controlDraft{}, fmt.Sprintf("attempt %s, which set its target, names no commit to build its control from", observation.ID), nil
 		}
 	}
 	walls := make([]float64, len(observations))
-	values := make([]float64, len(observations))
 	var setBy []runrecord.ServingObservation
 	for index, observation := range observations {
 		walls[index] = float64(observation.MeasuredNS)
-		values[index] = scorecard.AttemptReading(observation, reading)
-		if values[index] == source.Value {
+		value := scorecard.AttemptReading(observation, reading)
+		if inference && value == 0 {
+			return controlDraft{}, fmt.Sprintf("attempt %s has no %s", observation.ID, reading), nil
+		}
+		if value == source.Value && (!inference || !source.LevelAttempt.Valid() || source.LevelAttempt == observation.ID) {
 			setBy = append(setBy, observation)
 		}
 	}
@@ -339,15 +340,33 @@ func draftOf(ctx context.Context, store artifact.Reader, restoration scorecard.R
 			draft.awaiting = []string{restoration.Key}
 		}
 	}
-	draft.comparisons = []runrecord.RestorationComparison{{Key: restoration.Key, Reading: reading, Target: restoration.Target.Value, Margin: margin}}
+	comparison := runrecord.RestorationComparison{Key: restoration.Key, Reading: reading, Target: restoration.Target.Value, Margin: margin}
+	if inference {
+		comparison.Request = set.Usage
+		if reading.Unit() != "ms" {
+			comparison.Margin, comparison.Tolerance = 0, margin
+		}
+	}
+	draft.comparisons = []runrecord.RestorationComparison{comparison}
 	sameCell := fmt.Sprintf("the %d serving attempts that set the targets, which all name it", len(observations))
 	draft.sources = map[string]string{
-		"comparisons": fmt.Sprintf("%s: target %g as the plan holds it, margin %g ms, %s", restoration.Key, restoration.Target.Value, margin, from),
+		"comparisons": fmt.Sprintf("%s: target %g as the plan holds it, margin %g %s, %s", restoration.Key, restoration.Target.Value, margin, reading.Unit(), from),
 		"model":       sameCell, "recipe": sameCell, "task": sameCell, "user_size": sameCell, "preset": sameCell, "policy": sameCell,
 		"control": fmt.Sprintf("the commit the attempt whose reading is the target's value %g, %s started %s, ran", source.Value, set.ID,
 			time.Unix(0, set.StartedUnixNS).UTC().Format(time.RFC3339)),
 	}
+	if inference {
+		draft.sources["comparisons"] += fmt.Sprintf(", %s from %s", requestName(comparison), set.ID)
+	}
 	return draft, "", nil
+}
+
+// requestName distinguishes comparisons sharing a load at different prompt sizes.
+func requestName(comparison runrecord.RestorationComparison) string {
+	if r := comparison.Request; r.InputTokens != 0 {
+		return fmt.Sprintf("%s (%d input, %d cached, %d output tokens)", comparison.Reading, r.InputTokens, r.CachedTokens, r.OutputTokens)
+	}
+	return string(comparison.Reading)
 }
 
 // controlStanding is what the store holds of a draft's control: the protocol frozen for its keys, none where none is,
@@ -369,15 +388,14 @@ type controlStanding struct {
 func trialAttempts(ctx context.Context, store artifact.Reader, record runrecord.RestorationRecord) (map[artifact.ID]runrecord.ServingObservation, error) {
 	attempts := map[artifact.ID]runrecord.ServingObservation{}
 	for _, trial := range record.Trials {
-		if !trial.Attempt.Valid() {
-			continue
-		}
-		observation, found, err := runrecord.ReadServingObservation(ctx, store, trial.Attempt)
-		if err != nil {
-			return nil, fmt.Errorf("trial %d's attempt %s: %w", trial.Sequence, trial.Attempt, err)
-		}
-		if found {
-			attempts[trial.Attempt] = observation
+		for _, id := range trial.Attempts() {
+			observation, found, err := runrecord.ReadServingObservation(ctx, store, id)
+			if err != nil {
+				return nil, fmt.Errorf("trial %d's attempt %s: %w", trial.Sequence, id, err)
+			}
+			if found {
+				attempts[id] = observation
+			}
 		}
 	}
 	return attempts, nil
@@ -627,7 +645,7 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 		fmt.Fprintf(output, "%d. %s: control %.12s, %s %s, expected trials wall %s (2 arms x %d trials x %s)\n", index+1, strings.Join(keys, ", "), draft.control,
 			draft.task, request, trials.Round(time.Second), scorecard.RestorationTrials, draft.wall.Round(time.Millisecond))
 		for _, comparison := range draft.comparisons {
-			fmt.Fprintf(output, "   %s %s: target %g, margin %g ms\n", comparison.Key, comparison.Reading, comparison.Target, comparison.Margin)
+			fmt.Fprintf(output, "   %s %s: target %g, margin %g %s\n", comparison.Key, requestName(comparison), comparison.Target, comparison.Allowance(), comparison.Reading.Unit())
 		}
 		if draft.substitution && options.substitution == substitutionCalibrated {
 			why, err := calibrationPlanned(ctx, output, root, draft)
@@ -649,8 +667,10 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 		if stale {
 			fmt.Fprintf(output, "   its frozen protocol %s builds %.12s, not %.12s, whose attempt set its target: freeze it again\n", standing.protocol.ID,
 				standing.protocol.Control, draft.control)
+		} else if standing.protocol != nil && draft.task == recipe.TaskInference && slices.ContainsFunc(keys, func(key string) bool { return !draft.matchesRequest(*standing.protocol, key) }) {
+			stale = true
+			fmt.Fprintf(output, "   its frozen protocol %s differs from the original requests or allowances: freeze it again\n", standing.protocol.ID)
 		} else if standing.protocol != nil && standing.reused == nil && standing.conflict == "" {
-			// A run would refuse it (controlChanges), where a record that stands needs no run.
 			here, err := controlMachine()
 			if err != nil {
 				return err
@@ -659,7 +679,7 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 				fmt.Fprintf(output, "   its frozen protocol %s was frozen on another machine than this one (plan.MachineIdentity and the host's name): freeze it again\n", standing.protocol.ID)
 			}
 		}
-		// A record that stands is reused whether or not a command could measure the cell now: reuse freezes nothing.
+		// Reuse needs no freeze, even where a command cannot be formed now.
 		switch {
 		case stale:
 		case standing.split != "":
@@ -745,10 +765,10 @@ func printControlDecision(output io.Writer, document plan.Plan, comparison runre
 	}
 	decision := plan.Decision{
 		ID:       "compare-" + strings.TrimPrefix(comparison.Key, "scorecard-regressed-") + "-" + protocol.ID.DigestHex()[:12],
-		Question: fmt.Sprintf("Compare %s against %.12s with %d trials per build or keep %g ms?", comparison.Key, protocol.Control, protocol.Trials, target.Value),
+		Question: fmt.Sprintf("Compare %s against %.12s with %d trials per build or keep %g %s?", comparison.Key, protocol.Control, protocol.Trials, target.Value, comparison.Reading.Unit()),
 		Options:  []string{plan.ReplaceThePin, plan.KeepThePin}, Recommendation: plan.ReplaceThePin, Asked: now.UTC().Format(time.DateOnly),
 		Replaces: &plan.Replacement{Key: comparison.Key, Pin: target.Value, Filing: target.Filing(), Control: protocol.ID.String(),
-			Reason: fmt.Sprintf("Measure %s on both builds from the same %s start with the frozen %g ms allowance and all protected costs.", comparison.Reading, protocol.Start, comparison.Margin)},
+			Reason: fmt.Sprintf("Measure %s on both builds from the same %s start with the frozen %g %s allowance and all protected costs.", requestName(comparison), protocol.Start, comparison.Allowance(), comparison.Reading.Unit())},
 	}
 	for _, gated := range plan.ReplacementGates(document, comparison.Key) {
 		decision.Blocks = append(decision.Blocks, gated.String())
@@ -1084,6 +1104,23 @@ func frozenProtocol(ctx context.Context, root string, roots dataroot.Roots, cell
 		"start":     startSource,
 		"trials":    "scorecard.RestorationTrials, the attempts that judge a cell under a new environment",
 	})
+	// A native view has no GGUF file to list. Rebuild its image identity
+	// without the memo and bind the same directory as the cycle's cell.
+	if len(inputs) == 0 && draft.task == recipe.TaskInference {
+		path := cells[at].Location
+		view, err := modelartifact.FromGGUFPath(path, hfconvert.OpenDirectory)
+		if err != nil {
+			return runrecord.RestorationProtocol{}, err
+		}
+		if view.Manifest.ID != draft.model || len(runrecord.LoadFiles(view)) != 0 {
+			return runrecord.RestorationProtocol{}, fmt.Errorf("%s is not the directory view of %s", path, draft.model)
+		}
+		inputs, err = viewFiles(path)
+		if err != nil {
+			return runrecord.RestorationProtocol{}, err
+		}
+		sources["inputs"] = fmt.Sprintf("the files of %s serving the verified directory view %s", path, draft.model)
+	}
 	if draft.trials != 0 {
 		sources["trials"] = fmt.Sprintf("%d, the trials an arm its calibration froze, at which a loss of its practical cap is resolved", draft.trials)
 	}
@@ -1128,6 +1165,28 @@ func controlMachine() (string, error) {
 	return "host " + machine.Host + "\n" + plan.MachineIdentity(), nil
 }
 
+// viewFiles binds the individual files behind a logical model image, including
+// configuration and tokenizer data. Added and removed paths change the list.
+func viewFiles(path string) ([]runrecord.RestorationInput, error) {
+	files := map[string]artifact.ID{}
+	if err := modelFiles(path, files); err != nil {
+		return nil, err
+	}
+	var inputs []runrecord.RestorationInput
+	for _, file := range slices.Sorted(maps.Keys(files)) {
+		info, err := os.Stat(file)
+		if err != nil {
+			return nil, err
+		}
+		id, err := artifact.IdentifyFile(artifact.KindFile, file)
+		if err != nil {
+			return nil, err
+		}
+		inputs = append(inputs, runrecord.RestorationInput{Path: file, Bytes: uint64(info.Size()), File: id})
+	}
+	return inputs, nil
+}
+
 // controlIdentities are the identities the store records of a protocol's inputs, by path: for each input, the one
 // artifact among the protocol's model and the components of its model's manifest that the store locates at the input's
 // path. An input none of them is located at, or more than one, has no recorded identity its bytes can be verified
@@ -1144,12 +1203,18 @@ func controlIdentities(ctx context.Context, store artifact.Reader, protocol runr
 		}
 	}
 	located := map[string][]artifact.ID{}
+	view := len(protocol.Inputs) > 0 && protocol.Inputs[0].File.Valid()
 	for _, owner := range owners {
 		locations, err := store.Locations(ctx, owner)
 		if err != nil {
 			return nil, err
 		}
 		for _, location := range locations {
+			if view && owner != protocol.Model && location.Kind == artifact.LocationDirectory && len(protocol.Arguments) != 0 && location.Value == protocol.Arguments[len(protocol.Arguments)-1] {
+				for _, input := range protocol.Inputs {
+					located[input.Path] = []artifact.ID{input.File}
+				}
+			}
 			if location.Kind == artifact.LocationFile && !slices.Contains(located[location.Value], owner) {
 				located[location.Value] = append(located[location.Value], owner)
 			}
@@ -1187,6 +1252,15 @@ func controlChanges(protocol runrecord.RestorationProtocol, identities map[strin
 		changed = append(changed, fmt.Sprintf("the machine, unread: %v", err))
 	case machine != protocol.Machine:
 		changed = append(changed, "the machine: its identity differs")
+	}
+	if len(protocol.Inputs) > 0 && protocol.Inputs[0].File.Valid() {
+		live, err := viewFiles(protocol.Arguments[len(protocol.Arguments)-1])
+		if err != nil {
+			changed = append(changed, err.Error())
+		} else if !slices.Equal(protocol.Inputs, live) {
+			changed = append(changed, "the directory view's files differ from the frozen inputs")
+		}
+		return strings.Join(changed, "; ")
 	}
 	for _, input := range protocol.Inputs {
 		info, err := os.Stat(input.Path)
@@ -1668,8 +1742,7 @@ func publishControl(ctx context.Context, output io.Writer, storeRoot string, pro
 	verdict := scorecard.JudgeRestorationControl(protocol, record, attempts)
 	fmt.Fprintf(output, "restoration control %s: published %s: %s\n", protocol.ID, record.ID, verdict.Outcome)
 	for _, comparison := range verdict.Comparisons {
-		fmt.Fprintf(output, "  %s %s: control %.6g ms, candidate %.6g ms, margin %g ms, target %g: %s\n", comparison.Key, comparison.Reading, comparison.Control,
-			comparison.Candidate, comparison.Margin, comparison.Target, comparison.Outcome)
+		fmt.Fprintf(output, "  %s, target %g %s\n", comparison, comparison.Target, comparison.Reading.Unit())
 	}
 	for _, cost := range verdict.Costs {
 		fmt.Fprintf(output, "  %s: control %.6g, candidate %.6g, allowed %.6g above the control, held %t\n", cost.Cost, cost.Control, cost.Candidate, cost.Allowance, cost.Held)
@@ -1768,6 +1841,9 @@ func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, proto
 	}
 	if readErr == nil && len(attempts) > 0 {
 		trial.Attempt = attempts[0]
+		if protocol.Task == recipe.TaskInference {
+			trial.Requests = attempts[1:]
+		}
 	} else if err == nil && receipt.ExitCode == 0 {
 		err = fmt.Errorf("the arm handed off no serving attempt: %v", readErr)
 	}

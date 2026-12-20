@@ -296,8 +296,7 @@ func others(said []string) string {
 func comparisonsSaid(verdict RestorationControlVerdict) string {
 	var said []string
 	for _, comparison := range verdict.Comparisons {
-		said = append(said, fmt.Sprintf("%s %s control %.6g ms, candidate %.6g ms, margin %g ms: %s", comparison.Key, comparison.Reading, comparison.Control,
-			comparison.Candidate, comparison.Margin, comparison.Outcome))
+		said = append(said, comparison.String())
 	}
 	for _, cost := range verdict.Costs {
 		if !cost.Held {

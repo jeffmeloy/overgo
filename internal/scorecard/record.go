@@ -279,13 +279,14 @@ func (record *Record) judge(earlier []Record, frozen bool) {
 // few, from the cell's own attempts (Cell.Repeats).
 func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(Row) Cell) Cell {
 	var readings []float64
-	var readFrom []artifact.ID
+	var readFrom, levels []artifact.ID
 	// A zero timing sampled nothing, and is no reading. A zero peak memory is one: a model whose device memory was
 	// sampled and never rose above zero runs on the host (peakMemoryCell), and every one of the 644 such cells of the 61
 	// records published to 2026-12-12 says so. Read as none, a host model's peak memory had no readings, and stood
 	// unjudged, so unknown, in every comparison: 13 cells of the Linux baseline compared with itself.
 	for _, one := range readingsOf(earlier, row, cell, read, func(reading Cell) bool { return column == metric.PeakMemory || reading.Value != 0 }) {
 		readings, readFrom = append(readings, one.Value), append(readFrom, one.runAttempts()...)
+		levels = append(levels, one.Source)
 	}
 	if len(readings) < fewestReadings {
 		if len(cell.Repeats) < fewestReadings {
@@ -297,15 +298,28 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 		// its attempts alone, oldest first as readings are.
 		readings, readFrom = slices.Clone(cell.Repeats), slices.Clone(cell.RepeatSources)
 		slices.Reverse(readings)
+		levels = slices.Clone(readFrom)
+		slices.Reverse(levels)
 	}
 	cell.readFrom = readFrom
 	direction := cmp.Or(cell.Direction, columnDirections[column])
+	best := 0
 	cell.Value, cell.allowed = median(slices.Clone(readings[:levelReadings])), ReadingAllowance(readings)
 	for from := 1; from+levelReadings <= len(readings); from++ {
 		held := median(slices.Clone(readings[from : from+levelReadings]))
 		if advantage, _ := direction.Advantage(held, cell.Value); advantage > 0 {
-			cell.Value = held
+			cell.Value, best = held, from
 		}
+	}
+	// Equal peaks can span many commits. Use the middle observation of
+	// the actual winning window, keeping chronological order through ties.
+	if len(levels) == len(readings) {
+		order := make([]int, levelReadings)
+		for i := range order {
+			order[i] = best + i
+		}
+		slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(readings[a], readings[b]) })
+		cell.levelSource = levels[order[levelReadings/2]]
 	}
 	return cell
 }
@@ -1150,6 +1164,7 @@ type RestorationSource struct {
 	TimesItsLoad   bool
 	ByHand         bool
 	Attempts       []artifact.ID
+	LevelAttempt   artifact.ID
 	cell           Cell
 }
 
@@ -1175,7 +1190,7 @@ func (source RestorationSource) Conditions() string {
 func (history History) restorationSource(cell Cell, from string, attempts []artifact.ID) (RestorationSource, error) {
 	cell, recovery, err := history.recordedStart(cell, attempts)
 	return RestorationSource{From: from, Value: cell.Value, Allowed: cell.allowed, Unit: cell.Unit, Start: cell.Start, Recovery: recovery, TimesItsLoad: cell.Contract.timesItsLoad(),
-		Attempts: attempts, cell: cell}, err
+		Attempts: attempts, LevelAttempt: cell.levelSource, cell: cell}, err
 }
 
 // recordedStart is cell with the page-cache start its load started from as the serving records of attempts, those it

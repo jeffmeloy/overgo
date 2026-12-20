@@ -191,6 +191,8 @@ type Cell struct {
 	allowed  float64
 	unjudged string
 	readFrom []artifact.ID
+	// levelSource is the median observation of the first winning reference window.
+	levelSource artifact.ID
 	// workingReference holds the separately judged level and allowance when both readings exclude filling slots.
 	workingReference       *Cell
 	excludesFillingExperts bool
@@ -1274,15 +1276,23 @@ func (summary *servingSummary) lostCell(unit, metric, label string) (Cell, bool)
 	return cell, true
 }
 
+// promptPrefill returns the elapsed time of the first timed prefill.
+func promptPrefill(observation runrecord.ServingObservation) uint64 {
+	for _, sample := range observation.Hardware {
+		if sample.Stage == runrecord.ServingHardwarePrefill && sample.ElapsedNS != 0 {
+			return sample.ElapsedNS
+		}
+	}
+	return 0
+}
+
 // readLength adds a success at a longer prompt to its length's window: the newest opens it under its
 // environment, and the next older ones under that environment join it, referenceWindow at most. A length
 // is read from its prompt alone, so a success that timed no prefill is no first output and is passed, unless it lost
 // part of its record, a prefill sample perhaps, which joins as no reading (join). Its memory is the newest's peak.
 func (summary *servingSummary) readLength(length int, observation runrecord.ServingObservation) {
-	at := slices.IndexFunc(observation.Hardware, func(sample runrecord.ServingHardwareSample) bool {
-		return sample.Stage == runrecord.ServingHardwarePrefill && sample.ElapsedNS != 0
-	})
-	if at < 0 && len(observation.Lost) == 0 {
+	prefill := promptPrefill(observation)
+	if prefill == 0 && len(observation.Lost) == 0 {
 		return
 	}
 	if summary.lengths == nil {
@@ -1297,11 +1307,11 @@ func (summary *servingSummary) readLength(length int, observation runrecord.Serv
 		return
 	}
 	sample := sampleOf(observation)
-	if at >= 0 {
-		sample.took[timingFirstOutput] = milliseconds(observation.Hardware[at].ElapsedNS)
+	if prefill > 0 {
+		sample.took[timingFirstOutput] = milliseconds(prefill)
 		// The work a prefill did is the tokens it read and no cache answered, not its prompt's length bucket (SQA-336).
 		if uncached := observation.Usage.InputTokens - min(observation.Usage.CachedTokens, observation.Usage.InputTokens); uncached > 0 {
-			sample.rate = float64(uncached) / time.Duration(observation.Hardware[at].ElapsedNS).Seconds()
+			sample.rate = float64(uncached) / time.Duration(prefill).Seconds()
 			sample.tokens = float64(uncached)
 		}
 	}
@@ -1325,12 +1335,19 @@ func (summary *servingSummary) readWarm(observation runrecord.ServingObservation
 			sample.took[timingFirstOutput] = milliseconds(hardware.ElapsedNS)
 		}
 	}
+	sample.took[timingDecodeRate] = warmRate(observation)
+	read.join(sample)
+}
+
+// warmRate reads decoded tokens per second under the scorecard's minimum length.
+func warmRate(observation runrecord.ServingObservation) float64 {
+	var rate float64
 	for _, phase := range observation.Phases {
 		if phase.Phase == runrecord.PhaseDecode && phase.DurationNS != 0 && observation.Usage.OutputTokens >= rateTokens {
-			sample.took[timingDecodeRate] = float64(observation.Usage.OutputTokens) / time.Duration(phase.DurationNS).Seconds()
+			rate = float64(observation.Usage.OutputTokens) / time.Duration(phase.DurationNS).Seconds()
 		}
 	}
-	read.join(sample)
+	return rate
 }
 
 // warmTimed is a timing of the warm request, read as timed reads the measured attempt's, where its attempts took it.

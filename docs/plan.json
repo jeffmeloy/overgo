@@ -34,7 +34,6 @@
           ],
           "rationale": "Targets read on driver 615.78.08 judge nothing on 620.85.02. With the card free and the re-test done run go run ./cmd/loop -measure-baseline 2c807fd8be01, then plan -adopt-baseline with the name it publishes, and put that name in this check. Then measure today's code. Flash fell earlier: 163.90 tok/s at 0d367fde956a, 159.43 at 652a36c34e07. Read its cell there with its own recipe measure. Nothing else runs beside a timing. Keep old targets and readings. Never repeat for a better reading.",
           "depends_on": [
-            "heldout-intake/vidgen",
             "heldout-intake/captions"
           ]
         },
@@ -100,18 +99,6 @@
       "id": "heldout-intake",
       "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
       "steps": [
-        {
-          "id": "vidgen",
-          "title": "Verify post-fix VidGen clip reads, then share the frozen manifest across video generation, editing and reconstruction.",
-          "verify": "go run ./cmd/validate -passed-since f2f440349 overgo/cmd/evaluate.TestTheScreenSetsACandidateThatLostItsPromptFarther overgo/cmd/evaluate.TestAClipRecordsItsFrameToFrameSimilarity \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-video-gen \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-reconstruction",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "SQA-927. Reuse passes since f2f440349 with all clips bound. Refresh missing tests only via loop -run-tests -card -tags modeltest -packages ./cmd/evaluate -run with both names anchored. Score Wan2.1-T2V-1.3B and LiveEdit for adherence, motion, order and unedited content. Keep Self-Forcing separate. Measure paired eight-bit pixel MSE by shape and frame for ViTXL_n08, Wan2.1_VAE.pth and webssl-dino-to-rae-bridge. Keep failed clips and reconstructions in each denominator."
-        },
         {
           "id": "captions",
           "title": "Share admitted images across VQA, projection and embedding. Verify terms, labels and split independence before any model load.",

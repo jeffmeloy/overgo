@@ -1722,7 +1722,7 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 	commit := func(t *testing.T, machine hygiene, gate string, unconfirmed error) (landOutcome, []string) {
 		t.Helper()
 		world := &clearingWorld{fakeRowWorld: fakeRowWorld{gate: gate, landedErr: unconfirmed, commit: head}, machine: machine}
-		outcome, err := landNamingDue(trunkAt(t, laneRepo), world, "landed-row/do", "message.txt", func() error { return nil })
+		outcome, err := landNamingDue(trunkAt(t, laneRepo), world, "landed-row/do", "message.txt")
 		if (err != nil) != (unconfirmed != nil) {
 			t.Fatalf("the row sequence answered %v, want an error only when git does not confirm: %v", err, unconfirmed)
 		}

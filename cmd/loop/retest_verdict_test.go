@@ -22,13 +22,12 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	first := commitPlan("kept")
 	second := commitPlan("kept", "third")
 
-	starts := 0
-	start := func() error { starts++; return nil }
+	start := func() error { return nil }
 
-	// The post-commit re-test starts even when the row stays open.
-	said := testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", first, start))(t)
-	if starts != 1 || !strings.Contains(said, "landed code") || !strings.Contains(said, first[:12]) {
-		t.Fatalf("a landing of code said %q starts=%d; want the re-test at %s", said, starts, first[:12])
+	// The commit is due to the re-test even when the row stays open.
+	said := testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", first))(t)
+	if !strings.Contains(said, "landed code") || !strings.Contains(said, first[:12]) {
+		t.Fatalf("a landing of code said %q; want the re-test due at %s", said, first[:12])
 	}
 
 	// A failing re-test completes its commit, not passing, in the run record.
@@ -41,7 +40,7 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	}
 
 	// A subsequent passing re-test completes its commit passing.
-	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", second, start))(t)
+	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", second))(t)
 	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &log, func(string) error { return nil }, start))
 	due, completed, err := lanesRecords(trunkAt(t, root))
 	testcheck.NoError(t, err)

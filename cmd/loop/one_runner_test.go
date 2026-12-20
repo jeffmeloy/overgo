@@ -15,36 +15,31 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
-// TestACloseDuringAMeasurementRunsWhenItLetsGo holds the cycle's lanes to one run at a time (lanes-record/one-runner):
-// while a measurement's phases hold the lanes, a close's runner finds them held and runs nothing, the close having named
-// its commit due; once the measurement lets go the runner starts for that commit, and a measurement no close came
-// during starts none. The closing run of 2026-11-25 held no lock, and the runner a landing started ran the models lane
-// beside it, the run waiting 130 times for the card.
-func TestACloseDuringAMeasurementRunsWhenItLetsGo(t *testing.T) {
+// TestALandingDuringAMeasurementStaysDue holds the cycle's lanes to one run at a time (lanes-record/one-runner): while a
+// measurement's phases hold the lanes a runner finds them held and runs nothing, and the commit a landing named due
+// meanwhile stays due once they are let go, until the re-test is asked for. The closing run of 2026-11-25 held no lock,
+// and the runner a landing started ran the models lane beside it, the run waiting 130 times for the card.
+func TestALandingDuringAMeasurementStaysDue(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	started := 0
-	next := func() error { started++; return nil }
+	trunk := trunkAt(t, t.TempDir())
 	var output bytes.Buffer
-	testcheck.NoError(t, holdingTheLanes(t.Context(), trunkAt(t, root), &output, func() error { return nil }, next))
-	if started != 0 {
-		t.Fatalf("a measurement no close came during started the runner %d times; want none", started)
-	}
-	due := filepath.Join(root, processlock.StateDirectory, processlock.LanesDue.Name())
-	testcheck.NoError(t, holdingTheLanes(t.Context(), trunkAt(t, root), &output, func() error {
-		testcheck.NoError(t, jsonfile.Write(due, lanesDue{Commit: "newer"}, clioptions.PrivateFileMode))
-		return runLanesDue(t.Context(), trunkAt(t, root), &output, func(string) error {
-			t.Error("a close's runner ran the lanes while a measurement held them")
+	testcheck.NoError(t, holdingTheLanes(t.Context(), trunk, &output, func() error {
+		testcheck.NoError(t, landing.NameLanesDue(trunk, "newer"))
+		return runLanesDue(t.Context(), trunk, &output, func(string) error {
+			t.Error("a runner ran the lanes while a measurement held them")
 			return nil
-		}, next)
-	}, next))
-	if started != 1 {
-		t.Fatalf("a close during a measurement started the runner %d times; want once, when the measurement let the lanes go\n%s", started, output.String())
+		}, func() error { return errors.New("a runner that ran nothing started another") })
+	}))
+	starts := 0
+	testcheck.NoError(t, reviveLanes(t.Context(), trunk, &output, func() error { starts++; return nil }))
+	if starts != 1 {
+		t.Fatalf("after a measurement the commit landed beside it was given %d runners when asked for; want one\n%s", starts, output.String())
 	}
 }
 
@@ -60,7 +55,7 @@ func TestAMeasurementSaysWhoseLanesItWaitsFor(t *testing.T) {
 	said := testcheck.Must(os.Create(filepath.Join(t.TempDir(), "said")))(t)
 	done := make(chan error, 1)
 	go func() {
-		done <- holdingTheLanes(t.Context(), trunkAt(t, root), said, func() error { return nil }, func() error { return nil })
+		done <- holdingTheLanes(t.Context(), trunkAt(t, root), said, func() error { return nil })
 	}()
 	for !waitingOn(t, locked) {
 		runtime.Gosched()
@@ -74,28 +69,27 @@ func TestAMeasurementSaysWhoseLanesItWaitsFor(t *testing.T) {
 
 // TestHoldingTheLanesStopsWhenCancelled holds SQA-736: a measurement waits for the lanes a re-test holds under its
 // run's context, so a SIGTERM that ends the run ends the wait while the re-test still holds them, and a signal during
-// the wait leaves nothing measured and no runner started once the lanes are let go. The wait had been under no context:
+// the wait leaves nothing measured once the lanes are let go. The wait had been under no context:
 // the signal was swallowed, and the measurement began once the re-test let the lanes go.
 func TestHoldingTheLanesStopsWhenCancelled(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	locked := testcheck.Must(processlock.LanesLock.Place(trunkAt(t, root)))(t)
 	held := testcheck.Must(processlock.Acquire(locked, clioptions.PrivateFileMode))(t)
-	measured, started := false, false
+	measured := false
 	work := func() error { measured = true; return nil }
-	next := func() error { started = true; return nil }
 	signal := processcontrol.SignalError{Signal: syscall.SIGTERM}
 	var signalled processcontrol.SignalError
 	done := make(chan error, 1)
 
 	ended, end := context.WithCancelCause(t.Context())
 	end(signal)
-	go func() { done <- holdingTheLanes(ended, trunkAt(t, root), &bytes.Buffer{}, work, next) }()
+	go func() { done <- holdingTheLanes(ended, trunkAt(t, root), &bytes.Buffer{}, work) }()
 	for answered := false; !answered; {
 		select {
 		case err := <-done:
-			if !errors.As(err, &signalled) || measured || started {
-				t.Fatalf("a run a SIGTERM ended, finding the lanes held, ended with %v, measured %t, started a runner %t; want the signal alone", err, measured, started)
+			if !errors.As(err, &signalled) || measured {
+				t.Fatalf("a run a SIGTERM ended, finding the lanes held, ended with %v, measured %t; want the signal alone", err, measured)
 			}
 			answered = true
 		default:
@@ -108,14 +102,14 @@ func TestHoldingTheLanesStopsWhenCancelled(t *testing.T) {
 	}
 
 	waiting, stop := context.WithCancelCause(t.Context())
-	go func() { done <- holdingTheLanes(waiting, trunkAt(t, root), &bytes.Buffer{}, work, next) }()
+	go func() { done <- holdingTheLanes(waiting, trunkAt(t, root), &bytes.Buffer{}, work) }()
 	for !waitingOn(t, locked) {
 		runtime.Gosched()
 	}
 	stop(signal)
 	testcheck.NoError(t, held.Close())
-	if err := <-done; !errors.As(err, &signalled) || measured || started {
-		t.Fatalf("a SIGTERM during the wait for the lanes ended it with %v, measured %t, started a runner %t; want the signal, nothing measured and no runner", err, measured, started)
+	if err := <-done; !errors.As(err, &signalled) || measured {
+		t.Fatalf("a SIGTERM during the wait for the lanes ended it with %v, measured %t; want the signal and nothing measured", err, measured)
 	}
 }
 

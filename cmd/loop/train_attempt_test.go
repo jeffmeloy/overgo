@@ -12,9 +12,13 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/clioptions"
+	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
@@ -24,7 +28,8 @@ import (
 // TestOneApprovedAttemptCannotBeStartedTwice: a declared training target's row approves one attempt. Nothing is
 // recorded or launched for a row that approves none (absent, awaiting another, reading no target's gap, or holding
 // another run than the target declares), on another system, into a directory that exists, on no model directory, for
-// an objective the store binds elsewhere, or behind a holder of the card. The first start is recorded with what it
+// an objective the store binds elsewhere, behind a holder of the card, or before the re-test passed at the newest code
+// landed (landing.RequirePassingSweep), whose one pass stands for the evaluations after the attempt as before it. The first start is recorded with what it
 // bound before its run is launched, once, with the target's exact arguments. A second start launches nothing, whether
 // the first failed, returned with no verdict, still runs or died with its launcher, and says how the first stands; an
 // attempt found over is closed once, at that reading, and read as spent. No training runs here: the run is a stub.
@@ -67,11 +72,15 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 			t.Cleanup(func() { testcheck.NoError(t, opened.Close()) })
 			return opened
 		}
+		swept := trunkAt(t, t.TempDir())
+		testcheck.NoError(t, landing.NameLanesDue(swept, "passed"))
+		testcheck.NoError(t, jsonfile.Write(processlock.LanesRun.Path(swept), landing.LanesRun{Commit: "passed", Ended: time.Unix(1, 0), How: landing.RetestPassed}, clioptions.PrivateFileMode))
 		made := &fixture{store: store, model: t.TempDir(), out: filepath.Join(t.TempDir(), "run"), bound: target.Objective, alive: map[int]bool{}, clock: time.Unix(1_800_000_000, 0)}
 		made.world = trainAttempt{
 			plan: filepath.Join(t.TempDir(), "plan.json"), store: roots.Store, targets: []scorecard.TrainingTarget{target},
 			system: trainingSystem, commit: strings.Repeat("a", 40), process: 41, processStart: 7,
 			held:    func() string { return made.holder },
+			swept:   func() error { return landing.RequirePassingSweep(swept) },
 			running: func(process int, _ int64) bool { return made.alive[process] },
 			now: func() time.Time {
 				made.clock = made.clock.Add(time.Second)
@@ -138,6 +147,10 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 					return target.Objective, errors.New("the alias cannot be read")
 				}
 			}, "the alias cannot be read"},
+			"no re-test on record": {func(world *trainAttempt, _, _ *string) {
+				unswept := trunkAt(t, t.TempDir())
+				world.swept = func() error { return landing.RequirePassingSweep(unswept) }
+			}, "no re-test is on record"},
 			"a held card": {func(world *trainAttempt, _, _ *string) { world.held = func() string { return "the measurement run" } }, "the measurement run holds the graphics card"},
 		} {
 			world, model, out := made.world, made.model, made.out
@@ -162,6 +175,7 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 		if err := made.world.start(t.Context(), reference, made.model, made.out); !errors.Is(err, made.ran) {
 			t.Fatalf("the start of a run that fails answers %v, want the run's failure", err)
 		}
+		testcheck.NoError(t, made.world.swept())
 		attempt, started := recorded(t, made)
 		if !started || len(made.launched) != 1 || !slices.Equal(made.launched[0], target.Arguments(made.model, made.out)) {
 			t.Fatalf("the first start recorded %t and launched %q, want one run of the target's arguments", started, made.launched)

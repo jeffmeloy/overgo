@@ -92,7 +92,7 @@ func TestRowSequenceStateMachine(t *testing.T) {
 	} {
 		world := scenario.world
 		world.commit = head
-		outcome, err := landNamingDue(trunkAt(t, root), &world, "row/do", "message.txt", func() error { return nil })
+		outcome, err := landNamingDue(trunkAt(t, root), &world, "row/do", "message.txt")
 		if (err != nil) != scenario.failed || outcome.Phase != scenario.phase || outcome.Outcome != scenario.outcome ||
 			!slices.Equal(world.calls, scenario.calls) {
 			t.Fatalf("%s: outcome=%+v err=%v calls=%v", scenario.name, outcome, err, world.calls)

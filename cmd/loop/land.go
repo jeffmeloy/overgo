@@ -353,7 +353,7 @@ func landCommand(ctx context.Context, trunk processlock.Trunk, reference, from, 
 		}
 	}
 	started := time.Now()
-	outcome, err := landNamingDue(trunk, &execRowWorld{ctx: ctx, message: message, from: from, trunk: trunk}, reference, messageFile, func() error { return startLanesRunner(ctx, trunk) })
+	outcome, err := landNamingDue(trunk, &execRowWorld{ctx: ctx, message: message, from: from, trunk: trunk}, reference, messageFile)
 	if outcome.Outcome == outcomeReady && outcome.Commit != "" {
 		if refresh := prepareHooks(ctx, trunk, false); refresh != nil {
 			err = errors.Join(err, fmt.Errorf("landed %.12s but hook refresh failed: %w", outcome.Commit, refresh))
@@ -380,10 +380,11 @@ func landCommand(ctx context.Context, trunk processlock.Trunk, reference, from, 
 	return err
 }
 
-// landNamingDue confirms the gate's publication and starts the re-test
-// before releasing any device priority and clearing finished work. The
-// gate has already named its commit due under the publication turn.
-func landNamingDue(trunk processlock.Trunk, world rowWorld, reference, messageFile string, start func() error) (outcome landOutcome, err error) {
+// landNamingDue confirms the gate's publication and that its commit is
+// named due to the re-test before releasing any device priority and
+// clearing finished work. The gate has already named it under the
+// publication turn. The re-test starts when it is asked for.
+func landNamingDue(trunk processlock.Trunk, world rowWorld, reference, messageFile string) (outcome landOutcome, err error) {
 	attempt, err := world.Attempt(reference)
 	if err != nil {
 		return landOutcome{Reference: reference, Outcome: outcomeRefused, Phase: phaseGate}, err
@@ -397,8 +398,8 @@ func landNamingDue(trunk processlock.Trunk, world rowWorld, reference, messageFi
 	if outcome, err = landRow(world, reference, messageFile); err != nil || outcome.Outcome != outcomeReady {
 		return outcome, err
 	}
-	if outcome.Lanes, err = lanesAfterLanding(trunk, reference, outcome.Commit, start); err != nil {
-		outcome.Lanes = "the cycle's lanes did not start: " + err.Error()
+	if outcome.Lanes, err = lanesAfterLanding(trunk, reference, outcome.Commit); err != nil {
+		outcome.Lanes = "the commit is not named due to the re-test: " + err.Error()
 	}
 	return outcome, err
 }

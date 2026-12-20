@@ -14,6 +14,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
+	"overgo/internal/landing"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
@@ -42,7 +43,9 @@ type trainAttempt struct {
 	processStart int64
 	// held names who holds the graphics card now, or no one: a run started behind a holder would spend the attempt
 	// waiting or refused.
-	held    func() string
+	held func() string
+	// swept answers why no passing re-test stands at the newest code landed (landing.RequirePassingSweep).
+	swept   func() error
 	running func(process int, start int64) bool
 	now     func() time.Time
 	// objective resolves the alias the run names to the objective the store binds it to.
@@ -71,6 +74,7 @@ func trainAttemptCommand(ctx context.Context, trunk processlock.Trunk, reference
 	world := trainAttempt{
 		plan: plan.Path, store: roots.Store, targets: scorecard.DeclaredTrainingTargets(), system: machine.OS, commit: strings.TrimSpace(string(head)),
 		process: process, processStart: processStart, held: func() string { return cardHeldBy(trunk) }, running: processcontrol.Running, now: time.Now,
+		swept: func() error { return landing.RequirePassingSweep(trunk) },
 		objective: func(ctx context.Context, store *overgodb.Store, alias string) (artifact.ID, error) {
 			bound, _, err := store.ResolveAlias(ctx, alias)
 			return bound, err
@@ -168,6 +172,9 @@ func (world trainAttempt) record(ctx context.Context, target scorecard.TrainingT
 		return err
 	} else if started {
 		return runrecord.ErrTrainingAttemptStarted
+	}
+	if err := world.swept(); err != nil {
+		return err
 	}
 	if !filepath.IsAbs(out) {
 		return fmt.Errorf("loop: -out names the new directory the run writes by its whole path, and %q is not one", out)

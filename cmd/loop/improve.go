@@ -310,7 +310,7 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 		return w.inCycle(commit, func(checkout string) error {
 			return w.measure(checkout, func() error { announced = true; return w.file(commit) })
 		})
-	}, func() error { return startLanesRunner(w.ctx, w.trunk) })
+	})
 	if commit == "" {
 		return nil, nil, measured
 	}
@@ -365,7 +365,7 @@ func (w improvement) MeasureBaseline(revision string, validate func(ctx context.
 			}
 			return nil
 		})
-	}, func() error { return startLanesRunner(w.ctx, w.trunk) })
+	})
 }
 
 // unfinished says a run left a cycle unfinished, cut short before its decision: its state is kept beside the cycle

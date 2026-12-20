@@ -28,7 +28,7 @@ func TestAYieldPinsTheNextSweepAndKeepsNewerWork(t *testing.T) {
 	land := func(name string) string {
 		t.Helper()
 		head := commit(name)
-		testcheck.Must(lanesAfterLanding(trunk, name+"/do", head, start))(t)
+		testcheck.Must(lanesAfterLanding(trunk, name+"/do", head))(t)
 		return head
 	}
 	first := land("first")
@@ -53,18 +53,18 @@ func TestAYieldPinsTheNextSweepAndKeepsNewerWork(t *testing.T) {
 	check(pinned, true, func() error {
 		land("third")
 		latest = land("fourth")
-		if starts != 2 {
+		if starts != 1 {
 			t.Errorf("started %d runners before the sweep finished", starts)
 		}
 		return nil
 	})
 	due, completed, err := lanesRecords(trunk)
 	testcheck.NoError(t, err)
-	if due.Commit != latest || !completed.passed() || completed.Commit != pinned || starts != 3 {
+	if due.Commit != latest || !completed.passed() || completed.Commit != pinned || starts != 2 {
 		t.Fatalf("due %s, completed %+v, starts %d", due.Commit, completed, starts)
 	}
 	check(latest, false, func() error { return nil })
-	if !slices.Equal(ran, []string{first, pinned, latest}) || starts != len(ran) {
+	if !slices.Equal(ran, []string{first, pinned, latest}) || starts != 2 {
 		t.Fatalf("ran %v with %d starts", ran, starts)
 	}
 }
@@ -116,7 +116,7 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 	root, commitPlan := closingFixture(t, `{"models": "/tmp/fixture"}`)
 	commitPlan("kept", "closing")
 	closed := commitPlan("kept")
-	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "closing/do", closed, func() error { return nil }))(t)
+	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "closing/do", closed))(t)
 
 	var out bytes.Buffer
 	nextCalled := 0
@@ -254,7 +254,7 @@ func TestPinnedSweepKeepsWatchingForRunnerChanges(t *testing.T) {
 	start := func() error { starts++; return nil }
 	land := func(row string) string {
 		head := commit(row)
-		testcheck.Must(lanesAfterLanding(trunk, row+"/do", head, start))(t)
+		testcheck.Must(lanesAfterLanding(trunk, row+"/do", head))(t)
 		return head
 	}
 	wanted := land("initial")
@@ -283,7 +283,7 @@ func TestPinnedSweepKeepsWatchingForRunnerChanges(t *testing.T) {
 			return toolExit(processcontrol.IncompleteRunExitCode)
 		}, start))
 	}
-	if starts != 3 {
+	if starts != 2 {
 		t.Fatal("expected exactly one restart per yield", starts)
 	}
 }

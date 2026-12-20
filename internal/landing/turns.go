@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -80,6 +81,32 @@ type LanesRun struct {
 // one. A run that completed its commit is one no runner runs again.
 func (run LanesRun) Completed() bool {
 	return !run.Ended.IsZero() && (run.How == RetestPassed || strings.HasPrefix(run.How, RetestFailed))
+}
+
+// RequirePassingSweep answers nil where the re-test passed at the newest commit that landed code, and else why no such
+// pass stands: none is on record, the last was at another commit, or the one at this commit failed, yielded, was cut
+// short or still runs. The evaluations and the one approved training run ask it before they load a model or record a
+// start, so one passing sweep serves both in either order, and a landing that changes only the plan leaves it standing.
+// The sweep and the measurement run load their models by commands that do not ask.
+func RequirePassingSweep(trunk processlock.Trunk) error {
+	const ask = "ask for the re-test first (go run ./cmd/loop -lanes-revive)"
+	var due LanesDue
+	if err := jsonfile.Decode(processlock.LanesDue.Path(trunk), &due); err != nil {
+		return fmt.Errorf("landing: no re-test is on record for %s, %s: %w", trunk.Checkout(), ask, err)
+	}
+	var last LanesRun
+	if err := jsonfile.Decode(processlock.LanesRun.Path(trunk), &last); err != nil {
+		return fmt.Errorf("landing: the re-test due at %.12s has no run on record, %s: %w", due.Commit, ask, err)
+	}
+	switch {
+	case due.Commit == "" || last.Commit != due.Commit:
+		return fmt.Errorf("landing: the re-test last ran at %.12s and is due at %.12s, %s", last.Commit, due.Commit, ask)
+	case last.Ended.IsZero():
+		return fmt.Errorf("landing: the re-test at %.12s has no end on record, %s", due.Commit, ask)
+	case last.How != RetestPassed:
+		return fmt.Errorf("landing: the re-test at %.12s is no pass, %s: %s", due.Commit, ask, last.How)
+	}
+	return nil
 }
 
 // LanesRunnerLock is the lock in each runner's directory (processlock.LanesRunner): the start that makes the directory

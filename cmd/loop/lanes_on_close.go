@@ -18,30 +18,30 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
+	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 )
 
-// A row's closing commit runs the cycle's lanes at that commit (lanes-on-close): the landing that completes a row's last
-// open step names its commit the one the lanes run at next and starts a runner of them, which runs them in a checkout of
-// their own under the trunk's process state, so the working folder stays free, then again at the newest commit that
-// closed a row while they ran, until none is newer. A close while a run goes waits for it rather than end it: the lanes
-// run beside each commit, whose tests wait on none of their steps (no-test-turn), so a run can outlast the time between
-// two closes, and a run each close overtook would never end. Two of the five lanes had failed at 1ab2ac601, 66 commits after their last run, since
-// nothing ran them while the plan held rows. A run runs only what the changes since each lane's last pass reach
-// (validate -reached): running every lane on every close held the card from 11:57 to 19:30 on 2026-11-18 (lanes-reach).
+// A landing that changes code names its commit the one the cycle's lanes run at next and starts nothing
+// (lanesAfterLanding). The lanes run when they are asked for (-lanes-revive), in a checkout of their own under the trunk's
+// process state, so the working folder stays free, once at the newest commit due however many landed before it. They had
+// run after every landing, and again at each session's start, each prompt and each test run by hand, so a pause held none
+// of them back (verification/pause-and-batch). A commit due while they run waits for the run rather than end it: a run
+// each landing overtook would never end. A run runs only what the changes since each lane's last pass reach (validate
+// -reached): running every lane on every close held the card from 11:57 to 19:30 on 2026-11-18 (lanes-reach).
 
 type lanesDue = landing.LanesDue
 
-// lanesAfterLanding makes commit due to the post-commit re-test runner whenever it landed code, which runs at it what
+// lanesAfterLanding makes commit due to the re-test whenever it landed code, which runs at it, once asked for, what
 // the one rule finds not current (cmd/validate -reached): the tests the gate put off, those of a row it closed, and those
 // an earlier commit's unfinished re-test owed, the runner yielding to the code that stands (SQA-660). A commit's due no
 // longer waits on the gate's saying it put tests off, which the loop had read from the gate's standard output while the
 // gate says it on its standard error, so a landing that put model tests off started no re-test (SQA-680). What the
 // landings put off is recorded nowhere: the runner runs every lane, and a test put off is owed because it is not
 // current (landing.RetestLanes).
-func lanesAfterLanding(trunk processlock.Trunk, reference, commit string, start func() error) (string, error) {
+func lanesAfterLanding(trunk processlock.Trunk, reference, commit string) (string, error) {
 	planOnly, err := landing.PlanOnlyCommit(context.Background(), trunk.Checkout(), commit)
 	if err != nil || planOnly {
 		return "", err
@@ -58,18 +58,15 @@ func lanesAfterLanding(trunk processlock.Trunk, reference, commit string, start 
 		}
 		label += detail
 	}
-	said := fmt.Sprintf("%s: the cycle's lanes run at %.12s in %s", label, commit, processlock.Lanes.Path(trunk))
-	lock, err := processlock.Acquire(processlock.LanesLock.Path(trunk), clioptions.PrivateFileMode)
-	if errors.Is(err, processlock.ErrBusy) {
-		return said + " once the run going there ends, said in " + processlock.LanesLog.Path(trunk), nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if err := lock.Close(); err != nil {
-		return "", err
-	}
-	return said + ", said in " + processlock.LanesLog.Path(trunk), start()
+	return fmt.Sprintf("%s: the re-test is due at %.12s and starts when asked: go run ./cmd/loop -lanes-revive", label, commit), nil
+}
+
+// unpaused refuses where a recorded stop holds the trunk's unattended work (go run ./cmd/plan -stop), or where its record
+// cannot be read: no run of the lanes is started, begun or handed on under a pause, whoever asks, and the commit due
+// stays due for the one start after the resume.
+func unpaused(ctx context.Context, trunk processlock.Trunk) error {
+	stop, err := plan.ReadStop(ctx, trunk.Checkout(), "", plan.ExecutionUnattended)
+	return errors.Join(err, stop.RequireExecution())
 }
 
 // recoverLanesDue repairs a missed write, including when the checker was
@@ -108,13 +105,16 @@ func recoverLanesDue(trunk processlock.Trunk, commit string) (detail string, sup
 	return detail, false, landing.NameLanesDue(trunk, commit)
 }
 
-// startLanesRunner starts the lanes runner (runLanesDue) as a process that outlives the landing
-// (processcontrol.StartDetached), built from the trunk's commit (buildChecker) into a directory of its own under the
+// startLanesRunner starts the lanes runner (runLanesDue) as a process that outlives the command that asks for it, and
+// none under a pause (unpaused): detached (processcontrol.StartDetached), built from the trunk's commit (buildChecker) into a directory of its own under the
 // trunk's process state, in the environment a landing's tools run in (landingEnvironment), its output appended to the
 // lanes log. It runs in the trunk's checkout, so a landing from a linked worktree starts the trunk's runner, which its
 // one lanes lock keeps to one (SQA-792: one started in the worktree took a lock of its own and ran beside the
 // trunk's). The build runs under ctx, the run's: a run a signal ended starts no runner after it (SQA-736).
 func startLanesRunner(ctx context.Context, trunk processlock.Trunk) (err error) {
+	if err := unpaused(ctx, trunk); err != nil {
+		return err
+	}
 	// Each runner's program is built into a directory of its own, which its lock keeps (runnerLock): this start holds
 	// it from the directory's making and passes it to the runner, which holds it while it and its tests run. The
 	// directories of runners that ended are removed, each proven ended by its lock (reapRunners).
@@ -220,6 +220,10 @@ func runLanesDue(ctx context.Context, trunk processlock.Trunk, output io.Writer,
 	if err := processlock.TakePassed(); err != nil {
 		return err
 	}
+	// A pause recorded since the runner was started holds it too.
+	if err := unpaused(ctx, trunk); err != nil {
+		return fmt.Errorf("loop: the re-test does not begin and its commit stays due: %w", err)
+	}
 	checkout := processlock.Lanes.Path(trunk)
 	locked, err := processlock.LanesLock.Place(trunk)
 	if err != nil {
@@ -267,9 +271,9 @@ func lanesHow(runErr error) string {
 	return landing.RetestFailed + runErr.Error()
 }
 
-// laterDue starts the runner (next) for a commit named due that no run began: a close that named its commit while the
-// lanes were held left its run to it. Nothing is due where no close named one, and nothing starts once ctx, the run's,
-// has ended: the commit stays due for the runner the next close starts (SQA-801: the runner SIGTERM stopped at 11:48:32
+// laterDue starts the runner (next) for a commit named due that no run began: a landing that named its commit while the
+// lanes were held left its run to it. Nothing is due where no landing named one, and nothing starts under a pause
+// (unpaused) or once ctx, the run's, has ended: the commit stays due until the re-test is asked for (SQA-801: the runner SIGTERM stopped at 11:48:32
 // on 2026-12-12 began building the next under its ended context, and said only that the build failed).
 func laterDue(ctx context.Context, trunk processlock.Trunk, output io.Writer, next func() error) error {
 	if ended := context.Cause(ctx); ended != nil {
@@ -282,32 +286,38 @@ func laterDue(ctx context.Context, trunk processlock.Trunk, output io.Writer, ne
 	case err != nil || due.Commit == began.Commit:
 		return err
 	}
+	if err := unpaused(ctx, trunk); err != nil {
+		fmt.Fprintf(output, "loop: the later commit stays due: %v\n", err)
+		return nil
+	}
 	fmt.Fprintln(output, "loop: a later commit is due; the runner built from the trunk runs it")
 	return next()
 }
 
-// reviveLanes starts the runner (start) where the re-test is stalled (landing.LanesStalled): a commit is due, no runner
-// runs or is being started, and nothing holds the lanes. A runner ended by the machine's stop or by a kill starts
-// nothing after it, and its commit stayed due until the next landing (SQA-926). Where the re-test is caught up, runs or
-// waits on a holder, nothing starts and nothing is said.
-func reviveLanes(trunk processlock.Trunk, output io.Writer, start func() error) error {
+// reviveLanes starts the runner (start) the re-test is asked for by, where one is owed (landing.LanesStalled): a commit
+// is due, no runner runs or is being started, and nothing holds the lanes. It is the one way a re-test starts, after a
+// landing as after a runner the machine's stop or a kill ended (SQA-926), and a pause refuses it. Where the re-test is
+// caught up, runs or waits on a holder, nothing starts and nothing is said.
+func reviveLanes(ctx context.Context, trunk processlock.Trunk, output io.Writer, start func() error) error {
 	commit, err := landing.LanesStalled(trunk)
 	if err != nil || commit == "" {
 		return err
 	}
-	fmt.Fprintf(output, "loop: the re-test owes %.12s and no runner is left to run it; one starts, said in %s\n", commit, processlock.LanesLog.Path(trunk))
+	if err := unpaused(ctx, trunk); err != nil {
+		return fmt.Errorf("loop: the re-test stays due at %.12s: %w", commit, err)
+	}
+	fmt.Fprintf(output, "loop: the re-test due at %.12s starts, said in %s\n", commit, processlock.LanesLog.Path(trunk))
 	return start()
 }
 
 // holdingTheLanes runs work, a measurement's phases, holding the lanes lock a close's runner holds (runLanesDue), waited
 // for where a runner holds it, taken before the card's turn the phases take so no runner holding it waits for the card
-// beneath: one run at a time runs the lanes (lanes-record/one-runner). A close during work names its commit due and
-// starts no run (lanesOnClose), and once work lets the lanes go the runner starts for that commit (laterDue), taking only
-// what the later commits reach. The closing run of 2026-11-25 held no lock: it waited 130 times for the card a runner
+// beneath: one run at a time runs the lanes (lanes-record/one-runner). A landing during work names its commit due, and the
+// lanes let go start no re-test of it: that waits to be asked for (reviveLanes). The closing run of 2026-11-25 held no lock: it waited 130 times for the card a runner
 // held beside it, its own lane tests 1 h 48 min of 4 h 50 min. The wait is the run's (ctx): a signal that ends the run
 // ends the wait, and work never starts; under no context, a SIGTERM to a measurement waiting on a re-test was swallowed
 // and the measurement began once the lock freed (SQA-736).
-func holdingTheLanes(ctx context.Context, trunk processlock.Trunk, output io.Writer, work, next func() error) error {
+func holdingTheLanes(ctx context.Context, trunk processlock.Trunk, output io.Writer, work func() error) error {
 	locked, err := processlock.LanesLock.Place(trunk)
 	if err != nil {
 		return err
@@ -333,7 +343,7 @@ func holdingTheLanes(ctx context.Context, trunk processlock.Trunk, output io.Wri
 	if ended := context.Cause(ctx); ended != nil {
 		return errors.Join(ended, lock.Close())
 	}
-	return errors.Join(work(), lock.Close(), laterDue(ctx, trunk, output, next))
+	return errors.Join(work(), lock.Close())
 }
 
 // lanesRecords reads the commit due and the run that last completed one (lanesRun.completed), none where the last run

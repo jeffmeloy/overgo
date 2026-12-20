@@ -1,5 +1,5 @@
 {
-  "campaign": "Restore Flash Next and Wan on Linux, measure held-out quality, then verify the closing scorecard. Keep native MOSS. Review SQA and new gaps after each landing. Prioritize user impact, recurring time saved and work unlocked. After a behavior change, try one focused host test on a tiny fixture. Skip repeats on unchanged inputs or when the next check covers it. For device-only risk with no covering check, use an authorized diagnostic on one exact model with a declared oracle (go run ./cmd/validate -smoke -diagnostic -model MODEL_ID). Smoke alone earns no credit. Reproduce faults and put the failing assertion before gap reads. Keep the landing gate, tags and undo. For cycles use -reached for lanes and cells. Read stored evidence first, then measure missing or invalid cells together. Reuse only matching executed code, commands, weights, recipe, data reads, request, protocol, policy and machine. Widen to the affected build or full coverage if scope is unknown. Keep failed results and required rounds. Never rerun for a better result. Share loads and adjacent gap reads. Resume at the first unfinished phase. Keep any running cycle. Reserve new full publication for closeout. Use card waits for host work. Serialize GPU work and manifest changes. Isolate timings. Preserve each Linux target, approved control, paired protocol and test obligation. Pin combine_sharegpt inputs and OvergoDB records. Separate fit, development and sealed families. Freeze cases, controls, metrics, margins, exclusions, budgets and stops. Rematch changed protocols. Require a measured premise before experiments and at most one fixed-order GPU pass per search. Compare cost at matched quality and quality at equal cost. Count failures, retries, displaced work and reloads once. Report wall time, GPU time, peak memory and user outcomes. Distinguish missing evidence, losses, uncertainty and inapplicability. Preserve deterministic replay, media controls and fallback. Use Flash Next as MoE control. Require identical-input parity with original models and code before donor use. Keep the incumbent unless the objective and every protected bound hold. Exploration and retirement earn no credit. Promotion requires handoff, final kernels, frozen independent audit, affected cells and a current full scorecard. Verify terms and pins for approved downloads. Additional training, downloads, activation, scope changes and external publication require separate authorization.",
+  "campaign": "Restore Flash Next repeat serving and Wan workflows on Linux, score held-out tasks, judge one approved candidate and verify the closing scorecard. Keep native MOSS. Return to capabilities after four host fixes. Extra process work needs explicit owner approval. At the verification/scope commit, reuse a current pass or run one resumable -reached sweep. Check -lanes-passed-at once for that commit. Require success including both VidGen obligations before any caption model load or training attempt. Share the result across both paths and retain valid passes. Keep every Linux target, filing, control, paired protocol and test obligation. Fix blockers inline. Leave incidental issues in the scorecard, reviewer-owned SQA register or cmd/finding for owner triage. At capability milestones manually compare capability and verification time from existing status and Git records. Report mixed work separately. Keep this review advisory. Rank later cleanup by time lost, including false yields from lanerunner.Changed on real commands (SQA-936). Start changed behavior with one focused native Go smoke test on a tiny fixture. Derive the expected result independently. Reproduce faults through stable entry points and require an assertion failure on undo. Keep the full landing gate and tags. Skip duplicate checks on unchanged inputs or when the next check covers the risk. For uncovered device risk only, use an authorized diagnostic on one model with a stated oracle (go run ./cmd/validate -smoke -diagnostic -model MODEL_ID). Smoke and replay earn no credit. For reuse changes trace code and data from writer to consumers. Check an affected and an unrelated edit. Share identical logic. Aim to shrink the harness and its tests by replacing superseded checks. Read stored evidence first. Match executed code, commands, weights, recipe, data reads, request, protocol, policy and machine. Use -reached for lanes and cells. Widen to the affected build or full coverage when reach is unknown. Batch missing or invalid evidence by load. Keep failures and required rounds. Never rerun for a better result. Resume the first unfinished phase. Keep active cycles. Use GPU waits for host work. Isolate timings and serialize GPU work and manifest changes. Reserve full candidate publication for closeout. Pin combine_sharegpt inputs and OvergoDB records. Separate fit, development and sealed families. Freeze cases, controls, metrics, margins, exclusions, budgets and stops. Rematch changed protocols. Require a measured premise before experiments and at most one fixed-order GPU pass per search. Compare cost at matched quality and quality at equal cost. Count failures, retries, displaced work and reloads once. Report wall time, GPU time, peak memory and user outcomes. Distinguish missing evidence, losses, uncertainty and inapplicability. Preserve deterministic replay, media controls and fallback. Use Flash Next as MoE control. Require identical-input parity with original models and code before donor use. Keep the incumbent unless the objective and every protected bound hold. Exploration and retirement earn no credit. Promotion requires handoff, final kernels, frozen independent audit, affected cells and a current full scorecard. Verify terms and pins for approved downloads. Additional training, downloads, activation, scope changes and external publication require separate authorization.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -13,26 +13,79 @@
   },
   "campaign_gaps": [
     "regressed",
-    "reference",
-    "uncompared",
-    "failing",
-    "unmeasured",
-    "unscored"
+    "failing"
   ],
   "lane": "master-lead",
   "items": [
+    {
+      "id": "verification",
+      "title": "Fix pause, evidence and scope controls in four host landings. Share one successful retest sweep before GPU work.",
+      "steps": [
+        {
+          "id": "test-credit",
+          "title": "Require current passes in -passed-since and unmetObligations. Invalidate only consumers of changed external runtimes (SQA-937, SQA-938).",
+          "verify": "go test -count=1 ./cmd/validate ./cmd/loop ./internal/landing -run '^(TestATestsPassSinceACommitIsReadFromTheKeptPasses|TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestARealDataPassFollowsTheFilesItRead|TestACellKeepsItsCreditWhenCodeItNeverRanChanges)$'",
+          "files": [
+            "cmd/validate",
+            "cmd/loop/campaign.go",
+            "cmd/loop/campaign_test.go",
+            "internal/landing",
+            "internal/plan",
+            "internal/dataroot",
+            "internal/media",
+            "internal/webuilane/chromium"
+          ],
+          "rationale": "Note: Extend existing fixtures first. Use landing.CurrentTestsAt on requested tests. Keep actual passes, fix ancestry and required executed reach. Trace FFmpeg and its libraries, off-root effects and browser binaries from resolution to per-test and per-cell reads. Share equal digest rules. Keep runtime stamps out of MachineIdentity. Change driver, reached code, data or a runtime behind an unchanged manifest. Reject stale or unknown credit and retain unaffected results."
+        },
+        {
+          "id": "cell-credit",
+          "title": "Make both forms of -scorecard -gap reject a newer observation from stale code while accepting an unaffected ancestor (SQA-939).",
+          "verify": "go test -count=1 ./cmd/validate -run '^(TestProposedGapVerifierReadsTheStore|TestOpenGapRefusesIncompatibleRestoration|TestScorecardFailsWhileMeasuredSurfaceMoved)$'",
+          "files": [
+            "cmd/validate",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Extend the store and restoration fixtures first. A 200 ms HEAD miss against 58.5 ms must remain open after a historical 20 ms observation with a newer timestamp. In openGap with and without -target, check only the answering cells. Use CodeCommit, ancestry, command inputs and codeReach. Reject unknown provenance, divergent history and relevant changes including dirty sources. Keep unaffected ancestors eligible. Preserve baseline readings for comparison.",
+          "depends_on": [
+            "verification/test-credit"
+          ]
+        },
+        {
+          "id": "scope",
+          "title": "Require independent owner approval for scope changes at edit and landing. Keep incidental gaps and SQA notes out of the queue. Block affected credit on protected losses or broken checks until fixed or explicitly waived by the owner.",
+          "verify": "go test -count=1 ./cmd/loop ./internal/plan ./internal/scorecard -run '^(TestAPublicationFilesOnlyItsCampaignsGaps|TestAFindingIsAnsweredOnlyByARowNamingIt|TestADecisionTakesItsDefaultUnlessItIsTheOwners|TestReplacementEvidenceCannotRewriteHistoricalRecovery)$' \u0026\u0026 go test -count=1 ./cmd/plan ./internal/landing -run '^(TestAWorkerCannotApproveItsOwnScopeChange|TestALandingRejectsUnauthorizedScopeChanges)$'",
+          "files": [
+            "cmd/plan",
+            "cmd/loop",
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go",
+            "internal/plan",
+            "internal/landing/landing.go",
+            "internal/landing/terms.go",
+            "internal/landing/terms_test.go",
+            "internal/scorecard",
+            "skill.md"
+          ],
+          "rationale": "Note: Bind approval to the exact change using owner input outside worker control. Reject worker self-approval of scope-change via -title or -reason, forged approvals and unauthorized CLI or JSON edits to campaign, items, campaign_gaps or bounds. Test the approved change and allow in-scope splits and reordering. Align Propose, dispatch and closeout. Preserve coverage and history. Tighten e9e10aa96. Require explicit owner approval for cross-driver fixed values. Keep exact preapproved matched controls.",
+          "depends_on": [
+            "verification/cell-credit"
+          ]
+        }
+      ]
+    },
     {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [
         {
           "id": "matched-baseline",
-          "title": "Measure the closing baseline's own commit on this driver and name that publication as the baseline.",
-          "verify": "go run ./cmd/validate -replay-campaign scorecard-NAME-THE-MATCHED-BASELINE.json",
+          "title": "Adopt one verified publication of 2c807fd8be01 on the current driver. Keep baseline and candidate measurements separate.",
+          "verify": "go run ./cmd/validate -passed-since f2f440349 overgo/cmd/evaluate.TestTheScreenSetsACandidateThatLostItsPromptFarther overgo/cmd/evaluate.TestAClipRecordsItsFrameToFrameSimilarity \u0026\u0026 go run ./cmd/validate -replay-campaign scorecard-NAME-THE-MATCHED-BASELINE.json",
+          "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Targets read on driver 615.78.08 judge nothing on 620.85.02. With the card free and the re-test done run go run ./cmd/loop -measure-baseline 2c807fd8be01, then plan -adopt-baseline with the name it publishes, and put that name in this check. Then measure today's code. Flash fell earlier: 163.90 tok/s at 0d367fde956a, 159.43 at 652a36c34e07. Read its cell there with its own recipe measure. Nothing else runs beside a timing. Keep old targets and readings. Never repeat for a better reading.",
+          "rationale": "Note: Read the two VidGen passes with -passed-since. Refresh only evidence invalidated since handoff. Reuse a matching cycle or run go run ./cmd/loop -measure-baseline 2c807fd8be01 once in isolation. Confirm commit and machine. Use go run ./cmd/plan -adopt-baseline with the publication name and put it in the replay check in this landing. Keep the original pins. Replay is diagnostic. Measure only affected candidate cells in their own steps.",
           "depends_on": [
             "heldout-intake/captions"
           ]
@@ -47,7 +100,7 @@
             "internal/modeldevice",
             "internal/cuda/executor"
           ],
-          "rationale": "Read the four stored results first. The prior 158.36 tok/s missed. Probes at 165.5 to 166.2 cannot close it. For tier edits try TestAStrataSwapMovesItsExpertsAtTokens. For stale or absent evidence use go run ./cmd/validate -run -model 'Qwen3.8 Flash Next' -validation serving. Share a load for repeat, 4096 and 16384 tokens. On a miss trace slots, draft cost and physical and working peaks. Interleave forced IDs with identical answers, recipe and timing. Keep filings and approved memory decisions.",
+          "rationale": "Note: Read all four stored cells first. The last 158.36 tok/s missed. Probes at 165.5 to 166.2 cannot close it. For tier changes use TestAStrataSwapMovesItsExpertsAtTokens. Only for missing or stale cells run go run ./cmd/validate -run -model 'Qwen3.8 Flash Next' -validation serving. Share one load across repeat, 4096 and 16384 tokens. On a miss trace slots, draft cost and both peaks. Interleave forced IDs with identical answers, recipe and timing. Retain all filings.",
           "depends_on": [
             "flash-serving/matched-baseline"
           ]
@@ -69,7 +122,7 @@
             "internal/cuda/executor",
             "internal/scorecard"
           ],
-          "rationale": "Record ComfyUI's four workflows warm and cold on driver 620.85.02 with comfy-reference -record-wan and declare them over the Windows ones. Warm on 2026-12-15 ours took 234.5, 107.0, 174.1 and 98.9 s against 224.6, 109.8, 179.5 and 98.5. Self-attention, 149.5 of the 81-frame's 228.5 s of sampling, is at the tensor cores' rate at 350 W: 192-row tiles lost 1-3%. Look in gemm_ex 39.2 s, feed-forward 20.0, residuals 16.6. Control now peaks at 12.80 GiB against 14.39: read its cell. Match precision and outputs.",
+          "rationale": "Note: Read all five cells first. Reuse matched Linux traces. Fill missing or stale ComfyUI 0.46.0 workflows warm and cold with comfy-reference -record-wan on the same driver. Use the Linux readings in place of Windows references. Match precision and outputs. Reuse each run for timing and peak. Control reached 12.80 GiB against 14.39. Of 228.5 s sampling 81 frames, attention used 149.5 s near peak and 192-row tiles lost 1-3%. Focus on gemm_ex (39.2 s), feed-forward (20.0 s) and residuals (16.6 s).",
           "depends_on": [
             "flash-serving/matched-baseline"
           ]
@@ -87,7 +140,7 @@
           "files": [
             "internal/cuda/executor"
           ],
-          "rationale": "Kernels filled 98.6 to 98.9% of Wan sampling on 2026-12-15, so no wait there can save over 1.2 to 2.5 s a clip. Flash's decode ran its 48 windows for 665 of 771 ms with no copy wait. Trace the other 105 ms, 2.2 a window, as drafting or waits before changing executor.go, int8_convrot_merge.go, moe_host.go or moe_matrix.go. Retire without credit if no wait exceeds noise. Preserve synchronization, replay, cancellation and buffer reuse. Compare matched throughput and peak. Revert on loss.",
+          "rationale": "Note: Reuse Flash and Wan traces. Wan kernels occupied 98.6 to 98.9% of sampling. Flash used 665 of 771 ms for 48 decode windows with no copy wait. Separate drafting from waits in the remaining 105 ms. Retire without credit if no recoverable wait exceeds noise. Otherwise remove only the costliest wait. Check ordering, replay, cancellation and buffer reuse. Use two exact selectors in one GPU turn so each pass can earn lane credit. Compare matched throughput and peak. Revert on loss.",
           "depends_on": [
             "flash-serving/restore",
             "wan-reference/matched"
@@ -101,7 +154,7 @@
       "steps": [
         {
           "id": "captions",
-          "title": "Share admitted images across VQA, projection and embedding. Verify terms, labels and split independence before any model load.",
+          "title": "Require the shared passing sweep before loading models. Check terms, labels and split independence. Share admitted images across VQA, projection and embedding.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-projection \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-image-embedding",
           "card_work": true,
           "files": [
@@ -109,17 +162,23 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Bind Hy-Embodied-RxBrain-1.0 answer normalization and split. Keep A-OKVQA multiple choice separate if admitted. Freeze negatives for gemma-4-E4B-it, Qwen3.8 Flash Next and Qwen3.8-27B. Score image, video, multi-image and mixed retrieval separately. For webssl-dino300m-full2b-224 use admitted Imagenette 160 px with disjoint index and query families, fixed distance and nearest-neighbor accuracy. Count missing images. Isolate any unavailable input and continue eligible tasks."
+          "rationale": "Note: Bind Hy-Embodied-RxBrain-1.0 answer normalization and split. Keep A-OKVQA multiple choice separate if admitted. Freeze negatives for gemma-4-E4B-it, Qwen3.8 Flash Next and Qwen3.8-27B. Score image, video, multi-image and mixed retrieval separately. For webssl-dino300m-full2b-224 use admitted Imagenette 160 px with disjoint index and query families, fixed distance and nearest-neighbor accuracy. Count missing images. Isolate any unavailable input and continue eligible tasks.",
+          "depends_on": [
+            "verification/scope"
+          ]
         },
         {
           "id": "train-abf3e440cf2c66e0",
-          "title": "Judge one approved Qwen2.5-0.5B candidate on Linux. Require a supported gain of at least 0.01 on objective.registered.text-text.",
+          "title": "Require the shared passing sweep before recording or launching the one approved Qwen2.5-0.5B attempt on Linux. Require a supported gain of at least 0.01 on objective.registered.text-text.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
           "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\nCheck the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication."
+          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication.",
+          "depends_on": [
+            "verification/scope"
+          ]
         }
       ]
     },
@@ -135,7 +194,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "After final edits freeze all 18 matched controls again. Each names driver 615.78.08 and refuses to run here. Answer a decision per key before its trials, about an hour. A freeze holds the store's lock, so run none beside another job. Resolve inconclusive Gemma evidence under the frozen paired protocol. Verify SQA-929, SQA-930 and SQA-931 before relying on kept passes. Check all obligations with executed reach. Preserve all pins.",
+          "rationale": "Note: Reuse current controls and passes. Refreeze only incompatible controls with the exact key, pin and protocol approved before trials. Hold the store lock alone. Resolve inconclusive Gemma evidence under its frozen paired protocol. Verify SQA-929, SQA-930 and SQA-931 before relying on kept passes. Refresh only stale obligations with executed reach. Read preflight once after final edits. Keep all pins.",
           "depends_on": [
             "host-throughput/syncs",
             "heldout-intake/train-abf3e440cf2c66e0"
@@ -148,7 +207,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Reconcile the 20 selected missing readings across 12 tasks plus fresh native MOSS. Check all failures, exclusions, filed targets, the frozen baseline and rolling reference. Resolve new gaps before closing. Report the separate training result and any unmet target. After green coverage check backup reachability and the pending milestone in plan -next -json. Verify ancestry and push only an explicitly authorized fast-forward to a confirmed destination (SQA-779). No activation or external publication.",
+          "rationale": "Note: Check coverage, native MOSS, failures, exclusions, filed targets and frozen and rolling references. Resolve protected losses and invalid credit. Report incidental gaps and any unmet training target. Compare capability and verification landings, wall and GPU time, reruns and code size from existing records. Check backup reachability, pending milestone and ancestry. Push only an explicitly authorized fast-forward to a confirmed destination (SQA-779). No activation or external publication.",
           "depends_on": [
             "campaign-closeout/refresh"
           ]

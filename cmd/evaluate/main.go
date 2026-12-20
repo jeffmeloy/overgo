@@ -28,11 +28,13 @@ import (
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/latentvideo"
 	"overgo/internal/overgodb"
 	"overgo/internal/pathidentity"
 	"overgo/internal/pilot"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
@@ -700,6 +702,17 @@ func run() error {
 	compiled, err := readManifest(*manifestPath)
 	if err != nil {
 		return err
+	}
+	// No model of a manifest is loaded before the re-test passed at the newest code landed. A worker runs under the parent
+	// that asked, so a landing beside a long evaluation ends none of it.
+	if !*worker {
+		trunk, err := processlock.TrunkOf(ctx, ".")
+		if err != nil {
+			return err
+		}
+		if err := landing.RequirePassingSweep(trunk); err != nil {
+			return err
+		}
 	}
 	evaluate := func(ctx context.Context) error {
 		return evaluateManifest(ctx, compiled, *manifestPath, *worker, *modelIndex)

@@ -58,6 +58,10 @@ func TestACarriedReadingOutsideTheSelectionIsNoGap(t *testing.T) {
 	if strings.Contains(detail, "Qwen3.5-9B "+string(metric.Throughput)) {
 		t.Errorf("a carried reading of a model the run's list leaves out is filed as owed:\n%s", detail)
 	}
+	// A model the list leaves out answers no task's gap, as it is owed no reading.
+	if answers := records[0].Answers(gaps[at].Key); len(answers) != 1 || answers[0].Row.Name != "Qwen3.5-4B" || answers[0].Column != metric.Throughput {
+		t.Errorf("the gap is answered by %+v, want the listed model's one measured cell", answers)
+	}
 	for _, owed := range []string{"Qwen3.5-4B " + string(metric.Throughput), "Qwen3.5-9B " + string(metric.Load)} {
 		if !strings.Contains(detail, owed) {
 			t.Errorf("the gap lacks %q, a listed model's carried reading or a reading never taken, which stay owed:\n%s", owed, detail)

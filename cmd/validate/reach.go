@@ -143,14 +143,16 @@ func reaches(code *codeReach, compared *scorecard.Record, storeRoot string, cell
 	case kept != digest:
 		return "its command is not the one the record names", false, nil
 	}
-	reads, err := commandReads(code.root, cell, args)
-	if err != nil {
-		return "", false, fmt.Errorf("the files %s %s reads: %w", cell.Model, cell.Validation, err)
+	return code.reaches(cell, args, digest, compared.Commit, changed)
+}
+
+// reaches says why one of the files changed since the commit base moves what cell's command, given args and bound as
+// digest, reads of the checkout or runs, and whether what a covered run of it executed alone leaves it standing (stood).
+func (code *codeReach) reaches(cell ModelValidation, args []string, digest, base string, changed []string) (why string, stood bool, err error) {
+	if why, err := code.readsChanged(cell, args, changed); err != nil || why != "" {
+		return why, false, err
 	}
-	if at := slices.IndexFunc(changed, func(file string) bool { return readBy(reads, file) }); at >= 0 {
-		return changed[at] + ", which its command reads, changed", false, nil
-	}
-	base := compared.Commit
+	build := commandBuild(args)
 	reach, err := code.reach(cell, build, base)
 	if err != nil {
 		return "", false, err
@@ -176,6 +178,19 @@ func reaches(code *codeReach, compared *scorecard.Record, storeRoot string, cell
 	}
 	stood, err = code.moved(build, "HEAD", base, changed, nil)
 	return "", stood, err
+}
+
+// readsChanged names the first of the files changed that cell's command, given args, reads of the checkout
+// (commandReads), nothing where it reads none.
+func (code *codeReach) readsChanged(cell ModelValidation, args, changed []string) (string, error) {
+	reads, err := commandReads(code.root, cell, args)
+	if err != nil {
+		return "", fmt.Errorf("the files %s %s reads: %w", cell.Model, cell.Validation, err)
+	}
+	if at := slices.IndexFunc(changed, func(file string) bool { return readBy(reads, file) }); at >= 0 {
+		return changed[at] + ", which its command reads, changed", nil
+	}
+	return "", nil
 }
 
 // codeReach is the one rule a cell's credit (cellCode) and its choice (reachedCells) read of whether a change moves the
@@ -245,6 +260,20 @@ func (code *codeReach) cellReaches() (map[string][]plan.TestReach, error) {
 		code.cells, code.stamp = cells, stamp
 	}
 	return code.cells, nil
+}
+
+// uncommitted are the paths the checkout holds otherwise than its HEAD, a renamed file under both its names, and those it
+// holds that git neither tracks nor ignores.
+func (code *codeReach) uncommitted() ([]string, error) {
+	var paths []string
+	for _, listing := range [][]string{{"diff", "--name-only", "--no-renames", "-z", "HEAD"}, {"ls-files", "--others", "--exclude-standard", "--full-name", "-z"}} {
+		listed, err := gitauthority.Query(code.ctx, code.root, listing...)
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, strings.FieldsFunc(string(listed), func(separator rune) bool { return separator == 0 })...)
+	}
+	return paths, nil
 }
 
 // changed are the paths changed from base to the checkout's HEAD (changedTo).

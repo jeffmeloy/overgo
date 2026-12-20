@@ -23,10 +23,11 @@ func TestAnUnknownMeasuredNameIsRefusedBeforeAnyCellIsBound(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(list, []byte(`{"models": [{"name": "a-retired-model", "path": "nothing registered"}]}`), 0o600))
 	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	t.Cleanup(func() { testcheck.NoError(t, store.Close()) })
-	if _, _, err := chosenThenBound(t.Context(), root, store, nil, false); err == nil {
+	registered := []ModelValidation{{ModelName: "registered", Validation: projectionProof}}
+	if _, _, err := chosenThenBound(t.Context(), root, store, registered, false); err == nil {
 		t.Fatal("binding in a checkout with no projection suite passed; want it refused, so the order below is what is held")
 	}
-	_, _, err := chosenThenBound(t.Context(), root, store, nil, true)
+	_, _, err := chosenThenBound(t.Context(), root, store, registered, true)
 	if err == nil || !strings.Contains(err.Error(), `"a-retired-model", which no registered model answers to`) {
 		t.Fatalf("a full run whose list names an unknown model was refused with %v; want the name, before any cell is bound", err)
 	}

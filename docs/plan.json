@@ -22,16 +22,6 @@
       "title": "Fix pause, evidence and scope controls in four host landings. Share one successful retest sweep before GPU work.",
       "steps": [
         {
-          "id": "cell-credit",
-          "title": "Make both forms of -scorecard -gap reject a newer observation from stale code while accepting an unaffected ancestor (SQA-939).",
-          "verify": "go test -count=1 ./cmd/validate -run '^(TestProposedGapVerifierReadsTheStore|TestOpenGapRefusesIncompatibleRestoration|TestScorecardFailsWhileMeasuredSurfaceMoved)$'",
-          "files": [
-            "cmd/validate",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: Extend the store and restoration fixtures first. A 200 ms HEAD miss against 58.5 ms must remain open after a historical 20 ms observation with a newer timestamp. In openGap with and without -target, check only the answering cells. Use CodeCommit, ancestry, command inputs and codeReach. Reject unknown provenance, divergent history and relevant changes including dirty sources. Keep unaffected ancestors eligible. Preserve baseline readings for comparison."
-        },
-        {
           "id": "scope",
           "title": "Require independent owner approval for scope changes at edit and landing. Keep incidental gaps and SQA notes out of the queue. Block affected credit on protected losses or broken checks until fixed or explicitly waived by the owner.",
           "verify": "go test -count=1 ./cmd/loop ./internal/plan ./internal/scorecard -run '^(TestAPublicationFilesOnlyItsCampaignsGaps|TestAFindingIsAnsweredOnlyByARowNamingIt|TestADecisionTakesItsDefaultUnlessItIsTheOwners|TestReplacementEvidenceCannotRewriteHistoricalRecovery)$' \u0026\u0026 go test -count=1 ./cmd/plan ./internal/landing -run '^(TestAWorkerCannotApproveItsOwnScopeChange|TestALandingRejectsUnauthorizedScopeChanges)$'",
@@ -47,10 +37,7 @@
             "internal/scorecard",
             "skill.md"
           ],
-          "rationale": "Note: Bind approval to the exact change using owner input outside worker control. Reject worker self-approval of scope-change via -title or -reason, forged approvals and unauthorized CLI or JSON edits to campaign, items, campaign_gaps or bounds. Test the approved change and allow in-scope splits and reordering. Align Propose, dispatch and closeout. Preserve coverage and history. Tighten e9e10aa96. Require explicit owner approval for cross-driver fixed values. Keep exact preapproved matched controls.",
-          "depends_on": [
-            "verification/cell-credit"
-          ]
+          "rationale": "Note: Bind approval to the exact change using owner input outside worker control. Reject worker self-approval of scope-change via -title or -reason, forged approvals and unauthorized CLI or JSON edits to campaign, items, campaign_gaps or bounds. Test the approved change and allow in-scope splits and reordering. Align Propose, dispatch and closeout. Preserve coverage and history. Tighten e9e10aa96. Require explicit owner approval for cross-driver fixed values. Keep exact preapproved matched controls."
         }
       ]
     },

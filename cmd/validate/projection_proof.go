@@ -50,8 +50,14 @@ var projectionSuites = []string{
 // exact suite before the protocol since any projection recipe runs one, and
 // the projector its active recipe binds, as a judge's calibration has it. A
 // projector whose bytes are absent stays unnamed, and the cell's command says
-// so.
+// so. Cells none of which runs a projection are grounded by no suite, and none
+// is read.
 func groundProjection(ctx context.Context, root string, store *overgodb.Store, cells []ModelValidation) error {
+	if !slices.ContainsFunc(cells, func(cell ModelValidation) bool {
+		return cell.Validation == projectionProof || cell.Validation == judgeCalibration
+	}) {
+		return nil
+	}
 	grounds := append(slices.Clone(projectionSuites), protocolInput)
 	names := make([]string, len(grounds))
 	for index, path := range grounds {

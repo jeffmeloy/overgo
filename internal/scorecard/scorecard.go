@@ -534,6 +534,9 @@ func (c Cell) AtUserSize() bool {
 	return c.Contract.Metric == userSizeTimeMetric || c.Contract.Metric == userSizeMemoryMetric
 }
 
+// Served says the cell was read from serving attempts, not from a benchmark's or an evaluation's record.
+func (c Cell) Served() bool { return c.Contract.Origin == originServing }
+
 // warmColumn is the column a warm cell measures, by its measure.
 func warmColumn(cell Cell) metric.Name {
 	switch cell.Contract.Metric {

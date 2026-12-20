@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -151,6 +152,119 @@ func TestProposedGapVerifierReadsTheStore(t *testing.T) {
 	if err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", "scorecard-failing-forecast"}, &output); err == nil {
 		t.Fatal("a failed forecast attempt passes the failing-attempts verifier")
 	}
+	for name, test := range staleReadings {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			decline := missedForecast(t)
+			test.read(t, decline)
+			decline.judged(t, test.open)
+		})
+	}
+}
+
+// declinedForecast is a forecast first output that HEAD misses: the store of a checkout, its earlier readings published
+// near the 58.5 ms the key's target is set by, and read at 200 ms at the checkout's HEAD.
+type declinedForecast struct {
+	roots       dataroot.Roots
+	repo        string
+	base, head  string
+	key, target string
+}
+
+// staleReadings are the 20 ms readings a declined forecast gets after HEAD missed at 200 ms, each with a newer start, and
+// what keeps the gap open after it, nothing where it closes (SQA-939). Asked without a target or with one, the gap is
+// closed by a reading of the code the checkout holds alone: HEAD's own, or an ancestor's nothing since has moved.
+var staleReadings = map[string]struct {
+	read func(*testing.T, *declinedForecast)
+	open string
+}{
+	"an old commit whose command changed since": {func(t *testing.T, decline *declinedForecast) {
+		decline.readAgain(t, decline.base)
+	}, "and since then cmd/recipe/main.go, which its command builds, changed"},
+	"HEAD itself": {func(t *testing.T, decline *declinedForecast) {
+		decline.readAgain(t, decline.head)
+	}, ""},
+	"an ancestor with nothing its command runs changed since": {func(t *testing.T, decline *declinedForecast) {
+		commitTestFile(t, decline.repo, "cmd/train/main.go", "package main\n\n// other\nfunc main() {}\n")
+		testcheck.WriteTextFile(t, decline.repo, "docs/notes.md", "other notes, not committed\n")
+		decline.readAgain(t, decline.head)
+	}, ""},
+	"a commit HEAD does not descend from": {func(t *testing.T, decline *declinedForecast) {
+		runTestGit(t, decline.repo, "checkout", "-q", "-b", "beside")
+		beside := commitTestFile(t, decline.repo, "docs/notes.md", "notes beside\n")
+		runTestGit(t, decline.repo, "checkout", "-q", "master")
+		decline.readAgain(t, beside)
+	}, "which is no commit the checkout's HEAD descends from"},
+	"a commit nobody named": {func(t *testing.T, decline *declinedForecast) {
+		decline.readAgain(t, "")
+	}, "names no commit of the code it ran"},
+	"HEAD with its command edited since, not committed": {func(t *testing.T, decline *declinedForecast) {
+		decline.readAgain(t, decline.head)
+		testcheck.WriteTextFile(t, decline.repo, "cmd/recipe/extra.go", "package main\n\nfunc extra() {}\n")
+	}, "the checkout holds changes not committed: cmd/recipe/extra.go"},
+	"HEAD with the model's directory gone": {func(t *testing.T, decline *declinedForecast) {
+		decline.readAgain(t, decline.head)
+		testcheck.NoError(t, os.Remove(filepath.Join(decline.roots.Models, "forecast")))
+	}, "no registered cell takes it now"},
+}
+
+// readAgain publishes a run's three attempts at commit, each of 20 ms and newer than HEAD's miss.
+func (decline *declinedForecast) readAgain(t *testing.T, commit string) {
+	t.Helper()
+	for index := range 3 {
+		recordForecastAt(t, decline.roots, commit, time.Unix(int64(300+index), 0), 20*time.Millisecond)
+	}
+}
+
+// missedForecast publishes five readings near 58.5 ms and HEAD's 200 ms, the decline they file, and holds its gap open.
+func missedForecast(t *testing.T) *declinedForecast {
+	t.Helper()
+	roots, repo := measuredFixture(t)
+	decline := &declinedForecast{roots: roots, repo: repo, base: runTestGit(t, repo, "rev-parse", "HEAD")}
+	decline.head = commitTestFile(t, repo, "cmd/recipe/main.go", "package main\n\n// slower\nfunc main() {}\n")
+	recordForecastAt(t, roots, decline.head, time.Unix(200, 0), 200*time.Millisecond)
+	var output bytes.Buffer
+	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-scorecard", "-publish", "-root", repo}, &output))
+	missed := testcheck.Must(scorecard.OpenHistory(t.Context(), roots.Store))(t).Records()[0]
+	at := slices.IndexFunc(missed.Rows, func(row scorecard.Row) bool { return row.Task == recipe.TaskForecast })
+	if at < 0 || missed.Rows[at].Cells[metric.FirstOutput].Value != 200 {
+		t.Fatalf("HEAD's forecast first output does not read its 200 ms: %+v", missed.Rows)
+	}
+	published, _ := missed.Published()
+	// Each of its own value: the readings name the one attempt of the store, and a repeat of one is no other reading.
+	for index, value := range []float64{58.5, 58.6, 58.4, 58.7, 58.3} {
+		earlier := missed
+		earlier.Rows = slices.Clone(missed.Rows)
+		earlier.Rows[at].Cells = maps.Clone(missed.Rows[at].Cells)
+		cell := earlier.Rows[at].Cells[metric.FirstOutput]
+		cell.Value = value
+		earlier.Rows[at].Cells[metric.FirstOutput] = cell
+		testcheck.Must(scorecard.Publish(scorecard.Directory(roots.Store), published.Add(time.Duration(index-5)*time.Hour), earlier))(t)
+	}
+	history := testcheck.Must(scorecard.OpenHistory(t.Context(), roots.Store))(t)
+	newest, _ := history.Newest()
+	gaps := slices.DeleteFunc(newest.Gaps(scorecard.Reference(history)), func(gap scorecard.Gap) bool { return gap.Kind != metric.Regressed })
+	if len(gaps) != 1 {
+		t.Fatalf("200 ms after five readings near 58.5 ms filed %+v, want one decline", gaps)
+	}
+	decline.key, decline.target = gaps[0].Key, strconv.FormatFloat(gaps[0].Target, 'g', -1, 64)
+	decline.judged(t, "200")
+	return decline
+}
+
+// judged holds both forms of the gap's verifier to one answer: open saying open, or closed where open is empty.
+func (decline *declinedForecast) judged(t *testing.T, open string) {
+	t.Helper()
+	for _, target := range [][]string{nil, {"-target", decline.target}} {
+		var output bytes.Buffer
+		err := runArgsIn(t.Context(), decline.roots, append([]string{"-scorecard", "-root", decline.repo, "-gap", decline.key}, target...), &output)
+		if open == "" && (err != nil || !strings.Contains(output.String(), decline.key+" is closed")) {
+			t.Errorf("the gap asked with %v = (%v, %q), want it closed", target, err, output.String())
+		}
+		if open != "" && (err == nil || !strings.Contains(err.Error(), decline.key+" is open") || !strings.Contains(err.Error(), open) || strings.Contains(output.String(), "closed")) {
+			t.Errorf("the gap asked with %v = (%v, %q), want it open saying %q", target, err, output.String(), open)
+		}
+	}
 }
 
 // TestOpenGapRefusesAKeyThatNamesNoGap holds a verifier's closed to a key
@@ -207,6 +321,61 @@ func TestAReferenceGapOfAnotherMachineIsNotJudgedHere(t *testing.T) {
 // move neither.
 func scorecardFixture(t *testing.T) dataroot.Roots {
 	t.Helper()
+	return scorecardFixtureAt(t, "")
+}
+
+// measuredFixture is scorecardFixture with its attempts read at the commit of a checkout that holds the commands a cycle
+// measures, and with its forecast model in a directory of its own, so the cell that takes its readings has a command.
+func measuredFixture(t *testing.T) (roots dataroot.Roots, repo string) {
+	t.Helper()
+	repo = t.TempDir()
+	runTestGit(t, repo, "init", "-q", "-b", "master")
+	runTestGit(t, repo, "config", "user.name", "Overgo Test")
+	runTestGit(t, repo, "config", "user.email", "overgo@example.invalid")
+	testcheck.WriteTextFile(t, repo, "go.mod", "module overgo\n\ngo 1.26\n")
+	for _, command := range []string{"cmd/evaluate", "cmd/train", "cmd/longform", "cmd/recipe", "cmd/server", "cmd/validate"} {
+		testcheck.WriteTextFile(t, repo, command+"/main.go", "package main\n\nfunc main() {}\n")
+	}
+	roots = scorecardFixtureAt(t, commitTestFile(t, repo, "docs/notes.md", "notes\n"))
+	store := testcheck.Must(overgodb.Open(roots.Store))(t)
+	model := testutil.ArtifactID(t, artifact.KindModel, "scorecard-forecast")
+	directory := filepath.Join(roots.Models, "forecast")
+	testcheck.NoError(t, os.MkdirAll(directory, 0o755))
+	location := testcheck.Must(artifact.CanonicalLocalLocation(model, artifact.LocationDirectory, directory))(t)
+	testcheck.NoError(t, modelrecipe.PublishFacts(t.Context(), store, artifact.Batch{Key: "scorecard/forecast-directory", Locations: []artifact.LocationEvent{{Location: location, Action: artifact.LocationAdd}}}))
+	testcheck.NoError(t, store.Close())
+	return roots, repo
+}
+
+// commitTestFile commits text at file in the checkout at repo and returns the commit.
+func commitTestFile(t *testing.T, repo, file, text string) string {
+	t.Helper()
+	testcheck.WriteTextFile(t, repo, file, text)
+	runTestGit(t, repo, "add", "-A")
+	runTestGit(t, repo, "commit", "-q", "-m", "write "+file)
+	return runTestGit(t, repo, "rev-parse", "HEAD")
+}
+
+// recordForecastAt publishes, in the store at roots, a forecast attempt at commit, started at when, whose first output
+// took first.
+func recordForecastAt(t *testing.T, roots dataroot.Roots, commit string, when time.Time, first time.Duration) {
+	t.Helper()
+	store := testcheck.Must(overgodb.Open(roots.Store))(t)
+	model := testutil.ArtifactID(t, artifact.KindModel, "scorecard-forecast")
+	environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
+	forecast := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskForecast, model))(t)
+	testcheck.Must(runrecord.PublishServingObservation(t.Context(), store, runrecord.ServingObservation{
+		Version: artifact.InitialDocumentVersion, Model: model, Recipe: forecast.ID, Environment: environment.ID,
+		Task: recipe.TaskForecast, Outcome: runrecord.OutcomeSucceeded, CodeCommit: commit,
+		StartedUnixNS: when.UnixNano(), MeasuredNS: uint64(10 * time.Second),
+		Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: uint64(first)}},
+	}))(t)
+	testcheck.NoError(t, store.Close())
+}
+
+// scorecardFixtureAt is scorecardFixture with commit named by every attempt, none where it is empty.
+func scorecardFixtureAt(t *testing.T, commit string) dataroot.Roots {
+	t.Helper()
 	ctx := t.Context()
 	roots := dataroot.ForBase(t.TempDir())
 	store := testcheck.Must(overgodb.Create(roots.Store))(t)
@@ -243,7 +412,7 @@ func scorecardFixture(t *testing.T) dataroot.Roots {
 	} {
 		observation := runrecord.ServingObservation{
 			Version: artifact.InitialDocumentVersion, Model: forecastModel, Recipe: attempt.recipe, Environment: environment.ID,
-			Task: recipe.TaskForecast, Outcome: attempt.outcome, Failure: attempt.failure,
+			Task: recipe.TaskForecast, Outcome: attempt.outcome, Failure: attempt.failure, CodeCommit: commit,
 			StartedUnixNS: time.Unix(int64(index+1), 0).UnixNano(), MeasuredNS: uint64(10 * time.Second),
 		}
 		if attempt.prefill != 0 {
@@ -309,37 +478,8 @@ func runTestGit(t *testing.T, dir string, args ...string) string {
 func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	repo := t.TempDir()
-	git := func(args ...string) string { return runTestGit(t, repo, args...) }
-	git("init", "-q", "-b", "master")
-	git("config", "user.name", "Overgo Test")
-	git("config", "user.email", "overgo@example.invalid")
-	testcheck.WriteTextFile(t, repo, "go.mod", "module overgo\n\ngo 1.26\n")
-	for _, command := range []string{"cmd/evaluate", "cmd/train", "cmd/longform", "cmd/recipe", "cmd/server", "cmd/validate"} {
-		testcheck.WriteTextFile(t, repo, command+"/main.go", "package main\n\nfunc main() {}\n")
-	}
-	git("add", "-A")
-	git("commit", "-q", "-m", "initial surface")
-	initial := git("rev-parse", "HEAD")
-
-	roots := scorecardFixture(t)
-	recordServingAt := func(commit string, when time.Time) {
-		t.Helper()
-		store := testcheck.Must(overgodb.Open(roots.Store))(t)
-		forecastModel := testutil.ArtifactID(t, artifact.KindModel, "scorecard-forecast")
-		environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
-		forecast := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskForecast, forecastModel))(t)
-		if _, err := runrecord.PublishServingObservation(ctx, store, runrecord.ServingObservation{
-			Version: artifact.InitialDocumentVersion, Model: forecastModel, Recipe: forecast.ID, Environment: environment.ID,
-			Task: recipe.TaskForecast, Outcome: runrecord.OutcomeSucceeded, CodeCommit: commit,
-			StartedUnixNS: when.UnixNano(), MeasuredNS: uint64(10 * time.Second),
-			Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: uint64(20 * time.Millisecond)}},
-		}); err != nil {
-			t.Fatal(err)
-		}
-		testcheck.NoError(t, store.Close())
-	}
-	recordServingAt(initial, time.Unix(100, 0))
+	roots, repo := measuredFixture(t)
+	recordForecastAt(t, roots, runTestGit(t, repo, "rev-parse", "HEAD"), time.Unix(100, 0), 20*time.Millisecond)
 	var out bytes.Buffer
 	if err := runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out); err == nil || !strings.Contains(err.Error(), "no published scorecard") {
 		t.Fatalf("unpublished scorecard = %v, want no published scorecard error", err)
@@ -354,16 +494,12 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out))
 
 	// A commit outside the measured surface keeps the published scorecard current.
-	testcheck.WriteTextFile(t, repo, "docs/plan.json", "{}\n")
-	git("add", "-A")
-	git("commit", "-q", "-m", "plan update")
+	commitTestFile(t, repo, "docs/plan.json", "{}\n")
 	out.Reset()
 	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out))
 
 	// A commit touching a command the cycle measures fails -scorecard until republished.
-	testcheck.WriteTextFile(t, repo, "cmd/validate/main.go", "package main\n\n// moved\nfunc main() {}\n")
-	git("add", "-A")
-	git("commit", "-q", "-m", "move validate surface")
+	moved := commitTestFile(t, repo, "cmd/validate/main.go", "package main\n\n// moved\nfunc main() {}\n")
 	out.Reset()
 	if err := runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out); err == nil || !strings.Contains(err.Error(), "what a cycle measures moved in 1 commit") {
 		t.Fatalf("stale scorecard after surface move = %v, want moved-surface error", err)
@@ -381,7 +517,7 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	}
 
 	// Recording a fresh serving measurement at HEAD and republishing clears the surface check.
-	recordServingAt(git("rev-parse", "HEAD"), time.Unix(200, 0))
+	recordForecastAt(t, roots, moved, time.Unix(200, 0), 20*time.Millisecond)
 
 	out.Reset()
 	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &out))
@@ -407,9 +543,9 @@ func TestOpenGapRefusesIncompatibleRestoration(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			roots := scorecardFixture(t)
+			roots, repo := measuredFixture(t)
 			var output bytes.Buffer
-			testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-scorecard", "-publish"}, &output))
+			testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-scorecard", "-publish", "-root", repo}, &output))
 			directory := scorecard.Directory(roots.Store)
 			own := testcheck.Must(scorecard.OpenHistory(t.Context(), roots.Store))(t).Records()[0]
 			at := slices.IndexFunc(own.Rows, func(row scorecard.Row) bool { return row.Task == recipe.TaskForecast })
@@ -443,7 +579,7 @@ func TestOpenGapRefusesIncompatibleRestoration(t *testing.T) {
 				t.Fatalf("four times the store's reading after five near twice it filed %+v, want one decline with a target above the store's %g", gaps, now)
 			}
 			output.Reset()
-			err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", gaps[0].Key, "-target", strconv.FormatFloat(gaps[0].Target, 'g', -1, 64)}, &output)
+			err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-root", repo, "-gap", gaps[0].Key, "-target", strconv.FormatFloat(gaps[0].Target, 'g', -1, 64)}, &output)
 			switch {
 			case test.open == "" && (err != nil || !strings.Contains(output.String(), gaps[0].Key+" is closed")):
 				t.Errorf("the store's %g against the target %g set under its environment = (%v, %q), want it closed", now, gaps[0].Target, err, output.String())
@@ -457,7 +593,7 @@ func TestOpenGapRefusesIncompatibleRestoration(t *testing.T) {
 			// gap closes; bound to other bytes of that record, it stays open, whatever the store's reading.
 			for filing, open := range map[string]string{newest.Name + "@" + newest.Digest: "", newest.Name + "@" + strings.Repeat("0", len(newest.Digest)): "is published as sha256 " + newest.Digest} {
 				output.Reset()
-				err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", gaps[0].Key, "-target", strconv.FormatFloat(gaps[0].Target, 'g', -1, 64), "-filed", filing}, &output)
+				err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-root", repo, "-gap", gaps[0].Key, "-target", strconv.FormatFloat(gaps[0].Target, 'g', -1, 64), "-filed", filing}, &output)
 				if open == "" && err != nil || open != "" && (err == nil || !strings.Contains(err.Error(), open)) {
 					t.Errorf("the store's %g against the target %g filed by %s = (%v, %q), want it open saying %q, or closed where that is empty", now, gaps[0].Target, filing, err, output.String(), open)
 				}

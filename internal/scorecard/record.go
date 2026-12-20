@@ -1437,6 +1437,46 @@ func (record Record) Gaps(reference *Record) []Gap {
 	)
 }
 
+// Answer is a measured cell that answers a gap's key, with its row and column (Record.Answers).
+type Answer struct {
+	Row    Row
+	Column metric.Name
+	Cell   Cell
+}
+
+// Answers are the measured cells whose readings close the gap key names where the record does not show it open: the cell
+// a decline's key names, the readings a workflow reference judges, and, of a task, each cell measured or its failure
+// rate, of the rows a run still measures. A gap no reading closes has none: a training target and a trained model's
+// quality are judged by the verdict on the weights one run wrote, an evaluation still proposed and a path still
+// uncompared by what is declared of them, and a decline no cell carries by nothing (SQA-939).
+func (record Record) Answers(key string) []Answer {
+	if keyed, found := cellsByKey(record.Rows, map[string]Target{key: {}})[key]; found {
+		return []Answer{{keyed.row, keyed.column, keyed.cell}}
+	}
+	var answers []Answer
+	for _, row := range record.Rows {
+		if row.Stale != "" || row.Unchosen || row.MeasuredOnce {
+			continue
+		}
+		for _, column := range metric.Columns {
+			measures := key == gapKey(metric.Unmeasured, row.Task) && column != metric.SetupSteps || key == gapKey(metric.Failing, row.Task) && column == metric.Failures
+			if cell := row.Cells[column]; measures && cell.Measured() {
+				answers = append(answers, Answer{row, column, cell})
+			}
+		}
+		alone := record
+		alone.Rows = []Row{row}
+		for _, ref := range declaredWorkflowReferences() {
+			for cell := range alone.workflowReadings(ref) {
+				if key == ref.key(cell.Contract.Metric) {
+					answers = append(answers, Answer{row, warmColumn(cell), cell})
+				}
+			}
+		}
+	}
+	return answers
+}
+
 // gaps is Gaps of the record's own cells, against reference.
 func (record Record) gaps(reference *Record) []Gap {
 	var before Record

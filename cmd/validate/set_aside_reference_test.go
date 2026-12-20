@@ -29,7 +29,7 @@ import (
 func TestASetAsideReadingIsNoReference(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	roots := scorecardFixture(t)
+	roots, repo := measuredFixture(t)
 	store := testcheck.Must(overgodb.Open(roots.Store))(t)
 	current := testcheck.Must(scorecard.Build(ctx, store))(t)
 	at := slices.IndexFunc(current.Rows, func(row scorecard.Row) bool { return row.Task == recipe.TaskForecast })
@@ -80,7 +80,7 @@ func TestASetAsideReadingIsNoReference(t *testing.T) {
 		t.Fatalf("the first output against the set-aside reading files %+v, want its one decline", filed)
 	}
 	var output bytes.Buffer
-	if err := runArgsIn(ctx, roots, []string{"-scorecard", "-gap", filed[0].Key}, &output); err != nil || !strings.Contains(output.String(), "is closed") {
+	if err := runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo, "-gap", filed[0].Key}, &output); err != nil || !strings.Contains(output.String(), "is closed") {
 		t.Fatalf("the decline of the forecast's %g ms from the set-aside %g ms reads (%v, %q); want it closed, the set-aside reading no baseline",
 			quiet.Value, contended.Value, err, output.String())
 	}

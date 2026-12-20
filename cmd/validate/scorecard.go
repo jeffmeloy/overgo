@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/discovery"
 	"overgo/internal/envsetting"
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
@@ -20,6 +21,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -424,6 +426,109 @@ func unchosen(rows []scorecard.Row, registered []ModelValidation, names []string
 	return marked
 }
 
+// readHere refuses the gap key while a reading that closes it, one of answers, is not of the code the checkout at root
+// holds. A baseline read again today at an old commit is the store's newest reading, and had closed the gap of a HEAD
+// nobody had measured (SQA-939).
+func readHere(ctx context.Context, store *overgodb.Store, root, storeRoot, key string, answers []scorecard.Answer) error {
+	if len(answers) == 0 {
+		return nil
+	}
+	code := commandReach(ctx, root)
+	uncommitted, err := code.uncommitted()
+	if err != nil {
+		return fmt.Errorf("%s is open: the checkout its readings are judged for cannot be read: %w", key, err)
+	}
+	if code.kept, err = processlock.RepositoryTrunkOf(ctx, root); err != nil {
+		return err
+	}
+	var registered []ModelValidation
+	memo := discovery.LoadMemo(ctx, store)
+	if err := memo.Unread(); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(answers, func(answer scorecard.Answer) bool { return answer.Cell.Served() }) {
+		if registered, err = registeredOver(ctx, store, memo); err != nil {
+			return err
+		}
+	}
+	var stale []string
+	for _, answer := range answers {
+		cells := takenBy(registered, answer)
+		if err := bindOver(ctx, root, store, cells, memo); err != nil {
+			return err
+		}
+		why, err := code.movedSince(cells, storeRoot, answer.Cell, uncommitted)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			stale = append(stale, fmt.Sprintf("- %s %s %s reads %s, but that reading %s", answer.Row.Name, answer.Row.Task, answer.Column,
+				strings.TrimSpace(fmt.Sprintf("%.9g %s", answer.Cell.Value, answer.Cell.Unit)), why))
+		}
+	}
+	if len(stale) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s is open: what would close it was not read from the code this checkout holds, which is to be measured first:\n%s", key, strings.Join(stale, "\n"))
+}
+
+// takenBy are the cells, of those registered, whose command takes a serving reading like answer: those of its model and
+// task that publish a serving attempt at the size it asks for.
+func takenBy(registered []ModelValidation, answer scorecard.Answer) []ModelValidation {
+	return slices.DeleteFunc(slices.Clone(registered), func(cell ModelValidation) bool {
+		return cell.Model != answer.Row.Model || cell.Kind != answer.Row.Task || !readsServing(cell.Validation) || userSizeValidation(cell.Validation) != answer.Cell.AtUserSize()
+	})
+}
+
+// movedSince says why reading is not of the code the checkout holds, nothing where it is: it names no commit, or one HEAD
+// neither is nor descends from, or a change since moves a command that takes it, by the rule a cycle chooses its cells by
+// (codeReach.reaches). The command is, of a serving reading, each of cells, the ones that take it (takenBy), and of a
+// benchmark's or an evaluation's, which no covered run reads, cmd/evaluate. The changes uncommitted are judged by all a
+// command builds, since no covered run read them.
+func (code *codeReach) movedSince(cells []ModelValidation, storeRoot string, reading scorecard.Cell, uncommitted []string) (string, error) {
+	commit := reading.CodeCommit
+	if commit == "" {
+		return "names no commit of the code it ran", nil
+	}
+	if _, err := gitauthority.Query(code.ctx, code.root, "merge-base", "--is-ancestor", commit, "HEAD"); err != nil {
+		return fmt.Sprintf("is of %.12s, which is no commit the checkout's HEAD descends from: %v", commit, err), nil
+	}
+	changed, err := code.changed(commit)
+	if err != nil {
+		return "", err
+	}
+	if !reading.Served() {
+		cells = []ModelValidation{{}}
+	} else if len(cells) == 0 {
+		return fmt.Sprintf("is of %.12s, and no registered cell takes it now, so what moves it is not known", commit), nil
+	}
+	for _, cell := range cells {
+		args, digest := []string{"run", "./cmd/evaluate"}, ""
+		if reading.Served() {
+			if args, digest, err = boundCommand(cell, storeRoot); err != nil {
+				return fmt.Sprintf("is of %.12s, and its command cannot be formed now: %v", commit, err), nil
+			}
+		}
+		why, _, err := code.reaches(cell, args, digest, commit, changed)
+		if err != nil {
+			return "", err
+		}
+		if why != "" {
+			return fmt.Sprintf("is of %.12s, and since then %s", commit, why), nil
+		}
+		if why, err = code.readsChanged(cell, args, uncommitted); why == "" && err == nil {
+			why, err = code.movedBy(commandBuild(args), "HEAD", "HEAD", uncommitted, nil)
+		}
+		if err != nil {
+			return "", err
+		}
+		if why != "" {
+			return fmt.Sprintf("is of %.12s, and the checkout holds changes not committed: %s", commit, why), nil
+		}
+	}
+	return "", nil
+}
+
 // openGap fails while the gap key names is open on the scorecard the store
 // holds now, compared with the measurements published before it: the verifier
 // of the row the loop proposed for the gap. A decline's key names one cell and
@@ -432,8 +537,9 @@ func unchosen(rows []scorecard.Row, registered []ModelValidation, names []string
 // from; the gap is closed when the cell is back at it, read under the conditions
 // of the reading that filing, or where it names none the history, says set it
 // (scorecard.History.Restored). A key that names no gap the
-// scorecard can propose fails too: it would read as closed for ever. The
-// measurements are those published beside the store at storeRoot, as the store
+// scorecard can propose fails too: it would read as closed for ever. A gap no reading shows open is closed only by
+// readings of the code the checkout at root holds (readHere), or by an approved matched control, judged for that code by
+// itself (recordStands). The measurements are those published beside the store at storeRoot, as the store
 // judges them now (scorecard.ReadHistory).
 func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key string, target *scorecard.Target, output io.Writer) error {
 	if !scorecard.KnownGapKey(key) {
@@ -474,12 +580,22 @@ func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key st
 		if err := history.WithReplacements(replaced).Restored(current.Rows, targets); err != nil {
 			return err
 		}
+		answers := current.Answers(key)
+		if slices.ContainsFunc(replaced, func(one scorecard.ReplacedRestoration) bool { return one.Outcome == scorecard.ReplacementRestored }) {
+			answers = nil
+		}
+		if err := readHere(ctx, store, root, storeRoot, key, answers); err != nil {
+			return err
+		}
 		_, err = fmt.Fprintf(output, "%s is closed.\n", key)
 		return err
 	}
 	gaps := current.Gaps(scorecard.Reference(history.Then(scorecard.Record{})))
 	if at := slices.IndexFunc(gaps, func(gap scorecard.Gap) bool { return gap.Key == key || slices.Contains(gap.Aliases, key) }); at >= 0 {
 		return fmt.Errorf("%s is open:\n%s", key, gaps[at].Detail)
+	}
+	if err := readHere(ctx, store, root, storeRoot, key, current.Answers(key)); err != nil {
+		return err
 	}
 	_, err = fmt.Fprintf(output, "%s is closed.\n", key)
 	return err

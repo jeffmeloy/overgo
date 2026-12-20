@@ -78,6 +78,10 @@ func TestAReferenceFromAnotherMachineIsComparedWithNothing(t *testing.T) {
 		}
 		for _, name := range []string{userSizeTimeMetric, userSizeMemoryMetric} {
 			testcheck.NoError(t, own.JudgesReference(ref.key(name)))
+			// The reading that would close the gap is the one the reference judges for that measure, and no other.
+			if answers := own.Answers(ref.key(name)); len(answers) != 1 || answers[0].Cell.Contract.Metric != name || answers[0].Row.Name != ref.Model {
+				t.Errorf("%s of %s is answered by %+v, want its own reading", name, ref.Model, answers)
+			}
 		}
 		// A local ceiling alone cannot close a gap. Each metric needs its own live reading.
 		partial := exceeding(measuredOn, []WorkflowReference{ref})

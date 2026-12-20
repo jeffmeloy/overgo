@@ -26,9 +26,9 @@ import (
 // owner answers so, and holding it for a rewrite or retirement once the owner answers otherwise.
 func TestADeclineIsFixedOrWaitsOnTheOwner(t *testing.T) {
 	t.Parallel()
-	roots := scorecardFixture(t)
+	roots, repo := measuredFixture(t)
 	var output bytes.Buffer
-	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-scorecard", "-publish"}, &output))
+	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-scorecard", "-publish", "-root", repo}, &output))
 	directory := scorecard.Directory(roots.Store)
 	measured := testcheck.Must(scorecard.OpenHistory(t.Context(), roots.Store))(t).Records()
 	if len(measured) != 1 {
@@ -71,11 +71,11 @@ func TestADeclineIsFixedOrWaitsOnTheOwner(t *testing.T) {
 	}
 
 	output.Reset()
-	if err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", decline.Key, "-target", target}, &output); err == nil || !strings.Contains(err.Error(), decline.Key+" is open") {
+	if err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-root", repo, "-gap", decline.Key, "-target", target}, &output); err == nil || !strings.Contains(err.Error(), decline.Key+" is open") {
 		t.Errorf("the decline's verifier at %g ms against its target %s = (%v, %q), want it open", now, target, err, output.String())
 	}
 	output.Reset()
-	if err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", decline.Key, "-target", strconv.FormatFloat(now, 'g', -1, 64)}, &output); err != nil || !strings.Contains(output.String(), decline.Key+" is closed") {
+	if err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-root", repo, "-gap", decline.Key, "-target", strconv.FormatFloat(now, 'g', -1, 64)}, &output); err != nil || !strings.Contains(output.String(), decline.Key+" is closed") {
 		t.Errorf("the decline's verifier with the cell back at its target = (%v, %q), want it closed", err, output.String())
 	}
 

@@ -207,7 +207,8 @@ func TestRecoveredLoadStartIsSharedByGapAndCampaign(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			roots := scorecardFixture(t)
+			roots, repo := measuredFixture(t)
+			head := runTestGit(t, repo, "rev-parse", "HEAD")
 			store := testcheck.Must(overgodb.Open(roots.Store))(t)
 			environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
 			forecastModel := testutil.ArtifactID(t, artifact.KindModel, "scorecard-forecast")
@@ -221,7 +222,7 @@ func TestRecoveredLoadStartIsSharedByGapAndCampaign(t *testing.T) {
 				attempts++
 				observation := runrecord.ServingObservation{Version: artifact.InitialDocumentVersion, Model: forecastModel, Recipe: recipeID, Environment: environment.ID,
 					Task: recipe.TaskForecast, Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Unix(int64(100+attempts), 0).UnixNano(), MeasuredNS: uint64(time.Second),
-					CodeCommit: strings.Repeat("a", 40), Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(took)}}}
+					CodeCommit: head, Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(took)}}}
 				switch start {
 				case dropped:
 					observation.LoadCache = runrecord.LoadCache{FileBytes: uint64(attempts)}
@@ -241,7 +242,6 @@ func TestRecoveredLoadStartIsSharedByGapAndCampaign(t *testing.T) {
 				attempt(forecast.ID, 95*time.Millisecond, test.now, false)
 			}
 			testcheck.NoError(t, store.Close())
-			repo, _ := fixtureRepository(t)
 			var output bytes.Buffer
 			testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &output))
 			own := testcheck.Must(scorecard.OpenHistory(ctx, roots.Store))(t).Records()[0]

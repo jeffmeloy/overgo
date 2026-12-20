@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -13,37 +12,40 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
+	"overgo/internal/jsonfile"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
-	"overgo/internal/strictjson"
 )
 
 // transcriptionManifest deliberately keeps target-bearing suite data and
 // target-free prediction data in separate files. The manifest binds both to
 // the exact execution authorities expected on every stored prediction run.
 type transcriptionManifest struct {
-	Suite           string      `json:"suite"`
-	Predictions     string      `json:"predictions"`
-	ModelDefinition artifact.ID `json:"model_definition"`
-	RuntimeRecipe   artifact.ID `json:"runtime_recipe"`
-	CodeCommit      string      `json:"code_commit"`
-	Environment     artifact.ID `json:"environment"`
+	Suite       string `json:"suite"`
+	Predictions string `json:"predictions"`
+	transcriptionAuthority
+}
+
+// transcriptionAuthority binds both manifest formats to the same execution.
+// A resource manifest can leave these fields for the recognizer to supply.
+type transcriptionAuthority struct {
+	ModelDefinition artifact.ID `json:"model_definition,omitzero"`
+	RuntimeRecipe   artifact.ID `json:"runtime_recipe,omitzero"`
+	CodeCommit      string      `json:"code_commit,omitzero"`
+	Environment     artifact.ID `json:"environment,omitzero"`
 }
 
 type transcriptionResourceManifest struct {
-	Suite           string                                  `json:"suite"`
-	Model           artifact.ID                             `json:"model,omitzero"`
-	ModelDefinition artifact.ID                             `json:"model_definition,omitzero"`
-	RuntimeRecipe   artifact.ID                             `json:"runtime_recipe,omitzero"`
-	CodeCommit      string                                  `json:"code_commit,omitzero"`
-	Environment     artifact.ID                             `json:"environment,omitzero"`
-	MemoryBytes     uint64                                  `json:"memory_bytes"`
-	Options         evaluation.TranscriptionResourceOptions `json:"options"`
-	Inputs          []transcriptionResourceManifestInput    `json:"inputs"`
+	Suite string      `json:"suite"`
+	Model artifact.ID `json:"model,omitzero"`
+	transcriptionAuthority
+	MemoryBytes uint64                                  `json:"memory_bytes"`
+	Options     evaluation.TranscriptionResourceOptions `json:"options"`
+	Inputs      []transcriptionResourceManifestInput    `json:"inputs"`
 }
 
 type transcriptionResourceManifestInput struct {
@@ -57,12 +59,8 @@ func evaluateTranscriptionManifest(ctx context.Context, repository, path string)
 	if ctx == nil {
 		return errors.New("evaluate: transcription context is absent")
 	}
-	manifestData, err := os.ReadFile(dataroot.ReadPath(path))
-	if err != nil {
-		return err
-	}
 	var manifest transcriptionManifest
-	if err = strictjson.DecodeBytes(manifestData, &manifest); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(path), &manifest); err != nil {
 		return fmt.Errorf("evaluate: decode transcription manifest: %w", err)
 	}
 	base, err := filepath.Abs(filepath.Dir(path))
@@ -74,20 +72,12 @@ func evaluateTranscriptionManifest(ctx context.Context, repository, path string)
 	if manifest.Suite == "" || manifest.Predictions == "" {
 		return errors.New("evaluate: transcription suite or predictions are absent")
 	}
-	suiteData, err := os.ReadFile(dataroot.ReadPath(manifest.Suite))
-	if err != nil {
-		return err
-	}
 	var suite evaluation.TranscriptionSuite
-	if err = strictjson.DecodeBytes(suiteData, &suite); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(manifest.Suite), &suite); err != nil {
 		return fmt.Errorf("evaluate: decode transcription suite: %w", err)
 	}
-	predictionData, err := os.ReadFile(dataroot.ReadPath(manifest.Predictions))
-	if err != nil {
-		return err
-	}
 	var predictions []evaluation.TranscriptionPrediction
-	if err = strictjson.DecodeBytes(predictionData, &predictions); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(manifest.Predictions), &predictions); err != nil {
 		return fmt.Errorf("evaluate: decode transcription predictions: %w", err)
 	}
 	compiled, err := evaluation.CompileTranscription(suite)
@@ -99,19 +89,7 @@ func evaluateTranscriptionManifest(ctx context.Context, repository, path string)
 		return err
 	}
 	defer store.Close()
-	prompting := evaluation.PromptingRawCompletion
-	if suite.Prompt != "" {
-		prompting = evaluation.PromptingChatTemplate
-	}
-	environment, err := runrecord.RequireEnvironment(ctx, store, manifest.Environment)
-	if err != nil {
-		return err
-	}
-	plan, err := bindTranscriptionPlan(ctx, store, compiled, evaluation.ExactAuthorities{
-		ModelDefinition: manifest.ModelDefinition, RuntimeRecipe: manifest.RuntimeRecipe,
-		CodeCommit: strings.TrimSpace(manifest.CodeCommit), Environment: environment,
-		Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident, Prompting: prompting},
-	})
+	plan, err := manifest.bind(ctx, store, compiled, suite.Prompt)
 	if err != nil {
 		return err
 	}
@@ -133,24 +111,16 @@ func evaluateTranscriptionResourceManifest(ctx context.Context, repository, path
 	if ctx == nil {
 		return errors.New("evaluate: transcription resource context is absent")
 	}
-	manifestData, err := os.ReadFile(dataroot.ReadPath(path))
-	if err != nil {
-		return err
-	}
 	var manifest transcriptionResourceManifest
-	if err = strictjson.DecodeBytes(manifestData, &manifest); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(path), &manifest); err != nil {
 		return fmt.Errorf("evaluate: decode transcription resource manifest: %w", err)
 	}
 	base, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	suiteData, err := os.ReadFile(dataroot.ReadPath(resolveEvaluationPath(base, manifest.Suite)))
-	if err != nil {
-		return err
-	}
 	var suite evaluation.TranscriptionSuite
-	if err = strictjson.DecodeBytes(suiteData, &suite); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(resolveEvaluationPath(base, manifest.Suite)), &suite); err != nil {
 		return fmt.Errorf("evaluate: decode transcription resource suite: %w", err)
 	}
 	if unbound := !manifest.RuntimeRecipe.Valid(); unbound != (recognizer != "") || unbound && suite.Prompt != "" {
@@ -191,19 +161,7 @@ func evaluateTranscriptionResourceManifest(ctx context.Context, repository, path
 	if err != nil {
 		return err
 	}
-	prompting := evaluation.PromptingRawCompletion
-	if suite.Prompt != "" {
-		prompting = evaluation.PromptingChatTemplate
-	}
-	environment, err := runrecord.RequireEnvironment(ctx, store, manifest.Environment)
-	if err != nil {
-		return err
-	}
-	plan, err := bindTranscriptionPlan(ctx, store, compiled, evaluation.ExactAuthorities{
-		ModelDefinition: manifest.ModelDefinition, RuntimeRecipe: manifest.RuntimeRecipe,
-		CodeCommit: strings.TrimSpace(manifest.CodeCommit), Environment: environment,
-		Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident, Prompting: prompting},
-	})
+	plan, err := manifest.bind(ctx, store, compiled, suite.Prompt)
 	if err != nil {
 		return err
 	}
@@ -271,15 +229,26 @@ func bindRecognizer(ctx context.Context, store artifact.Repository, manifest *tr
 	return nil
 }
 
-func bindTranscriptionPlan(ctx context.Context, store artifact.Repository, compiled evaluation.TranscriptionPlan, authority evaluation.ExactAuthorities) (evaluation.Plan, error) {
-	if !authority.ModelDefinition.Valid() {
-		id, err := modelrecipe.PublishTaskModelDefinition(ctx, store, authority.RuntimeRecipe)
+func (a transcriptionAuthority) bind(ctx context.Context, store artifact.Repository, compiled evaluation.TranscriptionPlan, prompt string) (evaluation.Plan, error) {
+	environment, err := runrecord.RequireEnvironment(ctx, store, a.Environment)
+	if err != nil {
+		return evaluation.Plan{}, err
+	}
+	if !a.ModelDefinition.Valid() {
+		a.ModelDefinition, err = modelrecipe.PublishTaskModelDefinition(ctx, store, a.RuntimeRecipe)
 		if err != nil {
 			return evaluation.Plan{}, err
 		}
-		authority.ModelDefinition = id
 	}
-	return evaluation.BindTranscription(compiled, authority)
+	prompting := evaluation.PromptingRawCompletion
+	if prompt != "" {
+		prompting = evaluation.PromptingChatTemplate
+	}
+	return evaluation.BindTranscription(compiled, evaluation.ExactAuthorities{
+		ModelDefinition: a.ModelDefinition, RuntimeRecipe: a.RuntimeRecipe,
+		CodeCommit: strings.TrimSpace(a.CodeCommit), Environment: environment,
+		Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident, Prompting: prompting},
+	})
 }
 
 func resolveEvaluationPath(base, value string) string {

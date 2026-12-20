@@ -107,24 +107,6 @@
       "title": "Reduce repeated verification work and unnecessary dependencies. Use the existing native Go gate. Keep all independent checks, stops, evidence and model bounds. Retire a proposal without credit when the dependency is necessary, the defect is covered or the saving cannot be shown.",
       "steps": [
         {
-          "id": "coupling",
-          "title": "Separate repair history, transcription evidence and server stop reads from avoidable execution dependencies.",
-          "verify": "go test ./internal/repoanalysis -run '^(TestOnlyStudyCommandsReachPilots|TestCLIInferenceDependencyBoundary)$' \u0026\u0026 go test ./cmd/evaluate -run '^(TestRepairPanelFreezesChronologicalWavesAndHarness|TestRepairLedgerCountsFailuresAndExpiresEvidence|TestRepairBaselineSurvivesRetirementOfUnusedContracts|TestRepairPanelRejectsUnboundHistory|TestTheTranscriptionCorpusBindsItsRecordingsBeforeAnyModel|TestAManifestWithoutAModelBindsTheRecognizerItIsRunWith)$' \u0026\u0026 go test ./internal/evaluation -run '^(TestStoredTranscriptionReportRejectsAlteredScoresAndDenominators|TestTranscriptionPredictionIsolationAndAuthorityRefusal|TestProjectedTranscriptionBindsPromptAndBudget)$' \u0026\u0026 go test ./internal/plan -run '^(TestLoopViewAndStop|TestAnOutsideStopClearsWhenItsCauseDoes|TestAStopRequestIsTheAskingSessions)$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/pilot",
-            "internal/landing",
-            "internal/repoanalysis/dependency_boundaries_test.go",
-            "internal/evaluation",
-            "internal/dataset",
-            "cmd/server",
-            "cmd/plan",
-            "internal/plan",
-            "internal/planverify"
-          ],
-          "rationale": "Note: SQA-943 and SQA-944. Remove the landing and repoanalysis imports from pilot and seam-align. Keep sweep admission in evaluate. Compare builds and replay all 276 repairs at 91681c27 with the original costs, exclusions and expiry. Share the strict transcript reader and manifest authorities. Preserve the independent score replay and reject a swapped recording or denominator. Retain one stop authority if a display split adds code. Test missing, active and cleared stops."
-        },
-        {
           "id": "decisions",
           "title": "Audit credit and protected losses against independent answers. Check the shared data reads on real callers.",
           "verify": "go test ./internal/scorecard -run '^(TestComparisonIsTyped|TestServingCountsWhatUsersHit)$' \u0026\u0026 go test ./cmd/validate -run '^(TestRestorationReusesOnlyExactEvidence|TestOpenGapRefusesIncompatibleRestoration|TestACellsCreditOutlivesUnrelatedDataWrites|TestCellCreditCoversADirectoryView|TestCellCreditTracksIndirectManifestInputs)$' \u0026\u0026 go test ./internal/landing -run '^(TestAStatOnlyDirectoryHoldsByExistence|TestAnAbsentModelProbeIsARead)$'",
@@ -135,10 +117,7 @@
             "internal/plan",
             "internal/landing"
           ],
-          "rationale": "Note: Use live SQA, hand counts and filed controls. Inject a stale pin, an omitted failed request and a gain hiding a protected loss, including paths with no undo assertion. Trace resolver and child reads through InputTreeDigest. Preserve hash roots, old records, absence, stat, listings, trees and failure handling. Change a manifest target, create a missing input and add an unrelated sibling. Report caught, missed and unknown cases. Fix only misses and remove duplicated setup.",
-          "depends_on": [
-            "architecture-cleanup/coupling"
-          ]
+          "rationale": "Note: Use live SQA, hand counts and filed controls. Inject a stale pin, an omitted failed request and a gain hiding a protected loss, including paths with no undo assertion. Trace resolver and child reads through InputTreeDigest. Preserve hash roots, old records, absence, stat, listings, trees and failure handling. Change a manifest target, create a missing input and add an unrelated sibling. Report caught, missed and unknown cases. Fix only misses and remove duplicated setup."
         },
         {
           "id": "native-go",

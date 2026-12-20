@@ -195,6 +195,15 @@ func TestAManifestWithoutAModelBindsTheRecognizerItIsRunWith(t *testing.T) {
 			resident != reflect.DeepEqual(environment.Libraries, fixtureCard.Libraries(fixtureCuBLASLt)) {
 			t.Errorf("resident %t: the run is named under %+v, want the place its recipe's work is done, with the card's libraries only on the card", resident, environment)
 		}
+		// An existing prediction file spells the authorities at the top level.
+		raw := testcheck.Must(json.Marshal(map[string]any{
+			"model_definition": wantDefinition, "runtime_recipe": definition.ID, "code_commit": commit, "environment": environment.ID,
+		}))(t)
+		var predictions transcriptionManifest
+		testcheck.NoError(t, strictjson.DecodeBytes(raw, &predictions))
+		if predictions.ModelDefinition != wantDefinition || predictions.RuntimeRecipe != definition.ID || predictions.CodeCommit != commit || predictions.Environment != environment.ID {
+			t.Fatalf("stored prediction authorities changed: %+v", predictions)
+		}
 		environments[resident] = manifest.Environment
 	}
 	if environments[false] == environments[true] {

@@ -116,10 +116,12 @@ func TestOnlyStudyCommandsReachPilots(t *testing.T) {
 	t.Parallel()
 	// Only main packages may import pilot, so no other command can
 	// reach the study code transitively.
-	const imports = `{{range .Imports}}{{if eq . "overgo/internal/pilot"}}{{$.ImportPath}}{{end}}{{end}}`
+	const imports = `{{range .Imports}}{{if eq . "overgo/internal/pilot"}}{{$.ImportPath}}{{end}}{{end}}
+{{if or (eq .ImportPath "overgo/internal/pilot") (eq .ImportPath "overgo/cmd/seam-align")}}
+{{range .Deps}}{{if or (eq . "overgo/internal/landing") (eq . "overgo/internal/repoanalysis")}}{{$.ImportPath}}->{{.}} {{end}}{{end}}{{end}}`
 	got := listDependencies(t, "-f", imports, "./...")
 	slices.Sort(got)
 	if !slices.Equal(got, []string{"overgo/cmd/evaluate", "overgo/cmd/seam-align"}) {
-		t.Errorf("pilot importers %v, want evaluate and seam-align only", got)
+		t.Errorf("pilot dependencies %v, want only evaluate and seam-align as importers and no gate in pilot or seam-align", got)
 	}
 }

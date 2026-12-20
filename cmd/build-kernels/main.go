@@ -4,11 +4,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"overgo/internal/artifact"
@@ -189,6 +191,55 @@ func buildSM80(nvcc, compiler string) error {
 	return nil
 }
 
+// recordedCompiler is the release the manifest records its assets compiled by, as nvcc names itself.
+func recordedCompiler() (string, error) {
+	data, err := os.ReadFile(filepath.FromSlash("kernels/manifest.json"))
+	if err != nil {
+		return "", err
+	}
+	var document struct {
+		CUDAToolkit string `json:"cudaToolkit"`
+		NVCC        string `json:"nvcc"`
+	}
+	if err := json.Unmarshal(data, &document); err != nil {
+		return "", fmt.Errorf("kernels/manifest.json: %w", err)
+	}
+	if document.CUDAToolkit == "" || document.NVCC == "" {
+		return "", errors.New("kernels/manifest.json records no compiler")
+	}
+	return "release " + document.CUDAToolkit + ", V" + document.NVCC, nil
+}
+
+// recordedNVCC is the first candidate here of the recorded release. Another release writes other code for modules no
+// source change touched, so its output is refused before it replaces theirs.
+func recordedNVCC(candidates []string, recorded string) (string, error) {
+	var others []string
+	for _, candidate := range candidates {
+		_, present, err := pathidentity.Present(candidate)
+		if err != nil {
+			return "", err
+		}
+		if !present || slices.Contains(others, candidate) {
+			continue
+		}
+		said, err := runToolOutput(candidate, "--version")
+		if err != nil {
+			return "", fmt.Errorf("%s --version: %w", candidate, err)
+		}
+		for line := range strings.Lines(string(said)) {
+			if strings.HasSuffix(strings.TrimSpace(line), recorded) {
+				return candidate, nil
+			}
+		}
+		others = append(others, candidate)
+	}
+	if len(others) == 0 {
+		return "", errors.New("nvcc not found (set CUDA_PATH or install CUDA toolkit)")
+	}
+	return "", fmt.Errorf("the manifest records the compiler of %s and %s is another: set CUDA_PATH to a toolkit of that release",
+		recorded, strings.Join(others, ", "))
+}
+
 func toolchain() (nvcc, compiler string, err error) {
 	nvccName := artifact.ExecutableName("nvcc")
 	var candidates []string
@@ -208,18 +259,12 @@ func toolchain() (nvcc, compiler string, err error) {
 	default:
 		candidates = append(candidates, found)
 	}
-	for _, candidate := range candidates {
-		_, present, statErr := pathidentity.Present(candidate)
-		if statErr != nil {
-			return "", "", statErr
-		}
-		if present {
-			nvcc = candidate
-			break
-		}
+	recorded, err := recordedCompiler()
+	if err != nil {
+		return "", "", err
 	}
-	if nvcc == "" {
-		return "", "", fmt.Errorf("nvcc not found (set CUDA_PATH or install CUDA toolkit)")
+	if nvcc, err = recordedNVCC(candidates, recorded); err != nil {
+		return "", "", err
 	}
 	if cxx := strings.TrimSpace(os.Getenv("CXX")); cxx != "" {
 		return nvcc, cxx, nil

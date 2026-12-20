@@ -1,5 +1,5 @@
 {
-  "campaign": "Restore Flash Next repeat serving and Wan workflows on Linux, score held-out tasks, judge one approved candidate and verify the closing scorecard. Keep native MOSS. Merge the remaining architecture work after held-out evidence and before the baseline. Use the 100 landings through 4b010d920 and the cleanup start at bcad1ca2c (2759376 production and 3102832 test Go nodes, 90 doctrine lines, 6944 test results). Rank code and data dependencies by actual lost time, distinguishing shared edits from coupling. Count callers, builds, tests and cells. Require a net decrease in combined written Go and faster matched verification beyond noise with unchanged coverage for cleanup success. Moving work into data or scripts earns nothing. No new runner, audit cycle or RSI adoption. Review live SQA and update the affected step before each landing. Fix blocking findings inline, retain all required evidence and park unrelated concerns for triage. Reuse one resumable reached sweep across eligible work. Require a clean checkout and a passing sweep covering the latest code, current inputs, runtimes and both VidGen tests before any caption load or training attempt. Advance host work while the card is busy. Keep every Linux target, filing, control, paired protocol and test obligation. At capability milestones manually compare capability and verification time from existing status and Git records. Report mixed work separately. Keep this review advisory. Start changed behavior with one focused native Go smoke test on a tiny fixture. Derive the expected result independently. Reproduce faults through stable entry points and require an assertion failure on undo. Keep the full landing gate and tags. Skip duplicate checks on unchanged inputs or when the next check covers the risk. For uncovered device risk only, use an authorized diagnostic on one model with a stated oracle (go run ./cmd/validate -smoke -diagnostic -model MODEL_ID). Smoke and replay earn no credit. For reuse changes trace code and data from writer to consumers. Check an affected and an unrelated edit. Share identical logic. Aim to shrink the harness and its tests by replacing superseded checks. Read stored evidence first. Match executed code, commands, weights, recipe, data reads, request, protocol, policy and machine. Use -reached for lanes and cells. Widen to the affected build or full coverage when reach is unknown. Batch missing or invalid evidence by load. Keep failures and required rounds. Never rerun for a better result. Resume the first unfinished phase. Keep active cycles. Use GPU waits for host work. Isolate timings and serialize GPU work and manifest changes. Reserve full candidate publication for closeout. Pin combine_sharegpt inputs and OvergoDB records. Separate fit, development and sealed families. Freeze cases, controls, metrics, margins, exclusions, budgets and stops. Rematch changed protocols. Require a measured premise before experiments and at most one fixed-order GPU pass per search. Compare cost at matched quality and quality at equal cost. Count failures, retries, displaced work and reloads once. Report wall time, GPU time, peak memory and user outcomes. Distinguish missing evidence, losses, uncertainty and inapplicability. Preserve deterministic replay, media controls and fallback. Use Flash Next as MoE control. Require identical-input parity with original models and code before donor use. Keep the incumbent unless the objective and every protected bound hold. Exploration and retirement earn no credit. Promotion requires handoff, final kernels, frozen independent audit, affected cells and a current full scorecard. Verify terms and pins for approved downloads. Additional training, downloads, activation, scope changes and external publication require separate authorization.",
+  "campaign": "Restore Flash Next repeat serving and Wan workflows on Linux, score held-out tasks, judge one approved candidate and verify the closing scorecard. Keep native MOSS. Use the active sweep for the four host cleanup steps. Finish edits built by cmd/evaluate before the shared held-out pass. Its results depend on the whole command build. Use the 100 landings through 4b010d920 and the cleanup start at bcad1ca2c (2759376 production and 3102832 test Go nodes, 90 doctrine lines, 6944 test results). Rank code and data dependencies by actual lost time, distinguishing shared edits from coupling. Count callers, builds, tests and cells. Require a net decrease in combined written Go and faster matched verification beyond noise with unchanged coverage for cleanup success. Moving work into data or scripts earns nothing. No new runner, audit cycle or RSI adoption. Review live SQA and update the affected step before each landing. Fix blocking findings inline, retain all required evidence and park unrelated concerns for triage. Reuse one resumable reached sweep across eligible work. Require a clean checkout and a passing sweep covering the latest code, current inputs, runtimes and both VidGen tests before any caption load or training attempt. Advance host work while the card is busy. Keep every Linux target, filing, control, paired protocol and test obligation. At capability milestones manually compare capability and verification time from existing status and Git records. Report mixed work separately. Keep this review advisory. Start changed behavior with one focused native Go smoke test on a tiny fixture. Derive the expected result independently. Reproduce faults through stable entry points and require an assertion failure on undo. Keep the full landing gate and tags. Skip duplicate checks on unchanged inputs or when the next check covers the risk. For uncovered device risk only, use an authorized diagnostic on one model with a stated oracle (go run ./cmd/validate -smoke -diagnostic -model MODEL_ID). Smoke and replay earn no credit. For reuse changes trace code and data from writer to consumers. Check an affected and an unrelated edit. Share identical logic. Aim to shrink the harness and its tests by replacing superseded checks. Read stored evidence first. Match executed code, commands, weights, recipe, data reads, request, protocol, policy and machine. Use -reached for lanes and cells. Widen to the affected build or full coverage when reach is unknown. Batch missing or invalid evidence by load. Keep failures and required rounds. Never rerun for a better result. Resume the first unfinished phase. Keep active cycles. Use GPU waits for host work. Isolate timings and serialize GPU work and manifest changes. Reserve full candidate publication for closeout. Pin combine_sharegpt inputs and OvergoDB records. Separate fit, development and sealed families. Freeze cases, controls, metrics, margins, exclusions, budgets and stops. Rematch changed protocols. Require a measured premise before experiments and at most one fixed-order GPU pass per search. Compare cost at matched quality and quality at equal cost. Count failures, retries, displaced work and reloads once. Report wall time, GPU time, peak memory and user outcomes. Distinguish missing evidence, losses, uncertainty and inapplicability. Preserve deterministic replay, media controls and fallback. Use Flash Next as MoE control. Require identical-input parity with original models and code before donor use. Keep the incumbent unless the objective and every protected bound hold. Exploration and retirement earn no credit. Promotion requires handoff, final kernels, frozen independent audit, affected cells and a current full scorecard. Verify terms and pins for approved downloads. Additional training, downloads, activation, scope changes and external publication require separate authorization.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -31,8 +31,9 @@
           ],
           "rationale": "Note: Read the two VidGen passes with -passed-since. Refresh only evidence invalidated since handoff. Reuse a matching cycle or run go run ./cmd/loop -measure-baseline 2c807fd8be01 once in isolation. Confirm commit and machine. Use go run ./cmd/plan -adopt-baseline with the publication name and put it in the replay check in this landing. Keep the original pins. Replay is diagnostic. Measure only affected candidate cells in their own steps.",
           "depends_on": [
+            "heldout-intake/train-abf3e440cf2c66e0",
             "heldout-intake/captions",
-            "architecture-cleanup/recovery"
+            "heldout-intake/image-judge"
           ]
         },
         {
@@ -64,7 +65,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication."
+          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication.",
+          "depends_on": [
+            "architecture-cleanup/recovery"
+          ]
         },
         {
           "id": "captions",
@@ -76,7 +80,10 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Check the frozen suite, recipe, split, scorer, media, raw answers and all failures. Recount scene matches from the saved neighbours of 83 queries among 483 images. Keep frame descriptions and scene retrieval separate from unadmitted A-OKVQA and Imagenette. For Gemma E4B, Flash Next and Qwen3.8-27B report each eligible 64-case set separately. Count shared clips once for independence and name unsupported audio. No task substitutions."
+          "rationale": "Note: Check the frozen suite, recipe, split, scorer, media, raw answers and all failures. Recount scene matches from the saved neighbours of 83 queries among 483 images. Keep frame descriptions and scene retrieval separate from unadmitted A-OKVQA and Imagenette. For Gemma E4B, Flash Next and Qwen3.8-27B report each eligible 64-case set separately. Count shared clips once for independence and name unsupported audio. No task substitutions.",
+          "depends_on": [
+            "architecture-cleanup/recovery"
+          ]
         },
         {
           "id": "image-judge",
@@ -88,7 +95,10 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions."
+          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions.",
+          "depends_on": [
+            "architecture-cleanup/recovery"
+          ]
         }
       ]
     },
@@ -96,6 +106,24 @@
       "id": "architecture-cleanup",
       "title": "Reduce repeated verification work and unnecessary dependencies. Use the existing native Go gate. Keep all independent checks, stops, evidence and model bounds. Retire a proposal without credit when the dependency is necessary, the defect is covered or the saving cannot be shown.",
       "steps": [
+        {
+          "id": "coupling",
+          "title": "Separate repair history, transcription evidence and server stop reads from avoidable execution dependencies.",
+          "verify": "go test ./internal/pilot -run '^(TestRepairPanelFreezesChronologicalWavesAndHarness|TestRepairLedgerCountsFailuresAndExpiresEvidence|TestRepairBaselineSurvivesRetirementOfUnusedContracts)$' \u0026\u0026 go test ./internal/repoanalysis -run '^(TestOnlyStudyCommandsReachPilots|TestCLIInferenceDependencyBoundary)$' \u0026\u0026 go test ./internal/evaluation -run '^(TestStoredTranscriptionReportRejectsAlteredScoresAndDenominators|TestTranscriptionPredictionIsolationAndAuthorityRefusal)$' \u0026\u0026 go test ./cmd/evaluate -run '^TestTheTranscriptionCorpusBindsItsRecordingsBeforeAnyModel$' \u0026\u0026 go test ./internal/plan -run '^(TestLoopViewAndStop|TestAnOutsideStopClearsWhenItsCauseDoes|TestAStopRequestIsTheAskingSessions)$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/pilot",
+            "internal/landing",
+            "internal/repoanalysis/dependency_boundaries_test.go",
+            "internal/evaluation",
+            "internal/dataset",
+            "cmd/server",
+            "cmd/plan",
+            "internal/plan",
+            "internal/planverify"
+          ],
+          "rationale": "Note: Trace pilot, evaluate and seam-align to landing, including sweep admission. Replay 276 repairs at cb757d371 against 91681c27, preserving waves, costs and expiry. Check gate-only rebuilds. Trace transcription from selection to stored score, replay old bytes and reject swapped media or denominators. Trace server stop display through clears_when. Keep one authority and compare missing, active and cleared stops. Share only identical contracts with two callers. Preserve independent oracles."
+        },
         {
           "id": "decisions",
           "title": "Audit credit and protected losses against independent answers. Check the shared data reads on real callers.",
@@ -109,9 +137,7 @@
           ],
           "rationale": "Note: Use live SQA, hand counts and filed controls. Inject a stale pin, an omitted failed request and a gain hiding a protected loss, including paths with no undo assertion. Trace resolver and child reads through InputTreeDigest. Preserve hash roots, old records, absence, stat, listings, trees and failure handling. Change a manifest target, create a missing input and add an unrelated sibling. Report caught, missed and unknown cases. Fix only misses and remove duplicated setup.",
           "depends_on": [
-            "heldout-intake/train-abf3e440cf2c66e0",
-            "heldout-intake/captions",
-            "heldout-intake/image-judge"
+            "architecture-cleanup/coupling"
           ]
         },
         {
@@ -132,27 +158,6 @@
           ]
         },
         {
-          "id": "coupling",
-          "title": "Separate repair history, transcription evidence and server stop reads from avoidable execution dependencies.",
-          "verify": "go test ./internal/pilot -run '^(TestRepairPanelFreezesChronologicalWavesAndHarness|TestRepairLedgerCountsFailuresAndExpiresEvidence|TestRepairBaselineSurvivesRetirementOfUnusedContracts)$' \u0026\u0026 go test ./internal/repoanalysis -run '^(TestOnlyStudyCommandsReachPilots|TestCLIInferenceDependencyBoundary)$' \u0026\u0026 go test ./internal/evaluation -run '^(TestStoredTranscriptionReportRejectsAlteredScoresAndDenominators|TestTranscriptionPredictionIsolationAndAuthorityRefusal)$' \u0026\u0026 go test ./cmd/evaluate -run '^TestTheTranscriptionCorpusBindsItsRecordingsBeforeAnyModel$' \u0026\u0026 go test ./internal/plan -run '^(TestLoopViewAndStop|TestAnOutsideStopClearsWhenItsCauseDoes|TestAStopRequestIsTheAskingSessions)$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/pilot",
-            "internal/landing",
-            "internal/repoanalysis/dependency_boundaries_test.go",
-            "internal/evaluation",
-            "internal/dataset",
-            "cmd/server",
-            "cmd/plan",
-            "internal/plan",
-            "internal/planverify"
-          ],
-          "rationale": "Note: Trace pilot, evaluate and seam-align to landing, including sweep admission. Replay 276 repairs at cb757d371 against 91681c27, preserving waves, costs and expiry. Check gate-only rebuilds. Trace transcription from selection to stored score, replay old bytes and reject swapped media or denominators. Trace server stop display through clears_when. Keep one authority and compare missing, active and cleared stops. Share only identical contracts with two callers. Preserve independent oracles.",
-          "depends_on": [
-            "architecture-cleanup/native-go"
-          ]
-        },
-        {
           "id": "recovery",
           "title": "Prevent the costliest recurring refusal and verify recovery across the most expensive interruption.",
           "verify": "go test ./internal/landing -run '^(TestTheFixStageWritesWhatARuleRefused|TestEveryRuleRefusalFixesOrPrintsItsEdit|TestStaticChecksRunOnceBeforeExpensiveStages)$' \u0026\u0026 go test ./cmd/loop -run '^(TestInterruptedCycleResumesAtItsFirstUnpassedPhase|TestARetryRunsNoLanesItPassed|TestTheGapsAreFiledOnceTheScorecardPublishes)$' \u0026\u0026 go test ./cmd/validate -run '^TestCellCreditSurvivesAKilledRun$'",
@@ -168,7 +173,7 @@
           ],
           "rationale": "Note: Rank lost wall time and retries by actual cause, including export docs and receivers. Delete redundant policy or use native fixes first. Check valid neighbors, a clean second pass and actionable early errors. Reproduce an interruption before and after the durable write in a private store. Compare calls and records to uninterrupted execution. Respect locks, stops and failures. Refuse stale or partial results. Resume only unpaid work and publish once. Reuse existing drills wherever sufficient.",
           "depends_on": [
-            "architecture-cleanup/coupling"
+            "architecture-cleanup/native-go"
           ]
         }
       ]

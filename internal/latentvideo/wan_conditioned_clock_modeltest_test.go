@@ -176,7 +176,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 			session    *DenoiserCUDASession
 			vaeDecoder *vaeDecoderCUDASession
 			vaeEncoder *vaeEncoderCUDASession
-			clipCard   *vitencoder.Card
+			clipEnc    *vitencoder.Encoder
 			imgProj    *WanImageProjector
 			camAdapter *WanCamAdapter
 		)
@@ -190,10 +190,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 				errs = append(errs, session.Close())
 				session = nil
 			}
-			if clipCard != nil {
-				errs = append(errs, clipCard.Close())
-				clipCard = nil
-			}
+			clipEnc = nil
 			if vaeEncoder != nil {
 				errs = append(errs, vaeEncoder.Close())
 				vaeEncoder = nil
@@ -294,13 +291,8 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 							vaeEncoder.codec.adoptLibrary(libraryClipValues)
 						}
 					}
-					if clipCard == nil {
-						clipEnc, err := vitencoder.LoadCLIPVision(clipvPath)
-						if err != nil {
-							loadStage()
-							return workflowclock.SectionResult{}, err
-						}
-						clipCard, err = clipEnc.OpenCard(staged, 0)
+					if clipEnc == nil {
+						clipEnc, err = vitencoder.LoadCLIPVision(clipvPath)
 						if err != nil {
 							loadStage()
 							return workflowclock.SectionResult{}, err
@@ -324,7 +316,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 
 					clipStage := processmeasure.Stage(staged, "clip vision")
 					imgTokens, err := visualMemo.clipTokens(clipvPath, tc.ditPath, tc.startPNG, func() ([]float32, error) {
-						penultimate, err := clipCard.PenultimateTokens(staged, tc.startPNG)
+						penultimate, err := clipEnc.ReadPenultimate(staged, 0, tc.startPNG)
 						if err != nil {
 							return nil, err
 						}

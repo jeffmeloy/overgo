@@ -190,6 +190,17 @@ func (c *Card) PenultimateTokens(ctx context.Context, image []byte) ([]float32, 
 	return finite(out[c.penultimate].Data)
 }
 
+// ReadPenultimate is PenultimateTokens of one picture with the encoder on the device of ordinal for that read alone: a
+// reader that keeps the rows has no use for the weights beside the work it reads them for.
+func (e *Encoder) ReadPenultimate(ctx context.Context, ordinal int, image []byte) (_ []float32, err error) {
+	card, err := e.OpenCard(ctx, ordinal)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, card.Close()) }()
+	return card.PenultimateTokens(ctx, image)
+}
+
 func (c *Card) runImage(ctx context.Context, image []byte) (map[*tensor.Tensor]reference.Value, error) {
 	pixels, err := c.encoder.imagePixels(image)
 	if err != nil {

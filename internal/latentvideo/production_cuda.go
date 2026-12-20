@@ -29,9 +29,11 @@ import (
 // WanRuntime retains one generator across compatible requests, the text
 // pipeline that resolves a prompt-form request, the device occupancy its
 // noise plans compile against, the last prompt pair's contexts, any resident
-// picture-conditioning sessions (VAE encoder, CLIP Vision H, image projector,
-// depth estimator), and, until a request takes it, the encoding of prompts
-// begun beside its load.
+// picture-conditioning sessions (VAE encoder, image projector, depth
+// estimator), and, until a request takes it, the encoding of prompts
+// begun beside its load. CLIP Vision H stays on the host and takes the card for
+// its one read of a new start picture: its 2.4 GiB had stayed there through the
+// decode, whose workspace sets a request's peak.
 type WanRuntime struct {
 	generator    *Generator
 	profile      Profile
@@ -43,7 +45,7 @@ type WanRuntime struct {
 	memo         wanConditioning
 	visualMemo   wanVisualMemo
 	vaeEncoder   *vaeEncoderCUDASession
-	clipCard     *vitencoder.Card
+	clipEncoder  *vitencoder.Encoder
 	imgProj      *WanImageProjector
 	camAdapter   *WanCamAdapter
 	depthSession *graphruntime.ResidentSession
@@ -149,11 +151,7 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 		}
 		rt.vaeEncoder.codec.adoptLibrary(libraryClipValues)
 		if config.HasImageBranch && artifacts.clipVisionPath != "" {
-			clipEnc, err := vitencoder.LoadCLIPVision(artifacts.clipVisionPath)
-			if err != nil {
-				return nil, errors.Join(err, rt.Close(ctx))
-			}
-			rt.clipCard, err = clipEnc.OpenCard(ctx, ordinal)
+			rt.clipEncoder, err = vitencoder.LoadCLIPVision(artifacts.clipVisionPath)
 			if err != nil {
 				return nil, errors.Join(err, rt.Close(ctx))
 			}
@@ -503,12 +501,9 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 			if request.Conditioning.CLIPVisionPath != "" && len(request.Conditioning.StartImagePNG) > 0 {
 				var err error
 				imgTokens, err = r.visualMemo.clipTokens(request.Conditioning.CLIPVisionPath, r.artifacts.denoiserPath, request.Conditioning.StartImagePNG, func() ([]float32, error) {
-					if r.clipCard == nil {
-						clipEnc, err := vitencoder.LoadCLIPVision(request.Conditioning.CLIPVisionPath)
-						if err != nil {
-							return nil, err
-						}
-						r.clipCard, err = clipEnc.OpenCard(ctx, device.DefaultOrdinal())
+					if r.clipEncoder == nil {
+						var err error
+						r.clipEncoder, err = vitencoder.LoadCLIPVision(request.Conditioning.CLIPVisionPath)
 						if err != nil {
 							return nil, err
 						}
@@ -520,7 +515,7 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 							return nil, err
 						}
 					}
-					penultimate, err := r.clipCard.PenultimateTokens(ctx, request.Conditioning.StartImagePNG)
+					penultimate, err := r.clipEncoder.ReadPenultimate(ctx, device.DefaultOrdinal(), request.Conditioning.StartImagePNG)
 					if err != nil {
 						return nil, err
 					}
@@ -601,10 +596,7 @@ func (r *WanRuntime) Close(ctx context.Context) error {
 		errs = append(errs, r.depthSession.Close(ctx))
 		r.depthSession = nil
 	}
-	if r.clipCard != nil {
-		errs = append(errs, r.clipCard.Close())
-		r.clipCard = nil
-	}
+	r.clipEncoder = nil
 	if r.vaeEncoder != nil {
 		errs = append(errs, r.vaeEncoder.Close())
 		r.vaeEncoder = nil

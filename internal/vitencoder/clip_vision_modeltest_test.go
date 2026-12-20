@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/safetensors"
@@ -26,7 +28,8 @@ type wanClipRecording struct {
 // through vitencoder's clip_vision_h declaration and CUDA card, encodes the
 // start pictures of all three conditioned Wan workflows (crop=none), and holds
 // penultimate_hidden_states ([257, 1280]) to ComfyUI's recorded CLIPVisionEncode
-// tensors.
+// tensors. A read that opens the card for itself gives the same rows and leaves
+// none of the card's memory held.
 func TestTheClipVisionReadingMatchesComfyUIs(t *testing.T) {
 	ctx := t.Context()
 	root := testcheck.RepoRoot(t)
@@ -81,6 +84,13 @@ func TestTheClipVisionReadingMatchesComfyUIs(t *testing.T) {
 			got := testcheck.Must(card.PenultimateTokens(ctx, imgBytes))(t)
 			if len(got) != len(want) {
 				t.Fatalf("penultimate len=%d, want %d", len(got), len(want))
+			}
+			held := driver.ProcessCurrentBytes()
+			if once := testcheck.Must(enc.ReadPenultimate(ctx, 0, imgBytes))(t); !slices.Equal(once, got) {
+				t.Error("a read that opens the card for itself gives other rows")
+			}
+			if after := driver.ProcessCurrentBytes(); after != held {
+				t.Errorf("a read that opens the card for itself leaves %d bytes held, want %d", after, held)
 			}
 			db := testcheck.Must(testutil.LatentDecibels(got, want))(t)
 			clsDB := testcheck.Must(testutil.LatentDecibels(got[:1280], want[:1280]))(t)

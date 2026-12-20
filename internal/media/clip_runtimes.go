@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/envsetting"
 	"overgo/internal/jsonfile"
 	"overgo/internal/processcontrol"
@@ -165,14 +166,16 @@ func EffectsRuntime(files []string) (string, error) {
 
 // EffectsRuntimeOf is the directory of NVIDIA's Video Effects runtime that holds every file of files: the one the data
 // root roots records, else the one its installer names. One that misses a file is refused by name, with the command
-// that records another; none found is ErrNoEffectsRuntime, with the command that records one.
+// that records another; none found is ErrNoEffectsRuntime, with the command that records one. The directory is noted
+// (readnotes.Runtime), as the one an installer names lies outside the data root.
 func EffectsRuntimeOf(roots dataroot.Roots, files []string) (string, error) {
 	record := roots.File(dataroot.ClipRuntimes)
 	recorded, err := clipRuntimesAt(record)
 	if err != nil {
 		return "", err
 	}
-	return effectsFrom(recorded, record, envsetting.Result("NV_VIDEO_EFFECTS_PATH"), files)
+	directory, err := effectsFrom(recorded, record, envsetting.Result("NV_VIDEO_EFFECTS_PATH"), files)
+	return readnotes.Runtime(directory), err
 }
 
 // effectsFrom is the effects runtime's directory the record names, else the one installed names.

@@ -33,8 +33,8 @@ const (
 	creditCode   = "package work\n\nimport \"os\"\n\n// ready is computed as the package initializes.\nvar ready = os.Getpid() > 0\n\n" +
 		"// A runs in the command's process.\nfunc A() bool { return ready }\n\n// B runs in the command's child.\nfunc B() int { return 2 }\n\n" +
 		"// C runs nowhere.\nfunc C() int { return 3 }\n"
-	creditCommand = "package main\n\nimport (\n\t\"context\"\n\t\"os\"\n\t\"syscall\"\n\n\t\"overgo/fixture/internal/work\"\n\t\"overgo/internal/processcontrol\"\n)\n\n" +
-		"func main() {\n\tswitch os.Getenv(\"FIXTURE_CHILD\") {\n\tcase \"exit\":\n\t\tos.Exit(work.B() - 2)\n\tcase \"killed\":\n\t\t_ = work.B()\n" +
+	creditCommand = "package main\n\nimport (\n\t\"context\"\n\t\"os\"\n\t\"syscall\"\n\n\t\"overgo/fixture/internal/work\"\n\t\"overgo/internal/dataroot/readnotes\"\n\t\"overgo/internal/processcontrol\"\n)\n\n" +
+		"func main() {\n\t_ = readnotes.Runtime(os.Getenv(\"FIXTURE_RUNTIME\"))\n\tswitch os.Getenv(\"FIXTURE_CHILD\") {\n\tcase \"exit\":\n\t\tos.Exit(work.B() - 2)\n\tcase \"killed\":\n\t\t_ = work.B()\n" +
 		"\t\t_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)\n\t}\n\t_ = work.A()\n\tif os.Getenv(\"FIXTURE_C\") != \"\" {\n\t\t_ = work.C()\n\t}\n\tmode := \"exit\"\n\tif os.Getenv(\"FIXTURE_KILL\") != \"\" {\n\t\tmode = \"killed\"\n\t}\n" +
 		"\texecutable, err := os.Executable()\n\tif err == nil {\n\t\t_, err = processcontrol.Run(context.Background(), processcontrol.Command{Path: executable, Env: append(os.Environ(), \"FIXTURE_CHILD=\"+mode)})\n\t}\n" +
 		"\tif err != nil {\n\t\tos.Exit(1)\n\t}\n}\n"
@@ -46,7 +46,8 @@ const (
 // the cell credited and unchosen, where every file of its build had voided its credit and chosen it. A change to A, to
 // B, or to a package-level declaration of the file A runs in voids its credit and chooses it, as does a change to C once
 // its covered run left its child's coverage unwritten, the child killed: what it executed is then not known, and the
-// cell is judged by everything its build names.
+// cell is judged by everything its build names. A program the command chose on the machine and noted, as FFmpeg is, holds
+// the credit of that cell and no other's, though no code, data or machine changed with it (SQA-938).
 func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 	ctx := t.Context()
 	checkout := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
@@ -116,6 +117,31 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 		if credited == row.reached || chosen != row.reached {
 			t.Errorf("after a change to %s the cell is credited %t and chosen %t; want credited %t and chosen %t", row.name, credited, chosen, !row.reached, row.reached)
 		}
+	}
+	git("reset", "-q", "--hard", base)
+	tools, credits := t.TempDir(), filepath.Join(t.TempDir(), "cycle_credit.json")
+	testcheck.WriteTextFile(t, tools, "ffmpeg", "#!/bin/sh\n")
+	opened := func() *cellCredit {
+		return testcheck.Must(openCellCredit(credits, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root), map[string]string{})))(t)
+	}
+	unrelated := servingCells(t, "unrelated")("fixture").ModelValidation
+	for _, run := range []struct {
+		cell    ModelValidation
+		runtime string
+	}{{cell, filepath.Join(tools, "ffmpeg")}, {unrelated, ""}} {
+		credit := opened()
+		noting, ended, err := credit.reading()
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, runCell(ctx, io.Discard, root, name, args, slices.Concat(environment, noting, []string{"FIXTURE_RUNTIME=" + run.runtime})...))
+		ended()
+		testcheck.NoError(t, credit.record(run.cell, false))
+	}
+	if now := opened(); !creditedTo(t, now, cell) || !creditedTo(t, now, unrelated) {
+		t.Fatal("with nothing changed the cell that ran a program of the machine and the one that ran none are not both credited")
+	}
+	testcheck.WriteTextFile(t, tools, "ffmpeg", "#!/bin/sh\nexit 0\n")
+	if now := opened(); creditedTo(t, now, cell) || !creditedTo(t, now, unrelated) {
+		t.Errorf("after the program was replaced the cell that ran it is credited %t and the one that ran none %t; want the second alone", creditedTo(t, now, cell), creditedTo(t, now, unrelated))
 	}
 	// The replay of a change to C between two covered runs that ran A and B saves the cell and misses nothing; one
 	// whose later run executed C, as a run of other inputs may, misses it, which fails the replay.

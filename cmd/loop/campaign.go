@@ -170,8 +170,9 @@ func lostObservations(ctx context.Context) ([]string, error) {
 
 // unmetObligations names each obligation (plan.CampaignObligation) the trunk's kept results and reaches do not meet: its
 // test kept no result, its last one failed, yielded or was declared inapplicable, or passed at a commit that does not
-// descend from its fix; or its pass kept no reach that names functions it executed, a reach that spawned processes
-// whose code no coverage read (the package-reach fallback), or one kept at a commit before its fix.
+// descend from its fix; its pass kept no reach that names functions it executed, a reach that spawned processes
+// whose code no coverage read (the package-reach fallback), or one kept at a commit before its fix; or its pass no
+// longer stands in the checkout at root (landing.CurrentPasses).
 func unmetObligations(ctx context.Context, trunk processlock.Trunk, root string, obligations []plan.CampaignObligation) ([]string, error) {
 	if len(obligations) == 0 {
 		return nil, nil
@@ -181,6 +182,10 @@ func unmetObligations(ctx context.Context, trunk processlock.Trunk, root string,
 		return nil, err
 	}
 	reaches, err := plan.ReadTestReach(trunk)
+	if err != nil {
+		return nil, err
+	}
+	current, err := landing.CurrentPasses(ctx, root, trunk, results)
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +213,8 @@ func unmetObligations(ctx context.Context, trunk processlock.Trunk, root string,
 			why = "its pass started processes whose code no coverage read, so only its package's reach stands for it"
 		case !follows(obligation.Since, reach.Commit):
 			why = fmt.Sprintf("what it executed was kept at %.12s, before its fix %.12s", reach.Commit, obligation.Since)
+		case !current(obligation.Test[:at], obligation.Test[at+1:]):
+			why = fmt.Sprintf("its pass at %.12s no longer stands: what it ran, read or ran on has changed since", result.Commit)
 		default:
 			continue
 		}

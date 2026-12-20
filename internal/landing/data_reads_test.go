@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/dataroot"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
@@ -18,6 +20,8 @@ import (
 // (reads-key-real-data): it stands while another model is added beside the one it read, which changes the digest of
 // the whole data root, and is owed once the file it read changes; a pass that kept no reads stands on the whole root's
 // digest as before, owed by the added model. One new checkpoint had owed every kept pass, 6,136 of 6,392 on one digest.
+// A program its test chose on the machine and noted (readnotes.Runtime) holds that pass the same way, and no other
+// (SQA-938): FFmpeg was upgraded in place and every pass made with the old one stood.
 func TestARealDataPassFollowsTheFilesItRead(t *testing.T) {
 	// Serial: the data root is the test's own.
 	data := t.TempDir()
@@ -58,6 +62,23 @@ func TestARealDataPassFollowsTheFilesItRead(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(added, []byte("another"), 0o600))
 	if !holds(keyed) || holds(kept) {
 		t.Fatalf("after a checkpoint was added beside it, the pass that kept its reads stands: %t, the one that kept none: %t; want true and false", holds(keyed), holds(kept))
+	}
+	program, notes := filepath.Join(t.TempDir(), "ffmpeg"), filepath.Join(t.TempDir(), "data-reads")
+	testcheck.NoError(t, os.WriteFile(program, []byte("#!/bin/sh\n"), 0o700))
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, filepath.Dir(notes)))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	if chosen := readnotes.Runtime(program); chosen != program {
+		t.Fatalf("a noted program is %s, want %s", chosen, program)
+	}
+	testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), map[string]plan.TestResult{
+		kept: {Commit: head, Lane: "models", Ended: time.Now(), Reads: testcheck.Must(runtimeReads(notes))(t)},
+	}))
+	if !holds(keyed) || !holds(kept) {
+		t.Fatalf("with its program as it was the pass that ran one stands: %t, the other: %t; want both", holds(kept), holds(keyed))
+	}
+	testcheck.NoError(t, os.WriteFile(program, []byte("#!/bin/sh\nexit 0\n"), 0o700))
+	if !holds(keyed) || holds(kept) {
+		t.Fatalf("after the program was replaced the pass that ran it stands: %t, the other: %t; want false and true", holds(kept), holds(keyed))
 	}
 	testcheck.NoError(t, os.WriteFile(read, []byte("retrained weights"), 0o600))
 	if holds(keyed) {

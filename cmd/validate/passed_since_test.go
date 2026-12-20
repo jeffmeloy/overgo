@@ -2,12 +2,17 @@ package main
 
 import (
 	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -38,31 +43,79 @@ func TestASlowRunMissingARequiredTestDidNotPass(t *testing.T) {
 }
 
 // TestATestsPassSinceACommitIsReadFromTheKeptPasses holds -passed-since to the results kept per test
-// (plan.RecordEachTestResult): a test whose last pass is at the commit named or after it answers, one whose last pass is
-// before it, whose last result failed, or that has none kept is named in the error, and a name that is not
-// <package>.<Test> is refused.
+// (plan.RecordEachTestResult) and to the rule a re-test reads of them (landing.CurrentPasses): a test whose last pass is
+// at the commit named or after it answers while nothing it ran, read or ran on changed since; one whose last pass is
+// before it, whose last result failed, that has none kept, or whose pass was on another machine is named in the error,
+// and so is one once a file it read changes, and all once the code they ran does. A later change to code none of them
+// ran names none. The commit alone had been read, so passes of an older driver and FFmpeg answered for the new ones
+// (SQA-937). A name that is not <package>.<Test> is refused.
 func TestATestsPassSinceACommitIsReadFromTheKeptPasses(t *testing.T) {
 	t.Parallel()
-	ended := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
-	results := map[string]plan.TestResult{
-		plan.PassedTest("overgo/internal/inference", "TestAfter"):  {Commit: "c2", Ended: ended},
-		plan.PassedTest("overgo/internal/inference", "TestAt"):     {Commit: "c1", Ended: ended},
-		plan.PassedTest("overgo/internal/inference", "TestBefore"): {Commit: "c0", Ended: ended},
-		plan.PassedTest("overgo/internal/inference", "TestBroke"):  {Commit: "c2", Failed: true, Ended: ended},
+	root, _ := fixtureRepository(t)
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
+	commit := func(used, unused string) string {
+		testcheck.WriteTextFile(t, root, "internal/lib/lib.go", "package lib\n\nfunc Used() int { return "+used+" }\n\nfunc Unused() int { return "+unused+" }\n")
+		return commitFixture(t, root, "lib")
 	}
-	// The history is c0 → c1 → c2.
-	since := func(earlier, later string) bool { return earlier <= later }
-	var output bytes.Buffer
-	if err := testsPassedSince(&output, results, "c1", []string{"overgo/internal/inference.TestAfter", "overgo/internal/inference.TestAt"}, since); err != nil {
-		t.Fatalf("tests that passed at and after the commit: %v\n%s", err, output.String())
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	source := "package app\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/lib\"\n)\n"
+	for _, name := range []string{"TestAfter", "TestAt", "TestReads", "TestBefore", "TestBroke", "TestElsewhere"} {
+		source += "\nfunc " + name + "(t *testing.T) { _ = lib.Used() }\n"
 	}
-	output.Reset()
-	err := testsPassedSince(&output, results, "c1",
-		[]string{"overgo/internal/inference.TestBefore", "overgo/internal/inference.TestMissing", "overgo/internal/inference.TestBroke"}, since)
-	if err == nil || !strings.HasSuffix(err.Error(), "TestBefore, overgo/internal/inference.TestMissing, overgo/internal/inference.TestBroke") {
-		t.Fatalf("a pass before the commit, a test with none kept and a failure are named: %v\n%s", err, output.String())
+	testcheck.WriteTextFile(t, root, "internal/app/app_test.go", source)
+	before, at, after := commit("1", "2"), commit("1", "3"), commit("1", "4")
+	read := filepath.Join(t.TempDir(), "model.bin")
+	testcheck.NoError(t, os.WriteFile(read, []byte("weights"), 0o644))
+	for name, kept := range map[string]struct {
+		result  plan.TestResult
+		machine string
+	}{
+		"TestAfter":     {plan.TestResult{Commit: after}, plan.MachineIdentity()},
+		"TestAt":        {plan.TestResult{Commit: at}, plan.MachineIdentity()},
+		"TestReads":     {plan.TestResult{Commit: after, Reads: map[string]string{read: plan.DataReadDigest(read)}}, plan.MachineIdentity()},
+		"TestBefore":    {plan.TestResult{Commit: before}, plan.MachineIdentity()},
+		"TestBroke":     {plan.TestResult{Commit: after, Failed: true}, plan.MachineIdentity()},
+		"TestElsewhere": {plan.TestResult{Commit: after}, "another driver"},
+	} {
+		key := plan.PassedTest("fixture/internal/app", name)
+		kept.result.Ended = time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
+		if kept.result.Reads == nil {
+			kept.result.Reads = map[string]string{}
+		}
+		testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: kept.result}))
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: kept.result.Commit, Machine: kept.machine, Functions: []string{"internal/lib/lib.go Used"}}}))
 	}
-	if err := testsPassedSince(&output, results, "c1", []string{"TestAt"}, since); err == nil {
+	// refused are the tests of names the query names in its error, in the order asked.
+	refused := func(names ...string) []string {
+		t.Helper()
+		asked := make([]string, len(names))
+		for index, name := range names {
+			asked[index] = "fixture/internal/app." + name
+		}
+		var said bytes.Buffer
+		err := answerPassedSince(t.Context(), &said, root, at, asked)
+		if err == nil {
+			return nil
+		}
+		_, listed, _ := strings.Cut(err.Error(), " for ")
+		return strings.Split(strings.ReplaceAll(listed, "fixture/internal/app.", ""), ", ")
+	}
+	if got := refused("TestAfter", "TestAt", "TestReads"); got != nil {
+		t.Fatalf("of tests that passed at and after the commit the query refuses %q; want none", got)
+	}
+	if got, want := refused("TestBefore", "TestMissing", "TestBroke", "TestElsewhere", "TestAt"), []string{"TestBefore", "TestMissing", "TestBroke", "TestElsewhere"}; !slices.Equal(got, want) {
+		t.Fatalf("the query refuses %q; want the pass before the commit, the test with none kept, the failure and the pass on another machine, %q", got, want)
+	}
+	commit("1", "5")
+	testcheck.NoError(t, os.WriteFile(read, []byte("other weights"), 0o644))
+	if got := refused("TestAfter", "TestAt", "TestReads"); !slices.Equal(got, []string{"TestReads"}) {
+		t.Fatalf("after a change to code none ran and to a file one read the query refuses %q; want the reader alone", got)
+	}
+	commit("6", "5")
+	if got := refused("TestAfter", "TestAt"); !slices.Equal(got, []string{"TestAfter", "TestAt"}) {
+		t.Fatalf("after a change to the code they ran the query refuses %q; want both passes", got)
+	}
+	if err := answerPassedSince(t.Context(), io.Discard, root, at, []string{"TestAt"}); err == nil {
 		t.Fatal("a name that is not <package>.<Test> was admitted")
 	}
 }

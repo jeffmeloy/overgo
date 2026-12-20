@@ -19,6 +19,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/nvvfx"
 	"overgo/internal/dataroot"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/evaluation"
 	"overgo/internal/gosource"
 	"overgo/internal/jsonfile"
@@ -449,11 +450,15 @@ func (credit *cellCredit) reads(noted *notes) (map[string]string, error) {
 
 // readDigest binds a file or absence by its stamp and an opened directory by its whole subtree.
 // The latter also checks earlier credits that held all datasets and references (SQA-907).
+// A program or runtime the run noted is bound as a test's is (plan.RuntimeDigest).
 func (credit *cellCredit) readDigest(name, held string) (string, error) {
 	base := filepath.Dir(credit.Store)
 	path, err := plan.NotedPath(base, name)
 	if err != nil {
 		return "", err
+	}
+	if _, runtime := readnotes.NotedRuntime(name); runtime {
+		return plan.RuntimeDigest(path)
 	}
 	stamp := plan.LookedReadDigest(path)
 	// Legacy entries held a missing root as an empty tree. A new note

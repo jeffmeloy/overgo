@@ -31,7 +31,7 @@ func gitSince(ctx context.Context, root string) func(earlier, later string) bool
 }
 
 // answerPassedSince answers -passed-since: the commit named, resolved in the repository at root, against the results the
-// trunk keeps (testsPassedSince).
+// trunk keeps (testsPassedSince), each pass asked whether it still stands there (landing.CurrentPasses).
 func answerPassedSince(ctx context.Context, output io.Writer, root, named string, tests []string) error {
 	commit, err := gitauthority.Query(ctx, root, "rev-parse", "--verify", named+"^{commit}")
 	if err != nil {
@@ -45,7 +45,11 @@ func answerPassedSince(ctx context.Context, output io.Writer, root, named string
 	if err != nil {
 		return err
 	}
-	return testsPassedSince(output, results, strings.TrimSpace(string(commit)), tests, gitSince(ctx, root))
+	current, err := landing.CurrentPasses(ctx, root, trunk, results)
+	if err != nil {
+		return err
+	}
+	return testsPassedSince(output, results, strings.TrimSpace(string(commit)), tests, gitSince(ctx, root), current)
 }
 
 // answerLanesPassedAt answers -lanes-passed-at: the commit named, resolved in the repository at root, against the results
@@ -134,11 +138,11 @@ func lanesPassedAt(output io.Writer, tree string, lanes []landing.CycleLane, com
 }
 
 // testsPassedSince answers, from the results the lanes and the landings keep (plan.RecordEachTestResult), whether each test
-// named <package>.<Test> last passed at commit or at one descending from it (since): it says each test's last result
-// on output, and is an error naming the tests with no pass since, so a step whose evidence is the slow tests' asks the
+// named <package>.<Test> last passed at commit or at one descending from it (since) and its pass still stands, nothing
+// it ran, read or ran on having changed (current): it says each test's last result on output, and is an error naming the tests with no pass since, so a step whose evidence is the slow tests' asks the
 // tool that keeps their records (passes-query). flash-bound-read/read's check had been an awk over the lanes' log, which
 // the gate's candidate checkout does not hold and whose lines it read wrongly three times (SQA-453).
-func testsPassedSince(output io.Writer, results map[string]plan.TestResult, commit string, tests []string, since func(earlier, later string) bool) error {
+func testsPassedSince(output io.Writer, results map[string]plan.TestResult, commit string, tests []string, since func(earlier, later string) bool, current func(pkg, test string) bool) error {
 	if commit == "" || len(tests) == 0 {
 		return errors.New("usage: validate -passed-since <commit> <package>.<Test>...")
 	}
@@ -165,12 +169,15 @@ func testsPassedSince(output io.Writer, results map[string]plan.TestResult, comm
 		case !since(commit, result.Commit):
 			fmt.Fprintf(output, "%s: last passed at %.12s on %s, before %.12s\n", named, result.Commit, result.Ended.Format("2006-01-02 15:04"), commit)
 			missing = append(missing, named)
+		case !current(named[:at], named[at+1:]):
+			fmt.Fprintf(output, "%s: passed at %.12s on %s, and what it ran, read or ran on has changed since\n", named, result.Commit, result.Ended.Format("2006-01-02 15:04"))
+			missing = append(missing, named)
 		default:
 			fmt.Fprintf(output, "%s: passed at %.12s on %s\n", named, result.Commit, result.Ended.Format("2006-01-02 15:04"))
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("-passed-since %.12s: no pass kept at it or after it for %s", commit, strings.Join(missing, ", "))
+		return fmt.Errorf("-passed-since %.12s: no current pass kept at it or after it for %s", commit, strings.Join(missing, ", "))
 	}
 	return nil
 }

@@ -1776,6 +1776,23 @@ func CurrentTestsAt(ctx context.Context, root, at string, kept processlock.Trunk
 	return holdingAt(ctx, root, at, kept, results, nil, false)
 }
 
+// CurrentPasses answers, of the results kept at kept, whether the test of the package pkg, by its import path, passed and
+// its pass still stands in the checkout at root as its folder holds it now (CurrentTestsAt), in the lane that kept it:
+// what -passed-since and a campaign's obligations ask of a pass beside the commit it ran at. Both had read that commit
+// alone, so a pass stood for code, a driver and data it never ran on (SQA-937).
+func CurrentPasses(ctx context.Context, root string, kept processlock.Trunk, results map[string]plan.TestResult) (func(pkg, test string) bool, error) {
+	current, err := CurrentTestsAt(ctx, root, "", kept, results)
+	if err != nil {
+		return nil, err
+	}
+	module := gomodule.Declared(root) + "/"
+	return func(pkg, test string) bool {
+		key := plan.PassedTest(pkg, test)
+		directory, inside := strings.CutPrefix(pkg, module)
+		return inside && results[key].Passed() && current(results[key].Lane, "./"+directory, key)
+	}, nil
+}
+
 // holdingAt is the one rule, read of passes (failed false: CurrentTestsAt) and of failures (failed true: FailingTests)
 // alike: whether the result kept under key is of that kind and still holds at the commit at of the checkout at root,
 // nothing it executed or reads having changed since (StillHolds, executedReach), nor its test's own function; its lanes'

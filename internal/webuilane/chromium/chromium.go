@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 )
@@ -33,7 +34,8 @@ type Process struct {
 	output     *processcontrol.TailWriter
 }
 
-// Find resolves an explicit path or an installed Chromium browser.
+// Find resolves an explicit path or an installed Chromium browser, and notes it (readnotes.Runtime), so a test handed a
+// running browser is held by that browser's files too.
 func Find(explicit string) (string, error) {
 	if explicit != "" {
 		path, err := filepath.Abs(explicit)
@@ -45,7 +47,7 @@ func Find(explicit string) (string, error) {
 			return "", fmt.Errorf("webui lane: explicit browser executable: %w", err)
 		}
 		if present && !info.IsDir() {
-			return path, nil
+			return readnotes.Runtime(path), nil
 		}
 		return "", errors.New("webui lane: explicit browser executable is unavailable")
 	}
@@ -55,7 +57,7 @@ func Find(explicit string) (string, error) {
 		case err != nil:
 			return "", err
 		default:
-			return path, nil
+			return readnotes.Runtime(path), nil
 		}
 	}
 	return "", errors.New("webui lane: Chrome, Chromium, or Edge is required")

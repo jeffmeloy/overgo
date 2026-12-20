@@ -21,6 +21,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/dataroot"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/processcontrol"
 	"overgo/internal/tensor"
 )
@@ -351,13 +352,14 @@ func FFmpeg() (string, error) {
 
 // ResolveFFmpeg is the FFmpeg configured names, else the first the machine holds that lists every encoder asked for,
 // else the first it holds (ffmpegCandidates): one resolution for a clip's writer and its reader, so the judge reads a
-// render with the FFmpeg that wrote it (cycle-lanes/ffmpeg-setting), and no session names one (clip-runtimes/do).
+// render with the FFmpeg that wrote it (cycle-lanes/ffmpeg-setting), and no session names one (clip-runtimes/do). The
+// choice is noted (readnotes.Runtime), so what a run kept is held by the FFmpeg it ran.
 func ResolveFFmpeg(configured string, encoders ...string) (string, error) {
 	if configured = strings.TrimSpace(configured); configured != "" {
 		if _, err := os.Stat(configured); err != nil {
 			return "", fmt.Errorf("media: FFmpeg executable: %w", err)
 		}
-		return configured, nil
+		return readnotes.Runtime(configured), nil
 	}
 	recorded, record, err := ReadClipRuntimes()
 	if err != nil {
@@ -367,7 +369,8 @@ func ResolveFFmpeg(configured string, encoders ...string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return chooseFFmpeg(candidates, encoders)
+	chosen, err := chooseFFmpeg(candidates, encoders)
+	return readnotes.Runtime(chosen), err
 }
 
 // The box an MP4 opens with (ISO/IEC 14496-12 section 4.3): its type follows

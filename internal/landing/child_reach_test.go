@@ -116,7 +116,9 @@ func TestAChildsExecutedCodeOwesItsTest(t *testing.T) {
 }
 
 // TestCoveredChildrenKeepTheDataTheyRead runs a test whose child replaces
-// its environment. Only the parent uses the test binary's file log.
+// its environment. Only the parent uses the test binary's file log. A program
+// the child noted is kept by its digest, and it alone by a test that is
+// barred from the data, as a browser test is.
 func TestCoveredChildrenKeepTheDataTheyRead(t *testing.T) {
 	t.Parallel()
 	checkout := testcheck.Must(filepath.Abs("../.."))(t)
@@ -133,6 +135,7 @@ import (
 
  "overgo/internal/artifact"
  "overgo/internal/dataroot"
+ "overgo/internal/dataroot/readnotes"
  "overgo/internal/overgodbtest"
  "overgo/internal/processcontrol"
  "overgo/internal/trainingworkflow"
@@ -142,6 +145,7 @@ func TestData(t *testing.T) {
  read:=func(path string){ if _,err:=os.ReadFile(path);err!=nil{ t.Fatal(err) } }
  if mode:=os.Getenv("READ_CHILD");mode!=""{
   _=Deeper()
+  _=readnotes.Runtime(os.Getenv("TOOL"))
   roots:=dataroot.ForBase(base)
   if mode=="scratch" {
    live,err:=dataroot.ReadSource(base)
@@ -190,7 +194,7 @@ func TestData(t *testing.T) {
   _,_=overgodbtest.DataRoot(t)
   base=filepath.Dir(scratch.Store)
  }
- command:=processcontrol.Command{Path:os.Args[0],Args:[]string{"-test.run=^TestData$"},Env:[]string{dataroot.Env+"="+base,"READ_CHILD="+os.Getenv("MODE")}}
+ command:=processcontrol.Command{Path:os.Args[0],Args:[]string{"-test.run=^TestData$"},Env:[]string{dataroot.Env+"="+base,"READ_CHILD="+os.Getenv("MODE"),"TOOL="+os.Getenv("TOOL")}}
  if result,err:=processcontrol.Run(t.Context(),command);err!=nil||result.ExitCode!=0{t.Fatal(err,result.ExitCode)}
 }
 `,
@@ -203,12 +207,14 @@ func TestData(t *testing.T) {
 	for _, file := range inputs {
 		testcheck.WriteTextFile(t, data, file, "original")
 	}
+	tool := filepath.Join(t.TempDir(), "ffmpeg")
+	testcheck.NoError(t, os.WriteFile(tool, []byte("#!/bin/sh\n"), 0o700))
 	test := LaneTest{Root: root, Module: childModule, Scratch: t.TempDir(), Package: "./internal/work", Test: "TestData", Reads: true,
 		Lane: CycleLane{Name: "models", Command: []string{"test", "-json", "-count=1"}, Tags: "modeltest"}}
 	run := func(mode string, spawns bool) LaneTestRun {
 		t.Helper()
 		test.Spawns = spawns
-		test.Environment = append(os.Environ(), "GOWORK="+filepath.Join(root, "go.work"), "OVERGO_DATA_ROOT="+data, "MODE="+mode)
+		test.Environment = append(os.Environ(), "GOWORK="+filepath.Join(root, "go.work"), "OVERGO_DATA_ROOT="+data, "MODE="+mode, "TOOL="+tool)
 		ran, err := RunLaneTest(t.Context(), test)
 		if err != nil || ran.ReachErr != nil {
 			t.Fatal(mode, err, ran.ReachErr)
@@ -227,6 +233,14 @@ func TestData(t *testing.T) {
 			t.Errorf("missing concrete child read of %s", file)
 		}
 	}
+	if held := ran.Reads[tool]; !strings.HasPrefix(held, "runtime:") {
+		t.Errorf("the program the child ran is held by %q, want its runtime digest", held)
+	}
+	test.Lane.Tags = ""
+	if barred := run("normal", false); barred.ReadsErr != nil || len(barred.Reads) != 1 || barred.Reads[tool] != ran.Reads[tool] {
+		t.Errorf("a test barred from the data keeps %v (%v), want the program alone", barred.Reads, barred.ReadsErr)
+	}
+	test.Lane.Tags = "modeltest"
 	scratch := run("scratch", false)
 	if scratch.ReadsErr != nil || scratch.Reads == nil {
 		t.Fatal("private root child held by the entire root", scratch.ReadsErr)

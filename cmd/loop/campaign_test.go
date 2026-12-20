@@ -143,7 +143,7 @@ func (fixture *campaignFixture) pass(commit string, spawns bool) {
 			fixture.t.Fatal(err)
 		}
 	}
-	testcheck.NoError(fixture.t, plan.RecordEachTestResult(fixture.trunk, map[string]plan.TestResult{fixture.key: {Commit: commit, Ended: fixture.at(-25)}}))
+	testcheck.NoError(fixture.t, plan.RecordEachTestResult(fixture.trunk, map[string]plan.TestResult{fixture.key: {Commit: commit, Ended: fixture.at(-25), Reads: map[string]string{}}}))
 	testcheck.NoError(fixture.t, plan.RecordTestReaches(fixture.trunk, map[string]plan.ExecutedReach{fixture.key: {Commit: commit, Machine: plan.MachineIdentity(), Spawns: spawns,
 		Functions: []string{"work/work.go Journey"}}}))
 }
@@ -228,8 +228,8 @@ func called(calls []string, start string) bool {
 // measurement run measured by its publication and its re-test evidence (linux-evidence/audit): it holds where validate
 // -check-cycle holds against the baseline, the lanes passed whole at the run's commit, and the plan's obligation passed
 // since its fix with what it executed kept; it refuses, naming the check, where the publication does not hold, where
-// the lanes did not pass, where no measurement run is on record, and where the obligation's pass came before its fix or
-// kept only its package's reach, its processes' code unread.
+// the lanes did not pass, where no measurement run is on record, and where the obligation's pass came before its fix,
+// kept only its package's reach, its processes' code unread, or ran code that changed since (SQA-937).
 func TestCampaignVerdictRequiresPublishedAndRetestEvidence(t *testing.T) {
 	fixture := newCampaignFixture(t)
 	printed, calls, err := fixture.verdict(false)
@@ -246,6 +246,9 @@ func TestCampaignVerdictRequiresPublishedAndRetestEvidence(t *testing.T) {
 		{name: "no measurement run", says: "a measurement run on record", change: func() { testcheck.NoError(t, os.Remove(processlock.MeasurementRun.Path(fixture.trunk))) }},
 		{name: "a pass from before the fix", says: "does not follow its fix", change: func() { fixture.pass(fixture.git(fixture.now, "rev-parse", "HEAD~3"), false) }},
 		{name: "a pass that kept its package's reach alone", says: "only its package's reach stands for it", change: func() { fixture.pass(fixture.passed, true) }},
+		{name: "a pass whose code changed since", says: "no longer stands", change: func() {
+			fixture.commit(fixture.now, map[string]string{"work/work.go": "// Package work is the fixture's work.\npackage work\n\n// Journey is what the test ran.\nfunc Journey() int { return 2 }\n"}, "what the test ran")
+		}},
 	} {
 		fixture.refuse(test.refusals)
 		if test.change != nil {

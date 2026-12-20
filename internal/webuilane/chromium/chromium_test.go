@@ -3,9 +3,12 @@ package chromium
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
@@ -48,4 +51,22 @@ func TestABrowserEndsWithItsProfile(t *testing.T) {
 		t.Errorf("the browser's profile survives its close: %v", err)
 	}
 	testcheck.NoError(t, process.Close())
+}
+
+// TestAFoundBrowserIsNoted holds the browser a test finds to that test's notes (readnotes.Runtime), though the test is
+// handed one already running, so an upgraded browser owes the tests that used it (SQA-938).
+func TestAFoundBrowserIsNoted(t *testing.T) {
+	folder := t.TempDir()
+	browser, notes := filepath.Join(folder, "chromium"), filepath.Join(folder, "data-reads")
+	testcheck.NoError(t, os.WriteFile(browser, []byte("#!/bin/sh\n"), 0o700))
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, folder))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
+	found := testcheck.Must(Find(browser))(t)
+	names := testcheck.Must(dataroot.ReadNotes(notes, folder))(t)
+	if len(names) != 1 {
+		t.Fatalf("finding %s noted %q, want it alone", found, names)
+	}
+	if path, runtime := readnotes.NotedRuntime(names[0]); !runtime || path != browser {
+		t.Errorf("finding %s noted %q, want the browser as a runtime", found, names)
+	}
 }

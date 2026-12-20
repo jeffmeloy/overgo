@@ -2,8 +2,10 @@ package plan
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -220,5 +222,53 @@ func TestReadDigestBelowAFileIsAbsent(t *testing.T) {
 	}
 	if _, err := TreeReadDigest(child + "\x00"); err == nil {
 		t.Fatal("invalid path treated as optional metadata")
+	}
+}
+
+// TestARuntimeIsHeldByItsLibraries holds RuntimeDigest to a program's own file and to each library its loader binds it
+// to, however it is reached: a link to it reads as it does, a library replaced beside an unchanged program moves it, and
+// the library as it was gives the digest it had. A script is held by itself, a runtime's directory by the files under
+// it, and one that is gone holds nothing. FFmpeg's scaler, which changed what a frame decodes to, is such a library.
+func TestARuntimeIsHeldByItsLibraries(t *testing.T) {
+	program := testcheck.Must(exec.LookPath("git"))(t)
+	libraries := testcheck.Must(boundLibraries(testcheck.Must(filepath.EvalSymlinks(program))(t)))(t)
+	at := slices.IndexFunc(libraries, func(path string) bool {
+		return strings.Contains(filepath.Base(path), ".so") && !strings.HasPrefix(filepath.Base(path), "ld-")
+	})
+	if at < 0 {
+		t.Fatalf("%s binds %q; want a library of its own", program, libraries)
+	}
+	folder := t.TempDir()
+	copied := filepath.Join(folder, filepath.Base(libraries[at]))
+	testcheck.NoError(t, os.WriteFile(copied, testcheck.Must(os.ReadFile(libraries[at]))(t), 0o755))
+	stamp := testcheck.Must(os.Stat(copied))(t).ModTime()
+	t.Setenv("LD_LIBRARY_PATH", folder)
+	held := testcheck.Must(RuntimeDigest(program))(t)
+	link := filepath.Join(t.TempDir(), "git")
+	testcheck.NoError(t, os.Symlink(program, link))
+	if linked := testcheck.Must(RuntimeDigest(link))(t); linked != held || HeldReadDigest(program, held) != held {
+		t.Errorf("a program reads %s, through a link %s and as held %s; want one digest", held, linked, HeldReadDigest(program, held))
+	}
+	testcheck.NoError(t, os.Chtimes(copied, stamp.Add(time.Hour), stamp.Add(time.Hour)))
+	if HeldReadDigest(program, held) == held {
+		t.Errorf("%s reads as it did once its library %s was replaced", program, copied)
+	}
+	testcheck.NoError(t, os.Chtimes(copied, stamp, stamp))
+	if now := HeldReadDigest(program, held); now != held {
+		t.Errorf("with its library as it was %s reads %s; want %s", program, now, held)
+	}
+	for _, name := range []string{"script", "runtime/library"} {
+		root := t.TempDir()
+		testcheck.WriteTextFile(t, root, name, "#!/bin/sh\n")
+		path := filepath.Join(root, strings.Split(name, "/")[0])
+		was := testcheck.Must(RuntimeDigest(path))(t)
+		testcheck.WriteTextFile(t, root, name, "#!/bin/sh\nexit 0\n")
+		if HeldReadDigest(path, was) == was {
+			t.Errorf("%s reads as it did once changed", path)
+		}
+		testcheck.NoError(t, os.RemoveAll(path))
+		if _, err := RuntimeDigest(path); err == nil || HeldReadDigest(path, was) == was {
+			t.Errorf("%s holds a pass though it is gone", path)
+		}
 	}
 }

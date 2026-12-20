@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"overgo/internal/dataroot"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gomodule"
 	"path/filepath"
 	"runtime"
@@ -125,10 +126,16 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 		command = binary
 		// We only know how many covered processes ran once they all exit.
 		// The coverage folder is private to this test and removed with it.
-		if testLog != "" && covered.Folder() != "" && base != "" {
-			notes, err = filepath.Abs(filepath.Join(covered.Folder(), "data-reads"))
+		// A test barred from the data notes the programs and runtimes it ran
+		// alone: that folder is the root its notes are bound to.
+		if folder := covered.Folder(); test.Reads && folder != "" && (barred || testLog != "" && base != "") {
+			monitored := base
+			notes, err = filepath.Abs(filepath.Join(folder, "data-reads"))
+			if barred {
+				monitored = filepath.Dir(notes)
+			}
 			if err == nil {
-				err = dataroot.StartReadNotes(notes, base)
+				err = dataroot.StartReadNotes(notes, monitored)
 			}
 			if err != nil {
 				return LaneTestRun{ReadsErr: err}, err
@@ -154,7 +161,7 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 		ran.Reach = plan.ExecutedReach{Machine: plan.MachineIdentity(), Children: ran.Reach.Children}
 	}
 	if test.Reads && barred {
-		ran.Reads = map[string]string{}
+		ran.Reads, ran.ReadsErr = runtimeReads(notes)
 	}
 	if built && testLog != "" {
 		ran.Reads, ran.ReadsErr = logReads(test, ran, base, testLog, notes)
@@ -165,6 +172,41 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 		verdict = nil
 	}
 	return ran, errors.Join(err, verdict)
+}
+
+// runtimeReads are the programs and runtimes a test barred from the data noted (readnotes.Runtime), each by what its
+// result holds it by (plan.RuntimeDigest); empty where it kept no notes, and none, held by the whole data root, where
+// its notes or a runtime cannot be read.
+func runtimeReads(notes string) (map[string]string, error) {
+	reads := map[string]string{}
+	if notes == "" {
+		return reads, nil
+	}
+	names, err := dataroot.ReadNotes(notes, filepath.Dir(notes))
+	for _, name := range names {
+		if err == nil {
+			err = holdNoted(reads, filepath.Dir(notes), name)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return reads, nil
+}
+
+// holdNoted adds to reads what the noted name is held by: a program or runtime by its digest (plan.RuntimeDigest), and
+// an input of the data root at base by its whole subtree (plan.TreeReadDigest).
+func holdNoted(reads map[string]string, base, name string) error {
+	path, err := plan.NotedPath(base, name)
+	if err != nil {
+		return err
+	}
+	digest := plan.TreeReadDigest
+	if _, runtime := readnotes.NotedRuntime(name); runtime {
+		digest = plan.RuntimeDigest
+	}
+	reads[path], err = digest(path)
+	return err
 }
 
 // logReads combines a test's own file log with its covered processes'
@@ -206,6 +248,12 @@ func logReads(test LaneTest, ran LaneTestRun, base, testLog, notes string) (map[
 		path, err := plan.NotedPath(base, name)
 		if err != nil {
 			return nil, err
+		}
+		if _, runtime := readnotes.NotedRuntime(name); runtime {
+			if err := holdNoted(reads, base, name); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if _, logged := reads[path]; children || !logged {
 			paths[path] = true

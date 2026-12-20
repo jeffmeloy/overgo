@@ -9,9 +9,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
@@ -74,6 +77,10 @@ func TestTheClipRuntimesAreFoundWithoutASessionSetting(t *testing.T) {
 	if want := filepath.Join(root, "clip-runtimes.json"); record != want {
 		t.Errorf("the record was written to %s; want %s, beside the data root's store", record, want)
 	}
+	// What is chosen is noted, so a run's record is held by it (readnotes.Runtime).
+	notes := filepath.Join(t.TempDir(), "data-reads")
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, root))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
 	if finished, served := testcheck.Must(ResolveFFmpeg("", "hevc_nvenc"))(t), testcheck.Must(FFmpeg())(t); finished != nvenc || served != nvenc {
 		t.Errorf("with no setting a finished clip's FFmpeg is %s and a served clip's %s; want the recorded %s for both", finished, served, nvenc)
 	}
@@ -83,6 +90,15 @@ func TestTheClipRuntimesAreFoundWithoutASessionSetting(t *testing.T) {
 	}
 	if found := testcheck.Must(EffectsRuntime(files))(t); found != effects {
 		t.Errorf("with no setting the effects runtime is %s; want the recorded %s", found, effects)
+	}
+	var noted []string
+	for _, name := range testcheck.Must(dataroot.ReadNotes(notes, root))(t) {
+		if path, runtime := readnotes.NotedRuntime(name); runtime {
+			noted = append(noted, path)
+		}
+	}
+	if !slices.Equal(noted, []string{nvenc, effects}) {
+		t.Errorf("the runtimes chosen are noted as %q; want the FFmpeg %s and the effects runtime %s, each once", noted, nvenc, effects)
 	}
 	if _, err := EffectsRuntime(append(files, "nvVFXVideoSuperRes.dll")); err == nil || !strings.Contains(err.Error(), "-clip-runtimes") {
 		t.Errorf("a recorded runtime that misses a file answered %v; want a refusal naming the command that records another", err)

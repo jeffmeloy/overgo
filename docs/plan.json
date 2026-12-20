@@ -22,22 +22,6 @@
       "title": "Fix pause, evidence and scope controls in four host landings. Share one successful retest sweep before GPU work.",
       "steps": [
         {
-          "id": "test-credit",
-          "title": "Require current passes in -passed-since and unmetObligations. Invalidate only consumers of changed external runtimes (SQA-937, SQA-938).",
-          "verify": "go test -count=1 ./cmd/validate ./cmd/loop ./internal/landing -run '^(TestATestsPassSinceACommitIsReadFromTheKeptPasses|TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestARealDataPassFollowsTheFilesItRead|TestACellKeepsItsCreditWhenCodeItNeverRanChanges)$'",
-          "files": [
-            "cmd/validate",
-            "cmd/loop/campaign.go",
-            "cmd/loop/campaign_test.go",
-            "internal/landing",
-            "internal/plan",
-            "internal/dataroot",
-            "internal/media",
-            "internal/webuilane/chromium"
-          ],
-          "rationale": "Note: Extend existing fixtures first. Use landing.CurrentTestsAt on requested tests. Keep actual passes, fix ancestry and required executed reach. Trace FFmpeg and its libraries, off-root effects and browser binaries from resolution to per-test and per-cell reads. Share equal digest rules. Keep runtime stamps out of MachineIdentity. Change driver, reached code, data or a runtime behind an unchanged manifest. Reject stale or unknown credit and retain unaffected results."
-        },
-        {
           "id": "cell-credit",
           "title": "Make both forms of -scorecard -gap reject a newer observation from stale code while accepting an unaffected ancestor (SQA-939).",
           "verify": "go test -count=1 ./cmd/validate -run '^(TestProposedGapVerifierReadsTheStore|TestOpenGapRefusesIncompatibleRestoration|TestScorecardFailsWhileMeasuredSurfaceMoved)$'",
@@ -45,10 +29,7 @@
             "cmd/validate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Extend the store and restoration fixtures first. A 200 ms HEAD miss against 58.5 ms must remain open after a historical 20 ms observation with a newer timestamp. In openGap with and without -target, check only the answering cells. Use CodeCommit, ancestry, command inputs and codeReach. Reject unknown provenance, divergent history and relevant changes including dirty sources. Keep unaffected ancestors eligible. Preserve baseline readings for comparison.",
-          "depends_on": [
-            "verification/test-credit"
-          ]
+          "rationale": "Note: Extend the store and restoration fixtures first. A 200 ms HEAD miss against 58.5 ms must remain open after a historical 20 ms observation with a newer timestamp. In openGap with and without -target, check only the answering cells. Use CodeCommit, ancestry, command inputs and codeReach. Reject unknown provenance, divergent history and relevant changes including dirty sources. Keep unaffected ancestors eligible. Preserve baseline readings for comparison."
         },
         {
           "id": "scope",

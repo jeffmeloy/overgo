@@ -1,11 +1,15 @@
 package plan
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
+	"debug/elf"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,7 +18,9 @@ import (
 	"strings"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/pathidentity"
+	"overgo/internal/processcontrol"
 )
 
 // DataDigest returns a deterministic content-and-metadata fingerprint of the
@@ -187,8 +193,15 @@ const LookedDirectory = "dir"
 func LookedReadDigest(path string) string { return readDigest(path, false) }
 
 // NotedPath validates a data read supplied by a command or a covered test
-// before its relative name is used to hold a file or a whole directory.
+// before its relative name is used to hold a file or a whole directory. A
+// program or runtime it noted (readnotes.Runtime) is its absolute path.
 func NotedPath(base, name string) (string, error) {
+	if path, runtime := readnotes.NotedRuntime(name); runtime {
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path || strings.ContainsAny(path, "\x00\r\n") {
+			return "", fmt.Errorf("its run noted the runtime %q, which is no absolute path", path)
+		}
+		return path, nil
+	}
 	path := filepath.Join(base, filepath.FromSlash(name))
 	if !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00\r\n") ||
 		!dataroot.NotedInput(name) || !IsDataRead(base, path) {
@@ -211,11 +224,96 @@ func TreeReadDigest(path string) (string, error) {
 	return stamp, nil
 }
 
+// runtimeDigest begins what a pass or a cell holds a program or runtime by (RuntimeDigest).
+const runtimeDigest = "runtime:"
+
+// RuntimeDigest is what a pass or a cell that ran the program at path, or loaded the runtime in the directory path,
+// holds it by: the file a link resolves to and every library the system's loader binds it to, each by its path, size
+// and time, so an upgrade of either moves it and one of another program does not. A program no loader binds, a script
+// or one linked whole, is held by itself, and a directory by each file under it. One that cannot be read, or whose
+// libraries the loader will not say, is an error, which holds nothing.
+func RuntimeDigest(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		digest, err := TreeDigest(filepath.Dir(resolved), filepath.Base(resolved))
+		return runtimeDigest + digest, err
+	}
+	libraries, err := boundLibraries(resolved)
+	if err != nil {
+		return "", err
+	}
+	entries := make([]string, 0, len(libraries)+1)
+	for _, file := range append(libraries, resolved) {
+		held := "absent"
+		if filepath.IsAbs(file) {
+			if held = DataReadDigest(file); strings.HasPrefix(held, "unreadable:") {
+				return "", fmt.Errorf("the runtime %s needs %s, which is %s", path, file, held)
+			}
+		}
+		entries = append(entries, file+"\x00"+held)
+	}
+	return runtimeDigest + hex.EncodeToString(entriesHasher(entries).Sum(nil)), nil
+}
+
+// boundLibraries are the libraries the loader the program at path names binds it to, by path, as that loader lists
+// them without running it, and by name alone where it finds none; none for a file that names no loader.
+func boundLibraries(path string) ([]string, error) {
+	program, err := elf.Open(path)
+	if _, other := errors.AsType[*elf.FormatError](err); other || errors.Is(err, io.EOF) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer program.Close()
+	at := slices.IndexFunc(program.Progs, func(segment *elf.Prog) bool { return segment.Type == elf.PT_INTERP })
+	if at < 0 {
+		return nil, nil
+	}
+	loader, err := io.ReadAll(program.Progs[at].Open())
+	if err != nil {
+		return nil, err
+	}
+	var listed, said bytes.Buffer
+	receipt, err := processcontrol.Run(context.Background(), processcontrol.Command{Path: strings.TrimRight(string(loader), "\x00"), Args: []string{"--list", path}, Stdout: &listed, Stderr: &said})
+	if err == nil && receipt.ExitCode != 0 {
+		err = fmt.Errorf("exit %d: %s", receipt.ExitCode, strings.TrimSpace(said.String()))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the libraries of %s: %w", path, err)
+	}
+	var libraries []string
+	for line := range strings.Lines(listed.String()) {
+		// "name => path (address)", "name => not found", or the loader's own path and the kernel's page alone.
+		switch fields := strings.Fields(line); {
+		case len(fields) > 2 && fields[1] == "=>" && filepath.IsAbs(fields[2]):
+			libraries = append(libraries, fields[2])
+		case len(fields) > 2 && fields[1] == "=>":
+			libraries = append(libraries, fields[0])
+		case len(fields) > 0 && filepath.IsAbs(fields[0]):
+			libraries = append(libraries, fields[0])
+		}
+	}
+	return libraries, nil
+}
+
 // HeldReadDigest checks a path under the same observation as the test
-// that kept it, distinguishing a stat, a listing and a whole subtree.
+// that kept it, distinguishing a stat, a listing, a whole subtree and a
+// program or runtime the test ran.
 func HeldReadDigest(path, held string) string {
-	if strings.HasPrefix(held, "sha256:") {
-		digest, err := TreeReadDigest(path)
+	whole := TreeReadDigest
+	if strings.HasPrefix(held, runtimeDigest) {
+		whole = RuntimeDigest
+	}
+	if strings.HasPrefix(held, "sha256:") || strings.HasPrefix(held, runtimeDigest) {
+		digest, err := whole(path)
 		if err != nil {
 			return "unreadable: " + err.Error()
 		}

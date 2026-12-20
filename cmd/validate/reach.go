@@ -28,9 +28,9 @@ func boundCommand(cell ModelValidation, store string) (args []string, digest str
 	return args, fmt.Sprintf("%x", sha256.Sum256([]byte(command))), nil
 }
 
-// reached keeps the command identities of eligible cells that the cycle
+// reachedPlan keeps the command identities of eligible cells that the cycle
 // measures or leaves standing. Publication takes them from the phase itself.
-func (plan Plan) reached(ctx context.Context, root, store string, compared *scorecard.Record, registered []ModelValidation) (Plan, error) {
+func reachedPlan(ctx context.Context, plan Plan, root, store string, compared *scorecard.Record, registered []ModelValidation) (Plan, error) {
 	reach, err := reachedCells(ctx, root, store, compared, registered)
 	if err != nil {
 		return Plan{}, err
@@ -281,17 +281,7 @@ func (code *codeReach) changed(base string) ([]string, error) { return code.chan
 
 // changedTo are the paths changed from base to the commit at, a renamed file under both its names, listed once.
 func (code *codeReach) changedTo(base, at string) ([]string, error) {
-	if listed, read := code.listed[base+".."+at]; read {
-		return listed, nil
-	}
-	listed, err := gitauthority.Query(code.ctx, code.root, "diff", "--name-only", "--no-renames", "-z", base, at)
-	if err != nil {
-		return nil, err
-	}
-	// A renamed file is listed under both its names (--no-renames): the name it leaves may be a source only the tree
-	// before held.
-	code.listed[base+".."+at] = strings.FieldsFunc(string(listed), func(separator rune) bool { return separator == 0 })
-	return code.listed[base+".."+at], nil
+	return changedFiles(code.ctx, code.root, code.listed, base, at)
 }
 
 // reach is the newest reach kept of cell where it says all a covered run of its command executed, of the build it runs

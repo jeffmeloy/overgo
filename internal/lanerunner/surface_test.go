@@ -3,6 +3,7 @@ package lanerunner
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/gosource"
@@ -64,12 +65,18 @@ func TestACommandsRunnerIsWhatItsContractReaches(t *testing.T) {
 func TestTheCommandsOtherModesAreNoRunner(t *testing.T) {
 	t.Parallel()
 	root := testcheck.RepoRoot(t)
+	changed := testcheck.Must(Changed(t.Context(), root))(t)
 	commands := testcheck.Must(gosource.ListGraph(t.Context(), root, false, "./cmd/loop", "./cmd/validate"))(t)
 	for index, expected := range []struct{ runner, other []string }{
-		{[]string{"main.go", "lanes_run.go", "lanes_on_close.go"}, []string{"push.go"}},
-		{[]string{"main.go", "run.go", "lanes_yield.go"}, []string{"parity_vqa.go", "models_report.go"}},
+		{[]string{"main.go", "lanes_run.go", "lanes_on_close.go", "land.go", "improve.go"}, []string{"push.go", "status.go", "evidence.go"}},
+		{[]string{"main.go", "run.go", "lanes_yield.go", "lane_reach.go", "test_steps.go", "lane_walls.go", "selection.go"}, []string{"parity_vqa.go", "models_report.go", "scorecard.go", "restoration_controls.go", "capture.go", "cell_credit.go", "check_cycle.go", "failed_evaluations.go", "onboard.go", "trained.go", "upscale_reading.go", "bound_records.go", "projection_proof.go", "training_proof.go", "inventory.go", "judge_calibration.go", "smoke_oracles.go", "smoke_records.go", "reach.go"}},
 	} {
-		surface := testcheck.Must(commandSurface(root, commands[index]))(t)
+		surface := map[string]bool{}
+		for _, name := range commands[index].GoFiles {
+			if changed(strings.TrimPrefix(commands[index].ImportPath, "overgo/") + "/" + name) {
+				surface[name] = true
+			}
+		}
 		for _, name := range expected.runner {
 			if !surface[name] {
 				t.Errorf("%s's %s is no part of the lanes' runner; want an edit to it to yield a pinned sweep", commands[index].ImportPath, name)

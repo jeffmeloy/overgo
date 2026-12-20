@@ -261,24 +261,24 @@ func run(args []string) error {
 			return landCommand(signalled, trunk, reference, "", "", strings.NewReader(""), os.Stdout)
 		}, os.Stdout)
 	}
-	for _, door := range []struct {
-		spec string
-		run  func(context.Context, string, string, io.Writer) error
-	}{
-		{*resourceLanesSpec, compareResourceLanes},
-		{*resourceRunsSpec, compareResourceRuns},
-		{*moeCoverageSpec, queryMoECoverage},
-		{*publishTaskSpec, publishTaskContract},
-		{*publishDelegationSpec, publishDelegation},
-	} {
-		if door.spec == "" {
-			continue
-		}
+	evidence := func(spec string, run func(context.Context, string, string, io.Writer) error) error {
 		roots, err := dataroot.Resolve()
 		if err != nil {
 			return err
 		}
-		return door.run(signalled, roots.Store, door.spec, os.Stdout)
+		return run(signalled, roots.Store, spec, os.Stdout)
+	}
+	switch {
+	case *resourceLanesSpec != "":
+		return evidence(*resourceLanesSpec, compareResourceLanes)
+	case *resourceRunsSpec != "":
+		return evidence(*resourceRunsSpec, compareResourceRuns)
+	case *moeCoverageSpec != "":
+		return evidence(*moeCoverageSpec, queryMoECoverage)
+	case *publishTaskSpec != "":
+		return evidence(*publishTaskSpec, publishTaskContract)
+	case *publishDelegationSpec != "":
+		return evidence(*publishDelegationSpec, publishDelegation)
 	}
 	if *configPath == "" {
 		// A state directory that cannot be made leaves no path; reading it fails.

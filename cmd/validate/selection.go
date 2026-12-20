@@ -82,6 +82,8 @@ type Inputs struct {
 // the improvement cycle. Scorecard names the scorecard that scoped
 // the run.
 type Plan struct {
+	// due shares each pending commit across lane planning and execution.
+	due *dueReach
 	// commands covers the eligible cells before filtering by reach. Cells
 	// excluded by the measured model list acquire no evidence.
 	commands map[string]string
@@ -265,13 +267,13 @@ func SelectValidation(in Inputs) Plan {
 			plan.Run = append(plan.Run, sel)
 		case mv.Stale != "":
 			sel.Reason = "run: the activation is stale: " + mv.Stale
-			plan.schedule(sel, in.Scorecard)
+			schedule(&plan, sel, in.Scorecard)
 		case mv.Due != "":
 			sel.Reason = "run: " + mv.Due
-			plan.schedule(sel, in.Scorecard)
+			schedule(&plan, sel, in.Scorecard)
 		default:
 			sel.Reason = "run: re-acquired every cycle"
-			plan.schedule(sel, in.Scorecard)
+			schedule(&plan, sel, in.Scorecard)
 		}
 	}
 	owed := map[artifact.ID]int{}
@@ -309,7 +311,7 @@ func unmeasured(cell ModelValidation) int {
 // scorecard compares for its model and task. Any other benchmark, one never
 // run for the model among them, runs in the background and never blocks
 // the scorecard.
-func (plan *Plan) schedule(sel Selected, baseline *scorecard.Record) {
+func schedule(plan *Plan, sel Selected, baseline *scorecard.Record) {
 	blocking, why := true, "the scorecard waits on every "+sel.Validation+" cell"
 	if benchmark(sel.ModelValidation) {
 		contracts, none := comparedContracts(baseline, sel.ModelValidation)

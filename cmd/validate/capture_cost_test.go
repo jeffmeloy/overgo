@@ -163,7 +163,7 @@ func TestCoverageCostCountsOnlyObservedReuse(t *testing.T) {
 		baseline := commandRecord(t, fixture.base, fixture.store, registered)
 		baseline.Rows = []scorecard.Row{{Model: counted.Model, Task: counted.Kind, Cells: map[metric.Name]scorecard.Cell{
 			metric.Quality: {Value: 0.5, Source: testutil.ArtifactID(t, artifact.KindEvaluation, "cost")}}}}
-		return testcheck.Must(Plan{Run: []Selected{counted, old}}.reached(t.Context(), fixture.root, fixture.store, baseline, registered))(t)
+		return testcheck.Must(reachedPlan(t.Context(), Plan{Run: []Selected{counted, old}}, fixture.root, fixture.store, baseline, registered))(t)
 	}
 
 	if selected := chosen(); len(selected.Run) != 0 || len(selected.stood) != 0 {

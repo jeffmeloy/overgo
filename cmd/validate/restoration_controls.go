@@ -54,21 +54,6 @@ const (
 	restorationRunVerb = "run"
 )
 
-// The allowances a substitution, a target set to a reading by hand, may carry. The owner's decision
-// substitution-allowance (86be5a6fb) kept the six 32725959b pins bare until a control-against-control calibration
-// qualifies each, and rejected the allowance three attempts measure, so a freeze and a plan take one of these alone.
-const (
-	// substitutionBare gives a substitution no allowance: the bare reading.
-	substitutionBare = "bare"
-	// substitutionCalibrated gives it the smaller of the noise its calibration measured and its practical cap, once
-	// (scorecard.JudgeRestorationCalibration), where an adequate calibration stands; one that does not stands calibrated
-	// first.
-	substitutionCalibrated = "calibrated"
-	// substitutionRejected is the mode the owner's decision substitution-allowance rejected: an allowance three
-	// attempts measured.
-	substitutionRejected = "measured"
-)
-
 // substitutionMode refuses a substitution allowance a freeze or plan cannot take: the three-attempt allowance the
 // owner rejected and any mode no answer named.
 func substitutionMode(mode string) error {

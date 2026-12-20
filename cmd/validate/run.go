@@ -215,6 +215,9 @@ type timedMeasurement func(ctx context.Context, output io.Writer, run func() err
 
 // executeMeasured is executeRun with the measurement its timed cells run under.
 func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot string, store *overgodb.Store, selected Plan, scope runScope, measure timedMeasurement) error {
+	if scope == scopeLanes {
+		return runLaneChecks(ctx, output, root, storeRoot, selected)
+	}
 	// The run builds each tool its cells start once (runToolsKey), into a folder of its own that goes as the run
 	// returns, a run a signal ended among them (processcontrol.SignalContext ends its context).
 	var tools gosource.Binaries
@@ -230,7 +233,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	defer release()
 	// The scratch beside the store is read from where the store is (dataroot.Roots.Scratch), so a run of the lanes
 	// alone opens no store (SQA-824).
-	if storeRoot != "" && (scope == scopeCycle || scope == scopeLanes || scope == scopeCells) {
+	if storeRoot != "" && (scope == scopeCycle || scope == scopeCells) {
 		if err := cleanStaleScratch(dataroot.Roots{Store: storeRoot}.Scratch()); err != nil {
 			return err
 		}
@@ -278,8 +281,6 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		cells, suites = selected.Background, nil
 	case scopeCells:
 		suites = nil
-	case scopeLanes:
-		cells = nil
 	case scopePreflight:
 		return preflightCells(ctx, output, root, storeRoot, selected.Run, runCell)
 	case scopeCycle:
@@ -320,42 +321,307 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		return keepCoverage(ctx, root, selected, credit)
 	}
+	var counts runCounts
+	if len(suites) > 0 {
+		if err := executeLanes(ctx, output, root, selected, counts.record); err != nil {
+			return err
+		}
+	}
+	record := counts.record
+	acquiredOf := modelCells{}
+	if len(counts.failed)+len(counts.inapplicable)+len(counts.incomplete) > 0 && len(cells) > 0 {
+		fmt.Fprintln(output, "validate -run: a cycle lane did not finish cleanly, so no cell is measured")
+		cells = nil
+	}
+	credit, err := kept()
+	if err != nil {
+		return err
+	}
+	if cells, err = failedFirst(cells, credit); err != nil {
+		return err
+	}
+	// The cells' progress is recorded at each cell's start and end and each measuring again, and no cell measures once
+	// the run returns, however it returns (SQA-776).
+	if len(cells) > 0 {
+		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Begin(len(cells)) })
+		defer noteCells(ctx, output, (*plan.CellProgress).Finish)
+	}
+	// again holds the second measurement of each timed cell whose first was taken beside other work, and young each
+	// timed cell measured, which the run measures again until it has taken enough attempts of it (measureYoung).
+	var again []func()
+	var young []youngCell
+	for index, sel := range cells {
+		// A run stopped measures no cell more: the rest stay due, neither failed nor credited (SQA-801).
+		if _, halted := interrupted(ctx); halted != nil {
+			record(fmt.Sprintf("%d cell(s) not measured", len(cells)-index), halted)
+			break
+		}
+		name, args, environment, err := cellCommand(sel.ModelValidation, storeRoot)
+		if err != nil {
+			counts.unbound = append(counts.unbound, fmt.Sprintf("%s %s: %v", displayName(sel.ModelValidation), sel.Validation, err))
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(true) })
+			continue
+		}
+		// A covered run and an untimed cell share the machine before they take
+		// the card. A child must not queue again behind an exclusive waiter.
+		shared := stepEnvironment(selected, environment)
+		capture := captureServing(output, root, storeRoot, name, args, shared)
+		if timedValidation(sel.Validation) {
+			environment = cellEnvironment(sel.Validation, environment)
+		} else {
+			environment = shared
+		}
+		acquireCell := func() ([]artifact.ID, error) {
+			// Each attempt notes what it reads of the data root's files, which the cell's ending is kept by.
+			notes, ended, err := credit.reading()
+			if err != nil {
+				return nil, err
+			}
+			defer ended()
+			environment := append(slices.Clone(environment), notes...)
+			if sel.Validation == trainingProof {
+				return acquireTraining(ctx, output, root, store, sel.ModelValidation, name, args, environment...)
+			}
+			if readsServing(sel.Validation) {
+				return acquireServing(ctx, output, root, name, args, environment...)
+			}
+			if benchmark(sel.ModelValidation) {
+				return nil, acquireEvaluation(ctx, output, root, name, args, environment...)
+			}
+			_, err = acquire(ctx, output, root, name, args, environment...)
+			return nil, err
+		}
+		subject := fmt.Sprintf("%s %s", displayName(sel.ModelValidation), sel.Validation)
+		measureTimed := func() (bool, error) { return measureCell(ctx, output, storeRoot, store, measure, acquireCell) }
+		// A timed cell measured, or credited by a run of this cycle that measured it, is measured again until the run holds
+		// enough attempts of it, unless it is a projection proof, which records no serving attempt for a cell of its own to
+		// read.
+		measured := func() {
+			if cell, again := acquiredOf.acquire(sel, subject, measureTimed); again {
+				young = append(young, cell)
+			}
+		}
+		passed, _, why, err := credit.judged(sel.ModelValidation)
+		if err != nil {
+			counts.failed = append(counts.failed, fmt.Sprintf("%s %s: the inputs its credit is kept by cannot be read: %v", displayName(sel.ModelValidation), sel.Validation, err))
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(true) })
+			continue
+		}
+		if passed {
+			fmt.Fprintf(output, "validate -run %d/%d: %s %s credited: %s, so it is not run again\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation), why)
+			counts.acquired++
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(false) })
+			if stood, counted, err := credit.spared(sel.ModelValidation, true); err != nil {
+				fmt.Fprintf(output, "validate -run: what its reach spared is not counted: %v\n", err)
+			} else if counted {
+				spared = append(spared, stood)
+			}
+			measured()
+			continue
+		}
+		fmt.Fprintf(output, "validate -run %d/%d: %s %s (%s; %s)\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation), sel.Reason, sel.Promotion)
+		// A run that keeps credit says why none stands for the cell before the cell loads anything.
+		if credit.path != "" {
+			fmt.Fprintf(output, "validate -run: it is measured: %s\n", why)
+		}
+		if sel.Withheld != "" {
+			fmt.Fprintf(output, "validate -run: its credit is withheld, so it is run whatever a run of it found before: %s\n", sel.Withheld)
+		}
+		started := time.Now()
+		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, started) })
+		// A cell the run's stop ended stays due: it is not failed, credited or ended (judged, SQA-801).
+		settle := func(err error) {
+			err = judged(ctx, err)
+			broke := record(subject, err)
+			if unfinished(err) {
+				return
+			}
+			// What a passed cell executed is read before its credit is kept, which names it (cellCode), where its credit is
+			// kept at all, and the cell is the run's current one until its covered run ends: its progress had ended as its
+			// measurement did, and loop -status said nothing measured while the card ran the covered run (SQA-793).
+			if err == nil && credit.path != "" && captured(sel.ModelValidation) {
+				captureCell(ctx, output, root, credit, sel.ModelValidation, subject, args, time.Since(started), func(ctx context.Context, cover []string) error {
+					return selected.untimedCell(ctx, subject+coveredRun, func() error { return capture(ctx, cover) })
+				})
+			}
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(broke) })
+			if broke {
+				noteFailedCell(ctx, output, sel.ModelValidation, subject, err)
+			}
+			if err != nil && !broke {
+				return
+			}
+			if creditErr := credit.record(sel.ModelValidation, broke); creditErr != nil {
+				fmt.Fprintf(output, "validate -run: the cycle's credit for this cell was not kept: %v\n", creditErr)
+			}
+		}
+		if !timedValidation(sel.Validation) {
+			err := selected.untimedCell(ctx, subject, func() error {
+				_, err := acquireCell()
+				return err
+			})
+			settle(err)
+			if err == nil {
+				measured()
+			}
+			continue
+		}
+		contended, err := measureTimed()
+		if !contended || err != nil {
+			settle(err)
+			if err == nil {
+				measured()
+			}
+			continue
+		}
+		again = append(again, func() {
+			fmt.Fprintf(output, "validate -run again: %s, measured beside other work the first time\n", subject)
+			started = time.Now()
+			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, started) })
+			contended, err := measureTimed()
+			if contended && err == nil {
+				fmt.Fprintf(output, "validate -run: %s was measured beside other work both times, and the scorecard keeps the times it had\n", subject)
+				// No usable timing was taken: the cell earns no credit and counts toward no trained model's one
+				// measurement, so a resumed cycle measures it again on a quiet machine (contended-credit, SQA-481).
+				err = errMeasuredBesideWork
+			}
+			settle(err)
+			if err == nil {
+				measured()
+			}
+		})
+	}
+	for _, measureAgain := range again {
+		if _, halted := interrupted(ctx); halted != nil {
+			record("the cells measured beside other work, not measured again", halted)
+			break
+		}
+		measureAgain()
+	}
+	if err := judged(ctx, measureYoung(ctx, output, store, young, record)); err != nil {
+		record("the timed cells were not measured again", err)
+	}
+	if err := judged(ctx, markMeasured(ctx, storeRoot, measuredCells(cells, acquiredOf))); err != nil {
+		record("a trained model's one measurement was not recorded", err)
+	}
+	if err := counts.verdict(output); err != nil {
+		return err
+	}
+	// Publication covers a passing cells phase while its inputs hold (validate -check-cycle).
+	if scope == scopeCells {
+		if err := keepCoverage(ctx, root, selected, credit); err != nil {
+			return fmt.Errorf("validate -run: re-acquired %d cell(s), and what they were measured under is not kept: %w", counts.acquired, err)
+		}
+	}
+	fmt.Fprintf(output, "validate -run: re-acquired %d cell(s)\n", counts.acquired)
+	return nil
+}
+
+// runCounts reports the outcome of a lane run or a measurement.
+type runCounts struct {
 	// besideWork are the timed cells measured beside other work both times, which keep the times the scorecard had and
 	// earn no credit, so a resumed cycle measures them again (contended-credit, SQA-481).
 	// unsized are the cells at the size a person asks for whose models state no size of their own: they measure
 	// nothing and fail nothing (user-size-inapplicable); unserved are the cells under a protocol their model's output
 	// cannot serve, as the evaluator refused it, which measure nothing and fail nothing either (ocr-domains).
-	var unbound, failed, inapplicable, incomplete, besideWork, unsized, unserved []string
-	acquired := 0
-	// acquiredOf counts each model's cells, which say when a trained model has had its one measurement.
-	acquiredOf := modelCells{}
-	// record counts what became of a lane or cell, and says whether it broke: one that measured nothing as declared
-	// (inapplicable, beside other work, no larger request, a protocol its model cannot serve) or yielded did not.
-	record := func(subject string, err error) (broke bool) {
-		switch {
-		case err == nil:
-			acquired++
-		case unfinished(err):
-			// A yielded lane, or one whose go test reported nothing, neither passed nor failed: each test it ran kept its
-			// result, and the rest stay due, while the run itself is explicitly incomplete so no caller credits
-			// unfinished work.
-			incomplete = append(incomplete, fmt.Sprintf("%s: %v", subject, err))
-		case errors.Is(err, testevidence.ErrInapplicable):
-			inapplicable = append(inapplicable, fmt.Sprintf("%s: %v", subject, err))
-		case errors.Is(err, errMeasuredBesideWork):
-			besideWork = append(besideWork, subject)
-		case errors.Is(err, errNoLargerRequest):
-			unsized = append(unsized, fmt.Sprintf("%s: %v", subject, err))
-		case errors.Is(err, errProtocolCannotServe):
-			unserved = append(unserved, fmt.Sprintf("%s: %v", subject, err))
-		default:
-			failed = append(failed, fmt.Sprintf("%s: %v", subject, err))
-			return true
-		}
-		return false
+	unbound, failed, inapplicable, incomplete, besideWork, unsized, unserved []string
+	acquired                                                                 int
+}
+
+// record counts what became of a lane or cell and says whether it broke.
+func (counts *runCounts) record(subject string, err error) (broke bool) {
+	switch {
+	case err == nil:
+		counts.acquired++
+	case unfinished(err):
+		// A yielded lane, or one whose go test reported nothing, neither passed nor failed: each test it ran kept its
+		// result, and the rest stay due, while the run itself is explicitly incomplete so no caller credits
+		// unfinished work.
+		counts.incomplete = append(counts.incomplete, fmt.Sprintf("%s: %v", subject, err))
+	case errors.Is(err, testevidence.ErrInapplicable):
+		counts.inapplicable = append(counts.inapplicable, fmt.Sprintf("%s: %v", subject, err))
+	case errors.Is(err, errMeasuredBesideWork):
+		counts.besideWork = append(counts.besideWork, subject)
+	case errors.Is(err, errNoLargerRequest):
+		counts.unsized = append(counts.unsized, fmt.Sprintf("%s: %v", subject, err))
+	case errors.Is(err, errProtocolCannotServe):
+		counts.unserved = append(counts.unserved, fmt.Sprintf("%s: %v", subject, err))
+	default:
+		counts.failed = append(counts.failed, fmt.Sprintf("%s: %v", subject, err))
+		return true
 	}
+	return false
+}
+
+// verdict reports every failed or unfinished part of the run.
+func (counts *runCounts) verdict(output io.Writer) error {
+	var problems []string
+	if len(counts.failed) > 0 {
+		problems = append(problems, fmt.Sprintf("%d failed:\n  %s", len(counts.failed), strings.Join(counts.failed, "\n  ")))
+	}
+	if len(counts.inapplicable) > 0 {
+		problems = append(problems, fmt.Sprintf("%d acquired nothing, their required tests %s:\n  %s",
+			len(counts.inapplicable), testevidence.ErrInapplicable, strings.Join(counts.inapplicable, "\n  ")))
+	}
+	if len(counts.unbound) > 0 {
+		problems = append(problems, fmt.Sprintf("%d have no bound command yet:\n  %s", len(counts.unbound), strings.Join(counts.unbound, "\n  ")))
+	}
+	if len(counts.besideWork) > 0 {
+		reason := fmt.Sprintf("%d %s:\n  %s", len(counts.besideWork), errMeasuredBesideWork, strings.Join(counts.besideWork, "\n  "))
+		// Discarded timings leave work due. A genuine failure alongside them
+		// still needs a fix before the next cycle.
+		if len(problems) == 0 {
+			return fmt.Errorf("validate -run: %w: %s", processcontrol.ErrIncompleteRun, reason)
+		}
+		problems = append(problems, reason)
+	}
+	if len(counts.unsized) > 0 {
+		fmt.Fprintf(output, "validate -run: %d cell(s) at the size a person asks for measured nothing, their models stating no size of their own:\n  %s\n", len(counts.unsized), strings.Join(counts.unsized, "\n  "))
+	}
+	if len(counts.unserved) > 0 {
+		fmt.Fprintf(output, "validate -run: %d cell(s) measured nothing under a protocol their models' output cannot serve, as the evaluator refused it:\n  %s\n", len(counts.unserved), strings.Join(counts.unserved, "\n  "))
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("validate -run: re-acquired %d cell(s); %s", counts.acquired, strings.Join(problems, "; "))
+	}
+	if len(counts.incomplete) > 0 {
+		return fmt.Errorf("validate -run: %w: %d lane(s) did not finish:\n  %s", processcontrol.ErrIncompleteRun, len(counts.incomplete), strings.Join(counts.incomplete, "\n  "))
+	}
+	return nil
+}
+
+// runLaneChecks runs the lane-only command without opening or crediting model cells.
+func runLaneChecks(ctx context.Context, output io.Writer, root, storeRoot string, selected Plan) error {
+	ctx, release := stoppable(ctx)
+	defer release()
+	if storeRoot != "" {
+		if err := cleanStaleScratch(dataroot.Roots{Store: storeRoot}.Scratch()); err != nil {
+			return err
+		}
+	}
+	if len(selected.Suites) == 0 {
+		fmt.Fprintf(output, "validate -run: nothing to re-acquire; %d operator-owned, %d registered-inactive\n", len(selected.OperatorOwned), len(selected.RegisteredInactive))
+		return nil
+	}
+	var counts runCounts
+	if err := executeLanes(ctx, output, root, selected, counts.record); err != nil {
+		return err
+	}
+	if err := counts.verdict(output); err != nil {
+		return err
+	}
+	fmt.Fprintf(output, "validate -run: re-acquired %d cell(s)\n", counts.acquired)
+	return nil
+}
+
+// executeLanes runs the same suites for a standalone sweep and the lanes phase of a cycle.
+func executeLanes(ctx context.Context, output io.Writer, root string, selected Plan, record func(string, error) bool) error {
+	suites := selected.Suites
 	// Each commit due is read once, and asked of before planning and before each test and turn (dueReach).
-	reach := dueReachOf(ctx, root)
+	reach := selected.due
+	if reach == nil {
+		reach = newDueReach(ctx, root, false)
+	}
 	if err := selected.beforePlanning(reach); err != nil {
 		return err
 	}
@@ -778,221 +1044,6 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		flush()
 		progress.active = nil
 	}
-	if len(failed)+len(inapplicable)+len(incomplete) > 0 && len(cells) > 0 {
-		fmt.Fprintln(output, "validate -run: a cycle lane did not finish cleanly, so no cell is measured")
-		cells = nil
-	}
-	credit, err := kept()
-	if err != nil {
-		return err
-	}
-	if cells, err = failedFirst(cells, credit); err != nil {
-		return err
-	}
-	// The cells' progress is recorded at each cell's start and end and each measuring again, and no cell measures once
-	// the run returns, however it returns (SQA-776).
-	if len(cells) > 0 {
-		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Begin(len(cells)) })
-		defer noteCells(ctx, output, (*plan.CellProgress).Finish)
-	}
-	// again holds the second measurement of each timed cell whose first was taken beside other work, and young each
-	// timed cell measured, which the run measures again until it has taken enough attempts of it (measureYoung).
-	var again []func()
-	var young []youngCell
-	for index, sel := range cells {
-		// A run stopped measures no cell more: the rest stay due, neither failed nor credited (SQA-801).
-		if _, halted := interrupted(ctx); halted != nil {
-			record(fmt.Sprintf("%d cell(s) not measured", len(cells)-index), halted)
-			break
-		}
-		name, args, environment, err := cellCommand(sel.ModelValidation, storeRoot)
-		if err != nil {
-			unbound = append(unbound, fmt.Sprintf("%s %s: %v", displayName(sel.ModelValidation), sel.Validation, err))
-			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(true) })
-			continue
-		}
-		// A covered run and an untimed cell share the machine before they take
-		// the card. A child must not queue again behind an exclusive waiter.
-		shared := stepEnvironment(selected, environment)
-		capture := captureServing(output, root, storeRoot, name, args, shared)
-		if timedValidation(sel.Validation) {
-			environment = cellEnvironment(sel.Validation, environment)
-		} else {
-			environment = shared
-		}
-		acquireCell := func() ([]artifact.ID, error) {
-			// Each attempt notes what it reads of the data root's files, which the cell's ending is kept by.
-			notes, ended, err := credit.reading()
-			if err != nil {
-				return nil, err
-			}
-			defer ended()
-			environment := append(slices.Clone(environment), notes...)
-			if sel.Validation == trainingProof {
-				return acquireTraining(ctx, output, root, store, sel.ModelValidation, name, args, environment...)
-			}
-			if readsServing(sel.Validation) {
-				return acquireServing(ctx, output, root, name, args, environment...)
-			}
-			if benchmark(sel.ModelValidation) {
-				return nil, acquireEvaluation(ctx, output, root, name, args, environment...)
-			}
-			_, err = acquire(ctx, output, root, name, args, environment...)
-			return nil, err
-		}
-		subject := fmt.Sprintf("%s %s", displayName(sel.ModelValidation), sel.Validation)
-		measureTimed := func() (bool, error) { return measureCell(ctx, output, storeRoot, store, measure, acquireCell) }
-		// A timed cell measured, or credited by a run of this cycle that measured it, is measured again until the run holds
-		// enough attempts of it, unless it is a projection proof, which records no serving attempt for a cell of its own to
-		// read.
-		measured := func() {
-			if cell, again := acquiredOf.acquire(sel, subject, measureTimed); again {
-				young = append(young, cell)
-			}
-		}
-		passed, _, why, err := credit.judged(sel.ModelValidation)
-		if err != nil {
-			failed = append(failed, fmt.Sprintf("%s %s: the inputs its credit is kept by cannot be read: %v", displayName(sel.ModelValidation), sel.Validation, err))
-			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(true) })
-			continue
-		}
-		if passed {
-			fmt.Fprintf(output, "validate -run %d/%d: %s %s credited: %s, so it is not run again\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation), why)
-			acquired++
-			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(false) })
-			if stood, counted, err := credit.spared(sel.ModelValidation, true); err != nil {
-				fmt.Fprintf(output, "validate -run: what its reach spared is not counted: %v\n", err)
-			} else if counted {
-				spared = append(spared, stood)
-			}
-			measured()
-			continue
-		}
-		fmt.Fprintf(output, "validate -run %d/%d: %s %s (%s; %s)\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation), sel.Reason, sel.Promotion)
-		// A run that keeps credit says why none stands for the cell before the cell loads anything.
-		if credit.path != "" {
-			fmt.Fprintf(output, "validate -run: it is measured: %s\n", why)
-		}
-		if sel.Withheld != "" {
-			fmt.Fprintf(output, "validate -run: its credit is withheld, so it is run whatever a run of it found before: %s\n", sel.Withheld)
-		}
-		started := time.Now()
-		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, started) })
-		// A cell the run's stop ended stays due: it is not failed, credited or ended (judged, SQA-801).
-		settle := func(err error) {
-			err = judged(ctx, err)
-			broke := record(subject, err)
-			if unfinished(err) {
-				return
-			}
-			// What a passed cell executed is read before its credit is kept, which names it (cellCode), where its credit is
-			// kept at all, and the cell is the run's current one until its covered run ends: its progress had ended as its
-			// measurement did, and loop -status said nothing measured while the card ran the covered run (SQA-793).
-			if err == nil && credit.path != "" && captured(sel.ModelValidation) {
-				captureCell(ctx, output, root, credit, sel.ModelValidation, subject, args, time.Since(started), func(ctx context.Context, cover []string) error {
-					return selected.untimedCell(ctx, subject+coveredRun, func() error { return capture(ctx, cover) })
-				})
-			}
-			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(broke) })
-			if broke {
-				noteFailedCell(ctx, output, sel.ModelValidation, subject, err)
-			}
-			if err != nil && !broke {
-				return
-			}
-			if creditErr := credit.record(sel.ModelValidation, broke); creditErr != nil {
-				fmt.Fprintf(output, "validate -run: the cycle's credit for this cell was not kept: %v\n", creditErr)
-			}
-		}
-		if !timedValidation(sel.Validation) {
-			err := selected.untimedCell(ctx, subject, func() error {
-				_, err := acquireCell()
-				return err
-			})
-			settle(err)
-			if err == nil {
-				measured()
-			}
-			continue
-		}
-		contended, err := measureTimed()
-		if !contended || err != nil {
-			settle(err)
-			if err == nil {
-				measured()
-			}
-			continue
-		}
-		again = append(again, func() {
-			fmt.Fprintf(output, "validate -run again: %s, measured beside other work the first time\n", subject)
-			started = time.Now()
-			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject, started) })
-			contended, err := measureTimed()
-			if contended && err == nil {
-				fmt.Fprintf(output, "validate -run: %s was measured beside other work both times, and the scorecard keeps the times it had\n", subject)
-				// No usable timing was taken: the cell earns no credit and counts toward no trained model's one
-				// measurement, so a resumed cycle measures it again on a quiet machine (contended-credit, SQA-481).
-				err = errMeasuredBesideWork
-			}
-			settle(err)
-			if err == nil {
-				measured()
-			}
-		})
-	}
-	for _, measureAgain := range again {
-		if _, halted := interrupted(ctx); halted != nil {
-			record("the cells measured beside other work, not measured again", halted)
-			break
-		}
-		measureAgain()
-	}
-	if err := judged(ctx, measureYoung(ctx, output, store, young, record)); err != nil {
-		record("the timed cells were not measured again", err)
-	}
-	if err := judged(ctx, markMeasured(ctx, storeRoot, measuredCells(cells, acquiredOf))); err != nil {
-		record("a trained model's one measurement was not recorded", err)
-	}
-	var problems []string
-	if len(failed) > 0 {
-		problems = append(problems, fmt.Sprintf("%d failed:\n  %s", len(failed), strings.Join(failed, "\n  ")))
-	}
-	if len(inapplicable) > 0 {
-		problems = append(problems, fmt.Sprintf("%d acquired nothing, their required tests %s:\n  %s",
-			len(inapplicable), testevidence.ErrInapplicable, strings.Join(inapplicable, "\n  ")))
-	}
-	if len(unbound) > 0 {
-		problems = append(problems, fmt.Sprintf("%d have no bound command yet:\n  %s", len(unbound), strings.Join(unbound, "\n  ")))
-	}
-	if len(besideWork) > 0 {
-		reason := fmt.Sprintf("%d %s:\n  %s", len(besideWork), errMeasuredBesideWork, strings.Join(besideWork, "\n  "))
-		// Discarded timings leave work due. A genuine failure alongside them
-		// still needs a fix before the next cycle.
-		if len(problems) == 0 {
-			return fmt.Errorf("validate -run: %w: %s", processcontrol.ErrIncompleteRun, reason)
-		}
-		problems = append(problems, reason)
-	}
-	if len(unsized) > 0 {
-		fmt.Fprintf(output, "validate -run: %d cell(s) at the size a person asks for measured nothing, their models stating no size of their own:\n  %s\n", len(unsized), strings.Join(unsized, "\n  "))
-	}
-	if len(unserved) > 0 {
-		fmt.Fprintf(output, "validate -run: %d cell(s) measured nothing under a protocol their models' output cannot serve, as the evaluator refused it:\n  %s\n", len(unserved), strings.Join(unserved, "\n  "))
-	}
-	if len(problems) > 0 {
-		return fmt.Errorf("validate -run: re-acquired %d cell(s); %s", acquired, strings.Join(problems, "; "))
-	}
-	if len(incomplete) > 0 {
-		return fmt.Errorf("validate -run: %w: %d lane(s) did not finish:\n  %s", processcontrol.ErrIncompleteRun, len(incomplete), strings.Join(incomplete, "\n  "))
-	}
-	// A cells phase whose every cell passed keeps what they were measured under, which its publication covers while it
-	// holds (validate -check-cycle).
-	if scope == scopeCells {
-		if err := keepCoverage(ctx, root, selected, credit); err != nil {
-			return fmt.Errorf("validate -run: re-acquired %d cell(s), and what they were measured under is not kept: %w", acquired, err)
-		}
-	}
-	fmt.Fprintf(output, "validate -run: re-acquired %d cell(s)\n", acquired)
 	return nil
 }
 

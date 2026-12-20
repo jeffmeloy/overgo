@@ -18,42 +18,19 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "heldout-intake",
-      "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
+      "id": "focused-checks",
+      "title": "Shorten verification where recorded work is wasted and make the remaining assertions independent.",
       "steps": [
         {
-          "id": "captions",
-          "title": "Verify the actual held-out tasks for each eligible model. Score only missing eligible suites after the passing sweep.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestCaptionReceiptsCoverTheAdmittedSuites$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-projection \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-image-embedding",
-          "card_work": true,
+          "id": "answers",
+          "title": "Use independent expected values in three native Go fixtures.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestCreditGQueryCategoriesCannotChangeContext$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestEmbeddingPoolingAndNormalizationModes$' \u0026\u0026 go test -count=1 ./internal/trainingprogram -run '^TestBuiltinOptimizerPolicyDerivesConfig$'",
           "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
+            "internal/evaluation/credit_g_requests_test.go",
+            "internal/inference/embedding_test.go",
+            "internal/trainingprogram/optimizer_policy_test.go"
           ],
-          "rationale": "Note: Verify recipe, frozen suite, scorer, independence, answers, failures and denominators from stored receipts. Report VidGen frame-description matching and scene retrieval separately from VQA multiple choice and Imagenette classification. Exclude unadmitted datasets explicitly. Check the four local 64-case matching sets separately for gemma-4-E4B-it, Qwen3.8 Flash Next and Qwen3.8-27B. Record unsupported modalities and never replace a missing outcome with a score from another task."
-        },
-        {
-          "id": "train-abf3e440cf2c66e0",
-          "title": "Require the shared passing sweep before recording or launching the one approved Qwen2.5-0.5B attempt on Linux. Require a supported gain of at least 0.01 on objective.registered.text-text.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
-          "card_work": true,
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication."
-        },
-        {
-          "id": "image-judge",
-          "title": "Control TIFA answer position on the existing 64 families per generator. Preserve the original readings.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestTIFAQuestionsAskAboutThePictureOfEachCaption$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestHeldoutTIFAReceiptCoversAllThreeGenerators$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions."
+          "rationale": "Note: Check the unseen-category code, hand-computed vector mean and optimizer rates and momentum. Use one go test overlay per fault. Keep the independent decision checks with the credit changes. Avoid duplicate fixtures."
         }
       ]
     },
@@ -122,30 +99,42 @@
       ]
     },
     {
-      "id": "focused-checks",
-      "title": "Shorten verification where recorded work is wasted and make the remaining assertions independent.",
+      "id": "heldout-intake",
+      "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
       "steps": [
         {
-          "id": "runner",
-          "title": "Keep a pinned sweep running through edits confined to other commands or modes.",
-          "verify": "go test -count=1 ./internal/lanerunner -run '^TestTheCommandsOtherModesAreNoRunner$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestASiblingCommandEditYieldsNoPinnedSweep$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestPinnedSweepYieldsForRunnerChangesOnly$'",
+          "id": "captions",
+          "title": "Verify the actual held-out tasks for each eligible model. Score only missing eligible suites after the passing sweep.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestCaptionReceiptsCoverTheAdmittedSuites$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-projection \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-image-embedding",
+          "card_work": true,
           "files": [
-            "internal/lanerunner",
-            "cmd/loop",
-            "cmd/validate"
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/scorecard"
           ],
-          "rationale": "Note: SQA-936. Probe real commands through Changed. Keep positive coverage for actual runner changes, shared dependencies and unknown edits. Separate genuinely shared code from unrelated modes and retain completed passes across an interruption."
+          "rationale": "Note: Verify recipe, frozen suite, scorer, independence, answers, failures and denominators from stored receipts. Report VidGen frame-description matching and scene retrieval separately from VQA multiple choice and Imagenette classification. Exclude unadmitted datasets explicitly. Check the four local 64-case matching sets separately for gemma-4-E4B-it, Qwen3.8 Flash Next and Qwen3.8-27B. Record unsupported modalities and never replace a missing outcome with a score from another task."
         },
         {
-          "id": "answers",
-          "title": "Use independent expected values in three native Go fixtures.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestCreditGQueryCategoriesCannotChangeContext$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestEmbeddingPoolingAndNormalizationModes$' \u0026\u0026 go test -count=1 ./internal/trainingprogram -run '^TestBuiltinOptimizerPolicyDerivesConfig$'",
+          "id": "train-abf3e440cf2c66e0",
+          "title": "Require the shared passing sweep before recording or launching the one approved Qwen2.5-0.5B attempt on Linux. Require a supported gain of at least 0.01 on objective.registered.text-text.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
+          "card_work": true,
           "files": [
-            "internal/evaluation/credit_g_requests_test.go",
-            "internal/inference/embedding_test.go",
-            "internal/trainingprogram/optimizer_policy_test.go"
+            "docs/plan.json"
           ],
-          "rationale": "Note: Check the unseen-category code, hand-computed vector mean and optimizer rates and momentum. Use one go test overlay per fault. Keep the independent decision checks with the credit changes. Avoid duplicate fixtures."
+          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication."
+        },
+        {
+          "id": "image-judge",
+          "title": "Control TIFA answer position on the existing 64 families per generator. Preserve the original readings.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestTIFAQuestionsAskAboutThePictureOfEachCaption$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestHeldoutTIFAReceiptCoversAllThreeGenerators$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions."
         }
       ]
     },
@@ -207,7 +196,6 @@
             "host-throughput/syncs",
             "heldout-intake/train-abf3e440cf2c66e0",
             "heldout-intake/image-judge",
-            "focused-checks/runner",
             "focused-checks/answers"
           ]
         },

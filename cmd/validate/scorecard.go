@@ -14,7 +14,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/discovery"
-	"overgo/internal/envsetting"
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
 	"overgo/internal/inferencesurface"
@@ -47,20 +46,6 @@ const (
 	// millisecondsPerSecond renders a wait of a second or more in seconds.
 	millisecondsPerSecond = 1000
 )
-
-// errHandPublication refuses a scorecard published outside the loop, which would file none of its gaps as rows.
-var errHandPublication = errors.New("validate: a scorecard is published by the loop, which files its gaps as rows: " +
-	"go run ./cmd/loop -publish-scorecard publishes what is measured, -improve measures first (SQA-648: a record " +
-	"published here by hand at 948e194a4 left five Wan reference gaps unfiled)")
-
-// refuseHandPublication refuses a publication this command was not started by the loop for
-// (plan.PublishedByTheLoopEnvironment).
-func refuseHandPublication(publish bool) error {
-	if publish && envsetting.Neutral(plan.PublishedByTheLoopEnvironment, "marks a run the loop started, which files the gaps of what it publishes") == "" {
-		return errHandPublication
-	}
-	return nil
-}
 
 // setAsideSiblings sets aside in the store at storeRoot the observations the measurements of the named contended
 // attempts, comma-separated, published after them (scorecard.SetAsideSiblings), and says what each set aside.

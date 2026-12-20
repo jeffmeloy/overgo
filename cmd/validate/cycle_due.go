@@ -67,7 +67,7 @@ func uncovered(ctx context.Context, root, storeRoot string, store *overgodb.Stor
 	if !kept || slices.ContainsFunc(selected.Run, func(sel Selected) bool { return sel.Withheld != "" }) {
 		return due, nil
 	}
-	if selected, err = selected.reached(ctx, root, storeRoot, compared, registered); err != nil {
+	if selected, err = reachedPlan(ctx, selected, root, storeRoot, compared, registered); err != nil {
 		return nil, err
 	}
 	finding, err := coverage(root, storeRoot, selected, record, *cells)

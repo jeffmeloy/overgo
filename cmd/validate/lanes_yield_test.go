@@ -199,7 +199,7 @@ type pinnedEdit struct {
 // A fixture command starts the runner and reads its contract in the sweep's file, which a second file serves; a
 // sibling mode imports the product it checks.
 const (
-	pinnedEntry  = "package main\nimport _ \"overgo/internal/lanerunner\"\nfunc main(){ sweep() }\n"
+	pinnedEntry  = "package main\nimport _ \"overgo/internal/lanerunner\"\nimport \"strings\"\nfunc main(){ var line strings.Builder; _ = line.String(); sweep() }\n"
 	pinnedSweep  = "package main\nimport (\n\"os\"\n\"overgo/internal/plan\"\n)\nfunc sweep() string { return os.Getenv(plan.LanesDueEnvironment) + turn() }\n"
 	pinnedTurn   = "package main\nfunc turn() string { return \"\" }\n"
 	pinnedParity = "package main\nimport \"overgo/product\"\nfunc parity() int { return product.Value() }\n"
@@ -221,7 +221,7 @@ func pinnedSweeps(t *testing.T, edits []pinnedEdit) {
 		"cmd/loop/main.go":             pinnedEntry,
 		"cmd/loop/sweep.go":            pinnedSweep,
 		"cmd/loop/turn.go":             pinnedTurn,
-		"cmd/loop/status.go":           "package main\nfunc status() string { return \"quiet\" }\n",
+		"cmd/loop/status.go":           "package main\ntype status int\nfunc (status) String() string { return \"quiet\" }\n",
 		"internal/plan/plan.go":        "package plan\nconst LanesDueEnvironment = \"OVERGO_LANES_DUE\"\n",
 		"internal/lanerunner/lanes.go": pinnedLanes,
 		"internal/watch/watch.go":      "package watch\nimport _ \"overgo/internal/turn\"\n",
@@ -252,7 +252,7 @@ func TestSecond(t *testing.T) { if Value()!=1{t.Fatal(Value())} }
 		due[index] = commitFixture(t, root, edit.file)
 		checkout(own)
 	}
-	t.Setenv("OVERGO_LANES_PINNED", "true")
+	t.Setenv(plan.LanesPinnedEnvironment, "true")
 	for index, edit := range edits {
 		kept := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
 		// Only oldest-first selection runs the slower first test before yielding.
@@ -265,13 +265,13 @@ func TestSecond(t *testing.T) { if Value()!=1{t.Fatal(Value())} }
 			Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./product"}}},
 			LanesKept: kept,
 			Standing:  func(_, _, _ string) landing.Standing { return landing.Standing{} },
-			Yields:    lanesYield(t.Context(), root),
 			SharesMachine: func(_ string, work func() error) error {
 				err := work()
 				testcheck.NoError(t, landing.NameLanesDue(kept, due[index]))
 				return err
 			},
 		}
+		selected.Yields, selected.due = lanesYield(t.Context(), root)
 		var out bytes.Buffer
 		err := executeRun(t.Context(), &out, root, "", nil, selected, scopeLanes)
 		results := testcheck.Must(plan.ReadTestResults(kept))(t)
@@ -308,7 +308,7 @@ func TestASiblingCommandEditYieldsNoPinnedSweep(t *testing.T) {
 	// Serial: the runner passes its due file and pin in the environment.
 	pinnedSweeps(t, []pinnedEdit{
 		{"cmd/validate/parity.go", pinnedParity + "func parities() int { return 2 * parity() }\n", false},
-		{"cmd/loop/status.go", "package main\nfunc status() string { return \"busy\" }\n", false},
+		{"cmd/loop/status.go", "package main\ntype status int\nfunc (status) String() string { return \"busy\" }\n", false},
 		{"cmd/validate/turn.go", strings.Replace(pinnedTurn, `""`, `"next"`, 1), true},
 		{"cmd/loop/sweep.go", strings.Replace(pinnedSweep, "+ turn()", "+ turn() + turn()", 1), true},
 		{"cmd/validate/added.go", "package main\nfunc added() {}\n", true},

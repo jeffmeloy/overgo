@@ -33,6 +33,7 @@ import (
 	"overgo/internal/compatibility"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
+	"overgo/internal/envsetting"
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
@@ -128,6 +129,20 @@ func scopedCredit(ctx context.Context, output io.Writer, trunk processlock.Trunk
 	return context.WithValue(ctx, runRecordsKey{}, records), nil
 }
 
+// errHandPublication refuses a scorecard published outside the loop, which would file none of its gaps as rows.
+var errHandPublication = errors.New("validate: a scorecard is published by the loop, which files its gaps as rows: " +
+	"go run ./cmd/loop -publish-scorecard publishes what is measured, -improve measures first (SQA-648: a record " +
+	"published here by hand at 948e194a4 left five Wan reference gaps unfiled)")
+
+// refuseHandPublication refuses a publication this command was not started by the loop for
+// (plan.PublishedByTheLoopEnvironment).
+func refuseHandPublication(publish bool) error {
+	if publish && envsetting.Neutral(plan.PublishedByTheLoopEnvironment, "marks a run the loop started, which files the gaps of what it publishes") == "" {
+		return errHandPublication
+	}
+	return nil
+}
+
 // publishing says args ask for a scorecard's publication (-publish, -publish=true).
 func publishing(args []string) bool {
 	for _, argument := range args {
@@ -138,6 +153,21 @@ func publishing(args []string) bool {
 	}
 	return false
 }
+
+// The allowances a substitution, a target set to a reading by hand, may carry. The owner's decision
+// substitution-allowance (86be5a6fb) kept the six 32725959b pins bare until a control-against-control calibration
+// qualifies each, and rejected the allowance three attempts measure, so a freeze and a plan take one of these alone.
+const (
+	// substitutionBare gives a substitution no allowance: the bare reading.
+	substitutionBare = "bare"
+	// substitutionCalibrated gives it the smaller of the noise its calibration measured and its practical cap, once
+	// (scorecard.JudgeRestorationCalibration), where an adequate calibration stands; one that does not stands calibrated
+	// first.
+	substitutionCalibrated = "calibrated"
+	// substitutionRejected is the mode the owner's decision substitution-allowance rejected: an allowance three
+	// attempts measured.
+	substitutionRejected = "measured"
+)
 
 // runArgs runs the validate CLI with an explicit data-root resolver so main
 // resolves OVERGO_DATA_ROOT while in-process tests pass private roots directly
@@ -476,116 +506,115 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		if err := landing.TrimBuilds(); err != nil {
 			return err
 		}
-		if scope == scopeLanes {
-			// The lanes need no model resolved and read no store record: only they run, the store left unopened
-			// (SQA-824). Each commit due is read once, by the planning here and by the run (dueReach).
-			kept, err := processlock.RepositoryTrunkOf(ctx, *root)
+	}
+	if scope != scopeLanes {
+		store, err := overgodb.OpenReadOnly(storeRoot)
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		registered, err := registeredCells(ctx, store)
+		if err != nil {
+			return err
+		}
+		// Beside the models' cells, the machine's own: the upscale reading where it holds the effects runtime.
+		registered = append(registered, upscaleReadingCells(store.DataRoots())...)
+		// A run is judged against the newest record of another commit, never its own (reachedFrom): its contracts, its
+		// promotion, the cells it reaches and the first readings it keeps. A retry after a partial publication had chosen
+		// against that record, and a failed first reading whose model and task another cell's reading there answered was
+		// dropped while the cells phase passed (SQA-524).
+		compared, err := reachedFrom(ctx, *root, storeRoot)
+		if err != nil {
+			return err
+		}
+		registered = compareContracts(registered, compared)
+		chosen, listed, err := chosenThenBound(ctx, *root, store, registered, *inventory == "" && *smokeModel == "" && !*trained)
+		if err != nil {
+			return err
+		}
+		if *inventory != "" {
+			directories, err := modelDirectories(strings.Split(*inventory, ","))
 			if err != nil {
 				return err
 			}
-			reach := dueReachOf(ctx, *root)
-			ctx = context.WithValue(ctx, dueReachKey{}, reach)
-			lanes := Plan{LanesKept: kept, HoldsCard: shareCardTurn(ctx), SharesMachine: shareQuietMachine(ctx), Yields: lanesYield(ctx, *root)}
-			// The planning lists packages and reads reach with go, so it shares the machine (quietmachine.Run) as each lane's
-			// step does: it waits for a timed measurement, and no measurement starts beside it (SQA-830).
-			planned := quietmachine.Run(ctx, "validate -run -lanes: the lanes' planning", output, func() (err error) {
-				if err = lanes.beforePlanning(reach); err != nil {
-					return err
-				}
-				if lanes.Suites, err = cycleSuites(ctx, *root); err != nil || !*reached {
-					return err
-				}
-				if err = lanes.beforePlanning(reach); err != nil {
-					return err
-				}
-				lanes.Standing, err = reachedStanding(ctx, *root, kept)
+			converted, err := convertedSources(ctx, store)
+			if err != nil {
 				return err
-			})
-			if planned != nil {
-				return planned
 			}
-			return executeRun(ctx, output, *root, storeRoot, nil, lanes, scope)
+			return clioptions.WritePrettyJSON(output, buildInventory(directories, registered, converted, storeRoot))
 		}
-	}
-	store, err := overgodb.OpenReadOnly(storeRoot)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	registered, err := registeredCells(ctx, store)
-	if err != nil {
-		return err
-	}
-	// Beside the models' cells, the machine's own: the upscale reading where it holds the effects runtime.
-	registered = append(registered, upscaleReadingCells(store.DataRoots())...)
-	// A run is judged against the newest record of another commit, never its own (reachedFrom): its contracts, its
-	// promotion, the cells it reaches and the first readings it keeps. A retry after a partial publication had chosen
-	// against that record, and a failed first reading whose model and task another cell's reading there answered was
-	// dropped while the cells phase passed (SQA-524).
-	compared, err := reachedFrom(ctx, *root, storeRoot)
-	if err != nil {
-		return err
-	}
-	registered = compareContracts(registered, compared)
-	chosen, listed, err := chosenThenBound(ctx, *root, store, registered, *inventory == "" && *smokeModel == "" && !*trained)
-	if err != nil {
-		return err
-	}
-	if *inventory != "" {
-		directories, err := modelDirectories(strings.Split(*inventory, ","))
-		if err != nil {
-			return err
-		}
-		converted, err := convertedSources(ctx, store)
-		if err != nil {
-			return err
-		}
-		return clioptions.WritePrettyJSON(output, buildInventory(directories, registered, converted, storeRoot))
-	}
 
-	plan := SelectValidation(Inputs{Registered: registered, Scorecard: compared})
-	trunk, err := processlock.RepositoryTrunkOf(ctx, *root)
-	if err != nil {
-		return err
-	}
-	if plan.Suites, err = cycleSuites(ctx, *root); err != nil {
-		return err
-	}
-	if listed {
-		plan = plan.Chosen(chosen, compared)
-	}
-	if *reached {
-		plan, err = plan.reached(ctx, *root, storeRoot, compared, registered)
+		plan := SelectValidation(Inputs{Registered: registered, Scorecard: compared})
+		trunk, err := processlock.RepositoryTrunkOf(ctx, *root)
 		if err != nil {
 			return err
 		}
-	}
-	if *smokeModel != "" {
-		named, err := modelNamed(ctx, store, *smokeModel, *cellValidation)
-		if err != nil {
+		if plan.Suites, err = cycleSuites(ctx, *root); err != nil {
 			return err
 		}
-		if plan, err = plan.OnlyModel(strings.TrimSpace(*smokeModel+" "+*cellValidation), named); err != nil {
-			return err
+		if listed {
+			plan = plan.Chosen(chosen, compared)
 		}
-	} else if *cellValidation != "" {
-		if plan, err = plan.OnlyValidations(strings.Split(*cellValidation, ",")); err != nil {
-			return err
-		}
-	}
-	if *trained {
-		return executeRun(ctx, output, *root, storeRoot, store, plan.OnlyTrained(), scopeCells)
-	}
-	if *execute {
-		if (*smokeModel != "" || *cellValidation != "") && (scope == scopeCycle || scope == scopeCells) {
-			if ctx, err = scopedCredit(ctx, output, trunk, storeRoot); err != nil {
+		if *reached {
+			plan, err = reachedPlan(ctx, plan, *root, storeRoot, compared, registered)
+			if err != nil {
 				return err
 			}
 		}
-		plan.LanesKept, plan.HoldsCard, plan.SharesMachine = trunk, shareCardTurn(ctx), shareQuietMachine(ctx)
-		return executeRun(ctx, output, *root, storeRoot, store, plan, scope)
+		if *smokeModel != "" {
+			named, err := modelNamed(ctx, store, *smokeModel, *cellValidation)
+			if err != nil {
+				return err
+			}
+			if plan, err = plan.OnlyModel(strings.TrimSpace(*smokeModel+" "+*cellValidation), named); err != nil {
+				return err
+			}
+		} else if *cellValidation != "" {
+			if plan, err = plan.OnlyValidations(strings.Split(*cellValidation, ",")); err != nil {
+				return err
+			}
+		}
+		if *trained {
+			return executeRun(ctx, output, *root, storeRoot, store, plan.OnlyTrained(), scopeCells)
+		}
+		if *execute {
+			if (*smokeModel != "" || *cellValidation != "") && (scope == scopeCycle || scope == scopeCells) {
+				if ctx, err = scopedCredit(ctx, output, trunk, storeRoot); err != nil {
+					return err
+				}
+			}
+			plan.LanesKept, plan.HoldsCard, plan.SharesMachine = trunk, shareCardTurn(ctx), shareQuietMachine(ctx)
+			return executeRun(ctx, output, *root, storeRoot, store, plan, scope)
+		}
+		return clioptions.WritePrettyJSON(output, plan)
 	}
-	return clioptions.WritePrettyJSON(output, plan)
+	// The lanes need no model resolved and read no store record: only they run, the store left unopened
+	// (SQA-824). Each commit due is read once, by the planning here and by the run (dueReach).
+	kept, err := processlock.RepositoryTrunkOf(ctx, *root)
+	if err != nil {
+		return err
+	}
+	lanes := Plan{LanesKept: kept, HoldsCard: shareCardTurn(ctx), SharesMachine: shareQuietMachine(ctx)}
+	lanes.Yields, lanes.due = lanesYield(ctx, *root)
+	// The planning lists packages and reads reach with go, so it shares the machine (quietmachine.Run) as each lane's
+	// step does: it waits for a timed measurement, and no measurement starts beside it (SQA-830).
+	planned := quietmachine.Run(ctx, "validate -run -lanes: the lanes' planning", output, func() (err error) {
+		if err = lanes.beforePlanning(lanes.due); err != nil {
+			return err
+		}
+		if lanes.Suites, err = cycleSuites(ctx, *root); err != nil || !*reached {
+			return err
+		}
+		if err = lanes.beforePlanning(lanes.due); err != nil {
+			return err
+		}
+		lanes.Standing, err = reachedStanding(ctx, *root, kept)
+		return err
+	})
+	if planned != nil {
+		return planned
+	}
+	return runLaneChecks(ctx, output, *root, storeRoot, lanes)
 }
 
 // registeredCells enumerates every registered model and derives its validation

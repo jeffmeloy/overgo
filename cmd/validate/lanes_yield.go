@@ -56,12 +56,12 @@ func (y runnerYield) yields() (string, bool, error) {
 }
 
 // lanesYield watches the runner's due file across both ordinary and pinned sweeps.
-func lanesYield(ctx context.Context, root string) func() (string, bool, error) {
+func lanesYield(ctx context.Context, root string) (func() (string, bool, error), *dueReach) {
 	due := os.Getenv(plan.LanesDueEnvironment)
 	if due == "" {
-		return nil
+		return nil, newDueReach(ctx, root, false)
 	}
-	return yieldTo(ctx, root, due).yields
+	return yieldTo(ctx, root, due).yields, newDueReach(ctx, root, os.Getenv(plan.LanesPinnedEnvironment) == "true")
 }
 
 // newerDue returns the superseding commit, if this run was started by the runner and another commit is due, and why
@@ -108,21 +108,14 @@ type dueReach struct {
 	running map[string]bool
 }
 
-// dueReachKey is the key a run's context keeps its dueReach under, so the planning before the run and the run read each
-// due commit once.
-type dueReachKey struct{}
-
-// dueReachOf is the dueReach ctx keeps, or one of the checkout at root, its own commit read when a commit is first due.
-func dueReachOf(ctx context.Context, root string) *dueReach {
-	if reach, kept := ctx.Value(dueReachKey{}).(*dueReach); kept {
-		return reach
-	}
+// newDueReach checks a pinned runner or the tests reached by incoming changes.
+func newDueReach(ctx context.Context, root string, pinned bool) *dueReach {
 	reach := &dueReach{running: map[string]bool{}}
-	if os.Getenv(plan.LanesDueEnvironment) != "" && os.Getenv(plan.LanesPinnedEnvironment) == "true" {
-		code := commandReach(ctx, root)
+	if pinned {
+		listed := map[string][]string{}
 		runner := sync.OnceValues(func() (func(string) bool, error) { return lanerunner.Changed(ctx, root) })
 		reach.pinned = func(due string) (bool, error) {
-			changed, err := code.changed(due)
+			changed, err := changedFiles(ctx, root, listed, due, "HEAD")
 			if err != nil || len(changed) == 0 {
 				return false, err
 			}

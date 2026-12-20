@@ -323,3 +323,18 @@ func reachedStanding(ctx context.Context, root string, kept processlock.Trunk) (
 	}
 	return func(lane, pkg, test string) landing.Standing { return standing(lane, pkg, testKey(pkg, test)) }, nil
 }
+
+// changedFiles lists both paths of a rename once per pair of commits.
+func changedFiles(ctx context.Context, root string, cache map[string][]string, base, at string) ([]string, error) {
+	if listed, read := cache[base+".."+at]; read {
+		return listed, nil
+	}
+	listed, err := gitauthority.Query(ctx, root, "diff", "--name-only", "--no-renames", "-z", base, at)
+	if err != nil {
+		return nil, err
+	}
+	// A renamed file is listed under both its names (--no-renames): the name it leaves may be a source only the tree
+	// before held.
+	cache[base+".."+at] = strings.FieldsFunc(string(listed), func(separator rune) bool { return separator == 0 })
+	return cache[base+".."+at], nil
+}

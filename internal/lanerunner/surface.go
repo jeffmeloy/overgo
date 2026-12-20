@@ -50,9 +50,10 @@ type commandSyntax struct {
 // counted, and an edit to a parity or a report stopped a sweep hours long as a runner change).
 //
 // The reading is of syntax, and errs toward the runner. A name is read wherever an identifier of the package's own
-// scope spells it, a method wherever a selector spells its name, on whatever type, and a type reached brings its
-// methods; an init function, a blank variable and a variable whose initializer calls into the package run in every
-// process. What leads to the contract is every declaration that reads, by those terms, one that does. In the file
+// scope spells it, a selector by name only when looking for callers of the contract. In the other
+// direction a type brings all its methods, even implicit interface calls, without also bringing unrelated types'
+// methods of the same name (SQA-936). An init function, a blank variable and a variable whose initializer
+// calls into the package run in every process. What leads to the contract is every declaration that reads, by those terms, one that does. In the file
 // that declares main, the dispatch, a branch that leads to nothing of the runner is another mode's and is not
 // followed; a function elsewhere that leads to the contract is the runner's whole. A command in which nothing names
 // the contract cannot be bound, and its sweep yields.
@@ -108,7 +109,11 @@ func commandSurface(root string, cmd gosource.Package) (map[string]bool, error) 
 			follow, _ = syntax.reads(declared.file, declared.node, syntax.otherModes(declared, leading))
 		}
 		for _, name := range follow {
-			reach(name)
+			// The receiver type brings its methods. A bare selector such as flags.String
+			// cannot by itself make every String method part of the sweep.
+			if !strings.Contains(name, ".") {
+				reach(name)
+			}
 		}
 		if declared.kind == declaredType {
 			for method := range syntax.declared {
@@ -232,6 +237,13 @@ func (syntax commandSyntax) reads(file string, node ast.Node, left map[ast.Node]
 			return false
 		}
 		switch typed := node.(type) {
+		case *ast.KeyValueExpr:
+			// A package function cannot be a map key. In {run: ...} it is a field name.
+			if key, ok := typed.Key.(*ast.Ident); ok {
+				if _, function := syntax.declared[key.Name].node.(*ast.FuncDecl); function {
+					selected[key] = true
+				}
+			}
 		case *ast.SelectorExpr:
 			selected[typed.Sel] = true
 			if qualifier, isName := typed.X.(*ast.Ident); isName && qualifier.Name == syntax.contract[file] && slices.Contains(contractNames, typed.Sel.Name) {

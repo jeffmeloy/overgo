@@ -37,6 +37,10 @@ func TestBestMatchChoosesTheDescriptionThatSharesTheMostWords(t *testing.T) {
 	if got := bestMatch("red", []string{"red car", "red bus"}); got != -1 {
 		t.Errorf("a description sharing as much with two candidates matched %d, want none", got)
 	}
+	// One common word out of six and two out of twelve both give F1 = 1/3.
+	if got := bestMatch("red dog", []string{"red car on bridge", "red dog takes a walk by the river each morning"}); got != -1 {
+		t.Errorf("a tie between different lengths matched %d, want none", got)
+	}
 }
 
 // TestDescriptionMatchingScoresTheShareOfDescriptionsThatMatchTheirClip runs a

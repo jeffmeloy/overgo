@@ -56,16 +56,6 @@
       "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
       "steps": [
         {
-          "id": "frame-ties",
-          "title": "Keep equally good frame descriptions tied when word counts differ.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestBestMatchChoosesTheDescriptionThatSharesTheMostWords$'",
-          "files": [
-            "internal/evaluation/description_matching.go",
-            "internal/evaluation/description_matching_test.go"
-          ],
-          "rationale": "Note: Scoring the original Hy answers as integer fractions found 25 of 150 and 22 of 132 shared words on CSM-nupCRJo-Scene-0017. Both scores are one third. Double rounding chose the first. Fix the common F1 calculation before the caption pass. Preserve the old readings and check the shared video distractor selector."
-        },
-        {
           "id": "train-abf3e440cf2c66e0",
           "title": "Require the shared passing sweep before recording or launching the one approved Qwen2.5-0.5B attempt on Linux. Require a supported gain of at least 0.01 on objective.registered.text-text.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
@@ -85,10 +75,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Check the frozen suite, recipe, split, scorer, media, raw answers and all failures. Recount scene matches from the saved neighbours of 83 queries among 483 images. Keep frame descriptions and scene retrieval separate from unadmitted A-OKVQA and Imagenette. For Gemma E4B, Flash Next and Qwen3.8-27B report each eligible 64-case set separately. Count shared clips once for independence and name unsupported audio. No task substitutions.",
-          "depends_on": [
-            "heldout-intake/frame-ties"
-          ]
+          "rationale": "Note: Check the frozen suite, recipe, split, scorer, media, raw answers and all failures. Recount scene matches from the saved neighbours of 83 queries among 483 images. Keep frame descriptions and scene retrieval separate from unadmitted A-OKVQA and Imagenette. For Gemma E4B, Flash Next and Qwen3.8-27B report each eligible 64-case set separately. Count shared clips once for independence and name unsupported audio. No task substitutions."
         },
         {
           "id": "image-judge",

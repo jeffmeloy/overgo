@@ -253,8 +253,8 @@ func wordOverlap(first, second map[string]int) float64 {
 	if common == 0 {
 		return 0
 	}
-	precision, recall := float64(common)/float64(firstTotal), float64(common)/float64(secondTotal)
-	return harmonicMeanFactor * precision * recall / (precision + recall)
+	// Divide once so equal fractions stay tied even when the lengths differ.
+	return harmonicMeanFactor * float64(common) / (float64(firstTotal) + float64(secondTotal))
 }
 
 // BuildFrameDescriptionMatching builds the held-out suite of the clips' middle

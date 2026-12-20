@@ -19,6 +19,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
+	"overgo/internal/plan"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -189,7 +190,7 @@ func TestAReferenceGapOfAnotherMachineIsNotJudgedHere(t *testing.T) {
 		t.Fatalf("scorecard without a published record = %v, want failure naming no published scorecard", err)
 	}
 	notice := "- Wan2.1-T2V-1.3B video-gen: no reference stands on " + here.String()
-	missing := strings.Contains((scorecard.Record{Machine: here}).WorkflowReferenceNotes(), notice)
+	missing := strings.Contains((scorecard.Record{Machine: here, MachineIdentity: plan.MachineIdentity()}).WorkflowReferenceNotes(), notice)
 	if strings.Contains(output.String(), notice) != missing || strings.Contains(err.Error(), notice) != missing {
 		t.Fatalf("scorecard and gap verifier must report a missing reference only where none stands on %s: %v\n%s", here, err, output.String())
 	}

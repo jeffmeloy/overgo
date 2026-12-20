@@ -48,10 +48,11 @@ func TestAReferenceFromAnotherMachineIsComparedWithNothing(t *testing.T) {
 	exceeding := func(machine runrecord.Machine, references []WorkflowReference) Record {
 		record := Record{Machine: machine}
 		for _, ref := range references {
-			record.MachineIdentity = "the driver " + ref.Driver + " of the fixture"
+			driver := "the driver " + ref.Driver + " of the fixture"
+			record.MachineIdentity = driver
 			record.Rows = append(record.Rows, Row{Name: ref.Model, Task: ref.Task, Warm: []Cell{
-				{Value: shortfall * ref.WarmMs, Unit: "ms", Direction: runrecord.DirectionMinimize, Source: source, Contract: Contract{Metric: userSizeTimeMetric}},
-				{Value: shortfall * float64(ref.PeakCardBytes), Unit: "bytes", Direction: runrecord.DirectionMinimize, Source: source, Contract: Contract{Metric: userSizeMemoryMetric}},
+				{Value: shortfall * ref.WarmMs, Unit: "ms", Direction: runrecord.DirectionMinimize, Source: source, Driver: driver, Contract: Contract{Metric: userSizeTimeMetric}},
+				{Value: shortfall * float64(ref.PeakCardBytes), Unit: "bytes", Direction: runrecord.DirectionMinimize, Source: source, Driver: driver, Contract: Contract{Metric: userSizeMemoryMetric}},
 			}})
 		}
 		return record

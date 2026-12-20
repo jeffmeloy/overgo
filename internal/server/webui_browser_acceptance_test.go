@@ -26,13 +26,9 @@ import (
 
 func TestWebUIBrowserAcceptance(t *testing.T) {
 	t.Parallel()
-	if os.Getenv("OVERGO_WEBUI_LANE") != "1" {
-		if _, err := chromium.Find(os.Getenv("OVERGO_BROWSER")); err != nil {
-			t.Fatalf("browser acceptance prerequisite is absent; run go run ./cmd/webui-lane: %v", err)
-		}
-		// A skip, not a pass: a verify naming this test outside the lane runner is vacuous evidence.
-		testskip.NotApplicable(t, "browser acceptance runs through cmd/webui-lane")
-	}
+	// A skip, not a pass: a verify naming this test outside the lane runner is vacuous evidence. It asks for no browser
+	// first, which refused every host run on a machine with none installed (SQA-934).
+	requireWebUILane(t, "browser acceptance runs through cmd/webui-lane")
 	browserPath := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	handler := newTestHandlerWithRepository(t, &fakeGenerator{})
 	running, blocked := publishBrowserLaneOperations(t, handler)

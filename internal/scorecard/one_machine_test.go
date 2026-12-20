@@ -7,10 +7,12 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -81,5 +83,45 @@ func TestAScorecardReadsOneMachinesReadings(t *testing.T) {
 	}
 	if summary := published[0].HighlightsSummary(); !strings.Contains(summary, "measured on "+machine.String()+" alone") {
 		t.Errorf("the README's summary reads %q, want it to name %s", summary, machine)
+	}
+}
+
+// TestEachReadingNamesItsOwnDriver holds every reading a row keeps, its columns', its longer prompts' and those at a
+// person's size, which a workflow reference judges, to the driver its own environment's record names (SQA-933): two
+// readings of one row taken before and after this machine's driver moved each name theirs, whichever is read first, one
+// whose work loaded no driver and one with no environment name none, and one whose environment the store does not hold
+// is an error, never a reading of no driver.
+func TestEachReadingNamesItsOwnDriver(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	taken := func(driver string) artifact.ID {
+		t.Helper()
+		environment := testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "cuda"))(t)
+		environment.Libraries = devicelibraries.Libraries{}
+		if driver != "" {
+			environment.Libraries = devicelibraries.Libraries{Driver: driver, CUDA: 13040, Numeric: []devicelibraries.NumericEnvironment{devicelibraries.Numeric(130800, 8, 9, 114)}}
+		}
+		environment = testcheck.Must(runrecord.NewEnvironment(environment))(t)
+		testcheck.Must(store.Commit(ctx, testcheck.Must(environment.Batch("own-driver/"+environment.ID.String()))(t)))(t)
+		return environment.ID
+	}
+	const earlier, now = "driver 615.78.08", "driver 620.85.02"
+	before, after, none := taken(earlier), taken(now), taken("")
+	row := Row{Cells: map[metric.Name]Cell{metric.Load: {Environment: before}, metric.Throughput: {Environment: after}, metric.Quality: {}},
+		Lengths: []Cell{{Environment: after}, {Environment: before}}, Warm: []Cell{{Environment: before}, {Environment: after}, {Environment: none}}}
+	testcheck.NoError(t, nameDrivers(ctx, store, []Row{row}))
+	for name, pair := range map[string][2]string{
+		"the load": {row.Cells[metric.Load].Driver, earlier}, "the throughput": {row.Cells[metric.Throughput].Driver, now}, "a cell with no environment": {row.Cells[metric.Quality].Driver, ""},
+		"the first longer prompt": {row.Lengths[0].Driver, now}, "the second longer prompt": {row.Lengths[1].Driver, earlier},
+		"the first reading at a person's size": {row.Warm[0].Driver, earlier}, "the second": {row.Warm[1].Driver, now}, "one that loaded no driver": {row.Warm[2].Driver, ""},
+	} {
+		if pair[0] != pair[1] {
+			t.Errorf("%s names the driver %q; want its own, %q", name, pair[0], pair[1])
+		}
+	}
+	unknown := testutil.ArtifactID(t, artifact.KindEvidence, "an environment the store does not hold")
+	if err := nameDrivers(ctx, store, []Row{{Warm: []Cell{{Environment: unknown}}}}); err == nil {
+		t.Error("a reading whose environment the store does not hold was read as one of no driver")
 	}
 }

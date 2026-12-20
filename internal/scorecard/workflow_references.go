@@ -79,10 +79,18 @@ func (ref WorkflowReference) key(metricName string) string {
 }
 
 // standsOn says the reference is compared with record's readings: both name a machine, and the same, and the driver the
-// reference names is the one the record was read under.
+// reference names is the one the record was read under, where the record names one. Each reading is asked for its own
+// driver besides (judges).
 func (ref WorkflowReference) standsOn(record Record) bool {
 	return record.Machine != (runrecord.Machine{}) && ref.Machine == record.Machine &&
-		(ref.Driver == "" || slices.Contains(strings.Fields(record.MachineIdentity), ref.Driver))
+		(ref.Driver == "" || record.MachineIdentity == "" || slices.Contains(strings.Fields(record.MachineIdentity), ref.Driver))
+}
+
+// judges says the reference is a bar for the reading cell: a reference that names its driver judges only a reading taken
+// under it. A record's own driver had stood for its readings', and a stored reading of the driver before would have
+// closed a gap against a reference of this one (SQA-933).
+func (ref WorkflowReference) judges(cell Cell) bool {
+	return cell.Measured() && (ref.Driver == "" || slices.Contains(strings.Fields(cell.Driver), ref.Driver))
 }
 
 // parseWorkflowReferences reads and validates a workflow references document: each reference complete, a machine it
@@ -137,7 +145,7 @@ func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap
 				continue
 			}
 			for _, cell := range row.Warm {
-				if !cell.Measured() {
+				if !ref.judges(cell) {
 					continue
 				}
 				switch cell.Contract.Metric {
@@ -195,10 +203,24 @@ func (record Record) workflowReferenceNotes(references []WorkflowReference) stri
 		fmt.Fprintf(&lines, "- %s %s: no reference stands on %s, so none of its readings is compared with one; %s's (%s) %s.\n",
 			ref.Model, ref.Task, here, ref.Reference, ref.Variant, ref.measuredOn())
 	}
+	for _, ref := range references {
+		if ref.Driver != "" && ref.standsOn(record) && record.readAtUserSize(ref) && !slices.ContainsFunc(slices.Collect(record.workflowReadings(ref)), Cell.AtUserSize) {
+			fmt.Fprintf(&lines, "- %s %s: none of its readings was taken under driver %s, so none is compared with %s's (%s).\n",
+				ref.Model, ref.Task, ref.Driver, ref.Reference, ref.Variant)
+		}
+	}
 	if lines.Len() == 0 {
 		return ""
 	}
 	return "\nWorkflow references:\n" + lines.String()
+}
+
+// readAtUserSize says the record holds a reading of the reference's model and task at a person's size, under any driver.
+func (record Record) readAtUserSize(ref WorkflowReference) bool {
+	return slices.ContainsFunc(record.Rows, func(row Row) bool {
+		return row.Name == ref.Model && row.Task == ref.Task && row.Stale == "" &&
+			slices.ContainsFunc(row.Warm, func(cell Cell) bool { return cell.AtUserSize() && cell.Measured() })
+	})
 }
 
 // measuredOn says where the reference was measured: on the machine it names, or on none it names.
@@ -223,7 +245,7 @@ func (record Record) workflowReadings(ref WorkflowReference) iter.Seq[Cell] {
 				continue
 			}
 			for _, cell := range row.Warm {
-				if cell.AtUserSize() && cell.Measured() && !yield(cell) {
+				if cell.AtUserSize() && ref.judges(cell) && !yield(cell) {
 					return
 				}
 			}
@@ -256,7 +278,7 @@ func (record Record) JudgesReference(key string) error {
 			}
 		}
 		if ref.standsOn(record) {
-			return fmt.Errorf("%s is not judged here: no measured %s for %s (%s) on %s whose load started as one of the reference's times did", key, name, ref.Model, ref.Variant, record.Machine)
+			return fmt.Errorf("%s is not judged here: no measured %s for %s (%s) on %s under its driver whose load started as one of its times did", key, name, ref.Model, ref.Variant, record.Machine)
 		}
 	}
 	if len(keyed) == 0 {

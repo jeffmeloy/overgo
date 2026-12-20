@@ -8,6 +8,7 @@ package scorecard
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -53,6 +54,9 @@ type Cell struct {
 	Source      artifact.ID `json:"source,omitzero"`
 	CodeCommit  string      `json:"code_commit,omitzero"`
 	Environment artifact.ID `json:"environment,omitzero"`
+	// Driver is the GPU driver's report of itself as the reading was taken, as its environment names it
+	// (nameDrivers), none where it names none: a workflow reference judges a reading of its own driver alone.
+	Driver string `json:"driver,omitzero"`
 	// Policy is the runtime policy a serving cell's attempts ran under, none for a record from before it or a cell of
 	// another origin. A reading under one policy is compared with its predecessor under another, its verdict naming
 	// both, and the earlier readings that set a reference's allowance are its own policy's.
@@ -622,7 +626,7 @@ func build(ctx context.Context, store *overgodb.Store, entries []discovery.Catal
 	if err != nil {
 		return Record{Machine: machine, Rows: rows}, err
 	}
-	if err := readAttempts(ctx, store, rows, declaredTargets(), processcontrol.Running); err != nil {
+	if err := errors.Join(readAttempts(ctx, store, rows, declaredTargets(), processcontrol.Running), nameDrivers(ctx, store, rows)); err != nil {
 		return Record{}, err
 	}
 	return Record{Machine: machine, Rows: rows}, nil

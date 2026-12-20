@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -102,5 +103,25 @@ func TestAPublishedScorecardHoldsOneEnvironment(t *testing.T) {
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(directory, entries[0].Name())))(t), &named))
 	if want := map[string]string{"host": here.Host, "os": here.OS, "arch": here.Arch}; named.Machine["host"] != want["host"] || named.Machine["os"] != want["os"] || named.Machine["arch"] != want["arch"] {
 		t.Errorf("the record names machine %v, want %v", named.Machine, want)
+	}
+
+	// An attempt of this machine's driver before, the newest the store holds: the cell read from it names that driver, and
+	// no other, whatever this machine runs now (SQA-933).
+	const before = "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build"
+	earlier := here
+	earlier.Libraries = devicelibraries.Libraries{Driver: before, CUDA: 13040, Numeric: []devicelibraries.NumericEnvironment{devicelibraries.Numeric(130800, 8, 9, 114)}}
+	earlier = testcheck.Must(runrecord.NewEnvironment(earlier))(t)
+	store = testcheck.Must(overgodb.Open(roots.Store))(t)
+	testcheck.Must(artifact.Publish(ctx, store, testcheck.Must(earlier.Batch("one-machine/earlier"))(t)))(t)
+	testcheck.Must(runrecord.PublishServingObservation(ctx, store, runrecord.ServingObservation{
+		Version: artifact.InitialDocumentVersion, Model: forecastModel, Recipe: forecast.ID, Environment: earlier.ID, Task: recipe.TaskForecast,
+		Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Unix(200, 0).UnixNano(), MeasuredNS: uint64(time.Second),
+		Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: uint64(time.Millisecond)}}}))(t)
+	live := testcheck.Must(scorecard.Build(ctx, store))(t)
+	testcheck.NoError(t, store.Close())
+	for _, row := range live.Rows {
+		if first := row.Cells[metric.FirstOutput]; row.Task == recipe.TaskForecast && (first.Environment != earlier.ID || first.Driver != before) {
+			t.Errorf("the newest attempt ran under %q, and its cell names the driver %q of %s; want the attempt's own", before, first.Driver, first.Environment)
+		}
 	}
 }

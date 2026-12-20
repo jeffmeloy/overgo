@@ -10,24 +10,29 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
+	"overgo/internal/testskip"
 	"overgo/internal/webuilane/chromium"
 )
 
 // contextChildEnvironment names, for a browser test the check below runs in a process of its own, the page it opens.
 const contextChildEnvironment = "OVERGO_WEBUILANE_CONTEXT_CHILD"
 
-// TestBrowserTestsShareOneBrowserInContextsOfTheirOwn holds the browser tests a run hands a browser to sharing it
+// TestWebUIBrowserTestsShareOneBrowserInContextsOfTheirOwn holds the browser tests a run hands a browser to sharing it
 // (SQA-760: up to 172 browser tests each started and ended a headless Chromium and its profile, 144-166 s of a
 // landing's lanes): the run starts one (chromium.Start, as chromium.Lane does for the webui lane) and hands it to each
 // test's process by its environment, as the lane does, and three tests, each in a process of its own and each opening
 // two pages at once, start no browser of their own; each page opens in a browser context of its own, so it finds none
 // of the cookies, storage or cache another page left; the contexts go with their pages, and the browser with the run.
-func TestBrowserTestsShareOneBrowserInContextsOfTheirOwn(t *testing.T) {
+func TestWebUIBrowserTestsShareOneBrowserInContextsOfTheirOwn(t *testing.T) {
 	if page := os.Getenv(contextChildEnvironment); page != "" {
 		openTwoPages(t, page)
 		return
+	}
+	if os.Getenv(clioptions.WebUILaneEnvironment) != "1" {
+		testskip.NotApplicable(t, "a browser test runs through cmd/webui-lane")
 	}
 	t.Parallel()
 	installed := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
@@ -54,7 +59,7 @@ func TestBrowserTestsShareOneBrowserInContextsOfTheirOwn(t *testing.T) {
 	const tests, pages = 3, 2
 	for test := range tests {
 		output, err := processcontrol.CombinedOutput(ctx, processcontrol.Command{
-			Path: self, Args: []string{"-test.run=^TestBrowserTestsShareOneBrowserInContextsOfTheirOwn$", "-test.v"},
+			Path: self, Args: []string{"-test.run=^TestWebUIBrowserTestsShareOneBrowserInContextsOfTheirOwn$", "-test.v"},
 			Env: append(os.Environ(), "OVERGO_BROWSER="+counting, contextChildEnvironment+"="+server.URL, shared.Environment()),
 		})
 		if err != nil {
@@ -111,10 +116,14 @@ func openTwoPages(t *testing.T, page string) {
 	}
 }
 
-// TestABrowserTestOpensOnlyInABrowserStartedAsTheLaneStartsOne holds a page to the browser the lane's code starts: one
+// TestWebUIBrowserOpensOnlyInABrowserStartedAsTheLaneStartsOne holds a page to the browser the lane's code starts: one
 // handed to a test that runs without a switch every browser the lane drives runs with (chromium.Switches) is refused,
 // naming it, so a test's executed reach holds the switches its browser ran with, wherever the browser was started.
-func TestABrowserTestOpensOnlyInABrowserStartedAsTheLaneStartsOne(t *testing.T) {
+func TestWebUIBrowserOpensOnlyInABrowserStartedAsTheLaneStartsOne(t *testing.T) {
+	// Serial: it hands its own process another browser through the environment.
+	if os.Getenv(clioptions.WebUILaneEnvironment) != "1" {
+		testskip.NotApplicable(t, "a browser test runs through cmd/webui-lane")
+	}
 	installed := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
 	stripping := filepath.Join(t.TempDir(), "browser")
 	// The browser given starts the installed one without --disable-background-networking.

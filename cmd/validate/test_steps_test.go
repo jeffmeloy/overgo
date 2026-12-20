@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/landing"
 	"overgo/internal/processcontrol"
@@ -203,12 +204,12 @@ func TestLaterLane(t *testing.T) {
 			{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./p"}, Environment: env},
 			{Name: "later", Command: []string{"test", "-count=1"}, Packages: []string{"./q"}, Environment: env},
 		},
-		HoldsCard: func(_ processcontrol.TurnRequest, work func() error) error {
-			err := work()
+		HoldsCard: func(_ processcontrol.TurnRequest, work func(func(time.Duration) bool) error) error {
+			err := work(oneTestATurn)
 			if !rerunDone {
 				if _, statErr := os.Stat(marker); statErr == nil {
 					rerunDone = true
-					return work()
+					return work(oneTestATurn)
 				}
 			}
 			return err

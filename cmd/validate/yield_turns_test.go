@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
@@ -52,10 +53,10 @@ func TestAYieldTakesNoMoreTurns(t *testing.T) {
 					due = due || tc.due == "machine"
 					return work()
 				},
-				HoldsCard: func(_ processcontrol.TurnRequest, work func() error) error {
+				HoldsCard: func(_ processcontrol.TurnRequest, work func(func(time.Duration) bool) error) error {
 					cards++
 					due = due || tc.due == "card"
-					err := work()
+					err := work(oneTestATurn)
 					due = due || tc.due == "finished"
 					return err
 				},
@@ -85,14 +86,14 @@ func TestYieldAfterCommitAttemptSkipsCardTurn(t *testing.T) {
 		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
 		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./card"}, Environment: []string{"OVERGO_CUDA_TEST=1"}}},
 		Yields:    func() (string, bool, error) { return "newer", due, nil },
-		HoldsCard: func(request processcontrol.TurnRequest, work func() error) error {
+		HoldsCard: func(request processcontrol.TurnRequest, work func(func(time.Duration) bool) error) error {
 			due = true
 			release, _, err := request.TakeCardShare(processcontrol.CardTurnPrefix + testcheck.MachineName("yield-attempt"))
 			if err != nil {
 				return err
 			}
 			queued++
-			return errors.Join(work(), release())
+			return errors.Join(work(oneTestATurn), release())
 		},
 	}
 	var out bytes.Buffer

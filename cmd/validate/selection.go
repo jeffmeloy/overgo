@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
@@ -113,7 +114,9 @@ type Plan struct {
 	// had waited out a picture; the place is a share where the machine marks the card as shared, and a step one of
 	// whose processes was refused memory under it runs again with the whole card. validate's own run sets it and no
 	// test does, so a run without it holds nothing.
-	HoldsCard func(request processcontrol.TurnRequest, work func() error) error `json:"-"`
+	// The turn says through more whether it may go on to the lane's next test on the card, the lane's longest test given
+	// (shareCardTurn).
+	HoldsCard func(request processcontrol.TurnRequest, work func(more func(longest time.Duration) bool) error) error `json:"-"`
 	// SharesMachine runs a lane's step on the quiet machine's shared side for the purpose it names, taken before the
 	// card's turn as a commit's checks take it (shareQuietMachine), its commands marked held (stepEnvironment), so a
 	// workload a lane's test starts takes no side of its own: a timing of the workflow holding the machine alone waited

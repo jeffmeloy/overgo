@@ -567,22 +567,53 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// As in a landing, take the machine before the card. If a newer commit is due, bypass the
 		// remaining waits and let the step record the stop without running its test (SQA-805).
 		purpose := "the cycle lane " + suite.Name
-		card := func(step laneStep, work func() error) error {
-			if !landing.OnCard(suite.Environment) || selected.HoldsCard == nil || stopped(&step) != nil {
-				return work()
+		usesCard := func(step laneStep) bool {
+			if !landing.OnCard(suite.Environment) || selected.HoldsCard == nil {
+				return false
 			}
 			// Only a re-test has a previous result here. Keep the CUDA test environment:
 			// an unexpected context still queues in driver.ContextCreate. A mixed
 			// speech package held a share for 388 seconds of CPU training.
-			if last := stepResult(step, owedBefore); last.Lane == suite.Name && step.fallback == "" &&
-				landing.RanOnHost(reaches.known[testKey(step.path, step.test)], last, machine()) {
-				return work()
+			last := stepResult(step, owedBefore)
+			return last.Lane != suite.Name || step.fallback != "" ||
+				!landing.RanOnHost(reaches.known[testKey(step.path, step.test)], last, machine())
+		}
+		// longest is the longest test on the lane's record. A waiter for the card waits out the running test as it is, so a
+		// turn that goes on no longer than this one test lasts keeps none waiting longer than it already could.
+		longest := time.Duration(0)
+		for _, result := range owedBefore {
+			if result.Lane == suite.Name {
+				longest = max(longest, result.Wall)
 			}
-			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: func() error { return stopped(&step) }}
-			err := selected.HoldsCard(request, work)
+		}
+		// next is the step the lane comes to; ahead runs it and moves past it where it did not end the lane.
+		next := 0
+		ahead := func() error {
+			err := runs[next]()
+			if err == nil {
+				next++
+			}
+			return err
+		}
+		// turn runs the next step, on the card in the card's turn, and in the same turn the steps after it that use the
+		// card, as long as the turn may go on (shareCardTurn). It had been given up after each test, so beside a batch
+		// that takes it for minutes at a time every test waited out an item: 25 tests in 5 h 25 min on 2026-12-19, and
+		// 5968 min of waiting to 390 of work over the re-test's log (SQA-935).
+		turn := func() error {
+			if !usesCard(steps[next]) || stopped(&steps[next]) != nil {
+				return ahead()
+			}
+			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: func() error { return stopped(&steps[next]) }}
+			err := selected.HoldsCard(request, func(more func(longest time.Duration) bool) error {
+				for {
+					if err := ahead(); err != nil || next == len(steps) || !usesCard(steps[next]) || !more(longest) {
+						return err
+					}
+				}
+			})
 			if errors.Is(err, errYielded) || errors.Is(err, errInterrupted) {
 				// Admission stopped before taking the turn. Let the step record the remaining verdicts.
-				return work()
+				return ahead()
 			}
 			return err
 		}
@@ -594,10 +625,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				progress.owed[suite.Name] = lane.owes(owedBefore, steps, answered, verdicts)
 			}
 		}
-		upcoming := 0
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
-			run := func() error {
+			runs[index] = func() error {
 				if why := stopped(&step); why != nil {
 					return stop(index, why)
 				}
@@ -685,11 +715,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				failedFast = ""
 				return nil
 			}
-			runs[index] = func() error { upcoming = index + 1; return card(step, run) }
 		}
-		// The machine's turn is taken for each step in turn, so it is asked of the step it is taken for (upcoming).
+		// The machine's turn is taken for each turn's first step, so it is asked of that step.
 		outer := func(work func() error) error {
-			if selected.SharesMachine == nil || stopped(&steps[upcoming]) != nil {
+			if selected.SharesMachine == nil || stopped(&steps[next]) != nil {
 				return work()
 			}
 			return selected.SharesMachine(purpose, work)
@@ -699,7 +728,15 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		if failedFast != "" {
 			stop(0, fmt.Errorf("%w %s", errStoppedAfterFailure, failedFast))
 		} else {
-			runErr = runSteps(outer, runs)
+			// A turn that moved past no step, as where the turn itself could not be taken, leaves that step not run.
+			from := -1
+			runErr = runSteps(outer, func() bool {
+				if next == from {
+					next++
+				}
+				from = next
+				return next < len(steps)
+			}, turn)
 		}
 		err := judged(ctx, runErr)
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.
@@ -1066,10 +1103,31 @@ func (plan Plan) untimedCell(ctx context.Context, purpose string, work func() er
 
 // shareCardTurn runs a lane's work of the run under ctx in the card's turn for purpose (landing.ShareLaneTurn): a cycle
 // lane on the card (Plan.HoldsCard).
-func shareCardTurn(ctx context.Context) func(processcontrol.TurnRequest, func() error) error {
-	return func(request processcontrol.TurnRequest, work func() error) error {
-		return landing.ShareLaneTurn(ctx, request, work)
+func shareCardTurn(ctx context.Context) func(processcontrol.TurnRequest, func(more func(longest time.Duration) bool) error) error {
+	return func(request processcontrol.TurnRequest, work func(more func(longest time.Duration) bool) error) error {
+		asked, again := time.Now(), false
+		return landing.ShareLaneTurn(ctx, request, func() error {
+			taken, refused := time.Now(), again
+			again = true
+			return work(func(longest time.Duration) bool {
+				// A step run again with the whole card, its share refused memory, holds the whole for itself alone. A commit
+				// attempt is let through after the running test, as before a turn is taken (processcontrol.BackgroundEnvironment).
+				if refused || !goesOn(taken.Sub(asked), time.Since(taken), longest) {
+					return false
+				}
+				attempts, err := processcontrol.TurnsHeld(processcontrol.AttemptTurnPrefix)
+				return err == nil && len(attempts) == 0
+			})
+		})
 	}
+}
+
+// goesOn says a lane's turn of the card, held so long after so long a wait, goes on to its next test: until it has held
+// the card as long as it waited for it, so beside a batch that always wants it the lane has the card about half the
+// time, and with no one waiting it gives the card up between tests as it always did; and never longer than the lane's
+// longest test, whose record is empty on a first run.
+func goesOn(waited, held, longest time.Duration) bool {
+	return held < min(waited, longest)
 }
 
 // shareQuietMachine runs a lane's work of the run under ctx on the quiet machine's shared side for purpose, as overgo's
@@ -1481,14 +1539,14 @@ func failedBefore(ctx context.Context, output io.Writer, report testevidence.GoT
 // machine for steps it will not run (SQA-438).
 var errNoMoreSteps = errors.New("no more steps")
 
-// runSteps runs each step inside outer, which holds what the step needs beside it (the quiet machine's shared side, and
+// runSteps runs step inside outer while any is left, outer holding what the step needs beside it (the quiet machine's shared side, and
 // for a lane on the card the card's turn), so a waiter takes them between steps; it answers their errors together. A
 // step that answers errNoMoreSteps ends it, and the step's answer is outer's: a step outer runs again with the whole card
 // after a share of it was refused memory answers what the second run did, and the steps after it run where that passed
 // (SQA-621).
-func runSteps(outer func(work func() error) error, steps []func() error) error {
+func runSteps(outer func(work func() error) error, left func() bool, step func() error) error {
 	var failed error
-	for _, step := range steps {
+	for left() {
 		ran := outer(step)
 		if errors.Is(ran, errNoMoreSteps) {
 			break

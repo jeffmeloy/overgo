@@ -18,7 +18,9 @@ func TestAStepThatEndsTheStepsHoldsNothingMore(t *testing.T) {
 		func() error { ran++; return errNoMoreSteps },
 		func() error { ran++; return nil },
 	}
-	testcheck.NoError(t, runSteps(func(work func() error) error { held++; return work() }, steps))
+	next := -1
+	testcheck.NoError(t, runSteps(func(work func() error) error { held++; return work() },
+		func() bool { next++; return next < len(steps) }, func() error { return steps[next]() }))
 	if held != 2 || ran != 2 {
 		t.Errorf("three steps whose second ends them were held %d times and ran %d; want two of each", held, ran)
 	}

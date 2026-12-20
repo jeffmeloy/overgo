@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
@@ -111,12 +112,12 @@ func TestRunsAfterWaiter(t *testing.T) {}
 			Command: []string{"test", "-count=1"}, Packages: []string{"./slow", "./fast"}, Environment: []string{"OVERGO_CUDA_TEST=1"},
 		}},
 		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
-		HoldsCard: func(request processcontrol.TurnRequest, work func() error) error {
+		HoldsCard: func(request processcontrol.TurnRequest, work func(func(time.Duration) bool) error) error {
 			release, err := processcontrol.TakeTurn(turnName, request.Purpose, io.Discard)
 			if err != nil {
 				return err
 			}
-			return errors.Join(work(), release())
+			return errors.Join(work(oneTestATurn), release())
 		},
 	}
 

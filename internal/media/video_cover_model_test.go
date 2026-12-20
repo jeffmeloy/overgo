@@ -5,6 +5,7 @@ package media
 import (
 	"image"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"overgo/internal/processcontrol"
@@ -14,7 +15,8 @@ import (
 // wide clip whose left quarter is red and the rest blue: scaled to a square
 // as it is, the square is squashed and still a quarter red; scaled until it
 // covers the square and cropped, the square is the clip's middle, which is
-// all blue. Absent FFmpeg skips.
+// all blue. A clip is cut to the same pixels whatever place its tag gives its
+// colour samples (ResizeSiting).
 func TestACoveringCutKeepsAFramesProportions(t *testing.T) {
 	ffmpeg, err := ResolveFFmpeg("")
 	if err != nil {
@@ -60,5 +62,35 @@ func TestACoveringCutKeepsAFramesProportions(t *testing.T) {
 	}
 	if _, err := DecodeVideoFileCovering(t.Context(), clip, ffmpeg, 4, 1, 0, 40); err == nil {
 		t.Fatal("a cut with no width was decoded")
+	}
+	// One H.264 stream under two tags, 0 for left and 1 for the centre.
+	var tagged []string
+	for _, arguments := range [][]string{
+		{"-f", "lavfi", "-i", "testsrc2=size=160x80:rate=4:duration=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-bsf:v", "h264_metadata=chroma_sample_loc_type=0"},
+		{"-i", "", "-c", "copy", "-bsf:v", "h264_metadata=chroma_sample_loc_type=1"},
+	} {
+		if len(tagged) == 1 {
+			arguments[1] = tagged[0]
+		}
+		path := filepath.Join(t.TempDir(), "tagged.mp4")
+		receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{Path: ffmpeg, Args: append(append([]string{"-hide_banner", "-loglevel", "error"}, arguments...), path)})
+		if err != nil || receipt.ExitCode != 0 {
+			t.Fatalf("tag a clip = (%+v, %v)", receipt, err)
+		}
+		tagged = append(tagged, path)
+	}
+	for name, decode := range map[string]func(path string) ([]image.Image, error){
+		"squashed": func(path string) ([]image.Image, error) {
+			return DecodeVideoFileAt(t.Context(), path, ffmpeg, 4, 1, 40, 40)
+		},
+		"covering": func(path string) ([]image.Image, error) {
+			return DecodeVideoFileCovering(t.Context(), path, ffmpeg, 4, 1, 40, 40)
+		},
+	} {
+		left, leftErr := decode(tagged[0])
+		centre, centreErr := decode(tagged[1])
+		if leftErr != nil || centreErr != nil || !reflect.DeepEqual(left, centre) {
+			t.Errorf("the %s cut of one stream differs with the tag of its colour samples (%v, %v)", name, leftErr, centreErr)
+		}
 	}
 }

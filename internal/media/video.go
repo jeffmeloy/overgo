@@ -250,6 +250,13 @@ func decodeEncodedFile(data []byte, decode func(string) ([]image.Image, error)) 
 	return decode(file.Name())
 }
 
+// ResizeSiting ends the options of every FFmpeg scale that resizes a clip's frames. It says where the clip's colour
+// samples sit, at the centre, as every reference and reading of a resized frame was made. FFmpeg 9.0 took the centre
+// whatever the clip's own tag said and 9.1 takes the tag, so a system upgrade moved the colours of a resized frame by up
+// to 21 levels of 255 and no line of ours had changed (campaign-closeout/colour-siting). A frame decoded at its own size
+// is the same under both.
+const ResizeSiting = ":in_chroma_loc=center"
+
 // decodeVideoFileSized decodes a clip's first frames through the frame-rate
 // filter and a scale to width by height that ends in fit, the scale's
 // options and any filter after it.
@@ -268,7 +275,7 @@ func decodeVideoFileSized(ctx context.Context, path, configuredFFmpeg string, fp
 	if err != nil {
 		return nil, err
 	}
-	scale := ",scale=" + strconv.Itoa(width) + ":" + strconv.Itoa(height) + fit
+	scale := ",scale=" + strconv.Itoa(width) + ":" + strconv.Itoa(height) + ResizeSiting + fit
 	return decodeFFmpegFiltered(ctx, ffmpeg, absolutePath, nil, frameRateFilter(fps)+scale, maximum)
 }
 

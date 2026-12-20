@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/checked"
 	"overgo/internal/dataroot"
+	"overgo/internal/media"
 	"overgo/internal/processcontrol"
 )
 
@@ -116,7 +117,7 @@ func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVide
 		Path: ffmpeg,
 		Args: []string{
 			"-v", "error", "-i", dataroot.ReadPath(path),
-			"-vf", fmt.Sprintf("scale=%d:%d:flags=bilinear", shape.Width, shape.Height),
+			"-vf", fmt.Sprintf("scale=%d:%d:flags=bilinear", shape.Width, shape.Height) + media.ResizeSiting,
 			"-frames:v", fmt.Sprintf("%d", shape.Frames), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
 		},
 		Stdout: sink,

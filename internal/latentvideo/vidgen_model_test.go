@@ -6,15 +6,19 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/media"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
 // TestDecodeClipSource pins the decode convention round-trip: solid
 // per-channel frames encoded to MP4 come back as planar [channel]
-// [frame][height][width] values in [0, 1] within codec tolerance.
+// [frame][height][width] values in [0, 1] within codec tolerance, and that one
+// stream gives the same values whatever place its tag gives its colour samples
+// (media.ResizeSiting).
 func TestDecodeClipSource(t *testing.T) {
 	ffmpeg, err := media.ResolveFFmpeg("")
 	if err != nil {
@@ -49,5 +53,20 @@ func TestDecodeClipSource(t *testing.T) {
 		if math.Abs(mean-float64(levels[channel])) > 0.05 {
 			t.Fatalf("channel %d mean %.4f, want %.2f within codec tolerance", channel, mean, levels[channel])
 		}
+	}
+	var sources [][]float32
+	stream := []string{"-f", "lavfi", "-i", "testsrc2=size=160x96:rate=8:duration=1", "-c:v", "libx264", "-pix_fmt", "yuv420p"}
+	for _, tag := range []string{"0", "1"} {
+		tagged := filepath.Join(t.TempDir(), "tagged.mp4")
+		receipt, err := processcontrol.Run(ctx, processcontrol.Command{Path: ffmpeg,
+			Args: append(append([]string{"-hide_banner", "-loglevel", "error"}, stream...), "-bsf:v", "h264_metadata=chroma_sample_loc_type="+tag, tagged)})
+		if err != nil || receipt.ExitCode != 0 {
+			t.Fatalf("tag a clip = (%+v, %v)", receipt, err)
+		}
+		sources = append(sources, testcheck.Must(DecodeClipSource(ctx, ffmpeg, tagged, SourceVideoShape{Channels: 3, Frames: frames, Height: height, Width: width}))(t))
+		stream = []string{"-i", tagged, "-c", "copy"}
+	}
+	if !slices.Equal(sources[0], sources[1]) {
+		t.Error("one stream's values differ with the tag of its colour samples")
 	}
 }

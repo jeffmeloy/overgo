@@ -495,7 +495,7 @@ func writeTIFAImages(ctx context.Context, questions, model, repository, judge, d
 	return renderTIFA(ctx, append(items, composed...), model, repository, judge, directory, out, changes, arm)
 }
 
-func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out, weight string) error {
+func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out, weight, reference string) error {
 	sample, err := pilot.HeldoutTIFA(path, roots, count, seed)
 	if err != nil {
 		return err
@@ -505,6 +505,20 @@ func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection st
 	}
 	if sample.Selection.String() != selection {
 		return errors.New("evaluate: held-out TIFA selection differs from the prepared families")
+	}
+	if reference != "" {
+		store, err := overgodb.OpenReadOnly(roots.Store)
+		if err != nil {
+			return err
+		}
+		suite, err := referenceTIFA(ctx, store, sample.Items, reference, filepath.Base(judge))
+		if err = errors.Join(err, store.Close()); err != nil {
+			return err
+		}
+		if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
+			return errors.New("evaluate: rejudgment needs a new suite file")
+		}
+		return writeSuite(out, suite, len(suite.Cases), "permuted TIFA")
 	}
 	if weight != "" {
 		id, err := artifact.ParseID(weight)
@@ -526,6 +540,41 @@ func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection st
 		return json.NewEncoder(os.Stdout).Encode(panel)
 	}
 	return renderTIFA(ctx, sample.Items, model, roots.Store, judge, directory, out, nil, renderArm{})
+}
+
+// referenceTIFA binds each selected caption to the original, verified draw.
+// A missing or changed picture is an error and never triggers generation.
+func referenceTIFA(ctx context.Context, store artifact.Reader, items []evaluation.TIFAItem, directory, judge string) (evaluation.GeneratedAnswerSuite, error) {
+	drawn, err := readRender(directory)
+	if err != nil {
+		return evaluation.GeneratedAnswerSuite{}, err
+	}
+	if drawn.Task != recipe.TaskImageGen || len(drawn.Draws) != len(items) || len(drawn.Settings) != 0 || drawn.Preset != "" || drawn.Negative != "" || drawn.Development.Valid() {
+		return evaluation.GeneratedAnswerSuite{}, errors.New("evaluate: expected one reference picture for every held-out family")
+	}
+	byCaption := make(map[string]string, len(items))
+	for _, item := range items {
+		byCaption[item.Caption] = item.ID
+	}
+	images := make(map[string]string, len(items))
+	for key := range drawn.Draws {
+		picture, err := verifyRendered(ctx, store, directory, drawn.Model, drawn.Recipe, key)
+		if err != nil {
+			return evaluation.GeneratedAnswerSuite{}, err
+		}
+		var request struct {
+			Prompt string `json:"prompt"`
+		}
+		if err := json.Unmarshal(picture.Request, &request); err != nil {
+			return evaluation.GeneratedAnswerSuite{}, err
+		}
+		id, found := byCaption[request.Prompt]
+		if !found || images[id] != "" {
+			return evaluation.GeneratedAnswerSuite{}, fmt.Errorf("evaluate: draw %s has no unique held-out caption", key)
+		}
+		images[id] = key
+	}
+	return evaluation.BuildPermutedTIFAQuestions(items, images, judge)
 }
 
 func renderTIFA(ctx context.Context, items []evaluation.TIFAItem, model, repository, judge, directory, out string, changes map[string]float64, arm renderArm) error {

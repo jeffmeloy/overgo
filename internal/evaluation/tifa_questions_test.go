@@ -71,6 +71,24 @@ func TestTIFAQuestionsAskAboutThePictureOfEachCaption(t *testing.T) {
 	if _, err := PickTIFA(path, 99, 17); err == nil {
 		t.Fatal("more captions than the file holds were picked")
 	}
+
+	// Sorting the four original positions of coco_1/1 by the digest of
+	// their case name and index gives 2, 1, 0, 3 regardless of the key.
+	item := TIFAItem{ID: "coco_1", Questions: []TIFAQuestion{
+		{Question: "a cat?", Choices: []string{"yes", "no"}, Answer: "yes"},
+		{Question: "colour?", Choices: []string{"red", "blue", "green", "black"}, Answer: "green"},
+	}}
+	for _, known := range []struct{ image, answer, letter string }{{"first", "green", "A"}, {"second", "red", "C"}} {
+		item.Questions[1].Answer = known.answer
+		cases := testcheck.Must(questionCases("tifa-v1.0/permuted-questions", MediaImage, []TIFAItem{item}, map[string]string{item.ID: known.image}))(t)
+		_, picture, prompt, _ := ParseMediaPrompt(cases[1].Prompt)
+		if picture != known.image || prompt != "colour?\nA. green\nB. blue\nC. red\nD. black\nAnswer with the letter only." || cases[1].Answers[0] != known.letter {
+			t.Fatalf("got %q with key %v, want the same order and key %s for %s", cases[1].Prompt, cases[1].Answers, known.letter, known.answer)
+		}
+	}
+	if item.Questions[1].Choices[0] != "red" {
+		t.Fatal("permuting choices changed the original panel")
+	}
 }
 
 type judgedGenerator struct {

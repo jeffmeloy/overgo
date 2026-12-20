@@ -131,7 +131,7 @@ func run() error {
 	editClips := flag.String("render-edits", "", "change each of -cases captioned clips of this directory with the video editor -model-path names, by an instruction from a fixed list, and write the suite that asks the judge one question about each edited clip, whether it shows what it showed with the change made, to -suite-out, the edited clips to -media-out; -captions names the caption file")
 	editOneThing := flag.Bool("one-thing", false, "with -render-edits: tell the editor to change the colour of one worn thing each clip's caption names, and nothing else, where the fixed list changes the whole clip; a clip whose caption names no such thing is passed over")
 	admitPreset := flag.String("admit-preset", "", "a preset's render directory, read against -reference-render, its model's reference, on their judged evaluations -preset-evaluation and -reference-evaluation, at the size a person asks for from the page of the model -model-path: prints whether the preset is admitted")
-	referenceRender := flag.String("reference-render", "", "with -admit-preset: the render directory of the model's reference")
+	referenceRender := flag.String("reference-render", "", "with -admit-preset: the render directory of the model's reference. With -heldout-tifa: reuse these pictures and permute choices without rendering")
 	presetEvaluation := flag.String("preset-evaluation", "", "with -admit-preset: the judged evaluation record of the preset's suite")
 	referenceEvaluation := flag.String("reference-evaluation", "", "with -admit-preset: the judged evaluation record of the reference's suite")
 	pairwisePreset := flag.String("pairwise-preset", "", "a preset's picture render directory, read pairwise against -reference-render: with -media-out and -suite-out, each request both drew is set side by side in each order and the suite asks which picture better shows its prompt, for the judge to answer as itself (a manifest naming the judge with its projector over -media-out); with -pairwise-evaluation, the judged record of that suite is read as the preset's verdict")
@@ -242,7 +242,7 @@ func run() error {
 		case "weight-panel":
 			weight = true
 		case "render-tifa", "cases", "seed":
-		case "model-path", "media-out", "judge", "suite-out":
+		case "model-path", "media-out", "judge", "suite-out", "reference-render":
 			renderArgs = true
 		default:
 			unrelated = true
@@ -255,17 +255,19 @@ func run() error {
 			valid = !renderArgs && !weight
 		case weight:
 			valid = !renderArgs && *weightPanel != ""
+		case *referenceRender != "":
+			valid = *modelPath == "" && *mediaOut == "" && *speechJudge != "" && *suiteOut != ""
 		default:
 			valid = *modelPath != "" && *mediaOut != "" && *speechJudge != "" && *suiteOut != ""
 		}
 		if !valid || *heldoutTIFA == "" || *tifaQuestions == "" || flag.NArg() != 0 || unrelated {
-			return errors.New("usage: evaluate -render-tifa <questions> [-cases N] [-seed N] -heldout-tifa prepare | -heldout-tifa <selection ID> {-weight-panel <package ID> | -model-path <generator> -judge <model> -media-out <directory> -suite-out <suite>}")
+			return errors.New("usage: evaluate -render-tifa <questions> [-cases N] [-seed N] -heldout-tifa prepare | -heldout-tifa <selection ID> {-weight-panel <package ID> | {-model-path <generator> -media-out <directory> | -reference-render <directory>} -judge <model> -suite-out <suite>}")
 		}
 		roots, err := dataroot.Resolve()
 		if err != nil {
 			return err
 		}
-		return heldoutImages(ctx, roots, *tifaQuestions, *heldoutTIFA, *captionCases, *captionSeed, *modelPath, *speechJudge, *mediaOut, *suiteOut, *weightPanel)
+		return heldoutImages(ctx, roots, *tifaQuestions, *heldoutTIFA, *captionCases, *captionSeed, *modelPath, *speechJudge, *mediaOut, *suiteOut, *weightPanel, *referenceRender)
 	}
 	if *probeProjection != "" {
 		if *modelPath == "" || flag.NFlag() != 2 || flag.NArg() != 0 {

@@ -9,13 +9,15 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 )
 
 const (
 	// TIFASource identifies the TIFA image question set.
-	TIFASource = "tifa-v1.0/image-questions"
-	tifaSchema = "overgo/tifa-v1.0-image-questions/v1"
+	TIFASource   = "tifa-v1.0/image-questions"
+	tifaSchema   = "overgo/tifa-v1.0-image-questions/v1"
+	permutedTIFA = "tifa-v1.0/permuted-questions"
 	// tifaAnswerTokens is the generated length of an answer: its letter.
 	tifaAnswerTokens = 1
 	// TIFAMinimumChoices is the fewest answers a question offers.
@@ -106,6 +108,28 @@ func BuildTIFAQuestions(items []TIFAItem, images map[string]string, judge string
 	return buildPictureQuestions(TIFASource, tifaSchema, items, images, judge)
 }
 
+// BuildPermutedTIFAQuestions asks about the same pictures under a distinct
+// protocol so the original, predominantly first-position keys remain readable.
+func BuildPermutedTIFAQuestions(items []TIFAItem, images map[string]string, judge string) (GeneratedAnswerSuite, error) {
+	return buildPictureQuestions(permutedTIFA, tifaSchema, items, images, judge)
+}
+
+// permutedChoices orders positions by the SHA-256 of the case name and
+// original index. Neither the key, the generator nor the image enters the order.
+func permutedChoices(name string, choices []string) []string {
+	type position struct{ rank, choice string }
+	order := make([]position, len(choices))
+	for i, choice := range choices {
+		order[i] = position{artifact.SHA256Hex(fmt.Appendf(nil, "%s/%d", name, i)), choice}
+	}
+	slices.SortStableFunc(order, func(a, b position) int { return strings.Compare(a.rank, b.rank) })
+	sorted := make([]string, len(order))
+	for i, p := range order {
+		sorted[i] = p.choice
+	}
+	return sorted
+}
+
 // buildPictureQuestions builds a suite of lettered questions about pictures
 // drawn from captions, under the source and schema of the measure that asks
 // them: TIFA's questions about what a caption named, or the questions of what
@@ -134,13 +158,17 @@ func questionCases(source string, kind MediaKind, items []TIFAItem, drawn map[st
 			return nil, fmt.Errorf("evaluation: caption %s has no %s drawn", item.ID, kind)
 		}
 		for number, question := range item.Questions {
+			caseName := fmt.Sprintf("%s/%s/%d", source, item.ID, number)
+			if source == permutedTIFA {
+				question.Choices = permutedChoices(caseName, question.Choices)
+			}
 			var listing, letters []string
 			for position, choice := range question.Choices {
 				listing = append(listing, fmt.Sprintf("%c. %s", TIFALetters[position], choice))
 				letters = append(letters, string(TIFALetters[position]))
 			}
 			cases = append(cases, GeneratedAnswerCase{
-				Name:      fmt.Sprintf("%s/%s/%d", source, item.ID, number),
+				Name:      caseName,
 				Prompt:    mediaPrompt(kind, name, fmt.Sprintf("%s\n%s\nAnswer with the letter only.", question.Question, strings.Join(listing, "\n"))),
 				MaxTokens: tifaAnswerTokens,
 				Answers:   []string{string(TIFALetters[slices.Index(question.Choices, question.Answer)])},

@@ -267,6 +267,7 @@ func TestAJudgedRuntimeAnswersOnlyAboutAVerifiedPicture(t *testing.T) {
 // before opening a source file or the generator.
 func TestHeldoutTIFARequiresAnIsolatedSelection(t *testing.T) {
 	for _, args := range [][]string{
+		{"-heldout-tifa", "selection", "-render-tifa", "file", "-reference-render", "kept", "-judge", "judge", "-suite-out", "out", "-model-path", "model"},
 		{"-heldout-tifa", "prepare"},
 		{"-weight-panel", "pack", "-render-tifa", "file"},
 		{"-heldout-tifa", "prepare", "-render-tifa", "file", "-weight-panel", "pack"},
@@ -280,5 +281,32 @@ func TestHeldoutTIFARequiresAnIsolatedSelection(t *testing.T) {
 		if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "-heldout-tifa prepare") {
 			t.Fatalf("unexpected outcome for %v: %v", args, err)
 		}
+	}
+}
+
+// TestHeldoutQuestionsReuseTheExactDraw checks that a changed prompt or file
+// cannot silently substitute another image in a rejudgment.
+func TestHeldoutQuestionsReuseTheExactDraw(t *testing.T) {
+	t.Parallel()
+	directory, key, store := renderedDirectory(t, testutil.ArtifactID(t, artifact.KindModel, "generator"), testutil.ArtifactID(t, artifact.KindRecipe, "recipe"))
+	ask := func(caption string) (evaluation.GeneratedAnswerSuite, error) {
+		return referenceTIFA(t.Context(), store, []evaluation.TIFAItem{{ID: "coco_1", Caption: caption, Questions: []evaluation.TIFAQuestion{
+			{Question: "a cat?", Choices: []string{"yes", "no"}, Answer: "yes"},
+		}}}, directory, "judge")
+	}
+	suite := testcheck.Must(ask("a cat"))(t)
+	if len(suite.Cases) != 1 || suite.Judge != "judge" || suite.Source != "tifa-v1.0/permuted-questions" {
+		t.Fatalf("unexpected suite %+v", suite)
+	}
+	if _, image, _, _ := evaluation.ParseMediaPrompt(suite.Cases[0].Prompt); image != key {
+		t.Fatalf("asked about %s, want retained picture %s", image, key)
+	}
+	if _, err := ask("a dog"); err == nil {
+		t.Fatal("the cat was reused for a different caption")
+	}
+	drawn := testcheck.Must(readRender(directory))(t)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, drawn.Draws[key].File), []byte("different"), 0o600))
+	if _, err := ask("a cat"); err == nil {
+		t.Fatal("the same question was asked of a replacement picture")
 	}
 }

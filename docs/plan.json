@@ -22,19 +22,6 @@
       "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
       "steps": [
         {
-          "id": "handoff",
-          "title": "Keep a sweep only for the clean checkout and inputs it covered. Restore native test listing.",
-          "verify": "go test -count=1 ./internal/suitetest -run '^TestOwnReadsRefusesTheTurnEnvironment$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestCaptionLoadsWaitForAPassingSweep$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestOneApprovedAttemptCannotBeStartedTwice$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestASlowRunMissingARequiredTestDidNotPass$'",
-          "files": [
-            "cmd/evaluate",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/landing",
-            "internal/suitetest"
-          ],
-          "rationale": "Note: SQA-940. Use one current-pass rule for manifest, all-model evaluation and training before the receipt. Reuse the lane inventory and plan-only exemption. Exercise a stale read, dirty and unlanded code, a plan edit and a second start. Confirm listing in all nine OwnReads callers without admitting a missing log from a run. Record the 100-landing coupling and cost sample at 4b010d920."
-        },
-        {
           "id": "captions",
           "title": "Verify the actual held-out tasks for each eligible model. Score only missing eligible suites after the passing sweep.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestCaptionReceiptsCoverTheAdmittedSuites$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-projection \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-image-embedding",
@@ -44,10 +31,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Verify recipe, frozen suite, scorer, independence, answers, failures and denominators from stored receipts. Report VidGen frame-description matching and scene retrieval separately from VQA multiple choice and Imagenette classification. Exclude unadmitted datasets explicitly. Check the four local 64-case matching sets separately for gemma-4-E4B-it, Qwen3.8 Flash Next and Qwen3.8-27B. Record unsupported modalities and never replace a missing outcome with a score from another task.",
-          "depends_on": [
-            "heldout-intake/handoff"
-          ]
+          "rationale": "Note: Verify recipe, frozen suite, scorer, independence, answers, failures and denominators from stored receipts. Report VidGen frame-description matching and scene retrieval separately from VQA multiple choice and Imagenette classification. Exclude unadmitted datasets explicitly. Check the four local 64-case matching sets separately for gemma-4-E4B-it, Qwen3.8 Flash Next and Qwen3.8-27B. Record unsupported modalities and never replace a missing outcome with a score from another task."
         },
         {
           "id": "train-abf3e440cf2c66e0",
@@ -57,25 +41,19 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication.",
-          "depends_on": [
-            "heldout-intake/handoff"
-          ]
+          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication."
         },
         {
           "id": "image-judge",
           "title": "Control TIFA answer position on the existing 64 families per generator. Preserve the original readings.",
           "verify": "go test -count=1 ./internal/evaluation -run '^TestTIFAQuestionsAskAboutThePictureOfEachCaption$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestHeldoutTIFAReceiptCoversAllThreeGenerators$'",
+          "card_work": true,
           "files": [
             "internal/evaluation",
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions.",
-          "depends_on": [
-            "heldout-intake/handoff"
-          ],
-          "card_work": true
+          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions."
         }
       ]
     },

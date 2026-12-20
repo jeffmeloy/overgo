@@ -15,6 +15,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -124,56 +125,89 @@ func TestAModelRequestCampaignsItsDerivedFamily(t *testing.T) {
 // sweepGateEnvironment names the manifest the child of TestCaptionLoadsWaitForAPassingSweep evaluates.
 const sweepGateEnvironment = "OVERGO_TEST_SWEEP_GATE_MANIFEST"
 
-// TestCaptionLoadsWaitForAPassingSweep holds evaluate -manifest to loading no model before the re-test passed at the
-// newest commit that landed code: with none on record, none run there, or one that failed, yielded, was cut short, still
-// runs or passed at an earlier commit, the command ends on that and reads no more of the manifest. Past a passing one it
-// goes on, as often as it is asked, until a later landing makes another due. Each case is the command in a process of
-// its own, in a trunk of its own that is no git repository, so past the gate it ends as it asks which build it is.
+// TestCaptionLoadsWaitForAPassingSweep checks both parent commands in a linked checkout.
+// A deliberately wrong producer stops the manifest immediately past admission.
 func TestCaptionLoadsWaitForAPassingSweep(t *testing.T) {
 	if manifest := os.Getenv(sweepGateEnvironment); manifest != "" {
 		os.Args = []string{"evaluate", "-manifest", manifest}
+		if manifest == "-all" {
+			os.Args = []string{"evaluate", "-all"}
+		}
 		testcheck.NoError(t, run())
 		return
 	}
 	t.Parallel()
-	const due, earlier = "d0e5a1ab1e00d0e5a1ab1e00", "ea511e2c0de0ea511e2c0de0"
-	ended := time.Unix(1_800_000_000, 0)
-	const past = "inspect verifying worktree"
-	for name, tc := range map[string]struct {
-		due  string
-		run  *landing.LanesRun
-		says string
-	}{
-		"no re-test on record":         {"", nil, "no re-test is on record"},
-		"none run at the commit due":   {due, nil, "has no run on record"},
-		"a failed one":                 {due, &landing.LanesRun{Commit: due, Ended: ended, How: landing.RetestFailed + "a lane"}, "is no pass"},
-		"one that yielded":             {due, &landing.LanesRun{Commit: due, Ended: ended, How: landing.RetestYielded + "a later commit"}, "is no pass"},
-		"one cut short":                {due, &landing.LanesRun{Commit: due, Ended: ended, How: landing.RetestWithoutVerdict + ": terminated"}, "is no pass"},
-		"one that runs or died unsaid": {due, &landing.LanesRun{Commit: due}, "has no end on record"},
-		"a pass at an earlier landing": {due, &landing.LanesRun{Commit: earlier, Ended: ended, How: landing.RetestPassed}, "is due at d0e5a1ab1e00"},
-		"a pass at the newest landing": {due, &landing.LanesRun{Commit: due, Ended: ended, How: landing.RetestPassed}, past},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			roots, _ := overgodbtest.DataRoot(t)
-			root := t.TempDir()
-			trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
-			if tc.due != "" {
-				testcheck.NoError(t, landing.NameLanesDue(trunk, tc.due))
-			}
-			if tc.run != nil {
-				testcheck.NoError(t, jsonfile.Write(processlock.LanesRun.Path(trunk), tc.run, 0o600))
-			}
-			manifest := filepath.Join(root, "manifest.json")
-			testcheck.NoError(t, os.WriteFile(manifest, []byte(`{"repository": "store", "catalog": "catalog.json", "code_commit": "notthisbuild", "device": 0, "models": [{"path": "model", "suites": ["suite.json"]}]}`), 0o600))
-			for range 2 {
-				child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCaptionLoadsWaitForAPassingSweep$")
-				child.Dir, child.Env = root, append(dataroot.EnvWith(os.Environ(), filepath.Dir(roots.Store)), sweepGateEnvironment+"="+manifest)
-				printed, err := child.CombinedOutput()
-				if err == nil || !strings.Contains(string(printed), tc.says) {
-					t.Fatalf("evaluate -manifest ended (%v):\n%s\nwant %q", err, printed, tc.says)
-				}
-			}
-		})
+	roots, _ := overgodbtest.DataRoot(t)
+	root := t.TempDir()
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=fixture", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
 	}
+	git(root, "init", "-q", "-b", "master")
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "internal/tiny/tiny_test.go", "//go:build modeltest\n\npackage tiny\nimport \"testing\"\nfunc TestTiny(t *testing.T) {}\n")
+	git(root, "add", ".")
+	git(root, "commit", "-qm", "code")
+	due := git(root, "rev-parse", "HEAD")
+	linked := filepath.Join(t.TempDir(), "linked")
+	git(root, "worktree", "add", "-q", "--detach", linked, due)
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
+	manifest := filepath.Join(t.TempDir(), "manifest.json")
+	testcheck.NoError(t, os.WriteFile(manifest, []byte(`{"repository": "store", "catalog": "catalog.json", "code_commit": "notthisbuild", "device": 0, "models": [{"path": "model", "suites": ["suite.json"]}]}`), 0o600))
+	check := func(says string, modes ...string) {
+		t.Helper()
+		for _, mode := range modes {
+			child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCaptionLoadsWaitForAPassingSweep$")
+			child.Dir, child.Env = linked, append(dataroot.EnvWith(os.Environ(), filepath.Dir(roots.Store)), sweepGateEnvironment+"="+mode)
+			if printed, err := child.CombinedOutput(); err == nil || !strings.Contains(string(printed), says) {
+				t.Fatalf("evaluate %s ended (%v):\n%s\nwant %q", mode, err, printed, says)
+			}
+		}
+	}
+	check("no re-test is on record", manifest, "-all")
+	testcheck.NoError(t, landing.NameLanesDue(trunk, due))
+	check("has no run on record", manifest)
+	ended := time.Unix(1_800_000_000, 0)
+	for _, tc := range []struct {
+		commit, how string
+		end         time.Time
+		says        string
+	}{
+		{due, landing.RetestFailed + "a lane", ended, "is no pass"},
+		{due, landing.RetestYielded + "a later commit", ended, "is no pass"},
+		{due, landing.RetestWithoutVerdict, ended, "is no pass"},
+		{due, "", time.Time{}, "has no end on record"},
+		{"earlier", landing.RetestPassed, ended, "is due at " + due[:12]},
+		{due, landing.RetestPassed, ended, "models-host"},
+	} {
+		testcheck.NoError(t, jsonfile.Write(processlock.LanesRun.Path(trunk), landing.LanesRun{Commit: tc.commit, Ended: tc.end, How: tc.how}, 0o600))
+		check(tc.says, manifest)
+	}
+	data := filepath.Join(t.TempDir(), "weights")
+	testcheck.NoError(t, os.WriteFile(data, []byte("weights"), 0o600))
+	key := plan.PassedTest("overgo/internal/tiny", "TestTiny")
+	testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: {Commit: due, Lane: "models-host", Ended: ended, Reads: map[string]string{data: plan.DataReadDigest(data)}}}))
+	reach := func(machine string) {
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: due, Machine: machine}}))
+	}
+	reach("another driver")
+	check("models-host", manifest, "-all")
+	reach(plan.MachineIdentity())
+	check("the manifest names commit", manifest)
+	testcheck.WriteTextFile(t, linked, plan.Path, "{}")
+	check("dirty", manifest, "-all")
+	git(linked, "add", plan.Path)
+	git(linked, "commit", "-qm", "plan only")
+	check("the manifest names commit", manifest)
+	testcheck.NoError(t, os.WriteFile(data, []byte("changed weights"), 0o600))
+	check("models-host", manifest, "-all")
+	testcheck.NoError(t, os.WriteFile(data, []byte("weights"), 0o600))
+	testcheck.WriteTextFile(t, linked, "internal/tiny/new.go", "package tiny\n")
+	git(linked, "add", ".")
+	git(linked, "commit", "-qm", "unlanded")
+	check("unlanded", manifest, "-all")
 }

@@ -18,6 +18,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
+	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
@@ -78,49 +79,110 @@ type LanesRun struct {
 }
 
 // Completed says the run reached a verdict at its commit: it passed or did not pass, neither yielding nor ending without
-// one. A run that completed its commit is one no runner runs again.
+// one.
 func (run LanesRun) Completed() bool {
 	return !run.Ended.IsZero() && (run.How == RetestPassed || strings.HasPrefix(run.How, RetestFailed))
 }
 
-// RequirePassingSweep answers nil where the re-test passed at the newest commit that landed code, and else why no such
-// pass stands: none is on record, the last was at another commit, or the one at this commit failed, yielded, was cut
-// short or still runs. The evaluations and the one approved training run ask it before they load a model or record a
-// start, so one passing sweep serves both in either order, and a landing that changes only the plan leaves it standing.
-// The sweep and the measurement run load their models by commands that do not ask.
-func RequirePassingSweep(trunk processlock.Trunk) error {
+// RequirePassingSweep returns the clean caller commit covered by a completed re-test.
+// Plan-only commits keep the sweep, but changed data, runtimes or tests invalidate it.
+func RequirePassingSweep(ctx context.Context, root string) (string, error) {
+	trunk, err := processlock.TrunkOf(ctx, root)
+	if err != nil {
+		return "", err
+	}
 	const ask = "ask for the re-test first (go run ./cmd/loop -lanes-revive)"
 	var due LanesDue
 	if err := jsonfile.Decode(processlock.LanesDue.Path(trunk), &due); err != nil {
-		return fmt.Errorf("landing: no re-test is on record for %s, %s: %w", trunk.Checkout(), ask, err)
+		return "", fmt.Errorf("landing: no re-test is on record for %s, %s: %w", trunk.Checkout(), ask, err)
 	}
 	var last LanesRun
 	if err := jsonfile.Decode(processlock.LanesRun.Path(trunk), &last); err != nil {
-		return fmt.Errorf("landing: the re-test due at %.12s has no run on record, %s: %w", due.Commit, ask, err)
+		return "", fmt.Errorf("landing: the re-test due at %.12s has no run on record, %s: %w", due.Commit, ask, err)
 	}
 	switch {
 	case due.Commit == "" || last.Commit != due.Commit:
-		return fmt.Errorf("landing: the re-test last ran at %.12s and is due at %.12s, %s", last.Commit, due.Commit, ask)
+		return "", fmt.Errorf("landing: the re-test last ran at %.12s and is due at %.12s, %s", last.Commit, due.Commit, ask)
 	case last.Ended.IsZero():
-		return fmt.Errorf("landing: the re-test at %.12s has no end on record, %s", due.Commit, ask)
+		return "", fmt.Errorf("landing: the re-test at %.12s has no end on record, %s", due.Commit, ask)
 	case last.How != RetestPassed:
-		return fmt.Errorf("landing: the re-test at %.12s is no pass, %s: %s", due.Commit, ask, last.How)
+		return "", fmt.Errorf("landing: the re-test at %.12s is no pass, %s: %s", due.Commit, ask, last.How)
 	}
-	return nil
+	head, err := due.check(ctx, trunk, root)
+	if errors.Is(err, errStaleLanes) {
+		return "", fmt.Errorf("landing: %w, %s", err, ask)
+	}
+	return head, err
+}
+
+// check admits only the swept code and every test its checkout still requires.
+func (due LanesDue) check(ctx context.Context, trunk processlock.Trunk, root string) (string, error) {
+	head, clean, err := gitauthority.CleanHead(ctx, root)
+	if err != nil {
+		return "", err
+	}
+	if !clean {
+		return "", errors.New("landing: verifying worktree is dirty, commit or remove every change before using the re-test")
+	}
+	if head != due.Commit {
+		if _, err := gitauthority.Query(ctx, root, "merge-base", "--is-ancestor", due.Commit, head); err != nil {
+			return "", fmt.Errorf("landing: %.12s does not descend from the re-test at %.12s: %w", head, due.Commit, err)
+		}
+		later, err := gitauthority.Query(ctx, root, "rev-list", due.Commit+".."+head)
+		if err != nil {
+			return "", err
+		}
+		for commit := range strings.FieldsSeq(string(later)) {
+			only, err := PlanOnlyCommit(ctx, root, commit)
+			if err != nil {
+				return "", err
+			}
+			if !only {
+				return "", fmt.Errorf("landing: unlanded code at %.12s is outside the re-test at %.12s, use the swept checkout", commit, due.Commit)
+			}
+		}
+	}
+	results, err := plan.ReadTestResults(trunk)
+	if err != nil {
+		return "", err
+	}
+	current, err := CurrentTestsAt(ctx, root, "", trunk, results)
+	if err != nil {
+		return "", err
+	}
+	lanes, err := RetestLanes(ctx, root)
+	if err != nil {
+		return "", err
+	}
+	return head, LanesPassedAt(io.Discard, root, lanes, head, current)
+}
+
+// NeedsRun reopens an expired pass on request, keeping a failed verdict until a new landing.
+func (due LanesDue) NeedsRun(ctx context.Context, trunk processlock.Trunk, last LanesRun) (bool, error) {
+	if last.Commit != due.Commit || !last.Completed() {
+		return true, nil
+	}
+	if last.How != RetestPassed {
+		return false, nil
+	}
+	_, err := due.check(ctx, trunk, trunk.Checkout())
+	if errors.Is(err, errStaleLanes) {
+		return true, nil
+	}
+	return false, err
 }
 
 // LanesRunnerLock is the lock in each runner's directory (processlock.LanesRunner): the start that makes the directory
 // holds it from the directory's making and passes it to the runner it starts, which keeps it while it runs.
 const LanesRunnerLock = "runner.lock"
 
-// LanesStalled names the commit the re-test owes and nothing is left to run: a commit is due that no run completed
+// LanesStalled names the commit the re-test owes and nothing is left to run: a commit is due with no current verdict
 // (processlock.LanesDue, processlock.LanesRun), no runner runs or is being started (each holds the lock of its own
 // directory, LanesRunnerLock), and no process holds the lanes, whose end would start the next runner. It is empty where
 // the re-test is caught up, runs, or waits on a holder. A runner the machine's stop or a kill ended left its commit due
 // with no runner until the next landing: 48 and 40 minutes on 2026-12-18 and 19, 199 tests owed (SQA-926). The locks
-// are asked for without waiting and let go at once, so the question changes nothing and a caught-up re-test costs two
-// reads.
-func LanesStalled(trunk processlock.Trunk) (commit string, err error) {
+// are asked for without waiting and let go at once, so the question changes nothing and starts no work.
+func LanesStalled(ctx context.Context, trunk processlock.Trunk) (commit string, err error) {
 	var due LanesDue
 	if err := jsonfile.Decode(processlock.LanesDue.Path(trunk), &due); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
@@ -131,7 +193,7 @@ func LanesStalled(trunk processlock.Trunk) (commit string, err error) {
 	if err := jsonfile.Decode(processlock.LanesRun.Path(trunk), &last); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	if due.Commit == "" || last.Commit == due.Commit && last.Completed() {
+	if due.Commit == "" {
 		return "", nil
 	}
 	held, err := filepath.Glob(filepath.Join(processlock.LanesRunner.Path(trunk, "*"), LanesRunnerLock))
@@ -149,6 +211,9 @@ func LanesStalled(trunk processlock.Trunk) (commit string, err error) {
 		if err := lock.Close(); err != nil {
 			return "", err
 		}
+	}
+	if dueNow, err := due.NeedsRun(ctx, trunk, last); err != nil || !dueNow {
+		return "", err
 	}
 	return due.Commit, nil
 }

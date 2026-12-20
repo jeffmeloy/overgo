@@ -31,13 +31,13 @@ func TestASlowRunMissingARequiredTestDidNotPass(t *testing.T) {
 	held := map[string]bool{testKey("./inference", "TestA"): true, testKey("./evaluate", "TestB"): true}
 	current := func(_, _, key string) bool { return held[key] }
 	var output bytes.Buffer
-	if err := lanesPassedAt(&output, tree, lanes, "c1", current); err == nil || !strings.HasSuffix(err.Error(), ": models") ||
+	if err := landing.LanesPassedAt(&output, tree, lanes, "c1", current); err == nil || !strings.HasSuffix(err.Error(), ": models") ||
 		!strings.Contains(output.String(), "models: 2 listed tests passed and current at c1, 1 not") || !strings.Contains(output.String(), "audio: nothing to run") {
 		t.Fatalf("a listed test with no result beside current passes: %v\n%s", err, output.String())
 	}
 	held[testKey("./evaluate", "TestC")], held[testKey("./evaluate", "TestGone")] = true, false
 	output.Reset()
-	if err := lanesPassedAt(&output, tree, lanes, "c1", current); err != nil {
+	if err := landing.LanesPassedAt(&output, tree, lanes, "c1", current); err != nil {
 		t.Fatalf("every listed test current, a test no package lists failed: %v\n%s", err, output.String())
 	}
 }

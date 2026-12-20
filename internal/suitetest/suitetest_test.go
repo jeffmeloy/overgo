@@ -1,6 +1,7 @@
 package suitetest
 
 import (
+	"flag"
 	"io"
 	"os"
 	"path/filepath"
@@ -76,6 +77,25 @@ func TestOwnReadsRefusesTheTurnEnvironment(t *testing.T) {
 			t.Fatalf("the turns held read %q once set; want %q", value, turns)
 		}
 		return
+	}
+	// Go parses -list but returns before opening the requested test log.
+	if !wholeTreeBuild {
+		t.Run("listing alone needs no log", func(t *testing.T) {
+			saved := flag.CommandLine
+			defer func() { flag.CommandLine = saved }()
+			flag.CommandLine = flag.NewFlagSet("suite", flag.ContinueOnError)
+			flag.String("test.testlogfile", filepath.Join(t.TempDir(), "missing"), "")
+			list := flag.String("test.list", ".", "")
+			for _, code := range []int{0, 2} {
+				if got := OwnReads(code); got != code {
+					t.Errorf("listing ended %d, want %d", got, code)
+				}
+			}
+			*list = ""
+			if OwnReads(0) == 0 {
+				t.Error("an actual run passed without its requested log")
+			}
+		})
 	}
 	t.Parallel()
 	self := testcheck.Must(os.Executable())(t)

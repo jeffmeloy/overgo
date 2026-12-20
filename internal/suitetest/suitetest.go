@@ -31,7 +31,9 @@ import (
 // everything under that folder.
 func OwnReads(code int, dependencies ...string) int {
 	logged := flag.Lookup("test.testlogfile")
-	if wholeTreeBuild || logged == nil || logged.Value.String() == "" {
+	// testing.M.Run returns from -list before creating the cache log.
+	list := flag.Lookup("test.list")
+	if wholeTreeBuild || logged == nil || logged.Value.String() == "" || list != nil && list.Value.String() != "" {
 		return code
 	}
 	directory, err := os.Getwd()

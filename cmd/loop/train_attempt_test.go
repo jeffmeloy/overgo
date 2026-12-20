@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,7 +45,8 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 	approval := "- " + target.Command("<its directory>", "<a new directory>") + "\n\nNote: Approved once at this exact budget."
 	check := "go run ./cmd/validate -scorecard -gap " + target.GapKey()
 	type fixture struct {
-		world trainAttempt
+		world  trainAttempt
+		commit string
 		// store opens the store as it stands now: a store read as it was opened holds nothing written since.
 		store    func(t *testing.T) *overgodb.Store
 		model    string
@@ -73,15 +75,19 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 			t.Cleanup(func() { testcheck.NoError(t, opened.Close()) })
 			return opened
 		}
-		swept := trunkAt(t, t.TempDir())
-		testcheck.NoError(t, landing.NameLanesDue(swept, "passed"))
-		testcheck.NoError(t, jsonfile.Write(processlock.LanesRun.Path(swept), landing.LanesRun{Commit: "passed", Ended: time.Unix(1, 0), How: landing.RetestPassed}, clioptions.PrivateFileMode))
-		made := &fixture{store: store, model: t.TempDir(), out: filepath.Join(t.TempDir(), "run"), bound: target.Objective, alive: map[int]bool{}, clock: time.Unix(1_800_000_000, 0)}
+		root := t.TempDir()
+		gitFixture(t, root, "init", "-q", "-b", "master")
+		testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+		gitFixture(t, root, "add", ".")
+		gitFixture(t, root, "commit", "-qm", "code")
+		swept, commit := trunkAt(t, root), gitFixture(t, root, "rev-parse", "HEAD")
+		testcheck.NoError(t, landing.NameLanesDue(swept, commit))
+		testcheck.NoError(t, jsonfile.Write(processlock.LanesRun.Path(swept), landing.LanesRun{Commit: commit, Ended: time.Unix(1, 0), How: landing.RetestPassed}, clioptions.PrivateFileMode))
+		made := &fixture{commit: commit, store: store, model: t.TempDir(), out: filepath.Join(t.TempDir(), "run"), bound: target.Objective, alive: map[int]bool{}, clock: time.Unix(1_800_000_000, 0)}
 		made.world = trainAttempt{
 			plan: filepath.Join(t.TempDir(), "plan.json"), store: roots.Store, targets: []scorecard.TrainingTarget{target},
-			system: trainingSystem, commit: strings.Repeat("a", 40), process: 41, processStart: 7,
+			system: trainingSystem, root: root, process: 41, processStart: 7,
 			held:    func() string { return made.holder },
-			swept:   func() error { return landing.RequirePassingSweep(swept) },
 			running: func(process int, _ int64) bool { return made.alive[process] },
 			now: func() time.Time {
 				made.clock = made.clock.Add(time.Second)
@@ -149,8 +155,7 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 				}
 			}, "the alias cannot be read"},
 			"no re-test on record": {func(world *trainAttempt, _, _ *string) {
-				unswept := trunkAt(t, t.TempDir())
-				world.swept = func() error { return landing.RequirePassingSweep(unswept) }
+				world.root = t.TempDir()
 			}, "no re-test is on record"},
 			"a held card": {func(world *trainAttempt, _, _ *string) { world.held = func() string { return "the measurement run" } }, "the measurement run holds the graphics card"},
 		} {
@@ -167,6 +172,50 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 		}
 	})
 
+	t.Run("a stale pass spends nothing", func(t *testing.T) {
+		t.Parallel()
+		made := begin(t)
+		root := made.world.root
+		trunk := trunkAt(t, root)
+		testcheck.WriteTextFile(t, root, "internal/tiny/tiny_test.go", "//go:build modeltest\n\npackage tiny\nimport \"testing\"\nfunc TestTiny(t *testing.T) {}\n")
+		refused := func(reason string) {
+			t.Helper()
+			err := made.world.start(t.Context(), reference, made.model, made.out)
+			if _, started := recorded(t, made); err == nil || !strings.Contains(err.Error(), reason) || started || len(made.launched) != 0 {
+				t.Fatalf("wanted %q before recording or launching: %v, recorded %t, launches %d", reason, err, started, len(made.launched))
+			}
+		}
+		refused("dirty")
+		gitFixture(t, root, "add", ".")
+		gitFixture(t, root, "commit", "-qm", "tiny model")
+		refused("unlanded")
+		commit := gitFixture(t, root, "rev-parse", "HEAD")
+		testcheck.NoError(t, landing.NameLanesDue(trunk, commit))
+		testcheck.NoError(t, jsonfile.Write(processlock.LanesRun.Path(trunk), landing.LanesRun{Commit: commit, Ended: time.Unix(1, 0), How: landing.RetestPassed}, clioptions.PrivateFileMode))
+		data := filepath.Join(made.model, "weights")
+		testcheck.NoError(t, os.WriteFile(data, []byte("weights"), 0o600))
+		key := plan.PassedTest("overgo/internal/tiny", "TestTiny")
+		testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: {Commit: commit, Lane: "models-host", Ended: made.clock, Reads: map[string]string{data: plan.DataReadDigest(data)}}}))
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: commit, Machine: "another driver"}}))
+		refused("models-host")
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: commit, Machine: plan.MachineIdentity()}}))
+		testcheck.WriteTextFile(t, root, plan.Path, "{}")
+		gitFixture(t, root, "add", plan.Path)
+		gitFixture(t, root, "commit", "-qm", "plan")
+		head := gitFixture(t, root, "rev-parse", "HEAD")
+		if got := testcheck.Must(landing.RequirePassingSweep(t.Context(), root))(t); got != head {
+			t.Fatalf("approved %s instead of the caller %s", got, head)
+		}
+		testcheck.NoError(t, os.WriteFile(data, []byte("replacement weights"), 0o600))
+		refused("models-host")
+		var starts, runs int
+		testcheck.NoError(t, reviveLanes(t.Context(), trunk, io.Discard, func() error { starts++; return nil }))
+		testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { runs++; return nil }, func() error { return nil }))
+		if starts != 1 || runs != 1 {
+			t.Fatalf("expired pass on unchanged code started %d and ran %d, want one refresh", starts, runs)
+		}
+	})
+
 	t.Run("a failed run is the one attempt", func(t *testing.T) {
 		t.Parallel()
 		made := begin(t)
@@ -176,13 +225,13 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 		if err := made.world.start(t.Context(), reference, made.model, made.out); !errors.Is(err, made.ran) {
 			t.Fatalf("the start of a run that fails answers %v, want the run's failure", err)
 		}
-		testcheck.NoError(t, made.world.swept())
+		testcheck.Must(landing.RequirePassingSweep(t.Context(), made.world.root))(t)
 		attempt, started := recorded(t, made)
 		if !started || len(made.launched) != 1 || !slices.Equal(made.launched[0], target.Arguments(made.model, made.out)) {
 			t.Fatalf("the first start recorded %t and launched %q, want one run of the target's arguments", started, made.launched)
 		}
 		if attempt.Target != target.GapKey() || attempt.Approval != reference || attempt.Model != target.Model || attempt.Objective != target.Objective ||
-			!slices.Equal(attempt.Arguments, made.launched[0]) || attempt.Output != made.out || attempt.OS != trainingSystem || attempt.CodeCommit != made.world.commit ||
+			!slices.Equal(attempt.Arguments, made.launched[0]) || attempt.Output != made.out || attempt.OS != trainingSystem || attempt.CodeCommit != made.commit ||
 			attempt.Process != 41 || attempt.ProcessStart != 7 || attempt.StartedUnixNS == 0 || attempt.EndedUnixNS <= attempt.StartedUnixNS {
 			t.Errorf("the attempt binds %+v, want its approval, target, run, directory, system, commit, process, start and close", attempt)
 		}
@@ -227,7 +276,7 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 		// The launcher recorded the start and was killed before its run ended: nothing closed the attempt.
 		crashed := testcheck.Must(runrecord.BeginTrainingAttempt(t.Context(), made.store(t), runrecord.TrainingAttempt{
 			Target: target.GapKey(), Approval: reference, Model: target.Model, Objective: target.Objective, Arguments: target.Arguments(made.model, made.out), Output: made.out,
-			OS: trainingSystem, CodeCommit: made.world.commit, Process: 41, ProcessStart: 7, StartedUnixNS: made.clock.UnixNano(),
+			OS: trainingSystem, CodeCommit: made.commit, Process: 41, ProcessStart: 7, StartedUnixNS: made.clock.UnixNano(),
 		}))(t)
 		later := made.world
 		later.process, later.processStart = 42, 9
@@ -264,7 +313,7 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 		}
 		if _, err := runrecord.BeginTrainingAttempt(t.Context(), made.store(t), runrecord.TrainingAttempt{
 			Target: target.GapKey(), Approval: reference, Model: target.Model, Objective: target.Objective, Arguments: []string{"-steps", "1"}, Output: made.out,
-			OS: trainingSystem, CodeCommit: made.world.commit, Process: 43, StartedUnixNS: made.clock.UnixNano(),
+			OS: trainingSystem, CodeCommit: made.commit, Process: 43, StartedUnixNS: made.clock.UnixNano(),
 		}); !errors.Is(err, runrecord.ErrTrainingAttemptStarted) {
 			t.Errorf("a second start in the store answers %v", err)
 		}

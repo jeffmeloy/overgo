@@ -17,6 +17,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
+	"overgo/internal/landing"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelcli"
@@ -83,10 +84,7 @@ var errEvaluationSliceElapsed = errors.New("evaluate: the model's evaluation-bud
 // same isolation the manifest path uses: a model that dies cannot take
 // the remaining evaluations with it.
 func runAllParent(ctx context.Context, repository string, device int, family string, limit int, protocol string, budget time.Duration) error {
-	// The claim precondition holds once, up front: every worker binds
-	// its evidence to the verifying commit, so a dirty tree refuses the
-	// pass here in one line instead of once per model after each load.
-	if _, err := runrecord.VerifyingCommit("."); err != nil {
+	if _, err := landing.RequirePassingSweep(ctx, "."); err != nil {
 		return err
 	}
 	targets, err := servableModels(ctx, repository, limit)

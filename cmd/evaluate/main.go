@@ -34,7 +34,6 @@ import (
 	"overgo/internal/pathidentity"
 	"overgo/internal/pilot"
 	"overgo/internal/processcontrol"
-	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
@@ -706,11 +705,7 @@ func run() error {
 	// No model of a manifest is loaded before the re-test passed at the newest code landed. A worker runs under the parent
 	// that asked, so a landing beside a long evaluation ends none of it.
 	if !*worker {
-		trunk, err := processlock.TrunkOf(ctx, ".")
-		if err != nil {
-			return err
-		}
-		if err := landing.RequirePassingSweep(trunk); err != nil {
+		if _, err := landing.RequirePassingSweep(ctx, "."); err != nil {
 			return err
 		}
 	}

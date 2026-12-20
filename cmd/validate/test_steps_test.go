@@ -236,7 +236,7 @@ func TestATaggedLaneListsOnlyItsTaggedTests(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	write := func(name, text string) { testcheck.WriteTextFile(t, root, name, text) }
-	write("go.mod", "module fixture\n\ngo 1.26\n")
+	write("go.mod", "module overgo\n\ngo 1.26\n")
 	write("p/model_test.go", "//go:build modeltest\n\npackage p\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n\nfunc BenchmarkModel(b *testing.B) {}\n")
 	write("p/host_test.go", "package p\n\nimport \"testing\"\n\nfunc TestHost(t *testing.T) {}\n\nfunc TestWebUIBrowserPage(t *testing.T) { t.Skip(\"outside its lane\") }\n")
 	lane := landing.CycleLane{Name: "models", Command: []string{"test", "-count=1"}, Tags: "modeltest", Packages: []string{"./p"}}
@@ -246,7 +246,7 @@ func TestATaggedLaneListsOnlyItsTaggedTests(t *testing.T) {
 	}
 	passed := func(_, _, key string) bool { return key == testKey("./p", "TestModel") }
 	var said bytes.Buffer
-	if err := lanesPassedAt(&said, root, []landing.CycleLane{lane}, "c", passed); err != nil {
+	if err := landing.LanesPassedAt(&said, root, []landing.CycleLane{lane}, "c", passed); err != nil {
 		t.Fatalf("with its tagged test passed, the models lane does not pass at the commit: %v\n%s", err, said.String())
 	}
 	if untagged := testcheck.Must(landing.CycleLane{}.Tests(root, "./p"))(t); !slices.Equal(untagged, []string{"TestHost", "TestWebUIBrowserPage"}) {

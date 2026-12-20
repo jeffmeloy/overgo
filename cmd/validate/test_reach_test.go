@@ -175,8 +175,8 @@ func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
 		testcheck.WriteTextFile(t, root, "internal/lib/lib.go", text)
 		return commitFixture(t, root, "lib")
 	}
-	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, root, "internal/app/app_model_test.go", "//go:build modeltest\n\npackage app\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/lib\"\n)\n\n"+
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "internal/app/app_model_test.go", "//go:build modeltest\n\npackage app\n\nimport (\n\t\"testing\"\n\n\t\"overgo/internal/lib\"\n)\n\n"+
 		"func TestApp(t *testing.T) { _ = lib.Used() }\n\nfunc TestElsewhere(t *testing.T) { _ = lib.Used() }\n")
 	ran := commit(lib("1", "2"))
 	digest, passed, skips := testcheck.Must(plan.CurrentDataDigest())(t), testKey("./internal/app", "TestApp"), testKey("./internal/app", "TestElsewhere")

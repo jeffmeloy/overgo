@@ -244,7 +244,11 @@ func runLanesDue(ctx context.Context, trunk processlock.Trunk, output io.Writer,
 		}
 	}()
 	due, completed, err := lanesRecords(trunk)
-	if err == nil && due.Commit != completed.Commit {
+	var needed bool
+	if err == nil {
+		needed, err = due.NeedsRun(ctx, trunk, landing.LanesRun(completed))
+	}
+	if needed {
 		// The commit is marked completed only after its run reaches a verdict (pass or fail), so both a failed setup
 		// (SQA-496) and a runner killed mid-run (SQA-551) leave it due for the next runner.
 		err = runLanesAt(ctx, trunk, checkout, due, lanesRunnerBuild(), output, run)
@@ -299,7 +303,7 @@ func laterDue(ctx context.Context, trunk processlock.Trunk, output io.Writer, ne
 // landing as after a runner the machine's stop or a kill ended (SQA-926), and a pause refuses it. Where the re-test is
 // caught up, runs or waits on a holder, nothing starts and nothing is said.
 func reviveLanes(ctx context.Context, trunk processlock.Trunk, output io.Writer, start func() error) error {
-	commit, err := landing.LanesStalled(trunk)
+	commit, err := landing.LanesStalled(ctx, trunk)
 	if err != nil || commit == "" {
 		return err
 	}

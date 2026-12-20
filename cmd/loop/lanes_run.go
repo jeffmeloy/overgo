@@ -75,7 +75,7 @@ func lastLanesRun(trunk processlock.Trunk) (lanesRun, bool, error) {
 }
 
 // completed says the run reached a verdict at its commit: it passed or did not pass, neither yielding nor ending without
-// one. A run that completed its commit is one no runner runs again (lanesRecords).
+// one. An expired pass is due again on request.
 func (run lanesRun) completed() bool { return landing.LanesRun(run).Completed() }
 
 // passed says the run completed passing.

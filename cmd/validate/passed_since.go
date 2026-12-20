@@ -53,7 +53,7 @@ func answerPassedSince(ctx context.Context, output io.Writer, root, named string
 }
 
 // answerLanesPassedAt answers -lanes-passed-at: the commit named, resolved in the repository at root, against the results
-// the trunk keeps (lanesPassedAt), each judged by the one rule (landing.CurrentTestsAt) from its commit to the one named.
+// the trunk keeps (landing.LanesPassedAt), each judged by the one rule (landing.CurrentTestsAt) from its commit to the one named.
 func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named string) error {
 	commit, err := gitauthority.Query(ctx, root, "rev-parse", "--verify", named+"^{commit}")
 	if err != nil {
@@ -98,43 +98,7 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	if err != nil {
 		return errors.Join(err, remove())
 	}
-	return errors.Join(lanesPassedAt(output, tree, lanes, at, current), remove())
-}
-
-// lanesPassedAt answers, from the results the lanes keep (plan.RecordEachTestResult), whether the slow tests passed at commit
-// (slow-whole): each lane's tests, as the lane lists each of its packages' in the checkout of the commit at tree, passed
-// and current there. It says each lane's answer on output, and is an error naming every lane that does not pass.
-func lanesPassedAt(output io.Writer, tree string, lanes []landing.CycleLane, commit string, current func(lane, pkg, key string) bool) error {
-	var other []string
-	for _, lane := range lanes {
-		if len(lane.Packages) == 0 {
-			fmt.Fprintf(output, "%s: nothing to run at %.12s\n", lane.Name, commit)
-			continue
-		}
-		passed, not := 0, 0
-		for _, pkg := range lane.Packages {
-			names, err := lane.Tests(tree, pkg)
-			if err != nil {
-				fmt.Fprintf(output, "%s %s: its tests cannot be listed: %v\n", lane.Name, pkg, err)
-				not++
-			}
-			for _, name := range names {
-				if current(lane.Name, pkg, testKey(pkg, name)) {
-					passed++
-				} else {
-					not++
-				}
-			}
-		}
-		fmt.Fprintf(output, "%s: %d listed tests passed and current at %.12s, %d not\n", lane.Name, passed, commit, not)
-		if not > 0 || passed == 0 {
-			other = append(other, lane.Name)
-		}
-	}
-	if len(other) > 0 {
-		return fmt.Errorf("-lanes-passed-at %.12s: %d lanes hold results that are not passes current there: %s", commit, len(other), strings.Join(other, ", "))
-	}
-	return nil
+	return errors.Join(landing.LanesPassedAt(output, tree, lanes, at, current), remove())
 }
 
 // testsPassedSince answers, from the results the lanes and the landings keep (plan.RecordEachTestResult), whether each test

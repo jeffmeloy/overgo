@@ -2,7 +2,14 @@ package landing
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"slices"
+	"strings"
+
+	"overgo/internal/gomodule"
+	"overgo/internal/plan"
 )
 
 // RetestLanes are the lanes the re-test runs at a commit, each package alone and test by test, and each test the one
@@ -45,4 +52,43 @@ func RetestLaneNames(ctx context.Context) []string {
 		names = append(names, candidate.name)
 	}
 	return names
+}
+
+var errStaleLanes = errors.New("lanes hold results that are not passes current there")
+
+// LanesPassedAt answers, from the results the lanes keep (plan.RecordEachTestResult), whether the slow tests passed at commit
+// (slow-whole): each lane's tests, as the lane lists each of its packages' in the checkout of the commit at tree, passed
+// and current there. It says each lane's answer on output, and is an error naming every lane that does not pass.
+func LanesPassedAt(output io.Writer, tree string, lanes []CycleLane, commit string, current func(lane, pkg, key string) bool) error {
+	module := gomodule.Declared(tree) + "/"
+	var other []string
+	for _, lane := range lanes {
+		if len(lane.Packages) == 0 {
+			fmt.Fprintf(output, "%s: nothing to run at %.12s\n", lane.Name, commit)
+			continue
+		}
+		passed, not := 0, 0
+		for _, pkg := range lane.Packages {
+			names, err := lane.Tests(tree, pkg)
+			if err != nil {
+				fmt.Fprintf(output, "%s %s: its tests cannot be listed: %v\n", lane.Name, pkg, err)
+				not++
+			}
+			for _, name := range names {
+				if current(lane.Name, pkg, plan.PassedTest(module+strings.TrimPrefix(pkg, "./"), name)) {
+					passed++
+				} else {
+					not++
+				}
+			}
+		}
+		fmt.Fprintf(output, "%s: %d listed tests passed and current at %.12s, %d not\n", lane.Name, passed, commit, not)
+		if not > 0 || passed == 0 {
+			other = append(other, lane.Name)
+		}
+	}
+	if len(other) > 0 {
+		return fmt.Errorf("-lanes-passed-at %.12s: %d %w: %s", commit, len(other), errStaleLanes, strings.Join(other, ", "))
+	}
+	return nil
 }

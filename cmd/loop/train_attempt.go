@@ -13,7 +13,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
-	"overgo/internal/gitauthority"
 	"overgo/internal/landing"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
@@ -36,16 +35,14 @@ type trainAttempt struct {
 	store string
 	// targets are the declared targets a row may approve an attempt at (scorecard.DeclaredTrainingTargets).
 	targets []scorecard.TrainingTarget
-	// system is the system this machine's records name (runrecord.ThisMachine), and commit the commit its checkout holds.
-	system, commit string
+	// system is the system this machine's records name (runrecord.ThisMachine), and root its checkout.
+	system, root string
 	// process and processStart name this process, whose life says a recorded attempt with no verdict still runs.
 	process      int
 	processStart int64
 	// held names who holds the graphics card now, or no one: a run started behind a holder would spend the attempt
 	// waiting or refused.
-	held func() string
-	// swept answers why no passing re-test stands at the newest code landed (landing.RequirePassingSweep).
-	swept   func() error
+	held    func() string
 	running func(process int, start int64) bool
 	now     func() time.Time
 	// objective resolves the alias the run names to the objective the store binds it to.
@@ -61,10 +58,6 @@ func trainAttemptCommand(ctx context.Context, trunk processlock.Trunk, reference
 	if err != nil {
 		return err
 	}
-	head, err := gitauthority.Query(ctx, loopWorktree, "rev-parse", "HEAD")
-	if err != nil {
-		return err
-	}
 	machine, err := runrecord.ThisMachine()
 	if err != nil {
 		return err
@@ -72,9 +65,8 @@ func trainAttemptCommand(ctx context.Context, trunk processlock.Trunk, reference
 	process := os.Getpid()
 	processStart, _ := processcontrol.ProcessStart(process)
 	world := trainAttempt{
-		plan: plan.Path, store: roots.Store, targets: scorecard.DeclaredTrainingTargets(), system: machine.OS, commit: strings.TrimSpace(string(head)),
+		plan: plan.Path, store: roots.Store, targets: scorecard.DeclaredTrainingTargets(), system: machine.OS, root: loopWorktree,
 		process: process, processStart: processStart, held: func() string { return cardHeldBy(trunk) }, running: processcontrol.Running, now: time.Now,
-		swept: func() error { return landing.RequirePassingSweep(trunk) },
 		objective: func(ctx context.Context, store *overgodb.Store, alias string) (artifact.ID, error) {
 			bound, _, err := store.ResolveAlias(ctx, alias)
 			return bound, err
@@ -173,7 +165,8 @@ func (world trainAttempt) record(ctx context.Context, target scorecard.TrainingT
 	} else if started {
 		return runrecord.ErrTrainingAttemptStarted
 	}
-	if err := world.swept(); err != nil {
+	commit, err := landing.RequirePassingSweep(ctx, world.root)
+	if err != nil {
 		return err
 	}
 	if !filepath.IsAbs(out) {
@@ -193,7 +186,7 @@ func (world trainAttempt) record(ctx context.Context, target scorecard.TrainingT
 	}
 	attempt, err := runrecord.BeginTrainingAttempt(ctx, store, runrecord.TrainingAttempt{
 		Target: target.GapKey(), Approval: reference, Model: target.Model, Objective: target.Objective, Arguments: arguments, Output: out,
-		OS: world.system, CodeCommit: world.commit, Process: world.process, ProcessStart: world.processStart, StartedUnixNS: world.now().UnixNano(),
+		OS: world.system, CodeCommit: commit, Process: world.process, ProcessStart: world.processStart, StartedUnixNS: world.now().UnixNano(),
 	})
 	if err != nil {
 		return err

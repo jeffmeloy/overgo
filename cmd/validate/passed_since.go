@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"overgo/internal/gitauthority"
@@ -77,28 +75,7 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 			before[key] = result
 		}
 	}
-	// The lanes, their tests and the rule's reads are those the commit holds, read from a checkout of it: each run had
-	// kept every lane's tests beside the results for this question alone (lane_inventory.json), and the rule had read
-	// each file it judges by a git show of the commit, tens of thousands of them, for minutes (SQA-686).
-	scratch, err := os.MkdirTemp("", "overgo-lanes-at-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(scratch)
-	tree := filepath.Join(scratch, "tree")
-	remove, err := gitauthority.DetachedCheckout(ctx, root, tree, at)
-	if err != nil {
-		return err
-	}
-	current, err := landing.CurrentTestsAt(ctx, tree, "", trunk, before)
-	if err != nil {
-		return errors.Join(err, remove())
-	}
-	lanes, err := landing.RetestLanes(ctx, tree)
-	if err != nil {
-		return errors.Join(err, remove())
-	}
-	return errors.Join(landing.LanesPassedAt(output, tree, lanes, at, current), remove())
+	return landing.CheckCommittedLanes(ctx, output, trunk, at, before)
 }
 
 // testsPassedSince answers, from the results the lanes and the landings keep (plan.RecordEachTestResult), whether each test

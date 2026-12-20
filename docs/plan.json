@@ -56,18 +56,6 @@
       "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
       "steps": [
         {
-          "id": "admission",
-          "title": "Judge the committed sweep and each answer to a quality gap against the inputs it actually used.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestProposedGapVerifierReadsTheStore$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestOneApprovedAttemptCannotBeStartedTwice$'",
-          "files": [
-            "cmd/loop",
-            "cmd/validate",
-            "internal/landing",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: SQA-941 and SQA-942 block this intake. Require current code, driver and runtime reads for answering evaluations, including unscored tasks. Keep independent manifest and host readings eligible. Judge revival at the committed revision even with local edits and still require a clean caller for execution. Test both paths with tiny fixtures. Share the existing readers."
-        },
-        {
           "id": "choice-order",
           "title": "Freeze the choice order for the held-out TIFA panel before any new evaluation loads.",
           "verify": "go test -count=1 ./internal/evaluation -run '^TestTIFAQuestionsAskAboutThePictureOfEachCaption$'",
@@ -75,10 +63,7 @@
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "Note: Implement the deterministic permutation from image-judge here. Bind it to question identity, independent of key, picture and generator. Preserve the original panel and other protocols. Check the real builder on a tiny fixture, then establish the 64-family order and constant controls before loading the judge. Land production code first so the caption receipts and rejudgment share one current build.",
-          "depends_on": [
-            "heldout-intake/admission"
-          ]
+          "rationale": "Note: Implement the deterministic permutation from image-judge here. Bind it to question identity, independent of key, picture and generator. Preserve the original panel and other protocols. Check the real builder on a tiny fixture, then establish the 64-family order and constant controls before loading the judge. Land production code first so the caption receipts and rejudgment share one current build."
         },
         {
           "id": "train-abf3e440cf2c66e0",

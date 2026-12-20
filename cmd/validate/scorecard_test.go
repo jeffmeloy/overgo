@@ -154,6 +154,94 @@ func TestProposedGapVerifierReadsTheStore(t *testing.T) {
 	if err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", "scorecard-failing-forecast"}, &output); err == nil {
 		t.Fatal("a failed forecast attempt passes the failing-attempts verifier")
 	}
+	t.Run("each quality gap checks its evaluation without requiring a serving attempt", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		roots, repo := measuredFixture(t)
+		store := testcheck.Must(overgodb.Open(roots.Store))(t)
+		defer store.Close()
+		head := runTestGit(t, repo, "rev-parse", "HEAD")
+		host := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
+		reading := scorecard.Cell{CodeCommit: head, Environment: host.ID, Value: 0.5, Direction: runrecord.DirectionMaximize,
+			Contract: scorecard.Contract{Origin: "evaluation", Metric: "accuracy", Suite: "frame-description-matching",
+				Comparison: testutil.ArtifactID(t, artifact.KindProfile, "matched questions")}}
+		row := scorecard.Row{Name: "fixture", Task: recipe.TaskVQA, Model: testutil.ArtifactID(t, artifact.KindModel, "picture reader"), Cells: map[metric.Name]scorecard.Cell{}}
+		for _, column := range metric.Columns {
+			row.Cells[column] = scorecard.Cell{Reason: "outside this reading", NotApplicable: true}
+		}
+		record := scorecard.Record{Rows: []scorecard.Row{row}}
+		const unscored = "scorecard-unscored-vqa"
+		check := func(key, why string) {
+			t.Helper()
+			row.Cells[metric.Quality] = reading
+			answers := record.Answers(key)
+			if len(answers) != 1 || answers[0].Column != metric.Quality {
+				t.Fatalf("%s answered by %d cells, want its one evaluation", key, len(answers))
+			}
+			err := readHere(ctx, store, repo, roots.Store, key, answers)
+			if why == "" && err != nil || why != "" && (err == nil || !strings.Contains(err.Error(), why)) {
+				t.Fatalf("%s got %v, want %q", key, err, why)
+			}
+		}
+		check(unscored, "")
+		reading.CodeCommit = commitTestFile(t, repo, "cmd/train/main.go", "package main\nfunc main() { println(2) }\n")
+		check(unscored, "")
+		head = commitTestFile(t, repo, "cmd/evaluate/main.go", "package main\nfunc main() { println(3) }\n")
+		check(unscored, "cmd/evaluate/main.go")
+		reading.CodeCommit = head
+		for _, driver := range []string{"earlier driver", devicelibraries.DriverReport()} {
+			if driver == "" {
+				continue
+			}
+			card := devicelibraries.Card{Driver: driver, CUDA: 13040, Major: 8, Minor: 9, Processors: 128}
+			device := testcheck.Must(host.On(card.Libraries(130400)))(t)
+			testcheck.Must(artifact.Publish(ctx, store, testcheck.Must(device.Batch("fixture/"+device.ID.DigestHex()))(t)))(t)
+			reading.Environment, reading.Driver = device.ID, driver
+			want := ""
+			if driver == "earlier driver" {
+				want = "driver"
+			}
+			check(unscored, want)
+			check("scorecard-unmeasured-vqa", want)
+			then := row
+			then.Cells = maps.Clone(row.Cells)
+			higher := reading
+			higher.Value = 1
+			then.Cells[metric.Quality] = higher
+			gaps := slices.DeleteFunc(record.Gaps(&scorecard.Record{Rows: []scorecard.Row{then}}), func(gap scorecard.Gap) bool { return gap.Kind != metric.Regressed })
+			if len(gaps) != 1 {
+				t.Fatalf("want one quality regression, got %v", gaps)
+			}
+			check(gaps[0].Key, want)
+		}
+		// A cycle benchmark also has a protocol and external reads. A
+		// different protocol over the same suite cannot speak for it.
+		row.Task = recipe.TaskInference
+		reading.Contract.Suite, reading.Contract.Protocol = "fixture/pictures", "chat"
+		reading.Environment, reading.Driver = host.ID, ""
+		cell := ModelValidation{Model: row.Model, Kind: row.Task, Validation: "pictures", Protocol: "chat"}
+		other := cell
+		other.Protocol = "raw"
+		cells := takenBy([]ModelValidation{other, cell}, scorecard.Answer{Row: row, Cell: reading, Column: metric.Quality})
+		if len(cells) != 1 || cells[0].Protocol != cell.Protocol {
+			t.Fatalf("the chat reading matched %v", cells)
+		}
+		credit := testcheck.Must(openCellCredit(filepath.Join(t.TempDir(), "credit"), roots.Store, codeOf("toolkit")))(t)
+		tool := filepath.Join(t.TempDir(), "ffmpeg")
+		testcheck.NoError(t, os.WriteFile(tool, []byte("original"), 0o700))
+		credit.noted = &notes{files: []string{"runtime:" + tool}}
+		testcheck.NoError(t, credit.record(cell, false))
+		checkInput := func(want string) {
+			t.Helper()
+			why := testcheck.Must(credit.servedHere(ctx, store, cells, reading))(t)
+			if want == "" && why != "" || !strings.Contains(why, want) {
+				t.Fatalf("evaluation inputs: got %q, want %q", why, want)
+			}
+		}
+		checkInput("")
+		testcheck.NoError(t, os.WriteFile(tool, []byte("replaced"), 0o700))
+		checkInput("ffmpeg")
+	})
 	t.Run("both the target and its answer used an earlier driver", func(t *testing.T) {
 		t.Parallel()
 		old := devicelibraries.Card{Driver: "earlier driver", CUDA: 13040, Major: 8, Minor: 9, Processors: 128}

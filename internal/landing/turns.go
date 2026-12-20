@@ -146,15 +146,43 @@ func (due LanesDue) check(ctx context.Context, trunk processlock.Trunk, root str
 	if err != nil {
 		return "", err
 	}
+	return head, checkLaneResults(ctx, io.Discard, root, head, trunk, results)
+}
+
+// CheckCommittedLanes checks a sweep against the tree a runner checks out.
+// Work in progress belongs to the caller of RequirePassingSweep alone.
+func CheckCommittedLanes(ctx context.Context, output io.Writer, trunk processlock.Trunk, commit string, results map[string]plan.TestResult) error {
+	root := trunk.Checkout()
+	head, clean, err := gitauthority.CleanHead(ctx, root)
+	if err != nil {
+		return err
+	}
+	if clean && head == commit {
+		return checkLaneResults(ctx, output, root, commit, trunk, results)
+	}
+	scratch, err := os.MkdirTemp("", "overgo-lanes-at-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	tree := filepath.Join(scratch, "tree")
+	remove, err := gitauthority.DetachedCheckout(ctx, root, tree, commit)
+	if err != nil {
+		return err
+	}
+	return errors.Join(checkLaneResults(ctx, output, tree, commit, trunk, results), remove())
+}
+
+func checkLaneResults(ctx context.Context, output io.Writer, root, commit string, trunk processlock.Trunk, results map[string]plan.TestResult) error {
 	current, err := CurrentTestsAt(ctx, root, "", trunk, results)
 	if err != nil {
-		return "", err
+		return err
 	}
 	lanes, err := RetestLanes(ctx, root)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return head, LanesPassedAt(io.Discard, root, lanes, head, current)
+	return LanesPassedAt(output, root, lanes, commit, current)
 }
 
 // NeedsRun reopens an expired pass on request, keeping a failed verdict until a new landing.
@@ -165,7 +193,11 @@ func (due LanesDue) NeedsRun(ctx context.Context, trunk processlock.Trunk, last 
 	if last.How != RetestPassed {
 		return false, nil
 	}
-	_, err := due.check(ctx, trunk, trunk.Checkout())
+	results, err := plan.ReadTestResults(trunk)
+	if err != nil {
+		return false, err
+	}
+	err = CheckCommittedLanes(ctx, io.Discard, trunk, due.Commit, results)
 	if errors.Is(err, errStaleLanes) {
 		return true, nil
 	}

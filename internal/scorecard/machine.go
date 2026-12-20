@@ -63,7 +63,7 @@ func nameDrivers(ctx context.Context, store artifact.Reader, rows []Row) error {
 			}
 			row.Cells[column] = cell
 		}
-		for _, cells := range [][]Cell{row.Lengths, row.Warm} {
+		for _, cells := range [][]Cell{row.Lengths, row.Warm, row.Heldout} {
 			for index := range cells {
 				if err := name(&cells[index]); err != nil {
 					return err

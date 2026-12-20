@@ -19,6 +19,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/inferencesurface"
 	"overgo/internal/jsonfile"
+	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
@@ -428,12 +429,14 @@ func readHere(ctx context.Context, store *overgodb.Store, root, storeRoot, key s
 		return err
 	}
 	var registered []ModelValidation
-	var credit *cellCredit
+	credit := &cellCredit{}
 	memo := discovery.LoadMemo(ctx, store)
 	if err := memo.Unread(); err != nil {
 		return err
 	}
-	if slices.ContainsFunc(answers, func(answer scorecard.Answer) bool { return answer.Cell.Served() }) {
+	if slices.ContainsFunc(answers, func(answer scorecard.Answer) bool {
+		return answer.Cell.Served() || answer.Row.Task == recipe.TaskInference
+	}) {
 		path := recordsOf(ctx).credit
 		if path == "" && code.kept.Checkout() != "" {
 			path = processlock.CycleCredit.Path(code.kept)
@@ -453,7 +456,7 @@ func readHere(ctx context.Context, store *overgodb.Store, root, storeRoot, key s
 			return err
 		}
 		why, err := code.movedSince(cells, storeRoot, answer.Cell, uncommitted)
-		if err == nil && why == "" && answer.Cell.Served() {
+		if err == nil && why == "" && (answer.Cell.Served() || answer.Cell.Environment.Valid()) {
 			why, err = credit.servedHere(ctx, store, cells, answer.Cell)
 		}
 		if err != nil {
@@ -470,17 +473,21 @@ func readHere(ctx context.Context, store *overgodb.Store, root, storeRoot, key s
 	return fmt.Errorf("%s is open: what would close it was not read from the code this checkout holds or under its current inputs:\n%s", key, strings.Join(stale, "\n"))
 }
 
-// servedHere checks the observation behind a gap against the current
-// driver, the machine and the runtime reads of the command that took it.
-// Host-only observations need no GPU evidence. Nothing loads the card.
+// servedHere checks an answering cell's driver and the reads of its
+// measurement. A manifest evaluation has its own plan and no serving attempts.
 func (credit *cellCredit) servedHere(ctx context.Context, store artifact.Reader, cells []ModelValidation, reading scorecard.Cell) (string, error) {
 	environment, err := runrecord.RequireEnvironment(ctx, store, reading.Environment)
 	if err != nil {
 		return "", err
 	}
 	device := !environment.Libraries.IsZero() || environment.Backend == "cuda"
-	if device && (reading.Driver == "" || reading.Driver != devicelibraries.DriverReport()) {
+	if device && (reading.Driver == "" || reading.Driver != environment.Libraries.Driver || reading.Driver != devicelibraries.DriverReport()) {
 		return fmt.Sprintf("was measured under driver %q, not the current driver", reading.Driver), nil
+	}
+	if !reading.Served() && reading.Source.Kind() == artifact.KindEvaluation {
+		if why, err := decoderChanged(ctx, store, reading.Source); err != nil || why != "" {
+			return why, err
+		}
 	}
 	for _, cell := range cells {
 		end, kept := credit.Cells[cellIdentity(cell)]
@@ -495,12 +502,14 @@ func (credit *cellCredit) servedHere(ctx context.Context, store artifact.Reader,
 			}
 			continue
 		}
-		if !slices.Contains(end.Attempts, reading.Source) {
-			continue
-		}
-		for _, attempt := range reading.RepeatSources[:reading.RunRepeats] {
-			if !slices.Contains(end.Attempts, attempt) {
-				return "has no current runtime evidence for a contributing attempt", nil
+		if reading.Served() {
+			if !slices.Contains(end.Attempts, reading.Source) {
+				continue
+			}
+			for _, attempt := range reading.RepeatSources[:reading.RunRepeats] {
+				if !slices.Contains(end.Attempts, attempt) {
+					return "has no current runtime evidence for a contributing attempt", nil
+				}
 			}
 		}
 		if pass, _, why, err := credit.judged(cell); err != nil || !pass {
@@ -508,18 +517,77 @@ func (credit *cellCredit) servedHere(ctx context.Context, store artifact.Reader,
 		}
 		return "", nil
 	}
-	if device {
+	if device && reading.Served() {
 		return "has no machine and runtime evidence for its serving attempt", nil
 	}
 	return "", nil
 }
 
-// takenBy are the cells, of those registered, whose command takes a serving reading like answer: those of its model and
-// task that publish a serving attempt at the size it asks for.
+// decoderChanged checks the decoder held by a manifest's evaluation plan.
+// These runs need no cycle entry and pictures alone need no video decoder.
+func decoderChanged(ctx context.Context, store artifact.Reader, source artifact.ID) (string, error) {
+	evaluated, err := runrecord.RequireEvaluation(ctx, store, source)
+	if err != nil {
+		return "", err
+	}
+	run, err := runrecord.RequireRun(ctx, store, evaluated.Run)
+	if err != nil || len(run.Inputs) == 0 {
+		return "", err
+	}
+	first, found, err := store.Artifact(ctx, run.Inputs[0])
+	if err != nil || !found {
+		return "", errors.Join(err, fmt.Errorf("the input %s of evaluation %s is unavailable", run.Inputs[0], source))
+	}
+	if first.Schema != evaluation.EvaluationPlanSchema {
+		return "", nil
+	}
+	plan, err := evaluation.LoadEvidencePlan(ctx, store, first.ID)
+	if err != nil {
+		return "", err
+	}
+	var tool artifact.ID
+	for _, input := range plan.Bindings().Media {
+		if input.Decode.Format != "ffmpeg" {
+			continue
+		}
+		if !tool.Valid() {
+			path, err := media.FFmpeg()
+			if err != nil {
+				return "", err
+			}
+			tool, err = artifact.IdentifyFile(artifact.KindFile, path)
+			if err != nil {
+				return "", err
+			}
+		}
+		if input.Decode.Tool != tool {
+			return "used another FFmpeg decoder", nil
+		}
+	}
+	return "", nil
+}
+
+// takenBy matches a serving request by size and a benchmark by its suite and protocol.
 func takenBy(registered []ModelValidation, answer scorecard.Answer) []ModelValidation {
-	return slices.DeleteFunc(slices.Clone(registered), func(cell ModelValidation) bool {
-		return cell.Model != answer.Row.Model || cell.Kind != answer.Row.Task || !readsServing(cell.Validation) || userSizeValidation(cell.Validation) != answer.Cell.AtUserSize()
-	})
+	var cells []ModelValidation
+	for _, cell := range registered {
+		if cell.Model != answer.Row.Model || cell.Kind != answer.Row.Task {
+			continue
+		}
+		if answer.Cell.Served() {
+			if !readsServing(cell.Validation) || userSizeValidation(cell.Validation) != answer.Cell.AtUserSize() {
+				continue
+			}
+		} else {
+			contract := answer.Cell.Contract
+			if !benchmark(cell) || !ofFamily(contract.Suite, cell.Validation) || cell.Protocol != "" && cell.Protocol != contract.Protocol {
+				continue
+			}
+			cell.Protocol = contract.Protocol
+		}
+		cells = append(cells, cell)
+	}
+	return cells
 }
 
 // movedSince says why reading is not of the code the checkout holds, nothing where it is: it names no commit, or one HEAD

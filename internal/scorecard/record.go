@@ -1463,8 +1463,8 @@ type Answer struct {
 }
 
 // Answers are the measured cells whose readings close the gap key names where the record does not show it open: the cell
-// a decline's key names, the readings a workflow reference judges, and, of a task, each cell measured or its failure
-// rate, of the rows a run still measures. A gap no reading closes has none: a training target and a trained model's
+// a decline's key names, the readings a workflow reference judges, and, of a task, each cell measured, its held-out
+// quality or its failure rate, of the rows a run still measures. A gap no reading closes has none: a training target and a trained model's
 // quality are judged by the verdict on the weights one run wrote, an evaluation still proposed and a path still
 // uncompared by what is declared of them, and a decline no cell carries by nothing (SQA-939).
 func (record Record) Answers(key string) []Answer {
@@ -1477,7 +1477,9 @@ func (record Record) Answers(key string) []Answer {
 			continue
 		}
 		for _, column := range metric.Columns {
-			measures := key == gapKey(metric.Unmeasured, row.Task) && column != metric.SetupSteps || key == gapKey(metric.Failing, row.Task) && column == metric.Failures
+			measures := key == gapKey(metric.Unmeasured, row.Task) && column != metric.SetupSteps ||
+				key == gapKey(metric.Unscored, row.Task) && column == metric.Quality ||
+				key == gapKey(metric.Failing, row.Task) && column == metric.Failures
 			if cell := row.Cells[column]; measures && cell.Measured() {
 				answers = append(answers, Answer{row, column, cell})
 			}

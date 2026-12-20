@@ -206,14 +206,24 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 		if got := testcheck.Must(landing.RequirePassingSweep(t.Context(), root))(t); got != head {
 			t.Fatalf("approved %s instead of the caller %s", got, head)
 		}
-		testcheck.NoError(t, os.WriteFile(data, []byte("replacement weights"), 0o600))
-		refused("models-host")
-		var starts, runs int
-		testcheck.NoError(t, reviveLanes(t.Context(), trunk, io.Discard, func() error { starts++; return nil }))
-		testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { runs++; return nil }, func() error { return nil }))
-		if starts != 1 || runs != 1 {
-			t.Fatalf("expired pass on unchanged code started %d and ran %d, want one refresh", starts, runs)
+		// The runner checks out the due commit. Only an actual launch here
+		// must see and refuse the new test in the caller's working tree.
+		testcheck.WriteTextFile(t, root, "internal/tiny/local_test.go", "//go:build modeltest\n\npackage tiny\nimport \"testing\"\nfunc TestLocal(t *testing.T) {}\n")
+		refused("dirty")
+		refresh := func(want int) {
+			t.Helper()
+			var starts, runs int
+			testcheck.NoError(t, reviveLanes(t.Context(), trunk, io.Discard, func() error { starts++; return nil }))
+			testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { runs++; return nil }, func() error { return nil }))
+			if starts != want || runs != want {
+				t.Fatalf("dirty trunk started %d and ran %d, want %d of each", starts, runs, want)
+			}
 		}
+		refresh(0)
+		testcheck.NoError(t, os.WriteFile(data, []byte("replacement weights"), 0o600))
+		refresh(1)
+		testcheck.NoError(t, os.Remove(filepath.Join(root, "internal/tiny/local_test.go")))
+		refused("models-host")
 	})
 
 	t.Run("a failed run is the one attempt", func(t *testing.T) {

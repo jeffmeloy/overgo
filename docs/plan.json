@@ -56,16 +56,6 @@
       "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
       "steps": [
         {
-          "id": "retrieval-answers",
-          "title": "Retain the selected scene for each eligible query in the existing retrieval report.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestNearestSameGroupCountsTheSiblingsThatAreNearest$'",
-          "files": [
-            "internal/evaluation/image_retrieval.go",
-            "internal/evaluation/image_retrieval_test.go"
-          ],
-          "rationale": "Note: The old scene report keeps only a count. Bind every query to the name of its nearest neighbour so the caption receipt can be rescored without another embedding pass. Use the existing five-picture fixture. Keep a wrong answer, reject self matches and include singletons only as distractors. Preserve all historical receipts and the cosine metric."
-        },
-        {
           "id": "train-abf3e440cf2c66e0",
           "title": "Require the shared passing sweep before recording or launching the one approved Qwen2.5-0.5B attempt on Linux. Require a supported gain of at least 0.01 on objective.registered.text-text.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
@@ -85,10 +75,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Verify recipe, frozen suite, scorer, independence, answers, failures and denominators from stored receipts. Report VidGen frame-description matching and scene retrieval separately from VQA multiple choice and Imagenette classification. Exclude unadmitted datasets explicitly. Check the four local 64-case matching sets separately for gemma-4-E4B-it, Qwen3.8 Flash Next and Qwen3.8-27B. Record unsupported modalities and never replace a missing outcome with a score from another task.",
-          "depends_on": [
-            "heldout-intake/retrieval-answers"
-          ]
+          "rationale": "Note: Check the frozen suite, recipe, split, scorer, media, raw answers and all failures. Recount scene matches from the saved neighbours of 83 queries among 483 images. Keep frame descriptions and scene retrieval separate from unadmitted A-OKVQA and Imagenette. For Gemma E4B, Flash Next and Qwen3.8-27B report each eligible 64-case set separately. Count shared clips once for independence and name unsupported audio. No task substitutions."
         },
         {
           "id": "image-judge",

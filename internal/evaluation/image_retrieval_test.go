@@ -2,8 +2,10 @@ package evaluation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/embedding"
 	"overgo/internal/modelapi"
+	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
@@ -37,13 +40,6 @@ func (e vectorEmbedder) EmbeddingSpace() embedding.VectorSpace {
 	return space
 }
 
-// admitted is an index of the table's vectors under names, in order.
-func (e vectorEmbedder) admitted(t *testing.T, names ...string) (*embedding.EmbeddingIndex, error) {
-	t.Helper()
-	index := testcheck.Must(embedding.NewEmbeddingIndex(e.EmbeddingSpace(), 1))(t)
-	return index, index.Admit(t.Context(), imageBatch{embedder: e}, names)
-}
-
 func (vectorEmbedder) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("an embedding session generates no text")
 }
@@ -52,37 +48,8 @@ func (vectorEmbedder) ScoreContinuations(context.Context, string, []string) ([]s
 	return nil, errors.New("an embedding session scores no continuation")
 }
 
-// TestNearestSameGroupCountsTheSiblingsThatAreNearest holds the retrieval score to
-// cosine similarity among all the other pictures: a picture whose nearest is a sibling is
-// right, one whose nearest is a stranger is wrong, a picture with no sibling is not asked,
-// and a vector that is empty is refused.
-func TestNearestSameGroupCountsTheSiblingsThatAreNearest(t *testing.T) {
-	t.Parallel()
-	groups := []string{"a", "a", "b", "b", "solo"}
-	names := []string{"a1", "a2", "b1", "b2", "solo"}
-	index, err := vectorEmbedder{
-		"a1": {1, 0.1}, "a2": {0.9, 0.2}, // a: each other's nearest, though the scales differ
-		"b1": {0, 1}, "b2": {0.1, 0.2}, // b: both are nearer to the solo picture than to each other
-		"solo": {0.05, 0.9},
-	}.admitted(t, names...)
-	testcheck.NoError(t, err)
-	queries, correct, err := nearestSameGroup(index, groups)
-	testcheck.NoError(t, err)
-	// Asked: the four pictures with a sibling. The two a's find each other; the first b's
-	// nearest is solo and the second b's nearest is an a.
-	if queries != 4 || correct != 2 {
-		t.Fatalf("asked %d, right %d, want 4 and 2", queries, correct)
-	}
-	if _, err := (vectorEmbedder{"a1": {1, 0}, "a2": {0, 0}}).admitted(t, "a1", "a2"); err == nil {
-		t.Fatal("an empty embedding was scored")
-	}
-}
-
-// TestImageRetrievalScoresASessionAndPicksItsClips runs a suite through a session whose
-// vectors place each group together, and holds the selection to its seed and the compiler to
-// the suites it refuses.
-func TestImageRetrievalScoresASessionAndPicksItsClips(t *testing.T) {
-	t.Parallel()
+func retrievalFixture(t *testing.T) (imageRetrievalPlan, Plan, *overgodb.Store) {
+	t.Helper()
 	suite := ImageRetrievalSuite{Kind: imageRetrievalKind, Schema: "fixture/v1", Source: "fixture", Cases: []ImageRetrievalCase{
 		{Name: "a1", Group: "a", Image: "a1.png"}, {Name: "a2", Group: "a", Image: "a2.png"},
 		{Name: "b1", Group: "b", Image: "b1.png"}, {Name: "b2", Group: "b", Image: "b2.png"},
@@ -96,6 +63,43 @@ func TestImageRetrievalScoresASessionAndPicksItsClips(t *testing.T) {
 	}))(t)
 	store := overgodbtest.Open(t, t.TempDir())
 	publishPlanFixtureAuthorities(t, store, plan)
+	return compiled, plan, store
+}
+
+// TestNearestSameGroupCountsTheSiblingsThatAreNearest holds the retrieval score to
+// cosine similarity among all the other pictures: a picture whose nearest is a sibling is
+// right, one whose nearest is a stranger is wrong, a picture with no sibling is not asked,
+// and a vector that is empty is refused.
+func TestNearestSameGroupCountsTheSiblingsThatAreNearest(t *testing.T) {
+	t.Parallel()
+	compiled, plan, store := retrievalFixture(t)
+	vectors := vectorEmbedder{
+		"a1.png": {1, 0.1}, "a2.png": {0.9, 0.2},
+		"b1.png": {0, 1}, "b2.png": {0.1, 0.2}, "solo.png": {0.05, 0.9},
+	}
+	report := testcheck.Must(evaluateImageRetrieval(t.Context(), store, vectors, compiled, plan))(t)
+	// By angle the two a's are closest to each other (5.7 and 12.5 degrees).
+	// Both b's (90 and 63.4) are closer to solo (86.8) than to one another.
+	var stored struct{ Nearest map[string]string }
+	raw := testcheck.Must(RequireContent(t.Context(), store, report.ID))(t)
+	testcheck.NoError(t, json.Unmarshal(raw.Data, &stored))
+	want := map[string]string{"a1": "a2", "a2": "a1", "b1": "solo", "b2": "solo"}
+	if report.Queries != 4 || report.Correct != 2 || report.Accuracy != 0.5 || !maps.Equal(stored.Nearest, want) {
+		t.Fatalf("stored %v, %d/%d at %v, want %v and 2 of 4", stored.Nearest, report.Correct, report.Queries, report.Accuracy, want)
+	}
+	vectors["a2.png"] = []float32{0, 0}
+	if _, err := evaluateImageRetrieval(t.Context(), store, vectors, compiled, plan); err == nil {
+		t.Fatal("an empty embedding was scored")
+	}
+}
+
+// TestImageRetrievalScoresASessionAndPicksItsClips runs a suite through a session whose
+// vectors place each group together, and holds the selection to its seed and the compiler to
+// the suites it refuses.
+func TestImageRetrievalScoresASessionAndPicksItsClips(t *testing.T) {
+	t.Parallel()
+	compiled, plan, store := retrievalFixture(t)
+	suite := compiled.suite
 	embedder := vectorEmbedder{
 		"a1.png": {1, 0, 0}, "a2.png": {0.9, 0.1, 0}, "b1.png": {0, 1, 0}, "b2.png": {0, 0.9, 0.1}, "solo.png": {0, 0, 1},
 	}

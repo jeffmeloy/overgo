@@ -102,13 +102,16 @@ type imageRetrievalPlan struct {
 }
 
 type imageRetrievalReport struct {
-	ID       artifact.ID `json:"-"`
-	Version  uint16      `json:"version"`
-	Plan     artifact.ID `json:"plan"`
-	Dataset  artifact.ID `json:"dataset"`
-	Queries  uint64      `json:"queries"`
-	Correct  uint64      `json:"correct"`
-	Accuracy float64     `json:"accuracy"`
+	ID      artifact.ID `json:"-"`
+	Version uint16      `json:"version"`
+	Plan    artifact.ID `json:"plan"`
+	Dataset artifact.ID `json:"dataset"`
+	// Nearest maps each query to the case it retrieved, including misses.
+	// Earlier readings kept only the counts.
+	Nearest  map[string]string `json:"nearest,omitempty"`
+	Queries  uint64            `json:"queries"`
+	Correct  uint64            `json:"correct"`
+	Accuracy float64           `json:"accuracy"`
 }
 
 // compileImageRetrieval validates and identifies the suite: at least one group of two
@@ -143,30 +146,6 @@ func bindImageRetrieval(compiled imageRetrievalPlan, authorities ExactAuthoritie
 	return bindKindPlan(compiled.dataset, compiled.split, compiled.identity, compiled.suite, imageRetrievalKind, authorities)
 }
 
-// nearestSameGroup is the share of the pictures with a sibling whose nearest neighbour by
-// cosine similarity, among every other picture of the index, is a sibling, and how many
-// pictures were asked. groups gives the group of each member of the index, in its order.
-func nearestSameGroup(index *embedding.EmbeddingIndex, groups []string) (queries, correct uint64, err error) {
-	sizes := map[string]int{}
-	for _, group := range groups {
-		sizes[group]++
-	}
-	for query, group := range groups {
-		if sizes[group] < minimumRetrievalGroup {
-			continue
-		}
-		nearest, err := index.Nearest(query)
-		if err != nil {
-			return 0, 0, err
-		}
-		queries++
-		if groups[nearest[0].Position] == group {
-			correct++
-		}
-	}
-	return queries, correct, nil
-}
-
 // evaluateImageRetrieval embeds every picture, finds each picture with a sibling's nearest
 // neighbour among all the others, and publishes the share that are siblings through the
 // campaign ledger.
@@ -190,10 +169,11 @@ func evaluateImageRetrieval(
 	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return imageRetrievalReport{}, err
 	}
-	groups := make([]string, len(compiled.suite.Cases))
+	sizes := map[string]int{}
 	images := make([]string, len(compiled.suite.Cases))
 	for index, testCase := range compiled.suite.Cases {
-		groups[index], images[index] = testCase.Group, testCase.Image
+		sizes[testCase.Group]++
+		images[index] = testCase.Image
 	}
 	// The index embeds each distinct picture once; a picture two cases name is one vector.
 	index, err := embedding.NewEmbeddingIndex(embedder.EmbeddingSpace(), 1)
@@ -205,10 +185,22 @@ func evaluateImageRetrieval(
 	if err := index.Admit(ctx, batch, images); err != nil {
 		return imageRetrievalReport{}, err
 	}
-	report := imageRetrievalReport{Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset}
-	if report.Queries, report.Correct, err = nearestSameGroup(index, groups); err != nil {
-		return imageRetrievalReport{}, err
+	report := imageRetrievalReport{Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset, Nearest: map[string]string{}}
+	for i, query := range compiled.suite.Cases {
+		if sizes[query.Group] < minimumRetrievalGroup {
+			continue
+		}
+		nearest, err := index.Nearest(i)
+		if err != nil {
+			return imageRetrievalReport{}, err
+		}
+		found := compiled.suite.Cases[nearest[0].Position]
+		report.Nearest[query.Name] = found.Name
+		if found.Group == query.Group {
+			report.Correct++
+		}
 	}
+	report.Queries = uint64(len(report.Nearest))
 	report.Accuracy = float64(report.Correct) / float64(report.Queries)
 	id, err := artifact.JSONID(artifact.KindEvaluation, report)
 	if err != nil {

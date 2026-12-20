@@ -16,11 +16,13 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -152,10 +154,63 @@ func TestProposedGapVerifierReadsTheStore(t *testing.T) {
 	if err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", "scorecard-failing-forecast"}, &output); err == nil {
 		t.Fatal("a failed forecast attempt passes the failing-attempts verifier")
 	}
+	t.Run("both the target and its answer used an earlier driver", func(t *testing.T) {
+		t.Parallel()
+		old := devicelibraries.Card{Driver: "earlier driver", CUDA: 13040, Major: 8, Minor: 9, Processors: 128}
+		decline := missedForecast(t, old.Libraries(130400))
+		decline.readAgain(t, decline.head)
+		decline.judged(t, "driver")
+	})
+	if driver := devicelibraries.DriverReport(); driver != "" {
+		t.Run("the same driver requires the measured attempts and machine", func(t *testing.T) {
+			t.Parallel()
+			card := devicelibraries.Card{Driver: driver, CUDA: 13040, Major: 8, Minor: 9, Processors: 128}
+			decline := missedForecast(t, card.Libraries(130400))
+			decline.readAgain(t, decline.head)
+			credit, cell, reading := decline.measured(t)
+			testcheck.NoError(t, credit.record(cell, false))
+			decline.judged(t, "machine")
+			id := cellIdentity(cell)
+			end := credit.Cells[id]
+			keep := func(attempts []artifact.ID) {
+				t.Helper()
+				kept := struct {
+					cellEnd
+					Attempts []artifact.ID `json:"attempts"`
+				}{end, attempts}
+				testcheck.NoError(t, jsonfile.Write(credit.path, map[string]any{"store": credit.Store, "cells": map[string]any{id: kept}}, cellCreditMode))
+			}
+			keep([]artifact.ID{reading.Source})
+			decline.judged(t, "contributing attempt")
+			attempts := reading.RepeatSources[:reading.RunRepeats]
+			keep(attempts)
+			commitTestFile(t, decline.repo, "cmd/train/main.go", "package main\n\nfunc main() { println(1) }\n")
+			decline.judged(t, "")
+			end.Inputs += " previous toolkit"
+			keep(attempts)
+			decline.judged(t, "machine")
+		})
+	}
+	t.Run("an external runtime changes after an unrelated edit", func(t *testing.T) {
+		t.Parallel()
+		decline := missedForecast(t, devicelibraries.Libraries{})
+		decline.readAgain(t, decline.head)
+		tool := filepath.Join(t.TempDir(), "ffmpeg")
+		testcheck.NoError(t, os.WriteFile(tool, []byte("#!/bin/sh\n"), 0o700))
+		repo := decline.repo
+		credit, cell, _ := decline.measured(t)
+		credit.noted = &notes{files: []string{"runtime:" + tool}}
+		testcheck.NoError(t, credit.record(cell, false))
+		commitTestFile(t, repo, "cmd/train/main.go", "package main\n\nfunc main() { println(1) }\n")
+		testcheck.NoError(t, os.WriteFile(tool+"-other", []byte("other"), 0o700))
+		decline.judged(t, "")
+		testcheck.NoError(t, os.WriteFile(tool, []byte("#!/bin/sh\nexit 1\n"), 0o700))
+		decline.judged(t, "ffmpeg")
+	})
 	for name, test := range staleReadings {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			decline := missedForecast(t)
+			decline := missedForecast(t, devicelibraries.Libraries{})
 			test.read(t, decline)
 			decline.judged(t, test.open)
 		})
@@ -169,6 +224,7 @@ type declinedForecast struct {
 	repo        string
 	base, head  string
 	key, target string
+	libraries   devicelibraries.Libraries
 }
 
 // staleReadings are the 20 ms readings a declined forecast gets after HEAD missed at 200 ms, each with a newer start, and
@@ -204,7 +260,7 @@ var staleReadings = map[string]struct {
 	}, "the checkout holds changes not committed: cmd/recipe/extra.go"},
 	"HEAD with the model's directory gone": {func(t *testing.T, decline *declinedForecast) {
 		decline.readAgain(t, decline.head)
-		testcheck.NoError(t, os.Remove(filepath.Join(decline.roots.Models, "forecast")))
+		testcheck.NoError(t, os.RemoveAll(filepath.Join(decline.roots.Models, "forecast")))
 	}, "no registered cell takes it now"},
 }
 
@@ -212,17 +268,17 @@ var staleReadings = map[string]struct {
 func (decline *declinedForecast) readAgain(t *testing.T, commit string) {
 	t.Helper()
 	for index := range 3 {
-		recordForecastAt(t, decline.roots, commit, time.Unix(int64(300+index), 0), 20*time.Millisecond)
+		recordForecastAt(t, decline.roots, commit, time.Unix(int64(300+index), 0), 20*time.Millisecond, decline.libraries)
 	}
 }
 
 // missedForecast publishes five readings near 58.5 ms and HEAD's 200 ms, the decline they file, and holds its gap open.
-func missedForecast(t *testing.T) *declinedForecast {
+func missedForecast(t *testing.T, libraries devicelibraries.Libraries) *declinedForecast {
 	t.Helper()
 	roots, repo := measuredFixture(t)
-	decline := &declinedForecast{roots: roots, repo: repo, base: runTestGit(t, repo, "rev-parse", "HEAD")}
+	decline := &declinedForecast{roots: roots, repo: repo, libraries: libraries, base: runTestGit(t, repo, "rev-parse", "HEAD")}
 	decline.head = commitTestFile(t, repo, "cmd/recipe/main.go", "package main\n\n// slower\nfunc main() {}\n")
-	recordForecastAt(t, roots, decline.head, time.Unix(200, 0), 200*time.Millisecond)
+	recordForecastAt(t, roots, decline.head, time.Unix(200, 0), 200*time.Millisecond, libraries)
 	var output bytes.Buffer
 	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-scorecard", "-publish", "-root", repo}, &output))
 	missed := testcheck.Must(scorecard.OpenHistory(t.Context(), roots.Store))(t).Records()[0]
@@ -250,6 +306,23 @@ func missedForecast(t *testing.T) *declinedForecast {
 	decline.key, decline.target = gaps[0].Key, strconv.FormatFloat(gaps[0].Target, 'g', -1, 64)
 	decline.judged(t, "200")
 	return decline
+}
+
+// measured returns the run's credit writer, its bound command and the answer that command took.
+func (decline *declinedForecast) measured(t *testing.T) (*cellCredit, ModelValidation, scorecard.Cell) {
+	t.Helper()
+	repo, roots := decline.repo, decline.roots
+	ctx := t.Context()
+	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
+	current := testcheck.Must(scorecard.Build(ctx, store))(t)
+	answer := current.Answers(decline.key)[0]
+	cells := takenBy(testcheck.Must(registeredCells(ctx, store))(t), answer)
+	testcheck.NoError(t, bindCells(ctx, repo, store, cells))
+	testcheck.NoError(t, store.Close())
+	trunk := testcheck.Must(processlock.RepositoryTrunkOf(ctx, repo))(t)
+	path := testcheck.Must(processlock.CycleCredit.Place(trunk))(t)
+	credit := testcheck.Must(cycleCellCredit(withRecords(ctx, runRecords{credit: path}), repo, roots.Store))(t)
+	return credit, cells[0], answer.Cell
 }
 
 // judged holds both forms of the gap's verifier to one answer: open saying open, or closed where open is empty.
@@ -325,7 +398,7 @@ func scorecardFixture(t *testing.T) dataroot.Roots {
 }
 
 // measuredFixture is scorecardFixture with its attempts read at the commit of a checkout that holds the commands a cycle
-// measures, and with its forecast model in a directory of its own, so the cell that takes its readings has a command.
+// measures, and with its forecast model in a file of its own, so the cell that takes its readings has a command.
 func measuredFixture(t *testing.T) (roots dataroot.Roots, repo string) {
 	t.Helper()
 	repo = t.TempDir()
@@ -339,10 +412,9 @@ func measuredFixture(t *testing.T) (roots dataroot.Roots, repo string) {
 	roots = scorecardFixtureAt(t, commitTestFile(t, repo, "docs/notes.md", "notes\n"))
 	store := testcheck.Must(overgodb.Open(roots.Store))(t)
 	model := testutil.ArtifactID(t, artifact.KindModel, "scorecard-forecast")
-	directory := filepath.Join(roots.Models, "forecast")
-	testcheck.NoError(t, os.MkdirAll(directory, 0o755))
-	location := testcheck.Must(artifact.CanonicalLocalLocation(model, artifact.LocationDirectory, directory))(t)
-	testcheck.NoError(t, modelrecipe.PublishFacts(t.Context(), store, artifact.Batch{Key: "scorecard/forecast-directory", Locations: []artifact.LocationEvent{{Location: location, Action: artifact.LocationAdd}}}))
+	testcheck.WriteTextFile(t, roots.Models, "forecast/model", "scorecard-forecast")
+	location := testcheck.Must(artifact.CanonicalLocalLocation(model, artifact.LocationFile, filepath.Join(roots.Models, "forecast/model")))(t)
+	testcheck.NoError(t, modelrecipe.PublishFacts(t.Context(), store, artifact.Batch{Key: "scorecard/forecast-file", Locations: []artifact.LocationEvent{{Location: location, Action: artifact.LocationAdd}}}))
 	testcheck.NoError(t, store.Close())
 	return roots, repo
 }
@@ -358,11 +430,15 @@ func commitTestFile(t *testing.T, repo, file, text string) string {
 
 // recordForecastAt publishes, in the store at roots, a forecast attempt at commit, started at when, whose first output
 // took first.
-func recordForecastAt(t *testing.T, roots dataroot.Roots, commit string, when time.Time, first time.Duration) {
+func recordForecastAt(t *testing.T, roots dataroot.Roots, commit string, when time.Time, first time.Duration, libraries ...devicelibraries.Libraries) {
 	t.Helper()
 	store := testcheck.Must(overgodb.Open(roots.Store))(t)
 	model := testutil.ArtifactID(t, artifact.KindModel, "scorecard-forecast")
 	environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
+	if len(libraries) > 0 && !libraries[0].IsZero() {
+		environment = testcheck.Must(environment.On(libraries[0]))(t)
+		testcheck.Must(artifact.Publish(t.Context(), store, testcheck.Must(environment.Batch("scorecard/device"))(t)))(t)
+	}
 	forecast := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskForecast, model))(t)
 	testcheck.Must(runrecord.PublishServingObservation(t.Context(), store, runrecord.ServingObservation{
 		Version: artifact.InitialDocumentVersion, Model: model, Recipe: forecast.ID, Environment: environment.ID,

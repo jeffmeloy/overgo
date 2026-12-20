@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
@@ -114,21 +115,44 @@ func TestALandingLaneRecordsWhatEachTestExecuted(t *testing.T) {
 	root := t.TempDir()
 	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, root, "work/work.go", "package work\n\n// Double doubles.\nfunc Double(x int) int { return 2 * x }\n")
-	testcheck.WriteTextFile(t, root, "work/work_test.go", "package work\n\nimport \"testing\"\n\n"+
-		"func TestDoubles(t *testing.T) {\n\tif Double(2) != 4 {\n\t\tt.Fatal(\"no\")\n\t}\n}\n\n"+
-		"func TestNothing(t *testing.T) { _ = t.Name() }\n\n"+
-		"func TestFails(t *testing.T) { t.Fatal(\"broken\") }\n")
-	l := &landing{Options: Options{Repo: root, Log: io.Discard}, scratch: t.TempDir()}
-	lane := CycleLane{Command: []string{"test", "-json", "-count=1"}}
-	if _, err := l.laneTestRuns(t.Context(), lane, os.Environ(), "./work", []string{"TestDoubles", "TestNothing"}, nil); err != nil {
-		t.Fatalf("the lane's passing tests failed: %v", err)
+	tool := filepath.Join(t.TempDir(), "browser")
+	testcheck.NoError(t, os.WriteFile(tool, []byte("#!/bin/sh\n"), 0o700))
+	testcheck.WriteTextFile(t, root, "work/work_test.go", fmt.Sprintf(`package work
+
+import ("os"; "testing")
+
+func TestDoubles(t *testing.T) {
+	if Double(2) != 4 { t.Fatal("no") }
+	if path := os.Getenv(%q); path != "" {
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil { t.Fatal(err) }
+		if _, err := file.WriteString(%q); err != nil { t.Fatal(err) }
+		if err := file.Close(); err != nil { t.Fatal(err) }
 	}
+}
+func TestNothing(t *testing.T) { _ = t.Name() }
+func TestFails(t *testing.T) { t.Fatal("broken") }
+`, dataroot.ReadsEnvironment, "runtime:"+tool+"\n"))
+	l := &landing{Options: Options{Repo: root, Log: io.Discard}, scratch: t.TempDir()}
+	lane := CycleLane{Name: "webui", Command: []string{"test", "-json", "-count=1"}}
+	testcheck.Must(l.laneTestRuns(t.Context(), lane, os.Environ(), "./work", []string{"TestDoubles", "TestNothing"}, nil))(t)
 	if _, err := l.laneTestRuns(t.Context(), lane, os.Environ(), "./work", []string{"TestFails"}, nil); err == nil || !strings.Contains(err.Error(), "TestFails") {
 		t.Fatalf("a failing test passed its lane (%v); want it refused by name", err)
 	}
 	kept := t.TempDir()
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(kept, processlock.StateDirectory), 0o700))
 	l.home = trunkAt(t, kept)
+	testcheck.NoError(t, l.recordPasses(t.Context(), "landed"))
+	passes := testcheck.Must(plan.ReadTestResults(l.home))(t)
+	used, other := passes["fixture/work TestDoubles"], passes["fixture/work TestNothing"]
+	if used.Lane != lane.Name || used.Reads[tool] != testcheck.Must(plan.RuntimeDigest(tool))(t) || other.Lane != lane.Name || len(other.Reads) != 0 {
+		t.Fatalf("lane results did not keep each test's own runtime reads: %+v", passes)
+	}
+	testcheck.NoError(t, os.WriteFile(tool, []byte("#!/bin/sh\nexit 0\n"), 0o700))
+	current := matchingData(nil)
+	if current(used) || !current(other) {
+		t.Error("a replaced runtime must invalidate only its consumer")
+	}
 	testcheck.NoError(t, l.recordReaches("landed"))
 	reaches := testcheck.Must(plan.ReadTestReach(l.home))(t)
 	if doubles := reaches[plan.PassedTest("fixture/work", "TestDoubles")]; doubles.Commit != "landed" || !slices.Contains(slices.Collect(doubles.Functions()), "work/work.go Double") {

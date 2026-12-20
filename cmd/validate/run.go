@@ -371,6 +371,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		} else {
 			environment = shared
 		}
+		var handoff []artifact.ID
 		acquireCell := func() ([]artifact.ID, error) {
 			// Each attempt notes what it reads of the data root's files, which the cell's ending is kept by.
 			notes, ended, err := credit.reading()
@@ -380,10 +381,12 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			defer ended()
 			environment := append(slices.Clone(environment), notes...)
 			if sel.Validation == trainingProof {
-				return acquireTraining(ctx, output, root, store, sel.ModelValidation, name, args, environment...)
+				handoff, err = acquireTraining(ctx, output, root, store, sel.ModelValidation, name, args, environment...)
+				return handoff, err
 			}
 			if readsServing(sel.Validation) {
-				return acquireServing(ctx, output, root, name, args, environment...)
+				handoff, err = acquireServing(ctx, output, root, name, args, environment...)
+				return handoff, err
 			}
 			if benchmark(sel.ModelValidation) {
 				return nil, acquireEvaluation(ctx, output, root, name, args, environment...)
@@ -397,7 +400,14 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// enough attempts of it, unless it is a projection proof, which records no serving attempt for a cell of its own to
 		// read.
 		measured := func() {
-			if cell, again := acquiredOf.acquire(sel, subject, measureTimed); again {
+			repeat := func() (bool, error) {
+				contended, err := measureTimed()
+				if err != nil || contended || credit.path == "" || sel.Withheld != "" {
+					return contended, err
+				}
+				return false, credit.repeat(sel.ModelValidation, handoff)
+			}
+			if cell, again := acquiredOf.acquire(sel, subject, repeat); again {
 				young = append(young, cell)
 			}
 		}
@@ -451,7 +461,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			if err != nil && !broke {
 				return
 			}
-			if creditErr := credit.record(sel.ModelValidation, broke); creditErr != nil {
+			if creditErr := credit.record(sel.ModelValidation, broke, handoff...); creditErr != nil {
 				fmt.Fprintf(output, "validate -run: the cycle's credit for this cell was not kept: %v\n", creditErr)
 			}
 		}

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/strictjson"
 	"overgo/internal/webuilane/chromium"
 )
@@ -111,6 +112,12 @@ func (browser *Browser) open(ctx context.Context, endpoint, pageURL string, budg
 	if err := browser.control.call(ctx, "Browser.getBrowserCommandLine", nil, &line); err != nil {
 		return fmt.Errorf("webui lane: the browser at %s does not say what it runs with: %w", endpoint, err)
 	}
+	// Find may have located a wrapper. The browser process, including a
+	// shared one, knows the executable whose linked libraries matter.
+	if len(line.Arguments) == 0 || !filepath.IsAbs(line.Arguments[0]) {
+		return fmt.Errorf("webui lane: the browser at %s did not name its executable", endpoint)
+	}
+	readnotes.Runtime(line.Arguments[0])
 	if missing := slices.DeleteFunc(chromium.Switches(), func(switched string) bool { return slices.Contains(line.Arguments, switched) }); len(missing) > 0 {
 		return fmt.Errorf("webui lane: the browser at %s runs without %s, which every browser the lane drives runs with (chromium.Start)", endpoint, strings.Join(missing, " "))
 	}

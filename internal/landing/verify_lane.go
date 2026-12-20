@@ -6,7 +6,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/gosource"
@@ -99,10 +98,6 @@ func (l *landing) verifyLane(ctx context.Context, temp GateTemp, test verifycmd.
 		fmt.Fprintf(l.Log, "land: %s passed without complete lane evidence, leaving it for re-test\n", one.key)
 		return true, nil
 	}
-	if l.verified == nil {
-		l.verified = map[string]plan.TestResult{}
-	}
-	l.verified[one.key] = plan.TestResult{Lane: one.lane.Name, Reads: result.Reads, Ended: time.Now()}
-	l.keepReach(one.key, result.Reach)
+	l.keepLanePass(one.key, one.lane.Name, result)
 	return true, nil
 }

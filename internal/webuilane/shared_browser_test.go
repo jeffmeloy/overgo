@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
@@ -93,13 +95,35 @@ func TestWebUIBrowserTestsShareOneBrowserInContextsOfTheirOwn(t *testing.T) {
 // browser its run hands it, and each must find nothing another page left before it leaves its own cookie, storage and
 // cached response.
 func openTwoPages(t *testing.T, page string) {
-	executable := testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t)
+	// The handed browser has already started through the counting script.
+	// Its real executable must be visible to each child, even without Find.
+	executable := os.Getenv("OVERGO_BROWSER")
+	notes := os.Getenv(dataroot.ReadsEnvironment)
+	if notes == "" {
+		notes = filepath.Join(t.TempDir(), "reads")
+		testcheck.NoError(t, dataroot.StartReadNotes(notes, filepath.Dir(notes)))
+		t.Setenv(dataroot.ReadsEnvironment, notes)
+	}
 	ctx := t.Context()
 	var opened []*Browser
 	for range 2 {
 		browser := testcheck.Must(Open(ctx, executable, page))(t)
 		defer browser.Close()
 		opened = append(opened, browser)
+	}
+	names := testcheck.Must(dataroot.ReadNotes(notes, filepath.Dir(notes)))(t)
+	var line struct {
+		Arguments []string `json:"arguments"`
+	}
+	testcheck.NoError(t, opened[0].control.call(ctx, "Browser.getBrowserCommandLine", nil, &line))
+	found := false
+	for _, name := range names {
+		if path, runtime := readnotes.NotedRuntime(name); runtime && path != executable && path == line.Arguments[0] {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("shared browser launched by %s ran %s but noted %v", executable, line.Arguments[0], names)
 	}
 	for number, browser := range opened {
 		var found json.RawMessage

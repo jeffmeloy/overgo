@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
@@ -427,11 +428,20 @@ func readHere(ctx context.Context, store *overgodb.Store, root, storeRoot, key s
 		return err
 	}
 	var registered []ModelValidation
+	var credit *cellCredit
 	memo := discovery.LoadMemo(ctx, store)
 	if err := memo.Unread(); err != nil {
 		return err
 	}
 	if slices.ContainsFunc(answers, func(answer scorecard.Answer) bool { return answer.Cell.Served() }) {
+		path := recordsOf(ctx).credit
+		if path == "" && code.kept.Checkout() != "" {
+			path = processlock.CycleCredit.Path(code.kept)
+		}
+		inputs := cellCode(ctx, root, storeRoot, func() (*codeReach, error) { return code, nil }, map[string]string{})
+		if credit, err = openCellCredit(path, storeRoot, inputs); err != nil {
+			return err
+		}
 		if registered, err = registeredOver(ctx, store, memo); err != nil {
 			return err
 		}
@@ -443,6 +453,9 @@ func readHere(ctx context.Context, store *overgodb.Store, root, storeRoot, key s
 			return err
 		}
 		why, err := code.movedSince(cells, storeRoot, answer.Cell, uncommitted)
+		if err == nil && why == "" && answer.Cell.Served() {
+			why, err = credit.servedHere(ctx, store, cells, answer.Cell)
+		}
 		if err != nil {
 			return err
 		}
@@ -454,7 +467,51 @@ func readHere(ctx context.Context, store *overgodb.Store, root, storeRoot, key s
 	if len(stale) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%s is open: what would close it was not read from the code this checkout holds, which is to be measured first:\n%s", key, strings.Join(stale, "\n"))
+	return fmt.Errorf("%s is open: what would close it was not read from the code this checkout holds or under its current inputs:\n%s", key, strings.Join(stale, "\n"))
+}
+
+// servedHere checks the observation behind a gap against the current
+// driver, the machine and the runtime reads of the command that took it.
+// Host-only observations need no GPU evidence. Nothing loads the card.
+func (credit *cellCredit) servedHere(ctx context.Context, store artifact.Reader, cells []ModelValidation, reading scorecard.Cell) (string, error) {
+	environment, err := runrecord.RequireEnvironment(ctx, store, reading.Environment)
+	if err != nil {
+		return "", err
+	}
+	device := !environment.Libraries.IsZero() || environment.Backend == "cuda"
+	if device && (reading.Driver == "" || reading.Driver != devicelibraries.DriverReport()) {
+		return fmt.Sprintf("was measured under driver %q, not the current driver", reading.Driver), nil
+	}
+	for _, cell := range cells {
+		end, kept := credit.Cells[cellIdentity(cell)]
+		if !kept {
+			continue
+		}
+		if !device {
+			// Host measurements have no device dependency. Still require
+			// any external programs they recorded to stand.
+			if moved, err := credit.moved(end.Reads); err != nil || moved != "" {
+				return "no longer has the same inputs: " + moved, err
+			}
+			continue
+		}
+		if !slices.Contains(end.Attempts, reading.Source) {
+			continue
+		}
+		for _, attempt := range reading.RepeatSources[:reading.RunRepeats] {
+			if !slices.Contains(end.Attempts, attempt) {
+				return "has no current runtime evidence for a contributing attempt", nil
+			}
+		}
+		if pass, _, why, err := credit.judged(cell); err != nil || !pass {
+			return "has no current measurement on this machine: " + why, err
+		}
+		return "", nil
+	}
+	if device {
+		return "has no machine and runtime evidence for its serving attempt", nil
+	}
+	return "", nil
 }
 
 // takenBy are the cells, of those registered, whose command takes a serving reading like answer: those of its model and

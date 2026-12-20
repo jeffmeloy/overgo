@@ -62,7 +62,10 @@ type cellCredit struct {
 
 // cellEnd is how a cell's measurement ended, under the inputs it was kept by, and what its run read of the data root.
 type cellEnd struct {
-	Inputs string `json:"inputs"`
+	// Attempts are the serving observations handed off by this measurement
+	// and its required repeats. A different run can use the same recipe.
+	Attempts []artifact.ID `json:"attempts,omitempty"`
+	Inputs   string        `json:"inputs"`
 	// Reads are the data root's entries the run is held by, each by what it was when the run ended: every tree a cell is
 	// held by (heldTrees) and each file the run noted it read (dataroot.ReadsEnvironment).
 	Reads  map[string]string `json:"reads,omitempty"`
@@ -356,19 +359,34 @@ func (credit *cellCredit) judged(cell ModelValidation) (passed, failed bool, why
 	return true, false, ended + " stands under the inputs it has now and the data root as its run read it", nil
 }
 
+// repeat keeps the handoffs and reads of every contributing trial. An
+// interrupted series cannot transfer earlier attempts to new inputs.
+func (credit *cellCredit) repeat(cell ModelValidation, attempts []artifact.ID) error {
+	previous := credit.Cells[cellIdentity(cell)]
+	if pass, _, why, err := credit.judged(cell); err != nil {
+		return err
+	} else if !pass {
+		return fmt.Errorf("the earlier measurement no longer holds: %s", why)
+	}
+	if credit.noted != nil {
+		credit.noted.files = slices.AppendSeq(credit.noted.files, maps.Keys(previous.Reads))
+	}
+	return credit.record(cell, false, slices.Concat(previous.Attempts, attempts)...)
+}
+
 // record keeps how cell's measurement ended under its inputs, and, for a pass, what its run read of the data root
 // (reads), in place of the cell's last ending; with no file the credit is not kept. A pass whose run's reads are not
 // known is kept by none, and the cell's last ending goes with it. The ending is kept among the cells the file holds as
 // it is kept, read again: a cycle and a run of chosen cells by hand keep one file (scopedCredit), and each run writing
 // the cells it read as it began put another's later failure back to the pass that run had read.
-func (credit *cellCredit) record(cell ModelValidation, failed bool) error {
+func (credit *cellCredit) record(cell ModelValidation, failed bool, attempts ...artifact.ID) error {
 	noted := credit.noted
 	credit.noted = nil
 	key, err := credit.inputs(cell)
 	if err != nil || key == "" || credit.path == "" {
 		return err
 	}
-	end := cellEnd{Inputs: key, Failed: failed, Ended: time.Now()}
+	end := cellEnd{Inputs: key, Failed: failed, Ended: time.Now(), Attempts: attempts}
 	var unknown error
 	if !failed {
 		if end.Reads, err = credit.reads(noted); err != nil {
@@ -460,16 +478,7 @@ func (credit *cellCredit) readDigest(name, held string) (string, error) {
 	if _, runtime := readnotes.NotedRuntime(name); runtime {
 		return plan.RuntimeDigest(path)
 	}
-	stamp := plan.LookedReadDigest(path)
-	// Legacy entries held a missing root as an empty tree. A new note
-	// distinguishes an absent path from a directory even when it is empty.
-	if stamp == plan.LookedDirectory || stamp == "absent" && !strings.Contains(name, "/") && strings.HasPrefix(held, "sha256:") {
-		return plan.TreeDigest(base, name)
-	}
-	if strings.HasPrefix(stamp, "unreadable:") {
-		return "", fmt.Errorf("input %s is %s", name, stamp)
-	}
-	return stamp, nil
+	return plan.InputTreeDigest(base, name, held)
 }
 
 // moved names the first entry of the data root, in the order of their names, the trees first, that is not as a run

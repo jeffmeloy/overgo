@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/plan"
@@ -124,24 +125,33 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	notes := ""
 	if built {
 		command = binary
-		// We only know how many covered processes ran once they all exit.
-		// The coverage folder is private to this test and removed with it.
-		// A test barred from the data notes the programs and runtimes it ran
-		// alone: that folder is the root its notes are bound to.
-		if folder := covered.Folder(); test.Reads && folder != "" && (barred || testLog != "" && base != "") {
-			monitored := base
-			notes, err = filepath.Abs(filepath.Join(folder, "data-reads"))
-			if barred {
-				monitored = filepath.Dir(notes)
-			}
-			if err == nil {
-				err = dataroot.StartReadNotes(notes, monitored)
-			}
+	}
+	// A test barred from the data still notes its external runtimes. A test
+	// that spawns may have no coverage folder, so give it a private log too.
+	if test.Reads && (barred || built && testLog != "" && base != "") {
+		folder := covered.Folder()
+		if folder == "" {
+			folder, err = os.MkdirTemp(test.Scratch, "overgo-reads-*")
 			if err != nil {
 				return LaneTestRun{ReadsErr: err}, err
 			}
-			command.Env = append(command.Env, dataroot.ReadsEnvironment+"="+notes)
+			defer os.RemoveAll(folder)
 		}
+		notes, err = filepath.Abs(filepath.Join(folder, "data-reads"))
+		monitored := base
+		if barred {
+			monitored = filepath.Dir(notes)
+		}
+		if err == nil {
+			err = dataroot.StartReadNotes(notes, monitored)
+		}
+		if err != nil {
+			return LaneTestRun{ReadsErr: err}, err
+		}
+		if command.Env == nil {
+			command.Env = os.Environ()
+		}
+		command.Env = append(command.Env, dataroot.ReadsEnvironment+"="+notes)
 	}
 	report, err := testevidence.RunGoTestCommand(ctx, command, options)
 	selected := func(name string) bool { return strings.HasPrefix(name, test.Lane.TestPrefix) }
@@ -306,7 +316,7 @@ func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment [
 		handed, err := runtimes.at(ctx, place)
 		var tested LaneTestRun
 		if err == nil {
-			tested, err = RunLaneTest(ctx, LaneTest{Root: l.stageRoot(), Module: module, Scratch: l.scratch, Lane: run, Package: pkg, Test: test,
+			tested, err = RunLaneTest(ctx, LaneTest{Root: l.stageRoot(), Module: module, Scratch: l.scratch, Lane: run, Package: pkg, Test: test, Reads: true,
 				Environment: l.commandEnvironment(l.stageRoot(), append(slices.Clone(environment), handed...)), Spawns: plan.StillSpawns(l.stageRoot(), pkg, known[key]),
 				Options: testevidence.GoTestOptions{Tests: testProgress(l.Log, run.Name)}})
 		}
@@ -331,7 +341,12 @@ func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment [
 		if tested.ReachErr != nil {
 			fmt.Fprintf(l.Log, "land: what %s executed is not read, so its pass keeps the machine it ran on alone: %v\n", key, tested.ReachErr)
 		}
-		l.keepReach(key, tested.Reach)
+		if tested.ReadsErr != nil {
+			failure = fmt.Errorf("cannot keep the runtime reads of %s: %w", key, tested.ReadsErr)
+			cancel(failure)
+			return
+		}
+		l.keepLanePass(key, run.Name, tested)
 	}
 	sideBySide(ctx, tests, parallel, runtime.GOMAXPROCS(0), one)
 	return ran, failure
@@ -434,15 +449,19 @@ func parallelTests(root, pkg string) ([]string, error) {
 	return parallel, nil
 }
 
-// keepReach keeps what the pass of the test named key executed until the landing lands; lanes beside each other keep
-// theirs at once.
-func (l *landing) keepReach(key string, reach plan.ExecutedReach) {
+// keepLanePass retains the same per-test evidence for the gate's lanes
+// and for a verifier that ran a complete lane test.
+func (l *landing) keepLanePass(key, lane string, result LaneTestRun) {
 	l.reachMu.Lock()
 	defer l.reachMu.Unlock()
 	if l.reaches == nil {
 		l.reaches = map[string]plan.ExecutedReach{}
 	}
-	l.reaches[key] = reach
+	if l.verified == nil {
+		l.verified = map[string]plan.TestResult{}
+	}
+	l.reaches[key] = result.Reach
+	l.verified[key] = plan.TestResult{Lane: lane, Reads: result.Reads, Ended: time.Now()}
 }
 
 // recordReaches records, in the trunk's record, what each lane test the landing passed executed, under landed, the

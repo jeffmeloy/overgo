@@ -214,9 +214,17 @@ func NotedPath(base, name string) (string, error) {
 // Its absolute key lets the next check use the same parent as the hash base.
 // A missing input differs from an empty directory.
 func TreeReadDigest(path string) (string, error) {
+	return InputTreeDigest(filepath.Dir(path), filepath.Base(path), "")
+}
+
+// InputTreeDigest retains the hash base of a noted subtree. A test's key
+// is absolute. A cell's key is relative to the data root, and old cells
+// recorded a missing top-level tree as an empty tree.
+func InputTreeDigest(base, name, held string) (string, error) {
+	path := filepath.Join(base, filepath.FromSlash(name))
 	stamp := LookedReadDigest(path)
-	if stamp == LookedDirectory {
-		return TreeDigest(filepath.Dir(path), filepath.Base(path))
+	if stamp == LookedDirectory || stamp == "absent" && !strings.Contains(name, "/") && strings.HasPrefix(held, "sha256:") {
+		return TreeDigest(base, name)
 	}
 	if strings.HasPrefix(stamp, "unreadable:") {
 		return "", fmt.Errorf("input %s is %s", path, stamp)

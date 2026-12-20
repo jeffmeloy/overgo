@@ -1585,6 +1585,11 @@ func holdsOver(index func() (laneIndex, error), root string, results map[string]
 		if !held || result.Yielded || result.Commit == "" || result.Inapplicable && result.Lane != lane {
 			return false, ""
 		}
+		// Older gate passes discarded all browser runtime notes. They cannot
+		// prove which browser ran, even when the code has not moved.
+		if lane == "webui" && result.Lane == "" && len(result.Reads) == 0 {
+			return false, ""
+		}
 		if !dataHolds(result) {
 			return false, ""
 		}

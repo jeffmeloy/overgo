@@ -22,19 +22,6 @@
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [
         {
-          "id": "reading",
-          "title": "Check the machine and runtime reads of scorecard evidence. Preserve browser identity through the gate.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestProposedGapVerifierReadsTheStore$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestOpenGapRefusesIncompatibleRestoration$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestALandingLaneRecordsWhatEachTestExecuted$' \u0026\u0026 go test -count=1 ./internal/webuilane/chromium -run '^TestAFoundBrowserIsNoted$'",
-          "files": [
-            "cmd/validate",
-            "internal/scorecard",
-            "internal/landing",
-            "internal/plan",
-            "internal/webuilane"
-          ],
-          "rationale": "Note: SQA-941 and SQA-938. Follow actual writer and reader paths. Compare affected and unrelated edits, including a library behind a browser launcher. Share equivalent read checks across test and cell evidence. Keep host-only evidence and unaffected ancestors. Check both forms of gap and protect missing provenance."
-        },
-        {
           "id": "matched-controls",
           "title": "Make all six unsupported historical targets judgeable by preapproved same-machine comparisons.",
           "verify": "go test -count=1 ./cmd/validate -run '^TestRestorationReusesOnlyExactEvidence$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestControlPlanningAndJudgmentAgreeAcrossRetries$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestReplacementEvidenceCannotRewriteHistoricalRecovery$'",
@@ -45,10 +32,7 @@
             "internal/plan",
             "cmd/loop"
           ],
-          "rationale": "Note: Keep original keys, histories and bounds. Extend the existing control path to Flash repeat throughput and all three peaks, Bonsai prompt prefill and Carbon throughput where the environment alone changed. Reuse each matching trial. Use the exact original source, request, metric, units, direction and protected bounds. Reject unrelated changes, missing measurements and a loss. Record protocol approval before trials. No implicit cross-driver acceptance.",
-          "depends_on": [
-            "flash-serving/reading"
-          ]
+          "rationale": "Note: Keep original keys, histories and bounds. Extend the existing control path to Flash repeat throughput and all three peaks, Bonsai prompt prefill and Carbon throughput where the environment alone changed. Reuse each matching trial. Use the exact original source, request, metric, units, direction and protected bounds. Reject unrelated changes, missing measurements and a loss. Record protocol approval before trials. No implicit cross-driver acceptance."
         },
         {
           "id": "matched-baseline",

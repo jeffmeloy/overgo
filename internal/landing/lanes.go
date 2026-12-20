@@ -951,7 +951,6 @@ func (l *landing) runLanes(ctx context.Context, reached []lane, run func(context
 			return entries, fmt.Errorf("lane %s: %w", candidate.name, err)
 		}
 		entries[candidate.name] = describeLane(candidate.name, wall, ran)
-		l.keepPassed(candidate.tags, ran.passed...)
 	}
 	return entries, nil
 }

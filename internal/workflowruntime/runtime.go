@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -34,6 +35,11 @@ type Datum struct {
 type Value struct {
 	Kind  recipe.DataKind
 	Items []Datum
+	// Request is the request an external input was mapped from, where the input's own content is a record derived from
+	// it: the run keeps the request among its inputs and names it. A LiveEdit run kept only its conditioning and source
+	// records, so nothing it held said which instruction drew its clip, and the judge refused all 64 held-out edits
+	// (heldout-intake/edit-request).
+	Request *artifact.Content
 }
 
 // Single returns the only datum in a scalar value.
@@ -258,7 +264,11 @@ func (r *Runtime) executeProgram(
 			return Result{}, err
 		}
 	}
-	inputIDs, inputFacts, err := externalFacts(inputs, false)
+	request, recorded, err := withRequest(inputs)
+	if err != nil {
+		return Result{}, err
+	}
+	inputIDs, inputFacts, err := externalFacts(recorded, false)
 	if err != nil {
 		return Result{}, err
 	}
@@ -281,7 +291,7 @@ func (r *Runtime) executeProgram(
 		outcome, failure, outputs, outputIDs, outputFacts =
 			runrecord.OutcomeFailed, executionFailureCode, nil, nil, artifactFacts{}
 	}
-	run, err := runrecord.NewRun(definition.ID, outcome, inputIDs, outputIDs, failure)
+	run, err := runrecord.NewRunWithRequest(definition.ID, outcome, inputIDs, request, outputIDs, failure)
 	if err != nil {
 		return Result{}, errors.Join(executeErr, err)
 	}
@@ -840,6 +850,27 @@ func stageFacts(values map[recipe.PortName]Value) ([]runrecord.StageBinding, art
 		combined.contents = append(combined.contents, facts.contents...)
 	}
 	return bindings, combined, nil
+}
+
+// withRequest adds the request mapped inputs came from to the inputs a run records, under a name no port has, and gives
+// its identity; inputs that carry none are recorded as they stand, and their run names no request.
+func withRequest(inputs map[recipe.PortName]Value) (artifact.ID, map[recipe.PortName]Value, error) {
+	var request *artifact.Content
+	for _, value := range inputs {
+		if value.Request == nil {
+			continue
+		}
+		if request != nil && request.Descriptor != value.Request.Descriptor {
+			return artifact.ID{}, nil, errors.New("workflow runtime: the inputs were mapped from different requests")
+		}
+		request = value.Request
+	}
+	if request == nil {
+		return artifact.ID{}, inputs, nil
+	}
+	recorded := maps.Clone(inputs)
+	recorded[""] = ArtifactValue("", nil, *request)
+	return request.Descriptor.ID, recorded, nil
 }
 
 func externalFacts(values map[recipe.PortName]Value, require bool) ([]artifact.ID, artifactFacts, error) {

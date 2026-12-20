@@ -667,6 +667,13 @@ func TestVideoProductionActivation(t *testing.T) {
 		if Unwrap(output) != 5 {
 			t.Fatalf("video output=%v", output)
 		}
+		// The run keeps the request beside the two records mapped from it, and names it.
+		measured := output.(Measured)
+		run := testcheck.Must(runrecord.RequireRun(t.Context(), store, measured.Run))(t)
+		request, found, err := runrecord.ResolveRunRequest(t.Context(), store, run)
+		if err != nil || !found || string(request.Data) != raw || request.Descriptor.ID != measured.Input.Descriptor.ID || len(run.Inputs) != 3 {
+			t.Fatalf("the run of %s holds %d inputs and the request %q, found %t, %v", raw, len(run.Inputs), request.Data, found, err)
+		}
 	}
 	if loads != 1 || resets != 1 {
 		t.Fatalf("loads=%d resets=%d", loads, resets)

@@ -595,7 +595,7 @@ func NewMappedModelSessionDirector[Input SessionInput, Model, Output any](
 	}
 	return newModelSessionDirector[Input, Model, Output](
 		name, device, capacity, validate, func(input Input) (string, error) { return input.SessionKey() }, load, reset, bind,
-		func(input Input, _ artifact.Content, definition recipe.Definition) (map[recipe.PortName]workflowruntime.Value, error) {
+		func(input Input, request artifact.Content, definition recipe.Definition) (map[recipe.PortName]workflowruntime.Value, error) {
 			mapped, err := mapInputs(input)
 			if err != nil {
 				return nil, err
@@ -612,7 +612,9 @@ func NewMappedModelSessionDirector[Input SessionInput, Model, Output any](
 				if err := input.Content.Validate(); err != nil {
 					return nil, err
 				}
-				values[port.Name] = workflowruntime.ArtifactValue(port.Data, input.Value, input.Content)
+				value := workflowruntime.ArtifactValue(port.Data, input.Value, input.Content)
+				value.Request = &request
+				values[port.Name] = value
 			}
 			return values, nil
 		},

@@ -14,11 +14,18 @@ import (
 
 func TestBuiltinOptimizerPolicyDerivesConfig(t *testing.T) {
 	policy := BuiltinOptimizerPolicy()
-	config := testcheck.Must(policy.Config(policy.MomentumEffectiveSamples))(t)
-	wantRate := math.Pow(float64(policy.MomentumEffectiveSamples), policy.ParameterExponent)
-	wantMomentum := float64(policy.MomentumEffectiveSamples-1) / float64(policy.MomentumEffectiveSamples+1)
-	if config.BaseLearningRate != wantRate || config.Momentum != wantMomentum {
-		t.Fatalf("optimizer config = %+v, policy = %+v", config, policy)
+	// At P = 2^10, the two powers give 2^-6 and 2^-5. Thirty effective
+	// samples give momentum 29/31 for either starting point.
+	const parameters = 1024
+	tuned := testcheck.Must(policy.Config(parameters))(t)
+	initial := testcheck.Must(policy.InitializationConfig(parameters))(t)
+	// The decimal exponent -0.6 is inexact. Pow on 1024 rounds two binary64
+	// steps above 1/64 here. The square root and rational momentum are exact comparisons.
+	const fineTune = 1.0 / 64
+	rounding := 2 * (math.Nextafter(fineTune, 1) - fineTune)
+	if !(math.Abs(tuned.BaseLearningRate-fineTune) <= rounding) || initial.BaseLearningRate != 1.0/32 ||
+		tuned.Momentum != 29.0/31 || initial.Momentum != 29.0/31 {
+		t.Fatalf("fine-tuning %+v, initialization %+v, want rates 1/64 and 1/32 with momentum 29/31", tuned, initial)
 	}
 }
 

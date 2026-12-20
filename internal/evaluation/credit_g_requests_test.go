@@ -96,7 +96,7 @@ func TestCreditGRequestsAreDisjointAndStandardized(t *testing.T) {
 			identity, purpose, amount := request.X[position*3], request.X[position*3+1], request.X[position*3+2]
 			known, shown := place[source]
 			if !shown {
-				known = creditGUnknown
+				known = -1 // TabFM reserves -1 for categories absent from the context.
 			}
 			if identity != known || purpose != float64(source%3) || request.Y[position] != creditGClassOf(table, source) {
 				t.Fatalf("request %d row %d: identity %v purpose %v class %v do not belong to source row %d, whose identity is %v", index, position, identity, purpose, request.Y[position], source, known)
@@ -175,9 +175,9 @@ func TestCreditGQueryCategoriesCannotChangeContext(t *testing.T) {
 	for request, was := range before {
 		for position, source := range slices.Concat(context, queries[request]) {
 			at := position*was.Cols + 1
-			alone, moved := was.X[at], was.X[at]+1
+			alone, moved := float64(source%3), float64(source%3+1)
 			if source == asked {
-				alone = creditGUnknown
+				alone = -1 // A category absent from the fit has no ordinal.
 			}
 			if source == held {
 				moved = 0

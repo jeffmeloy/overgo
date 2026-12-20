@@ -18,23 +18,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "focused-checks",
-      "title": "Shorten verification where recorded work is wasted and make the remaining assertions independent.",
-      "steps": [
-        {
-          "id": "answers",
-          "title": "Use independent expected values in three native Go fixtures.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestCreditGQueryCategoriesCannotChangeContext$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestEmbeddingPoolingAndNormalizationModes$' \u0026\u0026 go test -count=1 ./internal/trainingprogram -run '^TestBuiltinOptimizerPolicyDerivesConfig$'",
-          "files": [
-            "internal/evaluation/credit_g_requests_test.go",
-            "internal/inference/embedding_test.go",
-            "internal/trainingprogram/optimizer_policy_test.go"
-          ],
-          "rationale": "Note: Check the unseen-category code, hand-computed vector mean and optimizer rates and momentum. Use one go test overlay per fault. Keep the independent decision checks with the credit changes. Avoid duplicate fixtures."
-        }
-      ]
-    },
-    {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [
@@ -195,8 +178,7 @@
           "depends_on": [
             "host-throughput/syncs",
             "heldout-intake/train-abf3e440cf2c66e0",
-            "heldout-intake/image-judge",
-            "focused-checks/answers"
+            "heldout-intake/image-judge"
           ]
         },
         {

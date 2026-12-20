@@ -81,10 +81,10 @@ func TestMeanPoolNormalizedPreservesUpstreamZero(t *testing.T) {
 }
 
 func TestEmbeddingPoolingAndNormalizationModes(t *testing.T) {
-	hidden, _ := reference.NewValue(
+	hidden := testcheck.Must(reference.NewValue(
 		tensor.MustShape(2, 2),
 		[]float32{3, 4, -6, 8},
-	)
+	))(t)
 	none := testcheck.Must(poolEmbeddings(hidden, modelapi.EmbeddingOptions{
 		Pooling:   modelapi.EmbeddingPoolingNone,
 		Normalize: 2,
@@ -104,10 +104,12 @@ func TestEmbeddingPoolingAndNormalizationModes(t *testing.T) {
 		last[0][1] != 0.8 {
 		t.Fatalf("last L2 = %v", last)
 	}
-	raw := []float32{-2, 4}
-	normalizeEmbedding(raw, -1)
-	if raw[0] != -2 || raw[1] != 4 {
-		t.Fatalf("no normalization = %v", raw)
+	// Normalizing the mean would also accept the sum. Keep the magnitude of both columns.
+	raw := testcheck.Must(poolEmbeddings(hidden, modelapi.EmbeddingOptions{
+		Pooling: modelapi.EmbeddingPoolingMean, Normalize: -1,
+	}))(t)
+	if len(raw) != 1 || !slices.Equal(raw[0], []float32{-1.5, 6}) {
+		t.Fatalf("raw mean of [3,4] and [-6,8] = %v, want [[-1.5,6]]", raw)
 	}
 	maxAbsolute := []float32{-2, 4}
 	normalizeEmbedding(maxAbsolute, 0)

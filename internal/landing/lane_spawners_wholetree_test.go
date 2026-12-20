@@ -25,7 +25,7 @@ func TestEveryLaneSpawnerStartsItsChildrenCovered(t *testing.T) {
 	t.Parallel()
 	root := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
 	var uncovered []string
-	for _, lane := range testcheck.Must(landing.RetestLanes(t.Context(), root))(t) {
+	for _, lane := range landing.InvariantCycles(t) {
 		for _, pkg := range lane.Packages {
 			for _, test := range testcheck.Must(lane.Tests(root, pkg))(t) {
 				if plan.TestSpawns(root, pkg, test) {

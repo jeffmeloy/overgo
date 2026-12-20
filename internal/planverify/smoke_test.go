@@ -3,7 +3,6 @@ package planverify
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"overgo/internal/testcheck"
@@ -18,25 +17,7 @@ import (
 // kept, and a check that sequences with ; stays the shell's own, running what follows a skipped test as it wrote it.
 func TestHostSmokeStopsAMixedVerifier(t *testing.T) {
 	t.Parallel()
-	directory, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
-	const marked = "\tfile, err := os.OpenFile(os.Getenv(\"SMOKE_LOG\"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)\n" +
-		"\tif err != nil {\n\t\tpanic(err)\n\t}\n\tdefer file.Close()\n\tif _, err := file.WriteString(name + \"\\n\"); err != nil {\n\t\tpanic(err)\n\t}\n"
-	for name, content := range map[string]string{
-		"go.mod": "module fixture\n\ngo 1.26\n",
-		"probe_test.go": "package fixture\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc mark(name string) {\n" + marked + "}\n\n" +
-			"func TestHost(t *testing.T)    { mark(\"host\") }\nfunc TestSkipped(t *testing.T) { t.Skip(\"no fixture\") }\nfunc TestFailing(t *testing.T) { t.Fatal(\"wrong\") }\n",
-		"model_test.go": "//go:build modeltest\n\npackage fixture\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) { mark(\"model\") }\n",
-		"gap/main.go":   "package main\n\nimport \"os\"\n\nfunc main() {\n\tname := \"gap \" + os.Args[1]\n" + marked + "}\n",
-	} {
-		testcheck.WriteTextFile(t, directory, name, content)
-	}
-	written := func() string {
-		data, err := os.ReadFile(log)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
+	directory, log, written := checkModule(t)
 	turns, began := 0, 0
 	check := Verifier{
 		Began: func() { began++ },

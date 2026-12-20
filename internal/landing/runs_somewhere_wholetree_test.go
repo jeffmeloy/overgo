@@ -197,7 +197,7 @@ func TestEveryTestRunsSomewhere(t *testing.T) {
 	// the landing's, a test that starts itself as a child, as "NAME=value" or through Setenv.
 	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
 	set := map[string]bool{}
-	for _, lane := range testcheck.Must(landing.RetestLanes(t.Context(), repo))(t) {
+	for _, lane := range landing.InvariantCycles(t) {
 		for _, entry := range lane.Environment {
 			name, _, _ := strings.Cut(entry, "=")
 			set[name] = true

@@ -124,7 +124,7 @@ func TestSelectionPreservesPortableBuildsAndCoverage(t *testing.T) {
 	t.Parallel()
 	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
 	builds := laneBuildContexts(t.Context())
-	lanes := testcheck.Must(lanesOf(t.Context(), repo))(t)
+	lanes := testcheck.Must(invariantLanes())(t)
 	tree := selectionOf(t, repo, builds)
 	for _, problem := range tree.problems(lanes) {
 		t.Error(problem)

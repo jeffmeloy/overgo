@@ -8,6 +8,7 @@ package landing
 
 import (
 	"cmp"
+	"context"
 	"flag"
 	"fmt"
 	"go/ast"
@@ -18,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,6 +57,22 @@ var (
 	hostOnlyLanes = []string{"webui", "models-host"}
 )
 
+// The parallel whole-tree checks inspect the same read-only checkout.
+// Only this test binary shares the discovery. Fixture trees keep their own.
+var invariantLanes = sync.OnceValues(func() ([]lane, error) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		return nil, err
+	}
+	return lanesOf(context.Background(), root)
+})
+
+// InvariantCycles returns the re-test view of the whole-tree checks' lanes.
+func InvariantCycles(t *testing.T) []CycleLane {
+	t.Helper()
+	return retestCycles(testcheck.Must(invariantLanes())(t))
+}
+
 // TestReachInvariants pins the boundaries between a changed path and the
 // lanes it must never reach, and between a moved suite and the cycle lane
 // that runs it, one row per invariant, all selected by one discovery over
@@ -82,7 +100,7 @@ func TestReachInvariants(t *testing.T) {
 	// The lanes as a landing finds them in this checkout: the cuda lane reads its packages from the tree, so the table
 	// alone holds none of them and no row would hold an edit off it. The gate's are those it runs, the cycle's those the
 	// re-test runs.
-	everyLane := testcheck.Must(lanesOf(t.Context(), repo))(t)
+	everyLane := testcheck.Must(invariantLanes())(t)
 	gates := slices.DeleteFunc(slices.Clone(everyLane), func(candidate lane) bool { return !candidate.gateOnly })
 	cycles := slices.DeleteFunc(slices.Clone(everyLane), func(candidate lane) bool { return candidate.gateOnly })
 	for _, name := range slices.Concat(servingLanes, kernelLanes, hostOnlyLanes) {

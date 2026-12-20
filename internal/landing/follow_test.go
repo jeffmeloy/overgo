@@ -62,7 +62,7 @@ func TestTrunkCheckoutFollowsWithItsOwnChangesKept(t *testing.T) {
 	fixture.git("worktree", "add", "-q", "--detach", linked.repo, "HEAD")
 	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
 	land := func(checkout *repoFixture, reference string) (string, error) {
-		return Run(ctx, Options{Repo: checkout.repo, Ref: reference, Message: message, Log: io.Discard, Approvals: checkout.approves()})
+		return Run(ctx, Options{Repo: checkout.repo, Ref: reference, Message: message, Log: io.Discard})
 	}
 	holds := heldFile
 	// working edits the lead's working plan in place, uncommitted.

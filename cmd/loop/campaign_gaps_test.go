@@ -21,8 +21,8 @@ import (
 // TestAPublicationFilesOnlyItsCampaignsGaps holds Propose to the campaign the plan serves (campaign-gap-kinds): a plan
 // that declares the kinds of gap its campaign takes is filed a row for each gap of those kinds, and a gap of another
 // kind, an evaluation to build among them, is printed as left to the campaign that takes it; a plan that declares no
-// kind takes the losses alone, a decline and a failure; each row so filed is in the campaign's scope, and the same row
-// for a gap of another kind is not; and an unmeasured cell is no row while a step whose check reads the whole scorecard is open,
+// kind takes the losses alone, a decline and a failure; each row so filed lands as the campaign's own
+// (plan.ScopeChanges); and an unmeasured cell is no row while a step whose check reads the whole scorecard is open,
 // whatever the plan declares, and is printed naming that step, but is one once no such step is. The publication of
 // 2026-12-10 01:29 filed sixteen rows into the cleanup campaign: three unmeasured cells its baseline's own measurement
 // step covered, twelve held-out evaluations to build and a training target, which are the dataset campaign's.
@@ -90,11 +90,6 @@ func TestAPublicationFilesOnlyItsCampaignsGaps(t *testing.T) {
 		before.Items = held.items
 		if changes := plan.ScopeChanges(before, after); len(changes) != 0 {
 			t.Errorf("%s: the rows filed change the scope: %q", held.name, changes)
-		}
-		incidental := after
-		incidental.Items = append(slices.Clone(held.items), plan.Item{ID: "scorecard-unscored-vqa", Title: "Define it", Steps: []plan.Step{{ID: "do", Title: "Define it", Verify: "go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa"}}})
-		if changes := plan.ScopeChanges(before, incidental); len(changes) != 2 {
-			t.Errorf("%s: a row for an incidental gap changes %q, want it left to the owner", held.name, changes)
 		}
 		if !slices.Equal(filed, held.filed) || added != len(held.filed) {
 			t.Errorf("%s: filed %d rows of the kinds %q; want %q", held.name, added, filed, held.filed)

@@ -24,7 +24,7 @@ func rowChangeFixture(t *testing.T) (*repoFixture, func(named, extra string) err
 	return fixture, func(named, extra string) error {
 		t.Helper()
 		var log strings.Builder
-		_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: named, Log: &log, Approvals: fixture.approves(),
+		_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: named, Log: &log,
 			Message: []byte(named + ": change\n\nCause: a fixture change.\nPredicted effect: first-output holds.\n" + extra)})
 		return err
 	}

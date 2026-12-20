@@ -189,120 +189,65 @@ func TestAFindingIsAnsweredOnlyByARowNamingIt(t *testing.T) {
 	}
 }
 
-// TestALandingRejectsUnauthorizedScopeChanges holds a landing to the scope of the trunk's plan, however the plan it
-// carries was written: a file edited by hand passes no command. A campaign line, a kind of gap, a bound, a row, a step, a
-// step given up, what a step says and the owner's answer, each changed, is refused with what it changes and the command
-// that approves it; an approval in a file the worker wrote counts for nothing; and the owner's, of exactly that change,
-// lands it with a trailer that names it. Order, prerequisites, notes, a stronger check, an accepted step split into
-// parts or replaced by them, a loss the scorecard files and an ordinary answer need none.
+// TestALandingRejectsUnauthorizedScopeChanges holds a landing under the command's switch (Options.HoldScope) to the scope
+// of the trunk's plan. A row or step added, the campaign line or its gaps changed, a bound dropped and a value accepted in
+// a target's place are the owner's to commit. A step landed, ordered, noted or split into parts of its check, a loss the
+// scorecard files, an answer, and the retirement of a spent training attempt are a session's.
 func TestALandingRejectsUnauthorizedScopeChanges(t *testing.T) {
 	t.Parallel()
 	const (
-		both   = "go test ./p -count=1 -run '^(TestA|TestB)$'"
-		first  = "go test ./p -count=1 -run '^TestA$'"
-		second = "go test ./p -count=1 -run '^TestB$'"
-		loss   = "scorecard-regressed-dbb460b2b672d2ab"
+		both = "go test ./p -count=1 -run '^(TestA|TestB)$'"
+		gap  = "go run ./cmd/validate -scorecard -gap "
+		loss = "scorecard-regressed-dbb460b2b672d2ab"
 	)
-	commit := strings.Repeat("a", 40)
-	accepted := func() plan.Plan {
-		document := rowPlan([2]string{"do", both}, [2]string{"next", "go test ./q -count=1 -run '^TestC$'"})
-		document.Campaign, document.CampaignGaps = "Serve faster. Keep quality.", []metric.GapKind{metric.Regressed}
-		document.Items[0].Steps[0].Rationale = "Note: measure once."
-		document.Obligations = []plan.CampaignObligation{{Test: "overgo/p.TestA", Since: commit, Why: "a fix holds"}}
-		document.ClosingBaseline = &plan.ClosingBaseline{Name: "scorecard-20261215T112259Z.json", Commit: commit, Digest: strings.Repeat("b", 64)}
-		document.Decisions = []plan.Decision{
-			{ID: "wider", Question: "Take a second model?", Options: []string{"take it", "leave it"}, Recommendation: "take it", Asked: "2026-12-20", OwnersAct: plan.OwnersActScopeChange, Blocks: []string{"row/next"}},
-			{ID: "order", Question: "Which first?", Options: []string{"do", "next"}, Recommendation: "do", Asked: "2026-12-20", Blocks: []string{"row/next"}},
+	accepted := rowPlan([2]string{"do", both}, [2]string{"loss", gap + loss + " -target 5"}, [2]string{"train", gap + "scorecard-train-abf3e440cf2c66e0"})
+	accepted.CampaignGaps = []metric.GapKind{metric.Regressed}
+	accepted.Obligations = []plan.CampaignObligation{{Test: "overgo/p.TestA", Since: strings.Repeat("a", 40), Why: "a fix holds"}}
+	add := func(id, check string) func(*plan.Plan) {
+		return func(d *plan.Plan) {
+			d.Items[0].Steps = append(d.Items[0].Steps, plan.Step{ID: id, Title: id, Verify: check, Files: []string{"p"}})
 		}
-		return document
 	}
-	step := func(id, check string, files ...string) plan.Step {
-		return plan.Step{ID: id, Title: id, Verify: check, Files: files}
+	drop := func(at int, id string) func(*plan.Plan) {
+		return func(d *plan.Plan) {
+			d.Items[0].Steps = slices.Delete(d.Items[0].Steps, at, at+1)
+			d.Retired = []plan.Retirement{{Row: "row/" + id, Reason: "it fell short"}}
+		}
+	}
+	file := func(id string) func(*plan.Plan) {
+		return func(d *plan.Plan) {
+			d.Items = append(d.Items, plan.Item{ID: id, Title: id, Steps: []plan.Step{{ID: "do", Title: id, Verify: gap + id, Files: []string{plan.Path}}}})
+		}
 	}
 	for name, change := range map[string]struct {
-		edit func(*plan.Plan)
-		says string
+		edit    func(*plan.Plan)
+		refused string
 	}{
-		"another campaign line":  {func(d *plan.Plan) { d.Campaign = "Serve faster. Test everything." }, "now hold: Test everything."},
-		"another kind of gap":    {func(d *plan.Plan) { d.CampaignGaps = nil }, "the gaps the campaign takes no longer hold: regressed"},
-		"an obligation dropped":  {func(d *plan.Plan) { d.Obligations = nil }, "the campaign's obligations no longer hold: overgo/p.TestA"},
-		"another commit to beat": {func(d *plan.Plan) { d.ClosingBaseline.Commit = strings.Repeat("c", 40) }, "the commit the campaign's close is judged against"},
+		"a step":                {add("more", "go test ./p -count=1 -run '^TestZ$'"), "adds row/more"},
+		"a row for another gap": {file("scorecard-unscored-vqa"), "adds scorecard-unscored-vqa/do"},
+		"the campaign line":     {func(d *plan.Plan) { d.Campaign = "test everything" }, "rewrites the campaign line"},
+		"the campaign's gaps":   {func(d *plan.Plan) { d.CampaignGaps = nil }, "changes the campaign's gaps"},
+		"an obligation dropped": {func(d *plan.Plan) { d.Obligations = nil }, "drops the obligation overgo/p.TestA"},
+		"an open loss dropped":  {drop(1, "loss"), "drops row/loss"},
 		"a value accepted": {func(d *plan.Plan) {
-			d.Replacements = []plan.Replacement{{Key: loss, Pin: 5, Reason: "it is close", Decision: "made-up"}}
-		}, "the value 5 is accepted for " + loss},
-		"a row": {func(d *plan.Plan) {
-			d.Items = append(d.Items, plan.Item{ID: "tidy", Title: "Tidy", Steps: []plan.Step{step("do", first, "p")}})
-		}, "row tidy is added"},
-		"a gap the campaign does not take": {func(d *plan.Plan) {
-			d.Items = append(d.Items, plan.Item{ID: "scorecard-unscored-vqa", Title: "Define it", Steps: []plan.Step{step("do", "go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa", plan.Path)}})
-		}, "row scorecard-unscored-vqa is added"},
-		"a step of its own": {func(d *plan.Plan) {
-			d.Items[0].Steps = append(d.Items[0].Steps, step("more", "go test ./p -count=1 -run '^TestZ$'", "p"))
-		}, "step row/more is added"},
-		"a part that writes elsewhere": {func(d *plan.Plan) { d.Items[0].Steps = append(d.Items[0].Steps, step("part", first, "cmd")) }, "step row/part is added"},
-		"a step under another title":   {func(d *plan.Plan) { d.Items[0].Steps[0].Title = "Harden it" }, "step row/do becomes: Harden it"},
-		"a limit taken out of a step":  {func(d *plan.Plan) { d.Items[0].Steps[0].Rationale = "Note: measure until it passes." }, "step row/do no longer says: Note: measure once."},
-		"a step given up": {func(d *plan.Plan) {
-			d.Items[0].Steps, d.Decisions = d.Items[0].Steps[:1], nil
-			d.Retired = []plan.Retirement{{Row: "row/next", Reason: "the owner would agree"}}
-		}, "step row/next is dropped without landing"},
-		"the owner's answer": {func(d *plan.Plan) {
-			d.Decisions[0].Answer = "take it"
-			d.Answered, d.Decisions = d.Decisions[:1], d.Decisions[1:]
-		}, "the owner's question wider is answered"},
-		"the owner's question unmarked": {func(d *plan.Plan) { d.Decisions[0].OwnersAct = "" }, "the owner's question wider is changed"},
-
-		"another order":    {func(d *plan.Plan) { slices.Reverse(d.Items[0].Steps) }, ""},
-		"a prerequisite":   {func(d *plan.Plan) { d.Items[0].Steps[1].DependsOn = []string{"row/do"} }, ""},
-		"a note":           {func(d *plan.Plan) { d.Items[0].Steps[0].Rationale += "\n\nNote: the first reading is kept." }, ""},
-		"a stronger check": {func(d *plan.Plan) { d.Items[0].Steps[0].Verify = both + " && go test ./q -count=1 -run '^TestC$'" }, ""},
-		"a step split": {func(d *plan.Plan) {
-			d.Items[0].Steps[0].Verify = first
-			d.Items[0].Steps = append(d.Items[0].Steps, step("part", second, "p/b.go"))
-		}, ""},
-		"a step replaced by its parts": {func(d *plan.Plan) {
-			d.Items[0].Steps = append(d.Items[0].Steps[1:], step("one", first, "p"), step("two", second, "p"))
-			d.Retired = []plan.Retirement{{Row: "row/do", Reason: "split"}}
-		}, ""},
-		"a loss the scorecard files": {func(d *plan.Plan) {
-			d.Items = append(d.Items, plan.Item{ID: loss, Title: "Restore it", Steps: []plan.Step{step("do", "go run ./cmd/validate -scorecard -gap "+loss+" -target 5", plan.Path)}})
-		}, ""},
-		"an ordinary answer": {func(d *plan.Plan) {
-			d.Decisions[1].Answer = "next"
-			d.Answered, d.Decisions = d.Decisions[1:], d.Decisions[:1]
-		}, ""},
+			d.Replacements = []plan.Replacement{{Key: loss, Pin: 5, Reason: "close", Decision: "asked"}}
+		}, "accepts 5"},
+		"another order":           {func(d *plan.Plan) { slices.Reverse(d.Items[0].Steps) }, ""},
+		"a part of a step":        {add("part", "go test ./p -count=1 -run '^TestB$'"), ""},
+		"a loss that was filed":   {file("scorecard-regressed-0123456789abcdef"), ""},
+		"a spent training run":    {drop(2, "train"), ""},
+		"a step retired with why": {drop(0, "do"), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			fixture := newCheckedFixture(t, nil, both)
-			fixture.commitPlan(accepted())
-			edited := accepted()
-			change.edit(&edited)
-			// By hand: no command writes it, and none refuses it.
-			fixture.write(plan.Path, string(testcheck.Must(json.Marshal(edited))(t)))
-			land := func(approvals plan.Approvals) ([]string, error) {
-				l := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Ref: PlanOnlyRef, Log: io.Discard, Message: []byte("change"), Approvals: approvals}, scratch: t.TempDir(), details: map[string]string{}}
-				testcheck.NoError(t, l.parents(t.Context()))
-				err := l.shipSet(t.Context())
-				return slices.DeleteFunc(l.changedTerms, func(term string) bool { return !strings.HasPrefix(term, approvedScopeTrailer) }), err
-			}
-			terms, err := land(plan.Approvals{})
-			if change.says == "" {
-				if err != nil || len(terms) != 0 {
-					t.Errorf("the landing ended as %v with %q; want it taken with no approval", err, terms)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), change.says) || !strings.Contains(err.Error(), "only its owner") {
-				t.Fatalf("the landing ended as %v; want it refused, saying %q", err, change.says)
-			}
-			owners := fixture.approves()
-			if _, err := land(plan.Approvals{Path: owners.Path}); err == nil || !strings.Contains(err.Error(), "approves nothing") {
-				t.Errorf("an approval the worker wrote itself ended as %v; want it refused", err)
-			}
-			digest := plan.ScopeDigest(plan.ScopeChanges(accepted(), edited))
-			if terms, err := land(owners); err != nil || !slices.Equal(terms, []string{approvedScopeTrailer + ": " + digest}) {
-				t.Errorf("the change the owner approved ended as %v with %q; want it taken and named %s", err, terms, digest)
+			fixture.commitPlan(accepted)
+			editPlan(t, fixture, change.edit)
+			l := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Ref: PlanOnlyRef, Log: io.Discard, HoldScope: true}, scratch: t.TempDir(), details: map[string]string{}}
+			testcheck.NoError(t, l.parents(t.Context()))
+			err := l.shipSet(t.Context())
+			if (err != nil) != (change.refused != "") || err != nil && !(strings.Contains(err.Error(), change.refused) && strings.Contains(err.Error(), "the owner edits")) {
+				t.Errorf("the landing ended as %v; want it refused for %q, or taken where that is empty", err, change.refused)
 			}
 		})
 	}
@@ -311,7 +256,7 @@ func TestALandingRejectsUnauthorizedScopeChanges(t *testing.T) {
 // checkPlanCandidate prepares the plan as the gate would, without executing the candidate's checks.
 func checkPlanCandidate(t *testing.T, fixture *repoFixture, ref string) error {
 	t.Helper()
-	l := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Ref: ref, Log: io.Discard, Message: []byte("row/do"), Approvals: fixture.approves()}, scratch: t.TempDir(), details: map[string]string{}}
+	l := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Ref: ref, Log: io.Discard, Message: []byte("row/do")}, scratch: t.TempDir(), details: map[string]string{}}
 	testcheck.NoError(t, l.parents(t.Context()))
 	return l.shipSet(t.Context())
 }

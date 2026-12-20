@@ -1,14 +1,9 @@
 package landing
 
 import (
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"overgo/internal/plan"
-	"overgo/internal/testcheck"
 )
 
 // repoFixture is a committed module a landing's stages run in.
@@ -30,17 +25,6 @@ func newRepoFixture(t *testing.T, stub map[string]string) *repoFixture {
 	fixture.git("add", "-A")
 	fixture.git("commit", "-q", "-m", "fixture")
 	return fixture
-}
-
-// approves is the owner's approval of exactly what the fixture's plan file changes of the scope its HEAD's holds, so a
-// test of anything else about a landing is not stopped for it (TestALandingRejectsUnauthorizedScopeChanges).
-func (f *repoFixture) approves() plan.Approvals {
-	f.t.Helper()
-	held := testcheck.Must(plan.Parse([]byte(f.git("show", "HEAD:"+plan.Path))))(f.t)
-	changes := plan.ScopeChanges(held, testcheck.Must(plan.Load(f.planPath()))(f.t))
-	name := filepath.Join(f.t.TempDir(), "approvals")
-	testcheck.NoError(f.t, os.WriteFile(name, []byte(plan.ScopeDigest(changes)+"\n"), 0o600))
-	return plan.Approvals{Path: name, Owner: uint32(os.Getuid())}
 }
 
 func (f *repoFixture) write(name, content string) {

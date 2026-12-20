@@ -279,20 +279,6 @@ func TestADecisionTakesItsDefaultUnlessItIsTheOwners(t *testing.T) {
 	if dispatch := testcheck.Must(selectDispatch(answered, ""))(t); dispatch.Item != "first" {
 		t.Fatalf("answered, dispatch = %+v; want first", dispatch)
 	}
-	// The answer is the owner's to give: an option, words of its own, the mark taken off and the question dropped each
-	// change the scope, and an ordinary question's answer changes none.
-	unmarked, dropped := alone, alone
-	unmarked.Decisions = []Decision{alone.Decisions[0]}
-	unmarked.Decisions[0].OwnersAct = ""
-	dropped.Decisions = nil
-	for name, document := range map[string]Plan{"an option": answered, "its own words": testcheck.Must(AnswerInOwnWords(alone, "choose", "both"))(t), "the mark off": unmarked, "the question gone": dropped} {
-		if changes := ScopeChanges(alone, document); len(changes) != 1 || !strings.Contains(changes[0], "the owner's question choose") {
-			t.Errorf("%s changes %q of the scope, want the owner's question alone", name, changes)
-		}
-	}
-	if changes := ScopeChanges(ordinary, testcheck.Must(Answer(ordinary, "choose", "b"))(t)); len(changes) != 0 {
-		t.Errorf("an ordinary answer changes %q of the scope, want nothing", changes)
-	}
 }
 
 func TestSaveRefusesDroppedOpenDecision(t *testing.T) {

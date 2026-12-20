@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
 
@@ -104,6 +105,18 @@ func TestOnlyALandingMovesTheTrunkInGit(t *testing.T) {
 		t.Fatalf("a commit of the register crediting a co-author moved the trunk: %s", output)
 	}
 	allowed("a commit of the register crediting none", nil, "commit", "-q", "-m", "sqa: another finding")
+	// The owner commits the plan by hand, alone: with code beside it the commit is a landing's.
+	planned := filepath.Join(repo, filepath.FromSlash(plan.Path))
+	testcheck.NoError(t, os.WriteFile(planned, []byte("{}\n"), 0o644))
+	allowed("staging the plan", nil, "add", plan.Path)
+	allowed("the owner commits the plan", nil, "commit", "-q", "-m", "plan: another goal")
+	testcheck.NoError(t, os.WriteFile(planned, []byte("{ }\n"), 0o644))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(repo, "beside.go"), []byte("package p\n"), 0o644))
+	allowed("staging the plan with code", nil, "add", plan.Path, "beside.go")
+	if output, err := run(nil, "commit", "-q", "-m", "plan: and code"); err == nil {
+		t.Fatalf("a commit of the plan with code moved the trunk: %s", output)
+	}
+	allowed("unstaging both", nil, "reset", "-q", "--hard")
 	allowed("a new branch", nil, "checkout", "-q", "-b", "elsewhere")
 	allowed("a commit on another branch", nil, "commit", "-q", "--allow-empty", "-m", "elsewhere")
 	allowed("a marked landing", []string{trunkMoveEnvironment + "=1"}, "update-ref", "refs/heads/master", "side")

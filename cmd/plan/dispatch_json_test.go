@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -91,13 +90,10 @@ func TestTheNextResponseNamesEverythingAnAgentActsOn(t *testing.T) {
 		t.Fatal("verification ignored its candidate and checked the wrong checkout")
 	}
 	const run, record = "go test -tags modeltest ./internal/inference -run '^TestCapture$'", "result.json"
-	draft, _ := editFixture(t, document)
-	if output, err := planCommand(t, draft, "-addstep", "-before", "do", "-title", "Capture", "-reason", "Record the device run.",
+	if output, err := planCommand(t, root, "-addstep", "-before", "do", "-title", "Capture", "-reason", "Record the device run.",
 		"-run", run, "-record", record, "-vcmd", "go test ./internal/inference -run '^TestReceipt$'", "replay/capture"); err != nil {
 		t.Fatalf("add run step: %v\n%s", err, output)
 	}
-	testcheck.NoError(t, plan.Save(plan.Path, testcheck.Must(plan.Load(filepath.Join(draft, filepath.FromSlash(plan.Path))))(t)))
-	testcheck.Must(commandInput(root, nil, "git", "commit", "-q", "-a", "-m", "accept the run step"))(t)
 	if capture := project(""); capture.Step != "capture" || capture.Run != run || capture.Record != record ||
 		!capture.CardWork || plan.OnTheCard(capture.Verify) {
 		t.Fatalf("dispatch lost the device command, its record or its host check: %+v", capture)

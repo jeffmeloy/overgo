@@ -38,14 +38,6 @@ type Replacement struct {
 	Environment string `json:"environment,omitzero"`
 }
 
-// elsewhere says the environment an accepted value names, nothing where it names none.
-func (replacement Replacement) elsewhere() string {
-	if replacement.Environment == "" {
-		return ""
-	}
-	return " under environment " + replacement.Environment
-}
-
 // Accepts says the replacement names no matched control: its pin is the value the owner accepts, its reason the
 // attribution of the change.
 func (replacement Replacement) Accepts() bool {

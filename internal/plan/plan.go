@@ -310,22 +310,6 @@ func parsePlan(data []byte, validate func(Plan) error) (Plan, error) {
 	return document, validate(document)
 }
 
-// settled is the plan with each answered decision moved from Decisions to Answered, and the replacement its answer
-// approves to Replacements. An answered decision decides nothing more: every reader passes over it, so it waits for the
-// next landing's message.
-func settled(d Plan) Plan {
-	for _, decision := range d.Decisions {
-		if decision.Answer != "" {
-			d.Answered = append(slices.Clone(d.Answered), decision)
-		}
-		if approved, replaces := approvedReplacement(decision); replaces {
-			d.Replacements = append(slices.Clone(d.Replacements), approved)
-		}
-	}
-	d.Decisions = slices.DeleteFunc(slices.Clone(d.Decisions), func(decision Decision) bool { return decision.Answer != "" })
-	return d
-}
-
 // Save writes the plan back to path (Path when empty).
 func Save(path string, d Plan) error {
 	d.ParagraphsBefore, d.DoctrineBefore = nil, nil
@@ -333,7 +317,16 @@ func Save(path string, d Plan) error {
 	if err := ValidateReplacements(d); err != nil {
 		return err
 	}
-	d = settled(d)
+	// An answered decision decides nothing more: every reader passes over it, so it waits for the next landing's message.
+	for _, decision := range d.Decisions {
+		if decision.Answer != "" {
+			d.Answered = append(d.Answered, decision)
+		}
+		if approved, replaces := approvedReplacement(decision); replaces {
+			d.Replacements = append(d.Replacements, approved)
+		}
+	}
+	d.Decisions = slices.DeleteFunc(slices.Clone(d.Decisions), func(decision Decision) bool { return decision.Answer != "" })
 	if err := Validate(d); err != nil {
 		return err
 	}

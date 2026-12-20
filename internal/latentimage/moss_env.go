@@ -58,6 +58,14 @@ var mossEnvironmentGoldens = map[string]mossEnvironmentEntry{
 			"full-layout":            "de05494e42cb0db85ee8ac78472c67c91232617b1159d1e10cfe17ee236d1c44",
 		},
 	},
+	"cublaslt-131000-sm89-114sm": {
+		Directory: "goldens-797fa8e678b4f-cublaslt-131000-sm89-114sm",
+		Cases: map[string]string{
+			"full-english":           "35193a53db294b3883ebd94d3c39878fc1c22266b7268c5d3476724b59e4ee06",
+			"full-chinese-rectangle": "06ab86b82048849f66d09830a6f4cd34504c3da23f1a03946af6b123b0c89a81",
+			"full-layout":            "f385c36ec95eac084d6640dfaf8983e7a99ff24357908d24dea638b31ecbfde7",
+		},
+	},
 }
 
 func mossRecordCommand(referenceBase string, env devicelibraries.NumericEnvironment) string {

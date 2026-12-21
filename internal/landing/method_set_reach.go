@@ -133,21 +133,22 @@ func methodSetChanges(base, tree treeAt, before, after map[string]map[string]str
 func (c codeChanges) methodSetUsers(tree treeAt, module string, changed map[string][]string, named map[string][]string, packages map[string]string) (packageLevel []string, err error) {
 	// asked are the changed methods by identity: an exported one's name, an unexported one's directory and name.
 	asked, words := map[string]bool{}, map[string]bool{}
-	promoted := map[string]bool{}
+	promoted := map[string][]promotion{}
 	exported := false
 	for directory, methods := range changed {
 		for _, method := range methods {
 			receiver, name, _ := strings.Cut(method, ".")
 			asked[methodIdentity(directory, name)], words[name] = true, true
 			exported = exported || token.IsExported(name)
-			embedded, err := kept(tree, func(reads *treeReads) map[string]treeRead[bool] { return reads.promotion }, module+"\x00"+directory+"\x00"+receiver, func() (bool, error) {
+			embedded, err := kept(tree, func(reads *treeReads) map[string]treeRead[promotion] { return reads.promotion }, module+"\x00"+directory+"\x00"+receiver, func() (promotion, error) {
 				return promotes(tree, module, directory, receiver)
 			})
 			if err != nil {
 				return nil, err
 			}
-			if embedded {
-				promoted[methodIdentity(directory, name)] = true
+			if embedded.owner != "" || len(embedded.tests) > 0 {
+				key := methodIdentity(directory, name)
+				promoted[key] = append(promoted[key], embedded)
 			}
 			if token.IsExported(name) {
 				abroad, err := askedAbroad(tree)
@@ -180,6 +181,7 @@ func (c codeChanges) methodSetUsers(tree treeAt, module string, changed map[stri
 		}
 	}
 	helpers := testHelpers{}
+	var lookupErr error
 	err = eachGoFileHolding(tree, "-w", listed, func(file string, parsed *ast.File) {
 		directory := path.Dir(file)
 		imports := moduleImports(parsed, module)
@@ -196,7 +198,12 @@ func (c codeChanges) methodSetUsers(tree treeAt, module string, changed map[stri
 					case *ast.TypeAssertExpr:
 						found = found || typed.Type != nil && asking(typed.Type, directory, imports, asked, declaring, local)
 					case *ast.SelectorExpr:
-						found = found || promoted[methodIdentity(directory, typed.Sel.Name)]
+						for _, via := range promoted[methodIdentity(directory, typed.Sel.Name)] {
+							if found || lookupErr != nil {
+								break
+							}
+							found, lookupErr = via.reaches(tree, module, file, packages)
+						}
 					case *ast.CaseClause:
 						found = found || slices.ContainsFunc(typed.List, func(expression ast.Expr) bool {
 							return asking(expression, directory, imports, asked, declaring, local)
@@ -220,6 +227,9 @@ func (c codeChanges) methodSetUsers(tree treeAt, module string, changed map[stri
 	})
 	if err != nil {
 		return nil, err
+	}
+	if lookupErr != nil {
+		return nil, lookupErr
 	}
 	return packageLevel, c.owe(tree, helpers)
 }
@@ -418,13 +428,41 @@ func (tree treeAt) packageTypes(directory string) ([]*ast.TypeSpec, error) {
 	return specs, nil
 }
 
-// promotes says whether the receiver embeds a field, has a possibly embedded
-// underlying type, is missing, or is itself embedded or aliased in the module.
-func promotes(tree treeAt, module, directory, receiver string) (bool, error) {
+// promotion scopes a selector to the packages that can use an embedded
+// receiver. An embedding in a test file can affect only that package's tests.
+type promotion struct {
+	owner string
+	tests map[string]bool
+}
+
+func (p promotion) reaches(tree treeAt, module, file string, packages map[string]string) (bool, error) {
+	directory, test := path.Dir(file), strings.HasSuffix(file, "_test.go")
+	if directory == p.owner || test && p.tests[directory] {
+		return true, nil
+	}
+	if p.owner == "" || packages[p.owner] == "main" {
+		return false, nil
+	}
+	for _, tags := range laneBuildContexts(tree.ctx) {
+		links, err := tree.closure(directory, test, tags)
+		if err != nil {
+			return false, err
+		}
+		if links[path.Join(module, p.owner)] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// promotes finds embeddings or aliases of a receiver, including a
+// receiver whose own method may shadow a promoted one.
+func promotes(tree treeAt, module, directory, receiver string) (promotion, error) {
 	specs, err := tree.packageTypes(directory)
 	if err != nil {
-		return true, err
+		return promotion{}, err
 	}
+	production := promotion{owner: directory}
 	declared := false
 	for _, typed := range specs {
 		if typed.Name.Name != receiver {
@@ -434,19 +472,23 @@ func promotes(tree treeAt, module, directory, receiver string) (bool, error) {
 		switch underlying := typed.Type.(type) {
 		case *ast.StructType:
 			if slices.ContainsFunc(fieldsOf(underlying.Fields), func(field *ast.Field) bool { return len(field.Names) == 0 }) {
-				return true, nil
+				return production, nil
 			}
 		case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.ParenExpr:
 			if identifier, isIdentifier := underlying.(*ast.Ident); !isIdentifier || !universeType(identifier.Name) {
-				return true, nil
+				return production, nil
 			}
 		}
 	}
 	if !declared {
-		return true, nil
+		return production, nil
 	}
-	embedded := false
+	var scope promotion
 	err = eachGoFileHolding(tree, "-w", []string{receiver}, func(file string, parsed *ast.File) {
+		if scope.owner != "" {
+			return
+		}
+		embedded := false
 		imports := moduleImports(parsed, module)
 		namesReceiver := func(name ast.Expr) bool {
 			for {
@@ -481,8 +523,19 @@ func promotes(tree treeAt, module, directory, receiver string) (bool, error) {
 			}
 			return !embedded
 		})
+		if !embedded {
+			return
+		}
+		if !strings.HasSuffix(file, "_test.go") {
+			scope = production
+			return
+		}
+		if scope.tests == nil {
+			scope.tests = map[string]bool{}
+		}
+		scope.tests[path.Dir(file)] = true
 	})
-	return embedded, err
+	return scope, err
 }
 
 // universeType says name is a type the language declares, which has no fields to promote.

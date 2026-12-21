@@ -17,41 +17,9 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "host-throughput",
-      "title": "Remove CUDA waits only where serving traces show recoverable time.",
-      "steps": [
-        {
-          "id": "syncs",
-          "title": "Check stream ordering, buffer lifetime and cancellation for the most expensive remaining wait.",
-          "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^TestNoDependentLaunchWaitsOnTheHost$' \u0026\u0026 go test -tags cudatest -count=1 ./internal/cuda/executor -run '^TestDeferredReleasePreservesLifetimeAndCancellation$'",
-          "files": [
-            "internal/cuda/executor"
-          ],
-          "rationale": "Note: Read existing Wan and Flash traces. Wan kernels occupied 98.6 to 98.9% of samples and Flash used 665 of 771 ms in decode windows. Separate drafting from waiting. Retire without credit if no wait above noise is recoverable. Only a real change warrants the two focused CUDA checks and output parity on one load."
-        }
-      ]
-    },
-    {
       "id": "campaign-closeout",
       "title": "Close on capability results, passing lanes and one current reading of each timed request.",
       "steps": [
-        {
-          "id": "preflight",
-          "title": "Read the outstanding test obligations once and run only missing or invalidated lane checks.",
-          "verify": "go run ./cmd/validate -passed-since 2b48eb225 overgo/internal/modelcli.TestResolverProbesAreReads overgo/internal/dataroot.TestResolverProbesAreReads overgo/internal/discovery.TestResolverProbesAreReads overgo/internal/trainingdata.TestResolverProbesAreReads overgo/internal/dataset.TestResolverProbesAreReads overgo/internal/server.TestResolverProbesAreReads overgo/internal/lanerunner.TestACommandsRunnerIsWhatItsContractReaches overgo/internal/lanerunner.TestTheCommandsOtherModesAreNoRunner overgo/cmd/validate.TestPinnedSweepYieldsForRunnerChangesOnly overgo/cmd/validate.TestASiblingCommandEditYieldsNoPinnedSweep overgo/internal/plan.TestAPinnedLanesRunHoldsTheCard",
-          "card_work": true,
-          "files": [
-            "docs/plan.json",
-            "internal/landing",
-            "internal/scorecard",
-            "cmd/validate",
-            "skill.md"
-          ],
-          "rationale": "Note: Review SQA-950 before running lanes. A Finish method change in cmd/loop appears to invalidate 606 unrelated tests. Check the actual receiver and package dependencies. Keep real promoted calls covered. SQA-951. Check that current failed requests still block closure while advisory differences remain visible. Reuse the eleven gate receipts and all standing lanes. Run only genuinely missing or affected tests. No second synchronous sweep.",
-          "depends_on": [
-            "host-throughput/syncs"
-          ]
-        },
         {
           "id": "scorecard",
           "title": "Publish the closing timings once. Resume only missing work. Report advisory changes without reopening the campaign.",
@@ -59,10 +27,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Note: Reuse named measurements that hold at HEAD. Check targets, accepted Wan levels, lane passes and timed coverage. Report uncertainty and declines for review. Use existing records to separate product, mixed and checking cost. Verify MOSS, d99b75fe048e for b307baa22f18 only, unchanged base d22730102298/1a0b06838824 and the Qwen chat MMLU-Pro refusal. Check backup, milestone and ancestry. No promotion or push.",
-          "depends_on": [
-            "campaign-closeout/preflight"
-          ]
+          "rationale": "Note: Reuse the four Wan and one Flash loads. Run only the remaining reached tests and timings. Check current requests, the nine named targets, paired Gemma evidence and eight obligations. Report advisory changes and costs. Verify native MOSS, d99b75fe048e for b307baa22f18 only, unchanged base d22730102298/1a0b06838824, Qwen chat refusal, backup, milestone and ancestry. No promotion or push."
         }
       ]
     }

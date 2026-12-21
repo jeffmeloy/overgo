@@ -48,15 +48,22 @@ func (finding CampaignFinding) Error() string {
 	return fmt.Sprintf("%s: %s %s: %s", finding.Against, cell, finding.Verdict, finding.Why)
 }
 
-// CheckCampaign returns advisory changes separately from the explicit
-// targets the campaign has to meet. A gap in an unrelated cell earns
-// no credit and has no bearing on those targets.
+// CheckCampaign separates advisory changes from failed requests and
+// the explicit targets the campaign has to meet.
 func (history History) CheckCampaign(baseline string, targets map[string]Target) ([]CampaignFinding, error) {
 	findings, err := history.CampaignFindings(baseline, targets)
 	if err != nil {
 		return nil, err
 	}
 	var open []error
+	// A successful timing cannot stand in for failed requests. Check
+	// the observed rate directly, even on a new row without a reference.
+	now, _ := history.Newest()
+	for _, row := range now.Rows {
+		if failures := row.Cells[metric.Failures]; failures.Measured() && !failures.Carried && failures.Value > 0 {
+			open = append(open, fmt.Errorf("%s %s %s %g: %s", row.Name, row.Task, metric.Failures, failures.Value, failures.Label))
+		}
+	}
 	advisory := slices.DeleteFunc(findings, func(finding CampaignFinding) bool {
 		if finding.Against != againstRestoration {
 			return false

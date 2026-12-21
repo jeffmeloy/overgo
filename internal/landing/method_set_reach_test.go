@@ -61,7 +61,8 @@ func TestAMethodSetChangeOwesTheTestsThatAskForIt(t *testing.T) {
 	git("init", "-q")
 	write := func(body, methods, outer, hops string) string {
 		writeModule(t, root, map[string]string{"go.mod": "module fixture\n\ngo 1.26\n", "a/a.go": fmt.Sprintf(methodSetA, body, methods, outer, hops),
-			"b/b.go": methodSetB})
+			"b/b.go":         methodSetB,
+			"other/other.go": "package other\ntype T struct{}\nfunc (T) Quack(){}\nfunc Call(t T){ t.Quack() }\n"})
 		git("add", "-A")
 		git("commit", "-q", "--allow-empty", "-m", "commit")
 		return git("rev-parse", "HEAD")
@@ -155,6 +156,32 @@ func TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet(t *testing.T) {
 	}
 }
 
+// TestOnlyAnEmbeddingTestCanPromoteTheCommandsMethod reproduces an
+// unrelated GPU test being scheduled by a cmd/loop method rename.
+func TestOnlyAnEmbeddingTestCanPromoteTheCommandsMethod(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	git := fixtureGit(t, root)
+	git("init", "-q")
+	write := func(method string) string {
+		writeModule(t, root, map[string]string{
+			"go.mod":           "module fixture\n\ngo 1.26\n",
+			"cmd/main.go":      "package main\ntype runner struct{}\ntype profile struct{}\nfunc (profile) Finish(){}\nfunc End(p profile){ p.Finish() }\n" + method,
+			"cmd/main_test.go": "package main\nimport \"testing\"\ntype parent struct{profile}\ntype stub struct{runner; parent}\nfunc TestFinish(t *testing.T){ stub{}.Finish() }\n",
+			"gpu/gpu.go":       "package gpu\ntype timer struct{}\nfunc (timer) Finish(){}\nfunc Launch(t timer){ t.Finish() }\n",
+		})
+		git("add", "-A")
+		git("commit", "-q", "-m", "edit")
+		return git("rev-parse", "HEAD")
+	}
+	base := write("func (runner) Fill(){}\n")
+	current := write("func (runner) Finish(){}\n")
+	changes := testcheck.Must(changesSince(newTreeAt(t.Context(), root, current), base))(t)
+	if !changes.testEntries["cmd TestFinish"] || changes.functions["cmd/main.go End"] || changes.functions["gpu/gpu.go Launch"] {
+		t.Fatalf("only the stub selects the changed method, got tests %v and functions %v", changes.testEntries, changes.functions)
+	}
+}
+
 // TestRepeatedBasesReuseReachWithoutChangingStanding checks that separate bases share the target's syntax
 // and only the target embedding V can change which Hop the method value selects.
 func TestRepeatedBasesReuseReachWithoutChangingStanding(t *testing.T) {
@@ -170,7 +197,8 @@ func TestRepeatedBasesReuseReachWithoutChangingStanding(t *testing.T) {
 		writeModule(t, root, map[string]string{"go.mod": "module fixture\n\ngo 1.26\n",
 			"a/a.go": "package a\n type V struct{}\n" + method + "\n",
 			"b/b.go": "package b\n import \"fixture/a\"\n type Inner struct{}\n func (Inner) Hop() {}\n type Middle struct{ Inner }\n" +
-				alias + "type W struct{ Middle; " + field + " }\n func Uses(w W) W { return w }\n func Select(w W) any { return w.Hop }\n"})
+				alias + "type W struct{ Middle; " + field + " }\n func Uses(w W) W { return w }\n func Select(w W) any { return w.Hop }\n",
+			"c/c.go": "package c\n import \"fixture/b\"\n func Indirect(w b.W) any { return w.Hop }\n"})
 		git("add", "-A")
 		git("commit", "-q", "--allow-empty", "-m", "commit")
 		return git("rev-parse", "HEAD")
@@ -181,13 +209,14 @@ func TestRepeatedBasesReuseReachWithoutChangingStanding(t *testing.T) {
 		var syntax *ast.File
 		for _, base := range []string{first, second} {
 			changes := testcheck.Must(changesSince(tree, base))(t)
-			if !changes.functions["a/a.go V.Hop"] || changes.functions["b/b.go Uses"] || changes.functions["b/b.go Select"] != (field != "named a.V") {
+			embedded := field != "named a.V"
+			if !changes.functions["a/a.go V.Hop"] || changes.functions["b/b.go Uses"] || changes.functions["b/b.go Select"] != embedded || changes.functions["c/c.go Indirect"] != embedded {
 				t.Fatalf("field %q owes %v", field, changes.functions)
 			}
 			// Removing the nearer method restores Inner.Hop. A call which
 			// previously reached the nearer one must not keep its old pass.
 			reverse := testcheck.Must(changesSince(newTreeAt(t.Context(), root, base), tree.at))(t)
-			if reverse.functions["b/b.go Uses"] || reverse.functions["b/b.go Select"] != (field != "named a.V") {
+			if reverse.functions["b/b.go Uses"] || reverse.functions["b/b.go Select"] != embedded || reverse.functions["c/c.go Indirect"] != embedded {
 				t.Fatalf("reversing field %q owes %v", field, reverse.functions)
 			}
 			testcheck.NoError(t, eachGoFileHolding(tree, "-w", []string{"V"}, func(file string, parsed *ast.File) {

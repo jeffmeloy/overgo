@@ -94,7 +94,7 @@ type treeReads struct {
 	files        map[string]treeRead[[]byte]
 	syntax       map[string]treeRead[*ast.File]
 	matches      map[string]treeRead[[]byte]
-	promotion    map[string]treeRead[bool]
+	promotion    map[string]treeRead[promotion]
 	edits        map[string]treeRead[fileEdit]
 	listings     map[string]treeRead[[]string]
 	committed    map[string]treeRead[map[string][]string]
@@ -114,7 +114,7 @@ type treeRead[T any] struct {
 // it.
 func newTreeAt(ctx context.Context, root, at string) treeAt {
 	return treeAt{ctx: ctx, root: root, at: at, readers: checkoutCensus(root), reads: &treeReads{files: map[string]treeRead[[]byte]{}, listings: map[string]treeRead[[]string]{},
-		syntax: map[string]treeRead[*ast.File]{}, matches: map[string]treeRead[[]byte]{}, promotion: map[string]treeRead[bool]{}, edits: map[string]treeRead[fileEdit]{},
+		syntax: map[string]treeRead[*ast.File]{}, matches: map[string]treeRead[[]byte]{}, promotion: map[string]treeRead[promotion]{}, edits: map[string]treeRead[fileEdit]{},
 		committed: map[string]treeRead[map[string][]string]{}, declarations: map[string]treeRead[testIndex]{},
 		imports: map[string]treeRead[[]string]{}, closures: map[string]treeRead[map[string]bool]{}, starts: map[string]treeRead[bool]{}}}
 }

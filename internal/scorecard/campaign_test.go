@@ -17,7 +17,7 @@ import (
 )
 
 // Incidental changes stay visible, including a drop that happened
-// in small steps. Only explicit targets and invalid bindings block.
+// in small steps. Failed requests, unmet targets and invalid bindings block.
 func TestTheCampaignClosesOnItsNamedTargets(t *testing.T) {
 	t.Parallel()
 	model := testutil.ArtifactID(t, artifact.KindModel, "served")
@@ -54,6 +54,20 @@ func TestTheCampaignClosesOnItsNamedTargets(t *testing.T) {
 	set, frozen := record("set", 99), record("frozen", 100)
 	key := regressionKey(frozen.Rows[0], metric.Load, frozen.Rows[0].Cells[metric.Load])
 	target := map[string]Target{key: {Value: 99}}
+
+	// A successful timing does not erase another request's failure.
+	for _, failed := range []int{1, 2, 3} {
+		now := record("failed", 99)
+		now.Rows[0].Cells[metric.Failures] = Cell{Attempts: 3, Value: float64(failed) / 3, Label: fmt.Sprintf("%d failed", failed)}
+		if failed == 3 {
+			now.Rows[0].Warm, now.Rows[0].Lengths = nil, nil
+			now.Rows[0].Cells[metric.Load] = gap("no successful load")
+		}
+		check(true, "failed serving requests", []Record{frozen, now}, nil, "failure-rate", "")
+	}
+	carried := record("earlier failure", 99)
+	carried.Rows[0].Cells[metric.Failures] = Cell{Attempts: 1, Value: 1, Carried: true}
+	check(false, "an earlier failure is a missing current reading", []Record{frozen, carried}, nil, "carried from", "")
 
 	// The baseline may be the newest record itself, the publication the close adopts (SQA-850): it holds against itself,
 	// still owes each target its cell, and its rolling reference reads each cell's level from the records before it.

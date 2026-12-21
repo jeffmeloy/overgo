@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -217,9 +218,17 @@ func ChangedInputs(ctx context.Context, root string, build ...string) (string, [
 	}
 	var inputs []string
 	var closure map[string]bool
+	tests := slices.Contains(build, "-test") || slices.Contains(build, "-test=true")
+	longform := slices.Contains(build, "./cmd/longform")
+	benchmark := slices.Contains(build, "./cmd/benchmark")
 	for _, file := range files {
 		top, _, nested := strings.Cut(file, "/")
 		switch {
+		// The prompt corpus is runtime data, even when it is prose or
+		// source outside the command's imports (longform.Corpus, strataFiles).
+		case file == "README.md" && (longform || benchmark):
+		case longform && path.Dir(file) == "docs" && path.Ext(file) == ".md":
+		case longform && top == "internal" && path.Ext(file) == ".go" && !strings.HasSuffix(file, "_test.go"):
 		case Advisory(file), len(build) > 0 && file == "docs/plan.json":
 			continue
 		case file == "go.mod" || file == "go.sum" || file == "go.work" || file == "go.work.sum",
@@ -235,7 +244,12 @@ func ChangedInputs(ctx context.Context, root string, build ...string) (string, [
 			if owner, _, fixture := strings.Cut(file, "/testdata/"); fixture && closure[owner] {
 				break
 			}
-			if !gosource.TouchesBuild(root, file, closure) && (!closure[path.Dir(file)] || strings.HasSuffix(file, "_test.go")) {
+			// go list omits deleted tests. Retain them for test
+			// builds of packages that still belong to this graph.
+			if closure[path.Dir(file)] && (tests || !strings.HasSuffix(file, "_test.go")) {
+				break
+			}
+			if !gosource.TouchesBuild(root, file, closure) {
 				continue
 			}
 		}

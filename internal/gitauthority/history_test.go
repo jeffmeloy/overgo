@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -144,6 +145,10 @@ func TestObjectsReadsManyInOneProcess(t *testing.T) {
 	testcheck.WriteTextFile(t, root, "cmd/produce/main.go", "package main\nimport _ \"fixture/lib\"\nfunc main(){}\n")
 	testcheck.WriteTextFile(t, root, "lib/use.go", "package lib\nimport _ \"embed\"\n//go:embed data.txt\nvar text string\n")
 	testcheck.WriteTextFile(t, root, "lib/data.txt", "input")
+	testcheck.WriteTextFile(t, root, "lib/removed_test.go", "package lib\n")
+	for _, command := range []string{"longform", "benchmark"} {
+		testcheck.WriteTextFile(t, root, "cmd/"+command+"/main.go", "package main\nfunc main(){}\n")
+	}
 	git("add", "-A")
 	git("commit", "-qm", "producer")
 	testcheck.WriteTextFile(t, root, "cmd/other/main.go", "package main\nfunc main(){}\n")
@@ -160,6 +165,25 @@ func TestObjectsReadsManyInOneProcess(t *testing.T) {
 		testcheck.WriteTextFile(t, root, name, "package lib\n")
 		check(name)
 		testcheck.NoError(t, os.Remove(filepath.Join(root, name)))
+	}
+	// The removed file is absent from go list, but mattered to the test binary.
+	git("rm", "-q", "lib/removed_test.go")
+	for _, name := range []string{"README.md", "docs/sqa.md", "docs/sqa_findings.json", "docs/plan.json", "licenses/terms", "internal/unlinked/source.go", "internal/unlinked/helper_test.go"} {
+		testcheck.WriteTextFile(t, root, name, "updated")
+	}
+	for _, tc := range []struct {
+		build, want []string
+	}{
+		{[]string{"-test", "-tags=modeltest", "./lib"}, []string{"lib/removed_test.go", "lib/use_test.go"}},
+		{[]string{"./cmd/longform"}, []string{"README.md", "docs/sqa.md", "internal/unlinked/source.go"}},
+		{[]string{"./cmd/benchmark"}, []string{"README.md"}},
+		{[]string{"./cmd/produce"}, nil},
+	} {
+		_, changes, err := ChangedInputs(t.Context(), root, tc.build...)
+		slices.Sort(changes)
+		if err != nil || !slices.Equal(changes, tc.want) {
+			t.Errorf("inputs for %v = %q, %v, want %q", tc.build, changes, err, tc.want)
+		}
 	}
 	git("mv", "lib/data.txt", "lib/moved.txt")
 	if _, changes, err := ChangedInputs(t.Context(), root, "./cmd/produce"); err == nil && len(changes) == 0 {

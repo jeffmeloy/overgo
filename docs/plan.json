@@ -21,16 +21,6 @@
       "title": "Finish the provenance and identity fixes found in review.",
       "steps": [
         {
-          "id": "inputs",
-          "title": "Keep deleted test inputs and the command’s own prompt corpus in its source checks.",
-          "verify": "go test -count=1 ./internal/gitauthority -run '^TestObjectsReadsManyInOneProcess$'",
-          "files": [
-            "internal/gitauthority/history.go",
-            "internal/gitauthority/history_test.go"
-          ],
-          "rationale": "Note: SQA-955 follows SQA-947. Test deletion can be hidden from go list. Longform reads prose and unimported Go source. Protect these inputs without reinstating an unrelated advisory edit as a reason to abort."
-        },
-        {
           "id": "weights",
           "title": "Reuse validated weight identities in the remaining fixture and cold intake paths.",
           "verify": "go test -count=1 ./internal/servingtest -run '^TestFixtureReusesShardClaimsWithoutSkippingVerification$' \u0026\u0026 go test -count=1 ./internal/projector -run '^TestActiveProjectorUsesTheWeightClaim$'",

@@ -2,7 +2,6 @@ package loop
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -15,20 +14,16 @@ import (
 	"overgo/internal/testutil"
 )
 
-// improvingWorld publishes the scripted record against the scripted reference, and keeps what the cycle proposed and
-// the commits it filled at.
+// improvingWorld records how often the published outcome was proposed.
 type improvingWorld struct {
 	published, reference *scorecard.Record
 	measureErr           error
 	proposed             []scorecard.Gap
 	proposals            int
-	// filled holds the commit each fill ran at and how many proposals had been made when it ran.
-	filled []string
+	finished             bool
 }
 
-func (w *improvingWorld) Fill(commit string, _ bool) {
-	w.filled = append(w.filled, fmt.Sprintf("%s after proposals %d", commit, w.proposals))
-}
+func (w *improvingWorld) Finish() { w.finished = true }
 
 func (w *improvingWorld) Measure() (*scorecard.Record, *scorecard.Record, error) {
 	return w.published, w.reference, w.measureErr
@@ -48,9 +43,6 @@ func (w *improvingWorld) Propose(_ scorecard.Record, gaps []scorecard.Gap) (int,
 // reference at all) is reported and proposes no decline, and no run proposes an
 // unknown. A failed validation does not discard the cells that finished: they are
 // compared, their declines proposed, and its failure returned for the repair it asks.
-// Every run that published fills the validations the scorecard does not compare once, at
-// the commit it measured, after its proposals: the fill records its claims apart from
-// the checkout the proposals write. Nothing here promotes a commit.
 func TestCycleFilesDeclinesAndAcceptsNothing(t *testing.T) {
 	t.Parallel()
 	source := testutil.ArtifactID(t, artifact.KindEvidence, "loop-fitness")
@@ -101,8 +93,8 @@ func TestCycleFilesDeclinesAndAcceptsNothing(t *testing.T) {
 		if _, err := Improve(world); (err != nil) != (scenario.measureErr != nil) {
 			t.Fatalf("%s: err=%v", scenario.name, err)
 		}
-		if filled := []string{"b after proposals 1"}; !slices.Equal(world.filled, filled) {
-			t.Fatalf("%s: filled %q, want one fill at the measured commit after the proposals %q", scenario.name, world.filled, filled)
+		if !world.finished || world.proposals != 1 {
+			t.Fatalf("%s: %d proposals, finished %t", scenario.name, world.proposals, world.finished)
 		}
 		has := func(prefix string) bool {
 			return slices.ContainsFunc(world.proposed, func(gap scorecard.Gap) bool { return strings.HasPrefix(gap.Key, prefix) })
@@ -112,7 +104,7 @@ func TestCycleFilesDeclinesAndAcceptsNothing(t *testing.T) {
 		}
 	}
 	world := &improvingWorld{measureErr: errors.New("validate -scorecard -publish failed")}
-	if _, err := Improve(world); err == nil || world.proposed != nil || world.filled != nil {
-		t.Fatalf("a run that published no scorecard: err=%v proposed=%v filled=%v", err, world.proposed, world.filled)
+	if _, err := Improve(world); err == nil || world.proposed != nil || world.finished {
+		t.Fatalf("a run that published no scorecard: err=%v proposed=%v finished=%v", err, world.proposed, world.finished)
 	}
 }

@@ -1288,10 +1288,11 @@ type youngCell struct {
 }
 
 // pendingMeasurement gives a functional proof one complete acquisition.
-// Only serving and user-size timings can need a median.
+// A close or environment comparison also takes one reading. An explicit
+// performance investigation may require a median for an uncertain timing.
 func pendingMeasurement(sel Selected) youngCell {
 	cell := youngCell{recipe: sel.Recipe, userSize: userSizeValidation(sel.Validation)}
-	if !sel.targeted && sel.Validation != servingValidation && !cell.userSize {
+	if sel.single || !sel.targeted && sel.Validation != servingValidation && !cell.userSize {
 		cell.required = 1
 	}
 	return cell

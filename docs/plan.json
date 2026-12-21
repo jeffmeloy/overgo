@@ -21,21 +21,6 @@
       "title": "Remove work that changes no decision. Preserve a direct check of the failure each remaining rule prevents.",
       "steps": [
         {
-          "id": "demand",
-          "title": "Measure named requests and one closing set of timings. Remove code-change triggers and duplicate acquisition.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestAHandStartedRunWaitsForTheTrigger$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestScopedRunStartsNoUnrelatedWork$'",
-          "files": [
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan",
-            "internal/loop",
-            "internal/scorecard",
-            "internal/repoanalysis",
-            "skill.md"
-          ],
-          "rationale": "Note: SQA-948/949. The historical run spent 7h55m, including 168 additional attempts and 43 covered executions. Delete the trigger before refining reach. Separate evidence validity from scheduling. Keep matching passes through publication and interruption. Check no launch on a shared edit, one named request, one timing per request at close and no unrelated proof, readiness or fill. Preserve failures and frozen paired trials. No catalog baseline."
-        },
-        {
           "id": "verdict",
           "title": "Separate explicit targets from advisory changes. Use a single comparable reading when the driver changes.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestServingEnvironmentChangeIsUnknown$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestCampaignVerdictRequiresPublishedAndRetestEvidence$'",
@@ -47,10 +32,7 @@
             "internal/plan",
             "skill.md"
           ],
-          "rationale": "Note: Reuse the paired history at 2c807fd8be01. Carry a comparable target within prior variation. Report a shift outside it separately. Do not attribute simultaneous code and environment changes to the driver. Require named targets, valid lane passes and current timings. List other losses and missing data once for decision. Keep failed measurements visible. Reject false credit and unsupported acceptance. Delete superseded checking paths.",
-          "depends_on": [
-            "verification/demand"
-          ]
+          "rationale": "Note: Reuse the paired history at 2c807fd8be01. Carry a comparable target within prior variation. Report a shift outside it separately. Do not attribute simultaneous code and environment changes to the driver. Require named targets, valid lane passes and current timings. List other losses and missing data once for decision. Keep failed measurements visible. Reject false credit and unsupported acceptance. Delete superseded checking paths."
         }
       ]
     },

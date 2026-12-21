@@ -183,13 +183,13 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	lanesOnly := flags.Bool("lanes", false, "with -run: execute only the cycle lanes, which go test's cache replays for the packages no change reached")
 	baselineKeys := flags.String("baseline-keys", "", "measure only the requests behind these comma-separated historical comparison keys")
 	capture := flags.Bool("capture-reach", false, "with -run -cells -model: also profile missing execution paths in separate untimed runs")
-	reached := flags.Bool("reached", false, "with -run -cells or a dry run: measure only the cells whose measured path reads a file changed since the commit the newest scorecard record measured; with no record, every cell. With -run -lanes: run only what the changes since each lane's last pass reach, a lane run package by package cut to the packages they enter and a lane they reach nowhere left out, as a run on a row's close runs them (lanes-reach); a lane with no pass kept runs whole")
+	reached := flags.Bool("reached", false, "with -run -lanes: run only outstanding tests. For closing cells or a dry run: select one timing per serving and user-size request, reusing measurements with current inputs")
 	inventory := flags.String("inventory", "", "comma-separated model roots: report each directory beneath them as activated, registered, unregistered or not a model, with the commands that would advance it; loads no model")
 	onboardPath := flags.String("onboard", "", "a model directory or GGUF: convert a Hugging Face directory, register, record and replay an exact suite, activate, and run the long-form guard, in one command")
 	draftOf := flags.String("draft", "", "a model GGUF the library has activated: register the draft layer GGUF beside it, replay the library's validation prompts speculatively through it, and activate it when the trunk keeps its share of the drafts; records nothing of the model's own")
-	cycleDue := flags.Bool("cycle-due", false, "print as JSON whether a measurement cycle is due against the newest published scorecard: each cell it no longer covers, and why, by the rule -check-cycle holds a publication to and a cells phase chooses by, and each lane test a re-test would run now, which starts no cycle; loop -improve reads it")
+	cycleDue := flags.Bool("cycle-due", false, "report outstanding tests and any missing measurements for a dispatched closing step. Ordinary edits do not schedule a measurement")
 	checkCycle := flags.Bool("check-cycle", false, "fail unless the newest scorecard is the publication of the newest measurement run, whole, on this Linux machine, and still covers what a cycle measures; given the closing baseline's file name the plan names (closing_baseline) as its argument, fail too unless that baseline is published as the plan names it and every cell holds against it, the rolling reference and each decline's restoration target. Reads records alone: runs and writes nothing")
-	scorecardView := flags.Bool("scorecard", false, "print the user scorecard: for every activated model and task, time to first output, throughput, held-out quality, failures, load time, peak device memory and setup steps, each read from the store or listed as a gap with its reason, and the share of served models supported by declaration alone; without -publish or -gap, fails while no published scorecard covers what a cycle measures at -root")
+	scorecardView := flags.Bool("scorecard", false, "print the user scorecard: for every activated model and task, time to first output, throughput, held-out quality, failures, load time, peak device memory and setup steps, each read from the store or listed as a gap with its reason, and the share of served models supported by declaration alone; reads live results without scheduling a measurement. Use -check-cycle for closing coverage")
 	readme := flags.Bool("readme", false, "write the README's written parts, each between its two marker lines: the served-model table and the speed table from the newest scorecard record beside the store, and the training line from the training specifications and that record; reads them alone and runs nothing")
 	readmeCheck := flags.Bool("check", false, "with -readme: write nothing, and fail when any written part of the README is not what the record and the specifications give")
 	publish := flags.Bool("publish", false, "with -scorecard: write it as the newest record in the scorecards directory beside the store and list what moved since the previous record")
@@ -233,12 +233,12 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	candidate := flags.String("candidate", "", "with -restoration-controls plan: the commit whose controls the plan reuses or measures; the checkout's where none")
 	command := clioptions.Command{
 		Name:     "validate",
-		Purpose:  "select the minimal sufficient end-to-end validation for a commit and, with -run, execute it",
-		Audience: "the master-lead session and its unattended driver validating the whole system per commit",
+		Purpose:  "inspect the validation catalog, run named checks and publish closing measurements",
+		Audience: "developers and the campaign driver",
 		Constraints: []string{
-			"the default dry run itself loads no model and opens no device: it reads the registered models and the newest benchmark evaluations and prints the plan as JSON",
-			"every activated cell the model's declaration does not exclude runs every cycle, whatever it recorded before, but a training proof of a kind of objective declared as the operator's to run, which -run names with its reason and does not run; a benchmark runs under the protocol of its newest record, and evaluate puts to the model only the cases the store holds no answer to by the code that answers now",
-			"the scorecard waits on every guard, serving cell, proof and cycle lane, and on a benchmark that re-measures the held-out contract the scorecard beside the store compares; any other benchmark is background, and -run -background runs those",
+			"a dry run reads the catalog without loading a model or opening the device",
+			"use -model and -validation for named work, -reached for a closing timing pass or outstanding lane tests, and -run -background for explicit background checks",
+			"an unrestricted -run requests the full catalog. Operator-owned objectives remain excluded",
 			"every registered model is accounted for; each available model is dispatched by its declared functions",
 			"-inventory starts from the directories on disk, so a model nothing has registered is reported; it ties a converted model to its directory by the content of the config files the conversion recorded, never by a name",
 			"-scorecard reads the store and the serving source: it loads no model and opens no device",
@@ -504,7 +504,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	}
 	// Benchmark activated trained models before the run opens its snapshot.
 	// A targeted run can only measure cells already registered in that snapshot.
-	measureAll := *execute && (scope == scopeCycle || scope == scopeCells)
+	measureAll := *execute && !*reached && (scope == scopeCycle || scope == scopeCells)
 	if *baselineKeys == "" && (*trained || measureAll) && *inventory == "" && *smokeModel == "" && *cellValidation == "" {
 		if err := benchmarkTrained(ctx, output, *root, storeRoot); err != nil {
 			return err
@@ -572,8 +572,8 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		} else if listed {
 			plan = plan.Chosen(chosen, compared)
 		}
-		if *reached {
-			plan, err = reachedPlan(ctx, plan, *root, storeRoot, compared, registered)
+		if *reached && *smokeModel == "" && *cellValidation == "" && !*trained {
+			plan, err = reachedPlan(plan, *root, storeRoot, compared)
 			if err != nil {
 				return err
 			}
@@ -591,7 +591,11 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 				return err
 			}
 		}
-		if *execute && *baselineKeys == "" {
+		if *reached && (*smokeModel != "" || *cellValidation != "") {
+			for i := range plan.Run {
+				plan.Run[i].single = true
+			}
+		} else if *execute && *baselineKeys == "" && !*reached {
 			if err := markTimingTargets(*root, compared, plan.Run); err != nil {
 				return err
 			}

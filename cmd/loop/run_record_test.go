@@ -27,7 +27,7 @@ import (
 // TestACycleFromALinkedWorktreeLocksAndWritesUnderTheTrunk holds a measurement cycle and its run's record to one home
 // per repository, the trunk's checkout, whichever worktree starts or reads them (SQA-795): from a linked worktree, a
 // cycle waits on the lock the trunk's cycle holds, runs in the trunk's cycle checkout, reads the cycle state the trunk
-// keeps as unfinished and removes it and the credit once decided, keeps nothing in the linked worktree's process state
+// keeps as unfinished, keeps nothing in the linked worktree's process state
 // and registers no worktree nested in it; and loop -status there says the measurement run the trunk keeps. They had
 // been kept per checkout, so a cycle from a linked worktree took a lock of its own beside the trunk's running cycle and
 // left a nested cycle checkout, and status there said no run.
@@ -41,7 +41,7 @@ func TestACycleFromALinkedWorktreeLocksAndWritesUnderTheTrunk(t *testing.T) {
 	trunk := trunkAt(t, repository)
 	testcheck.Must(processlock.StateIgnore.Place(trunk.Checkout()))(t)
 	inTrunk := func(name string) string { return filepath.Join(trunk.Checkout(), processlock.StateDirectory, name) }
-	improver := improvement{ctx: t.Context(), root: linked, trunk: trunkAt(t, linked), fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: linked, trunk: trunkAt(t, linked)}
 
 	held := testcheck.Must(processlock.Acquire(inTrunk(processlock.CycleLock.Name()), cycleLockMode))(t)
 	if err := improver.inCycle(commit, func(string) error { return nil }); !errors.Is(err, processlock.ErrBusy) {
@@ -58,12 +58,6 @@ func TestACycleFromALinkedWorktreeLocksAndWritesUnderTheTrunk(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(inTrunk(processlock.CycleCredit.Name()), []byte(`{}`), cycleStateMode))
 	if unfinished, err := improver.unfinished(); err != nil || !unfinished {
 		t.Errorf("from a linked worktree the trunk's unfinished cycle reads as unfinished %t (%v); want it unfinished", unfinished, err)
-	}
-	improver.Fill(commit, true)
-	for _, decided := range []string{processlock.CycleState.Name(), processlock.CycleCredit.Name()} {
-		if _, err := os.Stat(inTrunk(decided)); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("a cycle from a linked worktree decided and left the trunk's %s (%v); want it removed", decided, err)
-		}
 	}
 
 	began := time.Now().Add(-time.Minute)
@@ -86,7 +80,7 @@ func TestACycleFromALinkedWorktreeLocksAndWritesUnderTheTrunk(t *testing.T) {
 
 // TestARunRecordsItsEnd runs two improvement cycles and reads the record each
 // keeps of itself (plan.MeasurementRun): its commit and process, each phase as
-// validate ran it with its verdict, the fill, the rows it filed and its end.
+// validate ran it with its verdict, the rows it filed and its end.
 // The second run expects each phase to end after the wall the first recorded
 // for it, and the record reads as the hooks print it. A phase's validate is
 // given the record, and the test it records as failed while the phase runs, its
@@ -103,7 +97,7 @@ func TestARunRecordsItsEnd(t *testing.T) {
 	published, accuracy := time.Date(2026, time.October, 30, 12, 0, 0, 0, time.UTC), 0.5
 	run := &runRecorder{trunk: trunkAt(t, repository)}
 	runs := 0
-	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: store, run: run, fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: store, run: run}
 	improver.measure = func(_ string, filed func() error) error {
 		return measurePhases(filepath.Join(t.TempDir(), processlock.CycleState.Name()), "commit|store|obligations", io.Discard, filed, run, func(environment []string, arguments ...string) error {
 			switch strings.Join(arguments, " ") {
@@ -154,7 +148,7 @@ func TestARunRecordsItsEnd(t *testing.T) {
 	if !kept || first.Commit != measured || first.Process == 0 || first.Ended.IsZero() || first.Filed != 0 {
 		t.Fatalf("the first run's record = %+v (kept %t), want its commit, process and end, filing nothing", first, kept)
 	}
-	if got, want := phases(first), "preflight passed, lanes passed, cells failed, publication passed, fill passed"; got != want {
+	if got, want := phases(first), "preflight passed, lanes passed, cells failed, publication passed"; got != want {
 		t.Fatalf("the first run's phases = %q, want %q", got, want)
 	}
 	if cells := first.Phases[2]; !slices.Equal(cells.Failed, []string{"overgo/cmd/benchmark TestACellMeasures"}) || len(first.Phases[1].Failed) != 0 {

@@ -230,7 +230,7 @@ func TestCycleComparesWithTheNewestEarlierScorecardWithoutAMain(t *testing.T) {
 		return err
 	}
 	testcheck.NoError(t, publish(0.5))
-	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: store, measure: func(string, func() error) error { return publish(0.4) }, fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: store, measure: func(string, func() error) error { return publish(0.4) }}
 	added, err := loop.Improve(improver)
 	if err != nil || added != 1 {
 		t.Fatalf("a cycle against the record before it proposed %d row(s), %v; want the one decline", added, err)
@@ -242,15 +242,8 @@ func TestCycleComparesWithTheNewestEarlierScorecardWithoutAMain(t *testing.T) {
 	}
 }
 
-// TestCycleRunsInItsOwnCheckout runs improvement cycles while rows land in
-// the main checkout, one during the measurement and one during the fill.
-// The scorecard is measured and the background filled in one cycle
-// checkout kept in the main checkout's process state, at the commit the
-// main checkout's HEAD held when the cycle began, clean throughout, whether
-// the fill passed or failed. The next cycle reuses that directory, moved to
-// the main checkout's new HEAD, and the main checkout stays clean beside
-// it. A cycle checkout another cycle holds refuses the next measurement,
-// and so does one a run left a change in, which stays.
+// TestCycleRunsInItsOwnCheckout checks isolation while the trunk advances,
+// reuse of the same checkout, and refusal to overwrite local changes.
 func TestCycleRunsInItsOwnCheckout(t *testing.T) {
 	t.Parallel()
 	repository := t.TempDir()
@@ -268,7 +261,7 @@ func TestCycleRunsInItsOwnCheckout(t *testing.T) {
 	published := time.Date(2026, time.October, 2, 12, 0, 0, 0, time.UTC)
 	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: planPath, store: store}
 	var cycle string
-	for round, failure := range []error{nil, errors.New("a background suite failed")} {
+	for round := range 2 {
 		measured := git(repository, "rev-parse", "HEAD")
 		var ran []string
 		// inCycle checks the stage runs where and at what it should, then
@@ -298,15 +291,11 @@ func TestCycleRunsInItsOwnCheckout(t *testing.T) {
 				scoredRow(t, source, "alpha", recipe.TaskInference, 0.5, 0, scorecard.Cell{Value: 1, Source: source})}})
 			return err
 		}
-		improver.fill = func(checkout string) error {
-			inCycle("fill", checkout)
-			return failure
-		}
 		if _, err := loop.Improve(improver); err != nil {
 			t.Fatalf("round %d: %v", round, err)
 		}
-		if !slices.Equal(ran, []string{"measure", "fill"}) {
-			t.Fatalf("round %d: ran %q; want the measure, then the fill", round, ran)
+		if !slices.Equal(ran, []string{"measure"}) {
+			t.Fatalf("round %d: ran %q; want only the requested measurement", round, ran)
 		}
 		if status := git(repository, "status", "--porcelain"); status != "" {
 			t.Fatalf("round %d: the main checkout shows %q beside its cycle checkout; want it clean", round, status)
@@ -389,7 +378,7 @@ func TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds(t *testing.T) {
 	kept := filepath.Join(repository, processlock.StateDirectory, processlock.CycleCredit.Name())
 	cut := errors.New("the run was cut short")
 	var measured []string
-	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: planPath, store: store, fill: func(string) error { return nil }}
+	improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: planPath, store: store}
 	improver.measure = func(checkout string, _ func() error) error {
 		at := git(checkout, "rev-parse", "HEAD")
 		measured = append(measured, at)
@@ -409,14 +398,14 @@ func TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds(t *testing.T) {
 	}
 	git(repository, "commit", "-q", "--allow-empty", "-m", "a fix landed while the cycle was unfinished")
 	moved := git(repository, "rev-parse", "HEAD")
-	if due, why, err := improver.HandStartDue(plan.Dispatch{}); err != nil || !due || !strings.Contains(why, "left unfinished continues") {
+	if due, why, err := improver.HandStartDue(plan.Dispatch{Verify: "go run ./cmd/validate -scorecard"}); err != nil || !due || !strings.Contains(why, "left unfinished continues") {
 		t.Fatalf("the unfinished cycle is due %t (%q, %v); want it due, continuing", due, why, err)
 	}
 	if _, err := loop.Improve(improver); err != nil {
 		t.Fatalf("the run that continues the cycle: %v", err)
 	}
-	if _, err := os.Stat(kept); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("a cycle that reached its end left its measured cells kept (%v), so the next would continue it again", err)
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatalf("a completed cycle discarded measured inputs: %v", err)
 	}
 	if _, err := loop.Improve(improver); err != nil {
 		t.Fatalf("the cycle after the continued one: %v", err)
@@ -444,7 +433,7 @@ func judgingStore(t *testing.T) string {
 // scorecard it published, none other. An earlier cycle published the commit's record; this cycle keeps a cell, as
 // validate -run does, and its lane fails before it publishes. It answers with no record and its lane's failure, and the
 // cell it kept stays for its resume. The newest record at the cycle's commit had answered whoever published it, so
-// Improve filed the earlier record's gaps and ran the fill, which removed this cycle's state and credit.
+// Improve filed the earlier record's gaps and cleared its own progress.
 func TestACycleCutShortAnswersWithNoScorecardItDidNotPublish(t *testing.T) {
 	t.Parallel()
 	repository, store := t.TempDir(), judgingStore(t)
@@ -455,7 +444,7 @@ func TestACycleCutShortAnswersWithNoScorecardItDidNotPublish(t *testing.T) {
 	testcheck.Must(scorecard.Publish(records, time.Date(2026, time.November, 24, 12, 0, 0, 0, time.UTC), scorecard.Record{Commit: commit}))(t)
 	kept := filepath.Join(repository, processlock.StateDirectory, processlock.CycleCredit.Name())
 	failed := errors.New("cycle lane models: test process exited with status 1")
-	world := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: store, fill: func(string) error { return nil },
+	world := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: store,
 		measure: func(checkout string, _ func() error) error {
 			credit := fmt.Sprintf(`{"commit": %q, "store": "store", "cells": ["a measured cell"]}`, commit)
 			return errors.Join(failed, os.WriteFile(kept, []byte(credit), cycleStateMode))
@@ -490,7 +479,9 @@ func TestABaselineIsMeasuredAtItsOwnCommit(t *testing.T) {
 			t.Errorf("a baseline at %s, which the trunk does not hold, ended with %v; want a refusal naming it", revision, err)
 		}
 	}
-	credit := processlock.CycleCredit.Path(trunk)
+	candidate := processlock.CycleCredit.Path(trunk)
+	testcheck.WriteTextFile(t, filepath.Dir(candidate), filepath.Base(candidate), "live serving attempts")
+	credit := filepath.Join(processlock.Cycle.Path(trunk), processlock.StateDirectory, processlock.CycleCredit.Name())
 	world := improvement{ctx: t.Context(), root: repository, trunk: trunk, plan: emptyPlan(t), store: judgingStore(t), run: &runRecorder{trunk: trunk}}
 	testcheck.NoError(t, world.MeasureBaseline(older, func(context.Context, string, []string, ...string) error {
 		t.Fatal("a plan without a comparison started a historical run")
@@ -528,6 +519,9 @@ func TestABaselineIsMeasuredAtItsOwnCommit(t *testing.T) {
 		}, round.keys...)
 		if !slices.Equal(ran, round.want) || errors.Is(err, failed) != (round.failing != "") || err != nil && round.failing == "" {
 			t.Errorf("the baseline's run failing at %q ran %q and ended with %v; want %q", round.failing, ran, err, round.want)
+		}
+		if got := string(testcheck.Must(os.ReadFile(candidate))(t)); got != "live serving attempts" {
+			t.Fatalf("the baseline changed the candidate's results to %q", got)
 		}
 		if _, err := os.Stat(credit); errors.Is(err, os.ErrNotExist) != (round.failing == "") {
 			t.Errorf("after the run failing at %q the cells' credit reads %v; want it kept only for a run to continue", round.failing, err)
@@ -676,7 +670,7 @@ func TestAMeasurementWaitingOnTheLanesMeasuresTheHeadItGets(t *testing.T) {
 	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "the trunk as the run starts")
 	runner := testcheck.Must(processlock.Acquire(testcheck.Must(processlock.LanesLock.Place(trunkAt(t, repository)))(t), clioptions.PrivateFileMode))(t)
 	measured := make(chan string, 1)
-	world := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: judgingStore(t), fill: func(string) error { return nil },
+	world := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t), store: judgingStore(t),
 		measure: func(checkout string, _ func() error) error {
 			head, err := gitauthority.Query(context.Background(), checkout, "rev-parse", "HEAD")
 			measured <- strings.TrimSpace(string(head))

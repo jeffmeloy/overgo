@@ -162,33 +162,30 @@ func coverage(root, storeRoot string, selected Plan, record scorecard.Record, ce
 	return fmt.Sprintf("%s%s does not cover what a cycle measures now: the data root no longer holds what its cells read: %s changed", stale, record.Name, moved), nil
 }
 
-// eligibleCells are the cells a cells phase that compares with compared could choose now, as runArgs forms them for
-// -run -cells, before a change reaches any, with the registered cells they are of: the registered cells and the
-// machine's own, joined to compared's contracts, the measured models list's choice, bound. Their files are judged
-// through the store's digest memo, read and never kept, and no trained model is admitted, so a check writes nothing to
-// the store.
-func eligibleCells(ctx context.Context, root string, store *overgodb.Store, compared *scorecard.Record) (Plan, []ModelValidation, error) {
+// eligibleCells uses the same catalog and input bindings as a dry run
+// without writing the digest memo or registering models.
+func eligibleCells(ctx context.Context, root string, store *overgodb.Store, compared *scorecard.Record) (Plan, error) {
 	memo := discovery.LoadMemo(ctx, store)
 	if err := memo.Unread(); err != nil {
-		return Plan{}, nil, err
+		return Plan{}, err
 	}
 	registered, err := registeredOver(ctx, store, memo)
 	if err != nil {
-		return Plan{}, nil, err
+		return Plan{}, err
 	}
 	registered = compareContracts(append(registered, upscaleReadingCells(store.DataRoots())...), compared)
 	chosen, listed, err := chosenModels(ctx, store, root, registered)
 	if err != nil {
-		return Plan{}, nil, err
+		return Plan{}, err
 	}
 	if err := bindOver(ctx, root, store, registered, memo); err != nil {
-		return Plan{}, nil, err
+		return Plan{}, err
 	}
 	selected := SelectValidation(Inputs{Registered: registered, Scorecard: compared})
 	if listed {
 		selected = selected.Chosen(chosen, compared)
 	}
-	return selected, registered, nil
+	return selected, nil
 }
 
 // cycleInputs names what the cells selected runs are measured under, whatever order their cost gives them: the store, the

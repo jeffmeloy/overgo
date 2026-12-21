@@ -45,17 +45,10 @@ type improvement struct {
 	// trunk is the trunk's checkout, whose lanes the cycle holds as a runner does (holdingTheLanes), and which keeps the
 	// cycle's checkout, its lock, state and credit whichever worktree the cycle starts in (SQA-795).
 	trunk processlock.Trunk
-	// measure runs the stale validations the scorecard compares and publishes
-	// it; fill runs the stale ones it does not compare. Each runs
-	// in the cycle checkout it is given.
+	// measure runs the closing measurements and publishes their readings.
 	measure func(checkout string, published func() error) error
-	fill    func(checkout string) error
 	// due answers what the newest published scorecard no longer covers of what a cycle measures (cycleDue).
 	due func() (plan.CycleDue, error)
-	// watch says the loop gates its cycles on what moved: an empty plan with nothing moved since
-	// the last cycle that completed starts none. The loop's world sets it; a bare improvement
-	// runs a cycle whenever the plan empties, as before.
-	watch bool
 	// run keeps the cycle's record of itself (plan.MeasurementRun); nil keeps none.
 	run *runRecorder
 }
@@ -70,12 +63,12 @@ type runRecorder struct {
 	// volume's free space cannot be read.
 	fall     func() uint64
 	stopFall func() (uint64, error)
-	// validate is the validate the run's dry run, phases and fill start (validating).
+	// validate is the validate the run's dry run and phases start (validating).
 	validate lanerunner.Builds
 }
 
 // validating is ctx carrying the run's validate builds, so every validate the run starts under it (validateTo), the
-// dry run, each phase and the fill, runs the one build; ctx itself where no run is kept.
+// dry run and each phase, runs the one build; ctx itself where no run is kept.
 func (r *runRecorder) validating(ctx context.Context) context.Context {
 	if r == nil {
 		return ctx
@@ -168,7 +161,7 @@ func (r *runRecorder) filed(rows int) {
 
 // end records the run's end and its fall of free space, and removes the validate built for it. Every run that began
 // ends here, one a signal ended among them (processcontrol.SignalContext ends its context): a run that published
-// nothing as its measurement returns, and one that did as its fill returns.
+// nothing as its measurement returns, and one that did once its findings have been reported.
 func (r *runRecorder) end() {
 	if r != nil {
 		if err := r.validate.Remove(); err != nil {
@@ -266,17 +259,14 @@ func cycleDue(ctx context.Context, checkout, store string) (plan.CycleDue, error
 }
 
 // improvementFor builds the loop's improvement world over store: this checkout's plan, the store's published
-// scorecards, the scorecard run and the background validations.
+// scorecards, and its scorecard run.
 func improvementFor(ctx context.Context, trunk processlock.Trunk, store string) improvement {
 	run := &runRecorder{trunk: trunk}
 	return improvement{
-		ctx: ctx, watch: true, root: loopWorktree, trunk: trunk, plan: plan.Path, store: store, run: run,
+		ctx: ctx, root: loopWorktree, trunk: trunk, plan: plan.Path, store: store, run: run,
 		due: func() (plan.CycleDue, error) { return cycleDue(ctx, loopWorktree, store) },
 		measure: func(checkout string, published func() error) error {
 			return measureScorecard(ctx, checkout, store, published, run, trunk, validateTo)
-		},
-		fill: func(checkout string) error {
-			return fillCycle(ctx, checkout, store, run, validateTo)
 		},
 	}
 }
@@ -319,11 +309,10 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 	newest, published := history.Newest()
 	// The cycle answers with a record only it published: one it wrote, or the publication of its interrupted run it
 	// credited, which it announces (own-record, SQA-474). The newest record at the cycle's commit had answered whoever
-	// published it, so a cycle whose lane failed at a commit an earlier cycle published filed that one's gaps and ran
-	// the fill, which removed its own state and credit.
+	// published it, so a cycle whose lane failed at a commit an earlier cycle published filed that one's gaps and discarded its own progress.
 	ours := announced || len(history.Records()) > before
 	if err != nil || !ours || !published || newest.Commit != commit {
-		// A run that published nothing, or whose record cannot be judged, ends here: no fill follows it.
+		// A run that published nothing, or whose record cannot be judged, ends here.
 		w.run.end()
 		return nil, nil, errors.Join(measured, err)
 	}
@@ -371,7 +360,13 @@ func (w improvement) MeasureBaseline(revision string, validate func(ctx context.
 		w.run.begin(commit)
 		defer w.run.end()
 		return w.inCycle(commit, func(checkout string) error {
-			environment := append([]string{cycleCreditEnvironment(filepath.Dir(checkout)), plan.PublishedByTheLoopEnvironment + "=1"}, w.run.environment()...)
+			// A historical run may resume in its own checkout. It must never
+			// replace or delete the candidate's inputs and serving attempts.
+			state, err := processlock.StateIgnore.Place(checkout)
+			if err != nil {
+				return err
+			}
+			environment := append([]string{cycleCreditEnvironment(filepath.Dir(state)), plan.PublishedByTheLoopEnvironment + "=1"}, w.run.environment()...)
 			for _, phase := range [][]string{
 				{plan.PhasePreflight, "-run", "-preflight"}, {plan.PhaseCells, "-run", "-cells"}, {plan.PhasePublication, "-scorecard", "-publish"},
 			} {
@@ -382,7 +377,7 @@ func (w improvement) MeasureBaseline(revision string, validate func(ctx context.
 					return fmt.Errorf("loop: the baseline at %.12s did not pass its %s phase: %w", commit, phase[0], err)
 				}
 			}
-			if err := os.Remove(processlock.CycleCredit.Path(w.trunk)); !errors.Is(err, fs.ErrNotExist) {
+			if err := os.Remove(filepath.Join(filepath.Dir(state), processlock.CycleCredit.Name())); !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
 			return nil
@@ -390,13 +385,7 @@ func (w improvement) MeasureBaseline(revision string, validate func(ctx context.
 	})
 }
 
-// unfinished says a run left a cycle unfinished, cut short before its decision: its state is kept beside the cycle
-// checkout from its lanes on, which a cycle that reaches its decision removes (Fill), and the cycle continues, crediting
-// the cells it measured where their inputs are as they were. A cycle that reached its decision with failed cells is
-// finished, its credit kept for the next: it had read as unfinished and started again at once (SQA-688). A state that
-// records its publication is a decided cycle's whatever stranded it: a fill cut short had left one, and it had read as
-// unfinished and forced a whole cycle on work no cycle judges (SQA-738). A state that cannot be read is an error, never
-// read as either (SQA-685).
+// unfinished distinguishes resumable work from a published cycle.
 func (w improvement) unfinished() (bool, error) {
 	state, kept, err := keptCycleState(processlock.CycleState.Path(w.trunk))
 	return kept && !state.Published, err
@@ -601,36 +590,13 @@ const targetBits = 64
 // proposalStep is the one step a proposed row has.
 const proposalStep = "do"
 
-// Fill runs the background validations, the suites the scorecard
-// does not compare, after the cycle's decision: their evidence flows
-// without delaying the gaps the scorecard filed, and a failure is reported
-// here and changes nothing the cycle decided. They run in the cycle
-// checkout at the measured commit, as the scorecard did, so the claims they
-// record bind that commit and rows land in the main checkout while they
-// run.
-func (w improvement) Fill(commit string, finished bool) {
-	// The cycle has reached its decision, so no run continues it. One whose every cell measured leaves no credit and the
-	// next measures afresh; one whose cells did not keeps the credit of those that passed, which the cycle after it reads
-	// by their inputs, the failed first, once what it measures has moved (HandStartDue). Both had gone with any cycle's
-	// end, so a rerun after a fix to one failing cell measured every cell again (SQA-688). The state goes before the fill,
-	// which never reads it: removed after, a fill cut short left it standing (SQA-738). The credit goes after, since the
-	// fill's background cells read it (fillCycle).
+// Finish removes phase progress after a decision. The input-bound results
+// still answer later named requests and the next close.
+func (w improvement) Finish() {
 	if err := os.Remove(processlock.CycleState.Path(w.trunk)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		fmt.Printf("loop: the decided cycle's state stands: %v\n", err)
 	}
-	if finished {
-		defer os.Remove(processlock.CycleCredit.Path(w.trunk))
-	}
-	filled := w.run.phase(plan.PhaseFill)
-	err := w.inCycle(commit, func(checkout string) error {
-		fmt.Printf("loop: filling the background validations at %.12s in %s\n", commit, checkout)
-		return w.fill(checkout)
-	})
-	filled(err)
 	w.run.end()
-	if err != nil {
-		fmt.Printf("loop: the background validations failed: %v\n", err)
-	}
 }
 
 // cycleLockMode keeps the cycle checkout's lock private to the checkout's owner.
@@ -747,50 +713,28 @@ func keptCycleState(path string) (cycleState, bool, error) {
 	return state, true, nil
 }
 
-// obligationsDigest names what the dry-run plan asks of a cycle: the model,
-// task, validation, protocol, recipe and location of every cell it runs or
-// leaves to the background, the root its inventory was registered from, the
-// committed data its projection run reads (grounding, projector), the command
-// its training proof re-runs (recorded), what validate found the files its command is given to be
-// (consumed) or which of them it could not judge (withheld), and why it is scheduled so, without what a run itself
-// changes (the cost it measured). Validate finds the same files the same while their bytes are, so a cycle retried
-// over unchanged models resumes at its first unpassed phase (SQA-755).
+// obligationsDigest identifies the requests in the closing dry run,
+// excluding their observed cost and result, which change as it runs.
 func obligationsDigest(plan []byte) (string, error) {
 	var decoded struct {
-		Run        []map[string]any `json:"run"`
-		Background []map[string]any `json:"background"`
+		Run []map[string]any `json:"run"`
 	}
 	if err := json.Unmarshal(plan, &decoded); err != nil {
 		return "", err
 	}
 	var lines []string
-	for bucket, cells := range map[string][]map[string]any{"run": decoded.Run, "background": decoded.Background} {
-		for _, cell := range cells {
-			parts := []string{bucket}
-			for _, field := range []string{"model", "kind", "validation", "protocol", "recipe", "location", "directory", "grounding", "recorded", "projector", "consumed", "withheld", "promotion"} {
-				parts = append(parts, fmt.Sprint(cell[field]))
-			}
-			lines = append(lines, strings.Join(parts, "\x00"))
+	for _, cell := range decoded.Run {
+		var parts []string
+		for _, field := range []string{"model", "kind", "validation", "protocol", "recipe", "location", "directory", "grounding", "recorded", "projector", "consumed", "withheld", "promotion"} {
+			parts = append(parts, fmt.Sprint(cell[field]))
 		}
+		lines = append(lines, strings.Join(parts, "\x00"))
 	}
 	slices.Sort(lines)
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// measureScorecard runs, from checkout, the checks the cells depend on (their
-// preflight, and the cycle lanes once a key), then measures again the validations the
-// scorecard compares and publishes the scorecard of store with what moved
-// since the previous one. A failed lane ends the cycle before its first
-// cell. A failed validation does not discard the others' numbers: the
-// scorecard publishes regardless and the failure is returned beside it with
-// the final error the command wrote to its error file, so the cycle names
-// each cell or check validate -run acquired nothing for, and why. Every
-// validate it starts (start, validateTo in a run) is given the run's record.
-// The files its cells bind are judged through the store's digest memo, so an
-// unchanged file is read once and not once a phase: the dry run that keys the
-// cycle had read every model file again beside the preflight, 311 paths and
-// 233.8 GB by size at 3a7b3877d (SQA-525, SQA-756).
 // validateStart starts cmd/validate from checkout into store under ctx, as validateTo does.
 type validateStart func(ctx context.Context, output io.Writer, checkout, store string, environment []string, arguments ...string) error
 
@@ -812,7 +756,7 @@ func measureScorecard(ctx context.Context, checkout, store string, published fun
 		return err
 	}
 	var dry bytes.Buffer
-	if err := start(ctx, &dry, checkout, store, run.environment()); err != nil {
+	if err := start(ctx, &dry, checkout, store, run.environment(), "-reached"); err != nil {
 		return fmt.Errorf("loop: the dry-run plan the cycle's phases are keyed by: %w", err)
 	}
 	obligations, err := obligationsDigest(dry.Bytes())
@@ -823,13 +767,6 @@ func measureScorecard(ctx context.Context, checkout, store string, published fun
 	return measureCyclePhases(ctx, filepath.Join(filepath.Dir(checkout), processlock.CycleState.Name()), key, os.Stdout, published, run, func(ctx context.Context, environment []string, arguments ...string) error {
 		return start(ctx, os.Stdout, checkout, store, environment, arguments...)
 	})
-}
-
-// fillCycle runs the background validations of the cycle checkout into store, under the cycle's credit and the run's
-// record (SQA-525), with the validate the run built (runRecorder.validating).
-func fillCycle(ctx context.Context, checkout, store string, run *runRecorder, start validateStart) error {
-	environment := append([]string{cycleCreditEnvironment(filepath.Dir(checkout))}, run.environment()...)
-	return start(run.validating(ctx), os.Stdout, checkout, store, environment, "-run", "-background")
 }
 
 // measureCyclePhases runs the cycle's phases for key, the preflight, the lanes,

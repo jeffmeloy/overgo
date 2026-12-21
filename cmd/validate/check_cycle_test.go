@@ -258,9 +258,9 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 		"a cell more measured than a cycle chooses now": {change: func(t *testing.T, cycle measuredCycle) {
 			cycle.run(t, func(run *plan.MeasurementRun) { progress(t, run).Total, progress(t, run).Done = 1, 1 })
 		}, want: "does not cover what a cycle measures now: its cells phase measured 1 cells"},
-		"a commit since that moved what a cycle measures": {change: func(t *testing.T, cycle measuredCycle) {
+		"a changed command with no timing obligations": {change: func(t *testing.T, cycle measuredCycle) {
 			cycle.commit(t, "cmd/server/main.go", "package main\n\nfunc main() { println() }\n")
-		}, want: "what a cycle measures moved in 1 commit(s)"},
+		}},
 		"a HEAD that does not descend from the measured commit": {change: func(t *testing.T, cycle measuredCycle) {
 			runTestGit(t, cycle.repo, "checkout", "-q", "--orphan", "elsewhere")
 			cycle.commit(t, "notes.md", "another history\n")

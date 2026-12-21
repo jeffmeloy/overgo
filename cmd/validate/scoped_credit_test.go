@@ -184,6 +184,17 @@ func TestScopedRunStartsNoUnrelatedWork(t *testing.T) {
 	cells.write(t, "first.gguf", "weights")
 	cells.write(t, "second.gguf", "others")
 	whole := cells.plan(t, "first.gguf", "second.gguf")
+	// A close takes serving and user-size timings. Running a proof with a
+	// stopwatch does not by itself make it a performance obligation.
+	atClose := whole
+	atClose.Run = append([]Selected(nil), whole.Run...)
+	atClose.Run[0].Validation = servingValidation
+	atClose.Run[1].Validation = "video-proof"
+	atClose.Background = whole.Run
+	closing := testcheck.Must(reachedPlan(atClose, cells.root, cells.storeRoot, nil))(t)
+	if len(closing.Run) != 1 || closing.Run[0].Validation != servingValidation || len(closing.Background) != 0 || len(closing.commands) != 1 || pendingMeasurement(closing.Run[0]).required != 1 {
+		t.Fatalf("close scheduled %d requests, %d background commands and %d bindings, want the one serving timing", len(closing.Run), len(closing.Background), len(closing.commands))
+	}
 	whole.Suites = []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./absent"}}}
 	only := testcheck.Must(whole.OnlyModel("first.gguf", func(cell ModelValidation) bool { return cell.ModelName == "first.gguf" }))(t)
 	if len(only.Suites) != 0 || len(only.Run) != 1 || len(only.Background)+len(only.MeasuredOnce) != 0 {

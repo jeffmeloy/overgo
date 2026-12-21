@@ -15,13 +15,8 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestEachToolIsBuiltOncePerRun holds SQA-756's validate builds: a measurement run builds cmd/validate once from its
-// cycle checkout and starts that binary for each of its validate runs, the dry run, the preflight, the lanes, the
-// cells, the publication and the fill, where each had counted the checkout's identities and built and linked validate
-// again; the binary goes as the run ends. Each build goes to a folder of its own, so the binaries the runs ran count the
-// builds. The run holds the gate's folder its binary is in from its first validate to its end: a sweep between its
-// publication and its fill, when the run starts no process, empties nothing, where the cycle of 2026-12-11's fill
-// found its validate removed by one (SQA-788).
+// TestEachToolIsBuiltOncePerRun checks the actual invocations, binary
+// reuse across phases and cleanup when the run ends.
 func TestEachToolIsBuiltOncePerRun(t *testing.T) {
 	t.Parallel()
 	repository, ran := t.TempDir(), filepath.Join(t.TempDir(), "ran.log")
@@ -50,7 +45,7 @@ func main() {
 	if _, err := fmt.Fprintf(log, "%%s\t%%s\n", strings.Join(os.Args[1:], " "), executable); err != nil {
 		panic(err)
 	}
-	if len(os.Args) == 1 {
+	if len(os.Args) == 2 && os.Args[1] == "-reached" {
 		fmt.Print("{\"run\":[],\"background\":[]}")
 	}
 }
@@ -65,9 +60,8 @@ func main() {
 	run := &runRecorder{trunk: trunkAt(t, repository)}
 	testcheck.NoError(t, measureScorecard(t.Context(), checkout, store, nil, run, trunkAt(t, repository), validateTo))
 	if dir, removed, err := landing.SweepGateTemp([]string{dataroot.Env + "=" + filepath.Dir(store)}); removed != 0 || err != nil {
-		t.Fatalf("between the run's publication and its fill, a sweep removed %d entries from %s (%v); want none", removed, dir, err)
+		t.Fatalf("before the run ended, a sweep removed %d entries from %s (%v); want none", removed, dir, err)
 	}
-	testcheck.NoError(t, fillCycle(t.Context(), checkout, store, run, validateTo))
 	run.end()
 
 	var runs, binaries []string
@@ -78,7 +72,7 @@ func main() {
 			binaries = append(binaries, binary)
 		}
 	}
-	want := []string{"", preflightStep, lanesStep, cellsStep, publicationStep, "-run -background"}
+	want := []string{"-reached", preflightStep, lanesStep, cellsStep, publicationStep}
 	if !slices.Equal(runs, want) || len(binaries) != 1 {
 		t.Errorf("the run started validate %q from %d binaries %v; want %q from the one it built", runs, len(binaries), binaries, want)
 	}

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -18,56 +20,19 @@ import (
 	"overgo/internal/scorecard"
 )
 
-// uncovered names what record, the newest scorecard published beside the store at storeRoot, no longer covers of what
-// a cycle measures in the checkout at root, each with why; none where it covers all of it. It is the one answer the
-// trigger of a cycle (-cycle-due, which loop -improve reads), a publication's check (-check-cycle) and the scorecard's
-// and the README's (-scorecard, -readme) read, so a cycle is due exactly where its publication no longer holds: each
-// cell a change since its cycle reaches (dueCells) and, where cells is the cells phase of the run that published
-// record, what that phase kept that no longer holds (coverage): the cells and inputs it measured under, and what its
-// cells read of the data root. The cells are formed as that phase formed them, under the contracts of the record before
-// (comparedBefore), and their changes are read from record's commit. A commit that reaches no cell leaves the
-// publication covering all it did.
-//
-// A record that names no cells' commands, as one published by hand, has no cell to judge by itself: any commit since
-// that touches what a cycle's commands build makes every cell due (scorecard.LandingsThatMovedTheSurface), as before
-// cells were judged one by one.
+// uncovered checks a closing publication against the timing requests
+// only. It is never a reason to start a run beside an ordinary edit.
 func uncovered(ctx context.Context, root, storeRoot string, store *overgodb.Store, history scorecard.History, record scorecard.Record, cells *plan.MeasurementPhase) ([]plan.DueCell, error) {
-	var due []plan.DueCell
-	bound, kept := record.Cycle != "" && len(record.Commands) > 0, cells != nil && cells.Cells != nil
-	if !bound {
-		if due := underAnotherDriver(record); due != nil {
-			return due, nil
-		}
-		closure, err := scorecard.SurfaceClosure(ctx, root)
-		if err != nil {
-			return nil, err
-		}
-		last, moved, err := scorecard.LandingsThatMovedTheSurface(ctx, root, scorecard.Directory(storeRoot), closure)
-		if err != nil {
-			return nil, err
-		}
-		if moved > 0 {
-			due = append(due, plan.DueCell{Why: fmt.Sprintf("what a cycle measures moved in %d commit(s) since published scorecard %.12s, which names no cell's command, so every cell is due", moved, last)})
-		}
-		if !kept {
-			return due, nil
-		}
+	if cells == nil || cells.Cells == nil || record.Cycle == "" {
+		return []plan.DueCell{{Why: "no closing timing run for the published record"}}, nil
 	}
 	compared := comparedBefore(history, record.Machine, record.Commit)
-	selected, registered, err := eligibleCells(ctx, root, store, compared)
+	selected, err := eligibleCells(ctx, root, store, compared)
 	if err != nil {
 		return nil, err
 	}
-	if bound {
-		if due, err = dueCells(ctx, root, storeRoot, record, selected, registered); err != nil {
-			return nil, err
-		}
-	}
-	// A cell whose inputs cannot be judged has none to hold the phase's to, and is due already.
-	if !kept || slices.ContainsFunc(selected.Run, func(sel Selected) bool { return sel.Withheld != "" }) {
-		return due, nil
-	}
-	if selected, err = reachedPlan(ctx, selected, root, storeRoot, compared, registered); err != nil {
+	selected, err = reachedPlan(selected, root, storeRoot, compared)
+	if err != nil {
 		return nil, err
 	}
 	finding, err := coverage(root, storeRoot, selected, record, *cells)
@@ -75,9 +40,13 @@ func uncovered(ctx context.Context, root, storeRoot string, store *overgodb.Stor
 		return nil, err
 	}
 	if finding != "" {
-		due = append(due, plan.DueCell{Why: finding})
+		return []plan.DueCell{{Why: finding}}, nil
 	}
-	return due, nil
+	timings := make([]ModelValidation, len(selected.Run))
+	for i, request := range selected.Run {
+		timings[i] = request.ModelValidation
+	}
+	return dueCells(ctx, root, storeRoot, record, selected, timings)
 }
 
 // underAnotherDriver is the one finding of a record read under another driver, card or device library than this machine
@@ -88,23 +57,19 @@ func underAnotherDriver(record scorecard.Record) []plan.DueCell {
 	if record.MachineIdentity == identity {
 		return nil
 	}
-	return []plan.DueCell{{Why: fmt.Sprintf("%s was read under %q, not under this machine's driver, cards and device libraries, %q, so every cell is due",
+	return []plan.DueCell{{Why: fmt.Sprintf("%s was read under %q, not under this machine's driver, cards and device libraries, %q, so every timing is due",
 		record.Name, record.MachineIdentity, identity)}}
 }
 
-// dueCells names, of the cells selected for a cycle of the checkout at root, each the scorecard record no longer covers,
-// with why, by the rule a cells phase that compares with record chooses its cells by (reachedCells): its command or what
-// it consumes is not what the record names, a file its command reads changed, or code its command runs changed, judged
-// by what a covered run of it at the record's commit executed and, where none says, by everything its command builds; a
-// cell whose inputs cannot be judged; and a cell the record covers that a cycle no longer chooses. A record read on
-// another machine, or under another driver than it has now (underAnotherDriver), covers no cell.
+// dueCells checks current source and runtime identity for a closing publication.
+// The measurement trigger never consults these results for ordinary edits.
 func dueCells(ctx context.Context, root, storeRoot string, record scorecard.Record, selected Plan, registered []ModelValidation) ([]plan.DueCell, error) {
 	machine, err := runrecord.ThisMachine()
 	if err != nil {
 		return nil, err
 	}
 	if record.Machine != machine {
-		return []plan.DueCell{{Why: fmt.Sprintf("%s was read on %+v, not on this machine, %+v, so every cell is due", record.Name, record.Machine, machine)}}, nil
+		return []plan.DueCell{{Why: fmt.Sprintf("%s was read on %+v, not on this machine, %+v, so every timing is due", record.Name, record.Machine, machine)}}, nil
 	}
 	if due := underAnotherDriver(record); due != nil {
 		return due, nil
@@ -119,10 +84,15 @@ func dueCells(ctx context.Context, root, storeRoot string, record scorecard.Reco
 		cell := sel.ModelValidation
 		key, name := cellKey(cell), displayName(cell)+" "+cell.Validation
 		chosen[key] = true
+		if !reach.chosen(cell) {
+			continue
+		}
 		if cell.Withheld != "" {
 			due = append(due, plan.DueCell{Cell: name, Why: "its inputs cannot be judged, so it is measured whatever a run of it found before: " + cell.Withheld})
-		} else if why := reach.why[key]; why != "" {
-			due = append(due, plan.DueCell{Cell: name, Why: fmt.Sprintf("since the cycle at %.12s, %s", record.Commit, why)})
+		} else if reach.every {
+			due = append(due, plan.DueCell{Cell: name, Why: "no comparable source or machine identity"})
+		} else {
+			due = append(due, plan.DueCell{Cell: name, Why: fmt.Sprintf("since the cycle at %.12s, %s", record.Commit, reach.why[key])})
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(record.Commands)) {
@@ -172,13 +142,20 @@ func notCovered(record scorecard.Record, due []plan.DueCell) error {
 	return fmt.Errorf("%s no longer covers what a cycle measures now, in %d finding(s); run a measurement cycle before landing:\n  %s", record.Name, len(due), strings.Join(lines, "\n  "))
 }
 
-// checkCovered refuses the newest scorecard published beside the store at storeRoot where it no longer covers what a
-// cycle measures in the checkout at root (uncovered), and a store with none published: what -scorecard prints and
-// -readme writes is read from it.
+// checkCovered prevents writing claims from a stale publication to
+// the README. A read of the live scorecard makes no publication claim.
 func checkCovered(ctx context.Context, root, storeRoot string, store *overgodb.Store, history scorecard.History) error {
-	record, published := history.Newest()
-	if !published {
-		return fmt.Errorf("no published scorecard in %s covers %s; run a measurement cycle first", scorecard.Directory(storeRoot), root)
+	record, _ := history.Newest()
+	if record.Cycle == "" {
+		closure, err := scorecard.SurfaceClosure(ctx, root)
+		if err != nil {
+			return err
+		}
+		last, moved, err := scorecard.LandingsThatMovedTheSurface(ctx, root, scorecard.Directory(storeRoot), closure)
+		if err == nil && moved > 0 {
+			return notCovered(record, []plan.DueCell{{Why: fmt.Sprintf("what a cycle measures moved in %d commit(s) since published scorecard %.12s", moved, last)}})
+		}
+		return err
 	}
 	cells, err := publishedCells(ctx, root, record)
 	if err != nil {
@@ -191,36 +168,40 @@ func checkCovered(ctx context.Context, root, storeRoot string, store *overgodb.S
 	return notCovered(record, due)
 }
 
-// answerCycleDue prints, as plan.CycleDue, whether a measurement cycle is due in the checkout at root against the
-// newest scorecard published beside the store at storeRoot: the cells it no longer covers (uncovered), each with why,
-// and the lanes' tests a re-test would run now (dueTests). It reads records alone, the store read-only, and starts,
-// measures and keeps nothing; that a cycle is due is its answer, never its failure.
+// answerCycleDue always reports outstanding lane tests. Only an explicit
+// closing step needs to inspect the catalog and the last publication.
 func answerCycleDue(ctx context.Context, output io.Writer, root, storeRoot string) error {
-	storeRoot, err := filepath.Abs(storeRoot)
-	if err != nil {
-		return err
-	}
-	store, err := overgodb.OpenReadOnly(storeRoot)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	history, err := scorecard.ReadHistory(ctx, store, scorecard.Directory(storeRoot))
-	if err != nil {
-		return err
-	}
 	answer := plan.CycleDue{Cells: []plan.DueCell{}, Tests: []plan.DueCell{}}
-	if record, published := history.Newest(); published {
-		answer.Record, answer.Commit = record.Name, record.Commit
-		cells, err := publishedCells(ctx, root, record)
+	document, err := plan.Load(filepath.Join(root, plan.Path))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if plan.JudgedByEveryModel(plan.DispatchOf(document).Verify) {
+		storeRoot, err = filepath.Abs(storeRoot)
 		if err != nil {
 			return err
 		}
-		due, err := uncovered(ctx, root, storeRoot, store, history, record, cells)
+		store, err := overgodb.OpenReadOnly(storeRoot)
 		if err != nil {
 			return err
 		}
-		answer.Cells = append(answer.Cells, due...)
+		defer store.Close()
+		history, err := scorecard.ReadHistory(ctx, store, scorecard.Directory(storeRoot))
+		if err != nil {
+			return err
+		}
+		if record, published := history.Newest(); published {
+			answer.Record, answer.Commit = record.Name, record.Commit
+			cells, err := publishedCells(ctx, root, record)
+			if err != nil {
+				return err
+			}
+			due, err := uncovered(ctx, root, storeRoot, store, history, record, cells)
+			if err != nil {
+				return err
+			}
+			answer.Cells = append(answer.Cells, due...)
+		}
 	}
 	tests, err := dueTests(ctx, root)
 	if err != nil {

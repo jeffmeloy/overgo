@@ -144,10 +144,11 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 		return err
 	}
 	if !publish {
-		if published, err = scorecard.ReadHistory(ctx, store, records); err != nil {
-			return err
+		count, err := scorecard.PublishedCount(records)
+		if err == nil && count == 0 {
+			return fmt.Errorf("no published scorecard in %s", records)
 		}
-		return checkCovered(ctx, root, storeRoot, store, published)
+		return err
 	}
 	path, err := scorecard.Publish(records, time.Now(), current)
 	if err != nil {

@@ -286,7 +286,7 @@ func TestARunCapturesWithOneBuildOnlyWhereNoReachHolds(t *testing.T) {
 	fixture.seed(held.ModelValidation, fixture.base, plan.ExecutedReach{})
 	testcheck.NoError(t, plan.RecordCellReach(fixture.trunk, cellIdentity(unkept.ModelValidation), plan.ExecutedReach{Commit: fixture.base, Machine: plan.MachineIdentity(), Functions: []string{"cmd/recipe/main.go main"}, Build: "./cmd/recipe"}))
 	selected := Plan{Run: []Selected{first, held, unkept, second}}
-	selected = testcheck.Must(reachedPlan(t.Context(), selected, root, storeRoot, nil, nil))(t)
+	selected = testcheck.Must(reachedPlan(selected, root, storeRoot, nil))(t)
 	run(selected)
 	if ran, err := os.ReadFile(covered); !os.IsNotExist(err) {
 		t.Fatalf("cycle ran unrequested coverage %q (%v)", ran, err)

@@ -16,26 +16,25 @@ const commitAbbreviation = 12
 // failing cycle is not started again until what it measures changes. The lane tests a re-test would run are said beside
 // it: the lanes' runner runs them, and they start no cycle.
 func coveredBy(due plan.CycleDue) string {
-	return fmt.Sprintf("%s covers every cell a cycle measures: nothing a cycle measures has changed since the cycle at %.12s; %d lane test(s) are due, which the lanes' runner runs", due.Record, due.Commit, len(due.Tests))
+	return fmt.Sprintf("%s covers the closing timings recorded at %.12s; %d lane test(s) are due, which the lanes' runner runs", due.Record, due.Commit, len(due.Tests))
 }
 
 // uncoveredBy names each cell the newest publication no longer covers, and why, and how many lane tests are due.
 func uncoveredBy(due plan.CycleDue) string {
 	var lines strings.Builder
-	fmt.Fprintf(&lines, "%s no longer covers what a cycle measures, in %d finding(s), and %d lane test(s) are due (go run ./cmd/validate -cycle-due names each):", due.Record, len(due.Cells), len(due.Tests))
+	fmt.Fprintf(&lines, "%s needs closing measurements, in %d finding(s), and %d lane test(s) are due (go run ./cmd/validate -cycle-due names each):", due.Record, len(due.Cells), len(due.Tests))
 	for _, cell := range due.Cells {
 		lines.WriteString("\n  " + cell.String())
 	}
 	return lines.String()
 }
 
-// HandStartDue says whether a cycle started by hand (-improve) is due, by the trigger's terms with the dispatched step
-// beside them: a cycle a run left unfinished continues, at HEAD, and a new cycle is due only when no cycle
-// has completed, or the last publication no longer covers every cell a cycle measures (cycleDue) and the dispatched step
-// is a measurement row judged by the whole scorecard (plan.JudgedByEveryModel). Recorded lane reds are read after waiting for the lanes lock
-// inside Measure, before taking the card turn or running preflight (SQA-633). An empty plan starts no measurement of
-// its own, and any other dispatched step is judged by its own check or model's cells.
+// HandStartDue consults measurement history only for the closing step.
+// A scoped request runs through validate and keeps its own result.
 func (w *improvement) HandStartDue(dispatch plan.Dispatch) (bool, string, error) {
+	if !plan.JudgedByEveryModel(dispatch.Verify) {
+		return false, "no closing measurement is dispatched", nil
+	}
 	unfinished, err := w.unfinished()
 	if err != nil {
 		return false, "", err
@@ -52,12 +51,8 @@ func (w *improvement) HandStartDue(dispatch plan.Dispatch) (bool, string, error)
 		return true, "no cycle has completed, so there is no run to compare with", nil
 	case len(uncovered.Cells) == 0:
 		return false, coveredBy(uncovered), nil
-	case plan.JudgedByEveryModel(dispatch.Verify):
-		return true, "the plan holds " + dispatch.Item + "/" + dispatch.Step + ", whose check reads the scorecard of every model, and " + uncoveredBy(uncovered), nil
-	case dispatch.Complete:
-		return false, "the plan holds no measurement row: file a measurement row at the priority you want it", nil
 	}
-	return false, "the plan holds " + dispatch.Item + "/" + dispatch.Step + ", judged by its own check or its own model's cells, not by a run of every model", nil
+	return true, "the closing step " + dispatch.Item + "/" + dispatch.Step + " needs timings and " + uncoveredBy(uncovered), nil
 }
 
 // improveRunner is the world a hand-started cycle (-improve) runs on.

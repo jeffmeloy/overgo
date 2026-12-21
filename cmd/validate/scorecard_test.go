@@ -161,7 +161,7 @@ func TestProposedGapVerifierReadsTheStore(t *testing.T) {
 		records := testcheck.Must(scorecard.OpenHistory(t.Context(), decline.roots.Store))(t).Records()
 		selected := Plan{Run: []Selected{servingCells(t, "unrelated")("unrelated"), {ModelValidation: cell}}}
 		scoped := testcheck.Must(selectBaseline(selected, records, []string{decline.key, decline.key}, decline.roots.Store))(t)
-		if len(scoped.Run) != 1 || len(scoped.commands) != 1 || scoped.Run[0].Validation != "specialized-proof" || !scoped.Run[0].targeted {
+		if len(scoped.Run) != 1 || len(scoped.commands) != 1 || scoped.Run[0].Validation != "specialized-proof" || pendingMeasurement(scoped.Run[0]).required != 1 {
 			t.Fatalf("wanted one targeted forecast, got %+v", scoped)
 		}
 		if _, err := selectBaseline(selected, records, []string{"unknown"}, decline.roots.Store); err == nil {
@@ -673,10 +673,6 @@ func TestTheGapVerifierRefusesWhatNoCellCarries(t *testing.T) {
 	}
 }
 
-// TestScorecardFailsWhileMeasuredSurfaceMoved holds validate -scorecard to prove publication
-// for what a cycle measures at -root: it fails while no scorecard is published or after a
-// commit touches the measured surface, passes after -scorecard -publish and across commits
-// outside the surface, and prints the scorecard table in every case (SQA-632).
 // runTestGit runs git in dir and returns its trimmed combined output.
 func runTestGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
@@ -688,7 +684,7 @@ func runTestGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(output))
 }
 
-func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
+func TestAReadOfTheScorecardStartsNoMeasurement(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	roots, repo := measuredFixture(t)
@@ -711,31 +707,17 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	out.Reset()
 	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out))
 
-	// A commit touching a command the cycle measures fails -scorecard until republished.
-	moved := commitTestFile(t, repo, "cmd/validate/main.go", "package main\n\n// moved\nfunc main() {}\n")
-	out.Reset()
-	if err := runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out); err == nil || !strings.Contains(err.Error(), "what a cycle measures moved in 1 commit") {
-		t.Fatalf("stale scorecard after surface move = %v, want moved-surface error", err)
-	}
-	if !strings.Contains(out.String(), "| Model |") {
-		t.Fatalf("stale scorecard did not print table:\n%s", out.String())
-	}
-
-	// Republishing without a fresh serving measurement still fails because the carried reading predates the surface move (SQA-645).
-	out.Reset()
-	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &out))
-	out.Reset()
-	if err := runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out); err == nil || !strings.Contains(err.Error(), "what a cycle measures moved in 1 commit") {
-		t.Fatalf("republished scorecard carrying pre-move reading = %v, want moved-surface error", err)
-	}
-
-	// Recording a fresh serving measurement at HEAD and republishing clears the surface check.
-	recordForecastAt(t, roots, moved, time.Unix(200, 0), 20*time.Millisecond)
-
-	out.Reset()
-	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &out))
+	// Observing the scorecard neither remeasures nor certifies old
+	// results, even when a command in the measured build changed.
+	commitTestFile(t, repo, "cmd/validate/main.go", "package main\n\nfunc main() { println() }\n")
 	out.Reset()
 	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out))
+	if !strings.Contains(out.String(), "| Model |") {
+		t.Fatal("the scorecard did not display the available readings")
+	}
+	if n := testcheck.Must(scorecard.PublishedCount(scorecard.Directory(roots.Store)))(t); n != 1 {
+		t.Fatalf("reading the scorecard changed the publication count to %d", n)
+	}
 }
 
 // TestOpenGapRefusesIncompatibleRestoration holds a decline's verifier (-scorecard -gap <key> -target <value>) to the

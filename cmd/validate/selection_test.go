@@ -371,11 +371,6 @@ func TestSelectValidation(t *testing.T) {
 			t.Errorf("%s holds %q, want %q", bucket.name, bucket.got, bucket.want)
 		}
 	}
-	for _, sel := range plan.Run {
-		if sel.Reason != "run: re-acquired every cycle" {
-			t.Errorf("%s runs for %q, want every cycle", sel.ModelName, sel.Reason)
-		}
-	}
 	if !strings.Contains(plan.Background[0].Reason, "the activation is stale") {
 		t.Errorf("the stale benchmark runs for %q, want its stale activation said", plan.Background[0].Reason)
 	}

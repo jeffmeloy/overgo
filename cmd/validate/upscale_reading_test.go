@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"overgo/internal/cuda/nvvfx"
 	"overgo/internal/dataroot"
@@ -19,19 +17,11 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/recipe"
-	"overgo/internal/runrecord"
-	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
 )
 
-// TestTheUpscaleReadingIsACell holds the reading of RTX Video Super Resolution's levels to a cycle cell
-// (measurements-leave-tests/upscale-cell): a machine holding no Video Effects runtime has none; one that holds it has
-// one cell, of no model, on the task whose clips it finishes, that the scorecard waits on, whose command is evaluate's
-// reading into the store's data root, and which is due while the data root keeps no reading. The reading it writes, in
-// the data root beside the runtime's record, is the one the default level is read from. A run selected by what changed
-// leaves it standing where nothing reaches it and its reading was read on this runtime and machine, and measures it
-// where its reading names another machine or another runtime, which keys its credit too, or where a change reaches the
-// code it runs (the runtime's loader).
+// The optional upscale measurement supplies a real default and
+// identifies the effects runtime. Closing timings never launch it.
 func TestTheUpscaleReadingIsACell(t *testing.T) {
 	// Serial: it names the data root the default level is read from and empties the setting NVIDIA's installer writes.
 	t.Setenv("NV_VIDEO_EFFECTS_PATH", "")
@@ -40,32 +30,13 @@ func TestTheUpscaleReadingIsACell(t *testing.T) {
 	testcheck.NoError(t, testcheck.Must(overgodb.Create(roots.Store))(t).Close())
 	t.Setenv(dataroot.Env, base)
 
-	// A module whose evaluate, the command the reading runs, links the packages the reading runs, each a file alone,
-	// committed.
 	repository, _ := fixtureRepository(t)
-	git := func(args ...string) string {
-		return runTestGit(t, repository, append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, args...)...)
-	}
-	commit := func(message string) string {
-		git("add", "-A")
-		git("commit", "-q", "-m", message)
-		return git("rev-parse", "HEAD")
-	}
-	testcheck.WriteTextFile(t, repository, "go.mod", "module overgo\n\ngo 1.26\n")
-	linked := []string{"internal/latentvideo", "internal/cuda/nvvfx", "internal/cuda/device", "internal/media"}
-	imports := ""
-	for _, directory := range linked {
-		testcheck.WriteTextFile(t, repository, directory+"/doc.go", "package "+path.Base(directory)+"\n")
-		imports += "import _ \"overgo/" + directory + "\"\n"
-	}
-	testcheck.WriteTextFile(t, repository, "cmd/evaluate/main.go", "package main\n\n"+imports+"\nfunc main() {}\n")
 	// The committed data a dry run's projection grounding reads.
 	testcheck.WriteTextFile(t, repository, protocolOracle, "fixture\n")
 	testcheck.WriteTextFile(t, repository, e4bProtocol, "fixture\n")
 	for _, suite := range projectionSuites {
 		testcheck.WriteTextFile(t, repository, suite, "{}\n")
 	}
-	recorded := commit("the fixture's packages")
 
 	// planned is validate's dry run of the upscale reading's cells on the fixture, its refusal where it plans none.
 	planned := func(args ...string) (Plan, error) {
@@ -86,14 +57,6 @@ func TestTheUpscaleReadingIsACell(t *testing.T) {
 		}
 		return selected.Run[0]
 	}
-	// standing says the plan, selected by what changed, leaves the cell's last reading standing.
-	standing := func() {
-		t.Helper()
-		if selected, err := planned("-reached"); err == nil || !strings.Contains(err.Error(), "no cell of the plan has those validations") {
-			t.Fatalf("a run no change reaches measures %+v (%v), want the reading standing", selected.Run, err)
-		}
-	}
-
 	if _, err := planned(); err == nil || !strings.Contains(err.Error(), "no cell of the plan has those validations") {
 		t.Fatalf("a machine without NVIDIA's Video Effects runtime plans the upscale reading (%v)", err)
 	}
@@ -127,47 +90,24 @@ func TestTheUpscaleReadingIsACell(t *testing.T) {
 	if level := latentvideo.UpscaleLevel("").Default(); level != "high" {
 		t.Fatalf("with the data root's reading scoring high best, a request naming no level runs at %q", level)
 	}
-	if cell := due(); !strings.Contains(cell.Reason, "re-acquired every cycle") {
-		t.Fatalf("a run not selected by what changed plans the reading as %q, want it measured as every cell is", cell.Reason)
+	var out bytes.Buffer
+	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-root", repository, "-reached"}, &out))
+	var closing Plan
+	testcheck.NoError(t, json.Unmarshal(out.Bytes(), &closing))
+	if len(closing.Run) != 0 {
+		t.Fatalf("close scheduled %d checks for the optional upscale reading", len(closing.Run))
 	}
 
-	// Selected by what changed since the scorecard's commit: an unrelated change leaves the reading standing.
-	publish := func(at time.Time, revision string, reading Selected) {
-		t.Helper()
-		record := commandRecord(t, revision, roots.Store, []ModelValidation{reading.ModelValidation})
-		record.Machine = testcheck.Must(runrecord.ThisMachine())(t)
-		testcheck.Must(scorecard.Publish(scorecard.Directory(roots.Store), at, *record))(t)
-	}
-	published := time.Now().Add(-time.Minute)
-	publish(published, recorded, cell)
-	testcheck.WriteTextFile(t, repository, "notes.md", "an unrelated change\n")
-	next := commit("an unrelated change")
-	standing()
 	read(cell.Consumed, "another machine")
 	if cell := due("-reached"); !strings.Contains(cell.Reason, "another machine") {
 		t.Fatalf("a reading of another machine is planned as %q, want it read again for the machine", cell.Reason)
 	}
 	read(cell.Consumed, plan.MachineIdentity())
-	standing()
 
 	// Another runtime: its libraries changed, the reading is read again and its credit is kept under the new runtime.
 	testcheck.NoError(t, os.WriteFile(filepath.Join(effects, nvvfx.Files()[0]), []byte("another build of the library\n"), 0o600))
 	moved := due("-reached")
 	if !strings.Contains(moved.Reason, "another Video Effects runtime") || moved.Consumed == cell.Consumed || cellKey(moved.ModelValidation) == cellKey(cell.ModelValidation) {
 		t.Fatalf("after the runtime changed the reading is planned as %q, consuming %q where it consumed %q; want it read again, keyed by the new runtime", moved.Reason, moved.Consumed, cell.Consumed)
-	}
-	read(moved.Consumed, plan.MachineIdentity())
-	// The file alone cannot bind the scorecard to the replacement runtime.
-	due("-reached")
-	publish(published.Add(time.Second), next, moved)
-	testcheck.WriteTextFile(t, repository, "notes.md", "another unrelated change\n")
-	commit("leave the new reading standing")
-	standing()
-
-	// A change to the code it runs reaches it: the runtime's loader.
-	testcheck.WriteTextFile(t, repository, "internal/cuda/nvvfx/doc.go", "package nvvfx\n\n// Changed.\n")
-	commit("the runtime's loader changed")
-	if cell := due("-reached"); cell.Validation != "upscale-reading" {
-		t.Fatalf("a change to the runtime's loader plans %+v, want the upscale reading", cell)
 	}
 }

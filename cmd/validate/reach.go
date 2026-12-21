@@ -28,30 +28,35 @@ func boundCommand(cell ModelValidation, store string) (args []string, digest str
 	return args, fmt.Sprintf("%x", sha256.Sum256([]byte(command))), nil
 }
 
-// reachedPlan keeps the command identities of eligible cells that the cycle
-// measures or leaves standing. Publication takes them from the phase itself.
-func reachedPlan(ctx context.Context, plan Plan, root, store string, compared *scorecard.Record, registered []ModelValidation) (Plan, error) {
-	reach, err := reachedCells(ctx, root, store, compared, registered)
-	if err != nil {
+// reachedPlan selects the closing timings. The same input-bound results
+// serve named requests and the close. A build diff never adds a request.
+func reachedPlan(plan Plan, root, store string, compared *scorecard.Record) (Plan, error) {
+	plan.Run = slices.Clone(plan.Run)
+	if err := markTimingTargets(root, compared, plan.Run); err != nil {
 		return Plan{}, err
 	}
-	plan.commands = make(map[string]string, len(plan.Run))
-	plan.Run = slices.Clone(plan.Run)
-	for index, sel := range plan.Run {
+	plan.Background = nil
+	plan.commands = map[string]string{}
+	keep := plan.Run[:0]
+	for _, sel := range plan.Run {
 		cell := sel.ModelValidation
-		if cell.Withheld != "" {
+		if cell.Validation != servingValidation && !userSizeValidation(cell.Validation) && !(sel.targeted && readsServing(cell.Validation)) {
 			continue
+		}
+		if cell.Withheld != "" {
+			return Plan{}, fmt.Errorf("cannot bind timing for %s: %s", displayName(cell), cell.Withheld)
 		}
 		_, digest, err := boundCommand(cell, store)
 		if err != nil {
-			// Dry runs name the refusal too. Leave it unbound and due for
-			// preflight alongside every other selected command.
-			plan.Run[index].Reason = fmt.Sprintf("run: cannot form the command: %v", err)
-			continue
+			return Plan{}, err
 		}
+		sel.single = true
+		sel.Reason = "close: one current timing"
+		keep = append(keep, sel)
 		plan.commands[cellKey(cell)] = digest
 	}
-	return plan.Chosen(reach.chosen, compared), nil
+	plan.Run = keep
+	return plan, nil
 }
 
 // reachedCells says which cells, of those registered, a change since the commit the scorecard record compared measured

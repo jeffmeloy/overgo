@@ -68,6 +68,8 @@ type Selected struct {
 	Owed int `json:"owed,omitzero"`
 	// targeted says this request has an explicit performance obligation.
 	targeted bool
+	// single requests one complete reading for the closing or historical comparison.
+	single bool
 }
 
 // Inputs are the resolved facts the selection reduces: every registered
@@ -197,7 +199,7 @@ func selectBaseline(plan Plan, records []scorecard.Record, keys []string, store 
 		if err != nil || sel.Withheld != "" {
 			return Plan{}, fmt.Errorf("cannot bind historical comparison %s: %s %v", request, sel.Withheld, err)
 		}
-		sel.targeted = true
+		sel.single = true
 		selected.Run = append(selected.Run, sel)
 		selected.commands[cellKey(sel.ModelValidation)] = digest
 		delete(wanted, request)
@@ -265,16 +267,8 @@ func cycleSuites(ctx context.Context, root string) ([]landing.CycleLane, error) 
 	return slices.DeleteFunc(lanes, func(lane landing.CycleLane) bool { return len(lane.Packages) == 0 }), err
 }
 
-// SelectValidation reduces the resolved inputs to a validation plan. It is
-// pure: no store, git, filesystem or device access, so the whole decision is
-// unit-tested. A cell is inapplicable when its model's own declaration
-// excludes it. Every other activated cell runs, every cycle: nothing here
-// asks whether its evidence still holds. A benchmark that runs puts to its
-// model only the cases the store holds no answer to by the code that answers
-// now, which evaluate decides. Everything else is operator-owned, registered-inactive, or
-// inappropriate to its kind. A cell that runs is scheduled by what the scorecard
-// compares. Every bucket is ordered cheapest first so a broken run surfaces
-// on a small model in seconds.
+// SelectValidation groups the available checks by contract and orders
+// each group by cost. The caller chooses which requests to run.
 func SelectValidation(in Inputs) Plan {
 	plan := Plan{
 		Run: []Selected{}, Background: []Selected{}, OperatorOwned: []Selected{},
@@ -312,7 +306,7 @@ func SelectValidation(in Inputs) Plan {
 			sel.Reason = "run: " + mv.Due
 			schedule(&plan, sel, in.Scorecard)
 		default:
-			sel.Reason = "run: re-acquired every cycle"
+			sel.Reason = "eligible on request"
 			schedule(&plan, sel, in.Scorecard)
 		}
 	}

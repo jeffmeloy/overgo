@@ -281,26 +281,38 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		cells, suites = selected.Background, nil
 	case scopeCells:
 		suites = nil
-	case scopePreflight:
-		return preflightCells(ctx, output, root, storeRoot, selected.Run, runCell)
-	case scopeCycle:
-		// The whole cycle by hand runs as the loop runs it: the checks its cells
-		// depend on, the preflight here and the lanes below, before any cell. A
-		// cell the preflight refuses is named now and refused again by its own run.
-		// A run that keeps credit, of chosen cells by hand (scopedCredit), starts no command of a cell its credit
-		// stands for, its preflight's among them: the cell is not run, so nothing of it is checked.
+	case scopePreflight, scopeCycle:
+		// A resumed phase and a scoped run check readiness for the same work. Credit for
+		// the first measurement still leaves a timed cell due until its repeats suffice.
 		due := cells
 		if recordsOf(ctx).credit != "" {
 			credit, err := kept()
 			if err != nil {
 				return err
 			}
+			attempts := sync.OnceValues(func() (func(artifact.ID, bool) scorecard.Own, error) {
+				return scorecard.OwnAttempts(ctx, store)
+			})
 			due = slices.DeleteFunc(slices.Clone(cells), func(sel Selected) bool {
 				passed, _, err := credit.standing(sel.ModelValidation)
-				return passed && err == nil
+				if err != nil || !passed {
+					return false
+				}
+				if !readsServing(sel.Validation) {
+					return true
+				}
+				if store == nil {
+					return false
+				}
+				own, err := attempts()
+				return err == nil && own(sel.Recipe, userSizeValidation(sel.Validation)).Judged
 			})
 			// The lanes below may write under a tree the cells are held by, read again as the cells are come to.
 			credit.trees = nil
+		}
+		if scope == scopePreflight {
+			fmt.Fprintf(output, "validate -run -preflight: %d of %d cells already measured under matching inputs\n", len(cells)-len(due), len(cells))
+			return preflightCells(ctx, output, root, storeRoot, due, runCell)
 		}
 		if len(due) > 0 {
 			if err := preflightCells(ctx, output, root, storeRoot, due, runCell); err != nil {
@@ -350,6 +362,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// timed cell measured, which the run measures again until it has taken enough attempts of it (measureYoung).
 	var again []func()
 	var young []youngCell
+	// A baseline runs the recorded cells phase without -reached. It publishes no commands to select
+	// against and resumes at the same build. Keep its measurements without running them again for
+	// coverage or replacing the trunk's reaches. A scoped run keeps credit without a phase record.
+	baseline := scope == scopeCells && recordsOf(ctx).record != "" && selected.commands == nil
 	for index, sel := range cells {
 		// A run stopped measures no cell more: the rest stay due, neither failed nor credited (SQA-801).
 		if _, halted := interrupted(ctx); halted != nil {
@@ -450,7 +466,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			// What a passed cell executed is read before its credit is kept, which names it (cellCode), where its credit is
 			// kept at all, and the cell is the run's current one until its covered run ends: its progress had ended as its
 			// measurement did, and loop -status said nothing measured while the card ran the covered run (SQA-793).
-			if err == nil && credit.path != "" && captured(sel.ModelValidation) {
+			if err == nil && credit.path != "" && !baseline && captured(sel.ModelValidation) {
 				captureCell(ctx, output, root, credit, sel.ModelValidation, subject, args, time.Since(started), func(ctx context.Context, cover []string) error {
 					return selected.untimedCell(ctx, subject+coveredRun, func() error { return capture(ctx, cover) })
 				})
@@ -1297,7 +1313,7 @@ type youngCell struct {
 	userSize  bool
 	measure   func() (contended bool, err error)
 	acquired  func()
-	last      scorecard.Own
+	last      map[runrecord.LoadStart]scorecard.Own
 	contended bool
 }
 
@@ -1335,14 +1351,11 @@ var errNoProgress = errors.New("its run holds no more attempts after another was
 // straight after its own last: of the store's attempts to 2026-12-11, two of a recipe taken under ten minutes apart
 // moved by a median 1.9% of its load and 15.5% of a whole output, where two taken ten minutes to two hours apart moved
 // by 6.6% and 3.5%, as two in separate runs did (4.9% to 6.8% and 4.7% to 5.4%), so attempts taken back to back would
-// read and judge a cell by a noise its later runs do not keep. A cell is measured again while its last measuring added an
-// attempt its cells read, which the newest of them says (scorecard.OwnAttempts), and its run's count of it grew with
-// it. The count alone does not say so: a cycle resumed at a newer commit counts its run's attempts from one again, so
-// a cell it credited with two attempts at the commit before read one on its second pass, fewer than on its first, and
-// was dropped short of its attempts (SQA-766). The newest alone does not either: a cell whose run held one attempt
-// however many it took, as one whose requests time no load apart did, read a new newest each pass and was measured
-// without end (SQA-777), so a cell whose run, the same as before its last measuring, holds no more than it did fails
-// by name (errNoProgress). An attempt that lost part of its record reads nothing and counts as none (scorecard.Own.Lost),
+// read and judge a cell by a noise its later runs do not keep. A new attempt must grow the count for its own run
+// (SQA-766, SQA-777). Dropped and partly resident loads can alternate on the same commit. The scorecard counts
+// them separately, so compare each with its last count at that start. A changing preset still stalls on returning
+// to a start with no more readings (errNoProgress).
+// An attempt that lost part of its record reads nothing and counts as none (scorecard.Own.Lost),
 // so a cell whose newest attempt lost one is never judged or counted, is measured again where the run has not measured
 // it since, and fails by name, saying what it lost, where its last measuring was lost so: five such attempts had judged
 // it (SQA-820).
@@ -1359,6 +1372,9 @@ func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, 
 	// ended records a measuring again that ended on err, and ends it in the cells' progress as the cell it was.
 	ended := func(subject string, err error) {
 		broke := record(subject+", measured again", err)
+		if broke {
+			fmt.Fprintf(output, "validate -run: %s failed on repeat: %v\n", subject, err)
+		}
 		noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(broke) })
 	}
 	if store == nil {
@@ -1378,27 +1394,31 @@ func measureYoung(ctx context.Context, output io.Writer, store *overgodb.Store, 
 		var next []youngCell
 		for _, cell := range cells {
 			holds := own(cell.recipe, cell.userSize)
+			last := cell.last[holds.Start]
 			switch {
 			case holds.Judged:
 				cell.acquired()
 				continue
-			case holds.Newest == cell.last.Newest && !cell.contended:
+			case holds.Newest == last.Newest && !cell.contended:
 				fmt.Fprintf(output, "validate -run: %s is measured no more: its cells read no attempt its last measuring took\n", cell.subject)
 				cell.acquired()
 				continue
-			case !cell.contended && holds.Run == cell.last.Run && holds.Held <= cell.last.Held:
+			case !cell.contended && holds.Run == last.Run && holds.Held <= last.Held:
 				why := "so its cells never hold the attempts that read and judge them"
 				if holds.Lost != "" {
 					why = "since its newest attempt reads nothing, having lost part of its record: " + holds.Lost
 				}
-				ended(cell.subject, fmt.Errorf("%w: %d before it and %d after, of the run at %q, %s", errNoProgress, cell.last.Held, holds.Held, holds.Run, why))
+				ended(cell.subject, fmt.Errorf("%w: %d before it and %d after, of the run at %q with load start %q, %s", errNoProgress, last.Held, holds.Held, holds.Run, holds.Start, why))
 				continue
 			}
 			// A run cancelled takes no attempt more, and the cells still young stay owed.
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			cell.last = holds
+			if cell.last == nil {
+				cell.last = make(map[runrecord.LoadStart]scorecard.Own)
+			}
+			cell.last[holds.Start] = holds
 			fmt.Fprintf(output, "validate -run again: %s, of which this run has taken %d attempts, too few to read and judge its cells\n", cell.subject, holds.Held)
 			attempts := plan.RepeatAttempts{Held: holds.Held, RunNeeds: holds.RunNeeds, Readings: holds.Readings, ReadingsNeed: holds.ReadingsNeed}
 			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Again(cell.subject, time.Now(), pass, attempts) })

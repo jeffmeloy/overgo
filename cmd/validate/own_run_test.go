@@ -324,41 +324,43 @@ func loaded(observation *runrecord.ServingObservation) {
 	observation.Phases = []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(time.Second)}}
 }
 
-// TestYoungCellWithoutLoadMakesProgress holds a timed cell whose requests time no load apart, as RxBrain's picture
-// questions do, to the attempts every timed cell reaches (measureYoung, SQA-777): a run that took one of it measures
-// it four times more, until its run holds its quota and its cells five, and counts it among its model's, as it does a
-// cell that times its load; such a cell's run had held one attempt however many it took, so the run measured it
-// without end. A cell whose run holds no more attempts after one was taken and read, here one whose every attempt ran
-// another preset, fails by name after that measuring (errNoProgress), is measured no more and is not counted. A run
-// cancelled as it measures takes no attempt more, returns why, and counts no cell it left young; it had returned
-// nothing, as a run that took every attempt does.
+// TestYoungCellWithoutLoadMakesProgress checks that even requests without a load phase reach five readings
+// (SQA-777). Krea's user-size requests switched between partly resident and dropped loads in one run.
+// Only like starts count together. Changing preset forever must still stop, even across alternating starts.
 func TestYoungCellWithoutLoadMakesProgress(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	names := []string{"no load", "loaded", "stalled"}
+	names := []string{"no load", "loaded", "user size", "stalled"}
 	store, recipes, attempt := youngStore(t, "no-load", names)
 	now := strings.Repeat("a", 40)
-	steps := 0
-	// shape is how each cell's attempts are made: timing no load, timing it, and each under a preset of its own.
-	shape := map[string]func(*runrecord.ServingObservation){
-		"no load": func(*runrecord.ServingObservation) {},
-		"loaded":  loaded,
-		"stalled": func(observation *runrecord.ServingObservation) {
-			steps++
-			loaded(observation)
-			observation.Preset = media.Preset{Width: 8, Height: 8, Steps: steps, Sampler: "euler"}
-		},
-	}
 	measured, acquired := map[string]int{}, map[string]int{}
 	var cells []youngCell
 	for _, name := range names {
-		attempt(name, now, shape[name])
-		cells = append(cells, youngCell{subject: name, recipe: recipes[name], acquired: func() { acquired[name]++ }, measure: func() (bool, error) {
+		shape := func(observation *runrecord.ServingObservation) {
+			if name == "no load" {
+				return
+			}
+			loaded(observation)
+			n := measured[name]
+			switch name {
+			case "user size":
+				observation.UserSize = true
+				observation.LoadCache.FileBytes = 32768
+				if n == 0 || n == 3 {
+					observation.LoadCache.ResidentBytes = 8192
+				}
+			case "stalled":
+				observation.LoadCache = runrecord.LoadCache{FileBytes: 32768, ResidentBytes: uint64(n%2) * 8192}
+				observation.Preset = media.Preset{Width: 8, Height: 8, Steps: n + 1, Sampler: "euler"}
+			}
+		}
+		attempt(name, now, shape)
+		cells = append(cells, youngCell{subject: name, recipe: recipes[name], userSize: name == "user size", acquired: func() { acquired[name]++ }, measure: func() (bool, error) {
 			// More measurings than a cell's window holds read no cell: the run is measuring without end.
 			if measured[name]++; measured[name] > 9 {
 				t.Fatalf("%s was measured %d times and counting, so its run never holds the attempts that judge it", name, measured[name])
 			}
-			attempt(name, now, shape[name])
+			attempt(name, now, shape)
 			return false, nil
 		}})
 	}
@@ -371,10 +373,10 @@ func TestYoungCellWithoutLoadMakesProgress(t *testing.T) {
 		stalled = append(stalled, subject+": "+err.Error())
 		return true
 	}))
-	if want := map[string]int{"no load": 4, "loaded": 4, "stalled": 1}; !maps.Equal(measured, want) {
-		t.Errorf("cells measured again = %v, want %v: each until its cells hold five attempts, and the one whose run holds no more after a measuring once\n%s", measured, want, said.String())
+	if want := map[string]int{"no load": 4, "loaded": 4, "user size": 6, "stalled": 2}; !maps.Equal(measured, want) {
+		t.Errorf("cells measured again = %v, want %v: five like readings or a stall at the same start\n%s", measured, want, said.String())
 	}
-	if want := map[string]int{"no load": 1, "loaded": 1}; !maps.Equal(acquired, want) {
+	if want := map[string]int{"no load": 1, "loaded": 1, "user size": 1}; !maps.Equal(acquired, want) {
 		t.Errorf("cells counted among their models' = %v, want %v", acquired, want)
 	}
 	if len(stalled) != 1 || !strings.HasPrefix(stalled[0], "stalled, measured again: ") || !strings.Contains(stalled[0], "1 before it and 1 after") {

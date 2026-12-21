@@ -1628,6 +1628,7 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 type Own struct {
 	Newest       artifact.ID
 	Run          string
+	Start        runrecord.LoadStart // Only attempts with this page-cache start join the window.
 	Held         int
 	RunNeeds     int
 	Readings     int
@@ -1669,7 +1670,8 @@ func OwnAttempts(ctx context.Context, store *overgodb.Store) (func(recipe artifa
 			return Own{}
 		}
 		own := Own{
-			Newest: summary.window[0].attempt, Run: summary.window[0].commit, Held: readings(summary.run()), RunNeeds: summary.runAttempts(userSize),
+			Newest: summary.window[0].attempt, Run: summary.window[0].commit, Start: summary.start,
+			Held: readings(summary.run()), RunNeeds: summary.runAttempts(userSize),
 			Readings: readings(summary.window), ReadingsNeed: fewestReadings, Lost: strings.Join(summary.newestLost(), "; "),
 		}
 		own.Judged = own.Lost == "" && own.Held >= own.RunNeeds && own.Readings >= own.ReadingsNeed

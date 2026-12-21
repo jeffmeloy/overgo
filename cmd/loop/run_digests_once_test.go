@@ -39,7 +39,7 @@ func TestEveryValidateOfARunReadsItsRecord(t *testing.T) {
 	}
 	testcheck.NoError(t, measureScorecard(t.Context(), checkout, t.TempDir(), nil, run, trunkAt(t, repository), start))
 	testcheck.NoError(t, fillCycle(t.Context(), checkout, t.TempDir(), run, start))
-	for _, name := range []string{"the dry run", "-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-run -background"} {
+	for _, name := range []string{"the dry run", preflightStep, lanesStep, cellsStep, "-run -background"} {
 		environment, ran := started[name]
 		if !ran || !slices.Contains(environment, record) {
 			t.Errorf("validate %s was started (%t) with %q; want the run's record %q among it", name, ran, environment, record)

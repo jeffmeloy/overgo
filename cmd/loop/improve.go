@@ -766,8 +766,8 @@ func obligationsDigest(plan []byte) (string, error) {
 // validateStart starts cmd/validate from checkout into store under ctx, as validateTo does.
 type validateStart func(ctx context.Context, output io.Writer, checkout, store string, environment []string, arguments ...string) error
 
-// measureScorecard runs the cycle's phases in checkout into store (measureCyclePhases), keyed by the commit, the store
-// and the dry run's obligations, and refused while a test fails on the trunk (failedLanesRefusal).
+// measureScorecard runs the cycle's phases in checkout into store (measureCyclePhases), keyed by the commit, the store,
+// the device environment and the dry run's obligations. A failing lane refuses it (failedLanesRefusal).
 // Validate takes the device inside each cell's machine turn. Holding it here would
 // invert that order between cells and across builds.
 func measureScorecard(ctx context.Context, checkout, store string, published func() error, run *runRecorder, trunk processlock.Trunk, start validateStart) error {
@@ -783,15 +783,15 @@ func measureScorecard(ctx context.Context, checkout, store string, published fun
 	if err != nil {
 		return err
 	}
-	var plan bytes.Buffer
-	if err := start(ctx, &plan, checkout, store, run.environment()); err != nil {
+	var dry bytes.Buffer
+	if err := start(ctx, &dry, checkout, store, run.environment()); err != nil {
 		return fmt.Errorf("loop: the dry-run plan the cycle's phases are keyed by: %w", err)
 	}
-	obligations, err := obligationsDigest(plan.Bytes())
+	obligations, err := obligationsDigest(dry.Bytes())
 	if err != nil {
 		return err
 	}
-	key := strings.Join([]string{strings.TrimSpace(string(head)), absolute, obligations}, "|")
+	key := strings.Join([]string{strings.TrimSpace(string(head)), absolute, obligations, plan.MachineIdentity()}, "|")
 	return measureCyclePhases(ctx, filepath.Join(filepath.Dir(checkout), processlock.CycleState.Name()), key, os.Stdout, published, run, func(ctx context.Context, environment []string, arguments ...string) error {
 		return start(ctx, os.Stdout, checkout, store, environment, arguments...)
 	})
@@ -807,8 +807,8 @@ func fillCycle(ctx context.Context, checkout, store string, run *runRecorder, st
 // measureCyclePhases runs the cycle's phases for key, the preflight, the lanes,
 // the cells and the publication, in that order, skipping the lanes, the cells and the
 // publication the state at statePath records as passed for that key. The
-// preflight and the lanes are the checks the cells depend on: the preflight always runs, since it measures nothing,
-// and a failed preflight ends the cycle there (SQA-618) before spending card time on lanes or cells. The lanes run
+// preflight checks readiness only for reached cells still due. A retry that only publishes or files runs no cells
+// and reuses their preflight. A failed preflight still stops before the lanes or cells (SQA-618). The lanes run
 // once a key, so a retry runs no lane it has passed (SQA-502), running what the changes since each test's kept pass
 // reach (validate -reached), and stopping at the first failing test. The cells run again whenever they did not pass,
 // and the scorecard publishes again after them, since it then holds fresher numbers.
@@ -851,7 +851,9 @@ func measureCyclePhases(ctx context.Context, statePath, key string, report io.Wr
 		run.credited(name, state.Records[name])
 		fmt.Fprintf(report, "loop: cycle phase %s credited from the interrupted run of this key: not run again\n", name)
 	}
-	if !phase(plan.PhasePreflight, "-run", "-preflight") {
+	if state.Cells && state.Lanes {
+		credit(plan.PhasePreflight)
+	} else if !phase(plan.PhasePreflight, "-run", "-preflight", "-reached") {
 		return errors.Join(failed...)
 	}
 	if state.Lanes {

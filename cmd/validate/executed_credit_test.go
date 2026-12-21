@@ -206,8 +206,8 @@ func TestATimedCellRunsTheBuildItAlwaysRan(t *testing.T) {
 // run captures build the covered command they share once, as the run builds its timed tools, where each cell had built
 // and removed covered tools of its own; a cell whose kept reach was read under the inputs it has now, at code nothing has
 // changed since, runs no covered command, where every passed cell had run one again, while one whose reach names no
-// inputs runs one; and while a cell's covered run
-// runs, the run's progress names it, where it had ended as its measurement did and said nothing measured.
+// inputs runs one. Progress names the cell until its covered run ends. An unfiltered baseline measures the same
+// command without building or running it again for coverage (SQA-948).
 func TestARunCapturesWithOneBuildOnlyWhereNoReachHolds(t *testing.T) {
 	// Serial: it puts a go of its own first on the process's PATH.
 	bin, logs := t.TempDir(), t.TempDir()
@@ -222,45 +222,62 @@ func TestARunCapturesWithOneBuildOnlyWhereNoReachHolds(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(hook, []byte(fmt.Sprintf("#!/bin/sh\n[ -n \"$GOCOVERDIR\" ] || exit 0\nprintf '%%s\\n' \"$*\" >> '%s'\ncp '%s' '%s'/$$.json 2>/dev/null\nexit 0\n",
 		covered, record, snapshots)), 0o755))
 	t.Setenv("FAKE_RUN_HOOK", hook)
-	root := recipeModule(t)
-	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
-	for _, arguments := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "-m", "fixture"}} {
-		runTestGit(t, root, append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, arguments...)...)
-	}
-	head := runTestGit(t, root, "rev-parse", "HEAD")
-	storeRoot := filepath.Join(t.TempDir(), "absent", "overgodb-store")
-	cell := servingCells(t, "captured")
+	fixture := newCostCells(t)
+	root, storeRoot := fixture.root, fixture.store
+	cell := fixture.cell
 	first, held, second, unkept := cell("first"), cell("held"), cell("second"), cell("unkept")
-	measure := func(context.Context, io.Writer, func() error) (landing.Reading, error) { return landing.Reading{}, nil }
-	run := func(cells ...Selected) string {
+	store, recipes, attempt := youngStore(t, "preflight", []string{"first"})
+	first.Recipe = recipes["first"]
+	credit := filepath.Join(t.TempDir(), "credit.json")
+	ctx := withRecords(t.Context(), runRecords{record: record, credit: credit})
+	measurements := 0
+	measure := func(context.Context, io.Writer, func() error) (landing.Reading, error) {
+		measurements++
+		return landing.Reading{}, nil
+	}
+	run := func(selected Plan) string {
 		t.Helper()
 		testcheck.NoError(t, os.RemoveAll(goLog))
 		testcheck.NoError(t, os.RemoveAll(covered))
 		began := time.Now()
 		testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Started: began, Phases: []plan.MeasurementPhase{{Name: "cells", Started: began}}}, clioptions.PrivateFileMode))
-		ctx := withRecords(t.Context(), runRecords{record: record, credit: filepath.Join(t.TempDir(), "credit.json")})
 		var out strings.Builder
-		_ = executeMeasured(ctx, &out, root, storeRoot, nil, Plan{Run: cells}, scopeCells, measure)
+		testcheck.NoError(t, executeMeasured(ctx, &out, root, storeRoot, nil, selected, scopeCells, measure))
 		return out.String()
 	}
-	// The held cell's reach: what a covered run of it kept, under the inputs it has now, made whole at HEAD on this
-	// machine, as a run whose processes accounted for what they executed keeps it.
-	run(held)
-	identity := cellIdentity(held.ModelValidation)
-	path := processlock.TestReach.Path(trunk)
-	var kept map[string]any
-	testcheck.NoError(t, jsonfile.Decode(path, &kept))
-	inputs, _ := kept["cells"].(map[string]any)[identity].(map[string]any)["inputs"].(string)
-	testcheck.NoError(t, plan.RecordCellReach(trunk, identity, plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"cmd/recipe/main.go main"}, Build: "./cmd/recipe"}))
-	testcheck.NoError(t, jsonfile.Decode(path, &kept))
-	kept["cells"].(map[string]any)[identity].(map[string]any)["inputs"] = inputs
-	testcheck.NoError(t, jsonfile.Write(path, kept, clioptions.PrivateFileMode))
-	// A whole reach kept with no inputs named, as each was before they were, says nothing of the inputs it has now.
-	testcheck.NoError(t, plan.RecordCellReach(trunk, cellIdentity(unkept.ModelValidation), plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"cmd/recipe/main.go main"}, Build: "./cmd/recipe"}))
-	testcheck.NoError(t, os.RemoveAll(snapshots))
-	testcheck.NoError(t, os.MkdirAll(snapshots, 0o700))
+	// A baseline runs -cells without -reached. A second run could neither narrow a later selection
+	// nor save a measurement on resume at the same build.
+	baseline := Plan{Run: []Selected{first}}
+	run(baseline)
+	if ran, err := os.ReadFile(covered); measurements != 1 || !os.IsNotExist(err) {
+		t.Fatalf("baseline timed %d and ran %q under coverage (%v), want one measurement and no coverage", measurements, ran, err)
+	}
+	if kept := testcheck.Must(plan.CellReach(fixture.trunk))(t); len(kept) != 0 {
+		t.Fatal("an unfiltered baseline wrote the trunk's cell reaches")
+	}
+	if out := run(baseline); measurements != 1 {
+		t.Fatalf("resuming the baseline repeated its timed measurement\n%s", out)
+	}
+	// First has matching credit but still needs a fifth reading. Second has no credit.
+	for n := 1; n <= 5; n++ {
+		attempt("first", fixture.base, loaded)
+		if n < 4 {
+			continue
+		}
+		var said strings.Builder
+		testcheck.NoError(t, store.Refresh(ctx))
+		testcheck.NoError(t, executeMeasured(ctx, &said, root, storeRoot, store, Plan{Run: []Selected{first, second}}, scopePreflight, measure))
+		if strings.Contains(said.String(), ": first serving") != (n == 4) || !strings.Contains(said.String(), ": second serving") || measurements != 1 {
+			t.Fatalf("after %d readings, preflight should check only unfinished cells, got %q (%d measurements)", n, said.String(), measurements)
+		}
+	}
+	testcheck.NoError(t, os.Remove(credit))
 
-	out := run(first, held, unkept, second)
+	// The normal -reached cycle captures missing inputs and keeps a matching reach.
+	fixture.seed(held.ModelValidation, fixture.base, plan.ExecutedReach{})
+	testcheck.NoError(t, plan.RecordCellReach(fixture.trunk, cellIdentity(unkept.ModelValidation), plan.ExecutedReach{Commit: fixture.base, Machine: plan.MachineIdentity(), Functions: []string{"cmd/recipe/main.go main"}, Build: "./cmd/recipe"}))
+	selected := Plan{Run: []Selected{first, held, unkept, second}}
+	out := run(testcheck.Must(reachedPlan(t.Context(), selected, root, storeRoot, nil, nil))(t))
 	built := 0
 	for line := range strings.Lines(string(testcheck.Must(os.ReadFile(goLog))(t))) {
 		if strings.HasPrefix(line, "build -o ") && strings.Contains(line, " -cover ") && strings.HasSuffix(strings.TrimSpace(line), " ./cmd/recipe") {

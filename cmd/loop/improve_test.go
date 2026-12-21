@@ -716,7 +716,7 @@ func TestOnlyTheTimedCellsHoldTheCard(t *testing.T) {
 		return nil
 	}
 	testcheck.NoError(t, measureCyclePhases(t.Context(), state, "test", io.Discard, nil, nil, validate))
-	if !slices.Equal(phases, []string{"-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-scorecard -publish"}) {
+	if !slices.Equal(phases, []string{preflightStep, lanesStep, cellsStep, publicationStep}) {
 		t.Fatalf("unexpected phase commands %v", phases)
 	}
 }

@@ -132,7 +132,10 @@ func scratchCitation(path, line string) bool {
 			return false
 		}
 	}
-	if strings.HasPrefix(strings.TrimSpace(line), "\"command\":") {
+	// A reviewer can name the live log that reproduced a defect. It is
+	// diagnostic input, never a source for a verification result.
+	field := strings.TrimSpace(line)
+	if strings.HasPrefix(field, "\"command\":") || path == "docs/sqa_findings.json" && strings.HasPrefix(field, "\"input\":") {
 		return false
 	}
 	for _, field := range strings.FieldsFunc(line, func(r rune) bool { return strings.ContainsRune(" \t\r\n\"'(),:;`", r) }) {
@@ -185,6 +188,10 @@ func TestNoTrackedFileCitesUnversionedScratch(t *testing.T) {
 			scratchCitation("test.go", `reject("`+example+`")`) {
 			t.Errorf("misclassified %q", example)
 		}
+	}
+	const report = `"input": "reproduced in tmp/run/a"`
+	if scratchCitation("docs/sqa_findings.json", report) || !scratchCitation("docs/verification/run.json", report) {
+		t.Fatal("only a live review can cite a scratch input")
 	}
 	if scratchCitation("test.go", `os.Create("tmp/run/out")`) || scratchCitation("origin.json", "/home/user/overgo_data/inputs/model") ||
 		scratchCitation("read.json", "/home/user/overgo_data/models") || scratchCitation("read.json", "/home/user/overgo_data/datasets") {

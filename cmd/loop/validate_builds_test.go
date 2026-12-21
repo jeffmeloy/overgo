@@ -78,7 +78,7 @@ func main() {
 			binaries = append(binaries, binary)
 		}
 	}
-	want := []string{"", "-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-scorecard -publish", "-run -background"}
+	want := []string{"", preflightStep, lanesStep, cellsStep, publicationStep, "-run -background"}
 	if !slices.Equal(runs, want) || len(binaries) != 1 {
 		t.Errorf("the run started validate %q from %d binaries %v; want %q from the one it built", runs, len(binaries), binaries, want)
 	}

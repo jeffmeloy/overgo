@@ -17,8 +17,7 @@ import (
 
 // TestCycleReportsWhatItCreditedAndEachPhaseWall holds a cycle to saying what it did with
 // the interrupted run it continued: a first run names each phase it ran, how it ended and its
-// wall; the run that continues it names the phases it credited, the lanes among them, and the
-// preflight it ran again, so no phase is skipped or redone in silence.
+// wall. A retry that only publishes reports the three phases it reused.
 func TestCycleReportsWhatItCreditedAndEachPhaseWall(t *testing.T) {
 	t.Parallel()
 	state := filepath.Join(t.TempDir(), processlock.CycleState.Name())
@@ -43,18 +42,18 @@ func TestCycleReportsWhatItCreditedAndEachPhaseWall(t *testing.T) {
 		t.Errorf("the first run's report %q gives %d phase walls, want one for each of four phases", first, got)
 	}
 	resumed := cycle("")
-	for _, want := range []string{"phase preflight passed", "phase lanes credited from the interrupted run", "phase cells credited from the interrupted run", "phase publication passed"} {
+	for _, want := range []string{"phase preflight credited from the interrupted run", "phase lanes credited from the interrupted run", "phase cells credited from the interrupted run", "phase publication passed"} {
 		if !strings.Contains(resumed, want) {
 			t.Errorf("the resumed run's report %q does not say %q", resumed, want)
 		}
 	}
-	if strings.Contains(resumed, "phase lanes passed") || strings.Contains(resumed, "phase cells passed") || len(wall.FindAllString(resumed, -1)) != 2 {
-		t.Errorf("the resumed run's report %q ran a credited phase again or gave other than the preflight's and the publication's walls", resumed)
+	if len(wall.FindAllString(resumed, -1)) != 1 {
+		t.Errorf("the resumed run's report %q should time only publication", resumed)
 	}
 }
 
 const (
-	preflightStep   = "-run -preflight"
+	preflightStep   = "-run -preflight -reached"
 	lanesStep       = "-run -lanes -reached"
 	cellsStep       = "-run -cells -reached"
 	publicationStep = "-scorecard -publish"
@@ -91,7 +90,7 @@ func cycleTrials(t *testing.T, fileFindings bool) func(key, stop string, want ..
 }
 
 // TestChecksRunBeforeTheCells holds a cycle to running the checks its cells depend on, each
-// cell's preflight and then the lanes, before it measures anything. A preflight or lane that
+// reached cell's preflight and then the lanes, before it measures anything. A preflight or lane that
 // fails ends the cycle there, with no cell measured, no scorecard published and nothing filed
 // (SQA-618). The cycle's error names the check that failed.
 func TestChecksRunBeforeTheCells(t *testing.T) {
@@ -103,16 +102,16 @@ func TestChecksRunBeforeTheCells(t *testing.T) {
 
 // TestInterruptedCycleResumesAtItsFirstUnpassedPhase holds a cycle to going on
 // from where it stopped for the same key: the cells that passed are not run
-// again when a run ended in the publication, nor the lanes, the preflight always
-// runs, a cell failure still publishes, and
-// another key, another commit, store or obligation, starts over.
+// again when a run ended in the publication, nor are their prerequisites.
+// A cell failure still publishes. A changed key starts over.
 func TestInterruptedCycleResumesAtItsFirstUnpassedPhase(t *testing.T) {
 	t.Parallel()
 	run := cycleTrials(t, false)
 	run(originalCycle, publicationStep, preflightStep, lanesStep, cellsStep, publicationStep)
-	run(originalCycle, "", preflightStep, publicationStep)
-	run(originalCycle, "", preflightStep)
+	run(originalCycle, "", publicationStep)
+	run(originalCycle, "")
 	run("commit-a|other-store|obligations", cellsStep, preflightStep, lanesStep, cellsStep, publicationStep)
+	run("commit-a|other-store|obligations", "", preflightStep, cellsStep, publicationStep)
 	run("commit-a|other-store|activated", "", preflightStep, lanesStep, cellsStep, publicationStep)
 	run("commit-b|other-store|activated", "", preflightStep, lanesStep, cellsStep, publicationStep)
 }
@@ -145,12 +144,12 @@ func TestCycleCreditFollowsTheInputsARunConsumes(t *testing.T) {
 	}
 
 	// A cycle whose cells and publication passed runs them again once a file a cell's command is
-	// given has changed, and only its preflight while every such file is as it was.
+	// given has changed, and nothing while every such file is as it was.
 	resumed := filepath.Join(t.TempDir(), processlock.CycleState.Name())
 	for _, step := range []struct {
 		consumed string
 		want     int
-	}{{"files as bound", 4}, {"files as bound", 1}, {"a file changed", 4}} {
+	}{{"files as bound", 4}, {"files as bound", 0}, {"a file changed", 4}} {
 		ran := 0
 		if err := measurePhases(resumed, "commit|store|"+digest(`,"consumed":"`+step.consumed+`"`), io.Discard, nil, nil, func([]string, ...string) error {
 			ran++
@@ -213,19 +212,18 @@ func TestTheGapsAreFiledOnceTheScorecardPublishes(t *testing.T) {
 	run(originalCycle, publicationStep, preflightStep, lanesStep, cellsStep, publicationStep)
 	// Restart just before and just after the durable publication. A failed
 	// filing must be retried without a second successful publication.
-	run(originalCycle, filingStep, preflightStep, publicationStep, filingStep)
-	run(originalCycle, "", preflightStep, filingStep)
+	run(originalCycle, filingStep, publicationStep, filingStep)
+	run(originalCycle, "", filingStep)
 }
 
 // TestARetryRunsNoLanesItPassed holds a measurement retried at its key to the lanes it passed (SQA-502): lanes that
-// failed run again, and once they pass a retry whose publication failed runs the preflight and the publication, not the
-// lanes, which had run again for 9 h 14 min in the close of 2026-11-25.
+// failed run again, and once the cells also pass a failed publication is the only remaining work.
 func TestARetryRunsNoLanesItPassed(t *testing.T) {
 	t.Parallel()
 	run := cycleTrials(t, false)
 	run(originalCycle, lanesStep, preflightStep, lanesStep)
 	run(originalCycle, publicationStep, preflightStep, lanesStep, cellsStep, publicationStep)
-	run(originalCycle, "", preflightStep, publicationStep)
+	run(originalCycle, "", publicationStep)
 }
 
 // TestAMeasurementRunsOnlyTheLongerTestsItsChangesReach holds a measurement's longer tests to what its changes reach

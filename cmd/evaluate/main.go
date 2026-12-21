@@ -96,279 +96,436 @@ func run() error {
 	// been killed with it (SQA-728).
 	ctx, stop := processcontrol.SignalContext(context.Background())
 	defer stop()
-	manifestPath := flag.String("manifest", "", "evaluation manifest")
-	worker := flag.Bool("worker", false, "run one model worker")
-	modelIndex := flag.Int("model-index", -1, "worker model index")
-	modelPath := flag.String("model-path", "", "worker model path for -all (the parent lists the catalog once and hands each worker its model), or the image model -render-tifa draws with")
-	budget := flag.Duration("budget", 0, "a limit you set on one -all pass, shared as equal slices across the models still to run (a model cut at its slice is recorded budget-exceeded), or on one speech or transcription evaluation; none by default")
-	importCache := flag.String("import-hf-cache", "", "scan a HuggingFace dataset cache root, import every recognized benchmark, and publish the active catalog")
-	listSuites := flag.Bool("list-derived-suites", false, "compile the store's benchmark catalog into suites and list their descriptors")
-	allModels := flag.Bool("all", false, "evaluate every servable local model against the store's derived suites")
-	protocol := flag.String("protocol", evaluation.PromptingRawCompletion.Label(), "how each model is asked: raw-completion scores the plain prompt's options by likelihood and stays the recorded anchor; chat-template asks a multiple-choice question through the model's declared chat template for its letter at once; exploratory-reasoning asks it there with thinking on and a long sampled answer, and publishes every question it asks as development evidence")
-	device := flag.Int("device", 0, "CUDA device ordinal for -all, -screen, -frame-similarity, -build-judge-calibration and -read-upscale-levels")
-	family := flag.String("family", "", "restrict -all and -list-derived-suites to one derived suite family (e.g. mmlu); only that family's records are read and compiled. A family a measurement run scores a part of, mmlu-pro, bbh and ifeval, is that part; append /whole for every case of it (mmlu-pro/whole), or /N for N of its cases taken evenly through the whole (mmlu-pro/40)")
-	catalogLimit := flag.Int("catalog-limit", discovery.CatalogBound, "servable model listing bound for -all")
-	declareDomains := flag.String("declare-domain", "", "comma-separated eval domains to declare for the positional model path (e.g. dna)")
-	declareReferences := flag.String("declare-references", "", "JSON spec of published or externally measured reference scores per model location ({declarations:[{model, references:[{suite, metric, value, protocol, source}]}]})")
-	transcriptionManifest := flag.String("transcription-manifest", "", "score stored transcription runs from separate suite and prediction files")
-	alignmentManifest := flag.String("alignment-manifest", "", "execute and score explicitly conditioned CPU CTC word alignment")
-	diarizationManifest := flag.String("diarization-manifest", "", "execute CPU speaker attribution and score every declared source interval")
-	transcriptionResourceManifest := flag.String("transcription-resource-manifest", "", "execute a pinned native speech or projected transcription corpus from clean source")
-	importDNA := flag.String("import-dna-corpus", "", "import a bounded slice of every parquet subset under this corpus root and merge the entries into the active benchmark catalog")
-	dnaLimit := flag.Int("dna-limit", 16, "sequences imported per corpus subset for -import-dna-corpus")
-	shuffleSources := flag.String("shuffle-sources", "", "write this description-matching suite to -suite-out with each case asking about the next case's media, its question, candidates and answer kept: the shuffled-source control of a composite's promotion")
-	captionClips := flag.String("build-caption-matching", "", "write the video caption-matching suite of the clips in this directory to -suite-out: each case asks which of four captions describes a clip")
-	captionSource := flag.String("captions", "", "with -build-caption-matching: the caption file; empty takes the one the clip directory holds")
-	captionCases := flag.Int("cases", defaultCaptionCases, "with -build-caption-matching: clips the suite asks about")
-	captionSeed := flag.Uint64("seed", defaultCaptionSeed, "with -build-caption-matching: the seed that picks the clips and the distractors")
-	framesOut := flag.String("frames-out", "", "with -build-caption-matching: cut each case's clip to its middle frame in this directory and ask for a description of the frame, for a model that reads one image and describes it")
-	speechParquet := flag.String("build-speech-round-trip", "", "write the speech round-trip suite of this LibriSpeech parquet file's transcripts to -suite-out: -cases of them, read aloud and judged by the recognizer -judge names")
-	transcriptionParquet := flag.String("build-transcription", "", "write the transcription resource manifest of this LibriSpeech parquet file's recordings to -suite-out, its suite beside it: the recordings of the -cases texts -build-speech-round-trip picks by the same -seed, counted as that suite is, for -transcription-resource-manifest to run with the recognizer -model-path names")
-	speechJudge := flag.String("judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
-	tifaQuestions := flag.String("render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
-	heldoutTIFA := flag.String("heldout-tifa", "", "with -render-tifa, prepare prints the disjoint sample identity and coverage without rendering. Pass the resulting selection ID to draw only these source families")
-	weightPanel := flag.String("weight-panel", "", "with -render-tifa and -heldout-tifa <selection>, freeze separate depth and retention requests for this assembled weight package without rendering")
-	development := flag.String("moss-development", "", "check the pinned TIFA file and write the native development panel to -suite-out. With -model-path, -media-out and -judge, draw the matched pairs and write their question suite instead. With -model-path, -reference-render and -reference-evaluation, verify the answers against the draws and publish the native receipt")
-	vidgenCaptions := flag.String("render-vidgen", "", "draw a clip of each of -cases VidGen captions with the video model -model-path names, and write the suite that asks the judge which of four captions each shows to -suite-out, the clips to -media-out: the argument is VidGen's caption file")
-	editClips := flag.String("render-edits", "", "change each of -cases captioned clips of this directory with the video editor -model-path names, by an instruction from a fixed list, and write the suite that asks the judge one question about each edited clip, whether it shows what it showed with the change made, to -suite-out, the edited clips to -media-out; -captions names the caption file")
-	editOneThing := flag.Bool("one-thing", false, "with -render-edits: tell the editor to change the colour of one worn thing each clip's caption names, and nothing else, where the fixed list changes the whole clip; a clip whose caption names no such thing is passed over")
-	admitPreset := flag.String("admit-preset", "", "a preset's render directory, read against -reference-render, its model's reference, on their judged evaluations -preset-evaluation and -reference-evaluation, at the size a person asks for from the page of the model -model-path: prints whether the preset is admitted")
-	referenceRender := flag.String("reference-render", "", "with -admit-preset: the render directory of the model's reference. With -heldout-tifa: reuse these pictures and permute choices without rendering")
-	presetEvaluation := flag.String("preset-evaluation", "", "with -admit-preset: the judged evaluation record of the preset's suite")
-	referenceEvaluation := flag.String("reference-evaluation", "", "with -admit-preset: the judged evaluation record of the reference's suite")
-	pairwisePreset := flag.String("pairwise-preset", "", "a preset's picture render directory, read pairwise against -reference-render: with -media-out and -suite-out, each request both drew is set side by side in each order and the suite asks which picture better shows its prompt, for the judge to answer as itself (a manifest naming the judge with its projector over -media-out); with -pairwise-evaluation, the judged record of that suite is read as the preset's verdict")
-	pairwiseEvaluation := flag.String("pairwise-evaluation", "", "with -pairwise-preset: the judged evaluation record of the pairwise suite")
-	judgeCalibration := flag.String("build-judge-calibration", "", "the judge's model file: each suite of the data root a judge is calibrated on (evaluation.JudgeCalibrations), the one a suite names as its judge or a second judge beside it, has its outputs written again unchanged, blurred, noised, frozen (a clip) and swapped for another prompt's, with the suites that ask every version its own questions and the fidelity questions, or that set a render's pictures beside each version of themselves pairwise, to -media-out (the data root's scratch, removed after, when none is named); with -projector the judge answers each suite as itself on -device, and each version's reading against the unchanged outputs is recorded with the judged share on the judge's projection row")
-	upscaleReading := flag.Bool("read-upscale-levels", false, "read every upscaling level of RTX Video Super Resolution at two and four times, and its denoise and deblur at every strength, on VidGen source clips with a ground truth by VMAF and PSNR on -device, and write the reading into the data root beside the record of the runtime it reads, the reading the level an upscale naming none runs at is read from (latentvideo.UpscaleReadingPath)")
-	judgeProjector := flag.String("projector", "", "with -build-judge-calibration: the judge's projector file, which its active projection recipe binds")
-	readingRoom := flag.String("reading-room", "", "a reference's judged evaluation record: print, as JSON, the room a reading against it has, read from its own answers before any arm is drawn: the media it answers a question wrong about, the best tail a gain could show and the fewest media a preset must turn right (evaluation.ReadingRoom)")
-	drawnText := flag.Bool("render-drawn-text", false, "draw an infographic from each of -cases briefs of a fixed list with the image model -model-path names, each asked to hold a title, three lines with a figure and a line of small print, and write the suite that asks the judge which of four texts each picture holds to -suite-out, the pictures to -media-out")
-	renderPreset := flag.String("render-preset", "", "with -render-tifa, -render-drawn-text or -render-vidgen: the preset of the model's profile to draw with, none for its reference (the authors' recipe); its media go into a directory of their own")
-	renderNegative := flag.String("render-negative", "", "with -render-preset: the negative prompt each request of the preset's arm asks with, beside a preset that guides away from one (NAG); a reading pairs its draws with the reference's alike but the preset and it")
-	renderSet := flag.String("render-set", "", "with -render-tifa, -render-drawn-text or -render-vidgen: comma-separated name=number settings that replace fields of the request the model's verification ran, such as width=416,height=240")
-	readText := flag.String("read-text", "", "read the text of each picture of this directory with the OCR model -reader names through its projector -reader-projector on -device, and print each reading, row by row with its box and the reader's model, recipe and projection, as a line of JSON")
-	readSuitePath := flag.String("read-suite", "", "read each picture of this drawn-text suite, from -media, with the OCR model -reader names, and write the suite with its readings to -suite-out: a judged reading of the suite records the share of the characters each picture was asked to hold that the reader read back")
-	readerModel := flag.String("reader", "", "with -read-text or -read-suite: the OCR model file, Unlimited-OCR; with -render-drawn-text, the pictures drawn are read with it as -read-suite reads them")
-	readerProjector := flag.String("reader-projector", "", "with -reader: the OCR model's projector file")
-	motionSuite := flag.String("frame-similarity", "", "measure how the clips of this suite move and write it with their motion to -suite-out: each clip in -media is read at 16 frames a second and each frame embedded with the image encoder -encoder names on -device, and the source clip each case describes is read from -sources by its name where one is there; a judged reading of the suite records the clips' mean and lowest similarity of a frame to the next and the share whose lowest falls below their source's")
-	motionMedia := flag.String("media", "", "with -frame-similarity or -read-suite: the directory the suite's clips or pictures are in")
-	motionSources := flag.String("sources", "", "with -frame-similarity: the directory of the source clips the suite's cases describe, each named by the caption or clip it is")
-	screenCandidate := flag.String("screen", "", "screen a candidate path's render directory against the reference path's, -reference, at the same prompts and seeds: each output is embedded with the image encoder -encoder names on -device, and the cases where the candidate lies farther from the reference than the reference path's output at another seed of the prompt, -reseeded, are printed with their counts: a diagnostic, which refuses no candidate")
-	screenReference := flag.String("reference", "", "with -screen: the reference path's render directory")
-	screenReseeded := flag.String("reseeded", "", "with -screen: the reference path's render directory at another seed of each prompt")
-	screenEncoder := flag.String("encoder", "", "with -screen or -frame-similarity: the image encoder's directory, webssl-dino300m; with -render-vidgen or -render-edits, the clips drawn are measured with it as -frame-similarity measures them, against their source clips")
-	matchingClips := flag.String("build-media-matching", "", "write the matching suites of the clips in this directory that ask about a picture, about two pictures in order, and about a picture with a recording of the LibriSpeech file -recordings names, to image-, images- and mixed-suite.json of the directory -media-out names, their frames and recordings beside them: -cases of each, picked by -seed")
-	matchingRecordings := flag.String("recordings", "", "with -build-media-matching: the LibriSpeech test-clean parquet file the recordings come from")
-	sceneClips := flag.String("build-scene-retrieval", "", "write the scene-retrieval suite of the clips in this directory to -suite-out, the frames to -media-out: a frame of every clip with a sibling scene of its source video, and of -distractors clips with none")
-	sceneDistractors := flag.Int("distractors", defaultSceneDistractors, "with -build-scene-retrieval: clips of a source video with no other scene to add to the gallery")
-	reconstructionClips := flag.String("build-reconstruction", "", "write the reconstruction suite of the clips in this directory to -suite-out: -cases clips, picked by -seed and bound to the digest of their files, each cut to -frames frames for an autoencoder to take into its latent and give back")
-	reconstructionFrames := flag.Int("frames", defaultReconstructionFrames, "with -build-reconstruction: frames of each clip the autoencoder is given; 1 is a picture")
-	reconstructionWidth := flag.Int("width", defaultReconstructionWidth, "with -build-reconstruction: the width each frame is cut to")
-	reconstructionHeight := flag.Int("height", defaultReconstructionHeight, "with -build-reconstruction: the height each frame is cut to")
-	reconstructionCrop := flag.Bool("crop", false, "with -build-reconstruction: keep each frame's proportions, scaling it until it covers -width by -height and taking its middle, rather than scaling it to that size as it is")
-	mediaOut := flag.String("media-out", "", "with -render-tifa, -render-vidgen, -build-scene-retrieval or -build-judge-calibration: the directory the pictures, clips or frames are written to, with the render manifest of a generator or the judge's calibration suites")
-	speechVoice := flag.String("voice", defaultSpeechVoice, "with -build-speech-round-trip: the voice that reads")
-	functionCalls := flag.String("build-function-calls", "", "write the function-call suite of the Berkeley Function-Calling Leaderboard's simple category held in this directory to -suite-out")
-	seriesCSV := flag.String("build-series-forecast", "", "write the series-forecast suite of this ETT file's oil temperature to -suite-out: consecutive windows that show -context readings and ask for the -horizon after them")
-	seriesContext := flag.Int("context", defaultSeriesContext, "with -build-series-forecast: readings each window shows")
-	seriesHorizon := flag.Int("horizon", defaultSeriesHorizon, "with -build-series-forecast: readings each window asks for")
-	passagesParquet := flag.String("build-passages", "", "write the held-out likelihood suite of this WikiText-2 test parquet file to -suite-out: passages evenly spaced through the split, each starting on a line and ending on a word")
-	documentsParquet := flag.String("build-carried-documents", "", "write the carried-continuation suite of this WikiText-2 test parquet file to -suite-out: the start of every article long enough for a model to write four chunks into its memory and be asked, shown nothing, for the opening of the fifth")
-	tabularParquet := flag.String("build-tabular-requests", "", "write the held-out classification requests of this credit-g parquet table to the directory -requests-out names: disjoint requests of context rows with their classes and query rows to answer; with -suite-out instead, the one suite that asks a tabular model for the class of each of those query rows")
-	requestsOut := flag.String("requests-out", "", "with -build-tabular-requests: the directory the request files are written to")
-	promptCases := flag.String("read-prompts", "", "print, as JSON, each multiple-choice case of this file as the model file -model-path names is given it, read from that file's chat template and vocabulary without loading the model: under -protocol chat-template the question as one user turn with the answer opened, and the tokens a generation starts from; else the prompt's tokens and each candidate's continuation, as raw completion scores them; a case that is a bare sequence, as a sequence-scoring suite holds, is read whole after the prefix the vocabulary declares")
-	exportPath := flag.String("replay-exports", "", "print offline counts and token boundaries for a request naming four pinned M6 manifests, a template and a tokenizer, without training")
-	bridgePath := flag.String("replay-bridges", "", "replay paired development scores and charged attempts on a frozen control slice, writing the offline report to -suite-out")
-	fitOut := flag.String("fit-out", "", "with -build-panel: write one private generation of the verified fit membership below this directory and bind it in the panel report")
-	sealPath := flag.String("seal-panel", "", "derive an unpublished candidate split from the pinned text sources and exclusions in this JSON file, writing identities and counts to -suite-out")
-	controlMembership := flag.String("context-membership", "", "with -seal-panel, write the matched lookup questions of this exact development membership to -suite-out")
-	contextMeasure := flag.String("context-measure", "", "with -context-membership, write continuation, greedy, retrieval, recall or attribution controls for the same development questions. Attribution names the activations each answer rests on. Recall ranks whole answers with and without supplied facts. With -qualify-release, memory freezes the target at -model-path with the released donor")
-	releaseRetrieval := flag.Bool("release-retrieval", false, "with -seal-panel and -context-membership, measure native text and image retrieval against the exact judged development inputs without activation")
-	qualifyRelease := flag.String("qualify-release", "", "check a mixed release request against its stored native and text runs, printing immutable proof IDs")
-	memoryLayout := flag.String("memory-layout", "", "with -qualify-release, measure shared memory addresses on the current fit and development views using this layout JSON")
-	memoryResults := flag.String("memory-results", "", "with -qualify-release, score the frozen memory profile and two evaluation IDs in this JSON file")
-	publishRelease := flag.Bool("publish-release", false, "with -qualify-release, atomically publish both qualified composition aliases")
-	bindPilots := flag.String("bind-pilots", "", "with -qualify-release and -model-path, freeze the current handoff ID and local generator for composition")
-	pilotBaseline := flag.String("pilot-baseline", "", "with -bind-pilots, require the exact previously frozen profile ID")
-	pilotDonor := flag.String("pilot-donor", "", "with -pilot-baseline, pair open prompts with the local donor's token sequences")
-	solvePilots := flag.String("solve-pilots", "", "with -pilot-donor, freeze the control pool on the host from the recorded pair of conditioning captures")
-	valuePilots := flag.String("pilot-values", "", "with -pilot-donor, measure native and donor value reconstruction on the host from a frozen pool input ID")
-	conditionPilots := flag.String("condition-pilots", "", "with -pilot-donor, prepare complete development matrices from the frozen pool input ID")
-	replayTemplate := flag.String("replay-pilot-calibration", "", "with -pilot-donor, replay a calibration result from its stored draws and answers without a live judge")
-	templatePilots := flag.String("prepare-pilot-calibration", "", "with -pilot-donor, prepare controls from a search, match donors from a calibration or cross frozen keys from a repeated panel result")
-	drawTemplate := flag.String("draw-pilot-calibration", "", "with -pilot-donor, draw a prepared calibration receipt on the original development requests")
-	judgeTemplate := flag.String("judge-pilot-calibration", "", "with -pilot-donor, -judge and -projector, judge the recorded calibration draws")
-	calibratePilots := flag.String("calibrate-pilots", "", "with -pilot-donor, recheck all development matrices and freeze the native fallback if no bridge qualified")
-	packagePilots := flag.String("package-pilots", "", "with -pilot-donor, verify and assemble the complete control adapter from a frozen weight fit receipt")
-	replayWeights := flag.String("replay-weights", "", "with -check-weight-inputs, replay a weight judgment receipt on the host")
-	weightInputs := flag.String("check-weight-inputs", "", "with -pilot-baseline, verify a frozen adapter package, its parent and depth estimator on the native layout without rendering")
-	compilePilots := flag.String("compile-pilots", "", "with -pilot-donor, compile the local control teacher's attention patch from a development probe receipt")
-	judgePilots := flag.String("judge-pilots", "", "with -pilot-donor and -search-pilots, the recorded development draws whose judgments are replayed")
-	searchPilots := flag.String("search-pilots", "", "with -judge-pilots, replay the recorded judgments on the host and freeze both search choices")
-	comparePilots := flag.String("compare-pilots", "", "with -pilot-donor, bind fresh paired comparison inputs to a frozen search receipt")
-	replayComparison := flag.String("replay-comparison", "", "with -pilot-donor, rebuild the comparison receipt from immutable draws and judgments without loading either model")
-	probeProjection := flag.String("probe-projection", "", "with -model-path, read a positive text projection for one JSON request and optional edit, printing its tensors and completed PNG")
-	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
-	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
-	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
-	readingsPath := flag.String("readings", "", "run the preset-readings campaign this file declares (guidance-ops/preset-readings): each model's reference and each preset drawn at a person's size, judged once, and each preset read against the reference, every step a process of this build; its records, verdicts and logs go to the campaign's out directory, from which a run again resumes")
-	repairs := flag.String("repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
-	replayRepairs := flag.String("replay-repairs", "", "reconstruct a frozen repair panel from its evidence ID and immutable history")
-	admitArms := flag.String("admit-research", "", "screen the research arms a declaration file names against the store on the host, recording each as admitted, pending or denied; it runs no model")
-	research := flag.String("research", "", "with -manifest, run the manifest as the device work of the admitted research arm whose admission ID this is: the admission is checked again first and the manifest held to it, its recipe, commit, cases, the scope and bounds it says under research, and -budget, so one that runs anything else starts nothing")
-	flag.Parse()
-	if path := strings.TrimSpace(*admitArms); path != "" {
-		if flag.NFlag() != 1 || flag.NArg() != 0 {
-			return errors.New("usage: evaluate -admit-research <declaration.json>")
-		}
-		roots, err := dataroot.Resolve()
-		if err != nil {
+	var o evaluationOptions
+	o.flags()
+	execute := o.evaluate
+	clioptions.AddModeFlags(flag.CommandLine, os.Args[1:], o.benchmarkFlags, func(flags *flag.FlagSet) {
+		execute = o.toolFlags(flags)
+	})
+	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
+		return err
+	}
+	return execute(ctx)
+}
+
+// evaluationOptions holds manifest, catalog and speech evaluation inputs.
+type evaluationOptions struct {
+	manifestPath, modelPath, protocol, family, transcriptionManifest      string
+	alignmentManifest, diarizationManifest, transcriptionResourceManifest string
+	cpuProfile, research                                                  string
+	worker, allModels                                                     bool
+	modelIndex, device, catalogLimit                                      int
+	budget                                                                time.Duration
+
+	// These options also participate in speech manifest exclusions and dispatch order.
+	importCache, declareDomains, declareReferences, importDNA, promptCases string
+	listSuites                                                             bool
+}
+
+func (o *evaluationOptions) flags() {
+	flag.StringVar(&o.modelPath, "model-path", "", "worker model path for -all (the parent lists the catalog once and hands each worker its model), or the image model -render-tifa draws with")
+	flag.DurationVar(&o.budget, "budget", 0, "a limit you set on one -all pass, shared as equal slices across the models still to run (a model cut at its slice is recorded budget-exceeded), or on one speech or transcription evaluation; none by default")
+	flag.StringVar(&o.protocol, "protocol", evaluation.PromptingRawCompletion.Label(), "how each model is asked: raw-completion scores the plain prompt's options by likelihood and stays the recorded anchor; chat-template asks a multiple-choice question through the model's declared chat template for its letter at once; exploratory-reasoning asks it there with thinking on and a long sampled answer, and publishes every question it asks as development evidence")
+	flag.IntVar(&o.device, "device", 0, "CUDA device ordinal for -all, -screen, -frame-similarity, -build-judge-calibration and -read-upscale-levels")
+	flag.StringVar(&o.transcriptionManifest, "transcription-manifest", "", "score stored transcription runs from separate suite and prediction files")
+	flag.StringVar(&o.alignmentManifest, "alignment-manifest", "", "execute and score explicitly conditioned CPU CTC word alignment")
+	flag.StringVar(&o.diarizationManifest, "diarization-manifest", "", "execute CPU speaker attribution and score every declared source interval")
+	flag.StringVar(&o.transcriptionResourceManifest, "transcription-resource-manifest", "", "execute a pinned native speech or projected transcription corpus from clean source")
+	flag.StringVar(&o.cpuProfile, "cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
+}
+
+// benchmarkFlags binds the catalog and manifest worker options.
+func (o *evaluationOptions) benchmarkFlags(flags *flag.FlagSet) {
+	flags.StringVar(&o.manifestPath, "manifest", "", "evaluation manifest")
+	flags.BoolVar(&o.worker, "worker", false, "run one model worker")
+	flags.IntVar(&o.modelIndex, "model-index", -1, "worker model index")
+	flags.BoolVar(&o.allModels, "all", false, "evaluate every servable local model against the store's derived suites")
+	flags.StringVar(&o.family, "family", "", "restrict -all and -list-derived-suites to one derived suite family (e.g. mmlu); only that family's records are read and compiled. A family a measurement run scores a part of, mmlu-pro, bbh and ifeval, is that part; append /whole for every case of it (mmlu-pro/whole), or /N for N of its cases taken evenly through the whole (mmlu-pro/40)")
+	flags.IntVar(&o.catalogLimit, "catalog-limit", discovery.CatalogBound, "servable model listing bound for -all")
+	flags.StringVar(&o.research, "research", "", "with -manifest, run the manifest as the device work of the admitted research arm whose admission ID this is: the admission is checked again first and the manifest held to it, its recipe, commit, cases, the scope and bounds it says under research, and -budget, so one that runs anything else starts nothing")
+}
+
+// evaluationTools adds the options for preparing data, rendering and offline analysis.
+type evaluationTools struct {
+	*evaluationOptions
+	exportPath, probeProjection, repairs, replayRepairs, admitArms string
+	dnaLimit                                                       int
+
+	shuffleSources, captionClips, captionSource, framesOut, speechParquet      string
+	transcriptionParquet, speechJudge, tifaQuestions, heldoutTIFA, weightPanel string
+	development, vidgenCaptions, editClips, renderPreset, renderNegative       string
+	renderSet, mediaOut, suiteOut                                              string
+	captionCases                                                               int
+	captionSeed                                                                uint64
+	editOneThing, drawnText                                                    bool
+
+	admitPreset, referenceRender, presetEvaluation, referenceEvaluation       string
+	pairwisePreset, pairwiseEvaluation, judgeCalibration, judgeProjector      string
+	readingRoom, readText, readSuitePath, readerModel, readerProjector        string
+	motionSuite, motionMedia, motionSources, screenCandidate, screenReference string
+	screenReseeded, screenEncoder, readingsPath                               string
+	upscaleReading                                                            bool
+
+	matchingClips, matchingRecordings, sceneClips, reconstructionClips       string
+	speechVoice, functionCalls, seriesCSV, passagesParquet, documentsParquet string
+	tabularParquet, requestsOut                                              string
+	sceneDistractors, reconstructionFrames, reconstructionWidth              int
+	reconstructionHeight, seriesContext, seriesHorizon                       int
+	reconstructionCrop                                                       bool
+
+	bridgePath, fitOut, sealPath, controlMembership, contextMeasure string
+	qualifyRelease, memoryLayout, memoryResults, panelPath          string
+	releaseRetrieval, publishRelease                                bool
+
+	bindPilots, pilotBaseline, pilotDonor, solvePilots, valuePilots            string
+	conditionPilots, replayTemplate, templatePilots, drawTemplate              string
+	judgeTemplate, calibratePilots, packagePilots, replayWeights, weightInputs string
+	compilePilots, judgePilots, searchPilots, comparePilots, replayComparison  string
+}
+
+// toolFlags binds the additional options and selects their dispatcher for mixed requests.
+func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context) error {
+	tools := &evaluationTools{evaluationOptions: o}
+	flags.StringVar(&tools.importCache, "import-hf-cache", "", "scan a HuggingFace dataset cache root, import every recognized benchmark, and publish the active catalog")
+	flags.BoolVar(&tools.listSuites, "list-derived-suites", false, "compile the store's benchmark catalog into suites and list their descriptors")
+	flags.StringVar(&tools.declareDomains, "declare-domain", "", "comma-separated eval domains to declare for the positional model path (e.g. dna)")
+	flags.StringVar(&tools.declareReferences, "declare-references", "", "JSON spec of published or externally measured reference scores per model location ({declarations:[{model, references:[{suite, metric, value, protocol, source}]}]})")
+	flags.StringVar(&tools.importDNA, "import-dna-corpus", "", "import a bounded slice of every parquet subset under this corpus root and merge the entries into the active benchmark catalog")
+	flags.IntVar(&tools.dnaLimit, "dna-limit", 16, "sequences imported per corpus subset for -import-dna-corpus")
+	flags.StringVar(&tools.promptCases, "read-prompts", "", "print, as JSON, each multiple-choice case of this file as the model file -model-path names is given it, read from that file's chat template and vocabulary without loading the model: under -protocol chat-template the question as one user turn with the answer opened, and the tokens a generation starts from; else the prompt's tokens and each candidate's continuation, as raw completion scores them; a case that is a bare sequence, as a sequence-scoring suite holds, is read whole after the prefix the vocabulary declares")
+	flags.StringVar(&tools.exportPath, "replay-exports", "", "print offline counts and token boundaries for a request naming four pinned M6 manifests, a template and a tokenizer, without training")
+	flags.StringVar(&tools.probeProjection, "probe-projection", "", "with -model-path, read a positive text projection for one JSON request and optional edit, printing its tensors and completed PNG")
+	flags.StringVar(&tools.repairs, "repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
+	flags.StringVar(&tools.replayRepairs, "replay-repairs", "", "reconstruct a frozen repair panel from its evidence ID and immutable history")
+	flags.StringVar(&tools.admitArms, "admit-research", "", "screen the research arms a declaration file names against the store on the host, recording each as admitted, pending or denied; it runs no model")
+
+	flags.StringVar(&tools.shuffleSources, "shuffle-sources", "", "write this description-matching suite to -suite-out with each case asking about the next case's media, its question, candidates and answer kept: the shuffled-source control of a composite's promotion")
+	flags.StringVar(&tools.captionClips, "build-caption-matching", "", "write the video caption-matching suite of the clips in this directory to -suite-out: each case asks which of four captions describes a clip")
+	flags.StringVar(&tools.captionSource, "captions", "", "with -build-caption-matching: the caption file; empty takes the one the clip directory holds")
+	flags.IntVar(&tools.captionCases, "cases", defaultCaptionCases, "with -build-caption-matching: clips the suite asks about")
+	flags.Uint64Var(&tools.captionSeed, "seed", defaultCaptionSeed, "with -build-caption-matching: the seed that picks the clips and the distractors")
+	flags.StringVar(&tools.framesOut, "frames-out", "", "with -build-caption-matching: cut each case's clip to its middle frame in this directory and ask for a description of the frame, for a model that reads one image and describes it")
+	flags.StringVar(&tools.speechParquet, "build-speech-round-trip", "", "write the speech round-trip suite of this LibriSpeech parquet file's transcripts to -suite-out: -cases of them, read aloud and judged by the recognizer -judge names")
+	flags.StringVar(&tools.transcriptionParquet, "build-transcription", "", "write the transcription resource manifest of this LibriSpeech parquet file's recordings to -suite-out, its suite beside it: the recordings of the -cases texts -build-speech-round-trip picks by the same -seed, counted as that suite is, for -transcription-resource-manifest to run with the recognizer -model-path names")
+	flags.StringVar(&tools.speechJudge, "judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
+	flags.StringVar(&tools.tifaQuestions, "render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
+	flags.StringVar(&tools.heldoutTIFA, "heldout-tifa", "", "with -render-tifa, prepare prints the disjoint sample identity and coverage without rendering. Pass the resulting selection ID to draw only these source families")
+	flags.StringVar(&tools.weightPanel, "weight-panel", "", "with -render-tifa and -heldout-tifa <selection>, freeze separate depth and retention requests for this assembled weight package without rendering")
+	flags.StringVar(&tools.development, "moss-development", "", "check the pinned TIFA file and write the native development panel to -suite-out. With -model-path, -media-out and -judge, draw the matched pairs and write their question suite instead. With -model-path, -reference-render and -reference-evaluation, verify the answers against the draws and publish the native receipt")
+	flags.StringVar(&tools.vidgenCaptions, "render-vidgen", "", "draw a clip of each of -cases VidGen captions with the video model -model-path names, and write the suite that asks the judge which of four captions each shows to -suite-out, the clips to -media-out: the argument is VidGen's caption file")
+	flags.StringVar(&tools.editClips, "render-edits", "", "change each of -cases captioned clips of this directory with the video editor -model-path names, by an instruction from a fixed list, and write the suite that asks the judge one question about each edited clip, whether it shows what it showed with the change made, to -suite-out, the edited clips to -media-out; -captions names the caption file")
+	flags.BoolVar(&tools.editOneThing, "one-thing", false, "with -render-edits: tell the editor to change the colour of one worn thing each clip's caption names, and nothing else, where the fixed list changes the whole clip; a clip whose caption names no such thing is passed over")
+	flags.BoolVar(&tools.drawnText, "render-drawn-text", false, "draw an infographic from each of -cases briefs of a fixed list with the image model -model-path names, each asked to hold a title, three lines with a figure and a line of small print, and write the suite that asks the judge which of four texts each picture holds to -suite-out, the pictures to -media-out")
+	flags.StringVar(&tools.renderPreset, "render-preset", "", "with -render-tifa, -render-drawn-text or -render-vidgen: the preset of the model's profile to draw with, none for its reference (the authors' recipe); its media go into a directory of their own")
+	flags.StringVar(&tools.renderNegative, "render-negative", "", "with -render-preset: the negative prompt each request of the preset's arm asks with, beside a preset that guides away from one (NAG); a reading pairs its draws with the reference's alike but the preset and it")
+	flags.StringVar(&tools.renderSet, "render-set", "", "with -render-tifa, -render-drawn-text or -render-vidgen: comma-separated name=number settings that replace fields of the request the model's verification ran, such as width=416,height=240")
+	flags.StringVar(&tools.mediaOut, "media-out", "", "with -render-tifa, -render-vidgen, -build-scene-retrieval or -build-judge-calibration: the directory the pictures, clips or frames are written to, with the render manifest of a generator or the judge's calibration suites")
+	flags.StringVar(&tools.suiteOut, "suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
+
+	flags.StringVar(&tools.admitPreset, "admit-preset", "", "a preset's render directory, read against -reference-render, its model's reference, on their judged evaluations -preset-evaluation and -reference-evaluation, at the size a person asks for from the page of the model -model-path: prints whether the preset is admitted")
+	flags.StringVar(&tools.referenceRender, "reference-render", "", "with -admit-preset: the render directory of the model's reference. With -heldout-tifa: reuse these pictures and permute choices without rendering")
+	flags.StringVar(&tools.presetEvaluation, "preset-evaluation", "", "with -admit-preset: the judged evaluation record of the preset's suite")
+	flags.StringVar(&tools.referenceEvaluation, "reference-evaluation", "", "with -admit-preset: the judged evaluation record of the reference's suite")
+	flags.StringVar(&tools.pairwisePreset, "pairwise-preset", "", "a preset's picture render directory, read pairwise against -reference-render: with -media-out and -suite-out, each request both drew is set side by side in each order and the suite asks which picture better shows its prompt, for the judge to answer as itself (a manifest naming the judge with its projector over -media-out); with -pairwise-evaluation, the judged record of that suite is read as the preset's verdict")
+	flags.StringVar(&tools.pairwiseEvaluation, "pairwise-evaluation", "", "with -pairwise-preset: the judged evaluation record of the pairwise suite")
+	flags.StringVar(&tools.judgeCalibration, "build-judge-calibration", "", "the judge's model file: each suite of the data root a judge is calibrated on (evaluation.JudgeCalibrations), the one a suite names as its judge or a second judge beside it, has its outputs written again unchanged, blurred, noised, frozen (a clip) and swapped for another prompt's, with the suites that ask every version its own questions and the fidelity questions, or that set a render's pictures beside each version of themselves pairwise, to -media-out (the data root's scratch, removed after, when none is named); with -projector the judge answers each suite as itself on -device, and each version's reading against the unchanged outputs is recorded with the judged share on the judge's projection row")
+	flags.BoolVar(&tools.upscaleReading, "read-upscale-levels", false, "read every upscaling level of RTX Video Super Resolution at two and four times, and its denoise and deblur at every strength, on VidGen source clips with a ground truth by VMAF and PSNR on -device, and write the reading into the data root beside the record of the runtime it reads, the reading the level an upscale naming none runs at is read from (latentvideo.UpscaleReadingPath)")
+	flags.StringVar(&tools.judgeProjector, "projector", "", "with -build-judge-calibration: the judge's projector file, which its active projection recipe binds")
+	flags.StringVar(&tools.readingRoom, "reading-room", "", "a reference's judged evaluation record: print, as JSON, the room a reading against it has, read from its own answers before any arm is drawn: the media it answers a question wrong about, the best tail a gain could show and the fewest media a preset must turn right (evaluation.ReadingRoom)")
+	flags.StringVar(&tools.readText, "read-text", "", "read the text of each picture of this directory with the OCR model -reader names through its projector -reader-projector on -device, and print each reading, row by row with its box and the reader's model, recipe and projection, as a line of JSON")
+	flags.StringVar(&tools.readSuitePath, "read-suite", "", "read each picture of this drawn-text suite, from -media, with the OCR model -reader names, and write the suite with its readings to -suite-out: a judged reading of the suite records the share of the characters each picture was asked to hold that the reader read back")
+	flags.StringVar(&tools.readerModel, "reader", "", "with -read-text or -read-suite: the OCR model file, Unlimited-OCR; with -render-drawn-text, the pictures drawn are read with it as -read-suite reads them")
+	flags.StringVar(&tools.readerProjector, "reader-projector", "", "with -reader: the OCR model's projector file")
+	flags.StringVar(&tools.motionSuite, "frame-similarity", "", "measure how the clips of this suite move and write it with their motion to -suite-out: each clip in -media is read at 16 frames a second and each frame embedded with the image encoder -encoder names on -device, and the source clip each case describes is read from -sources by its name where one is there; a judged reading of the suite records the clips' mean and lowest similarity of a frame to the next and the share whose lowest falls below their source's")
+	flags.StringVar(&tools.motionMedia, "media", "", "with -frame-similarity or -read-suite: the directory the suite's clips or pictures are in")
+	flags.StringVar(&tools.motionSources, "sources", "", "with -frame-similarity: the directory of the source clips the suite's cases describe, each named by the caption or clip it is")
+	flags.StringVar(&tools.screenCandidate, "screen", "", "screen a candidate path's render directory against the reference path's, -reference, at the same prompts and seeds: each output is embedded with the image encoder -encoder names on -device, and the cases where the candidate lies farther from the reference than the reference path's output at another seed of the prompt, -reseeded, are printed with their counts: a diagnostic, which refuses no candidate")
+	flags.StringVar(&tools.screenReference, "reference", "", "with -screen: the reference path's render directory")
+	flags.StringVar(&tools.screenReseeded, "reseeded", "", "with -screen: the reference path's render directory at another seed of each prompt")
+	flags.StringVar(&tools.screenEncoder, "encoder", "", "with -screen or -frame-similarity: the image encoder's directory, webssl-dino300m; with -render-vidgen or -render-edits, the clips drawn are measured with it as -frame-similarity measures them, against their source clips")
+	flags.StringVar(&tools.readingsPath, "readings", "", "run the preset-readings campaign this file declares (guidance-ops/preset-readings): each model's reference and each preset drawn at a person's size, judged once, and each preset read against the reference, every step a process of this build; its records, verdicts and logs go to the campaign's out directory, from which a run again resumes")
+
+	flags.StringVar(&tools.matchingClips, "build-media-matching", "", "write the matching suites of the clips in this directory that ask about a picture, about two pictures in order, and about a picture with a recording of the LibriSpeech file -recordings names, to image-, images- and mixed-suite.json of the directory -media-out names, their frames and recordings beside them: -cases of each, picked by -seed")
+	flags.StringVar(&tools.matchingRecordings, "recordings", "", "with -build-media-matching: the LibriSpeech test-clean parquet file the recordings come from")
+	flags.StringVar(&tools.sceneClips, "build-scene-retrieval", "", "write the scene-retrieval suite of the clips in this directory to -suite-out, the frames to -media-out: a frame of every clip with a sibling scene of its source video, and of -distractors clips with none")
+	flags.IntVar(&tools.sceneDistractors, "distractors", defaultSceneDistractors, "with -build-scene-retrieval: clips of a source video with no other scene to add to the gallery")
+	flags.StringVar(&tools.reconstructionClips, "build-reconstruction", "", "write the reconstruction suite of the clips in this directory to -suite-out: -cases clips, picked by -seed and bound to the digest of their files, each cut to -frames frames for an autoencoder to take into its latent and give back")
+	flags.IntVar(&tools.reconstructionFrames, "frames", defaultReconstructionFrames, "with -build-reconstruction: frames of each clip the autoencoder is given; 1 is a picture")
+	flags.IntVar(&tools.reconstructionWidth, "width", defaultReconstructionWidth, "with -build-reconstruction: the width each frame is cut to")
+	flags.IntVar(&tools.reconstructionHeight, "height", defaultReconstructionHeight, "with -build-reconstruction: the height each frame is cut to")
+	flags.BoolVar(&tools.reconstructionCrop, "crop", false, "with -build-reconstruction: keep each frame's proportions, scaling it until it covers -width by -height and taking its middle, rather than scaling it to that size as it is")
+	flags.StringVar(&tools.speechVoice, "voice", defaultSpeechVoice, "with -build-speech-round-trip: the voice that reads")
+	flags.StringVar(&tools.functionCalls, "build-function-calls", "", "write the function-call suite of the Berkeley Function-Calling Leaderboard's simple category held in this directory to -suite-out")
+	flags.StringVar(&tools.seriesCSV, "build-series-forecast", "", "write the series-forecast suite of this ETT file's oil temperature to -suite-out: consecutive windows that show -context readings and ask for the -horizon after them")
+	flags.IntVar(&tools.seriesContext, "context", defaultSeriesContext, "with -build-series-forecast: readings each window shows")
+	flags.IntVar(&tools.seriesHorizon, "horizon", defaultSeriesHorizon, "with -build-series-forecast: readings each window asks for")
+	flags.StringVar(&tools.passagesParquet, "build-passages", "", "write the held-out likelihood suite of this WikiText-2 test parquet file to -suite-out: passages evenly spaced through the split, each starting on a line and ending on a word")
+	flags.StringVar(&tools.documentsParquet, "build-carried-documents", "", "write the carried-continuation suite of this WikiText-2 test parquet file to -suite-out: the start of every article long enough for a model to write four chunks into its memory and be asked, shown nothing, for the opening of the fifth")
+	flags.StringVar(&tools.tabularParquet, "build-tabular-requests", "", "write the held-out classification requests of this credit-g parquet table to the directory -requests-out names: disjoint requests of context rows with their classes and query rows to answer; with -suite-out instead, the one suite that asks a tabular model for the class of each of those query rows")
+	flags.StringVar(&tools.requestsOut, "requests-out", "", "with -build-tabular-requests: the directory the request files are written to")
+
+	flags.StringVar(&tools.bridgePath, "replay-bridges", "", "replay paired development scores and charged attempts on a frozen control slice, writing the offline report to -suite-out")
+	flags.StringVar(&tools.fitOut, "fit-out", "", "with -build-panel: write one private generation of the verified fit membership below this directory and bind it in the panel report")
+	flags.StringVar(&tools.sealPath, "seal-panel", "", "derive an unpublished candidate split from the pinned text sources and exclusions in this JSON file, writing identities and counts to -suite-out")
+	flags.StringVar(&tools.controlMembership, "context-membership", "", "with -seal-panel, write the matched lookup questions of this exact development membership to -suite-out")
+	flags.StringVar(&tools.contextMeasure, "context-measure", "", "with -context-membership, write continuation, greedy, retrieval, recall or attribution controls for the same development questions. Attribution names the activations each answer rests on. Recall ranks whole answers with and without supplied facts. With -qualify-release, memory freezes the target at -model-path with the released donor")
+	flags.BoolVar(&tools.releaseRetrieval, "release-retrieval", false, "with -seal-panel and -context-membership, measure native text and image retrieval against the exact judged development inputs without activation")
+	flags.StringVar(&tools.qualifyRelease, "qualify-release", "", "check a mixed release request against its stored native and text runs, printing immutable proof IDs")
+	flags.StringVar(&tools.memoryLayout, "memory-layout", "", "with -qualify-release, measure shared memory addresses on the current fit and development views using this layout JSON")
+	flags.StringVar(&tools.memoryResults, "memory-results", "", "with -qualify-release, score the frozen memory profile and two evaluation IDs in this JSON file")
+	flags.BoolVar(&tools.publishRelease, "publish-release", false, "with -qualify-release, atomically publish both qualified composition aliases")
+	flags.StringVar(&tools.panelPath, "build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
+
+	flags.StringVar(&tools.bindPilots, "bind-pilots", "", "with -qualify-release and -model-path, freeze the current handoff ID and local generator for composition")
+	flags.StringVar(&tools.pilotBaseline, "pilot-baseline", "", "with -bind-pilots, require the exact previously frozen profile ID")
+	flags.StringVar(&tools.pilotDonor, "pilot-donor", "", "with -pilot-baseline, pair open prompts with the local donor's token sequences")
+	flags.StringVar(&tools.solvePilots, "solve-pilots", "", "with -pilot-donor, freeze the control pool on the host from the recorded pair of conditioning captures")
+	flags.StringVar(&tools.valuePilots, "pilot-values", "", "with -pilot-donor, measure native and donor value reconstruction on the host from a frozen pool input ID")
+	flags.StringVar(&tools.conditionPilots, "condition-pilots", "", "with -pilot-donor, prepare complete development matrices from the frozen pool input ID")
+	flags.StringVar(&tools.replayTemplate, "replay-pilot-calibration", "", "with -pilot-donor, replay a calibration result from its stored draws and answers without a live judge")
+	flags.StringVar(&tools.templatePilots, "prepare-pilot-calibration", "", "with -pilot-donor, prepare controls from a search, match donors from a calibration or cross frozen keys from a repeated panel result")
+	flags.StringVar(&tools.drawTemplate, "draw-pilot-calibration", "", "with -pilot-donor, draw a prepared calibration receipt on the original development requests")
+	flags.StringVar(&tools.judgeTemplate, "judge-pilot-calibration", "", "with -pilot-donor, -judge and -projector, judge the recorded calibration draws")
+	flags.StringVar(&tools.calibratePilots, "calibrate-pilots", "", "with -pilot-donor, recheck all development matrices and freeze the native fallback if no bridge qualified")
+	flags.StringVar(&tools.packagePilots, "package-pilots", "", "with -pilot-donor, verify and assemble the complete control adapter from a frozen weight fit receipt")
+	flags.StringVar(&tools.replayWeights, "replay-weights", "", "with -check-weight-inputs, replay a weight judgment receipt on the host")
+	flags.StringVar(&tools.weightInputs, "check-weight-inputs", "", "with -pilot-baseline, verify a frozen adapter package, its parent and depth estimator on the native layout without rendering")
+	flags.StringVar(&tools.compilePilots, "compile-pilots", "", "with -pilot-donor, compile the local control teacher's attention patch from a development probe receipt")
+	flags.StringVar(&tools.judgePilots, "judge-pilots", "", "with -pilot-donor and -search-pilots, the recorded development draws whose judgments are replayed")
+	flags.StringVar(&tools.searchPilots, "search-pilots", "", "with -judge-pilots, replay the recorded judgments on the host and freeze both search choices")
+	flags.StringVar(&tools.comparePilots, "compare-pilots", "", "with -pilot-donor, bind fresh paired comparison inputs to a frozen search receipt")
+	flags.StringVar(&tools.replayComparison, "replay-comparison", "", "with -pilot-donor, rebuild the comparison receipt from immutable draws and judgments without loading either model")
+	return tools.evaluate
+}
+
+// evaluate dispatches offline requests before resolving the local store.
+func (o *evaluationTools) evaluate(ctx context.Context) error {
+	if path := strings.TrimSpace(o.admitArms); path != "" {
+		return o.admit(ctx, path)
+	}
+	if o.research != "" {
+		if err := o.checkResearch(); err != nil {
 			return err
 		}
-		return admitResearch(ctx, roots.Store, path)
 	}
-	if strings.TrimSpace(*research) != "" && strings.TrimSpace(*manifestPath) == "" {
-		return errors.New("usage: evaluate -manifest manifest.json -research <admission id> -budget <a limit within the arm's ceiling>")
-	}
-	if *repairs != "" || *replayRepairs != "" {
-		if flag.NFlag() != 1 || flag.NArg() != 0 {
-			return errors.New("usage: evaluate -repair-panel <commit> | -replay-repairs <evidence>")
-		}
-		return repairPanel(ctx, *repairs, *replayRepairs)
+	if o.repairs != "" || o.replayRepairs != "" {
+		return o.repair(ctx)
 	}
 	if given := clioptions.ExplicitOverrides(flag.CommandLine); given.Has("heldout-tifa") || given.Has("weight-panel") {
-		return runHeldoutImages(ctx, given, *tifaQuestions, *heldoutTIFA, *captionCases, *captionSeed, *modelPath, *speechJudge, *mediaOut, *suiteOut, *weightPanel, *referenceRender)
+		return runHeldoutImages(ctx, given, o.tifaQuestions, o.heldoutTIFA, o.captionCases, o.captionSeed, o.modelPath, o.speechJudge, o.mediaOut, o.suiteOut, o.weightPanel, o.referenceRender)
 	}
-	if *probeProjection != "" {
-		if *modelPath == "" || flag.NFlag() != 2 || flag.NArg() != 0 {
-			return errors.New("evaluate: use -probe-projection with -model-path alone")
+	if o.probeProjection != "" {
+		return o.projection(ctx)
+	}
+	if o.exportPath != "" {
+		return replayExports(ctx, o.exportPath)
+	}
+
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	return o.prepare(ctx, roots)
+}
+
+// evaluate runs manifest and catalog requests without constructing the offline tools.
+func (o *evaluationOptions) evaluate(ctx context.Context) error {
+	if o.research != "" {
+		if err := o.checkResearch(); err != nil {
+			return err
 		}
-		return drawProjectionProbe(ctx, *modelPath, *probeProjection)
-	}
-	if *exportPath != "" {
-		return replayExports(ctx, *exportPath)
 	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	repository := roots.Store
-	if *weightInputs != "" || *replayWeights != "" {
-		count := 5
-		if *replayWeights != "" {
-			count++
-		}
-		if *weightInputs == "" || *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || *pilotBaseline == "" || flag.NArg() != 0 || flag.NFlag() != count {
-			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> -pilot-baseline <profile id> -check-weight-inputs <package id> [-replay-weights <receipt id>]")
-		}
-		options := pilotOptions{bind: *bindPilots, model: *modelPath, baseline: *pilotBaseline, weightInputs: *weightInputs}
-		if *replayWeights != "" {
-			options.weightReceipt, err = artifact.ParseID(*replayWeights)
-			if err != nil || options.weightReceipt.Kind() != artifact.KindEvidence {
-				return errors.Join(err, errors.New("evaluate: expected a weight judgment receipt"))
-			}
-		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, options)
+	return o.score(ctx, roots, o.benchmark)
+}
+
+// checkResearch checks that an admitted arm names its manifest.
+func (o *evaluationOptions) checkResearch() error {
+	if strings.TrimSpace(o.research) != "" && strings.TrimSpace(o.manifestPath) == "" {
+		return errors.New("usage: evaluate -manifest manifest.json -research <admission id> -budget <a limit within the arm's ceiling>")
 	}
-	operation := *replayTemplate != "" || *templatePilots != "" || *drawTemplate != "" || *judgeTemplate != "" || *packagePilots != "" || *compilePilots != "" || *calibratePilots != "" || *solvePilots != "" || *valuePilots != "" || *conditionPilots != "" || *judgePilots != "" || *comparePilots != "" || *replayComparison != ""
-	if *bindPilots != "" || *pilotBaseline != "" || *pilotDonor != "" || operation || *searchPilots != "" {
-		count := 3
-		if *pilotBaseline != "" {
-			count++
-			if *pilotDonor != "" {
-				count++
-				if operation {
-					count++
-				}
-			}
-		}
-		if *searchPilots != "" {
-			if *judgePilots == "" || *speechJudge != "" || *judgeProjector != "" {
-				return errors.New("usage: -search-pilots requires -judge-pilots without a live judge or projector")
-			}
-			count++
-		} else if *judgePilots != "" {
-			return errors.New("usage: -judge-pilots names the recorded draws -search-pilots reads")
-		} else if *judgeTemplate != "" {
-			if *speechJudge == "" || *judgeProjector == "" {
-				return errors.New("usage: judging a calibration requires -judge and -projector")
-			}
-			count += 2
-		}
-		if *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || flag.NArg() != 0 || flag.NFlag() != count {
-			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-solve-pilots <capture.json> | -pilot-values <pool input id> | -condition-pilots <pool input id> | -replay-pilot-calibration <result receipt> | -prepare-pilot-calibration <search, calibration or repeated panel receipt> | -draw-pilot-calibration <calibration receipt> | -judge-pilot-calibration <draws.json> -judge <model> -projector <file> | -calibrate-pilots <search receipt> | -compile-pilots <probe receipt> | -package-pilots <fit receipt> | -judge-pilots <draws.json> -search-pilots <judgments.json> | -compare-pilots <search receipt> | -replay-comparison <comparison receipt>]]]")
-		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{
-			bind: *bindPilots, model: *modelPath, baseline: *pilotBaseline, donor: *pilotDonor,
-			solve: *solvePilots, condition: *conditionPilots, panel: *judgePilots,
-			judge: *speechJudge, projector: *judgeProjector, search: *searchPilots, compare: *comparePilots,
-			replayComparison: *replayComparison,
-			replayTemplate:   *replayTemplate, template: *templatePilots, drawTemplate: *drawTemplate, judgeTemplate: *judgeTemplate,
-			values: *valuePilots, calibrate: *calibratePilots, compile: *compilePilots, pack: *packagePilots,
-		})
+	return nil
+}
+
+// admit checks the standalone research declaration.
+func (o *evaluationTools) admit(ctx context.Context, path string) error {
+	if flag.NFlag() != 1 || flag.NArg() != 0 {
+		return errors.New("usage: evaluate -admit-research <declaration.json>")
 	}
-	if *contextMeasure == "memory" {
-		if *qualifyRelease == "" || *modelPath == "" || flag.NArg() != 0 || flag.NFlag() != 3 {
-			return errors.New("usage: evaluate -qualify-release <request.json> -context-measure memory -model-path <target>")
-		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{memoryControls: true, model: *modelPath})
-	}
-	if *memoryLayout != "" || *memoryResults != "" {
-		if *qualifyRelease == "" || flag.NArg() != 0 || flag.NFlag() != 2 {
-			return errors.New("usage: evaluate -qualify-release <request.json> (-memory-layout <layout.json> | -memory-results <records.json>)")
-		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{memory: *memoryLayout, memoryResults: *memoryResults})
-	}
-	if *qualifyRelease != "" || *publishRelease {
-		if *qualifyRelease == "" || flag.NArg() != 0 || (!*publishRelease && flag.NFlag() != 1) || (*publishRelease && flag.NFlag() != 2) {
-			return errors.New("usage: evaluate -qualify-release <request.json> [-publish-release]")
-		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, *publishRelease, pilotOptions{})
-	}
-	if *releaseRetrieval {
-		if *sealPath == "" || *controlMembership == "" || flag.NFlag() != 3 || flag.NArg() != 0 {
-			return errors.New("usage: evaluate -release-retrieval -seal-panel <sources.json> -context-membership <development id>")
-		}
-		return runReleaseRetrieval(ctx, roots, *sealPath, *controlMembership)
-	}
-	if *development != "" {
-		if *referenceRender != "" && *referenceEvaluation != "" && *modelPath != "" && flag.NFlag() == 4 && flag.NArg() == 0 {
-			return recordMOSSDevelopment(ctx, roots, *development, *modelPath, *referenceRender, *referenceEvaluation)
-		}
-		draw := *modelPath != "" && *mediaOut != "" && *speechJudge != ""
-		if *suiteOut == "" || flag.NArg() != 0 || draw && flag.NFlag() != 5 || !draw && flag.NFlag() != 2 {
-			return errors.New("usage: evaluate -moss-development <TIFA questions> -suite-out <output> [-model-path <native> -media-out <directory> -judge <model>]")
-		}
-		return writeMOSSDevelopment(ctx, roots, *development, *suiteOut, *modelPath, *mediaOut, *speechJudge)
-	}
-	if *sealPath != "" || *panelPath != "" || *bridgePath != "" || *fitOut != "" || *controlMembership != "" || *contextMeasure != "" {
-		return writeDevelopmentReport(ctx, repository, *sealPath, *panelPath, *bridgePath, *suiteOut, *fitOut, *controlMembership, *contextMeasure)
-	}
-	arm := renderArm{preset: strings.TrimSpace(*renderPreset), negative: strings.TrimSpace(*renderNegative)}
-	asked, err := evaluation.PromptingNamed(*protocol)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	analysisPath := cmp.Or(strings.TrimSpace(*alignmentManifest), strings.TrimSpace(*diarizationManifest))
-	if path := analysisPath; path != "" {
-		if flag.NArg() != 0 || *worker || *allModels || *manifestPath != "" || *transcriptionManifest != "" || *transcriptionResourceManifest != "" || *cpuProfile != "" || *importCache != "" || *listSuites || *importDNA != "" || *declareDomains != "" || *declareReferences != "" {
-			return errors.New("usage: evaluate -alignment-manifest or -diarization-manifest <manifest.json> [-budget <duration>]")
-		}
-		if *alignmentManifest != "" && *diarizationManifest != "" {
-			return errors.New("evaluate: select one speech analysis manifest")
-		}
-		ctx, cancel := clioptions.Limited(ctx, *budget, errors.New("speech analysis evaluation budget exhausted"))
-		defer cancel()
-		if *diarizationManifest != "" {
-			return evaluateDiarizationManifest(ctx, repository, path)
-		}
-		return evaluateAlignmentManifest(ctx, repository, path)
+	return admitResearch(ctx, roots.Store, path)
+}
+
+// repair checks a repair panel request.
+func (o *evaluationTools) repair(ctx context.Context) error {
+	if flag.NFlag() != 1 || flag.NArg() != 0 {
+		return errors.New("usage: evaluate -repair-panel <commit> | -replay-repairs <evidence>")
 	}
-	if err := transcriptionFlagsRefused(*transcriptionManifest, *transcriptionResourceManifest, *cpuProfile); err != nil {
+	return repairPanel(ctx, o.repairs, o.replayRepairs)
+}
+
+// projection runs a single projection probe.
+func (o *evaluationTools) projection(ctx context.Context) error {
+	if o.modelPath == "" || flag.NFlag() != 2 || flag.NArg() != 0 {
+		return errors.New("evaluate: use -probe-projection with -model-path alone")
+	}
+	return drawProjectionProbe(ctx, o.modelPath, o.probeProjection)
+}
+
+// prepare routes frozen controls, releases and development panels.
+func (o *evaluationTools) prepare(ctx context.Context, roots dataroot.Roots) error {
+	if o.weightInputs != "" || o.replayWeights != "" {
+		return o.weights(ctx, roots)
+	}
+	operation := o.replayTemplate != "" || o.templatePilots != "" || o.drawTemplate != "" || o.judgeTemplate != "" || o.packagePilots != "" || o.compilePilots != "" || o.calibratePilots != "" || o.solvePilots != "" || o.valuePilots != "" || o.conditionPilots != "" || o.judgePilots != "" || o.comparePilots != "" || o.replayComparison != ""
+	if o.bindPilots != "" || o.pilotBaseline != "" || o.pilotDonor != "" || operation || o.searchPilots != "" {
+		return o.pilots(ctx, roots, operation)
+	}
+	if o.contextMeasure == "memory" {
+		return o.memoryControls(ctx, roots)
+	}
+	if o.memoryLayout != "" || o.memoryResults != "" {
+		return o.memory(ctx, roots)
+	}
+	if o.qualifyRelease != "" || o.publishRelease {
+		return o.release(ctx, roots)
+	}
+	if o.releaseRetrieval {
+		return o.retrieval(ctx, roots)
+	}
+	if o.development != "" {
+		return o.moss(ctx, roots)
+	}
+	if o.sealPath != "" || o.panelPath != "" || o.bridgePath != "" || o.fitOut != "" || o.controlMembership != "" || o.contextMeasure != "" {
+		return writeDevelopmentReport(ctx, roots.Store, o.sealPath, o.panelPath, o.bridgePath, o.suiteOut, o.fitOut, o.controlMembership, o.contextMeasure)
+	}
+	return o.score(ctx, roots, o.visual)
+}
+
+// weights checks the inputs of a frozen weight package.
+func (o *evaluationTools) weights(ctx context.Context, roots dataroot.Roots) error {
+	count := 5
+	if o.replayWeights != "" {
+		count++
+	}
+	if o.weightInputs == "" || o.qualifyRelease == "" || o.modelPath == "" || o.bindPilots == "" || o.pilotBaseline == "" || flag.NArg() != 0 || flag.NFlag() != count {
+		return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> -pilot-baseline <profile id> -check-weight-inputs <package id> [-replay-weights <receipt id>]")
+	}
+	options := pilotOptions{bind: o.bindPilots, model: o.modelPath, baseline: o.pilotBaseline, weightInputs: o.weightInputs}
+	if o.replayWeights != "" {
+		var err error
+		options.weightReceipt, err = artifact.ParseID(o.replayWeights)
+		if err != nil || options.weightReceipt.Kind() != artifact.KindEvidence {
+			return errors.Join(err, errors.New("evaluate: expected a weight judgment receipt"))
+		}
+	}
+	return qualifyReleaseRequest(ctx, roots, o.qualifyRelease, false, options)
+}
+
+// pilots checks that a pilot operation names its prerequisites.
+func (o *evaluationTools) pilots(ctx context.Context, roots dataroot.Roots, operation bool) error {
+	count := 3
+	if o.pilotBaseline != "" {
+		count++
+		if o.pilotDonor != "" {
+			count++
+			if operation {
+				count++
+			}
+		}
+	}
+	if o.searchPilots != "" {
+		if o.judgePilots == "" || o.speechJudge != "" || o.judgeProjector != "" {
+			return errors.New("usage: -search-pilots requires -judge-pilots without a live judge or projector")
+		}
+		count++
+	} else if o.judgePilots != "" {
+		return errors.New("usage: -judge-pilots names the recorded draws -search-pilots reads")
+	} else if o.judgeTemplate != "" {
+		if o.speechJudge == "" || o.judgeProjector == "" {
+			return errors.New("usage: judging a calibration requires -judge and -projector")
+		}
+		count += 2
+	}
+	if o.qualifyRelease == "" || o.modelPath == "" || o.bindPilots == "" || flag.NArg() != 0 || flag.NFlag() != count {
+		return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-solve-pilots <capture.json> | -pilot-values <pool input id> | -condition-pilots <pool input id> | -replay-pilot-calibration <result receipt> | -prepare-pilot-calibration <search, calibration or repeated panel receipt> | -draw-pilot-calibration <calibration receipt> | -judge-pilot-calibration <draws.json> -judge <model> -projector <file> | -calibrate-pilots <search receipt> | -compile-pilots <probe receipt> | -package-pilots <fit receipt> | -judge-pilots <draws.json> -search-pilots <judgments.json> | -compare-pilots <search receipt> | -replay-comparison <comparison receipt>]]]")
+	}
+	return qualifyReleaseRequest(ctx, roots, o.qualifyRelease, false, pilotOptions{
+		bind: o.bindPilots, model: o.modelPath, baseline: o.pilotBaseline, donor: o.pilotDonor,
+		solve: o.solvePilots, condition: o.conditionPilots, panel: o.judgePilots,
+		judge: o.speechJudge, projector: o.judgeProjector, search: o.searchPilots, compare: o.comparePilots,
+		replayComparison: o.replayComparison,
+		replayTemplate:   o.replayTemplate, template: o.templatePilots, drawTemplate: o.drawTemplate, judgeTemplate: o.judgeTemplate,
+		values: o.valuePilots, calibrate: o.calibratePilots, compile: o.compilePilots, pack: o.packagePilots,
+	})
+}
+
+// memoryControls checks the target for memory controls.
+func (o *evaluationTools) memoryControls(ctx context.Context, roots dataroot.Roots) error {
+	if o.qualifyRelease == "" || o.modelPath == "" || flag.NArg() != 0 || flag.NFlag() != 3 {
+		return errors.New("usage: evaluate -qualify-release <request.json> -context-measure memory -model-path <target>")
+	}
+	return qualifyReleaseRequest(ctx, roots, o.qualifyRelease, false, pilotOptions{memoryControls: true, model: o.modelPath})
+}
+
+// memory selects one memory layout or result.
+func (o *evaluationTools) memory(ctx context.Context, roots dataroot.Roots) error {
+	if o.qualifyRelease == "" || flag.NArg() != 0 || flag.NFlag() != 2 {
+		return errors.New("usage: evaluate -qualify-release <request.json> (-memory-layout <layout.json> | -memory-results <records.json>)")
+	}
+	return qualifyReleaseRequest(ctx, roots, o.qualifyRelease, false, pilotOptions{memory: o.memoryLayout, memoryResults: o.memoryResults})
+}
+
+// release qualifies or publishes a mixed release.
+func (o *evaluationTools) release(ctx context.Context, roots dataroot.Roots) error {
+	if o.qualifyRelease == "" || flag.NArg() != 0 || (!o.publishRelease && flag.NFlag() != 1) || (o.publishRelease && flag.NFlag() != 2) {
+		return errors.New("usage: evaluate -qualify-release <request.json> [-publish-release]")
+	}
+	return qualifyReleaseRequest(ctx, roots, o.qualifyRelease, o.publishRelease, pilotOptions{})
+}
+
+// retrieval checks membership for native retrieval.
+func (o *evaluationTools) retrieval(ctx context.Context, roots dataroot.Roots) error {
+	if o.sealPath == "" || o.controlMembership == "" || flag.NFlag() != 3 || flag.NArg() != 0 {
+		return errors.New("usage: evaluate -release-retrieval -seal-panel <sources.json> -context-membership <development id>")
+	}
+	return runReleaseRetrieval(ctx, roots, o.sealPath, o.controlMembership)
+}
+
+// moss records or draws the development panel.
+func (o *evaluationTools) moss(ctx context.Context, roots dataroot.Roots) error {
+	if o.referenceRender != "" && o.referenceEvaluation != "" && o.modelPath != "" && flag.NFlag() == 4 && flag.NArg() == 0 {
+		return recordMOSSDevelopment(ctx, roots, o.development, o.modelPath, o.referenceRender, o.referenceEvaluation)
+	}
+	draw := o.modelPath != "" && o.mediaOut != "" && o.speechJudge != ""
+	if o.suiteOut == "" || flag.NArg() != 0 || draw && flag.NFlag() != 5 || !draw && flag.NFlag() != 2 {
+		return errors.New("usage: evaluate -moss-development <TIFA questions> -suite-out <output> [-model-path <native> -media-out <directory> -judge <model>]")
+	}
+	return writeMOSSDevelopment(ctx, roots, o.development, o.suiteOut, o.modelPath, o.mediaOut, o.speechJudge)
+}
+
+// score keeps profiling active for the whole selected request.
+func (o *evaluationOptions) score(ctx context.Context, roots dataroot.Roots, next func(context.Context, dataroot.Roots) error) error {
+	repository := roots.Store
+	asked, err := evaluation.PromptingNamed(o.protocol)
+	if err != nil {
 		return err
 	}
-	if *cpuProfile != "" {
-		profile, err := os.Create(*cpuProfile)
+	analysisPath := cmp.Or(strings.TrimSpace(o.alignmentManifest), strings.TrimSpace(o.diarizationManifest))
+	if path := analysisPath; path != "" {
+		return o.analyzeSpeech(ctx, repository, path)
+	}
+	if err := transcriptionFlagsRefused(o.transcriptionManifest, o.transcriptionResourceManifest, o.cpuProfile); err != nil {
+		return err
+	}
+	if o.cpuProfile != "" {
+		profile, err := os.Create(o.cpuProfile)
 		if err != nil {
 			return err
 		}
@@ -378,305 +535,467 @@ func run() error {
 		}
 		defer pprof.StopCPUProfile()
 	}
-	if path := strings.TrimSpace(*transcriptionManifest); path != "" {
-		if flag.NArg() != 0 || *worker || strings.TrimSpace(*manifestPath) != "" || *allModels {
-			return errors.New("usage: evaluate -transcription-manifest <manifest.json>")
-		}
-		return evaluateTranscriptionManifest(ctx, repository, path)
+	if path := strings.TrimSpace(o.transcriptionManifest); path != "" {
+		return o.transcription(ctx, repository, path)
 	}
-	if cases := strings.TrimSpace(*promptCases); cases != "" {
-		if flag.NArg() != 0 || *worker || *allModels || strings.TrimSpace(*modelPath) == "" || asked == evaluation.PromptingReasoning {
-			return errors.New("usage: evaluate -read-prompts <cases.json> -model-path <model.gguf> [-protocol raw-completion|chat-template]")
-		}
-		return writePrompts(strings.TrimSpace(*modelPath), cases, asked == evaluation.PromptingChatTemplate)
+	if cases := strings.TrimSpace(o.promptCases); cases != "" {
+		return o.prompts(cases, asked == evaluation.PromptingReasoning, asked == evaluation.PromptingChatTemplate)
 	}
-	if path := strings.TrimSpace(*transcriptionResourceManifest); path != "" {
-		if flag.NArg() != 0 || *worker || strings.TrimSpace(*manifestPath) != "" || *allModels {
-			return errors.New("usage: evaluate -transcription-resource-manifest <manifest.json> [-model-path <recognizer directory> for a manifest that names no model]")
-		}
-		ctx, cancel := clioptions.Limited(ctx, *budget, errors.New("transcription evaluation budget exhausted"))
-		defer cancel()
-		return evaluateTranscriptionResourceManifest(ctx, repository, path, strings.TrimSpace(*modelPath), *device)
+	if path := strings.TrimSpace(o.transcriptionResourceManifest); path != "" {
+		return o.transcriptionCorpus(ctx, repository, path)
 	}
-	if candidate := strings.TrimSpace(*screenCandidate); candidate != "" {
-		reference, reseeded, encoder := strings.TrimSpace(*screenReference), strings.TrimSpace(*screenReseeded), strings.TrimSpace(*screenEncoder)
-		if flag.NArg() != 0 || reference == "" || reseeded == "" || encoder == "" {
-			return errors.New("usage: evaluate -screen <candidate render directory> -reference <render directory> -reseeded <render directory> -encoder <image encoder directory> [-device N]")
-		}
-		return runScreen(ctx, encoder, *device, candidate, reference, reseeded)
+	return next(ctx, roots)
+}
+
+// analyzeSpeech runs one speech analysis within the requested budget.
+func (o *evaluationOptions) analyzeSpeech(ctx context.Context, repository, path string) error {
+	if flag.NArg() != 0 || o.worker || o.allModels || o.manifestPath != "" || o.transcriptionManifest != "" || o.transcriptionResourceManifest != "" || o.cpuProfile != "" || o.importCache != "" || o.listSuites || o.importDNA != "" || o.declareDomains != "" || o.declareReferences != "" {
+		return errors.New("usage: evaluate -alignment-manifest or -diarization-manifest <manifest.json> [-budget <duration>]")
 	}
-	if suite := strings.TrimSpace(*motionSuite); suite != "" {
-		clips, encoder, out := strings.TrimSpace(*motionMedia), strings.TrimSpace(*screenEncoder), strings.TrimSpace(*suiteOut)
-		if flag.NArg() != 0 || clips == "" || encoder == "" || out == "" {
-			return errors.New("usage: evaluate -frame-similarity <suite.json> -media <clip directory> -encoder <image encoder directory> -suite-out <suite.json> [-sources <source clip directory>] [-device N]")
-		}
-		return writeMotion(ctx, suite, clips, strings.TrimSpace(*motionSources), encoder, *device, out)
+	if o.alignmentManifest != "" && o.diarizationManifest != "" {
+		return errors.New("evaluate: select one speech analysis manifest")
 	}
-	if pictures := strings.TrimSpace(*readText); pictures != "" {
-		model, projectorPath := strings.TrimSpace(*readerModel), strings.TrimSpace(*readerProjector)
-		if flag.NArg() != 0 || model == "" || projectorPath == "" {
-			return errors.New("usage: evaluate -read-text <picture directory> -reader <OCR model file> -reader-projector <projector file> [-device N]")
-		}
-		return writeReadings(ctx, repository, pictures, model, projectorPath, *device)
+	ctx, cancel := clioptions.Limited(ctx, o.budget, errors.New("speech analysis evaluation budget exhausted"))
+	defer cancel()
+	if o.diarizationManifest != "" {
+		return evaluateDiarizationManifest(ctx, repository, path)
 	}
-	if suite := strings.TrimSpace(*readSuitePath); suite != "" {
-		model, projectorPath, pictures, out := strings.TrimSpace(*readerModel), strings.TrimSpace(*readerProjector), strings.TrimSpace(*motionMedia), strings.TrimSpace(*suiteOut)
-		if flag.NArg() != 0 || model == "" || projectorPath == "" || pictures == "" || out == "" {
-			return errors.New("usage: evaluate -read-suite <suite.json> -media <picture directory> -reader <OCR model file> -reader-projector <projector file> -suite-out <suite.json> [-device N]")
-		}
-		return writeSuiteReadings(ctx, repository, suite, pictures, model, projectorPath, *device, out)
+	return evaluateAlignmentManifest(ctx, repository, path)
+}
+
+// transcription scores a stored transcription.
+func (o *evaluationOptions) transcription(ctx context.Context, repository, path string) error {
+	if flag.NArg() != 0 || o.worker || strings.TrimSpace(o.manifestPath) != "" || o.allModels {
+		return errors.New("usage: evaluate -transcription-manifest <manifest.json>")
 	}
-	if clips := strings.TrimSpace(*matchingClips); clips != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*matchingRecordings) == "" || strings.TrimSpace(*mediaOut) == "" {
-			return errors.New("usage: evaluate -build-media-matching <clip directory> -recordings <LibriSpeech parquet> -media-out <directory> [-captions <file>] [-cases N] [-seed N]")
-		}
-		spec := evaluation.CaptionMatchingSpec{Clips: clips, Captions: cmp.Or(strings.TrimSpace(*captionSource), filepath.Join(clips, captionFile)), Cases: *captionCases, Seed: *captionSeed}
-		return writeMediaMatching(ctx, spec, strings.TrimSpace(*matchingRecordings), strings.TrimSpace(*mediaOut))
+	return evaluateTranscriptionManifest(ctx, repository, path)
+}
+
+// prompts prints the requested prompts.
+func (o *evaluationOptions) prompts(cases string, reasoning, chat bool) error {
+	if flag.NArg() != 0 || o.worker || o.allModels || strings.TrimSpace(o.modelPath) == "" || reasoning {
+		return errors.New("usage: evaluate -read-prompts <cases.json> -model-path <model.gguf> [-protocol raw-completion|chat-template]")
 	}
-	if clips := strings.TrimSpace(*sceneClips); clips != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" || strings.TrimSpace(*mediaOut) == "" {
-			return errors.New("usage: evaluate -build-scene-retrieval <clip directory> -media-out <frames directory> -suite-out <suite.json> [-distractors N] [-seed N]")
-		}
-		return writeSceneRetrieval(ctx, clips, strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut), *sceneDistractors, *captionSeed)
+	return writePrompts(strings.TrimSpace(o.modelPath), cases, chat)
+}
+
+// transcriptionCorpus limits a native transcription to its budget.
+func (o *evaluationOptions) transcriptionCorpus(ctx context.Context, repository, path string) error {
+	if flag.NArg() != 0 || o.worker || strings.TrimSpace(o.manifestPath) != "" || o.allModels {
+		return errors.New("usage: evaluate -transcription-resource-manifest <manifest.json> [-model-path <recognizer directory> for a manifest that names no model]")
 	}
-	if clips := strings.TrimSpace(*reconstructionClips); clips != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" {
-			return errors.New("usage: evaluate -build-reconstruction <clip directory> -suite-out <suite.json> [-frames N] [-width N] [-height N] [-crop] [-cases N] [-seed N]")
-		}
-		return writeClipReconstruction(clips, strings.TrimSpace(*suiteOut), *captionCases, *reconstructionFrames, *reconstructionWidth, *reconstructionHeight, *reconstructionCrop, *captionSeed)
+	ctx, cancel := clioptions.Limited(ctx, o.budget, errors.New("transcription evaluation budget exhausted"))
+	defer cancel()
+	return evaluateTranscriptionResourceManifest(ctx, repository, path, strings.TrimSpace(o.modelPath), o.device)
+}
+
+// visual routes screening, optical character recognition and clip suites.
+func (o *evaluationTools) visual(ctx context.Context, roots dataroot.Roots) error {
+	if candidate := strings.TrimSpace(o.screenCandidate); candidate != "" {
+		return o.screen(ctx, candidate)
 	}
-	if clips := strings.TrimSpace(*editClips); clips != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" || strings.TrimSpace(*mediaOut) == "" || strings.TrimSpace(*speechJudge) == "" || strings.TrimSpace(*modelPath) == "" {
-			return errors.New("usage: evaluate -render-edits <clip directory> -model-path <editor directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-one-thing] [-captions <file>] [-cases N] [-seed N]")
-		}
-		if err := writeVideoEdits(ctx, clips, strings.TrimSpace(*captionSource), strings.TrimSpace(*modelPath), repository, strings.TrimSpace(*speechJudge), strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut), *editOneThing, *captionCases, *captionSeed); err != nil || strings.TrimSpace(*screenEncoder) == "" {
-			return err
-		}
-		// An edited clip moves as the clip it edits does, read from the directory it was cut from.
-		return writeMotion(ctx, strings.TrimSpace(*suiteOut), strings.TrimSpace(*mediaOut), clips, strings.TrimSpace(*screenEncoder), *device, strings.TrimSpace(*suiteOut))
+	if suite := strings.TrimSpace(o.motionSuite); suite != "" {
+		return o.motion(ctx, suite)
 	}
-	if path := strings.TrimSpace(*readingsPath); path != "" {
-		if flag.NArg() != 0 {
-			return errors.New("usage: evaluate -readings <campaign.json>")
-		}
-		commit, err := runrecord.ExecutableCodeCommit(".")
-		if err != nil {
-			return err
-		}
-		executable, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		return runReadings(ctx, path, processReadings(executable), commit, time.Now)
+	if pictures := strings.TrimSpace(o.readText); pictures != "" {
+		return o.readPictures(ctx, roots.Store, pictures)
 	}
-	if *admitPreset != "" {
-		if strings.TrimSpace(*referenceRender) == "" || strings.TrimSpace(*presetEvaluation) == "" || strings.TrimSpace(*referenceEvaluation) == "" || strings.TrimSpace(*modelPath) == "" {
-			return errors.New("usage: evaluate -admit-preset <preset render directory> -reference-render <directory> -preset-evaluation <record> -reference-evaluation <record> -model-path <generator directory>")
-		}
-		return admitPresetReading(ctx, repository, strings.TrimSpace(*modelPath), strings.TrimSpace(*referenceRender), strings.TrimSpace(*admitPreset),
-			strings.TrimSpace(*referenceEvaluation), strings.TrimSpace(*presetEvaluation), os.Stdout)
+	if suite := strings.TrimSpace(o.readSuitePath); suite != "" {
+		return o.readSuite(ctx, roots.Store, suite)
 	}
-	if record := strings.TrimSpace(*readingRoom); record != "" {
+	if clips := strings.TrimSpace(o.matchingClips); clips != "" {
+		return o.matchMedia(ctx, clips)
+	}
+	if clips := strings.TrimSpace(o.sceneClips); clips != "" {
+		return o.scenes(ctx, clips)
+	}
+	if clips := strings.TrimSpace(o.reconstructionClips); clips != "" {
+		return o.reconstruct(clips)
+	}
+	if clips := strings.TrimSpace(o.editClips); clips != "" {
+		return o.edit(ctx, roots.Store, clips)
+	}
+	return o.presets(ctx, roots)
+}
+
+// screen compares a render to both reference seeds.
+func (o *evaluationTools) screen(ctx context.Context, candidate string) error {
+	reference, reseeded, encoder := strings.TrimSpace(o.screenReference), strings.TrimSpace(o.screenReseeded), strings.TrimSpace(o.screenEncoder)
+	if flag.NArg() != 0 || reference == "" || reseeded == "" || encoder == "" {
+		return errors.New("usage: evaluate -screen <candidate render directory> -reference <render directory> -reseeded <render directory> -encoder <image encoder directory> [-device N]")
+	}
+	return runScreen(ctx, encoder, o.device, candidate, reference, reseeded)
+}
+
+// motion measures motion from the selected clips.
+func (o *evaluationTools) motion(ctx context.Context, suite string) error {
+	clips, encoder, out := strings.TrimSpace(o.motionMedia), strings.TrimSpace(o.screenEncoder), strings.TrimSpace(o.suiteOut)
+	if flag.NArg() != 0 || clips == "" || encoder == "" || out == "" {
+		return errors.New("usage: evaluate -frame-similarity <suite.json> -media <clip directory> -encoder <image encoder directory> -suite-out <suite.json> [-sources <source clip directory>] [-device N]")
+	}
+	return writeMotion(ctx, suite, clips, strings.TrimSpace(o.motionSources), encoder, o.device, out)
+}
+
+// readPictures reads a directory of pictures.
+func (o *evaluationTools) readPictures(ctx context.Context, repository, pictures string) error {
+	model, projectorPath := strings.TrimSpace(o.readerModel), strings.TrimSpace(o.readerProjector)
+	if flag.NArg() != 0 || model == "" || projectorPath == "" {
+		return errors.New("usage: evaluate -read-text <picture directory> -reader <OCR model file> -reader-projector <projector file> [-device N]")
+	}
+	return writeReadings(ctx, repository, pictures, model, projectorPath, o.device)
+}
+
+// readSuite records readings for a drawn text suite.
+func (o *evaluationTools) readSuite(ctx context.Context, repository, suite string) error {
+	model, projectorPath, pictures, out := strings.TrimSpace(o.readerModel), strings.TrimSpace(o.readerProjector), strings.TrimSpace(o.motionMedia), strings.TrimSpace(o.suiteOut)
+	if flag.NArg() != 0 || model == "" || projectorPath == "" || pictures == "" || out == "" {
+		return errors.New("usage: evaluate -read-suite <suite.json> -media <picture directory> -reader <OCR model file> -reader-projector <projector file> -suite-out <suite.json> [-device N]")
+	}
+	return writeSuiteReadings(ctx, repository, suite, pictures, model, projectorPath, o.device, out)
+}
+
+// matchMedia pairs media with captions and recordings.
+func (o *evaluationTools) matchMedia(ctx context.Context, clips string) error {
+	if flag.NArg() != 0 || strings.TrimSpace(o.matchingRecordings) == "" || strings.TrimSpace(o.mediaOut) == "" {
+		return errors.New("usage: evaluate -build-media-matching <clip directory> -recordings <LibriSpeech parquet> -media-out <directory> [-captions <file>] [-cases N] [-seed N]")
+	}
+	spec := evaluation.CaptionMatchingSpec{Clips: clips, Captions: cmp.Or(strings.TrimSpace(o.captionSource), filepath.Join(clips, captionFile)), Cases: o.captionCases, Seed: o.captionSeed}
+	return writeMediaMatching(ctx, spec, strings.TrimSpace(o.matchingRecordings), strings.TrimSpace(o.mediaOut))
+}
+
+// scenes builds the scene retrieval suite.
+func (o *evaluationTools) scenes(ctx context.Context, clips string) error {
+	if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" || strings.TrimSpace(o.mediaOut) == "" {
+		return errors.New("usage: evaluate -build-scene-retrieval <clip directory> -media-out <frames directory> -suite-out <suite.json> [-distractors N] [-seed N]")
+	}
+	return writeSceneRetrieval(ctx, clips, strings.TrimSpace(o.mediaOut), strings.TrimSpace(o.suiteOut), o.sceneDistractors, o.captionSeed)
+}
+
+// reconstruct writes the clip reconstruction suite.
+func (o *evaluationTools) reconstruct(clips string) error {
+	if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" {
+		return errors.New("usage: evaluate -build-reconstruction <clip directory> -suite-out <suite.json> [-frames N] [-width N] [-height N] [-crop] [-cases N] [-seed N]")
+	}
+	return writeClipReconstruction(clips, strings.TrimSpace(o.suiteOut), o.captionCases, o.reconstructionFrames, o.reconstructionWidth, o.reconstructionHeight, o.reconstructionCrop, o.captionSeed)
+}
+
+// edit edits clips and optionally measures their motion.
+func (o *evaluationTools) edit(ctx context.Context, repository, clips string) error {
+	if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" || strings.TrimSpace(o.mediaOut) == "" || strings.TrimSpace(o.speechJudge) == "" || strings.TrimSpace(o.modelPath) == "" {
+		return errors.New("usage: evaluate -render-edits <clip directory> -model-path <editor directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-one-thing] [-captions <file>] [-cases N] [-seed N]")
+	}
+	if err := writeVideoEdits(ctx, clips, strings.TrimSpace(o.captionSource), strings.TrimSpace(o.modelPath), repository, strings.TrimSpace(o.speechJudge), strings.TrimSpace(o.mediaOut), strings.TrimSpace(o.suiteOut), o.editOneThing, o.captionCases, o.captionSeed); err != nil || strings.TrimSpace(o.screenEncoder) == "" {
+		return err
+	}
+	// An edited clip moves as the clip it edits does, read from the directory it was cut from.
+	return writeMotion(ctx, strings.TrimSpace(o.suiteOut), strings.TrimSpace(o.mediaOut), clips, strings.TrimSpace(o.screenEncoder), o.device, strings.TrimSpace(o.suiteOut))
+}
+
+// presets routes preset readings and rendering.
+func (o *evaluationTools) presets(ctx context.Context, roots dataroot.Roots) error {
+	repository := roots.Store
+	if path := strings.TrimSpace(o.readingsPath); path != "" {
+		return o.readings(ctx, path)
+	}
+	if o.admitPreset != "" {
+		return o.admitReading(ctx, repository)
+	}
+	if record := strings.TrimSpace(o.readingRoom); record != "" {
 		return printReadingRoom(ctx, repository, record, os.Stdout)
 	}
-	if *upscaleReading {
-		if flag.NArg() != 0 {
-			return errors.New("usage: " + latentvideo.ReadUpscaleLevelsCommand + " [-device N]")
-		}
-		return readUpscaleLevels(ctx, roots, *device)
+	if o.upscaleReading {
+		return o.upscale(ctx, roots)
 	}
-	if judge := strings.TrimSpace(*judgeCalibration); judge != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*judgeProjector) == "" && strings.TrimSpace(*mediaOut) == "" {
-			return errors.New("usage: evaluate -build-judge-calibration <judge model file> -projector <projector file> [-media-out <directory>] [-device N], or -build-judge-calibration <judge model file> -media-out <directory>")
-		}
-		return calibrateJudge(ctx, roots, judge, strings.TrimSpace(*judgeProjector), strings.TrimSpace(*mediaOut), *device)
+	if judge := strings.TrimSpace(o.judgeCalibration); judge != "" {
+		return o.calibrate(ctx, roots, judge)
 	}
-	if preset := strings.TrimSpace(*pairwisePreset); preset != "" {
-		if record := strings.TrimSpace(*pairwiseEvaluation); record != "" {
-			return readPairwiseVerdict(ctx, repository, preset, record, os.Stdout)
-		}
-		if strings.TrimSpace(*referenceRender) == "" || strings.TrimSpace(*mediaOut) == "" || strings.TrimSpace(*suiteOut) == "" {
-			return errors.New("usage: evaluate -pairwise-preset <preset render directory> -reference-render <directory> -media-out <directory> -suite-out <suite.json>, or -pairwise-preset <directory> -pairwise-evaluation <record>")
-		}
-		return writePairwise(strings.TrimSpace(*referenceRender), preset, strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut))
+	if preset := strings.TrimSpace(o.pairwisePreset); preset != "" {
+		return o.pairwise(ctx, repository, preset)
 	}
-	if *drawnText {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" || strings.TrimSpace(*mediaOut) == "" || strings.TrimSpace(*speechJudge) == "" || strings.TrimSpace(*modelPath) == "" ||
-			strings.TrimSpace(*tifaQuestions) != "" || strings.TrimSpace(*vidgenCaptions) != "" {
-			return errors.New("usage: evaluate -render-drawn-text -model-path <generator directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-render-set name=number,...] [-cases N] [-seed N]")
-		}
-		if err := writeDrawnText(ctx, strings.TrimSpace(*modelPath), repository, strings.TrimSpace(*speechJudge), strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut), strings.TrimSpace(*renderSet), arm, *captionCases, *captionSeed); err != nil ||
-			strings.TrimSpace(*readerModel) == "" {
-			return err
-		}
-		return writeSuiteReadings(ctx, repository, strings.TrimSpace(*suiteOut), strings.TrimSpace(*mediaOut), strings.TrimSpace(*readerModel), strings.TrimSpace(*readerProjector), *device, strings.TrimSpace(*suiteOut))
+	if o.drawnText {
+		return o.drawText(ctx, repository)
 	}
-	if source := cmp.Or(strings.TrimSpace(*tifaQuestions), strings.TrimSpace(*vidgenCaptions)); source != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" || strings.TrimSpace(*mediaOut) == "" || strings.TrimSpace(*speechJudge) == "" || strings.TrimSpace(*modelPath) == "" ||
-			strings.TrimSpace(*tifaQuestions) != "" && strings.TrimSpace(*vidgenCaptions) != "" {
-			return errors.New("usage: evaluate -render-tifa <tifa_v1.0_question_answers.json> | -render-vidgen <VidGen_1M_video_caption.json> -model-path <generator directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-render-set name=number,...] [-cases N] [-seed N]")
-		}
-		draw := writeTIFAImages
-		if strings.TrimSpace(*vidgenCaptions) != "" {
-			draw = writeVidGenClips
-		}
-		if err := draw(ctx, source, strings.TrimSpace(*modelPath), repository, strings.TrimSpace(*speechJudge), strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut), strings.TrimSpace(*renderSet), arm, *captionCases, *captionSeed); err != nil ||
-			strings.TrimSpace(*vidgenCaptions) == "" || strings.TrimSpace(*screenEncoder) == "" {
-			return err
-		}
-		// VidGen's source clips lie beside its caption file, each named by its caption's identity.
-		return writeMotion(ctx, strings.TrimSpace(*suiteOut), strings.TrimSpace(*mediaOut), filepath.Dir(source), strings.TrimSpace(*screenEncoder), *device, strings.TrimSpace(*suiteOut))
+	if source := cmp.Or(strings.TrimSpace(o.tifaQuestions), strings.TrimSpace(o.vidgenCaptions)); source != "" {
+		return o.render(ctx, repository, source)
 	}
-	if parquet := strings.TrimSpace(*transcriptionParquet); parquet != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" {
+	return o.suites(ctx, repository)
+}
+
+// readings runs a campaign on the current executable.
+func (o *evaluationTools) readings(ctx context.Context, path string) error {
+	if flag.NArg() != 0 {
+		return errors.New("usage: evaluate -readings <campaign.json>")
+	}
+	commit, err := runrecord.ExecutableCodeCommit(".")
+	if err != nil {
+		return err
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return runReadings(ctx, path, processReadings(executable), commit, time.Now)
+}
+
+// admitReading checks a preset against its reference.
+func (o *evaluationTools) admitReading(ctx context.Context, repository string) error {
+	if strings.TrimSpace(o.referenceRender) == "" || strings.TrimSpace(o.presetEvaluation) == "" || strings.TrimSpace(o.referenceEvaluation) == "" || strings.TrimSpace(o.modelPath) == "" {
+		return errors.New("usage: evaluate -admit-preset <preset render directory> -reference-render <directory> -preset-evaluation <record> -reference-evaluation <record> -model-path <generator directory>")
+	}
+	return admitPresetReading(ctx, repository, strings.TrimSpace(o.modelPath), strings.TrimSpace(o.referenceRender), strings.TrimSpace(o.admitPreset),
+		strings.TrimSpace(o.referenceEvaluation), strings.TrimSpace(o.presetEvaluation), os.Stdout)
+}
+
+// upscale measures the device upscaling levels.
+func (o *evaluationTools) upscale(ctx context.Context, roots dataroot.Roots) error {
+	if flag.NArg() != 0 {
+		return errors.New("usage: " + latentvideo.ReadUpscaleLevelsCommand + " [-device N]")
+	}
+	return readUpscaleLevels(ctx, roots, o.device)
+}
+
+// calibrate builds a judge calibration.
+func (o *evaluationTools) calibrate(ctx context.Context, roots dataroot.Roots, judge string) error {
+	if flag.NArg() != 0 || strings.TrimSpace(o.judgeProjector) == "" && strings.TrimSpace(o.mediaOut) == "" {
+		return errors.New("usage: evaluate -build-judge-calibration <judge model file> -projector <projector file> [-media-out <directory>] [-device N], or -build-judge-calibration <judge model file> -media-out <directory>")
+	}
+	return calibrateJudge(ctx, roots, judge, strings.TrimSpace(o.judgeProjector), strings.TrimSpace(o.mediaOut), o.device)
+}
+
+// pairwise reads or creates a pairwise suite.
+func (o *evaluationTools) pairwise(ctx context.Context, repository, preset string) error {
+	if record := strings.TrimSpace(o.pairwiseEvaluation); record != "" {
+		return readPairwiseVerdict(ctx, repository, preset, record, os.Stdout)
+	}
+	if strings.TrimSpace(o.referenceRender) == "" || strings.TrimSpace(o.mediaOut) == "" || strings.TrimSpace(o.suiteOut) == "" {
+		return errors.New("usage: evaluate -pairwise-preset <preset render directory> -reference-render <directory> -media-out <directory> -suite-out <suite.json>, or -pairwise-preset <directory> -pairwise-evaluation <record>")
+	}
+	return writePairwise(strings.TrimSpace(o.referenceRender), preset, strings.TrimSpace(o.mediaOut), strings.TrimSpace(o.suiteOut))
+}
+
+// drawText renders drawn text and reads the result when requested.
+func (o *evaluationTools) drawText(ctx context.Context, repository string) error {
+	arm := renderArm{preset: strings.TrimSpace(o.renderPreset), negative: strings.TrimSpace(o.renderNegative)}
+	if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" || strings.TrimSpace(o.mediaOut) == "" || strings.TrimSpace(o.speechJudge) == "" || strings.TrimSpace(o.modelPath) == "" ||
+		strings.TrimSpace(o.tifaQuestions) != "" || strings.TrimSpace(o.vidgenCaptions) != "" {
+		return errors.New("usage: evaluate -render-drawn-text -model-path <generator directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-render-set name=number,...] [-cases N] [-seed N]")
+	}
+	if err := writeDrawnText(ctx, strings.TrimSpace(o.modelPath), repository, strings.TrimSpace(o.speechJudge), strings.TrimSpace(o.mediaOut), strings.TrimSpace(o.suiteOut), strings.TrimSpace(o.renderSet), arm, o.captionCases, o.captionSeed); err != nil ||
+		strings.TrimSpace(o.readerModel) == "" {
+		return err
+	}
+	return writeSuiteReadings(ctx, repository, strings.TrimSpace(o.suiteOut), strings.TrimSpace(o.mediaOut), strings.TrimSpace(o.readerModel), strings.TrimSpace(o.readerProjector), o.device, strings.TrimSpace(o.suiteOut))
+}
+
+// render renders TIFA images or VidGen clips.
+func (o *evaluationTools) render(ctx context.Context, repository, source string) error {
+	arm := renderArm{preset: strings.TrimSpace(o.renderPreset), negative: strings.TrimSpace(o.renderNegative)}
+	if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" || strings.TrimSpace(o.mediaOut) == "" || strings.TrimSpace(o.speechJudge) == "" || strings.TrimSpace(o.modelPath) == "" ||
+		strings.TrimSpace(o.tifaQuestions) != "" && strings.TrimSpace(o.vidgenCaptions) != "" {
+		return errors.New("usage: evaluate -render-tifa <tifa_v1.0_question_answers.json> | -render-vidgen <VidGen_1M_video_caption.json> -model-path <generator directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-render-set name=number,...] [-cases N] [-seed N]")
+	}
+	draw := writeTIFAImages
+	if strings.TrimSpace(o.vidgenCaptions) != "" {
+		draw = writeVidGenClips
+	}
+	if err := draw(ctx, source, strings.TrimSpace(o.modelPath), repository, strings.TrimSpace(o.speechJudge), strings.TrimSpace(o.mediaOut), strings.TrimSpace(o.suiteOut), strings.TrimSpace(o.renderSet), arm, o.captionCases, o.captionSeed); err != nil ||
+		strings.TrimSpace(o.vidgenCaptions) == "" || strings.TrimSpace(o.screenEncoder) == "" {
+		return err
+	}
+	// VidGen's source clips lie beside its caption file, each named by its caption's identity.
+	return writeMotion(ctx, strings.TrimSpace(o.suiteOut), strings.TrimSpace(o.mediaOut), filepath.Dir(source), strings.TrimSpace(o.screenEncoder), o.device, strings.TrimSpace(o.suiteOut))
+}
+
+// suites builds data suites and imports catalog sources.
+func (o *evaluationTools) suites(ctx context.Context, repository string) error {
+	if parquet := strings.TrimSpace(o.transcriptionParquet); parquet != "" {
+		if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" {
 			return errors.New("usage: evaluate -build-transcription <test.parquet> -suite-out <manifest.json> [-cases N] [-seed N]")
 		}
-		return writeTranscriptionCorpus(ctx, repository, parquet, strings.TrimSpace(*suiteOut), *captionCases, *captionSeed)
+		return writeTranscriptionCorpus(ctx, repository, parquet, strings.TrimSpace(o.suiteOut), o.captionCases, o.captionSeed)
 	}
-	if parquet := strings.TrimSpace(*speechParquet); parquet != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" || strings.TrimSpace(*speechJudge) == "" {
+	if parquet := strings.TrimSpace(o.speechParquet); parquet != "" {
+		if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" || strings.TrimSpace(o.speechJudge) == "" {
 			return errors.New("usage: evaluate -build-speech-round-trip <test.parquet> -judge <recognizer directory> -suite-out <suite.json> [-voice name] [-cases N] [-seed N]")
 		}
-		return writeSpeechRoundTrip(ctx, parquet, strings.TrimSpace(*speechJudge), strings.TrimSpace(*speechVoice), strings.TrimSpace(*suiteOut), *captionCases, *captionSeed)
+		return writeSpeechRoundTrip(ctx, parquet, strings.TrimSpace(o.speechJudge), strings.TrimSpace(o.speechVoice), strings.TrimSpace(o.suiteOut), o.captionCases, o.captionSeed)
 	}
-	if csv := strings.TrimSpace(*seriesCSV); csv != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" {
+	if csv := strings.TrimSpace(o.seriesCSV); csv != "" {
+		if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" {
 			return errors.New("usage: evaluate -build-series-forecast <ETTh1.csv> -suite-out <suite.json> [-context N] [-horizon N]")
 		}
-		return writeSeriesForecast(csv, strings.TrimSpace(*suiteOut), *seriesContext, *seriesHorizon)
+		return writeSeriesForecast(csv, strings.TrimSpace(o.suiteOut), o.seriesContext, o.seriesHorizon)
 	}
-	if directory := strings.TrimSpace(*functionCalls); directory != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" {
+	if directory := strings.TrimSpace(o.functionCalls); directory != "" {
+		if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" {
 			return errors.New("usage: evaluate -build-function-calls <leaderboard directory> -suite-out <suite.json>")
 		}
-		return writeFunctionCalls(directory, strings.TrimSpace(*suiteOut))
+		return writeFunctionCalls(directory, strings.TrimSpace(o.suiteOut))
 	}
-	if parquet := strings.TrimSpace(*tabularParquet); parquet != "" {
-		if flag.NArg() != 0 || (strings.TrimSpace(*requestsOut) == "") == (strings.TrimSpace(*suiteOut) == "") {
+	if parquet := strings.TrimSpace(o.tabularParquet); parquet != "" {
+		if flag.NArg() != 0 || (strings.TrimSpace(o.requestsOut) == "") == (strings.TrimSpace(o.suiteOut) == "") {
 			return errors.New("usage: evaluate -build-tabular-requests <credit-g dataset.parquet> {-requests-out <directory> | -suite-out <suite.json>}")
 		}
-		return writeTabularRequests(ctx, parquet, strings.TrimSpace(*requestsOut), strings.TrimSpace(*suiteOut))
+		return writeTabularRequests(ctx, parquet, strings.TrimSpace(o.requestsOut), strings.TrimSpace(o.suiteOut))
 	}
-	if parquet := strings.TrimSpace(*passagesParquet); parquet != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" {
+	if parquet := strings.TrimSpace(o.passagesParquet); parquet != "" {
+		if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" {
 			return errors.New("usage: evaluate -build-passages <wikitext test parquet> -suite-out <suite.json>")
 		}
-		return writeTextSuite(ctx, parquet, strings.TrimSpace(*suiteOut), "passages", evaluation.BuildWikiTextPassages)
+		return writeTextSuite(ctx, parquet, strings.TrimSpace(o.suiteOut), "passages", evaluation.BuildWikiTextPassages)
 	}
-	if parquet := strings.TrimSpace(*documentsParquet); parquet != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" {
+	if parquet := strings.TrimSpace(o.documentsParquet); parquet != "" {
+		if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" {
 			return errors.New("usage: evaluate -build-carried-documents <wikitext test parquet> -suite-out <suite.json>")
 		}
-		return writeTextSuite(ctx, parquet, strings.TrimSpace(*suiteOut), "carried-continuation", evaluation.BuildWikiTextDocuments)
+		return writeTextSuite(ctx, parquet, strings.TrimSpace(o.suiteOut), "carried-continuation", evaluation.BuildWikiTextDocuments)
 	}
-	if source := strings.TrimSpace(*shuffleSources); source != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" {
-			return errors.New("usage: evaluate -shuffle-sources <suite.json> -suite-out <suite.json>")
-		}
-		var suite evaluation.DescriptionMatchingSuite
-		if err := jsonfile.DecodeStrict(dataroot.ReadPath(source), &suite); err != nil {
-			return err
-		}
-		shuffled, err := suite.ShuffledSources()
-		if err != nil {
-			return err
-		}
-		return writeSuite(strings.TrimSpace(*suiteOut), shuffled, len(shuffled.Cases), "shuffled-source")
+	if source := strings.TrimSpace(o.shuffleSources); source != "" {
+		return o.shuffle(source)
 	}
-	if clips := strings.TrimSpace(*captionClips); clips != "" {
-		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" {
+	if clips := strings.TrimSpace(o.captionClips); clips != "" {
+		if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" {
 			return errors.New("usage: evaluate -build-caption-matching <clip directory> -suite-out <suite.json> [-captions <file>] [-cases N] [-seed N]")
 		}
-		return writeCaptionMatching(ctx, clips, strings.TrimSpace(*captionSource), strings.TrimSpace(*suiteOut), strings.TrimSpace(*framesOut), *captionCases, *captionSeed)
+		return writeCaptionMatching(ctx, clips, strings.TrimSpace(o.captionSource), strings.TrimSpace(o.suiteOut), strings.TrimSpace(o.framesOut), o.captionCases, o.captionSeed)
 	}
-	if root := strings.TrimSpace(*importDNA); root != "" {
-		if flag.NArg() != 0 {
-			return errors.New("usage: evaluate -import-dna-corpus <root> [-dna-limit N]")
-		}
-		store, err := overgodb.Open(repository)
-		if err != nil {
-			return err
-		}
-		defer store.Close()
-		catalog, count, err := evaluation.CatalogDNACorpus(ctx, store, root, *dnaLimit)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("benchmark catalog %s merged %d DNA corpus slice(s)\n", catalog, count)
-		return nil
+	if root := strings.TrimSpace(o.importDNA); root != "" {
+		return o.dna(ctx, repository, root)
 	}
-	if spec := strings.TrimSpace(*declareReferences); spec != "" {
+	if spec := strings.TrimSpace(o.declareReferences); spec != "" {
 		if flag.NArg() != 0 {
 			return errors.New("usage: evaluate -declare-references <spec.json>")
 		}
-		return declareReferenceScores(ctx, repository, spec, *catalogLimit)
+		return declareReferenceScores(ctx, repository, spec, o.catalogLimit)
 	}
-	if csv := strings.TrimSpace(*declareDomains); csv != "" {
+	if csv := strings.TrimSpace(o.declareDomains); csv != "" {
 		if flag.NArg() != 1 {
 			return errors.New("usage: evaluate -declare-domain <domains-csv> <model-path>")
 		}
 		modelPath, _ := checked.First(flag.Args())
-		return declareEvalDomain(ctx, repository, modelPath, csv, *catalogLimit)
+		return declareEvalDomain(ctx, repository, modelPath, csv, o.catalogLimit)
 	}
-	if *allModels {
-		if strings.TrimSpace(*manifestPath) != "" {
-			return errors.New("usage: evaluate -all [-device N] [-family name]")
-		}
-		if *worker {
-			return runAllWorker(ctx, repository, *device, *family, *modelPath, *protocol, *budget)
-		}
-		return runAllParent(ctx, repository, *device, *family, *catalogLimit, *protocol, *budget)
+	if o.allModels {
+		return o.all(ctx, repository)
 	}
-	if *listSuites {
-		if flag.NArg() != 0 || *worker || strings.TrimSpace(*manifestPath) != "" {
-			return errors.New("usage: evaluate -list-derived-suites")
-		}
-		store, err := overgodb.OpenReadOnly(repository)
-		if err != nil {
-			return err
-		}
-		defer store.Close()
-		// Placeholder authorities admit compilation for listing; running a
-		// suite still binds the real model, recipe, and environment.
-		suites, skipped, err := evaluation.DeriveStoreSuiteFamily(ctx, store, evaluation.ListingAuthorities(), strings.TrimSpace(*family))
-		if err != nil {
-			return err
-		}
-		for _, suite := range suites {
-			descriptor := suite.Descriptor()
-			fmt.Printf("%s cases=%d source=%s\n", descriptor.Kind, descriptor.Cases, descriptor.Source)
-		}
-		for family, dropped := range skipped {
-			fmt.Printf("skipped %d %s case(s) outside the exact vocabulary\n", dropped, family)
-		}
-		return nil
+	if o.listSuites {
+		return o.list(ctx, repository)
 	}
-	if cache := strings.TrimSpace(*importCache); cache != "" {
-		if flag.NArg() != 0 || *worker || strings.TrimSpace(*manifestPath) != "" {
-			return errors.New("usage: evaluate -import-hf-cache <root>")
-		}
-		store, err := overgodb.Open(repository)
-		if err != nil {
-			return err
-		}
-		defer store.Close()
-		catalog, count, err := evaluation.CatalogHFCacheBenchmarks(ctx, store, cache)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("benchmark catalog %s published from %d imported dataset(s)\n", catalog, count)
-		return nil
+	if cache := strings.TrimSpace(o.importCache); cache != "" {
+		return o.importBenchmarks(ctx, repository, cache)
 	}
-	if strings.TrimSpace(*manifestPath) == "" || flag.NArg() != 0 {
+	return o.manifest(ctx)
+}
+
+// shuffle rotates the sources in a matching suite.
+func (o *evaluationTools) shuffle(source string) error {
+	if flag.NArg() != 0 || strings.TrimSpace(o.suiteOut) == "" {
+		return errors.New("usage: evaluate -shuffle-sources <suite.json> -suite-out <suite.json>")
+	}
+	var suite evaluation.DescriptionMatchingSuite
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(source), &suite); err != nil {
+		return err
+	}
+	shuffled, err := suite.ShuffledSources()
+	if err != nil {
+		return err
+	}
+	return writeSuite(strings.TrimSpace(o.suiteOut), shuffled, len(shuffled.Cases), "shuffled-source")
+}
+
+// dna imports a bounded DNA corpus.
+func (o *evaluationTools) dna(ctx context.Context, repository, root string) error {
+	if flag.NArg() != 0 {
+		return errors.New("usage: evaluate -import-dna-corpus <root> [-dna-limit N]")
+	}
+	store, err := overgodb.Open(repository)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	catalog, count, err := evaluation.CatalogDNACorpus(ctx, store, root, o.dnaLimit)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("benchmark catalog %s merged %d DNA corpus slice(s)\n", catalog, count)
+	return nil
+}
+
+// list lists the derived suites and skipped cases.
+func (o *evaluationTools) list(ctx context.Context, repository string) error {
+	if flag.NArg() != 0 || o.worker || strings.TrimSpace(o.manifestPath) != "" {
+		return errors.New("usage: evaluate -list-derived-suites")
+	}
+	store, err := overgodb.OpenReadOnly(repository)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	// Placeholder authorities admit compilation for listing; running a
+	// suite still binds the real model, recipe, and environment.
+	suites, skipped, err := evaluation.DeriveStoreSuiteFamily(ctx, store, evaluation.ListingAuthorities(), strings.TrimSpace(o.family))
+	if err != nil {
+		return err
+	}
+	for _, suite := range suites {
+		descriptor := suite.Descriptor()
+		fmt.Printf("%s cases=%d source=%s\n", descriptor.Kind, descriptor.Cases, descriptor.Source)
+	}
+	for family, dropped := range skipped {
+		fmt.Printf("skipped %d %s case(s) outside the exact vocabulary\n", dropped, family)
+	}
+	return nil
+}
+
+// importBenchmarks publishes the catalog from a cache.
+func (o *evaluationTools) importBenchmarks(ctx context.Context, repository, cache string) error {
+	if flag.NArg() != 0 || o.worker || strings.TrimSpace(o.manifestPath) != "" {
+		return errors.New("usage: evaluate -import-hf-cache <root>")
+	}
+	store, err := overgodb.Open(repository)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	catalog, count, err := evaluation.CatalogHFCacheBenchmarks(ctx, store, cache)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("benchmark catalog %s published from %d imported dataset(s)\n", catalog, count)
+	return nil
+}
+
+// benchmark selects catalog or manifest evaluation.
+func (o *evaluationOptions) benchmark(ctx context.Context, roots dataroot.Roots) error {
+	if o.allModels {
+		return o.all(ctx, roots.Store)
+	}
+	return o.manifest(ctx)
+}
+
+// all dispatches the catalog to its parent or worker.
+func (o *evaluationOptions) all(ctx context.Context, repository string) error {
+	if strings.TrimSpace(o.manifestPath) != "" {
+		return errors.New("usage: evaluate -all [-device N] [-family name]")
+	}
+	if o.worker {
+		return runAllWorker(ctx, repository, o.device, o.family, o.modelPath, o.protocol, o.budget)
+	}
+	return runAllParent(ctx, repository, o.device, o.family, o.catalogLimit, o.protocol, o.budget)
+}
+
+// manifest checks the manifest and launches only the authorized work.
+func (o *evaluationOptions) manifest(ctx context.Context) error {
+	if strings.TrimSpace(o.manifestPath) == "" || flag.NArg() != 0 {
 		return errors.New("usage: evaluate -manifest manifest.json [-research <admission id> -budget <a limit within the arm's ceiling>]")
 	}
-	compiled, err := readManifest(*manifestPath)
+	compiled, err := readManifest(o.manifestPath)
 	if err != nil {
 		return err
 	}
 	// No model of a manifest is loaded before the re-test passed at the newest code landed. A worker runs under the parent
 	// that asked, so a landing beside a long evaluation ends none of it.
-	if !*worker {
+	if !o.worker {
 		commit, err := landing.RequirePassingSweep(ctx, ".")
 		if err != nil {
 			return err
@@ -686,17 +1005,17 @@ func run() error {
 		}
 	}
 	evaluate := func(ctx context.Context) error {
-		return evaluateManifest(ctx, compiled, *worker, *modelIndex)
+		return evaluateManifest(ctx, compiled, o.worker, o.modelIndex)
 	}
-	if admission := strings.TrimSpace(*research); admission != "" {
-		return launchResearch(ctx, admission, compiled, *budget, requestRecipe, func(ctx context.Context) error {
-			ctx, cancel := clioptions.Limited(ctx, *budget, errors.New("the research arm's run reached the limit -budget set"))
+	if admission := strings.TrimSpace(o.research); admission != "" {
+		return launchResearch(ctx, admission, compiled, o.budget, requestRecipe, func(ctx context.Context) error {
+			ctx, cancel := clioptions.Limited(ctx, o.budget, errors.New("the research arm's run reached the limit -budget set"))
 			defer cancel()
 			return evaluate(ctx)
 		})
 	}
 	// The parent launched under an admission starts the workers: one runs no manifest the launch did not hold.
-	if compiled.Research != nil && !*worker {
+	if compiled.Research != nil && !o.worker {
 		return errors.New("evaluate: this manifest is a research arm's device work: run it with -research <admission id> -budget <a limit within the arm's ceiling>")
 	}
 	return evaluate(ctx)

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -187,6 +188,27 @@ func evaluationGit(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %v: %v: %s", args, err, out)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// TestEvaluationFlagErrorsShowAllModes checks the usage a user gets on a
+// malformed value, even for requests that need only the speech flags.
+func TestEvaluationFlagErrorsShowAllModes(t *testing.T) {
+	saved, args := flag.CommandLine, os.Args
+	defer func() { flag.CommandLine, os.Args = saved, args }()
+	usage := func(arguments ...string) string {
+		var output strings.Builder
+		flag.CommandLine = flag.NewFlagSet("evaluate", flag.ContinueOnError)
+		flag.CommandLine.SetOutput(&output)
+		os.Args = append([]string{"evaluate"}, arguments...)
+		if err := run(); err == nil {
+			t.Fatal("invalid invocation succeeded")
+		}
+		return output.String()
+	}
+	help := usage("-help")
+	if !strings.Contains(help, "-probe-projection") || !strings.HasSuffix(usage("-device", "invalid"), help) {
+		t.Fatal("a malformed value must print the same full option list as -help")
+	}
 }
 
 // sweepGateEnvironment names the manifest the child of TestCaptionLoadsWaitForAPassingSweep evaluates.

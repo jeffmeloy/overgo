@@ -2,8 +2,44 @@ package clioptions
 
 import (
 	"flag"
+	"strings"
 	"time"
 )
+
+// AddModeFlags registers successive groups of options until every possible
+// flag in args is known. Help, unknown flags and ambiguous values take the
+// full set. Parse still decides what the arguments mean and prints the full
+// usage on errors. The result says whether the last group was needed.
+func AddModeFlags(flags *flag.FlagSet, args []string, groups ...func(*flag.FlagSet)) bool {
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		name, _, _ := strings.Cut(strings.TrimPrefix(arg[1:], "-"), "=")
+		for len(groups) > 0 && flags.Lookup(name) == nil {
+			groups[0](flags)
+			groups = groups[1:]
+		}
+	}
+	if len(groups) == 0 {
+		return true
+	}
+	usage := flags.Usage
+	if usage == nil {
+		for _, define := range groups {
+			define(flags)
+		}
+		return true
+	}
+	flags.Usage = func() {
+		flags.Usage = usage
+		for _, define := range groups {
+			define(flags)
+		}
+		usage()
+	}
+	return false
+}
 
 // IntOverride registers an unset integer override.
 func IntOverride(flags *flag.FlagSet, name, usage string) *int {

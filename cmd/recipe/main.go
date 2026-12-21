@@ -42,233 +42,317 @@ func main() {
 }
 
 func run() error {
-	args := os.Args[1:]
+	// Measurement depends only on its own flags and shared model resolution.
+	// Other verbs can change without expiring the measured requests.
+	if len(os.Args) > 1 && os.Args[1] == "measure" {
+		var command modelCommand
+		return command.run("measure", os.Args[2:])
+	}
+	return runOperation(os.Args[1:])
+}
+
+// runOperation selects an intake, lifecycle or inference command.
+func runOperation(args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: recipe <inspect|spec|register|import-local|verify|activate|retire|retire-orphan|run|measure|load-files|status|policy> [options] <model>")
 	}
 	verb, arguments := args[0], args[1:]
-	if verb == "inspect" {
+	switch verb {
+	case "inspect":
 		return inspectModel(arguments)
-	}
-	if verb == "register" {
+	case "register":
 		return registerModels(arguments)
-	}
-	if verb == "import-local" {
+	case "import-local":
 		return importLocal(arguments)
-	}
-	if verb == "spec" {
+	case "spec":
 		return assembleSpecification(arguments)
-	}
-	if verb == "validate-candidate" {
+	case "validate-candidate":
 		return validateCandidate(arguments)
-	}
-	if verb == "attribute" {
+	case "attribute":
 		return attributeEvaluation(arguments)
-	}
-	if verb == "rollback" {
+	case "rollback":
 		return rollbackActivation(arguments)
-	}
-	if verb == "route" {
+	case "route":
 		return routeDecision(arguments)
-	}
-	if verb == "select" {
+	case "select":
 		return selectServing(arguments)
-	}
-	if verb == "replay" {
+	case "replay":
 		return replayRouting(arguments)
+	default:
+		var command modelCommand
+		return command.run(verb, arguments)
 	}
-	flags := flag.NewFlagSet("recipe "+verb, flag.ContinueOnError)
-	reason := flags.String("reason", "", "activation reason recorded in the decision event (activate), or why a recipe's runtime policy moves (policy)")
-	gate := flags.String("gate", "", "successful verifier gate artifact ID (activate)")
-	runID := flags.String("run-id", "", "bound verifier run artifact ID (activate)")
-	task := flags.String("task", string(recipe.TaskInference), "recipe task (inference|projection|forecast|tabular|seq2seq|speech|transcription|image-gen|video-gen|vqa)")
-	projectorPath := flags.String("projector", "", "projector GGUF for projection recipes")
-	sessionFlag := flags.String("session", "auto", "decode session: auto (derive from plan) | request | capacity")
-	residencyFlag := flags.String("residency", string(recipe.ResidencyHybridNative),
+}
+
+// modelCommand keeps the selected model and its task together across verbs.
+type modelCommand struct {
+	task, projectorPath         string
+	userSize, journey           bool
+	repository, path, projector string
+	selectedTask                recipe.Task
+	capability                  mediacapability.Capability
+	capabilityKnown             bool
+}
+
+// measureFlags defines how the measurement is taken.
+func (c *modelCommand) measureFlags(flags *flag.FlagSet) {
+	flags.BoolVar(&c.userSize, "user-size", false, "measure: run the verified request at the size a person asks for: the model's own defaults in place of the size its verification stated")
+	flags.BoolVar(&c.journey, "journey", false, "print where a first request's time goes, three ways, and record nothing: the parts of a first load in this process, of a second load in it, and when the prompt is evaluated and the first token comes, on those and on a second request on a loaded model (measure -task inference)")
+}
+
+// recipeOperation holds lifecycle and inference inputs outside the measurement path.
+type recipeOperation struct {
+	*modelCommand
+	sessionFlag, residencyFlag            string
+	reason, gate, runID, input, inputFile string
+	selection, alias, compatibility       string
+	recorded, reverify, protocol, fresh   bool
+}
+
+// operationFlags binds the requested lifecycle or inference operation.
+func (c *modelCommand) operationFlags(flags *flag.FlagSet) func(string, string) error {
+	op := &recipeOperation{modelCommand: c}
+	flags.StringVar(&op.reason, "reason", "", "activation reason recorded in the decision event (activate), or why a recipe's runtime policy moves (policy)")
+	flags.StringVar(&op.gate, "gate", "", "successful verifier gate artifact ID (activate)")
+	flags.StringVar(&op.runID, "run-id", "", "bound verifier run artifact ID (activate)")
+	flags.StringVar(&op.sessionFlag, "session", "auto", "decode session: auto (derive from plan) | request | capacity")
+	flags.StringVar(&op.residencyFlag, "residency", string(recipe.ResidencyHybridNative),
 		"weight residency: stream | host-cache | device-f32 | device-native | device-native-bf16 | hybrid-native | host-reference")
-	userSize := flags.Bool("user-size", false, "measure: run the verified request at the size a person asks for: the model's own defaults in place of the size its verification stated")
-	input := flags.String("input", "", "task input as JSON; - reads standard input (verify, run)")
-	inputFile := flags.String("input-file", "", "a file holding the task input, in place of -input (verify, run)")
-	recorded := flags.Bool("recorded", false, "re-verify a model whose active inference recipe this build no longer derives, on the exact suite its accepted verification ran, read from the store, and activate the recipe this build derives once every case passes (verify -task inference, no -input)")
-	reverify := flags.Bool("reverify", false, "re-verify the model's active projection recipe on the verification this run records; refused when the code derives another recipe (verify -task projection)")
-	protocol := flags.Bool("protocol", false, "the input lists protocol cases sent through the serving handlers, each with the answers it accepts, in place of an exact suite; the verification is published only when every case is accepted and the closed runtime leaves no device bytes (verify -task inference or projection)")
-	alias := flags.String("alias", "", "OvergoDB model alias (run)")
-	selection := flags.String("selection", string(modelrecipe.SessionWarm), "alias session selection: pin | warm | spillover (run)")
-	fresh := flags.Bool("fresh", false, "run the request as its own operation, where an identical request this build already answered is answered with what the store kept of it (run)")
-	journey := flags.Bool("journey", false, "print where a first request's time goes, three ways, and record nothing: the parts of a first load in this process, of a second load in it, and when the prompt is evaluated and the first token comes, on those and on a second request on a loaded model (measure -task inference)")
-	compatibility := flags.String("compatibility", "", "remote peer compatibility evidence ID (spillover run)")
+	flags.StringVar(&op.input, "input", "", "task input as JSON; - reads standard input (verify, run)")
+	flags.StringVar(&op.inputFile, "input-file", "", "a file holding the task input, in place of -input (verify, run)")
+	flags.BoolVar(&op.recorded, "recorded", false, "re-verify a model whose active inference recipe this build no longer derives, on the exact suite its accepted verification ran, read from the store, and activate the recipe this build derives once every case passes (verify -task inference, no -input)")
+	flags.BoolVar(&op.reverify, "reverify", false, "re-verify the model's active projection recipe on the verification this run records; refused when the code derives another recipe (verify -task projection)")
+	flags.BoolVar(&op.protocol, "protocol", false, "the input lists protocol cases sent through the serving handlers, each with the answers it accepts, in place of an exact suite; the verification is published only when every case is accepted and the closed runtime leaves no device bytes (verify -task inference or projection)")
+	flags.StringVar(&op.alias, "alias", "", "OvergoDB model alias (run)")
+	flags.StringVar(&op.selection, "selection", string(modelrecipe.SessionWarm), "alias session selection: pin | warm | spillover (run)")
+	flags.BoolVar(&op.fresh, "fresh", false, "run the request as its own operation, where an identical request this build already answered is answered with what the store kept of it (run)")
+	flags.StringVar(&op.compatibility, "compatibility", "", "remote peer compatibility evidence ID (spillover run)")
+	return op.run
+}
+
+// run binds shared inputs and selects the requested verb.
+func (c *modelCommand) run(verb string, arguments []string) error {
+	flags := flag.NewFlagSet("recipe "+verb, flag.ContinueOnError)
+	flags.StringVar(&c.task, "task", string(recipe.TaskInference), "recipe task (inference|projection|forecast|tabular|seq2seq|speech|transcription|image-gen|video-gen|vqa)")
+	flags.StringVar(&c.projectorPath, "projector", "", "projector GGUF for projection recipes")
+	var operation func(string, string) error
+	if verb == "measure" {
+		c.measureFlags(flags)
+		clioptions.AddModeFlags(flags, arguments, func(f *flag.FlagSet) { operation = c.operationFlags(f) })
+	} else {
+		operation = c.operationFlags(flags)
+		clioptions.AddModeFlags(flags, arguments, c.measureFlags)
+	}
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	if flags.NArg() != 1 {
 		return errors.New("exactly one model reference is required")
 	}
-	if *inputFile != "" {
-		if *input != "" {
-			return errors.New("-input and -input-file name the task input twice")
-		}
-		data, err := os.ReadFile(dataroot.ReadPath(*inputFile))
-		if err != nil {
-			return err
-		}
-		*input = string(data)
+	if operation != nil {
+		return operation(verb, flags.Arg(0))
 	}
-	if *reverify && (verb != "verify" || recipe.Task(*task) != recipe.TaskProjection) {
-		return errors.New("-reverify re-verifies a projection recipe: it goes with verify -task projection")
-	}
-	if *recorded && (verb != "verify" || recipe.Task(*task) != recipe.TaskInference || strings.TrimSpace(*input) != "") {
-		return errors.New("-recorded re-verifies an inference recipe on the suite the store recorded: it goes with verify -task inference and no -input")
-	}
+	return c.withModel(verb, flags.Arg(0), c.measure)
+}
+
+// withModel keeps a projection configuration open for the entire request.
+func (c *modelCommand) withModel(verb, reference string, run func() error) error {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	repository := roots.Store
-	path := roots.ResolveModelPath(flags.Arg(0))
-	selectedTask := recipe.Task(*task)
-	capability, capabilityKnown := mediacapability.Catalog()[selectedTask]
-	if selectedTask == recipe.TaskProjection && verb != "status" {
-		if strings.TrimSpace(*projectorPath) == "" {
+	c.repository, c.path = roots.Store, roots.ResolveModelPath(reference)
+	c.selectedTask = recipe.Task(c.task)
+	c.capability, c.capabilityKnown = mediacapability.Catalog()[c.selectedTask]
+	if c.selectedTask == recipe.TaskProjection && verb != "status" {
+		if strings.TrimSpace(c.projectorPath) == "" {
 			return errors.New("projection requires -projector")
 		}
-		configurationStore, err := overgodb.OpenReadOnly(repository)
+		configurationStore, err := overgodb.OpenReadOnly(c.repository)
 		if err != nil {
 			return err
 		}
 		defer configurationStore.Close()
-		capability = mediacapability.Projection(context.Background(), configurationStore, roots.ResolveModelPath(*projectorPath))
-		capabilityKnown = true
+		c.projector = roots.ResolveModelPath(c.projectorPath)
+		c.capability = mediacapability.Projection(context.Background(), configurationStore, c.projector)
+		c.capabilityKnown = true
 	}
-	switch verb {
-	case "verify":
-		if *recorded {
-			sessionOverride, sessionErr := parseSessionOverride(*sessionFlag)
-			residency, residencyErr := parseResidency(*residencyFlag)
-			if err := errors.Join(sessionErr, residencyErr); err != nil {
-				return err
-			}
-			return reverifyRecorded(repository, path, sessionOverride, residency)
+	return run()
+}
+
+// run validates operation inputs before resolving the selected model.
+func (c *recipeOperation) run(verb, reference string) error {
+	if err := c.checkInput(verb); err != nil {
+		return err
+	}
+	return c.withModel(verb, reference, func() error {
+		switch verb {
+		case "verify":
+			return c.verify()
+		case "activate", "retire":
+			return c.changeActivation(verb)
+		case "run":
+			return c.execute()
+		case "measure":
+			return c.measure()
+		case "load-files":
+			return listLoadFiles(context.Background(), c.repository, c.path, c.selectedTask, c.capability, c.capabilityKnown)
+		case "status":
+			return status(c.repository, c.path, c.selectedTask)
+		case "policy":
+			return ensurePolicy(c.repository, c.path, c.selectedTask, strings.TrimSpace(c.reason))
+		case "retire-orphan":
+			return c.retireOrphan(reference)
+		default:
+			return fmt.Errorf("unknown verb %q", verb)
 		}
-		if selectedTask == recipe.TaskInference || selectedTask == recipe.TaskProjection {
-			rawInput, inputErr := readInput(*input)
-			if inputErr != nil {
-				return inputErr
-			}
-			if strings.TrimSpace(rawInput) == "" {
-				return errors.New("verify requires -input JSON")
-			}
-			sessionOverride, sessionErr := parseSessionOverride(*sessionFlag)
-			if sessionErr != nil {
-				return sessionErr
-			}
-			residency, residencyErr := parseResidency(*residencyFlag)
-			if residencyErr != nil {
-				return residencyErr
-			}
-			if selectedTask == recipe.TaskProjection {
-				return verifyProjection(repository, path, roots.ResolveModelPath(*projectorPath), rawInput, sessionOverride, residency, *reverify, *protocol)
-			}
-			return verifyInference(repository, path, rawInput, sessionOverride, residency, *protocol)
+	})
+}
+
+// checkInput reads an explicit input and checks the verification switches.
+func (c *recipeOperation) checkInput(verb string) error {
+	if c.inputFile != "" {
+		if c.input != "" {
+			return errors.New("-input and -input-file name the task input twice")
 		}
-		if !capabilityKnown {
-			return fmt.Errorf("task %q has no registered verifier runtime", selectedTask)
+		data, err := os.ReadFile(dataroot.ReadPath(c.inputFile))
+		if err != nil {
+			return err
 		}
-		rawInput := ""
-		if capability.Execute != nil {
-			var inputErr error
-			rawInput, inputErr = readInput(*input)
-			if inputErr != nil {
-				return inputErr
-			}
-			if strings.TrimSpace(rawInput) == "" {
-				return errors.New("verify requires -input JSON")
-			}
+		c.input = string(data)
+	}
+	if c.reverify && (verb != "verify" || recipe.Task(c.task) != recipe.TaskProjection) {
+		return errors.New("-reverify re-verifies a projection recipe: it goes with verify -task projection")
+	}
+	if c.recorded && (verb != "verify" || recipe.Task(c.task) != recipe.TaskInference || strings.TrimSpace(c.input) != "") {
+		return errors.New("-recorded re-verifies an inference recipe on the suite the store recorded: it goes with verify -task inference and no -input")
+	}
+	return nil
+}
+
+// verify selects the verification protocol for the requested task.
+func (c *recipeOperation) verify() error {
+	if c.recorded {
+		sessionOverride, sessionErr := parseSessionOverride(c.sessionFlag)
+		residency, residencyErr := parseResidency(c.residencyFlag)
+		if err := errors.Join(sessionErr, residencyErr); err != nil {
+			return err
 		}
-		return verifyCapability(repository, path, selectedTask, capability, rawInput)
-	case "activate":
-		if strings.TrimSpace(*reason) == "" {
-			return errors.New("activate requires -reason: the decision event records why")
-		}
-		verification, verificationErr := parseVerification(*gate, *runID)
-		if verificationErr != nil {
-			return verificationErr
-		}
-		if capabilityKnown {
-			return activateCapability(repository, path, *reason, selectedTask, capability, verification)
-		}
-		if selectedTask != recipe.TaskInference {
-			return fmt.Errorf("unsupported model recipe task %q", selectedTask)
-		}
-		sessionOverride, sessionErr := parseSessionOverride(*sessionFlag)
-		if sessionErr != nil {
-			return sessionErr
-		}
-		residency, residencyErr := parseResidency(*residencyFlag)
-		if residencyErr != nil {
-			return residencyErr
-		}
-		return activate(repository, path, *reason, sessionOverride, residency, verification)
-	case "retire":
-		if selectedTask != recipe.TaskInference {
-			return fmt.Errorf("retirement is unsupported for task %q", selectedTask)
-		}
-		if strings.TrimSpace(*reason) == "" {
-			return errors.New("retire requires -reason: the refusal records why")
-		}
-		verification, verificationErr := parseVerification(*gate, *runID)
-		if verificationErr != nil {
-			return verificationErr
-		}
-		sessionOverride, sessionErr := parseSessionOverride(*sessionFlag)
-		if sessionErr != nil {
-			return sessionErr
-		}
-		residency, residencyErr := parseResidency(*residencyFlag)
-		if residencyErr != nil {
-			return residencyErr
-		}
-		return retire(repository, path, *reason, sessionOverride, residency, verification)
-	case "run":
-		if !capabilityKnown || capability.Execute == nil {
-			return fmt.Errorf("task %q has no registered runtime", selectedTask)
-		}
-		rawInput, inputErr := readInput(*input)
+		return reverifyRecorded(c.repository, c.path, sessionOverride, residency)
+	}
+	if c.selectedTask == recipe.TaskInference || c.selectedTask == recipe.TaskProjection {
+		rawInput, inputErr := readInput(c.input)
 		if inputErr != nil {
 			return inputErr
 		}
 		if strings.TrimSpace(rawInput) == "" {
-			return errors.New("run requires -input JSON")
+			return errors.New("verify requires -input JSON")
 		}
-		selectedSession := modelrecipe.SessionSelection(*selection)
-		if !selectedSession.Valid() {
-			return fmt.Errorf("invalid session selection %q", *selection)
+		sessionOverride, sessionErr := parseSessionOverride(c.sessionFlag)
+		if sessionErr != nil {
+			return sessionErr
 		}
-		return executeCapability(
-			repository, path, strings.TrimSpace(*alias), strings.TrimSpace(*compatibility),
-			selectedSession, selectedTask, capability, rawInput, *fresh,
-		)
-	case "measure":
-		if selectedTask == recipe.TaskInference {
-			return measureRunner(context.Background(), repository, path, *journey)
+		residency, residencyErr := parseResidency(c.residencyFlag)
+		if residencyErr != nil {
+			return residencyErr
 		}
-		if !capabilityKnown || capability.Execute == nil {
-			return fmt.Errorf("task %q has no registered runtime", selectedTask)
+		if c.selectedTask == recipe.TaskProjection {
+			return verifyProjection(c.repository, c.path, c.projector, rawInput, sessionOverride, residency, c.reverify, c.protocol)
 		}
-		return measureCapability(context.Background(), repository, path, selectedTask, capability, *userSize)
-	case "load-files":
-		return listLoadFiles(context.Background(), repository, path, selectedTask, capability, capabilityKnown)
-	case "status":
-		return status(repository, path, selectedTask)
-	case "policy":
-		return ensurePolicy(repository, path, selectedTask, strings.TrimSpace(*reason))
-	case "retire-orphan":
-		if strings.TrimSpace(*reason) == "" {
-			return errors.New("retire-orphan requires -reason: the refusal records why")
-		}
-		return retireOrphan(repository, flags.Arg(0), selectedTask, *reason)
-	default:
-		return fmt.Errorf("unknown verb %q", verb)
+		return verifyInference(c.repository, c.path, rawInput, sessionOverride, residency, c.protocol)
 	}
+	if !c.capabilityKnown {
+		return fmt.Errorf("task %q has no registered verifier runtime", c.selectedTask)
+	}
+	rawInput := ""
+	if c.capability.Execute != nil {
+		var inputErr error
+		rawInput, inputErr = readInput(c.input)
+		if inputErr != nil {
+			return inputErr
+		}
+		if strings.TrimSpace(rawInput) == "" {
+			return errors.New("verify requires -input JSON")
+		}
+	}
+	return verifyCapability(c.repository, c.path, c.selectedTask, c.capability, rawInput)
+}
+
+// changeActivation binds activation and retirement to their decision and proof.
+func (c *recipeOperation) changeActivation(verb string) error {
+	retiring := verb == "retire"
+	if retiring && c.selectedTask != recipe.TaskInference {
+		return fmt.Errorf("retirement is unsupported for task %q", c.selectedTask)
+	}
+	if strings.TrimSpace(c.reason) == "" {
+		if retiring {
+			return errors.New("retire requires -reason: the refusal records why")
+		}
+		return errors.New("activate requires -reason: the decision event records why")
+	}
+	verification, verificationErr := parseVerification(c.gate, c.runID)
+	if verificationErr != nil {
+		return verificationErr
+	}
+	if !retiring && c.capabilityKnown {
+		return activateCapability(c.repository, c.path, c.reason, c.selectedTask, c.capability, verification)
+	}
+	if c.selectedTask != recipe.TaskInference {
+		return fmt.Errorf("unsupported model recipe task %q", c.selectedTask)
+	}
+	sessionOverride, sessionErr := parseSessionOverride(c.sessionFlag)
+	if sessionErr != nil {
+		return sessionErr
+	}
+	residency, residencyErr := parseResidency(c.residencyFlag)
+	if residencyErr != nil {
+		return residencyErr
+	}
+	if retiring {
+		return retire(c.repository, c.path, c.reason, sessionOverride, residency, verification)
+	}
+	return activate(c.repository, c.path, c.reason, sessionOverride, residency, verification)
+}
+
+// execute runs a task through its selected session.
+func (c *recipeOperation) execute() error {
+	if !c.capabilityKnown || c.capability.Execute == nil {
+		return fmt.Errorf("task %q has no registered runtime", c.selectedTask)
+	}
+	rawInput, inputErr := readInput(c.input)
+	if inputErr != nil {
+		return inputErr
+	}
+	if strings.TrimSpace(rawInput) == "" {
+		return errors.New("run requires -input JSON")
+	}
+	selectedSession := modelrecipe.SessionSelection(c.selection)
+	if !selectedSession.Valid() {
+		return fmt.Errorf("invalid session selection %q", c.selection)
+	}
+	return executeCapability(
+		c.repository, c.path, strings.TrimSpace(c.alias), strings.TrimSpace(c.compatibility),
+		selectedSession, c.selectedTask, c.capability, rawInput, c.fresh,
+	)
+}
+
+// measure measures the verified request for the selected task.
+func (c *modelCommand) measure() error {
+	if c.selectedTask == recipe.TaskInference {
+		return measureRunner(context.Background(), c.repository, c.path, c.journey)
+	}
+	if !c.capabilityKnown || c.capability.Execute == nil {
+		return fmt.Errorf("task %q has no registered runtime", c.selectedTask)
+	}
+	return measureCapability(context.Background(), c.repository, c.path, c.selectedTask, c.capability, c.userSize)
+}
+
+// retireOrphan removes a binding whose model is unavailable.
+func (c *recipeOperation) retireOrphan(reference string) error {
+	if strings.TrimSpace(c.reason) == "" {
+		return errors.New("retire-orphan requires -reason: the refusal records why")
+	}
+	return retireOrphan(c.repository, reference, c.selectedTask, c.reason)
 }
 
 func readInput(value string) (string, error) {

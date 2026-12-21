@@ -23,10 +23,12 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -415,29 +417,66 @@ func replayReach(t *testing.T, repo string, readers census, lanes []lane, lookup
 		runsBefore, runsAfter, wallBefore, wallAfter)
 }
 
-// TestOfflinePanelEditsPreserveSpeechPasses replays edits against the entry
-// point the four speech acceptances execute in their evaluate child. Keep
-// option parsing and audio changes visible at the same function granularity.
-func TestOfflinePanelEditsPreserveSpeechPasses(t *testing.T) {
+// TestCommandModesReachOnlyTheirCallers uses the command's actual Go counters.
+// Each request stops at a known validation error, before opening a model.
+// Replay edits in a private repository so no live result or source changes.
+func TestCommandModesReachOnlyTheirCallers(t *testing.T) {
 	t.Parallel()
-	const file = "cmd/evaluate/main.go"
-	source := string(testcheck.Must(os.ReadFile(filepath.Join("..", "..", file)))(t))
-	for _, change := range []struct {
-		call   string
-		speech bool
+	checkout := testcheck.RepoRoot(t)
+	for _, request := range []struct {
+		command            string
+		args               []string
+		refusal            string
+		unrelated, reached []string
 	}{
-		{"curation.BuildPanel", false},
-		{"trainingworkflow.ExportReplay", false},
-		{"request.ReplayDevelopment", false},
-		{"flag.Parse", true},
-		{"evaluateAlignmentManifest", true},
+		{"evaluate", []string{"-alignment-manifest", "missing-alignment.json"}, "missing-alignment.json",
+			[]string{"with -model-path, read a positive text projection", "evaluate: use -probe-projection",
+				"curation.BuildPanel", "trainingworkflow.ExportReplay", "request.ReplayDevelopment"},
+			[]string{".Parse(", "evaluateAlignmentManifest", "evaluate: select one speech analysis manifest"}},
+		{"recipe", []string{"measure", "-task", "unknown", "unavailable"}, "has no registered runtime",
+			[]string{"activation reason recorded in the decision event", "activate requires -reason"},
+			[]string{"exactly one model reference is required"}},
 	} {
-		edited := strings.Replace(source, change.call, change.call+"Changed", 1)
-		functions, names, imports, packageLevel, err := changedDeclarations(file, []byte(source), []byte(edited))
-		testcheck.NoError(t, err)
-		if len(functions) != 1 || len(names)+len(imports) != 0 || packageLevel || (functions[0] == file+" run") != change.speech {
-			t.Errorf("edit of %s changes %v, want one function with speech reach %t", change.call, functions, change.speech)
-		}
+		t.Run(request.command, func(t *testing.T) {
+			t.Parallel()
+			base := t.TempDir()
+			testcheck.NoError(t, os.Mkdir(dataroot.ForBase(base).Store, 0700))
+			var binaries gosource.Binaries
+			t.Cleanup(func() { testcheck.NoError(t, binaries.Remove()) })
+			pkg := "cmd/" + request.command
+			binary := testcheck.Must(binaries.Binary(t.Context(), checkout, nil, "-cover", "-coverpkg=overgo/"+pkg, "./"+pkg))(t)
+			folder := t.TempDir()
+			output, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{
+				Path: binary, Args: request.args, Dir: t.TempDir(),
+				Env: append(dataroot.EnvWith(os.Environ(), base), "GOCOVERDIR="+folder),
+			})
+			if err == nil || !strings.Contains(string(output), request.refusal) {
+				t.Fatalf("request did not reach its intended validation: %v %s", err, output)
+			}
+			read := testcheck.Must(plan.CommandReach(checkout, "overgo", folder))(t)
+			root, file := t.TempDir(), pkg+"/main.go"
+			source := string(testcheck.Must(os.ReadFile(filepath.Join(checkout, file)))(t))
+			testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+			testcheck.WriteTextFile(t, root, file, source)
+			git := fixtureGit(t, root)
+			git("init", "-q")
+			git("add", ".")
+			git("commit", "-qm", "request")
+			read.Commit = git("rev-parse", "HEAD")
+			trunk := trunkAt(t, root)
+			testcheck.NoError(t, plan.RecordCellReach(trunk, pkg, read))
+			reach := testcheck.Must(plan.CellReach(trunk))(t)[pkg][0]
+			for _, edit := range slices.Concat(request.unrelated, request.reached) {
+				if strings.Count(source, edit) != 1 {
+					t.Fatalf("need one edit at %q", edit)
+				}
+				testcheck.WriteTextFile(t, root, file, strings.Replace(source, edit, "Changed"+edit, 1))
+				holds, built, err := ExecutionHolds(t.Context(), root)("", read.Commit, reach)
+				if err != nil || len(built) != 0 || holds != slices.Contains(request.unrelated, edit) {
+					t.Errorf("%s across an edit to %q: holds=%v, build=%v, error=%v", request.args, edit, holds, built, err)
+				}
+			}
+		})
 	}
 }
 

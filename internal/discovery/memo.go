@@ -119,24 +119,28 @@ func (m *Memo) Claim(path string) (artifact.ID, uint64, bool) {
 // fileClaim reuses raw bytes under either file kind. Directory views have
 // their own signatures and are never interchangeable with regular files.
 func (m *Memo) fileClaim(path string, kind artifact.Kind, info os.FileInfo) (fileIdentity, bool) {
-	identity, found := m.lookup(path+"\x00"+kind.String(), info)
 	if !info.Mode().IsRegular() || kind != artifact.KindFile && kind != artifact.KindTensorSet {
-		return identity, found
+		return m.lookup(path+"\x00"+kind.String(), info)
 	}
-	if found && identity.present && identity.size == uint64(info.Size()) && identity.id.Kind() == kind {
-		return identity, true
+	// Bind both persisted names to the inode on the first lookup. Leaving
+	// one unobserved could grant its old digest to a same-stat replacement.
+	var claimed fileIdentity
+	for _, source := range [...]artifact.Kind{artifact.KindFile, artifact.KindTensorSet} {
+		identity, hit := m.lookup(path+"\x00"+source.String(), info)
+		if !hit || !identity.present || identity.size != uint64(info.Size()) || identity.id.Kind() != source {
+			continue
+		}
+		if claimed.present && claimed.id.Digest() != identity.id.Digest() {
+			return fileIdentity{}, false
+		}
+		claimed = identity
 	}
-	other := artifact.KindTensorSet
-	if kind == other {
-		other = artifact.KindFile
-	}
-	identity, found = m.lookup(path+"\x00"+other.String(), info)
-	if !found || !identity.present || identity.size != uint64(info.Size()) || identity.id.Kind() != other {
-		return fileIdentity{}, false
+	if !claimed.present || claimed.id.Kind() == kind {
+		return claimed, claimed.present
 	}
 	var err error
-	identity.id, err = artifact.NewID(kind, identity.id.Digest())
-	return identity, err == nil
+	claimed.id, err = artifact.NewID(kind, claimed.id.Digest())
+	return claimed, err == nil
 }
 
 // IdentifyHeld identifies an already opened sidecar, keeping the open handle

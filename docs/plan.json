@@ -15,31 +15,7 @@
     "failing"
   ],
   "lane": "master-lead",
-  "items": [
-    {
-      "id": "sqa-repairs",
-      "title": "Protect valid evidence and remove unnecessary work from development and serving.",
-      "steps": [
-        {
-          "id": "modes",
-          "title": "Keep unrelated CLI modes independent and invalidate both saved identities when a weight file is replaced.",
-          "verify": "go test -count=1 -tags wholetree ./internal/landing -run '^TestCommandModesReachOnlyTheirCallers$' \u0026\u0026 go test -count=1 ./internal/heldfile -run '^TestHeldFileFollowsContentWhenWritersAreNotRefused$'",
-          "files": [
-            "cmd/evaluate/main.go",
-            "cmd/evaluate/main_test.go",
-            "cmd/recipe/main.go",
-            "cmd/server/main.go",
-            "cmd/train/main.go",
-            "internal/clioptions/overrides.go",
-            "internal/discovery/memo.go",
-            "internal/heldfile/held_test.go",
-            "internal/landing/reach_invariants_wholetree_test.go"
-          ],
-          "rationale": "Note: SQA-944 and SQA-954. Keep command reach in the existing wholetree build so edits to other packages do not invalidate the ordinary landing suite. Replay real speech and measurement coverage with the earlier panel probes and shared validation. Preserve CLI usage. Bind both persisted file and tensor identities to the observed inode to reject replacements with matching size and timestamp. No model or device runs."
-        }
-      ]
-    }
-  ],
+  "items": [],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",

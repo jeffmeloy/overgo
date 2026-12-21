@@ -82,78 +82,96 @@ func run(ctx context.Context) error {
 	if len(os.Args) > 1 && os.Args[1] == routeFlag {
 		return runRoute(ctx, os.Args[2:])
 	}
-	model := flag.String("model", "", "model directory (safetensors + config.json + tokenizer.json)")
-	dataset := flag.String("dataset", "", "UTF-8 training dataset")
-	output := flag.String("out", "", "output directory for the trained checkpoint")
-	resume := flag.String("resume", "", "resume checkpoint directory")
-	reference := flag.String("reference", "", "frozen reference model directory for DPO")
-	scale := clioptions.Float64Override(flag.CommandLine, "objective-scale", "preference objective scale (DPO and its modes); the reward objective weighs a group by the order of its answers and takes none")
-	preferenceMode := flag.String("preference-mode", "", "DPO objective loss mode: empty for DPO's own, the reference-free simpo or orpo, or kto over unpaired completions (JSONL of id, group, prompt, completion and a boolean label, true for desirable)")
-	preferenceMargin := clioptions.Float64Override(flag.CommandLine, "preference-margin", "SimPO target reward margin")
-	steps := clioptions.IntOverride(flag.CommandLine, "steps", "Muon update steps; omitted derives from dataset units")
-	maximumSequence := clioptions.IntOverride(flag.CommandLine, "seq", "maximum token sequence; omitted derives from model context")
-	host := flag.Bool("host", false, "force host execution")
-	freezeLexical := flag.Bool("freeze-lexical", false, "freeze tied embedding/head; requires CUDA resident training")
-	maxWall := clioptions.DurationOverride(flag.CommandLine, "max-wall", "optional projected-wall bound")
-	recipeID := flag.String("recipe", "", "active training recipe artifact ID")
-	bootstrapRecipe := flag.String("bootstrap-recipe", "", "publish a token-training recipe for the model weights file at this path as a candidate, then exit; the first run under it that succeeds verifies and activates it")
-	previewDataset := flag.String("preview-dataset", "", "validate one speech training example from a source/split/policy JSON manifest without loading a model or updating parameters")
-	audioManifest := flag.String("audio-manifest", "", "CPU CTC adapter source-processing manifest; the active training recipe owns the registered dataset and split")
-	objective := flag.String("objective", "", "registered text objective alias: train on its training split, publish the trained model at -out and the held-out verdict that binds it (table and forecast objectives train through -route tabular and -route seriesforecast)")
+	var o trainingCommand
+	o.flags()
 	proof := proofFlag(flag.CommandLine)
-	loraRank := flag.Int("lora-rank", 0, "with -objective: train a LoRA adapter of this rank over the frozen model instead of the model, on the host; the adapter is written under -out/adapter as a Hugging Face PEFT directory")
-	loraAlpha := flag.Float64("lora-alpha", 0, "with -lora-rank: the adapter's alpha, its scale being alpha over rank; omitted takes twice the rank")
-	loraTargets := flag.String("lora-targets", "", "with -lora-rank: comma-separated projections to adapt (q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj); omitted adapts all of them")
-	loraSeed := flag.Uint64("lora-seed", 0, "with -lora-rank: seed of the adapter's initialization")
-	average := flag.Float64("average", 0, "with -objective: keep a moving average of the trained weights, or of an adapter's factors, at this decay in (0, 1) (0.99 is usual), warmed up so a short run is not mostly its start, and publish the average as the trained model; runs on the host")
-	loraRSLoRA := flag.Bool("lora-rslora", false, "with -lora-rank: rank-stabilized LoRA, each module scaled by alpha over the root of its rank rather than over its rank")
-	loraPlus := flag.Float64("lora-plus", 0, "with -lora-rank: LoRA+, the up factor learning this many times faster than the down factor (1 or more); omitted is plain LoRA")
-	saveEvery := flag.Int("save-every", 0, "with -objective: save a checkpoint beside -out (out-step-000040) after every this many updates but the last, on the host")
-	keepLast := flag.Int("keep-last", defaultKeptCheckpoints, "with -save-every: how many of the newest saved checkpoints to keep")
-	resumeRun := flag.String("resume-run", "", "with -objective: continue from a checkpoint a run saved with -save-every, on the host; the run ends where an uninterrupted one would")
-	loraQuantized := flag.Bool("lora-quantized", false, "with -lora-rank and a GGUF -model: keep each adapted projection as the file stores it, quantized, dequantizing it as its layer reads it, so the run needs far less memory; the model published is then the base as stored, with the adapter in its adapter directory")
-	loraFrom := flag.String("lora-from", "", "with -objective: continue training the PEFT adapter in this directory, which brings its own rank, alpha and targets")
-	orderSeed := flag.Uint64("order-seed", 0, "with -objective: read the training records in the order this seed draws rather than in membership order, so a run of fewer updates than the text holds windows trains on other text for each seed")
-	measure := flag.Bool("measure", true, "measure the trained model once when training ends (validate -trained); false leaves that to the next run of validate")
+	withObjective := clioptions.AddModeFlags(flag.CommandLine, os.Args[1:], o.inputFlags, o.objectiveFlags)
 	flag.Parse()
+	o.objective.Proof = *proof
+	return o.execute(ctx, withObjective)
+}
+
+// trainingCommand shares the model, output and execution bounds with objective runs.
+type trainingCommand struct {
+	objective                                      objectiveRun
+	adapter                                        loraFlags
+	dataset, resume, reference, preferenceMode     string
+	bootstrapRecipe, previewDataset, audioManifest string
+	scale, preferenceMargin                        float64
+	measure                                        bool
+}
+
+func (o *trainingCommand) flags() {
+	flag.StringVar(&o.objective.Model, "model", "", "model directory (safetensors + config.json + tokenizer.json)")
+	flag.StringVar(&o.dataset, "dataset", "", "UTF-8 training dataset")
+	flag.StringVar(&o.objective.Out, "out", "", "output directory for the trained checkpoint")
+	flag.StringVar(&o.resume, "resume", "", "resume checkpoint directory")
+	flag.StringVar(&o.reference, "reference", "", "frozen reference model directory for DPO")
+	flag.Float64Var(&o.scale, "objective-scale", 0, "preference objective scale (DPO and its modes); the reward objective weighs a group by the order of its answers and takes none")
+	flag.StringVar(&o.preferenceMode, "preference-mode", "", "DPO objective loss mode: empty for DPO's own, the reference-free simpo or orpo, or kto over unpaired completions (JSONL of id, group, prompt, completion and a boolean label, true for desirable)")
+	flag.Float64Var(&o.preferenceMargin, "preference-margin", 0, "SimPO target reward margin")
+	flag.IntVar(&o.objective.Steps, "steps", 0, "Muon update steps; omitted derives from dataset units")
+	flag.IntVar(&o.objective.Sequence, "seq", 0, "maximum token sequence; omitted derives from model context")
+	flag.BoolVar(&o.objective.Host, "host", false, "force host execution")
+	flag.BoolVar(&o.objective.FreezeLexical, "freeze-lexical", false, "freeze tied embedding/head; requires CUDA resident training")
+	flag.DurationVar(&o.objective.MaxWall, "max-wall", 0, "optional projected-wall bound")
+	flag.StringVar(&o.objective.Recipe, "recipe", "", "active training recipe artifact ID")
+	flag.BoolVar(&o.measure, "measure", true, "measure the trained model once when training ends (validate -trained); false leaves that to the next run of validate")
+}
+
+// inputFlags binds the optional speech and recipe bootstrap inputs.
+func (o *trainingCommand) inputFlags(flags *flag.FlagSet) {
+	flags.StringVar(&o.bootstrapRecipe, "bootstrap-recipe", "", "publish a token-training recipe for the model weights file at this path as a candidate, then exit; the first run under it that succeeds verifies and activates it")
+	flags.StringVar(&o.previewDataset, "preview-dataset", "", "validate one speech training example from a source/split/policy JSON manifest without loading a model or updating parameters")
+	flags.StringVar(&o.audioManifest, "audio-manifest", "", "CPU CTC adapter source-processing manifest; the active training recipe owns the registered dataset and split")
+}
+
+// objectiveFlags binds the adapter and checkpoint options of a registered objective.
+func (o *trainingCommand) objectiveFlags(flags *flag.FlagSet) {
+	flags.StringVar(&o.objective.Alias, "objective", "", "registered text objective alias: train on its training split, publish the trained model at -out and the held-out verdict that binds it (table and forecast objectives train through -route tabular and -route seriesforecast)")
+	flags.IntVar(&o.adapter.Rank, "lora-rank", 0, "with -objective: train a LoRA adapter of this rank over the frozen model instead of the model, on the host; the adapter is written under -out/adapter as a Hugging Face PEFT directory")
+	flags.Float64Var(&o.adapter.Alpha, "lora-alpha", 0, "with -lora-rank: the adapter's alpha, its scale being alpha over rank; omitted takes twice the rank")
+	flags.StringVar(&o.adapter.Targets, "lora-targets", "", "with -lora-rank: comma-separated projections to adapt (q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj); omitted adapts all of them")
+	flags.Uint64Var(&o.adapter.Seed, "lora-seed", 0, "with -lora-rank: seed of the adapter's initialization")
+	flags.Float64Var(&o.objective.Average, "average", 0, "with -objective: keep a moving average of the trained weights, or of an adapter's factors, at this decay in (0, 1) (0.99 is usual), warmed up so a short run is not mostly its start, and publish the average as the trained model; runs on the host")
+	flags.BoolVar(&o.adapter.RSLoRA, "lora-rslora", false, "with -lora-rank: rank-stabilized LoRA, each module scaled by alpha over the root of its rank rather than over its rank")
+	flags.Float64Var(&o.adapter.Plus, "lora-plus", 0, "with -lora-rank: LoRA+, the up factor learning this many times faster than the down factor (1 or more); omitted is plain LoRA")
+	flags.IntVar(&o.objective.SaveEvery, "save-every", 0, "with -objective: save a checkpoint beside -out (out-step-000040) after every this many updates but the last, on the host")
+	flags.IntVar(&o.objective.Keep, "keep-last", defaultKeptCheckpoints, "with -save-every: how many of the newest saved checkpoints to keep")
+	flags.StringVar(&o.objective.ResumeRun, "resume-run", "", "with -objective: continue from a checkpoint a run saved with -save-every, on the host; the run ends where an uninterrupted one would")
+	flags.BoolVar(&o.adapter.Quantized, "lora-quantized", false, "with -lora-rank and a GGUF -model: keep each adapted projection as the file stores it, quantized, dequantizing it as its layer reads it, so the run needs far less memory; the model published is then the base as stored, with the adapter in its adapter directory")
+	flags.StringVar(&o.adapter.From, "lora-from", "", "with -objective: continue training the PEFT adapter in this directory, which brings its own rank, alpha and targets")
+	flags.Uint64Var(&o.objective.Order, "order-seed", 0, "with -objective: read the training records in the order this seed draws rather than in membership order, so a run of fewer updates than the text holds windows trains on other text for each seed")
+}
+
+// execute admits the command and holds its store for the selected mode.
+func (o *trainingCommand) execute(ctx context.Context, withObjective bool) error {
 	// A proof is a training run under -objective or the dense workflow's
 	// -recipe; each of these does something else, or trains an audio adapter,
 	// whose run takes no proof.
-	others := []*string{previewDataset, bootstrapRecipe, audioManifest}
-	unprovable := slices.ContainsFunc(others, func(other *string) bool { return *other != "" })
-	if *proof && unprovable {
+	unprovable := o.previewDataset != "" || o.bootstrapRecipe != "" || o.audioManifest != ""
+	if o.objective.Proof && unprovable {
 		return fmt.Errorf("train: -proof re-verifies a recipe by a training run alone, under -objective or the dense workflow's -recipe; it goes with no other mode and no audio manifest")
 	}
-	if err := provable(*proof); err != nil {
+	if err := provable(o.objective.Proof); err != nil {
 		return err
 	}
 	// The recipe a run of the dense workflow or an objective verifies keeps the command the run is, which the recipe's
 	// training proof re-runs (trainingworkflow.WithCommand).
 	ctx = trainingworkflow.WithCommand(ctx, func() trainingworkflow.RunCommand {
-		return trainingworkflow.RunCommand{Command: trainingworkflow.RecordedCommand{Args: slices.Clone(os.Args[1:])}, Provable: !unprovable, Proof: *proof}
+		return trainingworkflow.RunCommand{Command: trainingworkflow.RecordedCommand{Args: slices.Clone(os.Args[1:])}, Provable: !unprovable, Proof: o.objective.Proof}
 	})
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	if *measure && *output != "" && !*proof {
+	if o.measure && o.objective.Out != "" && !o.objective.Proof {
 		measuredStore = roots.Store
 	}
-	lora := loraRequest(loraFlags{Rank: *loraRank, Alpha: *loraAlpha, Targets: *loraTargets, Seed: *loraSeed, From: *loraFrom, RSLoRA: *loraRSLoRA, Plus: *loraPlus, Quantized: *loraQuantized})
-	if lora == nil && (*loraAlpha != 0 || *loraTargets != "" || *loraSeed != 0 || *loraRSLoRA || *loraPlus != 0 || *loraQuantized) {
-		return fmt.Errorf("train: -lora-alpha, -lora-targets, -lora-seed, -lora-rslora, -lora-plus and -lora-quantized shape an adapter; they need -lora-rank or -lora-from")
-	}
-	if (*saveEvery != 0 || *resumeRun != "") && *objective == "" {
-		return fmt.Errorf("train: saving checkpoints and resuming a run belong to an -objective run; -save-every and -resume-run need -objective")
-	}
-	if *average != 0 && *objective == "" {
-		return fmt.Errorf("train: a moving average of the weights is kept under an -objective; -average needs -objective")
-	}
-	if lora != nil && *objective == "" {
-		return fmt.Errorf("train: a LoRA adapter trains under an -objective; -lora-rank and -lora-from need -objective")
-	}
-	if *orderSeed != 0 && *objective == "" {
-		return fmt.Errorf("train: -order-seed needs -objective, because the seed orders the training records of an objective's run")
+	if withObjective {
+		if err := o.checkObjective(); err != nil {
+			return err
+		}
 	}
 	// A command a server starts opens the store the server writes to, so it
 	// waits its turn for the writer lock where a plain open would fail at once.
@@ -162,34 +180,71 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer store.Close()
-	if *objective != "" {
-		set := map[string]bool{}
-		flag.Visit(func(given *flag.Flag) { set[given.Name] = true })
-		return runObjectiveMode(ctx, store, objectiveRun{
-			Alias: *objective, Recipe: *recipeID, Model: *model, Out: *output, Steps: *steps, Sequence: *maximumSequence, Host: *host,
-			FreezeLexical: *freezeLexical, Proof: *proof, MaxWall: *maxWall, LoRA: lora, Average: *average, SaveEvery: *saveEvery, Keep: *keepLast, ResumeRun: *resumeRun,
-			Order: *orderSeed,
-		}, set, os.Stdout)
+	switch {
+	case o.objective.Alias != "":
+		return o.trainObjective(ctx, store)
+	case o.previewDataset != "":
+		return o.preview(ctx, store)
+	case o.bootstrapRecipe != "":
+		return o.bootstrap(store)
+	default:
+		return o.trainRecipe(ctx, store)
 	}
-	if *previewDataset != "" {
-		if *bootstrapRecipe != "" || *recipeID != "" || *model != "" || *output != "" || *resume != "" || *audioManifest != "" {
-			return fmt.Errorf("train: -preview-dataset cannot be combined with model execution or recipe bootstrap")
-		}
-		return previewTrainingData(ctx, store, *previewDataset, os.Stdout)
+}
+
+// checkObjective refuses adapter and checkpoint options without their owner.
+func (o *trainingCommand) checkObjective() error {
+	o.objective.LoRA = loraRequest(o.adapter)
+	if o.objective.LoRA == nil && (o.adapter.Alpha != 0 || o.adapter.Targets != "" || o.adapter.Seed != 0 || o.adapter.RSLoRA || o.adapter.Plus != 0 || o.adapter.Quantized) {
+		return fmt.Errorf("train: -lora-alpha, -lora-targets, -lora-seed, -lora-rslora, -lora-plus and -lora-quantized shape an adapter; they need -lora-rank or -lora-from")
 	}
-	if *bootstrapRecipe != "" {
-		if *audioManifest != "" {
-			return fmt.Errorf("train: -audio-manifest cannot be combined with recipe bootstrap")
-		}
-		return bootstrapTrainingRecipe(store, *bootstrapRecipe, *dataset)
+	if (o.objective.SaveEvery != 0 || o.objective.ResumeRun != "") && o.objective.Alias == "" {
+		return fmt.Errorf("train: saving checkpoints and resuming a run belong to an -objective run; -save-every and -resume-run need -objective")
 	}
-	parsedRecipe, err := artifact.ParseID(*recipeID)
+	if o.objective.Average != 0 && o.objective.Alias == "" {
+		return fmt.Errorf("train: a moving average of the weights is kept under an -objective; -average needs -objective")
+	}
+	if o.objective.LoRA != nil && o.objective.Alias == "" {
+		return fmt.Errorf("train: a LoRA adapter trains under an -objective; -lora-rank and -lora-from need -objective")
+	}
+	if o.objective.Order != 0 && o.objective.Alias == "" {
+		return fmt.Errorf("train: -order-seed needs -objective, because the seed orders the training records of an objective's run")
+	}
+	return nil
+}
+
+// trainObjective passes the explicit flags to the objective conflict check.
+func (o *trainingCommand) trainObjective(ctx context.Context, store *overgodb.Store) error {
+	set := map[string]bool{}
+	flag.Visit(func(given *flag.Flag) { set[given.Name] = true })
+	return runObjectiveMode(ctx, store, o.objective, set, os.Stdout)
+}
+
+// preview checks one speech example without executing a model.
+func (o *trainingCommand) preview(ctx context.Context, store *overgodb.Store) error {
+	if o.bootstrapRecipe != "" || o.objective.Recipe != "" || o.objective.Model != "" || o.objective.Out != "" || o.resume != "" || o.audioManifest != "" {
+		return fmt.Errorf("train: -preview-dataset cannot be combined with model execution or recipe bootstrap")
+	}
+	return previewTrainingData(ctx, store, o.previewDataset, os.Stdout)
+}
+
+// bootstrap publishes the candidate token recipe.
+func (o *trainingCommand) bootstrap(store *overgodb.Store) error {
+	if o.audioManifest != "" {
+		return fmt.Errorf("train: -audio-manifest cannot be combined with recipe bootstrap")
+	}
+	return bootstrapTrainingRecipe(store, o.bootstrapRecipe, o.dataset)
+}
+
+// trainRecipe resolves the recipe and decodes an optional audio request.
+func (o *trainingCommand) trainRecipe(ctx context.Context, store *overgodb.Store) error {
+	parsedRecipe, err := artifact.ParseID(o.objective.Recipe)
 	if err != nil {
 		return fmt.Errorf("training recipe: %w", err)
 	}
 	var audio *trainingworkflow.AudioTrainingSpec
-	if *audioManifest != "" {
-		data, err := artifact.ReadContentFile(*audioManifest)
+	if o.audioManifest != "" {
+		data, err := artifact.ReadContentFile(o.audioManifest)
 		if err != nil {
 			return err
 		}
@@ -201,14 +256,19 @@ func run(ctx context.Context) error {
 
 	request := trainingworkflow.Request{
 		Audio:      audio,
-		Repository: store, Recipe: parsedRecipe, Observations: store, Proof: *proof,
-		ModelDirectory: *model, DatasetPath: *dataset, OutputDirectory: *output,
-		ResumeDirectory: *resume, ReferenceDirectory: *reference,
-		Steps: *steps, MaximumSequence: *maximumSequence,
-		ObjectiveScale: *scale, Host: *host, Device: denseDevice, FreezeLexical: *freezeLexical,
-		PreferenceMode: trainingprogram.PreferenceMode(*preferenceMode), PreferenceMargin: *preferenceMargin,
-		Progress: os.Stderr, MaxProjectedWall: *maxWall,
+		Repository: store, Recipe: parsedRecipe, Observations: store, Proof: o.objective.Proof,
+		ModelDirectory: o.objective.Model, DatasetPath: o.dataset, OutputDirectory: o.objective.Out,
+		ResumeDirectory: o.resume, ReferenceDirectory: o.reference,
+		Steps: o.objective.Steps, MaximumSequence: o.objective.Sequence,
+		ObjectiveScale: o.scale, Host: o.objective.Host, Device: denseDevice, FreezeLexical: o.objective.FreezeLexical,
+		PreferenceMode: trainingprogram.PreferenceMode(o.preferenceMode), PreferenceMargin: o.preferenceMargin,
+		Progress: os.Stderr, MaxProjectedWall: o.objective.MaxWall,
 	}
+	return executeRecipe(ctx, store, request)
+}
+
+// executeRecipe reports progress and the verdict from the completed workflow.
+func executeRecipe(ctx context.Context, store *overgodb.Store, request trainingworkflow.Request) error {
 	result, err := trainingworkflow.Execute(ctx, request)
 	if err != nil {
 		return err
@@ -233,11 +293,11 @@ func run(ctx context.Context) error {
 	for _, observation := range result.GRPO {
 		fmt.Printf("step %d: loss %.6f mean_reward %.6f\n", observation.Step, observation.Loss, observation.MeanReward)
 	}
-	if *proof {
+	if request.Proof {
 		// A proof kept no file at -out, so there is nothing there to judge.
 		return reportProof(os.Stdout, trainingworkflow.HeldoutResult{Observation: result.Observation, Trained: result.Checkpoint.ID()})
 	}
-	fmt.Printf("checkpoint=%s written to %s\n", result.Checkpoint.ID(), *output)
+	fmt.Printf("checkpoint=%s written to %s\n", result.Checkpoint.ID(), request.OutputDirectory)
 	if result.Candidate.Valid() {
 		fmt.Printf("candidate=%s (not activated)\n", result.Candidate)
 	}

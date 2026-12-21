@@ -105,6 +105,22 @@ func TestHeldFileFollowsContentWhenWritersAreNotRefused(t *testing.T) {
 		t.Fatalf("after in-place byte flip, Identity = %v (%d opens); want new digest (2 opens)", flipped, opens)
 	}
 
+	// Two passes may have recorded the same weights as a sidecar and
+	// a tensor set. Neither name may keep a claim on a replaced inode.
+	store := overgodbtest.Open(t, t.TempDir())
+	for _, kind := range []artifact.Kind{artifact.KindFile, artifact.KindTensorSet} {
+		memo := discovery.NewMemo()
+		_, _, err := memo.Identify(t.Context(), modelFile, kind)
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, discovery.PublishMemo(t.Context(), store, memo))
+	}
+	loaded := discovery.LoadMemo(t.Context(), store)
+	testcheck.NoError(t, loaded.Unread())
+	set.Use(loaded.IdentifyHeld)
+	if _, _, hit := loaded.Claim(modelFile); !hit {
+		t.Fatal("expected a persisted tensor claim")
+	}
+
 	// Atomic rename replacement with same size.
 	replacement := filepath.Join(root, "model", "adapter.tmp")
 	testcheck.NoError(t, os.WriteFile(replacement, []byte("fedcba9876543210"), 0o600))

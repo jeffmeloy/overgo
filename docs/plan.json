@@ -65,7 +65,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication."
+          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: SQA-944 and SQA-945 affect rerun cost. Keep the swept build intact. Check the Linux receipt, then use go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. Retire any spent miss with its receipt. No retry, activation or publication."
         },
         {
           "id": "captions",
@@ -77,7 +77,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Check the frozen suite, recipe, split, scorer, media, raw answers and all failures. Recount scene matches from the saved neighbours of 83 queries among 483 images. Keep frame descriptions and scene retrieval separate from unadmitted A-OKVQA and Imagenette. For Gemma E4B, Flash Next and Qwen3.8-27B report each eligible 64-case set separately. Count shared clips once for independence and name unsupported audio. No task substitutions."
+          "rationale": "Note: SQA-944. Keep the evaluator build fixed through both manifests. Land captions and image-judge together after both receipts pass. Check the suites, recipes, splits, scorers, media, raw answers and failures. Recount 83 scene queries among 483 images. Keep frame descriptions separate. Report each 64-case set for Gemma E4B, Flash Next and Qwen3.8-27B. Count shared clips once. Name unsupported audio and excluded A-OKVQA and Imagenette."
         },
         {
           "id": "image-judge",

@@ -113,6 +113,13 @@ func TestStatusShowsTheTestsARetestOwes(t *testing.T) {
 	if strings.Contains(said.String(), "re-test owes") {
 		t.Fatalf("status after the re-test passed at the commit due says\n%s\nwant nothing owed", said.String())
 	}
+	later := commitPlan("kept", "next")
+	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "next/do", later))(t)
+	said.Reset()
+	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
+	if strings.Contains(said.String(), "re-test owes") || !strings.Contains(said.String(), "Coverage at "+later[:12]) {
+		t.Fatalf("an unchecked landing created a test debt or disappeared: %s", said.String())
+	}
 }
 
 // TestStatusReportsNewTestsInMixedLanes reads a mixed lane beside an older

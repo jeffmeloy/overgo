@@ -85,7 +85,7 @@ func (run LanesRun) Completed() bool {
 }
 
 // RequirePassingSweep returns the clean caller commit covered by a completed re-test.
-// Plan-only commits keep the sweep, but changed data, runtimes or tests invalidate it.
+// A prior sweep covers later landings only while every required result is current.
 func RequirePassingSweep(ctx context.Context, root string) (string, error) {
 	trunk, err := processlock.TrunkOf(ctx, root)
 	if err != nil {
@@ -101,14 +101,12 @@ func RequirePassingSweep(ctx context.Context, root string) (string, error) {
 		return "", fmt.Errorf("landing: the re-test due at %.12s has no run on record, %s: %w", due.Commit, ask, err)
 	}
 	switch {
-	case due.Commit == "" || last.Commit != due.Commit:
-		return "", fmt.Errorf("landing: the re-test last ran at %.12s and is due at %.12s, %s", last.Commit, due.Commit, ask)
 	case last.Ended.IsZero():
-		return "", fmt.Errorf("landing: the re-test at %.12s has no end on record, %s", due.Commit, ask)
+		return "", fmt.Errorf("landing: the re-test at %.12s has no end on record, %s", last.Commit, ask)
 	case last.How != RetestPassed:
-		return "", fmt.Errorf("landing: the re-test at %.12s is no pass, %s: %s", due.Commit, ask, last.How)
+		return "", fmt.Errorf("landing: the re-test at %.12s is no pass, %s: %s", last.Commit, ask, last.How)
 	}
-	head, err := due.check(ctx, trunk, root)
+	head, err := due.check(ctx, trunk, root, last.Commit)
 	if errors.Is(err, errStaleLanes) {
 		return "", fmt.Errorf("landing: %w, %s", err, ask)
 	}
@@ -116,7 +114,7 @@ func RequirePassingSweep(ctx context.Context, root string) (string, error) {
 }
 
 // check admits only the swept code and every test its checkout still requires.
-func (due LanesDue) check(ctx context.Context, trunk processlock.Trunk, root string) (string, error) {
+func (due LanesDue) check(ctx context.Context, trunk processlock.Trunk, root, swept string) (string, error) {
 	head, clean, err := gitauthority.CleanHead(ctx, root)
 	if err != nil {
 		return "", err
@@ -142,7 +140,7 @@ func (due LanesDue) check(ctx context.Context, trunk processlock.Trunk, root str
 			}
 		}
 	}
-	results, err := plan.ReadTestResults(trunk)
+	results, err := due.results(ctx, trunk, swept)
 	if err != nil {
 		return "", err
 	}
@@ -185,19 +183,37 @@ func checkLaneResults(ctx context.Context, output io.Writer, root, commit string
 	return LanesPassedAt(output, root, lanes, commit, current)
 }
 
-// NeedsRun reopens an expired pass on request, keeping a failed verdict until a new landing.
+// results requires a recorded sweep on this line of development. A later
+// landing keeps only results that still hold when checked against its tree.
+func (due LanesDue) results(ctx context.Context, trunk processlock.Trunk, swept string) (map[string]plan.TestResult, error) {
+	results, err := plan.ReadTestResults(trunk)
+	if err != nil || swept != "" && swept == due.Commit {
+		return results, err
+	}
+	if len(results) > 0 && gitauthority.ValidObjectID(swept) && gitauthority.ValidObjectID(due.Commit) {
+		base, err := gitauthority.Matches(ctx, trunk.Checkout(), "merge-base", swept, due.Commit)
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(string(base)) == swept {
+			return results, nil
+		}
+	}
+	return nil, fmt.Errorf("the re-test last ran at %.12s and is due at %.12s: %w", swept, due.Commit, errStaleLanes)
+}
+
+// NeedsRun reopens expired results on request and keeps a failed verdict until a new landing.
 func (due LanesDue) NeedsRun(ctx context.Context, trunk processlock.Trunk, last LanesRun) (bool, error) {
-	if last.Commit != due.Commit || !last.Completed() {
+	if !last.Completed() {
 		return true, nil
 	}
 	if last.How != RetestPassed {
-		return false, nil
+		return last.Commit != due.Commit, nil
 	}
-	results, err := plan.ReadTestResults(trunk)
-	if err != nil {
-		return false, err
+	results, err := due.results(ctx, trunk, last.Commit)
+	if err == nil {
+		err = CheckCommittedLanes(ctx, io.Discard, trunk, due.Commit, results)
 	}
-	err = CheckCommittedLanes(ctx, io.Discard, trunk, due.Commit, results)
 	if errors.Is(err, errStaleLanes) {
 		return true, nil
 	}

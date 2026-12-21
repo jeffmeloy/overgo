@@ -65,10 +65,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication.",
-          "depends_on": [
-            "architecture-cleanup/recovery"
-          ]
+          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: Check the Linux record first. Start only via go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. On failure, shortfall or uncertainty retire the spent attempt with its receipt and leave the target unmet. No retry, activation or publication."
         },
         {
           "id": "captions",
@@ -80,10 +77,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Check the frozen suite, recipe, split, scorer, media, raw answers and all failures. Recount scene matches from the saved neighbours of 83 queries among 483 images. Keep frame descriptions and scene retrieval separate from unadmitted A-OKVQA and Imagenette. For Gemma E4B, Flash Next and Qwen3.8-27B report each eligible 64-case set separately. Count shared clips once for independence and name unsupported audio. No task substitutions.",
-          "depends_on": [
-            "architecture-cleanup/recovery"
-          ]
+          "rationale": "Note: Check the frozen suite, recipe, split, scorer, media, raw answers and all failures. Recount scene matches from the saved neighbours of 83 queries among 483 images. Keep frame descriptions and scene retrieval separate from unadmitted A-OKVQA and Imagenette. For Gemma E4B, Flash Next and Qwen3.8-27B report each eligible 64-case set separately. Count shared clips once for independence and name unsupported audio. No task substitutions."
         },
         {
           "id": "image-judge",
@@ -95,33 +89,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions.",
-          "depends_on": [
-            "architecture-cleanup/recovery"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "architecture-cleanup",
-      "title": "Reduce repeated verification work and unnecessary dependencies. Use the existing native Go gate. Keep all independent checks, stops, evidence and model bounds. Retire a proposal without credit when the dependency is necessary, the defect is covered or the saving cannot be shown.",
-      "steps": [
-        {
-          "id": "recovery",
-          "title": "Reuse passing results across unrelated landings. Prevent needless restarts and reproduce interruption at the durable write.",
-          "verify": "go test -count=1 ./cmd/loop -run '^(TestOneApprovedAttemptCannotBeStartedTwice|TestAPauseKeepsTheLatestRetestDue|TestADeadLanesRunIsRevivedOnce|TestInterruptedCycleResumesAtItsFirstUnpassedPhase|TestARetryRunsNoLanesItPassed|TestTheGapsAreFiledOnceTheScorecardPublishes|TestStatusShowsTheTestsARetestOwes|TestACanceledLanesRunStartsNoLaterRun|TestAYieldPinsTheNextSweepAndKeepsNewerWork)$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestCaptionLoadsWaitForAPassingSweep$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestTheFixStageWritesWhatARuleRefused|TestEveryRuleRefusalFixesOrPrintsItsEdit|TestStaticChecksRunOnceBeforeExpensiveStages)$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestCellCreditSurvivesAKilledRun$'",
-          "files": [
-            "internal/landing",
-            "internal/repoanalysis",
-            "cmd/gate",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/loop",
-            "internal/plan",
-            "internal/processlock",
-            "cmd/evaluate/main_test.go"
-          ],
-          "rationale": "Note: Trace a pass across an unrelated landing and a real change. Use CurrentTestsAt for admission and restart. Keep stale data, new tests, failed or incomplete sweeps, unlanded code and dirty trees blocking. Check pauses, live locks and one handoff. Compare calls and durable records before and after interruption against an uninterrupted private run. Rank actual refusals including doc and receiver edits. Keep useful checks, reject ambiguous corrections early and reuse existing drills."
+          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions."
         }
       ]
     },

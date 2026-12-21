@@ -257,7 +257,7 @@ func runLanesDue(ctx context.Context, trunk processlock.Trunk, output io.Writer,
 	if err = errors.Join(err, lock.Close()); err != nil {
 		return err
 	}
-	return laterDue(ctx, trunk, output, next)
+	return laterDue(ctx, trunk, output, due.Commit, next)
 }
 
 // lanesHow is how a run of the lanes that returned runErr ended (lanesRun.How): passed, yielded, ended by a signal
@@ -275,11 +275,12 @@ func lanesHow(runErr error) string {
 	return landing.RetestFailed + runErr.Error()
 }
 
-// laterDue starts the runner (next) for a commit named due that no run began: a landing that named its commit while the
-// lanes were held left its run to it. Nothing is due where no landing named one, and nothing starts under a pause
+// laterDue hands a newer commit to the next runner only if the finished
+// sweep leaves work for it. A yielded run still needs its successor.
+// Nothing is due where no landing named one, and nothing starts under a pause
 // (unpaused) or once ctx, the run's, has ended: the commit stays due until the re-test is asked for (SQA-801: the runner SIGTERM stopped at 11:48:32
 // on 2026-12-12 began building the next under its ended context, and said only that the build failed).
-func laterDue(ctx context.Context, trunk processlock.Trunk, output io.Writer, next func() error) error {
+func laterDue(ctx context.Context, trunk processlock.Trunk, output io.Writer, checked string, next func() error) error {
 	if ended := context.Cause(ctx); ended != nil {
 		fmt.Fprintf(output, "loop: no later run starts, as this one was stopped: %v\n", ended)
 		return nil
@@ -287,8 +288,12 @@ func laterDue(ctx context.Context, trunk processlock.Trunk, output io.Writer, ne
 	switch due, began, err := lanesRecords(trunk); {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
-	case err != nil || due.Commit == began.Commit:
+	case err != nil || due.Commit == began.Commit || began.passed() && due.Commit == checked:
 		return err
+	case began.passed():
+		if needed, err := due.NeedsRun(ctx, trunk, landing.LanesRun(began)); err != nil || !needed {
+			return err
+		}
 	}
 	if err := unpaused(ctx, trunk); err != nil {
 		fmt.Fprintf(output, "loop: the later commit stays due: %v\n", err)

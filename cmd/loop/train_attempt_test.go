@@ -30,8 +30,8 @@ import (
 // TestOneApprovedAttemptCannotBeStartedTwice: a declared training target's row approves one attempt. Nothing is
 // recorded or launched for a row that approves none (absent, awaiting another, reading no target's gap, or holding
 // another run than the target declares), on another system, into a directory that exists, on no model directory, for
-// an objective the store binds elsewhere, behind a holder of the card, or before the re-test passed at the newest code
-// landed (landing.RequirePassingSweep), whose one pass stands for the evaluations after the attempt as before it. The first start is recorded with what it
+// an objective the store binds elsewhere, behind a holder of the card, or before the latest landed code is covered by a
+// passing re-test (landing.RequirePassingSweep), whose one pass stands for the evaluations after the attempt as before it. The first start is recorded with what it
 // bound before its run is launched, once, with the target's exact arguments. A second start launches nothing, whether
 // the first failed, returned with no verdict, still runs or died with its launcher, and says how the first stands; an
 // attempt found over is closed once, at that reading, and read as spent. No training runs here: the run is a stub.
@@ -199,6 +199,12 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: commit, Machine: "another driver"}}))
 		refused("models-host")
 		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: commit, Machine: plan.MachineIdentity()}}))
+		// The pass predates a real landing in an unrelated package. It still
+		// covers the tiny test, even across a later plan-only edit.
+		testcheck.WriteTextFile(t, root, "internal/other/other.go", "package other\n")
+		gitFixture(t, root, "add", "internal/other")
+		gitFixture(t, root, "commit", "-qm", "unrelated landing")
+		testcheck.NoError(t, landing.NameLanesDue(trunk, gitFixture(t, root, "rev-parse", "HEAD")))
 		testcheck.WriteTextFile(t, root, plan.Path, "{}")
 		gitFixture(t, root, "add", plan.Path)
 		gitFixture(t, root, "commit", "-qm", "plan")
@@ -208,15 +214,18 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 		}
 		// The runner checks out the due commit. Only an actual launch here
 		// must see and refuse the new test in the caller's working tree.
-		testcheck.WriteTextFile(t, root, "internal/tiny/local_test.go", "//go:build modeltest\n\npackage tiny\nimport \"testing\"\nfunc TestLocal(t *testing.T) {}\n")
+		writeTest := func() {
+			testcheck.WriteTextFile(t, root, "internal/tiny/local_test.go", "//go:build modeltest\n\npackage tiny\nimport \"testing\"\nfunc TestLocal(t *testing.T) {}\n")
+		}
+		writeTest()
 		refused("dirty")
 		refresh := func(want int) {
 			t.Helper()
 			var starts, runs int
 			testcheck.NoError(t, reviveLanes(t.Context(), trunk, io.Discard, func() error { starts++; return nil }))
-			testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { runs++; return nil }, func() error { return nil }))
+			testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { runs++; return nil }, func() error { return errors.New("redundant handoff") }))
 			if starts != want || runs != want {
-				t.Fatalf("dirty trunk started %d and ran %d, want %d of each", starts, runs, want)
+				t.Fatalf("re-test started %d and ran %d, want %d of each", starts, runs, want)
 			}
 		}
 		refresh(0)
@@ -224,6 +233,13 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 		refresh(1)
 		testcheck.NoError(t, os.Remove(filepath.Join(root, "internal/tiny/local_test.go")))
 		refused("models-host")
+		testcheck.NoError(t, os.WriteFile(data, []byte("weights"), 0o600))
+		writeTest()
+		gitFixture(t, root, "add", "internal/tiny/local_test.go")
+		gitFixture(t, root, "commit", "-qm", "new test")
+		testcheck.NoError(t, landing.NameLanesDue(trunk, gitFixture(t, root, "rev-parse", "HEAD")))
+		refused("models-host")
+		refresh(1)
 	})
 
 	t.Run("a failed run is the one attempt", func(t *testing.T) {

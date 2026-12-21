@@ -277,8 +277,13 @@ func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said
 		status.RetestRun, status.Retest = &run, run.said(now)
 	}
 	status.MeasurementRun = plan.MeasurementRunNotice(trunk)
+	// Status reports the last observation. Only a request to run or use
+	// the tests resolves current evidence against a later checkout.
 	due, completed, err := lanesRecords(trunk)
-	if err != nil || completed.Commit == due.Commit && completed.passed() {
+	if err == nil && completed.passed() && completed.Commit != due.Commit {
+		status.Retest += fmt.Sprintf(". Coverage at %.12s is checked on request", due.Commit)
+	}
+	if err != nil || completed.passed() {
 		due.Commit = ""
 	}
 	status.RetestOwes = retestOwesOf(due.Commit, status.Lanes)

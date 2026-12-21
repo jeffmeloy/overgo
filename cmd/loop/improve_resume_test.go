@@ -53,27 +53,52 @@ func TestCycleReportsWhatItCreditedAndEachPhaseWall(t *testing.T) {
 	}
 }
 
+const (
+	preflightStep   = "-run -preflight"
+	lanesStep       = "-run -lanes -reached"
+	cellsStep       = "-run -cells -reached"
+	publicationStep = "-scorecard -publish"
+	filingStep      = "filed"
+	originalCycle   = "commit-a|store|obligations"
+)
+
+// cycleTrials reloads one private cycle file on each simulated restart.
+// Compare the exact calls, including any repetitions, and the failing phase.
+func cycleTrials(t *testing.T, fileFindings bool) func(key, stop string, want ...string) {
+	t.Helper()
+	state := filepath.Join(t.TempDir(), processlock.CycleState.Name())
+	return func(key, stop string, want ...string) {
+		t.Helper()
+		var ran []string
+		record := func(phase string) error {
+			ran = append(ran, phase)
+			if phase == stop {
+				return errors.New("interrupted")
+			}
+			return nil
+		}
+		var filed func() error
+		if fileFindings {
+			filed = func() error { return record(filingStep) }
+		}
+		err := measurePhases(state, key, io.Discard, filed, nil, func(_ []string, args ...string) error {
+			return record(strings.Join(args, " "))
+		})
+		if !slices.Equal(ran, want) || (err != nil) != (stop != "") || err != nil && stop != filingStep && !strings.Contains(err.Error(), stop) {
+			t.Fatalf("%s with stop %q ran %q (%v), want %q", key, stop, ran, err, want)
+		}
+	}
+}
+
 // TestChecksRunBeforeTheCells holds a cycle to running the checks its cells depend on, each
 // cell's preflight and then the lanes, before it measures anything. A preflight or lane that
 // fails ends the cycle there, with no cell measured, no scorecard published and nothing filed
 // (SQA-618). The cycle's error names the check that failed.
 func TestChecksRunBeforeTheCells(t *testing.T) {
 	t.Parallel()
-	const preflight, lanes, cells, publish = "-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-scorecard -publish"
-	for failing, want := range map[string][]string{
-		preflight: {preflight},
-		lanes:     {preflight, lanes},
-		"":        {preflight, lanes, cells, publish, "filed"},
-	} {
-		var ran []string
-		err := measurePhases(filepath.Join(t.TempDir(), processlock.CycleState.Name()), "commit|store|obligations", io.Discard, func() error {
-			ran = append(ran, "filed")
-			return nil
-		}, nil, phaseRecorder(&ran, &failing, "refused"))
-		if !slices.Equal(ran, want) || (err != nil) != (failing != "") || err != nil && !strings.Contains(err.Error(), failing) {
-			t.Errorf("a failing %q: ran %q with error %v, want %q and only a failed check named", failing, ran, err, want)
-		}
-	}
+	cycleTrials(t, true)(originalCycle, preflightStep, preflightStep)
+	cycleTrials(t, true)(originalCycle, lanesStep, preflightStep, lanesStep)
+	cycleTrials(t, true)(originalCycle, "", preflightStep, lanesStep, cellsStep, publicationStep, filingStep)
 }
 
 // TestInterruptedCycleResumesAtItsFirstUnpassedPhase holds a cycle to going on
@@ -83,33 +108,13 @@ func TestChecksRunBeforeTheCells(t *testing.T) {
 // another key, another commit, store or obligation, starts over.
 func TestInterruptedCycleResumesAtItsFirstUnpassedPhase(t *testing.T) {
 	t.Parallel()
-	state := filepath.Join(t.TempDir(), processlock.CycleState.Name())
-	var ran []string
-	var failing string
-	validate := phaseRecorder(&ran, &failing, "ended")
-	cycle := func(key, failPhase string) ([]string, error) {
-		ran, failing = nil, failPhase
-		err := measurePhases(state, key, io.Discard, nil, nil, validate)
-		return ran, err
-	}
-	const preflight, lanes, cells, publish = "-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-scorecard -publish"
-	for _, step := range []struct {
-		name, key, fail string
-		want            []string
-		wantErr         bool
-	}{
-		{"a cycle that ends in its publication", "commit-a|store|obligations", publish, []string{preflight, lanes, cells, publish}, true},
-		{"the next run goes on at the publication", "commit-a|store|obligations", "", []string{preflight, publish}, false},
-		{"a passed cycle runs only its preflight", "commit-a|store|obligations", "", []string{preflight}, false},
-		{"another store starts over", "commit-a|other-store|obligations", cells, []string{preflight, lanes, cells, publish}, true},
-		{"so does an obligation that changed", "commit-a|other-store|activated", "", []string{preflight, lanes, cells, publish}, false},
-		{"another commit starts over", "commit-b|other-store|activated", "", []string{preflight, lanes, cells, publish}, false},
-	} {
-		got, err := cycle(step.key, step.fail)
-		if !slices.Equal(got, step.want) || (err != nil) != step.wantErr {
-			t.Errorf("%s: ran %q with error %v, want %q (error %t)", step.name, got, err, step.want, step.wantErr)
-		}
-	}
+	run := cycleTrials(t, false)
+	run(originalCycle, publicationStep, preflightStep, lanesStep, cellsStep, publicationStep)
+	run(originalCycle, "", preflightStep, publicationStep)
+	run(originalCycle, "", preflightStep)
+	run("commit-a|other-store|obligations", cellsStep, preflightStep, lanesStep, cellsStep, publicationStep)
+	run("commit-a|other-store|activated", "", preflightStep, lanesStep, cellsStep, publicationStep)
+	run("commit-b|other-store|activated", "", preflightStep, lanesStep, cellsStep, publicationStep)
 }
 
 // TestCycleCreditFollowsTheInputsARunConsumes holds the credit of a cycle to what a run reads: a
@@ -203,39 +208,13 @@ func TestObligationsDigestIgnoresWhatARunChanges(t *testing.T) {
 // credited, and never when the scorecard did not publish.
 func TestTheGapsAreFiledOnceTheScorecardPublishes(t *testing.T) {
 	t.Parallel()
-	var order []string
-	failing := ""
-	validate := phaseRecorder(&order, &failing, "ended")
-	refuse := false
-	filed := func() error {
-		order = append(order, "filed")
-		if refuse {
-			return errors.New("not filed")
-		}
-		return nil
-	}
-	const preflight, lanes, cells, publish = "-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-scorecard -publish"
-	for _, step := range []struct {
-		name, key, fail string
-		want            []string
-	}{
-		{"a cycle", "commit-a|store|obligations", "", []string{preflight, lanes, cells, publish, "filed"}},
-		{"a scorecard that did not publish", "commit-b|store|obligations", publish, []string{preflight, lanes, cells, publish}},
-	} {
-		order, failing = nil, step.fail
-		_ = measurePhases(filepath.Join(t.TempDir(), processlock.CycleState.Name()), step.key, io.Discard, filed, nil, validate)
-		if !slices.Equal(order, step.want) {
-			t.Errorf("%s: ran %q, want %q", step.name, order, step.want)
-		}
-	}
-	state := filepath.Join(t.TempDir(), processlock.CycleState.Name())
-	failing, order, refuse = "", nil, true
-	_ = measurePhases(state, "commit-c|store|obligations", io.Discard, filed, nil, validate)
-	order, refuse = nil, false
-	_ = measurePhases(state, "commit-c|store|obligations", io.Discard, filed, nil, validate)
-	if want := []string{preflight, "filed"}; !slices.Equal(order, want) {
-		t.Errorf("the interrupted cycle's credited publication: ran %q, want %q", order, want)
-	}
+	cycleTrials(t, true)(originalCycle, "", preflightStep, lanesStep, cellsStep, publicationStep, filingStep)
+	run := cycleTrials(t, true)
+	run(originalCycle, publicationStep, preflightStep, lanesStep, cellsStep, publicationStep)
+	// Restart just before and just after the durable publication. A failed
+	// filing must be retried without a second successful publication.
+	run(originalCycle, filingStep, preflightStep, publicationStep, filingStep)
+	run(originalCycle, "", preflightStep, filingStep)
 }
 
 // TestARetryRunsNoLanesItPassed holds a measurement retried at its key to the lanes it passed (SQA-502): lanes that
@@ -243,26 +222,10 @@ func TestTheGapsAreFiledOnceTheScorecardPublishes(t *testing.T) {
 // lanes, which had run again for 9 h 14 min in the close of 2026-11-25.
 func TestARetryRunsNoLanesItPassed(t *testing.T) {
 	t.Parallel()
-	const preflight, lanes, cells, publish = "-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-scorecard -publish"
-	state := filepath.Join(t.TempDir(), processlock.CycleState.Name())
-	var ran []string
-	failing := lanes
-	retry := func() []string {
-		ran = nil
-		_ = measurePhases(state, "commit|store|obligations", io.Discard, nil, nil, phaseRecorder(&ran, &failing, "ended"))
-		return ran
-	}
-	if got, want := retry(), []string{preflight, lanes}; !slices.Equal(got, want) {
-		t.Fatalf("lanes that fail: ran %q, want %q", got, want)
-	}
-	failing = publish
-	if got, want := retry(), []string{preflight, lanes, cells, publish}; !slices.Equal(got, want) {
-		t.Fatalf("a retry after the lanes failed: ran %q, want the lanes run again and then %q", got, want)
-	}
-	failing = ""
-	if got, want := retry(), []string{preflight, publish}; !slices.Equal(got, want) {
-		t.Errorf("a retry after the publication failed: ran %q, want %q, the lanes credited", got, want)
-	}
+	run := cycleTrials(t, false)
+	run(originalCycle, lanesStep, preflightStep, lanesStep)
+	run(originalCycle, publicationStep, preflightStep, lanesStep, cellsStep, publicationStep)
+	run(originalCycle, "", preflightStep, publicationStep)
 }
 
 // TestAMeasurementRunsOnlyTheLongerTestsItsChangesReach holds a measurement's longer tests to what its changes reach
@@ -277,18 +240,6 @@ func TestAMeasurementRunsOnlyTheLongerTestsItsChangesReach(t *testing.T) {
 	})
 	if !slices.ContainsFunc(asked, func(arguments []string) bool { return slices.Equal(arguments, []string{"-run", "-lanes", "-reached"}) }) {
 		t.Errorf("a measurement asked validate for %q; want its longer tests as -run -lanes -reached", asked)
-	}
-}
-
-// phaseRecorder runs each validation phase it is asked for into ran, and fails the phase *failing names with message.
-func phaseRecorder(ran *[]string, failing *string, message string) func([]string, ...string) error {
-	return func(_ []string, arguments ...string) error {
-		phase := strings.Join(arguments, " ")
-		*ran = append(*ran, phase)
-		if phase == *failing {
-			return errors.New(message)
-		}
-		return nil
 	}
 }
 

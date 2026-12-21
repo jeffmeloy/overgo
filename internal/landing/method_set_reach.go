@@ -36,7 +36,8 @@ import (
 //     a change to its declaration does, so what names it, what makes its values among it, is owed (askedAbroad);
 //   - a selector whose method is promoted through an embedded field: the type's own method now shadows the promoted one,
 //     or the type's embedders gain, lose or shadow it at their depth (Selectors). Mark the selectors of that name
-//     where promotion is possible (promotes), including method values and method expressions.
+//     where promotion is possible (promotes), including calls through an interface whose package
+//     need not import the concrete type.
 //
 // A conversion or an assignment to an interface, and a generic constraint, are checked as the program compiles: a
 // change that lets one stand that did not, or breaks one that did, changes code whose text changed with it.
@@ -161,7 +162,11 @@ func (c codeChanges) methodSetUsers(tree treeAt, module string, changed map[stri
 			}
 		}
 	}
-	declaring, err := declaringInterfaces(tree, module, asked, slices.Collect(maps.Keys(words)))
+	interfaces := map[string]map[string]bool{}
+	for key := range promoted {
+		interfaces[key] = map[string]bool{}
+	}
+	declaring, err := declaringInterfaces(tree, module, asked, slices.Collect(maps.Keys(words)), interfaces)
 	if err != nil {
 		return nil, err
 	}
@@ -198,11 +203,12 @@ func (c codeChanges) methodSetUsers(tree treeAt, module string, changed map[stri
 					case *ast.TypeAssertExpr:
 						found = found || typed.Type != nil && asking(typed.Type, directory, imports, asked, declaring, local)
 					case *ast.SelectorExpr:
-						for _, via := range promoted[methodIdentity(directory, typed.Sel.Name)] {
+						key := methodIdentity(directory, typed.Sel.Name)
+						for _, via := range promoted[key] {
 							if found || lookupErr != nil {
 								break
 							}
-							found, lookupErr = via.reaches(tree, module, file, packages)
+							found, lookupErr = via.reaches(tree, module, file, packages, interfaces[key], key == "Error")
 						}
 					case *ast.CaseClause:
 						found = found || slices.ContainsFunc(typed.List, func(expression ast.Expr) bool {
@@ -365,13 +371,25 @@ func declares(face *ast.InterfaceType, directory string, imports map[string]stri
 
 // declaringInterfaces are the module's named interfaces at tree that declare an asked method, by directory and name:
 // those whose methods hold one, and those embedding one that does, in turn, found among the files that name a method
-// or an interface found (eachGoFileHolding).
-func declaringInterfaces(tree treeAt, module string, asked map[string]bool, words []string) (map[string]map[string]bool, error) {
+// or an interface found (eachGoFileHolding). Also keep the packages declaring each method,
+// including in anonymous interfaces. A caller can receive one through another package.
+func declaringInterfaces(tree treeAt, module string, asked map[string]bool, words []string, interfaces map[string]map[string]bool) (map[string]map[string]bool, error) {
 	declaring := map[string]map[string]bool{}
 	for len(words) > 0 {
 		var found []string
 		err := eachGoFileHolding(tree, "-w", words, func(file string, parsed *ast.File) {
 			directory, imports := path.Dir(file), moduleImports(parsed, module)
+			if len(interfaces) != 0 {
+				for node := range ast.Preorder(parsed) {
+					if face, ok := node.(*ast.InterfaceType); ok {
+						interfaceMethods(face, func(name string) {
+							if paths := interfaces[methodIdentity(directory, name)]; paths != nil {
+								paths[path.Join(module, directory)] = true
+							}
+						})
+					}
+				}
+			}
 			for _, declaration := range parsed.Decls {
 				general, isGeneral := declaration.(*ast.GenDecl)
 				if !isGeneral || general.Tok != token.TYPE {
@@ -395,8 +413,18 @@ func declaringInterfaces(tree treeAt, module string, asked map[string]bool, word
 			return nil, err
 		}
 		words = found
+		interfaces = nil // Only the first pass looks for method names.
 	}
 	return declaring, nil
+}
+
+// interfaceMethods visits the methods declared directly by face.
+func interfaceMethods(face *ast.InterfaceType, visit func(string)) {
+	for _, field := range fieldsOf(face.Methods) {
+		for _, name := range field.Names {
+			visit(name.Name)
+		}
+	}
 }
 
 // packageTypes lists production type declarations across all builds of a package.
@@ -429,27 +457,54 @@ func (tree treeAt) packageTypes(directory string) ([]*ast.TypeSpec, error) {
 }
 
 // promotion scopes a selector to the packages that can use an embedded
-// receiver. An embedding in a test file can affect only that package's tests.
+// receiver. An embedding in a test file can affect only that test binary.
 type promotion struct {
 	owner string
 	tests map[string]bool
 }
 
-func (p promotion) reaches(tree treeAt, module, file string, packages map[string]string) (bool, error) {
+func (p promotion) reaches(tree treeAt, module, file string, packages map[string]string, interfaces map[string]bool, builtin bool) (bool, error) {
 	directory, test := path.Dir(file), strings.HasSuffix(file, "_test.go")
 	if directory == p.owner || test && p.tests[directory] {
 		return true, nil
 	}
-	if p.owner == "" || packages[p.owner] == "main" {
+	// A test stub can reach a production helper through an interface, but it
+	// cannot be passed to a package absent from the embedding test's binary.
+	if p.owner == "" && (test || len(interfaces) == 0 && !builtin) {
 		return false, nil
 	}
+	caller := path.Join(module, directory)
 	for _, tags := range laneBuildContexts(tree.ctx) {
+		if p.owner == "" && !p.tests[directory] {
+			linked := false
+			for owner := range p.tests {
+				deps, err := tree.closure(owner, true, tags)
+				if err != nil {
+					return false, err
+				}
+				if deps[caller] {
+					linked = true
+					break
+				}
+			}
+			if !linked {
+				continue
+			}
+		}
+		if builtin || interfaces[caller] {
+			return true, nil
+		}
 		links, err := tree.closure(directory, test, tags)
 		if err != nil {
 			return false, err
 		}
-		if links[path.Join(module, p.owner)] {
+		if p.owner != "" && packages[p.owner] != "main" && links[path.Join(module, p.owner)] {
 			return true, nil
+		}
+		for face := range interfaces {
+			if links[face] {
+				return true, nil
+			}
 		}
 	}
 	return false, nil
@@ -595,11 +650,7 @@ func askedAbroad(tree treeAt) (methodsAbroad, error) {
 				ast.Inspect(parsed, func(node ast.Node) bool {
 					switch typed := node.(type) {
 					case *ast.InterfaceType:
-						for _, field := range fieldsOf(typed.Methods) {
-							for _, method := range field.Names {
-								read.names[method.Name] = true
-							}
-						}
+						interfaceMethods(typed, func(name string) { read.names[name] = true })
 					case *ast.BinaryExpr:
 						interfaceCounts(typed, counted)
 					case *ast.CallExpr:

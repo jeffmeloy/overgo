@@ -165,10 +165,13 @@ func TestOnlyAnEmbeddingTestCanPromoteTheCommandsMethod(t *testing.T) {
 	git("init", "-q")
 	write := func(method string) string {
 		writeModule(t, root, map[string]string{
-			"go.mod":           "module fixture\n\ngo 1.26\n",
-			"cmd/main.go":      "package main\ntype runner struct{}\ntype profile struct{}\nfunc (profile) Finish(){}\nfunc End(p profile){ p.Finish() }\n" + method,
-			"cmd/main_test.go": "package main\nimport \"testing\"\ntype parent struct{profile}\ntype stub struct{runner; parent}\nfunc TestFinish(t *testing.T){ stub{}.Finish() }\n",
-			"gpu/gpu.go":       "package gpu\ntype timer struct{}\nfunc (timer) Finish(){}\nfunc Launch(t timer){ t.Finish() }\n",
+			"go.mod":      "module fixture\n\ngo 1.26\n",
+			"cmd/main.go": "package main\ntype runner struct{}\ntype profile struct{}\nfunc (profile) Finish(){}\nfunc End(p profile){ p.Finish() }\n" + method,
+			"cmd/main_test.go": "package main\nimport (\"testing\"; \"fixture/h\")\ntype parent struct{profile}\ntype stub struct{runner; parent}\n" +
+				"func TestFinish(t *testing.T){ stub{}.Finish() }\nfunc TestDrive(t *testing.T){ h.Drive(stub{}) }\n",
+			"h/use.go":      "package h\ntype Finisher interface{ Finish() }\nfunc Drive(x Finisher){ x.Finish() }\n",
+			"unused/use.go": "package unused\ntype Finisher interface{ Finish() }\nfunc Drive(x Finisher){ x.Finish() }\n",
+			"gpu/gpu.go":    "package gpu\ntype timer struct{}\nfunc (timer) Finish(){}\nfunc Launch(t timer){ t.Finish() }\n",
 		})
 		git("add", "-A")
 		git("commit", "-q", "-m", "edit")
@@ -176,9 +179,12 @@ func TestOnlyAnEmbeddingTestCanPromoteTheCommandsMethod(t *testing.T) {
 	}
 	base := write("func (runner) Fill(){}\n")
 	current := write("func (runner) Finish(){}\n")
-	changes := testcheck.Must(changesSince(newTreeAt(t.Context(), root, current), base))(t)
-	if !changes.testEntries["cmd TestFinish"] || changes.functions["cmd/main.go End"] || changes.functions["gpu/gpu.go Launch"] {
-		t.Fatalf("only the stub selects the changed method, got tests %v and functions %v", changes.testEntries, changes.functions)
+	for _, pair := range [][2]string{{current, base}, {base, current}} {
+		changes := testcheck.Must(changesSince(newTreeAt(t.Context(), root, pair[0]), pair[1]))(t)
+		if !changes.testEntries["cmd TestFinish"] || !changes.functions["h/use.go Drive"] ||
+			changes.functions["cmd/main.go End"] || changes.functions["gpu/gpu.go Launch"] || changes.functions["unused/use.go Drive"] {
+			t.Errorf("the stub and its interface caller must change together, got tests %v and functions %v", changes.testEntries, changes.functions)
+		}
 	}
 }
 
@@ -195,7 +201,13 @@ func TestRepeatedBasesReuseReachWithoutChangingStanding(t *testing.T) {
 			alias = "type Alias = a.V\n"
 		}
 		writeModule(t, root, map[string]string{"go.mod": "module fixture\n\ngo 1.26\n",
-			"a/a.go": "package a\n type V struct{}\n" + method + "\n",
+			"a/a.go": "package a\n type V struct{}\n" + method + "\n" +
+				"type Inner struct{}\n func (Inner) Turn() {}\n type Outer struct{ Inner }\n",
+			"api/i.go": "package api\ntype Hopper interface { Hop() }\n",
+			"drive/d.go": "package drive\nimport \"fixture/api\"\nfunc Use(h api.Hopper){ h.Hop() }\n" +
+				"func Call(t interface{ Turn() }){ t.Turn() }\n",
+			"b/run_test.go": "package b\nimport (\"testing\"; \"fixture/a\"; \"fixture/drive\"; \"fixture/api\")\n" +
+				"func TestRun(t *testing.T){ if h, ok := any(W{}).(api.Hopper); ok { drive.Use(h) }; drive.Call(a.Outer{}) }\n",
 			"b/b.go": "package b\n import \"fixture/a\"\n type Inner struct{}\n func (Inner) Hop() {}\n type Middle struct{ Inner }\n" +
 				alias + "type W struct{ Middle; " + field + " }\n func Uses(w W) W { return w }\n func Select(w W) any { return w.Hop }\n",
 			"c/c.go": "package c\n import \"fixture/b\"\n func Indirect(w b.W) any { return w.Hop }\n"})
@@ -205,7 +217,8 @@ func TestRepeatedBasesReuseReachWithoutChangingStanding(t *testing.T) {
 	}
 	for _, field := range []string{"a.V", "*a.V", "Alias", "named a.V"} {
 		first, second := write("", field), write("func (V) Hop(int) {}", field)
-		tree := newTreeAt(t.Context(), root, write("func (V) Hop() {}", field))
+		const shadow = "\nfunc (Outer) Turn() {}"
+		tree := newTreeAt(t.Context(), root, write("func (V) Hop() {}"+shadow, field))
 		var syntax *ast.File
 		for _, base := range []string{first, second} {
 			changes := testcheck.Must(changesSince(tree, base))(t)
@@ -216,6 +229,11 @@ func TestRepeatedBasesReuseReachWithoutChangingStanding(t *testing.T) {
 			// Removing the nearer method restores Inner.Hop. A call which
 			// previously reached the nearer one must not keep its old pass.
 			reverse := testcheck.Must(changesSince(newTreeAt(t.Context(), root, base), tree.at))(t)
+			for _, delta := range []codeChanges{changes, reverse} {
+				if delta.functions["drive/d.go Use"] != embedded || !delta.functions["drive/d.go Call"] {
+					t.Errorf("field %q missed interface dispatch through an embedding: %v", field, delta.functions)
+				}
+			}
 			if reverse.functions["b/b.go Uses"] || reverse.functions["b/b.go Select"] != embedded || reverse.functions["c/c.go Indirect"] != embedded {
 				t.Fatalf("reversing field %q owes %v", field, reverse.functions)
 			}
@@ -232,7 +250,7 @@ func TestRepeatedBasesReuseReachWithoutChangingStanding(t *testing.T) {
 			}
 		}
 		// The signature already matches here. Reusing a different base's edit would owe Select again.
-		same := write("func (V) Hop() { return }", field)
+		same := write("func (V) Hop() { return }"+shadow, field)
 		changes := testcheck.Must(changesSince(tree, same))(t)
 		if !changes.functions["a/a.go V.Hop"] || changes.functions["b/b.go Uses"] || changes.functions["b/b.go Select"] {
 			t.Fatalf("body-only edit owes %v", changes.functions)

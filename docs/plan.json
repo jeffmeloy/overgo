@@ -21,15 +21,6 @@
       "title": "Protect valid evidence and remove unnecessary work from development and serving.",
       "steps": [
         {
-          "id": "dispatch",
-          "title": "Keep interface callers current when embedded methods change. Preserve unrelated concrete calls.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestOnlyAnEmbeddingTestCanPromoteTheCommandsMethod$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestRepeatedBasesReuseReachWithoutChangingStanding$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "Note: SQA-952. Adding or removing a nearer method can switch a dispatch even when the caller has no import of the receiver. Exercise direct, production and test embeddings with real selection, including an unrelated Finish. Keep the SQA-950 reduction."
-        },
-        {
           "id": "identities",
           "title": "Load only the models used by each browser journey. Avoid rehashing known weights at intake and cold serving.",
           "verify": "go test -count=1 ./internal/heldfile -run '^TestHeldFileHashesOncePerSession$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestBrowserJourneyStoreIsBuiltFromFixtures$'",
@@ -45,10 +36,7 @@
             "cmd/server",
             "cmd/recipe"
           ],
-          "rationale": "Note: SQA-953 and SQA-954. Reuse the existing digest memo for private test stores and live sidecars. Retain open handles and reject stale claims after writes, replacements or deletion. Use real fixture inventories and count file reads on tiny inputs. Keep all browser actions. Report direct evidence without projecting wall savings from the 33.6 minutes of journeys or 81.7 seconds of LiveEdit file identification.",
-          "depends_on": [
-            "sqa-repairs/dispatch"
-          ]
+          "rationale": "Note: SQA-953 and SQA-954. Reuse the existing digest memo for private test stores and live sidecars. Retain open handles and reject stale claims after writes, replacements or deletion. Use real fixture inventories and count file reads on tiny inputs. Keep all browser actions. Report direct evidence without projecting wall savings from the 33.6 minutes of journeys or 81.7 seconds of LiveEdit file identification."
         },
         {
           "id": "provenance",

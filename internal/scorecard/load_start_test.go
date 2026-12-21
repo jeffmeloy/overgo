@@ -350,6 +350,28 @@ func TestRestorationReplaysTheFiledAllowanceOnce(t *testing.T) {
 	if later := Reference(History{records: append(slices.Clone(records), record("now", past))}).Rows[0].Cells[metric.Load]; later.allowed <= past-filed.Value {
 		t.Fatalf("the later readings allow %g; want more than the step past the target, %g", later.allowed, past-filed.Value)
 	}
+	// The absolute target survives a driver change. A result on the new
+	// machine must meet it exactly on the same request and load start.
+	current := record("current", filed.Value).Rows
+	check := func(c Cell, met bool) {
+		t.Helper()
+		current[0].Cells[metric.Load] = c
+		err := History{records: records}.Restored(current, map[string]Target{key: filed})
+		if (err == nil) != met {
+			t.Fatalf("filed limit for %g ms on %s: %v, want met %t", c.Value, c.Driver, err, met)
+		}
+	}
+	c := current[0].Cells[metric.Load]
+	c.Environment = testutil.ArtifactID(t, artifact.KindEvidence, "current environment")
+	c.CodeCommit, c.Driver = "current code", "current driver"
+	check(c, true)
+	c.Value = past
+	check(c, false)
+	c.Value, c.Start = filed.Value, runrecord.LoadStartResident
+	check(c, false)
+	c.Start, c.Policy = runrecord.LoadStartDropped, testutil.ArtifactID(t, artifact.KindProfile, "different policy")
+	check(c, false)
+
 	republished := slices.Clone(records)
 	republished[6].Digest = "other bytes"
 	before := Target{Value: filed.Value, Record: records[5].Name, Digest: records[5].Digest}

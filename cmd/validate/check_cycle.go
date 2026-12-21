@@ -243,7 +243,7 @@ func keepCoverage(ctx context.Context, root string, selected Plan, credit *cellC
 		if !kept || end.Failed {
 			continue
 		}
-		key, err := credit.inputs(sel.ModelValidation)
+		key, err := credit.inputs(sel.ModelValidation, end.Inputs)
 		if err != nil {
 			return err
 		}

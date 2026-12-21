@@ -477,7 +477,7 @@ func TestAPassClearsACellsEarlierFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cycle_credit.json")
 	cell := servingCells(t, "cleared")
 	code := map[string]string{"cleared": "v1", "never": "v1"}
-	codeOfCell := func(c ModelValidation) (string, error) { return code[c.ModelName], nil }
+	codeOfCell := func(c ModelValidation, _ bool) (string, error) { return code[c.ModelName], nil }
 	credit := testcheck.Must(openCellCredit(path, "store", codeOfCell))(t)
 	testcheck.NoError(t, credit.record(cell("cleared").ModelValidation, true))
 	code["cleared"] = "v2"
@@ -755,8 +755,8 @@ func servingCells(t *testing.T, label string) func(name string) Selected {
 }
 
 // codeOf is a cell's code read as the one named, whatever the cell.
-func codeOf(code string) func(ModelValidation) (string, error) {
-	return func(ModelValidation) (string, error) { return code, nil }
+func codeOf(code string) func(ModelValidation, bool) (string, error) {
+	return func(ModelValidation, bool) (string, error) { return code, nil }
 }
 
 // holds says the data root is as it was where a run read it (cellCredit.moved).
@@ -782,7 +782,7 @@ func TestARerunMeasuresOnlyWhatFailedOrChanged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cycle_credit.json")
 	cell := servingCells(t, "rerun")
 	code := map[string]string{"passed": "v1", "failed": "v1", "changed": "v0", "never": "v1"}
-	codeOfCell := func(c ModelValidation) (string, error) { return code[c.ModelName], nil }
+	codeOfCell := func(c ModelValidation, _ bool) (string, error) { return code[c.ModelName], nil }
 	first := testcheck.Must(openCellCredit(path, "store", codeOfCell))(t)
 	testcheck.NoError(t, first.record(cell("passed").ModelValidation, false))
 	testcheck.NoError(t, first.record(cell("failed").ModelValidation, true))

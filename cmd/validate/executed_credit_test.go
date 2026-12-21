@@ -84,7 +84,13 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 		t.Helper()
 		testcheck.NoError(t, testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root), map[string]string{})))(t).record(cell, false))
 	}
+	// A new coverage run cannot change an existing measurement's binary.
+	record()
 	capture(true)
+	prior := testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root), map[string]string{})))(t)
+	if !creditedTo(t, prior, cell) {
+		t.Fatal("capturing coverage invalidated an unchanged measured build")
+	}
 	record()
 	kept := testcheck.Must(plan.CellReach(testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)))(t)[cellIdentity(cell)]
 	if len(kept) != 1 {

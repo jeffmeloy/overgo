@@ -46,7 +46,7 @@ type cellCredit struct {
 	path  string
 	Store string             `json:"store"`
 	Cells map[string]cellEnd `json:"cells"`
-	code  func(ModelValidation) (string, error)
+	code  func(ModelValidation, bool) (string, error)
 	// noted is what the data root's files the last run of a cell noted it read (reading), kept for its ending (record);
 	// none where no run noted any since an ending was last kept.
 	noted *notes
@@ -81,7 +81,7 @@ type notes struct {
 // kept for another store holds none, as does one kept by commit before cells were kept by their inputs, or an ending
 // kept by its inputs before cells were kept by what they are, which names none; and one that cannot be read is an
 // error, which the credit's next cell would otherwise write over (SQA-685).
-func openCellCredit(path, store string, code func(ModelValidation) (string, error)) (*cellCredit, error) {
+func openCellCredit(path, store string, code func(ModelValidation, bool) (string, error)) (*cellCredit, error) {
 	credit := &cellCredit{path: path, Store: store, Cells: map[string]cellEnd{}, code: code}
 	if path == "" {
 		return credit, nil
@@ -310,12 +310,14 @@ func modelFiles(path string, inputs map[string]artifact.ID) error {
 }
 
 // inputs is the key cell's credit is kept under: what it consumes and the code its command runs.
-func (credit *cellCredit) inputs(cell ModelValidation) (string, error) {
+func (credit *cellCredit) inputs(cell ModelValidation, held string) (string, error) {
 	key := cellKey(cell)
 	if key == "" || credit.code == nil {
 		return key, nil
 	}
-	code, err := credit.code(cell)
+	// Preserve the recorded identity. A later coverage run cannot
+	// supersede a complete build hash or make checking it more costly.
+	code, err := credit.code(cell, held == "" || strings.HasPrefix(held, key+" "+executedAt))
 	return key + " " + code, err
 }
 
@@ -338,7 +340,7 @@ func (credit *cellCredit) judged(cell ModelValidation) (passed, failed bool, why
 	case end.Failed:
 		return false, true, ended + " failed", nil
 	}
-	key, err := credit.inputs(cell)
+	key, err := credit.inputs(cell, end.Inputs)
 	switch consumed := cellKey(cell); {
 	case err != nil:
 		return false, false, "", err
@@ -380,7 +382,7 @@ func (credit *cellCredit) repeat(cell ModelValidation, attempts []artifact.ID) e
 func (credit *cellCredit) record(cell ModelValidation, failed bool, attempts ...artifact.ID) error {
 	noted := credit.noted
 	credit.noted = nil
-	key, err := credit.inputs(cell)
+	key, err := credit.inputs(cell, "")
 	if err != nil || key == "" || credit.path == "" {
 		return err
 	}
@@ -562,11 +564,11 @@ func failedFirst(cells []Selected, credit *cellCredit) ([]Selected, error) {
 // What it reads of the data root is the credit's to hold (cellCredit.reads): the whole root's digest had been read
 // here, once a run, which a cell's own write left stale (SQA-757). Each build's identity is read once into identities,
 // which its caller reads too.
-func cellCode(ctx context.Context, root, storeRoot string, reached func() (*codeReach, error), identities map[string]string) func(ModelValidation) (string, error) {
+func cellCode(ctx context.Context, root, storeRoot string, reached func() (*codeReach, error), identities map[string]string) func(ModelValidation, bool) (string, error) {
 	files := map[string]string{}
 	// The machine is read once a run (SQA-690).
 	machine := sync.OnceValue(plan.MachineIdentity)
-	return func(cell ModelValidation) (string, error) {
+	return func(cell ModelValidation, useReach bool) (string, error) {
 		args, command, err := boundCommand(cell, storeRoot)
 		if err != nil {
 			return "", err
@@ -575,17 +577,19 @@ func cellCode(ctx context.Context, root, storeRoot string, reached func() (*code
 		if build == nil {
 			return "", fmt.Errorf("the command %q names no package whose code it runs", strings.Join(args, " "))
 		}
-		code, err := reached()
-		if err != nil {
-			return "", err
-		}
 		inputs, err := reachInputs(root, cell, args, command, files)
 		if err != nil {
 			return "", err
 		}
-		identity, err := code.executed(cell, build, inputs)
-		if err != nil {
-			return "", err
+		var identity string
+		if useReach {
+			code, err := reached()
+			if err != nil {
+				return "", err
+			}
+			if identity, err = code.executed(cell, build, inputs); err != nil {
+				return "", err
+			}
 		}
 		if identity == "" {
 			if identity, err = buildIdentity(ctx, root, build, identities); err != nil {

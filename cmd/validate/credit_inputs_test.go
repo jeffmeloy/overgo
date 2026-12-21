@@ -113,7 +113,7 @@ func TestFailedFirstReadsEachCellOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cycle_credit.json")
 	cell := servingCells(t, "ordered")
 	reads := 0
-	code := func(ModelValidation) (string, error) { reads++; return "v1", nil }
+	code := func(ModelValidation, bool) (string, error) { reads++; return "v1", nil }
 	credit := testcheck.Must(openCellCredit(path, "store", code))(t)
 	testcheck.NoError(t, credit.record(cell("failed").ModelValidation, true))
 	testcheck.NoError(t, credit.record(cell("passed").ModelValidation, false))
@@ -123,7 +123,7 @@ func TestFailedFirstReadsEachCellOnce(t *testing.T) {
 	if reads != 1 || ordered[0].ModelName != "failed" {
 		t.Errorf("the order read the inputs of %d cells and put %s first; want those of the one whose last ending passed and the failed first", reads, ordered[0].ModelName)
 	}
-	broken := testcheck.Must(openCellCredit(path, "store", func(ModelValidation) (string, error) { return "", os.ErrPermission }))(t)
+	broken := testcheck.Must(openCellCredit(path, "store", func(ModelValidation, bool) (string, error) { return "", os.ErrPermission }))(t)
 	if _, err := failedFirst(cells, broken); !errors.Is(err, os.ErrPermission) {
 		t.Errorf("an unreadable standing ordered the cells with %v; want its error", err)
 	}

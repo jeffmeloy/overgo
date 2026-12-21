@@ -17,24 +17,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "flash-serving",
-      "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
-      "steps": [
-        {
-          "id": "restore",
-          "title": "Recover repeat-request throughput to the filed 160.54716609391937 tok/s bound while protecting peak-device-memory for the request and both fresh prompts.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a9a93a6040362289 -target 160.54716609391937 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-206f3f994f77c003 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-417adf549a993830 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-555a40cbf23660d9 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6",
-          "card_work": true,
-          "files": [
-            "internal/inference",
-            "internal/modeldevice",
-            "internal/cuda/executor"
-          ],
-          "rationale": "Note: Compare the one repeat request and two fresh prompts on one load. Preserve the exact filing. The same older code changed from about 160.5 to 154.3 tok/s across drivers. Show the environment shift separately. Use the current driver comparison to isolate code changes. Profile only a demonstrated loss, with forced IDs and equal answers. Reuse the readings at close."
-        }
-      ]
-    },
-    {
       "id": "host-throughput",
       "title": "Remove CUDA waits only where serving traces show recoverable time.",
       "steps": [
@@ -45,10 +27,7 @@
           "files": [
             "internal/cuda/executor"
           ],
-          "rationale": "Note: Read existing Wan and Flash traces. Wan kernels occupied 98.6 to 98.9% of samples and Flash used 665 of 771 ms in decode windows. Separate drafting from waiting. Retire without credit if no wait above noise is recoverable. Only a real change warrants the two focused CUDA checks and output parity on one load.",
-          "depends_on": [
-            "flash-serving/restore"
-          ]
+          "rationale": "Note: Read existing Wan and Flash traces. Wan kernels occupied 98.6 to 98.9% of samples and Flash used 665 of 771 ms in decode windows. Separate drafting from waiting. Retire without credit if no wait above noise is recoverable. Only a real change warrants the two focused CUDA checks and output parity on one load."
         }
       ]
     },
@@ -62,9 +41,13 @@
           "verify": "go run ./cmd/validate -passed-since 2b48eb225 overgo/internal/modelcli.TestResolverProbesAreReads overgo/internal/dataroot.TestResolverProbesAreReads overgo/internal/discovery.TestResolverProbesAreReads overgo/internal/trainingdata.TestResolverProbesAreReads overgo/internal/dataset.TestResolverProbesAreReads overgo/internal/server.TestResolverProbesAreReads overgo/internal/lanerunner.TestACommandsRunnerIsWhatItsContractReaches overgo/internal/lanerunner.TestTheCommandsOtherModesAreNoRunner overgo/cmd/validate.TestPinnedSweepYieldsForRunnerChangesOnly overgo/cmd/validate.TestASiblingCommandEditYieldsNoPinnedSweep overgo/internal/plan.TestAPinnedLanesRunHoldsTheCard",
           "card_work": true,
           "files": [
-            "docs/plan.json"
+            "docs/plan.json",
+            "internal/landing",
+            "internal/scorecard",
+            "cmd/validate",
+            "skill.md"
           ],
-          "rationale": "Note: Read the eleven existing gate receipts. Use a single reached pass for due lanes only. No second synchronous sweep. Reuse Gemma and held-out results. For SQA-944/945/947 remove a demonstrated source of repeated work at the caller before adding invalidation logic. Keep input and code provenance. No new controls for advisory differences.",
+          "rationale": "Note: Review SQA-950 before running lanes. A Finish method change in cmd/loop appears to invalidate 606 unrelated tests. Check the actual receiver and package dependencies. Keep real promoted calls covered. SQA-951. Check that current failed requests still block closure while advisory differences remain visible. Reuse the eleven gate receipts and all standing lanes. Run only genuinely missing or affected tests. No second synchronous sweep.",
           "depends_on": [
             "host-throughput/syncs"
           ]

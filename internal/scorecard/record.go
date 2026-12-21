@@ -1154,6 +1154,17 @@ func (history History) restorations(rows []Row, targets map[string]Target, sourc
 				here.Environment = set[0].cell.Environment
 			}
 			if cause, _ := unjudgeable(now.column, set[unlike].cell, here); here.Environment != now.cell.Environment && (cause == "" || unrecordedStartAlone(now.column, set, here)) {
+				// The filing already includes its allowance. A current serving
+				// result can meet that absolute bound on its own. This says
+				// nothing about what caused a change across environments.
+				then := set[0].cell
+				gain, directed := direction.Advantage(now.cell.Value, target)
+				if cause == "" && targets[key].Record != "" && unrecorded < 0 && directed && gain >= 0 &&
+					servingReading(now.cell) && !now.cell.Carried && !now.cell.unnamedMedian() && now.row.Stale == "" &&
+					now.cell.CodeCommit != "" && now.cell.Driver != "" && now.cell.Environment.Valid() && then.Environment.Valid() &&
+					now.cell.Contract == then.Contract && then.Contract.Scope.Valid() && now.cell.Policy == then.Policy && now.cell.Unit == then.Unit {
+					continue
+				}
 				finding.Cause, finding.value, finding.direction = causeEnvironmentGone, now.cell.Value, direction
 			}
 		case len(set) > 1:
@@ -1360,8 +1371,17 @@ func (history History) restorationSources(targets map[string]Target) (map[string
 		record.Rows = slices.DeleteFunc(slices.Clone(record.Rows), func(row Row) bool { return !tasks[row.Task] })
 		records[at] = record
 	}
+	// A named filing needs its earlier measurements, not a replay
+	// of every earlier verdict. Only unfiled targets search all records.
+	filings := map[string]bool{}
+	for _, target := range targets {
+		filings[target.Record] = true
+	}
 	sources := map[string][]RestorationSource{}
 	for at := 1; at < len(records); at++ {
+		if !filings[""] && !filings[records[at].Name] {
+			continue
+		}
 		for _, gap := range records[at].gaps(Reference(History{records: records[:at+1]})) {
 			for _, key := range append([]string{gap.Key}, gap.Aliases...) {
 				if target, held := targets[key]; held && len(sources[key]) == 0 && gap.filed != nil && gap.Target == target.Value && (target.Record == "" || target.Record == records[at].Name) {

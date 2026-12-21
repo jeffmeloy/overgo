@@ -15,23 +15,7 @@
     "failing"
   ],
   "lane": "master-lead",
-  "items": [
-    {
-      "id": "campaign-closeout",
-      "title": "Close on capability results, passing lanes and one current reading of each timed request.",
-      "steps": [
-        {
-          "id": "scorecard",
-          "title": "Publish the closing timings once. Resume only missing work. Report advisory changes without reopening the campaign.",
-          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/loop -check-campaign",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Note: Reuse the four Wan and one Flash loads. Run only the remaining reached tests and timings. Check current requests, the nine named targets, paired Gemma evidence and eight obligations. Report advisory changes and costs. Verify native MOSS, d99b75fe048e for b307baa22f18 only, unchanged base d22730102298/1a0b06838824, Qwen chat refusal, backup, milestone and ancestry. No promotion or push."
-        }
-      ]
-    }
-  ],
+  "items": [],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",

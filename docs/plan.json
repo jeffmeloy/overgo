@@ -58,6 +58,16 @@
       "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
       "steps": [
         {
+          "id": "sensenova-load",
+          "title": "Load the routed branch matrices within the existing SenseNova generation bound under host memory pressure.",
+          "verify": "go test -count=1 ./internal/routedlm -run '^TestBranchStagingReadsIndependentRanges$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/sensenovarecipe -run '^TestSenseNovaFullGenerationLeadership$'",
+          "files": [
+            "internal/routedlm/weights.go",
+            "internal/routedlm/generationstack_test.go"
+          ],
+          "rationale": "Note: The shared sweep stopped at 220.871 s against Adaptive's 206.010 s, with quality intact and 103 s of generation. Cold reads stalled under direct reclaim. Overlap independent matrix reads within the shared thread budget. Check the exact upload bytes, faults and staging lifetime. Preserve the original full image, memory and time checks. SQA-945 explains why this ran again, not why it failed. Resume only displaced or unfinished tests before the one attempt and both manifests."
+        },
+        {
           "id": "train-abf3e440cf2c66e0",
           "title": "Require the shared passing sweep before recording or launching the one approved Qwen2.5-0.5B attempt on Linux. Require a supported gain of at least 0.01 on objective.registered.text-text.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
@@ -65,7 +75,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: SQA-944 and SQA-945 affect rerun cost. Keep the swept build intact. Check the Linux receipt, then use go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. Retire any spent miss with its receipt. No retry, activation or publication."
+          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: SQA-944 and SQA-945 affect rerun cost. Keep the swept build intact. Check the Linux receipt, then use go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. Retire any spent miss with its receipt. No retry, activation or publication.",
+          "depends_on": [
+            "heldout-intake/sensenova-load"
+          ]
         },
         {
           "id": "captions",
@@ -77,7 +90,10 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: SQA-944. Keep the evaluator build fixed through both manifests. Land captions and image-judge together after both receipts pass. Check the suites, recipes, splits, scorers, media, raw answers and failures. Recount 83 scene queries among 483 images. Keep frame descriptions separate. Report each 64-case set for Gemma E4B, Flash Next and Qwen3.8-27B. Count shared clips once. Name unsupported audio and excluded A-OKVQA and Imagenette."
+          "rationale": "Note: SQA-944. Keep the evaluator build fixed through both manifests. Land captions and image-judge together after both receipts pass. Check the suites, recipes, splits, scorers, media, raw answers and failures. Recount 83 scene queries among 483 images. Keep frame descriptions separate. Report each 64-case set for Gemma E4B, Flash Next and Qwen3.8-27B. Count shared clips once. Name unsupported audio and excluded A-OKVQA and Imagenette.",
+          "depends_on": [
+            "heldout-intake/sensenova-load"
+          ]
         },
         {
           "id": "image-judge",
@@ -89,7 +105,10 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions."
+          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions.",
+          "depends_on": [
+            "heldout-intake/sensenova-load"
+          ]
         }
       ]
     },

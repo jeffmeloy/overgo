@@ -8,6 +8,7 @@ package scorecard
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -239,6 +240,9 @@ func readMotion(metrics map[string]float64) *Motion {
 // recorded, and what it measures.
 func (c Cell) QualityText() string {
 	text := fmt.Sprintf("%.4g", c.Value)
+	if order := tifaOrder(c.Measure); order != "" {
+		text = "TIFA (" + order + " choices) " + text
+	}
 	if c.Noise > 0 {
 		text += fmt.Sprintf(" ±%.2g", c.Noise)
 	}
@@ -286,20 +290,26 @@ func (c Cell) QualityText() string {
 	if c.Developed > 0 {
 		text += fmt.Sprintf(", %d of them development evidence, asked in choosing how the model is asked", c.Developed)
 	}
-	if standing, has := c.againstConstant(); has {
-		switch standing {
-		case noBetter:
-			text += fmt.Sprintf(", no better than the %.4g a constant answer scores", *c.Constant)
-		case withinNoise:
-			text += fmt.Sprintf(", within its noise of the %.4g a constant answer scores", *c.Constant)
-		default:
-			text += fmt.Sprintf(", a constant answer scores %.4g", *c.Constant)
-		}
-	}
+	text += c.constantText()
 	if c.OutsideUse != "" {
 		text += ", not a measure of what the model is for"
 	}
 	return text + " (" + c.Label + ")"
+}
+
+// constantText compares the reading to an answer that ignores the input.
+func (c Cell) constantText() string {
+	if standing, has := c.againstConstant(); has {
+		switch standing {
+		case noBetter:
+			return fmt.Sprintf(", no better than the %.4g a constant answer scores", *c.Constant)
+		case withinNoise:
+			return fmt.Sprintf(", within its noise of the %.4g a constant answer scores", *c.Constant)
+		default:
+			return fmt.Sprintf(", a constant answer scores %.4g", *c.Constant)
+		}
+	}
+	return ""
 }
 
 // shareMetric is the metric a suite reports as the share of its cases a model
@@ -654,6 +664,17 @@ func machineRows(ctx context.Context, store *overgodb.Store, entries []discovery
 	index := evaluation.LatestEvidence(ctx, store, suites, 0, environments.holds)
 	if len(index.Unread) != 0 {
 		return nil, fmt.Errorf("scorecard: the evidence index could not read: %s", strings.Join(index.Unread, "; "))
+	}
+	for _, readings := range index.EvaluationsByRecipe {
+		for i, reading := range readings {
+			if tifaOrder(descriptors[reading.Suite].Source) != "" {
+				control, err := pictureControl(ctx, store, reading.Record)
+				if err != nil {
+					return nil, fmt.Errorf("scorecard: TIFA control for %s: %w", reading.Record, err)
+				}
+				readings[i].Constant = &control
+			}
+		}
 	}
 	heldout, err := heldoutRecords(ctx, store, entries, environments)
 	if err != nil {
@@ -1783,6 +1804,47 @@ func nameEvaluatedSets(ctx context.Context, store *overgodb.Store, suites map[ar
 // evaluatedDescriptor is the descriptor an evaluated set is read by.
 func evaluatedDescriptor(set evaluation.EvaluatedSet) evaluation.SuiteDescriptor {
 	return evaluation.SuiteDescriptor{Kind: set.Kind, Source: set.Measure, Cases: set.Cases, Chance: set.Chance}
+}
+
+// tifaOrder identifies the choice order independently of the set of pictures.
+func tifaOrder(measure string) string {
+	source, _, _ := strings.Cut(measure, " ")
+	switch source {
+	case evaluation.TIFASource:
+		return "original"
+	case "tifa-v1.0/permuted-questions":
+		return "reordered"
+	}
+	return ""
+}
+
+// pictureControl scores the most frequent correct letter on this reading's own questions.
+func pictureControl(ctx context.Context, reader artifact.Reader, source artifact.ID) (float64, error) {
+	plan, err := evaluation.ReadingPlan(ctx, reader, source)
+	if err != nil {
+		return 0, err
+	}
+	profile, err := evaluation.RequireContent(ctx, reader, plan.Bindings().CaseProfile)
+	if err != nil {
+		return 0, err
+	}
+	var suite evaluation.GeneratedAnswerSuite
+	if err := json.Unmarshal(profile.Data, &suite); err != nil {
+		return 0, err
+	}
+	if len(suite.Cases) == 0 {
+		return 0, errors.New("empty picture question set")
+	}
+	counts, best := map[string]int{}, 0
+	for _, question := range suite.Cases {
+		if len(question.Answers) != 1 || !slices.Contains(question.Choices, question.Answers[0]) {
+			return 0, fmt.Errorf("%s has no unique answer among its choices", question.Name)
+		}
+		key := question.Answers[0]
+		counts[key]++
+		best = max(best, counts[key])
+	}
+	return float64(best) / float64(len(suite.Cases)), nil
 }
 
 // verdictTasks are the served tasks whose held-out quality a held-out

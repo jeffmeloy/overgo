@@ -1,14 +1,47 @@
 package scorecard
 
 import (
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/scorecard/metric"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
+
+// TestPictureQuestionsDiscloseTheirControl keeps two orders of the same questions distinct.
+func TestPictureQuestionsDiscloseTheirControl(t *testing.T) {
+	t.Parallel()
+	words := testcheck.Must(DeclaredServedWords())(t)
+	use := ModelUse{Measure: evaluation.TIFASource}
+	var record Record
+	for _, panel := range []struct{ source, order, keys, want string }{
+		{evaluation.TIFASource, "original", "ABBB", "0.75"},
+		{"tifa-v1.0/permuted-questions", "reordered", "ABAB", "0.5"},
+	} {
+		// Always answering B scores three of four in one order and two in the other.
+		control := float64(strings.Count(panel.keys, "B")) / float64(len(panel.keys))
+		cell := Cell{Measure: panel.source + " same-families", Value: 0.25, Cases: 4, Constant: &control,
+			Source: testutil.ArtifactID(t, artifact.KindEvaluation, panel.source), Direction: runrecord.DirectionMaximize}
+		name, ok := words.MeasureOf(cell)
+		if !ok || !use.speaksOf(cell.Measure, "") {
+			t.Errorf("the %s order lost its measure or the limitation on its use", panel.order)
+		}
+		for _, text := range []string{cell.QualityText(), cell.Brief(name)} {
+			if !strings.Contains(text, panel.order) || !strings.Contains(text, "constant") || !strings.Contains(text, panel.want) {
+				t.Errorf("%q omits the %s order or its constant score %s", text, panel.order, panel.want)
+			}
+		}
+		record.Rows = append(record.Rows, Row{Name: panel.source, Task: recipe.TaskImageGen, Cells: map[metric.Name]Cell{metric.Quality: cell}})
+	}
+	if strings.Contains(record.HighlightsSummary(), "Top text-to-image") {
+		t.Error("different question orders declared an image-quality winner")
+	}
+}
 
 // TestHeldoutReadingStatesWhatAConstantAnswerScores holds what a held-out
 // reading says of the answer that needs no model. A share of choices answered

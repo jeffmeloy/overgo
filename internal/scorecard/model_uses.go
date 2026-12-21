@@ -50,7 +50,8 @@ type ModelUse struct {
 // carries its cases after the source, and the protocol it names where it
 // names one.
 func (use ModelUse) speaksOf(measure, protocol string) bool {
-	return use.Measure != "" && (measure == use.Measure || strings.HasPrefix(measure, use.Measure+" ")) &&
+	return use.Measure != "" && (measure == use.Measure || strings.HasPrefix(measure, use.Measure+" ") ||
+		tifaOrder(use.Measure) != "" && tifaOrder(measure) != "") &&
 		(use.Protocol == "" || use.Protocol == protocol)
 }
 

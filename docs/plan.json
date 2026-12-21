@@ -29,11 +29,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Note: Read the two VidGen passes with -passed-since. Refresh only evidence invalidated since handoff. Reuse a matching cycle or run go run ./cmd/loop -measure-baseline 2c807fd8be01 once in isolation. Confirm commit and machine. Use go run ./cmd/plan -adopt-baseline with the publication name and put it in the replay check in this landing. Keep the original pins. Replay is diagnostic. Measure only affected candidate cells in their own steps.",
-          "depends_on": [
-            "heldout-intake/captions",
-            "heldout-intake/image-judge"
-          ]
+          "rationale": "Note: Read the two VidGen passes with -passed-since. Refresh only evidence invalidated since handoff. Reuse a matching cycle or run go run ./cmd/loop -measure-baseline 2c807fd8be01 once in isolation. Confirm commit and machine. Use go run ./cmd/plan -adopt-baseline with the publication name and put it in the replay check in this landing. Keep the original pins. Replay is diagnostic. Measure only affected candidate cells in their own steps."
         },
         {
           "id": "restore",
@@ -49,36 +45,6 @@
           "depends_on": [
             "flash-serving/matched-baseline"
           ]
-        }
-      ]
-    },
-    {
-      "id": "heldout-intake",
-      "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
-      "steps": [
-        {
-          "id": "captions",
-          "title": "Verify the actual held-out tasks for each eligible model. Score only missing eligible suites after the passing sweep.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestCaptionReceiptsCoverTheAdmittedSuites$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-projection \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-image-embedding",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: SQA-944. Keep the evaluator build fixed through both manifests. Land captions and image-judge together after both receipts pass. Check the suites, recipes, splits, scorers, media, raw answers and failures. Recount 83 scene queries among 483 images. Keep frame descriptions separate. Report each 64-case set for Gemma E4B, Flash Next and Qwen3.8-27B. Count shared clips once. Name unsupported audio and excluded A-OKVQA and Imagenette."
-        },
-        {
-          "id": "image-judge",
-          "title": "Control TIFA answer position on the existing 64 families per generator. Preserve the original readings.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestTIFAQuestionsAskAboutThePictureOfEachCaption$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestHeldoutTIFAReceiptCoversAllThreeGenerators$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: Finding 8dc9f741. Freeze a deterministic choice permutation independent of the answer and common to each question across generators. Check remapped keys, case counts and constant controls. Reuse the 192 stored pictures. Rejudge the existing panel once with the same judge on eligible inputs, reporting paired results over families and retaining failures. Keep different panels visible and avoid comparing the old 20-case MOSS panel with 402 questions."
         }
       ]
     },
@@ -135,10 +101,9 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Note: Reuse current controls and passes. Refreeze only incompatible controls with the exact key, pin and protocol approved before trials. Hold the store lock alone. Resolve inconclusive Gemma evidence under its frozen paired protocol. Verify SQA-929, SQA-930 and SQA-931 before relying on kept passes. Refresh only stale obligations with executed reach. Read preflight once after final edits. Keep all pins. Compare size, median and p90 gate times and reruns with 100 landings through 4b010d920.",
+          "rationale": "Note: Reuse valid controls and passes. Refreeze only incompatible controls. Approve exact key, pin and protocol before trials. Hold the store lock alone. Resolve Gemma under its frozen pairing. Check SQA-929/930/931 and use executed reach for stale passes. Read preflight after final edits. Keep all pins. Compare both frozen samples, median and p90 gate wall, GPU time, retries, manual steps, missed and excess work, dependencies, AST, doctrine and non-Go surface against the 100 through 4b010d920.",
           "depends_on": [
-            "host-throughput/syncs",
-            "heldout-intake/image-judge"
+            "host-throughput/syncs"
           ]
         },
         {
@@ -148,7 +113,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Note: Check coverage, MOSS, failures, exclusions, filed targets, both references and obligations. Report unmet training, protected losses and incidental gaps. Separate cleanup savings from scorecard health. Compare both frozen samples, elapsed and GPU time, retries, manual actions, missed and needless work, dependencies, AST, doctrine and non-Go surface. Check backup reachability, milestone and ancestry. No activation or push without explicit authorization and a confirmed destination (SQA-779).",
+          "rationale": "Note: SQA-946. Owner approved keeping local recipe d99b75fe048e for b307baa22f18 only. Verify base d22730102298 keeps 1a0b06838824. Keep qwen25-05b-judged-proof chat MMLU-Pro refusal unmeasured. Report coverage, MOSS, failures, exclusions, targets, references, obligations, training, losses and gaps. Separate cleanup from scorecard health. Check backup reachability, milestone and ancestry. SQA-779. No further activation or push without explicit approval and confirmed destination.",
           "depends_on": [
             "campaign-closeout/refresh"
           ]

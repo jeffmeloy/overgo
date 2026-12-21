@@ -93,8 +93,6 @@ func (record Record) HighlightsSummary() string {
 	var fastPP float64
 	var topMMLUName string
 	var topMMLU float64
-	var topImageName string
-	var topImage float64
 	var fastVideoName string
 	var fastVideoMs float64
 
@@ -125,11 +123,6 @@ func (record Record) HighlightsSummary() string {
 			}
 			if q := row.Cells[metric.Quality]; q.Measured() && q.Measure == "store/mmlu-pro" && q.Value > topMMLU {
 				topMMLU, topMMLUName = q.Value, row.Name
-			}
-		}
-		if row.Task == recipe.TaskImageGen {
-			if q := row.Cells[metric.Quality]; q.Measured() && strings.HasPrefix(q.Measure, "tifa-v1.0/image-questions") && q.Value > topImage {
-				topImage, topImageName = q.Value, row.Name
 			}
 		}
 		if row.Task == recipe.TaskVideoGen && row.Cells[metric.PeakMemory].Value > 0 {
@@ -173,9 +166,6 @@ func (record Record) HighlightsSummary() string {
 	}
 	if topMMLUName != "" {
 		fmt.Fprintf(&out, "- **Top text quality:** `MMLU-Pro` %.3f (`%s`).\n", topMMLU, topMMLUName)
-	}
-	if topImageName != "" {
-		fmt.Fprintf(&out, "- **Top text-to-image quality:** %.3f TIFA image-question accuracy (`%s`).\n", topImage, topImageName)
 	}
 	if fastVideoName != "" {
 		fmt.Fprintf(&out, "- **Fastest user-size video clip:** %.1f s (`%s`).\n", fastVideoMs/1000, fastVideoName)
@@ -275,6 +265,8 @@ func (c Cell) Brief(measure string) string {
 		text += fmt.Sprintf(", %d of them development evidence", c.Developed)
 	}
 	switch standing, has := c.againstConstant(); {
+	case tifaOrder(c.Measure) != "":
+		text += c.constantText()
 	case has && standing == noBetter:
 		text += ", no better than a constant answer"
 	case has && standing == withinNoise:

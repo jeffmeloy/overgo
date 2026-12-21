@@ -1,10 +1,10 @@
 {
-  "campaign": "Finish the Linux campaign with less verification work. Keep Flash Next repeat serving, the four Wan workflows, native MOSS, held-out results and the approved local candidate beside its base. Before repairing a costly rule, name the failure a user would see and the decision a fresh result could change. If the output or a trusted receipt already answers it, remove the check and its scaffolding. Otherwise use the cheapest independent observation. Change the rule and its enforcement together. Review live SQA and update the affected step before each landing. Fix demonstrated blockers inline. Park speculative work and duplicate findings for triage. No new runner, ledger, audit campaign or RSI work. Limit process work to the three host steps here, then return to capabilities. Use a small native Go fixture for changed behavior, one landing gate, and existing receipts for unchanged work. Keep real output, failure, authorization and provenance checks. An edit alone schedules no model measurement. Measure named requests when a step needs them and take one current reading per timed request at close, sharing each load across its metrics. A missing proof stays visible without forcing a catalog run. Reuse valid results across commits and interruptions. On a driver change compare like requests against prior variation. Preserve original readings and distinguish an environment shift from a code decline. Locate a regression only if one appears. Close on explicit targets met or accepted, passing lanes and current timings. Report other declines, unknowns and exclusions for owner review without filing more work. Do not promote a model on incomplete evidence. Keep the Linux baseline, filings, matched protocols, paired Gemma evidence and test obligations. Keep training, evaluation and activation separate. No new training, downloads, activation, external publication or push without authorization. Compare wall time, GPU time, repeat loads, gate median and p90, written Go and coverage using existing records for the 100 landings through 4b010d920 and cleanup from bcad1ca2c. Report actual savings separately from estimates.",
+  "campaign": "Fix SQA-952, SQA-953, SQA-954, SQA-947, SQA-945 and SQA-944. Keep the completed Linux scorecard, baseline, targets, evidence and approvals intact. Finish when the six faults are addressed. No new scorecard, broad retest, training, activation, publication, push or RSI work. Before each landing read live SQA and update the affected step. Preserve the independent reviewer's register. Ask what could fail for a user and which decision would change. Remove unnecessary work first, then use the cheapest independent check still needed. Exercise the real paths with small Go fixtures, reuse existing observations and use one normal gate per landing. Preserve failure reporting, exact references, input identity and direct invocation checks. Never credit a stale pass. Avoid adding machinery for incidental issues. Report remaining limitations and separate measured savings from estimates.",
   "baseline": {
-    "commit": "dce1fd7a1",
-    "production": 2377305,
-    "test": 2559419,
-    "doctrine": 89
+    "commit": "0e9dba5ba",
+    "production": 2761490,
+    "test": 3102276,
+    "doctrine": 91
   },
   "closing_baseline": {
     "name": "scorecard-20261221T125924Z.json",
@@ -15,7 +15,101 @@
     "failing"
   ],
   "lane": "master-lead",
-  "items": [],
+  "items": [
+    {
+      "id": "sqa-repairs",
+      "title": "Protect valid evidence and remove unnecessary work from development and serving.",
+      "steps": [
+        {
+          "id": "dispatch",
+          "title": "Keep interface callers current when embedded methods change. Preserve unrelated concrete calls.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestOnlyAnEmbeddingTestCanPromoteTheCommandsMethod$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestRepeatedBasesReuseReachWithoutChangingStanding$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "Note: SQA-952. Adding or removing a nearer method can switch a dispatch even when the caller has no import of the receiver. Exercise direct, production and test embeddings with real selection, including an unrelated Finish. Keep the SQA-950 reduction."
+        },
+        {
+          "id": "identities",
+          "title": "Load only the models used by each browser journey. Avoid rehashing known weights at intake and cold serving.",
+          "verify": "go test -count=1 ./internal/heldfile -run '^TestHeldFileHashesOncePerSession$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestBrowserJourneyStoreIsBuiltFromFixtures$'",
+          "files": [
+            "internal/server",
+            "internal/servingtest/activated",
+            "internal/mediacapability",
+            "internal/modelintake",
+            "internal/heldfile",
+            "internal/discovery",
+            "internal/modelartifact",
+            "internal/capabilityruntime",
+            "cmd/server",
+            "cmd/recipe"
+          ],
+          "rationale": "Note: SQA-953 and SQA-954. Reuse the existing digest memo for private test stores and live sidecars. Retain open handles and reject stale claims after writes, replacements or deletion. Use real fixture inventories and count file reads on tiny inputs. Keep all browser actions. Report direct evidence without projecting wall savings from the 33.6 minutes of journeys or 81.7 seconds of LiveEdit file identification.",
+          "depends_on": [
+            "sqa-repairs/dispatch"
+          ]
+        },
+        {
+          "id": "provenance",
+          "title": "Ignore unrelated edits at launch and keep evaluation workers on the verified revision.",
+          "verify": "go test -count=1 ./internal/runrecord -run '^TestVerifyingCommitRequiresCleanWorktree$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestEvaluateCommandIsolatesModelsAndReportsTaskFailure$'",
+          "files": [
+            "internal/runrecord",
+            "internal/gitauthority",
+            "internal/repoanalysis",
+            "internal/gosource",
+            "cmd/evaluate",
+            "cmd/loop",
+            "internal/workflowclock"
+          ],
+          "rationale": "Note: SQA-947. Use shared source and input checks. Keep direct dirty workers refused on reached inputs. Anchor the parent build and checkout once across workers, including on interruption. Exercise concurrent edits, a later commit, relevant untracked files, input pins and cleanup without model loads.",
+          "depends_on": [
+            "sqa-repairs/identities"
+          ]
+        },
+        {
+          "id": "documents",
+          "title": "Invalidate only callers of changed documents and separate exact pins by reader.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestATestOnlyDocumentInvalidatesOnlyItsReaders$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoPinOrAcceptedOutputIsCopied$'",
+          "files": [
+            "internal/landing",
+            "internal/repoanalysis",
+            "internal/mediatest",
+            "internal/workflowclock",
+            "internal/adaptiveparity",
+            "internal/cuda/executor",
+            "internal/hybridtrain",
+            "internal/inference",
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/sensenovarecipe",
+            "docs/verification"
+          ],
+          "rationale": "Note: SQA-945. Preserve all 78 values. Change one LiveEdit pin and check the production reader and test owners. Keep other pinning packages, pixel helpers and Wan untouched. Unresolved readers still require conservative coverage.",
+          "depends_on": [
+            "sqa-repairs/provenance"
+          ]
+        },
+        {
+          "id": "modes",
+          "title": "Keep changes to individual command modes local to the affected requests and tests.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestCommandModesReachOnlyTheirCallers$'",
+          "files": [
+            "cmd/evaluate",
+            "cmd/recipe",
+            "cmd/server",
+            "cmd/train",
+            "internal/landing"
+          ],
+          "rationale": "Note: SQA-944. Isolate mode-specific flag handling, validation and execution for evaluate, recipe, server and train. Preserve CLI behavior. Check selection on real command edits through native fixtures. Common changes must still reach shared callers. Review the final plan, live SQA, protected records and costs.",
+          "depends_on": [
+            "sqa-repairs/documents"
+          ]
+        }
+      ]
+    }
+  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",

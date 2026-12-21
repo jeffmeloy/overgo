@@ -135,7 +135,11 @@ func ValidateSourceDelta(ctx context.Context, root, from, to string, candidate, 
 	if err != nil {
 		return err
 	}
-	if refused := refusedNumbers(numbers, added); len(refused) > 0 {
+	refused, err := refusedNumbers(numbers, added, base)
+	if err != nil {
+		return err
+	}
+	if len(refused) > 0 {
 		return errors.New(strings.Join(refused, "\n"))
 	}
 	return nil

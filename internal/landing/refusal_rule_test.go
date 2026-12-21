@@ -87,6 +87,37 @@ func TestChangedSourcesFailBeforeTheExpensiveGate(t *testing.T) {
 	}
 }
 
+func TestMovingAFlagKeepsOnlyItsOriginalDefault(t *testing.T) {
+	t.Parallel()
+	const file = "cmd/probe/main.go"
+	const start = "package main\n\nimport \"flag\"\n\nconst limit = 7\n\n"
+	f := newRowFixture(t, map[string]string{file: start + `func run() {
+	flag.Int("size", 16, "")
+	flag.Int("count", limit, "")
+}
+`})
+	const moved = start + `func bind(flags *flag.FlagSet) {
+	var size, count int
+	flags.IntVar(&size, "size", 16, "size")
+	flags.IntVar(&count, "count", limit, "count")
+}
+`
+	f.write(file, moved)
+	if err := f.candidate().rules(t.Context()); err != nil {
+		t.Fatalf("refused the same defaults on a flag set: %v", err)
+	}
+	for old, changed := range map[string]string{
+		"limit = 7": "limit = 9", `"size", 16`: `"size", 17`,
+		`"size", 16, "size"`:       `"other", 16, "size"`,
+		`IntVar(&size, "size", 16`: `IntVar(&size, "count", limit`,
+	} {
+		f.write(file, strings.Replace(moved, old, changed, 1))
+		if err := f.candidate().rules(t.Context()); err == nil || !strings.Contains(err.Error(), "flag_default") {
+			t.Errorf("did not refuse %q: %v", changed, err)
+		}
+	}
+}
+
 // TestSourceRulesFollowTheEditedDeclaration checks an unchanged use of an
 // edited constant and an unchanged condition whose branch drops an error.
 func TestSourceRulesFollowTheEditedDeclaration(t *testing.T) {

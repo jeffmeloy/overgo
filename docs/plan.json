@@ -21,18 +21,6 @@
       "title": "Protect valid evidence and remove unnecessary work from development and serving.",
       "steps": [
         {
-          "id": "defaults",
-          "title": "Allow unchanged CLI defaults to move between functions while rejecting new and edited values.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestMovingAFlagKeepsOnlyItsOriginalDefault$'",
-          "files": [
-            "internal/landing/refusal_rule_test.go",
-            "internal/repoanalysis/added_lines.go",
-            "internal/repoanalysis/deciding_numbers.go",
-            "internal/repoanalysis/deciding_numbers_rule_test.go"
-          ],
-          "rationale": "Note: SQA-944 prerequisite. The committed gate refused 11 unchanged numeric defaults on moving flag registration. Compare the flag, type, default expression and file. Retain checks on the constant definitions, changed values and new uses. Test through the normal rules stage before retrying the CLI split."
-        },
-        {
           "id": "modes",
           "title": "Keep changes to individual command modes local to the affected requests and tests.",
           "verify": "go test -count=1 ./internal/landing -run '^TestCommandModesReachOnlyTheirCallers$'",

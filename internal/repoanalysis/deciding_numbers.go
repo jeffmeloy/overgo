@@ -83,6 +83,7 @@ type decidingNumber struct {
 	file     string
 	line     int
 	function string
+	flag     flagDefault
 	// written are where its numbers without provenance are written: the place itself, or a constant's declaration.
 	written []lineSite
 }
@@ -809,7 +810,9 @@ func (walk *censusWalk) call(call *ast.CallExpr) {
 				walk.place(numberWindow, argument)
 			}
 		case numericFlag(call, selector):
-			walk.place(numberFlag, call.Args[flagDefiners[name][1]+1])
+			if number := walk.place(numberFlag, call.Args[flagDefiners[name][1]+1]); number != nil {
+				number.flag = defaultOfFlag(walk.file.file, walk.file.syntax, call, name)
+			}
 		}
 	}
 	if !reportingCall(call) && !walk.census.conversion(walk.file, call) {
@@ -865,9 +868,9 @@ func (walk *censusWalk) duration(expression ast.Expr) {
 }
 
 // place records the number a place takes when it has no provenance, and marks it taken.
-func (walk *censusWalk) place(class string, expression ast.Expr) {
+func (walk *censusWalk) place(class string, expression ast.Expr) *decidingNumber {
 	if walk.taken[expression] {
-		return
+		return nil
 	}
 	walk.taken[expression] = true
 	if written := walk.census.read(walk.file, expression).unproven(); len(written) > 0 {
@@ -886,7 +889,9 @@ func (walk *censusWalk) place(class string, expression ast.Expr) {
 			}
 			return true
 		})
+		return &walk.found[len(walk.found)-1]
 	}
+	return nil
 }
 
 func (walk *censusWalk) inBubble(pos token.Pos) bool {
@@ -942,6 +947,17 @@ func numericFlag(call *ast.CallExpr, selector *ast.SelectorExpr) bool {
 	}
 	label, isLiteral := call.Args[shape[1]].(*ast.BasicLit)
 	return isLiteral && label.Kind == token.STRING
+}
+
+// flagDefault identifies the same option across a move between functions or
+// between flag.Int and FlagSet.IntVar. Keep the exact default expression.
+type flagDefault struct{ file, kind, name, value string }
+
+func defaultOfFlag(file gosyntax.File, syntax *ast.File, call *ast.CallExpr, method string) flagDefault {
+	index := flagDefiners[method][1]
+	value := call.Args[index+1]
+	return flagDefault{file.Path, strings.TrimSuffix(method, "Var"), gosyntax.Unquoted(call.Args[index].(*ast.BasicLit)),
+		string(file.Data[value.Pos()-syntax.FileStart : value.End()-syntax.FileStart])}
 }
 
 // reportingCall says a call says its arguments rather than acting on them.
@@ -1238,16 +1254,47 @@ func (census *numberCensus) calleeKey(file *censusFile, call *ast.CallExpr) stri
 	return ""
 }
 
-// refusedNumbers are the numbers without provenance a change adds: its place, or a line where its number is written,
-// is among the added lines.
-func refusedNumbers(found []decidingNumber, added addedLineSet) []string {
+// refusedNumbers checks new uses and edited definitions. A moved flag keeps
+// its default once. A change to a constant it reads still counts.
+func refusedNumbers(found []decidingNumber, added addedLineSet, base gosyntax.Snapshot) ([]string, error) {
+	previous := map[flagDefault]int{}
+	touched := map[string]bool{}
+	for _, number := range found {
+		if number.class == numberFlag {
+			previous[number.flag]--
+			if added.has(number.file, number.line) {
+				touched[number.file] = true
+			}
+		}
+	}
+	for _, file := range base.Files {
+		if !touched[file.Path] {
+			continue
+		}
+		syntax, err := file.Syntax()
+		if err != nil {
+			return nil, err
+		}
+		for node := range ast.Preorder(syntax) {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				continue
+			}
+			if selector, ok := call.Fun.(*ast.SelectorExpr); ok && numericFlag(call, selector) {
+				previous[defaultOfFlag(file, syntax, call, selector.Sel.Name)]++
+			}
+		}
+	}
 	var refused []string
 	for _, number := range found {
-		if added.has(number.file, number.line) || slices.ContainsFunc(number.written, func(site lineSite) bool { return added.has(site.file, site.line) }) {
+		kept := number.class == numberFlag && previous[number.flag] >= 0
+		if !kept && added.has(number.file, number.line) || slices.ContainsFunc(number.written, func(site lineSite) bool {
+			return (!kept || site.file != number.file || site.line != number.line) && added.has(site.file, site.line)
+		}) {
 			refused = append(refused, numberRefusal(number))
 		}
 	}
-	return refused
+	return refused, nil
 }
 
 // numberRefusal says a number has no provenance, where it is written, and what it becomes.

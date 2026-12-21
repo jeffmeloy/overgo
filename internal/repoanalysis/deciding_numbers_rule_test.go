@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"overgo/internal/gitauthority"
 	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
@@ -430,7 +431,7 @@ func TestEveryDecidingNumberSaysWhereItComesFrom(t *testing.T) {
 	added := addedLineSet{"internal/probe/places.go": {lines: map[int]bool{
 		lineOf("const patience = 2 * time.Second"): true, lineOf("if calls > 40"): true,
 	}}}
-	refused := refusedNumbers(found, added)
+	refused := testcheck.Must(refusedNumbers(found, added, gosyntax.Snapshot{}))(t)
 	wantRefused := []string{
 		fmt.Sprintf("internal/probe/places.go:%d: the elapsed number in elapsedPlaces", lineOf("time.Since(start) > patience ")),
 		fmt.Sprintf("internal/probe/places.go:%d: the elapsed number in elapsedPlaces", lineOf("waited >= patience")),
@@ -456,7 +457,19 @@ func TestEveryDecidingNumberSaysWhereItComesFrom(t *testing.T) {
 		}
 		t.Logf("%snumber_without_provenance_%s=%d", testevidence.ShapeCountPrefix, class, count)
 	}
-	for _, refusal := range refusedNumbers(live, readAddedLines(t, checkoutRoot)) {
+	added = readAddedLines(t, checkoutRoot)
+	var paths []string
+	for _, number := range live {
+		if number.class == numberFlag && added.has(number.file, number.line) {
+			paths = append(paths, "HEAD:"+number.file)
+		}
+	}
+	before := map[string][]byte{}
+	for name, data := range testcheck.Must(gitauthority.Objects(t.Context(), checkoutRoot, slices.Compact(paths)))(t) {
+		before[strings.TrimPrefix(name, "HEAD:")] = data
+	}
+	base := testcheck.Must(gosyntax.Snapshot{}.Overlay(before))(t)
+	for _, refusal := range testcheck.Must(refusedNumbers(live, added, base))(t) {
 		t.Error(refusal)
 	}
 }

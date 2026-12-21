@@ -227,7 +227,7 @@ func drawn(output any) (artifact.Content, string, error) {
 }
 
 // withDeclaredDefaults gives the request a render draws from each field its page's controls declare a default for
-// and it leaves out, as the server's intake gives a person's request (mediacapability.Control.Default): a clip asked
+// and it leaves out, as the server's intake gives a person's request (mediacapability.Control.Defaulted): a clip asked
 // for in no format is drawn as an MP4, and the request records it.
 func withDeclaredDefaults(selected modelrecipe.CapabilityEvidenceSelection, directory string, template map[string]any) {
 	stages := selected.Program.Stages()
@@ -241,8 +241,10 @@ func withDeclaredDefaults(selected modelrecipe.CapabilityEvidenceSelection, dire
 		if asked := template[control.With]; control.With != "" && (asked == nil || reflect.ValueOf(asked).IsZero()) {
 			continue
 		}
-		if _, stated := template[control.Name]; control.Default != "" && (!stated || template[control.Name] == nil) {
-			template[control.Name] = control.Default
+		if template[control.Name] == nil {
+			if value := control.Defaulted(); value != "" {
+				template[control.Name] = value
+			}
 		}
 	}
 }

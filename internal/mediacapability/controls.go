@@ -37,12 +37,12 @@ type Control struct {
 	// Choices are the values the model's own artifact exports for the
 	// field (a speech model's voices); empty when any value may be typed.
 	Choices []string
-	// Default is the value a request taken in that leaves the field out is given, declared by the field's type (a
-	// clip's format, an MP4); empty where the model's runtime fills what is left out, as a size's bound is only a
-	// page's prefill.
-	Default string
+	// Resolve the default only when a consumer needs it. A dynamic default
+	// can read data that is unrelated to the other controls, such as the
+	// machine's upscale measurement.
+	fill interface{ Default() string }
 	// With names the field the control applies with (the field's with tag: a clip's upscale level applies with its
-	// upscale), so a request taken in is given its Default only where it asks for that field; empty where it applies
+	// upscale), so a request is given its default only where it asks for that field; empty where it applies
 	// alone.
 	With string
 	// Label names an artifact slot the way a page shows it (the request
@@ -183,7 +183,12 @@ func (control Control) Declared() (name, kind string, required bool, choices []s
 func (control Control) Entire() bool { return control.Whole }
 
 // Defaulted reports the value a request taken in that leaves the field out is given, empty where none is declared.
-func (control Control) Defaulted() string { return control.Default }
+func (control Control) Defaulted() string {
+	if control.fill == nil {
+		return ""
+	}
+	return control.fill.Default()
+}
 
 // Accompanies reports the field the control applies with, empty where it applies alone.
 func (control Control) Accompanies() string { return control.With }
@@ -467,16 +472,15 @@ func describe(request reflect.Type) ([]Control, string) {
 			continue
 		}
 		// A field whose type names its values (a clip's format) offers them as choices.
-		if values, named := reflect.Zero(field.Type).Interface().(interface{ Choices() []string }); named {
+		declared := reflect.Zero(field.Type).Interface()
+		if values, named := declared.(interface{ Choices() []string }); named {
 			control.Choices = values.Choices()
 		}
-		if fill, named := reflect.Zero(field.Type).Interface().(interface{ Default() string }); named {
-			control.Default = fill.Default()
-		}
-		if shows, named := reflect.Zero(field.Type).Interface().(interface{ Shows() map[string][]string }); named {
+		control.fill, _ = declared.(interface{ Default() string })
+		if shows, named := declared.(interface{ Shows() map[string][]string }); named {
 			control.Shows = shows.Shows()
 		}
-		if help, named := reflect.Zero(field.Type).Interface().(interface{ Help() string }); named {
+		if help, named := declared.(interface{ Help() string }); named {
 			control.Help = help.Help()
 		}
 		typed := field.Type

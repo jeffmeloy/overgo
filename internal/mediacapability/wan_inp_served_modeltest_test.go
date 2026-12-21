@@ -77,9 +77,8 @@ func readWanRecordedPNGs(t *testing.T, refRoot, run, section string) [][]byte {
 // TestAServedRequestMakesAClipFromAPicture serves Wan2.1-Fun-1.3B-InP through
 // ModelSessionDirector and the shared video file holder (heldfile.Session)
 // with stored start and optional end pictures under the official wan-fun-inp
-// preset, checking: workbench exposes both picture slots and official preset
-// settings, served start+end and start-only requests match ComfyUI's recorded
-// frame floors, and the second request re-reads no model file.
+// preset. Both requests must match ComfyUI's recorded frame floors, and
+// the second must reuse the resident model.
 func TestAServedRequestMakesAClipFromAPicture(t *testing.T) {
 	ctx := t.Context()
 	root := testcheck.RepoRoot(t)
@@ -89,28 +88,7 @@ func TestAServedRequestMakesAClipFromAPicture(t *testing.T) {
 	refRoot := roots.References("comfy", "wan-official")
 	inputsDir := filepath.Join(refRoot, "inputs")
 
-	// 1. Workbench exposes both picture slots (start_image, end_image) and the
-	// official wan-fun-inp preset carrying ComfyUI's settings.
-	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, wanRoot)
-	if refusal != "" {
-		t.Fatal(refusal)
-	}
-	byName := map[string]Control{}
-	for _, c := range controls {
-		byName[c.Name] = c
-	}
-	for _, slot := range []struct{ name, label string }{{"start_image", "start picture"}, {"end_image", "end picture"}} {
-		c, ok := byName[slot.name]
-		if !ok || c.Type != ControlArtifact || c.Media != "image" || c.Label != slot.label {
-			t.Fatalf("workbench slot %s = %+v, want image artifact labelled %q", slot.name, c, slot.label)
-		}
-	}
-	presetCtrl, ok := byName[presetControl]
-	if !ok || !slices.Contains(presetCtrl.Choices, latentvideo.OfficialPresetInP) {
-		t.Fatalf("workbench preset choices = %v, want %q", presetCtrl.Choices, latentvideo.OfficialPresetInP)
-	}
-
-	// 2. Resolve wan-official through videoCapability, store the start and end
+	// 1. Resolve wan-official through videoCapability, store the start and end
 	// picture artifacts in overgodb, and count heldfile.Session opens.
 	src := testcheck.Must(resolveVideoSource(ctx, wanRoot, nil))(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "wan-official-fun-inp-served")
@@ -173,7 +151,7 @@ func TestAServedRequestMakesAClipFromAPicture(t *testing.T) {
 		return video, report.String()
 	}
 
-	// 3. First request: start + end pictures, official wan-fun-inp preset.
+	// 2. First request: start + end pictures, official wan-fun-inp preset.
 	video1, _ := serve("start+end", latentvideo.WanRequest{
 		Prompt:         posPrompt,
 		NegativePrompt: negPrompt,
@@ -201,7 +179,7 @@ func TestAServedRequestMakesAClipFromAPicture(t *testing.T) {
 		t.Errorf("served start+end frames min %.2f dB fell below floor %.2f dB", gotPubMin, pubFloor)
 	}
 
-	// 4. Second request: start picture only (omitting end_image) on the SAME
+	// 3. Second request: start picture only (omitting end_image) on the SAME
 	// resident session — must re-read no model file and match inp-start-only.
 	video2, report2 := serve("start-only", latentvideo.WanRequest{
 		Prompt:         posPrompt,

@@ -71,12 +71,10 @@ func encodeLosslessRGBMP4(t *testing.T, ffmpeg string, fps int, pngFrames [][]by
 
 // TestAServedRequestRedrawsAClipByItsDepth serves Wan2.1-Fun-1.3B-Control
 // through ModelSessionDirector and heldfile.Session:
-//  1. Workbench controls expose source_clip, control_clip, start_image, and the
-//     official wan-fun-control preset.
-//  2. Serving a held source clip reads its depth frame-by-frame via the shared
+//  1. Serving a held source clip reads its depth frame-by-frame via the shared
 //     Depth Anything V2 Small model (vitencoder.DepthCard), binds the depth
 //     checkpoint through Beside, and records the source clip and depth reading.
-//  3. Serving ComfyUI's recorded Canny control frames on the same resident
+//  2. Serving ComfyUI's recorded Canny control frames on the same resident
 //     session re-reads no model file and meets control-published's frame floor,
 //     matching wan-control-run/sample.
 func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
@@ -88,31 +86,7 @@ func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
 	refRoot := roots.References("comfy", "wan-official")
 	inputsDir := filepath.Join(refRoot, "inputs")
 
-	// 1. Workbench exposes source_clip, control_clip, start_image, and wan-fun-control.
-	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, wanRoot)
-	if refusal != "" {
-		t.Fatal(refusal)
-	}
-	byName := map[string]Control{}
-	for _, c := range controls {
-		byName[c.Name] = c
-	}
-	for _, slot := range []struct{ name, media, label string }{
-		{"source_clip", "video", "source clip"},
-		{"control_clip", "video", "control clip"},
-		{"start_image", "image", "start picture"},
-	} {
-		c, ok := byName[slot.name]
-		if !ok || c.Type != ControlArtifact || c.Media != slot.media || c.Label != slot.label {
-			t.Fatalf("workbench slot %s = %+v, want %s artifact labelled %q", slot.name, c, slot.media, slot.label)
-		}
-	}
-	presetCtrl, ok := byName[presetControl]
-	if !ok || !slices.Contains(presetCtrl.Choices, latentvideo.OfficialPresetControl) {
-		t.Fatalf("workbench preset choices = %v, want %q", presetCtrl.Choices, latentvideo.OfficialPresetControl)
-	}
-
-	// 2. Store the held source clip, start picture, and recorded Canny control clip.
+	// 1. Store the held source clip, start picture, and recorded Canny control clip.
 	src := testcheck.Must(resolveVideoSource(ctx, wanRoot, nil))(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "wan-official-fun-control-served")
 	definition, extraContents, err := src.Define(modelID)
@@ -179,7 +153,7 @@ func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
 		return video, report.String()
 	}
 
-	// 3. Request 1: redraw held source clip by its Depth Anything V2 Small depth.
+	// 2. Request 1: redraw held source clip by its Depth Anything V2 Small depth.
 	video1, report1 := serve("depth-redraw", latentvideo.WanRequest{
 		Prompt:         posPrompt,
 		NegativePrompt: negPrompt,
@@ -206,7 +180,7 @@ func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
 	}
 	opensAfterFirst := heldOpens
 
-	// 4. Request 2: direct recorded Canny control frames on the SAME resident
+	// 3. Request 2: direct recorded Canny control frames on the SAME resident
 	// session — re-reads no model file, skips depth read, and meets control-published floor.
 	video2, report2 := serve("control-recorded-canny", latentvideo.WanRequest{
 		Prompt:         posPrompt,

@@ -31,10 +31,8 @@ import (
 
 // TestAServedRequestMovesTheCamera serves Wan2.1-Fun-1.3B-Camera through
 // ModelSessionDirector and heldfile.Session:
-//  1. Workbench controls expose start_image, camera_move (choices read from
-//     latentvideo.WanCameraMoves), camera_speed, and the wan-fun-camera preset.
-//  2. An unlisted camera move is refused before loading any model file.
-//  3. Serving "Zoom In" and then "Pan Right" on the same resident session
+//  1. An unlisted camera move is refused before loading any model file.
+//  2. Serving "Zoom In" and then "Pan Right" on the same resident session
 //     re-reads no model file on request 2 and meets both ComfyUI recorded
 //     frame floors (pass-1 vs seed-2).
 func TestAServedRequestMovesTheCamera(t *testing.T) {
@@ -46,30 +44,7 @@ func TestAServedRequestMovesTheCamera(t *testing.T) {
 	refRoot := roots.References("comfy", "wan-official")
 	inputsDir := filepath.Join(refRoot, "inputs")
 
-	// 1. Workbench controls expose camera_move from the shared move list.
-	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, wanRoot)
-	if refusal != "" {
-		t.Fatal(refusal)
-	}
-	byName := map[string]Control{}
-	for _, c := range controls {
-		byName[c.Name] = c
-	}
-	if start, ok := byName["start_image"]; !ok || start.Type != ControlArtifact || start.Media != "image" || start.Label != "start picture" {
-		t.Fatalf("workbench start_image = %+v, want image artifact labelled start picture", start)
-	}
-	if move, ok := byName["camera_move"]; !ok || !slices.Equal(move.Choices, latentvideo.WanCameraMoves()) {
-		t.Fatalf("workbench camera_move choices = %v, want %v", move.Choices, latentvideo.WanCameraMoves())
-	}
-	if speed, ok := byName["camera_speed"]; !ok || speed.Type != ControlNumber {
-		t.Fatalf("workbench camera_speed = %+v, want number control", speed)
-	}
-	presetCtrl, ok := byName[presetControl]
-	if !ok || !slices.Contains(presetCtrl.Choices, latentvideo.OfficialPresetCamera) {
-		t.Fatalf("workbench preset choices = %v, want %q", presetCtrl.Choices, latentvideo.OfficialPresetCamera)
-	}
-
-	// 2. Store the start picture artifact and instrument heldfile.Session.Open.
+	// 1. Store the start picture artifact and instrument heldfile.Session.Open.
 	src := testcheck.Must(resolveVideoSource(ctx, wanRoot, nil))(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "wan-official-fun-camera-served")
 	definition, extraContents, err := src.Define(modelID)
@@ -98,7 +73,7 @@ func TestAServedRequestMovesTheCamera(t *testing.T) {
 	posPrompt := "a peaceful alpine valley with a red wooden barn beside a winding river and pine trees under soft morning clouds"
 	negPrompt := readWanTemplateNeg(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/video_wan2.1_fun_camera_v1.1_1.3B.json"))
 
-	// 3. Unlisted camera move is refused before opening or loading any model file.
+	// 2. Unlisted camera move is refused before opening or loading any model file.
 	badRaw := testcheck.Must(json.Marshal(latentvideo.WanRequest{
 		Prompt:         posPrompt,
 		NegativePrompt: negPrompt,
@@ -164,7 +139,7 @@ func TestAServedRequestMovesTheCamera(t *testing.T) {
 		}
 	}
 
-	// 4. Request 1: Zoom In.
+	// 3. Request 1: Zoom In.
 	video1, _ := serve("zoom-in", latentvideo.WanRequest{
 		Prompt:         posPrompt,
 		NegativePrompt: negPrompt,
@@ -183,7 +158,7 @@ func TestAServedRequestMovesTheCamera(t *testing.T) {
 	opensAfterFirst := heldOpens
 	checkFrames("camera-zoom-in", video1.Data)
 
-	// 5. Request 2: Pan Right on the SAME resident session — re-reads no model file.
+	// 4. Request 2: Pan Right on the SAME resident session — re-reads no model file.
 	video2, report2 := serve("pan-right", latentvideo.WanRequest{
 		Prompt:         posPrompt,
 		NegativePrompt: negPrompt,

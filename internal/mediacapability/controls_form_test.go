@@ -1,10 +1,16 @@
 package mediacapability
 
 import (
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
+	"overgo/internal/latentvideo"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/overgodbtest"
+	"overgo/internal/testcheck"
 )
 
 // TestControlsDeclareTheWanPromptForm pins the page forms of the video
@@ -12,8 +18,14 @@ import (
 // controls with its optional tensors and noise plan omitted rather than
 // refused, and LiveEdit declares its prompt, seed and source clip artifact
 // with its compiled condition and decoded source omitted. Each offers the
-// formats its clip is written in as an optional choice, unset for a GIF.
+// formats its clip is written in as an optional choice.
 func TestControlsDeclareTheWanPromptForm(t *testing.T) {
+	// Serial because the request's default comes from the process data root.
+	roots, _ := overgodbtest.DataRoot(t)
+	base, notes := filepath.Dir(roots.Store), filepath.Join(t.TempDir(), "reads")
+	t.Setenv(dataroot.Env, base)
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
+	t.Setenv(dataroot.ReadsEnvironment, notes)
 	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, "")
 	if refusal != "" {
 		t.Fatal(refusal)
@@ -22,10 +34,27 @@ func TestControlsDeclareTheWanPromptForm(t *testing.T) {
 	for _, control := range controls {
 		byName[control.Name] = control
 	}
+	for _, slot := range []struct{ name, media, label string }{
+		{"start_image", "image", "start picture"}, {"end_image", "image", "end picture"},
+		{"source_clip", "video", "source clip"}, {"control_clip", "video", "control clip"},
+	} {
+		if c := byName[slot.name]; c.Type != ControlArtifact || c.Media != slot.media || c.Label != slot.label {
+			t.Errorf("slot %s = %+v, want %s labelled %q", slot.name, c, slot.media, slot.label)
+		}
+	}
+	if reads := testcheck.Must(dataroot.ReadNotes(notes, base))(t); slices.Contains(reads, filepath.Base(latentvideo.UpscaleReadingPath(roots))) {
+		t.Fatalf("listing Wan controls read the upscale result: %v", reads)
+	}
+	testcheck.Must(latentvideo.WriteUpscaleReading(roots, latentvideo.UpscaleReading{
+		Levels: []latentvideo.LevelReading{{Level: "high", Factor: 2, VMAF: 95}},
+	}))(t)
+	if got := byName["upscale_level"].Defaulted(); got != "high" {
+		t.Errorf("requested upscale default = %q, want high", got)
+	}
 	for name, kind := range map[string]string{
 		"prompt": ControlText, "negative_prompt": ControlText, "seed": ControlInteger,
 		"frames": ControlInteger, "width": ControlInteger, "height": ControlInteger, "steps": ControlInteger,
-		"shift": ControlNumber, "guide_scale": ControlNumber,
+		"shift": ControlNumber, "guide_scale": ControlNumber, "camera_speed": ControlNumber,
 	} {
 		if byName[name].Type != kind {
 			t.Errorf("control %s = %+v want type %s", name, byName[name], kind)

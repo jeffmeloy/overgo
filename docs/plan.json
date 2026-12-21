@@ -22,25 +22,14 @@
       "title": "Cut redundant verification by measured cost. Protect capability outputs, then close on one current Linux scorecard.",
       "steps": [
         {
-          "id": "reuse",
-          "title": "Remove the unrelated upscale default read from video requests. Check the chosen output and keep evidence for unaffected tests.",
-          "verify": "go run ./cmd/validate -passed-since 2b48eb225 overgo/internal/modelcli.TestResolverProbesAreReads overgo/internal/dataroot.TestResolverProbesAreReads overgo/internal/discovery.TestResolverProbesAreReads overgo/internal/trainingdata.TestResolverProbesAreReads overgo/internal/dataset.TestResolverProbesAreReads overgo/internal/server.TestResolverProbesAreReads overgo/internal/lanerunner.TestACommandsRunnerIsWhatItsContractReaches overgo/internal/lanerunner.TestTheCommandsOtherModesAreNoRunner overgo/cmd/validate.TestPinnedSweepYieldsForRunnerChangesOnly overgo/cmd/validate.TestASiblingCommandEditYieldsNoPinnedSweep overgo/internal/plan.TestAPinnedLanesRunHoldsTheCard",
-          "files": [
-            "internal/mediacapability",
-            "internal/server",
-            "cmd/evaluate/render.go"
-          ],
-          "rationale": "Note: Of 12 due tests at 767f26714, five lost 1053 s of credit only because building controls read upscale-reading.json. Three Wan tests cost 924 s. Resolve defaults only where consumed. Keep the two real upscaler tests sensitive to changes. Use a native Go fixture and the existing records. Remove the source of false invalidation, then stop. No new reach machinery, recurring audit or broad SQA-944/945 refactor. Preserve failures and required checks."
-        },
-        {
           "id": "preflight",
           "title": "Reuse lane passes, matched controls and Gemma evidence. Run only outstanding obligations after the product changes settle.",
-          "verify": "go run ./cmd/loop -check-campaign -preflight",
+          "verify": "go run ./cmd/validate -passed-since 2b48eb225 overgo/internal/modelcli.TestResolverProbesAreReads overgo/internal/dataroot.TestResolverProbesAreReads overgo/internal/discovery.TestResolverProbesAreReads overgo/internal/trainingdata.TestResolverProbesAreReads overgo/internal/dataset.TestResolverProbesAreReads overgo/internal/server.TestResolverProbesAreReads overgo/internal/lanerunner.TestACommandsRunnerIsWhatItsContractReaches overgo/internal/lanerunner.TestTheCommandsOtherModesAreNoRunner overgo/cmd/validate.TestPinnedSweepYieldsForRunnerChangesOnly overgo/cmd/validate.TestASiblingCommandEditYieldsNoPinnedSweep overgo/internal/plan.TestAPinnedLanesRunHoldsTheCard \u0026\u0026 go run ./cmd/loop -check-campaign -preflight",
           "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Note: Read -cycle-due and current receipts first. For each costly check name the fault and reuse the direct result where it already covers that fault. Keep SQA-947 cleanliness protections. Preserve targets and SQA-929/930/931. Refreeze only incompatible comparisons and approve each key, pin and protocol before trials. Use one reached pass for missing work. Do not reopen held-out panels, training or the historical baseline.",
+          "rationale": "Note: Read the eleven resolver and runner results from the landing gate and -cycle-due before scheduling. Reuse standing receipts. Keep SQA-947 cleanliness protections and SQA-929/930/931. Refreeze only incompatible controls and approve each exact comparison before trials. Use one reached pass for real misses. No reruns of held-out panels, training or historical baseline. If existing evidence answers the question, remove the duplicate check.",
           "depends_on": [
             "host-throughput/syncs"
           ]
@@ -75,10 +64,7 @@
             "internal/scorecard",
             "fixtures/comfy/wan-official/recordings/linux-linux-amd64-620.85.02"
           ],
-          "rationale": "Note: Reuse the existing Control recordings on 620.85.02. Complete only missing goldens. Require matching workflow, seed, precision, driver, output and load start. Keep 615 and Windows. Use one current user-size result per request for all five gaps. A real loss warrants one focused trace and a code change only with a measured premise. Skip repeat profiling and whole-model sweeps.",
-          "depends_on": [
-            "campaign-closeout/reuse"
-          ]
+          "rationale": "Note: Reuse the existing Control recordings on 620.85.02. Complete only missing goldens. Require matching workflow, seed, precision, driver, output and load start. Keep 615 and Windows. Use one current user-size result per request for all five gaps. A real loss warrants one focused trace and a code change only with a measured premise. Skip repeat profiling and whole-model sweeps."
         }
       ]
     },

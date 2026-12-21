@@ -57,7 +57,25 @@ func TestATestOnlyDocumentInvalidatesOnlyItsReaders(t *testing.T) {
 		"internal/walk/walk_test.go": documentWalkTest,
 		"internal/server/server.go":  documentServer, "internal/server/browser_test.go": documentBrowser,
 		"internal/server/resource_model_test.go": documentResourceTest,
-		"internal/clip/clip.go":                  documentClip, "internal/clip/clip_test.go": documentClipTest,
+		"fixtures/e4b/production.json":           "{}",
+		"fixtures/e4b/shared.json":               "{}",
+		"fixtures/e4b/mixed.json":                "{}",
+		"fixtures/e4b/startup.json":              "{}",
+		"fixtures/e4b/production-manifest.json":  `{"input":"production.json"}`,
+		"internal/server/reader.go": `package server
+import "os"
+const shared = "fixtures/e4b/shared.json"
+type Loader struct{}
+func (Loader) Load() { _, _ = os.ReadFile("fixtures/e4b/production-manifest.json") }
+func Palette() { _, _ = os.ReadFile(shared); _, _ = os.ReadFile("fixtures/e4b/mixed.json") }
+`,
+		"internal/server/reader_test.go": `package server
+import ("testing"; "os")
+func TestLoad(t *testing.T) { Loader{}.Load(); _, _ = os.ReadFile("../../fixtures/e4b/mixed.json") }
+func TestPalette(t *testing.T) { Palette() }
+`,
+		"internal/clip/startup.go": "package clip\nimport \"os\"\nvar startup, _ = os.ReadFile(\"fixtures/e4b/startup.json\")\n",
+		"internal/clip/clip.go":    documentClip, "internal/clip/clip_test.go": documentClipTest,
 	})
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
@@ -66,7 +84,8 @@ func TestATestOnlyDocumentInvalidatesOnlyItsReaders(t *testing.T) {
 	// executed are the tests by package directory, each with the functions its pass executed.
 	executed := map[string]map[string][]string{
 		"internal/server": {"TestWebUIBrowserPage": {"internal/server/server.go Serve"}, "TestWebUIBrowserForm": {"internal/server/server.go Serve"},
-			"TestResource": {"internal/server/server.go Serve"}, "TestVoice": {"internal/server/server.go Serve"}, "TestTone": {"internal/server/server.go Serve"}},
+			"TestResource": {"internal/server/server.go Serve"}, "TestVoice": {"internal/server/server.go Serve"}, "TestTone": {"internal/server/server.go Serve"},
+			"TestLoad": {"internal/server/reader.go Loader.Load"}, "TestPalette": {"internal/server/reader.go Palette"}},
 		"internal/clip": {"TestClip": {"internal/clip/clip.go Clip"}, "TestOther": {"internal/clip/clip.go Clip"}},
 	}
 	key := func(directory, test string) string { return plan.PassedTest("fixture/"+directory, test) }
@@ -83,6 +102,10 @@ func TestATestOnlyDocumentInvalidatesOnlyItsReaders(t *testing.T) {
 		owed    []string
 	}{
 		{name: "nothing"},
+		{name: "production method through a manifest", edits: map[string]string{"fixtures/e4b/production.json": "{ }"}, owed: []string{"TestLoad"}},
+		{name: "production constant", edits: map[string]string{"fixtures/e4b/shared.json": "{ }"}, owed: []string{"TestPalette"}},
+		{name: "test and production readers", edits: map[string]string{"fixtures/e4b/mixed.json": "{ }"}, owed: []string{"TestLoad", "TestPalette"}},
+		{name: "production startup", edits: map[string]string{"fixtures/e4b/startup.json": "{ }"}, owed: []string{"TestClip", "TestOther"}},
 		{name: "checkout file with the name of an external model file", edits: map[string]string{"README.md": "amended checkout\n"}},
 		{name: "audio.wav", edits: map[string]string{"fixtures/e4b/audio.wav": "RIFF audio again\n"}, owed: []string{"TestResource"}},
 		{name: "voice.wav, through the manifest", edits: map[string]string{"fixtures/e4b/voice.wav": "RIFF voice again\n"}, owed: []string{"TestVoice"}},

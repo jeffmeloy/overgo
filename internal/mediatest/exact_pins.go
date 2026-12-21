@@ -25,12 +25,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// ExactPinsPath is the record of every exact output pin a GPU test holds, from the checkout's root. A pin names the
-// SHA-256 of one output on one numeric environment (devicelibraries.NumericEnvironment.Key), and only a run a person
-// starts to record writes one (HoldExactPin), where the output's parity with its reference holds; no test and no
-// document keeps a copy of it.
-const ExactPinsPath = "docs/verification/exact-pins.json"
-
 // ExactPin is one output's SHA-256 on one numeric environment, with the parity with its reference that let a run
 // record it and the run that recorded it.
 type ExactPin struct {
@@ -69,7 +63,7 @@ func (inputs NumericalInputs) identity(libraries devicelibraries.Libraries) stri
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
-// ExactPins is the record at ExactPinsPath, its pins ordered by case and environment.
+// ExactPins holds a package's pins ordered by case and environment.
 type ExactPins struct {
 	Pins []ExactPin `json:"pins"`
 }
@@ -84,15 +78,15 @@ func (pins ExactPins) Lookup(name string, environment devicelibraries.NumericEnv
 	return pins.Pins[at], true
 }
 
-// ReadExactPins reads the record of the checkout at root.
-func ReadExactPins(root string) (ExactPins, error) {
+// ReadExactPins reads a single package's record.
+func ReadExactPins(file string) (ExactPins, error) {
 	var pins ExactPins
-	data, err := os.ReadFile(filepath.Join(root, ExactPinsPath))
+	data, err := os.ReadFile(file)
 	if err != nil {
 		return ExactPins{}, err
 	}
 	if err := json.Unmarshal(data, &pins); err != nil {
-		return ExactPins{}, fmt.Errorf("%s: %w", ExactPinsPath, err)
+		return ExactPins{}, fmt.Errorf("%s: %w", file, err)
 	}
 	return pins, nil
 }
@@ -124,17 +118,17 @@ var errUnrecorded = errors.New("no pin is recorded")
 // checkout that is thrown away and a pin written there passes the check and is lost (SQA-798). Under
 // clioptions.RecordExactPinsEnvironment alone, which a person sets for a run by hand and no check carries, it records
 // such a pin where that parity holds.
-func HoldExactPin(t testing.TB, name, digest string, inputs NumericalInputs, parity func() Parity) {
+func HoldExactPin(t testing.TB, file, name, digest string, inputs NumericalInputs, parity func() Parity) {
 	t.Helper()
 	libraries := testcheck.Must(cublas.CardLibraries(0))(t)
 	record := envsetting.Neutral(clioptions.RecordExactPinsEnvironment, "whether a run by hand records a missing pin; the output is the same either way") == "1"
-	recorded, err := CheckExactPin(testcheck.RepoRoot(t), libraries, name, digest, inputs, t.Name(), record, parity)
+	recorded, err := CheckExactPin(filepath.Join(testcheck.RepoRoot(t), filepath.FromSlash(file)), libraries, name, digest, inputs, t.Name(), record, parity)
 	if errors.Is(err, errUnrecorded) {
-		t.Fatalf("%v\nrecord it, then commit %s with the change:\n  %s", err, ExactPinsPath, recordingCommand(t.Name()))
+		t.Fatalf("%v\nrecord it, then commit %s with the change:\n  %s", err, file, recordingCommand(t.Name()))
 	}
 	testcheck.NoError(t, err)
 	if recorded {
-		t.Logf("%s: recorded its exact pin %s on %s in %s; commit it with the change", name, digest, libraries.Numeric[0].Key(), ExactPinsPath)
+		t.Logf("%s: recorded its exact pin %s on %s in %s; commit it with the change", name, digest, libraries.Numeric[0].Key(), file)
 	}
 }
 
@@ -158,7 +152,7 @@ func recordingCommand(run string) string {
 }
 
 // CheckExactPin holds the output name, whose SHA-256 is digest, computed from inputs on libraries (one card's), to its
-// pin in the record of the checkout at root on that card's numeric environment, run by the test run; it reports
+// pin in file on that card's numeric environment, run by the test run; it reports
 // whether it recorded the pin, which it does only where record says a run may, or why the output fails it:
 //   - a pin recorded from the same numerical inputs on the same libraries is reused: the output must hash as it, and
 //     its reference is not consulted
@@ -167,14 +161,14 @@ func recordingCommand(run string) string {
 //     fails saying so (errUnrecorded), the record left as it was; where the parity does not hold nothing is recorded
 //   - a pin or an output of unknown inputs is held to the reference and to the pin both, and a pin of unknown inputs
 //     takes the output's where both hold and the run may record
-func CheckExactPin(root string, libraries devicelibraries.Libraries, name, digest string, inputs NumericalInputs, run string, record bool, parity func() Parity) (bool, error) {
+func CheckExactPin(file string, libraries devicelibraries.Libraries, name, digest string, inputs NumericalInputs, run string, record bool, parity func() Parity) (bool, error) {
 	if len(libraries.Numeric) != 1 {
 		return false, fmt.Errorf("%s: an exact pin holds on one card's numeric environment, and the libraries name %d", name, len(libraries.Numeric))
 	}
 	environment, identity := libraries.Numeric[0], inputs.identity(libraries)
 	recording.Lock()
 	defer recording.Unlock()
-	pins, err := ReadExactPins(root)
+	pins, err := ReadExactPins(file)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
@@ -193,7 +187,7 @@ func CheckExactPin(root string, libraries devicelibraries.Libraries, name, diges
 		}
 		return false, fmt.Errorf("%s changed on %s, %s: its output hashes %s, its pin %s (recorded by %s); its parity with %s: %s. A run alone replaces a pin: "+
 			"remove it from %s, and the next run that records (%s) writes the output where its parity holds", name, key, provenance, digest, pin.SHA256, pin.RecordedBy,
-			cmp.Or(measured.Reference, "no reference"), cmp.Or(measured.Gap, "none measured"), ExactPinsPath, clioptions.RecordExactPinsEnvironment)
+			cmp.Or(measured.Reference, "no reference"), cmp.Or(measured.Gap, "none measured"), file, clioptions.RecordExactPinsEnvironment)
 	case measured.Reference == "":
 		return false, fmt.Errorf("%s has no exact pin on %s from its numerical inputs and its test no reference to check its parity with, so none is recorded (its output hashes %s)",
 			name, key, digest)
@@ -208,7 +202,7 @@ func CheckExactPin(root string, libraries devicelibraries.Libraries, name, diges
 			held = "holds a pin recorded from other numerical inputs (by " + pin.RecordedBy + ")"
 		}
 		return false, fmt.Errorf("%s: %w on %s from its numerical inputs: %s %s; its output hashes %s and its parity with %s holds: %s. This run records nothing",
-			name, errUnrecorded, key, ExactPinsPath, held, digest, measured.Reference, measured.Gap)
+			name, errUnrecorded, key, file, held, digest, measured.Reference, measured.Gap)
 	}
 	recorded := ExactPin{Case: name, Environment: key, SHA256: digest, Inputs: identity, Reference: measured.Reference, Gap: measured.Gap, RecordedBy: run}
 	if at := slices.Index(pins.Pins, pin); found && at >= 0 {
@@ -223,7 +217,7 @@ func CheckExactPin(root string, libraries devicelibraries.Libraries, name, diges
 	if err != nil {
 		return false, err
 	}
-	if err := atomicfile.Write(filepath.Join(root, ExactPinsPath), append(data, '\n'), 0o644); err != nil {
+	if err := atomicfile.Write(file, append(data, '\n'), 0o644); err != nil {
 		return false, fmt.Errorf("record %s's exact pin on %s: %w", name, key, err)
 	}
 	return true, nil

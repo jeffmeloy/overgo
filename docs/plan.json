@@ -21,26 +21,6 @@
       "title": "Protect valid evidence and remove unnecessary work from development and serving.",
       "steps": [
         {
-          "id": "documents",
-          "title": "Invalidate only callers of changed documents and separate exact pins by reader.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestATestOnlyDocumentInvalidatesOnlyItsReaders$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoPinOrAcceptedOutputIsCopied$'",
-          "files": [
-            "internal/landing",
-            "internal/repoanalysis",
-            "internal/mediatest",
-            "internal/workflowclock",
-            "internal/adaptiveparity",
-            "internal/cuda/executor",
-            "internal/hybridtrain",
-            "internal/inference",
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/sensenovarecipe",
-            "docs/verification"
-          ],
-          "rationale": "Note: SQA-945. Preserve all 78 values. Change one LiveEdit pin and check the production reader and test owners. Keep other pinning packages, pixel helpers and Wan untouched. Unresolved readers still require conservative coverage."
-        },
-        {
           "id": "modes",
           "title": "Keep changes to individual command modes local to the affected requests and tests.",
           "verify": "go test -count=1 ./internal/landing -run '^TestCommandModesReachOnlyTheirCallers$'",
@@ -51,10 +31,7 @@
             "cmd/train",
             "internal/landing"
           ],
-          "rationale": "Note: SQA-944. Isolate mode-specific flag handling, validation and execution for evaluate, recipe, server and train. Preserve CLI behavior. Check selection on real command edits through native fixtures. Common changes must still reach shared callers. Review the final plan, live SQA, protected records and costs.",
-          "depends_on": [
-            "sqa-repairs/documents"
-          ]
+          "rationale": "Note: SQA-944. Isolate mode-specific flag handling, validation and execution for evaluate, recipe, server and train. Preserve CLI behavior. Check selection on real command edits through native fixtures. Common changes must still reach shared callers. Review the final plan, live SQA, protected records and costs."
         }
       ]
     }

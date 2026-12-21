@@ -107,7 +107,7 @@ func (p executorPin) digest() string {
 // hold holds the output to its pin in the record, named by the test that runs it.
 func (p executorPin) hold(t *testing.T) {
 	t.Helper()
-	mediatest.HoldExactPin(t, "executor/"+t.Name(), p.digest(), p.inputs, func() mediatest.Parity { return p.parity })
+	mediatest.HoldExactPin(t, "docs/verification/exact-pins/executor.json", "executor/"+t.Name(), p.digest(), p.inputs, func() mediatest.Parity { return p.parity })
 }
 
 // TestPinReuseRequiresMatchingNumericalInputs holds an executor output's exact pin, on a record of its own, to the
@@ -158,9 +158,7 @@ func TestPinReuseRequiresMatchingNumericalInputs(t *testing.T) {
 	}
 	parts := mediatest.Parity{Reference: first.parity.Reference, Gap: "outside its bound"}
 	root := t.TempDir()
-	record := filepath.Join(root, filepath.FromSlash(mediatest.ExactPinsPath))
-	// The record's folder stands in a checkout; the run writes the record, never its folder.
-	testcheck.NoError(t, os.MkdirAll(filepath.Dir(record), 0o755))
+	record := filepath.Join(root, "pins.json")
 	const name, run = "executor/one-block-one-row", "TestPinReuseRequiresMatchingNumericalInputs"
 	// check runs CheckExactPin and holds what it wrote, whether it consulted the reference and whether it refused. A run
 	// records only what it is told it may: what a recording run would write, a run that records nothing refuses first,
@@ -169,13 +167,13 @@ func TestPinReuseRequiresMatchingNumericalInputs(t *testing.T) {
 		t.Helper()
 		before, _ := os.ReadFile(record)
 		if wrote {
-			recorded, err := mediatest.CheckExactPin(root, on, pinCase, digest, inputs, run, false, func() mediatest.Parity { return parity })
+			recorded, err := mediatest.CheckExactPin(record, on, pinCase, digest, inputs, run, false, func() mediatest.Parity { return parity })
 			if after, _ := os.ReadFile(record); recorded || err == nil || !bytes.Equal(after, before) {
 				t.Errorf("%s, by a run that records nothing: wrote %v, failed with %v, the record now:\n%s\nwant it refused and the record as it was", rule, recorded, err, after)
 			}
 		}
 		asked := false
-		recorded, err := mediatest.CheckExactPin(root, on, pinCase, digest, inputs, run, wrote, func() mediatest.Parity { asked = true; return parity })
+		recorded, err := mediatest.CheckExactPin(record, on, pinCase, digest, inputs, run, wrote, func() mediatest.Parity { asked = true; return parity })
 		if recorded != wrote || asked != consulted || (err != nil) != refused {
 			t.Errorf("%s: wrote %v, consulted the reference %v, failed with %v; want %v, %v, refused %v", rule, recorded, asked, err, wrote, consulted, refused)
 		}

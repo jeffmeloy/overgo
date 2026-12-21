@@ -1,0 +1,20 @@
+{
+  "pins": [
+    {
+      "case": "hybridtrain/TestTheHybridReferenceIsTheServedNineB",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "0666ae861b885bfca72989f158d4f4241acb3280af7c62481910322a8e99419e",
+      "reference": "the host hybrid reference loaded from the same file: its logits at the last position over the served token and 512 ids through the vocabulary",
+      "gap": "reference leads with [279 279], served greedy [279 279]; other placed rows moved the reference state by 16.866228299345153",
+      "recorded_by": "TestTheHybridReferenceIsTheServedNineB"
+    },
+    {
+      "case": "hybridtrain/TestTheHybridReferenceIsTheServedNineB",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "0666ae861b885bfca72989f158d4f4241acb3280af7c62481910322a8e99419e",
+      "reference": "the host hybrid reference loaded from the same file: its logits at the last position over the served token and 512 ids through the vocabulary",
+      "gap": "reference leads with [279 279], served greedy [279 279]; other placed rows moved the reference state by 16.866228299345153",
+      "recorded_by": "TestTheHybridReferenceIsTheServedNineB"
+    }
+  ]
+}

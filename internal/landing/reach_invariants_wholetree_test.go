@@ -136,14 +136,20 @@ func TestReachInvariants(t *testing.T) {
 		{"internal/e4btrain/model.go", servingLanes, false, "", "E4B training is a trainer; serving E4B never links it"},
 		{"internal/devicemath/cuda_scope_gpu.go", servingLanes, false, "", "no serving path calls devicemath; the served-model lanes link only host training"},
 		{"cmd/server/main.go", kernelLanes, false, "model-journey", "the served-model journeys build the server command and serve real models"},
-		{"docs/verification/exact-pins.json", nil, false, "cuda", "CUDA tests read the pins through the same package that records them"},
+		{"docs/verification/exact-pins/executor.json", servingLanes, false, "cuda", "executor tests read their own pins"},
+		{"docs/verification/exact-pins/adaptiveparity.json", slices.Concat(servingLanes, kernelLanes), false, "models", "LiveEdit reads its own pins without running other users of the recorder"},
 		{"fixtures/rae/raw/decoder_latent.f32le", servingLanes, false, "models", "a manifest-named golden tensor reaches only the models lane that tests its manifest, never a serving lane via a bare word (SQA-544, SQA-549)"},
 	}
 	// One census of what reads each document serves both tables, as one landing's serves its stages.
 	readers := checkoutCensus(repo)
-	pins := testcheck.Must(readers.reach("docs/verification/exact-pins.json"))(t)
-	if !slices.Contains(pins.Production, "internal/mediatest") {
-		t.Errorf("the exact pin recorder is missing from production readers %v", pins.Production)
+	pins, known := readers.known("docs/verification/exact-pins/adaptiveparity.json")
+	if !known || !slices.Equal(pins.TestDeclarations["internal/adaptiveparity"], []string{"TestServedEditMatchesTheModelsOwnEdit"}) {
+		t.Errorf("LiveEdit pin readers = %v, want its edit test", pins.TestDeclarations)
+	}
+	for _, unrelated := range []string{"internal/mediatest", "internal/workflowclock/record", "internal/cuda/executor", "internal/hybridtrain", "internal/inference", "internal/latentimage", "internal/latentvideo", "internal/sensenovarecipe"} {
+		if slices.Contains(pins.Production, unrelated) || slices.Contains(pins.Tests, unrelated) {
+			t.Errorf("LiveEdit pin reached %s, including unrelated pixel or Wan clock users", unrelated)
+		}
 	}
 	// A Go package selected for identity calculation contributes its compiled
 	// and embedded files. Its model tests alone load these reference traces.

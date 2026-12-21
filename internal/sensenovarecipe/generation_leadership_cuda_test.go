@@ -198,7 +198,7 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 	hash := senseNovaPicture(t, generated.Data)
 	// The picture's parity is the run's own: every probe of upstream's native trajectory and the adaptive body above
 	// held its floor, or the run would not be here.
-	mediatest.HoldExactPin(t, "sensenovarecipe/TestSenseNovaGenerationLeadership/terminal", hash, mediatest.NumericalInputs{}, func() mediatest.Parity {
+	mediatest.HoldExactPin(t, "docs/verification/exact-pins/sensenovarecipe.json", "sensenovarecipe/TestSenseNovaGenerationLeadership/terminal", hash, mediatest.NumericalInputs{}, func() mediatest.Parity {
 		return mediatest.Parity{Reference: "upstream SenseNova's native probes (fixtures/sensenova/generation_native_256.json) and the adaptive body's " +
 			"(fixtures/sensenova/generation_body_adaptive.json)", Gap: "every probe within its floor, the final latent's " + finalLatent, Holds: !t.Failed()}
 	})

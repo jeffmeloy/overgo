@@ -143,7 +143,7 @@ func TestServedEditMatchesTheModelsOwnEdit(t *testing.T) {
 			t.Errorf("%s: the served edit agrees with the model's own code at %.2f dB over %d-pixel squares, below %d", clip.Name, agreement, own.Square, ownEditFloor)
 		}
 		digest := sha256.Sum256(video.Data)
-		mediatest.HoldExactPin(t, "adaptiveparity/TestServedEditMatchesTheModelsOwnEdit/"+clip.Name, hex.EncodeToString(digest[:]), mediatest.NumericalInputs{}, func() mediatest.Parity {
+		mediatest.HoldExactPin(t, "docs/verification/exact-pins/adaptiveparity.json", "adaptiveparity/TestServedEditMatchesTheModelsOwnEdit/"+clip.Name, hex.EncodeToString(digest[:]), mediatest.NumericalInputs{}, func() mediatest.Parity {
 			return mediatest.Parity{Reference: "LiveEdit's own edit of the clip (fixtures/liveedit/own_edit.json), its square means",
 				Gap: fmt.Sprintf("%.2f dB over %d-pixel squares, its floor %d", agreement, own.Square, ownEditFloor), Holds: !t.Failed()}
 		})

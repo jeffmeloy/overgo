@@ -30,7 +30,7 @@ func holdScoresPin(t *testing.T, scored []sequencescore.Score, reference string,
 		encoded = binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(encoded, score.Tokens), math.Float64bits(score.LogProbability))
 	}
 	digest := sha256.Sum256(encoded)
-	mediatest.HoldExactPin(t, "inference/"+t.Name(), hex.EncodeToString(digest[:]), mediatest.NumericalInputs{}, func() mediatest.Parity {
+	mediatest.HoldExactPin(t, "docs/verification/exact-pins/inference.json", "inference/"+t.Name(), hex.EncodeToString(digest[:]), mediatest.NumericalInputs{}, func() mediatest.Parity {
 		return mediatest.Parity{Reference: reference, Gap: fmt.Sprintf("at most %.3g nats a token", gap), Holds: !t.Failed()}
 	})
 }

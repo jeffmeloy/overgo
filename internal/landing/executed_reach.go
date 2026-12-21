@@ -462,18 +462,20 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 		// No package compiles testdata or files outside Go directories. Include
 		// computed readers even for fixtures outside the package tree.
 		if len(embedding) == 0 {
+			readers := tree.readers.proven
 			if testdata || !goDirectory {
-				if reach, known := tree.readers.known(name); !known {
-					elsewhere = append(elsewhere, name)
-				} else if err := c.readBy(tree, reach); err != nil {
+				readers = tree.readers.known
+			}
+			if reach, known := readers(name); known {
+				level, err := c.readBy(tree, reach, named, packages)
+				if err != nil {
 					return nil, nil, err
 				}
+				packageLevel = append(packageLevel, level...)
 				continue
 			}
-			if reach, proven := tree.readers.proven(name); proven {
-				if err := c.readBy(tree, reach); err != nil {
-					return nil, nil, err
-				}
+			if testdata || !goDirectory {
+				elsewhere = append(elsewhere, name)
 				continue
 			}
 			c.packages[directory] = true

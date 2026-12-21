@@ -1,0 +1,20 @@
+{
+  "pins": [
+    {
+      "case": "latentimage/TestTheUltraEncoderDecodesItsWeightsOnTheCard/conditioning",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "a4770c327e0bdd05ebe71fdd93e7d3d5cdcdcabd03ed6fcd7b077707403bea33",
+      "reference": "ComfyUI's MOSS Ultra encoder states of the workflow's prompt and negative prompt (fixtures/comfy/moss-ultra/encoder.json)",
+      "gap": "\"unwanted rendering artifacts, unintended distortion, accidental duplicate subjects, inconsistent perspective, unrequested text overlays, unwanted watermarks\"'s 33 tokens at relative L2 1.17e-06 of ComfyUI's, the lowest token at cosine 1.000000000; \"\"'s 10 tokens at relative L2 2.05e-06 of ComfyUI's, the lowest token at cosine 1.000000000",
+      "recorded_by": "TestTheUltraEncoderDecodesItsWeightsOnTheCard"
+    },
+    {
+      "case": "latentimage/TestTheUltraEncoderDecodesItsWeightsOnTheCard/conditioning",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "a4770c327e0bdd05ebe71fdd93e7d3d5cdcdcabd03ed6fcd7b077707403bea33",
+      "reference": "ComfyUI's MOSS Ultra encoder states of the workflow's prompt and negative prompt (fixtures/comfy/moss-ultra/encoder.json)",
+      "gap": "\"unwanted rendering artifacts, unintended distortion, accidental duplicate subjects, inconsistent perspective, unrequested text overlays, unwanted watermarks\"'s 33 tokens at relative L2 1.17e-06 of ComfyUI's, the lowest token at cosine 1.000000000; \"\"'s 10 tokens at relative L2 2.05e-06 of ComfyUI's, the lowest token at cosine 1.000000000",
+      "recorded_by": "TestTheUltraEncoderDecodesItsWeightsOnTheCard"
+    }
+  ]
+}

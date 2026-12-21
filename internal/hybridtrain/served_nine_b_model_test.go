@@ -126,7 +126,7 @@ func TestTheHybridReferenceIsTheServedNineB(t *testing.T) {
 		served = binary.LittleEndian.AppendUint32(served, token)
 	}
 	digest := sha256.Sum256(served)
-	mediatest.HoldExactPin(t, "hybridtrain/"+t.Name(), hex.EncodeToString(digest[:]), mediatest.NumericalInputs{}, func() mediatest.Parity {
+	mediatest.HoldExactPin(t, "docs/verification/exact-pins/hybridtrain.json", "hybridtrain/"+t.Name(), hex.EncodeToString(digest[:]), mediatest.NumericalInputs{}, func() mediatest.Parity {
 		return mediatest.Parity{Reference: "the host hybrid reference loaded from the same file: its logits at the last position over the served token and 512 ids through the vocabulary",
 			Gap: fmt.Sprintf("reference leads with %v, served greedy %v; other placed rows moved the reference state by %g", leads, servedTokens, referenceMove), Holds: !t.Failed()}
 	})

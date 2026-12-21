@@ -1,0 +1,36 @@
+{
+  "pins": [
+    {
+      "case": "inference/TestContinuationScoringMatchesReferenceBackend/sequence_from_the_scoring_prefix",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "8c1d2860c12d2170a17612b43e5b195d018bd667e6e1e0de8062b39e2a89105f",
+      "reference": "the host-reference residency's scores of the same request, every operator on the CPU reference backend",
+      "gap": "at most 0.000446 nats a token",
+      "recorded_by": "TestContinuationScoringMatchesReferenceBackend/sequence_from_the_scoring_prefix"
+    },
+    {
+      "case": "inference/TestContinuationScoringMatchesReferenceBackend/sequence_from_the_scoring_prefix",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "8c1d2860c12d2170a17612b43e5b195d018bd667e6e1e0de8062b39e2a89105f",
+      "reference": "the host-reference residency's scores of the same request, every operator on the CPU reference backend",
+      "gap": "at most 0.000446 nats a token",
+      "recorded_by": "TestContinuationScoringMatchesReferenceBackend/sequence_from_the_scoring_prefix"
+    },
+    {
+      "case": "inference/TestContinuationScoringPathsAgreeOnAModel/sequence_from_the_scoring_prefix",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "8c1d2860c12d2170a17612b43e5b195d018bd667e6e1e0de8062b39e2a89105f",
+      "reference": "the host-cache path's scores of the same request on the same runner",
+      "gap": "at most 0.000379 nats a token",
+      "recorded_by": "TestContinuationScoringPathsAgreeOnAModel/sequence_from_the_scoring_prefix"
+    },
+    {
+      "case": "inference/TestContinuationScoringPathsAgreeOnAModel/sequence_from_the_scoring_prefix",
+      "environment": "cublaslt-131000-sm89-114sm",
+      "sha256": "8c1d2860c12d2170a17612b43e5b195d018bd667e6e1e0de8062b39e2a89105f",
+      "reference": "the host-cache path's scores of the same request on the same runner",
+      "gap": "at most 0.000379 nats a token",
+      "recorded_by": "TestContinuationScoringPathsAgreeOnAModel/sequence_from_the_scoring_prefix"
+    }
+  ]
+}

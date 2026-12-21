@@ -83,14 +83,15 @@ func wanUses(trace Timing, kernel string) bool {
 func wanKernelChange(ctx context.Context, repo, base, head string, log io.Writer) string {
 	const ptx = "internal/cuda/kernel/ops_f32.ptx"
 	const binding = "internal/cuda/kernel/manifest_generated.go"
-	files, err := gitauthority.Query(ctx, repo, "diff", "--name-only", "--no-renames", "-z", base, head)
+	files, err := gitauthority.Query(ctx, repo, "diff", "--name-only", "--no-renames", "-z", base, head,
+		"--", ".", ":(exclude)docs/verification/exact-pins/*.json")
 	if err != nil {
 		fmt.Fprintln(log, "reading Wan kernel change:", err)
 		return ""
 	}
 	for file := range strings.SplitSeq(string(files), "\x00") {
 		switch file {
-		case "", ptx, binding, "kernels/manifest.json", "docs/plan.json", "docs/sqa_findings.json", "docs/verification/exact-pins.json":
+		case "", ptx, binding, "kernels/manifest.json", "docs/plan.json", "docs/sqa_findings.json":
 		default:
 			if !(strings.HasPrefix(file, "kernels/cuda/") && (strings.HasSuffix(file, ".cu") || strings.HasSuffix(file, ".cuh"))) &&
 				!(strings.HasPrefix(file, "internal/cuda/executor/") && strings.HasSuffix(file, "_test.go")) {

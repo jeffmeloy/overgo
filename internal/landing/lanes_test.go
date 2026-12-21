@@ -74,10 +74,12 @@ func TestLaneReachSkipsOtherPackagesTests(t *testing.T) {
 		"d/d.go":      "package d\n",
 	})
 	candidate := lane{packages: []string{"./a"}, prefixes: []string{"web/"}}
-	const pins = "docs/verification/exact-pins.json"
+	const pins = "docs/verification/exact-pins/c.json"
+	const own = "docs/verification/exact-pins/a.json"
 	readers := func() (*documentCensus, error) {
 		return &documentCensus{reaches: map[string]repoanalysis.DocumentReach{
 			pins:                  {Production: []string{"c"}},
+			own:                   {Tests: []string{"a"}},
 			"docs/test-only.json": {Tests: []string{"c"}},
 		}}, nil
 	}
@@ -86,6 +88,9 @@ func TestLaneReachSkipsOtherPackagesTests(t *testing.T) {
 		selectLane := testcheck.Must(discover(repo, readers, check))(t)
 		if got := selectLane(check, []string{pins}); !slices.Equal(got.packages, []string{"./a"}) {
 			t.Errorf("%s: pin read by c selected %+v, want only its importer a", name, got)
+		}
+		if got := selectLane(check, []string{own}); !slices.Equal(got.packages, []string{"./a"}) {
+			t.Errorf("%s: test pin in a also reached another package: %+v", name, got)
 		}
 		if got := selectLane(check, []string{"docs/test-only.json"}); got.by != "" {
 			t.Errorf("%s: a test in c reached its importer: %+v", name, got)

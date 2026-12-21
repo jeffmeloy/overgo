@@ -11,7 +11,7 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// ultraConditioningPin is the exact pin (mediatest.ExactPinsPath) of the MOSS Ultra workflow's text to image
+// ultraConditioningPin is the exact pin (the package record) of the MOSS Ultra workflow's text to image
 // conditioning, its prompt's hidden rows and then its negative prompt's as little-endian F32 bits, as overgo encodes it
 // since ce8b3ccfb in ComfyUI's arithmetic, in F32 over weights decoded into F32 (moss-encoder-own). The workflow's two
 // prompts, the empty prompt and its default negative, are golden prompts whose states ComfyUI recorded
@@ -56,7 +56,7 @@ func TestTheUltraEncoderDecodesItsWeightsOnTheCard(t *testing.T) {
 	gap := holdToComfyEncoder(t, readComfyEncoderGolden(t), map[string][]float32{
 		request.Prompt: generator.rotary.positive, request.NegativePrompt: generator.rotary.negative,
 	}, int(generator.rotary.conditioner.catalog.Spec.EmbeddingLength))
-	mediatest.HoldExactPin(t, ultraConditioningPin, conditioning, mediatest.NumericalInputs{}, func() mediatest.Parity {
+	mediatest.HoldExactPin(t, "docs/verification/exact-pins/latentimage.json", ultraConditioningPin, conditioning, mediatest.NumericalInputs{}, func() mediatest.Parity {
 		return mediatest.Parity{Reference: "ComfyUI's MOSS Ultra encoder states of the workflow's prompt and negative prompt (fixtures/comfy/moss-ultra/encoder.json)",
 			Gap: gap, Holds: !t.Failed()}
 	})

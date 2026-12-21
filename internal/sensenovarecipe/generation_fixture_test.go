@@ -19,7 +19,7 @@ import (
 // The shared fixtures of the SenseNova generation tests: the request-resources measurement, whose bytes its retained
 // record names and which stays untagged until it is measured again, builds with them beside the tagged suites.
 
-// senseNovaProductionPin is the exact pin (mediatest.ExactPinsPath) of the picture of the 256x256 2-step SenseNova
+// senseNovaProductionPin is the exact pin (the package record) of the picture of the 256x256 2-step SenseNova
 // production request, the leadership oracle's, as its decoded pixels hash (senseNovaPicture). A production test holds
 // the latent the picture decodes to upstream's native trajectory (holdProductionPicture), and a run records the pin
 // where that parity holds.

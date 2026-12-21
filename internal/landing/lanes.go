@@ -1376,8 +1376,9 @@ func (readers census) possible(name string) (repoanalysis.DocumentReach, bool, e
 		return reach, measured, err
 	}
 	production := slices.DeleteFunc(slices.Clone(reach.Unbound), func(reader string) bool { return slices.Contains(reach.UnboundTests, reader) })
-	return repoanalysis.DocumentReach{Production: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Production, production)))),
-		Tests: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Tests, reach.Unbound)))), Unbound: reach.Unbound, TestDeclarations: reach.TestDeclarations}, true, nil
+	reach.Production = slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Production, production))))
+	reach.Tests = slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Tests, reach.Unbound))))
+	return reach, true, nil
 }
 
 // censusData says the census reads a change to the file name through its readers: neither a work record, whose changes
@@ -1387,16 +1388,52 @@ func censusData(name string) bool {
 	return !slices.Contains(repoanalysis.WorkRecords, name) && (!strings.HasSuffix(name, ".go") || repoanalysis.Testdata(name))
 }
 
-// readBy marks in c, over tree, what a change to a data file reaches whose readers reach holds (census.proven,
-// census.known): the packages that read it in production code at their level, as each function of theirs might; and of
-// those whose tests alone read it, the test declarations whose literals the census finds naming it or a manifest it is
-// read through (repoanalysis.DocumentReach.TestDeclarations), with the tests that name them in turn (testsNaming).
-// Every test of such a package is reached where the census cannot tell which read it: a helper in a linked package,
-// or a read outside any declaration, as a //go:embed line (SQA-822:
-// fixtures/e4b_protocol/audio.wav, which one modeltest file of internal/server read, owed all 165 of its browser tests).
-func (c codeChanges) readBy(tree treeAt, reach repoanalysis.DocumentReach) error {
+// readBy applies a document change at the declarations that read it. Follow
+// constants through nameUsers and test helpers through testsNaming. Unknown
+// users and initialization still reach the package.
+func (c codeChanges) readBy(tree treeAt, reach repoanalysis.DocumentReach, named map[string][]string, packages map[string]string) (level []string, err error) {
 	for _, reader := range reach.Production {
-		c.packages[reader] = true
+		names := reach.ProductionDeclarations[reader]
+		if len(names) == 0 {
+			c.packages[reader] = true
+			continue
+		}
+		files, err := tree.goFiles(reader)
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			parsed, err := tree.syntax(file)
+			if err != nil {
+				return nil, err
+			}
+			for _, decl := range parsed.Decls {
+				switch d := decl.(type) {
+				case *ast.FuncDecl:
+					if slices.Contains(names, gosyntax.FunctionName(d)) {
+						if d.Recv == nil && d.Name.Name == "init" {
+							c.packages[reader], level = true, append(level, file)
+						} else {
+							c.functions[plan.FunctionKey(file, d)] = true
+						}
+					}
+				case *ast.GenDecl:
+					for _, name := range declaredNames(d) {
+						if !slices.Contains(names, name) {
+							continue
+						}
+						if effectful(d, parsed) {
+							c.packages[reader], level = true, append(level, file)
+						} else {
+							named[reader], packages[reader] = append(named[reader], name), parsed.Name.Name
+						}
+					}
+				}
+			}
+		}
 	}
 	helpers := testHelpers{}
 	for _, reader := range reach.Tests {
@@ -1407,7 +1444,7 @@ func (c codeChanges) readBy(tree treeAt, reach repoanalysis.DocumentReach) error
 		}
 		helpers.add(reader, declarations...)
 	}
-	return c.owe(tree, helpers)
+	return level, c.owe(tree, helpers)
 }
 
 // owns reports whether one of the lane's package patterns, ./directory or

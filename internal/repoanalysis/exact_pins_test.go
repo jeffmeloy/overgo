@@ -31,8 +31,30 @@ func sha256Hexes(text []byte) []string {
 	return found
 }
 
-// exactPinsRecord is the record of every exact output pin (mediatest.ExactPinsPath), from the checkout's root.
-const exactPinsRecord = "docs/verification/exact-pins.json"
+// exactPinsRoot holds one record per package that checks pinned outputs.
+const exactPinsRoot = "docs/verification/exact-pins"
+
+// exactPinRecords reads the records and checks that every case belongs to its file.
+func exactPinRecords(t *testing.T) map[string][]recordedPin {
+	t.Helper()
+	records := map[string][]recordedPin{}
+	files := testcheck.Must(filepath.Glob(filepath.Join(checkoutRoot, exactPinsRoot, "*.json")))(t)
+	if len(files) == 0 {
+		t.Fatalf("no pin records in %s", exactPinsRoot)
+	}
+	for _, file := range files {
+		pkg := strings.TrimSuffix(filepath.Base(file), ".json")
+		var record struct{ Pins []recordedPin }
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(file))(t), &record))
+		for _, pin := range record.Pins {
+			if !strings.HasPrefix(pin.Case, pkg+"/") {
+				t.Errorf("%s holds another package's pin %s", file, pin.Case)
+			}
+		}
+		records[file] = record.Pins
+	}
+	return records
+}
 
 // recordedPin is one pin of the record as mediatest.HoldExactPin writes it.
 type recordedPin struct {
@@ -47,7 +69,7 @@ type recordedPin struct {
 
 // TestNoPinOrAcceptedOutputIsCopied holds each exact output pin and each accepted output to the one record that keeps
 // it (exact-pins-by-environment/do): no Go source under cmd or internal, and no document under docs/verification but
-// the pin record itself (docs/verification/exact-pins.json), names a pin's SHA-256, which a run alone writes where its
+// the owning package's pin record, names a pin's SHA-256, which a run alone writes where its
 // parity holds (mediatest.HoldExactPin); and no Go source names an output a coverage document accepts for a case,
 // which a frozen generation test reads there (mediatest.AcceptedOutput). Each had been kept in step by hand, landings
 // refused with printed edits to carry one digest between image-video-coverage.json and its test.
@@ -56,15 +78,14 @@ func TestNoPinOrAcceptedOutputIsCopied(t *testing.T) {
 	if got := sha256Hexes([]byte(`"` + strings.Repeat("a", 64) + `" output:sha256:` + strings.Repeat("b", 64) + ".png " + strings.Repeat("c", 65))); !slices.Equal(got, []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}) {
 		t.Fatalf("the digests named are %q; want the two runs of 64 hex digits and not the run of 65", got)
 	}
-	const record = exactPinsRecord
-	var pins struct{ Pins []recordedPin }
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(checkoutRoot, record)))(t), &pins))
-	kept := map[string]string{}
-	for _, pin := range pins.Pins {
-		kept[pin.SHA256] = "the pin of " + pin.Case + " on " + pin.Environment + " (" + record + ")"
+	records, kept := exactPinRecords(t), map[string]string{}
+	for file, pins := range records {
+		for _, pin := range pins {
+			kept[pin.SHA256] = "the pin of " + pin.Case + " on " + pin.Environment + " (" + file + ")"
+		}
 	}
 	if len(kept) == 0 {
-		t.Fatalf("%s holds no pin", record)
+		t.Fatalf("%s holds no pin", exactPinsRoot)
 	}
 	accepted := 0
 	for _, coverage := range []string{"text-vision-coverage.json", "image-video-coverage.json", "specialized-coverage.json"} {
@@ -89,7 +110,7 @@ func TestNoPinOrAcceptedOutputIsCopied(t *testing.T) {
 		}
 	}
 	testcheck.NoError(t, filepath.WalkDir(filepath.Join(checkoutRoot, "docs", "verification"), func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || filepath.ToSlash(path) == filepath.ToSlash(filepath.Join(checkoutRoot, record)) {
+		if _, record := records[path]; err != nil || entry.IsDir() || record {
 			return err
 		}
 		for _, digest := range sha256Hexes(testcheck.Must(os.ReadFile(path))(t)) {
@@ -101,19 +122,18 @@ func TestNoPinOrAcceptedOutputIsCopied(t *testing.T) {
 	}))
 }
 
-// TestNoPinIsKeptByHand holds every pin of the record (docs/verification/exact-pins.json) to what only a run writes
+// TestNoPinIsKeptByHand holds every pin of every package to what only a run writes
 // where its output's parity with its reference holds (runWritten, mediatest.HoldExactPin): the run's name, the reference
 // and the gap measured. The record carried over the pins once kept in step by hand, marked recorded by hand at the
 // commit that took them (exact-pins-by-environment/hand-pins), two of them where their own test's parity did not hold
 // (MOSS's feed-down projection and Wan's cuDNN clip, 2026-12-05): a pin no run recorded holds an output to itself.
 func TestNoPinIsKeptByHand(t *testing.T) {
 	t.Parallel()
-	var record struct{ Pins []recordedPin }
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(checkoutRoot, exactPinsRecord)))(t), &record))
-	for _, pin := range record.Pins {
-		if !runWritten(pin) {
-			t.Errorf("%s: the pin of %s on %s was recorded %q, by no run of its test where its parity with its reference holds (mediatest.HoldExactPin): remove it, and the test's next run records its output where that parity holds",
-				exactPinsRecord, pin.Case, pin.Environment, pin.RecordedBy)
+	for file, pins := range exactPinRecords(t) {
+		for _, pin := range pins {
+			if !runWritten(pin) {
+				t.Errorf("%s: pin %s on %s has incomplete parity or recording evidence from %q", file, pin.Case, pin.Environment, pin.RecordedBy)
+			}
 		}
 	}
 }

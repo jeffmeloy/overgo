@@ -27,6 +27,8 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
+	"overgo/internal/gitauthority"
+	"overgo/internal/gosource"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/latentvideo"
@@ -675,12 +677,16 @@ func run() error {
 	// No model of a manifest is loaded before the re-test passed at the newest code landed. A worker runs under the parent
 	// that asked, so a landing beside a long evaluation ends none of it.
 	if !*worker {
-		if _, err := landing.RequirePassingSweep(ctx, "."); err != nil {
+		commit, err := landing.RequirePassingSweep(ctx, ".")
+		if err != nil {
+			return err
+		}
+		if err := requireProducer(compiled.CodeCommit, commit); err != nil {
 			return err
 		}
 	}
 	evaluate := func(ctx context.Context) error {
-		return evaluateManifest(ctx, compiled, *manifestPath, *worker, *modelIndex)
+		return evaluateManifest(ctx, compiled, *worker, *modelIndex)
 	}
 	if admission := strings.TrimSpace(*research); admission != "" {
 		return launchResearch(ctx, admission, compiled, *budget, requestRecipe, func(ctx context.Context) error {
@@ -696,49 +702,129 @@ func run() error {
 	return evaluate(ctx)
 }
 
-// evaluateManifest runs the manifest compiled, read at path: one model's worker where worker, the model at index, and
-// else the parent that catalogs the benchmarks, checks the judges and runs each model in a worker process of its own.
-func evaluateManifest(ctx context.Context, compiled manifest, path string, worker bool, index int) error {
-	executableCommit, err := runrecord.ExecutableCodeCommit(".")
+// withEvaluationWorkers builds one worker in a detached copy of the swept
+// revision. Neither the launcher's executable path nor its checkout is stable
+// across landings. The whole group shares this binary and checkout.
+func withEvaluationWorkers(ctx context.Context, commit string, run func(processcontrol.Command) error) (err error) {
+	scratch, err := os.MkdirTemp("", "overgo-evaluation-")
 	if err != nil {
 		return err
 	}
-	if err := requireProducer(compiled.CodeCommit, executableCommit); err != nil {
+	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
+	tree := filepath.Join(scratch, "source")
+	remove, err := gitauthority.DetachedCheckout(ctx, ".", tree, commit)
+	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Join(err, remove()) }()
+	var build gosource.Binaries
+	defer func() { err = errors.Join(err, build.Remove()) }()
+	binary, err := build.Binary(ctx, tree, nil, "./cmd/evaluate")
+	if err != nil {
+		return err
+	}
+	return run(processcontrol.Command{Path: binary, Dir: tree, Stdout: os.Stdout, Stderr: os.Stderr})
+}
+
+// workerManifest pins the compiled request and its tracked inputs.
+// A data root, store or generated file outside Git keeps its own location.
+func workerManifest(value *manifest, tree string) (string, error) {
+	root, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	inputs := []*string{&value.Catalog}
+	value.Models = slices.Clone(value.Models)
+	for i := range value.Models {
+		m := &value.Models[i]
+		inputs = append(inputs, &m.Path, &m.Judge, &m.Projector, &m.MediaRoot, &m.Bridge, &m.Encoder)
+		m.Suites = slices.Clone(m.Suites)
+		for n := range m.Suites {
+			inputs = append(inputs, &m.Suites[n])
+		}
+	}
+	for _, name := range inputs {
+		if *name == "" {
+			continue
+		}
+		absolute, err := filepath.Abs(*name)
+		if err != nil {
+			return "", err
+		}
+		if rel, local := pathidentity.Relative(root, absolute); local {
+			pinned := filepath.Join(tree, rel)
+			if _, err := os.Stat(pinned); err == nil {
+				*name = pinned
+				continue
+			} else if !os.IsNotExist(err) {
+				return "", err
+			}
+		}
+		// Preserve non-file model names. A relative path that does exist
+		// must still resolve from the new working directory.
+		if !filepath.IsAbs(*name) {
+			if _, err := os.Stat(absolute); err == nil {
+				*name = absolute
+			} else if !os.IsNotExist(err) {
+				return "", err
+			}
+		}
+	}
+	path := filepath.Join(filepath.Dir(tree), "manifest.json")
+	return path, jsonfile.Write(path, value, clioptions.PrivateFileMode)
+}
+
+// workerRevision checks direct invocations too. A worker has no parent-set
+// flag or environment variable that can confer a clean revision.
+func workerRevision(ctx context.Context) (string, error) {
+	commit, err := runrecord.VerifyingCommitContext(ctx, ".")
+	if err != nil {
+		return "", err
+	}
+	executable, err := runrecord.EmbeddedCommit()
+	if err != nil {
+		return "", err
+	}
+	return commit, requireProducer(commit, cmp.Or(executable, commit))
+}
+
+// evaluateManifest runs the compiled request under the single admitted revision.
+func evaluateManifest(ctx context.Context, compiled manifest, worker bool, index int) error {
 	if worker {
+		commit, err := workerRevision(ctx)
+		if err != nil {
+			return err
+		}
+		if err := requireProducer(compiled.CodeCommit, commit); err != nil {
+			return err
+		}
 		if index < 0 || index >= len(compiled.Models) {
 			return errors.New("evaluate: worker model index is invalid")
 		}
 		return executeModel(ctx, compiled, compiled.Models[index], openEvaluationSession)
 	}
-	if err := catalogBenchmarks(ctx, compiled); err != nil {
-		return err
-	}
-	if err := currentJudges(ctx, compiled.Models, judgeState(compiled.Repository), reverifyJudge(compiled.Repository)); err != nil {
-		return err
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	absoluteManifest, err := filepath.Abs(path)
-	if err != nil {
-		return err
-	}
-	return runParent(ctx, compiled, func(ctx context.Context, index int) error {
-		receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-			Path:   executable,
-			Args:   []string{"-worker", "-manifest", absoluteManifest, "-model-index", strconv.Itoa(index)},
-			Stdout: os.Stdout, Stderr: os.Stderr,
-		})
+	return withEvaluationWorkers(ctx, compiled.CodeCommit, func(command processcontrol.Command) error {
+		path, err := workerManifest(&compiled, command.Dir)
 		if err != nil {
 			return err
 		}
-		if receipt.ExitCode != 0 {
-			return fmt.Errorf("evaluate: isolated worker exited with status %d", receipt.ExitCode)
+		if err := catalogBenchmarks(ctx, compiled); err != nil {
+			return err
 		}
-		return nil
+		if err := currentJudges(ctx, compiled.Models, judgeState(compiled.Repository), reverifyJudge(compiled.Repository)); err != nil {
+			return err
+		}
+		return runParent(ctx, compiled, func(ctx context.Context, index int) error {
+			command.Args = []string{"-worker", "-manifest", path, "-model-index", strconv.Itoa(index)}
+			receipt, err := processcontrol.Run(ctx, command)
+			if err != nil {
+				return err
+			}
+			if receipt.ExitCode != 0 {
+				return fmt.Errorf("evaluate: isolated worker exited with status %d", receipt.ExitCode)
+			}
+			return nil
+		})
 	})
 }
 
@@ -1002,6 +1088,9 @@ func runParent(ctx context.Context, value manifest, launch workerLauncher) error
 	}
 	var failures []error
 	for index, model := range value.Models {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(errors.Join(failures...), err)
+		}
 		if err := launch(ctx, index); err != nil {
 			failures = append(failures, fmt.Errorf("model %q: %w", model.Path, err))
 		}

@@ -62,21 +62,14 @@ func wanSelection(mode, names string) ([]record.WanClock, error) {
 	return clocks, nil
 }
 
-// wanHead admits edits to the two review documents only. The service
-// measures a detached commit, never these edits or the live checkout.
+// wanHead checks the benchmark's build and inputs before pinning a detached checkout.
 func wanHead(ctx context.Context, repo, commit string) (string, error) {
-	revision, err := gitauthority.Query(ctx, repo, "rev-parse", "HEAD")
+	head, dirty, err := gitauthority.ChangedInputs(ctx, repo, "-test", "-tags=modeltest", wanPackage)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("the Wan clocks require a clean pinned checkout: %w", err)
 	}
-	head := strings.TrimSpace(string(revision))
-	status, err := gitauthority.Query(ctx, repo, "status", "--porcelain", "--untracked-files=all", "--",
-		".", ":(top,exclude)docs/plan.json", ":(top,exclude)docs/sqa_findings.json")
-	if err != nil {
-		return "", err
-	}
-	if len(status) != 0 || commit != "" && head != commit {
-		return "", fmt.Errorf("the Wan clocks require a clean pinned checkout except for plan and review edits, got %s: %s", head, status)
+	if len(dirty) != 0 || commit != "" && head != commit {
+		return "", fmt.Errorf("the Wan clocks require a clean pinned checkout, got %s: %v", head, dirty)
 	}
 	return head, nil
 }

@@ -16,6 +16,7 @@ import (
 	"overgo/internal/landing"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -73,6 +74,62 @@ func TestEvaluateCommandIsolatesModelsAndReportsTaskFailure(t *testing.T) {
 		!reflect.DeepEqual(tasks, []string{"a.json", "fail.json"}) {
 		t.Fatalf("worker opens/closes/tasks = %d/%d/%v err=%v", openCount, closeCount, tasks, err)
 	}
+	root := t.TempDir()
+	t.Chdir(root)
+	git := func(args ...string) string {
+		t.Helper()
+		return evaluationGit(t, root, args...)
+	}
+	git("init", "-q")
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "cmd/evaluate/main.go", `package main
+import ("os";"fmt")
+func main(){b,err:=os.ReadFile(os.Args[1]);if err!=nil{panic(err)};fmt.Print("worker A: ",string(b))}
+`)
+	file := "fixtures/suite.json"
+	testcheck.WriteTextFile(t, root, file, "original")
+	git("add", "-A")
+	git("commit", "-qm", "first")
+	compiled.CodeCommit = git("rev-parse", "HEAD")
+	compiled.Models[0].Suites = []string{filepath.Join(root, file)}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var tree, executable string
+	err = withEvaluationWorkers(ctx, compiled.CodeCommit, func(cmd processcontrol.Command) error {
+		tree, executable = cmd.Dir, cmd.Path
+		frozen := compiled
+		path := testcheck.Must(workerManifest(&frozen, tree))(t)
+		for i := range 2 {
+			request := testcheck.Must(readManifest(path))(t)
+			cmd.Args = request.Models[0].Suites
+			if got := string(testcheck.Must(processcontrol.Output(ctx, cmd))(t)); got != "worker A: original" || evaluationGit(t, tree, "rev-parse", "HEAD") != compiled.CodeCommit {
+				t.Fatalf("worker %d saw %q at the wrong revision", i, got)
+			}
+			if i == 0 {
+				testcheck.WriteTextFile(t, root, file, "edited")
+				testcheck.WriteTextFile(t, root, "docs/sqa_findings.json", "concurrent")
+				if err := evaluateManifest(ctx, compiled, true, 0); err == nil || !strings.Contains(err.Error(), "dirty") {
+					t.Fatalf("direct manifest worker admitted changed fixtures: %v", err)
+				}
+				if err := runAllWorkerPass(ctx, "store", 0, "", "model", ""); err == nil || !strings.Contains(err.Error(), "dirty") {
+					t.Fatalf("direct -all worker admitted changed fixtures: %v", err)
+				}
+				git("add", "-A")
+				git("commit", "-qm", "next")
+				testcheck.WriteTextFile(t, root, "cmd/evaluate/main.go", "package main\n")
+			}
+		}
+		cancel()
+		return ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) || strings.Count(git("worktree", "list", "--porcelain"), "worktree ") != 1 {
+		t.Fatalf("interrupted workers left a checkout: %v", err)
+	}
+	for _, path := range []string{tree, executable} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("worker path %s remained: %v", path, err)
+		}
+	}
 }
 
 // derivedFixtureSession is a session that campaigns derived suites, recording each family it is given.
@@ -122,6 +179,16 @@ func TestAModelRequestCampaignsItsDerivedFamily(t *testing.T) {
 	}
 }
 
+// evaluationGit runs a command against a temporary evaluation checkout.
+func evaluationGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=fixture", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // sweepGateEnvironment names the manifest the child of TestCaptionLoadsWaitForAPassingSweep evaluates.
 const sweepGateEnvironment = "OVERGO_TEST_SWEEP_GATE_MANIFEST"
 
@@ -139,14 +206,7 @@ func TestCaptionLoadsWaitForAPassingSweep(t *testing.T) {
 	t.Parallel()
 	roots, _ := overgodbtest.DataRoot(t)
 	root := t.TempDir()
-	git := func(dir string, args ...string) string {
-		t.Helper()
-		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=fixture", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	git := func(dir string, args ...string) string { t.Helper(); return evaluationGit(t, dir, args...) }
 	git(root, "init", "-q", "-b", "master")
 	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, root, "internal/tiny/tiny_test.go", "//go:build modeltest\n\npackage tiny\nimport \"testing\"\nfunc TestTiny(t *testing.T) {}\n")
@@ -197,7 +257,9 @@ func TestCaptionLoadsWaitForAPassingSweep(t *testing.T) {
 	reach("another driver")
 	check("models-host", manifest, "-all")
 	reach(plan.MachineIdentity())
+	testcheck.WriteTextFile(t, linked, "docs/sqa_findings.json", "independent review")
 	check("the manifest names commit", manifest)
+	testcheck.NoError(t, os.Remove(filepath.Join(linked, "docs/sqa_findings.json")))
 	testcheck.WriteTextFile(t, linked, plan.Path, "{}")
 	check("dirty", manifest, "-all")
 	git(linked, "add", plan.Path)

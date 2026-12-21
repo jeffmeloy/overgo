@@ -10,7 +10,6 @@
 package modelintake
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -27,7 +26,6 @@ import (
 	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 )
@@ -274,18 +272,7 @@ func publishResult(
 	return modelrecipe.Verification{Gate: record.Result.ID, Run: record.Run.ID}, nil
 }
 
-// CleanRevision names the committed Go source a verification binds to; a
-// dirty Go tree has no revision to bind and is refused.
+// CleanRevision names the committed inputs a verification binds to.
 func CleanRevision(ctx context.Context) (string, error) {
-	var status bytes.Buffer
-	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-		Path: "git", Args: []string{"status", "--porcelain", "--untracked-files=all", "--", "*.go"}, Stdout: &status,
-	})
-	if err != nil || receipt.ExitCode != 0 {
-		return "", fmt.Errorf("model intake: verifier source status: %w", errors.Join(err, fmt.Errorf("git exited %d", receipt.ExitCode)))
-	}
-	if strings.TrimSpace(status.String()) != "" {
-		return "", errors.New("model intake: a verification requires committed Go source")
-	}
-	return runrecord.HeadCommit(".")
+	return runrecord.VerifyingCommitContext(ctx, ".")
 }

@@ -9,13 +9,21 @@ import (
 	"strings"
 	"sync"
 
-	"overgo/internal/processcontrol"
+	"overgo/internal/gitauthority"
 )
 
 // ExecutableCodeCommit resolves the source revision embedded by the Go tool.
 // Development binaries without VCS build settings fall back to a clean
 // worktree, while a binary built from modified source is refused.
 func ExecutableCodeCommit(worktree string) (string, error) {
+	if commit, err := EmbeddedCommit(); err != nil || commit != "" {
+		return commit, err
+	}
+	return VerifyingCommit(worktree)
+}
+
+// EmbeddedCommit returns the executable's clean build stamp, empty for an unstamped build.
+func EmbeddedCommit() (string, error) {
 	if info, ok := debug.ReadBuildInfo(); ok {
 		var revision string
 		modified := false
@@ -31,13 +39,13 @@ func ExecutableCodeCommit(worktree string) (string, error) {
 			if modified {
 				return "", errors.New("executable was built from modified source; exact code revision unavailable")
 			}
-			if !validGitCommit(revision) {
+			if !gitauthority.ValidObjectID(revision) {
 				return "", errors.New("executable source revision is not a full Git commit identity")
 			}
 			return revision, nil
 		}
 	}
-	return VerifyingCommit(worktree)
+	return "", nil
 }
 
 // RunningCommit names the commit this process runs: the one its build embeds,
@@ -65,44 +73,29 @@ var RunningCommit = sync.OnceValue(func() string {
 // requirement; callers that must bind to committed source use
 // VerifyingCommit instead.
 func HeadCommit(root string) (string, error) {
-	head, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "git", Args: []string{"-C", root, "rev-parse", "HEAD"}})
+	head, err := gitauthority.Query(context.Background(), root, "rev-parse", "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("resolve HEAD commit: %w", err)
 	}
 	return strings.TrimSpace(string(head)), nil
 }
 
-// VerifyingCommit returns HEAD only when tracked and untracked worktree
-// state is empty, so a claim cannot identify a commit that differs from
-// executed source or fixture bytes. Every capability claim carries this
-// commit; the discipline lives beside the claims it protects.
+// VerifyingCommit names HEAD when the command's source and inputs are committed.
 func VerifyingCommit(root string) (string, error) {
-	status, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "git", Args: []string{"-C", root, "status", "--porcelain=v1", "--untracked-files=all"}})
+	return VerifyingCommitContext(context.Background(), root)
+}
+
+// VerifyingCommitContext checks the same inputs under the caller's cancellation.
+func VerifyingCommitContext(ctx context.Context, root string) (string, error) {
+	head, clean, err := gitauthority.CleanHead(ctx, root)
 	if err != nil {
 		return "", fmt.Errorf("inspect verifying worktree: %w", err)
 	}
-	if len(status) != 0 {
-		return "", errors.New("verifying worktree is dirty; commit or remove every change before recording a claim")
+	if !clean {
+		return "", errors.New("verifying worktree is dirty: commit or restore changed source and runtime inputs before recording a claim")
 	}
-	head, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "git", Args: []string{"-C", root, "rev-parse", "HEAD"}})
-	if err != nil {
-		return "", fmt.Errorf("resolve verifying commit: %w", err)
-	}
-	commit := strings.TrimSpace(string(head))
-	if !validGitCommit(commit) {
+	if !gitauthority.ValidObjectID(head) {
 		return "", errors.New("verifying HEAD is not a full Git commit identity")
 	}
-	return commit, nil
-}
-
-func validGitCommit(value string) bool {
-	if len(value) != 40 && len(value) != 64 {
-		return false
-	}
-	for _, char := range value {
-		if char < '0' || char > '9' && char < 'a' || char > 'f' {
-			return false
-		}
-	}
-	return true
+	return head, nil
 }

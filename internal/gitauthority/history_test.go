@@ -127,8 +127,42 @@ func TestObjectsReadsManyInOneProcess(t *testing.T) {
 	if commit, clean, err := CleanHead(t.Context(), root); err != nil || !clean || len(commit) != 40 {
 		t.Fatalf("a committed checkout reads %q, clean %t, %v; want its commit and clean", commit, clean, err)
 	}
+	for _, review := range []string{"README.md", "docs/sqa.md", "docs/sqa_findings.json", "licenses/notice"} {
+		testcheck.WriteTextFile(t, root, review, "in progress")
+	}
+	git("add", "docs/sqa_findings.json")
+	if _, clean, err := CleanHead(t.Context(), root); err != nil || !clean {
+		t.Fatalf("review edits alone must leave the checkout usable: clean=%t err=%v", clean, err)
+	}
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "new.go"), []byte("package a\n"), 0o600))
 	if _, clean, err := CleanHead(t.Context(), root); err != nil || clean {
 		t.Fatalf("a checkout holding an untracked file reads clean %t, %v; want it not clean", clean, err)
+	}
+
+	// Only the producer and the files it uses count for a named build.
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "cmd/produce/main.go", "package main\nimport _ \"fixture/lib\"\nfunc main(){}\n")
+	testcheck.WriteTextFile(t, root, "lib/use.go", "package lib\nimport _ \"embed\"\n//go:embed data.txt\nvar text string\n")
+	testcheck.WriteTextFile(t, root, "lib/data.txt", "input")
+	git("add", "-A")
+	git("commit", "-qm", "producer")
+	testcheck.WriteTextFile(t, root, "cmd/other/main.go", "package main\nfunc main(){}\n")
+	testcheck.WriteTextFile(t, root, "lib/use_test.go", "package lib\n")
+	check := func(want string) {
+		t.Helper()
+		_, changes, err := ChangedInputs(t.Context(), root, "./cmd/produce")
+		if err != nil || strings.Join(changes, ",") != want {
+			t.Fatalf("producer inputs = %q, %v, want %q", changes, err, want)
+		}
+	}
+	check("")
+	for _, name := range []string{"lib/added.go", "lib/testdata/set 1.txt", "kernels/run.cu", "docs/verification/pin.json", "docs/image_video_validation.json", "compatibility.json"} {
+		testcheck.WriteTextFile(t, root, name, "package lib\n")
+		check(name)
+		testcheck.NoError(t, os.Remove(filepath.Join(root, name)))
+	}
+	git("mv", "lib/data.txt", "lib/moved.txt")
+	if _, changes, err := ChangedInputs(t.Context(), root, "./cmd/produce"); err == nil && len(changes) == 0 {
+		t.Error("moving an embedded input kept the build clean")
 	}
 }

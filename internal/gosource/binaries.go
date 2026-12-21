@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-
-	"overgo/internal/artifact"
 )
 
 // Binaries are the module's commands one run starts, each built once for the run with go build into a folder of the
@@ -71,7 +69,7 @@ func (binaries *Binaries) make(ctx context.Context, root string, env []string, b
 	if err != nil {
 		return "", err
 	}
-	binary := filepath.Join(folder, artifact.ExecutableName(path.Base(pkg)))
+	binary := filepath.Join(folder, path.Base(pkg))
 	if _, err := goOutputEnv(ctx, root, env, slices.Concat([]string{"build", "-o", binary}, build)...); err != nil {
 		return "", err
 	}

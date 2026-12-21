@@ -21,21 +21,6 @@
       "title": "Protect valid evidence and remove unnecessary work from development and serving.",
       "steps": [
         {
-          "id": "provenance",
-          "title": "Ignore unrelated edits at launch and keep evaluation workers on the verified revision.",
-          "verify": "go test -count=1 ./internal/runrecord -run '^TestVerifyingCommitRequiresCleanWorktree$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestEvaluateCommandIsolatesModelsAndReportsTaskFailure$'",
-          "files": [
-            "internal/runrecord",
-            "internal/gitauthority",
-            "internal/repoanalysis",
-            "internal/gosource",
-            "cmd/evaluate",
-            "cmd/loop",
-            "internal/workflowclock"
-          ],
-          "rationale": "Note: SQA-947. Use shared source and input checks. Keep direct dirty workers refused on reached inputs. Anchor the parent build and checkout once across workers, including on interruption. Exercise concurrent edits, a later commit, relevant untracked files, input pins and cleanup without model loads."
-        },
-        {
           "id": "documents",
           "title": "Invalidate only callers of changed documents and separate exact pins by reader.",
           "verify": "go test -count=1 ./internal/landing -run '^TestATestOnlyDocumentInvalidatesOnlyItsReaders$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoPinOrAcceptedOutputIsCopied$'",
@@ -53,10 +38,7 @@
             "internal/sensenovarecipe",
             "docs/verification"
           ],
-          "rationale": "Note: SQA-945. Preserve all 78 values. Change one LiveEdit pin and check the production reader and test owners. Keep other pinning packages, pixel helpers and Wan untouched. Unresolved readers still require conservative coverage.",
-          "depends_on": [
-            "sqa-repairs/provenance"
-          ]
+          "rationale": "Note: SQA-945. Preserve all 78 values. Change one LiveEdit pin and check the production reader and test owners. Keep other pinning packages, pixel helpers and Wan untouched. Unresolved readers still require conservative coverage."
         },
         {
           "id": "modes",

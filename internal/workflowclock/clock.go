@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -46,9 +45,9 @@ type Source struct {
 	Changed []string
 }
 
-// Committed reports whether every dirty path lies under docs/, meaning the timing ran its commit's code alone.
+// Committed reports whether the workflow ran with its recorded inputs.
 func (s Source) Committed() bool {
-	return !slices.ContainsFunc(s.Changed, func(path string) bool { return !strings.HasPrefix(path, "docs/") })
+	return !slices.ContainsFunc(s.Changed, func(file string) bool { return !gitauthority.Advisory(file) })
 }
 
 // ReadSource reads the commit and dirty paths of repository, excluding record (which must be a local path inside
@@ -57,21 +56,12 @@ func ReadSource(ctx context.Context, repository, record string) (Source, error) 
 	if !filepath.IsLocal(filepath.FromSlash(record)) {
 		return Source{}, fmt.Errorf("the workflow record %s is not a path relative to the repository and inside it (as docs/verification/moss-workflow-time.jsonl is)", record)
 	}
-	commit, err := gitauthority.Query(ctx, repository, "rev-parse", "HEAD")
+	commit, inputs, err := gitauthority.ChangedFiles(ctx, repository)
 	if err != nil {
 		return Source{}, err
 	}
-	status, err := gitauthority.Query(ctx, repository, "status", "--porcelain", "--untracked-files=all")
-	if err != nil {
-		return Source{}, err
-	}
-	source := Source{Commit: strings.TrimSpace(string(commit)), Changed: []string{}}
-	for line := range strings.Lines(string(status)) {
-		if changed := strings.TrimSpace(line[min(3, len(line)):]); changed != "" && changed != filepath.ToSlash(record) {
-			source.Changed = append(source.Changed, changed)
-		}
-	}
-	return source, nil
+	inputs = slices.DeleteFunc(inputs, func(file string) bool { return file == filepath.ToSlash(filepath.Clean(record)) })
+	return Source{Commit: commit, Changed: inputs}, nil
 }
 
 // Append appends timing as one JSON line under source unless HEAD moved or a committed run ended with uncommitted inputs.

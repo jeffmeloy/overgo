@@ -26,7 +26,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
 	"overgo/internal/remoteprovider"
-	"overgo/internal/runrecord"
 	"overgo/internal/sequencescore"
 	"overgo/internal/tokenizer"
 )
@@ -86,20 +85,28 @@ var errEvaluationSliceElapsed = errors.New("evaluate: the model's evaluation-bud
 // same isolation the manifest path uses: a model that dies cannot take
 // the remaining evaluations with it.
 func runAllParent(ctx context.Context, repository string, device int, family string, limit int, protocol string, budget time.Duration) error {
-	if _, err := landing.RequirePassingSweep(ctx, "."); err != nil {
+	commit, err := landing.RequirePassingSweep(ctx, ".")
+	if err != nil {
 		return err
 	}
 	targets, err := servableModels(ctx, repository, limit)
 	if err != nil {
 		return err
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
+	return withEvaluationWorkers(ctx, commit, func(command processcontrol.Command) error {
+		command.Env = dataroot.EnvWith(os.Environ(), filepath.Dir(repository))
+		return runAllTargets(ctx, command, targets, device, family, protocol, budget)
+	})
+}
+
+// runAllTargets shares the admitted process and divides the remaining budget across models.
+func runAllTargets(ctx context.Context, command processcontrol.Command, targets []string, device int, family, protocol string, budget time.Duration) error {
 	deadline := time.Now().Add(budget)
 	var failures []error
 	for index, model := range targets {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(errors.Join(failures...), err)
+		}
 		// Under a budget the user set, each model gets an equal share of the budget still unspent, so a single heavy
 		// model (the 27B over the 5761-case BBH suite) is bounded to its slice rather than starving the models after
 		// it; slices left unused by fast models widen the shares that follow. With none, each model runs to its end.
@@ -128,10 +135,8 @@ func runAllParent(ctx context.Context, repository string, device int, family str
 		// recorded as budget-exceeded, so no model can consume the whole pass -- the exact gap the 27B BBH run
 		// exposed, where a per-model floor cannot preempt a model already inside its suite set.
 		workerCtx, cancel := clioptions.Limited(ctx, slice, errEvaluationSliceElapsed)
-		receipt, runErr := processcontrol.Run(workerCtx, processcontrol.Command{
-			Path: executable, Args: arguments, Env: dataroot.EnvWith(os.Environ(), filepath.Dir(repository)),
-			Stdout: os.Stdout, Stderr: os.Stderr,
-		})
+		command.Args = arguments
+		receipt, runErr := processcontrol.Run(workerCtx, command)
 		cancel()
 		switch {
 		case errors.Is(context.Cause(workerCtx), errEvaluationSliceElapsed):
@@ -186,7 +191,7 @@ func runBudgetedPass(ctx context.Context, budget time.Duration, model string, pa
 // runAllWorkerPass opens the session and campaigns the derived suites
 // under the already-bounded context.
 func runAllWorkerPass(ctx context.Context, repository string, device int, family, modelPath, protocol string) error {
-	commit, err := runrecord.VerifyingCommit(".")
+	commit, err := workerRevision(ctx)
 	if err != nil {
 		return err
 	}

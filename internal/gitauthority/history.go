@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 
+	"overgo/internal/gosource"
 	"overgo/internal/processcontrol"
 )
 
@@ -143,16 +146,102 @@ func TrunkCheckout(ctx context.Context, root string) (string, error) {
 	return filepath.Dir(filepath.FromSlash(strings.TrimSpace(string(common)))), nil
 }
 
-// CleanHead is the commit the checkout at root holds and whether it holds nothing beside it: a run of a checkout with
-// uncommitted changes ran them, and what it ran is no result of that commit, so nothing keeps it as the commit's
-// (SQA-684: results of a dirty tree kept under HEAD skipped a test that failed there and turned a green trunk red).
+// CleanHead reports whether the checkout agrees with HEAD on the running
+// command's inputs. A lane or a gate can run arbitrary packages, so it owns
+// the whole source tree and the plan.
 func CleanHead(ctx context.Context, root string) (commit string, clean bool, err error) {
+	var build []string
+	if info, ok := debug.ReadBuildInfo(); ok {
+		if command, inside := strings.CutPrefix(info.Path, info.Main.Path+"/cmd/"); inside && !strings.HasSuffix(command, ".test") {
+			switch command {
+			case "loop", "validate", "gate", "plan", "loophook":
+			default:
+				build = []string{"./cmd/" + command}
+			}
+		}
+	}
+	head, dirty, err := ChangedInputs(ctx, root, build...)
+	return head, err == nil && len(dirty) == 0, err
+}
+
+// ChangedFiles returns HEAD and both sides of moves without Git quoting or rename heuristics.
+func ChangedFiles(ctx context.Context, root string) (string, []string, error) {
 	head, err := Query(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
-		return "", false, err
+		return "", nil, err
 	}
-	status, err := Query(ctx, root, "status", "--porcelain=v1", "--untracked-files=all")
-	return strings.TrimSpace(string(head)), len(status) == 0, err
+	status, err := Query(ctx, root, "status", "--porcelain=v1", "--untracked-files=all", "--no-renames", "-z")
+	if err != nil {
+		return "", nil, err
+	}
+	var files []string
+	for entry := range strings.SplitSeq(string(status), "\x00") {
+		if entry == "" {
+			continue
+		}
+		if len(entry) < 4 || entry[2] != ' ' {
+			return "", nil, fmt.Errorf("malformed git status %q", entry)
+		}
+		files = append(files, entry[3:])
+	}
+	return strings.TrimSpace(string(head)), files, nil
+}
+
+// Advisory reports changes retained for review but irrelevant to execution.
+func Advisory(file string) bool {
+	top, name, nested := strings.Cut(file, "/")
+	switch top {
+	case "docs":
+		// Keep the verification and asset trees, the plan and the
+		// contracts consumed by validation. Review notes supply no data.
+		if strings.Contains(name, "/") || strings.HasPrefix(name, "image_video_") {
+			return false
+		}
+		switch name {
+		case "plan.json", "api_manifest.json", "workbench_design.json":
+			return false
+		}
+		return path.Ext(name) == ".md" || path.Ext(name) == ".json"
+	case "licenses", ".github":
+		return true
+	}
+	return !nested && (path.Ext(file) == ".md" || strings.HasPrefix(file, "LICENSE") || strings.HasSuffix(file, ".cdx.json"))
+}
+
+// ChangedInputs returns changes that could alter a build or its data.
+// A missing build scope means the caller can run arbitrary code and tests.
+func ChangedInputs(ctx context.Context, root string, build ...string) (string, []string, error) {
+	head, files, err := ChangedFiles(ctx, root)
+	if err != nil {
+		return "", nil, err
+	}
+	var inputs []string
+	var closure map[string]bool
+	for _, file := range files {
+		top, _, nested := strings.Cut(file, "/")
+		switch {
+		case Advisory(file), len(build) > 0 && file == "docs/plan.json":
+			continue
+		case file == "go.mod" || file == "go.sum" || file == "go.work" || file == "go.work.sum",
+			!nested && path.Ext(file) == ".json", top == "docs", top == "kernels", top == "fixtures", top == "testdata":
+		case len(build) > 0:
+			if closure == nil {
+				graph, err := gosource.ListGraph(ctx, root, true, build...)
+				if err != nil {
+					return "", nil, fmt.Errorf("dirty checkout, cannot establish the build inputs: %w", err)
+				}
+				closure = gosource.BuildFiles(root, graph)
+			}
+			if owner, _, fixture := strings.Cut(file, "/testdata/"); fixture && closure[owner] {
+				break
+			}
+			if !gosource.TouchesBuild(root, file, closure) && (!closure[path.Dir(file)] || strings.HasSuffix(file, "_test.go")) {
+				continue
+			}
+		}
+		inputs = append(inputs, file)
+	}
+	return head, inputs, nil
 }
 
 // Blob reads the blob name (a revision and a path, commit:path) names in the repository at repository, as Objects reads

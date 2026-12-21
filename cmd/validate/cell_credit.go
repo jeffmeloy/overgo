@@ -624,7 +624,9 @@ func buildIdentity(ctx context.Context, root string, build []string, identities 
 	if identity, read := identities[named]; read {
 		return identity, nil
 	}
-	identity, err := gosource.BuildIdentity(ctx, root, build...)
+	// A measurement always builds with -trimpath. Its read-only verifiers
+	// must name that same build even outside a landing's GOFLAGS.
+	identity, err := gosource.BuildIdentity(ctx, root, append([]string{"-trimpath"}, build...)...)
 	if err == nil {
 		identities[named] = identity
 	}

@@ -32,6 +32,51 @@ import (
 // margin is a substitution's and that no protocol is frozen for is blocked for that recorded reason.
 const substitutionDecision = "substitution-allowance"
 
+// acceptedWorkflows checks only the workflow levels held in the committed
+// campaign. A parity gap without one still needs a local external reference.
+// The closing publication checks them all, even after their steps land.
+func acceptedWorkflows(ctx context.Context, root string, history scorecard.History, current scorecard.Record, key string, output io.Writer) ([]scorecard.Answer, error) {
+	live, err := plan.Load(filepath.Join(root, plan.Path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	data, err := gitauthority.Query(ctx, root, "show", landing.TrunkBranch(ctx, root)+":"+plan.Path)
+	if err != nil {
+		return nil, err
+	}
+	committed, err := plan.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	var answers []scorecard.Answer
+	for _, p := range committed.Replacements {
+		if !p.Accepts() || !scorecard.WorkflowKey(p.Key) || key != "" && p.Key != key {
+			continue
+		}
+		scope, err := committed.Closing()
+		if err != nil {
+			return nil, err
+		}
+		through, _ := history.Through(scope.Name)
+		baseline, exists := through.Newest()
+		if !exists || baseline.Commit != scope.Commit || baseline.Digest != scope.Digest ||
+			live.ClosingBaseline == nil || *live.ClosingBaseline != scope || !slices.Contains(live.Replacements, p) {
+			return nil, fmt.Errorf("%s needs its committed acceptance and baseline %s", p.Key, scope.Name)
+		}
+		answer, err := current.AcceptedWorkflow(baseline, p.Key, p.Environment, p.Pin)
+		if err != nil {
+			return nil, err
+		}
+		answers = append(answers, answer)
+		fmt.Fprintf(output, "%s %s: %g %s, accepted level %g %s (delta %+.6g). External parity is separate.\n",
+			p.Key, answer.Row.Name, answer.Cell.Value, answer.Cell.Unit, p.Pin, answer.Cell.Unit, answer.Cell.Value-p.Pin)
+	}
+	return answers, nil
+}
+
 // approvalsOf are the replacements the checkout's plan at root approves (plan.Plan.Replacements) that the trunk holds
 // now, each with when the trunk began to hold it as it does: the time of the first commit of the trunk's first-parent
 // history since pinned from which every commit after it that wrote the plan held the same approval. The trunk is the
@@ -98,7 +143,7 @@ func approvalsOf(ctx context.Context, root, pinned string) ([]scorecard.Replacem
 	var approvals []scorecard.Replacement
 	for _, replacement := range document.Replacements {
 		approved, landed := since[replacement]
-		if !landed {
+		if !landed || scorecard.WorkflowKey(replacement.Key) {
 			continue
 		}
 		pin, err := scorecard.ParseTarget(replacement.Pin, replacement.Filing)

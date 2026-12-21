@@ -122,7 +122,10 @@ func (cells scopedCells) run(t *testing.T, ctx context.Context, selected Plan, s
 // cell's and its inputs': once the code its command runs is other code it is measured again and said so, and a
 // measurement that failed credits nothing and is said to have failed before the cell is measured again.
 func TestScopedMeasurementIsReusedOnlyForTheSameCell(t *testing.T) {
-	t.Parallel()
+	// A run trims build paths. A standalone scorecard verifier doesn't
+	// inherit its GOFLAGS, but must still recognize the same command.
+	t.Setenv("GOFLAGS", "")
+	testcheck.NoError(t, landing.TrimBuilds())
 	cells := newScopedCells(t)
 	cells.write(t, "first.gguf", "weights")
 	cells.write(t, "second.gguf", "others")
@@ -143,8 +146,9 @@ func TestScopedMeasurementIsReusedOnlyForTheSameCell(t *testing.T) {
 	}{
 		{what: "the first run of the cell by hand", ctx: hand, scope: scopeCycle, names: []string{"first.gguf"},
 			starts: "preflight first.gguf\nmeasure first.gguf\n", say: "it is measured: no measurement of it is kept"},
-		{what: "the run again", ctx: hand, scope: scopeCycle, names: []string{"first.gguf"},
-			say: "first.gguf credited: its measurement ended "},
+		{what: "the run again from an untrimmed caller", ctx: hand, scope: scopeCycle, names: []string{"first.gguf"},
+			before: func() { t.Setenv("GOFLAGS", "") },
+			say:    "first.gguf credited: its measurement ended "},
 		{what: "the next cycle's cells", ctx: cycle, scope: scopeCells, names: []string{"first.gguf", "second.gguf"},
 			starts: "measure second.gguf\n", say: "first.gguf credited: its measurement ended "},
 		{what: "a run by hand once the cells' command is other code", ctx: hand, scope: scopeCells, names: []string{"first.gguf"},

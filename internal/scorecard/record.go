@@ -1510,19 +1510,11 @@ type Answer struct {
 }
 
 // ComparisonRequest identifies the serving request to measure. A workflow's
-// key still identifies it before the new driver has a reference. Only Answers
-// and JudgesReference decide which actual readings can close it.
+// key still identifies it before the new driver has a reference.
 func (record Record) ComparisonRequest(key string) (model artifact.ID, task recipe.Task, userSize bool) {
-	if strings.HasPrefix(key, workflowReferenceKeyPrefix) {
-		for _, ref := range declaredWorkflowReferences() {
-			if key != ref.key(userSizeTimeMetric) && key != ref.key(userSizeMemoryMetric) {
-				continue
-			}
-			for _, row := range record.Rows {
-				if row.Name == ref.Model && row.Task == ref.Task {
-					return row.Model, row.Task, true
-				}
-			}
+	if WorkflowKey(key) {
+		if row, name := record.workflowRequest(key); name != "" {
+			return row.Model, row.Task, true
 		}
 	} else if named, ok := cellsByKey(record.Rows, map[string]Target{key: {}})[key]; ok && named.cell.Served() {
 		return named.row.Model, named.row.Task, named.cell.AtUserSize()

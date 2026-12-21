@@ -253,11 +253,87 @@ func (record Record) workflowReadings(ref WorkflowReference) iter.Seq[Cell] {
 	}
 }
 
+// WorkflowKey identifies a workflow ceiling, distinct from a filed decline.
+func WorkflowKey(key string) bool { return strings.HasPrefix(key, workflowReferenceKeyPrefix) }
+
+// workflowRequest identifies the requested measurement even where there
+// is no comparable external recording for the current driver.
+func (record Record) workflowRequest(key string) (Row, string) {
+	for _, ref := range declaredWorkflowReferences() {
+		for _, name := range []string{userSizeTimeMetric, userSizeMemoryMetric} {
+			if ref.key(name) != key {
+				continue
+			}
+			for _, row := range record.Rows {
+				if row.Name == ref.Model && row.Task == ref.Task {
+					return row, name
+				}
+			}
+		}
+	}
+	return Row{}, ""
+}
+
+// workflowValue reads time and memory from the same user-size attempts.
+func (record Record) workflowValue(key string) (Answer, error) {
+	row, name := record.workflowRequest(key)
+	var timing, value Cell
+	for _, c := range row.Warm {
+		if !servingReading(c) || c.unnamedMedian() || c.Carried || c.CodeCommit == "" || c.Contract.Scope != row.Recipe || c.Value <= 0 {
+			continue
+		}
+		if c.Contract.Metric == userSizeTimeMetric {
+			timing = c
+		}
+		if c.Contract.Metric == name {
+			value = c
+		}
+	}
+	if row.Stale != "" || row.Unchosen || !value.Source.Valid() || timing.Start == "" ||
+		!slices.Equal(timing.runAttempts(), value.runAttempts()) {
+		return Answer{}, fmt.Errorf("%s: missing current user-size reading for %s from a known load start", key, name)
+	}
+	return Answer{row, warmColumn(value), value}, nil
+}
+
+// AcceptedWorkflow checks an owner-accepted level against the pinned
+// publication and the current request. It grants no external parity.
+func (record Record) AcceptedWorkflow(baseline Record, key, environment string, pin float64) (Answer, error) {
+	before, err := baseline.workflowValue(key)
+	if err != nil {
+		return Answer{}, err
+	}
+	after, err := record.workflowValue(key)
+	if err != nil {
+		return Answer{}, err
+	}
+	then, now := before.Cell, after.Cell
+	if baseline.Machine != record.Machine || before.Row.Model != after.Row.Model ||
+		!then.Environment.Valid() || then.Environment.String() != environment || then.Value != pin ||
+		then.CodeCommit != baseline.Commit || then.Driver == "" || then.Driver != now.Driver ||
+		then.Contract != now.Contract || then.Unit != now.Unit || then.Policy != now.Policy {
+		return Answer{}, fmt.Errorf("%s: the accepted value, environment and workflow must match %s", key, baseline.Name)
+	}
+	if _, why := unjudgeable(after.Column, then, now); why != "" {
+		return Answer{}, fmt.Errorf("%s: %s", key, why)
+	}
+	// Timing noise belongs to the pinned run alone. No later sample can
+	// widen it. The accepted peak in bytes remains an exact ceiling.
+	var variation float64
+	if n := then.RunRepeats; after.Column == metric.FirstOutput && n > 1 && n <= len(then.Repeats) {
+		variation = ReadingAllowance(then.Repeats[:n])
+	}
+	if now.Value > pin+variation {
+		return Answer{}, fmt.Errorf("%s: %s %g %s exceeds the accepted %g %s (prior variation %g)", key, after.Row.Name, now.Value, now.Unit, pin, then.Unit, variation)
+	}
+	return after, nil
+}
+
 // JudgesReference requires a local reference and a reading of the exact metric it has a bar for before absence from Gaps
 // can close a workflow gap: a cold time no cold reference judges closes none. Time and peak memory have separate keys
 // even when measured in the same run.
 func (record Record) JudgesReference(key string) error {
-	if !strings.HasPrefix(key, workflowReferenceKeyPrefix) {
+	if !WorkflowKey(key) {
 		return nil
 	}
 	var keyed []WorkflowReference

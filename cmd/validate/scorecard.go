@@ -684,11 +684,6 @@ func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key st
 		return err
 	}
 	current.MachineIdentity = plan.MachineIdentity()
-	// A reference gap is judged only on a machine, under a driver and from a load start one of its references was measured
-	// on: elsewhere it is never filed, and would read as closed (references-by-machine).
-	if err := current.JudgesReference(key); err != nil {
-		return err
-	}
 	// The rows are read as the scorecard publishes them, a model the list leaves out marked so (markUnchosen).
 	if current.Rows, err = markUnchosen(ctx, store, root, current.Rows); err != nil {
 		return err
@@ -696,6 +691,22 @@ func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key st
 	history, err := scorecard.ReadHistory(ctx, store, scorecard.Directory(storeRoot))
 	if err != nil {
 		return err
+	}
+	if scorecard.WorkflowKey(key) {
+		answers, err := acceptedWorkflows(ctx, root, history, current, key, output)
+		if err != nil {
+			return err
+		}
+		if len(answers) != 0 {
+			if err := readHere(ctx, store, root, storeRoot, key, answers); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(output, "%s is closed at the accepted value.\n", key)
+			return err
+		}
+		if err := current.JudgesReference(key); err != nil {
+			return err
+		}
 	}
 	if target != nil {
 		targets := map[string]scorecard.Target{key: *target}

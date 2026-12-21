@@ -312,7 +312,11 @@ func checkCampaign(ctx context.Context, output io.Writer, root string, store art
 		return fmt.Errorf("validate -check-cycle: the campaign does not close:\n%w", err)
 	}
 	now, _ := history.Newest()
-	fmt.Fprintf(output, "%s meets %d named targets against %s, %d advisory findings\n", now.Name, len(targets), baseline.Name, len(notes))
+	workflows, err := acceptedWorkflows(ctx, root, history, now, "", output)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(output, "%s meets %d named targets against %s, %d advisory findings\n", now.Name, len(targets)+len(workflows), baseline.Name, len(notes))
 	return nil
 }
 

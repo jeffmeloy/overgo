@@ -198,6 +198,54 @@ func TestAWorkflowReadingIsJudgedAgainstItsOwnStart(t *testing.T) {
 	}
 }
 
+// TestAnAcceptedWorkflowLevelDoesNotGrantParity holds both readings
+// to the accepted request, even without a local external recording.
+func TestAnAcceptedWorkflowLevelDoesNotGrantParity(t *testing.T) {
+	t.Parallel()
+	ref := declaredWorkflowReferences()[0]
+	environment := testutil.ArtifactID(t, artifact.KindEvidence, "driver")
+	scope := testutil.ArtifactID(t, artifact.KindRecipe, "recipe")
+	reading := func(commit string, ms float64) Record {
+		cell := Cell{Value: ms, Unit: "ms", Start: runrecord.LoadStartDropped,
+			Contract:    Contract{Origin: originServing, Metric: userSizeTimeMetric, Scope: scope},
+			Environment: environment, Driver: "other driver", CodeCommit: commit,
+			Source: testutil.ArtifactID(t, artifact.KindEvidence, commit)}
+		peak := cell
+		peak.Value, peak.Unit, peak.Contract.Metric, peak.Start = 90, "bytes", userSizeMemoryMetric, ""
+		return Record{Machine: ref.Machine, MachineIdentity: cell.Driver, Commit: commit,
+			Rows: []Row{{Name: ref.Model, Task: ref.Task, Recipe: scope, Warm: []Cell{cell, peak}}}}
+	}
+	before := reading("before", 100)
+	check := func(now Record, name string, pin float64, want bool) {
+		t.Helper()
+		answer, err := now.AcceptedWorkflow(before, ref.key(name), environment.String(), pin)
+		if (err == nil) != want || want && answer.Cell.CodeCommit != "now" {
+			t.Fatalf("%s at %g: %v, want accepted %t", name, pin, err, want)
+		}
+	}
+	now := reading("now", 99)
+	check(now, userSizeTimeMetric, 100, true)
+	check(now, userSizeMemoryMetric, 90, true)
+	if now.JudgesReference(ref.key(userSizeTimeMetric)) == nil {
+		t.Fatal("an accepted value granted parity under another driver")
+	}
+	check(reading("now", 101), userSizeTimeMetric, 100, false)
+	check(now, userSizeTimeMetric, 101, false)
+	pinned := &before.Rows[0].Warm[0]
+	pinned.RunRepeats, pinned.Repeats = 3, []float64{99, 100, 101}
+	pinned.RepeatSources = []artifact.ID{pinned.Source, testutil.ArtifactID(t, artifact.KindEvidence, "b"), testutil.ArtifactID(t, artifact.KindEvidence, "c")}
+	check(reading("now", 100.5), userSizeTimeMetric, 100, true)
+	check(reading("now", 200), userSizeTimeMetric, 100, false)
+	pinned.RunRepeats, pinned.Repeats, pinned.RepeatSources = 0, nil, nil
+	now.Rows[0].Warm[1].Source = before.Rows[0].Warm[1].Source
+	check(now, userSizeMemoryMetric, 90, false)
+	now.Rows[0].Warm[0].Start = runrecord.LoadStartResident
+	check(now, userSizeTimeMetric, 100, false)
+	now = reading("now", 99)
+	now.Rows[0].Warm[0].Environment = testutil.ArtifactID(t, artifact.KindEvidence, "other")
+	check(now, userSizeTimeMetric, 100, false)
+}
+
 // TestTheScorecardSaysNoReferenceStandsOnItsMachine holds the notes a scorecard prints of the workflow references none
 // of its readings is compared with: of a model and task whose every reference stands on another machine, or names
 // none, it says no reference stands on its machine and where each was measured; of one with a reference on its

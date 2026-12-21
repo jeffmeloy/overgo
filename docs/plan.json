@@ -17,26 +17,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-reference",
-      "title": "Hold the measured Linux Wan levels and report the remaining distance to ComfyUI.",
-      "steps": [
-        {
-          "id": "matched",
-          "title": "Apply the five accepted Wan values to their own workflow, metric and environment. Keep reference parity visible.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-95a1458f33562efd \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-108d091433a50343 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-c4f1fd8d622d53db \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-5ad1d9790565248f \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-b0ddd9ea088b10d1",
-          "card_work": true,
-          "files": [
-            "internal/scorecard",
-            "cmd/validate",
-            "internal/latentvideo",
-            "internal/cuda/executor",
-            "skill.md"
-          ],
-          "rationale": "Note: One current user-size request per workflow covers the four times and Control memory. Reuse those results at close. Keep actual ComfyUI numbers, driver and load start separate. Acceptance at the measured level earns no parity or speedup claim. No repeated reference capture. Investigate a miss only against the accepted bound."
-        }
-      ]
-    },
-    {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [
@@ -67,8 +47,7 @@
           ],
           "rationale": "Note: Read existing Wan and Flash traces. Wan kernels occupied 98.6 to 98.9% of samples and Flash used 665 of 771 ms in decode windows. Separate drafting from waiting. Retire without credit if no wait above noise is recoverable. Only a real change warrants the two focused CUDA checks and output parity on one load.",
           "depends_on": [
-            "flash-serving/restore",
-            "wan-reference/matched"
+            "flash-serving/restore"
           ]
         }
       ]

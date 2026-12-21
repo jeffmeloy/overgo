@@ -1,8 +1,10 @@
 package routedlm
 
 import (
+	"errors"
 	"fmt"
 
+	"overgo/internal/corepool"
 	"overgo/internal/safetensors"
 	"overgo/internal/scratch"
 )
@@ -179,12 +181,37 @@ func (p branchLayerPlan) loadInto(weights *BranchLayerWeights) error {
 		{p.q, &weights.Q}, {p.k, &weights.K}, {p.v, &weights.V}, {p.o, &weights.O},
 		{p.gate, &weights.Gate}, {p.up, &weights.Up}, {p.down, &weights.Down},
 	}
+	total := 0
 	for _, matrix := range matrices {
-		raw := scratch.Resize(matrix.dst.Raw, matrix.plan.elements*2)
-		if _, err := matrix.plan.tensor.ReadAt(raw, 0); err != nil {
-			return fmt.Errorf("routed lm branch plan read %s: %w", matrix.plan.tensor.Name, err)
-		}
-		matrix.dst.Raw = raw
+		matrix.dst.Raw = scratch.Resize(matrix.dst.Raw, matrix.plan.elements*2)
+		total += len(matrix.dst.Raw)
+	}
+	// Divide the layer by bytes, since its projections range from 8 to 96 MiB on SenseNova.
+	// With direct reclaim, reading three cold layers (1104 MiB) on one cache's eight cores
+	// took 2.70–2.90 s against 3.76–3.80 s by matrix and 4.36–4.37 s in sequence.
+	parts := min(corepool.Cache.Size(), total)
+	failures := make([]error, parts)
+	var reads corepool.Group
+	for part := range parts {
+		reads.Go(func() {
+			start, end := total*part/parts, total*(part+1)/parts
+			base := 0
+			for _, matrix := range matrices {
+				raw := matrix.dst.Raw
+				lo, hi := max(0, start-base), min(len(raw), end-base)
+				if lo < hi {
+					if _, err := matrix.plan.tensor.ReadAt(raw[lo:hi], int64(lo)); err != nil {
+						failures[part] = fmt.Errorf("routed lm branch plan read %s: %w", matrix.plan.tensor.Name, err)
+						return
+					}
+				}
+				base += len(raw)
+			}
+		})
+	}
+	reads.Wait()
+	if err := errors.Join(failures...); err != nil {
+		return err
 	}
 	if weights.QNorm, err = loadBranchSections(p.qNorm); err != nil {
 		return err

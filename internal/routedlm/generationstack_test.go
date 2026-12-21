@@ -2,8 +2,13 @@ package routedlm
 
 import (
 	"bytes"
+	"errors"
+	"io"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
+	"overgo/internal/corepool"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/safetensors"
@@ -11,6 +16,64 @@ import (
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
+
+type stalledBranchReader struct {
+	*bytes.Reader
+	release chan struct{}
+	started atomic.Int32
+}
+
+func (r *stalledBranchReader) ReadAt(dst []byte, off int64) (int, error) {
+	r.started.Add(1)
+	<-r.release
+	return r.Reader.ReadAt(dst, off)
+}
+
+func TestBranchStagingReadsIndependentRanges(t *testing.T) {
+	workers := corepool.Cache.Size()
+	synctest.Test(t, func(t *testing.T) {
+		// One byte per MiB of the seven projections, in upload order.
+		payload := make([]byte, 368)
+		for i := range payload {
+			payload[i] = byte(i + 1)
+		}
+		reader := &stalledBranchReader{Reader: bytes.NewReader(payload), release: make(chan struct{})}
+		matrix := func(name string, start, end int64) branchTensorPlan {
+			n := (end - start) / 2
+			tensor := testcheck.Must(safetensors.NewTensor(name, "BF16", []uint64{uint64(n)}, reader, start, end-start))(t)
+			return branchTensorPlan{tensor: tensor, elements: int(n)}
+		}
+		norm := branchTensorPlan{tensor: testcheck.Must(safetensors.NewTensor("norm", "BF16", []uint64{1},
+			bytes.NewReader([]byte{0x80, 0x3f}), 0, 2))(t), elements: 1}
+		plan := branchLayerPlan{
+			inputNorm: norm, postNorm: norm, qNorm: []branchTensorPlan{norm}, kNorm: []branchTensorPlan{norm},
+			q: matrix("q", 0, 32), k: matrix("k", 32, 40), v: matrix("v", 40, 48), o: matrix("o", 48, 80),
+			gate: matrix("gate", 80, 176), up: matrix("up", 176, 272), down: matrix("down", 272, 368),
+		}
+		var staging BranchLayerWeights
+		done := make(chan error, 1)
+		go func() { done <- plan.loadInto(&staging) }()
+		synctest.Wait()
+		if workers > 1 && reader.started.Load() < 2 {
+			t.Error("one stalled range blocked every other branch read")
+		}
+		close(reader.release)
+		testcheck.NoError(t, <-done)
+		one := []byte{0, 0, 0x80, 0x3f}
+		want := [][]byte{one, payload[:32], payload[32:40], payload[40:48], payload[48:80],
+			one, one, one, payload[80:176], payload[176:272], payload[272:]}
+		for i, part := range branchWeightParts(staging) {
+			if !bytes.Equal(part, want[i]) {
+				t.Errorf("upload part %d = %x, want %x", i, part, want[i])
+			}
+		}
+		// Reusing a full previous layer must not hide a missing final byte.
+		reader.Reset(payload[:len(payload)-1])
+		if err := plan.loadInto(&staging); !errors.Is(err, io.EOF) {
+			t.Errorf("short down projection returned %v, want EOF", err)
+		}
+	})
+}
 
 func TestGenerationRetainedPrefixDirectBinding(t *testing.T) {
 	b := tensor.NewBuilder()

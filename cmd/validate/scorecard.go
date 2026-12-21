@@ -209,16 +209,8 @@ func baselineRows(record scorecard.Record, chosen []string) []scorecard.Row {
 	return rows
 }
 
-// reachedFrom is the scorecard a run at head is compared with: the newest published beside the store of a commit other
-// than head, never head's own, whose contracts its re-measurement joins and against which it chooses and reaches the
-// cells it measures (reachedCells, Plan.Chosen). A cycle whose cells failed publishes all the same, and its retry at the
-// commit had compared with that partial record: it reached its cells from it, found nothing changed and measured no
-// cell, and a failed first reading whose model and task another cell's reading there answered was dropped, while its
-// cells phase passed (SQA-524). Head is root's checked-out commit; outside a checkout it is the newest record, and nil
-// when none is published. Only a record published on this machine is one (runrecord.ThisMachine): the store a dual boot
-// shares holds Windows readings, and a Linux run that reached its cells from a Windows record measured none whose inputs
-// stood, leaving 159 Windows readings in the first Linux scorecard (linux-baseline). With no record of this machine every
-// cell is measured.
+// reachedFrom selects the previous record on this machine. A partial
+// publication at HEAD cannot change the contracts used for its retry.
 func reachedFrom(ctx context.Context, root, storeRoot string) (*scorecard.Record, error) {
 	// A checkout git cannot read names no commit to leave out: the newest record is compared (comparedBefore).
 	checkedOut, _ := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
@@ -764,6 +756,8 @@ func movedLines(moves []scorecard.Move) []string {
 			lines[index] = fmt.Sprintf("%s: now measured, %.4g %s", cell, move.After, move.Unit)
 		case scorecard.MoveUnmeasured:
 			lines[index] = cell + ": no longer measured: " + move.Reason
+		case scorecard.MoveEnvironment:
+			lines[index] = cell + ": environment change, " + move.Reason
 		case scorecard.MoveUnknown:
 			lines[index] = cell + ": " + move.Reason
 		case scorecard.MoveChanged:

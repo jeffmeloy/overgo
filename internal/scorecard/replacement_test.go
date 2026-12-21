@@ -331,12 +331,12 @@ func TestAnAcceptedReplacementHoldsOnlyWithinItsPin(t *testing.T) {
 					t.Errorf("-gap reads %s open %t (%v); want %t", key, open, restored, slices.Contains(test.open, key))
 				}
 			}
-			closed := with.CheckCampaign(baseline, targets)
+			notes, closed := with.CheckCampaign(baseline, targets)
 			if (closed == nil) != (len(test.open) == 0) {
 				t.Errorf("the campaign's close holds %t (%v); want %t", closed == nil, closed, len(test.open) == 0)
 			}
-			if len(test.open) == len(keys) && (closed == nil || !strings.Contains(closed.Error(), "rolling") || !strings.Contains(closed.Error(), "frozen")) {
-				t.Errorf("the close says %v; want the cells open against their frozen baseline and their rolling reference too", closed)
+			if len(test.open) == len(keys) && (!strings.Contains(fmt.Sprint(notes), "rolling") || !strings.Contains(fmt.Sprint(notes), "frozen")) {
+				t.Errorf("missing frozen or rolling comparison in the advisory report: %v", notes)
 			}
 		})
 	}

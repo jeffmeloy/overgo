@@ -5,7 +5,7 @@ import "errors"
 // judgeCalibration is the cell that calibrates the judge: the projection of the model a suite the judge is calibrated
 // on names as its judge (evaluation.JudgeCalibrations) answers that suite's outputs again, unchanged and degraded, as
 // itself, and each degradation's reading is a held-out cell of the judge's row. Its command is measured when what it
-// reads changes: the judge's code, the suites and their media, the machine (cellCode, reachedCells); an unchanged
+// reads changes: the judge's code, the suites and their media, the machine (cellCode); an unchanged
 // judge, question and picture are asked nothing again (evaluation.Answerer).
 const judgeCalibration = "judge-calibration"
 

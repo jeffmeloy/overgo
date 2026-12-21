@@ -517,11 +517,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 type runCounts struct {
 	// besideWork are the timed cells measured beside other work both times, which keep the times the scorecard had and
 	// earn no credit, so a resumed cycle measures them again (contended-credit, SQA-481).
-	// unsized are the cells at the size a person asks for whose models state no size of their own: they measure
-	// nothing and fail nothing (user-size-inapplicable); unserved are the cells under a protocol their model's output
+	// unserved are the cells under a protocol their model's output
 	// cannot serve, as the evaluator refused it, which measure nothing and fail nothing either (ocr-domains).
-	unbound, failed, inapplicable, incomplete, besideWork, unsized, unserved []string
-	acquired                                                                 int
+	unbound, failed, inapplicable, incomplete, besideWork, unserved []string
+	acquired                                                        int
 }
 
 // record counts what became of a lane or cell and says whether it broke.
@@ -538,8 +537,6 @@ func (counts *runCounts) record(subject string, err error) (broke bool) {
 		counts.inapplicable = append(counts.inapplicable, fmt.Sprintf("%s: %v", subject, err))
 	case errors.Is(err, errMeasuredBesideWork):
 		counts.besideWork = append(counts.besideWork, subject)
-	case errors.Is(err, errNoLargerRequest):
-		counts.unsized = append(counts.unsized, fmt.Sprintf("%s: %v", subject, err))
 	case errors.Is(err, errProtocolCannotServe):
 		counts.unserved = append(counts.unserved, fmt.Sprintf("%s: %v", subject, err))
 	default:
@@ -570,9 +567,6 @@ func (counts *runCounts) verdict(output io.Writer) error {
 			return fmt.Errorf("validate -run: %w: %s", processcontrol.ErrIncompleteRun, reason)
 		}
 		problems = append(problems, reason)
-	}
-	if len(counts.unsized) > 0 {
-		fmt.Fprintf(output, "validate -run: %d cell(s) at the size a person asks for measured nothing, their models stating no size of their own:\n  %s\n", len(counts.unsized), strings.Join(counts.unsized, "\n  "))
 	}
 	if len(counts.unserved) > 0 {
 		fmt.Fprintf(output, "validate -run: %d cell(s) measured nothing under a protocol their models' output cannot serve, as the evaluator refused it:\n  %s\n", len(counts.unserved), strings.Join(counts.unserved, "\n  "))
@@ -1228,11 +1222,6 @@ func userSizeValidation(validation string) bool {
 	return validation == videoUserSize || validation == imageUserSize
 }
 
-// errNoLargerRequest marks a cell at the size a person asks for whose producer said the model states no size of its
-// own, so there is no larger request than its verified one to measure (servingattempt.NoLargerRequest,
-// user-size-inapplicable): the cell measures nothing and fails nothing, and the scorecard keeps no time at that size.
-var errNoLargerRequest = errors.New("no larger request to measure")
-
 // errProtocolCannotServe marks a benchmark cell whose evaluator refused its protocol, the model's generated answers
 // naming no candidate (evaluation.ErrProtocolRefused): the cell measures nothing and fails nothing, and the model's
 // cell under its other protocol is measured. Unlimited-OCR's chat-template mmlu-pro had failed every fill at 3a7b3877d,
@@ -1730,9 +1719,6 @@ func acquireServing(ctx context.Context, output io.Writer, root, name string, ar
 	attempts, readErr := servingattempt.ReadHandoff(path)
 	if errors.Is(readErr, os.ErrNotExist) && err != nil {
 		return nil, err
-	}
-	if reason, said := servingattempt.NoLarger(path); errors.Is(readErr, os.ErrNotExist) && said {
-		return nil, fmt.Errorf("%w: %s", errNoLargerRequest, reason)
 	}
 	if readErr == nil && len(attempts) == 0 {
 		readErr = errors.New("producer named no serving observation")

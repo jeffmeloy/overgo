@@ -17,26 +17,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Remove work that changes no decision. Preserve a direct check of the failure each remaining rule prevents.",
-      "steps": [
-        {
-          "id": "verdict",
-          "title": "Separate explicit targets from advisory changes. Use a single comparable reading when the driver changes.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestServingEnvironmentChangeIsUnknown$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestCampaignVerdictRequiresPublishedAndRetestEvidence$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/validate",
-            "cmd/loop",
-            "internal/loop",
-            "internal/plan",
-            "skill.md"
-          ],
-          "rationale": "Note: Reuse the paired history at 2c807fd8be01. Carry a comparable target within prior variation. Report a shift outside it separately. Do not attribute simultaneous code and environment changes to the driver. Require named targets, valid lane passes and current timings. List other losses and missing data once for decision. Keep failed measurements visible. Reject false credit and unsupported acceptance. Delete superseded checking paths."
-        }
-      ]
-    },
-    {
       "id": "wan-reference",
       "title": "Hold the measured Linux Wan levels and report the remaining distance to ComfyUI.",
       "steps": [
@@ -52,10 +32,7 @@
             "internal/cuda/executor",
             "skill.md"
           ],
-          "rationale": "Note: One current user-size request per workflow covers the four times and Control memory. Reuse those results at close. Keep actual ComfyUI numbers, driver and load start separate. Acceptance at the measured level earns no parity or speedup claim. No repeated reference capture. Investigate a miss only against the accepted bound.",
-          "depends_on": [
-            "verification/verdict"
-          ]
+          "rationale": "Note: One current user-size request per workflow covers the four times and Control memory. Reuse those results at close. Keep actual ComfyUI numbers, driver and load start separate. Acceptance at the measured level earns no parity or speedup claim. No repeated reference capture. Investigate a miss only against the accepted bound."
         }
       ]
     },
@@ -73,10 +50,7 @@
             "internal/modeldevice",
             "internal/cuda/executor"
           ],
-          "rationale": "Note: Compare the one repeat request and two fresh prompts on one load. Preserve the exact filing. The same older code changed from about 160.5 to 154.3 tok/s across drivers. Show the environment shift separately. Use the current driver comparison to isolate code changes. Profile only a demonstrated loss, with forced IDs and equal answers. Reuse the readings at close.",
-          "depends_on": [
-            "verification/verdict"
-          ]
+          "rationale": "Note: Compare the one repeat request and two fresh prompts on one load. Preserve the exact filing. The same older code changed from about 160.5 to 154.3 tok/s across drivers. Show the environment shift separately. Use the current driver comparison to isolate code changes. Profile only a demonstrated loss, with forced IDs and equal answers. Reuse the readings at close."
         }
       ]
     },

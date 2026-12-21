@@ -49,7 +49,34 @@ func TestServingEnvironmentChangeIsUnknown(t *testing.T) {
 			t.Errorf("%s: holds = %q (%s), want %q with a reason containing %q", name, verdict, why, test.verdict, test.why)
 		}
 	}
-	// Moves reports the environment change as Unknown too, where it reported a change.
+	// A like-for-like driver comparison has a recorded source and the same
+	// policy and request. Only the previous measurements supply variation.
+	before, after := cell(40, process), cell(41, device)
+	before.CodeCommit, after.CodeCommit = "same-source", "same-source"
+	before.Driver, after.Driver = "driver one", "driver two"
+	before.allowed = 1
+	if got, why := holds(metric.Throughput, before, after); got != holding {
+		t.Fatalf("one reading inside prior variation: %s %s", got, why)
+	}
+	after.Value, after.Spread = 36, 0.5
+	if got, why := holds(metric.Throughput, before, after); string(got) != "environment change" || !strings.Contains(why, "40 to 36") {
+		t.Fatalf("same code moved outside the prior variation: %s %s", got, why)
+	}
+	for _, change := range []func(*Cell){
+		func(c *Cell) { c.CodeCommit = "other-source" },
+		func(c *Cell) { c.Driver = before.Driver },
+		func(c *Cell) { c.Policy = testutil.ArtifactID(t, artifact.KindProfile, "another") },
+		func(c *Cell) { c.Start = runrecord.LoadStartResident },
+		func(c *Cell) { c.Contract.Scope = testutil.ArtifactID(t, artifact.KindRecipe, "another") },
+	} {
+		mixed := after
+		change(&mixed)
+		if got, _ := holds(metric.Throughput, before, mixed); got != Unknown {
+			t.Fatalf("mixed or unidentified change earned %s", got)
+		}
+	}
+
+	// Without provenance, moving environments still yields Unknown.
 	model := testutil.ArtifactID(t, artifact.KindModel, "served-model")
 	row := func(throughput Cell) Row {
 		cells := map[metric.Name]Cell{metric.Throughput: throughput}
@@ -59,6 +86,10 @@ func TestServingEnvironmentChangeIsUnknown(t *testing.T) {
 			}
 		}
 		return Row{Model: model, Name: "served", Task: recipe.TaskInference, Cells: cells}
+	}
+	matched := History{records: []Record{{Commit: "a", Rows: []Row{row(before)}}, {Commit: "b", Rows: []Row{row(after)}}}}
+	if moves := Moves(matched); len(moves) != 1 || string(moves[0].Kind) != "environment change" || moves[0].Advantage() != 0 {
+		t.Fatalf("a shift under a new driver was counted as a product change: %+v", moves)
 	}
 	moves := Moves(History{records: []Record{{Commit: "a", Rows: []Row{row(cell(40, process))}}, {Commit: "b", Rows: []Row{row(cell(45, device))}}}})
 	if len(moves) != 1 || moves[0].Kind != MoveUnknown {

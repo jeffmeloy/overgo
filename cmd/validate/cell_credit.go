@@ -604,7 +604,7 @@ func runReach(ctx context.Context, root string) func() (*codeReach, error) {
 
 // executedReach names what cell's command, whose build is build, runs by the reach a covered run of it kept under the
 // inputs it consumes now (reachInputs) where nothing it executed has changed since (codeReach.executed), the rule its
-// credit (cellCode) and its choice (reachedCells) read; none where no such reach is kept, its inputs are not known or
+// credit (cellCode) and the output check (readHere) read; none where no such reach is kept, its inputs are not known or
 // are others, or the credit reads no checkout's code, and its covered run is read again (captureCell).
 func (credit *cellCredit) executedReach(cell ModelValidation, build []string, inputs string) (string, error) {
 	if credit.reached == nil || inputs == "" {
@@ -666,7 +666,7 @@ const fixtureTree = "fixtures"
 // and whether or not it stands there now: each argument that names one, its grounding, the committed files its producer
 // reads by its own path or through a manifest (producerReads); for go test, the fixture tree and each tested package's
 // testdata, which its tests read by their own paths. A cell's credit digests the ones that stand (repositoryInputs), and
-// its reach reads a change at or under any of them (reachedCells), so the two name a cell's inputs from one list.
+// its reach reads a change at or under any of them (codeReach.readsChanged), so the two name a cell's inputs from one list.
 func commandReads(root string, cell ModelValidation, args []string) ([]string, error) {
 	built := map[string]bool{}
 	for _, arg := range commandBuild(args) {

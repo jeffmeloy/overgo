@@ -2,10 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -16,54 +13,39 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/plan"
 	"overgo/internal/recipe"
-	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
-// unboundValidation names a validation no command is bound for.
-const unboundValidation = "no-such-validation"
-
-// chosenCells is the choice reachedCells makes, without the cells only their reaches leave standing.
-func chosenCells(ctx context.Context, root, storeRoot string, compared *scorecard.Record, registered []ModelValidation) (func(ModelValidation) bool, error) {
-	reach, err := reachedCells(ctx, root, storeRoot, compared, registered)
-	return reach.chosen, err
-}
-
-// commandRecord reads the published wire format, including the command
-// bindings of each cell as formed under the earlier store and the driver,
-// cards and device libraries of this machine.
-func commandRecord(t *testing.T, commit, store string, cells []ModelValidation) *scorecard.Record {
-	t.Helper()
-	commands := map[string]string{}
-	for _, cell := range cells {
-		if cell.Withheld != "" || cell.Validation == unboundValidation {
-			continue
-		}
-		name, args, env, err := cellCommand(cell, store)
-		testcheck.NoError(t, err)
-		input := fmt.Sprintf("%q %q %q", name, args, cellEnvironment(cell.Validation, env))
-		commands[cellKey(cell)] = fmt.Sprintf("%x", sha256.Sum256([]byte(input)))
+// chosenCells exercises the source comparison used to check a named
+// result. Only the request decides whether to schedule a measurement.
+func chosenCells(ctx context.Context, root, storeRoot, commit string, registered []ModelValidation) (func(ModelValidation) bool, error) {
+	code, err := newCodeReach(ctx, root)
+	if err != nil {
+		return nil, err
 	}
-	data := testcheck.Must(json.Marshal(map[string]any{"commit": commit, "cell_commands": commands, "machine_identity": plan.MachineIdentity()}))(t)
-	var record scorecard.Record
-	testcheck.NoError(t, json.Unmarshal(data, &record))
-	return &record
+	changed, err := code.changed(commit)
+	if err != nil {
+		return nil, err
+	}
+	moved := map[string]bool{}
+	for _, cell := range registered {
+		args, digest, err := boundCommand(cell, storeRoot)
+		if err != nil {
+			return nil, err
+		}
+		why, err := code.reaches(cell, args, digest, commit, changed)
+		if err != nil {
+			return nil, err
+		}
+		moved[cellKey(cell)] = why != ""
+	}
+	return func(cell ModelValidation) bool { return moved[cellKey(cell)] }, nil
 }
 
-// TestReachedCellsCoverCommandDependencies holds the cells a change-selected run measures to the command each cell runs
-// (SQA-780): a change reaches a cell when the binary its command builds links the changed package, whichever package
-// its task is served by, and leaves it standing when nothing its command builds or reads changed. The fixture is a
-// module of its own whose commands import what the real ones do beside a task's own package: recipe the serving
-// attempt, the capability runtime, text generation, the model's command-line opening and the server; evaluate the
-// evaluation and the benchmark record. The answers are go list's over that module, and a table by task had reached
-// none of the cells below from an edit to any of those packages. Every cell of the twelve tasks that table named, a
-// benchmark, a guard, a judge's calibration, the upscale reading and the projection proof, a protocol acceptance recipe
-// verify sends, are judged. A
-// change the cycle's trigger counts (scorecard.SurfaceClosure) inside a cell's command always reaches that cell, so no
-// cell an edit can move is carried as unchosen.
+// Source checks follow the actual command, including linked packages,
+// compiled kernels and explicitly consumed files.
 func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 	t.Parallel()
 	repository, _ := fixtureRepository(t)
@@ -143,20 +125,17 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 	cells = append(cells,
 		cell("benchmark", recipe.TaskInference, "mmlu-pro"), cell("guard", recipe.TaskInference, guardValidation), judge, proof,
 		ModelValidation{ModelName: "upscale", Kind: recipe.TaskVideoGen, Validation: upscaleReading, Consumed: "runtime"},
-		cell("unbound", recipe.TaskVideoGen, unboundValidation),
 	)
 	evaluate, everyone := []string{"benchmark", "judge", "upscale"}, []string{"benchmark", "guard", "judge", "proof", "upscale"}
 	everyone = append(everyone, serving...)
-	// with is the names given and the cell no command is bound for, which every change reaches: what moves it is unknown.
 	with := func(groups ...[]string) []string {
-		names := []string{"unbound"}
+		var names []string
 		for _, group := range groups {
 			names = append(names, group...)
 		}
 		sort.Strings(names)
 		return slices.Compact(names)
 	}
-	surface := func() map[string]bool { return testcheck.Must(scorecard.SurfaceClosure(t.Context(), repository))(t) }
 	for _, change := range []struct {
 		name, file string
 		delete     bool
@@ -197,7 +176,7 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 			write(change.file, text)
 		}
 		after := commit(change.name)
-		reached := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), cells))(t)
+		reached := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", before, cells))(t)
 		var got []string
 		for _, each := range cells {
 			if reached(each) {
@@ -208,71 +187,7 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 		if !slices.Equal(got, change.want) {
 			t.Errorf("a change to %s (%s) reaches %v, want %v", change.name, change.file, got, change.want)
 		}
-		// What the cycle's trigger counts inside a cell's command reaches that cell.
-		trigger, closures := surface(), map[string]map[string]bool{}
-		for _, each := range cells {
-			// No command is bound for the unbound cell, which every change reaches.
-			if each.Validation == unboundValidation {
-				continue
-			}
-			_, args, _, err := cellCommand(each, "/stores/selected")
-			testcheck.NoError(t, err)
-			build := commandBuild(args)
-			closure, listed := closures[strings.Join(build, " ")]
-			if !listed {
-				closure = testcheck.Must(scorecard.CommandClosure(t.Context(), repository, build...))(t)
-				closures[strings.Join(build, " ")] = closure
-			}
-			if scorecard.TouchesSurface(repository, change.file, trigger) && scorecard.TouchesSurface(repository, change.file, closure) && !reached(each) {
-				t.Errorf("a change to %s (%s) starts a cycle and is in %s's command, which the cycle would leave unchosen", change.name, change.file, each.ModelName)
-			}
-		}
 		before = after
-	}
-
-	// A cell binding could not judge is measured whatever changed, and nothing changed reaches no bound cell.
-	unjudged := cell("unjudged", recipe.TaskInference, servingValidation)
-	unjudged.Withheld = "a component with no live file"
-	reached := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), append(slices.Clone(cells), unjudged)))(t)
-	if !reached(unjudged) || reached(cells[0]) {
-		t.Errorf("with nothing changed a cell binding could not judge is reached %t and a serving cell %t, want true and false", reached(unjudged), reached(cells[0]))
-	}
-	// A missing binding, an altered argument and a different data root
-	// each invalidate only the affected command, even without a code edit.
-	first, other := cells[0], cells[1]
-	stale := func(store string, changeArg bool) *scorecard.Record {
-		name, args, env, err := cellCommand(first, store)
-		testcheck.NoError(t, err)
-		if changeArg {
-			args = append(args, "-previous-flag")
-		}
-		record := commandRecord(t, before, "/stores/selected", cells)
-		input := fmt.Sprintf("%q %q %q", name, args, cellEnvironment(first.Validation, env))
-		update := map[string]map[string]string{"cell_commands": {cellKey(first): fmt.Sprintf("%x", sha256.Sum256([]byte(input)))}}
-		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(update))(t), record))
-		return record
-	}
-	for name, old := range map[string]*scorecard.Record{
-		"missing":     commandRecord(t, before, "/stores/selected", []ModelValidation{other}),
-		"argument":    stale("/stores/selected", true),
-		"environment": stale("/other/store", false),
-	} {
-		chosen := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", old, cells))(t)
-		if !chosen(first) || chosen(other) {
-			t.Errorf("%s: first reached %t, other %t, want true and false", name, chosen(first), chosen(other))
-		}
-	}
-	upgraded := commandRecord(t, before, "/stores/selected", cells)
-	upgraded.MachineIdentity = "another driver"
-	for _, old := range []*scorecard.Record{{Commit: before}, commandRecord(t, before, "/other/store", cells), upgraded} {
-		chosen := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", old, cells))(t)
-		if !chosen(first) || !chosen(other) {
-			t.Error("a legacy record, a different environment or another driver left a cell unmeasured")
-		}
-	}
-	// Without a record to compare with, every cell is measured.
-	if all := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", nil, cells))(t); !all(cells[0]) {
-		t.Error("with no scorecard record a serving cell is left unmeasured")
 	}
 }
 
@@ -319,7 +234,7 @@ func TestAssemblyReachesLinkedCells(t *testing.T) {
 		change.make()
 		git("add", "-A")
 		git("commit", "-q", "-m", change.name)
-		reached := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), cells))(t)
+		reached := testcheck.Must(chosenCells(t.Context(), repository, "/stores/selected", before, cells))(t)
 		var got []string
 		for _, each := range cells {
 			if reached(each) {

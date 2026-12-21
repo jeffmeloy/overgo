@@ -42,24 +42,29 @@ const (
 	againstRow         = "row"
 )
 
-// Error is the finding as a campaign's close refuses with it: what found it, the cell, its verdict, and why.
+// Error describes a finding: what found it, the cell, its verdict, and why.
 func (finding CampaignFinding) Error() string {
 	cell := strings.Join(slices.DeleteFunc([]string{finding.Row, finding.Task, string(finding.Column)}, func(part string) bool { return part == "" }), " ")
 	return fmt.Sprintf("%s: %s %s: %s", finding.Against, cell, finding.Verdict, finding.Why)
 }
 
-// CheckCampaign judges the history's newest record for a campaign's close, each problem one error of those it joins
-// (CampaignFindings).
-func (history History) CheckCampaign(baseline string, targets map[string]Target) error {
+// CheckCampaign returns advisory changes separately from the explicit
+// targets the campaign has to meet. A gap in an unrelated cell earns
+// no credit and has no bearing on those targets.
+func (history History) CheckCampaign(baseline string, targets map[string]Target) ([]CampaignFinding, error) {
 	findings, err := history.CampaignFindings(baseline, targets)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	problems := make([]error, len(findings))
-	for index, finding := range findings {
-		problems[index] = finding
-	}
-	return errors.Join(problems...)
+	var open []error
+	advisory := slices.DeleteFunc(findings, func(finding CampaignFinding) bool {
+		if finding.Against != againstRestoration {
+			return false
+		}
+		open = append(open, finding)
+		return true
+	})
+	return advisory, errors.Join(open...)
 }
 
 // CampaignFindings are the problems a campaign's close finds in the history's newest record:

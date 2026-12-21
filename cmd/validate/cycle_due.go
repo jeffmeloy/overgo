@@ -26,6 +26,13 @@ func uncovered(ctx context.Context, root, storeRoot string, store *overgodb.Stor
 	if cells == nil || cells.Cells == nil || record.Cycle == "" {
 		return []plan.DueCell{{Why: "no closing timing run for the published record"}}, nil
 	}
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return nil, err
+	}
+	if record.Machine != machine || record.MachineIdentity != plan.MachineIdentity() {
+		return []plan.DueCell{{Why: "the machine or driver changed since the last timing pass"}}, nil
+	}
 	compared := comparedBefore(history, record.Machine, record.Commit)
 	selected, err := eligibleCells(ctx, root, store, compared)
 	if err != nil {
@@ -42,65 +49,26 @@ func uncovered(ctx context.Context, root, storeRoot string, store *overgodb.Stor
 	if finding != "" {
 		return []plan.DueCell{{Why: finding}}, nil
 	}
-	timings := make([]ModelValidation, len(selected.Run))
-	for i, request := range selected.Run {
-		timings[i] = request.ModelValidation
-	}
-	return dueCells(ctx, root, storeRoot, record, selected, timings)
-}
-
-// underAnotherDriver is the one finding of a record read under another driver, card or device library than this machine
-// has now, or one that names none (scorecard.Record's MachineIdentity), and nothing where they are the same. No file of
-// the checkout changes as a driver does, so every cell had kept its credit through the upgrade of 2026-12-19 (SQA-932).
-func underAnotherDriver(record scorecard.Record) []plan.DueCell {
-	identity := plan.MachineIdentity()
-	if record.MachineIdentity == identity {
-		return nil
-	}
-	return []plan.DueCell{{Why: fmt.Sprintf("%s was read under %q, not under this machine's driver, cards and device libraries, %q, so every timing is due",
-		record.Name, record.MachineIdentity, identity)}}
-}
-
-// dueCells checks current source and runtime identity for a closing publication.
-// The measurement trigger never consults these results for ordinary edits.
-func dueCells(ctx context.Context, root, storeRoot string, record scorecard.Record, selected Plan, registered []ModelValidation) ([]plan.DueCell, error) {
-	machine, err := runrecord.ThisMachine()
-	if err != nil {
-		return nil, err
-	}
-	if record.Machine != machine {
-		return []plan.DueCell{{Why: fmt.Sprintf("%s was read on %+v, not on this machine, %+v, so every timing is due", record.Name, record.Machine, machine)}}, nil
-	}
-	if due := underAnotherDriver(record); due != nil {
-		return due, nil
-	}
-	reach, err := reachedCells(ctx, root, storeRoot, &record, registered)
-	if err != nil {
-		return nil, err
-	}
-	var due []plan.DueCell
-	chosen := map[string]bool{}
-	for _, sel := range selected.Run {
-		cell := sel.ModelValidation
-		key, name := cellKey(cell), displayName(cell)+" "+cell.Validation
-		chosen[key] = true
-		if !reach.chosen(cell) {
-			continue
+	// A matching schedule alone is no evidence of a measurement. Check
+	// the actual output, using the same source and input rule as -gap.
+	answers := make([]scorecard.Answer, 0, len(selected.Run))
+	for _, request := range selected.Run {
+		at := slices.IndexFunc(record.Rows, func(row scorecard.Row) bool {
+			return row.Model == request.Model && row.Task == request.Kind && row.Recipe == request.Recipe && row.Stale == ""
+		})
+		if at < 0 {
+			return []plan.DueCell{{Cell: displayName(request.ModelValidation), Why: "no current recipe in the publication"}}, nil
 		}
-		if cell.Withheld != "" {
-			due = append(due, plan.DueCell{Cell: name, Why: "its inputs cannot be judged, so it is measured whatever a run of it found before: " + cell.Withheld})
-		} else if reach.every {
-			due = append(due, plan.DueCell{Cell: name, Why: "no comparable source or machine identity"})
-		} else {
-			due = append(due, plan.DueCell{Cell: name, Why: fmt.Sprintf("since the cycle at %.12s, %s", record.Commit, reach.why[key])})
+		answer, err := history.Timing(record.Rows[at], userSizeValidation(request.Validation))
+		if err != nil {
+			return []plan.DueCell{{Why: err.Error()}}, nil
 		}
+		answers = append(answers, answer)
 	}
-	for _, key := range slices.Sorted(maps.Keys(record.Commands)) {
-		if !chosen[key] {
-			due = append(due, plan.DueCell{Why: "the publication covers a cell a cycle no longer chooses: " + key})
-		}
+	if err := readHere(ctx, store, root, storeRoot, "closing timings", answers); err != nil {
+		return []plan.DueCell{{Why: err.Error()}}, nil
 	}
-	return due, nil
+	return nil, nil
 }
 
 // publishedCells is the cells phase of the measurement run the trunk of the checkout at root keeps, where that run

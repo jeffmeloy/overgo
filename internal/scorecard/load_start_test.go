@@ -222,7 +222,7 @@ func TestRestorationRequiresTheOriginalMeasurementConditions(t *testing.T) {
 			last := len(records) - 1
 			records[last-1], records[last] = records[last], records[last-1]
 		}
-		err := (History{records: records}).CheckCampaign("baseline", map[string]Target{key: {Value: test.target}})
+		_, err := (History{records: records}).CheckCampaign("baseline", map[string]Target{key: {Value: test.target}})
 		switch {
 		case test.open == "" && err != nil:
 			t.Errorf("%s: the campaign does not close: %v", test.name, err)

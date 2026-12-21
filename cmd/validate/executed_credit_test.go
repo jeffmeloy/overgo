@@ -114,7 +114,7 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 		git("commit", "-q", "-am", row.name)
 		credited := creditedTo(t, testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root), map[string]string{})))(t), cell)
 		cells := []ModelValidation{cell}
-		chosen := testcheck.Must(chosenCells(ctx, root, storeRoot, commandRecord(t, base, storeRoot, cells), cells))(t)(cell)
+		chosen := testcheck.Must(chosenCells(ctx, root, storeRoot, base, cells))(t)(cell)
 		if credited == row.reached || chosen != row.reached {
 			t.Errorf("after a change to %s the cell is credited %t and chosen %t; want credited %t and chosen %t", row.name, credited, chosen, !row.reached, row.reached)
 		}

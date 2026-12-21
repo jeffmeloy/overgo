@@ -59,78 +59,6 @@ func reachedPlan(plan Plan, root, store string, compared *scorecard.Record) (Pla
 	return plan, nil
 }
 
-// reachedCells says which cells, of those registered, a change since the commit the scorecard record compared measured
-// can move. A cell is moved by a change to the code its command's binary runs (codeReach.moved: a changed file its build
-// compiles or embeds, judged by what a covered run of the cell executed where one at that commit said all it did, the
-// kernels and the module's requirements), by one its command reads of the checkout (commandReads), or by a change
-// to its bound command. Each is read from the command the cell runs, never from a table by task: one
-// package a task and five command directories without their imports had left out what cmd/evaluate and cmd/recipe import
-// beside the task's own package, so an edit to the evaluation, the serving attempt or the capability runtime reached no
-// cell that runs it, and its row was published unchosen with the reading it had (SQA-780). A cell whose command cannot
-// be read, or runs no Go build of this checkout, is reached: what would move it is unknown. Without a record, or with
-// one read under another driver or device library than this machine has now (SQA-932), every cell is reached.
-func reachedCells(ctx context.Context, root, storeRoot string, compared *scorecard.Record, registered []ModelValidation) (cellReach, error) {
-	if compared == nil || compared.Commit == "" || compared.MachineIdentity != plan.MachineIdentity() {
-		return cellReach{every: true}, nil
-	}
-	code, err := newCodeReach(ctx, root)
-	if err != nil {
-		return cellReach{}, err
-	}
-	changed, err := code.changed(compared.Commit)
-	if err != nil {
-		return cellReach{}, err
-	}
-	// A checkout whose commands cannot be listed chooses no cells: its run stops on the refusal, and carries none
-	// unchosen.
-	reach := cellReach{why: map[string]string{}}
-	for _, cell := range registered {
-		if cell.Withheld != "" {
-			continue
-		}
-		why, err := reaches(code, compared, storeRoot, cell, changed)
-		if err != nil {
-			return cellReach{}, err
-		}
-		if why != "" {
-			reach.why[cellKey(cell)] = why
-		}
-	}
-	return reach, nil
-}
-
-// cellReach explains why the current commands need fresh measurements.
-type cellReach struct {
-	every bool
-	why   map[string]string
-}
-
-// chosen says the cell is reached. A cell binding could not judge has no key (cellKey), and runs whatever a run of it
-// found before.
-func (reach cellReach) chosen(cell ModelValidation) bool {
-	return reach.every || cell.Withheld != "" || reach.why[cellKey(cell)] != ""
-}
-
-// reaches explains why a changed command or input moves a cell.
-// Fall back to the command build when no matching execution is known.
-func reaches(code *codeReach, compared *scorecard.Record, storeRoot string, cell ModelValidation, changed []string) (why string, err error) {
-	args, digest, err := boundCommand(cell, storeRoot)
-	build := commandBuild(args)
-	// What would move a command that cannot be formed, or builds nothing of this checkout, is unknown: the cell is
-	// chosen, and its run refuses by name a command it cannot form (preflightCells).
-	switch kept, bound := compared.Commands[cellKey(cell)]; {
-	case err != nil:
-		return "its command cannot be formed: " + err.Error(), nil
-	case build == nil:
-		return "its command builds nothing of this checkout, so what moves it is not known", nil
-	case !bound:
-		return "the record names no command of the cell as it is registered now", nil
-	case kept != digest:
-		return "its command is not the one the record names", nil
-	}
-	return code.reaches(cell, args, digest, compared.Commit, changed)
-}
-
 // reaches checks repository inputs before the code the command ran.
 func (code *codeReach) reaches(cell ModelValidation, args []string, digest, base string, changed []string) (why string, err error) {
 	if why, err := code.readsChanged(cell, args, changed); err != nil || why != "" {
@@ -170,7 +98,7 @@ func (code *codeReach) readsChanged(cell ModelValidation, args, changed []string
 	return "", nil
 }
 
-// codeReach is the one rule a cell's credit (cellCode) and its choice (reachedCells) read of whether a change moves the
+// codeReach is the one rule a cell's credit (cellCode) and its output check (readHere) read of whether a change moves the
 // code its command runs, in the checkout at root, so no cell is credited by one and chosen by the other for one change:
 // a changed file the closure of its command's build names (scorecard.CommandClosure, its compiled, excluded and embedded
 // files) moves it, unless a covered run of the cell, at the commit the change is read from, said all it executed

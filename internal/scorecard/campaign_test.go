@@ -16,19 +16,9 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestTheCampaignClosesOnlyWhenEveryCellHolds holds a campaign's close (History.CheckCampaign) to every cell of the
-// newest record, judged three ways, each refusal naming the way that refused it:
-//   - against the frozen baseline: a load that crept up a millisecond a record, each step inside what its readings
-//     allow and the rolling level following it, is refused once it passes what the baseline's readings allowed
-//   - against the rolling reference: a load that reached a better level after the baseline and lost it, while still
-//     better than the baseline, is refused
-//   - against its restoration target: a load the frozen and rolling references both hold, but short of the target its
-//     decline was filed with, is refused, as is a target nothing in the history set
-//
-// A row or cell lost, one measured on another environment, load start or protocol, one too few readings judge, a stale
-// row and a carried reading are each refused as unresolved, never passed. A load back at its target, holding every
-// reference, closes.
-func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
+// Incidental changes stay visible, including a drop that happened
+// in small steps. Only explicit targets and invalid bindings block.
+func TestTheCampaignClosesOnItsNamedTargets(t *testing.T) {
 	t.Parallel()
 	model := testutil.ArtifactID(t, artifact.KindModel, "served")
 	environment := testutil.ArtifactID(t, artifact.KindEvidence, "device")
@@ -49,16 +39,15 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 			Direction: runrecord.DirectionMaximize, Value: 1}
 		return Record{Name: name, Rows: []Row{row}}
 	}
-	check := func(why string, records []Record, targets map[string]Target, want, not string) {
+	check := func(blocked bool, why string, records []Record, targets map[string]Target, want, not string) {
 		t.Helper()
-		err := (History{records: records}).CheckCampaign("frozen", targets)
-		switch {
-		case want == "" && err != nil:
-			t.Errorf("%s: the campaign does not close: %v", why, err)
-		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
-			t.Errorf("%s: the campaign closes or refuses with %v; want a refusal saying %q", why, err, want)
-		case not != "" && err != nil && strings.Contains(err.Error(), not):
-			t.Errorf("%s: the campaign refuses with %v; want nothing said %q", why, err, not)
+		advisory, err := (History{records: records}).CheckCampaign("frozen", targets)
+		if (err != nil) != blocked {
+			t.Errorf("%s: blocking error %v, want blocked %t", why, err, blocked)
+		}
+		said := fmt.Sprint(advisory, err)
+		if want == "" && len(advisory) != 0 || !strings.Contains(said, want) || not != "" && strings.Contains(said, not) {
+			t.Errorf("%s: got %s, want %q without %q", why, said, want, not)
 		}
 	}
 	// The baseline filed its load as a decline from the 99 ms the record before it read five times, to be restored to 99.
@@ -68,22 +57,22 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 
 	// The baseline may be the newest record itself, the publication the close adopts (SQA-850): it holds against itself,
 	// still owes each target its cell, and its rolling reference reads each cell's level from the records before it.
-	check("a baseline that is the newest record", []Record{set, frozen}, nil, "", "")
-	check("a baseline that is the newest record, its load short of its target", []Record{set, frozen}, target,
+	check(false, "a baseline that is the newest record", []Record{set, frozen}, nil, "", "")
+	check(true, "a baseline that is the newest record, its load short of its target", []Record{set, frozen}, target,
 		key+" is open: its cell reads 100, not back at its restoration target 99", "frozen")
-	check("a baseline not among the records", []Record{set}, nil, `the campaign needs its baseline "frozen"`, "")
+	check(true, "a baseline not among the records", []Record{set}, nil, `the campaign needs its baseline "frozen"`, "")
 	var level []Record
 	for index := range 6 {
 		level = append(level, record(fmt.Sprintf("level %d", index), float64(90+index%2)))
 	}
-	check("a baseline that is the newest record, its load past the level before it", append(level, frozen), nil, "rolling: served inference load-time regressed", "frozen:")
-	check("a load back at its target", []Record{set, frozen, record("restored", 99)}, target, "", "")
-	check("a load short of its target", []Record{set, frozen, record("short", 100)}, target, key+" is open: its cell reads 100, not back at its restoration target 99", "frozen")
-	check("a target nothing filed and no cell carries", []Record{set, frozen, record("restored", 99)}, map[string]Target{"scorecard-regressed-0123456789abcdef": {Value: 99}},
+	check(false, "a baseline that is the newest record, its load past the level before it", append(level, frozen), nil, "rolling: served inference load-time regressed", "frozen:")
+	check(false, "a load back at its target", []Record{set, frozen, record("restored", 99)}, target, "", "")
+	check(true, "a load short of its target", []Record{set, frozen, record("short", 100)}, target, key+" is open: its cell reads 100, not back at its restoration target 99", "frozen")
+	check(true, "a target nothing filed and no cell carries", []Record{set, frozen, record("restored", 99)}, map[string]Target{"scorecard-regressed-0123456789abcdef": {Value: 99}},
 		"scorecard-regressed-0123456789abcdef is open: no measured cell carries its key", "")
 	elsewhere := record("elsewhere", 99)
 	elsewhere.Machine = runrecord.Machine{Host: "other", OS: "linux", Arch: "amd64"}
-	check("a record of another machine", []Record{frozen, elsewhere}, nil, "were read on different machines", "")
+	check(true, "a record of another machine", []Record{frozen, elsewhere}, nil, "were read on different machines", "")
 
 	// Before the baseline the load read 100 and 101 by turns, which allows it 8 ms; after it the load gains a millisecond
 	// a record. Twelve records on, each step and the rolling level hold, and the load stands 12 ms over the baseline.
@@ -95,14 +84,14 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 	for index := range 12 {
 		drift = append(drift, record(fmt.Sprintf("after %d", index), float64(101+index)))
 	}
-	check("a load that crept past the baseline", drift, nil, "frozen: served inference load-time regressed", "rolling")
+	check(false, "a load that crept past the baseline", drift, nil, "frozen: served inference load-time regressed", "rolling")
 	// After the baseline the load reached 90 and held it; then it read 99, still under the baseline's 100 and at the
 	// target, but a loss of the level the campaign reached.
 	improved := []Record{set, frozen}
 	for index := range referenceWindow + 1 {
 		improved = append(improved, record(fmt.Sprintf("improved %d", index), 90))
 	}
-	check("a load that lost a level reached since", append(improved, record("slipped", 99)), target, "rolling: served inference load-time regressed", "frozen")
+	check(false, "a load that lost a level reached since", append(improved, record("slipped", 99)), target, "rolling: served inference load-time regressed", "frozen")
 
 	for _, test := range []struct {
 		name, want string
@@ -126,14 +115,14 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 	} {
 		now := record(test.name, 99)
 		test.change(&now.Rows[0])
-		check(test.name, []Record{set, frozen, now}, target, test.want, "")
+		check(test.name == "a load timed from another start", test.name, []Record{set, frozen, now}, target, test.want, "")
 	}
 	lost := record("another model", 99)
 	lost.Rows[0].Model = testutil.ArtifactID(t, artifact.KindModel, "other")
-	check("a row lost", []Record{frozen, lost}, nil, "the record has no row for this model and task", "")
+	check(false, "a row lost", []Record{frozen, lost}, nil, "the record has no row for this model and task", "")
 	young := record("frozen", 100)
 	young.Rows[0].Lengths[0].Repeats = nil
-	check("a cell too few readings judge", []Record{young, record("young", 99)}, target, "each fewer than the 5 that say what it holds", "")
+	check(false, "a cell too few readings judge", []Record{young, record("young", 99)}, target, "each fewer than the 5 that say what it holds", "")
 
 	t.Run("selective serving measurements", func(t *testing.T) {
 		now := record("standing decline", 120)
@@ -151,12 +140,12 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 			t.Fatal("an empty selection demanded new serving measurements")
 		}
 		for _, against := range []string{"frozen", "rolling"} {
-			check("an unreached listed model", []Record{frozen, standing}, nil, against+": served inference load-time regressed", "carried")
+			check(false, "an unreached listed model", []Record{frozen, standing}, nil, against+": served inference load-time regressed", "carried")
 		}
 	})
 
 	// A row the run's list leaves out, or measures once, is read by no cycle again, so a cell of it too few readings judge
-	// holds, as its carried readings are owed none; a chosen row's such cell, and a row the record lost, are still refused
+	// holds, as its carried readings are owed none; a chosen row's such cell, and a row the record lost, are still reported
 	// (SQA-851: 66 cells of six such rows kept scorecard-20261214T200235Z from closing against itself).
 	t.Run("a row no cycle reads again", func(t *testing.T) {
 		for _, test := range []struct {
@@ -176,12 +165,9 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 			if test.lost {
 				now.Rows[0].Model = testutil.ArtifactID(t, artifact.KindModel, "other")
 			}
-			err := (History{records: []Record{young, now}}).CheckCampaign("frozen", nil)
-			switch {
-			case test.want == "" && err != nil:
-				t.Errorf("%s: the campaign does not close: %v", test.name, err)
-			case test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)):
-				t.Errorf("%s: the campaign closes or refuses with %v; want a refusal saying %q", test.name, err, test.want)
+			notes := testcheck.Must((History{records: []Record{young, now}}).CheckCampaign("frozen", nil))(t)
+			if (test.want == "") != (len(notes) == 0) || !strings.Contains(fmt.Sprint(notes), test.want) {
+				t.Errorf("%s: findings %v, want %q", test.name, notes, test.want)
 			}
 		}
 	})
@@ -217,12 +203,9 @@ func TestPairedQualityDeclineIsJudgedByItsCases(t *testing.T) {
 			directory := t.TempDir()
 			frozen := filepath.Base(testcheck.Must(Publish(directory, time.Unix(1, 0), scored(baseline)))(t))
 			testcheck.Must(Publish(directory, time.Unix(2, 0), scored(test.now)))(t)
-			err := testcheck.Must(ReadHistory(t.Context(), store, directory))(t).CheckCampaign(frozen, nil)
-			switch {
-			case test.want == "" && err != nil:
-				t.Errorf("the campaign does not close: %v", err)
-			case test.want != "" && (err == nil || !strings.Contains(err.Error(), "paired inference held-out-quality regressed") || !strings.Contains(err.Error(), test.want)):
-				t.Errorf("the campaign closes or refuses with %v; want the decline refused, saying %q", err, test.want)
+			notes := testcheck.Must(testcheck.Must(ReadHistory(t.Context(), store, directory))(t).CheckCampaign(frozen, nil))(t)
+			if (test.want == "") != (len(notes) == 0) || !strings.Contains(fmt.Sprint(notes), test.want) {
+				t.Errorf("paired quality findings %v, want %q", notes, test.want)
 			}
 		})
 	}
@@ -266,27 +249,27 @@ func TestHistoricalReplayCannotCertifyMissingEvidence(t *testing.T) {
 	baseline := record("baseline", 6, before, judge)
 	records = append(records, baseline)
 
-	itself := (History{records: append(slices.Clone(records), baseline)}).CheckCampaign("baseline", nil)
+	itself := testcheck.Must((History{records: append(slices.Clone(records), baseline)}).CheckCampaign("baseline", nil))(t)
 	for _, want := range []string{
 		"frozen: unnamed inference load-time unknown: the reference is a median of attempts its record does not name",
 		"rolling: unnamed inference load-time unknown: the reference is a median of attempts its record does not name",
 		"frozen: unnamed inference first-output unknown: 2 earlier readings on its contract and 0 attempts of its own, each fewer than the 5",
 	} {
-		if itself == nil || !strings.Contains(itself.Error(), want) {
+		if itself == nil || !strings.Contains(fmt.Sprint(itself), want) {
 			t.Errorf("the baseline replayed against itself = %v; want it to say %q", itself, want)
 		}
 	}
-	if itself != nil && strings.Contains(itself.Error(), "host forecast peak-device-memory") {
+	if itself != nil && strings.Contains(fmt.Sprint(itself), "host forecast peak-device-memory") {
 		t.Errorf("the baseline replayed against itself = %v; want the host model's peak, seven readings of zero, judged and holding", itself)
 	}
 
-	later := (History{records: append(slices.Clone(records), record("later", 7, after, recalibrated))}).CheckCampaign("baseline", nil)
+	later := testcheck.Must((History{records: append(slices.Clone(records), record("later", 7, after, recalibrated))}).CheckCampaign("baseline", nil))(t)
 	for _, want := range []string{
 		"frozen: unnamed inference load-time unknown: measured under environment",
 		"frozen: host forecast peak-device-memory unknown: measured under environment",
 		"frozen: scored vqa held-out-quality unknown: measured on another contract: the comparison authority is",
 	} {
-		if later == nil || !strings.Contains(later.Error(), want) {
+		if later == nil || !strings.Contains(fmt.Sprint(later), want) {
 			t.Errorf("a later record of another environment and judge = %v; want it to say %q", later, want)
 		}
 	}

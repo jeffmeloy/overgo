@@ -68,28 +68,6 @@ const LoadDroppedEnvironment = "OVERGO_LOAD_DROPPED"
 // LoadDropped says the process's harness dropped its load's files from the page cache (LoadDroppedEnvironment).
 func LoadDropped() bool { return os.Getenv(LoadDroppedEnvironment) != "" }
 
-// noLargerSuffix names the file beside OutputEnvironment's in which recipe measure says, in place of an attempt, why
-// there is no larger request to measure at the size a person asks for: the model states no size of its own
-// (user-size-inapplicable). The full measurement of 2026-11-24 refused three such cells, Un-0's picture, LiveEdit's
-// clip and SimpleDiffusion's picture, for the attempt none of them wrote.
-const noLargerSuffix = ".no-larger"
-
-// NoLargerRequest writes, beside the handoff file at path, the one OutputEnvironment names to the invocation, why the
-// invocation measured no request at the size a person asks for; with no handoff named it writes nothing.
-func NoLargerRequest(path, reason string) error {
-	if path == "" {
-		return nil
-	}
-	return os.WriteFile(path+noLargerSuffix, []byte(reason), 0o600)
-}
-
-// NoLarger is the reason an invocation whose handoff file is path gave for measuring no request at the size a person
-// asks for (NoLargerRequest), and whether it gave one.
-func NoLarger(path string) (string, bool) {
-	reason, err := os.ReadFile(path + noLargerSuffix)
-	return string(reason), err == nil
-}
-
 // WholeOutput is one execution of a capability that returns its
 // output whole: the model and recipe it ran, the run it recorded if any,
 // when it started, how long its output took, how long of that its model

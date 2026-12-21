@@ -613,7 +613,7 @@ func devicePeak(process uint64, measured capabilityruntime.Measured, cause error
 // meet it, and reports the observation. Its fresh operation runs the model even
 // when verification already retained the identical request's output. With
 // userSize the request is the one a person's would be (mediacapability.PersonRequest), and a
-// model whose verification states no size has none to measure. It hands its parent what it published
+// request already at that size is measured as verified. It hands its parent what it published
 // (handoffAttempt), and measures what its run's context reads (processDevicePeak).
 func measureCapability(ctx context.Context, repository, path string, task recipe.Task, capability mediacapability.Capability, userSize bool) error {
 	store, err := overgodb.Open(repository)
@@ -639,18 +639,10 @@ func measureCapability(ctx context.Context, repository, path string, task recipe
 		if len(stages) == 0 {
 			return fmt.Errorf("recipe: %s's program has no stage to read a person's request through", path)
 		}
-		sized, smaller, err := mediacapability.PersonRequest(stages[0].Module.ID, path, request)
+		request, _, err = mediacapability.PersonRequest(stages[0].Module.ID, path, request)
 		if err != nil {
 			return err
 		}
-		if !smaller {
-			reason := fmt.Sprintf("the verification of %s states no size of its own, so there is no larger request to measure", path)
-			fmt.Fprintln(os.Stderr, "recipe: "+reason)
-			// The handoff says so, so the run that asked takes the cell as measuring nothing, not as a lost attempt
-			// (user-size-inapplicable).
-			return servingattempt.NoLargerRequest(handoffFile(ctx), reason)
-		}
-		request = sized
 	}
 	if err := clioptions.Ready(); err != nil {
 		return err

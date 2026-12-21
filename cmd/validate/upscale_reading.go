@@ -13,9 +13,8 @@ import (
 
 // upscaleReading is the cell that reads RTX Video Super Resolution's levels and repairs into the data root
 // (latentvideo.ReadUpscaleLevelsCommand), the reading the level an upscale naming none runs at is read from
-// (latentvideo.UpscaleReading). It is the machine's, of no model: measured when a change reaches the code it runs
-// (reachedCells) or when the data root's reading was not read on the runtime and machine there
-// are now (upscaleReadingDue), and credited by its code, the machine and the runtime (cellCode, consumedFiles).
+// (latentvideo.UpscaleReading). This optional measurement is requested
+// separately. Its credit binds the code, machine and runtime.
 const upscaleReading = "upscale-reading"
 
 // upscaleReadingName names the cell where a model's name would: the effect it reads.

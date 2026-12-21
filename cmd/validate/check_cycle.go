@@ -278,16 +278,24 @@ func keepCoverage(ctx context.Context, root string, selected Plan, credit *cellC
 	})
 }
 
-// checkCampaign judges the history's newest record for the campaign's close (scorecard.History.CheckCampaign): against
-// the plan's closing baseline, published as the plan names it (its name, commit and digest), the rolling reference and
-// every decline's restoration target as the plan filed it (restorationTargets) in the checkout at root.
+// A target remains in force after its step lands. Start with the plan
+// that adopted this baseline, not the first plan the repo ever ran.
+// The independent historical replay keeps its own full scope.
 func checkCampaign(ctx context.Context, output io.Writer, root string, store artifact.Reader, history scorecard.History, measured string, baseline plan.ClosingBaseline) error {
 	if !slices.ContainsFunc(history.Records(), func(record scorecard.Record) bool {
 		return record.Name == baseline.Name && record.Commit == baseline.Commit && record.Digest == baseline.Digest
 	}) {
 		return fmt.Errorf("validate -check-cycle: the closing baseline %s is not published as the plan names it, at %.12s (sha256 %s)", baseline.Name, baseline.Commit, baseline.Digest)
 	}
-	targets, err := restorationTargets(ctx, root, restorationPlan)
+	adoption, err := gitauthority.Query(ctx, root, "log", "--first-parent", "-1", "--format=%H", "-S"+baseline.Digest, "--", plan.Path)
+	if err != nil {
+		return err
+	}
+	pinned := strings.TrimSpace(string(adoption))
+	if pinned == "" {
+		return errors.New("validate -check-cycle: no committed plan adopted the designated publication")
+	}
+	targets, err := restorationTargets(ctx, root, pinned)
 	if err != nil {
 		return fmt.Errorf("validate -check-cycle: %w", err)
 	}
@@ -296,11 +304,15 @@ func checkCampaign(ctx context.Context, output io.Writer, root string, store art
 		return fmt.Errorf("validate -check-cycle: %w", err)
 	}
 	replacementLines(output, replaced)
-	if err := history.WithReplacements(replaced).CheckCampaign(baseline.Name, targets); err != nil {
+	notes, err := history.WithReplacements(replaced).CheckCampaign(baseline.Name, targets)
+	for _, note := range notes {
+		fmt.Fprintf(output, "advisory: %s\n", note.Error())
+	}
+	if err != nil {
 		return fmt.Errorf("validate -check-cycle: the campaign does not close:\n%w", err)
 	}
 	now, _ := history.Newest()
-	fmt.Fprintf(output, "%s holds against %s, the rolling reference and %d restoration targets\n", now.Name, baseline.Name, len(targets))
+	fmt.Fprintf(output, "%s meets %d named targets against %s, %d advisory findings\n", now.Name, len(targets), baseline.Name, len(notes))
 	return nil
 }
 

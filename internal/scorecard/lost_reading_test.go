@@ -9,6 +9,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -39,6 +40,19 @@ func TestAnAttemptThatLostAReadingReadsUnknown(t *testing.T) {
 		}
 		published := testcheck.Must(runrecord.NewServingObservation(observation))(t)
 		testcheck.Must(store.Commit(ctx, testcheck.Must(published.Batch(name+"/attempt"))(t)))(t)
+		// Even a pre-existing published value must be backed by the
+		// attempt that actually ran this request.
+		row := Row{Model: model, Recipe: recipeID, Task: observation.Task, Cells: map[metric.Name]Cell{
+			metric.Load: {Source: published.ID, Value: 1, Environment: environment, CodeCommit: observation.CodeCommit,
+				Contract: Contract{Origin: originServing, Metric: loadPhaseMetric, Scope: recipeID}},
+		}}
+		history := testcheck.Must(ReadHistory(ctx, store, t.TempDir()))(t)
+		if _, err := history.Timing(row, false); (err == nil) != (len(lost) == 0) {
+			t.Fatalf("closing timing with lost samples %v: %v", lost, err)
+		}
+		if _, err := history.Timing(row, true); err == nil {
+			t.Fatal("a regular request supplied the missing user-size timing")
+		}
 		return testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)[recipeID]
 	}
 	benchmark := evaluation.BenchmarkSummary{PeakDeviceBytes: 5 * gibibyte, LoadMS: 7, Record: testutil.ArtifactID(t, artifact.KindEvidence, "lost benchmark")}

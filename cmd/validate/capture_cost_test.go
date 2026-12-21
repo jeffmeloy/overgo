@@ -157,7 +157,7 @@ func TestSkippingCaptureFallsBackToBuildReach(t *testing.T) {
 	}
 	fixture.edit("return 3", "return 3 + 0")
 	cells := []ModelValidation{cell}
-	chosen := testcheck.Must(chosenCells(t.Context(), fixture.root, fixture.store, commandRecord(t, changed, fixture.store, cells), cells))(t)(cell)
+	chosen := testcheck.Must(chosenCells(t.Context(), fixture.root, fixture.store, changed, cells))(t)(cell)
 	if credited := creditedTo(t, fixture.credit(creditPath), cell); credited || !chosen {
 		t.Errorf("after a change to code nothing ran, the skipped cell is credited %t and chosen %t; want it measured again by its whole build", credited, chosen)
 	}

@@ -26,6 +26,8 @@ const (
 	MoveUnmeasured MoveKind = "unmeasured"
 	// MoveUnknown is a cell both records measure that nothing compares, as on different contracts.
 	MoveUnknown MoveKind = "unknown"
+	// MoveEnvironment is a like-for-like shift across drivers.
+	MoveEnvironment MoveKind = "environment change"
 	// MoveAdded is a row that is new.
 	MoveAdded MoveKind = "added"
 	// MoveRemoved is a row that is gone.
@@ -129,8 +131,8 @@ func cellMove(row Row, column metric.Name, now, then Cell, comparisons []Compari
 	then, now = comparablePeaks(column, then, now)
 	move := Move{Name: row.Name, Task: string(row.Task), Column: column, Before: then.Value, After: now.Value, Unit: now.Unit,
 		Direction: cmp.Or(now.Direction, columnDirections[column])}
-	unknown := slices.IndexFunc(comparisons, func(compared Comparison) bool {
-		return compared.Verdict == Unknown && compared.Then.Prompt == then.Prompt
+	unlike := slices.IndexFunc(comparisons, func(compared Comparison) bool {
+		return compared.Verdict != regressed && compared.Then.Prompt == then.Prompt && compared.Then.Contract == then.Contract
 	})
 	switch {
 	case now.Measured() && !then.Measured():
@@ -139,8 +141,14 @@ func cellMove(row Row, column metric.Name, now, then Cell, comparisons []Compari
 		move.Kind, move.Reason = MoveUnmeasured, now.Reason
 	case !now.Measured():
 		return move, false
-	case unknown >= 0:
-		move.Kind, move.Reason = MoveUnknown, comparisons[unknown].Why
+	case unlike >= 0:
+		move.Kind, move.Reason = MoveUnknown, comparisons[unlike].Why
+		if comparisons[unlike].Verdict == EnvironmentChange {
+			move.Kind = MoveEnvironment
+		}
+	case then.Served() && then.Environment != now.Environment:
+		// A matched reading within prior variation keeps the reference.
+		return move, false
 	case now.Contract != then.Contract:
 		// The two headline cells are of two contracts, as when a row's headline suite changed and
 		// the earlier one is still measured beside it. Their difference is no move of either.

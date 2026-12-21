@@ -574,6 +574,8 @@ type Verdict string
 const (
 	holding   Verdict = "holding"
 	regressed Verdict = "regressed"
+	// EnvironmentChange reports a matched shift without filing a product regression.
+	EnvironmentChange Verdict = "environment change"
 	// Unknown is the verdict on a cell nothing compares: the record lost the
 	// cell, or measured it on another contract than its reference did. It is
 	// reported with its reason and files no row.
@@ -740,6 +742,13 @@ func contractDifferences(now, then Contract) (names, said []string) {
 // for the attempts counted now, by more than one. It is Unknown where nothing judges
 // now against then (unjudgeable).
 func holds(column metric.Name, then, now Cell) (Verdict, string) {
+	if prior, variation, ok := driverComparison(column, then, now); ok {
+		if math.Abs(now.Value-prior) <= variation {
+			return holding, ""
+		}
+		return EnvironmentChange, fmt.Sprintf("%.9g to %.9g %s on the same code %.12s, prior variation %.9g, driver %q to %q",
+			prior, now.Value, now.Unit, then.CodeCommit, variation, then.Driver, now.Driver)
+	}
 	if _, why := unjudgeable(column, then, now); why != "" {
 		return Unknown, why
 	}
@@ -762,6 +771,34 @@ func holds(column metric.Name, then, now Cell) (Verdict, string) {
 		return regressed, why
 	}
 	return holding, ""
+}
+
+// driverComparison requires a matched reading before attributing a move
+// to the environment. Use only variation known before the new reading.
+// Compare the published reading of that code, even when the rolling
+// reference also contains a faster run from a different revision.
+func driverComparison(column metric.Name, then, now Cell) (prior, variation float64, matched bool) {
+	if then.Environment == now.Environment || !then.Environment.Valid() || !now.Environment.Valid() ||
+		then.Driver == "" || now.Driver == "" || then.Driver == now.Driver ||
+		!then.Served() || then.Contract != now.Contract || !then.Contract.Scope.Valid() ||
+		then.Policy != now.Policy || then.CodeCommit == "" || then.CodeCommit != now.CodeCommit ||
+		then.Contract.timesItsLoad() && then.Start == "" || then.unnamedMedian() || now.unnamedMedian() ||
+		then.Unit != now.Unit || !then.Measured() || !now.Measured() || !slices.Contains(repeated, column) {
+		return 0, 0, false
+	}
+	prior, variation = then.Value, then.allowed
+	if n := then.RunRepeats; n > 0 && n <= len(then.Repeats) {
+		prior, _, _ = readingOf(column)(then.Repeats[:n])
+		if then.unjudged != "" && n > 1 {
+			variation = ReadingAllowance(then.Repeats[:n])
+			then.unjudged = ""
+		}
+	} else if then.levelSource.Valid() && then.levelSource != then.Source {
+		return 0, 0, false
+	}
+	now.Environment = then.Environment
+	cause, _ := unjudgeable(column, then, now)
+	return prior, variation, cause == ""
 }
 
 // unjudgeable says why nothing judges now against the reference's measured cell then of a column, and the kind of
@@ -1088,6 +1125,9 @@ func (history History) restorations(rows []Row, targets map[string]Target, sourc
 			now.cell = now.cell.workingPeak()
 		}
 		unlike := slices.IndexFunc(set, func(source RestorationSource) bool {
+			if prior, variation, ok := driverComparison(now.column, source.cell, now.cell); ok && math.Abs(now.cell.Value-prior) <= variation {
+				return false // The original bound still applies below.
+			}
 			cause, _ := unjudgeable(now.column, source.cell, now.cell)
 			return cause != ""
 		})

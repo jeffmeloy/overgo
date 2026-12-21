@@ -13,17 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
-	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
-	"overgo/internal/recipe"
-	"overgo/internal/runrecord"
-	"overgo/internal/scorecard"
-	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // campaignFakeTool is the source of the fixture checkout's validate and benchmark: each says it held, or exits 1 with
@@ -72,7 +65,6 @@ const campaignBaseline = "scorecard-baseline.json"
 type campaignFixture struct {
 	t                *testing.T
 	repo             string
-	roots            dataroot.Roots
 	trunk            processlock.Trunk
 	now              time.Time
 	fix, passed, key string
@@ -94,10 +86,9 @@ func newCampaignFixture(t *testing.T) *campaignFixture {
 		"campaign_paired_evidence": []string{"docs/verification/paired.json"},
 		"closing_baseline":         map[string]string{"name": campaignBaseline, "commit": strings.Repeat("ab", 20), "digest": strings.Repeat("cd", 32)}}
 	fixture.commit(fixture.at(-29), map[string]string{"docs/plan.json": string(testcheck.Must(json.Marshal(document))(t)) + "\n"}, "the campaign's plan")
-	fixture.roots = dataroot.ForBase(t.TempDir())
-	testcheck.NoError(t, testcheck.Must(overgodb.Create(fixture.roots.Store))(t).Close())
-	testcheck.NoError(t, os.MkdirAll(scorecard.Directory(fixture.roots.Store), 0o755))
-	t.Setenv(dataroot.Env, filepath.Dir(fixture.roots.Store))
+	roots := dataroot.ForBase(t.TempDir())
+	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o755))
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	fixture.trunk = testcheck.Must(processlock.TrunkOf(t.Context(), fixture.repo))(t)
 	fixture.pass(fixture.passed, false)
 	fixture.measure(fixture.at(-2))
@@ -233,7 +224,7 @@ func called(calls []string, start string) bool {
 func TestCampaignVerdictRequiresPublishedAndRetestEvidence(t *testing.T) {
 	fixture := newCampaignFixture(t)
 	printed, calls, err := fixture.verdict(false)
-	if err != nil || !called(calls, "-check-cycle "+campaignBaseline) || !called(calls, "-lanes-passed-at "+fixture.passed) || !called(calls, "-check-paired docs/verification/paired.json") {
+	if err != nil || called(calls, "-check-restoration-controls") || !called(calls, "-check-cycle "+campaignBaseline) || !called(calls, "-lanes-passed-at "+fixture.passed) || !called(calls, "-check-paired docs/verification/paired.json") {
 		t.Fatalf("the full verdict ended %v, calling %q:\n%s\nwant it to hold, having checked the publication, the lanes at %.12s and the paired credit", err, calls, printed, fixture.passed)
 	}
 	for _, test := range []struct {
@@ -263,11 +254,8 @@ func TestCampaignVerdictRequiresPublishedAndRetestEvidence(t *testing.T) {
 	}
 }
 
-// TestCampaignPreflightSeparatesHistoryFromNewMeasurements holds the verdict to reporting the campaign's history apart
-// from the behaviour it certifies (linux-evidence/audit): a refusal unrelated to its change twenty hours ago, before the
-// measurement run, is named as history and refuses neither the preflight nor the full verdict; one an hour ago, since
-// the run started, refuses the full verdict, which certifies the run's cycle, and still not the preflight, which runs
-// before a cycle and calls for no publication or lanes of one.
+// A prior refusal stays on the report. Rechecking recovered process
+// history can never change the capability output.
 func TestCampaignPreflightSeparatesHistoryFromNewMeasurements(t *testing.T) {
 	fixture := newCampaignFixture(t)
 	fixture.refusal("row/old", fixture.at(-20))
@@ -276,68 +264,22 @@ func TestCampaignPreflightSeparatesHistoryFromNewMeasurements(t *testing.T) {
 		if err != nil || !strings.Contains(printed, "history: an unrelated refusal: ") || !strings.Contains(printed, "reported and not certified") {
 			t.Fatalf("with a refusal before the measurement run the verdict (preflight %t) ended %v:\n%s\nwant it to hold, the refusal named as history", preflight, err, printed)
 		}
-		if preflight && (called(calls, "-check-cycle") || called(calls, "-lanes-passed-at")) {
+		if called(calls, "-check-restoration-controls") || preflight && (called(calls, "-check-cycle") || called(calls, "-lanes-passed-at")) {
 			t.Errorf("the preflight called %q; want no publication or lanes of a cycle checked before it runs", calls)
 		}
 	}
 	fixture.refusal("row/new", fixture.at(-1))
-	if printed, _, err := fixture.verdict(false); err == nil || !strings.Contains(err.Error(), "the zero targets since the measurement run") || !strings.Contains(err.Error(), "an unrelated refusal") {
-		t.Errorf("with a refusal since the measurement run the full verdict ended %v:\n%s\nwant it refused for the zero targets since the run", err, printed)
-	}
-	if printed, _, err := fixture.verdict(true); err != nil {
-		t.Errorf("with a refusal since the measurement run the preflight ended %v:\n%s\nwant it to hold, certifying no cycle", err, printed)
+	if printed, _, err := fixture.verdict(false); err != nil || !strings.Contains(printed, "an unrelated refusal") {
+		t.Errorf("unrelated history changed the verdict or disappeared: %v\n%s", err, printed)
 	}
 }
 
-// TestCampaignPreflightRejectsUnresolvedRestorationControls holds the preflight to the restoration controls of both
-// timings (linux-evidence/audit): it refuses, naming the timing and what the check said, while validate
-// -check-restoration-controls fails for either, and holds when both are accounted for.
-func TestCampaignPreflightRejectsUnresolvedRestorationControls(t *testing.T) {
-	fixture := newCampaignFixture(t)
-	if printed, calls, err := fixture.verdict(true); err != nil || !called(calls, "-check-restoration-controls load-time") || !called(calls, "-check-restoration-controls first-output") {
-		t.Fatalf("the preflight ended %v, calling %q:\n%s\nwant it to hold, having checked both timings' restoration controls", err, calls, printed)
-	}
-	fixture.refuse(map[string]string{"-check-restoration-controls first-output": "7 of 7 keys are not accounted for"})
-	if printed, _, err := fixture.verdict(true); err == nil || !strings.Contains(err.Error(), "the restoration controls of first-output") ||
-		!strings.Contains(err.Error(), "7 of 7 keys are not accounted for") || strings.Contains(err.Error(), "load-time") {
-		t.Errorf("with first-output's controls unresolved the preflight ended %v:\n%s\nwant it refused for first-output alone, saying why", err, printed)
-	}
-}
-
-// TestCampaignRejectsLostObservationsAndUnsupportedPairedCredit holds the verdict to complete evidence
-// (linux-evidence/audit): a newest published record whose load cell rests on an attempt that lost a hardware sample is
-// refused, naming the attempt and what it lost, and so is a paired protocol of the plan whose credit the rule frozen
-// with it does not support.
-func TestCampaignRejectsLostObservationsAndUnsupportedPairedCredit(t *testing.T) {
+// Paired evidence named in the plan remains an obligation.
+func TestCampaignRejectsUnsupportedPairedCredit(t *testing.T) {
 	fixture := newCampaignFixture(t)
 	fixture.refuse(map[string]string{"-check-paired docs/verification/paired.json": "throughput is inconclusive under the frozen rule"})
 	if printed, _, err := fixture.verdict(true); err == nil || !strings.Contains(err.Error(), "the paired credit of docs/verification/paired.json") ||
 		!strings.Contains(err.Error(), "inconclusive under the frozen rule") {
 		t.Errorf("with unsupported paired credit the preflight ended %v:\n%s\nwant it refused for it", err, printed)
-	}
-	fixture.refuse(nil)
-
-	ctx := t.Context()
-	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
-	environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
-	testcheck.Must(artifact.Publish(ctx, store, testcheck.Must(environment.Batch("campaign/environment"))(t)))(t)
-	model, scope := testutil.ArtifactID(t, artifact.KindModel, "campaign model"), testutil.ArtifactID(t, artifact.KindRecipe, "campaign recipe")
-	testutil.PublishArtifact(t, store, model)
-	testutil.PublishArtifact(t, store, scope)
-	attempt := testcheck.Must(runrecord.PublishServingObservation(ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion, Model: model, Recipe: scope,
-		Environment: environment.ID, Task: recipe.TaskForecast, Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: fixture.at(-3).UnixNano(), MeasuredNS: uint64(time.Second),
-		Lost: []string{"the hardware sample at its finish"}}))(t)
-	testcheck.NoError(t, store.Close())
-	row := scorecard.Row{Model: model, Name: "campaign model", Task: recipe.TaskForecast, Cells: map[metric.Name]scorecard.Cell{}}
-	for _, column := range metric.Columns {
-		row.Cells[column] = scorecard.Cell{Reason: "not read by this test"}
-	}
-	row.Cells[metric.Load] = scorecard.Cell{Value: 100, Unit: "ms", Environment: environment.ID, Source: attempt.ID, Repeats: []float64{100}, RepeatSources: []artifact.ID{attempt.ID},
-		RunRepeats: 1, Contract: scorecard.Contract{Metric: "load phase", Origin: "serving", Scope: scope}}
-	testcheck.Must(scorecard.Publish(scorecard.Directory(fixture.roots.Store), fixture.at(-1), scorecard.Record{Commit: fixture.passed,
-		Machine: runrecord.Machine{Host: "campaign", OS: "linux", Arch: "amd64"}, Rows: []scorecard.Row{row}}))(t)
-	if printed, _, err := fixture.verdict(true); err == nil || !strings.Contains(err.Error(), "the observations of the newest published record") ||
-		!strings.Contains(err.Error(), attempt.ID.String()) || !strings.Contains(err.Error(), "the hardware sample at its finish") {
-		t.Errorf("with the newest record's load cell resting on an attempt that lost a sample the preflight ended %v:\n%s\nwant it refused, naming the attempt and what it lost", err, printed)
 	}
 }

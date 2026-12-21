@@ -31,7 +31,6 @@
           ],
           "rationale": "Note: Read the two VidGen passes with -passed-since. Refresh only evidence invalidated since handoff. Reuse a matching cycle or run go run ./cmd/loop -measure-baseline 2c807fd8be01 once in isolation. Confirm commit and machine. Use go run ./cmd/plan -adopt-baseline with the publication name and put it in the replay check in this landing. Keep the original pins. Replay is diagnostic. Measure only affected candidate cells in their own steps.",
           "depends_on": [
-            "heldout-intake/train-abf3e440cf2c66e0",
             "heldout-intake/captions",
             "heldout-intake/image-judge"
           ]
@@ -57,16 +56,6 @@
       "id": "heldout-intake",
       "title": "Reuse the bound local suites and stored scores. Smoke-test changed builders or scorers on tiny fixtures before loading models. Score only missing or invalid results. Keep metrics, failures, exclusions and denominators separate by model.",
       "steps": [
-        {
-          "id": "train-abf3e440cf2c66e0",
-          "title": "Require the shared passing sweep before recording or launching the one approved Qwen2.5-0.5B attempt on Linux. Require a supported gain of at least 0.01 on objective.registered.text-text.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
-          "card_work": true,
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Approved budget only. go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n\nNote: SQA-944 and SQA-945 affect rerun cost. Keep the swept build intact. Check the Linux receipt, then use go run ./cmd/loop -train-attempt heldout-intake/train-abf3e440cf2c66e0 -model \u003cdir\u003e -out \u003cnew absolute dir\u003e. Retire any spent miss with its receipt. No retry, activation or publication."
-        },
         {
           "id": "captions",
           "title": "Verify the actual held-out tasks for each eligible model. Score only missing eligible suites after the passing sweep.",
@@ -149,7 +138,6 @@
           "rationale": "Note: Reuse current controls and passes. Refreeze only incompatible controls with the exact key, pin and protocol approved before trials. Hold the store lock alone. Resolve inconclusive Gemma evidence under its frozen paired protocol. Verify SQA-929, SQA-930 and SQA-931 before relying on kept passes. Refresh only stale obligations with executed reach. Read preflight once after final edits. Keep all pins. Compare size, median and p90 gate times and reruns with 100 landings through 4b010d920.",
           "depends_on": [
             "host-throughput/syncs",
-            "heldout-intake/train-abf3e440cf2c66e0",
             "heldout-intake/image-judge"
           ]
         },

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/discovery"
@@ -16,17 +17,14 @@ import (
 	"overgo/internal/recipe"
 )
 
-// trainedModel is a trained model still to be measured: its GGUF, or the directory the view serves, and whether an
-// activation names it already, from a run that stopped before its measurement ended.
+// trainedModel names a pending checkpoint and whether it has an inference activation.
 type trainedModel struct {
 	path     string
 	admitted bool
 }
 
-// admitTrained readies each trained model still to be measured, so its cells can run. A trained model is listed from the
-// moment its training ends whether this works or not; one that cannot be readied here, on a tree with changes or with no
-// device, is named and taken up by the next run.
-func admitTrained(ctx context.Context, output io.Writer, root, repository string) error {
+// benchmarkTrained supplies the guard's comparison for each activated checkpoint still due.
+func benchmarkTrained(ctx context.Context, output io.Writer, root, repository string) error {
 	models, err := unmeasuredTrained(ctx, repository)
 	if err != nil {
 		return err
@@ -41,18 +39,14 @@ func admitTrained(ctx context.Context, output io.Writer, root, repository string
 	return tools.Remove()
 }
 
-// ready onboards the models no activation names, and gives each model the benchmark its guard needs. One admitted already
-// is not validated again, which would record its goldens over.
+// ready leaves activation to explicit onboarding, even on a later measurement cycle.
 func (steps onboarding) ready(ctx context.Context, output io.Writer, models []trainedModel) {
 	for _, model := range models {
-		var err error
 		if !model.admitted {
-			_, err = steps.admit(ctx, output, model.path)
+			fmt.Fprintf(output, "validate: trained model %s awaits explicit onboarding before inference measurement\n", model.path)
+			continue
 		}
-		if err == nil {
-			err = steps.benchmark(ctx, output, model.path)
-		}
-		if err != nil {
+		if err := steps.benchmark(ctx, output, model.path); err != nil {
 			fmt.Fprintf(output, "validate: trained model %s is not measured yet, and the next run takes it up: %v\n", model.path, err)
 		}
 	}
@@ -76,16 +70,18 @@ func unmeasuredTrained(ctx context.Context, repository string) (models []trained
 		if !entry.Trained || entry.Measured || !entry.Present {
 			continue
 		}
-		path := entry.Location
-		directory := filepath.Dir(path)
-		viewed, err := hfconvert.Viewed(directory)
-		if err != nil {
-			return nil, err
+		model := trainedModel{path: entry.Location, admitted: slices.ContainsFunc(entry.Capabilities, func(c discovery.Capability) bool {
+			return c.Task == recipe.TaskInference
+		})}
+		if model.admitted {
+			directory := filepath.Dir(model.path)
+			if viewed, err := hfconvert.Viewed(directory); err != nil {
+				return nil, err
+			} else if viewed {
+				model.path = directory
+			}
 		}
-		if viewed {
-			path = directory
-		}
-		models = append(models, trainedModel{path: path, admitted: len(entry.Capabilities) != 0})
+		models = append(models, model)
 	}
 	return models, nil
 }

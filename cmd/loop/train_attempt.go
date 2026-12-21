@@ -141,7 +141,9 @@ func (world trainAttempt) start(ctx context.Context, reference, model, out strin
 	if world.system != trainingSystem {
 		return fmt.Errorf("loop: the attempt %s approves runs on %s, and this is %s", reference, trainingSystem, world.system)
 	}
-	arguments := target.Arguments(model, out)
+	// The approval ends at the verdict. A measurement would keep the attempt open
+	// while validate runs unrelated checkpoints from the store.
+	arguments := append(target.Arguments(model, out), "-measure=false")
 	if err := world.record(ctx, target, reference, model, out, arguments); err != nil {
 		if errors.Is(err, runrecord.ErrTrainingAttemptStarted) {
 			err = errors.Join(err, world.reconcile(ctx, target, reference, false))

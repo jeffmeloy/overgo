@@ -253,8 +253,9 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 		}
 		testcheck.Must(landing.RequirePassingSweep(t.Context(), made.world.root))(t)
 		attempt, started := recorded(t, made)
-		if !started || len(made.launched) != 1 || !slices.Equal(made.launched[0], target.Arguments(made.model, made.out)) {
-			t.Fatalf("the first start recorded %t and launched %q, want one run of the target's arguments", started, made.launched)
+		want := append(target.Arguments(made.model, made.out), "-measure=false")
+		if !started || len(made.launched) != 1 || !slices.Equal(made.launched[0], want) {
+			t.Fatalf("the first start recorded %t and launched %q, want one run ending at the verdict with %q", started, made.launched, want)
 		}
 		if attempt.Target != target.GapKey() || attempt.Approval != reference || attempt.Model != target.Model || attempt.Objective != target.Objective ||
 			!slices.Equal(attempt.Arguments, made.launched[0]) || attempt.Output != made.out || attempt.OS != trainingSystem || attempt.CodeCommit != made.commit ||

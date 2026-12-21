@@ -280,21 +280,19 @@ func TestOnboardingReusesOnlyTheSameSourcesConversion(t *testing.T) {
 	refusedBeforeAnyStep("a partial output nothing ties", fixture.onboard(t, first))
 }
 
-// TestATrainedModelHasItsBenchmarkBeforeItsGuard: the guard bounds a model's rates by a short-prompt benchmark, so a trained
-// model gets one, admitted now or by a run that stopped at its guard. One admitted already is not validated again.
+// TestATrainedModelHasItsBenchmarkBeforeItsGuard checks that measurement benchmarks an activated model
+// before its guard and never onboards a new checkpoint beside it.
 func TestATrainedModelHasItsBenchmarkBeforeItsGuard(t *testing.T) {
 	t.Parallel()
 	fixture := newOnboardingFixture(t)
 	fresh := huggingFaceDirectory(t, `{"model_type":"qwen3_5"}`)
 	admitted := huggingFaceDirectory(t, `{"model_type":"qwen3_5"}`)
-	fixture.steps.ready(t.Context(), io.Discard, []trainedModel{{path: fresh}, {path: admitted, admitted: true}})
-	want := []string{
-		"go run ./cmd/model-config -source " + fresh + " " + fresh,
-		"go run ./cmd/benchmark -publish " + fresh + " " + shortBenchmarkPrompt,
-		"go run ./cmd/benchmark -publish " + admitted + " " + shortBenchmarkPrompt,
-	}
-	if !slices.Equal(fixture.ran, want) || !slices.Equal(fixture.validated, []string{fresh + "|"}) {
-		t.Fatalf("readying ran %q and validated %q, want %q and the fresh model alone", fixture.ran, fixture.validated, want)
+	var output strings.Builder
+	fixture.steps.ready(t.Context(), &output, []trainedModel{{path: fresh}, {path: admitted, admitted: true}})
+	want := []string{"go run ./cmd/benchmark -publish " + admitted + " " + shortBenchmarkPrompt}
+	if !slices.Equal(fixture.ran, want) || len(fixture.validated)+len(fixture.retired) != 0 || !strings.Contains(output.String(), fresh) {
+		t.Fatalf("measurement ran %q, validated %q, retired %v and printed %q, want only %q and the pending checkpoint named",
+			fixture.ran, fixture.validated, fixture.retired, output.String(), want)
 	}
 }
 

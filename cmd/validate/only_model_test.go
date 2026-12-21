@@ -107,8 +107,8 @@ func TestTargetedRunsLeavePendingModelsAlone(t *testing.T) {
 	for _, args := range [][]string{{"-run", "-cells"}, {"-trained"}} {
 		var output strings.Builder
 		err := runArgsIn(t.Context(), roots, append([]string{"-root", root}, args...), &output)
-		if err != nil || !strings.Contains(output.String(), "pending.gguf") {
-			t.Errorf("%v printed %q and returned %v, want the pending model taken up", args, output.String(), err)
+		if err != nil || !strings.Contains(output.String(), "pending.gguf") || strings.Contains(output.String(), "onboard:") {
+			t.Errorf("%v printed %q and returned %v, want the pending model named without onboarding", args, output.String(), err)
 		}
 	}
 }

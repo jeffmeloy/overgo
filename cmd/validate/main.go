@@ -175,7 +175,7 @@ const (
 func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.Roots, error), output io.Writer) error {
 	flags := flag.NewFlagSet("validate", flag.ContinueOnError)
 	root := flags.String("root", ".", "repository root: the grounding files are read from it, and the commands run in it")
-	trained := flags.Bool("trained", false, "take every trained model not yet measured to its one measurement: admit it, run its cells and record that they finished; train runs this when a training ends")
+	trained := flags.Bool("trained", false, "measure activated trained models once and list checkpoints awaiting explicit onboarding")
 	execute := flags.Bool("run", false, "execute the selected validations the scorecard waits on and the cycle lanes (default: dry run prints the plan only)")
 	background := flags.Bool("background", false, "with -run: execute the background validations instead, the suites the scorecard does not compare, which the scorecard never waits on")
 	cellsOnly := flags.Bool("cells", false, "with -run: execute only the cells the scorecard waits on, leaving the cycle lanes to -run -lanes, so a cycle runs its checks before its cells")
@@ -242,7 +242,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			"-scorecard reads the store and the serving source: it loads no model and opens no device",
 			"-readme reads the newest scorecard record and the training specifications and writes only the README's parts between their marker lines; with -check it writes nothing",
 			"-onboard runs on a clean tree: the activation binds the commit it validated under",
-			"-trained and full or cells runs without -model or -validation prepare pending trained models for their first measurement. Once measured, a trained model runs again only when -model names it",
+			"-trained and full or cells runs without -model or -validation measure activated trained models. Use -onboard separately to activate a checkpoint. Once measured, a trained model runs again only when -model names it",
 			"-claims reads the checkout and the trunk's record of test passes, and runs no test; a claim refuses nothing, its standing being where its test last passed; with -write it writes the matrices alone",
 			"-models, -media, -check-census and -check-census-binding read the store; -export-samples writes only under assets; -publish-census and -record-verification write the store; -accept-census reads it, and with -reason writes it and the binding file",
 			"-smoke loads each selected model on the device and, without -diagnostic, records its run at the checked-out commit into the store",
@@ -493,11 +493,11 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			return err
 		}
 	}
-	// Admission benchmarks every pending model before the run opens its snapshot.
+	// Benchmark activated trained models before the run opens its snapshot.
 	// A targeted run can only measure cells already registered in that snapshot.
 	measureAll := *execute && (scope == scopeCycle || scope == scopeCells)
 	if (*trained || measureAll) && *inventory == "" && *smokeModel == "" && *cellValidation == "" {
-		if err := admitTrained(ctx, output, *root, storeRoot); err != nil {
+		if err := benchmarkTrained(ctx, output, *root, storeRoot); err != nil {
 			return err
 		}
 	}

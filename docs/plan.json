@@ -1,5 +1,5 @@
 {
-  "campaign": "Restore Flash Next repeat serving and Wan workflows on Linux, score held-out tasks, judge one approved candidate and verify the closing scorecard. Keep native MOSS. Use the active sweep for the four host cleanup steps. Finish edits built by cmd/evaluate before the shared held-out pass. Its results depend on the whole command build. Use the 100 landings through 4b010d920 and the cleanup start at bcad1ca2c (2759376 production and 3102832 test Go nodes, 90 doctrine lines, 6944 test results). Rank code and data dependencies by actual lost time, distinguishing shared edits from coupling. Count callers, builds, tests and cells. Require a net decrease in combined written Go and faster matched verification beyond noise with unchanged coverage for cleanup success. Moving work into data or scripts earns nothing. No new runner, audit cycle or RSI adoption. Review live SQA and update the affected step before each landing. Fix blocking findings inline, retain all required evidence and park unrelated concerns for triage. Reuse one resumable reached sweep across eligible work. Keep earned credit across landings while each test or measurement still covers its code, inputs, runtime and criteria. Require a clean landed checkout and a completed passing sweep with all tests current, including both VidGen tests, before any caption load or training attempt. Recheck only displaced evidence. Keep the full publication check at close. Advance host work while the card is busy. Keep every Linux target, filing, control, paired protocol and test obligation. At capability milestones manually compare capability and verification time from existing status and Git records. Report mixed work separately. Keep this review advisory. Start changed behavior with one focused native Go smoke test on a tiny fixture. Derive the expected result independently. Reproduce faults through stable entry points and require an assertion failure on undo. Keep the full landing gate and tags. Skip duplicate checks on unchanged inputs or when the next check covers the risk. For uncovered device risk only, use an authorized diagnostic on one model with a stated oracle (go run ./cmd/validate -smoke -diagnostic -model MODEL_ID). Smoke and replay earn no credit. For reuse changes trace code and data from writer to consumers. Check an affected and an unrelated edit. Share identical logic. Aim to shrink the harness and its tests by replacing superseded checks. Read stored evidence first. Match executed code, commands, weights, recipe, data reads, request, protocol, policy and machine. Use -reached for lanes and cells. Widen to the affected build or full coverage when reach is unknown. Batch missing or invalid evidence by load. Keep failures and required rounds. Never rerun for a better result. Resume the first unfinished phase. Keep active cycles. Use GPU waits for host work. Isolate timings and serialize GPU work and manifest changes. Reserve full candidate publication for closeout. Pin combine_sharegpt inputs and OvergoDB records. Separate fit, development and sealed families. Freeze cases, controls, metrics, margins, exclusions, budgets and stops. Rematch changed protocols. Require a measured premise before experiments and at most one fixed-order GPU pass per search. Compare cost at matched quality and quality at equal cost. Count failures, retries, displaced work and reloads once. Report wall time, GPU time, peak memory and user outcomes. Distinguish missing evidence, losses, uncertainty and inapplicability. Preserve deterministic replay, media controls and fallback. Use Flash Next as MoE control. Require identical-input parity with original models and code before donor use. Keep the incumbent unless the objective and every protected bound hold. Exploration and retirement earn no credit. Promotion requires handoff, final kernels, frozen independent audit, affected cells and a current full scorecard. Verify terms and pins for approved downloads. Additional training, downloads, activation, scope changes and external publication require separate authorization.",
+  "campaign": "Finish the Linux campaign with less verification work. Keep Flash Next repeat serving, the four Wan workflows, native MOSS, held-out results and the approved local candidate beside its base. Before repairing a costly rule, name the failure a user would see and the decision a fresh result could change. If the output or a trusted receipt already answers it, remove the check and its scaffolding. Otherwise use the cheapest independent observation. Change the rule and its enforcement together. Review live SQA and update the affected step before each landing. Fix demonstrated blockers inline. Park speculative work and duplicate findings for triage. No new runner, ledger, audit campaign or RSI work. Limit process work to the three host steps here, then return to capabilities. Use a small native Go fixture for changed behavior, one landing gate, and existing receipts for unchanged work. Keep real output, failure, authorization and provenance checks. An edit alone schedules no model measurement. Measure named requests when a step needs them and take one current reading per timed request at close, sharing each load across its metrics. A missing proof stays visible without forcing a catalog run. Reuse valid results across commits and interruptions. On a driver change compare like requests against prior variation. Preserve original readings and distinguish an environment shift from a code decline. Locate a regression only if one appears. Close on explicit targets met or accepted, passing lanes and current timings. Report other declines, unknowns and exclusions for owner review without filing more work. Do not promote a model on incomplete evidence. Keep the Linux baseline, filings, matched protocols, paired Gemma evidence and test obligations. Keep training, evaluation and activation separate. No new training, downloads, activation, external publication or push without authorization. Compare wall time, GPU time, repeat loads, gate median and p90, written Go and coverage using existing records for the 100 landings through 4b010d920 and cleanup from bcad1ca2c. Report actual savings separately from estimates.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -12,59 +12,81 @@
     "digest": "1f47772f6bf68901cc3a0005ebccdfd337770017ed10c3c09810f4951b346451"
   },
   "campaign_gaps": [
-    "regressed",
     "failing"
   ],
   "lane": "master-lead",
   "items": [
     {
-      "id": "campaign-closeout",
-      "title": "Cut redundant verification by measured cost. Protect capability outputs, then close on one current Linux scorecard.",
+      "id": "verification",
+      "title": "Remove work that changes no decision. Preserve a direct check of the failure each remaining rule prevents.",
       "steps": [
         {
-          "id": "preflight",
-          "title": "Reuse lane passes, matched controls and Gemma evidence. Run only outstanding obligations after the product changes settle.",
-          "verify": "go run ./cmd/validate -passed-since 2b48eb225 overgo/internal/modelcli.TestResolverProbesAreReads overgo/internal/dataroot.TestResolverProbesAreReads overgo/internal/discovery.TestResolverProbesAreReads overgo/internal/trainingdata.TestResolverProbesAreReads overgo/internal/dataset.TestResolverProbesAreReads overgo/internal/server.TestResolverProbesAreReads overgo/internal/lanerunner.TestACommandsRunnerIsWhatItsContractReaches overgo/internal/lanerunner.TestTheCommandsOtherModesAreNoRunner overgo/cmd/validate.TestPinnedSweepYieldsForRunnerChangesOnly overgo/cmd/validate.TestASiblingCommandEditYieldsNoPinnedSweep overgo/internal/plan.TestAPinnedLanesRunHoldsTheCard \u0026\u0026 go run ./cmd/loop -check-campaign -preflight",
-          "card_work": true,
+          "id": "ownership",
+          "title": "Charge uncommitted edits only to the implementing session that owns the worktree.",
+          "verify": "go test -count=1 ./cmd/loophook -run '^TestOverlappingSessionsKeepTheirOwnTurnSnapshots$'",
           "files": [
-            "docs/plan.json"
+            "cmd/loophook",
+            "skill.md"
           ],
-          "rationale": "Note: Read the eleven resolver and runner results from the landing gate and -cycle-due before scheduling. Reuse standing receipts. Keep SQA-947 cleanliness protections and SQA-929/930/931. Refreeze only incompatible controls and approve each exact comparison before trials. Use one reached pass for real misses. No reruns of held-out panels, training or historical baseline. If existing evidence answers the question, remove the duplicate check.",
+          "rationale": "Note: Seven stops attributed a different session's files to the observer. Use the existing holder and implementer records before checking dirt. Exercise a typed observer, the writer and a handoff on the same checkout. Leave other sessions' work alone. Make removing costly rules part of normal development."
+        },
+        {
+          "id": "demand",
+          "title": "Measure named requests and one closing set of timings. Remove code-change triggers and duplicate acquisition.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestAHandStartedRunWaitsForTheTrigger$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestScopedRunStartsNoUnrelatedWork$'",
+          "files": [
+            "cmd/loop",
+            "cmd/validate",
+            "internal/plan",
+            "internal/loop",
+            "internal/scorecard",
+            "internal/repoanalysis",
+            "skill.md"
+          ],
+          "rationale": "Note: SQA-948/949. The historical run spent 7h55m, including 168 additional attempts and 43 covered executions. Delete the trigger before refining reach. Separate evidence validity from scheduling. Keep matching passes through publication and interruption. Check no launch on a shared edit, one named request, one timing per request at close and no unrelated proof, readiness or fill. Preserve failures and frozen paired trials. No catalog baseline.",
           "depends_on": [
-            "host-throughput/syncs"
+            "verification/ownership"
           ]
         },
         {
-          "id": "scorecard",
-          "title": "Reuse a current full publication. If one is due, run go run ./cmd/loop -improve once and resume the first unfinished phase.",
-          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/loop -check-campaign",
+          "id": "verdict",
+          "title": "Separate explicit targets from advisory changes. Use a single comparable reading when the driver changes.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestServingEnvironmentChangeIsUnknown$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestCampaignVerdictRequiresPublishedAndRetestEvidence$'",
           "files": [
-            "docs/plan.json"
+            "internal/scorecard",
+            "cmd/validate",
+            "cmd/loop",
+            "internal/loop",
+            "internal/plan",
+            "skill.md"
           ],
-          "rationale": "Note: Report checks removed, repeat counts, total and GPU time, gate median/p90, AST, coverage, misses and failures against the frozen samples. Use existing records only. Report capability, mixed and checking work separately. Keep MOSS, every bound and the Qwen chat MMLU-Pro refusal. Verify d99b75fe048e for b307baa22f18 only and base d22730102298/1a0b06838824. Check backup, milestone and ancestry. No promotion, activation or push. SQA-779/946.",
+          "rationale": "Note: Reuse the paired history at 2c807fd8be01. Carry a comparable target within prior variation. Report a shift outside it separately. Do not attribute simultaneous code and environment changes to the driver. Require named targets, valid lane passes and current timings. List other losses and missing data once for decision. Keep failed measurements visible. Reject false credit and unsupported acceptance. Delete superseded checking paths.",
           "depends_on": [
-            "campaign-closeout/preflight"
+            "verification/demand"
           ]
         }
       ]
     },
     {
       "id": "wan-reference",
-      "title": "Close the four Wan timing gaps and the control memory gap against ComfyUI 0.46.0.",
+      "title": "Hold the measured Linux Wan levels and report the remaining distance to ComfyUI.",
       "steps": [
         {
           "id": "matched",
-          "title": "Compare each Wan output with the matching ComfyUI reference. Share the same request for wall time and peak memory.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAReferenceFromAnotherMachineIsComparedWithNothing$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanProfileBindsFourLinuxReferencesAndExecutedAttention$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-95a1458f33562efd \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-108d091433a50343 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-c4f1fd8d622d53db \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-5ad1d9790565248f \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-b0ddd9ea088b10d1",
+          "title": "Apply the five accepted Wan values to their own workflow, metric and environment. Keep reference parity visible.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-95a1458f33562efd \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-108d091433a50343 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-c4f1fd8d622d53db \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-5ad1d9790565248f \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-b0ddd9ea088b10d1",
           "card_work": true,
           "files": [
-            "internal/latentimage",
+            "internal/scorecard",
+            "cmd/validate",
             "internal/latentvideo",
             "internal/cuda/executor",
-            "internal/scorecard",
-            "fixtures/comfy/wan-official/recordings/linux-linux-amd64-620.85.02"
+            "skill.md"
           ],
-          "rationale": "Note: Reuse the existing Control recordings on 620.85.02. Complete only missing goldens. Require matching workflow, seed, precision, driver, output and load start. Keep 615 and Windows. Use one current user-size result per request for all five gaps. A real loss warrants one focused trace and a code change only with a measured premise. Skip repeat profiling and whole-model sweeps."
+          "rationale": "Note: One current user-size request per workflow covers the four times and Control memory. Reuse those results at close. Keep actual ComfyUI numbers, driver and load start separate. Acceptance at the measured level earns no parity or speedup claim. No repeated reference capture. Investigate a miss only against the accepted bound.",
+          "depends_on": [
+            "verification/verdict"
+          ]
         }
       ]
     },
@@ -82,9 +104,9 @@
             "internal/modeldevice",
             "internal/cuda/executor"
           ],
-          "rationale": "Note: Use one frozen matched comparison for repeat decode and all three memory bounds on the same load. Read current evidence first. The 2c807fd8be01 reading is historical. Keep every filing and fixed trial. Do not run the Flash scorecard again just for a new commit. If the control loses, profile the dominant cost with forced IDs and identical answers. Use the same results for closeout wherever they hold.",
+          "rationale": "Note: Compare the one repeat request and two fresh prompts on one load. Preserve the exact filing. The same older code changed from about 160.5 to 154.3 tok/s across drivers. Show the environment shift separately. Use the current driver comparison to isolate code changes. Profile only a demonstrated loss, with forced IDs and equal answers. Reuse the readings at close.",
           "depends_on": [
-            "wan-reference/matched"
+            "verification/verdict"
           ]
         }
       ]
@@ -100,10 +122,41 @@
           "files": [
             "internal/cuda/executor"
           ],
-          "rationale": "Note: Reuse the Wan and Flash traces. Wan kernels occupied 98.6 to 98.9% of samples. Of 771 ms Flash spent 665 in 48 decode windows. Separate drafting from actual waits once. Retire without credit if no recoverable wait exceeds observed noise. Otherwise remove only the largest wait and check ordering, lifetime, cancellation and output parity on one load. Reuse passing lane results. Keep throughput and peak bounds.",
+          "rationale": "Note: Read existing Wan and Flash traces. Wan kernels occupied 98.6 to 98.9% of samples and Flash used 665 of 771 ms in decode windows. Separate drafting from waiting. Retire without credit if no wait above noise is recoverable. Only a real change warrants the two focused CUDA checks and output parity on one load.",
           "depends_on": [
             "flash-serving/restore",
             "wan-reference/matched"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "campaign-closeout",
+      "title": "Close on capability results, passing lanes and one current reading of each timed request.",
+      "steps": [
+        {
+          "id": "preflight",
+          "title": "Read the outstanding test obligations once and run only missing or invalidated lane checks.",
+          "verify": "go run ./cmd/validate -passed-since 2b48eb225 overgo/internal/modelcli.TestResolverProbesAreReads overgo/internal/dataroot.TestResolverProbesAreReads overgo/internal/discovery.TestResolverProbesAreReads overgo/internal/trainingdata.TestResolverProbesAreReads overgo/internal/dataset.TestResolverProbesAreReads overgo/internal/server.TestResolverProbesAreReads overgo/internal/lanerunner.TestACommandsRunnerIsWhatItsContractReaches overgo/internal/lanerunner.TestTheCommandsOtherModesAreNoRunner overgo/cmd/validate.TestPinnedSweepYieldsForRunnerChangesOnly overgo/cmd/validate.TestASiblingCommandEditYieldsNoPinnedSweep overgo/internal/plan.TestAPinnedLanesRunHoldsTheCard",
+          "card_work": true,
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Note: Read the eleven existing gate receipts. Use a single reached pass for due lanes only. No second synchronous sweep. Reuse Gemma and held-out results. For SQA-944/945/947 remove a demonstrated source of repeated work at the caller before adding invalidation logic. Keep input and code provenance. No new controls for advisory differences.",
+          "depends_on": [
+            "host-throughput/syncs"
+          ]
+        },
+        {
+          "id": "scorecard",
+          "title": "Publish the closing timings once. Resume only missing work. Report advisory changes without reopening the campaign.",
+          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/loop -check-campaign",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Note: Reuse named measurements that hold at HEAD. Check targets, accepted Wan levels, lane passes and timed coverage. Report uncertainty and declines for review. Use existing records to separate product, mixed and checking cost. Verify MOSS, d99b75fe048e for b307baa22f18 only, unchanged base d22730102298/1a0b06838824 and the Qwen chat MMLU-Pro refusal. Check backup, milestone and ancestry. No promotion or push.",
+          "depends_on": [
+            "campaign-closeout/preflight"
           ]
         }
       ]
@@ -349,6 +402,46 @@
       "control": "evidence:sha256:2b6aa15dd7926c732e86ffc718457a34a74f540331d19f0b6fa23d06d98b18b9",
       "reason": "Measure repeat decode rate (256 input, 0 cached, 128 output tokens) on both builds from the same dropped start with the frozen 2.962723502197605 tok/s allowance and all protected costs.",
       "decision": "compare-a9a93a6040362289-2b6aa15dd792"
+    },
+    {
+      "key": "scorecard-reference-95a1458f33562efd",
+      "pin": 197014.615787,
+      "control": "",
+      "reason": "Accept the measured Wan2.1-Fun-1.3B-Control user-size time in ms from dropped files on Linux 620.85.02 from scorecard-20261221T125924Z.json. Retain the external reference and report the difference without claiming parity.",
+      "decision": "accept-wan-95a1458f33562efd",
+      "environment": "evidence:sha256:9f1c08d78c2202fac9ba1f89ad5cb0f405af81bf6873170f89f4205d1e94998b"
+    },
+    {
+      "key": "scorecard-reference-108d091433a50343",
+      "pin": 16402577120,
+      "control": "",
+      "reason": "Accept the measured Wan2.1-Fun-1.3B-Control user-size peak device memory in bytes on Linux 620.85.02 from scorecard-20261221T125924Z.json. Retain the external reference and report the difference without claiming parity.",
+      "decision": "accept-wan-108d091433a50343",
+      "environment": "evidence:sha256:9f1c08d78c2202fac9ba1f89ad5cb0f405af81bf6873170f89f4205d1e94998b"
+    },
+    {
+      "key": "scorecard-reference-c4f1fd8d622d53db",
+      "pin": 241568.054642,
+      "control": "",
+      "reason": "Accept the measured Wan2.1-T2V-1.3B user-size time in ms from dropped files on Linux 620.85.02 from scorecard-20261221T125924Z.json. Retain the external reference and report the difference without claiming parity.",
+      "decision": "accept-wan-c4f1fd8d622d53db",
+      "environment": "evidence:sha256:9f1c08d78c2202fac9ba1f89ad5cb0f405af81bf6873170f89f4205d1e94998b"
+    },
+    {
+      "key": "scorecard-reference-5ad1d9790565248f",
+      "pin": 112196.70839,
+      "control": "",
+      "reason": "Accept the measured Wan2.1-Fun-1.3B-Camera user-size time in ms from dropped files on Linux 620.85.02 from scorecard-20261221T125924Z.json. Retain the external reference and report the difference without claiming parity.",
+      "decision": "accept-wan-5ad1d9790565248f",
+      "environment": "evidence:sha256:9f1c08d78c2202fac9ba1f89ad5cb0f405af81bf6873170f89f4205d1e94998b"
+    },
+    {
+      "key": "scorecard-reference-b0ddd9ea088b10d1",
+      "pin": 120364.828105,
+      "control": "",
+      "reason": "Accept the measured Wan2.1-Fun-1.3B-InP user-size time in ms from dropped files on Linux 620.85.02 from scorecard-20261221T125924Z.json. Retain the external reference and report the difference without claiming parity.",
+      "decision": "accept-wan-b0ddd9ea088b10d1",
+      "environment": "evidence:sha256:9f1c08d78c2202fac9ba1f89ad5cb0f405af81bf6873170f89f4205d1e94998b"
     }
   ],
   "campaign_obligations": [

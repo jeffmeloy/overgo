@@ -18,6 +18,71 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "campaign-closeout",
+      "title": "Cut redundant verification by measured cost. Protect capability outputs, then close on one current Linux scorecard.",
+      "steps": [
+        {
+          "id": "reuse",
+          "title": "Remove the unrelated upscale default read from video requests. Check the chosen output and keep evidence for unaffected tests.",
+          "verify": "go run ./cmd/validate -passed-since 2b48eb225 overgo/internal/modelcli.TestResolverProbesAreReads overgo/internal/dataroot.TestResolverProbesAreReads overgo/internal/discovery.TestResolverProbesAreReads overgo/internal/trainingdata.TestResolverProbesAreReads overgo/internal/dataset.TestResolverProbesAreReads overgo/internal/server.TestResolverProbesAreReads overgo/internal/lanerunner.TestACommandsRunnerIsWhatItsContractReaches overgo/internal/lanerunner.TestTheCommandsOtherModesAreNoRunner overgo/cmd/validate.TestPinnedSweepYieldsForRunnerChangesOnly overgo/cmd/validate.TestASiblingCommandEditYieldsNoPinnedSweep overgo/internal/plan.TestAPinnedLanesRunHoldsTheCard",
+          "files": [
+            "internal/mediacapability",
+            "internal/server",
+            "cmd/evaluate/render.go"
+          ],
+          "rationale": "Note: Of 12 due tests at 767f26714, five lost 1053 s of credit only because building controls read upscale-reading.json. Three Wan tests cost 924 s. Resolve defaults only where consumed. Keep the two real upscaler tests sensitive to changes. Use a native Go fixture and the existing records. Remove the source of false invalidation, then stop. No new reach machinery, recurring audit or broad SQA-944/945 refactor. Preserve failures and required checks."
+        },
+        {
+          "id": "preflight",
+          "title": "Reuse lane passes, matched controls and Gemma evidence. Run only outstanding obligations after the product changes settle.",
+          "verify": "go run ./cmd/loop -check-campaign -preflight",
+          "card_work": true,
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Note: Read -cycle-due and current receipts first. For each costly check name the fault and reuse the direct result where it already covers that fault. Keep SQA-947 cleanliness protections. Preserve targets and SQA-929/930/931. Refreeze only incompatible comparisons and approve each key, pin and protocol before trials. Use one reached pass for missing work. Do not reopen held-out panels, training or the historical baseline.",
+          "depends_on": [
+            "host-throughput/syncs"
+          ]
+        },
+        {
+          "id": "scorecard",
+          "title": "Reuse a current full publication. If one is due, run go run ./cmd/loop -improve once and resume the first unfinished phase.",
+          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/loop -check-campaign",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Note: Report checks removed, repeat counts, total and GPU time, gate median/p90, AST, coverage, misses and failures against the frozen samples. Use existing records only. Report capability, mixed and checking work separately. Keep MOSS, every bound and the Qwen chat MMLU-Pro refusal. Verify d99b75fe048e for b307baa22f18 only and base d22730102298/1a0b06838824. Check backup, milestone and ancestry. No promotion, activation or push. SQA-779/946.",
+          "depends_on": [
+            "campaign-closeout/preflight"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wan-reference",
+      "title": "Close the four Wan timing gaps and the control memory gap against ComfyUI 0.46.0.",
+      "steps": [
+        {
+          "id": "matched",
+          "title": "Compare each Wan output with the matching ComfyUI reference. Share the same request for wall time and peak memory.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAReferenceFromAnotherMachineIsComparedWithNothing$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanProfileBindsFourLinuxReferencesAndExecutedAttention$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-95a1458f33562efd \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-108d091433a50343 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-c4f1fd8d622d53db \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-5ad1d9790565248f \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-b0ddd9ea088b10d1",
+          "card_work": true,
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/cuda/executor",
+            "internal/scorecard",
+            "fixtures/comfy/wan-official/recordings/linux-linux-amd64-620.85.02"
+          ],
+          "rationale": "Note: Reuse the existing Control recordings on 620.85.02. Complete only missing goldens. Require matching workflow, seed, precision, driver, output and load start. Keep 615 and Windows. Use one current user-size result per request for all five gaps. A real loss warrants one focused trace and a code change only with a measured premise. Skip repeat profiling and whole-model sweeps.",
+          "depends_on": [
+            "campaign-closeout/reuse"
+          ]
+        }
+      ]
+    },
+    {
       "id": "flash-serving",
       "title": "Restore Flash Next repeat-request throughput and check all three memory bounds on the same load.",
       "steps": [
@@ -31,26 +96,10 @@
             "internal/modeldevice",
             "internal/cuda/executor"
           ],
-          "rationale": "Note: Read all four stored cells first. 158.36 and 169.9 tok/s use different drivers. Resolve comparison before tuning. For tier changes use TestAStrataSwapMovesItsExpertsAtTokens. Only for missing or stale cells run go run ./cmd/validate -run -model 'Qwen3.8 Flash Next' -validation serving. Share one load across repeat, 4096 and 16384 tokens. On a miss trace slots, draft cost and both peaks. Interleave forced IDs with identical answers, recipe and timing. Retain all filings."
-        }
-      ]
-    },
-    {
-      "id": "wan-reference",
-      "title": "Close the four Wan timing gaps and the control memory gap against ComfyUI 0.46.0.",
-      "steps": [
-        {
-          "id": "matched",
-          "title": "Profile control time and memory first, then reuse matched traces across 81-frame, camera and inpaint requests.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-95a1458f33562efd \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-108d091433a50343 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-c4f1fd8d622d53db \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-5ad1d9790565248f \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-b0ddd9ea088b10d1",
-          "card_work": true,
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/cuda/executor",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: Read all five cells first. Reuse matched Linux traces. Fill missing or stale ComfyUI 0.46.0 workflows warm and cold with comfy-reference -record-wan on the same driver. Use the Linux readings in place of Windows references. Match precision and outputs. Reuse each run for timing and peak. Control reached 12.80 GiB against 14.39. Of 228.5 s sampling 81 frames, attention used 149.5 s near peak and 192-row tiles lost 1-3%. Focus on gemm_ex (39.2 s), feed-forward (20.0 s) and residuals (16.6 s)."
+          "rationale": "Note: Use one frozen matched comparison for repeat decode and all three memory bounds on the same load. Read current evidence first. The 2c807fd8be01 reading is historical. Keep every filing and fixed trial. Do not run the Flash scorecard again just for a new commit. If the control loses, profile the dominant cost with forced IDs and identical answers. Use the same results for closeout wherever they hold.",
+          "depends_on": [
+            "wan-reference/matched"
+          ]
         }
       ]
     },
@@ -65,41 +114,10 @@
           "files": [
             "internal/cuda/executor"
           ],
-          "rationale": "Note: Reuse Flash and Wan traces. Wan kernels occupied 98.6 to 98.9% of sampling. Flash used 665 of 771 ms for 48 decode windows with no copy wait. Separate drafting from waits in the remaining 105 ms. Retire without credit if no recoverable wait exceeds noise. Otherwise remove only the costliest wait. Check ordering, replay, cancellation and buffer reuse. Use two exact selectors in one GPU turn so each pass can earn lane credit. Compare matched throughput and peak. Revert on loss.",
+          "rationale": "Note: Reuse the Wan and Flash traces. Wan kernels occupied 98.6 to 98.9% of samples. Of 771 ms Flash spent 665 in 48 decode windows. Separate drafting from actual waits once. Retire without credit if no recoverable wait exceeds observed noise. Otherwise remove only the largest wait and check ordering, lifetime, cancellation and output parity on one load. Reuse passing lane results. Keep throughput and peak bounds.",
           "depends_on": [
             "flash-serving/restore",
             "wan-reference/matched"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "campaign-closeout",
-      "title": "Publish and verify the final Linux scorecard against the frozen campaign baseline.",
-      "steps": [
-        {
-          "id": "refresh",
-          "title": "Read the Linux controls, paired Gemma evidence and lane obligations once. Refresh only missing or invalid evidence.",
-          "verify": "go run ./cmd/validate -passed-since 2b48eb225 overgo/internal/modelcli.TestResolverProbesAreReads overgo/internal/dataroot.TestResolverProbesAreReads overgo/internal/discovery.TestResolverProbesAreReads overgo/internal/trainingdata.TestResolverProbesAreReads overgo/internal/dataset.TestResolverProbesAreReads overgo/internal/server.TestResolverProbesAreReads overgo/internal/lanerunner.TestACommandsRunnerIsWhatItsContractReaches overgo/internal/lanerunner.TestTheCommandsOtherModesAreNoRunner overgo/cmd/validate.TestPinnedSweepYieldsForRunnerChangesOnly overgo/cmd/validate.TestASiblingCommandEditYieldsNoPinnedSweep overgo/internal/plan.TestAPinnedLanesRunHoldsTheCard \u0026\u0026 go run ./cmd/loop -check-campaign -preflight",
-          "card_work": true,
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Note: Audit -cycle-due against real changes and existing evidence before spending GPU time. Fix repeated work at its source. Reuse current tests, measurements, controls and paired Gemma evidence. Only refreeze incompatible controls. Approve exact key, pin and protocol before trials. Preserve all targets and SQA-929/930/931. Compare the frozen cleanup samples, median/p90 gate wall, GPU time, retries, manual steps, missed and redundant work, dependencies, AST and doctrine against the 100 through 4b010d920.",
-          "depends_on": [
-            "host-throughput/syncs"
-          ]
-        },
-        {
-          "id": "scorecard",
-          "title": "Reuse a full Linux publication that still covers this campaign. If coverage is due after preflight, use go run ./cmd/loop -improve once. Resume interrupted work at the first unfinished phase.",
-          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/loop -check-campaign",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Note: SQA-946. Owner approved keeping local recipe d99b75fe048e for b307baa22f18 only. Verify base d22730102298 keeps 1a0b06838824. Keep qwen25-05b-judged-proof chat MMLU-Pro refusal unmeasured. Report coverage, MOSS, failures, exclusions, targets, references, obligations, training, losses and gaps. Separate cleanup from scorecard health. Check backup reachability, milestone and ancestry. SQA-779. No further activation or push without explicit approval and confirmed destination.",
-          "depends_on": [
-            "campaign-closeout/refresh"
           ]
         }
       ]

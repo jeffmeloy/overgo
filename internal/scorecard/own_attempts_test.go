@@ -13,15 +13,9 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestATimedCellReachesItsAttempts holds what OwnAttempts says of a cell's attempts to what a measurement run needs to
-// keep measuring it until its cells hold enough (cmd/validate measureYoung, SQA-766): the newest attempt its cells read,
-// which each attempt they read replaces, and not the count of its run, which a cycle resumed at a newer commit starts
-// from one again. A cell two attempts of which ran at the commit before reads a newer one at the newer commit as one
-// attempt of its run, and names that attempt; an attempt set aside as measured beside other work names nothing new, so
-// it is taken again, and the cell is judged once its run at the newer commit holds three and its cells five. A training
-// session is judged by one of its run and five of its own, and a request at a person's size the same way, beside the
-// cell of its model's verified request. An attempt that lost part of its record reads nothing (SQA-820): five such had
-// judged a cell, which now holds none of them in its run and is not judged, and a complete attempt after them is one.
+// TestATimedCellReachesItsAttempts separates complete readings on this
+// commit from the longer noise window. Contended and lost attempts count
+// toward neither. A user-size result is independent of a standard one.
 func TestATimedCellReachesItsAttempts(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -56,49 +50,49 @@ func TestATimedCellReachesItsAttempts(t *testing.T) {
 		return testcheck.Must(runrecord.PublishServingObservation(ctx, store, observation))(t).ID
 	}
 	// holds checks what OwnAttempts says of a cell now.
-	holds := func(step string, recipeID artifact.ID, sized bool, newest artifact.ID, held int, judged bool) {
+	holds := func(step string, recipeID artifact.ID, sized bool, newest artifact.ID, held, total int) {
 		t.Helper()
 		testcheck.NoError(t, store.Refresh(ctx))
 		own := testcheck.Must(OwnAttempts(ctx, store))(t)
-		if got := own(recipeID, sized); got.Newest != newest || got.Held != held || got.Judged != judged {
-			t.Errorf("%s: OwnAttempts = %s, %d, %t; want newest %s, %d of its run, judged %t", step, got.Newest, got.Held, got.Judged, newest, held, judged)
+		if got := own(recipeID, sized); got.Newest != newest || got.Held != held || got.Readings != total {
+			t.Errorf("%s: got %+v, want newest %s, %d of this run and %d in total", step, got, newest, held, total)
 		}
 	}
 	attempt(served, before, false)
 	last := attempt(served, before, false)
-	holds("two attempts at the commit before", served, false, last, 2, false)
+	holds("two attempts at the commit before", served, false, last, 2, 2)
 	resumed := attempt(served, now, false)
-	holds("resumed at a newer commit", served, false, resumed, 1, false)
+	holds("resumed at a newer commit", served, false, resumed, 1, 3)
 	contended := attempt(served, now, false)
 	testcheck.Must(SetAsideContended(ctx, store, []artifact.ID{contended}, []string{"compile"}))(t)
-	holds("an attempt set aside", served, false, resumed, 1, false)
+	holds("an attempt set aside", served, false, resumed, 1, 3)
 	second := attempt(served, now, false)
-	holds("two of the newer commit's run", served, false, second, 2, false)
+	holds("two of the newer commit's run", served, false, second, 2, 4)
 	last = attempt(served, now, false)
-	holds("three of its run and five of its own", served, false, last, 3, true)
+	holds("three of its run and five of its own", served, false, last, 3, 5)
 	sized := attempt(served, now, true)
-	holds("a request at a person's size", served, true, sized, 1, false)
-	holds("its verified request beside it", served, false, last, 3, true)
+	holds("a request at a person's size", served, true, sized, 1, 1)
+	holds("its verified request beside it", served, false, last, 3, 5)
 	for range 4 {
 		sized = attempt(served, now, true)
 	}
-	holds("five at a person's size", served, true, sized, 5, true)
+	holds("five at a person's size", served, true, sized, 5, 5)
 	first := attempt(session, before, false)
-	holds("a session at the commit before", session, false, first, 1, false)
+	holds("a session at the commit before", session, false, first, 1, 1)
 	for range 3 {
 		last = attempt(session, now, false)
 	}
-	holds("four sessions", session, false, last, 3, false)
+	holds("four sessions", session, false, last, 3, 4)
 	last = attempt(session, now, false)
-	holds("five sessions", session, false, last, 4, true)
+	holds("five sessions", session, false, last, 4, 5)
 	losing = true
 	for range 5 {
 		last = attempt(lossy, now, false)
 	}
-	holds("five attempts that lost a sample", lossy, false, last, 0, false)
+	holds("five attempts that lost a sample", lossy, false, last, 0, 0)
 	losing = false
 	last = attempt(lossy, now, false)
-	holds("a complete attempt after them", lossy, false, last, 1, false)
+	holds("a complete attempt after them", lossy, false, last, 1, 1)
 }
 
 // TestAnAttemptThatTimesNoLoadJoinsItsRun holds a recipe whose attempts time no load apart, as RxBrain's picture
@@ -142,12 +136,12 @@ func TestAnAttemptThatTimesNoLoadJoinsItsRun(t *testing.T) {
 	for range 4 {
 		last = attempt(asked, false)
 	}
-	holds("four attempts that timed no load", asked, Own{Newest: last, Run: now, Held: 4, RunNeeds: recentAttempts, Readings: 4, ReadingsNeed: fewestReadings})
+	holds("four attempts that timed no load", asked, Own{Newest: last, Run: now, Held: 4, RunNeeds: 1, Readings: 4, ReadingsNeed: fewestReadings})
 	last = attempt(asked, false)
-	holds("five of them", asked, Own{Newest: last, Run: now, Held: 5, RunNeeds: recentAttempts, Readings: 5, ReadingsNeed: fewestReadings, Judged: true})
+	holds("five of them", asked, Own{Newest: last, Run: now, Held: 5, RunNeeds: 1, Readings: 5, ReadingsNeed: fewestReadings})
 	measured := attempt(resident, true)
 	for range 5 {
 		attempt(resident, false)
 	}
-	holds("requests a resident session served after a measured load", resident, Own{Newest: measured, Run: now, Held: 1, RunNeeds: recentAttempts, Readings: 1, ReadingsNeed: fewestReadings})
+	holds("requests a resident session served after a measured load", resident, Own{Newest: measured, Run: now, Held: 1, RunNeeds: 1, Readings: 1, ReadingsNeed: fewestReadings})
 }

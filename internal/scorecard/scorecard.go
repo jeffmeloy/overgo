@@ -952,8 +952,6 @@ type servingSummary struct {
 	loaded, deviceSampled    bool
 	peakDeviceBytes          uint64
 	latest, measured, recipe artifact.ID
-	// task is what the recipe's attempts do: a training session's run takes one (runAttempts).
-	task recipe.Task
 	// codeCommit is the git commit the measured serving attempt ran at
 	// (runrecord.ServingObservation.CodeCommit), recorded on each serving cell
 	// so surface coverage reads when cells were measured (SQA-645).
@@ -1058,12 +1056,6 @@ func longPrompt(task recipe.Task, tokens uint64) (length int, long bool) {
 	return 0, tokens+uint64(evaluation.PromptLengths[0]/lengthSpan) >= uint64(evaluation.PromptLengths[0])
 }
 
-// recentAttempts is how many attempts of a timed cell a measurement run takes, at the fewest, for its reading, the
-// median of them (run). One attempt of a short operation varies by a factor of two or more with scheduling and cache
-// state, and more beside other work, so a cell reads the median of a few and carries how far they stand from it. A
-// training session and a request at the size a person asks for take one (runAttempts).
-const recentAttempts = 3
-
 // The timings a serving attempt is read for, and how many they are.
 const (
 	timingFirstOutput = iota
@@ -1089,21 +1081,66 @@ type servingSample struct {
 	lost []string
 }
 
-// runAttempts is how many attempts a measurement run takes of the summary's cells for their reading (run):
-// recentAttempts, or one of a training session or of a request at the size a person asks for, where a median of more
-// would narrow little of what the scorecard compares. A training row compares its load phase and its peak memory alone,
-// since a session has no first output and decodes nothing, and a peak memory is the newest attempt's: of the store's
-// attempts to 2026-12-11, a session's load moved a median 8.2% from one attempt to the next and medians of three
-// consecutive ones moved 8.1%, where three a run would add 28 minutes to the 14.0 the last cycle's eight sessions took.
-// A request at a person's size is one whole output of about two minutes, which moved a median 1.3% from one attempt to
-// the next, against 2.9% to 4.9% for a first output, a load and a small request's whole output, where three a run would
-// add 31 minutes to the 15.6 the last cycle's nine took. Each still takes fewestReadings under a new environment, which
-// judge it (OwnAttempts).
-func (summary *servingSummary) runAttempts(userSize bool) int {
-	if userSize || summary.task == recipe.TaskTraining {
-		return 1
+// runAttempts asks for the shortest outlier-resistant median only when a
+// timing could cross its loss threshold within the observed noise. An initial
+// reading under a new environment establishes an anchor, not a noise estimate.
+func (summary *servingSummary) runAttempts() int {
+	commit := summary.window[0].commit
+	if summary.nearLimit(commit) || summary.warm.nearLimit(commit) {
+		return levelReadings
 	}
-	return recentAttempts
+	for _, prompt := range summary.lengths {
+		if prompt.nearLimit(commit) {
+			return levelReadings
+		}
+	}
+	return 1
+}
+
+// nearLimit compares the first complete reading of this run with earlier
+// compatible attempts alone. Freeze both sides through the median and on
+// resume. A later good or bad reading cannot change the stopping rule.
+func (summary *servingSummary) nearLimit(commit string) bool {
+	if summary == nil || len(summary.window) == 0 || summary.window[0].commit != commit {
+		return false
+	}
+	run := summary.run()
+	first := len(run) - 1
+	for first >= 0 && len(run[first].lost) > 0 {
+		first--
+	}
+	if first < 0 || len(summary.window)-len(run) < fewestReadings {
+		return false
+	}
+	// Leave room for the whole median in the bounded window. Only an older
+	// attempt matching this load start, environment, preset and policy joins it.
+	older := summary.window[len(run):]
+	older = older[:min(len(older), referenceWindow-levelReadings)]
+	for timing, value := range run[first].took {
+		if value <= 0 {
+			continue
+		}
+		var previous []float64
+		for _, sample := range slices.Backward(older) {
+			if v := sample.took[timing]; v > 0 {
+				previous = append(previous, v)
+			}
+		}
+		if len(previous) < fewestReadings {
+			continue
+		}
+		direction := runrecord.DirectionMinimize
+		if timing == timingDecodeRate {
+			direction = runrecord.DirectionMaximize
+		}
+		level, _ := bestLevel(previous, direction)
+		loss, _ := direction.Advantage(level, value)
+		margin := ReadingAllowance(previous)
+		if margin > 0 && math.Abs(loss-margin) <= margin/noiseMultiple {
+			return true
+		}
+	}
+	return false
 }
 
 // sampleOf is an attempt's sample before its timings are read: which attempt, when it started, the code it ran, and
@@ -1493,8 +1530,7 @@ func (summary *servingSummary) cell(source artifact.ID, value float64, unit, met
 // served from a resident session does not stand in for it. A timing cell
 // reads the median of the attempts its run took (run): that attempt and the
 // next older ones that timed their load under its environment and ran its
-// code, recentAttempts or more where a run measures it so (runAttempts), so
-// one attempt taken beside other work is not the cell, and a step in a timing
+// code, so a step in a timing
 // between two runs shows in the later one. The next older ones under its
 // environment, referenceWindow in all, earlier runs' among them, are the
 // cell's repeats (Cell.Repeats), which judge it while its records are too few
@@ -1542,7 +1578,7 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 		}
 		summary := summaries[observation.Recipe]
 		if summary == nil {
-			summary = &servingSummary{latest: observation.ID, recipe: observation.Recipe, task: observation.Task, codeCommit: observation.CodeCommit, environment: observation.Environment}
+			summary = &servingSummary{latest: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment}
 			summaries[observation.Recipe] = summary
 		}
 		if !summary.tally(observation) {
@@ -1612,7 +1648,7 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 			}
 			return nil
 		}
-		measured.failureTally, measured.latest, measured.recipe, measured.task = summary.failureTally, summary.latest, summary.recipe, summary.task
+		measured.failureTally, measured.latest, measured.recipe = summary.failureTally, summary.latest, summary.recipe
 		measured.join(timings)
 		*summary = measured
 		return nil
@@ -1620,11 +1656,8 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 	return summaries, err
 }
 
-// Own is what a recipe's cells hold of its attempts now (OwnAttempts): the newest attempt they read, none where they
-// read none; the code its newest run ran (servingSample.commit) and how many attempts that run took, which its timings
-// are the median of (run), of the RunNeeds a reading is read from (runAttempts); how many attempts of their own its
-// cells read, of the ReadingsNeed that judge them (fewestReadings); and whether its cells hold enough of both to be read
-// and judged.
+// Own separates what a run must acquire from whether the window can
+// judge subsequent comparisons. A complete measurement may be unjudged.
 type Own struct {
 	Newest       artifact.ID
 	Run          string
@@ -1635,19 +1668,12 @@ type Own struct {
 	ReadingsNeed int
 	// Lost names what the newest attempt lost of its record (lostBy), which leaves its cells unknown: an attempt that lost
 	// any part reads nothing, so Held and Readings count none such, and cells whose newest attempt lost one are not judged.
-	Lost   string
-	Judged bool
+	Lost string
 }
 
-// OwnAttempts reads the store's serving attempts on this machine as a scorecard reads them (servingByRecipe) and says,
-// of a recipe's measured attempts or of those at the size a person asks for, what its cells hold (Own): the newest they
-// read, the run that took it with how many attempts it took, and whether they hold enough: that run took as many as a
-// reading is read from (runAttempts), and its cells hold fewestReadings attempts of their own (Cell.Repeats), which
-// judge them while their records are too few to (Reference). A measurement run asks it once a pass, so it measures
-// again each cell it has taken too few attempts of, and knows a measuring added one by the newest, which each attempt
-// its cells read replaces. The run's count alone does not say so: a cycle resumed at a newer commit is a new run of
-// each cell it measures, whose count starts from one again below what the cycle took at the commit before, which the
-// run it names tells from a count that stood still.
+// OwnAttempts counts compatible observations once per pass. RunNeeds is
+// the timing acquisition goal. ReadingsNeed is the minimum for estimating
+// noise from attempts, never a reason by itself to repeat an acquisition.
 func OwnAttempts(ctx context.Context, store *overgodb.Store) (func(recipe artifact.ID, userSize bool) Own, error) {
 	machine, err := runrecord.ThisMachine()
 	if err != nil {
@@ -1669,13 +1695,11 @@ func OwnAttempts(ctx context.Context, store *overgodb.Store) (func(recipe artifa
 		if summary == nil || len(summary.window) == 0 {
 			return Own{}
 		}
-		own := Own{
+		return Own{
 			Newest: summary.window[0].attempt, Run: summary.window[0].commit, Start: summary.start,
-			Held: readings(summary.run()), RunNeeds: summary.runAttempts(userSize),
+			Held: readings(summary.run()), RunNeeds: summary.runAttempts(),
 			Readings: readings(summary.window), ReadingsNeed: fewestReadings, Lost: strings.Join(summary.newestLost(), "; "),
 		}
-		own.Judged = own.Lost == "" && own.Held >= own.RunNeeds && own.Readings >= own.ReadingsNeed
-		return own
 	}, nil
 }
 

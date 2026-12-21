@@ -66,6 +66,8 @@ type Selected struct {
 	Promotion string `json:"promotion,omitzero"`
 	// Owed is how many cells a trained model's one measurement holds, whichever of them a narrower run was asked for.
 	Owed int `json:"owed,omitzero"`
+	// targeted says this request has an explicit performance obligation.
+	targeted bool
 }
 
 // Inputs are the resolved facts the selection reduces: every registered
@@ -82,14 +84,13 @@ type Inputs struct {
 // the improvement cycle. Scorecard names the scorecard that scoped
 // the run.
 type Plan struct {
+	// capture requests an extra, untimed covered execution of a named model.
+	capture bool
 	// due shares each pending commit across lane planning and execution.
 	due *dueReach
 	// commands covers the eligible cells before filtering by reach. Cells
 	// excluded by the measured model list acquire no evidence.
-	commands map[string]string
-	// stood are the cells of a run cut to what changes reach (reached) that only what a covered run of them executed
-	// leaves unmeasured: their whole builds have changed. A cycle's cells phase counts each on its reach (executeMeasured).
-	stood              []ModelValidation
+	commands           map[string]string
 	Scorecard          string     `json:"scorecard"`
 	Run                []Selected `json:"run"`
 	Background         []Selected `json:"background"`
@@ -166,6 +167,45 @@ func readBefore(baseline *scorecard.Record, cell ModelValidation) bool {
 	return at >= 0 && slices.ContainsFunc(metric.Columns, func(column metric.Name) bool {
 		return slices.ContainsFunc(baseline.Rows[at].Measured(column), func(read scorecard.Cell) bool { return read.Measured() && read.Source.Valid() })
 	})
+}
+
+// selectBaseline chooses just the serving requests behind the named comparisons.
+// The newest published binding identifies the request, never today's result.
+// A missing binding is an error, never a reason to run the entire catalog.
+func selectBaseline(plan Plan, records []scorecard.Record, keys []string, store string) (Plan, error) {
+	wanted := map[string]bool{}
+	for _, key := range keys {
+		var request string
+		for _, record := range slices.Backward(records) {
+			if model, task, sized := record.ComparisonRequest(key); model.Valid() {
+				request = choiceOf(model, task, sized)
+				break
+			}
+		}
+		if request == "" {
+			return Plan{}, fmt.Errorf("%s names no published serving comparison", key)
+		}
+		wanted[request] = true
+	}
+	selected := Plan{Scorecard: plan.Scorecard, commands: map[string]string{}}
+	for _, sel := range plan.Run {
+		request := choiceOf(sel.Model, sel.Kind, userSizeValidation(sel.Validation))
+		if !readsServing(sel.Validation) || !wanted[request] {
+			continue
+		}
+		_, digest, err := boundCommand(sel.ModelValidation, store)
+		if err != nil || sel.Withheld != "" {
+			return Plan{}, fmt.Errorf("cannot bind historical comparison %s: %s %v", request, sel.Withheld, err)
+		}
+		sel.targeted = true
+		selected.Run = append(selected.Run, sel)
+		selected.commands[cellKey(sel.ModelValidation)] = digest
+		delete(wanted, request)
+	}
+	if len(wanted) != 0 || len(selected.Run) == 0 {
+		return Plan{}, fmt.Errorf("no eligible historical command for %v", wanted)
+	}
+	return selected, nil
 }
 
 // OnlyModel is the plan of the models named alone: their cells, and no lane, so a decline's row is judged by its own

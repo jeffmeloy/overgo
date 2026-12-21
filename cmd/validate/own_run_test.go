@@ -31,191 +31,103 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestAReadingIsItsOwnRunsMedian holds the passes a measurement run makes over the timed cells it measured to what
-// reads and judges them (scorecard.OwnAttempts): after the run's other cells, a pass at a time, so a cell's attempts
-// are a pass apart and not back to back, it measures each again until the run has taken as many attempts of it as its
-// reading is the median of, three, or one of a training session or of a request at a person's size, and its cells hold
-// five attempts of their own under the environment, which judge them. A cell an earlier run at other code measured five
-// times, and this run once, is measured twice more, since its reading is this run's attempts alone; one this run took
-// three of is measured no more. A training session and a request at a person's size, which this run took once after
-// five of an earlier run, are measured no more, and a training session new to the environment is measured four times
-// more, as a cell this run took once is, and one it took three of twice more. A cell whose attempts no cell of its own
-// reads is measured no more, and one whose measuring again fails is measured once more and then no more, the failure
-// recorded as the cell's. A cell measured again beside other work is held by TestATimedCellReachesItsAttempts. A run
-// with no store measures nothing again.
+// TestAReadingIsItsOwnRunsMedian checks the acquisition decision through the
+// same path as a run. Old timings span 98..102 ms. Only an ambiguous first
+// reading needs a median. A proof needs one complete attempt even at the boundary.
 func TestAReadingIsItsOwnRunsMedian(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	store := overgodbtest.Create(t, t.TempDir())
-	environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
-	model := testutil.ArtifactID(t, artifact.KindModel, "own-run-model")
-	recipes := map[string]artifact.ID{}
-	authorities := []artifact.Descriptor{{ID: model}}
-	names := []string{"new", "older", "steady", "taken", "session", "new session", "sized", "unread", "failing"}
-	for _, name := range names {
-		recipes[name] = testutil.ArtifactID(t, artifact.KindRecipe, "own-run-recipe-"+name)
-		authorities = append(authorities, artifact.Descriptor{ID: recipes[name]})
-	}
-	if _, err := store.Commit(ctx, artifact.Batch{Key: "own-run/authorities", Artifacts: authorities}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Commit(ctx, testcheck.Must(environment.Batch("own-run/environment"))(t)); err != nil {
-		t.Fatal(err)
-	}
+	names := []string{"fresh", "steady", "border", "loss", "sized", "failing", "targeted-proof", trainingProof, "image-proof", "video-proof", "speech-proof", "specialized-proof", "vqa-proof"}
+	store, recipes, attempt := youngStore(t, "own-run", names)
 	earlier, now := strings.Repeat("e", 40), strings.Repeat("a", 40)
-	started := int64(0)
-	// attempt records one measured attempt of a recipe on a fresh load under this machine's environment, at the code a
-	// run ran: a training session's for the sessions, and one at a person's size for the sized recipe.
-	attempt := func(name, commit string) {
-		t.Helper()
-		started++
-		observation := runrecord.ServingObservation{
-			Model: model, Recipe: recipes[name], Environment: environment.ID, Task: recipe.TaskInference, Outcome: runrecord.OutcomeSucceeded,
-			StartedUnixNS: started, MeasuredNS: uint64(time.Second), Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(time.Second)}},
-			CodeCommit: commit, UserSize: name == "sized",
-		}
-		if strings.HasSuffix(name, "session") {
-			observation.Task = recipe.TaskTraining
-		}
-		if _, err := runrecord.PublishServingObservation(ctx, store, observation); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// What an earlier run at other code measured: five attempts of each cell it judges.
-	for _, name := range []string{"steady", "taken", "session", "sized"} {
-		for range 5 {
-			attempt(name, earlier)
-		}
-	}
-	// What this run measured before its passes: three attempts of two cells and one of each other.
-	for name, count := range map[string]int{"new": 1, "older": 3, "steady": 1, "taken": 3, "session": 1, "new session": 1, "sized": 1, "failing": 1} {
-		for range count {
-			attempt(name, now)
-		}
-	}
-	var measured []string
-	failure := errors.New("the model did not load")
-	acquired := map[string]int{}
-	cell := func(name string) youngCell {
-		return youngCell{subject: name, recipe: recipes[name], userSize: name == "sized", acquired: func() { acquired[name]++ }, measure: func() (bool, error) {
-			measured = append(measured, name)
-			switch name {
-			case "failing":
-				return false, failure
-			case "unread":
-				return false, nil
-			}
-			attempt(name, now)
-			return false, nil
-		}}
-	}
+	acquired := modelCells{}
+	counts := map[string]int{}
 	var cells []youngCell
+	failure := errors.New("the model did not load")
 	for _, name := range names {
-		cells = append(cells, cell(name))
+		validation := servingValidation
+		switch {
+		case name == "targeted-proof":
+			validation = "specialized-proof"
+		case strings.HasSuffix(name, "-proof"):
+			validation = name
+		case name == "sized":
+			validation = videoUserSize
+		}
+		shape := func(ms int) func(*runrecord.ServingObservation) {
+			return func(o *runrecord.ServingObservation) {
+				o.MeasuredNS = uint64(time.Duration(ms) * time.Millisecond)
+				o.Phases = []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: o.MeasuredNS}}
+				o.UserSize = name == "sized"
+				if name == trainingProof {
+					o.Task = recipe.TaskTraining
+				}
+			}
+		}
+		// The best three have median 99. Four equal steps give the bound
+		// from the same independent, frozen noise rule as a filed target.
+		levels := []float64{98, 99, 100, 101, 102}
+		if name != "fresh" {
+			for _, ms := range levels {
+				attempt(name, earlier, shape(int(ms)))
+			}
+		}
+		ms := 107 // 99 ms plus eight times the 1 ms consecutive spread
+		switch name {
+		case "steady":
+			ms = 99
+		case "loss":
+			ms = 500
+		}
+		attempt(name, now, shape(ms))
+		sel := Selected{ModelValidation: ModelValidation{Model: testutil.ArtifactID(t, artifact.KindModel, name), Validation: validation, Recipe: recipes[name]}}
+		sel.targeted = name == "targeted-proof"
+		cell, again := acquired.acquire(sel, name, func() (bool, error) {
+			counts[name]++
+			if name == "failing" {
+				return false, failure
+			}
+			attempt(name, now, shape(99))
+			return false, nil
+		})
+		if again {
+			cells = append(cells, cell)
+		}
 	}
-	var recorded []string
-	var said strings.Builder
-	err := measureYoung(ctx, &said, store, cells, func(subject string, err error) bool {
+	var failures []string
+	testcheck.NoError(t, measureYoung(t.Context(), io.Discard, store, cells, func(subject string, err error) bool {
 		if errors.Is(err, failure) {
-			recorded = append(recorded, subject)
+			failures = append(failures, subject)
 		}
-		return true
-	})
-	testcheck.NoError(t, err)
-	want := []string{
-		"new", "older", "steady", "new session", "failing",
-		"new", "older", "steady", "new session",
-		"new", "new session",
-		"new", "new session",
-	}
-	if !slices.Equal(measured, want) {
-		t.Errorf("cells measured again = %v, want %v: in passes after the run's other cells, each until the run has taken three of it, or one of a session or at a person's size, and it holds five of its own", measured, want)
-	}
-	if want := []string{"failing, measured again"}; !slices.Equal(recorded, want) {
-		t.Errorf("failures recorded = %v, want %v", recorded, want)
-	}
-	if !strings.Contains(said.String(), "steady, of which this run has taken 2 attempts") || !strings.Contains(said.String(), "unread is measured no more") {
-		t.Errorf("the run said:\n%s\nwant each cell's count in this run, and the cell whose attempts no cell reads named", said.String())
-	}
-	// Each cell that owes no attempt more is counted among its model's once, and the one whose measuring failed is not.
-	counted := map[string]int{}
-	for _, name := range names {
-		if name != "failing" {
-			counted[name] = 1
-		}
-	}
-	if !maps.Equal(acquired, counted) {
-		t.Errorf("cells counted among their models' = %v, want %v: each once it owes no attempt more, and none that failed", acquired, counted)
-	}
-	// A run with no store measures nothing again, and counts the cell it measured.
-	measured = nil
-	testcheck.NoError(t, measureYoung(ctx, &said, nil, []youngCell{cell("new")}, nil))
-	if len(measured) != 0 || acquired["new"] != 2 {
-		t.Errorf("a run with no store measured %v again and counted its cell %d times in all, want none and twice", measured, acquired["new"])
+		return err != nil
+	}))
+	want := map[string]int{"border": 2, "sized": 2, "failing": 1, "targeted-proof": 2}
+	if !maps.Equal(counts, want) || !slices.Equal(failures, []string{"failing, measured again"}) || len(acquired) != len(names)-1 {
+		t.Errorf("extra attempts %v, failures %v, acquired %d, want %v with only the failed repeat outstanding", counts, failures, len(acquired), want)
 	}
 }
 
-// TestATimedCellReachesItsAttempts holds each timed cell a cycle measured to the attempts that read and judge it
-// (measureYoung), whatever comes between them (SQA-766). A cycle resumed at a newer commit is a new run of each cell it
-// credited, whose count starts from one again: a cell credited with two attempts at the commit before is measured three
-// times more, until the run at the newer commit holds three and its cells five, and a training session credited with
-// one is measured four times more, until its cells hold five; both had been dropped after one. A measuring taken
-// beside other work, whose attempt is set aside, is taken again on the next pass, so its cell reaches its attempts; a
-// cell measured beside other work twice running fails by name (errMeasuredBesideWork) and is measured no more; one
-// contended pass had dropped its cell with nothing said. A training proof hands off its session's observation, which
-// its measurement sets aside when taken beside other work, as a serving cell's attempts are, and a proof whose verified
-// run depends on no session is refused; a proof had handed off none, so its contended session stayed live.
+// TestATimedCellReachesItsAttempts checks resumption at new code, isolated
+// contention, repeated contention and handoff of a real training proof.
 func TestATimedCellReachesItsAttempts(t *testing.T) {
 	t.Parallel()
 	busy := []string{"compile"}
 	t.Run("young cells", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		store := overgodbtest.Create(t, t.TempDir())
-		environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
-		model := testutil.ArtifactID(t, artifact.KindModel, "attempts-model")
-		names := []string{"resumed", "resumed session", "contended once", "contended twice"}
-		recipes := map[string]artifact.ID{}
-		authorities := []artifact.Descriptor{{ID: model}}
-		for _, name := range names {
-			recipes[name] = testutil.ArtifactID(t, artifact.KindRecipe, "attempts-recipe-"+name)
-			authorities = append(authorities, artifact.Descriptor{ID: recipes[name]})
-		}
-		testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "attempts/authorities", Artifacts: authorities}))(t)
-		testcheck.Must(store.Commit(ctx, testcheck.Must(environment.Batch("attempts/environment"))(t)))(t)
+		names := []string{"resumed", "contended once", "contended twice"}
+		store, recipes, attempt := youngStore(t, "attempts", names)
 		before, now := strings.Repeat("b", 40), strings.Repeat("a", 40)
-		started := int64(0)
-		// attempt records one measured attempt of a cell on a fresh load under this machine's environment, at the code a
-		// run ran: a training session's for the session.
-		attempt := func(name, commit string) artifact.ID {
-			t.Helper()
-			started++
-			observation := runrecord.ServingObservation{
-				Model: model, Recipe: recipes[name], Environment: environment.ID, Task: recipe.TaskInference, Outcome: runrecord.OutcomeSucceeded,
-				StartedUnixNS: started, MeasuredNS: uint64(time.Second), Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(time.Second)}},
-				CodeCommit: commit,
-			}
-			if strings.HasSuffix(name, "session") {
-				observation.Task = recipe.TaskTraining
-			}
-			return testcheck.Must(runrecord.PublishServingObservation(ctx, store, observation))(t).ID
-		}
-		// What the cycle took before it was interrupted at the commit before, which credits the cells it resumes with:
-		// two attempts of a cell and one of a session; and three of each contended cell at the commit it resumed at.
 		for range 2 {
-			attempt("resumed", before)
+			attempt("resumed", before, loaded)
 		}
-		attempt("resumed session", before)
-		for range 3 {
-			attempt("contended once", now)
-			attempt("contended twice", now)
-		}
+		attempt("contended once", now, loaded)
+		attempt("contended twice", now, loaded)
 		measured := map[string]int{}
 		var cells []youngCell
 		for _, name := range names {
-			cells = append(cells, youngCell{subject: name, recipe: recipes[name], acquired: func() {}, measure: func() (bool, error) {
+			cells = append(cells, youngCell{required: 3, subject: name, recipe: recipes[name], acquired: func() {}, measure: func() (bool, error) {
 				measured[name]++
-				taken := attempt(name, now)
+				taken := attempt(name, now, loaded)
 				if name == "contended twice" || name == "contended once" && measured[name] == 1 {
 					// As measureCell sets aside an attempt taken beside other work.
 					testcheck.Must(scorecard.SetAsideContended(ctx, store, []artifact.ID{taken}, busy))(t)
@@ -233,8 +145,8 @@ func TestATimedCellReachesItsAttempts(t *testing.T) {
 			beside = append(beside, subject)
 			return false
 		}))
-		if want := map[string]int{"resumed": 3, "resumed session": 4, "contended once": 3, "contended twice": 2}; !maps.Equal(measured, want) {
-			t.Errorf("cells measured again = %v, want %v: a resumed cell until the run at its newer commit holds its quota and its cells five, and a contended measuring taken once more\n%s", measured, want, said.String())
+		if want := map[string]int{"resumed": 3, "contended once": 3, "contended twice": 2}; !maps.Equal(measured, want) {
+			t.Errorf("cells measured again = %v, want %v: a median at the newer commit, and a contended measuring taken once more\n%s", measured, want, said.String())
 		}
 		if want := []string{"contended twice, measured again"}; !slices.Equal(beside, want) {
 			t.Errorf("cells failed as measured beside other work = %v, want %v", beside, want)
@@ -246,8 +158,8 @@ func TestATimedCellReachesItsAttempts(t *testing.T) {
 		testcheck.NoError(t, store.Refresh(ctx))
 		own := testcheck.Must(scorecard.OwnAttempts(ctx, store))(t)
 		for _, name := range names {
-			if holds := own(recipes[name], false); holds.Judged != (name != "contended twice") {
-				t.Errorf("%s: its cells judged = %t with %d attempts in its run, want every cell but the one measured beside other work twice judged", name, holds.Judged, holds.Held)
+			if holds := own(recipes[name], false); (holds.Held == 3) != (name != "contended twice") || (holds.Readings == 5) != (name == "resumed") {
+				t.Errorf("%s: want complete medians except after repeated contention and enough noise evidence only on resume, got %+v", name, holds)
 			}
 		}
 	})
@@ -324,7 +236,7 @@ func loaded(observation *runrecord.ServingObservation) {
 	observation.Phases = []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(time.Second)}}
 }
 
-// TestYoungCellWithoutLoadMakesProgress checks that even requests without a load phase reach five readings
+// TestYoungCellWithoutLoadMakesProgress checks that even requests without a load phase finish an owed median
 // (SQA-777). Krea's user-size requests switched between partly resident and dropped loads in one run.
 // Only like starts count together. Changing preset forever must still stop, even across alternating starts.
 func TestYoungCellWithoutLoadMakesProgress(t *testing.T) {
@@ -355,7 +267,7 @@ func TestYoungCellWithoutLoadMakesProgress(t *testing.T) {
 			}
 		}
 		attempt(name, now, shape)
-		cells = append(cells, youngCell{subject: name, recipe: recipes[name], userSize: name == "user size", acquired: func() { acquired[name]++ }, measure: func() (bool, error) {
+		cells = append(cells, youngCell{required: 3, subject: name, recipe: recipes[name], userSize: name == "user size", acquired: func() { acquired[name]++ }, measure: func() (bool, error) {
 			// More measurings than a cell's window holds read no cell: the run is measuring without end.
 			if measured[name]++; measured[name] > 9 {
 				t.Fatalf("%s was measured %d times and counting, so its run never holds the attempts that judge it", name, measured[name])
@@ -373,8 +285,8 @@ func TestYoungCellWithoutLoadMakesProgress(t *testing.T) {
 		stalled = append(stalled, subject+": "+err.Error())
 		return true
 	}))
-	if want := map[string]int{"no load": 4, "loaded": 4, "user size": 6, "stalled": 2}; !maps.Equal(measured, want) {
-		t.Errorf("cells measured again = %v, want %v: five like readings or a stall at the same start\n%s", measured, want, said.String())
+	if want := map[string]int{"no load": 2, "loaded": 2, "user size": 4, "stalled": 2}; !maps.Equal(measured, want) {
+		t.Errorf("cells measured again = %v, want %v: three like readings or a stall at the same start\n%s", measured, want, said.String())
 	}
 	if want := map[string]int{"no load": 1, "loaded": 1, "user size": 1}; !maps.Equal(acquired, want) {
 		t.Errorf("cells counted among their models' = %v, want %v", acquired, want)
@@ -384,8 +296,8 @@ func TestYoungCellWithoutLoadMakesProgress(t *testing.T) {
 	}
 	testcheck.NoError(t, store.Refresh(ctx))
 	own := testcheck.Must(scorecard.OwnAttempts(ctx, store))(t)
-	if holds := own(recipes["no load"], false); !holds.Judged || holds.Held != 5 {
-		t.Errorf("the cell that times no load holds %d attempts of its run, judged %t, want five and judged", holds.Held, holds.Judged)
+	if holds := own(recipes["no load"], false); holds.Readings != 3 || holds.Held != 3 {
+		t.Errorf("the cell that times no load holds %+v, want three attempts", holds)
 	}
 
 	t.Run("cancelled", func(t *testing.T) {
@@ -398,7 +310,7 @@ func TestYoungCellWithoutLoadMakesProgress(t *testing.T) {
 		var cells []youngCell
 		for _, name := range names {
 			attempt(name, now, loaded)
-			cells = append(cells, youngCell{subject: name, recipe: recipes[name], acquired: func() { acquired++ }, measure: func() (bool, error) {
+			cells = append(cells, youngCell{required: 3, subject: name, recipe: recipes[name], acquired: func() { acquired++ }, measure: func() (bool, error) {
 				measured[name]++
 				attempt(name, now, loaded)
 				cancel()
@@ -458,14 +370,14 @@ func TestIncompleteServingAttemptsEarnNoCycleCredit(t *testing.T) {
 	testcheck.NoError(t, store.Refresh(ctx))
 	own := testcheck.Must(scorecard.OwnAttempts(ctx, store))(t)
 	for _, name := range []string{"sample", "policy", "before", "recovers"} {
-		if holds := own(recipes[name], false); holds.Judged {
-			t.Errorf("%s: OwnAttempts judges a cell whose newest attempt lost part of its record, holding %d of its run: %+v", name, holds.Held, holds)
+		if holds := own(recipes[name], false); holds.Lost == "" {
+			t.Errorf("%s: lost parts of the newest attempt went unreported: %+v", name, holds)
 		}
 	}
 	measured, acquired := map[string]int{}, map[string]int{}
 	var cells []youngCell
 	for _, name := range names {
-		cells = append(cells, youngCell{subject: name, recipe: recipes[name], acquired: func() { acquired[name]++ }, measure: func() (bool, error) {
+		cells = append(cells, youngCell{required: 3, subject: name, recipe: recipes[name], acquired: func() { acquired[name]++ }, measure: func() (bool, error) {
 			if measured[name]++; measured[name] > 9 {
 				t.Fatalf("%s was measured %d times and counting", name, measured[name])
 			}
@@ -539,6 +451,7 @@ func TestFailedRepeatLeavesTrainedModelOwed(t *testing.T) {
 			if !again {
 				t.Fatalf("%s: a serving cell is counted at its first measuring, before the attempts it owes", sel.ModelName)
 			}
+			cell.required = 3 // The first timing already called for a median.
 			cells = append(cells, cell)
 		}
 		testcheck.NoError(t, measureYoung(ctx, io.Discard, store, cells, func(subject string, err error) bool {
@@ -685,7 +598,7 @@ func TestCellProgressSurvivesResumeAndRepeats(t *testing.T) {
 		measured := map[string]int{}
 		var cells []youngCell
 		for _, name := range names {
-			cells = append(cells, youngCell{subject: name, recipe: recipes[name], acquired: func() {}, measure: func() (bool, error) {
+			cells = append(cells, youngCell{required: 3, subject: name, recipe: recipes[name], acquired: func() {}, measure: func() (bool, error) {
 				measured[name]++
 				pass := measured[name]
 				got := progressOf(t, record)
@@ -800,7 +713,7 @@ func TestAnInterruptedCellRecordsNoFailure(t *testing.T) {
 		ctx, stop := context.WithCancelCause(withRecords(t.Context(), runRecords{record: record}))
 		defer stop(nil)
 		acquired := false
-		cells := []youngCell{{subject: "stopped", recipe: recipes["stopped"], acquired: func() { acquired = true }, measure: func() (bool, error) {
+		cells := []youngCell{{required: 3, subject: "stopped", recipe: recipes["stopped"], acquired: func() { acquired = true }, measure: func() (bool, error) {
 			return false, stopped(ctx, stop)
 		}}}
 		var broke []error

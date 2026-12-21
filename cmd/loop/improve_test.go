@@ -491,15 +491,28 @@ func TestABaselineIsMeasuredAtItsOwnCommit(t *testing.T) {
 		}
 	}
 	credit := processlock.CycleCredit.Path(trunk)
+	world := improvement{ctx: t.Context(), root: repository, trunk: trunk, plan: emptyPlan(t), store: judgingStore(t), run: &runRecorder{trunk: trunk}}
+	testcheck.NoError(t, world.MeasureBaseline(older, func(context.Context, string, []string, ...string) error {
+		t.Fatal("a plan without a comparison started a historical run")
+		return nil
+	}))
+	const key = "scorecard-regressed-0000000000000001"
+	const other = "scorecard-reference-0000000000000002"
+	document := testcheck.Must(plan.Load(world.plan))(t)
+	document.Items = []plan.Item{{ID: "open", Steps: []plan.Step{{ID: "check", Verify: "go run ./cmd/validate -scorecard -gap " + key + " && go run ./cmd/validate -scorecard -gap " + other}}}}
+	testcheck.NoError(t, plan.Save(world.plan, document))
 	failed := errors.New("a cell failed")
+	const live = " -baseline-keys " + key + "," + other
+	const explicit = " -baseline-keys " + other
 	for _, round := range []struct {
 		failing string
+		keys    []string
 		want    []string
 	}{
-		{"-run -cells", []string{"-run -preflight", "-run -cells"}},
-		{"", []string{"-run -preflight", "-run -cells", "-scorecard -publish"}},
+		{"-run -cells" + live, nil, []string{"-run -preflight" + live, "-run -cells" + live}},
+		{"", nil, []string{"-run -preflight" + live, "-run -cells" + live, "-scorecard -publish" + live}},
+		{"", []string{other}, []string{"-run -preflight" + explicit, "-run -cells" + explicit, "-scorecard -publish" + explicit}},
 	} {
-		world := improvement{ctx: t.Context(), root: repository, trunk: trunk, plan: emptyPlan(t), store: judgingStore(t), run: &runRecorder{trunk: trunk}}
 		before := testcheck.Must(os.ReadFile(world.plan))(t)
 		var ran []string
 		err := world.MeasureBaseline(older, func(_ context.Context, checkout string, environment []string, arguments ...string) error {
@@ -512,7 +525,7 @@ func TestABaselineIsMeasuredAtItsOwnCommit(t *testing.T) {
 				return failed
 			}
 			return nil
-		})
+		}, round.keys...)
 		if !slices.Equal(ran, round.want) || errors.Is(err, failed) != (round.failing != "") || err != nil && round.failing == "" {
 			t.Errorf("the baseline's run failing at %q ran %q and ended with %v; want %q", round.failing, ran, err, round.want)
 		}

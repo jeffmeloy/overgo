@@ -86,7 +86,7 @@ func setAsideSiblings(ctx context.Context, output io.Writer, storeRoot, named st
 // before the record is published: a publication whose moves could not be read
 // would fail after it, and the loop files no gap of a publication that failed
 // (publishThenFile).
-func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot string, publish bool, output io.Writer) error {
+func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot string, publish, baseline bool, output io.Writer) error {
 	records := scorecard.Directory(storeRoot)
 	var published scorecard.History
 	if publish {
@@ -131,6 +131,15 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 	if current.Rows, err = withoutFailedEvaluations(ctx, current.Rows); err != nil {
 		return err
 	}
+	if baseline {
+		if phase == nil || len(chosen) == 0 || len(current.Commands) == 0 {
+			return errors.New("no historical measurements to publish")
+		}
+		current.Rows = baselineRows(current, chosen)
+		if len(current.Rows) == 0 {
+			return errors.New("no historical request produced a current reading")
+		}
+	}
 	if err := printScorecard(ctx, current, root, output); err != nil {
 		return err
 	}
@@ -165,6 +174,38 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 	}
 	_, err = fmt.Fprintf(output, "\nPublished %s: nothing moved since the previous record.\n", path)
 	return err
+}
+
+// baselineRows excludes unrelated observations from a historical publication.
+// In particular a user-size comparison conveys nothing about the model's proof.
+func baselineRows(record scorecard.Record, chosen []string) []scorecard.Row {
+	var rows []scorecard.Row
+	for _, row := range record.Rows {
+		keeps := func(cell scorecard.Cell) bool {
+			return cell.Served() && cell.Measured() && cell.CodeCommit == record.Commit &&
+				slices.Contains(chosen, choiceOf(row.Model, row.Task, cell.AtUserSize()))
+		}
+		retain := func(cells []scorecard.Cell) []scorecard.Cell {
+			return slices.DeleteFunc(slices.Clone(cells), func(c scorecard.Cell) bool { return !keeps(c) })
+		}
+		row.Lengths, row.Warm, row.Heldout = retain(row.Lengths), retain(row.Warm), nil
+		row.Cells = maps.Clone(row.Cells)
+		measured := len(row.Lengths)+len(row.Warm) > 0
+		for _, column := range metric.Columns {
+			if keeps(row.Cells[column]) {
+				measured = true
+			} else {
+				row.Cells[column] = scorecard.Cell{Reason: "outside the historical measurement"}
+			}
+		}
+		if measured {
+			if !slices.Contains(chosen, choiceOf(row.Model, row.Task, true)) {
+				row.Stages = nil
+			}
+			rows = append(rows, row)
+		}
+	}
+	return rows
 }
 
 // reachedFrom is the scorecard a run at head is compared with: the newest published beside the store of a commit other
@@ -609,7 +650,7 @@ func (code *codeReach) movedSince(cells []ModelValidation, storeRoot string, rea
 				return fmt.Sprintf("is of %.12s, and its command cannot be formed now: %v", commit, err), nil
 			}
 		}
-		why, _, err := code.reaches(cell, args, digest, commit, changed)
+		why, err := code.reaches(cell, args, digest, commit, changed)
 		if err != nil {
 			return "", err
 		}

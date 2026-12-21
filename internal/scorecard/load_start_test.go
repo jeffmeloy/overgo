@@ -122,8 +122,8 @@ func TestALoadReadingIsJudgedAgainstReadingsTimedItsWay(t *testing.T) {
 		testcheck.Must(runrecord.PublishServingObservation(ctx, store, observation))(t)
 	}
 	testcheck.NoError(t, store.Refresh(ctx))
-	if own := testcheck.Must(OwnAttempts(ctx, store))(t)(served, false); own.Readings != 1 || own.Judged {
-		t.Errorf("a load from dropped files after five legacy ones holds %d attempts of its own, judged %t; want one, which judges nothing", own.Readings, own.Judged)
+	if own := testcheck.Must(OwnAttempts(ctx, store))(t)(served, false); own.Readings != 1 || own.Held != 1 {
+		t.Errorf("a load from dropped files after five legacy ones holds %+v, want one reading", own)
 	}
 	summaries := testcheck.Must(servingByRecipe(ctx, store, onMachine{machine.ID: true}))(t)
 	load := loadCell(evaluation.BenchmarkSummary{}, false, summaries[served])

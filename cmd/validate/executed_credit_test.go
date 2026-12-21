@@ -20,6 +20,7 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
 
@@ -145,20 +146,20 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 	}
 	// The replay of a change to C between two covered runs that ran A and B saves the cell and misses nothing; one
 	// whose later run executed C, as a run of other inputs may, misses it, which fails the replay.
-	replay := func(message string, later ...string) (string, error) {
-		git("reset", "-q", "--hard", base)
-		capture(true)
-		testcheck.WriteTextFile(t, root, creditWork, strings.Replace(creditCode, "return 3", "return 3 + 0", 1))
+	// Advance on the same branch. Returning to base cannot replace a newer capture.
+	capture(true)
+	replay := func(message, edit string, later ...string) (string, error) {
+		testcheck.WriteTextFile(t, root, creditWork, strings.Replace(creditCode, "return 3", edit, 1))
 		git("commit", "-q", "-am", message)
 		capture(true, later...)
 		var output strings.Builder
 		err := runArgs(ctx, []string{"-root", root, "-replay-reach"}, nil, &output)
 		return output.String(), err
 	}
-	if output, err := replay("C, between two runs of A and B"); err != nil || !strings.Contains(output, "so 1 saved") || !strings.Contains(output, "no miss") {
+	if output, err := replay("C, between two runs of A and B", "return 3 + 0"); err != nil || !strings.Contains(output, "so 1 saved") || !strings.Contains(output, "no miss") {
 		t.Errorf("the replay of a change to C, which neither run executed, said %q and %v; want one cell saved and no miss", output, err)
 	}
-	if _, err := replay("C, which the later run executed", "FIXTURE_C=1"); err == nil || !strings.Contains(err.Error(), "1 miss") {
+	if _, err := replay("C, which the later run executed", "return 3 - 0", "FIXTURE_C=1"); err == nil || !strings.Contains(err.Error(), "1 miss") {
 		t.Errorf("the replay of a change to C, which the later run executed, ended %v; want one miss", err)
 	}
 }
@@ -258,26 +259,41 @@ func TestARunCapturesWithOneBuildOnlyWhereNoReachHolds(t *testing.T) {
 	if out := run(baseline); measurements != 1 {
 		t.Fatalf("resuming the baseline repeated its timed measurement\n%s", out)
 	}
-	// First has matching credit but still needs a fifth reading. Second has no credit.
-	for n := 1; n <= 5; n++ {
-		attempt("first", fixture.base, loaded)
-		if n < 4 {
-			continue
-		}
+	// The first reading lies on a noisy timing bound (99 + 8*1).
+	// Only the outstanding median and the uncredited cell need readiness.
+	at := func(commit string, ms int) {
+		attempt("first", commit, func(o *runrecord.ServingObservation) {
+			o.MeasuredNS = uint64(time.Duration(ms) * time.Millisecond)
+			o.Phases = []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: o.MeasuredNS}}
+		})
+	}
+	for n := 98; n <= 102; n++ {
+		at(strings.Repeat("a", 40), n)
+	}
+	for _, n := range []int{107, 99, 98} {
+		at(fixture.base, n)
 		var said strings.Builder
 		testcheck.NoError(t, store.Refresh(ctx))
 		testcheck.NoError(t, executeMeasured(ctx, &said, root, storeRoot, store, Plan{Run: []Selected{first, second}}, scopePreflight, measure))
-		if strings.Contains(said.String(), ": first serving") != (n == 4) || !strings.Contains(said.String(), ": second serving") || measurements != 1 {
-			t.Fatalf("after %d readings, preflight should check only unfinished cells, got %q (%d measurements)", n, said.String(), measurements)
+		if strings.Contains(said.String(), ": first serving") != (n != 98) || !strings.Contains(said.String(), ": second serving") || measurements != 1 {
+			t.Fatalf("after %d ms, preflight should check only unfinished cells, got %q (%d measurements)", n, said.String(), measurements)
 		}
 	}
 	testcheck.NoError(t, os.Remove(credit))
 
-	// The normal -reached cycle captures missing inputs and keeps a matching reach.
+	// A regular cycle spends no extra runs on coverage. An explicit capture
+	// request reads missing inputs and keeps a matching reach.
 	fixture.seed(held.ModelValidation, fixture.base, plan.ExecutedReach{})
 	testcheck.NoError(t, plan.RecordCellReach(fixture.trunk, cellIdentity(unkept.ModelValidation), plan.ExecutedReach{Commit: fixture.base, Machine: plan.MachineIdentity(), Functions: []string{"cmd/recipe/main.go main"}, Build: "./cmd/recipe"}))
 	selected := Plan{Run: []Selected{first, held, unkept, second}}
-	out := run(testcheck.Must(reachedPlan(t.Context(), selected, root, storeRoot, nil, nil))(t))
+	selected = testcheck.Must(reachedPlan(t.Context(), selected, root, storeRoot, nil, nil))(t)
+	run(selected)
+	if ran, err := os.ReadFile(covered); !os.IsNotExist(err) {
+		t.Fatalf("cycle ran unrequested coverage %q (%v)", ran, err)
+	}
+	testcheck.NoError(t, os.Remove(credit))
+	selected.capture = true
+	out := run(selected)
 	built := 0
 	for line := range strings.Lines(string(testcheck.Must(os.ReadFile(goLog))(t))) {
 		if strings.HasPrefix(line, "build -o ") && strings.Contains(line, " -cover ") && strings.HasSuffix(strings.TrimSpace(line), " ./cmd/recipe") {

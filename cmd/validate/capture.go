@@ -53,23 +53,10 @@ func captureCell(ctx context.Context, output io.Writer, root string, credit *cel
 	}
 	if err != nil {
 		fmt.Fprintf(output, "validate -run: the reach kept of %s cannot be judged, so it is read again: %v\n", subject, err)
-	} else if spent, err := credit.spent(cell, build, inputs); err != nil {
-		fmt.Fprintf(output, "validate -run: what the reach kept of %s spared cannot be read, so it is read again: %v\n", subject, err)
-	} else if spent != "" {
-		fmt.Fprintf(output, "validate -run: what %s executes is not read again, so any change to what its command builds measures it again: %s\n", subject, spent)
-		return
-	}
-	// The build the covered run reads, from which what its reach spares is counted; none where the credit names no
-	// checkout's builds, and the reach is then judged by nothing it spared.
-	var built string
-	if credit.built != nil {
-		if built, err = credit.built(build); err != nil {
-			fmt.Fprintf(output, "validate -run: the build of %s cannot be named, so what its reach spares is not counted: %v\n", subject, err)
-		}
 	}
 	noteCells(ctx, output, func(progress *plan.CellProgress) { progress.Start(subject+coveredRun, time.Now()) })
 	fmt.Fprintf(output, "validate -run: reading what %s executes, in a covered run no reading is taken from\n", subject)
-	if err := captureReach(ctx, root, cellIdentity(cell), build, inputs, built, measured, attempt); err != nil {
+	if err := captureReach(ctx, root, cellIdentity(cell), build, inputs, measured, attempt); err != nil {
 		fmt.Fprintf(output, "validate -run: what %s executed is not read, so any change to what its command builds measures it again: %v\n", subject, err)
 	}
 }
@@ -89,29 +76,20 @@ func reachInputs(root string, cell ModelValidation, args []string, command strin
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(cellKey(cell)+" "+command+" "+files))), nil
 }
 
-// captureReach runs a cell's command once more after its measurement passed, from the run's builds that count what they
-// execute (coverKey, over the module of the checkout at root), under a coverage folder each of its processes of the
-// module's code writes its counters to, every child of the top one named there (processcontrol.CoverFolderEnvironment,
-// GOCOVERDIR), and keeps what they executed (plan.CommandReach) as the reach of the cell named identity, whose command
-// builds build, in the trunk's state, with the commit the checkout holds, what the command consumed beside its code
-// (inputs, reachInputs), how long its measurement took (measured) and how long this run took. attempt runs the command
-// as the measurement did, in ctx, whose tools are the covered ones, with the environment entries it is given. The run is
-// never timed, and the timed run's binaries are not these; both are the run's tools (runToolsKey), each built once a
-// run. A run that fails, a checkout with uncommitted changes and a run whose processes do not account for what they
-// executed keep a reach that names nothing, so a cell's newest reach is never one of an earlier measurement than its
-// last whose executed code or inputs have since moved (captureCell). built is the identity of the build the run reads,
-// from which the measurements the reach spares are counted (plan.RecordCellsSpared), none where they are not.
-func captureReach(ctx context.Context, root, identity string, build []string, inputs, built string, measured time.Duration, attempt func(ctx context.Context, environment []string) error) (err error) {
+// captureReach profiles an explicitly selected command in a separate build.
+// Its timing never enters the scorecard. Keep a failed capture at its own
+// commit so that it cannot overwrite a newer execution record.
+func captureReach(ctx context.Context, root, identity string, build []string, inputs string, measured time.Duration, attempt func(ctx context.Context, environment []string) error) (err error) {
 	kept, err := processlock.RepositoryTrunkOf(ctx, root)
 	if err != nil || kept.Checkout() == "" {
 		return err
 	}
-	reach := plan.ExecutedReach{Spawns: true, Build: strings.Join(build, " "), Inputs: inputs, Measured: measured}
-	defer func() { err = errors.Join(err, plan.RecordCellReach(kept, identity, reach)) }()
 	commit, clean, err := gitauthority.CleanHead(ctx, root)
 	if err != nil || !clean {
 		return errors.Join(err, errors.New("the checkout holds uncommitted changes, which no commit names"))
 	}
+	reach := plan.ExecutedReach{Commit: commit, Spawns: true, Build: strings.Join(build, " "), Inputs: inputs, Measured: measured}
+	defer func() { err = errors.Join(err, plan.RecordCellReach(kept, identity, reach)) }()
 	folder, err := os.MkdirTemp("", "overgo-cell-cover-*")
 	if err != nil {
 		return err
@@ -126,89 +104,12 @@ func captureReach(ctx context.Context, root, identity string, build []string, in
 		return err
 	}
 	read.Commit, read.Build, read.Inputs, read.Measured, read.Capture = commit, reach.Build, inputs, measured, time.Since(started)
-	read.SparedBuild = built
 	reach = read
 	return nil
 }
 
-// spent says, for a cell whose kept reach a change to code it executed has ended (captureCell), that the covered run
-// the reach was read from took longer than the measurements the reach spared, and with what: the reach is the cell's
-// newest, of the build it runs now on this machine, read under the inputs it has now, with what it spared counted
-// (plan.TestReach.SparedBuild). Its next covered run is then not taken: the cell is judged by everything its build
-// names, as a cell with no reach is, and the reach kept stays as it is, held to its own commit by every later reading.
-// None where no such reach is kept or what it spared is not known, which reads the cell again as before: 44 cells'
-// covered runs took 47m57s over the cycles to 2026-12-19 and the replay of their reaches found no measurement spared,
-// with what a credit spared counted nowhere.
-func (credit *cellCredit) spent(cell ModelValidation, build []string, inputs string) (string, error) {
-	if credit.reached == nil || inputs == "" {
-		return "", nil
-	}
-	code, err := credit.reached()
-	if err != nil {
-		return "", err
-	}
-	reach, err := code.reach(cell, build, "")
-	if err != nil || reach == nil || reach.Inputs != inputs || reach.SparedBuild == "" || reach.Spared() >= reach.Capture {
-		return "", err
-	}
-	return fmt.Sprintf("its last covered run, at %.12s, took %s and its reach spared %d measurement(s) of %s before code it executed changed",
-		reach.Commit, reach.Capture.Round(time.Second), reach.Skips+reach.Loads, reach.Measured.Round(time.Second)), nil
-}
-
-// spared is the measurement a cell's kept reach spared, where one may be counted: of a cell just credited (credited),
-// where its credit names what its command runs by the commit a covered run read (cellCode), which a credit kept by its
-// whole build would have lost with any change to the build; and of a cell its cycle left unmeasured by its reach where
-// its whole build had measured it (Plan.stood). The reach's record counts it once a build (plan.RecordCellsSpared), and
-// not at all while the build is the one the covered run read.
-func (credit *cellCredit) spared(cell ModelValidation, credited bool) (plan.SparedCell, bool, error) {
-	if credit.built == nil || credited && !strings.Contains(credit.Cells[cellIdentity(cell)].Inputs, " "+executedAt) {
-		return plan.SparedCell{}, false, nil
-	}
-	args, _, err := boundCommand(cell, credit.Store)
-	if err != nil {
-		return plan.SparedCell{}, false, err
-	}
-	build := commandBuild(args)
-	if build == nil {
-		return plan.SparedCell{}, false, nil
-	}
-	built, err := credit.built(build)
-	return plan.SparedCell{Identity: cellIdentity(cell), Build: built, Credited: credited}, err == nil, err
-}
-
 // executedAt begins the name of what a cell's command runs where a covered run's reach names it (codeReach.executed).
 const executedAt = "executed at "
-
-// coverageLedger sets the measurements the cells' kept reaches spared, as each was seen and counted on its reach
-// (plan.RecordCellsSpared), against what the covered runs those reaches were read from took: Skips the measurements
-// their cycles left out by them and Loads those a credit kept through a changed build, with the time each kind would
-// have taken, over the Counted reaches; Uncounted are the reaches read before any was counted, whose savings are not
-// known and whose cost is set against nothing.
-type coverageLedger struct {
-	Counted, Uncounted, Skips, Loads int
-	Skipped, Loaded, Cost            time.Duration
-}
-
-// ledgerOf is the ledger of cells' reaches, the last two of each (plan.CellReach). A reach that names nothing it
-// executed, as a covered run that failed keeps, is none of it.
-func ledgerOf(cells map[string][]plan.TestReach) (ledger coverageLedger) {
-	for _, reaches := range cells {
-		for _, reach := range reaches {
-			switch {
-			case reach.Spawns || len(reach.Executed) == 0:
-			case reach.SparedBuild == "":
-				ledger.Uncounted++
-			default:
-				ledger.Counted++
-				ledger.Skips, ledger.Loads = ledger.Skips+reach.Skips, ledger.Loads+reach.Loads
-				ledger.Skipped += time.Duration(reach.Skips) * reach.Measured
-				ledger.Loaded += time.Duration(reach.Loads) * reach.Measured
-				ledger.Cost += reach.Capture
-			}
-		}
-	}
-	return ledger
-}
 
 // captureServing is the attempt of a serving or capability cell's covered run (captureReach): its command run as its
 // measurement runs it (acquireServing), under environment, which holds no quiet machine for it, so it runs as any
@@ -235,8 +136,7 @@ func captureServing(output io.Writer, root, storeRoot, name string, args, enviro
 // (codeReach.moved). Only the endpoints have observed commands. An intermediate revision or an endpoint without
 // matching inputs is counted by neither rule, and its covered run's time by no cost: counted by both, 1,048 of 1,092
 // comparisons on 2026-12-19 read as chosen by each though none was compared. It reports the cells executed reach
-// saves, the time their measurements took against what the covered runs compared took, what the reaches spared as each
-// was seen (ledgerOf), and every miss: a cell executed reach left
+// saves, the time their measurements took against what the covered runs compared took, and every miss: a cell executed reach left
 // standing while the later reach says it executed code that changed (landing.ExecutionHolds); a miss fails it. The
 // closures are read in the checkout as it is, and a change to what a cell's command reads of the checkout, which both
 // rules choose by alike, is not replayed.
@@ -306,10 +206,6 @@ func replayReach(ctx context.Context, output io.Writer, root string) error {
 		pairs, replayed, replayed-unknown, whole, executed, whole-executed)
 	fmt.Fprintf(output, "validate -replay-reach: %d lacked matching command, build, machine or input evidence and are counted by neither\n", unknown)
 	fmt.Fprintf(output, "validate -replay-reach: the saved cells' measurements took %s and the covered runs compared %s, net %s\n", saved, cost, saved-cost)
-	ledger := ledgerOf(cells)
-	fmt.Fprintf(output, "validate -replay-reach: %d reach(es) with what they spared counted: %d measurement(s) their cycle left out, %s, and %d a credit kept through a changed build, %s, against %s of covered runs, net %s\n",
-		ledger.Counted, ledger.Skips, ledger.Skipped, ledger.Loads, ledger.Loaded, ledger.Cost, ledger.Skipped+ledger.Loaded-ledger.Cost)
-	fmt.Fprintf(output, "validate -replay-reach: %d reach(es) read before what they spared was counted are judged by neither\n", ledger.Uncounted)
 	if len(missed) > 0 {
 		return fmt.Errorf("validate -replay-reach: %d miss(es):\n  %s", len(missed), strings.Join(missed, "\n  "))
 	}

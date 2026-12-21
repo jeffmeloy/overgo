@@ -154,6 +154,31 @@ func TestProposedGapVerifierReadsTheStore(t *testing.T) {
 	if err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", "scorecard-failing-forecast"}, &output); err == nil {
 		t.Fatal("a failed forecast attempt passes the failing-attempts verifier")
 	}
+	t.Run("a named timing on a proof measures only its own request", func(t *testing.T) {
+		t.Parallel()
+		decline := missedForecast(t, devicelibraries.Libraries{})
+		_, cell, _ := decline.measured(t)
+		records := testcheck.Must(scorecard.OpenHistory(t.Context(), decline.roots.Store))(t).Records()
+		selected := Plan{Run: []Selected{servingCells(t, "unrelated")("unrelated"), {ModelValidation: cell}}}
+		scoped := testcheck.Must(selectBaseline(selected, records, []string{decline.key, decline.key}, decline.roots.Store))(t)
+		if len(scoped.Run) != 1 || len(scoped.commands) != 1 || scoped.Run[0].Validation != "specialized-proof" || !scoped.Run[0].targeted {
+			t.Fatalf("wanted one targeted forecast, got %+v", scoped)
+		}
+		if _, err := selectBaseline(selected, records, []string{"unknown"}, decline.roots.Store); err == nil {
+			t.Fatal("an unresolved comparison selected historical work")
+		}
+		now := records[len(records)-1]
+		verify := "go run ./cmd/validate -scorecard -gap " + decline.key + " -target " + decline.target
+		testcheck.WriteTextFile(t, decline.repo, plan.Path, `{"items":[{"steps":[{"verify":"`+verify+`"}]}]}`)
+		testcheck.NoError(t, markTimingTargets(decline.repo, &now, selected.Run))
+		if selected.Run[0].targeted || !selected.Run[1].targeted {
+			t.Fatal("the current acquisition must protect the same forecast timing alone")
+		}
+		rows := baselineRows(now, []string{choiceOf(cell.Model, cell.Kind, false)})
+		if len(rows) != 1 || rows[0].Model != cell.Model || rows[0].Cells[metric.FirstOutput].Value != 200 || rows[0].Cells[metric.Quality].Measured() {
+			t.Fatalf("historical publication attributed an unrelated result: %+v", rows)
+		}
+	})
 	t.Run("each quality gap checks its evaluation without requiring a serving attempt", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

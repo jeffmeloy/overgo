@@ -330,13 +330,10 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 	return &newest, scorecard.Reference(history), measured
 }
 
-// MeasureBaseline measures every cell at the commit revision names, which must be one the trunk holds, and publishes what it measured as that
-// commit's cycle, for plan -adopt-baseline to name: after a change of driver no reading of the closing baseline judges a
-// later one. validate runs this checkout's validate in the cycle checkout (lanerunner.Builds.Source). None of the
-// commit's lanes run, their pins being of the libraries of their day, and no row is filed of what old code lacks. A run
-// cut short continues by the credit of the cells it measured, which a whole one removes, so the next cycle measures
-// its own.
-func (w improvement) MeasureBaseline(revision string, validate func(ctx context.Context, checkout string, environment []string, arguments ...string) error) error {
+// MeasureBaseline measures only named historical comparisons. Ordinary
+// acquisitions, including first readings after a driver change, belong at HEAD.
+// Resolve the open keys here, before entering the old checkout and its old plan.
+func (w improvement) MeasureBaseline(revision string, validate func(ctx context.Context, checkout string, environment []string, arguments ...string) error, keys ...string) error {
 	resolved, err := gitauthority.Query(w.ctx, w.root, "rev-parse", "--verify", revision+"^{commit}")
 	commit := strings.TrimSpace(string(resolved))
 	if err == nil {
@@ -345,6 +342,31 @@ func (w improvement) MeasureBaseline(revision string, validate func(ctx context.
 	if err != nil {
 		return fmt.Errorf("loop: the baseline %s is no commit the trunk holds: %w", revision, err)
 	}
+	if len(keys) == 0 {
+		document, err := plan.Load(w.plan)
+		if err != nil {
+			return err
+		}
+		for _, item := range document.Items {
+			for _, step := range item.Steps {
+				for _, key := range verifiedGaps(step.Verify) {
+					if strings.HasPrefix(key, "scorecard-regressed-") || strings.HasPrefix(key, "scorecard-reference-") {
+						keys = append(keys, key)
+					}
+				}
+			}
+		}
+	}
+	if len(keys) == 0 {
+		fmt.Println("loop: no open historical comparison, no baseline run or publication. Measure current requests at HEAD.")
+		return nil
+	}
+	for _, key := range keys {
+		if !scorecard.KnownGapKey(key) {
+			return fmt.Errorf("loop: unknown historical comparison %q", key)
+		}
+	}
+	scope := strings.Join(keys, ",")
 	return holdingTheLanes(w.ctx, w.trunk, os.Stdout, func() error {
 		w.run.begin(commit)
 		defer w.run.end()
@@ -354,7 +376,7 @@ func (w improvement) MeasureBaseline(revision string, validate func(ctx context.
 				{plan.PhasePreflight, "-run", "-preflight"}, {plan.PhaseCells, "-run", "-cells"}, {plan.PhasePublication, "-scorecard", "-publish"},
 			} {
 				ended := w.run.phase(phase[0])
-				err := validate(w.run.validating(w.ctx), checkout, environment, phase[1:]...)
+				err := validate(w.run.validating(w.ctx), checkout, environment, append(phase[1:], "-baseline-keys", scope)...)
 				ended(err)
 				if err != nil {
 					return fmt.Errorf("loop: the baseline at %.12s did not pass its %s phase: %w", commit, phase[0], err)
@@ -551,20 +573,26 @@ func truncateUTF8(text string, limit int) string {
 // verifiesGap recognizes each required scorecard check in a shared fixture's
 // verifier. A test argument or an optional shell branch cannot cover a gap.
 func verifiesGap(verify, key string) bool {
+	return slices.Contains(verifiedGaps(verify), key)
+}
+
+// verifiedGaps lists the gap checks required by a verifier.
+func verifiedGaps(verify string) []string {
 	check, err := verifycmd.ParseVerify(verify)
 	if err != nil || check.Composite {
-		return false
+		return nil
 	}
+	var keys []string
 	for _, segment := range check.Segments {
 		fields := segment.Fields
 		if len(fields) < 3 || !slices.Equal(fields[:3], []string{"go", "run", "./cmd/validate"}) || !slices.Contains(fields[3:], "-scorecard") {
 			continue
 		}
-		if at := slices.Index(fields, "-gap"); at >= 0 && at+1 < len(fields) && fields[at+1] == key {
-			return true
+		if at := slices.Index(fields, "-gap"); at >= 0 && at+1 < len(fields) {
+			keys = append(keys, fields[at+1])
 		}
 	}
-	return false
+	return keys
 }
 
 // targetBits is the precision a decline's restoration target is written in, the float64 it is read as.

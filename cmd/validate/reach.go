@@ -51,18 +51,7 @@ func reachedPlan(ctx context.Context, plan Plan, root, store string, compared *s
 		}
 		plan.commands[cellKey(cell)] = digest
 	}
-	run := plan.Run
-	plan = plan.Chosen(reach.chosen, compared)
-	// The cells of the run that only their reach leaves unmeasured, which a cycle's cells phase counts on it (executeMeasured).
-	for _, sel := range run {
-		same := func(other Selected) bool {
-			return cellIdentity(other.ModelValidation) == cellIdentity(sel.ModelValidation)
-		}
-		if reach.stood[cellKey(sel.ModelValidation)] && !slices.ContainsFunc(plan.Run, same) {
-			plan.stood = append(plan.stood, sel.ModelValidation)
-		}
-	}
-	return plan, nil
+	return plan.Chosen(reach.chosen, compared), nil
 }
 
 // reachedCells says which cells, of those registered, a change since the commit the scorecard record compared measured
@@ -89,33 +78,26 @@ func reachedCells(ctx context.Context, root, storeRoot string, compared *scoreca
 	}
 	// A checkout whose commands cannot be listed chooses no cells: its run stops on the refusal, and carries none
 	// unchosen.
-	reach := cellReach{why: map[string]string{}, stood: map[string]bool{}}
+	reach := cellReach{why: map[string]string{}}
 	for _, cell := range registered {
 		if cell.Withheld != "" {
 			continue
 		}
-		why, byReach, err := reaches(code, compared, storeRoot, cell, changed)
+		why, err := reaches(code, compared, storeRoot, cell, changed)
 		if err != nil {
 			return cellReach{}, err
 		}
 		if why != "" {
 			reach.why[cellKey(cell)] = why
 		}
-		if byReach {
-			reach.stood[cellKey(cell)] = true
-		}
 	}
 	return reach, nil
 }
 
-// cellReach is what reachedCells says of the registered cells against a record: why, by its key (cellKey), each cell a
-// change since the record's commit can move, and stood, the keys of the cells a change to their whole build would have
-// moved and what a covered run of them executed leaves standing, the measurements their reaches spare. With no record
-// every cell is reached.
+// cellReach explains why the current commands need fresh measurements.
 type cellReach struct {
 	every bool
 	why   map[string]string
-	stood map[string]bool
 }
 
 // chosen says the cell is reached. A cell binding could not judge has no key (cellKey), and runs whatever a run of it
@@ -124,60 +106,50 @@ func (reach cellReach) chosen(cell ModelValidation) bool {
 	return reach.every || cell.Withheld != "" || reach.why[cellKey(cell)] != ""
 }
 
-// reaches says why one of the files changed since the commit base moves cell (reachedCells), nothing where none does,
-// and, of a cell none moves, whether only what a covered run of it executed says so (stood): its whole build has
-// changed. A cell judged by its whole build because no covered run of it at the record's commit says all it executed
-// under the inputs it has now is said to be: its reach is not known, so it is widened.
-func reaches(code *codeReach, compared *scorecard.Record, storeRoot string, cell ModelValidation, changed []string) (why string, stood bool, err error) {
+// reaches explains why a changed command or input moves a cell.
+// Fall back to the command build when no matching execution is known.
+func reaches(code *codeReach, compared *scorecard.Record, storeRoot string, cell ModelValidation, changed []string) (why string, err error) {
 	args, digest, err := boundCommand(cell, storeRoot)
 	build := commandBuild(args)
 	// What would move a command that cannot be formed, or builds nothing of this checkout, is unknown: the cell is
 	// chosen, and its run refuses by name a command it cannot form (preflightCells).
 	switch kept, bound := compared.Commands[cellKey(cell)]; {
 	case err != nil:
-		return "its command cannot be formed: " + err.Error(), false, nil
+		return "its command cannot be formed: " + err.Error(), nil
 	case build == nil:
-		return "its command builds nothing of this checkout, so what moves it is not known", false, nil
+		return "its command builds nothing of this checkout, so what moves it is not known", nil
 	case !bound:
-		return "the record names no command of the cell as it is registered now", false, nil
+		return "the record names no command of the cell as it is registered now", nil
 	case kept != digest:
-		return "its command is not the one the record names", false, nil
+		return "its command is not the one the record names", nil
 	}
 	return code.reaches(cell, args, digest, compared.Commit, changed)
 }
 
-// reaches says why one of the files changed since the commit base moves what cell's command, given args and bound as
-// digest, reads of the checkout or runs, and whether what a covered run of it executed alone leaves it standing (stood).
-func (code *codeReach) reaches(cell ModelValidation, args []string, digest, base string, changed []string) (why string, stood bool, err error) {
+// reaches checks repository inputs before the code the command ran.
+func (code *codeReach) reaches(cell ModelValidation, args []string, digest, base string, changed []string) (why string, err error) {
 	if why, err := code.readsChanged(cell, args, changed); err != nil || why != "" {
-		return why, false, err
+		return why, err
 	}
 	build := commandBuild(args)
 	reach, err := code.reach(cell, build, base)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	if reach != nil {
 		inputs, err := reachInputs(code.root, cell, args, digest, map[string]string{})
 		if err != nil {
-			return "", false, err
+			return "", err
 		}
 		if reach.Inputs != inputs {
 			reach = nil
 		}
 	}
 	why, err = code.movedBy(build, "HEAD", base, changed, reach)
-	if err != nil || reach == nil {
-		if why != "" {
-			why += "; no covered run of the cell at the record's commit says what it executed, so it is judged by all its command builds"
-		}
-		return why, false, err
+	if why != "" && reach == nil {
+		why += "; no covered run of the cell at the record's commit says what it executed, so it is judged by all its command builds"
 	}
-	if why != "" {
-		return why, false, nil
-	}
-	stood, err = code.moved(build, "HEAD", base, changed, nil)
-	return "", stood, err
+	return why, err
 }
 
 // readsChanged names the first of the files changed that cell's command, given args, reads of the checkout

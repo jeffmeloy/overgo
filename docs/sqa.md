@@ -90,6 +90,14 @@ Every change and every failure is judged through these five.
 - Overhead is what does not scale with the work: waits, reruns without an input change, refused or
   redone attempts, and verification that proves nothing new. It is judged by measuring the same work
   twice, never by averages that include the work's own cost.
+- Audit the largest wall-time and GPU-hour sinks first: inspect active and recent logs
+  (`.overgo-runtime/` and `tmp/`) to see where hours actually went, and challenge verification
+  procedures whose measured cost is disproportionate to the risk they check—not only implementation
+  bugs inside them.
+- Judge any fixed repeat floor, whole-catalog historical rebuild, or cross-package invalidation by
+  its measured cost against the specific risk or open target it actually protects, and flag
+  disproportionate overhead as a class-level finding when a simpler or adaptive design covers the
+  same risk.
 - What runs is derived from what a change reaches, never from labels, lists or settings kept by hand.
 - A check runs where it cannot block work it cannot fail: cheap, certain checks before the commit,
   slow ones after it as the commit's recorded re-test, with a red result stopping further work until
@@ -204,7 +212,8 @@ with later plans brought up to date at each close.
 ## 8. The review
 
 **Scope.** What changed since the last review: commits, uncommitted work, the plan and its status, the
-window's records, and whether a campaign started or closed. Audit both the verification/landing
+window's records (including active and recent run logs in `.overgo-runtime/` and `tmp/` for wall-time
+and GPU-hour sinks), and whether a campaign started or closed. Audit both the verification/landing
 machinery and the core product packages, and review `docs/plan.json` ordering and remaining rows with
 the same measured cost-vs-complexity bar so sequencing bugs (such as running a multi-hour baseline
 before environment-identity or leak fixes), over-engineered steps and diminishing-returns churn are
@@ -254,7 +263,8 @@ which ids it touched.
 **Rank.** Re-rank the whole register every review, most severe first, by class:
 1. wrong results, lost or corrupted data, broken or missing checks (coverage gaps and checks that
    refuse correct changes included), degraded capability;
-2. overhead every piece of work pays, recurring causes first;
+2. overhead every piece of work pays, recurring causes and disproportionate multi-hour verification
+   procedures first;
 3. failures a design change would make impossible;
 4. other surface;
 5. defects with workarounds;
@@ -293,7 +303,8 @@ rename it into place, then confirm it parses and is read cleanly by the project'
 what landed and what is in progress, what is left, open decisions and whether each is truly the
 owner's, and any stall; then one line per lens (robustness, time, memory, surface, manual steps
 automated) and one for capability, with coverage first (the last commit each group of tests ran on)
-and brittleness second (refusals not caused by their own change, by cause, against the last report).
+and brittleness second (refusals not caused by their own change, by cause, against the last report),
+plus the window's largest observed GPU/wall-time sinks.
 *SQA:* findings added, merged, split, rewritten or closed, each with why; rank changes and the evidence
 behind each move; recurrences; the review's own effect, meaning the landings in the window its findings
 drove and the refusals or regressions those changes caused; corrections to the review's own earlier

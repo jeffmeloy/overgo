@@ -55,9 +55,6 @@ type cellCredit struct {
 	// reached is the rule its code reads of what moves a cell's command (codeReach), made once a run; none where the
 	// credit's code is not the checkout's.
 	reached func() (*codeReach, error)
-	// built names the binary a build of the checkout makes (buildIdentity), read once a run with its code's; none where
-	// the credit's code is not the checkout's. What a cell's reach spares is counted from it (captureCell, spared).
-	built func(build []string) (string, error)
 }
 
 // cellEnd is how a cell's measurement ended, under the inputs it was kept by, and what its run read of the data root.
@@ -841,6 +838,5 @@ func cycleCellCredit(ctx context.Context, root, storeRoot string) (*cellCredit, 
 		return nil, err
 	}
 	credit.reached = reached
-	credit.built = func(build []string) (string, error) { return buildIdentity(ctx, root, build, identities) }
 	return credit, nil
 }

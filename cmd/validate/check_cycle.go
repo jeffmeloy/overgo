@@ -439,6 +439,34 @@ func restorationTargets(ctx context.Context, root, pinned string) (map[string]sc
 	return targets, nil
 }
 
+// markTimingTargets keeps an explicitly protected request on the timing
+// path even when a functional proof produces its serving observation.
+func markTimingTargets(root string, compared *scorecard.Record, cells []Selected) error {
+	if compared == nil {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(root, plan.Path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	targets, _, err := planTargets(data, false)
+	if err != nil {
+		return err
+	}
+	for key := range targets {
+		model, task, sized := compared.ComparisonRequest(key)
+		for i, sel := range cells {
+			if model.Valid() && sel.Model == model && sel.Kind == task && userSizeValidation(sel.Validation) == sized {
+				cells[i].targeted = true
+			}
+		}
+	}
+	return nil
+}
+
 // planTargets reads each step of the plan document data whose check is validate's gap verifier (openGap), go run
 // ./cmd/validate -scorecard -gap <key> -target <value> -filed <filing> as the loop files a decline: the target of each
 // key with the filing it names (scorecard.ParseTarget), none where a decline filed before the loop named its filing

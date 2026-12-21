@@ -132,10 +132,9 @@ func scratchCitation(path, line string) bool {
 			return false
 		}
 	}
-	// A reviewer can name the live log that reproduced a defect. It is
-	// diagnostic input, never a source for a verification result.
-	field := strings.TrimSpace(line)
-	if strings.HasPrefix(field, "\"command\":") || path == "docs/sqa_findings.json" && strings.HasPrefix(field, "\"input\":") {
+	// Review instructions and findings name the live logs a reviewer reads.
+	// Neither document is a source for a verification result.
+	if path == "docs/sqa.md" || path == "docs/sqa_findings.json" || strings.HasPrefix(strings.TrimSpace(line), "\"command\":") {
 		return false
 	}
 	for _, field := range strings.FieldsFunc(line, func(r rune) bool { return strings.ContainsRune(" \t\r\n\"'(),:;`", r) }) {
@@ -189,7 +188,7 @@ func TestNoTrackedFileCitesUnversionedScratch(t *testing.T) {
 			t.Errorf("misclassified %q", example)
 		}
 	}
-	const report = `"input": "reproduced in tmp/run/a"`
+	const report = `"actual": "reproduced in tmp/run/a"`
 	if scratchCitation("docs/sqa_findings.json", report) || !scratchCitation("docs/verification/run.json", report) {
 		t.Fatal("only a live review can cite a scratch input")
 	}

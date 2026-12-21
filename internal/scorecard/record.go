@@ -304,13 +304,8 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 	cell.readFrom = readFrom
 	direction := cmp.Or(cell.Direction, columnDirections[column])
 	best := 0
-	cell.Value, cell.allowed = median(slices.Clone(readings[:levelReadings])), ReadingAllowance(readings)
-	for from := 1; from+levelReadings <= len(readings); from++ {
-		held := median(slices.Clone(readings[from : from+levelReadings]))
-		if advantage, _ := direction.Advantage(held, cell.Value); advantage > 0 {
-			cell.Value, best = held, from
-		}
-	}
+	cell.Value, best = bestLevel(readings, direction)
+	cell.allowed = ReadingAllowance(readings)
 	// Equal peaks can span many commits. Use the middle observation of
 	// the actual winning window, keeping chronological order through ties.
 	if len(levels) == len(readings) {
@@ -322,6 +317,18 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 		cell.levelSource = levels[order[levelReadings/2]]
 	}
 	return cell
+}
+
+// bestLevel returns the best consecutive median and the start of its window.
+func bestLevel(readings []float64, direction runrecord.Direction) (float64, int) {
+	best, at := median(slices.Clone(readings[:levelReadings])), 0
+	for from := 1; from+levelReadings <= len(readings); from++ {
+		held := median(slices.Clone(readings[from : from+levelReadings]))
+		if advantage, _ := direction.Advantage(held, best); advantage > 0 {
+			best, at = held, from
+		}
+	}
+	return best, at
 }
 
 // ReadingAllowance is how far a later reading may stand from a level read from readings, oldest first: noiseMultiple
@@ -1460,6 +1467,27 @@ type Answer struct {
 	Row    Row
 	Column metric.Name
 	Cell   Cell
+}
+
+// ComparisonRequest identifies the serving request to measure. A workflow's
+// key still identifies it before the new driver has a reference. Only Answers
+// and JudgesReference decide which actual readings can close it.
+func (record Record) ComparisonRequest(key string) (model artifact.ID, task recipe.Task, userSize bool) {
+	if strings.HasPrefix(key, workflowReferenceKeyPrefix) {
+		for _, ref := range declaredWorkflowReferences() {
+			if key != ref.key(userSizeTimeMetric) && key != ref.key(userSizeMemoryMetric) {
+				continue
+			}
+			for _, row := range record.Rows {
+				if row.Name == ref.Model && row.Task == ref.Task {
+					return row.Model, row.Task, true
+				}
+			}
+		}
+	} else if named, ok := cellsByKey(record.Rows, map[string]Target{key: {}})[key]; ok && named.cell.Served() {
+		return named.row.Model, named.row.Task, named.cell.AtUserSize()
+	}
+	return model, task, false
 }
 
 // Answers are the measured cells whose readings close the gap key names where the record does not show it open: the cell

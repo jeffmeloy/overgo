@@ -181,6 +181,8 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	cellsOnly := flags.Bool("cells", false, "with -run: execute only the cells the scorecard waits on, leaving the cycle lanes to -run -lanes, so a cycle runs its checks before its cells")
 	preflight := flags.Bool("preflight", false, "with -run: run each cell the scorecard waits on only to where its measurement begins (clioptions.PreflightEnvironment), so what would refuse a cell is known before any is measured; measures nothing and runs no lane")
 	lanesOnly := flags.Bool("lanes", false, "with -run: execute only the cycle lanes, which go test's cache replays for the packages no change reached")
+	baselineKeys := flags.String("baseline-keys", "", "measure only the requests behind these comma-separated historical comparison keys")
+	capture := flags.Bool("capture-reach", false, "with -run -cells -model: also profile missing execution paths in separate untimed runs")
 	reached := flags.Bool("reached", false, "with -run -cells or a dry run: measure only the cells whose measured path reads a file changed since the commit the newest scorecard record measured; with no record, every cell. With -run -lanes: run only what the changes since each lane's last pass reach, a lane run package by package cut to the packages they enter and a lane they reach nowhere left out, as a run on a row's close runs them (lanes-reach); a lane with no pass kept runs whole")
 	inventory := flags.String("inventory", "", "comma-separated model roots: report each directory beneath them as activated, registered, unregistered or not a model, with the commands that would advance it; loads no model")
 	onboardPath := flags.String("onboard", "", "a model directory or GGUF: convert a Hugging Face directory, register, record and replay an exact suite, activate, and run the long-form guard, in one command")
@@ -222,7 +224,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	testLane := flags.Bool("tests", false, "run the hermetic test lane over the packages after the flags (default ./...), in -root, and over ./... the whole-tree tests too: a failed, unfinished or unclassified skipped test refuses it")
 	siblings := flags.String("set-aside-siblings", "", "comma-separated serving attempts a run set aside as measured beside other work: set aside with each, under the work its record names, the longer-prompt and warm observations its measurement published after it on the model it loaded, which a run before SQA-739 left live; refuses an attempt no such record names or whose observations are not found, and a repeat records nothing new")
 	campaignReplay := flags.String("replay-campaign", "", "replay what a campaign's close (-check-cycle with the plan's closing baseline) finds in the published record this names, by its file name or its commit, as the history stood when it was published: against the frozen baseline, the plan's closing baseline or the record named after the flags, compared with itself when this names it; the rolling reference; and every restoration target the plan has held since its pinned revision, or the revision named after the baseline, rows that left the plan included. Lists each problem under what found it, its verdict and its kind, by its exact cell, then each restoration target once by its key: the key's life in the plan, the readings that set its target, the attempts they were read from and the load start each attempt's own record states. Reads records and the plan's history alone: runs, locks and writes nothing, and grants no cycle credit")
-	replay := flags.Bool("replay-reach", false, "replay the cells' kept reaches against the trunk's history: for each cell whose last two measurements read what they executed and each trunk commit between them, whether its whole build and what it executed would each have chosen it, the cells and time saved against the covered runs compared, a commit no covered run observed counted by neither, the measurements the reaches were seen to spare against what their covered runs took, and any cell left standing whose later reach executed changed code, which fails it; reads records alone and runs nothing")
+	replay := flags.Bool("replay-reach", false, "replay the cells' kept reaches against the trunk's history: for each cell whose last two measurements read what they executed and each trunk commit between them, whether its whole build and what it executed would each have chosen it, the cells and time saved against the covered runs compared, a commit no covered run observed counted by neither, and any cell left standing whose later reach executed changed code, which fails it; reads records alone and runs nothing")
 	receipt := flags.Bool("receipt", false, "run go test -json, one package at a time, with the go test arguments after the flags, and keep the passing stream in the store as a receipt")
 	restorationCheck := flags.String("check-restoration-controls", "", "account for every restoration target the plan has held since its pinned revision whose cell is in this scorecard column (load-time, first-output): what its history says, kept visible, and what its matched control says beside it for the checkout's commit; fails unless each is held by its history, restored by a control approved for its exact pin before its candidate was measured, or blocked for a recorded reason. Takes an optional pinned plan revision after the flags. Reads the store read-only and the plan's history: writes nothing, and grants no restoration and no cycle credit")
 	restoration := flags.String("restoration-controls", "", "matched controls for the restoration targets the plan has held since its pinned revision, built from the commits whose attempts set them: plan prints, smallest first, the record each reuses for the checkout's commit, exact evidence of the protocol frozen for its keys, or the commands that measure it, and writes nothing; freeze freezes and publishes each -keys key's protocol (cell, inputs, machine, control commit, request, start, trials, order, margins, protected costs and stop rule); run builds each arm in a worktree of its own under the data root's scratch and runs every trial of each -keys key's frozen protocol, publishing what it measured and setting its attempts aside from the live scorecard")
@@ -256,6 +258,10 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	}
 	if handled, err := command.ParseForHelp(flags, args, output); err != nil || handled {
 		return err
+	}
+	if *baselineKeys != "" && (*trained || *reached || *smokeModel != "" || *cellValidation != "" || *capture ||
+		*execute && !(*preflight || *cellsOnly) || *scorecardView && !*publish) {
+		return errors.New("-baseline-keys selects historical requests for a dry run, preflight, cells or their publication")
 	}
 	if *campaignReplay != "" {
 		roots, err := resolveRoots()
@@ -393,7 +399,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			}
 			return openGap(ctx, store, *root, storeRoot, *gap, restoreTo, output)
 		}
-		return writeScorecard(ctx, store, *root, storeRoot, *publish, output)
+		return writeScorecard(ctx, store, *root, storeRoot, *publish, *baselineKeys != "", output)
 	}
 	if *siblings != "" {
 		roots, err := resolveRoots()
@@ -493,10 +499,13 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			return err
 		}
 	}
+	if *capture && (!*execute || scope != scopeCells || *smokeModel == "") {
+		return errors.New("-capture-reach requires -run -cells -model")
+	}
 	// Benchmark activated trained models before the run opens its snapshot.
 	// A targeted run can only measure cells already registered in that snapshot.
 	measureAll := *execute && (scope == scopeCycle || scope == scopeCells)
-	if (*trained || measureAll) && *inventory == "" && *smokeModel == "" && *cellValidation == "" {
+	if *baselineKeys == "" && (*trained || measureAll) && *inventory == "" && *smokeModel == "" && *cellValidation == "" {
 		if err := benchmarkTrained(ctx, output, *root, storeRoot); err != nil {
 			return err
 		}
@@ -552,7 +561,15 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		if plan.Suites, err = cycleSuites(ctx, *root); err != nil {
 			return err
 		}
-		if listed {
+		if *baselineKeys != "" {
+			history, err := scorecard.OpenHistory(ctx, storeRoot)
+			if err != nil {
+				return err
+			}
+			if plan, err = selectBaseline(plan, history.Records(), strings.Split(*baselineKeys, ","), storeRoot); err != nil {
+				return err
+			}
+		} else if listed {
 			plan = plan.Chosen(chosen, compared)
 		}
 		if *reached {
@@ -574,6 +591,11 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 				return err
 			}
 		}
+		if *execute && *baselineKeys == "" {
+			if err := markTimingTargets(*root, compared, plan.Run); err != nil {
+				return err
+			}
+		}
 		if *trained {
 			return executeRun(ctx, output, *root, storeRoot, store, plan.OnlyTrained(), scopeCells)
 		}
@@ -583,6 +605,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 					return err
 				}
 			}
+			plan.capture = *capture
 			plan.LanesKept, plan.HoldsCard, plan.SharesMachine = trunk, shareCardTurn(ctx), shareQuietMachine(ctx)
 			return executeRun(ctx, output, *root, storeRoot, store, plan, scope)
 		}

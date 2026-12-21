@@ -37,21 +37,12 @@ type TestReach struct {
 	// Inputs are a cell's too: what its command consumed beside its code as the covered run read it, so a run of other
 	// inputs, which may execute other code, reads its reach again rather than keep this one.
 	Inputs string `json:"inputs,omitempty"`
-	// Skips, Loads and SparedBuild are a cell's too, the measurements its reach spared as each was seen
-	// (RecordCellsSpared): how often its cycle left the cell unmeasured by the reach where its whole build had measured
-	// it, how often a run credited the cell by the reach where its build had changed, and the build the last of them
-	// would have run, at first the one its covered run read. A reach read before they were counted names no build: what
-	// it spared is not known, and it is counted and judged by neither.
+	// Preserve legacy accounting fields when rewriting an existing reach file.
 	Skips       int    `json:"skips,omitzero"`
 	Loads       int    `json:"loads,omitzero"`
 	SparedBuild string `json:"spared_build,omitempty"`
 	// table is the record's function keys, which a reach read (ReadTestReach) shares with every other.
 	table []string
-}
-
-// Spared is how long the measurements a cell's reach spared would have taken, each as long as the one it was read after.
-func (reach TestReach) Spared() time.Duration {
-	return time.Duration(reach.Skips+reach.Loads) * reach.Measured
 }
 
 // Functions are the keys of the functions the pass executed, each named from the record's table as it is asked for:
@@ -133,8 +124,6 @@ type ExecutedReach struct {
 	Children          int
 	Build, Inputs     string
 	Measured, Capture time.Duration
-	// SparedBuild is the build a cell's covered run read, from which what its reach spares is counted (TestReach).
-	SparedBuild string
 }
 
 // RecordTestReaches keeps each reach as what its test's last pass executed in the trunk's record, in one writing of the record
@@ -173,41 +162,7 @@ func keptReach(reach ExecutedReach, function func(string) int) TestReach {
 		probed = reach.Commit
 	}
 	return TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, SpawnsRead: spawnsUncovered, ProbedAt: probed,
-		Executed: slices.Compact(executed), Build: reach.Build, Measured: reach.Measured, Capture: reach.Capture, Inputs: reach.Inputs,
-		SparedBuild: reach.SparedBuild}
-}
-
-// SparedCell is one measurement a cell's newest reach spared: the cell by its identity, the build the measurement would
-// have run, and whether a run credited the cell by the reach (Credited) or its cycle left it unmeasured by it.
-type SparedCell struct {
-	Identity, Build string
-	Credited        bool
-}
-
-// RecordCellsSpared counts each measurement a cell's newest reach spared on that reach in the trunk's record, in one
-// writing of it: once a build, so a phase run again over one build counts nothing more, and a cell measured without the
-// reach would have been measured once under that build too. A reach that names no build its covered run read, as one
-// read before these were counted, and a cell with no reach count nothing.
-func RecordCellsSpared(trunk processlock.Trunk, spared []SparedCell) error {
-	if len(spared) == 0 {
-		return nil
-	}
-	return keepReaches(trunk, func(kept *testReaches, _ func(string) int) (changed bool) {
-		for _, cell := range spared {
-			reach, held := kept.Cells[cell.Identity]
-			if !held || cell.Build == "" || reach.SparedBuild == "" || reach.SparedBuild == cell.Build {
-				continue
-			}
-			if cell.Credited {
-				reach.Loads++
-			} else {
-				reach.Skips++
-			}
-			reach.SparedBuild, changed = cell.Build, true
-			kept.Cells[cell.Identity] = reach
-		}
-		return changed
-	})
+		Executed: slices.Compact(executed), Build: reach.Build, Measured: reach.Measured, Capture: reach.Capture, Inputs: reach.Inputs}
 }
 
 // keepReaches changes the record the trunk keeps as change says, in one reading and one writing of it under the state
@@ -250,6 +205,7 @@ func CellReach(trunk processlock.Trunk) (map[string][]TestReach, error) {
 	if err != nil {
 		return nil, err
 	}
+	kept.orderCells(trunk)
 	cells := map[string][]TestReach{}
 	for key, reach := range kept.Cells {
 		cell, earlier := strings.CutSuffix(key, earlierReach)
@@ -265,14 +221,30 @@ func CellReach(trunk processlock.Trunk) (map[string][]TestReach, error) {
 // earlierReach ends the key the record keeps a cell's earlier reach under (CellReach).
 const earlierReach = " earlier"
 
-// RecordCellReach keeps reach as what the measurement of the cell named by identity executed, in the trunk's record, the
-// reach it kept before as its earlier.
+// orderCells repairs pairs inverted by a historical checkout. An ancestor's
+// capture cannot replace a descendant's reach, even across drivers.
+func (kept testReaches) orderCells(trunk processlock.Trunk) {
+	ancestor := ancestorOf(trunk.Checkout())
+	for key, earlier := range kept.Cells {
+		if id, ok := strings.CutSuffix(key, earlierReach); ok {
+			if newest := kept.Cells[id]; ancestor(newest.Commit, earlier.Commit) {
+				kept.Cells[id], kept.Cells[key] = earlier, newest
+			}
+		}
+	}
+}
+
+// RecordCellReach keeps a cell's two most recent reaches in trunk order.
 func RecordCellReach(trunk processlock.Trunk, identity string, reach ExecutedReach) error {
 	return keepReaches(trunk, func(kept *testReaches, function func(string) int) bool {
 		if kept.Cells == nil {
 			kept.Cells = map[string]TestReach{}
 		}
+		kept.orderCells(trunk)
 		if newest, held := kept.Cells[identity]; held {
+			if ancestorOf(trunk.Checkout())(reach.Commit, newest.Commit) {
+				return false
+			}
 			kept.Cells[identity+earlierReach] = newest
 		}
 		kept.Cells[identity] = keptReach(reach, function)

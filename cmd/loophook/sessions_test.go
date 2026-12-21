@@ -80,18 +80,23 @@ func charged(t *testing.T, session string) []string {
 func TestOverlappingSessionsKeepTheirOwnTurnSnapshots(t *testing.T) {
 	write := sessionCheckout(t)
 	first, second := hookInput{Session: "session-one", Prompt: "work the row"}, hookInput{Session: "session-two", Prompt: "Take over this worktree and work another row"}
+	// The observer was here before the writer took the checkout. Its
+	// turn-start snapshot cannot say who edited the files afterwards.
+	beginTurn(hookInput{Session: "observer", Prompt: "How is master progressing?"})
 	beginTurn(first)
+	testcheck.NoError(t, recordImplementer(first.Session))
 	write("first.txt", "the first session's work\n")
-	beginTurn(second)
-	// A notification begins the turn the gate holds; a typed message's turn ends once answered.
-	beginTurn(hookInput{Session: second.Session, Prompt: notificationPrompt})
-	if code := stopHook(second.Session); code == 0 {
-		t.Fatal("a session of the lane's role under an open row may end its turn")
+	if stopHook("observer") != 0 || stopHook(first.Session) != 2 {
+		t.Fatal("only the writer should be asked to land the edit")
 	}
+	beginTurn(second)
 	if got := charged(t, second.Session); len(got) != 0 {
 		t.Fatalf("the second session is charged with %v, which was there when its turn began", got)
 	}
 	write("second.txt", "the second session's work\n")
+	if stopHook(first.Session) != 0 || stopHook(second.Session) != 2 {
+		t.Fatal("uncommitted work did not follow the worktree handoff")
+	}
 	if got := charged(t, first.Session); !slices.Contains(got, "first.txt") {
 		t.Fatalf("the first session is charged with %v after the second began a turn; want the file it wrote among them", got)
 	}
@@ -148,6 +153,8 @@ func TestReviewSessionIsNotHeldAndAnyOtherRoleIs(t *testing.T) {
 		if ended := stopHook(session) == 0; ended != held.idle {
 			t.Errorf("%s, its turn having left nothing: the turn may end %t, want %t", held.name, ended, held.idle)
 		}
+		// An idle turn gave up its hold. Start a writing turn.
+		beginTurn(hookInput{Session: session, Prompt: "take over this worktree and work"})
 		write(session+".txt", "work this session's turn left\n")
 		if stopHook(session) == 0 {
 			t.Errorf("%s may end a turn that left work uncommitted", held.name)

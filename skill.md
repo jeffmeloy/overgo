@@ -104,10 +104,10 @@ Notation: `A => B` (if A then B), `A <=> B` (A iff B), `A -> B` (A then B), `A =
 Rules no code can hold stand here, each stating why.
 
 - propose a row only when it closes or speeds the loop or serves inference or training, because a row states its work and never its purpose
-- when evidence shows a rule costly or wrong, fix it in this doctrine rather than citing it as authority, because weighing evidence against a rule comes before any change
+- change a costly or mistaken rule and the code that enforces it together, because following a rule that defeats its purpose repeats the harm in every session
 - aim every change at capability, performance, development velocity or memory use, because the gate checks labels rather than aim
 - prefer bold changes (rewritten slow path, deleted subsystem, new kernel, better data layout) over cautious increments, never shrinking to hand-checkable size, hedging with flags or shims, or deferring for fear of breaking checks, because ambition, scope and hedging are chosen before any diff exists
-- before improving a costly check, identify the user-visible fault it catches and delete it and its scaffolding when an existing outcome already detects that fault, because a duplicate pass provides no independent evidence
+- before spending time on a check, name the user-visible failure and the decision its result could change, reuse an existing answer or remove the check and its scaffolding first, then seek the cheapest independent observation still missing, because a duplicate pass provides no independent evidence
 - ambition is size of the gain rather than size of the change, because no check weighs gain against diff size
 - keep correctness and quality intact, because they are broader than any one check while the gate and scorecard hold their parts
 - resolve engineering questions from the code and evidence, reproduce suspicious measurements and check the arithmetic without waiting for an external answer, because deciding which explanation the evidence supports takes engineering judgement

@@ -21,16 +21,6 @@
       "title": "Remove work that changes no decision. Preserve a direct check of the failure each remaining rule prevents.",
       "steps": [
         {
-          "id": "ownership",
-          "title": "Charge uncommitted edits only to the implementing session that owns the worktree.",
-          "verify": "go test -count=1 ./cmd/loophook -run '^TestOverlappingSessionsKeepTheirOwnTurnSnapshots$'",
-          "files": [
-            "cmd/loophook",
-            "skill.md"
-          ],
-          "rationale": "Note: Seven stops attributed a different session's files to the observer. Use the existing holder and implementer records before checking dirt. Exercise a typed observer, the writer and a handoff on the same checkout. Leave other sessions' work alone. Make removing costly rules part of normal development."
-        },
-        {
           "id": "demand",
           "title": "Measure named requests and one closing set of timings. Remove code-change triggers and duplicate acquisition.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestAHandStartedRunWaitsForTheTrigger$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestScopedRunStartsNoUnrelatedWork$'",
@@ -43,10 +33,7 @@
             "internal/repoanalysis",
             "skill.md"
           ],
-          "rationale": "Note: SQA-948/949. The historical run spent 7h55m, including 168 additional attempts and 43 covered executions. Delete the trigger before refining reach. Separate evidence validity from scheduling. Keep matching passes through publication and interruption. Check no launch on a shared edit, one named request, one timing per request at close and no unrelated proof, readiness or fill. Preserve failures and frozen paired trials. No catalog baseline.",
-          "depends_on": [
-            "verification/ownership"
-          ]
+          "rationale": "Note: SQA-948/949. The historical run spent 7h55m, including 168 additional attempts and 43 covered executions. Delete the trigger before refining reach. Separate evidence validity from scheduling. Keep matching passes through publication and interruption. Check no launch on a shared edit, one named request, one timing per request at close and no unrelated proof, readiness or fill. Preserve failures and frozen paired trials. No catalog baseline."
         },
         {
           "id": "verdict",

@@ -160,13 +160,25 @@ func runStop(hookJSON string) int {
 	// refuses it), so it is held to no row and charged with no file, and
 	// reads no dispatch. Neither does a session in a worktree another
 	// implementing session holds.
-	if base, ok := readTurnBase(session); ok && (base.Review || base.Holder != "") {
+	base, known := readTurnBase(session)
+	if base.Review || base.Holder != "" {
 		return 0
+	}
+	// A writer can take over after another session's prompt. A dirty
+	// checkout alone never identifies the writer.
+	raw, err := os.ReadFile(processlock.WorktreeHolder.Path("."))
+	held, _, _ := guard.ReadHold(raw)
+	if held != "" && held != session {
+		return 0
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		// With no hold, a history of several writers is ambiguous.
+		listed, _ := os.ReadFile(processlock.Implementers.Path("."))
+		held = strings.TrimSpace(string(listed))
 	}
 	dispatch := nextDispatch()
 	operatorStopped := dispatch.Stop != nil && dispatch.Stop.Blocked
-	dirtyWork := hasTurnCreatedDirt(session)
-	base, _ := readTurnBase(session)
+	dirtyWork := known && session != "" && held == session && hasTurnCreatedDirt(base)
 	verdict := stopDecision(operatorStopped, gateCommitting(), dispatch.Complete, dirtyWork, base.Typed)
 	// A turn that ends with nothing left for the session to do here gives the
 	// worktree back to the next implementing session; a turn a valve lets end,
@@ -371,7 +383,7 @@ func stopMessage(verdict string, progressed bool, dispatch plan.Dispatch) string
 	switch verdict {
 	case stopOrphan:
 		b.WriteString("overgo loop gate: this turn would orphan uncommitted work.\n")
-		b.WriteString("  * land it via 'go run ./cmd/loop -land <item>/<step> -message-file -' or revert it.\n")
+		b.WriteString("  * land your own changes via 'go run ./cmd/loop -land <item>/<step> -message-file -'. Leave other sessions' files alone.\n")
 	case stopContinue:
 		if progressed {
 			b.WriteString("overgo loop gate: the row landed, and the plan holds open rows.\n")
@@ -840,19 +852,12 @@ func headAdvancedSinceTurnStart(session string) bool {
 	return head != base.Head
 }
 
-// hasTurnCreatedDirt reports whether dirt exists beyond the turn-start snapshot.
-// A missing or unreadable snapshot FAILS SAFE toward the old behavior -- all
-// dirt blocks -- so a lost marker errs toward "commit your work", never toward
-// orphaning it; the hook says why.
-func hasTurnCreatedDirt(session string) bool {
+// hasTurnCreatedDirt compares the writer's snapshot with the current checkout.
+func hasTurnCreatedDirt(base turnBase) bool {
 	current, currentErr := currentDirtyFacts()
 	if currentErr != nil {
 		warn("stop: the checkout's dirt is unread, so the turn is held to it: %v", currentErr)
 		return true
-	}
-	base, ok := readTurnBase(session)
-	if !ok {
-		return len(current) > 0
 	}
 	return len(turnCreatedDirt(base.Facts, current)) > 0
 }

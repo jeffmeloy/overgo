@@ -55,13 +55,7 @@ func Inference(t testing.TB, store *overgodb.Store, modelPath, projectorPath, co
 	testcheck.NoError(t, modelrecipetest.ActivateCandidate(ctx, store, "activated/"+inference.Definition.ID.String(), inference.Definition))
 	activation := Activation{Inference: inference}
 	if projectorPath != "" {
-		modelMemo := discovery.LoadMemo(ctx, store)
-		projection := testcheck.Must(modelintake.PrepareProjectionCandidate(ctx, store, modelPath, projectorPath, func(path string) (artifact.ID, uint64, bool) {
-			if id, size, ok := memo.Claim(path); ok {
-				return id, size, true
-			}
-			return modelMemo.Claim(path)
-		}))(t)
+		projection := testcheck.Must(modelintake.PrepareProjectionForModel(ctx, store, inference.Inventory, projectorPath, memo.Claim))(t)
 		testcheck.NoError(t, discovery.RememberInventory(ctx, store, projection.Projector))
 		testcheck.NoError(t, modelintake.RegisterProjectionCandidate(ctx, store, projection))
 		testcheck.NoError(t, modelrecipetest.ActivateCandidate(ctx, store, "activated/"+projection.Definition.ID.String(), projection.Definition))
@@ -71,7 +65,7 @@ func Inference(t testing.TB, store *overgodb.Store, modelPath, projectorPath, co
 }
 
 // Capability activates in store the model at path for task, from its own files: the facts and the candidate the
-// library's registration publishes for it (mediacapability.Prepare), its activation verified on evidence where any is
+// library's registration publishes for it (mediacapability.PrepareSource), its activation verified on evidence where any is
 // given, as a render's on the request it draws from (capabilityruntime.RequestContent, store-pins/render-request).
 func Capability(t testing.TB, store *overgodb.Store, path string, task recipe.Task, evidence ...artifact.ID) recipe.Definition {
 	t.Helper()

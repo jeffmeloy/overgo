@@ -65,7 +65,7 @@ func TestE4BImageMaskCausality(t *testing.T) {
 	if runner.ModelID().String() != "model:sha256:fb09299dd00edd7ffdcf8cb48e475d2a9c9e30a22c51f79f6d4d793e983c557b" {
 		t.Fatal("model differs from native checkpoint binding")
 	}
-	_, _, processor, err := projector.InspectProjection(t.Context(), projectorPath, nil)
+	_, _, processor, err := projector.InspectProjection(t.Context(), projectorPath, nil, testcheck.Must(servingtest.ModelMemo())(t).Claim)
 	if err != nil || processor == nil {
 		t.Fatalf("processor: %v", err)
 	}

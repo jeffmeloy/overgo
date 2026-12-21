@@ -42,6 +42,12 @@ func PrepareProjectionCandidate(ctx context.Context, store overgodb.DocumentRead
 	if err := errors.Join(inventoryErr, file.Close()); err != nil {
 		return ProjectionCandidate{}, err
 	}
+	return PrepareProjectionForModel(ctx, store, model, projectorPath, claims...)
+}
+
+// PrepareProjectionForModel binds a projector to the model already inventoried
+// for this request, without reopening its GGUF or reading its weights again.
+func PrepareProjectionForModel(ctx context.Context, store overgodb.DocumentReader, model modelartifact.Inventory, projectorPath string, claims ...modelartifact.Claimer) (ProjectionCandidate, error) {
 	projectorInventory, media, processor, err := projector.InspectProjection(ctx, projectorPath, hfconvert.OpenProjectorDirectory, claims...)
 	if err != nil {
 		return ProjectionCandidate{}, err
@@ -85,7 +91,7 @@ type DraftCandidate struct {
 
 // PrepareDraftCandidate reads the draft GGUF beside the model trunk names
 // and defines the speculation recipe binding them, publishing nothing.
-func PrepareDraftCandidate(trunk artifact.ID, draftPath string) (DraftCandidate, error) {
+func PrepareDraftCandidate(ctx context.Context, trunk artifact.ID, draftPath string, claims ...modelartifact.Claimer) (DraftCandidate, error) {
 	file, err := gguf.Open(draftPath)
 	if err != nil {
 		return DraftCandidate{}, err
@@ -93,7 +99,7 @@ func PrepareDraftCandidate(trunk artifact.ID, draftPath string) (DraftCandidate,
 	if !model.DescribesHyperDraft(file) {
 		return DraftCandidate{}, errors.Join(fmt.Errorf("model intake: %s declares no draft layer", draftPath), file.Close())
 	}
-	draft, inventoryErr := modelartifact.FromGGUF(file, artifact.KindDraft)
+	draft, inventoryErr := modelartifact.FromGGUFContext(ctx, file, artifact.KindDraft, claims...)
 	if err := errors.Join(inventoryErr, file.Close()); err != nil {
 		return DraftCandidate{}, err
 	}

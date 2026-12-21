@@ -23,6 +23,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 )
 
@@ -74,10 +75,10 @@ type pictureService struct {
 func pictureServing(t *testing.T, directory, name string) pictureService {
 	t.Helper()
 	liveRoots := testcheck.Must(dataroot.Resolve())(t)
-	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
-	stagedDir := overgodbtest.StageModel(t, privateRoots, directory)
+	_, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
 	capability := mediacapability.Catalog()[recipe.TaskImageGen]
-	source := testcheck.Must(capability.Resolve(t.Context(), stagedDir, nil))(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), directory, memo.Identify))(t)
 	definition, facts, err := source.Define(source.Inventory.Manifest.ID)
 	testcheck.NoError(t, err)
 	batch := testcheck.Must(source.Inventory.Batch("test/" + name + "/inventory"))(t)
@@ -87,7 +88,7 @@ func pictureServing(t *testing.T, directory, name string) pictureService {
 		t.Fatal(err)
 	}
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
-	return pictureService{store: store, capability: capability, execution: modelrecipetest.CandidateExecution(t, store, program), directory: stagedDir}
+	return pictureService{store: store, capability: capability, execution: modelrecipetest.CandidateExecution(t, store, program), directory: directory}
 }
 
 // agreement serves one request for a picture and returns how nearly the

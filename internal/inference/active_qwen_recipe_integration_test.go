@@ -3,28 +3,23 @@
 package inference
 
 import (
-	"path/filepath"
 	"testing"
 
-	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
-	"overgo/internal/gguf"
-	"overgo/internal/model"
-	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/modeltest"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 )
 
 func TestActiveRecipeQwen35Open(t *testing.T) {
-	liveRoots := testcheck.Must(dataroot.Resolve())(t)
-	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
-	path := overgodbtest.StageModel(t, roots, modeltest.GGUF(t, "qwen35"))
-	definition := publishActiveGGUFRecipe(t, store, path)
-	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path, nil))(t)
+	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(t, modeltest.GGUF(t, "qwen35"),
+		recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHybridNative))(t)
+	identity := testcheck.Must(loaded.Identity())(t)
+	definition := testcheck.Must(modelrecipe.InferenceWithModelDefinition(
+		identity.Model, identity.Profile, identity.Definition, recipe.PlacementHybrid,
+		modelrecipe.DecodeSessionCapacity, recipe.ResidencyHybridNative,
+	))(t)
 	runner, err := OpenWithProgram(t.Context(), &loaded, OpenOptions{})
 	if err != nil {
 		_ = loaded.Close()
@@ -52,45 +47,4 @@ func TestActiveRecipeQwen35Open(t *testing.T) {
 		t.Fatalf("Qwen3.5 state = %+v", state)
 	}
 	testcheck.NoError(t, runner.Close())
-}
-
-func publishActiveGGUFRecipe(
-	t *testing.T,
-	store artifact.Repository,
-	path string,
-) recipe.Definition {
-	t.Helper()
-	ctx := t.Context()
-	file := testcheck.Must(gguf.Open(path))(t)
-	defer file.Close()
-	inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
-	spec := testcheck.Must(model.ReadSpec(file))(t)
-	profile, ok := model.LookupArchitecture(spec.Architecture)
-	if !ok {
-		t.Fatalf("profile %q is unavailable", spec.Architecture)
-	}
-	profileDocument := testcheck.Must(modelrecipe.NewProfileDocument(profile))(t)
-	document := testcheck.Must(modelrecipe.NewModelDefinitionDocument(profileDocument, inventory.TensorInventory, spec))(t)
-	resolved := testcheck.Must(document.Resolve(profileDocument, inventory.TensorInventory))(t)
-	testcheck.NoError(t, modelrecipe.PublishResolvedModelDefinition(ctx, store, inventory, resolved))
-	definition := testcheck.Must(modelrecipe.InferenceWithModelDefinition(
-		inventory.Manifest.ID, profileDocument.ID, document.ID, recipe.PlacementHybrid,
-		modelrecipe.DecodeSessionCapacity, recipe.ResidencyHybridNative,
-	))(t)
-	if _, _, err := modelrecipe.PublishCandidate(ctx, store, "integration/qwen35/candidate", definition); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := modelrecipe.Transition(ctx, store, "integration/qwen35/validated", definition, recipe.StatusValidated, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	verification := testcheck.Must(modelrecipetest.PublishVerification(
-		ctx, store, "integration/qwen35/verification", definition.ID,
-	))(t)
-	if _, _, err := modelrecipe.ActivateVerified(
-		ctx, store, "integration/qwen35/active", definition, verification,
-		recipe.EvidenceVerified, "inference integration activation", nil, nil,
-	); err != nil {
-		t.Fatal(err)
-	}
-	return definition
 }

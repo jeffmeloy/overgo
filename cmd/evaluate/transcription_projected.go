@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
+	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
@@ -60,7 +61,8 @@ func loadTranscriptionRuntime(ctx context.Context, repository artifact.Repositor
 	if err != nil {
 		return nil, err
 	}
-	loaded, err := modelrecipe.ResolveActiveGGUF(ctx, repository, modelPath, hfconvert.OpenDirectory)
+	memo := discovery.LoadMemo(ctx, repository)
+	loaded, err := modelrecipe.ResolveClaimedGGUF(ctx, repository, modelPath, hfconvert.OpenDirectory, memo.Claim)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +70,7 @@ func loadTranscriptionRuntime(ctx context.Context, repository artifact.Repositor
 	if err != nil || identity.Model != modelID || identity.Definition != request.ModelDefinition || identity.Recipe != request.DecodeRecipe {
 		return nil, errors.Join(errors.New("evaluation: active language model differs from transcription plan"), err, loaded.Close())
 	}
-	inventory, media, processor, err := projector.InspectProjection(ctx, projectorPath, hfconvert.OpenProjectorDirectory)
+	inventory, media, processor, err := projector.InspectProjection(ctx, projectorPath, hfconvert.OpenProjectorDirectory, memo.Claim)
 	if err != nil {
 		return nil, errors.Join(err, loaded.Close())
 	}

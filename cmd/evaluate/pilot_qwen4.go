@@ -11,6 +11,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/discovery"
 	"overgo/internal/gguf"
 	"overgo/internal/inference"
 	"overgo/internal/latentimage"
@@ -33,7 +34,7 @@ func prepareQwen4(ctx context.Context, roots dataroot.Roots, store *overgodb.Sto
 		return err
 	}
 	path := pin.Paths()[0]
-	candidate, err := modelintake.PrepareInferenceCandidate(ctx, store, path, modelintake.SessionOverride{Set: true, Value: modelrecipe.DecodeSessionCapacity}, recipe.ResidencyHybridNative)
+	candidate, err := modelintake.PrepareInferenceCandidate(ctx, store, path, modelintake.SessionOverride{Set: true, Value: modelrecipe.DecodeSessionCapacity}, recipe.ResidencyHybridNative, discovery.LoadMemo(ctx, store).Claim)
 	if err != nil {
 		return err
 	}

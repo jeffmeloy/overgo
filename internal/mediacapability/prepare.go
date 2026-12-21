@@ -8,19 +8,8 @@ import (
 	"overgo/internal/recipe"
 )
 
-// Prepare publishes a capability's source facts and resolves its definition.
-// It neither registers nor activates the candidate recipe.
-func Prepare(
-	ctx context.Context,
-	store artifact.Repository,
-	path string,
-	task recipe.Task,
-	capability Capability,
-) (artifact.ID, recipe.Definition, error) {
-	return PrepareIdentified(ctx, store, path, task, capability, nil)
-}
-
-// PrepareIdentified prepares the same facts through the caller's file identifier.
+// PrepareIdentified publishes the capability's source facts and resolves its
+// definition with the caller's file identifier. It does not activate a recipe.
 func PrepareIdentified(ctx context.Context, store artifact.Repository, path string, task recipe.Task, capability Capability, identify modelartifact.Identifier) (artifact.ID, recipe.Definition, error) {
 	if err := ctx.Err(); err != nil {
 		return artifact.ID{}, recipe.Definition{}, err

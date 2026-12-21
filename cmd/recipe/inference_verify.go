@@ -27,10 +27,10 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/devicelibraries"
+	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
-	"overgo/internal/mediacapability"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
@@ -96,7 +96,7 @@ func verifyInference(
 func prepareExactCandidate(ctx context.Context, store *overgodb.Store, path string,
 	override modelintake.SessionOverride, residency recipe.ResidencyPolicy,
 ) (modelintake.Candidate, error) {
-	candidate, err := modelintake.PrepareInferenceCandidate(ctx, store, path, override, residency)
+	candidate, err := modelintake.PrepareInferenceCandidate(ctx, store, path, override, residency, discovery.LoadMemo(ctx, store).Claim)
 	if err != nil {
 		return modelintake.Candidate{}, err
 	}
@@ -311,10 +311,16 @@ func verifyProjection(repository, path, projectorPath, input string,
 		return err
 	}
 	defer store.Close()
-	_, definition, err := mediacapability.Prepare(ctx, store, path, recipe.TaskProjection, mediacapability.Projection(ctx, store, projectorPath))
+	memo := discovery.LoadMemo(ctx, store)
+	candidate, err := modelintake.PrepareInferenceCandidate(ctx, store, path, override, residency, memo.Claim)
 	if err != nil {
 		return err
 	}
+	pair, err := modelintake.PrepareProjectionForModel(ctx, store, candidate.Inventory, projectorPath, memo.Claim)
+	if err != nil {
+		return err
+	}
+	definition := pair.Definition
 	if reverify {
 		active, found, err := modelrecipe.ActiveRecord(ctx, store, definition.Model, recipe.TaskProjection)
 		if err != nil {
@@ -327,12 +333,8 @@ func verifyProjection(repository, path, projectorPath, input string,
 	if err := clioptions.Ready(); err != nil {
 		return err
 	}
-	if _, published, err := modelrecipe.Status(ctx, store, definition.ID); err != nil {
+	if err := modelintake.RegisterProjectionCandidate(ctx, store, pair); err != nil {
 		return err
-	} else if !published {
-		if _, _, err := modelrecipe.PublishCandidate(ctx, store, "recipe/candidate/"+definition.ID.String(), definition); err != nil {
-			return err
-		}
 	}
 	program, err := modelrecipe.CompileCapability(definition)
 	if err != nil {
@@ -341,15 +343,10 @@ func verifyProjection(repository, path, projectorPath, input string,
 	if _, err := modelrecipe.CompileCandidateExecution(ctx, store, program); err != nil {
 		return err
 	}
-	candidate, err := prepareExactCandidate(ctx, store, path, override, residency)
-	if err != nil {
+	if err := modelintake.RegisterCandidate(ctx, store, candidate); err != nil {
 		return err
 	}
-	_, _, declaredProcessor, err := projector.InspectProjection(ctx, projectorPath, hfconvert.OpenProjectorDirectory)
-	if err != nil {
-		return err
-	}
-	processor, err := projector.ResolvePreprocessProfile(ctx, store, definition, declaredProcessor)
+	processor, err := projector.ResolvePreprocessProfile(ctx, store, definition, pair.Processor)
 	if err != nil {
 		return err
 	}

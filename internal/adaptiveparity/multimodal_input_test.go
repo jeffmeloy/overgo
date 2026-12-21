@@ -116,8 +116,8 @@ func testGemma4InputParity(t *testing.T) {
 	imageGoldenPath := filepath.Join(fixtureRoot, "gemma4_mm_golden.json")
 	wavePath := filepath.Join(fixtureRoot, "gemma4_audio_wave.f32")
 	audioGoldenPath := filepath.Join(fixtureRoot, "gemma4_audio_golden.json")
-	assertSHA256(t, projectorPath, "3b31ccb971314b5556e8ce3a2611b614a485337d82c5a7207dc630c858bb02c6")
-	assertSHA256(t, modelPath, "64fb17f3c324dcbf9f83861e5d2ea1534a66ea0970223047e788a482b080853c")
+	projectorClaim := assertWeightSHA256(t, projectorPath, "3b31ccb971314b5556e8ce3a2611b614a485337d82c5a7207dc630c858bb02c6")
+	modelClaim := assertWeightSHA256(t, modelPath, "64fb17f3c324dcbf9f83861e5d2ea1534a66ea0970223047e788a482b080853c")
 	assertSHA256(t, imagePath, "996fea5cea787f3abb6d1377fc88642ade6bdb8dc9a7b9e6ad909e58687b776e")
 	assertSHA256(t, imageGoldenPath, "f2e50cd5619ce5dfb92b91d8547daa930a5a9d974e01852e6fde81a0b2435d54")
 	assertSHA256(t, wavePath, "98c8d1a25f96bbdfff5ca6153c9b18fad9740e300008618a970c18384b35d404")
@@ -147,10 +147,10 @@ func testGemma4InputParity(t *testing.T) {
 	_, store := overgodbtest.DataRoot(t)
 	model, err := gguf.Open(modelPath)
 	testcheck.NoError(t, err)
-	inventory, err := modelartifact.FromGGUF(model, artifact.KindModel)
+	inventory, err := modelartifact.FromGGUFContext(t.Context(), model, artifact.KindModel, modelClaim)
 	testcheck.NoError(t, errors.Join(err, model.Close()))
 	servingtest.RecordModelConfig(t, store, inventory, filepath.Join(roots.Models, "gemma-4-12B-it-fp8"))
-	candidate, err := modelintake.PrepareProjectionCandidate(t.Context(), store, modelPath, projectorPath)
+	candidate, err := modelintake.PrepareProjectionForModel(t.Context(), store, inventory, projectorPath, projectorClaim)
 	testcheck.NoError(t, err)
 	runner, err := projector.OpenAs[*projector.Gemma4Runner](t.Context(), projectorPath, projector.OpenOptions{CUDA: true, MediaPreprocess: candidate.Processor})
 	if err != nil {
@@ -272,7 +272,7 @@ func testQwen35ImageVideoParity(t *testing.T) {
 	imagePath := filepath.Join(fixtureRoot, "qwen35_mm_image.png")
 	imageGoldenPath := filepath.Join(fixtureRoot, "qwen35_mm_golden.json")
 	videoGoldenPath := filepath.Join(fixtureRoot, "qwen35_video_golden.json")
-	assertSHA256(t, projectorPath, "7b92fcb9bd3c70ef66bfdf6f9dc085ca8335cb85190ecd2eb6273aa1d057496e")
+	projectorClaim := assertWeightSHA256(t, projectorPath, "7b92fcb9bd3c70ef66bfdf6f9dc085ca8335cb85190ecd2eb6273aa1d057496e")
 	assertSHA256(t, imagePath, "ccacbf46fc6dfe7545aed8a791f8ac343e1302ffbb7a1e899297afb68aa517b7")
 	assertSHA256(t, imageGoldenPath, "774a9e8ffe2ea3ba37e142123ee35ddcf91c24baa43647b0a9af96fce74f8ea1")
 	assertSHA256(t, videoGoldenPath, "38d61519eb39e98e577aeeebec6159be5efd6b2680e3b4c52d87da0047967505")
@@ -287,7 +287,7 @@ func testQwen35ImageVideoParity(t *testing.T) {
 	if decodeErr != nil || closeErr != nil {
 		t.Fatal(errors.Join(decodeErr, closeErr))
 	}
-	_, _, processor, err := projector.InspectProjection(t.Context(), projectorPath, nil)
+	_, _, processor, err := projector.InspectProjection(t.Context(), projectorPath, nil, projectorClaim)
 	if err != nil || processor == nil {
 		t.Fatalf("UNAVAILABLE: processor profile absent; parity NOT verified: %v", err)
 	}
@@ -430,8 +430,8 @@ func testGemmaE4BImageLanguageParity(t *testing.T) {
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
 	imagePath := testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
 	goldenPath := testcheck.FixturePath(t, "fixtures/e4b_vision/image_language.json")
-	assertSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
-	assertSHA256(t, modelPath, "cd4ada4703c2b76a84a10da94f09b9199b6d4dad7e3dcabbe79d8cee745f4501")
+	assertWeightSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
+	assertWeightSHA256(t, modelPath, "cd4ada4703c2b76a84a10da94f09b9199b6d4dad7e3dcabbe79d8cee745f4501")
 	assertSHA256(t, imagePath, "996fea5cea787f3abb6d1377fc88642ade6bdb8dc9a7b9e6ad909e58687b776e")
 	assertSHA256(t, goldenPath, "49b5624323fc4e2e87a2673d9b8ab8880d285e1bcb736dad7dcbea6ecd919232")
 	var golden e4bImageLanguageGolden
@@ -514,7 +514,7 @@ func testGemmaE4BAudioParity(t *testing.T) {
 	featurePath := testcheck.FixturePath(t, "fixtures/e4b_audio/input_features.f32")
 	goldenPath := testcheck.FixturePath(t, "fixtures/e4b_audio/g_audio_f32.json")
 	wavePath := testcheck.FixturePath(t, "fixtures/e4b_audio/wave.f32")
-	assertSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
+	assertWeightSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
 	assertSHA256(t, featurePath, "6faf97d1bf73ab3631f38332bf0539d43ebd0eddaf76865728288032dc939fca")
 	assertSHA256(t, goldenPath, "9de625447fbc7ab1f12d2de6c73700aa2daa9e476f3e4790e6632a4623371bbb")
 	assertSHA256(t, wavePath, "98c8d1a25f96bbdfff5ca6153c9b18fad9740e300008618a970c18384b35d404")
@@ -585,7 +585,7 @@ func testGemmaE4BImageParity(t *testing.T) {
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
 	imagePath := testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
 	goldenPath := testcheck.FixturePath(t, "fixtures/e4b_vision/g_vision_f32.json")
-	assertSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
+	assertWeightSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
 	assertSHA256(t, imagePath, "996fea5cea787f3abb6d1377fc88642ade6bdb8dc9a7b9e6ad909e58687b776e")
 	assertSHA256(t, goldenPath, "f0b1c6f15a5432f5d4e3fcfd6c95c9292c58b0e29a3e8c4b63ff2a9f9ea3c35b")
 	goldenRaw, err := os.ReadFile(goldenPath)
@@ -746,6 +746,19 @@ func flipHorizontal(source image.Image) image.Image {
 		}
 	}
 	return result
+}
+
+// The same digest pins the fixture and identifies its GGUF for intake. The
+// inference loader still proves the claimed model shards as it reads them.
+func assertWeightSHA256(t *testing.T, path, want string) modelartifact.Claimer {
+	t.Helper()
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	id, _, err := memo.Identify(t.Context(), path, artifact.KindTensorSet)
+	testcheck.NoError(t, err)
+	if got := id.DigestHex(); got != want {
+		t.Fatalf("evidence %s SHA-256 = %s, want %s", path, got, want)
+	}
+	return memo.Claim
 }
 
 func assertSHA256(t *testing.T, path, want string) {

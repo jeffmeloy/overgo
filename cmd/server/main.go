@@ -303,7 +303,7 @@ func (o *serverCommand) local(ctx context.Context, store *overgodb.Store, modelR
 		}
 		if resolved != "" {
 			vision, err = projector.OpenActiveSession(ctx, store, model, resolved, projector.OpenOptions{
-				CUDA: o.projectorCUDA, DeviceOrdinal: *o.modelFlags.DeviceOrdinal, MemoryReserve: reserve, Directory: hfconvert.OpenProjectorDirectory,
+				Claim: memo.Claim, CUDA: o.projectorCUDA, DeviceOrdinal: *o.modelFlags.DeviceOrdinal, MemoryReserve: reserve, Directory: hfconvert.OpenProjectorDirectory,
 			})
 		}
 		if err != nil {

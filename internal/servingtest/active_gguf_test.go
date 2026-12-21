@@ -70,8 +70,8 @@ func splitServingFixture(t *testing.T) string {
 	return name(0, 2)
 }
 
-// TestFixtureReusesShardClaimsWithoutSkippingVerification resolves a split serving fixture: publication hashes each
-// staged shard once, and resolution reads none again, claiming every shard with the identity publication found, in
+// TestFixtureReusesShardClaimsWithoutSkippingVerification resolves a split fixture through its staged links.
+// Publication reuses a known shard and resolution carries each identity that publication found, in
 // shard order, so a resolved program carries one claim per shard for its taker to prove before serving. The proof
 // (modelartifact.VerifyClaims, the host's and the fallback's pass) reads each shard once and refuses a shard tampered in
 // place, replaced by other bytes or exchanged with its neighbour after resolution.
@@ -101,6 +101,30 @@ func TestFixtureReusesShardClaimsWithoutSkippingVerification(t *testing.T) {
 			t.Fatalf("the proof of changed shards returned %v, want %v", err, artifact.ErrContentMismatch)
 		}
 	}
+	t.Run("staged claim still needs proof", func(t *testing.T) {
+		path := splitServingFixture(t)
+		t.Setenv(dataroot.Env, "") // Exercise staging a model outside the declared source root.
+		memo := testcheck.Must(ModelMemo())(t)
+		id, _, err := memo.Identify(t.Context(), path, artifact.KindTensorSet)
+		testcheck.NoError(t, err)
+		// A same-stat overwrite distinguishes the remembered identity from
+		// a second hash. The actual model load must still reject these bytes.
+		info := testcheck.Must(os.Stat(path))(t)
+		data := testcheck.Must(os.ReadFile(path))(t)
+		data[len(data)-1] ^= 1
+		testcheck.NoError(t, os.WriteFile(path, data, info.Mode()))
+		testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
+		loaded := testcheck.Must(ResolveActiveGGUFWithPolicy(
+			t, path, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference,
+		))(t)
+		file, _, _, _, _, claims, err := loaded.Take()
+		testcheck.NoError(t, err)
+		defer file.Close()
+		if len(claims) == 0 || claims[0] != id {
+			t.Fatalf("staged shard lost the source claim %v: %v", id, claims)
+		}
+		refused(t, file, claims)
+	})
 	t.Run("intact", func(t *testing.T) {
 		file, claims := resolve(t)
 		testcheck.NoError(t, modelartifact.VerifyClaims(file, claims))

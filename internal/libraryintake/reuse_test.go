@@ -83,7 +83,7 @@ func TestDeterministicImportAcrossFamilies(t *testing.T) {
 				if (profile.Rotary != nil) != (family == "moss") {
 					t.Fatal("image architectures conflated")
 				}
-				model, definition, err := mediacapability.Prepare(t.Context(), store, root, recipe.TaskImageGen, mediacapability.Catalog()[recipe.TaskImageGen])
+				model, definition, err := mediacapability.PrepareIdentified(t.Context(), store, root, recipe.TaskImageGen, mediacapability.Catalog()[recipe.TaskImageGen], nil)
 				if err != nil || model != receipt["model"] || definition.ID != id {
 					t.Fatal("shared preparation disagrees", err)
 				}

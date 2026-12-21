@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/discovery"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
@@ -27,7 +28,7 @@ import (
 const generationValidationRuns = 2
 
 func prepareGenerationCandidate(ctx context.Context, store artifact.Repository, path string, task recipe.Task, capability mediacapability.Capability) (artifact.ID, recipe.Definition, error) {
-	model, definition, err := mediacapability.Prepare(ctx, store, path, task, capability)
+	model, definition, err := mediacapability.PrepareIdentified(ctx, store, path, task, capability, discovery.LoadMemo(ctx, store).Identify)
 	if err != nil {
 		return artifact.ID{}, recipe.Definition{}, err
 	}

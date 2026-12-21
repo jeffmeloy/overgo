@@ -15,31 +15,7 @@
     "failing"
   ],
   "lane": "master-lead",
-  "items": [
-    {
-      "id": "sqa-repairs",
-      "title": "Finish the provenance and identity fixes found in review.",
-      "steps": [
-        {
-          "id": "weights",
-          "title": "Reuse validated weight identities in the remaining fixture and cold intake paths.",
-          "verify": "go test -count=1 ./internal/servingtest -run '^TestFixtureReusesShardClaimsWithoutSkippingVerification$' \u0026\u0026 go test -count=1 ./internal/projector -run '^TestActiveProjectorUsesTheWeightClaim$'",
-          "files": [
-            "internal/servingtest",
-            "internal/adaptiveparity",
-            "internal/projector",
-            "internal/modelintake",
-            "internal/server",
-            "internal/libraryintake",
-            "cmd/server",
-            "cmd/recipe",
-            "cmd/seam-align"
-          ],
-          "rationale": "Note: SQA-956 follows SQA-953 and SQA-954. Use existing memo and inventory claims during intake and projector resolution, including staged files. Check hits and stale inputs with small fixtures. Preserve the final proof of served content."
-        }
-      ]
-    }
-  ],
+  "items": [],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",

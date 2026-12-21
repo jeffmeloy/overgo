@@ -320,9 +320,7 @@ func openQwen4Arm(t *testing.T, shard, vision string, drafted bool) *qwen4Arm {
 	arm := &qwen4Arm{runner: testcheck.Must(inference.OpenWithProgram(t.Context(), &loaded, options))(t)}
 	t.Cleanup(func() { arm.close(t) })
 	if vision != "" {
-		_, _, profile, err := projector.InspectProjection(t.Context(), vision, nil)
-		testcheck.NoError(t, err)
-		arm.vision = testcheck.Must(projector.OpenSession(t.Context(), vision, projector.OpenOptions{CUDA: true, MediaPreprocess: profile}))(t)
+		arm.vision = testcheck.Must(projector.OpenSession(t.Context(), vision, projector.OpenOptions{CUDA: true}))(t)
 	}
 	return arm
 }

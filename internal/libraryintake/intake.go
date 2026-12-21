@@ -205,7 +205,8 @@ func Register(ctx context.Context, repository *overgodb.Store, path, projectorPa
 			return map[string]any{"path": path, "model": inspection.Inventory.Manifest.ID, "inspection": inspection.Content.Descriptor.ID, "qualification": "structural-only"}, nil
 		}
 	}
-	candidate, err := modelintake.PrepareInferenceCandidate(ctx, repository, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative)
+	memo := discovery.LoadMemo(ctx, repository)
+	candidate, err := modelintake.PrepareInferenceCandidate(ctx, repository, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative, memo.Claim)
 	if err != nil {
 		return nil, refusal{err}
 	}
@@ -220,7 +221,7 @@ func Register(ctx context.Context, repository *overgodb.Store, path, projectorPa
 	// candidate: the model's image, audio or video input, servable once
 	// validated with the model.
 	if projectorPath != "" {
-		projection, err := modelintake.PrepareProjectionCandidate(ctx, repository, path, projectorPath)
+		projection, err := modelintake.PrepareProjectionForModel(ctx, repository, candidate.Inventory, projectorPath, memo.Claim)
 		if err != nil {
 			return nil, refusal{err}
 		}
@@ -235,7 +236,7 @@ func Register(ctx context.Context, repository *overgodb.Store, path, projectorPa
 		return nil, refusal{err}
 	}
 	if draftPath != "" {
-		draft, err := modelintake.PrepareDraftCandidate(candidate.Inventory.Manifest.ID, draftPath)
+		draft, err := modelintake.PrepareDraftCandidate(ctx, candidate.Inventory.Manifest.ID, draftPath, memo.Claim)
 		if err != nil {
 			return nil, refusal{err}
 		}
@@ -314,12 +315,13 @@ func validationAt(ctx context.Context, repository *overgodb.Store, path, project
 			return prepareGenerationValidation(ctx, repository, path, source.Task, mediacapability.Catalog()[source.Task], revision, policy.ImagePrompt)
 		}
 	}
-	candidate, err := modelintake.PrepareInferenceCandidate(ctx, repository, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative)
+	memo := discovery.LoadMemo(ctx, repository)
+	candidate, err := modelintake.PrepareInferenceCandidate(ctx, repository, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative, memo.Claim)
 	if err != nil {
 		return operation.Request{}, nil, refusal{err}
 	}
 	execute := func(ctx context.Context, reporter operation.Reporter) (operation.Completion, error) {
-		return validate(ctx, repository, reporter, path, projectorPath, candidate, revision, policy.Prompts, policy.MaxTokens)
+		return validate(ctx, repository, reporter, path, projectorPath, candidate, memo, revision, policy.Prompts, policy.MaxTokens)
 	}
 	return operation.Request{Task: candidate.Definition.Task, Recipe: candidate.Definition.ID}, execute, nil
 }
@@ -351,7 +353,8 @@ func ValidateDraft(ctx context.Context, repository *overgodb.Store, path string)
 // the draft's verification gate. A draft that keeps fewer records its failure and stays a candidate: the model
 // serves, decoding a token a step.
 func validateDraft(ctx context.Context, repository *overgodb.Store, path, draftPath, revision string, prompts []string, maxTokens int) (artifact.ID, bool, error) {
-	loaded, err := modelrecipe.ResolveClaimedGGUF(ctx, repository, path, hfconvert.OpenDirectory, discovery.LoadMemo(ctx, repository).Claim)
+	memo := discovery.LoadMemo(ctx, repository)
+	loaded, err := modelrecipe.ResolveClaimedGGUF(ctx, repository, path, hfconvert.OpenDirectory, memo.Claim)
 	if err != nil {
 		return artifact.ID{}, false, err
 	}
@@ -367,7 +370,7 @@ func validateDraft(ctx context.Context, repository *overgodb.Store, path, draftP
 	if err != nil {
 		return artifact.ID{}, false, errors.Join(err, loaded.Close())
 	}
-	draft, err := modelintake.PrepareDraftCandidate(identity.Model, draftPath)
+	draft, err := modelintake.PrepareDraftCandidate(ctx, identity.Model, draftPath, memo.Claim)
 	if err == nil {
 		err = modelintake.RegisterDraftCandidate(ctx, repository, draft)
 	}
@@ -414,7 +417,7 @@ func validateDraft(ctx context.Context, repository *overgodb.Store, path, draftP
 
 // validate is the validation operation: register, record, replay, publish,
 // activate, each a progress step the strip shows.
-func validate(ctx context.Context, repository *overgodb.Store, reporter operation.Reporter, path, projectorPath string, candidate modelintake.Candidate, revision string, prompts []string, maxTokens int) (operation.Completion, error) {
+func validate(ctx context.Context, repository *overgodb.Store, reporter operation.Reporter, path, projectorPath string, candidate modelintake.Candidate, memo *discovery.Memo, revision string, prompts []string, maxTokens int) (operation.Completion, error) {
 	stages := []string{"register", "record", "replay", "publish", "activate"}
 	total := uint64(len(stages))
 	progress := func(stage string) { reporter.Progress(uint64(slices.Index(stages, stage)), &total) }
@@ -423,7 +426,7 @@ func validate(ctx context.Context, repository *overgodb.Store, reporter operatio
 		return operation.Completion{}, err
 	}
 	if projectorPath != "" {
-		projection, err := modelintake.PrepareProjectionCandidate(ctx, repository, path, projectorPath)
+		projection, err := modelintake.PrepareProjectionForModel(ctx, repository, candidate.Inventory, projectorPath, memo.Claim)
 		if err != nil {
 			return operation.Completion{}, err
 		}

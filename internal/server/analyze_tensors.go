@@ -264,7 +264,7 @@ func (h *Handler) servedTensorModel() (string, error) {
 	if path == "" {
 		return "", nil
 	}
-	inventory, err := h.servedTensorInventory(path, nil)
+	inventory, err := h.servedTensorInventory(context.Background(), path, nil)
 	if err != nil {
 		return "", fmt.Errorf("the served model's tensor inventory: %w", err)
 	}
@@ -274,13 +274,13 @@ func (h *Handler) servedTensorModel() (string, error) {
 // servedTensorInventory answers the model file's tensor inventory, hashing
 // the file only when its identity on disk changed; a nil file is opened only
 // when the inventory must be built.
-func (h *Handler) servedTensorInventory(path string, file *gguf.File) (modelartifact.TensorInventoryDocument, error) {
+func (w *workbenchWorkspace) servedTensorInventory(ctx context.Context, path string, file *gguf.File) (modelartifact.TensorInventoryDocument, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return modelartifact.TensorInventoryDocument{}, err
 	}
 	key := tensorFile{path: path, size: info.Size(), modified: info.ModTime().UnixNano()}
-	if held, ok := h.tensorInventories.Load(key); ok {
+	if held, ok := w.tensorInventories.Load(key); ok {
 		return held.(modelartifact.TensorInventoryDocument), nil
 	}
 	if file == nil {
@@ -289,11 +289,11 @@ func (h *Handler) servedTensorInventory(path string, file *gguf.File) (modelarti
 		}
 		defer file.Close()
 	}
-	inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
+	inventory, err := modelartifact.FromGGUFContext(ctx, file, artifact.KindModel, w.catalogMemo.Claim)
 	if err != nil {
 		return modelartifact.TensorInventoryDocument{}, err
 	}
-	h.tensorInventories.Store(key, inventory.TensorInventory)
+	w.tensorInventories.Store(key, inventory.TensorInventory)
 	return inventory.TensorInventory, nil
 }
 
@@ -303,7 +303,7 @@ func (h *Handler) servedTensorInventory(path string, file *gguf.File) (modelarti
 // served model), so it runs once per inventory and policy: the handler keeps
 // the document, and a store keeps it across restarts.
 func (h *Handler) characterizeGGUF(ctx context.Context, path string, file *gguf.File, policy modelartifact.MeasurementPolicy, wait bool) ([]analyzeTensor, string, *tensorPass, error) {
-	inventory, err := h.servedTensorInventory(path, file)
+	inventory, err := h.servedTensorInventory(ctx, path, file)
 	if err != nil {
 		return nil, "", nil, err
 	}

@@ -20,6 +20,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 )
 
@@ -62,7 +63,8 @@ func TestRAEImageCapabilityGenerates(t *testing.T) {
 	}
 	store := overgodbtest.Open(t, t.TempDir())
 	capability := Catalog()[recipe.TaskImageGen]
-	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), directory, memo.Identify))(t)
 	definition, _, err := source.Define(source.Inventory.Manifest.ID)
 	testcheck.NoError(t, err)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)

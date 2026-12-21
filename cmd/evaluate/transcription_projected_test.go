@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
+	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
 	"overgo/internal/modelintake"
@@ -33,21 +34,24 @@ import (
 func TestE4BProjectedTranscription(t *testing.T) {
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+	_, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
 	parse := func(value string) artifact.ID { return testutil.ParseID(t, value) }
 	// E4B, its projector and the LibriSpeech validation shard are read by name, and the intake's candidates are
 	// prepared over the test's own store, holding the architecture profiles and the model config the converter records
 	// from the checkpoint's directory: what the live store records of them is no input (store-pins/mixed).
 	converted := filepath.Join(roots.Checkpoints, "overgo-hfconvert")
-	modelPath := overgodbtest.StageModel(t, privateRoots, filepath.Join(converted, "gemma-4-E4B-it-bf16.gguf"))
-	projectorPath := overgodbtest.StageModel(t, privateRoots, filepath.Join(converted, "gemma-4-E4B-it-mmproj-bf16.gguf"))
+	modelPath := filepath.Join(converted, "gemma-4-E4B-it-bf16.gguf")
+	projectorPath := filepath.Join(converted, "gemma-4-E4B-it-mmproj-bf16.gguf")
 	datasetID := parse("dataset:sha256:39b4aa4872600afff4be0633dc066adfe5ae36ac17ade4a6ac4a16e26852b2e3")
 	corpus := filepath.Join(roots.Datasets, "librispeech_asr-clean-xet", "clean", "validation", "0000.parquet")
-	candidate := testcheck.Must(modelintake.PrepareInferenceCandidate(ctx, store, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	candidate := testcheck.Must(modelintake.PrepareInferenceCandidate(ctx, store, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative, memo.Claim))(t)
+	testcheck.NoError(t, discovery.RememberInventory(ctx, store, candidate.Inventory))
 	servingtest.RecordModelConfig(t, store, candidate.Inventory, filepath.Join(roots.Models, "gemma-4-E4B-it"))
 	testcheck.NoError(t, modelrecipe.PublishResolvedModelDefinition(ctx, store, candidate.Inventory, candidate.Resolved))
 	testcheck.NoError(t, modelrecipetest.PublishActivation(ctx, store, "transcription-fixture/inference", candidate.Definition))
-	projection := testcheck.Must(modelintake.PrepareProjectionCandidate(ctx, store, modelPath, projectorPath))(t)
+	projection := testcheck.Must(modelintake.PrepareProjectionForModel(ctx, store, candidate.Inventory, projectorPath, memo.Claim))(t)
+	testcheck.NoError(t, discovery.RememberInventory(ctx, store, projection.Projector))
 	testcheck.NoError(t, modelintake.RegisterProjectionCandidate(ctx, store, projection))
 	var oracle struct {
 		Prompt       string `json:"prompt"`

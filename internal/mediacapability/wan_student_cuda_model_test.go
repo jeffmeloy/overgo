@@ -18,6 +18,7 @@ import (
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 )
 
@@ -30,7 +31,8 @@ func TestTheWanStudentIsServedAsItsOwnModel(t *testing.T) {
 	t.Parallel()
 	directory := modeltest.Directory(t, "Self-Forcing")
 	capability := testVideoCapability(t)
-	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), directory, memo.Identify))(t)
 	modelID := source.Inventory.Manifest.ID
 	define := func() (recipe.Definition, error) {
 		definition, _, err := source.Define(modelID)

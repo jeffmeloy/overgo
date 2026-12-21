@@ -19,6 +19,7 @@ import (
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 )
 
@@ -37,7 +38,8 @@ const reconstructionFloorDB = 30
 func TestPictureRoundTripsThroughAnInstalledAutoencoder(t *testing.T) {
 	directory := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	capability := Catalog()[recipe.TaskReconstruction]
-	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), directory, memo.Identify))(t)
 	modelID := source.Inventory.Manifest.ID
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskReconstruction, modelID))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)

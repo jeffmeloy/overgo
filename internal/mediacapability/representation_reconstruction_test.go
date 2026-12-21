@@ -22,6 +22,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 )
 
@@ -43,7 +44,8 @@ func TestPictureRoundTripsThroughTheRepresentationAutoencoder(t *testing.T) {
 		t.Fatal("the collection's encoder weights are absent: " + collection.EncoderDirectory())
 	}
 	capability := Catalog()[recipe.TaskReconstruction]
-	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), directory, memo.Identify))(t)
 	if files := len(source.Inventory.Manifest.Components); files != 5 || source.Define == nil {
 		t.Fatalf("the pair resolves to %d files, want its decoder, statistics and the encoder's three", files)
 	}

@@ -130,9 +130,7 @@ func TestQwen4EncoderMatchesOrdinaryPrefill(t *testing.T) {
 		t.Fatal("missing projected encoder")
 	}
 	file := paths[len(paths)-1]
-	_, _, profile, err := projector.InspectProjection(ctx, file, nil)
-	testcheck.NoError(t, err)
-	vision := testcheck.Must(projector.OpenSession(ctx, file, projector.OpenOptions{CUDA: true, MediaPreprocess: profile}))(t)
+	vision := testcheck.Must(projector.OpenSession(ctx, file, projector.OpenOptions{CUDA: true}))(t)
 	defer func() { testcheck.NoError(t, vision.Close()) }()
 	before, after, _ := strings.Cut(prompt("<image>What color is this image? Answer with one word."), "<image>")
 	im := image.NewRGBA(image.Rect(0, 0, 256, 256))

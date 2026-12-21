@@ -37,9 +37,10 @@ func TestProjectionExecutionE4B(t *testing.T) {
 	// the converter records from the checkpoint's directory: what the live store records of E4B is no input
 	// (store-pins/mixed).
 	_, store := overgodbtest.DataRoot(t)
-	language := testcheck.Must(modelintake.PrepareInferenceCandidate(t.Context(), store, paths[0], modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	language := testcheck.Must(modelintake.PrepareInferenceCandidate(t.Context(), store, paths[0], modelintake.SessionOverride{}, recipe.ResidencyHybridNative, memo.Claim))(t)
 	servingtest.RecordModelConfig(t, store, language.Inventory, filepath.Join(roots.Models, "gemma-4-E4B-it"))
-	candidate := testcheck.Must(modelintake.PrepareProjectionCandidate(t.Context(), store, paths[0], paths[1]))(t)
+	candidate := testcheck.Must(modelintake.PrepareProjectionForModel(t.Context(), store, language.Inventory, paths[1], memo.Claim))(t)
 	projection := testcheck.Must(projector.OpenSession(t.Context(), paths[1], projector.OpenOptions{CUDA: true, MediaPreprocess: candidate.Processor}))(t)
 	runtime := &deferredExactRuntime{release: projection.Close, open: func(ctx context.Context) (exactRuntime, error) {
 		runner, err := openExactCandidate(ctx, store, paths[0], language)

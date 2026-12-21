@@ -58,6 +58,8 @@ type OpenOptions struct {
 	MemoryReserve func(bytes uint64) error
 	// Directory opens a model directory as its projector, for a caller that may be handed one (gguf.OpenThrough).
 	Directory gguf.DirectoryOpener
+	// Claim reuses the active projector's stat-validated shard identities.
+	Claim modelartifact.Claimer
 }
 
 func validatePromptSequence(
@@ -302,7 +304,7 @@ func openActiveAs[T Projector](
 	options OpenOptions,
 ) (T, error) {
 	return openAs[T](ctx, path, options, func(file *gguf.File, descriptor projectorDescriptor) (*MediaPreprocessProfile, error) {
-		inventory, err := modelartifact.FromGGUF(file, artifact.KindProjector)
+		inventory, err := modelartifact.FromGGUFContext(ctx, file, artifact.KindProjector, options.Claim)
 		if err != nil {
 			return nil, err
 		}

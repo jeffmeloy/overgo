@@ -14,6 +14,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
+	"overgo/internal/servingtest"
 	"overgo/internal/speechsynth"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -35,7 +36,8 @@ const wholeTextReading = "The tide went out before dawn. A grey heron stood at t
 func TestSpeechReadsWholeText(t *testing.T) {
 	directory := testutil.ModelArtifactDir(t, "pocket-tts")
 	capability := Catalog()[recipe.TaskSpeech]
-	source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), directory, memo.Identify))(t)
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskSpeech, source.Inventory.Manifest.ID))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
 	stored := t.TempDir()

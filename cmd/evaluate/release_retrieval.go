@@ -181,15 +181,16 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	if err != nil {
 		return err
 	}
-	candidate, err := modelintake.PrepareInferenceCandidate(ctx, store, dir, modelintake.SessionOverride{Set: true, Value: modelrecipe.DecodeSessionCapacity}, recipe.ResidencyDeviceNative)
+	memo := discovery.LoadMemo(ctx, store)
+	candidate, err := modelintake.PrepareInferenceCandidate(ctx, store, dir, modelintake.SessionOverride{Set: true, Value: modelrecipe.DecodeSessionCapacity}, recipe.ResidencyDeviceNative, memo.Claim)
 	if err != nil {
 		return err
 	}
-	projection, err := modelintake.PrepareProjectionCandidate(ctx, store, dir, dir)
+	projection, err := modelintake.PrepareProjectionForModel(ctx, store, candidate.Inventory, dir, memo.Claim)
 	if err != nil {
 		return err
 	}
-	if projection.Processor == nil || projection.Model.Manifest.ID != candidate.Definition.Model {
+	if projection.Processor == nil || projection.Definition.Model != candidate.Definition.Model {
 		return errors.New("evaluate: unbound retrieval processor")
 	}
 	if err = modelintake.RegisterCandidate(ctx, store, candidate); err != nil {

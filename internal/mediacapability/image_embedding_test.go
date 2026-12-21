@@ -19,6 +19,7 @@ import (
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 )
 
@@ -33,9 +34,10 @@ func TestImageEmbeddingCapability(t *testing.T) {
 	directory := modeltest.Directory(t, "webssl-dino300m-full2b-224")
 	store := overgodbtest.Open(t, t.TempDir())
 	capability := Catalog()[recipe.TaskImageEmbedding]
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
 	embed := func(t *testing.T, directory string, encoded []byte) ([]float32, error) {
 		t.Helper()
-		source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
+		source := testcheck.Must(capability.Resolve(t.Context(), directory, memo.Identify))(t)
 		definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskImageEmbedding, source.Inventory.Manifest.ID))(t)
 		program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
 		request := testcheck.Must(json.Marshal(map[string]any{"image": encoded}))(t)

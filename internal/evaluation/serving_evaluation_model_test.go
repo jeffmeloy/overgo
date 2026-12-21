@@ -32,7 +32,12 @@ func TestServingGoldenEvidence(t *testing.T) {
 			if _, err := os.Stat(modelPath); err != nil {
 				t.Fatalf("UNAVAILABLE: converted artifact absent at %s", modelPath)
 			}
-			requireServingFileIdentity(t, modelPath, artifact.KindModel, test.ModelIdentity)
+			memo := testcheck.Must(servingtest.ModelMemo())(t)
+			weights, _, err := memo.Identify(t.Context(), modelPath, artifact.KindTensorSet)
+			testcheck.NoError(t, err)
+			if id := testcheck.Must(artifact.NewID(artifact.KindModel, weights.Digest()))(t); id.String() != test.ModelIdentity {
+				t.Fatalf("%s identity = %s, want %s", modelPath, id, test.ModelIdentity)
+			}
 			golden, suite := readServingGolden(t, test)
 			if _, err := evaluateExactGGUF(t, context.Background(), modelPath, suite); err != nil {
 				t.Fatal(err)
@@ -52,15 +57,14 @@ func evaluateExactGGUF(t testing.TB, ctx context.Context, path string, suite []b
 	if err != nil {
 		return evaluation.CampaignResult{}, err
 	}
-	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
-	staged := overgodbtest.StageModel(t, roots, path)
+	_, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
 	if err := servingtest.PublishActiveGGUFWithPolicy(
-		ctx, store, staged, recipe.PlacementHybrid,
+		ctx, store, path, recipe.PlacementHybrid,
 		modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
 	); err != nil {
 		return evaluation.CampaignResult{}, err
 	}
-	loaded, err := modelrecipe.ResolveActiveGGUF(ctx, store, path, nil)
+	loaded, err := modelrecipe.ResolveClaimedGGUF(ctx, store, path, nil, testcheck.Must(servingtest.ModelMemo())(t).Claim)
 	if err != nil {
 		return evaluation.CampaignResult{}, err
 	}

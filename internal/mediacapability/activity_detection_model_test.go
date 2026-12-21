@@ -20,6 +20,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -57,9 +58,10 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 	recording := testcheck.Must(os.ReadFile(filepath.Join(root, "FireRedVAD", "assets", "hello_en.wav")))(t)
 	store := overgodbtest.Open(t, t.TempDir())
 	capability := Catalog()[recipe.TaskActivityDetection]
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
 	detectIn := func(t *testing.T, directory string, recording []byte, policy string) ([]recipecontract.ActivitySegment, error) {
 		t.Helper()
-		source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
+		source := testcheck.Must(capability.Resolve(t.Context(), directory, memo.Identify))(t)
 		definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskActivityDetection, source.Inventory.Manifest.ID))(t)
 		program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
 		request := testcheck.Must(json.Marshal(map[string]any{
@@ -113,7 +115,7 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 	// is (page-voice/hears-stop).
 	kept := artifact.Content{Descriptor: artifact.Descriptor{ID: testutil.ArtifactBytesID(t, artifact.KindFile, recording), Size: uint64(len(recording)), MediaType: "audio/wav"}, Data: recording}
 	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "activity/recording", Contents: []artifact.Content{kept}}))(t)
-	source := testcheck.Must(capability.Resolve(t.Context(), offline, nil))(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), offline, memo.Identify))(t)
 	if !slices.ContainsFunc(source.Inventory.Manifest.Components, func(component artifact.Component) bool { return component.Artifact == weights }) {
 		t.Fatalf("%s holds no weights %s, the ones the reviewed policy answers for", offline, weights)
 	}

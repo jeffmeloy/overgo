@@ -152,8 +152,11 @@ func TestNativeQwen3VLTextAndImageRetrievalQualifiesThroughHTTP(t *testing.T) {
 	}
 	share := margin / 3
 	t.Logf("reference margin %.7g, per-score and projection limit %.7g, vector limit %.7g", margin, share, 2*share)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
 	for name, want := range ref.Files {
-		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(dir, name)))(t).DigestHex() != want {
+		id, _, err := memo.Identify(t.Context(), filepath.Join(dir, name), artifact.KindFile)
+		testcheck.NoError(t, err)
+		if id.DigestHex() != want {
 			t.Fatalf("changed model file %s", name)
 		}
 	}
@@ -165,7 +168,7 @@ func TestNativeQwen3VLTextAndImageRetrievalQualifiesThroughHTTP(t *testing.T) {
 	runner := testcheck.Must(inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{}))(t)
 	t.Cleanup(func() { testcheck.NoError(t, runner.Close()) })
 	probe := &retrievalProbe{Runner: runner}
-	_, _, profile, err := projector.InspectProjection(t.Context(), dir, hfconvert.OpenProjectorDirectory)
+	_, _, profile, err := projector.InspectProjection(t.Context(), dir, hfconvert.OpenProjectorDirectory, memo.Claim)
 	testcheck.NoError(t, err)
 	if profile == nil || profile.Image.MinPixels != 4096 || profile.Image.MaxPixels != 1310720 {
 		t.Fatalf("published image policy lost: %+v", profile)

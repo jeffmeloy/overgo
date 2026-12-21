@@ -17,6 +17,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/nvvfx"
+	"overgo/internal/discovery"
 	"overgo/internal/hfconvert"
 	"overgo/internal/media"
 	"overgo/internal/model"
@@ -410,7 +411,8 @@ func run() error {
 		var projected modelapi.ProjectedInputs
 		var projectedErr error
 		projectorOptions := projector.OpenOptions{
-			CUDA: *projectorCUDA, DeviceOrdinal: *modelFlags.DeviceOrdinal,
+			Claim: discovery.LoadMemo(context.Background(), store).Claim,
+			CUDA:  *projectorCUDA, DeviceOrdinal: *modelFlags.DeviceOrdinal,
 			DisableDynamicTiles: !*imageDynamicTiles, Directory: hfconvert.OpenProjectorDirectory,
 		}
 		if *imagePath != "" {

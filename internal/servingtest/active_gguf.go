@@ -4,6 +4,7 @@ package servingtest
 import (
 	"context"
 	"errors"
+	"log"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -53,33 +54,35 @@ func ResolveActiveGGUFWithPolicy(
 	if err != nil {
 		return modelrecipe.LoadedProgram{}, err
 	}
-	var (
-		roots dataroot.Roots
-		store *overgodb.Store
-	)
+	var store *overgodb.Store
+	staged := realPath
 	// A test binary the live root is refused to holds none (dataroot.Held), and resolves the fixture in a root of its own.
 	liveRoots, held, err := dataroot.Held()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if held && liveRoots.Store != "" {
+		// A scratch store reads the source root directly. Keep its paths so
+		// directory views and individual shards use their recorded names.
 		base := testcheck.Must(pathidentity.Canonical(filepath.Dir(liveRoots.Store)))(t)
-		if pathidentity.Within(base, realPath) {
-			roots, store = overgodbtest.ScratchDataRoot(t, base)
+		if _, managed, err := artifact.EncodeManagedLocation(dataroot.Roots{Source: base}, realPath); err != nil {
+			return modelrecipe.LoadedProgram{}, err
+		} else if managed {
+			_, store = overgodbtest.ScratchDataRoot(t, base)
 		}
 	}
 	if store == nil {
+		var roots dataroot.Roots
 		roots, store = overgodbtest.DataRoot(t)
+		staged = overgodbtest.StageModel(t, roots, realPath)
 	}
-	staged := overgodbtest.StageModel(t, roots, realPath)
 	ctx := t.Context()
-	inventory, err := publishActiveGGUF(ctx, store, staged, placement, session, residency)
+	inventory, err := publishActiveGGUF(ctx, store, staged, realPath, placement, session, residency)
 	if err != nil {
 		return modelrecipe.LoadedProgram{}, err
 	}
-	// Resolution opens the staged files publication hashed: a shard still at the path and of the size publication
-	// recorded is claimed from its inventory, not hashed again, and the program carries the claims, which its open
-	// proves before serving (modelrecipe.LoadedProgram.Take). Any other input is hashed.
+	// Resolve with the published inventory. The loader proves the claims
+	// before serving (modelrecipe.LoadedProgram.Take).
 	return modelrecipe.ResolveClaimedGGUF(ctx, store, staged, hfconvert.OpenDirectory, inventory.Claim)
 }
 
@@ -92,24 +95,42 @@ func PublishActiveGGUFWithPolicy(
 	session modelrecipe.DecodeSessionPolicy,
 	residency recipe.ResidencyPolicy,
 ) error {
-	_, err := publishActiveGGUF(ctx, store, path, placement, session, residency)
+	_, err := publishActiveGGUF(ctx, store, path, path, placement, session, residency)
 	return err
 }
 
-// publishActiveGGUF is PublishActiveGGUFWithPolicy returning the inventory it hashed.
+// publishActiveGGUF returns the inventory used to publish a fixture.
 func publishActiveGGUF(
 	ctx context.Context,
 	store artifact.Repository,
-	path string,
+	path, source string,
 	placement recipe.Placement,
 	session modelrecipe.DecodeSessionPolicy,
 	residency recipe.ResidencyPolicy,
 ) (modelartifact.Inventory, error) {
+	memo, err := ModelMemo()
+	if err != nil {
+		return modelartifact.Inventory{}, err
+	}
+	claim := memo.Claim
+	if path != source {
+		// StageModel links each shard under its own basename. A link may
+		// claim the original only while both names refer to the same file.
+		claim = func(shard string) (artifact.ID, uint64, bool) {
+			original := filepath.Join(filepath.Dir(source), filepath.Base(shard))
+			if same, err := pathidentity.Same(original, shard); err != nil {
+				log.Printf("serving fixture: checking staged shard directly: %v", err)
+			} else if same {
+				return memo.Claim(original)
+			}
+			return memo.Claim(shard)
+		}
+	}
 	file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 	if err != nil {
 		return modelartifact.Inventory{}, err
 	}
-	inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
+	inventory, err := modelartifact.FromGGUFContext(ctx, file, artifact.KindModel, claim)
 	if err != nil {
 		return modelartifact.Inventory{}, errors.Join(err, file.Close())
 	}

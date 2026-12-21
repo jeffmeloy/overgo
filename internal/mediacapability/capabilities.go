@@ -149,8 +149,17 @@ func thoughtBankCapability() Capability {
 // Projection is the projection capability for one projector file: the model
 // and the projector bind into a projection recipe (no executor).
 func Projection(ctx context.Context, store overgodb.DocumentReader, projectorPath string) Capability {
-	return Capability{Resolve: func(_ context.Context, modelPath string, _ modelartifact.Identifier) (Source, error) {
-		candidate, err := modelintake.PrepareProjectionCandidate(ctx, store, modelPath, projectorPath)
+	return Capability{Resolve: func(_ context.Context, modelPath string, identify modelartifact.Identifier) (Source, error) {
+		// A physical GGUF shard is a tensor set. Synthetic views retain
+		// the normal inventory fallback when the identifier has no file.
+		var claim modelartifact.Claimer
+		if identify != nil {
+			claim = func(path string) (artifact.ID, uint64, bool) {
+				id, size, err := identify(ctx, path, artifact.KindTensorSet)
+				return id, size, err == nil
+			}
+		}
+		candidate, err := modelintake.PrepareProjectionCandidate(ctx, store, modelPath, projectorPath, claim)
 		if err != nil {
 			return Source{}, err
 		}

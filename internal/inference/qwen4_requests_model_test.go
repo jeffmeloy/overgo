@@ -20,13 +20,13 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
 	"overgo/internal/dataroot"
-	"overgo/internal/dataset"
 	"overgo/internal/gguf"
 	"overgo/internal/hfrepo"
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/projector"
+	"overgo/internal/servingtest"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -44,7 +44,10 @@ func TestQwen4ProjectorMatchesParent(t *testing.T) {
 	pin := testcheck.Must(model.OpenPinnedRecipe(name, modeltest.Directory(t, name)))(t)
 	paths := pin.Paths()
 	path := paths[len(paths)-1]
-	if testcheck.Must(dataset.HashFile(path))(t) != "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e" {
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	id, _, err := memo.Identify(t.Context(), path, artifact.KindTensorSet)
+	testcheck.NoError(t, err)
+	if id.DigestHex() != "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e" {
 		t.Fatal("installed projector differs from the pinned BF16 release")
 	}
 	var ref struct {
@@ -57,7 +60,7 @@ func TestQwen4ProjectorMatchesParent(t *testing.T) {
 		}
 	}
 	readQwen4Reference(t, "testdata/qwen4_parent_vision.json.gz", "ad857431c6fa66c751d53e5cec840e168b2c2c130027f5c7250604655b83401c", &ref)
-	_, _, profile, err := projector.InspectProjection(t.Context(), path, nil)
+	_, _, profile, err := projector.InspectProjection(t.Context(), path, nil, memo.Claim)
 	testcheck.NoError(t, err)
 	vision := testcheck.Must(projector.OpenAs[*projector.Qwen3VLRunner](t.Context(), path, projector.OpenOptions{CUDA: true, MediaPreprocess: profile}))(t)
 	defer func() { testcheck.NoError(t, vision.Close()) }()
@@ -247,9 +250,7 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 	generate(prompt("Use the tool to find the weather in Oslo.", tools), opts, tools, 0)
 
 	path := paths[len(paths)-1]
-	_, _, profile, err := projector.InspectProjection(t.Context(), path, nil)
-	testcheck.NoError(t, err)
-	vision := testcheck.Must(projector.OpenSession(t.Context(), path, projector.OpenOptions{CUDA: true, MediaPreprocess: profile}))(t)
+	vision := testcheck.Must(projector.OpenSession(t.Context(), path, projector.OpenOptions{CUDA: true}))(t)
 	defer func() { testcheck.NoError(t, vision.Close()) }()
 	text = prompt("<image>What color is this image? Answer with one word.", nil)
 	before, after, found := strings.Cut(text, "<image>")

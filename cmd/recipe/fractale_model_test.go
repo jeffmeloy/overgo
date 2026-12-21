@@ -17,17 +17,19 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/thoughtbank"
 )
 
 func TestFractaleRecipeActivation(t *testing.T) {
 	liveRoots := testcheck.Must(dataroot.Resolve())(t)
-	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
-	modelPath := overgodbtest.StageModel(t, roots, modeltest.Directory(t, "Fractale-350M-base"))
+	_, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	modelPath := modeltest.Directory(t, "Fractale-350M-base")
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
 	ctx := context.Background()
 	capability := mediacapability.Catalog()[recipe.TaskGeneration]
-	modelID, definition, err := mediacapability.Prepare(ctx, store, modelPath, recipe.TaskGeneration, capability)
+	modelID, definition, err := mediacapability.PrepareIdentified(ctx, store, modelPath, recipe.TaskGeneration, capability, memo.Identify)
 	testcheck.NoError(t, err)
 	if _, _, err := modelrecipe.PublishCandidate(ctx, store, "fixture/fractale/candidate", definition); err != nil {
 		t.Fatal(err)

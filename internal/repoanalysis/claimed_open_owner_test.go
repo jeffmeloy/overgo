@@ -18,8 +18,7 @@ import (
 // and only a file that names a model it never loads, which no upload proves,
 // is added to it.
 var hashingOpeners = map[string]string{
-	"cmd/seam-align/publish.go":               "publishes a composite under its text model's identity without loading the model, so the file's bytes are the only proof (SQA-331)",
-	"cmd/evaluate/transcription_projected.go": "checks the language model's identity against the plan before it loads the projector and only then opens",
+	"cmd/seam-align/publish.go": "publishes a composite under its text model's identity without loading the model, so the file's bytes are the only proof (SQA-331)",
 }
 
 // TestModelOpensShareTheClaimedLoad holds the opening of a model to its owner:

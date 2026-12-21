@@ -3,13 +3,66 @@ package projector
 import (
 	"context"
 	"image"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
+	"overgo/internal/discovery"
 	"overgo/internal/modelapi"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
+
+func TestActiveProjectorUsesTheWeightClaim(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	roots, store := overgodbtest.DataRoot(t)
+	path := overgodbtest.StageModel(t, roots, writeTinyMiMoVL(t, tinyMiMoVLTensors(false)))
+	inventory, media, profile, err := InspectProjection(ctx, path, nil)
+	testcheck.NoError(t, err)
+	model := testutil.ArtifactID(t, artifact.KindModel, "projector owner")
+	testutil.PublishArtifact(t, store, model)
+	batch := testcheck.Must(inventory.Batch("projector"))(t)
+	var processor artifact.ID
+	if profile != nil {
+		processor = profile.ID
+		batch.Contents = append(batch.Contents, testcheck.Must(profile.Content())(t))
+	}
+	testcheck.Must(artifact.CommitBatch(ctx, store, batch))(t)
+	definition := testcheck.Must(modelrecipe.ProjectionDefinition(model, inventory.Manifest.ID, processor, media...))(t)
+	testcheck.NoError(t, modelrecipetest.PublishActivation(ctx, store, "projection", definition))
+	memo := discovery.NewMemo()
+	_, _, err = memo.Identify(ctx, path, artifact.KindTensorSet)
+	testcheck.NoError(t, err)
+	hits := 0
+	options := OpenOptions{Claim: func(name string) (artifact.ID, uint64, bool) {
+		id, size, ok := memo.Claim(name)
+		if ok {
+			hits++
+		}
+		return id, size, ok
+	}}
+	session := testcheck.Must(OpenActiveSession(ctx, store, model, path, options))(t)
+	testcheck.NoError(t, session.Close())
+	if hits != 1 {
+		t.Fatalf("matched %d projector claims, want one", hits)
+	}
+	data := testcheck.Must(os.ReadFile(path))(t)
+	data[len(data)-1] ^= 1
+	// An atomic replacement changes the file identity even on filesystems
+	// with coarse modification times.
+	testcheck.NoError(t, os.WriteFile(path+".new", data, 0o600))
+	testcheck.NoError(t, os.Rename(path+".new", path))
+	if _, err := OpenActiveSession(ctx, store, model, path, options); err == nil || !strings.Contains(err.Error(), "differs from active projection") {
+		t.Fatalf("expected changed projector bytes to fail admission, got %v", err)
+	}
+}
 
 func TestMediaHistoryChunkContract(t *testing.T) {
 	imageChunk := modelapi.NewImageMediaInput(image.NewRGBA(image.Rect(0, 0, 1, 1)))

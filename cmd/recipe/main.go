@@ -399,7 +399,7 @@ func activateCapability(
 		return err
 	}
 	defer store.Close()
-	modelID, definition, err := mediacapability.Prepare(ctx, store, path, task, capability)
+	modelID, definition, err := mediacapability.PrepareIdentified(ctx, store, path, task, capability, discovery.LoadMemo(ctx, store).Identify)
 	if err != nil {
 		return err
 	}

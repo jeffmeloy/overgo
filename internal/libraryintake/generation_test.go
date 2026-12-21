@@ -61,7 +61,7 @@ func TestMOSSGenerationRegistration(t *testing.T) {
 	if after, next := store.Head(); after != before || next != sequence {
 		t.Fatal("repeat registration changed journal")
 	}
-	model, definition, err := mediacapability.Prepare(t.Context(), store, root, recipe.TaskImageGen, mediacapability.Catalog()[recipe.TaskImageGen])
+	model, definition, err := mediacapability.PrepareIdentified(t.Context(), store, root, recipe.TaskImageGen, mediacapability.Catalog()[recipe.TaskImageGen], nil)
 	if err != nil || model != receipt["model"] || definition.ID != id {
 		t.Fatal("command and library disagree", err)
 	}

@@ -9,6 +9,7 @@ import (
 	"overgo/internal/bridgegraph"
 	"overgo/internal/checked"
 	"overgo/internal/composition"
+	"overgo/internal/discovery"
 	"overgo/internal/hfconvert"
 	"overgo/internal/jsonfile"
 	"overgo/internal/mediacapability"
@@ -55,6 +56,7 @@ type compositeCandidate struct {
 	files      []artifact.Content
 	lineage    []artifact.Lineage
 	encoder    recipe.Definition
+	source     mediacapability.Source
 	derivation *modelrecipe.Derivation
 }
 
@@ -87,7 +89,7 @@ func publishComposite(repository, specPath string) (composition.CompositionAutho
 		return authority, err
 	}
 	// Only a promotion earned publishes the models, each as its registration publishes it.
-	if err := candidate.register(ctx, store, spec.Encoder); err != nil {
+	if err := candidate.register(ctx, store); err != nil {
 		return composition.CompositionAuthority{}, err
 	}
 	for _, file := range candidate.files {
@@ -157,10 +159,11 @@ func (spec publishSpec) candidate(ctx context.Context, store *overgodb.Store) (c
 		return compositeCandidate{}, err
 	}
 	candidate.files, candidate.lineage = append(candidate.files, inventoryContent), inventory.Lineage()
-	source, err := mediacapability.Catalog()[recipe.TaskImageEmbedding].Resolve(ctx, spec.Encoder, nil)
+	source, err := mediacapability.Catalog()[recipe.TaskImageEmbedding].Resolve(ctx, spec.Encoder, discovery.LoadMemo(ctx, store).Identify)
 	if err != nil {
 		return compositeCandidate{}, err
 	}
+	candidate.source = source
 	sourceModel := source.Inventory.Manifest.ID
 	// The encoder's definition binds it to its image-embedding recipe, the active one where one stands, as cmd/evaluate
 	// records an image encoder's.
@@ -266,9 +269,8 @@ func (spec publishSpec) candidate(ctx context.Context, store *overgodb.Store) (c
 // publishes it: the encoder's facts, its image-embedding recipe as a candidate where the store holds none, and the
 // definition binding that recipe to it; and the text model's facts and recipe as its first open publishes them, where
 // no recipe of the store's names it.
-func (candidate compositeCandidate) register(ctx context.Context, store *overgodb.Store, encoderPath string) error {
-	capability := mediacapability.Catalog()[recipe.TaskImageEmbedding]
-	if _, _, err := mediacapability.Prepare(ctx, store, encoderPath, recipe.TaskImageEmbedding, capability); err != nil {
+func (candidate compositeCandidate) register(ctx context.Context, store *overgodb.Store) error {
+	if _, _, err := mediacapability.PrepareSource(ctx, store, recipe.TaskImageEmbedding, candidate.source); err != nil {
 		return err
 	}
 	_, published, err := modelrecipe.Status(ctx, store, candidate.encoder.ID)

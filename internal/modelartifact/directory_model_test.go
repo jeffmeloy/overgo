@@ -43,8 +43,7 @@ func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 			t.Errorf("a location of the directory's model is %+v, want the directory %s", location, directory)
 		}
 	}
-	claimer := func(path string) (artifact.ID, uint64, bool) { return want, shard.Size, path == directory }
-	if _, claimed, err := FromGGUFClaimed(file, artifact.KindModel, claimer); err != nil || len(claimed) != 1 || claimed[0] != want {
+	if _, claimed, err := FromGGUFClaimed(file, artifact.KindModel, inventory.Claim); err != nil || len(claimed) != 1 || claimed[0] != want {
 		t.Errorf("the claimed inventory's claims = %v, %v; want the remembered identity", claimed, err)
 	}
 	if err := VerifyClaims(file, []artifact.ID{want}); err != nil {

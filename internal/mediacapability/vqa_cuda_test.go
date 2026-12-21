@@ -16,6 +16,7 @@ import (
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/vqaserve"
 )
@@ -32,7 +33,8 @@ func TestVQAActivation(t *testing.T) {
 		t.Fatalf("UNAVAILABLE: RxBrain demo image: %v", err)
 	}
 	capability := vqaCapability()
-	source := testcheck.Must(capability.Resolve(t.Context(), model, nil))(t)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), model, memo.Identify))(t)
 	modelID := source.Inventory.Manifest.ID
 	definition, _, err := source.Define(modelID)
 	testcheck.NoError(t, err)

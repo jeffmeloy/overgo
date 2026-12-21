@@ -119,11 +119,11 @@ func FromGGUFContext(ctx context.Context, file *gguf.File, kind artifact.Kind, c
 type Claimer func(path string) (artifact.ID, uint64, bool)
 
 // Claim is a Claimer over the inventory: the identity and size it recorded
-// for the component file at an absolute path, which whoever reads the bytes
-// next must prove.
+// for the component file or directory view at an absolute path. Its reader
+// must prove the claim before serving.
 func (i Inventory) Claim(path string) (artifact.ID, uint64, bool) {
 	for _, location := range i.Locations {
-		if location.Kind != artifact.LocationFile || location.Value != path {
+		if location.Value != path || (location.Kind != artifact.LocationFile && location.Kind != artifact.LocationDirectory) {
 			continue
 		}
 		for _, component := range i.Components {

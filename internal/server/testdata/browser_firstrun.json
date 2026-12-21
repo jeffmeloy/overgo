@@ -1,0 +1,6 @@
+[
+  {"task": "inference", "path": "overgo-hfconvert/Carbon-500M-f16.gguf", "config": "Carbon-500M"},
+  {"task": "inference", "path": "overgo-hfconvert/gemma-4-E4B-it-bf16.gguf", "projector": "overgo-hfconvert/gemma-4-E4B-it-mmproj-bf16.gguf", "config": "gemma-4-E4B-it"},
+  {"task": "video-gen", "path": "Wan2.1-T2V-1.3B"},
+  {"task": "video-gen", "path": "LiveEdit"}
+]

@@ -92,15 +92,25 @@ func FromGGUF(file *gguf.File, kind artifact.Kind) (Inventory, error) {
 	return FromGGUFContext(context.Background(), file, kind)
 }
 
-// FromGGUFContext verifies GGUF source identities with cancellation between hash reads.
-func FromGGUFContext(ctx context.Context, file *gguf.File, kind artifact.Kind) (Inventory, error) {
+// FromGGUFContext inventories GGUF sources with cancellation between hash reads.
+// An optional claimer supplies previously checked file identities for intake.
+// Serving must still prove those identities when opening the model.
+func FromGGUFContext(ctx context.Context, file *gguf.File, kind artifact.Kind, claims ...Claimer) (Inventory, error) {
 	if ctx == nil {
 		return Inventory{}, errors.New("model artifact: inventory requires a context")
 	}
 	if err := ctx.Err(); err != nil {
 		return Inventory{}, err
 	}
-	inventory, _, err := FromGGUFClaimedContext(ctx, file, kind, nil)
+	var claim Claimer
+	switch len(claims) {
+	case 0:
+	case 1:
+		claim = claims[0]
+	default:
+		return Inventory{}, errors.New("model artifact: expected one GGUF claimer")
+	}
+	inventory, _, err := FromGGUFClaimedContext(ctx, file, kind, claim)
 	return inventory, err
 }
 

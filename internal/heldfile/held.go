@@ -1,9 +1,6 @@
-// Package heldfile holds the files a session reads beside a model by their bytes (adapter-hold): each opened once,
-// sharing reading alone, so no handle can write, rename, replace or delete it through its name or any link of it while
-// it is held, its identity hashed once through that handle, and both kept while an owner holds the directory it lies
-// in (held-release): a picture session its model's, a request the files it names until it is served. A file no owner
-// holds is hashed and kept by no one, so a request that ends with no session, and a test that reads a model's files,
-// leave nothing a writer cannot replace.
+// Package heldfile keeps sidecar handles and their identities while a model
+// session or request owns them. On systems without mandatory write locks it
+// revalidates the named file before reusing its held identity.
 package heldfile
 
 import (
@@ -21,8 +18,9 @@ import (
 // Set is the files held for their owners, by their absolute paths. Open, where set, opens a file in place of the open
 // that shares reading alone, as a check counting the opens gives it.
 type Set struct {
-	Open func(path string) (*os.File, error)
-	mu   sync.Mutex
+	Open     func(path string) (*os.File, error)
+	identify func(*os.File, os.FileInfo) (artifact.ID, error)
+	mu       sync.Mutex
 	// files are the files held, and owners the directories held for them, each with how many owners hold it, every
 	// file's where a directory is "".
 	files  map[string]*held
@@ -40,6 +38,16 @@ type held struct {
 // Session is the process's held files, which a picture request's naming (capabilityruntime.Contents) and its reading
 // (latentimage) share, held for a picture session from its load to its close and for a request until it is served.
 var Session = &Set{}
+
+// Use installs an identifier for newly opened files and returns the previous
+// binding's restoration, so a test sharing the session can release it.
+func (s *Set) Use(identify func(*os.File, os.FileInfo) (artifact.ID, error)) func() {
+	s.mu.Lock()
+	previous := s.identify
+	s.identify = identify
+	s.mu.Unlock()
+	return func() { s.Use(previous) }
+}
 
 // Own holds the files under directory, every file where directory is "", from their next naming until the release it
 // returns runs: a picture session owns its model's directory from its load to its close, and a request the files it
@@ -89,7 +97,7 @@ func (s *Set) owned(path string) bool {
 // on hosts that refuse concurrent writers (RefusesWriters), the first open locks out writers and later calls read
 // nothing; on hosts without mandatory share locks, later calls verify inode, size, and modification time so an in-place
 // edit, replacement, or deletion invalidates the held handle and re-hashes the live file rather than returning a stale
-// digest. One no owner holds is opened, hashed and closed. An absent file holds nothing and is fs.ErrNotExist.
+// digest. Even a memo hit holds the open handle. An unowned file is closed immediately.
 func (s *Set) Identity(path string) (artifact.ID, error) {
 	key, err := filepath.Abs(dataroot.ReadPath(path))
 	if err != nil {
@@ -125,7 +133,12 @@ func (s *Set) Identity(path string) (artifact.ID, error) {
 	if statErr != nil {
 		return artifact.ID{}, errors.Join(statErr, file.Close())
 	}
-	id, _, err := artifact.Identify(artifact.KindFile, file)
+	var id artifact.ID
+	if s.identify != nil {
+		id, err = s.identify(file, info)
+	} else {
+		id, _, err = artifact.Identify(artifact.KindFile, file)
+	}
 	if err != nil || !s.owned(key) {
 		return id, errors.Join(err, file.Close())
 	}

@@ -76,6 +76,29 @@ func validateIdentityEvidence(value *IdentityEvidence) error {
 	return nil
 }
 
+// MemoEnvironment passes only the discovery document to a lane whose test
+// binary cannot open the live store.
+const MemoEnvironment = "OVERGO_TEST_FILE_IDENTITIES"
+
+// WriteMemo gives the lane a private read-only seed containing just the
+// digest document, without any model or activation records from the live store.
+func WriteMemo(ctx context.Context, reader artifact.Reader, directory string) (bool, error) {
+	evidence, found, err := identityEvidenceCodec().Resolve(ctx, reader, IdentityEvidenceAlias)
+	if err != nil || !found {
+		return false, err
+	}
+	batch, err := identityEvidenceCodec().Batch(IdentityEvidenceAlias, evidence, nil, []artifact.AliasBinding{artifact.AliasMoveFrom(IdentityEvidenceAlias, evidence.ID, nil)})
+	if err != nil {
+		return false, err
+	}
+	private, err := overgodb.Create(directory)
+	if err != nil {
+		return false, err
+	}
+	_, err = artifact.Publish(ctx, private, batch)
+	return err == nil, errors.Join(err, private.Close())
+}
+
 // LoadMemo returns a memo seeded from the store's persisted identity
 // evidence; an absent document yields an empty memo, the same cold start
 // as before persistence existed, and an unreadable one an empty memo that
@@ -92,8 +115,6 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 	if !found {
 		return memo
 	}
-	memo.mu.Lock()
-	defer memo.mu.Unlock()
 	// identityKey is a row's identity: its digest and kind.
 	type identityKey struct {
 		digest artifact.ID
@@ -120,7 +141,7 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 	// root's models and checkpoints, if the live stat matches its size and modification time, so hundreds of
 	// gigabytes of unchanged weights are not hashed again. One whose identity a row of this host holds is not looked
 	// for: its bytes are found here already, and each LoadMemo had stat'ed about 2,266 absent paths for such rows,
-	// which every memo-reading test's record of its reads kept (SQA-735).
+	// which every m-reading test's record of its reads kept (SQA-735).
 	for _, row := range evidence.Rows {
 		if !artifact.IsWindowsDrivePath(row.Path) || filepath.IsAbs(row.Path) || held[identityKey{row.Digest, row.Kind}] {
 			continue
@@ -173,7 +194,7 @@ func RememberInventory(ctx context.Context, repository artifact.Repository, inve
 			if err != nil {
 				return err
 			}
-			memo.record(location.Value+"\x00"+artifact.KindTensorSet.String(), info, fileIdentity{id: component.ID, size: component.Size, present: true})
+			memo.record(location.Value+"\x00"+component.ID.Kind().String(), info, fileIdentity{id: component.ID, size: component.Size, present: true})
 		}
 	}
 	return PublishMemo(ctx, repository, memo)

@@ -80,7 +80,7 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 	}
 	ctx := t.Context()
 	// The model the journey list names with its projector: the live store's smallest declared one had been read.
-	listed := browserJourneyModels(t)
+	listed := browserJourneyModels(t, firstRunModels)
 	projected := listed[slices.IndexFunc(listed, func(model browserJourneyModel) bool { return model.Projector != "" })]
 	projectedLocation, projectorPath := roots.ResolveModelPath(projected.Path), roots.ResolveModelPath(projected.Projector)
 	binary := filepath.Join(t.TempDir(), "overgo-server.exe")

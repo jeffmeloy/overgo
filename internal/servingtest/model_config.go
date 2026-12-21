@@ -19,7 +19,7 @@ func RecordModelConfig(t testing.TB, store artifact.Repository, model modelartif
 	batch := testcheck.Must(model.Batch("fixture/converted/" + model.Manifest.ID.String()))(t)
 	batch.Locations = nil
 	testcheck.Must(artifact.Publish(t.Context(), store, batch))(t)
-	_, recorded, err := modelartifact.RecordModelConfig(t.Context(), store, source, model.Manifest.ID)
+	_, recorded, err := modelartifact.RecordIdentifiedConfig(t.Context(), store, source, model.Manifest.ID, testcheck.Must(ModelMemo())(t).Identify)
 	testcheck.NoError(t, err)
 	if !recorded {
 		t.Fatalf("%s declares no model config for %s", source, model.Manifest.ID)

@@ -1,0 +1,5 @@
+[
+  {"task": "image-gen", "path": "MOSS-Image-SFT-797fa8e678b4f"},
+  {"task": "forecast", "path": "timesfm-2.5-200m-transformers"},
+  {"task": "tabular", "path": "tabfm-1.0.0-pytorch"}
+]

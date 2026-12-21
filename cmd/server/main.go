@@ -21,6 +21,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/export"
+	"overgo/internal/heldfile"
 	"overgo/internal/hfconvert"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
@@ -260,6 +261,7 @@ func run() error {
 			return stage.Node.Placement == recipe.PlacementDevice || stage.Node.Placement == recipe.PlacementHybrid
 		}))
 		memo := discovery.LoadMemo(shutdownContext, store)
+		heldfile.Session.Use(memo.IdentifyHeld)
 		if openOptions.Draft == "" {
 			draft, _, draftErr := discovery.ActiveDraft(shutdownContext, store, model, memo)
 			if draftErr != nil {

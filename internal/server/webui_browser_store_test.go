@@ -1,18 +1,19 @@
 package server
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
+	"maps"
+	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/discovery"
 	"overgo/internal/jsonfile"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // browserJourneyModel is one model the browser journeys serve, as testdata/browser_journey.json lists it: the task it is
@@ -26,23 +27,29 @@ type browserJourneyModel struct {
 	Config    string      `json:"config,omitzero"`
 }
 
-// browserJourneyModels is the journey list.
-func browserJourneyModels(t *testing.T) []browserJourneyModel {
+const (
+	firstRunModels = "browser_firstrun.json"
+	realUseModels  = "browser_real_use.json"
+)
+
+// browserJourneyModels combines common models with only this journey's additional legs.
+func browserJourneyModels(t *testing.T, journey string) []browserJourneyModel {
 	t.Helper()
-	var listed []browserJourneyModel
+	var listed, extra []browserJourneyModel
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join("testdata", "browser_journey.json"), &listed))
-	return listed
+	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join("testdata", journey), &extra))
+	return append(listed, extra...)
 }
 
 // browserJourneyStore makes the browser journeys' store: a data root of their own in which every model the journey list
 // names is activated from its own files, read where they lie (activated.Inference, activated.Capability), and closed for
 // the journey's own processes to open. The journeys had copied the live store's catalog into it
 // (store-pins/browser-journey).
-func browserJourneyStore(t *testing.T) dataroot.Roots {
+func browserJourneyStore(t *testing.T, journey string) dataroot.Roots {
 	t.Helper()
 	live := testcheck.Must(dataroot.Resolve())(t)
 	roots, store := activated.Root(t)
-	for _, model := range browserJourneyModels(t) {
+	for _, model := range browserJourneyModels(t, journey) {
 		if model.Task == recipe.TaskInference {
 			activated.Inference(t, store, live.ResolveModelPath(model.Path), live.ResolveModelPath(model.Projector), live.ResolveModelPath(model.Config))
 		} else {
@@ -53,47 +60,52 @@ func browserJourneyStore(t *testing.T) dataroot.Roots {
 	return roots
 }
 
-// TestBrowserJourneyStoreIsBuiltFromFixtures holds the browser journeys' store to the models the journey list names,
-// activated from their own files in a data root of the journeys' own (browserJourneyStore): every task a journey asks
-// the catalog for, by its generationMode and serve calls, is listed, as are two servable models for the picker to switch
-// between and one served with its projector, each named by a path under the data root's models or checkpoints. The
-// journeys had copied the live store's catalog (store-pins/browser-journey).
+// TestBrowserJourneyStoreIsBuiltFromFixtures checks the two journeys' actual
+// activation lists, including the picker, projection and picture prompt legs.
 func TestBrowserJourneyStoreIsBuiltFromFixtures(t *testing.T) {
-	t.Parallel()
-	listed := map[recipe.Task]bool{}
-	servable, projected := 0, 0
-	for _, model := range browserJourneyModels(t) {
-		for _, path := range []string{model.Path, model.Projector, model.Config} {
-			if path != "" && !filepath.IsLocal(path) {
-				t.Errorf("the journey list names %q for a %s model, outside the data root's models and checkpoints", path, model.Task)
-			}
+	for _, journey := range []string{firstRunModels, realUseModels} {
+		want := map[recipe.Task]int{"inference": 1, "image-gen": 1, "video-gen": 1, "speech": 1, "vqa": 1, "transcription": 1}
+		wantProjected := 0
+		if journey == firstRunModels {
+			wantProjected = 1
+			want["inference"], want["video-gen"] = 3, 3 // model switch, projection, Wan and LiveEdit
+		} else {
+			want["image-gen"], want["forecast"], want["tabular"] = 2, 1, 1 // picture prompt, graph and table
 		}
-		listed[model.Task] = true
-		if model.Task == recipe.TaskInference {
-			servable++
+		got, seen := map[recipe.Task]int{}, map[[2]string]bool{}
+		projected := 0
+		for _, model := range browserJourneyModels(t, journey) {
+			key := [2]string{string(model.Task), model.Path}
+			if model.Path == "" || seen[key] {
+				t.Errorf("%s has an empty or repeated model %v", journey, key)
+			}
+			seen[key] = true
+			for _, name := range []string{model.Path, model.Projector, model.Config} {
+				if name != "" && !filepath.IsLocal(name) {
+					t.Errorf("%s names %q outside the data root", journey, name)
+				}
+			}
+			got[model.Task]++
 			if model.Projector != "" {
 				projected++
 			}
 		}
+		if !maps.Equal(got, want) || projected != wantProjected {
+			t.Errorf("%s activates %v (%d projected), want only %v", journey, got, projected, want)
+		}
 	}
-	if servable < 2 || projected == 0 {
-		t.Errorf("the journey list names %d servable models, %d with a projector; want two to switch between and one with its projector", servable, projected)
-	}
-	for _, journey := range []string{"webui_browser_firstrun_test.go", "webui_browser_real_use_test.go"} {
-		syntax := testcheck.Must(parser.ParseFile(token.NewFileSet(), journey, nil, parser.SkipObjectResolution))(t)
-		ast.Inspect(syntax, func(node ast.Node) bool {
-			call, isCall := node.(*ast.CallExpr)
-			if !isCall || len(call.Args) == 0 {
-				return true
-			}
-			name, named := call.Fun.(*ast.Ident)
-			literal, isLiteral := call.Args[0].(*ast.BasicLit)
-			if named && isLiteral && literal.Kind == token.STRING && (name.Name == "generationMode" || name.Name == "serve") {
-				if task := recipe.Task(testcheck.Must(strconv.Unquote(literal.Value))(t)); !listed[task] {
-					t.Errorf("%s asks the catalog for a %s model the journey list does not name", journey, task)
-				}
-			}
-			return true
-		})
+	// Opening the child catalog must reuse the same inventory, even when
+	// it started with a cold GGUF in a private data root.
+	live, source := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, source.Close())
+	t.Setenv(dataroot.Env, filepath.Dir(live.Store))
+	model := filepath.Join(live.Models, "tiny.gguf")
+	testcheck.NoError(t, os.WriteFile(model, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 32)))(t), 0o600))
+	_, store := activated.Root(t)
+	candidate := activated.Inference(t, store, model, "", "").Inference
+	want, size, ok := candidate.Inventory.Claim(model)
+	got, bytes, found := discovery.LoadMemo(t.Context(), store).Claim(model)
+	if !ok || !found || got != want || bytes != size {
+		t.Fatalf("private server must reuse its activated GGUF: got %v (%d bytes, %t), want %v (%d bytes)", got, bytes, found, want, size)
 	}
 }

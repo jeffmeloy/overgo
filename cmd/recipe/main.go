@@ -21,6 +21,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/gguf"
+	"overgo/internal/heldfile"
 	"overgo/internal/hfconvert"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
@@ -340,7 +341,9 @@ func verifyCapability(repository, path string, task recipe.Task, capability medi
 		return err
 	}
 	defer store.Close()
-	_, definition, err := mediacapability.Prepare(ctx, store, path, task, capability)
+	memo := discovery.LoadMemo(ctx, store)
+	heldfile.Session.Use(memo.IdentifyHeld)
+	_, definition, err := mediacapability.PrepareIdentified(ctx, store, path, task, capability, memo.Identify)
 	if err != nil {
 		return err
 	}
@@ -456,7 +459,7 @@ func executeCapability(
 	} else if selection == modelrecipe.SessionSpillover || compatibility.Valid() {
 		return errors.New("recipe: spillover requires an evidence-bound alias")
 	}
-	source, err := discovery.Identified(ctx, store, path, capability.Resolve)
+	source, err := servingSource(ctx, store, path, capability)
 	if err != nil {
 		return err
 	}
@@ -608,6 +611,16 @@ func devicePeak(process uint64, measured capabilityruntime.Measured, cause error
 	return measured.PeakDeviceBytes, cause == nil && measured.Load > 0 && measured.PeakUnread == ""
 }
 
+// servingSource shares the source inventory's memo with its sidecar reads.
+func servingSource(ctx context.Context, store *overgodb.Store, path string, capability mediacapability.Capability) (source mediacapability.Source, err error) {
+	err = discovery.Remembered(ctx, store, func(memo *discovery.Memo) (err error) {
+		heldfile.Session.Use(memo.IdentifyHeld)
+		source, err = capability.Resolve(ctx, path, memo.Identify)
+		return err
+	})
+	return source, err
+}
+
 // measureCapability runs the active capability once on the request its
 // verification ran, so the scorecard measures the model the way its users
 // meet it, and reports the observation. Its fresh operation runs the model even
@@ -621,7 +634,7 @@ func measureCapability(ctx context.Context, repository, path string, task recipe
 		return err
 	}
 	defer store.Close()
-	source, err := discovery.Identified(ctx, store, path, capability.Resolve)
+	source, err := servingSource(ctx, store, path, capability)
 	if err != nil {
 		return err
 	}

@@ -57,7 +57,7 @@ func TestModelJourneyFirstRun(t *testing.T) {
 	if os.Getenv(clioptions.ModelJourneyEnvironment) != "1" {
 		testskip.NotApplicable(t, "the journey runs in the model-journey lane")
 	}
-	journey := testcheck.Must(prepareBrowserJourney(t))(t)
+	journey := testcheck.Must(prepareBrowserJourney(t, firstRunModels))(t)
 	binary, store := journey.binary, journey.store
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	sourceInfo, sourceErr := os.Stat(roots.Store)

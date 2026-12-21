@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,7 +59,7 @@ func WeightsKey(sources []ConfigSource) string {
 // weightSources are the digests of the weight files at the top of a model's source directory, each named under
 // weightSourcePrefix: what RecordModelConfig records beside the config files, read once where a model is converted or
 // registered, never where the catalog is walked.
-func weightSources(directory string) ([]ConfigSource, error) {
+func weightSources(ctx context.Context, directory string, identify Identifier) ([]ConfigSource, error) {
 	entries, err := os.ReadDir(readnotes.Path(directory))
 	if err != nil {
 		return nil, err
@@ -70,27 +69,13 @@ func weightSources(directory string) ([]ConfigSource, error) {
 		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".safetensors") {
 			continue
 		}
-		digest, err := fileSHA256(filepath.Join(directory, entry.Name()))
+		weight, _, err := identifyFileContext(ctx, readnotes.Path(filepath.Join(directory, entry.Name())), artifact.KindTensorSet, safetensorsMediaType, identify)
 		if err != nil {
 			return nil, err
 		}
-		sources = append(sources, ConfigSource{Name: weightSourcePrefix + entry.Name(), SHA256: digest})
+		sources = append(sources, ConfigSource{Name: weightSourcePrefix + entry.Name(), SHA256: weight.ID.DigestHex()})
 	}
 	return sources, nil
-}
-
-// fileSHA256 is a file's digest, read whole.
-func fileSHA256(path string) (string, error) {
-	file, err := os.Open(readnotes.Path(path))
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	hasher := sha256.New()
-	if _, err := io.Copy(hasher, file); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
 // ConfigSources is each model's recorded sources: every file the store's
@@ -132,6 +117,11 @@ func IdentifyConvertedModel(output string) (artifact.ID, error) {
 // and the model-config command records for a servable model under the
 // identity the store already holds for its location.
 func RecordModelConfig(ctx context.Context, repository artifact.Repository, source string, model artifact.ID) (artifact.ID, bool, error) {
+	return RecordIdentifiedConfig(ctx, repository, source, model, nil)
+}
+
+// RecordIdentifiedConfig binds the original weights through the caller's file identifier.
+func RecordIdentifiedConfig(ctx context.Context, repository artifact.Repository, source string, model artifact.ID, identify Identifier) (artifact.ID, bool, error) {
 	if ctx == nil || repository == nil || model.Kind() != artifact.KindModel {
 		return artifact.ID{}, false, errors.New("model config: incomplete record request")
 	}
@@ -144,7 +134,7 @@ func RecordModelConfig(ctx context.Context, repository artifact.Repository, sour
 	}
 	// The source weights are recorded beside the config files, so a model takes another's place only on the same
 	// weights (WeightsKey).
-	weights, err := weightSources(source)
+	weights, err := weightSources(ctx, source, identify)
 	if err != nil {
 		return artifact.ID{}, false, err
 	}

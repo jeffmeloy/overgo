@@ -17,13 +17,24 @@ func Prepare(
 	task recipe.Task,
 	capability Capability,
 ) (artifact.ID, recipe.Definition, error) {
+	return PrepareIdentified(ctx, store, path, task, capability, nil)
+}
+
+// PrepareIdentified prepares the same facts through the caller's file identifier.
+func PrepareIdentified(ctx context.Context, store artifact.Repository, path string, task recipe.Task, capability Capability, identify modelartifact.Identifier) (artifact.ID, recipe.Definition, error) {
 	if err := ctx.Err(); err != nil {
 		return artifact.ID{}, recipe.Definition{}, err
 	}
-	source, err := capability.Resolve(ctx, path, nil)
+	source, err := capability.Resolve(ctx, path, identify)
 	if err != nil {
 		return artifact.ID{}, recipe.Definition{}, err
 	}
+	return PrepareSource(ctx, store, task, source)
+}
+
+// PrepareSource publishes the source already identified for a capability.
+func PrepareSource(ctx context.Context, store artifact.Repository, task recipe.Task, source Source) (artifact.ID, recipe.Definition, error) {
+	var err error
 	modelID := source.Inventory.Manifest.ID
 	var definition recipe.Definition
 	var facts []artifact.Content

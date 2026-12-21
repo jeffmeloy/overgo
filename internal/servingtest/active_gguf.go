@@ -5,10 +5,13 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/discovery"
+	"overgo/internal/envsetting"
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
 	"overgo/internal/model"
@@ -21,6 +24,21 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 )
+
+// ModelMemo shares the lane's file identities across private activations.
+// A direct test without the lane handoff starts cold and remembers its own reads.
+var ModelMemo = sync.OnceValues(func() (*discovery.Memo, error) {
+	path := envsetting.Neutral(discovery.MemoEnvironment, "a stat miss reads the same weights directly")
+	if path == "" {
+		return discovery.NewMemo(), nil
+	}
+	store, err := overgodb.OpenReadOnly(path)
+	if err != nil {
+		return nil, err
+	}
+	memo := discovery.LoadMemo(context.Background(), store)
+	return memo, errors.Join(memo.Unread(), store.Close())
+})
 
 // ResolveActiveGGUFWithPolicy resolves a serving fixture with exact session and residency identity.
 func ResolveActiveGGUFWithPolicy(

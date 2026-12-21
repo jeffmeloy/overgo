@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/discovery"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
@@ -44,7 +45,9 @@ func Root(t testing.TB) (dataroot.Roots, *overgodb.Store) {
 func Inference(t testing.TB, store *overgodb.Store, modelPath, projectorPath, configSource string) Activation {
 	t.Helper()
 	ctx := t.Context()
-	inference := testcheck.Must(modelintake.PrepareInferenceCandidate(ctx, store, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	inference := testcheck.Must(modelintake.PrepareInferenceCandidate(ctx, store, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative, memo.Claim))(t)
+	testcheck.NoError(t, discovery.RememberInventory(ctx, store, inference.Inventory))
 	if configSource != "" {
 		servingtest.RecordModelConfig(t, store, inference.Inventory, configSource)
 	}
@@ -52,7 +55,14 @@ func Inference(t testing.TB, store *overgodb.Store, modelPath, projectorPath, co
 	testcheck.NoError(t, modelrecipetest.ActivateCandidate(ctx, store, "activated/"+inference.Definition.ID.String(), inference.Definition))
 	activation := Activation{Inference: inference}
 	if projectorPath != "" {
-		projection := testcheck.Must(modelintake.PrepareProjectionCandidate(ctx, store, modelPath, projectorPath))(t)
+		modelMemo := discovery.LoadMemo(ctx, store)
+		projection := testcheck.Must(modelintake.PrepareProjectionCandidate(ctx, store, modelPath, projectorPath, func(path string) (artifact.ID, uint64, bool) {
+			if id, size, ok := memo.Claim(path); ok {
+				return id, size, true
+			}
+			return modelMemo.Claim(path)
+		}))(t)
+		testcheck.NoError(t, discovery.RememberInventory(ctx, store, projection.Projector))
 		testcheck.NoError(t, modelintake.RegisterProjectionCandidate(ctx, store, projection))
 		testcheck.NoError(t, modelrecipetest.ActivateCandidate(ctx, store, "activated/"+projection.Definition.ID.String(), projection.Definition))
 		activation.Projection = &projection
@@ -66,8 +76,14 @@ func Inference(t testing.TB, store *overgodb.Store, modelPath, projectorPath, co
 func Capability(t testing.TB, store *overgodb.Store, path string, task recipe.Task, evidence ...artifact.ID) recipe.Definition {
 	t.Helper()
 	ctx := t.Context()
-	_, definition, err := mediacapability.Prepare(ctx, store, path, task, mediacapability.Catalog()[task])
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	source := testcheck.Must(mediacapability.Catalog()[task].Resolve(ctx, path, memo.Identify))(t)
+	_, definition, err := mediacapability.PrepareSource(ctx, store, task, source)
 	testcheck.NoError(t, err)
+	testcheck.NoError(t, discovery.RememberInventory(ctx, store, source.Inventory))
+	for _, related := range source.Related {
+		testcheck.NoError(t, discovery.RememberInventory(ctx, store, related))
+	}
 	_, _, err = modelrecipe.PublishCandidate(ctx, store, "activated/"+definition.ID.String()+"/candidate", definition)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, modelrecipetest.ActivateCandidate(ctx, store, "activated/"+definition.ID.String(), definition, evidence...))

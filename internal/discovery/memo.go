@@ -8,6 +8,7 @@ import (
 	"log"
 	"maps"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -49,6 +50,8 @@ type memoEntry struct {
 	identity fileIdentity
 	size     int64
 	modified time.Time
+	// Bind a regular file to its inode as soon as this process observes it.
+	info os.FileInfo
 }
 
 // NewMemo returns an empty digest memo.
@@ -79,6 +82,15 @@ func (m *Memo) lookup(key string, info os.FileInfo) (fileIdentity, bool) {
 	if !ok || entry.size != info.Size() || !entry.modified.Equal(info.ModTime()) {
 		return fileIdentity{}, false
 	}
+	if info.Mode().IsRegular() {
+		if entry.info != nil && !os.SameFile(entry.info, info) {
+			return fileIdentity{}, false
+		}
+		if entry.info == nil {
+			entry.info = info
+			m.entries[key] = entry
+		}
+	}
 	return entry.identity, true
 }
 
@@ -100,8 +112,59 @@ func (m *Memo) Claim(path string) (artifact.ID, uint64, bool) {
 		log.Printf("discovery: no claim on %s, whose bytes are read whole: %v", path, err)
 		return artifact.ID{}, 0, false
 	}
-	identity, found := m.lookup(path+"\x00"+artifact.KindTensorSet.String(), info)
+	identity, found := m.fileClaim(path, artifact.KindTensorSet, info)
 	return identity.id, identity.size, found && identity.present
+}
+
+// fileClaim reuses raw bytes under either file kind. Directory views have
+// their own signatures and are never interchangeable with regular files.
+func (m *Memo) fileClaim(path string, kind artifact.Kind, info os.FileInfo) (fileIdentity, bool) {
+	identity, found := m.lookup(path+"\x00"+kind.String(), info)
+	if !info.Mode().IsRegular() || kind != artifact.KindFile && kind != artifact.KindTensorSet {
+		return identity, found
+	}
+	if found && identity.present && identity.size == uint64(info.Size()) && identity.id.Kind() == kind {
+		return identity, true
+	}
+	other := artifact.KindTensorSet
+	if kind == other {
+		other = artifact.KindFile
+	}
+	identity, found = m.lookup(path+"\x00"+other.String(), info)
+	if !found || !identity.present || identity.size != uint64(info.Size()) || identity.id.Kind() != other {
+		return fileIdentity{}, false
+	}
+	var err error
+	identity.id, err = artifact.NewID(kind, identity.id.Digest())
+	return identity, err == nil
+}
+
+// IdentifyHeld identifies an already opened sidecar, keeping the open handle
+// as the authority for both its stat and its bytes on a miss.
+func (m *Memo) IdentifyHeld(file *os.File, info os.FileInfo) (artifact.ID, error) {
+	if !info.Mode().IsRegular() {
+		return artifact.ID{}, fmt.Errorf("discovery: %s is no regular file", file.Name())
+	}
+	path, err := filepath.EvalSymlinks(file.Name())
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	if known, hit := m.fileClaim(path, artifact.KindFile, info); hit {
+		return known.id, nil
+	}
+	id, size, err := artifact.Identify(artifact.KindFile, file)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	after, err := file.Stat()
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	if info.Size() != int64(size) || after.Size() != info.Size() || !info.ModTime().Equal(after.ModTime()) {
+		return artifact.ID{}, fmt.Errorf("discovery: %s changed while hashing", path)
+	}
+	m.record(path+"\x00"+artifact.KindFile.String(), info, fileIdentity{id: id, size: size, present: true})
+	return id, nil
 }
 
 // Identify is the identity of kind of the regular file at path, and its size, as a modelartifact.Identifier: the one
@@ -126,7 +189,7 @@ func (m *Memo) identify(ctx context.Context, path string, kind artifact.Kind) (f
 	if !info.Mode().IsRegular() {
 		return fileIdentity{}, fmt.Errorf("discovery: %s is no regular file", path)
 	}
-	if remembered, hit := m.lookup(key, info); hit {
+	if remembered, hit := m.fileClaim(path, kind, info); hit {
 		return remembered, nil
 	}
 	id, read, err := modelartifact.ReadIdentity(ctx, path, kind)
@@ -145,6 +208,6 @@ func (m *Memo) record(key string, info os.FileInfo, identity fileIdentity) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.entries[key] = memoEntry{identity: identity, size: info.Size(), modified: info.ModTime()}
+	m.entries[key] = memoEntry{identity: identity, size: info.Size(), modified: info.ModTime(), info: info}
 	m.dirty = true
 }

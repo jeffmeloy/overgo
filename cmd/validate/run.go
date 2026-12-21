@@ -19,6 +19,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
+	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gomodule"
@@ -313,7 +314,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	}
 	var counts runCounts
 	if len(suites) > 0 {
-		if err := executeLanes(ctx, output, root, selected, counts.record); err != nil {
+		if err := executeLanes(ctx, output, root, storeRoot, selected, counts.record); err != nil {
 			return err
 		}
 	}
@@ -594,7 +595,7 @@ func runLaneChecks(ctx context.Context, output io.Writer, root, storeRoot string
 		return nil
 	}
 	var counts runCounts
-	if err := executeLanes(ctx, output, root, selected, counts.record); err != nil {
+	if err := executeLanes(ctx, output, root, storeRoot, selected, counts.record); err != nil {
 		return err
 	}
 	if err := counts.verdict(output); err != nil {
@@ -605,7 +606,7 @@ func runLaneChecks(ctx context.Context, output io.Writer, root, storeRoot string
 }
 
 // executeLanes runs the same suites for a standalone sweep and the lanes phase of a cycle.
-func executeLanes(ctx context.Context, output io.Writer, root string, selected Plan, record func(string, error) bool) error {
+func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string, selected Plan, record func(string, error) bool) error {
 	suites := selected.Suites
 	// Each commit due is read once, and asked of before planning and before each test and turn (dueReach).
 	reach := selected.due
@@ -723,6 +724,26 @@ func executeLanes(ctx context.Context, output io.Writer, root string, selected P
 	// failedFast names the first failing test that ended the lanes phase (SQA-618).
 	var yielded, failedFast string
 	machine := sync.OnceValue(plan.MachineIdentity)
+	// Test binaries may read model files but never the live store. Share only
+	// its digest document once for the run and only for real-data lanes.
+	identities := sync.OnceValue(func() string {
+		if storeRoot == "" {
+			return ""
+		}
+		store, err := overgodb.OpenReadOnly(storeRoot)
+		if err == nil {
+			defer store.Close()
+			path := filepath.Join(laneScratch, "file-identities")
+			var found bool
+			if found, err = discovery.WriteMemo(ctx, store, path); err == nil && found {
+				return discovery.MemoEnvironment + "=" + path
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(output, "validate: file identity memo unavailable, reading files directly: %v\n", err)
+		}
+		return ""
+	})
 	for _, lane := range lanes {
 		suite := lane.suite
 		// A lane after the run's stop does not run and stays due, its tests' results and reaches as they were (SQA-801).
@@ -787,6 +808,11 @@ func executeLanes(ctx context.Context, output io.Writer, root string, selected P
 			return errNoMoreSteps
 		}
 		environment := stepEnvironment(selected, suite.Environment)
+		if len(steps) > 0 && !plan.BarredFromData(suite.Tags) {
+			if seed := identities(); seed != "" {
+				environment = append(slices.Clone(environment), seed)
+			}
+		}
 		ranStep := false
 		// stopped is why the run stops before step, its test or its turn: its stop, or a newer commit due that reaches the
 		// test or whose changes cannot be read (dueReach.yieldsBefore); a commit due that reaches none of it is said once,

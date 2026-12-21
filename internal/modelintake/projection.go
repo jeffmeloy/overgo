@@ -33,16 +33,16 @@ type ProjectionCandidate struct {
 
 // PrepareProjectionCandidate reads the model and the projector GGUF and
 // defines the projection recipe binding them, publishing nothing.
-func PrepareProjectionCandidate(ctx context.Context, store overgodb.DocumentReader, modelPath, projectorPath string) (ProjectionCandidate, error) {
+func PrepareProjectionCandidate(ctx context.Context, store overgodb.DocumentReader, modelPath, projectorPath string, claims ...modelartifact.Claimer) (ProjectionCandidate, error) {
 	file, err := gguf.OpenThrough(modelPath, hfconvert.OpenDirectory)
 	if err != nil {
 		return ProjectionCandidate{}, err
 	}
-	model, inventoryErr := modelartifact.FromGGUF(file, artifact.KindModel)
+	model, inventoryErr := modelartifact.FromGGUFContext(ctx, file, artifact.KindModel, claims...)
 	if err := errors.Join(inventoryErr, file.Close()); err != nil {
 		return ProjectionCandidate{}, err
 	}
-	projectorInventory, media, processor, err := projector.InspectProjection(ctx, projectorPath, hfconvert.OpenProjectorDirectory)
+	projectorInventory, media, processor, err := projector.InspectProjection(ctx, projectorPath, hfconvert.OpenProjectorDirectory, claims...)
 	if err != nil {
 		return ProjectionCandidate{}, err
 	}

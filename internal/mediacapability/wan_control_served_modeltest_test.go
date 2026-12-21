@@ -27,6 +27,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processmeasure"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -87,7 +88,9 @@ func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
 	inputsDir := filepath.Join(refRoot, "inputs")
 
 	// 1. Store the held source clip, start picture, and recorded Canny control clip.
-	src := testcheck.Must(resolveVideoSource(ctx, wanRoot, nil))(t)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	t.Cleanup(heldfile.Session.Use(memo.IdentifyHeld))
+	src := testcheck.Must(resolveVideoSource(ctx, wanRoot, memo.Identify))(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "wan-official-fun-control-served")
 	definition, extraContents, err := src.Define(modelID)
 	testcheck.NoError(t, err)

@@ -39,7 +39,7 @@ func TestModelJourneyThePageWithRealModels(t *testing.T) {
 	if os.Getenv(clioptions.ModelJourneyEnvironment) != "1" {
 		testskip.NotApplicable(t, "the journey runs in the model-journey lane")
 	}
-	journey := testcheck.Must(prepareBrowserJourney(t))(t)
+	journey := testcheck.Must(prepareBrowserJourney(t, realUseModels))(t)
 	// The data root declares its transcription policy beside its store, where a server the proxy launches finds it;
 	// the private store is given the same declaration, the recipe it names being among the activations copied.
 	roots := testcheck.Must(dataroot.Resolve())(t)

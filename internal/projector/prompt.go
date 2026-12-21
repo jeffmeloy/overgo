@@ -345,7 +345,7 @@ func openActiveAs[T Projector](
 }
 
 // InspectProjection: validated inventory and media contract; a model directory opens through directory.
-func InspectProjection(ctx context.Context, path string, directory gguf.DirectoryOpener) (modelartifact.Inventory, []recipe.DataKind, *MediaPreprocessProfile, error) {
+func InspectProjection(ctx context.Context, path string, directory gguf.DirectoryOpener, claims ...modelartifact.Claimer) (modelartifact.Inventory, []recipe.DataKind, *MediaPreprocessProfile, error) {
 	if err := ctx.Err(); err != nil {
 		return modelartifact.Inventory{}, nil, nil, err
 	}
@@ -354,7 +354,7 @@ func InspectProjection(ctx context.Context, path string, directory gguf.Director
 		return modelartifact.Inventory{}, nil, nil, err
 	}
 	descriptor, descriptorErr := resolveProjectorDescriptor(file)
-	inventory, inventoryErr := modelartifact.FromGGUF(file, artifact.KindProjector)
+	inventory, inventoryErr := modelartifact.FromGGUFContext(ctx, file, artifact.KindProjector, claims...)
 	profile, found, profileErr := artifactMediaPreprocessProfile(file, descriptor.kind)
 	if err := errors.Join(descriptorErr, inventoryErr, profileErr, file.Close()); err != nil {
 		return modelartifact.Inventory{}, nil, nil, err

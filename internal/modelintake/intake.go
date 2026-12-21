@@ -60,13 +60,14 @@ func PrepareInferenceCandidate(
 	path string,
 	override SessionOverride,
 	residency recipe.ResidencyPolicy,
+	claims ...modelartifact.Claimer,
 ) (Candidate, error) {
 	file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 	if err != nil {
 		return Candidate{}, err
 	}
 	defer file.Close()
-	inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
+	inventory, err := modelartifact.FromGGUFContext(ctx, file, artifact.KindModel, claims...)
 	if err != nil {
 		return Candidate{}, err
 	}

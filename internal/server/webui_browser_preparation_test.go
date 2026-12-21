@@ -30,10 +30,10 @@ type browserJourneyConfig struct {
 // tests neither build a model server nor inspect or mutate its catalog. The
 // journey serves what its store's activations hold, the models the journey
 // list names (browserJourneyStore), never a model named from the environment.
-func prepareBrowserJourney(t *testing.T) (browserJourneyConfig, error) {
+func prepareBrowserJourney(t *testing.T, journey string) (browserJourneyConfig, error) {
 	t.Helper()
 	root := testcheck.RepoRoot(t)
-	privateStore := browserJourneyStore(t).Store
+	privateStore := browserJourneyStore(t, journey).Store
 	servables, multimodal, err := smallestServables(t.Context(), privateStore)
 	if err != nil {
 		return browserJourneyConfig{}, err

@@ -2,17 +2,20 @@ package heldfile
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/artifact"
+	"overgo/internal/discovery"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
-// TestHeldFileHashesOncePerSession holds Set.Own to hashing each owned file once per session without reopening it on
-// repeated Identity calls, and re-reading after its owner releases it (cross-platform contract alongside the Windows
-// share-delete test in held_windows_test.go).
+// TestHeldFileHashesOncePerSession checks the held handle and byte count
+// on a persisted claim, a changed file and its next cold request.
 func TestHeldFileHashesOncePerSession(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -23,21 +26,48 @@ func TestHeldFileHashesOncePerSession(t *testing.T) {
 		opens++
 		return open(path)
 	}}
+	// A real persisted tensor digest crosses the same boundary as a model
+	// journey. The sidecar must keep the handle without streaming its bytes.
+	store := overgodbtest.Open(t, t.TempDir())
+	memo := discovery.NewMemo()
+	_, _, err := memo.Identify(t.Context(), modelFile, artifact.KindTensorSet)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, discovery.PublishMemo(t.Context(), store, memo))
+	snapshot := filepath.Join(root, "memo")
+	if !testcheck.Must(discovery.WriteMemo(t.Context(), store, snapshot))(t) {
+		t.Fatal("missing digest document")
+	}
+	loaded := discovery.LoadMemo(t.Context(), overgodbtest.OpenReadOnly(t, snapshot))
+	testcheck.NoError(t, loaded.Unread())
+	set.Use(loaded.IdentifyHeld)
 	release := testcheck.Must(set.Own(filepath.Join(root, "model")))(t)
 	first := testcheck.Must(set.Identity(modelFile))(t)
-	if opens != 1 {
-		t.Fatalf("first Identity opened %d times; want 1", opens)
+	handle := set.files[modelFile].file
+	offset := testcheck.Must(handle.Seek(0, io.SeekCurrent))(t)
+	if opens != 1 || offset != 0 || first != testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("first weights")))(t) {
+		t.Fatalf("memo hit returned %v with %d opens and %d bytes streamed", first, opens, offset)
 	}
 	second := testcheck.Must(set.Identity(modelFile))(t)
 	if second != first || opens != 1 {
 		t.Fatalf("second Identity while owned returned %v with %d opens; want %v with 1 open", second, opens, first)
 	}
 	testcheck.NoError(t, release())
+	if _, err := handle.Stat(); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("handle after release: %v", err)
+	}
+	release = testcheck.Must(set.Own(""))(t)
 	testcheck.WriteTextFile(t, root, "model/weights.safetensors", "updated weights", 0o600)
 	after := testcheck.Must(set.Identity(modelFile))(t)
-	if after == first || opens != 2 {
-		t.Fatalf("Identity after release returned %v with %d opens; want new digest with 2 opens", after, opens)
+	offset = testcheck.Must(set.files[modelFile].file.Seek(0, io.SeekCurrent))(t)
+	if after == first || opens != 2 || offset != int64(len("updated weights")) {
+		t.Fatalf("memo miss returned %v with %d opens and %d bytes streamed", after, opens, offset)
 	}
+	testcheck.NoError(t, release())
+	release = testcheck.Must(set.Own(""))(t)
+	if again := testcheck.Must(set.Identity(modelFile))(t); again != after || testcheck.Must(set.files[modelFile].file.Seek(0, io.SeekCurrent))(t) != 0 {
+		t.Fatal("the new digest was not reused across requests")
+	}
+	testcheck.NoError(t, release())
 }
 
 // TestHeldFileFollowsContentWhenWritersAreNotRefused holds Set.Identity on hosts without mandatory
@@ -57,6 +87,7 @@ func TestHeldFileFollowsContentWhenWritersAreNotRefused(t *testing.T) {
 		opens++
 		return open(path)
 	}}
+	set.Use(discovery.NewMemo().IdentifyHeld)
 	release := testcheck.Must(set.Own(filepath.Join(root, "model")))(t)
 	defer func() { testcheck.NoError(t, release()) }()
 
@@ -77,6 +108,8 @@ func TestHeldFileFollowsContentWhenWritersAreNotRefused(t *testing.T) {
 	// Atomic rename replacement with same size.
 	replacement := filepath.Join(root, "model", "adapter.tmp")
 	testcheck.NoError(t, os.WriteFile(replacement, []byte("fedcba9876543210"), 0o600))
+	stamp := testcheck.Must(os.Stat(modelFile))(t).ModTime()
+	testcheck.NoError(t, os.Chtimes(replacement, stamp, stamp))
 	testcheck.NoError(t, os.Rename(replacement, modelFile))
 	replaced := testcheck.Must(set.Identity(modelFile))(t)
 	if replaced == flipped || replaced == first || opens != 3 {

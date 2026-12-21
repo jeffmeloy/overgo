@@ -25,6 +25,7 @@ import (
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processmeasure"
+	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -45,7 +46,9 @@ func TestAServedRequestMovesTheCamera(t *testing.T) {
 	inputsDir := filepath.Join(refRoot, "inputs")
 
 	// 1. Store the start picture artifact and instrument heldfile.Session.Open.
-	src := testcheck.Must(resolveVideoSource(ctx, wanRoot, nil))(t)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	t.Cleanup(heldfile.Session.Use(memo.IdentifyHeld))
+	src := testcheck.Must(resolveVideoSource(ctx, wanRoot, memo.Identify))(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "wan-official-fun-camera-served")
 	definition, extraContents, err := src.Define(modelID)
 	testcheck.NoError(t, err)

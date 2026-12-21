@@ -27,7 +27,7 @@ func TestARecordedConfigNamesItsWeights(t *testing.T) {
 	write(trained, "model.safetensors", "a trained checkpoint's weights")
 	key := func(directory string) string {
 		t.Helper()
-		read, err := weightSources(directory)
+		read, err := weightSources(t.Context(), directory, nil)
 		if err != nil || len(read) != 1 || read[0].Name != "weights:model.safetensors" {
 			t.Fatalf("weight sources of %s = %v (%v), want the one weight file", directory, read, err)
 		}

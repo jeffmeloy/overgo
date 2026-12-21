@@ -1,5 +1,5 @@
 {
-  "campaign": "Fix SQA-952, SQA-953, SQA-954, SQA-947, SQA-945 and SQA-944. Keep the completed Linux scorecard, baseline, targets, evidence and approvals intact. Finish when the six faults are addressed. No new scorecard, broad retest, training, activation, publication, push or RSI work. Before each landing read live SQA and update the affected step. Preserve the independent reviewer's register. Ask what could fail for a user and which decision would change. Remove unnecessary work first, then use the cheapest independent check still needed. Exercise the real paths with small Go fixtures, reuse existing observations and use one normal gate per landing. Preserve failure reporting, exact references, input identity and direct invocation checks. Never credit a stale pass. Avoid adding machinery for incidental issues. Report remaining limitations and separate measured savings from estimates.",
+  "campaign": "Complete the six SQA repairs and the two gaps found while reviewing their implementation. Keep the Linux close, targets, evidence and approvals. Read live SQA and update the current step before landing. Remove redundant work, reuse valid evidence and check the smallest real failure that could change a decision. Keep the reviewer’s register independent. No broad retest, GPU measurements, training, activation, publication, push or RSI work.",
   "baseline": {
     "commit": "0e9dba5ba",
     "production": 2761490,
@@ -15,7 +15,41 @@
     "failing"
   ],
   "lane": "master-lead",
-  "items": [],
+  "items": [
+    {
+      "id": "sqa-repairs",
+      "title": "Finish the provenance and identity fixes found in review.",
+      "steps": [
+        {
+          "id": "inputs",
+          "title": "Keep deleted test inputs and the command’s own prompt corpus in its source checks.",
+          "verify": "go test -count=1 ./internal/gitauthority -run '^TestObjectsReadsManyInOneProcess$'",
+          "files": [
+            "internal/gitauthority/history.go",
+            "internal/gitauthority/history_test.go"
+          ],
+          "rationale": "Note: SQA-955 follows SQA-947. Test deletion can be hidden from go list. Longform reads prose and unimported Go source. Protect these inputs without reinstating an unrelated advisory edit as a reason to abort."
+        },
+        {
+          "id": "weights",
+          "title": "Reuse validated weight identities in the remaining fixture and cold intake paths.",
+          "verify": "go test -count=1 ./internal/servingtest -run '^TestFixtureReusesShardClaimsWithoutSkippingVerification$' \u0026\u0026 go test -count=1 ./internal/projector -run '^TestActiveProjectorUsesTheWeightClaim$'",
+          "files": [
+            "internal/servingtest",
+            "internal/adaptiveparity",
+            "internal/projector",
+            "internal/modelintake",
+            "internal/server",
+            "internal/libraryintake",
+            "cmd/server",
+            "cmd/recipe",
+            "cmd/seam-align"
+          ],
+          "rationale": "Note: SQA-956 follows SQA-953 and SQA-954. Use existing memo and inventory claims during intake and projector resolution, including staged files. Check hits and stale inputs with small fixtures. Preserve the final proof of served content."
+        }
+      ]
+    }
+  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",

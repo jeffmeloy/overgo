@@ -85,7 +85,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Verify the MiniMax H3 community license and all four runtime primitives including offload. Match CFG 1, four steps, flash attention, tiled VAE and MP4/WebM at 24 fps. Round up to 17k+5 frames, minimum five. Compare 864x480 at 56 and 124 frames, including init_image/end_image. Record separate sdcpp warm time, peak VRAM, audio sync and held-out clip quality. Before runtime work probe the pinned FL2VA server once with the five inputs from 24a0cb24e.",
+          "rationale": "Verify the MiniMax H3 community license and all four runtime primitives including offload. Match CFG 1, four steps, flash attention, tiled VAE and MP4/WebM at 24 fps. Round up to 17k+5 frames, minimum five. Compare 864x480 at 56 and 124 frames, including init_image/end_image. Record separate sdcpp warm time, peak VRAM, audio sync and held-out clip quality. Reuse the successful pinned FL2VA startup in experiments/h3-video/receipt (SHA-256 d1b2e7e42dcf60aa80c0910562b0898f1d1fd6c58d5a3a3b90c10f968a041c20).",
           "depends_on": [
             "runtime/vae-tiling-and-flash-attn",
             "runtime/conditioning-and-lora",
@@ -115,7 +115,7 @@
         {
           "id": "rule7-contract",
           "title": "Freeze the encoder bridge efficiency criterion, quality margin, panel power and invariant-row cache contract before measurement.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestEncoderBridgeRule7AndCacheContract$'",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestEncoderBridgeRule7AndCacheContract$' \u0026\u0026 go test -count=1 ./internal/latentimage -run '^TestKleinTemplateRows$'",
           "files": [
             "internal/pilot",
             "internal/latentimage"
@@ -129,6 +129,17 @@
       "title": "Use current rendering paths for parity credit and preserve saved comparisons for diagnosis.",
       "steps": [
         {
+          "id": "opaque-handles",
+          "title": "Keep unrelated browser and projector passes after changes to private device storage.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestPrivateHandleReach$'",
+          "files": [
+            "internal/landing",
+            "internal/inference",
+            "internal/projector"
+          ],
+          "rationale": "Isolate SQA-966 from the remaining evidence work. Preserve reach through value copies, reflection, unknown escapes, public fields and executed methods. Check the eight private CUDA changes and the mixed tensor change against saved reach without starting a browser or model."
+        },
+        {
           "id": "evidence-identity",
           "title": "Unify evidence scope, pairing, expiry and cell pins with bit-exact replay and fewer measured AST nodes.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestReplayRejectsStaleRuntimeBase$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestUnifiedEvidenceIdentity$'",
@@ -140,7 +151,7 @@
             "internal/landing",
             "internal/repoanalysis"
           ],
-          "rationale": "SQA-965. Separate replay from live delivery by executed reach. Refresh only uncovered paths since 82dd57c8c. Bind schema, model, recipe, repair, retirement, BookStudio and backend changes. Preserve exact pins, pairing and replay. No catalog sweeps or resets on plan edits. SQA-966. Exclude opaque pointer forwarding from private layout changes. Retain copies, dereferences, reflection and executed methods. SQA-964. Remove redundant static checks and surface source errors before compilation."
+          "rationale": "SQA-965. Separate replay from live delivery by executed reach. Refresh only uncovered paths since 82dd57c8c. Bind schema, model, recipe, repair, retirement, BookStudio and backend changes. Preserve exact pins, pairing and replay. No catalog sweeps or resets on plan edits. SQA-964. Remove redundant static checks and surface source errors before compilation."
         }
       ]
     },

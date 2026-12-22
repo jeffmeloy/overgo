@@ -351,6 +351,21 @@ func modelFusionCases() []fusionEdgeCase {
 			}
 			return chain
 		}},
+		{"indexed modulation", 2, folding(compiledFusionGatedBiasAdd), func(g *chainGraph, edge bool) fusionChain {
+			width := pick(edge, 128, 17)
+			const tokens = 5
+			input := g.input("normal", 0.9, -0.03, width, tokens)
+			delta := g.input("update", 0.7, 0.1, width, tokens)
+			table := g.input("clock", 0.22, -0.06, width, 3)
+			gate := g.GetRows(table, []uint32{2, 1, 2, 0, 0})
+			scale := g.GetRows(table, []uint32{1, 0, 1, 2, 2})
+			shift := g.GetRows(table, []uint32{0, 2, 1, 0, 2})
+			weighted := g.Multiply(delta, gate)
+			first := g.Add(input, weighted)
+			product := g.Multiply(first, scale)
+			sum := g.Add(first, product)
+			return fusionChain{outputs: []*tensor.Tensor{g.Add(sum, shift)}, kept: []*tensor.Tensor{gate, scale, shift, weighted, product, sum}}
+		}},
 		{"gated bias add", 2, folding(compiledFusionGatedBiasAdd), func(g *chainGraph, edge bool) fusionChain {
 			// Wan's gated and ungated biased residual additions.
 			width, tokens := pick(edge, 64, 17), pick(edge, 16, 5)

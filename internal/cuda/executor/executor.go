@@ -2364,7 +2364,7 @@ func launchCompiledFusion(
 		return "gated_rms", launchNormalizationABI(state, functions[kernelGatedRmsF32], rows,
 			&input, &weight, &gate, &residual, &output, &width, &epsilon)
 	case compiledFusionGatedBiasAdd:
-		return "gated_bias_add", launchGatedBiasAdd(state, functions, node, fusion.gatedBiasAdd, pointers)
+		return "gated_bias_add", launchGatedBiasAdd(state, functions, node, fusion.gatedBiasAdd, pointers, attributePointers)
 	case compiledFusionBF16GeluLinear:
 		return "bf16_gelu_linear", launchBF16GeluLinear(state, functions, blas, node, fusion.bf16GeluLinear, pointers)
 	case compiledFusionBF16Gate:

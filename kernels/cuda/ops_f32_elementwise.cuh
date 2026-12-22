@@ -29,6 +29,8 @@ extern "C" __global__ void f32_to_bf16_bias(
 
 // gated_bias_add_f32 fuses residual + (proj + bias) * gate in one memory pass;
 // either bias or gate may be null for biasless gated or ungated bias residuals.
+// With row maps, read per-token gates directly and apply the optional
+// shift after the residual sum, preserving the graph's operation order.
 extern "C" __global__ void gated_bias_add_f32(
         const float * residual,
         const float * projection,
@@ -36,20 +38,26 @@ extern "C" __global__ void gated_bias_add_f32(
         const float * gate,
         float * output,
         unsigned int width,
-        unsigned int count) {
+        unsigned int count,
+        const unsigned * gate_rows, const unsigned * shift_rows) {
     const unsigned int index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index >= count) {
         return;
     }
     const unsigned int column = index % width;
     float value = projection[index];
-    if (bias != nullptr) {
+    if (bias != nullptr && !shift_rows) {
         value = __fadd_rn(value, bias[column]);
     }
     if (gate != nullptr) {
-        value = __fmul_rn(value, gate[column]);
+        const size_t offset = gate_rows ? (size_t)gate_rows[index / width] * width : 0;
+        value = __fmul_rn(value, gate[offset + column]);
     }
-    output[index] = __fadd_rn(residual[index], value);
+    value = __fadd_rn(residual[index], value);
+    if (shift_rows) {
+        value = __fadd_rn(value, bias[(size_t)shift_rows[index / width] * width + column]);
+    }
+    output[index] = value;
 }
 
 // F32 -> F16 round-to-nearest-even pack (tensor-core prefill stages the F32

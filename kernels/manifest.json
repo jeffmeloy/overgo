@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 80,
+  "abiVersion": 81,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -96,7 +96,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_elementwise.cuh",
-          "sha256": "f123734113f63ab0ff6205465419345426ee97d95160ccf6bedaf1ee44929ca7"
+          "sha256": "58404c5f1f1c6e301c7b1ca9b33dcd5e805af4d7727626b57255c42f0264a14c"
         },
         {
           "path": "kernels/cuda/ops_f32_experts.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "92c11dd58342b4df06731e86d2c45aef8ae1ab12e33265ddaff3958d29c650ae",
+      "assetSha256": "5bbf218655cbeb189e3fc3019416b06734400306bb9bdea5ec07b00c372f2ea4",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -1141,7 +1141,9 @@
             ".u64",
             ".u64",
             ".u32",
-            ".u32"
+            ".u32",
+            ".u64",
+            ".u64"
           ],
           "functions": [
             "gated_bias_add_f32"

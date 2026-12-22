@@ -80,6 +80,8 @@ type axisRoPEFusion struct {
 type gatedBiasAddFusion struct {
 	hasBias bool
 	hasGate bool
+	// GetRows follows its table in the graph, so slot zero denotes a broadcast.
+	gateRows, shiftRows int
 }
 
 // bf16GeluLinearFusion folds a BF16 tensor-core MulMat, rank-1 bias, and
@@ -1564,6 +1566,35 @@ func foldGatedRMS(context *rewriteContext, node, residual, branch, update, gate 
 	return true
 }
 
+// foldIndexedGate reads the selected time rows at their point of use.
+// The gate and shift can have different runtime row overrides.
+func foldIndexedGate(context *rewriteContext, node, residual, branch, update, gate *tensor.Tensor) bool {
+	compiled := context.compiled
+	rows := func(t *tensor.Tensor) bool {
+		return t.Op == tensor.OpGetRows && t.Inputs[0].Type == dtype.F32 && t.Shape.Equal(node.Shape) &&
+			context.fusableIntermediate(t, 1) && compiled.fusions[t] == nil
+	}
+	if !rows(gate) || node.Attrs != nil || branch.Attrs != nil {
+		return false
+	}
+	f := gatedBiasAddFusion{hasGate: true, gateRows: compiled.orderIndexes[gate]}
+	operands := []*tensor.Tensor{residual, update}
+	parts := []*tensor.Tensor{branch, gate}
+	if context.fusableIntermediate(node, 1) && len(context.consumers[node]) == 1 {
+		sum := context.consumers[node][0]
+		if sum.Op == tensor.OpAdd && sum.Attrs == nil && sum.Inputs[0] == node && rows(sum.Inputs[1]) && compiled.fusions[sum] == nil {
+			shift := sum.Inputs[1]
+			f.hasBias, f.shiftRows = true, compiled.orderIndexes[shift]
+			operands = append(operands, shift.Inputs[0])
+			parts = append(parts, node, shift)
+			node = sum
+		}
+	}
+	compiled.setFusion(node, &compiledFusion{kind: compiledFusionGatedBiasAdd, operands: append(operands, gate.Inputs[0]), gatedBiasAdd: f})
+	skip(compiled, parts)
+	return true
+}
+
 // applyGatedBiasAddRewrite folds residual + (projection + bias) * gate (with
 // optional bias and/or optional gate) into one gated_bias_add_f32 kernel pass.
 func applyGatedBiasAddRewrite(context *rewriteContext) {
@@ -1597,6 +1628,10 @@ func applyGatedBiasAddRewrite(context *rewriteContext) {
 				update, gate := branch.Inputs[0], branch.Inputs[1]
 				if !update.Shape.Equal(node.Shape) {
 					update, gate = gate, update
+				}
+				if update.Shape.Equal(node.Shape) && foldIndexedGate(context, node, residual, branch, update, gate) {
+					matched = true
+					break
 				}
 				if update.Shape.Equal(node.Shape) && modulationVectorFor(node, gate) {
 					if foldGatedRMS(context, node, residual, branch, update, gate) {

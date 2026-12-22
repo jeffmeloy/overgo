@@ -5612,65 +5612,102 @@ $L__BB10_2:
 	.param .u64 gated_bias_add_f32_param_3,
 	.param .u64 gated_bias_add_f32_param_4,
 	.param .u32 gated_bias_add_f32_param_5,
-	.param .u32 gated_bias_add_f32_param_6
+	.param .u32 gated_bias_add_f32_param_6,
+	.param .u64 gated_bias_add_f32_param_7,
+	.param .u64 gated_bias_add_f32_param_8
 )
 {
-	.reg .pred 	%p<4>;
-	.reg .f32 	%f<12>;
-	.reg .b32 	%r<8>;
-	.reg .b64 	%rd<21>;
+	.reg .pred 	%p<8>;
+	.reg .f32 	%f<16>;
+	.reg .b32 	%r<12>;
+	.reg .b64 	%rd<41>;
 
 
-	ld.param.u64 	%rd2, [gated_bias_add_f32_param_0];
-	ld.param.u64 	%rd3, [gated_bias_add_f32_param_1];
-	ld.param.u64 	%rd4, [gated_bias_add_f32_param_2];
-	ld.param.u64 	%rd5, [gated_bias_add_f32_param_3];
-	ld.param.u64 	%rd6, [gated_bias_add_f32_param_4];
+	ld.param.u64 	%rd5, [gated_bias_add_f32_param_0];
+	ld.param.u64 	%rd6, [gated_bias_add_f32_param_1];
+	ld.param.u64 	%rd7, [gated_bias_add_f32_param_2];
+	ld.param.u64 	%rd8, [gated_bias_add_f32_param_3];
+	ld.param.u64 	%rd9, [gated_bias_add_f32_param_4];
 	ld.param.u32 	%r3, [gated_bias_add_f32_param_5];
 	ld.param.u32 	%r4, [gated_bias_add_f32_param_6];
+	ld.param.u64 	%rd10, [gated_bias_add_f32_param_7];
+	ld.param.u64 	%rd11, [gated_bias_add_f32_param_8];
+	cvta.to.global.u64 	%rd1, %rd7;
 	mov.u32 	%r5, %ntid.x;
 	mov.u32 	%r6, %ctaid.x;
 	mov.u32 	%r7, %tid.x;
 	mad.lo.s32 	%r1, %r6, %r5, %r7;
 	setp.ge.u32 	%p1, %r1, %r4;
-	@%p1 bra 	$L__BB11_6;
+	@%p1 bra 	$L__BB11_10;
 
-	cvta.to.global.u64 	%rd7, %rd3;
+	cvta.to.global.u64 	%rd12, %rd6;
 	rem.u32 	%r2, %r1, %r3;
-	cvt.u64.u32 	%rd1, %r1;
-	mul.wide.u32 	%rd8, %r1, 4;
-	add.s64 	%rd9, %rd7, %rd8;
-	ld.global.f32 	%f11, [%rd9];
-	setp.eq.s64 	%p2, %rd4, 0;
-	@%p2 bra 	$L__BB11_3;
+	cvt.u64.u32 	%rd2, %r1;
+	mul.wide.u32 	%rd13, %r1, 4;
+	add.s64 	%rd14, %rd12, %rd13;
+	ld.global.f32 	%f14, [%rd14];
+	setp.ne.s64 	%p2, %rd11, 0;
+	setp.eq.s64 	%p3, %rd7, 0;
+	or.pred  	%p4, %p3, %p2;
+	@%p4 bra 	$L__BB11_3;
 
-	cvta.to.global.u64 	%rd10, %rd4;
-	mul.wide.u32 	%rd11, %r2, 4;
-	add.s64 	%rd12, %rd10, %rd11;
-	ld.global.f32 	%f6, [%rd12];
-	add.rn.ftz.f32 	%f11, %f11, %f6;
+	mul.wide.u32 	%rd15, %r2, 4;
+	add.s64 	%rd16, %rd1, %rd15;
+	ld.global.f32 	%f9, [%rd16];
+	add.rn.ftz.f32 	%f14, %f14, %f9;
 
 $L__BB11_3:
-	setp.eq.s64 	%p3, %rd5, 0;
-	@%p3 bra 	$L__BB11_5;
+	setp.eq.s64 	%p5, %rd8, 0;
+	@%p5 bra 	$L__BB11_7;
 
-	cvta.to.global.u64 	%rd13, %rd5;
-	mul.wide.u32 	%rd14, %r2, 4;
-	add.s64 	%rd15, %rd13, %rd14;
-	ld.global.f32 	%f7, [%rd15];
-	mul.rn.ftz.f32 	%f11, %f11, %f7;
+	setp.eq.s64 	%p6, %rd10, 0;
+	mov.u64 	%rd40, 0;
+	@%p6 bra 	$L__BB11_6;
 
-$L__BB11_5:
-	cvta.to.global.u64 	%rd16, %rd2;
-	shl.b64 	%rd17, %rd1, 2;
-	add.s64 	%rd18, %rd16, %rd17;
-	ld.global.f32 	%f8, [%rd18];
-	add.rn.ftz.f32 	%f9, %f8, %f11;
-	cvta.to.global.u64 	%rd19, %rd6;
-	add.s64 	%rd20, %rd19, %rd17;
-	st.global.f32 	[%rd20], %f9;
+	div.u32 	%r8, %r1, %r3;
+	cvta.to.global.u64 	%rd18, %rd10;
+	mul.wide.u32 	%rd19, %r8, 4;
+	add.s64 	%rd20, %rd18, %rd19;
+	ld.global.u32 	%r9, [%rd20];
+	mul.wide.u32 	%rd40, %r9, %r3;
 
 $L__BB11_6:
+	cvt.u64.u32 	%rd21, %r2;
+	add.s64 	%rd22, %rd40, %rd21;
+	cvta.to.global.u64 	%rd23, %rd8;
+	shl.b64 	%rd24, %rd22, 2;
+	add.s64 	%rd25, %rd23, %rd24;
+	ld.global.f32 	%f10, [%rd25];
+	mul.rn.ftz.f32 	%f14, %f14, %f10;
+
+$L__BB11_7:
+	cvta.to.global.u64 	%rd26, %rd5;
+	shl.b64 	%rd27, %rd2, 2;
+	add.s64 	%rd28, %rd26, %rd27;
+	ld.global.f32 	%f11, [%rd28];
+	add.rn.ftz.f32 	%f15, %f11, %f14;
+	setp.eq.s64 	%p7, %rd11, 0;
+	@%p7 bra 	$L__BB11_9;
+
+	div.u32 	%r10, %r1, %r3;
+	cvta.to.global.u64 	%rd29, %rd11;
+	mul.wide.u32 	%rd30, %r10, 4;
+	add.s64 	%rd31, %rd29, %rd30;
+	ld.global.u32 	%r11, [%rd31];
+	mul.wide.u32 	%rd32, %r11, %r3;
+	cvt.u64.u32 	%rd33, %r2;
+	add.s64 	%rd34, %rd32, %rd33;
+	shl.b64 	%rd35, %rd34, 2;
+	add.s64 	%rd36, %rd1, %rd35;
+	ld.global.f32 	%f12, [%rd36];
+	add.rn.ftz.f32 	%f15, %f15, %f12;
+
+$L__BB11_9:
+	cvta.to.global.u64 	%rd37, %rd9;
+	add.s64 	%rd39, %rd37, %rd27;
+	st.global.f32 	[%rd39], %f15;
+
+$L__BB11_10:
 	ret;
 
 }

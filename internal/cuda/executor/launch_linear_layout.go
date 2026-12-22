@@ -1156,6 +1156,7 @@ func launchGatedBiasAdd(
 	output *tensor.Tensor,
 	fusion gatedBiasAddFusion,
 	pointers launchPointerFrame,
+	attributes []driver.DevicePtr,
 ) error {
 	count, err := elementCount32(output.Shape)
 	if err != nil {
@@ -1176,10 +1177,17 @@ func launchGatedBiasAdd(
 	if fusion.hasGate {
 		gate = pointers.input(next)
 	}
+	var gateRows, shiftRows driver.DevicePtr
+	if fusion.gateRows != 0 {
+		gateRows = attributes[fusion.gateRows]
+	}
+	if fusion.shiftRows != 0 {
+		shiftRows = attributes[fusion.shiftRows]
+	}
 	result := pointers.output()
 	return launch1DABI(
 		state, functions[kernelGatedBiasAddF32], count,
-		&residual, &projection, &bias, &gate, &result, &width, &count,
+		&residual, &projection, &bias, &gate, &result, &width, &count, &gateRows, &shiftRows,
 	)
 }
 

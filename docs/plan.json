@@ -6,6 +6,15 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
+          "id": "z-warm",
+          "title": "Keep reusable Z-Image stages under the 7 GiB serving cap and release them when the prompt changes.",
+          "verify": "go test -count=1 ./internal/latentimage -run '^TestZImageWarmPackedRequest$'",
+          "files": [
+            "internal/latentimage"
+          ],
+          "rationale": "Compared to 2.746 s server, native needs 4.455 s including over 1.1 s repeated preparation. Time the same four seeds, require byte-identical PNGs and the measured 7 GiB device cap. Exercise changed prompts against the saved pilot. Keep the independent 1344×768 one-shot path and a fallback for insufficient space."
+        },
+        {
           "id": "flux2-klein-4b-ref-and-verdict",
           "title": "Record Klein’s own pinned reference and typed verdict on warm time, first output where available, load, peak VRAM, setup and held-out quality.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BReferenceAndQualityVerdict$'",
@@ -13,7 +22,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Reuse packed-http/klein-http.sha256 (a5aaee5d) and 5056d23dc PNG pin. Loopback HTTP 532d2c15 vs Sage, 1024 square, four steps, 42 first and 43–45 warm. Median, range, PNGs, power, peaks, stages. Separate Fantasi and setup. RGB RMS 1.13–2.89%. Fixed 7198-family audit inapplicable. Pilot 5842ea86 exposed 64, seeds 42–105, paired permuted 402 questions. klein-open.sha256 95c59dba. RMS 0.96–12.51%. Count gains, losses, ties. No sealed credit. Preserve feasible held-out test."
+          "rationale": "Reuse packed-http/klein-http.sha256 a5aaee5d, klein-png 4107eaf4, spatial f5a7c6e7. 1024 square seeds 42 then 43–45. Warm ranges overlap after 495170bfb. Actual Fantasi d68ae03 warm 47 slower at 1.997 vs 1.560. Report setup, load, stages, peak, power separately. Fixed 7198-family design inapplicable. Exposed pilot 5842ea86 klein-open 95c59dba RMS 0.96–12.51%. Paired permuted 402 questions, count gains, losses, ties. Size a feasible held-out test. No sealed credit."
         },
         {
           "id": "z-image-turbo-parity",

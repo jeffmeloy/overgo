@@ -1,7 +1,11 @@
 package latentimage
 
 import (
+	"bytes"
+	"image/png"
+
 	"math"
+	"overgo/internal/testcheck"
 	"slices"
 	"strings"
 	"testing"
@@ -41,5 +45,13 @@ func TestZImageDecoderRejectsInvalidLatentsBeforeLoadingWeights(t *testing.T) {
 		if _, err := new(ZImageDenoiser).decode(t.Context(), "", tc.w, tc.h, tc.latent); err == nil || !strings.Contains(err.Error(), "invalid latent") {
 			t.Fatalf("decoder accepted %dx%d length %d: %v", tc.w, tc.h, len(tc.latent), err)
 		}
+	}
+}
+
+func TestZImagePNGQuantization(t *testing.T) {
+	data := testcheck.Must(fluxPNG([]float32{0.5 / 255, 2.5 / 255, 1}, 1, 1))(t)
+	pic := testcheck.Must(png.Decode(bytes.NewReader(data)))(t)
+	if r, g, b, _ := pic.At(0, 0).RGBA(); r != 257 || g != 3*257 || b != 65535 {
+		t.Fatalf("RGB = %d %d %d", r, g, b)
 	}
 }

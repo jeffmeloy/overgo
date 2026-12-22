@@ -63,7 +63,7 @@ func kleinRotary(b *tensor.Builder, gh, gw int, refs ...image.Point) func(*tenso
 	}
 }
 
-func compileKleinDenoiser(width, height int, refs ...image.Point) (*kleinDenoiserProgram, error) {
+func compileKleinDenoiser(width, height int, sage bool, refs ...image.Point) (*kleinDenoiserProgram, error) {
 	// The widest activation is the joint QKV and gated feed-forward projection.
 	// Its element count must fit the device's uint32 launch geometry.
 	count, ok := checked.MulInt(width/kleinStride, height/kleinStride)
@@ -124,7 +124,7 @@ func compileKleinDenoiser(width, height int, refs ...image.Point) (*kleinDenoise
 	}
 	rotate := kleinRotary(b, height/kleinStride, width/kleinStride, refs...)
 	attend := func(h heads) *tensor.Tensor {
-		options := tensor.AttentionOptions{Scale: float32(1 / math.Sqrt(kleinHeadWidth))}
+		options := tensor.AttentionOptions{EightBit: sage, Scale: float32(1 / math.Sqrt(kleinHeadWidth))}
 		return b.Reshape(b.AttentionWithOptions(rotate(h.q), rotate(h.k), h.v, options), kleinHidden, rows)
 	}
 	feed := func(packed *tensor.Tensor, offset uint64) *tensor.Tensor {
@@ -222,7 +222,7 @@ func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, w
 	if err != nil {
 		return nil, err
 	}
-	p, err := compileKleinDenoiser(width, height, grids...)
+	p, err := compileKleinDenoiser(width, height, profile.Sage, grids...)
 	if err != nil {
 		return nil, err
 	}

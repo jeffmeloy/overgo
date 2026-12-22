@@ -144,7 +144,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_unary.cuh",
-          "sha256": "8d408fac935cf47c1a99da5bc5235f42c79c7b610209c1603e4f6b4bc3a4fca9"
+          "sha256": "6e3a3d8822772e41730d763b12aa242c213626df957291e51404eaca2b51068d"
         },
         {
           "path": "kernels/cuda/ops_f32_vae.cuh",
@@ -164,7 +164,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "8d770c9748432e2bf4e1b773d439ef6c1bf37b0571b7905fecd694ce3ab5c27c",
+      "assetSha256": "061f97e025eeb7491b98b804e3bcdf9174a11e5010c4e040cbaba14bf0caf2d8",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",

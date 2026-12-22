@@ -111,7 +111,7 @@ func packedImageSource(ctx context.Context, path string, files latentimage.Packe
 				return Source{}, fmt.Errorf("image-gen: unexpected %s %s %v", check.name, fact.Storage, fact.Shape)
 			}
 		}
-		return packedSource(inventory, profile)
+		return PackedSource(inventory, profile)
 	}
 	policy := profile.Packed
 	width, err := media.PatchVectorWidth(policy.Decoder.Latent, policy.Decoder.Patch[0])
@@ -139,10 +139,11 @@ func packedImageSource(ctx context.Context, path string, files latentimage.Packe
 			return Source{}, fmt.Errorf("image-gen: expected %d F32 values for VAE %s", width, name)
 		}
 	}
-	return packedSource(inventory, profile)
+	return PackedSource(inventory, profile)
 }
 
-func packedSource(inventory modelartifact.Inventory, profile latentimage.Profile) (Source, error) {
+// PackedSource binds a packed image profile to its identified component inventory.
+func PackedSource(inventory modelartifact.Inventory, profile latentimage.Profile) (Source, error) {
 	content, err := profile.Content()
 	if err != nil {
 		return Source{}, err

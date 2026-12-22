@@ -19,7 +19,7 @@ func TestZImageDenoiserGraph(t *testing.T) {
 		{1024, 1024, 64, 4096, 0},
 		{336, 272, 35, 357, 2},
 	} {
-		p := testcheck.Must(compileZImageDenoiser(tc.w, tc.h, tc.caption))(t)
+		p := testcheck.Must(compileZImageDenoiser(tc.w, tc.h, tc.caption, false))(t)
 		plan := testcheck.Must(executor.CompileIndexed(p.velocity))(t)
 		shape := tensor.MustShape(64, uint64(tc.patches))
 		if p.latent.Shape != shape || p.velocity.Shape != shape || p.text.Shape != tensor.MustShape(2560, uint64(tc.caption)) {
@@ -37,14 +37,14 @@ func TestZImageDenoiserGraph(t *testing.T) {
 		}
 	}
 	for _, tc := range [][3]int{{-16, 16, 32}, {16, 17, 1}, {16, 16, 0}, {16, 16, math.MaxInt}, {1 << 30, 1 << 30, 1}} {
-		if _, err := compileZImageDenoiser(tc[0], tc[1], tc[2]); err == nil {
+		if _, err := compileZImageDenoiser(tc[0], tc[1], tc[2], false); err == nil {
 			t.Fatalf("accepted geometry %v", tc)
 		}
 	}
 }
 
 func TestZImageDenoiserInputs(t *testing.T) {
-	p := testcheck.Must(compileZImageDenoiser(32, 16, 1))(t)
+	p := testcheck.Must(compileZImageDenoiser(32, 16, 1, false))(t)
 	text := make([]float32, 2560)
 	latent := make([]float32, 16*2*4)
 	for i := range latent {
@@ -99,7 +99,7 @@ func TestZImageRotary(t *testing.T) {
 
 func TestZImageWeightReader(t *testing.T) {
 	const base = "layers.0.feed_forward.w2"
-	p := testcheck.Must(compileZImageDenoiser(16, 16, 1))(t)
+	p := testcheck.Must(compileZImageDenoiser(16, 16, 1, false))(t)
 	p.weights = tensor.WeightBindings{p.weights.Node(base + ".weight"), p.weights.Node("x_embedder.bias")}
 	src := &safetensors.Source{Tensors: make(map[string]safetensors.Tensor)}
 	add := func(name, kind string, shape []uint64, data []byte) {

@@ -29,12 +29,13 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/worklease"
 )
 
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-render-klein|-render-z-image) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-ref-image PNG ...] [-seed N] [-cases 1|2]"
+	const usage = "evaluate (-render-klein|-render-z-image) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-ref-image PNG ...] [-seed N] [-cases 1|2]"
 	turbo := given.Has("render-z-image")
 	if turbo && given.Has("render-klein") {
 		return errors.New(usage)
@@ -45,7 +46,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	}
 	for name := range given {
 		switch name {
-		case "ref-image", "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "render-set", "seed", "cases":
+		case "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "render-set", "seed", "cases":
 		default:
 			return errors.New(usage)
 		}
@@ -126,7 +127,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 				dir = filepath.Join(dir, "warm")
 			}
 			var held flowReceipt
-			if err := readFlow(dir, prompt, w, h, o.captionSeed+uint64(i), turbo, &held); err != nil {
+			if err := readFlow(dir, prompt, w, h, o.captionSeed+uint64(i), turbo, o.flowSage, &held); err != nil {
 				return err
 			}
 			if !slices.Equal(held.References, refs) {
@@ -174,6 +175,16 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	source, err := discovery.Identified(ctx, store, o.modelPath, mediacapability.Catalog()[recipe.TaskImageGen].Resolve)
 	if err = errors.Join(err, store.Close()); err != nil {
 		return err
+	}
+	if o.flowSage {
+		profile, err = profile.WithSageAttention()
+		if err != nil {
+			return err
+		}
+		source, err = mediacapability.PackedSource(source.Inventory, profile)
+		if err != nil {
+			return err
+		}
 	}
 	def, _, err := source.Define(source.Inventory.Manifest.ID)
 	if err != nil {
@@ -238,6 +249,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 }
 
 type flowReceipt struct {
+	Base                           string
 	References                     []artifact.ID
 	Request                        latentimage.Request
 	Model, Recipe, Profile, Binary artifact.ID
@@ -249,7 +261,7 @@ type flowReceipt struct {
 }
 
 // readFlow checks a saved candidate without loading the model or drawing again.
-func readFlow(dir, prompt string, width, height int, seed uint64, turbo bool, held *flowReceipt) error {
+func readFlow(dir, prompt string, width, height int, seed uint64, turbo, sage bool, held *flowReceipt) error {
 	if err := jsonfile.Decode(filepath.Join(dir, "render.json"), held); err != nil {
 		return err
 	}
@@ -260,7 +272,13 @@ func readFlow(dir, prompt string, width, height int, seed uint64, turbo bool, he
 		steps = 8
 		profile, model, recipeID = "b387720cda49bbc8de9f149b1403eba451d5097c2be9624e2da28e0322736770", "92df1591af8e60cfdfc0aca763f3c679b904d82e73ab3998531fd8016b92e05f", "17f8d1242357a4d62f04804c2184c42543a4588356d60554304a0501ac838658"
 	}
-	if r.Prompt != prompt || r.Width != width || r.Height != height || r.Steps != steps || r.Seed != int64(seed) || held.Binary.Kind() != artifact.KindFile ||
+	if sage {
+		profile, recipeID = "6395c2c0cec6a8a66cf34471bc0db179ece68b51fe42b3aacebb82b2d5cb7b84", "e50385bc4d3c7d271da8a0f3538caa16c97ef0b5f0ff44a2943a88eb162e0e7b"
+		if turbo {
+			profile, recipeID = "e7d62e93ade58f300d57fc16b01c0ad285194dcedcc7527f229fdf8e6ac3bb62", "ba71eff832dd37fce69c29b0552b79c543454f3275da42aabbaec7534fb2bdb3"
+		}
+	}
+	if !worklease.ValidCommit(held.Base) || r.Prompt != prompt || r.Width != width || r.Height != height || r.Steps != steps || r.Seed != int64(seed) || held.Binary.Kind() != artifact.KindFile ||
 		held.Profile.DigestHex() != profile || held.Model.DigestHex() != model || held.Recipe.DigestHex() != recipeID {
 		return errors.New("image candidate: saved request or recipe differs")
 	}
@@ -284,6 +302,6 @@ func readFlow(dir, prompt string, width, height int, seed uint64, turbo bool, he
 	if image.Bounds().Dx() != width || image.Bounds().Dy() != height {
 		return errors.New("image candidate: wrong decoded size")
 	}
-	fmt.Printf("%s: %dx%d from %s\n", dir, width, height, held.Recipe)
+	fmt.Printf("%s: historical %dx%d from %s, build %s at base %s\n", dir, width, height, held.Recipe, held.Binary, held.Base)
 	return nil
 }

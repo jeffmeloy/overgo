@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
 )
@@ -87,5 +88,39 @@ func checkKleinInputs(t *testing.T, roots dataroot.Roots, directory, size string
 		if got != want {
 			t.Fatalf("%s differs from stable-diffusion.cpp", name)
 		}
+	}
+}
+
+// TestLiveFlowDraws exercises both installed pipelines on the current build.
+// An old receipt cannot satisfy this check. A matched seed is a smoke test,
+// independent of the larger held-out quality comparison.
+func TestLiveFlowDraws(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	private, _ := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+	t.Setenv(dataroot.Env, filepath.Dir(private.Store))
+	for _, tc := range []struct{ flag, model, fileset, stock, first string }{
+		{"-render-klein", "flux2-klein-4b", "004c5cd45fc1b6f0", filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b", "stock"), "bd4e5c60e7f7b866bb9cfd012c5ba8ca82507db668292e47c33403b08580bc04"},
+		{"-render-z-image", "z-image-turbo", "f3474f68ad26d594", roots.References("z-image-turbo", "532d2c15c4"), "4cb4e9c723896bb4b11014689b298b49ea7bcc42cdbc1ccb60efe3766f93db0b"},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "draw")
+			request := []string{tc.flag, "A red cup on the table.", "-seed", "42", "-render-set", "width=1344,height=768"}
+			testcheck.NoError(t, runEvaluationCommand(append(request, "-flow-sage", "-model-path", roots.References(tc.model, tc.fileset), "-media-out", dir)...))
+			testcheck.NoError(t, runEvaluationCommand(append(request, "-flow-sage", "-reference-render", dir)...))
+			if runEvaluationCommand(append(request, "-reference-render", dir)...) == nil {
+				t.Fatal("8-bit receipt accepted for the original recipe")
+			}
+			if tc.flag == "-render-klein" {
+				checkKleinInputs(t, roots, dir, "1344x768")
+			}
+			first := filepath.Join(tc.stock, "42.png")
+			if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, first))(t).DigestHex() != tc.first {
+				t.Fatal("pinned server PNG changed")
+			}
+			got := flowPixels(t, filepath.Join(dir, "output.png"))
+			if flowSquaredError(got, flowPixels(t, first)) >= flowSquaredError(got, flowPixels(t, filepath.Join(tc.stock, "43.png"))) {
+				t.Fatal("draw closer to a different seed")
+			}
+		})
 	}
 }

@@ -168,6 +168,23 @@ func TestMOSSDecoderRejectsInvalidWeights(t *testing.T) {
 // FLUX.2 profile, including the ordered upsampling blocks from the file.
 func TestKleinProfileDecoder(t *testing.T) {
 	_, cfg, weights := decoderFixture(t)
+	checkStandaloneDecoder(t, cfg, weights, 8, 12)
+}
+
+func TestZImageProfileDecoder(t *testing.T) {
+	_, cfg, weights := decoderFixture(t)
+	cfg.Patch = nil
+	cfg.PostQuant = false
+	for name := range weights {
+		if strings.HasPrefix(name, "bn.") || strings.HasPrefix(name, "post_quant_conv.") {
+			delete(weights, name)
+		}
+	}
+	checkStandaloneDecoder(t, cfg, weights, 4, 6)
+}
+
+func checkStandaloneDecoder(t *testing.T, cfg spatialVAEConfig, weights map[string][]float32, h, w int) {
+	t.Helper()
 	values := map[string][]float32{}
 	shapes := map[string][]int{}
 	for name, data := range weights {
@@ -180,7 +197,7 @@ func TestKleinProfileDecoder(t *testing.T) {
 	testcheck.NoError(t, safetensors.Save(file, values, shapes, nil))
 	d := testcheck.Must(loadFluxDecoder(file, cfg))(t)
 	p := testcheck.Must(CompileVAEProgram(d, 2, 3, dtype.F32))(t)
-	if p.OutH != 8 || p.OutW != 12 {
+	if p.OutH != h || p.OutW != w {
 		t.Fatalf("unexpected decode size %dx%d", p.OutW, p.OutH)
 	}
 }

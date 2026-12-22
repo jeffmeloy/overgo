@@ -78,7 +78,7 @@ func (s *turboSession) Draw(ctx context.Context, r Request) (out FlowDraw, err e
 	}
 	if s.denoiser == nil {
 		end := processmeasure.Stage(ctx, "load transformer")
-		s.denoiser, err = NewZImageDenoiser(ctx, s.files.Transformer, s.width, s.height, len(s.tokens))
+		s.denoiser, err = NewZImageDenoiser(ctx, s.files.Transformer, s.width, s.height, len(s.tokens), p.Sage)
 		end()
 		if err != nil {
 			return out, err

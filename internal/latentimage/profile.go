@@ -77,6 +77,7 @@ type Profile struct {
 	Rotary   *rotaryPolicy  `json:"rotary,omitempty"`
 	Packed   *packedPolicy  `json:"packed,omitempty"`
 	Turbo    *turboPolicy   `json:"turbo,omitempty"`
+	Sage     bool           `json:"sage_attention,omitempty"`
 }
 
 // rotaryPolicy binds joint rotary execution and its fixed training-grid sampler.
@@ -397,7 +398,19 @@ func (p Profile) Content() (artifact.Content, error) { return profileCodec().Con
 
 func (p Profile) validateIdentity() error { return profileCodec().ValidateIdentity(p) }
 
+// WithSageAttention binds the optional 8-bit denoiser path to a separate profile.
+func (p Profile) WithSageAttention() (Profile, error) {
+	if err := p.validateIdentity(); err != nil {
+		return Profile{}, err
+	}
+	p.Sage = true
+	return profileCodec().New(p)
+}
+
 func (p Profile) validate() error {
+	if p.Sage && p.Packed == nil && p.Turbo == nil {
+		return errors.New("image profile: Sage attention requires a packed flow pipeline")
+	}
 	if !checked.Equal(p.Version, profileVersion) || !checked.NonzeroAll(
 		p.Classes.Pipeline, p.Classes.Transformer, p.Classes.VAE, p.Classes.TextEncoderModule,
 		p.Classes.TextEncoder, p.Classes.Tokenizer, p.Classes.Scheduler, p.Prompt.PadToken) {

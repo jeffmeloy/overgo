@@ -253,6 +253,20 @@ extern "C" __global__ void transpose_2d_f32(
         unsigned int width,
         unsigned int rows,
         unsigned int count) {
+    // One 256-thread block per full tile. Each half-warp reads and writes
+    // a contiguous row. XOR keeps both shared accesses bank-conflict free.
+    if (blockDim.x == 256 && blockIdx.x < count / 256 &&
+            width % 16 == 0 && rows % 16 == 0 && count == (unsigned long long)width * rows) {
+        __shared__ float tile[16][16];
+        const unsigned int row = blockIdx.x / (width / 16) * 16;
+        const unsigned int column = blockIdx.x % (width / 16) * 16;
+        const unsigned int x = threadIdx.x % 16;
+        const unsigned int y = threadIdx.x / 16;
+        tile[y][x ^ y] = input[(row + y) * width + column + x];
+        __syncthreads();
+        output[(column + y) * rows + row + x] = tile[x][x ^ y];
+        return;
+    }
     const unsigned int index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index < count) {
         const unsigned int old_row = index % rows;

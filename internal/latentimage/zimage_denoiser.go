@@ -58,7 +58,7 @@ func zImageRotary(b *tensor.Builder, caption, gh, gw, image int) func(*tensor.Te
 	}
 }
 
-func compileZImageDenoiser(width, height, textRows int) (*zImageDenoiserProgram, error) {
+func compileZImageDenoiser(width, height, textRows int, sage bool) (*zImageDenoiserProgram, error) {
 	gh, gw, err := media.PatchGrid(height, width, zImageStride)
 	if err != nil {
 		return nil, err
@@ -139,7 +139,7 @@ func compileZImageDenoiser(width, height, textRows int) (*zImageDenoiserProgram,
 		}
 		q := rotate(norm(attn+"q_norm", heads(0), 1e-6), first)
 		k := rotate(norm(attn+"k_norm", heads(zImageHidden), 1e-6), first)
-		h := b.AttentionWithOptions(q, k, heads(2*zImageHidden), tensor.AttentionOptions{Scale: float32(1 / math.Sqrt(zImageHeadWidth))})
+		h := b.AttentionWithOptions(q, k, heads(2*zImageHidden), tensor.AttentionOptions{EightBit: sage, Scale: float32(1 / math.Sqrt(zImageHeadWidth))})
 		x = after("attention", project(attn+"out", b.Reshape(h, zImageHidden, rows), zImageHidden), mods[1])
 
 		ff := name + ".feed_forward."
@@ -194,11 +194,11 @@ type ZImageDenoiser struct {
 }
 
 // NewZImageDenoiser loads Fantasi int8 ConvRot weights for the given pixel size and unpadded caption length.
-func NewZImageDenoiser(ctx context.Context, path string, width, height, textRows int) (_ *ZImageDenoiser, err error) {
+func NewZImageDenoiser(ctx context.Context, path string, width, height, textRows int, sage bool) (_ *ZImageDenoiser, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	p, err := compileZImageDenoiser(width, height, textRows)
+	p, err := compileZImageDenoiser(width, height, textRows, sage)
 	if err != nil {
 		return nil, err
 	}

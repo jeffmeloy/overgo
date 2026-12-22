@@ -21,23 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "flow-attention",
-          "title": "Accelerate Klein and Z-Image attention and verify the live draws.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLiveFlowDraws$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/evaluation",
-            "internal/scorecard",
-            "internal/cuda/kernel",
-            "kernels/cuda/ops_f32_unary.cuh",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Note: SQA-959. Give the faster attention candidate its own explicit profile. Check both real draws against the pinned server, keep historical replay separate and cover shared codec and prompt wiring on the host. Preserve the original path. Leave quality and performance comparisons open. Coalesce aligned VAE transposes. Require identical tensors and PNGs on the unchanged recipe."
-        },
-        {
           "id": "document-reach",
           "title": "Stop charging unrelated lane work to documentation changes.",
           "verify": "go test -count=1 -tags=wholetree ./internal/landing -run '^TestReachInvariants$'",

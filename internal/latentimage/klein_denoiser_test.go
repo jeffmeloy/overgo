@@ -3,6 +3,8 @@ package latentimage
 import (
 	"image"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"overgo/internal/cuda/executor"
@@ -15,7 +17,7 @@ import (
 
 func TestKleinDenoiserPackedGraph(t *testing.T) {
 	for _, size := range [][3]int{{1344, 768, 4032}, {1024, 1024, 4096}} {
-		p := testcheck.Must(compileKleinDenoiser(size[0], size[1]))(t)
+		p := testcheck.Must(compileKleinDenoiser(size[0], size[1], false))(t)
 		plan := testcheck.Must(executor.CompileIndexed(p.velocity))(t)
 		shape := tensor.MustShape(128, uint64(size[2]))
 		if p.velocity.Shape != shape || p.latent.Shape != shape || p.text.Shape != tensor.MustShape(7680, 512) {
@@ -59,6 +61,30 @@ func TestKleinRotaryCoordinates(t *testing.T) {
 					t.Fatalf("token %d axis %d pair %d: (%g,%g) for angle %g", token, axis, pair, cosine, sine, angle)
 				}
 			}
+		}
+	}
+}
+
+func TestKleinAndZImageSessionDispatch(t *testing.T) {
+	for _, entry := range testcheck.Must(profileCatalog())(t) {
+		if entry.Packed == nil && entry.Turbo == nil {
+			continue
+		}
+		root := t.TempDir()
+		path := filepath.Join(root, entry.Files.Transformer)
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
+		testcheck.NoError(t, os.WriteFile(path, nil, 0644))
+		files, p, err := ResolvePackedFiles(root)
+		testcheck.NoError(t, err)
+		fast := testcheck.Must(p.WithSageAttention())(t)
+		if p.ID == fast.ID {
+			t.Fatal("attention change kept the old profile")
+		}
+		if entry.Turbo != nil {
+			s := testcheck.Must(NewFlowSession(t.Context(), files, fast, 128, 128))(t)
+			testcheck.NoError(t, s.Close(t.Context()))
+		} else if _, err := NewFlowSession(t.Context(), files, fast, 128, 128); err == nil {
+			t.Fatal("Klein accepted an empty transformer")
 		}
 	}
 }

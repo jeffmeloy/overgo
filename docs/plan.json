@@ -36,10 +36,10 @@
         {
           "id": "fantasi-job",
           "title": "Separate Fantasi job replies from route registration so preview changes spare unrelated browser checks.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestFantasiJobReach$'",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestFantasiJobReach$'",
           "files": [
             "internal/server",
-            "internal/repoanalysis/fantasi_reach_test.go"
+            "cmd/plan/fantasi_reach_test.go"
           ],
           "rationale": "SQA-967. Keep authorization and cancellation intact. Replay a settings and polling change against startup and job readers. Keep configuration changes reaching the browser suite. Leave shared reach analysis unchanged."
         },

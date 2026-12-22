@@ -6,6 +6,27 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
+          "id": "assembly-callers",
+          "title": "Invalidate actual Go callers of changed assembly regardless of file order, keeping other packages current.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAssemblyCallersBeforeTheStub$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-974. Cover early test files, an imported declared name unlike the directory and bodyless methods. Recheck both test and cell credit."
+        },
+        {
+          "id": "h3-weight-reads",
+          "title": "Load H3 decoder and adapter weights with the existing bounded parallel reader, preserving bytes and limited-memory placement.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",
+          "files": [
+            "internal/safetensors",
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/comfyquant"
+          ],
+          "rationale": "packed-http/h3/upload shows 654–749 ms vs 913 ms on the same decoder. Avoid pinned or lookahead buffers. Reuse the current GGUF path. Check matched clips once with the SwiGLU change."
+        },
+        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",
@@ -42,7 +63,7 @@
             "cmd/evaluate",
             "internal/trainingworkflow"
           ],
-          "rationale": "Ch1 replay cb32e40d, candidate experiments/bookstudio/ch1-2a72373b. Check human acceptance and actual host, editor choices, guides and voice provenance. Resolve PCM overlaps at sc2-sh03 (64) and sc3-sh04 (1024). Reconcile screenplay, stable IDs, pacing, table read, editor and browser with v2 d1a7cddd5. Compare range repair and rerender cost and untouched pixels. Pin engines, seeds, timings, spread, script and assets. Require bounded replay before native work. Keep Ch2 and local versus Colab distinct."
+          "rationale": "Ch1 replay cb32e40d, candidate experiments/bookstudio/ch1-2a72373b. Verify Colab L4, human acceptance, editor choices, guides and voice provenance. Resolve PCM overlaps at sc2-sh03 (64) and sc3-sh04 (1024). Reconcile screenplay, stable IDs, pacing, table read, editor and browser with v2 d1a7cddd5. Compare range repair and rerender cost and untouched pixels. Pin engines, seeds, timings, spread, script and assets. Require bounded replay before native work. Keep Ch2 and local versus Colab distinct."
         },
         {
           "id": "serving-and-parity",

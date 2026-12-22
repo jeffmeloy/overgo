@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/media"
 	"overgo/internal/testcheck"
 )
 
@@ -53,6 +54,35 @@ func TestZImagePNGQuantization(t *testing.T) {
 	pic := testcheck.Must(png.Decode(bytes.NewReader(data)))(t)
 	if r, g, b, _ := pic.At(0, 0).RGBA(); r != 257 || g != 3*257 || b != 65535 {
 		t.Fatalf("RGB = %d %d %d", r, g, b)
+	}
+}
+
+func TestFluxPNGPreservesHalfSteps(t *testing.T) {
+	// Compare the direct byte conversion with the former unit-float round
+	// trip at every half step and the adjacent float32 values.
+	pixels := []float32{-1, 0, 2}
+	for i := range 255 {
+		half := (float32(i) + 0.5) / 255
+		pixels = append(pixels, math.Nextafter32(half, 0), half, math.Nextafter32(half, 1))
+	}
+	unit := make([]float32, len(pixels))
+	for i, v := range pixels {
+		unit[i] = float32(math.Floor(float64(v*255+0.5))) / 255
+	}
+	want, _, _, err := media.EncodeUnitRGBPNG(unit, 16, 16)
+	testcheck.NoError(t, err)
+	original := slices.Clone(pixels)
+	got := testcheck.Must(fluxPNG(pixels, 16, 16))(t)
+	if !bytes.Equal(got, want) {
+		t.Fatal("FLUX PNG differs from the unit-float round trip")
+	}
+	if !slices.Equal(pixels, original) {
+		t.Fatal("FLUX PNG quantization overwrote the decoder output")
+	}
+	for _, v := range []float32{float32(math.NaN()), float32(math.Inf(-1)), math.MaxFloat32} {
+		if _, err := fluxPNG([]float32{0, v, 1}, 1, 1); err == nil {
+			t.Fatalf("accepted a non-finite scaled sample from %v", v)
+		}
 	}
 }
 

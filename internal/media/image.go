@@ -50,9 +50,7 @@ func EncodeUnitRGBPNG(pixels []float32, height, width int) ([]byte, float32, flo
 	})
 }
 
-// encodeRGBPNG is every picture model's PNG, written at the level ComfyUI's SaveImage saves at (writeRGBPNG): MOSS's
-// had been alone (png-level), the others' kept at image/png's default level for the bytes their checks pinned, which
-// now pin their pixels (one-png-writer).
+// encodeRGBPNG quantizes a float raster and reports its original range.
 func encodeRGBPNG(pixels []float32, height, width int, planar bool, quantize func(float32) uint8) ([]byte, float32, float32, error) {
 	if height <= 0 || width <= 0 || len(pixels) != height*width*RGBChannels {
 		return nil, 0, 0, errors.New("media: invalid normalized RGB output")
@@ -74,7 +72,7 @@ func encodeRGBPNG(pixels []float32, height, width int, planar bool, quantize fun
 			rows[index*RGBChannels+channel] = quantize(pixels[index*pixelStride+channel*channelStride])
 		}
 	}
-	encoded, err := writeRGBPNG(rows, width, height)
+	encoded, err := EncodeOwnedRGB8PNG(rows, height, width)
 	return encoded, minimum, maximum, err
 }
 

@@ -2,8 +2,8 @@ package latentimage
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"math"
 	"strings"
 
 	"overgo/internal/checked"
@@ -89,15 +89,19 @@ func (d *KleinDenoiser) decode(ctx context.Context, latent []float32) ([]byte, e
 }
 
 // fluxPNG rounds clamped unit samples as preprocessing_float_to_u8 does
-// in stable-diffusion.cpp 532d2c15c4. Resolve half steps upward before
-// the shared PNG writer applies its ties-to-even conversion.
+// in stable-diffusion.cpp 532d2c15c4. Truncating after the half step
+// gives the final byte without converting it back to a unit float.
 func fluxPNG(pixels []float32, height, width int) ([]byte, error) {
 	const peak = float32(^uint8(0))
+	rows := make([]byte, len(pixels))
 	for i, v := range pixels {
-		pixels[i] = float32(math.Floor(float64(v*peak+0.5))) / peak
+		scaled := v*peak + 0.5
+		if !checked.Finite32(scaled) {
+			return nil, errors.New("media: normalized RGB output is not finite")
+		}
+		rows[i] = byte(min(max(scaled, 0), peak))
 	}
-	pngBytes, _, _, err := media.EncodeUnitRGBPNG(pixels, height, width)
-	return pngBytes, err
+	return media.EncodeOwnedRGB8PNG(rows, height, width)
 }
 
 // fluxVAEWeights maps one side of a single-file FLUX VAE to Diffusers names.

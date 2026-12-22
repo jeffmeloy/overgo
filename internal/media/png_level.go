@@ -5,6 +5,9 @@ import (
 	"compress/zlib"
 	"encoding/binary"
 	"hash/crc32"
+
+	"overgo/internal/checked"
+	"overgo/internal/corepool"
 )
 
 // pngLevel is the deflate level a picture's PNG is written at: ComfyUI's SaveImage's compress_level (nodes.py, the Moss
@@ -16,9 +19,12 @@ const pngLevel = 4
 // pngFilters are PNG's five row filters, in their type's order: none, sub, up, average and Paeth.
 const pngFilters = 5
 
-// writeRGBPNG is an 8-bit RGB PNG of rows, height rows of width pixels, deflated at pngLevel, each row filtered by the
-// filter whose bytes sum least in absolute value, as image/png and libpng choose it.
-func writeRGBPNG(rows []byte, width, height int) ([]byte, error) {
+// EncodeOwnedRGB8PNG takes ownership of interleaved RGB bytes and writes a PNG at pngLevel.
+// Each row uses the filter whose bytes sum least in absolute value, as image/png and libpng choose it.
+func EncodeOwnedRGB8PNG(rows []byte, height, width int) ([]byte, error) {
+	if err := checked.Length(rows, height, width, RGBChannels); err != nil {
+		return nil, err
+	}
 	var out bytes.Buffer
 	out.WriteString("\x89PNG\r\n\x1a\n")
 	chunk := func(kind string, data []byte) {
@@ -39,23 +45,47 @@ func writeRGBPNG(rows []byte, width, height int) ([]byte, error) {
 	binary.BigEndian.PutUint32(header[4:], uint32(height))
 	header[8], header[9] = bitDepth, truecolor
 	chunk("IHDR", header)
-	var compressed bytes.Buffer
-	writer, err := zlib.NewWriterLevel(&compressed, pngLevel)
+	// Each filter reads only this row and its unfiltered predecessor. Keep the
+	// deflate stream in row order and reuse the raw pixels for its output.
+	stride := width * RGBChannels
+	lines := make([]byte, height*(stride+1))
+	// For 1024-square Klein images one thread per core saved 2 ms over
+	// one cache, with a second thread per core saving less than 1 ms.
+	corepool.Cores.Split(height, min(height, corepool.Cores.Size()), func(start, end int) {
+		filterRGBRows(lines, rows, stride, start, end)
+	})
+	compressed := bytes.NewBuffer(rows[:0])
+	writer, err := zlib.NewWriterLevel(compressed, pngLevel)
 	if err != nil {
 		return nil, err
 	}
-	stride := width * RGBChannels
-	previous := make([]byte, stride)
-	var filtered [pngFilters][]byte
-	for kind := range filtered {
-		filtered[kind] = make([]byte, stride+1)
-		filtered[kind][0] = byte(kind)
-	}
 	for y := range height {
+		if _, err := writer.Write(lines[y*(stride+1) : (y+1)*(stride+1)]); err != nil {
+			return nil, err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	chunk("IDAT", compressed.Bytes())
+	chunk("IEND", nil)
+	return out.Bytes(), nil
+}
+
+func filterRGBRows(lines, rows []byte, stride, start, end int) {
+	var previous []byte
+	if start == 0 {
+		previous = make([]byte, stride)
+	} else {
+		previous = rows[(start-1)*stride : start*stride]
+	}
+	line := make([]byte, stride)
+	for y := start; y < end; y++ {
 		row := rows[y*stride : (y+1)*stride]
-		best, least := 0, -1
+		best := lines[y*(stride+1) : (y+1)*(stride+1)]
+		least := -1
 		for kind := range pngFilters {
-			sum, line := 0, filtered[kind][1:]
+			sum := 0
 			for i, value := range row {
 				var left, upLeft byte
 				if i >= RGBChannels {
@@ -76,20 +106,12 @@ func writeRGBPNG(rows []byte, width, height int) ([]byte, error) {
 				sum += absoluteFiltered(value)
 			}
 			if least < 0 || sum < least {
-				best, least = kind, sum
+				best[0], least = byte(kind), sum
+				copy(best[1:], line)
 			}
 		}
-		if _, err := writer.Write(filtered[best]); err != nil {
-			return nil, err
-		}
-		copy(previous, row)
+		previous = row
 	}
-	if err := writer.Close(); err != nil {
-		return nil, err
-	}
-	chunk("IDAT", compressed.Bytes())
-	chunk("IEND", nil)
-	return out.Bytes(), nil
 }
 
 // absoluteFiltered is a filtered byte's distance from zero, read as signed, as the filter choice weighs it.

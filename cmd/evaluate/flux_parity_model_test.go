@@ -48,50 +48,22 @@ func checkFluxPair(t *testing.T, dir, server, variant, subject string, bounds im
 		t.Errorf("%s peak %d > %d MiB", dir, peak, limit)
 	}
 	for i := range count {
-		seed := strconv.Itoa(42 + i)
+
 		native := filepath.Join(dir, []string{"", "warm"}[i])
-		record := filepath.Join(server, seed+".json")
-		var job struct {
-			Request struct {
-				Prompt              string
-				Width, Height, Seed int
-				Refs                [][]byte `json:"ref_images"`
-				Params              struct {
-					Steps int `json:"sample_steps"`
-				} `json:"sample_params"`
-			}
-		}
-		testcheck.NoError(t, jsonfile.Decode(record, &job))
-		r := job.Request
-		if !strings.Contains(r.Prompt, subject) || r.Width != bounds.Dx() || r.Height != bounds.Dy() || r.Seed != 42+i || r.Params.Steps != flowRecipes[variant].steps {
-			t.Fatal("unexpected server request", record)
-		}
-		var held flowReceipt
-		testcheck.NoError(t, readFlow(native, r.Prompt, r.Width, r.Height, uint64(r.Seed), variant, true, &held))
-		if len(held.References) != len(r.Refs) {
-			t.Fatal("different reference count")
-		}
-		for j, ref := range r.Refs {
-			if artifact.SHA256Hex(ref) != held.References[j].DigestHex() {
-				t.Fatal("different reference or order", j)
-			}
-		}
-		checkStillTiming(t, filepath.Join(native, "render.json"), record, i > 0, len(r.Refs) > 0)
-		a := flowPixelsAt(t, filepath.Join(native, "output.png"), bounds)
-		b := flowPixelsAt(t, filepath.Join(server, seed+".png"), bounds)
+		a, b, refs := readFluxPair(t, native, server, variant, subject, bounds, 42+i, i != 0)
 		delta := flowSquaredError(a, b)
-		t.Logf("%s seed %s RGB RMSE %.5f", dir, seed, math.Sqrt(float64(delta)/float64(r.Width*r.Height*3))/255)
-		if count == 1 {
+		if variant != "klein" && count == 1 {
+			width, height := bounds.Dx(), bounds.Dy()
 			// The inspected red jacket fills the lower portrait. After zooming
 			// out it ends above the dark trousers, with both boots in frame.
 			var red [2]int
-			for j, y := range []int{r.Height / 2, 7 * r.Height / 8} {
-				for x := r.Width / 4; x < 3*r.Width/4; x++ {
-					at := 4 * (y*r.Width + x)
+			for j, y := range []int{height / 2, 7 * height / 8} {
+				for x := width / 4; x < 3*width/4; x++ {
+					at := 4 * (y*width + x)
 					red[j] += int(a[at]) - int(a[at+2])
 				}
 			}
-			if len(r.Refs) == 0 && red[1] <= 0 || len(r.Refs) > 0 && (red[0] <= 0 || red[1] >= red[0]) {
+			if refs == 0 && red[1] <= 0 || refs > 0 && (red[0] <= 0 || red[1] >= red[0]) {
 				t.Errorf("wrong jacket or framing %v", red)
 			}
 		}
@@ -124,6 +96,99 @@ func TestKleinGenerationParity(t *testing.T) {
 			if got[at] <= max(got[at+1], got[at+2]) {
 				t.Error("missing red cup", c.size, sub)
 			}
+		}
+	}
+}
+
+func readFluxPair(t *testing.T, native, server, variant, subject string, bounds image.Rectangle, seedNumber int, warm bool) ([]byte, []byte, int) {
+	t.Helper()
+	seed := strconv.Itoa(seedNumber)
+	record := filepath.Join(server, seed+".json")
+	var job struct {
+		Request struct {
+			Prompt              string
+			Width, Height, Seed int
+			Refs                [][]byte `json:"ref_images"`
+			Params              struct {
+				Steps int `json:"sample_steps"`
+			} `json:"sample_params"`
+		}
+	}
+	testcheck.NoError(t, jsonfile.Decode(record, &job))
+	r := job.Request
+	if !strings.Contains(r.Prompt, subject) || r.Width != bounds.Dx() || r.Height != bounds.Dy() || r.Seed != seedNumber || r.Params.Steps != flowRecipes[variant].steps {
+		t.Fatal("unexpected server request", record)
+	}
+	var held flowReceipt
+	testcheck.NoError(t, readFlow(native, r.Prompt, r.Width, r.Height, uint64(r.Seed), variant, true, &held))
+	if len(held.References) != len(r.Refs) {
+		t.Fatal("different reference count")
+	}
+	for j, ref := range r.Refs {
+		if artifact.SHA256Hex(ref) != held.References[j].DigestHex() {
+			t.Fatal("different reference or order", j)
+		}
+	}
+	checkStillTiming(t, filepath.Join(native, "render.json"), record, warm, len(r.Refs) > 0)
+	a := flowPixelsAt(t, filepath.Join(native, "output.png"), bounds)
+	b := flowPixelsAt(t, filepath.Join(server, seed+".png"), bounds)
+	delta := flowSquaredError(a, b)
+	t.Logf("%s seed %s RGB RMSE %.5f", native, seed, math.Sqrt(float64(delta)/float64(r.Width*r.Height*3))/255)
+
+	return a, b, len(r.Refs)
+}
+
+// TestKleinEditParity scores input preservation separately from agreement.
+// With conflicting examples seed 43 can select picture two on both engines.
+func TestKleinEditParity(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b")
+	checkStillFiles(t, base, "half-ready/edits.sha256", "14e694decf542742e2db1adc23076ca50f55d3691a6aab6a0d466bbf6456f333")
+	checkStillFiles(t, base, "order/SHA256SUMS", "3ad9d47ef044cf2eb102f8fc60fa4c204c9f158d795443caa81eb60712e331a9")
+	first, second := flowPixels(t, filepath.Join(base, "stock/42.png")), flowPixels(t, filepath.Join(base, "stock/43.png"))
+	bounds := image.Rect(0, 0, 1344, 768)
+	for _, r := range []int{1, 2, 3, 4} {
+		n := strconv.Itoa(r)
+		check := func(native, server, subject string, seed int, warm bool) {
+			a, b, refs := readFluxPair(t, native, server, "klein", subject, bounds, seed, warm)
+			if refs != r || flowSquaredError(a, b) >= min(flowSquaredError(a, first), flowSquaredError(b, first)) {
+				t.Fatal("mismatched sources or edit", native)
+			}
+			followsFirst := func(p []byte) bool { return flowSquaredError(p, first) < flowSquaredError(p, second) }
+			if followsFirst(a) != followsFirst(b) || (seed == 42 || r == 1) && !followsFirst(a) {
+				t.Errorf("scene identity differs %s", native)
+			}
+			if !followsFirst(a) {
+				t.Logf("%s both followed the second scene", native)
+			}
+			// A rectangle across the cup center in either composition.
+			for _, p := range [][]byte{a, b} {
+				red, blue := 0, 0
+				for y := bounds.Dy() / 2; y < 3*bounds.Dy()/5; y++ {
+					for x := bounds.Dx() / 2; x < 3*bounds.Dx()/5; x++ {
+						at := 4 * (y*bounds.Dx() + x)
+						red += int(p[at])
+						blue += int(p[at+2])
+					}
+				}
+				if blue <= red {
+					t.Error("missing blue edit", native)
+				}
+			}
+		}
+		if r == 1 || r == 4 {
+			dir, server := filepath.Join(base, "half-ready-"+n+"-native"), filepath.Join(base, "paired-"+n+"-stock")
+			if stillPeak(t, dir+".vram") > stillPeak(t, filepath.Join(server, "vram")) {
+				t.Error("peak exceeds server", dir)
+			}
+			for i, sub := range []string{"", "warm"} {
+				check(filepath.Join(dir, sub), server, "first picture to blue", 42+i, i != 0)
+			}
+		} else {
+			check(filepath.Join(base, "first-"+n+"-native"), filepath.Join(base, "first-"+n+"-stock"), "first picture to blue", 42, false)
+		}
+		if r > 1 {
+			check(filepath.Join(base, "ordered-"+n+"-native"), filepath.Join(base, "ordered-"+n+"-stock"), "Edit only image 1", 43, false)
 		}
 	}
 }

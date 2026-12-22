@@ -377,7 +377,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Four 12-task trials, most recently c337303d, solved zero. Current assertion produced 35 patch calls, 21 tested. Replay the pinned receipt, diagnose worker ceiling and demonstrate one independent verified repair before 92. Keep 12 pins and atypical checks at ranks 10,46,59,60. Run the qualifying ordinary policy without retrieval once with calibrated failure, time, CPU, GPU and review. Stop under six unsolved or zero solved."
+          "rationale": "Keep the four 0/12 trials (latest c337303d, 21/35 patches tested). 960c8c825 caught a blocked base before generation. At 794adb638, validate depends on a changed API while loop fails an assertion. Verify independent red controls and full positive controls on all 12 pins. Keep original tests and neighbors. Require a stronger policy or worker and a real repair before 92. Preserve atypical checks 10,46,59,60. Calibrate failure, time, CPU, GPU and review."
         },
         {
           "id": "distill-and-index",
@@ -389,7 +389,10 @@
             "internal/dataset",
             "cmd/evaluate"
           ],
-          "rationale": "Index only after a verified repair on the 12 with the new worker or policy. Use exactly base_commit, symptom, invariant, minimal_fix and independent_check digests, and evidence ID. Record authorship and producer cost. Hosted text earns no local credit. Return bounded read-only exact-error and lexical citations from earlier panels only. Test reverse postings and sealed-neighbor injection. Add dense search only for proven recoverable misses. Bind schema, producer, cut and index. Check independent proof."
+          "rationale": "Index only after a verified repair on the 12 with the new worker or policy. Use exactly base_commit, symptom, invariant, minimal_fix and independent_check digests, and evidence ID. Record authorship and producer cost. Hosted text earns no local credit. Return bounded read-only exact-error and lexical citations from earlier panels only. Test reverse postings and sealed-neighbor injection. Add dense search only for proven recoverable misses. Bind schema, producer, cut and index. Check independent proof.",
+          "depends_on": [
+            "repair-learning/search-baseline"
+          ]
         },
         {
           "id": "retrieval",

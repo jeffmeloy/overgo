@@ -225,7 +225,7 @@
       "steps": [
         {
           "id": "search-baseline",
-          "title": "Record the 92-task panel 1 ordinary-search baseline and calibration in OvergoDB or document saturation or the search ceiling.",
+          "title": "Calibrate ordinary search, then record the 92-task panel 1 baseline in OvergoDB or document saturation or the measured search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",
           "files": [
             "cmd/evaluate",
@@ -233,7 +233,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Stateful 6740bf7a also solved 0/12 (d114473b, 19/25 patches tested, 13 named red and 30 positive checks). Preserve all five trials. No more runs on this worker without demonstrated improvement. Require a verified repair on the 12 before 92 or indexing. Keep controls and neighbors. Preserve atypical checks 10,46,59,60. Calibrate failure, time, CPU, GPU and review."
+          "rationale": "Preserve five 0/12 trials (6740bf7a, d114473b) as tuning. Freeze 12 unseen cases from the other 80 before calibration. Replay each known fix host-only through the tools, isolated from the worker. Prove feasibility before one fresh trial with the supported context, declared wall budget and repeated no-progress stop. Score reproduction, localization, patch attempts, build, original check, neighbors and undo separately. Keep controls and checks 10,46,59,60. Require a verified repair before 92 or indexing."
         },
         {
           "id": "distill-and-index",
@@ -245,7 +245,7 @@
             "internal/dataset",
             "cmd/evaluate"
           ],
-          "rationale": "Index only after a verified repair on the 12 with the new worker or policy. Use exactly base_commit, symptom, invariant, minimal_fix and independent_check digests, and evidence ID. Record authorship and producer cost. Hosted text earns no local credit. Return bounded read-only exact-error and lexical citations from earlier panels only. Test reverse postings and sealed-neighbor injection. Add dense search only for proven recoverable misses. Bind schema, producer, cut and index. Check independent proof.",
+          "rationale": "Index only after a verified repair on the fresh 12. Use exactly base_commit, symptom, invariant, minimal_fix and independent_check digests, and evidence ID. Record authorship and producer cost. Hosted text earns no local credit. Return bounded read-only exact-error and lexical citations from earlier panels only. Test reverse postings and sealed-neighbor injection. Add dense search only for proven recoverable misses. Bind schema, producer, cut and index. Check independent proof.",
           "depends_on": [
             "repair-learning/search-baseline"
           ]

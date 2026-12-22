@@ -8,7 +8,7 @@
         {
           "id": "h3-webm",
           "title": "Replay H3 text and endpoint requests for render time, peak VRAM and WebM audio and video clocks.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3WebMClocksAndResources$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
           "files": [
             "cmd/evaluate/packed_video_model_test.go"
           ],

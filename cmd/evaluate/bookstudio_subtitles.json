@@ -1,0 +1,15 @@
+{
+  "source": "overgo-bookstudio e0f7f5d2d5ed32b73da92d9d8561aca503dde4d5 internal/bookstudio/compositor.go WriteSubtitlesSRT and CompositeWithFFmpeg, compositor_parity.go cinema cards",
+  "OpeningSeconds": 3.2,
+  "ActSeconds": 2.6,
+  "BlackFadeSeconds": 1.2,
+  "DissolveSeconds": 0.55,
+  "MinCrossfadeSeconds": 0.4,
+  "MaxFadeFraction": 0.25,
+  "MinFadeSeconds": 0.08,
+  "DialogGapSeconds": 0.15,
+  "TurnMarginSeconds": 0.25,
+  "MinAvailableSeconds": 0.8,
+  "TurnGapSeconds": 0.12,
+  "MinTurnSeconds": 0.25
+}

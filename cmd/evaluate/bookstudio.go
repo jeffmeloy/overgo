@@ -33,20 +33,23 @@ type bookFixture struct {
 }
 
 type bookProject struct {
-	ID     string
-	Config struct {
-		FPS    int
-		Width  int    `json:"refine_width"`
-		Height int    `json:"refine_height"`
-		Engine string `json:"video_engine"`
-		Model  string `json:"video_model"`
+	Characters []struct{ ID, Name string }
+	ID         string
+	Config     struct {
+		Crossfade float64 `json:"crossfade_sec"`
+		FPS       int
+		Width     int    `json:"refine_width"`
+		Height    int    `json:"refine_height"`
+		Engine    string `json:"video_engine"`
+		Model     string `json:"video_model"`
 	}
 	Chapters []struct {
 		ID     string
 		Scenes []struct {
 			ID    string
 			Shots []struct {
-				ID, Mode   string
+				ID, Mode string
+				bookDialogue
 				Transition string `json:"transition_in"`
 				Selected   string `json:"selected_attempt_id"`
 				NLE        struct {
@@ -84,6 +87,7 @@ type bookReplay struct {
 	Decoder                                      artifact.ID
 	Fixtures, Width, Height, FPS                 int
 	Clips                                        []bookClip
+	Subtitles                                    []bookSubtitles `json:",omitempty"`
 }
 
 type bookClip struct {
@@ -187,6 +191,17 @@ func replayBookStudio(ctx context.Context, directory, pin string) (*bookReplay, 
 	}
 	if err := report.timeline(project, audit, files); err != nil {
 		return nil, err
+	}
+	if srt, ok := files["composite:master_srt"]; ok {
+		// The v1 release doesn't identify the editor's title-card option.
+		// Report both layouts against the same verified subtitle file.
+		var timing subtitleTiming
+		if err := json.Unmarshal(subtitleProfile, &timing); err != nil {
+			return nil, err
+		}
+		for _, cards := range []bool{false, true} {
+			report.Subtitles = append(report.Subtitles, report.subtitles(project, cards, srt.SHA256, timing))
+		}
 	}
 	tool, err := media.FFmpeg()
 	if err != nil {

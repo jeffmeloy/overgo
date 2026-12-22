@@ -54,10 +54,41 @@ func bookStudioFixture(t *testing.T) (string, func(string, string) string) {
 		fixtures = fixtures[:count]
 		add("screenplay:project", "project.json", "")
 		add("review:audit_report.json", "audit.json", "")
+		if _, err := os.Stat(filepath.Join(dir, "master.srt")); err == nil {
+			add("composite:master_srt", "master.srt", `,"model":"srt"`)
+		}
 		add("composite:master_mp4", path, clock)
 		manifest := fmt.Sprintf(`{"schema":"bookstudio.golden_release.v1","release_id":"r","project_id":"p","provenance":"local","fixtures":[%s]}`, strings.Join(fixtures, ","))
 		testcheck.WriteTextFile(t, dir, "manifest.json", manifest)
 		return artifact.SHA256Hex([]byte(manifest))
+	}
+}
+
+func TestBookStudioSubtitleReplay(t *testing.T) {
+	dir, master := bookStudioFixture(t)
+	project := string(testcheck.Must(os.ReadFile(filepath.Join(dir, "project.json")))(t))
+	project = strings.Replace(project, `"config":`, `"characters":[{"id":"a","name":"Ann"},{"id":"b","name":"Ben"}],"config":`, 1)
+	project = strings.Replace(project, `"attempts":`, `"dialogue_turns":[{"speaker_id":"a","line":"Go!"},{"speaker_id":"b","line":"Wait for me."}],"attempts":`, 1)
+	testcheck.WriteTextFile(t, dir, "project.json", project)
+	// 84 retained frames. The opening and act cards consume 5.8 seconds.
+	// One and three words divide the three seconds inside the margins.
+	const srt = "1\n00:00:06,050 --> 00:00:06,680\nAnn: Go!\n\n2\n00:00:06,800 --> 00:00:08,930\nBen: Wait for me.\n\n"
+	for _, text := range []string{srt, strings.Replace(srt, "680", "681", 1), strings.Replace(srt, "Ann", "Ben", 1)} {
+		testcheck.WriteTextFile(t, dir, "master.srt", text)
+		pin := master("master.mp4", `,"model":"libx264+aac48k"`)
+		replay := testcheck.Must(replayBookStudio(t.Context(), dir, pin))(t)
+		var report struct {
+			Subtitles []struct {
+				Cards, Match bool
+				Cues         int
+				SHA256       string
+			}
+		}
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(replay))(t), &report))
+		s := report.Subtitles
+		if len(s) != 2 || s[0].Cards || s[0].Match || !s[1].Cards || s[1].Cues != 2 || s[1].Match != (text == srt) || s[1].SHA256 != artifact.SHA256Hex([]byte(srt)) {
+			t.Fatalf("wrong subtitle comparison %+v", s)
+		}
 	}
 }
 

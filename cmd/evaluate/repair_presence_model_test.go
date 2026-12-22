@@ -4,6 +4,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"overgo/internal/agenttool"
 	"overgo/internal/artifact"
@@ -15,14 +16,38 @@ import (
 // TestRSIStage1WorkerPresence verifies the exported immutable reading without
 // calling the worker or requiring a test binary to open the live store.
 func TestRSIStage1WorkerPresence(t *testing.T) {
+	manuals := testcheck.Must(agenttool.RepairManuals())(t)
+	checkPresence(t, testcheck.Must(freezePresence(manuals, 3*time.Minute))(t), "", "dd0f62d5a2ae52854801721ddaa2af21f385f91590be5c8f44f4280ad7498612")
+}
+
+func TestRSIStage1SearchPresence(t *testing.T) {
+	manuals := testcheck.Must(agenttool.RepairManuals())(t)
+	protocol, _, err := freezeSearchPresence(manuals, 3*time.Minute)
+	testcheck.NoError(t, err)
+	checkPresence(t, protocol, "-search", "03f1ac105c44f06ac4d00a022c207b2763a944d3e10f3cb04c3c317c32c79862")
+}
+
+func checkPresence(t *testing.T, protocol presenceProtocol, suffix, pin string) {
+	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	var held presenceExport
-	testcheck.NoError(t, jsonfile.DecodeStrict(presencePath(roots), &held))
+	testcheck.NoError(t, jsonfile.DecodeStrict(presencePath(roots, suffix), &held))
 	digest := testcheck.Must(artifact.JSONID(artifact.KindEvidence, held.Reading))(t)
-	if digest != held.Receipt || digest.String() != "evidence:sha256:dd0f62d5a2ae52854801721ddaa2af21f385f91590be5c8f44f4280ad7498612" {
+	if digest != held.Receipt || digest.DigestHex() != pin {
 		t.Fatal("worker presence receipt changed")
 	}
-	manuals := testcheck.Must(agenttool.RepairManuals())(t)
-	testcheck.NoError(t, held.Reading.verify(testcheck.Must(freezePresence(manuals, held.Reading.Protocol.Wall))(t)))
-	t.Logf("%s %d/%d, %s", digest, held.Reading.Solved, len(held.Reading.Attempts), held.Reading.Verdict)
+	p := held.Reading
+	testcheck.NoError(t, p.verify(protocol))
+	submitted, judged := 0, 0
+	for _, a := range p.Attempts {
+		for _, turn := range a.Turns {
+			if calls := turn.Reply.ToolCalls; len(calls) == 1 && calls[0].Function.Name == "repair.patch" {
+				submitted++
+				if len(turn.Streams) > 0 {
+					judged++
+				}
+			}
+		}
+	}
+	t.Logf("%s %d submissions, %d tested, %d/%d solved, %s", digest, submitted, judged, p.Solved, len(p.Attempts), p.Verdict)
 }

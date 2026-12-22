@@ -60,6 +60,21 @@ func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presencePro
 	return p, nil
 }
 
+// freezeSearchPresence keeps the original task, worker, tools and limits.
+// Bind the new turn policy separately so the original zero cannot be reused.
+func freezeSearchPresence(manuals []agenttool.Manual, wall time.Duration) (presenceProtocol, artifact.ID, error) {
+	p, err := freezePresence(manuals, wall)
+	if err != nil {
+		return presenceProtocol{}, artifact.ID{}, err
+	}
+	p.Prompt = searchPrompt
+	series, err := artifact.JSONID(artifact.KindProfile, p)
+	if err != nil || series.DigestHex() != "6255632923123976fcd27dc9667483a034f089d784e1b0106dde51798a9120c4" {
+		return presenceProtocol{}, artifact.ID{}, errors.Join(err, errors.New("changed repair search policy"))
+	}
+	return p, series, nil
+}
+
 type presenceReading struct {
 	Protocol presenceProtocol
 	Cases    []presenceCase
@@ -160,15 +175,16 @@ func (p presenceReading) publish(ctx context.Context, path, alias string, previo
 	return id, errors.Join(err, store.Close())
 }
 
-func presencePath(roots dataroot.Roots) string {
-	return filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "worker-presence.json")
+func presencePath(roots dataroot.Roots, suffix string) string {
+	return filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "worker-presence"+suffix+".json")
 }
 
 func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol presenceProtocol) error {
 	if err := p.verify(protocol); err != nil {
 		return err
 	}
-	if err := jsonfile.Write(presencePath(roots), presenceExport{id, p}, 0600); err != nil {
+	path := presencePath(roots, "-search")
+	if err := jsonfile.Write(path, presenceExport{id, p}, 0600); err != nil {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{"receipt": id, "solved": p.Solved, "attempts": len(p.Attempts), "verdict": p.Verdict})
@@ -186,11 +202,7 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 	if err != nil {
 		return err
 	}
-	protocol, err := freezePresence(manuals, budget)
-	if err != nil {
-		return err
-	}
-	series, err := artifact.JSONID(artifact.KindProfile, protocol)
+	protocol, series, err := freezeSearchPresence(manuals, budget)
 	if err != nil {
 		return err
 	}
@@ -307,8 +319,8 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 		runErr := a.charge(func() error {
 			bounded, cancel := attempt()
 			defer cancel()
-			return a.solve(bounded, judges[i], views[i], private, id, protocol.Turns, func(ctx context.Context, history []modelapi.ChatMessage) (repairTurn, error) {
-				return nativeRepairTurn(ctx, runner, tools, history)
+			return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, func(ctx context.Context, offered []modelapi.ChatTool, history []modelapi.ChatMessage) (repairTurn, error) {
+				return nativeRepairTurn(ctx, runner, offered, history)
 			})
 		})
 		if a.Outcome == "verified" {

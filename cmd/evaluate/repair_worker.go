@@ -28,6 +28,11 @@ const (
 	repairContext = 4096
 	repairOutput  = repairContext / repairTurns
 	repairPrompt  = "Repair the failing regression. Use repair.check to identify the failing test, then inspect the assigned production files. Use repair.patch for a minimal real fix, omitting displayed line numbers. Each patch is applied cumulatively and tested. Never disable tests or checks. Call one tool at a time."
+	searchPrompt  = `Repair the regression. Call one tool per turn. On turn 1 call repair.check. The failing test name describes the required behavior. Tests are hidden. Search for short production identifiers, never test names. Read relevant code and call repair.patch with a unique exact substring, omitting displayed line numbers. Each patch is applied cumulatively and tested. Never disable tests or checks.
+Edit only these production files.
+%s
+%s
+Turn %d of %d. Submit a fix by turn 7. On turns 7 and 8 call only repair.patch, revising any unsuccessful edit.`
 )
 
 type repairTurn struct {
@@ -173,22 +178,30 @@ func (a *presenceAttempt) prepare(ctx context.Context, j repairJudge, root strin
 	return files, nil
 }
 
-type repairReply func(context.Context, []modelapi.ChatMessage) (repairTurn, error)
+type repairReply func(context.Context, []modelapi.ChatTool, []modelapi.ChatMessage) (repairTurn, error)
 
-func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[string]string, store artifact.Repository, id agentloop.Identity, turns int, reply repairReply) error {
+func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[string]string, store artifact.Repository, id agentloop.Identity, protocol presenceProtocol, tools []modelapi.ChatTool, reply repairReply) error {
 	status := "failed " + strings.Join(a.Undo, ", ")
 	executor := agenttool.NewExecutor()
 	if err := agenttool.RegisterRepairBuiltins(executor, files, func() string { return status }); err != nil {
 		return err
 	}
-	loop, err := agentloop.New(store, executor, id, turns)
+	loop, err := agentloop.New(store, executor, id, protocol.Turns)
 	if err != nil {
 		return err
 	}
 	session := &agentloop.Session{ID: "repair-" + a.Base}
-	history := []modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: repairPrompt + "\n" + strings.Join(j.task.Paths, "\n")}}
-	for range turns {
-		turn, err := reply(ctx, history)
+	history := []modelapi.ChatMessage{{Role: modelapi.ChatRoleUser}}
+	paths := strings.Join(j.task.Paths, "\n")
+	var failure string
+	for i := range protocol.Turns {
+		// All twelve original workers exhausted the search budget. Reserve one
+		// proposal and one correction, even if old pairs fall out of context.
+		if protocol.Turns-i == 2 {
+			tools = slices.DeleteFunc(slices.Clone(tools), func(t modelapi.ChatTool) bool { return t.Function.Name != "repair.patch" })
+		}
+		history[0].Content = fmt.Sprintf(protocol.Prompt, paths, failure, i+1, protocol.Turns)
+		turn, err := reply(ctx, tools, history)
 		a.Turns = append(a.Turns, turn)
 		last := &a.Turns[len(a.Turns)-1]
 		switch {
@@ -222,7 +235,12 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 				return nil
 			}
 		default:
-			last.Result = string(value)
+			if err := json.Unmarshal(value, &last.Result); err != nil {
+				return err
+			}
+			if call.Function.Name == "repair.check" && failure == "" {
+				failure = last.Result
+			}
 		}
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return ctx.Err()

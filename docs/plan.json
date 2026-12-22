@@ -21,6 +21,19 @@
       "title": "Verify the full native still-image set and match sd-server wherever applicable.",
       "steps": [
         {
+          "id": "klein-axes",
+          "title": "Normalize and rotate Klein packed heads without materializing four axis slices.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^axis_RoPE$'",
+          "card_work": true,
+          "files": [
+            "internal/cuda/executor",
+            "kernels/cuda",
+            "internal/cuda/kernel",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Note: Reuse the Z-Image rotary kernel for the four 32-channel axes. Check unfused results including misaligned views, and compare both decoder-norm latents and PNGs."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -38,7 +51,7 @@
             "internal/cuda/kernel",
             "kernels/manifest.json"
           ],
-          "rationale": "Note: Match square and wide 004c5cd45fc1b6f0. Wide seed 42 F32 / tensor-core / eight-bit latent errors 14.10 / 14.15 / 7.76 percent favor eight-bit. With packed heads RGB RMSE .00973 wide, .01040 square, .03100 wide seed 43. Warm 1.77 vs 1.40 s. The fixed 5 pp Hoeffding audit is inapplicable. Its 7198 families exceed the 3657 left in TIFA 5842ea86171d. Verify output and task quality directly. Match timing and peak VRAM."
+          "rationale": "Note: Match square and wide 004c5cd45fc1b6f0. Wide seed 42 F32 / tensor-core / eight-bit latent errors 14.10 / 14.15 / 7.76 percent favor eight-bit. With packed heads RGB RMSE .00973 wide, .01040 square, .03100 wide seed 43. Packed four-axis warm 1.716 vs 1.40 s. The fixed 5 pp Hoeffding audit is inapplicable. Its 7198 families exceed the 3657 left in TIFA 5842ea86171d. Verify output and task quality directly. Match timing and peak VRAM."
         },
         {
           "id": "klein-edits",
@@ -126,7 +139,10 @@
             "internal/latentimage",
             "internal/mediacapability",
             "internal/evaluation",
-            "internal/scorecard"
+            "internal/scorecard",
+            "internal/oscillatorimage",
+            "internal/torchrng",
+            "fixtures/un0"
           ],
           "rationale": "Note: SQA-961. sd-server unsupported separately for step_799 29410f1aac9e, Un-0 c36bb8ca474d and Un-0-cifar10-n1024 c334c3ceeefb by TestStillServerSupport. Verify actual native draws, geometry, conditioning and fidelity for each variant."
         },

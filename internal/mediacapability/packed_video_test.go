@@ -2,7 +2,9 @@ package mediacapability
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
+	"overgo/internal/artifact"
 	"path/filepath"
 	"testing"
 
@@ -15,7 +17,7 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func TestSDCppComponentRolesAndQuantFormats(t *testing.T) {
+func TestMiniMaxH3RecipeAndFiveSlotBinding(t *testing.T) {
 	roots, store := overgodbtest.DataRoot(t)
 	ctx, root := t.Context(), filepath.Join(roots.Models, "packed")
 	const projection = "blocks.0.attn.out_proj"
@@ -64,8 +66,22 @@ func TestSDCppComponentRolesAndQuantFormats(t *testing.T) {
 	content := testcheck.Must(definition.ArtifactContent())(t)
 	parsed := testcheck.Must(recipe.ParseDefinition(content.Data))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(parsed))(t)
-	if _, ok := parsed.PrimaryDependency(recipe.DependencyProfile); ok {
-		t.Fatal("host intake assigned an execution profile")
+	profile, ok := parsed.PrimaryDependency(recipe.DependencyProfile)
+	if !ok {
+		t.Fatal("missing FL2VA execution profile")
+	}
+	policy := testcheck.Must(artifact.RequireTypedContent(ctx, store, profile))(t)
+	var p struct {
+		Geometry                                  [3]int
+		SizeMultiple, FrameOffset, FrameStep, FPS int
+		Frames, Steps                             int
+		Shift, CFG                                float32
+		Prediction, Sampler, Schedule             string
+		Audio, FlashAttention, TiledVAE           bool
+	}
+	testcheck.NoError(t, json.Unmarshal(policy.Data, &p))
+	if p.Geometry != [3]int{2, 24, 3} || p.SizeMultiple != 32 || p.FrameOffset != 5 || p.FrameStep != 17 || p.FPS != 24 || p.Frames != 56 || p.Steps != 4 || p.Shift != 12 || p.CFG != 1 || !p.Audio || !p.FlashAttention || !p.TiledVAE || p.Prediction != "H3_AV_FLOW_PRED" || p.Sampler != "euler" || p.Schedule != "discrete" {
+		t.Fatalf("wrong FL2VA policy: %+v", p)
 	}
 	if parsed.Model != model || program.Definition().ID != definition.ID || len(source.Manifests) != 5 || source.Inventory.TensorInventory.Format != modelartifact.TensorFormatMixed {
 		t.Fatalf("unexpected packed video recipe %v", parsed)
@@ -111,6 +127,17 @@ func TestSDCppComponentRolesAndQuantFormats(t *testing.T) {
 	original := testcheck.Must(os.ReadFile(audio))(t)
 	testcheck.NoError(t, os.WriteFile(audio, testcheck.Must(os.ReadFile(video))(t), 0o600))
 	reject("video VAE in audio slot")
+	testcheck.NoError(t, os.Remove(audio))
+	silent := testcheck.Must(resolve(ctx, root, nil))(t)
+	def, _, err := silent.Define(silent.Inventory.Manifest.ID)
+	testcheck.NoError(t, err)
+	testcheck.Must(modelrecipe.CompileCapability(def))(t)
+	if _, found := def.Dependency(recipe.DependencyModel, 4); found {
+		t.Fatal("silent clip acquired an audio decoder")
+	}
+	if id, found := def.PrimaryDependency(recipe.DependencyProfile); !found || id == profile {
+		t.Fatal("silent and audio profiles must differ")
+	}
 	testcheck.NoError(t, os.WriteFile(audio, original, 0o600))
 	data := testcheck.Must(os.ReadFile(text))(t)
 	testcheck.NoError(t, os.WriteFile(text, bytes.Replace(data, []byte("true"), []byte("null"), 1), 0o600))

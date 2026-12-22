@@ -2,23 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
-      "id": "media-parity",
-      "title": "Pin the installed engines and bind the missing recipe profiles.",
-      "steps": [
-        {
-          "id": "minimax-h3-profile",
-          "title": "Compile the five-slot MiniMax H3 FL2VA recipe and check 17k+5 frames at 24 fps on the host.",
-          "verify": "go test -count=1 ./internal/mediacapability -run '^TestMiniMaxH3RecipeAndFiveSlotBinding$'",
-          "files": [
-            "internal/mediacapability",
-            "internal/latentvideo",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Check community license and rehash fileset 74f340a66930dc5c. Bind Q4_K_M DiT, P-H3 ConvRot encoder, FP16 video VAE, optional FP32 audio VAE and four-step BF16 turbo LoRA. Verify [2,24,3], H3 AV flow shift 12, discrete Euler, size multiple 32 and optional vision connectors. Keep Ref2VA separate. Verify local terms against the admitted license."
-        }
-      ]
-    },
-    {
       "id": "media-ui",
       "title": "Expose native media capabilities to standalone and BookStudio clients.",
       "steps": [
@@ -183,10 +166,7 @@
             "internal/media",
             "internal/mediacapability"
           ],
-          "rationale": "After role binding, pair the 32 kHz FP32 audio VAE with the FP16 video VAE in H3. Reuse the FFmpeg video path for optional audio. Check synchronization, frame rate, duration and container for MP4 and Fantasi WebM, including unchanged behavior when the audio slot is absent.",
-          "depends_on": [
-            "media-parity/minimax-h3-profile"
-          ]
+          "rationale": "After role binding, pair the 32 kHz FP32 audio VAE with the FP16 video VAE in H3. Reuse the FFmpeg video path for optional audio. Check synchronization, frame rate, duration and container for MP4 and Fantasi WebM, including unchanged behavior when the audio slot is absent."
         }
       ]
     },
@@ -293,7 +273,6 @@
           ],
           "rationale": "Verify the MiniMax H3 community license and all four runtime primitives including offload. Match CFG 1, four steps, flash attention, tiled VAE and MP4/WebM at 24 fps. Round up to 17k+5 frames, minimum five. Compare 864x480 at 56 and 124 frames, including init_image/end_image. Record separate sdcpp warm time, peak VRAM, audio sync and held-out clip quality.",
           "depends_on": [
-            "media-parity/minimax-h3-profile",
             "runtime/vae-tiling-and-flash-attn",
             "runtime/conditioning-and-lora",
             "runtime/audio-vae-and-av-mux",

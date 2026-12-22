@@ -516,14 +516,16 @@ func AdaptedSpeechDefinition(base recipe.Definition, checkpoint artifact.ID) (re
 
 // PackedVideoDefinition binds the video stages and their auxiliary weights for host intake.
 // The audio decoder follows the three stage models. The LoRA is the primary adapter.
-// No execution profile is inferred from a collection of weights.
-func PackedVideoDefinition(modelID artifact.ID, bindings []ComponentBinding, audioVAE, lora artifact.ID) (recipe.Definition, error) {
+// A silent recipe omits slot four and retains the primary adapter.
+func PackedVideoDefinition(modelID artifact.ID, bindings []ComponentBinding, profile, audioVAE, lora artifact.ID) (recipe.Definition, error) {
 	if len(bindings) != len(latentVideoCapability.stages) {
 		return recipe.Definition{}, errors.New("model recipe: packed video requires all stage models")
 	}
-	return latentVideoCapability.componentDefinition(recipe.TaskVideoGen, modelID, bindings,
-		recipe.Dependency{Role: recipe.DependencyModel, Slot: uint32(len(bindings) + 1), Artifact: audioVAE},
-		recipe.Dependency{Role: recipe.DependencyAdapter, Artifact: lora})
+	deps := []recipe.Dependency{{Role: recipe.DependencyProfile, Artifact: profile}, {Role: recipe.DependencyAdapter, Artifact: lora}}
+	if audioVAE != (artifact.ID{}) {
+		deps = append(deps, recipe.Dependency{Role: recipe.DependencyModel, Slot: uint32(len(bindings) + 1), Artifact: audioVAE})
+	}
+	return latentVideoCapability.componentDefinition(recipe.TaskVideoGen, modelID, bindings, deps...)
 }
 
 // ReferenceVideoEditDefinition returns a prompt and source-video conditioned graph.

@@ -32,3 +32,19 @@ func TestProfileControlBoundsFollowTheStrides(t *testing.T) {
 		t.Fatalf("the shipped profile's geometry is not a valid preset source: %+v", bounds)
 	}
 }
+
+func TestFL2VAClipGrid(t *testing.T) {
+	p := FL2VA(true, true, true)
+	for _, tc := range []struct {
+		width, height, frames, fps int
+		valid                      bool
+	}{
+		{1344, 768, 5, 24, true}, {1344, 768, 56, 24, true}, {768, 1344, 124, 24, true},
+		{1344, 768, 4, 24, false}, {1344, 768, 55, 24, false}, {1344, 768, 57, 24, false},
+		{1344, 768, 56, 16, false}, {1328, 768, 56, 24, false}, {1344, 752, 56, 24, false},
+	} {
+		if err := p.CheckClip(tc.width, tc.height, tc.frames, tc.fps); (err == nil) != tc.valid {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}

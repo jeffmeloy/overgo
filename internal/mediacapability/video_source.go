@@ -54,13 +54,21 @@ func resolveDeclaredVideoSource(ctx context.Context, path string, identify model
 // live under vae and declare latents_mean, but have distinct precisions and widths.
 func fl2vaSource(ctx context.Context, path, transformer string, identify modelartifact.Identifier) (Source, error) {
 	encoder := filepath.Join(path, "text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors")
-	inventory, err := modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{
+	files := []modelartifact.FileSpec{
 		{Path: encoder, Name: "text_encoder/weights", Role: artifact.ComponentWeights},
 		{Path: transformer, Name: "transformer/weights", Role: artifact.ComponentWeights},
 		{Path: filepath.Join(path, "vae/minimax_h3_video_vae_fp16.safetensors"), Name: "vae/weights", Role: artifact.ComponentWeights},
-		{Path: filepath.Join(path, "vae/minimax_h3_audio_vae_fp32.safetensors"), Name: "audio_vae/weights", Role: artifact.ComponentWeights},
-		{Path: filepath.Join(path, "loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"), Name: "lora/weights", Role: artifact.ComponentWeights},
-	}, identify)
+	}
+	audioPath := filepath.Join(path, "vae/minimax_h3_audio_vae_fp32.safetensors")
+	_, hasAudio, err := pathidentity.Present(readnotes.Path(audioPath))
+	if err != nil {
+		return Source{}, err
+	}
+	if hasAudio {
+		files = append(files, modelartifact.FileSpec{Path: audioPath, Name: "audio_vae/weights", Role: artifact.ComponentWeights})
+	}
+	files = append(files, modelartifact.FileSpec{Path: filepath.Join(path, "loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"), Name: "lora/weights", Role: artifact.ComponentWeights})
+	inventory, err := modelartifact.FromFiles(ctx, path, files, identify)
 	if err != nil {
 		return Source{}, err
 	}
@@ -71,24 +79,37 @@ func fl2vaSource(ctx context.Context, path, transformer string, identify modelar
 	if err != nil {
 		return Source{}, err
 	}
-	audio, err := componentManifest(inventory, "audio_vae", artifact.KindModel)
-	if err != nil {
-		return Source{}, err
+	var audio artifact.Manifest
+	if hasAudio {
+		audio, err = componentManifest(inventory, "audio_vae", artifact.KindModel)
+		if err != nil {
+			return Source{}, err
+		}
+		manifests = append(manifests, audio)
 	}
 	lora, err := componentManifest(inventory, "lora", artifact.KindAdapter)
 	if err != nil {
 		return Source{}, err
 	}
-	return Source{Inventory: inventory, Manifests: append(manifests, audio, lora), Define: func(modelID artifact.ID) (recipe.Definition, []artifact.Content, error) {
-		definition, err := modelrecipe.PackedVideoDefinition(modelID, bindings, audio.ID, lora.ID)
-		return definition, nil, err
+	vision, v := inventory.TensorInventory.Tensor("text_encoder/weights/model.visual.patch_embed.proj.weight")
+	connector, c := inventory.TensorInventory.Tensor("text_encoder/weights/text_connector.proj.weight")
+	if v && (vision.Storage != "bf16" || !slices.Equal(vision.Shape, []uint64{1024, 3, 2, 16, 16})) || c && (connector.Storage != "f32" || !slices.Equal(connector.Shape, []uint64{5120, 12800})) {
+		return Source{}, errors.New("video-gen: unexpected P-H3 vision or text connector geometry")
+	}
+	profile, err := latentvideo.FL2VA(hasAudio, v, c).Content()
+	if err != nil {
+		return Source{}, err
+	}
+	return Source{Inventory: inventory, Manifests: append(manifests, lora), Define: func(modelID artifact.ID) (recipe.Definition, []artifact.Content, error) {
+		definition, err := modelrecipe.PackedVideoDefinition(modelID, bindings, profile.Descriptor.ID, audio.ID, lora.ID)
+		return definition, []artifact.Content{profile}, err
 	}}, nil
 }
 
 func checkFL2VABoundaries(facts modelartifact.TensorInventoryDocument, encoder string) error {
 	video, _ := facts.Tensor("vae/weights/latents_mean")
-	audio, _ := facts.Tensor("audio_vae/weights/latents_mean")
-	if video.Storage != "f16" || !slices.Equal(video.Shape, []uint64{24}) || audio.Storage != "f32" || !slices.Equal(audio.Shape, []uint64{32}) {
+	audio, found := facts.Tensor("audio_vae/weights/latents_mean")
+	if video.Storage != "f16" || !slices.Equal(video.Shape, []uint64{24}) || found && (audio.Storage != "f32" || !slices.Equal(audio.Shape, []uint64{32})) {
 		return errors.New("video-gen: FL2VA requires a 24-channel FP16 video VAE and a 32-channel FP32 audio VAE")
 	}
 	// The Q4_K_M GGUF has no architecture tag. Match the first adapter

@@ -54,7 +54,7 @@
         {
           "id": "decode-release",
           "title": "Replay selected BookStudio takes, splice samples and the complete master on the host from a pinned release.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioFullSpanFrameHashes$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioFullSpanFrameHashes$'",
           "files": [
             "cmd/evaluate"
           ],

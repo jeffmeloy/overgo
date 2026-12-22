@@ -21,6 +21,16 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "weight-reads",
+          "title": "Shorten Klein and Z-Image startup with parallel reads of large packed weights.",
+          "verify": "go test -count=1 ./internal/gguf -run '^TestLargeTensorReads$'",
+          "files": [
+            "internal/gguf/reader.go",
+            "internal/gguf/reader_test.go"
+          ],
+          "rationale": "Note: On wide Klein the two GGUF payload reads took 1.29 s. Eight positioned readers cut this to 0.25 s with identical tensors and PNG. Keep lazy views and explicit ranges unchanged, cover uneven splits and truncated reads."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -60,7 +70,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: SFT 797fa8e678b4f and Krea 01e5fa080810 both reached ready on 532d2c15c4 using language_model. to model. key changes and the corresponding shard index. Use the untouched original tensor payloads. Compare actual renders, schedules and conditioning at client sizes. Keep either unsupported or losing model open."
+          "rationale": "Note: On 532d2c15c4 remap only language_model. to model. in the encoder headers and index. Use MOSS SFT 797fa8e678b4f at 1024 and Krea 01e5fa080810 at 2048 with 1024 VAE tiles on sd-server to avoid its full-decoder overflow. Reuse packed-server diagnostics. Warm draws took 49.67 vs 43.70 s and 51.29 vs 44.22 s. Target denoising, check the native noise and schedules and keep each quality comparison separate."
         },
         {
           "id": "z-image",

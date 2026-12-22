@@ -523,8 +523,9 @@ type InputSlot uint32
 
 // DeviceInputs: graph-indexed resident input pointers.
 type DeviceInputs struct {
-	compiled *CompiledGraph
-	Pointers []driver.DevicePtr
+	compiled         *CompiledGraph
+	Pointers         []driver.DevicePtr
+	staticAttributes driver.DevicePtr
 }
 
 func (c *CompiledGraph) InputSlot(input *tensor.Tensor) (InputSlot, bool) {
@@ -560,6 +561,56 @@ func (c *CompiledGraph) NewDeviceInputs() *DeviceInputs {
 		return nil
 	}
 	return &DeviceInputs{compiled: c, Pointers: make([]driver.DevicePtr, c.inputCount)}
+}
+
+// BindStaticAttributes uploads the compiled defaults once for a program whose
+// device inputs change between layers. The owner keeps the storage alive for
+// these inputs. A runtime override still stages the whole table for that run.
+func (i *DeviceInputs) BindStaticAttributes(upload func([]uint32) (driver.DevicePtr, error)) error {
+	if i == nil || i.compiled == nil || upload == nil || i.staticAttributes != 0 {
+		return errors.New("CUDA static attribute binding is invalid")
+	}
+	if i.compiled.attributeWords == 0 {
+		return nil
+	}
+	words := make([]uint32, i.compiled.attributeWords)
+	if err := i.compiled.writeAttributeWords(words, nil); err != nil {
+		return err
+	}
+	ptr, err := upload(words)
+	if err != nil {
+		return err
+	}
+	if ptr == 0 {
+		return errors.New("CUDA static attribute storage is null")
+	}
+	i.staticAttributes = ptr
+	return nil
+}
+
+func (i *DeviceInputs) attributeBase(overrides *RuntimeAttributes) driver.DevicePtr {
+	if i == nil || overrides != nil {
+		return 0
+	}
+	return i.staticAttributes
+}
+
+func (compiled *CompiledGraph) writeAttributeWords(words []uint32, resolvedAttributes []tensor.Attributes) error {
+	clear(words)
+	for _, slot := range compiled.attributeSlots {
+		attributes := slot.node.Attrs
+		if resolvedAttributes != nil && resolvedAttributes[slot.index] != nil {
+			attributes = resolvedAttributes[slot.index]
+		}
+		written, writeErr := tensor.RuntimeAttributeWords(slot.node, attributes, words[slot.offset:slot.offset+slot.words])
+		if writeErr != nil {
+			return writeErr
+		}
+		if written != slot.words {
+			return errors.New("CUDA runtime attribute changes compiled slot size")
+		}
+	}
+	return nil
 }
 
 // Set binds one compiled input node's device pointer into its indexed slot.
@@ -2559,24 +2610,14 @@ func execute(
 	// The runtime attribute words and the host feeds reach the device in one lease and one copy a run.
 	//   - the words come first, and each part starts at an allocation boundary, so a kernel reads it as aligned as its own allocation
 	var staged []stagedHostBytes
-	if compiled.attributeWords > 0 {
+	attributeBase := deviceInputs.attributeBase(runtimeAttributes)
+	if compiled.attributeWords > 0 && attributeBase == 0 {
 		if cap(scratch.attributeWords) < compiled.attributeWords {
 			scratch.attributeWords = make([]uint32, compiled.attributeWords)
 		}
 		words := scratch.attributeWords[:compiled.attributeWords]
-		clear(words)
-		for _, slot := range compiled.attributeSlots {
-			attributes := slot.node.Attrs
-			if resolvedAttributes != nil && resolvedAttributes[slot.index] != nil {
-				attributes = resolvedAttributes[slot.index]
-			}
-			written, writeErr := tensor.RuntimeAttributeWords(slot.node, attributes, words[slot.offset:slot.offset+slot.words])
-			if writeErr != nil {
-				return nil, writeErr
-			}
-			if written != slot.words {
-				return nil, errors.New("CUDA runtime attribute changes compiled slot size")
-			}
+		if err := compiled.writeAttributeWords(words, resolvedAttributes); err != nil {
+			return nil, err
 		}
 		staged = append(staged, stagedHostBytes{node: -1, data: driver.Bytes(words)})
 	}
@@ -2725,13 +2766,17 @@ func execute(
 				pointers.values[part.node] = lease.pointer + driver.DevicePtr(part.offset)
 			}
 		}
-		for _, slot := range compiled.attributeSlots {
-			attributePointers[slot.index] = lease.pointer + driver.DevicePtr(uint64(slot.offset)*uint64(unsafe.Sizeof(uint32(0))))
+		if attributeBase == 0 {
+			attributeBase = lease.pointer
 		}
 		if err := state.Driver.MemcpyHtoD(lease.pointer, host); err != nil {
 			return nil, err
 		}
 	}
+	for _, slot := range compiled.attributeSlots {
+		attributePointers[slot.index] = attributeBase + driver.DevicePtr(uint64(slot.offset)*uint64(unsafe.Sizeof(uint32(0))))
+	}
+
 	for nodeIndex, frame := range compiled.nodes {
 		node := compiled.order[nodeIndex]
 		if node.Op == tensor.OpInput {

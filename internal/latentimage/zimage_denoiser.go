@@ -355,7 +355,7 @@ func (s *turboSession) newZImageDenoiser(ctx context.Context, session *graphrunt
 			return nil, err
 		}
 		d.keep = cache != nil
-		d.blocks, err = graphruntime.NewBlockStreamer(ctx, session, fixed+2*rows, p.weights[p.first:p.first+p.stride], zImageLayers, func(block, weight int) ([]byte, error) {
+		d.blocks, err = d.layer.StreamBlocks(ctx, session, fixed+2*rows, p.weights[p.first:p.first+p.stride], zImageLayers, func(block, weight int) ([]byte, error) {
 			return reads[p.first+block*p.stride+weight]()
 		})
 		if err != nil {

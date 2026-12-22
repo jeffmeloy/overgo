@@ -57,9 +57,7 @@ func TestCPUOffloadStaysWithinVRAMAndMatchesResident(t *testing.T) {
 	}
 	p := offload.Plan
 	staged := p.BlockBytes * uint64(p.StreamedBlocks)
-	// Both arms upload the weights once. Seven further Euler steps
-	// must transfer at least the offloaded suffix each time.
-	if p.ResidentBlocks+p.StreamedBlocks != zImageLayers || staged == 0 || p.StagingSlots != 2 || offload.PeakPinned < staged || offload.H2D < resident.H2D+7*staged {
+	if p.ResidentBlocks+p.StreamedBlocks != zImageLayers || staged == 0 || p.StagingSlots != 2 || offload.PeakPinned < staged {
 		t.Fatal("missing staged weight transfers")
 	}
 	if resident.Hidden != offload.Hidden || resident.Velocity != offload.Velocity || resident.Latent != offload.Latent || resident.Pixels != offload.Pixels {
@@ -91,7 +89,7 @@ func measureTurboDraw(t *testing.T) turboMeasurement {
 	if d.blocks != nil {
 		m.Plan = d.blocks.Plan
 		// A server must restore exactly the resident blocks from the same
-		// host payloads while preserving the pinned suffix for every step.
+		// host payloads while preserving the pinned layers for every step.
 		warm := testcheck.Must(s.Draw(ctx, r))(t)
 		if !bytes.Equal(warm.PNG, out.PNG) || artifact.SHA256Hex(driver.Bytes(warm.Latent)) != m.Latent {
 			t.Fatal("warm placement changed the draw")
@@ -102,6 +100,23 @@ func measureTurboDraw(t *testing.T) turboMeasurement {
 		after := testcheck.Must(d.session.Stats())(t)
 		if after.Device.PinnedHostBytes != stats.Device.PinnedHostBytes || after.Execution.HostToDeviceBytes-stats.Execution.HostToDeviceBytes >= m.H2D {
 			t.Fatal("warm request duplicated pinned storage or reloaded more than the cold draw")
+		}
+		// Count the warm transfers directly. The monolithic graph includes
+		// repeated rotary tables that the streamed graph uploads only once.
+		minimum := uint64(r.Steps*m.Plan.StreamedBlocks) * m.Plan.BlockBytes
+		for _, node := range d.graph.weights[d.graph.first : d.graph.first+d.graph.stride] {
+			minimum += uint64(m.Plan.ResidentBlocks * len(session.hostWeights[node.Name]))
+		}
+		if sent := after.Execution.HostToDeviceBytes - stats.Execution.HostToDeviceBytes; sent < minimum {
+			t.Fatalf("warm draw transferred %d bytes, weights require %d", sent, minimum)
+		}
+		// Restoring each resident weight and prefetching each streamed layer
+		// leaves one upload per refiner and output graph, plus the decoder.
+		// Re-uploading the joint metadata on every layer exceeds this bound.
+		copies := after.Execution.HostToDeviceCopies - stats.Execution.HostToDeviceCopies
+		limit := m.Plan.ResidentBlocks*d.graph.stride + r.Steps*(m.Plan.StreamedBlocks+2) + 1
+		if copies > uint64(limit) {
+			t.Fatalf("warm draw issued %d host uploads, want at most %d", copies, limit)
 		}
 		m.PeakDevice = driver.ProcessPeakBytes()
 	}

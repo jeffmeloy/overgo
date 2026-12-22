@@ -837,3 +837,37 @@ func TestStrataRoundMemoryLayout(t *testing.T) {
 		previous, mapped = device, pinned
 	}
 }
+
+func TestBoundLayerAttributes(t *testing.T) {
+	b := tensor.NewBuilder()
+	q := b.Input("q", dtype.F32, tensor.MustShape(128, 1, 2))
+	rotated := b.RoPEWithOptions(q, tensor.RoPEOptions{Positions: []uint32{3, 9}, RotaryDimensions: 128, FrequencyBase: 256, FrequencyScale: 1})
+	out := b.AttentionWithOptions(rotated, q, q, tensor.AttentionOptions{EightBit: true, Scale: 1})
+	testcheck.NoError(t, b.Err())
+	graph := testcheck.Must(CompileIndexed(out))(t)
+	i := graph.Inputs
+	if err := i.BindStaticAttributes(func([]uint32) (driver.DevicePtr, error) { return 0, nil }); err == nil {
+		t.Fatal("bound null attribute storage")
+	}
+	testcheck.NoError(t, i.BindStaticAttributes(func(words []uint32) (driver.DevicePtr, error) {
+		if len(words) != 3 || words[0] != 3 || words[1] != 9 || words[2] != 2 {
+			t.Fatalf("wrong rotary positions or attention extent %v", words)
+		}
+		return 256, nil
+	}))
+	if i.attributeBase(nil) != 256 || i.attributeBase(graph.Graph.NewRuntimeAttributes()) != 0 {
+		t.Fatal("bound attribute address must serve only the compiled defaults")
+	}
+	if err := i.BindStaticAttributes(func([]uint32) (driver.DevicePtr, error) { return 512, nil }); err == nil {
+		t.Fatal("replaced live attribute storage")
+	}
+	overrides := graph.Graph.NewRuntimeAttributes()
+	next := rotated.Attrs.(tensor.RoPEAttributes)
+	next.Positions = []uint32{10, 11}
+	testcheck.NoError(t, overrides.Set(rotated, next))
+	words := make([]uint32, 3)
+	testcheck.NoError(t, graph.Graph.writeAttributeWords(words, overrides.values))
+	if words[0] != 10 || words[1] != 11 || words[2] != 2 {
+		t.Fatalf("override ignored %v", words)
+	}
+}

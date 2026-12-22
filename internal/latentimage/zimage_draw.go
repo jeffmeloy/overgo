@@ -103,7 +103,7 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 		return out, err
 	}
 	// A changed caption needs the encoder's full budget. For the same
-	// caption restore only the resident prefix from the existing host cache.
+	// caption restore only the resident layers from the existing host cache.
 	if d := s.denoiser; d != nil && d.blocks != nil {
 		reuse := d.keep && s.prompt == r.Prompt
 		if reuse {

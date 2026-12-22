@@ -35,3 +35,33 @@ func TestStreamPlanBoundsEveryStagingSlot(t *testing.T) {
 		}
 	}
 }
+
+// The 7 GiB stack has 23 fixed layers and two staging slots. All seven
+// uploads must stay ordered and have resident work ahead of them.
+func TestBlockStreamInterleaving(t *testing.T) {
+	const layers = 30
+	for fit := 1; fit <= layers; fit++ {
+		p := testcheck.Must(DeriveStreamPlan(layers, 256, uint64(fit)*256))(t)
+		b := BlockStreamer{Plan: p, interleave: true}
+		var resident, streamed int
+		previous := -1
+		for layer := range layers {
+			i := b.index(layer)
+			if i < p.ResidentBlocks {
+				if i != resident {
+					t.Fatalf("fit %d layer %d: resident slot %d, want %d", fit, layer, i, resident)
+				}
+				resident++
+			} else {
+				if i != p.ResidentBlocks+streamed || layer-previous < layers/p.StreamedBlocks {
+					t.Fatalf("fit %d layer %d: upload slot %d after layer %d", fit, layer, i, previous)
+				}
+				previous = layer
+				streamed++
+			}
+		}
+		if resident != p.ResidentBlocks || streamed != p.StreamedBlocks {
+			t.Fatalf("counts %d/%d for %+v", resident, streamed, p)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package graphruntime
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 
@@ -9,9 +10,10 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
 )
 
-// StreamPlan divides the weight budget between a resident prefix and reusable upload slots.
+// StreamPlan divides the weight budget between resident layers and reusable upload slots.
 type StreamPlan struct {
 	ResidentBlocks, StreamedBlocks, StagingSlots int
 	BlockBytes, PeakBytes                        uint64
@@ -35,13 +37,14 @@ func DeriveStreamPlan(count int, bytes, budget uint64) (StreamPlan, error) {
 // BlockStreamer holds a uniform stack of graph inputs for repeated forward passes.
 // The caller serializes passes and closes the stack before closing its session.
 type BlockStreamer struct {
-	Plan    StreamPlan
-	session *ResidentSession
-	base    driver.DevicePtr
-	copies  driver.Stream
-	host    []byte
-	offsets []uint64
-	sizes   []uint64
+	Plan       StreamPlan
+	session    *ResidentSession
+	interleave bool
+	base       driver.DevicePtr
+	copies     driver.Stream
+	host       []byte
+	offsets    []uint64
+	sizes      []uint64
 }
 
 func blockLayout(weights tensor.WeightBindings) ([]uint64, uint64, error) {
@@ -67,11 +70,30 @@ func blockLayout(weights tensor.WeightBindings) ([]uint64, uint64, error) {
 // has already placed fixed weights and scratch. Reserve covers live activations
 // and feeds that execution will still allocate. Read lends one weight at a time.
 func NewBlockStreamer(ctx context.Context, session *ResidentSession, reserve uint64, weights tensor.WeightBindings, count int, read func(block, weight int) ([]byte, error)) (*BlockStreamer, error) {
+	return newBlockStreamer(ctx, session, reserve, weights, count, read, false)
+}
+
+// StreamBlocks binds a repeated layer's fixed attribute words once. This
+// keeps the synchronous rotary and attention upload off the copy engine
+// while the next block's weights arrive on the nonblocking stream.
+func (p *ResidentProgram) StreamBlocks(ctx context.Context, session *ResidentSession, reserve uint64, weights tensor.WeightBindings, count int, read func(block, weight int) ([]byte, error)) (*BlockStreamer, error) {
+	err := p.Inputs.BindStaticAttributes(func(words []uint32) (driver.DevicePtr, error) {
+		data := driver.Bytes(words)
+		node := &tensor.Tensor{Type: dtype.I32, Shape: tensor.MustShape(uint64(len(words)))}
+		return session.Keep(ctx, "block attributes", fmt.Sprintf("%x", sha256.Sum256(data)), node, func() ([]byte, error) { return data, nil })
+	})
+	if err != nil {
+		return nil, err
+	}
+	return newBlockStreamer(ctx, session, reserve, weights, count, read, true)
+}
+
+func newBlockStreamer(ctx context.Context, session *ResidentSession, reserve uint64, weights tensor.WeightBindings, count int, read func(block, weight int) ([]byte, error), interleave bool) (*BlockStreamer, error) {
 	offsets, size, err := blockLayout(weights)
 	if err != nil {
 		return nil, err
 	}
-	b := &BlockStreamer{session: session, offsets: offsets, sizes: make([]uint64, len(weights))}
+	b := &BlockStreamer{interleave: interleave, session: session, offsets: offsets, sizes: make([]uint64, len(weights))}
 	err = session.Do(ctx, func(state *device.State) error {
 		lib := state.Driver
 		free, total, err := lib.MemInfo()
@@ -108,14 +130,15 @@ func NewBlockStreamer(ctx context.Context, session *ResidentSession, reserve uin
 				return err
 			}
 		}
-		for i := range count {
+		for layer := range count {
+			i := b.index(layer)
 			for j, node := range weights {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
-				data, err := read(i, j)
+				data, err := read(layer, j)
 				if err != nil {
-					return fmt.Errorf("read block %d weight %d: %w", i, j, err)
+					return fmt.Errorf("read block %d weight %d: %w", layer, j, err)
 				}
 				want, err := node.Shape.Bytes(node.Type)
 				if err != nil {
@@ -123,7 +146,7 @@ func NewBlockStreamer(ctx context.Context, session *ResidentSession, reserve uin
 				}
 				b.sizes[j] = want
 				if uint64(len(data)) != want {
-					return fmt.Errorf("block %d weight %d has %d bytes, want %d", i, j, len(data), want)
+					return fmt.Errorf("block %d weight %d has %d bytes, want %d", layer, j, len(data), want)
 				}
 				if i < b.Plan.ResidentBlocks {
 					if err := lib.MemcpyHtoD(b.slot(i)+driver.DevicePtr(offsets[j]), data); err != nil {
@@ -140,6 +163,22 @@ func NewBlockStreamer(ctx context.Context, session *ResidentSession, reserve uin
 		return nil, errors.Join(err, b.Close())
 	}
 	return b, nil
+}
+
+// index spreads uploads uniformly across a pass. The first group of
+// resident layers covers the first transfer. Storage still packs the
+// resident layers first, in execution order within each group.
+func (b *BlockStreamer) index(layer int) int {
+	p := b.Plan
+	if !b.interleave || p.StagingSlots != 2 {
+		return layer
+	}
+	count := p.ResidentBlocks + p.StreamedBlocks
+	before := layer * p.StreamedBlocks / count
+	if (layer+1)*p.StreamedBlocks/count > before {
+		return p.ResidentBlocks + before
+	}
+	return layer - before
 }
 
 func (b *BlockStreamer) slot(i int) driver.DevicePtr {
@@ -162,14 +201,23 @@ func (b *BlockStreamer) ForEachBlock(ctx context.Context, compute func(int, []dr
 	}
 	p := b.Plan
 	pointers := make([]driver.DevicePtr, len(b.offsets))
-	for i := range p.ResidentBlocks + p.StreamedBlocks {
+	if b.interleave && p.StagingSlots == 2 {
+		if err := b.session.Do(ctx, func(state *device.State) error {
+			i := p.ResidentBlocks
+			return state.Driver.MemcpyHtoDAsync(b.slot(i), b.payload(i), b.copies)
+		}); err != nil {
+			return err
+		}
+	}
+	for layer := range p.ResidentBlocks + p.StreamedBlocks {
+		i := b.index(layer)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if i >= p.ResidentBlocks {
 			if err := b.session.Do(ctx, func(state *device.State) error {
 				lib := state.Driver
-				if i == p.ResidentBlocks || p.StagingSlots == 1 {
+				if p.StagingSlots == 1 || !b.interleave && i == p.ResidentBlocks {
 					if err := lib.MemcpyHtoDAsync(b.slot(i), b.payload(i), b.copies); err != nil {
 						return err
 					}
@@ -190,7 +238,7 @@ func (b *BlockStreamer) ForEachBlock(ctx context.Context, compute func(int, []dr
 		for j, offset := range b.offsets {
 			pointers[j] = b.slot(i) + driver.DevicePtr(offset)
 		}
-		if err := compute(i, pointers); err != nil {
+		if err := compute(layer, pointers); err != nil {
 			return err
 		}
 	}
@@ -198,7 +246,7 @@ func (b *BlockStreamer) ForEachBlock(ctx context.Context, compute func(int, []dr
 }
 
 // Park lends the stack's device allocation to a different stage. Keep
-// the pinned suffix and copy stream until the placement closes.
+// the pinned layers and copy stream until the placement closes.
 func (b *BlockStreamer) Park() error {
 	if b == nil || b.session == nil || b.base == 0 {
 		return nil
@@ -239,12 +287,16 @@ func (b *BlockStreamer) Resume(ctx context.Context, read func(int, int) []byte) 
 				err = errors.Join(err, state.Driver.MemFree(base))
 			}
 		}()
-		for i := range b.Plan.ResidentBlocks {
+		for layer := range b.Plan.ResidentBlocks + b.Plan.StreamedBlocks {
+			i := b.index(layer)
+			if i >= b.Plan.ResidentBlocks {
+				continue
+			}
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			for j, offset := range b.offsets {
-				data := read(i, j)
+				data := read(layer, j)
 				if uint64(len(data)) != b.sizes[j] {
 					return errors.New("invalid resident block")
 				}

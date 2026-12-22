@@ -36,7 +36,7 @@ func TestDispatchJSONMatchesProse(t *testing.T) {
 		t.Fatalf("dispatch %s does not match the prose %q", encoded, prose)
 	}
 	done := plan.DispatchOf(plan.Plan{})
-	if !done.Complete || done.Item != "" || done.Line != "plan complete: every item is done" {
+	if !done.Complete || done.Item != "" || done.Line != "live queue empty" {
 		t.Fatalf("complete dispatch = %+v", done)
 	}
 }

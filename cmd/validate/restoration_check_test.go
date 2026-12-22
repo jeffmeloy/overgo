@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
+	"overgo/internal/plan"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -891,5 +893,39 @@ func TestAnAcceptedValueHoldsOnlyOnceALandingAnsweredIt(t *testing.T) {
 		"reason": reason, "decision": "replace-pin-unasked"}), nil))
 	if _, _, _, err := judged(); err == nil || !strings.Contains(err.Error(), "replace-pin-unasked") {
 		t.Errorf("an acceptance no landing answered reads %v; want it refused by name", err)
+	}
+}
+
+// TestArchivedControlKeepsItsApprovalTime checks the real history reader
+// across a queue clear and a new campaign without inline replacements.
+func TestArchivedControlKeepsItsApprovalTime(t *testing.T) {
+	f := newRestorationFixture(t, []restorationLoad{{name: "held", column: metric.Load, commit: strings.Repeat("a", 40)}})
+	t.Setenv(dataroot.Env, filepath.Dir(f.roots.Store))
+	control := f.freeze("held")
+	approved := time.Now().Add(-time.Hour).Truncate(time.Second)
+	p := f.replacement("held", "approve-held", f.targets["held"], control.ID, "compare matching starts")
+	head := f.commitPlanAt("approve", planMembers(t, []map[string]any{p}, nil), approved)
+	d := testcheck.Must(plan.Load(filepath.Join(f.repo, plan.Path)))(t)
+	d.Items = nil
+	d.ClosingBaseline = &plan.ClosingBaseline{Name: "cycle.json", Commit: strings.Repeat("a", 40), Digest: strings.Repeat("b", 64)}
+	d.PairedEvidence = []string{"docs/paired.json"}
+	_, trailer, err := plan.FinishQueue(t.Context(), f.repo, head, d)
+	testcheck.NoError(t, err)
+	f.rows = nil
+	f.commitPlan("clear queue\n\n"+trailer, "")
+	f.commitPlan("next campaign", `"campaign":"next"`)
+	archive := testcheck.Must(plan.Standing(t.Context(), f.repo, "HEAD"))(t)
+	if !slices.Equal(archive.PairedEvidence, d.PairedEvidence) || !slices.Equal(archive.Replacements, d.Replacements) {
+		t.Fatal("incomplete campaign archive")
+	}
+	changed := *d.ClosingBaseline
+	changed.Digest = strings.Repeat("c", 64)
+	if len(archive.Apply(plan.Plan{ClosingBaseline: &changed}).Replacements) != 0 {
+		t.Fatal("accepted a replacement against a different publication")
+	}
+	held, _, err := approvalsOf(t.Context(), f.repo, f.pinned)
+	testcheck.NoError(t, err)
+	if len(held) != 1 || !held[0].Approved.Equal(approved) || held[0].Decision != "approve-held" {
+		t.Fatalf("expected the original approval at %s, got %+v", approved, held)
 	}
 }

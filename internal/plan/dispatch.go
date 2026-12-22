@@ -91,9 +91,9 @@ func dispatchLine(dispatch Dispatch) string {
 	case dispatch.Waiting != "":
 		return "plan waiting: " + dispatch.Waiting
 	case dispatch.Complete && len(dispatch.FailedTests) != 0:
-		return "plan complete: every item is done; fix or retire the failed lane tests: " + strings.Join(dispatch.FailedTests, ", ")
+		return "live queue empty; fix or retire the failed lane tests: " + strings.Join(dispatch.FailedTests, ", ")
 	case dispatch.Complete:
-		return "plan complete: every item is done"
+		return "live queue empty"
 	case dispatch.Step == ".":
 		return fmt.Sprintf("%s: %s -- open the rung (define its steps)", dispatch.Item, dispatch.ItemTitle) + decidedNote(dispatch)
 	default:

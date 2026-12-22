@@ -3,10 +3,12 @@ package landing
 import (
 	"encoding/json"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
@@ -365,4 +367,36 @@ func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
 		testcheck.NoError(t, plan.Save(fixture.planPath(), next))
 		testcheck.NoError(t, checkPlanCandidate(t, fixture, PlanOnlyRef))
 	})
+}
+
+// TestLastLandingArchivesVerificationAndEmptiesQueue exercises the published
+// commit and the working copy, including a later campaign on the same trunk.
+func TestLastLandingArchivesVerificationAndEmptiesQueue(t *testing.T) {
+	t.Parallel()
+	f := newRowFixture(t, map[string]string{"a.txt": "old"})
+	d := rowPlan([2]string{"do", "true"})
+	d.Lane = "master-lead"
+	d.Baseline = &plan.CampaignSize{Production: 3}
+	d.ClosingBaseline = &plan.ClosingBaseline{Name: "cycle.json", Commit: strings.Repeat("a", 40), Digest: strings.Repeat("b", 64)}
+	d.Replacements = []plan.Replacement{{Key: "workflow", Pin: 5, Reason: "accepted time", Decision: "one"}}
+	d.Obligations = []plan.CampaignObligation{{Test: "overgo/p.TestA", Since: d.ClosingBaseline.Commit, Why: "campaign only"}}
+	d.PairedEvidence = []string{"docs/pair.json"}
+	f.commitPlan(d)
+	root := filepath.Join(f.repo, "overgodb-store")
+	testcheck.NoError(t, testcheck.Must(overgodb.Create(root))(t).Close())
+	f.write("a.txt", "new")
+	l := f.candidate()
+	commit := testcheck.Must(l.commit(t.Context()))(t)
+	for _, raw := range []string{f.read(plan.Path), f.git("show", commit+":"+plan.Path)} {
+		if strings.Join(strings.Fields(raw), "") != `{"items":[]}` {
+			t.Fatalf("spent campaign in queue: %s", raw)
+		}
+	}
+	loaded := testcheck.Must(plan.Load(f.planPath()))(t)
+	if len(loaded.Obligations)+len(loaded.PairedEvidence) != 0 {
+		t.Fatal("inherited spent obligations")
+	}
+	if baseline := testcheck.Must(plan.ReadClosingBaseline(f.planPath()))(t); baseline != *d.ClosingBaseline {
+		t.Fatal("lost baseline", baseline)
+	}
 }

@@ -1,11 +1,13 @@
 package plan
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"overgo/internal/worklease"
@@ -55,6 +57,16 @@ func ReadClosingBaseline(path string) (ClosingBaseline, error) {
 	document, err := Load(path)
 	if err != nil {
 		return ClosingBaseline{}, err
+	}
+	if document.ClosingBaseline == nil {
+		if path == "" {
+			path = Path
+		}
+		v, err := Standing(context.Background(), filepath.Dir(filepath.Dir(path)), "HEAD")
+		if err != nil {
+			return ClosingBaseline{}, err
+		}
+		document = v.Apply(document)
 	}
 	return document.Closing()
 }

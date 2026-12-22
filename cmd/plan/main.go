@@ -169,8 +169,8 @@ func run(c cli, args []string) error {
 		}
 		// Only the document's rows and decisions are taken, and no row the plan
 		// holds is edited: what awaits a filed row is the document's to say. A
-		// plan holding no row has finished its campaign, so the document's
-		// campaign, when it names one, names the plan's goal from here.
+		// queue with no rows can take a new goal. This says nothing about
+		// whether the previous goal was verified.
 		return mutatePlan(commandWorktree, role, "filed the rows and decisions of "+source, func(document plan.Plan) (plan.Plan, error) {
 			if filed.Campaign != "" && len(document.Items) == 0 {
 				// The gaps a campaign takes are its own: the campaign before it took others.

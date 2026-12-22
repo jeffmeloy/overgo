@@ -49,6 +49,11 @@ func campaignVerdict(ctx context.Context, output io.Writer, root string, preflig
 	if err != nil {
 		return err
 	}
+	standing, err := plan.Standing(ctx, root, "HEAD")
+	if err != nil {
+		return err
+	}
+	document = standing.Apply(document)
 	closing, err := document.Closing()
 	if err != nil {
 		return err

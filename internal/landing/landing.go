@@ -1568,6 +1568,16 @@ func (l *landing) commit(ctx context.Context) (landed string, err error) {
 	if err := l.settled(ctx); err != nil {
 		return "", err
 	}
+	if l.Ref != PlanOnlyRef {
+		var evidence string
+		l.advanced, evidence, err = plan.FinishQueue(ctx, l.Repo, l.head, l.advanced)
+		if err != nil {
+			return "", err
+		}
+		if evidence != "" {
+			l.trailers = append(l.trailers, evidence)
+		}
+	}
 	advanced := filepath.Join(l.scratch, "plan.json")
 	if err := plan.Save(advanced, l.advanced); err != nil {
 		return "", err

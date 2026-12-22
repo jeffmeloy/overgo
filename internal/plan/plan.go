@@ -80,9 +80,9 @@ type Item struct {
 	Steps []Step `json:"steps"`
 }
 
-// Plan is the whole campaign surface: its rows and the decisions the code applies. skill.md holds the written rules.
+// Plan holds the active queue and its decisions. FinishQueue archives verification inputs on the last landing.
 type Plan struct {
-	Campaign string        `json:"campaign"`
+	Campaign string        `json:"campaign,omitempty"`
 	Baseline *CampaignSize `json:"baseline,omitempty"`
 	// ClosingBaseline is the published scorecard the campaign's close is judged against (ClosingBaseline).
 	ClosingBaseline *ClosingBaseline `json:"closing_baseline,omitempty"`
@@ -110,7 +110,7 @@ type Plan struct {
 	Answered []Decision `json:"answered,omitempty"`
 	// Replacements are the replacements of restoration pins by matched controls, or by accepted values, the owner approved,
 	// each by the decision that asked (Decision.Replaces): the plan's save keeps one here as it moves its decision's answer to
-	// Answered, and every landing keeps them, so the trunk's history says when each was first held.
+	// Answered, until the final landing records them in OvergoDB.
 	Replacements []Replacement `json:"replacements,omitempty"`
 	// Obligations are the tests whose passes certify the campaign's current behaviour (CampaignObligation), which loop
 	// -check-campaign holds to passes kept since their fixes with what they executed recorded.

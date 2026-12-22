@@ -287,11 +287,27 @@ func checkCampaign(ctx context.Context, output io.Writer, root string, store art
 	}) {
 		return fmt.Errorf("validate -check-cycle: the closing baseline %s is not published as the plan names it, at %.12s (sha256 %s)", baseline.Name, baseline.Commit, baseline.Digest)
 	}
-	adoption, err := gitauthority.Query(ctx, root, "log", "--first-parent", "-1", "--format=%H", "-S"+baseline.Digest, "--", plan.Path)
+	adoption, err := gitauthority.Query(ctx, root, "log", "--first-parent", "--format=%H", "-S"+baseline.Digest, "--", plan.Path)
 	if err != nil {
 		return err
 	}
-	pinned := strings.TrimSpace(string(adoption))
+	// Removing the inline baseline on archival is also a pickaxe hit.
+	// Only its introduction established the set of protected targets.
+	var pinned string
+	for revision := range strings.FieldsSeq(string(adoption)) {
+		data, err := gitauthority.Query(ctx, root, "show", revision+":"+plan.Path)
+		if err != nil {
+			return err
+		}
+		var held plan.Verification
+		if err := json.Unmarshal(data, &held); err != nil {
+			return err
+		}
+		if held.ClosingBaseline != nil && *held.ClosingBaseline == baseline {
+			pinned = revision
+			break
+		}
+	}
 	if pinned == "" {
 		return errors.New("validate -check-cycle: no committed plan adopted the designated publication")
 	}

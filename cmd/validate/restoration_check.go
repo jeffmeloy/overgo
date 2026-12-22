@@ -43,7 +43,13 @@ func acceptedWorkflows(ctx context.Context, root string, history scorecard.Histo
 	if err != nil {
 		return nil, err
 	}
-	data, err := gitauthority.Query(ctx, root, "show", landing.TrunkBranch(ctx, root)+":"+plan.Path)
+	trunk := landing.TrunkBranch(ctx, root)
+	standing, err := plan.Standing(ctx, root, trunk)
+	if err != nil {
+		return nil, err
+	}
+	live = standing.Apply(live)
+	data, err := gitauthority.Query(ctx, root, "show", trunk+":"+plan.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -51,6 +57,7 @@ func acceptedWorkflows(ctx context.Context, root string, history scorecard.Histo
 	if err != nil {
 		return nil, err
 	}
+	committed = standing.Apply(committed)
 	var answers []scorecard.Answer
 	for _, p := range committed.Replacements {
 		if !p.Accepts() || !scorecard.WorkflowKey(p.Key) || key != "" && p.Key != key {
@@ -98,6 +105,11 @@ func approvalsOf(ctx context.Context, root, pinned string) ([]scorecard.Replacem
 		return nil, plan.Plan{}, nil
 	}
 	if err == nil {
+		standing, readErr := plan.Standing(ctx, root, landing.TrunkBranch(ctx, root))
+		if readErr != nil {
+			return nil, document, readErr
+		}
+		document = standing.Apply(document)
 		err = plan.ValidateReplacements(document)
 	}
 	if err != nil || len(document.Replacements) == 0 {
@@ -112,14 +124,22 @@ func approvalsOf(ctx context.Context, root, pinned string) ([]scorecard.Replacem
 	if branch := landing.TrunkBranch(ctx, root); branch != trunk {
 		trunk = "refs/heads/" + branch
 	}
-	revisions, err := gitauthority.Query(ctx, root, "log", "--first-parent", "--reverse", "--format=%H %ct", pinned+".."+trunk, "--", plan.Path)
+	revisions, err := gitauthority.Query(ctx, root, "log", "--first-parent", "--reverse", "--format=%H %ct %(trailers:key="+plan.VerificationTrailer+",valueonly,separator=%x2c)", pinned+".."+trunk, "--", plan.Path)
 	if err != nil {
 		return nil, document, err
 	}
 	// since holds each approval the trunk's plan holds as of the revision read, from when it has held it unbroken.
+	var archive plan.Verification
 	since := map[plan.Replacement]time.Time{}
 	for line := range strings.Lines(string(revisions)) {
 		revision, seconds, _ := strings.Cut(strings.TrimSpace(line), " ")
+		seconds, record, _ := strings.Cut(seconds, " ")
+		if record != "" {
+			archive, err = plan.ReadVerification(ctx, root, record)
+			if err != nil {
+				return nil, document, err
+			}
+		}
 		at, err := strconv.ParseInt(seconds, 10, 64)
 		if err != nil {
 			return nil, document, fmt.Errorf("the plan's history names %q: %w", line, err)
@@ -128,14 +148,12 @@ func approvalsOf(ctx context.Context, root, pinned string) ([]scorecard.Replacem
 		if err != nil {
 			return nil, document, err
 		}
-		var held struct {
-			Replacements []plan.Replacement `json:"replacements"`
-		}
+		var held plan.Verification
 		if err := json.Unmarshal(data, &held); err != nil {
 			return nil, document, fmt.Errorf("%s:%s: %w", revision, plan.Path, err)
 		}
 		kept := map[plan.Replacement]time.Time{}
-		for _, replacement := range held.Replacements {
+		for _, replacement := range archive.Apply(plan.Plan{ClosingBaseline: held.ClosingBaseline, Replacements: held.Replacements}).Replacements {
 			kept[replacement] = cmp.Or(since[replacement], time.Unix(at, 0))
 		}
 		since = kept

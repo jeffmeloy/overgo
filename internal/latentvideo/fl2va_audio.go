@@ -32,10 +32,10 @@ func audioTicks(frames, fps int) int {
 // audioDecoder reads one layer at a time for both streams. Its activations
 // are [stream, channel, time] so no padding can mix the two channels.
 type audioDecoder struct {
-	ctx                context.Context
-	source             *safetensors.Source
-	err                error
-	columns, projected []float32
+	ctx        context.Context
+	source     *safetensors.Source
+	err        error
+	activation []float32 // borrowed until the following convolution consumes it
 }
 
 func (d *audioDecoder) read(name string, shape ...uint64) []float32 {
@@ -55,8 +55,8 @@ func (d *audioDecoder) read(name string, shape ...uint64) []float32 {
 	return values
 }
 
-// conv unfolds a symmetrically zero-padded, dilated convolution into the
-// same [input channel, tap] order as the checkpoint's output rows.
+// conv accumulates each tap directly into the planar output in checkpoint
+// order. Clipping each shifted row supplies symmetric zero padding.
 func (d *audioDecoder) conv(x []float32, name string, in, out, kernel, dilation int) []float32 {
 	w := d.read(name+".weight", uint64(out), uint64(in), uint64(kernel))
 	var b []float32
@@ -67,34 +67,32 @@ func (d *audioDecoder) conv(x []float32, name string, in, out, kernel, dilation 
 		return nil
 	}
 	n := len(x) / (audioStreams * in)
-	width := in * kernel
-	d.columns = slices.Grow(d.columns[:0], audioStreams*n*width)[:audioStreams*n*width]
-	d.projected = slices.Grow(d.projected[:0], audioStreams*n*out)[:audioStreams*n*out]
-	for stream := range audioStreams {
-		for t := range n {
-			row := d.columns[(stream*n+t)*width:][:width]
-			for c := range in {
-				channel := x[(stream*in+c)*n:][:n]
-				for k := range kernel {
-					i := t + (k-kernel/2)*dilation
-					var value float32
-					if i >= 0 && i < n {
-						value = channel[i]
-					}
-					row[c*kernel+k] = value
+	y := make([]float32, audioStreams*out*n)
+	hostmath.ParallelRangeF64(audioStreams*out, n*in*kernel, func(lo, hi int) {
+		for row := lo; row < hi; row++ {
+			dst := y[row*n:][:n]
+			weights := w[row%out*in*kernel:][:in*kernel]
+			for j, weight := range weights {
+				offset := (j%kernel - kernel/2) * dilation
+				start, end := max(0, -offset), min(n, n-offset)
+				if start >= end {
+					continue
+				}
+				base := (row/out*in+j/kernel)*n + offset
+				src := x[base+start : base+end]
+				target := dst[start:end]
+				for i, v := range src {
+					target[i] += weight * v
+				}
+			}
+			if b != nil {
+				bias := b[row%out]
+				for i := range dst {
+					dst[i] += bias
 				}
 			}
 		}
-	}
-	hostmath.LinearBias(d.projected, d.columns, w, b, audioStreams*n, width, out)
-	y := make([]float32, len(d.projected))
-	for stream := range audioStreams {
-		for t := range n {
-			for c, value := range d.projected[(stream*n+t)*out:][:out] {
-				y[(stream*out+c)*n+t] = value
-			}
-		}
-	}
+	})
 	return y
 }
 
@@ -135,7 +133,8 @@ func (d *audioDecoder) snake(x []float32, name string, channels int) []float32 {
 	if d.err != nil {
 		return nil
 	}
-	y := make([]float32, len(x))
+	d.activation = slices.Grow(d.activation[:0], len(x))[:len(x)]
+	y := d.activation
 	n := len(x) / (channels * audioStreams)
 	hostmath.ParallelRangeF64(channels*audioStreams, n*(len(up)+len(down)), func(lo, hi int) {
 		high := make([]float32, 2*n)

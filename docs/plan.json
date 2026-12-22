@@ -6,16 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "h3-audio",
-          "title": "Cut H3 audio decode memory and host time without changing stereo samples.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestFL2VAAudioConvolutionStaysPlanar$'",
-          "files": [
-            "internal/latentvideo/fl2va_audio.go",
-            "internal/latentvideo/fl2va_audio_test.go"
-          ],
-          "rationale": "The full 56 and 124 frame HTTP controls leave seconds in CPU audio. Eliminate duplicated dilated windows. Check PCM identity and allocations before measuring whole-clip latency with the warm loader."
-        },
-        {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",

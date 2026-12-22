@@ -8,7 +8,7 @@
         {
           "id": "flux2-klein-4b-edit-parity",
           "title": "Match single and multi-reference Klein edits against 532d2c15 before exposing Fantasi’s change action.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestFantasiReferencePreparation$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinEditParity$'",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestFantasiReferencePreparation$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinEditParity$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestServedKleinEdit$'",
           "files": [
             "cmd/evaluate",
             "internal/latentimage",

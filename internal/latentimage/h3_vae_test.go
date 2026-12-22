@@ -44,6 +44,31 @@ func TestH3VAEReflection(t *testing.T) {
 	}
 }
 
+// TestH3KeyframeNoise isolates the small noise term from VAE rounding.
+func TestH3KeyframeNoise(t *testing.T) {
+	// The 532d2c15 Philox draw at planar offsets 0, 7, 8, 16, 127.
+	// Channels precede corners inside each of the four 2x2 patches.
+	for _, tc := range []struct {
+		seed  uint64
+		noise [5]float32
+	}{
+		{42, [5]float32{0.194018871, -0.817524731, 0.527964652, -0.714518964, -0.678426385}},
+		{43, [5]float32{1.99826455, -2.18809223, -0.135730788, 1.65115035, 0.799780905}},
+	} {
+		moments := make([]float32, 2*24*16)
+		for i := range 24 * 16 {
+			moments[i] = h3VAEMean[i/16]
+			moments[i+24*16] = 20
+		}
+		got := testcheck.Must(h3Keyframe(moments, 64, 64, tc.seed))(t)
+		for i, at := range []int{0, 99, 192, 4, 319} {
+			if want := tc.noise[i] * (1 - float32(0.999)); got[at] != want {
+				t.Errorf("seed %d, value %d = %g, want %g", tc.seed, at, got[at], want)
+			}
+		}
+	}
+}
+
 func TestH3VAEQKV(t *testing.T) {
 	b := tensor.NewBuilder()
 	rope := rotaryGraph{b: b, headWidth: 32, sequence: 13, storage: dtype.F32}

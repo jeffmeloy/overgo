@@ -258,15 +258,15 @@ func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, w
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	grids, err := kleinGrids(width, height, pictures)
+	c, err := BindFlowConditioning(files, FlowInputs{Width: width, Height: height, Still: &profile, RefImages: pictures})
 	if err != nil {
 		return nil, err
 	}
-	p, err := compileKleinDenoiser(width, height, profile.Sage, grids...)
+	p, err := compileKleinDenoiser(width, height, profile.Sage, c.Grids...)
 	if err != nil {
 		return nil, err
 	}
-	refs, err := encodeFluxPictures(ctx, files.VAE, profile.Packed.Decoder, pictures, grids)
+	refs, err := c.Encode(ctx)
 	if err != nil {
 		return nil, err
 	}

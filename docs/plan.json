@@ -14,10 +14,7 @@
             "internal/latentimage",
             "internal/mediacapability"
           ],
-          "rationale": "Extend 475f638c9 to Fantasi input preparation. After bring-up and shared conditioning, check edit=true and flux2 ref_images with one through four --from inputs. Preserve unmodified PNGs at multiples of 64 pixels in the 0.4–1.6 MP range. Otherwise scale and center-crop to about 1 MP as Fantasi does.",
-          "depends_on": [
-            "runtime/conditioning-and-lora"
-          ]
+          "rationale": "Extend 475f638c9 to Fantasi input preparation. After bring-up and shared conditioning, check edit=true and flux2 ref_images with one through four --from inputs. Preserve unmodified PNGs at multiples of 64 pixels in the 0.4–1.6 MP range. Otherwise scale and center-crop to about 1 MP as Fantasi does."
         },
         {
           "id": "flux2-klein-4b-ref-and-verdict",
@@ -87,7 +84,6 @@
           "rationale": "Verify the MiniMax H3 community license and all four runtime primitives including offload. Match CFG 1, four steps, flash attention, tiled VAE and MP4/WebM at 24 fps. Round up to 17k+5 frames, minimum five. Compare 864x480 at 56 and 124 frames, including init_image/end_image. Record separate sdcpp warm time, peak VRAM, audio sync and held-out clip quality. Reuse the successful pinned FL2VA startup in experiments/h3-video/receipt (SHA-256 d1b2e7e42dcf60aa80c0910562b0898f1d1fd6c58d5a3a3b90c10f968a041c20).",
           "depends_on": [
             "runtime/vae-tiling-and-flash-attn",
-            "runtime/conditioning-and-lora",
             "runtime/audio-vae-and-av-mux",
             "runtime/cpu-offload"
           ]
@@ -157,16 +153,6 @@
             "internal/modelrecipe"
           ],
           "rationale": "On the 48 GiB host with strict allocator caps, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs."
-        },
-        {
-          "id": "conditioning-and-lora",
-          "title": "Verify one conditioning and LoRA contract for edits, img2img, first/last-frame video and quantized transformers.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSDCppConditioningAndTurboLoRA$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo"
-          ],
-          "rationale": "After role binding, follow the ApplyLowRankAdd decision and reuse compatible adapter pairs and on-card merges. Match Fantasi’s flux2 preset with up to four references, non-edit init_image at strength 0.7, and H3 FL2VA init_image/end_image with structured four-step BF16 turbo LoRA on Q4_K_M. Exclude prompt-tag binding."
         },
         {
           "id": "vae-tiling-and-flash-attn",

@@ -23,6 +23,7 @@ type turboSession struct {
 	files         PackedFiles
 	profile       Profile
 	width, height int
+	strength      float64
 	fluxMoments
 	prompt   string
 	tokens   []int32
@@ -49,10 +50,15 @@ func NewFlowSession(ctx context.Context, files PackedFiles, p Profile, width, he
 	}
 	s := &turboSession{files: files, profile: p, width: width, height: height}
 	if len(pictures) != 0 {
-		if len(pictures) != 1 || pictures[0] == nil || pictures[0].Bounds().Size() != image.Pt(width, height) {
+		if len(pictures) != 1 || pictures[0] == nil {
 			return nil, errors.New("Z-Image: expected one init image matching the canvas")
 		}
-		moments, err := encodeFluxPictures(ctx, files.VAE, zImageVAE(), pictures, nil)
+		c, err := BindFlowConditioning(files, FlowInputs{Width: width, Height: height, Still: &p, InitImage: pictures[0]})
+		if err != nil {
+			return nil, err
+		}
+		s.strength = c.Strength
+		moments, err := c.Encode(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -80,11 +86,7 @@ func (s *turboSession) Draw(ctx context.Context, r Request) (FlowDraw, error) {
 func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStages, err error) {
 
 	p := s.profile
-	strength := 0.0
-	if s.mean != nil {
-		strength = ZImageInitStrength
-	}
-	if r.Denoise != strength || r.Width != s.width || r.Height != s.height || r.Steps != p.Sampling.DefaultSteps || r.Seed < 0 {
+	if r.Denoise != s.strength || r.Width != s.width || r.Height != s.height || r.Steps != p.Sampling.DefaultSteps || r.Seed < 0 {
 		return out, errors.New("Z-Image: request differs from recipe")
 	}
 	if err := ctx.Err(); err != nil {
@@ -152,7 +154,7 @@ func (s *turboSession) initialize(out *FlowDraw) {
 	// Fantasi generator.h supplies baseStrength for init_image. At 532d2c15c4
 	// pipeline/image.cpp keeps t_enc+1 steps and reseeds before sampling, so
 	// batch one uses the same planar Philox normals as the VAE posterior.
-	tEnc := int(float32(steps) * ZImageInitStrength)
+	tEnc := int(float32(steps) * float32(s.strength))
 	out.Sigmas = out.Sigmas[steps-tEnc-1:]
 	sigma := out.Sigmas[0]
 	out.Latent = make([]float32, len(out.Noise))

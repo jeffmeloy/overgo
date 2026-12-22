@@ -65,7 +65,7 @@ func h3Decode(ctx context.Context, path string, latent []float32, width, height 
 	if err != nil {
 		return nil, err
 	}
-	pixels, err := p.run(ctx, path, w, h, false, func(dst []float32, x, y int) {
+	frames, err := p.run(ctx, path, w, h, false, 1, func(dst []float32, _, x, y int) {
 		for j := range th {
 			for i := range tw {
 				for c := range h3VAEChannels {
@@ -78,6 +78,7 @@ func h3Decode(ctx context.Context, path string, latent []float32, width, height 
 	if err != nil {
 		return nil, err
 	}
+	pixels := frames[0]
 	for i, v := range pixels {
 		c := i / (height * width)
 		pixels[i] = v*h3VAEImageStd[c] + h3VAEImageMean[c]
@@ -87,13 +88,27 @@ func h3Decode(ctx context.Context, path string, latent []float32, width, height 
 }
 
 func h3Encode(ctx context.Context, path string, picture image.Image) ([]float32, error) {
+	moments, err := h3Moments(ctx, path, []image.Image{picture})
+	if err != nil {
+		return nil, err
+	}
+	return h3Posterior(moments[0])
+}
+
+// h3Moments encodes equal-sized pictures independently on one resident VAE.
+func h3Moments(ctx context.Context, path string, pictures []image.Image) ([][]float32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if picture == nil {
-		return nil, errors.New("H3 VAE: missing picture")
+	if len(pictures) == 0 {
+		return nil, nil
 	}
-	bounds := picture.Bounds()
+	for _, pic := range pictures {
+		if pic == nil || pic.Bounds().Size() != pictures[0].Bounds().Size() {
+			return nil, errors.New("H3 VAE: missing picture or inconsistent extent")
+		}
+	}
+	bounds := pictures[0].Bounds()
 	h, w, err := media.PatchGrid(bounds.Dy(), bounds.Dx(), h3VAEStride)
 	_, fits := checked.ProductInt(w, h, 2*h3VAEChannels, 4)
 	// The last 3x3 convolution reflects one pixel on each side.
@@ -108,8 +123,9 @@ func h3Encode(ctx context.Context, path string, picture image.Image) ([]float32,
 	if err != nil {
 		return nil, err
 	}
-	moments, err := p.run(ctx, path, w, h, true, func(dst []float32, x, y int) {
-		origin := bounds.Min.Add(image.Pt(x*h3VAEStride, y*h3VAEStride))
+	return p.run(ctx, path, w, h, true, len(pictures), func(dst []float32, frame, x, y int) {
+		picture := pictures[frame]
+		origin := picture.Bounds().Min.Add(image.Pt(x*h3VAEStride, y*h3VAEStride))
 		for j := range th {
 			for i := range tw {
 				pixel := color.NRGBAModel.Convert(picture.At(origin.X+i, origin.Y+j)).(color.NRGBA)
@@ -119,10 +135,6 @@ func h3Encode(ctx context.Context, path string, picture image.Image) ([]float32,
 			}
 		}
 	})
-	if err != nil {
-		return nil, err
-	}
-	return h3Posterior(moments)
 }
 
 // h3Posterior draws once over the stitched planar distribution in CHW order.
@@ -143,7 +155,7 @@ func h3Posterior(moments []float32) ([]float32, error) {
 	return latents, media.NormalizePlanarChannelsInto(latents, latents, h3VAEMean[:], h3VAEStd[:], h3VAEChannels, n/h3VAEChannels)
 }
 
-func (p *h3VAEGraph) run(ctx context.Context, path string, w, h int, encode bool, fill func([]float32, int, int)) (_ []float32, err error) {
+func (p *h3VAEGraph) run(ctx context.Context, path string, w, h int, encode bool, frames int, fill func([]float32, int, int, int)) (_ [][]float32, err error) {
 	source, err := safetensors.OpenFile(path)
 	if err != nil {
 		return nil, err
@@ -169,24 +181,31 @@ func (p *h3VAEGraph) run(ctx context.Context, path string, w, h int, encode bool
 	}
 	data := make([]float32, p.input.Shape.Dims[0]*p.input.Shape.Dims[1])
 	feeds := map[*tensor.Tensor]reference.Value{p.input: {Shape: p.input.Shape, Data: data}}
-	return h3VAETiles(w, h, encode, func(x, y int) ([]float32, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		fill(data, x, y)
-		output, err := session.Execute(ctx, program, feeds)
+	result := make([][]float32, frames)
+	for frame := range result {
+		result[frame], err = h3VAETiles(w, h, encode, func(x, y int) ([]float32, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			fill(data, frame, x, y)
+			output, err := session.Execute(ctx, program, feeds)
+			if err != nil {
+				return nil, err
+			}
+			tile := output[p.output].Data
+			if !checked.AllFinite32(tile) {
+				return nil, fmt.Errorf("H3 VAE: nonfinite tile at %d,%d", x, y)
+			}
+			if encode {
+				return tile, nil
+			}
+			return media.UnpackPlanar(tile, 3, min(h, h3VAETile), min(w, h3VAETile), h3VAEStride, media.PatchChannelsFirst)
+		})
 		if err != nil {
 			return nil, err
 		}
-		tile := output[p.output].Data
-		if !checked.AllFinite32(tile) {
-			return nil, fmt.Errorf("H3 VAE: nonfinite tile at %d,%d", x, y)
-		}
-		if encode {
-			return tile, nil
-		}
-		return media.UnpackPlanar(tile, 3, min(h, h3VAETile), min(w, h3VAETile), h3VAEStride, media.PatchChannelsFirst)
-	})
+	}
+	return result, nil
 }
 
 // h3TileStarts distributes excess overlap in whole latent cells, starting

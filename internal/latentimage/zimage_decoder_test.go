@@ -76,6 +76,7 @@ func TestZImageInitImage(t *testing.T) {
 		}
 		moments[32*i+16], moments[32*i+17] = -40, 30
 	}
+	s.strength = 0.7
 	testcheck.NoError(t, s.setMoments(moments, s.width, s.height))
 	if s.std[0] != float32(math.Exp(-15)) || s.std[8] != float32(math.Exp(10)) {
 		t.Fatal("log variance was not clamped before taking the standard deviation")

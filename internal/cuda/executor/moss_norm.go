@@ -163,10 +163,10 @@ func launchMOSSNorm(state *device.State, functions functionSet, node *tensor.Ten
 }
 
 // launchGatedAdd computes a folded gated residual sum from its residual, update and gate into its rounding's output.
-func launchGatedAdd(state *device.State, functions functionSet, node *tensor.Tensor, pointers launchPointerFrame) error {
+func launchGatedAdd(state *device.State, functions functionSet, node *tensor.Tensor, pointers launchPointerFrame, packed uint32) error {
 	width, count := uint32(node.Shape.Dims[0]), shapeCount32(node.Shape)
 	residual, update, gate, output := pointers.input(0), pointers.input(1), pointers.input(2), pointers.output()
-	return launch1DABI(state, functions[kernelGatedAddBf16RoundF32], count, &residual, &update, &gate, &output, &width, &count)
+	return launch1DABI(state, functions[kernelGatedAddBf16RoundF32], count, &residual, &update, &gate, &output, &width, &count, &packed)
 }
 
 // mossRotateMaxWidth mirrors MOSS_ROTATE_MAX_WIDTH: the widest head moss_norm_rotate_bf16_round_f32 holds.

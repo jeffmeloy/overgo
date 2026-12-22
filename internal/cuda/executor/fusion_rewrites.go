@@ -293,6 +293,7 @@ func compileGraphRewrites(
 	for _, rewrite := range graphRewriteCatalog {
 		rewrite.apply(context)
 	}
+	context.packRoundedEdges()
 	context.compileDependencies()
 	return context.dependency
 }

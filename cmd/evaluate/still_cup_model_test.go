@@ -76,3 +76,19 @@ func checkCupRenders(t *testing.T, native, server string, side, steps int) {
 		t.Logf("%s RGB RMSE %.5f", name, rmse)
 	}
 }
+
+// TestMOSSImageParity checks the 50-step native outputs against the
+// inspected server renders and the original unpacked computation.
+func TestMOSSImageParity(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "packed-server")
+	checkStillFiles(t, base, "moss-bf16/SHA256SUMS", "529dda5e2e6aade7f60b76a284987ec951de7992216e6dc0679207ffd2377f61")
+	native := filepath.Join(base, "moss-bf16")
+	checkCupRenders(t, native, filepath.Join(base, "moss-repeat-stock"), 1024, 50)
+	for _, name := range []string{"42.png", "43.png"} {
+		original := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(base, "moss-fast", name)))(t)
+		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(native, name)))(t) != original {
+			t.Error("packed intermediates changed", name)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/processmeasure"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -116,4 +117,51 @@ func TestEachFusionMatchesItsChainWhereTheyCouldPart(t *testing.T) {
 	testcheck.NoError(t, worker.Do(context.WithoutCancel(t.Context()), func(state *device.State) error {
 		return state.Driver.StreamSynchronize(state.Stream)
 	}))
+}
+
+// TestMOSSPrivateProjections compares the complete rounded residual
+// against a run that also returns its three intermediate values.
+func TestMOSSPrivateProjections(t *testing.T) {
+	worker := newFixtureWorker(t)
+	cuda := newFixtureExecutorWithWorker(t, worker)
+	g := newChainGraph(func(_ string, stored dtype.Type, inner, out uint64) driver.DevicePtr {
+		return copyFixtureDeviceBytes(t, worker, storedWeightBytes(t, stored, 1, inner, out))
+	})
+	const width, tokens = 96, 5
+	linear := func(name string, x *tensor.Tensor, out uint64) *tensor.Tensor {
+		w := g.weight(name, dtype.BF16, x.Shape.Dims[0], out)
+		return g.BF16RoundNative(g.MulMatWithCompute(w, x, tensor.MulMatComputeBF16TensorCore))
+	}
+	x := g.input("stream", 1, 0, width, tokens)
+	product := linear("up", x, 2*width)
+	part := func(start uint64) *tensor.Tensor {
+		return g.Reshape(g.GroupSlice(product, start, width, 1, width), width, tokens)
+	}
+	act, _ := g.situ(part(width), part(0))
+	down := linear("down", act, width)
+	gate := g.input("gate", 0.6, 0.2, width)
+	output := g.BF16RoundNative(g.Add(x, g.BF16RoundNative(g.Multiply(down, gate))))
+	testcheck.NoError(t, g.Err())
+	run := func(outputs ...*tensor.Tensor) ([]float32, int) {
+		graph := testcheck.Must(Compile(outputs...))(t)
+		inputs := graph.NewDeviceInputs()
+		for node, pointer := range g.weights {
+			testcheck.NoError(t, inputs.Set(node, pointer))
+		}
+		widened := 0
+		ctx, stages := processmeasure.WithStages(t.Context())
+		stages.Launches = func(l processmeasure.Launch) {
+			if l.Kernel == "bf16_to_f32" {
+				widened++
+			}
+		}
+		result := testcheck.Must(cuda.ExecuteCompiled(ctx, graph, g.feeds, inputs))(t)
+		return result[output].Data, widened
+	}
+	want, shared := run(output, product, act, down)
+	got, private := run(output)
+	compareBits(t, got, want)
+	if shared == 0 || private != 0 {
+		t.Fatalf("widening events with shared and private projections: %d and %d", shared, private)
+	}
 }

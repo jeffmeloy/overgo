@@ -8,6 +8,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
 )
 
 // bf16LinearAlignment matches the minimum operand alignment promised to cuBLASLt.
@@ -29,7 +30,8 @@ func bf16LinearStagingBytes(operands []*tensor.Tensor) (uint64, error) {
 	return ltGemmWorkspaceBytes + bf16LinearSpan(inner*tokens) + bf16LinearSpan(rows) + bf16LinearSpan(rows*tokens), nil
 }
 
-func launchBF16Linear(state *device.State, functions functionSet, blas *blasState, operands []*tensor.Tensor, pointers launchPointerFrame, biased bool) error {
+func launchBF16Linear(state *device.State, functions functionSet, blas *blasState, fusion *compiledFusion, pointers launchPointerFrame) error {
+	operands, biased := fusion.bf16ProjAdd.projection.Inputs, fusion.bf16ProjAdd.addend != nil
 	bytes, err := bf16LinearStagingBytes(operands)
 	if err != nil {
 		return err
@@ -49,11 +51,18 @@ func launchBF16Linear(state *device.State, functions functionSet, blas *blasStat
 	activation := blas.staging + driver.DevicePtr(ltGemmWorkspaceBytes)
 	packedBias := activation + driver.DevicePtr(bf16LinearSpan(uint64(inner)*uint64(tokens)))
 	packedOutput := packedBias + driver.DevicePtr(bf16LinearSpan(uint64(rows)))
-	// The shared pack memo belongs to the staging base used by other products.
-	blas.stagedNode = nil
+	if fusion.packedOutput {
+		packedOutput = output
+	}
 	count := inner * tokens
-	if err := launch1DABI(state, functions[kernelF32ToBf16], count, &input, &activation, &count); err != nil {
-		return err
+	if fusion.packedInput {
+		activation = input
+		blas.stagedNode = nil
+	} else if blas.stagedNode != operands[1] || blas.stagedPtr != activation || blas.stagedType != dtype.BF16 {
+		if err := launch1DABI(state, functions[kernelF32ToBf16], count, &input, &activation, &count); err != nil {
+			return err
+		}
+		blas.stagedNode, blas.stagedPtr, blas.stagedType = operands[1], activation, dtype.BF16
 	}
 	if biased {
 		if err := launch1DABI(state, functions[kernelF32ToBf16], rows, &bias, &packedBias, &rows); err != nil {
@@ -77,6 +86,9 @@ func launchBF16Linear(state *device.State, functions functionSet, blas *blasStat
 		return blas.library.Matmul(blas.lt, plan, weight, activation, packedOutput, packedBias, blas.staging, ltGemmWorkspaceBytes, state.Stream)
 	}, uint64(weight), uint64(activation), uint64(packedOutput), uint64(rows), uint64(tokens), uint64(inner), uint64(bias)); err != nil {
 		return err
+	}
+	if fusion.packedOutput {
+		return nil
 	}
 	count = rows * tokens
 	return launch1DABI(state, functions[kernelBf16ToF32], count, &packedOutput, &output, &count)

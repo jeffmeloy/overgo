@@ -141,18 +141,53 @@ func productHalves(context *rewriteContext, gate, up *tensor.Tensor) (*tensor.Te
 
 // launchMOSSSitu computes a folded SITU activation from its gate and hidden values into its last rounding's output: two
 // operands of the output's shape, or one gate-and-up product whose rows' halves they are.
-func launchMOSSSitu(state *device.State, functions functionSet, node *tensor.Tensor, situ mossSituFusion, pointers launchPointerFrame) error {
+func launchMOSSSitu(state *device.State, functions functionSet, node *tensor.Tensor, fusion *compiledFusion, pointers launchPointerFrame) error {
+	situ := fusion.situ
+	packIn, packOut := kernelBool(fusion.packedInput), kernelBool(fusion.packedOutput)
 	count := shapeCount32(node.Shape)
 	output, width, stride := pointers.output(), count, count
 	var gate, up driver.DevicePtr
 	if situ.halves != 0 {
 		up = pointers.input(0)
-		gate, width, stride = up+driver.DevicePtr(4*uint64(situ.halves)), situ.halves, 2*situ.halves
+		bytes := f32ScalarBytes()
+		if fusion.packedInput {
+			bytes = bf16ScalarBytes()
+		}
+		gate, width, stride = up+driver.DevicePtr(bytes*uint64(situ.halves)), situ.halves, 2*situ.halves
 	} else {
 		gate, up = pointers.input(0), pointers.input(1)
 	}
 	return launch1DABI(
 		state, functions[kernelMossSituBf16RoundF32], count,
-		&gate, &up, &output, &situ.gateInverse, &situ.gateBound, &situ.hiddenInverse, &situ.hiddenBound, &width, &stride, &count,
+		&gate, &up, &output, &situ.gateInverse, &situ.gateBound, &situ.hiddenInverse, &situ.hiddenBound, &width, &stride, &count, &packIn, &packOut,
 	)
+}
+
+// packRoundedEdges keeps the BF16 bytes of a private edge in its arena
+// slot. A retained or shared value still materializes as F32. The SiTU
+// halves account for two graph reads but just one fused reader.
+func (context *rewriteContext) packRoundedEdges() {
+	for _, consumer := range context.compiled.fusions {
+		var input *tensor.Tensor
+		uses := 1
+		want := compiledFusionBF16Linear
+		switch consumer.kind {
+		case compiledFusionMOSSSitu:
+			if consumer.situ.halves == 0 {
+				continue
+			}
+			input, uses = consumer.operands[0], 2
+		case compiledFusionGatedAdd:
+			input = consumer.operands[1]
+		case compiledFusionBF16Linear:
+			input, want = consumer.operands[1], compiledFusionMOSSSitu
+		default:
+			continue
+		}
+		producer := context.compiled.fusions[input]
+		// Biased cuBLASLt plans require their aligned staging operands.
+		if producer != nil && producer.kind == want && producer.bf16ProjAdd.addend == nil && consumer.bf16ProjAdd.addend == nil && context.fusableIntermediate(input, uses) {
+			producer.packedOutput, consumer.packedInput = true, true
+		}
+	}
 }

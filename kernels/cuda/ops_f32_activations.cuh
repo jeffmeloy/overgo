@@ -373,11 +373,14 @@ extern "C" __global__ void moss_situ_bf16_round_f32(
         float hidden_bound,
         unsigned int width,
         unsigned int stride,
-        unsigned int count) {
+        unsigned int count, unsigned packed_input, unsigned packed_output) {
     const unsigned int index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index < count) {
         const size_t source = (size_t) (index / width) * stride + index % width;
-        output[index] = moss_situ_value(gate[source], up[source], gate_inverse, gate_bound, hidden_inverse, hidden_bound);
+        const float value = moss_situ_value(rounded_input(gate, source, packed_input),
+                 rounded_input(up, source, packed_input), gate_inverse, gate_bound, hidden_inverse, hidden_bound);
+        if (packed_output) reinterpret_cast<__nv_bfloat16 *>(output)[index] = __float2bfloat16_rn(value);
+        else output[index] = value;
     }
 }
 

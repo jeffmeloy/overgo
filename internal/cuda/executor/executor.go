@@ -1000,20 +1000,22 @@ const (
 )
 
 type compiledFusion struct {
-	kind          compiledFusionKind
-	operandOffset int
-	operandCount  int
-	operands      []*tensor.Tensor
-	emitQ8        bool
-	peer          *tensor.Tensor
-	weightedRMS   weightedRMSFusion
-	activatedGate activatedGateFusion
-	geluTanh      geluTanhFusion
-	layerNorm     layerNormModulateFusion
-	weightedGate  weightedRMSGateFusion
-	bf16Append    bf16AppendFusion
-	ropeAppend    ropeAppendFusion
-	bf16Gate      bf16GateFusion
+	// BF16 edges between private rounded activations and their projections.
+	packedInput, packedOutput bool
+	kind                      compiledFusionKind
+	operandOffset             int
+	operandCount              int
+	operands                  []*tensor.Tensor
+	emitQ8                    bool
+	peer                      *tensor.Tensor
+	weightedRMS               weightedRMSFusion
+	activatedGate             activatedGateFusion
+	geluTanh                  geluTanhFusion
+	layerNorm                 layerNormModulateFusion
+	weightedGate              weightedRMSGateFusion
+	bf16Append                bf16AppendFusion
+	ropeAppend                ropeAppendFusion
+	bf16Gate                  bf16GateFusion
 	// rounded is the elementwise product a BF16 rounding folds into (applyRoundedElementwiseRewrite).
 	rounded *tensor.Tensor
 	// situ is the bounds of a rounded SITU activation folded into one kernel (applyMOSSSituRewrite).
@@ -2360,7 +2362,7 @@ func launchCompiledFusion(
 	case compiledFusionBF16Attention:
 		return "bf16_attention", launchBF16Attention(state, functions, blas, node, fusion.bf16Attention, pointers)
 	case compiledFusionBF16Linear:
-		return "bf16_linear", launchBF16Linear(state, functions, blas, fusion.bf16ProjAdd.projection.Inputs, pointers, fusion.bf16ProjAdd.addend != nil)
+		return "bf16_linear", launchBF16Linear(state, functions, blas, fusion, pointers)
 	case compiledFusionQ8ArgmaxPartials:
 		return "q8_argmax", launchQ8ArgmaxPartials(state, functions, q8Input, node, pointers)
 	case compiledFusionQ8ArgmaxReduction:
@@ -2391,9 +2393,9 @@ func launchCompiledFusion(
 	case compiledFusionInt8Prologue:
 		return "int8_prologue", launchInt8Prologue(state, functions, blas, node, fusion, pointers)
 	case compiledFusionGatedAdd:
-		return "gated_add", launchGatedAdd(state, functions, node, pointers)
+		return "gated_add", launchGatedAdd(state, functions, node, pointers, kernelBool(fusion.packedInput))
 	case compiledFusionMOSSSitu:
-		return "moss_situ", launchMOSSSitu(state, functions, node, fusion.situ, pointers)
+		return "moss_situ", launchMOSSSitu(state, functions, node, fusion, pointers)
 	case compiledFusionRoundedElementwise:
 		return "rounded_elementwise", launchRoundedElementwise(state, functions, blas, q8Input, fusion.rounded, pointers)
 	default:

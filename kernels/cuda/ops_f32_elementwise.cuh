@@ -492,16 +492,20 @@ extern "C" __global__ void add_bf16_round_f32(
 // gated_add_bf16_round_f32: a gated residual sum as MOSS's denoiser adds a block's projection to its stream (latentimage
 // rotaryGraph.joint): each value the residual's plus the update's times its channel's gate rounded to BF16, rounded to
 // BF16, over rows of width values and a gate of width, reading each value once.
+static __device__ __forceinline__ float rounded_input(const float * input, size_t at, unsigned packed) {
+    return packed ? __bfloat162float(reinterpret_cast<const __nv_bfloat16 *>(input)[at]) : input[at];
+}
+
 extern "C" __global__ void gated_add_bf16_round_f32(
         const float * residual,
         const float * update,
         const float * gate,
         float * output,
         unsigned int width,
-        unsigned int count) {
+        unsigned int count, unsigned packed) {
     const unsigned int index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index < count) {
-        output[index] = bf16_rounded(residual[index] + bf16_rounded(update[index] * gate[index % width]));
+        output[index] = bf16_rounded(residual[index] + bf16_rounded(rounded_input(update, index, packed) * gate[index % width]));
     }
 }
 

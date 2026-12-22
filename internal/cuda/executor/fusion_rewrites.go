@@ -387,27 +387,26 @@ func applyActivatedGateRewrite(context *rewriteContext) {
 			compiled.skipped = make(map[*tensor.Tensor]struct{})
 		}
 		compiled.skipped[activation] = struct{}{}
-		if kind == activatedGateSiLU && foldPackedGate(context, node, activation.Inputs[0], up) {
-			continue
+		gate := activatedGateFusion{gate: activation.Inputs[0], up: up, activation: activation, kind: kind}
+		fusion := &compiledFusion{kind: compiledFusionActivatedGate, operands: []*tensor.Tensor{gate.gate, up}, activatedGate: gate}
+		if kind != activatedGateSiLU || !foldPackedFeed(context, node, fusion, 1) {
+			compiled.setFusion(node, fusion)
 		}
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionActivatedGate, operands: []*tensor.Tensor{activation.Inputs[0], up}, activatedGate: activatedGateFusion{
-			gate: activation.Inputs[0], up: up, activation: activation, kind: kind,
-		}})
 	}
 }
 
-// foldPackedGate reads the final two streams of the same projection in
+// foldPackedFeed reads the projection's trailing GELU or SwiGLU spans in
 // place. A single reader joining attention can take the result directly.
-func foldPackedGate(context *rewriteContext, node, gate, up *tensor.Tensor) bool {
-	if node.Shape.Rank != tensor.PairedExtent || gate.Op != tensor.OpReshape {
+func foldPackedFeed(context *rewriteContext, node *tensor.Tensor, fusion *compiledFusion, uses int) bool {
+	parts := fusion.operands
+	if node.Shape.Rank != tensor.PairedExtent || parts[0].Op != tensor.OpReshape {
 		return false
 	}
-	first, ok := gate.Inputs[0].Attrs.(tensor.GroupSliceAttributes)
+	first, ok := parts[0].Inputs[0].Attrs.(tensor.GroupSliceAttributes)
 	if !ok {
 		return false
 	}
-	parts := []*tensor.Tensor{gate, up}
-	product, ok := streamSlices(context, parts, node.Shape, first.Offset)
+	product, ok := streamSlices(context, parts, node.Shape, first.Offset, uses)
 	if !ok || product.Shape.Dims[0] > math.MaxUint32 {
 		return false
 	}
@@ -426,8 +425,8 @@ func foldPackedGate(context *rewriteContext, node, gate, up *tensor.Tensor) bool
 			node = join
 		}
 	}
-	compiled.setFusion(node, &compiledFusion{kind: compiledFusionPackedGate, operands: operands,
-		activatedGate: activatedGateFusion{gate: gate, up: up, kind: activatedGateSiLU}})
+	fusion.kind, fusion.operands = compiledFusionPackedFeed, operands
+	compiled.setFusion(node, fusion)
 	return true
 }
 
@@ -453,7 +452,10 @@ func applyStreamSumRewrite(context *rewriteContext) {
 		}
 		parts = append(parts, sum)
 		slices.Reverse(parts)
-		source, ok := streamSlices(context, parts, node.Shape, 0)
+		if len(parts) < tensor.PairedExtent {
+			continue
+		}
+		source, ok := streamSlices(context, parts, node.Shape, 0, 1)
 		if !ok {
 			continue
 		}
@@ -585,13 +587,13 @@ func scaledSigmoid(context *rewriteContext, view *tensor.Tensor) ([]*tensor.Tens
 	return chain, true
 }
 
-// streamSlices finds consecutive single-reader spans from offset through
+// streamSlices finds consecutive spans with the expected readers from offset through
 // the end of each row, reshaped to the same output shape.
-func streamSlices(context *rewriteContext, parts []*tensor.Tensor, shape tensor.Shape, offset uint64) (*tensor.Tensor, bool) {
+func streamSlices(context *rewriteContext, parts []*tensor.Tensor, shape tensor.Shape, offset uint64, uses int) (*tensor.Tensor, bool) {
 	width := shape.Dims[0]
 	var source *tensor.Tensor
 	for stream, part := range parts {
-		if part.Op != tensor.OpReshape || !part.Shape.Equal(shape) || !context.fusableIntermediate(part, 1) {
+		if part.Op != tensor.OpReshape || !part.Shape.Equal(shape) || !context.fusableIntermediate(part, uses) {
 			return nil, false
 		}
 		slice := part.Inputs[0]
@@ -603,7 +605,7 @@ func streamSlices(context *rewriteContext, parts []*tensor.Tensor, shape tensor.
 		}
 		source = slice.Inputs[0]
 	}
-	if len(parts) < tensor.PairedExtent || source.Type != dtype.F32 || source.Shape.Rank != tensor.PairedExtent ||
+	if source == nil || source.Type != dtype.F32 || source.Shape.Rank != tensor.PairedExtent ||
 		source.Shape.Dims[0] != offset+width*uint64(len(parts)) || source.Shape.Dims[1] != shape.Dims[1] {
 		return nil, false
 	}
@@ -820,7 +822,10 @@ func applyGELUTanhRewrite(context *rewriteContext) {
 		if fusion.bias != nil {
 			operands = append(operands, fusion.bias)
 		}
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionGELUTanh, operands: operands, geluTanh: fusion})
+		descriptor := &compiledFusion{kind: compiledFusionGELUTanh, operands: operands, geluTanh: fusion}
+		if fusion.bias != nil || !foldPackedFeed(context, node, descriptor, 5) {
+			compiled.setFusion(node, descriptor)
+		}
 		for _, interior := range [...]*tensor.Tensor{
 			half, product, hyperbolic, inner, shifted, scaledCubic, cubic, squared,
 		} {

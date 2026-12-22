@@ -776,6 +776,15 @@ extern "C" __global__ void gelu_erf_f32(
     }
 }
 
+__device__ __forceinline__ float gelu_tanh_exact_value(float x, float cubic_coefficient, float inner_scale, float half_scale) {
+    const float squared = __fmul_rn(x, x);
+    const float cubic = __fmul_rn(squared, x);
+    const float shifted = __fadd_rn(x, __fmul_rn(cubic, cubic_coefficient));
+    const float inner = __fmul_rn(shifted, inner_scale);
+    const float half = __fmul_rn(x, half_scale);
+    return  __fadd_rn(half, __fmul_rn(half, tanhf(inner)));
+}
+
 // gelu_tanh_exact_f32: the elementwise tanh-GELU chain fused into one pass,
 // replicating the primitive kernel sequence op-for-op (__f*_rn blocks FMA
 // contraction, so every intermediate rounds exactly like the separate
@@ -796,12 +805,7 @@ extern "C" __global__ void gelu_tanh_exact_f32(
         if (bias_width != 0u) {
             x = __fadd_rn(x, bias[index % bias_width]);
         }
-        const float squared = __fmul_rn(x, x);
-        const float cubic = __fmul_rn(squared, x);
-        const float shifted = __fadd_rn(x, __fmul_rn(cubic, cubic_coefficient));
-        const float inner = __fmul_rn(shifted, inner_scale);
-        const float half = __fmul_rn(x, half_scale);
-        output[index] = __fadd_rn(half, __fmul_rn(half, tanhf(inner)));
+        output[index] = gelu_tanh_exact_value(x, cubic_coefficient, inner_scale, half_scale);
     }
 }
 

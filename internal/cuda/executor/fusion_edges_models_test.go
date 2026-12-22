@@ -73,6 +73,17 @@ func modelFusionCases() []fusionEdgeCase {
 			}
 			return chain
 		}},
+		{"packed GELU", 1, func(f *compiledFusion) bool {
+			return f.geluTanh.input != nil && f.kind != compiledFusionGELUTanh
+		}, func(g *chainGraph, edge bool) fusionChain {
+			head, tokens := pick(edge, 32, 17), pick(edge, 24, 1)
+			width := 4 * head
+			product := g.input("projection", 1.1, -0.2, 3*head+width, tokens)
+			mlp := g.Reshape(g.GroupSlice(product, 3*head, width, 1, width), width, tokens)
+			feed := g.GELUTanhExact(mlp)
+			joined := g.Concat(g.input("attention", 0.4, 0.3, head, tokens), feed, 0)
+			return fusionChain{outputs: []*tensor.Tensor{joined}, kept: []*tensor.Tensor{mlp, feed}}
+		}},
 		{"weighted RMS gate", 2, folding(compiledFusionWeightedRMSGate), func(g *chainGraph, edge bool) fusionChain {
 			// A gated delta layer's output norm over its value heads, gated by its z (model block, gatedDelta), the SiLU's
 			// and the separate sigmoid's, reshaped for its Q8_0 output product.

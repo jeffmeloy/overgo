@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 68,
+  "abiVersion": 69,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -80,7 +80,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_activations.cuh",
-          "sha256": "05d370d65ce889fb5c1c171dd8508ed466494478e1b3557bf112636c0e78a563"
+          "sha256": "02b82bfa1b78d7a77d74ce92e4e8c35752ace42b8a273bd1e771d2361ae46de3"
         },
         {
           "path": "kernels/cuda/ops_f32_attention.cuh",
@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_packed.cuh",
-          "sha256": "998f4fdaa6b07847ea9245940d153a155102d6c9cd3a35025c14a33492d3329b"
+          "sha256": "bcf35a9bec1752f13b6212d10b946b744adf05ffe0b0b0b708d51f951cd4171c"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "5294c980f8e6273a75e6546ef66d3244996354448a7d45bb3846eb606954b1cd",
+      "assetSha256": "fa6eecdd40e829d1c2ec76d0cc2cd42c32423143ec8268dc7560ef3b3d03a8d3",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -390,7 +390,7 @@
         "mul_mat_tq2_0_f32",
         "multiply_bf16_round_f32",
         "multiply_f32",
-        "packed_gate_f32",
+        "packed_feed_f32",
         "pixel_shuffle_2d_f32",
         "quantize_fp8_columns_f32",
         "quantize_int8_convrot_columns_f32",
@@ -1095,7 +1095,6 @@
             "gather_last_q8_0_f32",
             "mmq_product_f32",
             "mul_mat_q8_0_input_f32",
-            "packed_gate_f32",
             "sage_quantize_v_fp8_f32",
             "ssm_conv_f32"
           ]
@@ -1921,6 +1920,24 @@
           "functions": [
             "mul_mat_q8_0_input_gated_add_f32",
             "mul_mat_q8_0_input_pair_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".f32",
+            ".f32",
+            ".f32",
+            ".u32"
+          ],
+          "functions": [
+            "packed_feed_f32"
           ]
         },
         {

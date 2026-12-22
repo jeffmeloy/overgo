@@ -30,9 +30,13 @@
             "internal/latentimage",
             "internal/mediacapability",
             "internal/evaluation",
-            "internal/scorecard"
+            "internal/scorecard",
+            "internal/cuda/executor",
+            "kernels/cuda",
+            "internal/cuda/kernel",
+            "kernels/manifest.json"
           ],
-          "rationale": "Note: Use 797fa8e678b4f, the header-only key mapping and CPU RNG for 532d2c15c4. Warm 46.74 and 47.24 vs 43.83 and 44.26 s. Repeat first 126.29 vs 61.10 s includes 48.26 s encoding and 77.45 s denoising on native. Separate first-load variability from warm denoising and quality. Reuse packed-server/moss-repeat-{native,stock} including clocks and power."
+          "rationale": "Note: 797fa8e678b4f at 50 steps vs 532d2c15c4 with CPU RNG and header-only key mapping. Warm 46.74 and 47.24 vs 43.83 and 44.26 s. Keep BF16 projection and SiTU intermediates packed, verify both native PNGs against moss-fast and the red cup task against both server outputs. Compare setup, first delivery, warm and peak with moss-repeat-stock. Retain the first-load outlier and device traces."
         },
         {
           "id": "model-set",

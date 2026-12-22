@@ -6,15 +6,25 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
+          "id": "h3-decoder",
+          "title": "Fit H3 decoder windows to the measured allocation charge and compare tiled flash output against independent F32 and CPU controls.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/graphruntime/resident.go"
+          ],
+          "rationale": "Use the 532d2c15 CPU fixture and real video checkpoint. Include RoPE pages for untiled 864x480. Bound the 56-frame seam probe by the one-window peak. Keep complete 56/124 frame text and endpoint verdicts under minimax-h3-parity."
+        },
+        {
           "id": "vae-tiling-and-flash-attn",
           "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestBoundedImageVAETiles$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanBoundedCodec$'",
           "files": [
             "internal/latentimage",
             "internal/latentvideo",
             "internal/cuda/executor"
           ],
-          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
+          "rationale": "Finish the image and Wan sides. Reuse H3 keyframe and spatial tilers, Wan causal chunks and the shared allocation rules. Check encode/decode, high-resolution bounds, low-memory refusal and flash vs baseline where supported. Replace the empty tiling stub. Preserve 532d2c15 geometry and check untiled controls."
         }
       ]
     },
@@ -45,7 +55,7 @@
           ],
           "rationale": "Licensed. Reuse packed-http/h3/clips56.sha256 39edc03b, clips124 8b63e1fd and warm-draws f26e3756 (decoded A/V identical). 864x480 endpoints 35.84/26.40s and 74.17/58.77s, text 39.85/24.50s at 56. Exclude lock-contended 124 text timing. Optimize velocity and decode. Verify offload, CFG 1, 4 steps, flash, tiles, MP4/WebM at 24 fps, 17k+5 min 5. Compare peak, sync, held-out quality. Separate VP9 Opus vs VP8 PCM.",
           "depends_on": [
-            "runtime/vae-tiling-and-flash-attn"
+            "runtime/h3-decoder"
           ]
         },
         {
@@ -317,7 +327,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Four 0/12 trials (latest c337303d). 0330c43c7 isolates 13 base failures and checks all 30 positive invocations. Measure stateful policy 6740bf7a once. Keep controls and neighbors. Require a real repair before 92. Preserve atypical checks 10,46,59,60. Calibrate failure, time, CPU, GPU and review."
+          "rationale": "Stateful 6740bf7a also solved 0/12 (d114473b, 19/25 patches tested, 13 named red and 30 positive checks). Preserve all five trials. No more runs on this worker without demonstrated improvement. Require a verified repair on the 12 before 92 or indexing. Keep controls and neighbors. Preserve atypical checks 10,46,59,60. Calibrate failure, time, CPU, GPU and review."
         },
         {
           "id": "distill-and-index",

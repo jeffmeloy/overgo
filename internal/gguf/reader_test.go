@@ -7,15 +7,15 @@ import (
 	"io"
 	"math"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"overgo/internal/testcheck"
 )
 
 func TestParseFixture(t *testing.T) {
 	data := buildFixture(t)
-	file, err := Parse(bytes.NewReader(data), uint64(len(data)), DefaultOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
+	file := testcheck.Must(Parse(bytes.NewReader(data), uint64(len(data)), DefaultOptions()))(t)
 	if file.Version != 3 || file.Alignment != 32 {
 		t.Fatalf("unexpected header: version=%d alignment=%d", file.Version, file.Alignment)
 	}
@@ -35,18 +35,14 @@ func TestParseFixture(t *testing.T) {
 		t.Fatalf("quant tensor = %#v, %v", quant, ok)
 	}
 	destination := make([]byte, quant.Size)
-	if err := file.ReadTensorData(quant, destination); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, file.ReadTensorData(quant, destination))
 	for i, value := range destination {
 		if value != 0x5a {
 			t.Fatalf("tensor byte %d = %x, want 5a", i, value)
 		}
 	}
 	rangeData := make([]byte, 5)
-	if err := file.ReadTensorRange(quant, 7, rangeData); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, file.ReadTensorRange(quant, 7, rangeData))
 	for i, value := range rangeData {
 		if value != 0x5a {
 			t.Fatalf("range byte %d = %x, want 5a", i, value)
@@ -129,14 +125,14 @@ func FuzzParseNeverPanics(f *testing.F) {
 	})
 }
 
-// countingReaderAt counts the reads a parse issues against its source.
+// countingReaderAt counts positioned reads against its source.
 type countingReaderAt struct {
 	source io.ReaderAt
-	reads  int
+	reads  atomic.Int64
 }
 
 func (r *countingReaderAt) ReadAt(buffer []byte, offset int64) (int, error) {
-	r.reads++
+	r.reads.Add(1)
 	return r.source.ReadAt(buffer, offset)
 }
 
@@ -154,21 +150,40 @@ func TestParseDirectoryReadsDoNotScaleWithEntries(t *testing.T) {
 			Type: ValueTypeArray, ArrayType: ValueTypeString, Data: values,
 		}}}
 		var encoded bytes.Buffer
-		if err := Write(&encoded, metadata, nil, WriteOptions{}); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, Write(&encoded, metadata, nil, WriteOptions{}))
 		source := &countingReaderAt{source: bytes.NewReader(encoded.Bytes())}
-		file, err := Parse(source, uint64(encoded.Len()), DefaultOptions())
-		if err != nil {
-			t.Fatal(err)
-		}
+		file := testcheck.Must(Parse(source, uint64(encoded.Len()), DefaultOptions()))(t)
 		if parsed, ok := file.MetadataValue("tokenizer.ggml.tokens"); !ok || parsed.Count() != tokens {
 			t.Fatalf("tokens = %d, want %d", parsed.Count(), tokens)
 		}
-		return source.reads
+		return int(source.reads.Load())
 	}
 	if few, many := reads(16), reads(16384); many != few {
 		t.Fatalf("directory reads grew from %d to %d with its entries", few, many)
+	}
+}
+
+func TestLargeTensorReads(t *testing.T) {
+	// Use a nonzero offset and an uneven tail so swapped or dropped ranges
+	// cannot be hidden by alignment or padding.
+	raw := make([]byte, 3<<20+37)
+	for i := range raw {
+		raw[i] = byte(i ^ (i >> 13))
+	}
+	want := raw[32:]
+	source := &countingReaderAt{source: bytes.NewReader(raw)}
+	file := File{source: source, size: uint64(len(raw)), DataOffset: 32}
+	info := TensorInfo{Size: uint64(len(want))}
+	got := make([]byte, len(want))
+	if err := file.ReadTensorData(info, got); err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("large tensor differs from the source, error %v", err)
+	}
+	if source.reads.Load() < 2 {
+		t.Fatal("large weight still uses one blocking read")
+	}
+	source.source = bytes.NewReader(raw[:len(raw)-1])
+	if err := file.ReadTensorData(info, got); err != io.ErrUnexpectedEOF {
+		t.Fatalf("short final range returned %v", err)
 	}
 }
 

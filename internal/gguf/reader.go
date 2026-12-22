@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/checked"
@@ -447,12 +448,38 @@ func (f *File) Tensor(name string) (TensorInfo, bool) {
 	return f.Tensors[index], true
 }
 
-// ReadTensorData: reads entire tensor into caller-provided buffer
+// ReadTensorData reads the entire tensor into a caller-provided buffer.
 func (f *File) ReadTensorData(tensor TensorInfo, destination []byte) error {
 	if uint64(len(destination)) != tensor.Size {
 		return fmt.Errorf("tensor %q destination has %d bytes, need %d", tensor.Name, len(destination), tensor.Size)
 	}
-	return f.ReadTensorRange(tensor, 0, destination)
+	// Eight positioned reads for weights of at least 2 MiB cut Klein and
+	// Qwen3 payload time from 1.29 s to 0.25 s on a 4090 D host. A lazy
+	// view drops a built tensor at its final byte, so keep its reads ordered.
+	const parallelBytes = 2 << 20
+	const readers = 8
+	if _, view := f.source.(*viewSource); view || len(destination) < parallelBytes {
+		return f.ReadTensorRange(tensor, 0, destination)
+	}
+	var group sync.WaitGroup
+	var errs [readers]error
+	stride := len(destination) / readers
+	for i := range readers {
+		group.Go(func() {
+			start, end := i*stride, (i+1)*stride
+			if i == readers-1 {
+				end = len(destination)
+			}
+			errs[i] = f.ReadTensorRange(tensor, uint64(start), destination[start:end])
+		})
+	}
+	group.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ReadTensorRange: reads bounded byte range of tensor; permits large

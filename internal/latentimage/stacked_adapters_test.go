@@ -65,7 +65,7 @@ func TestAdaptersStackAsTheWorkflowsLoaderStacksThem(t *testing.T) {
 	defer source.Close()
 	b := tensor.NewBuilder()
 	placed := b.Input("q.lora_down.weight@1", dtype.F32, tensor.MustShape(2, 2))
-	payload := testcheck.Must(testcheck.Must(adapterPayload(source, placed))(t)())(t)
+	payload := testcheck.Must(testcheck.Must(new(weightBuffer).adapterPayload(source, placed))(t)())(t)
 	want := make([]byte, 16)
 	for index, value := range []float32{1, 2, 3, 4} {
 		binary.LittleEndian.PutUint32(want[4*index:], math.Float32bits(value))

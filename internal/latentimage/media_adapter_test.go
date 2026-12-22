@@ -76,7 +76,7 @@ func TestAMediaAdapterReadsItsThreeFormats(t *testing.T) {
 	defer source.Close()
 	third := adapter.lowRank["layers.1.proj.k"]
 	node := tensor.NewBuilder().Input(third.upInputName(), dtype.F32, tensor.MustShape(third.rank, third.rows))
-	payload := testcheck.Must(testcheck.Must(adapterPayload(source, node))(t)())(t)
+	payload := testcheck.Must(testcheck.Must(new(weightBuffer).adapterPayload(source, node))(t)())(t)
 	got := make([]float32, len(payload)/4)
 	for index := range got {
 		got[index] = math.Float32frombits(binary.LittleEndian.Uint32(payload[4*index:]))

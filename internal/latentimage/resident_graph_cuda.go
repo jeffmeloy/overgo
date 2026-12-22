@@ -103,6 +103,7 @@ func bindMerged(ctx context.Context, session *graphruntime.ResidentSession, prog
 // once for every program that reads it.
 func bindAdapterInputs(ctx context.Context, session *graphruntime.ResidentSession, program *graphruntime.ResidentProgram, label string,
 	adapter *mediaAdapter, inputs tensor.WeightBindings) error {
+	var buffer weightBuffer
 	// A resident hit needs no file access. On a miss, verify the handle
 	// once for all programs in this sampling before reading any factors.
 	return bindResident(ctx, session, program, label, adapter.content, nil, inputs,
@@ -112,7 +113,7 @@ func bindAdapterInputs(ctx context.Context, session *graphruntime.ResidentSessio
 				if err != nil {
 					return nil, err
 				}
-				payload, err := adapterPayload(source, node)
+				payload, err := buffer.adapterPayload(source, node)
 				if err != nil {
 					return nil, err
 				}

@@ -257,8 +257,8 @@ func adapterBinding(source *safetensors.Source, node *tensor.Tensor) (safetensor
 	return value, index, nil
 }
 
-// adapterPayload reads an adapter's F32 graph input, whole or split.
-func adapterPayload(source *safetensors.Source, node *tensor.Tensor) (func() ([]byte, error), error) {
+// adapterPayload reads an adapter input, borrowing the pass buffer for whole BF16 weights.
+func (buf *weightBuffer) adapterPayload(source *safetensors.Source, node *tensor.Tensor) (func() ([]byte, error), error) {
 	value, index, err := adapterBinding(source, node)
 	if err != nil {
 		return nil, err
@@ -266,7 +266,7 @@ func adapterPayload(source *safetensors.Source, node *tensor.Tensor) (func() ([]
 	if index < 0 {
 		plain := *node
 		plain.Name = value.Name
-		return residentPayload(source, &plain)
+		return buf.payload(source, &plain)
 	}
 	return func() ([]byte, error) {
 		reader, err := safetensors.F32Reader(value)

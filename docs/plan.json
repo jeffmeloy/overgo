@@ -6,15 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "adapter-buffer",
-          "title": "Reuse one BF16 upload buffer across a binding pass without sharing it across adapters.",
-          "verify": "go test -count=1 ./internal/latentimage -run '^TestResidentUploadsReuseBF16Storage$'",
-          "files": [
-            "internal/latentimage"
-          ],
-          "rationale": "H3 turbo observed 1.90 GB allocated per binding pass vs 41 MB for identical device bytes (upload/adapter.sha256 8550cc60). Preserve lazy reads, split QKV handling, placement suffixes and release on error. Use the shared loader."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

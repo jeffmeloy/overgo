@@ -105,8 +105,8 @@ func TestResidentUploadsReuseBF16Storage(t *testing.T) {
 		r := &countedReads{data: data}
 		weight := testcheck.Must(safetensors.NewTensor(name, "BF16", []uint64{words}, r, 0, int64(words*2)))(t)
 		src := &safetensors.Source{Tensors: map[string]safetensors.Tensor{name: weight}}
-		node := b.Input(name, dtype.BF16, tensor.MustShape(words))
-		return testcheck.Must(buf.payload(src, node))(t), r
+		node := b.Input(name+adapterPlace+"1", dtype.BF16, tensor.MustShape(words))
+		return testcheck.Must(buf.adapterPayload(src, node))(t), r
 	}
 	// Leave an uneven tail across the parallel reads of a large matrix.
 	data := bytes.Repeat([]byte{0, 128, 255, 127, 1, 0}, (1<<19)+1)

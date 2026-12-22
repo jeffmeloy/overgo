@@ -2,6 +2,74 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
+      "id": "runtime",
+      "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
+      "steps": [
+        {
+          "id": "audio-vae-and-av-mux",
+          "title": "Decode optional H3 audio latents and verify synchronized MP4 and WebM output while preserving silent video.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestInstalledFL2VAOutput$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAudioVAEDecodeAndMP4Mux$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/media",
+            "internal/mediacapability"
+          ],
+          "rationale": "After role binding, pair the 32 kHz FP32 audio VAE with the FP16 video VAE in H3. Reuse the FFmpeg video path for optional audio. Check synchronization, frame rate, duration and container for MP4 and Fantasi WebM, including unchanged behavior when the audio slot is absent."
+        },
+        {
+          "id": "cpu-offload",
+          "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestCPUOffloadStaysWithinVRAMAndMatchesResident$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/modelrecipe"
+          ],
+          "rationale": "On the 48 GiB host with strict allocator caps, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs."
+        },
+        {
+          "id": "vae-tiling-and-flash-attn",
+          "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSharedVAETilingAndFlashAttention$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
+        }
+      ]
+    },
+    {
+      "id": "generation",
+      "title": "Ship simple media generation and the advanced controls using one request path.",
+      "steps": [
+        {
+          "id": "fantasi-images",
+          "title": "Serve Fantasi authenticated discovery and image jobs from active capabilities.",
+          "verify": "go test -count=1 ./internal/server -run '^TestFantasiSDCppCompatibility$'",
+          "files": [
+            "internal/server",
+            "internal/apimanifest"
+          ],
+          "rationale": "Use the paired discovery capture. Map the default empty LoRA list, up to four ordered references, Z-Image init at 0.7, progress, result metadata and cancellation to a single recorded operation. Check live matched rendering separately in comparison and keep previews, structured adapters and WebM in fantasi-surface."
+        },
+        {
+          "id": "fantasi-surface",
+          "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
+          "verify": "go test -count=1 ./internal/server -run '^TestFantasiProjectedPreviewsAndVideo$'",
+          "files": [
+            "internal/server",
+            "internal/apimanifest"
+          ],
+          "rationale": "Paired HTTPS discovery passed. Reuse experiments/fantasi-compat/receipt SHA-256 2c08324a0fbb0c9849364c94f941c0e57867150a22ae4b084a76c4c625e00855. Verify defaults, empty LoRAs by default, ready state, four references or init at 0.7, per-step projected previews and PNG metadata, rounded WebM video with first/last frames and structured LoRA, job steps, results and cancel. Keep one recorded operation per submission. Match job result payloads and cancellation.",
+          "depends_on": [
+            "generation/fantasi-images",
+            "comparison/minimax-h3-parity"
+          ]
+        }
+      ]
+    },
+    {
       "id": "comparison",
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
@@ -109,60 +177,6 @@
             "internal/repoanalysis"
           ],
           "rationale": "SQA-965. Separate replay from live delivery by executed reach. Refresh only uncovered paths since 82dd57c8c. Bind schema, model, recipe, repair, retirement, BookStudio and backend changes. Preserve exact pins, pairing and replay. No catalog sweeps or resets on plan edits. SQA-964. Remove redundant static checks and surface source errors before compilation."
-        }
-      ]
-    },
-    {
-      "id": "generation",
-      "title": "Ship simple media generation and the advanced controls using one request path.",
-      "steps": [
-        {
-          "id": "fantasi-surface",
-          "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
-          "verify": "go test -count=1 ./internal/server -run '^TestFantasiSDCppCompatibility$'",
-          "files": [
-            "internal/server",
-            "internal/apimanifest"
-          ],
-          "rationale": "Paired HTTPS discovery passed. Reuse experiments/fantasi-compat/receipt SHA-256 2c08324a0fbb0c9849364c94f941c0e57867150a22ae4b084a76c4c625e00855. Verify defaults, empty LoRAs by default, ready state, four references or init at 0.7, per-step projected previews and PNG metadata, rounded WebM video with first/last frames and structured LoRA, job steps, results and cancel. Keep one recorded operation per submission. Match job result payloads and cancellation."
-        }
-      ]
-    },
-    {
-      "id": "runtime",
-      "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
-      "steps": [
-        {
-          "id": "cpu-offload",
-          "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestCPUOffloadStaysWithinVRAMAndMatchesResident$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/modelrecipe"
-          ],
-          "rationale": "On the 48 GiB host with strict allocator caps, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs."
-        },
-        {
-          "id": "vae-tiling-and-flash-attn",
-          "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSharedVAETilingAndFlashAttention$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo"
-          ],
-          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
-        },
-        {
-          "id": "audio-vae-and-av-mux",
-          "title": "Decode optional H3 audio latents and verify synchronized MP4 and WebM output while preserving silent video.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAudioVAEDecodeAndMP4Mux$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/media",
-            "internal/mediacapability"
-          ],
-          "rationale": "After role binding, pair the 32 kHz FP32 audio VAE with the FP16 video VAE in H3. Reuse the FFmpeg video path for optional audio. Check synchronization, frame rate, duration and container for MP4 and Fantasi WebM, including unchanged behavior when the audio slot is absent."
         }
       ]
     },

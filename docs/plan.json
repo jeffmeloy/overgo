@@ -30,9 +30,12 @@
             "internal/latentimage",
             "internal/mediacapability",
             "internal/evaluation",
-            "internal/scorecard"
+            "internal/scorecard",
+            "internal/cuda/kernel",
+            "kernels/cuda/ops_f32_unary.cuh",
+            "kernels/manifest.json"
           ],
-          "rationale": "Note: SQA-959. Give the faster attention candidate its own explicit profile. Check both real draws against the pinned server, keep historical replay separate and cover shared codec and prompt wiring on the host. Preserve the original path. Leave quality and performance comparisons open."
+          "rationale": "Note: SQA-959. Give the faster attention candidate its own explicit profile. Check both real draws against the pinned server, keep historical replay separate and cover shared codec and prompt wiring on the host. Preserve the original path. Leave quality and performance comparisons open. Coalesce aligned VAE transposes. Require identical tensors and PNGs on the unchanged recipe."
         },
         {
           "id": "document-reach",

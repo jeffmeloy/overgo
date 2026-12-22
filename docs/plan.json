@@ -6,15 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "decoder-residency",
-          "title": "Reuse the verified H3 video decoder on repeated uncapped draws of the same grid.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFL2VAWarmDecoder$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "reads56 spends 5.88 s decoding warm endpoints, including a fresh 4.86 GB upload. Keep only the verified decoder and constant rotation with headroom. Rebind changed files and grids. Preserve streaming for capped draws. Require matching pixels with fresh latents and release on eviction or error."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

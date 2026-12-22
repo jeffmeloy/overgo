@@ -100,6 +100,7 @@ type FL2VAOutput struct {
 // One component lease covers binding and execution.
 type FL2VAWeights struct {
 	transformer           fl2vaResident
+	decoder               fl2vaDecoder
 	identity              artifact.ID
 	video, audio, adapter *safetensors.FileCheck
 	release               func() error
@@ -108,7 +109,8 @@ type FL2VAWeights struct {
 // DropTransformer releases device state on a failed request. Verified
 // host file identities remain usable while the component is leased.
 func (w *FL2VAWeights) DropTransformer(ctx context.Context) error {
-	err := w.transformer.session.Close(ctx)
+	err := errors.Join(w.transformer.session.Close(ctx), w.decoder.session.Close(ctx))
+	w.decoder = fl2vaDecoder{}
 	w.transformer = fl2vaResident{}
 	return err
 }
@@ -142,8 +144,14 @@ func (w *FL2VAWeights) Load(ctx context.Context, store artifact.Repository, root
 	if w.identity != transformer {
 		err = w.Close(ctx)
 		w.identity = transformer
-	} else if w.release != nil {
-		err = w.release()
+	} else {
+		if w.decoder.graph != nil && w.decoder.key != output.decoderKey(clip.Video) {
+			err = w.decoder.session.Close(ctx)
+			w.decoder = fl2vaDecoder{}
+		}
+		if w.release != nil {
+			err = errors.Join(err, w.release())
+		}
 	}
 	w.release = release
 	output.weights = w

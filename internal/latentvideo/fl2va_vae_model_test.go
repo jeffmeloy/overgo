@@ -3,26 +3,35 @@
 package latentvideo
 
 import (
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/graphruntime"
 	"overgo/internal/media"
 	"overgo/internal/roundoff"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
 
-func TestSharedVAETilingAndFlashAttention(t *testing.T) {
+func fl2vaTestDecoder(t *testing.T) FL2VAOutput {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	o := FL2VAOutput{profile: FL2VA(false, false, false),
 		videoCheck: new(safetensors.FileCheck),
 		videoPath:  FL2VAVideoPath(roots.References("minimax-h3", "74f340a66930dc5c")),
 		videoID:    testcheck.Must(artifact.ParseID("file:sha256:7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522"))(t)}
+	return o
+}
+
+func TestSharedVAETilingAndFlashAttention(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	o := fl2vaTestDecoder(t)
 	plain := o
 	plain.profile.FlashAttention, plain.profile.TiledVAE = false, false
 	if !t.Run("inputs", func(t *testing.T) {
@@ -173,5 +182,35 @@ func checkFL2VASeams(t *testing.T, o FL2VAOutput, budget uint64) {
 	t.Logf("max absolute seam error %g", worst)
 	if !(worst <= 64*roundoff.F32Epsilon) {
 		t.Fatal("FL2VA seam exceeds the F32 blending bound")
+	}
+}
+
+func TestFL2VAWarmDecoder(t *testing.T) {
+	ctx := t.Context()
+	o := fl2vaTestDecoder(t)
+	clip := FL2VAClip{Video: SourceVideo{Channels: 3, Width: 64, Height: 64, Frames: 5}, VideoLatent: make([]float32, 24*2*4*4), Format: webmClip}
+	cold, _ := decodeFL2VAControl(t, o, clip, 5<<30)
+	o.weights = new(FL2VAWeights)
+	o.weights.transformer.session = testcheck.Must(graphruntime.NewResidentSession(0))(t)
+	defer func() { testcheck.NoError(t, o.weights.Close(ctx)) }()
+	base := driver.ProcessCurrentBytes()
+	for i, latent := range []float32{1, 0} {
+		clip.VideoLatent[0] = latent
+		var frames int
+
+		testcheck.NoError(t, o.decodeVideo(ctx, clip, 0, func(index int, data []float32, h, w int) error {
+			if i == 0 && index == 0 && slices.Equal(data, cold[0]) || i == 1 && !slices.Equal(data, cold[index]) {
+				t.Fatal("decoder did not use current latent", i, index)
+			}
+			frames++
+			return nil
+		}))
+		if frames != len(cold) || driver.ProcessCurrentBytes() <= base {
+			t.Fatal("missing frames or released the verified decoder between draws")
+		}
+	}
+	stop := errors.New("stop after first frame")
+	if err := o.decodeVideo(ctx, clip, 0, func(int, []float32, int, int) error { return stop }); !errors.Is(err, stop) || driver.ProcessCurrentBytes() != base {
+		t.Fatal("failed draw left decoder allocations", err)
 	}
 }

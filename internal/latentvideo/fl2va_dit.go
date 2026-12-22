@@ -299,17 +299,23 @@ func (d *fl2vaDiT) finish(ctx context.Context, w *FL2VAWeights, success bool) er
 	}
 	// The decoder and next prompt need room beside the retained weights.
 	// Keep at least the size of the larger transformer free for those stages.
-	var free uint64
-	err := d.session.Do(ctx, func(state *device.State) error {
-		available, _, err := state.Driver.MemInfo()
-		free = available
-		return err
-	})
-	if err != nil || free < d.session.StaticBytes() {
+	keep, err := fl2vaRoom(ctx, d.session, 0)
+	if err != nil || !keep {
 		return errors.Join(err, d.close(ctx))
 	}
 	w.transformer = fl2vaResident{d.session, d.graph.program}
 	return nil
+}
+
+// Leave at least the retained weight footprint free for the next stage.
+func fl2vaRoom(ctx context.Context, s *graphruntime.ResidentSession, other uint64) (bool, error) {
+	var free uint64
+	err := s.Do(ctx, func(state *device.State) error {
+		available, _, err := state.Driver.MemInfo()
+		free = available
+		return err
+	})
+	return free >= s.StaticBytes()+other, err
 }
 
 func (d *fl2vaDiT) close(ctx context.Context) error {

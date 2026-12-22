@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 
+	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/corepool"
 	"overgo/internal/graphruntime"
@@ -204,6 +205,22 @@ func fl2vaLatentFrames(frames int) int {
 	return 2 + (frames-fl2vaOverlap)/fl2vaKeep*fl2vaAdvance
 }
 
+type fl2vaDecoderKey struct {
+	file                  artifact.ID
+	profile               FL2VAProfile
+	width, height, frames int
+}
+
+func (o FL2VAOutput) decoderKey(v SourceVideo) fl2vaDecoderKey {
+	return fl2vaDecoderKey{o.videoID, o.profile, v.Width, v.Height, v.Frames}
+}
+
+type fl2vaDecoder struct {
+	fl2vaResident
+	graph *fl2vaVAEGraph
+	key   fl2vaDecoderKey
+}
+
 // decodeVideo streams borrowed planar RGB frames in SignedUnitPixels.
 // The diffusion-normalized input is [24, 2+5*k, height/16, width/16] for
 // 5+17*k output frames. A nonzero budgetBytes caps decoder allocations in
@@ -226,22 +243,51 @@ func (o FL2VAOutput) decodeVideo(ctx context.Context, clip FL2VAClip, budgetByte
 	if !matched {
 		return errors.New("FL2VA: video VAE differs from bound weights")
 	}
-	s, err := graphruntime.NewResidentSession(0)
-	if err != nil {
-		return err
+	// Only a successful uncapped transformer hands its session back.
+	// Every draw still checks the source before reusing device weights.
+	var d fl2vaDecoder
+	keep := o.weights != nil && o.weights.transformer.session != nil && budgetBytes == 0
+	if o.weights != nil {
+		d, o.weights.decoder = o.weights.decoder, fl2vaDecoder{}
+		if d.graph != nil && (!keep || d.key != o.decoderKey(v)) {
+			if err := d.session.Close(ctx); err != nil {
+				return err
+			}
+			d = fl2vaDecoder{}
+		}
 	}
-	defer func() { err = errors.Join(err, s.Close(ctx)) }()
-	p, program, err := o.profile.prepareFL2VAVAE(ctx, s, source, w, h, budgetBytes)
-	if err != nil {
-		return err
+	defer func() {
+		if err == nil && keep {
+			err = d.session.ReleaseStageMemory(ctx)
+			if err == nil {
+				keep, err = fl2vaRoom(ctx, d.session, o.weights.transformer.session.StaticBytes())
+			}
+			if err == nil && keep {
+				o.weights.decoder = d
+				return
+			}
+		}
+		err = errors.Join(err, d.session.Close(ctx))
+	}()
+	if d.graph == nil {
+		d.key = o.decoderKey(v)
+		d.session, err = graphruntime.NewResidentSession(0)
+		if err != nil {
+			return err
+		}
+		d.graph, d.program, err = o.profile.prepareFL2VAVAE(ctx, d.session, source, w, h, budgetBytes)
+		if err != nil {
+			return err
+		}
+		if err = d.graph.bind(ctx, d.session, d.program, o.videoPath, source); err != nil {
+			return err
+		}
 	}
-	if err = p.bind(ctx, s, program, o.videoPath, source); err != nil {
-		return err
-	}
+	p := d.graph
 	feeds := make(map[*tensor.Tensor]reference.Value, 1)
 	return p.stream(ctx, clip.VideoLatent, v.Width, v.Height, v.Frames, func(data []float32) ([]float32, error) {
 		feeds[p.input] = reference.Value{Shape: p.input.Shape, Data: data}
-		result, err := s.Execute(ctx, program, feeds)
+		result, err := d.session.Execute(ctx, d.program, feeds)
 		return result[p.output].Data, err
 	}, sink)
 }

@@ -6,17 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "stage-share",
-          "title": "Measure encoding, denoising and decoding shares of warm time, load time and peak VRAM for Klein and Z-Image.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEncoderStageShareAgainstBaseline$'",
-          "files": [
-            "internal/latentimage",
-            "internal/scorecard",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use the frozen Rule 7 contract. Pair the first four captions of each encoder-planes run to its own Fantasi server. Separate overlapping load, first encoder rebind and steady draws. Report device peak changes. Screen only if removing encoder work could change a tier fit or recoup more time than the full observed steady spread. Never count first load as a warm saving."
-        },
-        {
           "id": "recipe-memory-budgets",
           "title": "Sign an OvergoDB table of whole-stack memory, latency and quality for 12, 16 and 24 GiB VRAM tiers.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestCompositeRecipeMemoryBudgets$'",
@@ -156,10 +145,7 @@
             "internal/latentimage",
             "internal/pilot"
           ],
-          "rationale": "Only after a material encoding cost. Start with local Qwen3-Embedding-0.6B Q8_0, Qwen2.5-0.5B and MiniCPM5-1B. Distinguish retrieval from captioning and keep ACE-Step out. Qwen3.5-2B is an optional reference. Reuse the corrected solve, constant rows and positive/empty crossover. Text-only H3 donors cover T2VA alone unless vision stays connected.",
-          "depends_on": [
-            "comparison/stage-share"
-          ]
+          "rationale": "Only after a material encoding cost. Start with local Qwen3-Embedding-0.6B Q8_0, Qwen2.5-0.5B and MiniCPM5-1B. Distinguish retrieval from captioning and keep ACE-Step out. Qwen3.5-2B is an optional reference. Reuse the corrected solve, constant rows and positive/empty crossover. Text-only H3 donors cover T2VA alone unless vision stays connected."
         },
         {
           "id": "audit",

@@ -17,6 +17,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
+	"overgo/internal/mediatest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
@@ -155,6 +156,10 @@ func checkKleinInputs(t *testing.T, roots dataroot.Roots, directory, size string
 	t.Helper()
 	for _, name := range append([]string{"ids.i32", "sigmas.f32"}, extra...) {
 		reference := roots.References("flux2-klein-4b", "532d2c15c4", size, name)
+		if name == "hidden.f32" {
+			mediatest.KleinHidden(t, reference, testcheck.Must(artifact.ReadContentFile(filepath.Join(directory, name)))(t))
+			continue
+		}
 		want := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, reference))(t)
 		got := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(directory, name)))(t)
 		if got != want {
@@ -183,7 +188,10 @@ func TestLiveFlowDraws(t *testing.T) {
 				t.Fatal("8-bit receipt accepted for the original recipe")
 			}
 			if tc.flag == "-render-klein" {
-				checkKleinInputs(t, roots, dir, "1344x768", "noise.f32", "hidden.f32")
+				checkKleinStages(t, roots, dir, "1344x768")
+				square := filepath.Join(t.TempDir(), "square")
+				testcheck.NoError(t, runEvaluationCommand(tc.flag, "A red cup on the table.", "-seed", "42", "-render-set", "width=1024,height=1024", "-flow-sage", "-model-path", roots.References(tc.model, tc.fileset), "-media-out", square))
+				checkKleinStages(t, roots, square, "1024x1024")
 			}
 			first := filepath.Join(tc.stock, "42.png")
 			if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, first))(t).DigestHex() != tc.first {

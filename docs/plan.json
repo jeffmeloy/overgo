@@ -6,18 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "flux2-klein-4b-smoke-bringup",
-          "title": "Verify the remaining Klein numerical boundaries at both 1344×768 and 1024×1024.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLiveFlowDraws$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/mediatest"
-          ],
-          "rationale": "Reuse 093a897d4 and 1f074910b. Red cup with identical tokens, noise and sigmas. Check 297 tensors, masked right pad 512/151643, blocks 9/18/27 [7680,512], 5 double and 20 single blocks, 149 tensors, RoPE [32,32,32,32] theta 2000, Euler 4 CFG 1, transpose and 2x2 unpack. Compare embeddings, states, first velocity and decoder input. Normalization delta below 0.00005. SQA-963. Exact hidden state on the pinned 114-SM card, relative L2 and cosine elsewhere. Smoke only."
-        },
-        {
           "id": "flux2-klein-4b-edit-parity",
           "title": "Match single and multi-reference Klein edits against 532d2c15 before exposing Fantasi’s change action.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestFantasiReferencePreparation$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinEditParity$'",
@@ -28,7 +16,6 @@
           ],
           "rationale": "Extend 475f638c9 to Fantasi input preparation. After bring-up and shared conditioning, check edit=true and flux2 ref_images with one through four --from inputs. Preserve unmodified PNGs at multiples of 64 pixels in the 0.4–1.6 MP range. Otherwise scale and center-crop to about 1 MP as Fantasi does.",
           "depends_on": [
-            "comparison/flux2-klein-4b-smoke-bringup",
             "runtime/conditioning-and-lora"
           ]
         },
@@ -42,7 +29,6 @@
           ],
           "rationale": "Carry 6b953b22f fixed-task results. Resolve timing variation and quality. Pin driver, CUDA and kernels on an idle card. Warm once and measure repeat noise via direct HTTP, timing Fantasi separately. Count its one-click install. Size the sealed panel first. Compare frozen TIFA distributions with identical judge and questions across engines. Save images for rescoring. Separate harms, gains and ties. Speed cannot offset quality loss. File each gap against its reference reading. A report alone earns no credit.",
           "depends_on": [
-            "comparison/flux2-klein-4b-smoke-bringup",
             "foundations/mde-and-supply"
           ]
         },

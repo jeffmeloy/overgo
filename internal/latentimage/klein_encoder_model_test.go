@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/mediatest"
 	"overgo/internal/testcheck"
 )
 
@@ -40,18 +41,9 @@ func TestFlowQwen3Conditioning(t *testing.T) {
 		parseSpecial: p.Packed.ParseSpecial, padID: p.Packed.PadID, rows: kleinContextRows,
 	}.encode(t.Context(), files.TextEncoder)
 	testcheck.NoError(t, err)
-	// Independent IDs and raw token-major taps from blocks 9, 18 and 27.
-	for _, check := range []struct {
-		name   string
-		data   any
-		digest string
-	}{
-		{"ids.i32", ids, "caaa4af70cff09115354dd2e15c1e404e1d70ce90a13426439318aa5b414a688"},
-		{"hidden.f32", hidden, "7ac9c85db46707c34b7b5a90ca83ea18245be62551457903aa4996411f0c4327"},
-	} {
-		raw := testcheck.Must(binary.Append(nil, binary.LittleEndian, check.data))(t)
-		if got := artifact.SHA256Hex(raw); got != check.digest {
-			t.Fatalf("live %s differs from sd-server wide Klein capture, got %s", check.name, got)
-		}
+	raw := testcheck.Must(binary.Append(nil, binary.LittleEndian, ids))(t)
+	if artifact.SHA256Hex(raw) != "caaa4af70cff09115354dd2e15c1e404e1d70ce90a13426439318aa5b414a688" {
+		t.Fatal("Qwen3 prompt or padding differs from the server")
 	}
+	mediatest.KleinHidden(t, roots.References("flux2-klein-4b", "532d2c15c4", "1344x768", "hidden.f32"), testcheck.Must(binary.Append(nil, binary.LittleEndian, hidden))(t))
 }

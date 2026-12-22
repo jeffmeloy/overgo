@@ -19,6 +19,8 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/hostmath"
 	"overgo/internal/jsonfile"
+	"overgo/internal/latentimage"
+	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
 
@@ -58,27 +60,8 @@ func TestFlux2Klein4BMatchedVerdict(t *testing.T) {
 			}
 		}
 		for _, name := range []string{"noise.f32", "hidden.f32", "velocity.f32", "latent.f32"} {
-			floats := func(dir string) []float32 {
-				data := read(filepath.Join(dir, name))
-				values := make([]float32, len(data)/4)
-				testcheck.Must(binary.Decode(data, binary.LittleEndian, values))(t)
-				return values
-			}
-			got, want := floats(native), floats(reference)
-			if name == "velocity.f32" || name == "latent.f32" {
-				got = hostmath.Transpose2D(got, len(got)/128, 128)
-			}
-			cosine := evaluation.Cosine(got, want)
-			if math.IsNaN(cosine) {
-				t.Fatalf("%s %s incompatible tensors", size, name)
-			}
-			var squared, norm float64
-			for i, v := range want {
-				d := float64(got[i]) - float64(v)
-				squared += d * d
-				norm += float64(v) * float64(v)
-			}
-			t.Logf("%s %s relative L2 %.8g cosine %.8g", size, name, math.Sqrt(squared/norm), cosine)
+			got, want := kleinVectors(t, native, reference, name)
+			kleinDistance(t, size+" "+name, got, want)
 		}
 	}
 
@@ -205,6 +188,105 @@ func TestKleinReferenceRender(t *testing.T) {
 		delta := flowSquaredError(got, stock)
 		if delta >= flowSquaredError(original, stock) || delta >= flowSquaredError(original, got) {
 			t.Fatalf("seed %s: edit does not distinguish the server output from the input", seed)
+		}
+	}
+}
+
+func kleinFloats(t *testing.T, dir, name string) []float32 {
+	t.Helper()
+	data := testcheck.Must(artifact.ReadContentFile(filepath.Join(dir, name)))(t)
+	values := make([]float32, len(data)/4)
+	if testcheck.Must(binary.Decode(data, binary.LittleEndian, values))(t) != len(data) {
+		t.Fatalf("partial value in %s", name)
+	}
+	return values
+}
+
+func kleinVectors(t *testing.T, native, reference, name string) ([]float32, []float32) {
+	t.Helper()
+	got, want := kleinFloats(t, native, name), kleinFloats(t, reference, name)
+	if name == "velocity.f32" || name == "latent.f32" {
+		if len(got)%128 != 0 {
+			t.Fatal("partial packed latent")
+		}
+		got = hostmath.Transpose2D(got, len(got)/128, 128)
+	}
+	return got, want
+}
+
+func kleinDistance(t *testing.T, label string, got, want []float32) float64 {
+	t.Helper()
+	cosine := evaluation.Cosine(got, want)
+	if math.IsNaN(cosine) {
+		t.Fatalf("%s incompatible tensors", label)
+	}
+	var squared, norm float64
+	for i, v := range want {
+		d := float64(got[i]) - float64(v)
+		squared += d * d
+		norm += float64(v) * float64(v)
+	}
+	relative := math.Sqrt(squared / norm)
+	t.Logf("%s relative L2 %.8g cosine %.8g", label, relative, cosine)
+	return relative
+}
+
+func checkKleinStages(t *testing.T, roots dataroot.Roots, dir, size string) {
+	t.Helper()
+	reference := roots.References("flux2-klein-4b", "532d2c15c4", size)
+	pin := "8973da6e918c5118f7b61e0c563d378969f4ad3c2c9aaaf62c5de4e3d79f8c21"
+	if size == "1024x1024" {
+		pin = "bf07781f28928c64695e1f3f5dac7a3127e89825df19be58930f6dc0c8fcfe43"
+	}
+	checkStillFiles(t, reference, "SHA256SUMS", pin)
+	checkKleinInputs(t, roots, dir, size, "noise.f32", "hidden.f32")
+	// Use the matching accepted draw for the error budget. Only the
+	// fresh draw can establish current execution.
+	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b")
+	checkStillFiles(t, base, "half-ready/generation.sha256", "23d89f078f3aab221906019c6034398cc4a3cf32ee6d770cc83e881b7a443116")
+	baseline := filepath.Join(base, "half-ready", size)
+	width, height := 1344, 768
+	if size == "1024x1024" {
+		width, height = 1024, 1024
+	}
+	var previous flowReceipt
+	testcheck.NoError(t, readFlow(baseline, "A red cup on the table.", width, height, 42, "klein", true, &previous))
+	var want []float32
+	for _, stage := range []string{"velocity.f32", "latent.f32"} {
+		old, ref := kleinVectors(t, baseline, reference, stage)
+		got, _ := kleinVectors(t, dir, reference, stage)
+		if kleinDistance(t, size+" "+stage, got, ref) > kleinDistance(t, "prior "+size+" "+stage, old, ref) {
+			t.Errorf("%s %s drift exceeds previous Sage draw", size, stage)
+		}
+		want = ref
+	}
+	// Isolate VAE normalization from sampler drift. Reproduce the server's
+	// four-decimal statistics on its exact latent, for all 128 channels.
+	files, profile, err := latentimage.ResolvePackedFiles(roots.References("flux2-klein-4b", "004c5cd45fc1b6f0"))
+	testcheck.NoError(t, err)
+	epsilon := float64(profile.Packed.Decoder.BatchEpsilon)
+	vae := testcheck.Must(safetensors.OpenFile(files.VAE))(t)
+	defer func() { testcheck.NoError(t, vae.Close()) }()
+	means := testcheck.Must(safetensors.ReadF32(vae.Tensors["bn.running_mean"]))(t)
+	variances := testcheck.Must(safetensors.ReadF32(vae.Tensors["bn.running_var"]))(t)
+	decoder := kleinFloats(t, reference, "decoder.f32")
+	if len(means) != 128 || len(variances) != 128 || len(decoder) != len(want) {
+		t.Fatal("invalid decoder input shape")
+	}
+	rounded := func(value float64) float32 {
+		v := float32(math.Round(value*10000) / 10000)
+		if !(math.Abs(float64(v)-value) < epsilon/2) {
+			t.Fatalf("normalization constant %g changed to %g", value, v)
+		}
+		return v
+	}
+	cells := len(want) / 128
+	for ch, mean := range means {
+		m, std := rounded(float64(mean)), rounded(math.Sqrt(float64(variances[ch])+epsilon))
+		for i := ch * cells; i < (ch+1)*cells; i++ {
+			if float32(want[i]*std)+m != decoder[i] {
+				t.Fatalf("%s decoder input differs at channel %d cell %d", size, ch, i%cells)
+			}
 		}
 	}
 }

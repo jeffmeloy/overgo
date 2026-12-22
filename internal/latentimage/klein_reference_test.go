@@ -14,6 +14,30 @@ import (
 )
 
 func TestKleinReferencePixels(t *testing.T) {
+	// Both PNG layouts can have a stride wider than their visible crop.
+	// Keep the output allocation independent of pixel count.
+	parent := image.NewRGBA(image.Rect(0, 0, 44, 40))
+	crop := parent.SubImage(image.Rect(3, 5, 36, 22)).(*image.RGBA)
+	for y := 5; y < 22; y++ {
+		for x := 3; x < 36; x++ {
+			crop.SetRGBA(x, y, color.RGBA{R: byte(x), G: byte(y), A: 255})
+		}
+	}
+	for _, src := range []image.Image{crop, image.NewNRGBA(parent.Bounds()).SubImage(crop.Bounds())} {
+		if allocs := testing.AllocsPerRun(3, func() {
+			_, _ = fluxPicturePixels(src, image.Pt(32, 16))
+		}); allocs > 1 {
+			t.Fatalf("%T reference allocated %.0f times for one RGB buffer", src, allocs)
+		}
+	}
+	crop.SetRGBA(3, 5, color.RGBA{R: 36, G: 64, A: 128})
+	// Compare against the generic image path including unpremultiplication.
+	size := image.Pt(16, 32)
+	got := testcheck.Must(fluxPicturePixels(crop, size))(t)
+	want := testcheck.Must(fluxPicturePixels(struct{ image.Image }{crop}, size))(t)
+	if !slices.Equal(got, want) {
+		t.Fatal("resized reference lost crop coordinates or straight RGB")
+	}
 	picture := image.NewNRGBA(image.Rect(5, 7, 37, 23))
 	picture.SetNRGBA(5, 7, color.NRGBA{R: 255, G: 128, B: 0, A: 0})
 	picture.SetNRGBA(5, 8, color.NRGBA{R: 0, G: 255, B: 64, A: 128})

@@ -121,7 +121,21 @@ func fluxPicturePixels(picture image.Image, size image.Point) ([]float32, error)
 	for y := range h {
 		for x := range w {
 			// ops::interpolate defaults to floor-indexed nearest neighbor.
-			p := color.NRGBAModel.Convert(picture.At(b.Min.X+x*b.Dx()/w, b.Min.Y+y*b.Dy()/h)).(color.NRGBA)
+			sx, sy := b.Min.X+x*b.Dx()/w, b.Min.Y+y*b.Dy()/h
+			var p color.NRGBA
+			switch img := picture.(type) {
+			case *image.NRGBA:
+				p = img.NRGBAAt(sx, sy)
+			case *image.RGBA:
+				rgba := img.RGBAAt(sx, sy)
+				if rgba.A == 255 {
+					p = color.NRGBA(rgba)
+				} else {
+					p = color.NRGBAModel.Convert(rgba).(color.NRGBA)
+				}
+			default:
+				p = color.NRGBAModel.Convert(picture.At(sx, sy)).(color.NRGBA)
+			}
 			i := (y*w + x) * media.RGBChannels
 			pixels[i] = media.U8ToUnitF32(p.R)*2 - 1
 			pixels[i+1] = media.U8ToUnitF32(p.G)*2 - 1

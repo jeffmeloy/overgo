@@ -1,5 +1,5 @@
 {
-  "campaign": "Campaign 2. Finish only when native Overgo matches sd-server across the complete still-image generation and editing set used by Overgo, BookStudio and Fantasi. Keep losses, missing counterparts and inconclusive comparisons open while moving to ready work. No substitutions, waivers by default or parity credit for a smoke or report. For every client recipe pin the actual weights, settings, inputs, runtime and device. Require usable output, fidelity on the task, quality within a predeclared margin and no loss beyond measured variation on cold load, first output, warm time or peak VRAM. Speed cannot offset quality. Use identical requests on an idle card. Reuse matching evidence and only remeasure changed paths or resolve uncertainty. Read SQA before each landing, fold in relevant fixes, keep the Go gate and protected bounds. No activation, training or T3.",
+  "campaign": "Campaign 2. Finish only when native Overgo matches sd-server across the complete still-image generation and editing set used by Overgo, BookStudio and Fantasi. Keep losses, missing counterparts and inconclusive comparisons open while moving to ready work. No substitutions, waivers by default or parity credit for a smoke or report. For every client recipe pin the actual weights, settings, inputs, runtime and device. Require usable output, fidelity on the task, quality within a predeclared margin and no loss beyond measured variation on cold load, first output, warm time or peak VRAM. Speed cannot offset quality. Use identical requests on an idle card. Reuse matching evidence and only remeasure changed paths or resolve uncertainty. Read SQA before each landing, fold in relevant fixes, keep the Go gate and protected bounds. No activation or training. This wave reserves card time for image parity. Record unavailable counterparts separately and keep those parity requirements open.",
   "baseline": {
     "commit": "3f73331a0",
     "production": 2769543,
@@ -21,6 +21,31 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "qwen3",
+          "title": "Align shared Qwen3 conditioning with the pinned encoder.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlowQwen3Conditioning$'",
+          "card_work": true,
+          "files": [
+            "internal/latentimage",
+            "internal/cuda/executor",
+            "internal/tensor",
+            "internal/cuda/cublas",
+            "skill.md"
+          ],
+          "rationale": "Note: At 1344x768 the hidden error is 3.36%. Using upstream hidden states drops first velocity error from 4.59% to 1.48% and final latent error from 17.31% to 14.06%. Compare individual residual blocks and prompt versus padding rows, fix the first material divergence and check the saved taps. Cover Klein generation and edits and both Z-Image encoders without redoing four image sweeps."
+        },
+        {
+          "id": "comparators",
+          "title": "Identify which missing comparisons a newer sd-server can run.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStillServerSupport$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Keep 532d2c15c4 as the client reference. Build f5917dd separately once. Check original BookStudio mixed Z and H3 encoders, Infographic, step_799 and both Un-0 variants. Record exact identities and usable or unsupported outcomes. No parity credit for failed loads, substitutions or conversions."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -30,9 +55,15 @@
             "internal/latentimage",
             "internal/mediacapability",
             "internal/evaluation",
-            "internal/scorecard"
+            "internal/scorecard",
+            "internal/cuda/executor",
+            "internal/tensor",
+            "internal/cuda/cublas",
+            "kernels/cuda",
+            "internal/cuda/kernel",
+            "kernels/manifest.json"
           ],
-          "rationale": "Note: Match square and wide outputs from 004c5cd45fc1b6f0. Optimize the remaining measured bottlenecks. Require paired evidence for speed, memory and quality. Keep the 5 pp quality margin and use a valid powered paired design or exact output agreement."
+          "rationale": "Note: Match square and wide 004c5cd45fc1b6f0 requests. Compare exact, non-causal tensor-core and eight-bit attention using captured hidden, velocity, latent and output. Prefer exact output agreement. Otherwise use independent open pilot families to size a paired 5 pp noninferiority test before drawing sealed families. Keep insufficient power inconclusive. Match speed and peak memory separately."
         },
         {
           "id": "klein-edits",
@@ -46,12 +77,32 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Preserve first-image dimensions and identity. Exercise single and multiple ordered references up to four images via Fantasi ref_images. Reuse the pinned generation fileset."
+          "rationale": "Note: Preserve first-image dimensions and identity. Exercise single and multiple ordered references up to four images via Fantasi ref_images. Reuse the pinned generation fileset. Match reference preprocessing and resident state on both engines for first and warm edits."
+        },
+        {
+          "id": "krea",
+          "title": "Match Krea-2-Turbo at 2048 square.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKreaTurboParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard",
+            "internal/cuda/executor",
+            "internal/tensor",
+            "internal/cuda/cublas",
+            "kernels/cuda",
+            "internal/cuda/kernel",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Note: Use 01e5fa080810, the header-only key mapping and 1024 VAE tiles with 532d2c15c4. Warm 40.83 vs 44.22 s. Resolve cold setup. Repeat only uncertain pairs, alternating engines with clock, power and peak VRAM sampled. Require quality independently."
         },
         {
           "id": "moss-krea",
-          "title": "Match MOSS-Image-SFT and Krea-2-Turbo at their native user sizes.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMOSSAndKreaParity$'",
+          "title": "Match MOSS-Image-SFT at 1024 square.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMOSSImageParity$'",
           "card_work": true,
           "files": [
             "cmd/evaluate",
@@ -60,11 +111,11 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Use header-only encoder key changes for 532d2c15c4, CPU RNG for MOSS SFT 797fa8e678b4f at 1024 and 1024 VAE tiles for Krea 01e5fa080810 at 2048. Reuse packed-server diagnostics. With eight-bit attention warm MOSS took 46.74 vs 43.83 s and Krea 40.83 vs 44.22 s. Address cold setup and MOSS denoising. Check each recipe’s output and quality separately."
+          "rationale": "Note: Use 797fa8e678b4f, the header-only key mapping and CPU RNG for 532d2c15c4. Warm 46.74 vs 43.83 s. Resolve denoising. Repeat only uncertain pairs, alternating engines with clock, power and peak VRAM sampled. Require quality independently."
         },
         {
           "id": "z-image",
-          "title": "Reach Z-Image Turbo parity for Fantasi and BookStudio.",
+          "title": "Match Fantasi Z-Image Turbo generation and init-image edits.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboParity$'",
           "card_work": true,
           "files": [
@@ -74,7 +125,27 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Fantasi uses Q8_0, Euler/discrete, shift 3. Include one init_image at strength 0.7 as well as text. BookStudio uses qwen_3_4b_fp8_mixed.safetensors and Euler/simple, shift 3. Check the exact 72450b197581 encoder, including its block scales. Check asset and plate geometry and prompt fidelity. The server requires twelve decoded NVFP4 matrices for the mixed encoder. Keep that diagnostic separate."
+          "rationale": "Note: Match Q8_0, Euler/discrete and shift 3 for text and one prepared init_image at strength 0.7. Judge prompt fidelity and scene preservation separately."
+        },
+        {
+          "id": "bookstudio-turbo",
+          "title": "Match BookStudio Z-Image Turbo with the original mixed encoder.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioTurboParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard",
+            "internal/cuda/executor",
+            "internal/tensor",
+            "internal/cuda/cublas",
+            "kernels/cuda",
+            "internal/cuda/kernel",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Note: Require qwen_3_4b_fp8_mixed.safetensors 72450b197581 including block scales, Euler/simple, shift 3. Check asset and plate geometry and prompt fidelity. Keep the 12-matrix BF16 expansion diagnostic separate."
         },
         {
           "id": "flux-dev",
@@ -88,7 +159,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Use BookStudio's scaled FP8 models b17a8c21703c and 630ba795ec64 with CLIP-L, scaled T5 and the shared VAE. Match 28 steps and guidance 3.5 for generation, 24 and 2.5 for edits with encoded reference. Check portrait identity and view changes."
+          "rationale": "Note: Use BookStudio's scaled FP8 models b17a8c21703c and 630ba795ec64 with CLIP-L, scaled T5 and the shared VAE. Match 28 steps and guidance 3.5 for generation, 24 and 2.5 for edits with encoded reference. Check portrait identity and view changes. Reuse flux-dev stock and native seed pairs. Standard warm generation and edit took 31.42 and 50.52 s vs 15.92 and 21.88 s. Evaluate the separate Sage recipes."
         },
         {
           "id": "h3-image",
@@ -102,7 +173,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Use BookStudio's verified pruned INT8 ConvRot image model and FP16 VAE with Qwen3VL NVFP4 AWQ 35a88d510442. Match 20 Euler/simple steps and reference conditioning. Keep Fantasi video separate."
+          "rationale": "Note: Use BookStudio's verified pruned INT8 ConvRot image model and FP16 VAE with Qwen3VL NVFP4 AWQ 35a88d510442. Match 20 Euler/simple steps and reference conditioning. Keep Fantasi video separate. The pinned server identified H3 then aborted at ggml_block.hpp:182 on encoder scale geometry. See packed-server/h3-load."
         },
         {
           "id": "infographic",
@@ -155,7 +226,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Replay the same matched results. Fail on any uncovered client or variant, loss, stale binding, missing comparator or unresolved quality result. No catalog remeasurement.",
+          "rationale": "Note: Replay the same matched results. Fail on any uncovered client or variant, loss, stale binding, missing comparator or unresolved quality result. No catalog remeasurement. Publish a support inventory including no-counterpart entries. Only matched results can satisfy parity.",
           "depends_on": [
             "media-parity/klein-generation",
             "media-parity/z-image",

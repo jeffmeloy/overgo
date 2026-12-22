@@ -20,7 +20,8 @@
             "cmd/recipe/unchanged_weights_test.go",
             "internal/modelcli/open_claimed_test.go",
             "cmd/seam-align/model_identity_test.go",
-            "internal/servingtest/active_gguf_test.go"
+            "internal/servingtest/active_gguf_test.go",
+            "internal/latentimage/adapter_pair_test.go"
           ],
           "rationale": "SQA-968. One Linux version check for held handles, discovery records, model reads and tensor inventories. Reject restored-mtime rewrites, same-stat replacements and changes during hashing. Preserve genuine hits, verify new persisted claims and refresh old ones only as accessed."
         },
@@ -31,9 +32,11 @@
           "files": [
             "internal/plan",
             "internal/landing",
-            "internal/fsatomic"
+            "internal/fsatomic",
+            "internal/overgodbtest",
+            "cmd/validate/cell_credit_test.go"
           ],
-          "rationale": "SQA-968. Carry the same file identity through read, listing, tree and checkpoint stamps. Check what legacy passes can safely retain and avoid blanket replay or penalizing unchanged content on scratch links.",
+          "rationale": "SQA-968. Checkpoint and file read, listing and tree stamps must detect same-size rewrites even with restored mtime. Temporary hard links change source ctime. Use source links where declared. Preserve valid legacy credit where supported by evidence and avoid triggering broad GPU work.",
           "depends_on": [
             "runtime/file-versions"
           ]

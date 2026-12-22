@@ -218,3 +218,31 @@ func checkMux(t *testing.T, video EncodedVideo, format ClipFormat, pcm []float32
 		t.Fatalf("%s stereo residual %f, mono residual %f", format, residual, mono)
 	}
 }
+
+// TestH3WebMTileWorkers checks the actual WebM at the Fantasi width,
+// where libvpx can divide the picture into two columns. Keep its previous
+// single-worker byte stream as the oracle, including container metadata.
+func TestH3WebMTileWorkers(t *testing.T) {
+	const width, height, frames = 864, 96, fl2vaKeep + fl2vaOverlap
+	input := movingClip(frames, height, width)
+	feed := func(sink VideoFrameSink) error {
+		for i, frame := range input {
+			if err := sink(i, frame, height, width); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	ctx := t.Context()
+	baseline := testcheck.Must(NewMP4Encoder(ctx, testcheck.Must(media.ResolveFFmpeg("", "libvpx-vp9"))(t), 24, SignedUnitPixels))(t)
+	baseline.webm = true
+	baseline.codec = []string{"-c:v", "libvpx-vp9", "-threads", "1", "-fflags", "+bitexact"}
+	want := testcheck.Must(writeClip(ctx, baseline, feed))(t)
+	got := testcheck.Must(muxClip(ctx, webmClip, 24, nil, feed))(t)
+	if !bytes.Equal(got.Data, want.Data) || got.ChangedPixels == 0 || got.ChangedPixels != want.ChangedPixels || got.Frames != frames {
+		t.Fatal("parallel VP9 encoding changed the clip")
+	}
+	if !strings.Contains(strings.Join(got.Encoding.Args, " "), " -threads 2 ") {
+		t.Fatal("WebM still serializes both VP9 columns")
+	}
+}

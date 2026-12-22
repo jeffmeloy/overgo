@@ -6,15 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "h3-frame-output",
-          "title": "Overlap independent H3 frame work and encode the VP9 tile columns in parallel without changing the stream.",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestH3WebMTileWorkers$'",
-          "rationale": "At 124 frames, taking frames and writing WebM cost 6.20 s. Reuse the saved 56 and 124 frame endpoints to check byte identity before a new end-to-end timing. Preserve bounded video delivery and the audio clock. Keep the full H3 comparison open."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

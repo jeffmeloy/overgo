@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"overgo/internal/checked"
+	"overgo/internal/corepool"
 	"overgo/internal/graphruntime"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -115,24 +116,29 @@ func (p *fl2vaVAEGraph) merge(canvas, patches []float32, width, height int, x, y
 	const area = fl2vaStride * fl2vaStride
 	mean := [3]float32{0.485, 0.456, 0.406}
 	std := [3]float32{0.229, 0.224, 0.225}
-	for frame := range len(canvas) / (3 * width * height) {
-		raw := frame + 3
-		if frame >= fl2vaKeep {
-			raw += 3
-		}
-		for c := range 3 {
-			for j, wy := range y.weight {
-				row := (raw/fl2vaPatchFrames*p.h + j/fl2vaStride) * p.w
-				offset := (c*fl2vaPatchFrames+raw%fl2vaPatchFrames)*area + j%fl2vaStride*fl2vaStride
-				dst := ((frame*3+c)*height+y.start*fl2vaStride+j)*width + x.start*fl2vaStride
-				for i, wx := range x.weight {
-					src := (row+i/fl2vaStride)*fl2vaPatchValues + offset + i%fl2vaStride
-					v := min(max(patches[src]*std[c]+mean[c], 0), 1)
-					canvas[dst+i] += wx * wy * v
+	// Split across independent frames. Each tile still accumulates in
+	// the original order, including all four corners at a crossing.
+	frames := len(canvas) / (3 * width * height)
+	corepool.Cores.Split(frames, min(frames, corepool.Cores.Size()), func(lo, hi int) {
+		for frame := lo; frame < hi; frame++ {
+			raw := frame + 3
+			if frame >= fl2vaKeep {
+				raw += 3
+			}
+			for c := range 3 {
+				for j, wy := range y.weight {
+					row := (raw/fl2vaPatchFrames*p.h + j/fl2vaStride) * p.w
+					offset := (c*fl2vaPatchFrames+raw%fl2vaPatchFrames)*area + j%fl2vaStride*fl2vaStride
+					dst := ((frame*3+c)*height+y.start*fl2vaStride+j)*width + x.start*fl2vaStride
+					for i, wx := range x.weight {
+						src := (row+i/fl2vaStride)*fl2vaPatchValues + offset + i%fl2vaStride
+						v := min(max(patches[src]*std[c]+mean[c], 0), 1)
+						canvas[dst+i] += wx * wy * v
+					}
 				}
 			}
 		}
-	}
+	})
 }
 
 func (p *fl2vaVAEGraph) stream(ctx context.Context, latent []float32, width, height, frames int, run func([]float32) ([]float32, error), sink VideoFrameSink) error {

@@ -121,7 +121,9 @@ func muxClip(ctx context.Context, format ClipFormat, fps int, decodeAudio func(c
 	}
 	encoder.webm = webm
 	if webm {
-		encoder.codec = []string{"-c:v", videoCodec, "-threads", "1", "-fflags", "+bitexact"}
+		// Two workers cover the VP9 tile columns at 864x480. More
+		// workers gave no gain on the same 56-frame endpoint clip.
+		encoder.codec = []string{"-c:v", videoCodec, "-threads", "2", "-fflags", "+bitexact"}
 	}
 	if decodeAudio != nil {
 		encoder.muxDir, err = os.MkdirTemp("", "overgo-mux-*")

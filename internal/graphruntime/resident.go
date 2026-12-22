@@ -32,7 +32,7 @@ type residentAllocation struct {
 }
 
 // residentChunk is one card allocation a program's bound inputs are packed in. A chunk is sized to what the card
-// charges the input it was made for, so it costs what that input alone would (residentCharge), and the inputs the
+// charges the input it was made for, so it costs what that input alone would (ResidentCharge), and the inputs the
 // program binds after it fill the rest. A small input the card packs at no loss takes a chunk of its own size. It is
 // freed once no input in it is held.
 type residentChunk struct {
@@ -51,11 +51,11 @@ const (
 	residentPage    = 2 << 20
 )
 
-// residentCharge is what the card charges an allocation of bytes, as measured; ok is false on overflow.
-func residentCharge(bytes uint64) (uint64, bool) {
+// ResidentCharge is what the card charges one new resident input before reusing slack.
+func ResidentCharge(bytes uint64) (uint64, bool) {
 	switch {
 	case bytes <= residentPacked:
-		return bytes, true
+		return checked.Align(bytes, residentAlignment)
 	case bytes <= residentMidPage:
 		return residentMidPage, true
 	}
@@ -98,7 +98,7 @@ type ResidentProgram struct {
 // what the card charges the input alone. Only a chunk with room past its input becomes the one the next inputs fill.
 func (p *ResidentProgram) place(state *device.State, bytes uint64) (driver.DevicePtr, *residentChunk, error) {
 	aligned, fits := checked.Align(bytes, residentAlignment)
-	charge, charged := residentCharge(aligned)
+	charge, charged := ResidentCharge(aligned)
 	if !fits || !charged {
 		return 0, nil, errors.New("resident input size overflows")
 	}

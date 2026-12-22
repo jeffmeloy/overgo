@@ -6,16 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "h3-decoder",
-          "title": "Fit H3 decoder windows to the measured allocation charge and compare tiled flash output against independent F32 and CPU controls.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/graphruntime/resident.go"
-          ],
-          "rationale": "Use the 532d2c15 CPU fixture and real video checkpoint. Include RoPE pages for untiled 864x480. Bound the 56-frame seam probe by the one-window peak. Keep complete 56/124 frame text and endpoint verdicts under minimax-h3-parity."
-        },
-        {
           "id": "vae-tiling-and-flash-attn",
           "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestBoundedImageVAETiles$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanBoundedCodec$'",
@@ -53,10 +43,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Licensed. Reuse packed-http/h3/clips56.sha256 39edc03b, clips124 8b63e1fd and warm-draws f26e3756 (decoded A/V identical). 864x480 endpoints 35.84/26.40s and 74.17/58.77s, text 39.85/24.50s at 56. Exclude lock-contended 124 text timing. Optimize velocity and decode. Verify offload, CFG 1, 4 steps, flash, tiles, MP4/WebM at 24 fps, 17k+5 min 5. Compare peak, sync, held-out quality. Separate VP9 Opus vs VP8 PCM.",
-          "depends_on": [
-            "runtime/h3-decoder"
-          ]
+          "rationale": "Licensed. Reuse packed-http/h3/clips56.sha256 39edc03b, clips124 8b63e1fd and warm-draws f26e3756 (decoded A/V identical). 864x480 endpoints 35.84/26.40s and 74.17/58.77s, text 39.85/24.50s at 56. Exclude lock-contended 124 text timing. Optimize velocity and decode. Verify offload, CFG 1, 4 steps, flash, tiles, MP4/WebM at 24 fps, 17k+5 min 5. Compare peak, sync, held-out quality. Separate VP9 Opus vs VP8 PCM."
         },
         {
           "id": "parity-retire",

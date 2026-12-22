@@ -129,8 +129,8 @@ func (profile FL2VAProfile) decoderGraph(w, h int) (*fl2vaVAEGraph, error) {
 }
 
 // pendingBytes validates every checkpoint slot before the first upload.
-// The only inputs larger than 512 KiB are whole 2 MiB pages. All other
-// static inputs use resident placement's 256-byte alignment. The latent
+// The only weights larger than 512 KiB are whole 2 MiB pages. Smaller
+// weights use resident placement's 256-byte alignment. The latent
 // shares its upload bucket with one KV length word per attention layer.
 func (p *fl2vaVAEGraph) pendingBytes(source *safetensors.Source) (uint64, error) {
 	input, err := p.input.Shape.Bytes(p.input.Type)
@@ -156,7 +156,9 @@ func (p *fl2vaVAEGraph) pendingBytes(source *safetensors.Source) (uint64, error)
 		if err != nil {
 			return 0, err
 		}
-		aligned, ok := checked.Align(n, alignment)
+		// Untiled RoPE can span device pages. Equal-sized sin and cos
+		// bind last and neither fits in the other's slack.
+		aligned, ok := graphruntime.ResidentCharge(n)
 		if !ok {
 			return 0, errors.New("FL2VA video VAE: input size overflow")
 		}

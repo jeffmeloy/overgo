@@ -21,6 +21,15 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "flow-load",
+          "title": "Overlap weight reads with GPU uploads and remove per-pixel allocations in flow image preparation.",
+          "verify": "go test -count=1 ./internal/latentimage -run '^TestKleinReferencePixels$'",
+          "files": [
+            "internal/latentimage"
+          ],
+          "rationale": "Note: Klein spends 190 ms reading GGUF within 590 ms of binding, plus reference preparation. Share bounded read-ahead with Qwen3 and FLUX.1 fresh sessions. Verify the original draw bytes and timing, including setup, without drawing sealed families."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -38,7 +47,7 @@
             "internal/cuda/kernel",
             "kernels/manifest.json"
           ],
-          "rationale": "Note: Match square and wide 004c5cd45fc1b6f0. Wide seed 42 F32 / tensor-core / eight-bit attention velocity took 2.58 / 2.00 / 1.54 s. Latent errors 14.10 / 14.15 / 7.76 percent and RGB RMSE .02108 / .02118 / .00973 favor eight-bit here. Decoder alone .00035. Require exact output or use independent open pilot families to power a paired 5 pp noninferiority test before drawing sealed families. Insufficient power is inconclusive. Match timings and peak VRAM."
+          "rationale": "Note: Match square and wide 004c5cd45fc1b6f0. Wide seed 42 F32 / tensor-core / eight-bit latent errors 14.10 / 14.15 / 7.76 percent favor eight-bit. With packed heads RGB RMSE .00973 wide, .01040 square, .03100 wide seed 43. Warm 1.83 vs 1.40 s. Require exact output or power a paired 5 pp noninferiority test from independent open pilots before sealed draws. Insufficient power is inconclusive. Match timing and peak VRAM."
         },
         {
           "id": "klein-edits",
@@ -52,7 +61,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Preserve first-image dimensions and identity, one to four ordered Fantasi ref_images. Reuse fresh per-count 1344x768 seed pairs in klein-4b/paired-{1,4}-{native,stock}. Warm one reference 3.24 vs 2.86 s, four 8.46 vs 9.26. Setup 1.62 and 2.32 vs .43 and .44 s. Deferring workspace cut the four-reference peak from 13461 to 11782 vs 12510 MiB. Both native draws match the originals byte for byte. Match cold readiness and first output, check edit fidelity independently."
+          "rationale": "Note: Preserve first-image dimensions and identity, one to four ordered Fantasi ref_images. Reuse fresh per-count 1344x768 seed pairs in klein-4b/paired-{1,4}-{native,stock}. Warm one reference 3.16 vs 2.86 s, four 8.46 vs 9.26. Setup 1.62 and 2.32 vs .43 and .44 s. Deferring workspace cut the four-reference peak from 13461 to 11782 vs 12510 MiB. Both native draws match the originals byte for byte. Match cold readiness and first output, check edit fidelity independently."
         },
         {
           "id": "krea",

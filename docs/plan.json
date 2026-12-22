@@ -6,6 +6,15 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
+          "id": "stage-inventory",
+          "title": "Keep staged model components inside their inventory without changing live file versions.",
+          "verify": "go test -count=1 ./internal/overgodbtest -run '^TestStagingCreatesNothingUnderTheDataRoot$'",
+          "files": [
+            "internal/overgodbtest"
+          ],
+          "rationale": "The 7 GiB Z-Image run failed before loading. Scratch symlinks escaped the resolved model inventory. Use private files with filesystem extent sharing where available, retain unchanged source versions and keep inventory containment strict."
+        },
+        {
           "id": "h3-stream",
           "title": "Stage H3’s quantized projections through the same budgeted block streamer as Z-Image.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFL2VAStreamedVelocity$'",

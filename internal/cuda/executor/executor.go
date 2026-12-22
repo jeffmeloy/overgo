@@ -2340,17 +2340,30 @@ func launchCompiledFusion(
 		if err != nil {
 			return "packed_heads", err
 		}
-		norm := fusion.weightedRMS.normalization
-		epsilon := norm.Attrs.(tensor.RMSNormAttributes).Epsilon
-		part := norm.Inputs[0]
+		part := node
+		var weight, adapter driver.DevicePtr
+		var epsilon float32
+		if norm := fusion.weightedRMS.normalization; norm != nil {
+			part = norm.Inputs[0]
+			epsilon = norm.Attrs.(tensor.RMSNormAttributes).Epsilon
+			weight = pointers.input(1)
+			if fusion.operandCount == 4 {
+				adapter = pointers.input(2)
+			}
+		} else {
+			adapter = pointers.input(1)
+		}
 		layout := part.Attrs.(tensor.GroupSliceAttributes)
 		offset, narrow := packedOffset(part, layout)
 		input := pointers.input(0) + offset
-		weight, result := pointers.input(1), pointers.output()
+		if adapter != 0 {
+			adapter += offset
+		}
+		result := pointers.output()
 		stride, step := uint32(part.Inputs[0].Shape.Dims[0]), uint32(layout.Stride)
 		heads, rows := uint32(layout.Groups), count/uint32(layout.Width)
 		return "packed_heads", launch1DABI(state, functions[kernelPackedHeadsF32], rows*uint32(kernel.WarpThreads()),
-			&input, &weight, &result, &stride, &step, &heads, &epsilon, &rows, &narrow)
+			&input, &weight, &adapter, &result, &stride, &step, &heads, &epsilon, &rows, &narrow)
 	case compiledFusionPackedFeed:
 		count, err := elementCount32(node.Shape)
 		if err != nil {

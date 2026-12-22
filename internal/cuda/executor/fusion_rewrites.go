@@ -298,8 +298,51 @@ func compileGraphRewrites(
 		rewrite.apply(context)
 	}
 	context.packRoundedEdges()
+	context.foldSummedHeads()
 	context.compileDependencies()
 	return context.dependency
+}
+
+// Resolve all three readers after the other rewrites. Only packed RMS
+// heads and plain 128-wide value slices can read an unmaterialized sum.
+func (context *rewriteContext) foldSummedHeads() {
+	c := context.compiled
+sums:
+	for _, sum := range context.order {
+		if sum.Op != tensor.OpAdd || sum.Type != dtype.F32 || !context.fusableIntermediate(sum, 3) || c.fusions[sum] != nil ||
+			sum.Shape.Dims[0] > math.MaxUint32 || sum.Inputs[0].Type != dtype.F32 || sum.Inputs[1].Type != dtype.F32 ||
+			!sum.Inputs[0].Shape.Equal(sum.Shape) || !sum.Inputs[1].Shape.Equal(sum.Shape) {
+			continue
+		}
+		var heads [3]*tensor.Tensor
+		for i, part := range context.consumers[sum] {
+			layout, ok := part.Attrs.(tensor.GroupSliceAttributes)
+			if !ok || part.Op != tensor.OpGroupSlice || part.Type != dtype.F32 || layout.Width != 128 || layout.Stride > math.MaxUint32 || c.fusions[part] != nil {
+				continue sums
+			}
+			heads[i] = part
+			if _, skipped := c.skipped[part]; skipped {
+				norms := context.consumers[part]
+				if len(norms) != 1 || len(context.consumers[norms[0]]) != 1 {
+					continue sums
+				}
+				head := context.consumers[norms[0]][0]
+				if _, elided := c.skipped[head]; elided || !c.hasFusion(head, compiledFusionPackedHeads) || c.fusions[head].weightedRMS.normalization != norms[0] {
+					continue sums
+				}
+				heads[i] = head
+			}
+		}
+		for _, head := range heads {
+			if head.Op == tensor.OpGroupSlice {
+				c.setFusion(head, &compiledFusion{kind: compiledFusionPackedHeads, operands: sum.Inputs})
+			} else {
+				f := c.fusions[head]
+				f.operands = []*tensor.Tensor{sum.Inputs[0], f.weightedRMS.weight, sum.Inputs[1]}
+			}
+		}
+		skip(c, []*tensor.Tensor{sum})
+	}
 }
 
 func applyWeightedRMSRewrite(context *rewriteContext) {

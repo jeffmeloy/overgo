@@ -6,17 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "projection-heads",
-          "title": "Read the H3 adapter sum directly in the three attention head slices when only those slices consume it.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^summed_heads$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels"
-          ],
-          "rationale": "The 16,273-row H3 layer spends 4.389 ms materializing full QKV in addition to three slice reads. Require bitwise output and a shorter layer before keeping the rewrite. Check shared projection fallback and existing 128-wide paths."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

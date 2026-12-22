@@ -23,18 +23,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "recipe-memory-budgets",
-          "title": "Sign an OvergoDB table of whole-stack memory, latency and quality for 12, 16 and 24 GiB VRAM tiers.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestCompositeRecipeMemoryBudgets$'",
-          "files": [
-            "cmd/validate",
-            "internal/mediacapability",
-            "internal/inference",
-            "internal/cuda"
-          ],
-          "rationale": "Label 12/16/24 GiB as strict allocator caps on the local 48 GiB card. Settle quantized serving if used. Use native text plus image fallback unless a verified donor join qualifies. Share offload and remove duplicate loads. Pair cold and warm requests, counting all models and fallback in host/device peaks. Require exact fallback and held-out quality and retention within noise. Reject tiers where swaps erase gains. Key by recipe, policy and tier."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

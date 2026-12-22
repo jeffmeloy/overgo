@@ -23,7 +23,7 @@
         {
           "id": "model-set",
           "title": "Confirm native coverage and applicable parity across every client and installed variant.",
-          "verify": "go test -count=1 -v -tags=modeltest ./cmd/evaluate -run '^TestStillServerSupport$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStillModelSetParity$'",
+          "verify": "go run ./cmd/validate -passed-since ff1adacec overgo/internal/oscillatorimage.TestCIFAR10N1024 overgo/internal/oscillatorimage.TestArtifactPublishesReferencePNG \u0026\u0026 go test -count=1 -v -tags=modeltest ./cmd/evaluate -run '^TestStillServerSupport$' \u0026\u0026 go test -count=1 -v -tags=modeltest ./cmd/evaluate -run '^TestStillModelSetParity$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/adaptiveparity -run '^TestServedSampleMatchesTheUpstreamSampler$'",
           "card_work": true,
           "files": [
             "cmd/evaluate",
@@ -32,7 +32,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: SQA-961. Replay the inventory once. TestStillServerSupport pins f5917dd27b eager rejection inventory ab35aa0dbbad for the same six originals unsupported at 532d2c15c4. Record each as sd-server unsupported, never as a match. Accept only verified pinned impossibilities and require native proof for every variant. Fail on missing coverage, stale evidence, unaccepted regressions or unresolved applicable checks. No catalog remeasurement."
+          "rationale": "Note: SQA-961. Match active image recipes and packed installs to the tested inventory. Replay saved comparisons and native outputs, reuse both current oscillator passes and refresh only SimpleDiffusion after shared device changes. Require pinned f5917dd27b rejections (ab35aa0dbbad) for the six originals unsupported at 532d2c15c4. Never count these as matches. Fail missing, stale or unresolved proof and unaccepted losses. No catalog remeasurement."
         }
       ]
     }

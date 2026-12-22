@@ -47,10 +47,7 @@ func storeUnder(t *testing.T) (folder, store string) {
 }
 
 // TestInitSetsACloneUpWhole holds go run ./cmd/loop -init to setting a clone up whole (clone-process/setup-command).
-// The clone this plan runs in was stopped three times by what a clone does not bring: the commit hook was off and
-// the commit tool named a git command the guard lets no session type, no data folder was named and 33 tests failed
-// twenty minutes into the first commit attempt, and git held no name and no email and the fourth attempt failed as
-// its commit was written, every check passed (2026-11-25). In a clone, -init switches the hook on by the
+// In a clone, -init switches the hook on by the
 // repository's writer; it refuses where git can author no commit or no data folder holds a store that opens, naming
 // in one refusal everything to give, and writes no configuration then; given them it writes the configuration with
 // the data folder in it, the session's or the checkout's own, since a commit's tools run in other folders too; and

@@ -354,11 +354,6 @@ func landCommand(ctx context.Context, trunk processlock.Trunk, reference, from, 
 	}
 	started := time.Now()
 	outcome, err := landNamingDue(trunk, &execRowWorld{ctx: ctx, message: message, from: from, trunk: trunk}, reference, messageFile)
-	if outcome.Outcome == outcomeReady && outcome.Commit != "" {
-		if refresh := prepareHooks(ctx, trunk, false); refresh != nil {
-			err = errors.Join(err, fmt.Errorf("landed %.12s but hook refresh failed: %w", outcome.Commit, refresh))
-		}
-	}
 	if outcome.Detail != "" {
 		// The refusal is the record of how the landing ended, a signal among the causes, so it is kept after the signal
 		// that ended the run: a second signal ends the process (processcontrol.SignalContext).

@@ -82,7 +82,7 @@ func TestACycleFromALinkedWorktreeLocksAndWritesUnderTheTrunk(t *testing.T) {
 // keeps of itself (plan.MeasurementRun): its commit and process, each phase as
 // validate ran it with its verdict, the rows it filed and its end.
 // The second run expects each phase to end after the wall the first recorded
-// for it, and the record reads as the hooks print it. A phase's validate is
+// for it, and the record reads as the status commands print it. A phase's validate is
 // given the record, and the test it records as failed while the phase runs, its
 // packages and its cells' progress (plan.PhaseRecords) are kept when the phase ends.
 func TestARunRecordsItsEnd(t *testing.T) {

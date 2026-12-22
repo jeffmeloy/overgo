@@ -137,7 +137,7 @@ func TestALandingRefusesATrunkWithoutItsHook(t *testing.T) {
 	if output, err := run(nil, "config", "--unset", "core.hooksPath"); err != nil {
 		t.Fatalf("%v: %s", err, output)
 	}
-	// The refusal names the checkout's setup, and no git command, which the guard lets no session type.
+	// The refusal names the checkout's setup.
 	if err := check(); err == nil || !strings.Contains(err.Error(), "go run ./cmd/loop -init") || strings.Contains(err.Error(), "git config") {
 		t.Fatalf("with the hook off: %v", err)
 	}

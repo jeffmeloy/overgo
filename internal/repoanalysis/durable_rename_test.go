@@ -19,7 +19,6 @@ import (
 // fsatomic.Replace or fsatomic.PublishDirectory, which make it reach the disk: on Windows fsatomic.SyncDirectory does
 // nothing, so a bare rename's name can be lost while what follows it is kept.
 var renameOwners = map[string]string{
-	"cmd/loophook/main.go":                  "moves a session's stop block aside for its next prompt to report, a notice a crash only loses",
 	"internal/hfhub/download.go":            "names a download its digest has checked; a crash leaves the partial file, which the next download replaces",
 	"internal/overgodb/store.go":            "the cutover's renames, which store-durability/cutover-kill keeps from starting an empty store",
 	"internal/processlock/state.go":         "carries a process-state file to its directory and names the directory's ignore rule, neither of them history",

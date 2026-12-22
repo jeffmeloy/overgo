@@ -15,7 +15,7 @@ import (
 // process, when it began, each phase as it runs, and when it ended with the
 // rows it filed. A measurement run (cmd/loop -improve, or the cycle the loop
 // runs when the plan empties) keeps it in the process state of the checkout it
-// runs from (processlock.MeasurementRun). The session hooks print it, so a
+// runs from (processlock.MeasurementRun). The status commands print it, so a
 // run's end and its times are read from it, never remembered or reckoned: a
 // stop once said a run launched at 02:21 started at 05:35, and on 2026-10-29 a
 // detached run ended unnoticed for five hours.
@@ -264,7 +264,7 @@ func (run MeasurementRun) HoldsTheCard() bool {
 	return run.Ended.IsZero() && processcontrol.Running(run.Process, run.ProcessStart)
 }
 
-// Report is the run as the hooks print it, loop -status and plan -next alike (MeasurementRunNotice): when it began, each
+// Report is the run as loop -status and plan -next print it (MeasurementRunNotice): when it began, each
 // phase with its verdict and wall or, running, since when, a cells phase's progress, and its end, or, where its process
 // is gone with no end recorded, that it was cut short. A cell measuring is said only while the phase runs in a living
 // process: an ended or cut-short run measures none.

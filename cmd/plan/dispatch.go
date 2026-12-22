@@ -55,10 +55,8 @@ func recordStopControlCommand(root string, c cli, args []string, output io.Write
 		event.ReasonCode = strings.TrimSpace(code)
 		event.Detail = cmp.Or(strings.TrimSpace(detail), event.ReasonCode)
 		event.ClearsWhen = strings.TrimSpace(c.clearsWhen)
-		if event.ReasonCode == plan.StopRequested {
-			if err := plan.RequireStopRequest(root); err != nil {
-				return err
-			}
+		if event.ReasonCode == plan.StopRequested && os.Getenv(plan.AutomationWorkerEnvironment) != "" {
+			return errors.New("plan: only an explicit operator command can request a pause")
 		}
 	} else {
 		expected, err := artifact.ParseID(c.resumeStop)

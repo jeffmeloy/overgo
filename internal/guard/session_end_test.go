@@ -12,8 +12,7 @@ import (
 )
 
 // TestASessionsEndIsRecordedAndRead holds the end of a session, the one sign the leftovers' session line finishes its
-// scratch folder by, to a positive sign alone: a recorded end, which the session-end hook and cmd/loop -end-session
-// write, or the checkout's hold naming the session with a process that has exited. A session with neither has not
+// scratch folder by, to a positive sign alone: a recorded end from cmd/loop -end-session, or the checkout's hold naming the session with a process that has exited. A session with neither has not
 // ended, whatever else is so, a hold naming a running process among them; a session not named by one path element has
 // no end recorded.
 func TestASessionsEndIsRecordedAndRead(t *testing.T) {

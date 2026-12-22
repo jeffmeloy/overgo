@@ -232,7 +232,7 @@ func RecordStop(ctx context.Context, event ControlEvent) (ControlEvent, error) {
 // The control vocabulary: a stop's kinds, and the code of the resume that retires a stop. A stop is the owner's request or an outside need it names; a choice between options is never a stop, since
 // the work takes its default and goes on.
 const (
-	// StopRequested is the reason code of a stop a prompt asked for (RequireStopRequest).
+	// StopRequested is the reason code of a stop requested explicitly.
 	StopRequested = "requested"
 	// stopLicence waits on a licence the owner accepts on their own account; its detail names the licence.
 	stopLicence = "licence"

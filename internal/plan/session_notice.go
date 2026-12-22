@@ -18,8 +18,7 @@ type ResourceHolders struct {
 	CardUnread string `json:"card_unread,omitzero"`
 }
 
-// SessionNotice holds the session-level operational context that both
-// `go run ./cmd/plan -next` and the session hooks print beside the dispatched step.
+// SessionNotice holds the operational context printed beside the dispatched step.
 type SessionNotice struct {
 	Land           string
 	MeasurementRun string
@@ -55,8 +54,7 @@ func ReadResourceHolders(machine string) ResourceHolders {
 	return holders
 }
 
-// LandingArgs returns the arguments used by both the hook notice and the
-// machine-readable dispatch. A candidate path is always one argument.
+// LandingArgs builds the dispatch command with the candidate path as one argument.
 func (dispatch Dispatch) LandingArgs(from string) []string {
 	if dispatch.Item == "" || dispatch.Step == "" || dispatch.Step == "." || dispatch.Waiting != "" || dispatch.Complete {
 		return nil
@@ -116,8 +114,7 @@ func (h ResourceHolders) Lines() []string {
 	return lines
 }
 
-// Lines renders the non-empty notice lines for display by `plan -next` and the
-// session hooks.
+// Lines renders the non-empty notice lines for display by plan -next.
 func (n SessionNotice) Lines() []string {
 	var lines []string
 	if n.Land != "" {

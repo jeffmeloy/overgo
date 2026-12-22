@@ -3,12 +3,6 @@
   "protected_branches": [
     "master"
   ],
-  "required_hooks": {
-    "PreToolUse": "bash scripts/guard.sh",
-    "PostToolUse": "bash scripts/overgo_post_commit_dispatch.sh",
-    "Stop": "bash scripts/overgo_stop_gate.sh",
-    "SessionStart": "bash scripts/overgo_doctrine.sh"
-  },
   "required_jobs": [
     "unit",
     "race"

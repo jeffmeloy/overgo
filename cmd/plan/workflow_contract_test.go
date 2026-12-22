@@ -101,7 +101,7 @@ func TestPromptReadsWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestStopStatusProjection(t *testing.T) {
+func TestExplicitStopAndResume(t *testing.T) {
 	t.Setenv(plan.AutomationRoleEnvironment, worklease.UnassignedRole)
 	t.Setenv(plan.AutomationWorkerEnvironment, "stop-command-worker")
 	t.Setenv(plan.AutomationModeEnvironment, plan.ExecutionInteractive)
@@ -112,11 +112,11 @@ func TestStopStatusProjection(t *testing.T) {
 	}
 	stopCLI := cli{stop: true, worker: "stop-command-worker"}
 	var output bytes.Buffer
-	// A requested stop rests on a prompt that asked for it.
+	// A worker cannot declare a requested pause on its own.
 	if err := recordStopControlCommand(root, stopCLI, []string{"requested: operator paused"}, &output); err == nil {
-		t.Fatal("a requested stop no prompt asked for was recorded")
+		t.Fatal("an automated worker recorded an operator pause")
 	}
-	testcheck.NoError(t, plan.NoteStopRequest(root, "pause the loop here"))
+	t.Setenv(plan.AutomationWorkerEnvironment, "")
 	testcheck.NoError(t, recordStopControlCommand(root, stopCLI, []string{"requested: operator paused"}, &output))
 	if _, err := commandInput(root, nil, "git", "-c", "core.hooksPath=", "commit", "--allow-empty", "-m", "another worker committed"); err != nil {
 		t.Fatal(err)

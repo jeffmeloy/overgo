@@ -155,7 +155,7 @@ func CleanHead(ctx context.Context, root string) (commit string, clean bool, err
 	if info, ok := debug.ReadBuildInfo(); ok {
 		if command, inside := strings.CutPrefix(info.Path, info.Main.Path+"/cmd/"); inside && !strings.HasSuffix(command, ".test") {
 			switch command {
-			case "loop", "validate", "gate", "plan", "loophook":
+			case "loop", "validate", "gate", "plan":
 			default:
 				build = []string{"./cmd/" + command}
 			}

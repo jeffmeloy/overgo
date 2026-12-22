@@ -463,7 +463,7 @@ func TestNoTrackedDocumentIsUnread(t *testing.T) {
 
 // TestDocumentNamesAreScopedToTheirPath verifies SQA-538: bare basenames and
 // stems only resolve to fixtures or package-local files (never files in another
-// package such as kernels/README.md or internal/guard/testdata/corpus.json),
+// package such as kernels/README.md or internal/sampledata/testdata/corpus.json),
 // and skill.md's direct readers include no browser or CUDA lane packages.
 func TestDocumentNamesAreScopedToTheirPath(t *testing.T) {
 	t.Parallel()
@@ -481,19 +481,19 @@ var _ = "README.md"
 var _ = "corpus.json"
 var _ = "skill"
 `),
-		"internal/guard/guard_test.go": []byte(`package guard
+		"internal/sampledata/reader_test.go": []byte(`package sampledata
 var _ = "corpus.json"
 `),
 	}))(t)
 	census := testcheck.Must(TrackedDocumentCensus(snapshot, []string{
-		"README.md", "skill.md", "kernels/README.md", "internal/guard/testdata/corpus.json",
+		"README.md", "skill.md", "kernels/README.md", "internal/sampledata/testdata/corpus.json",
 		"root.json", "internal/samples/example.json", "internal/samples/local/item.json", "fixtures/labels/item.json",
 	}))(t)
 	byPath := map[string]TrackedDocument{}
 	for _, doc := range census {
 		byPath[doc.Path] = doc
 	}
-	for _, name := range []string{"README.md", "root.json", "internal/guard/testdata/corpus.json", "internal/samples/example.json", "internal/samples/local/item.json", "fixtures/labels/item.json"} {
+	for _, name := range []string{"README.md", "root.json", "internal/sampledata/testdata/corpus.json", "internal/samples/example.json", "internal/samples/local/item.json", "fixtures/labels/item.json"} {
 		want := strings.HasPrefix(name, "internal/samples/") || strings.HasPrefix(name, "fixtures/labels/")
 		if doc, ok := byPath[name]; !ok || slices.Contains(doc.Readers, "internal/samples") != want {
 			t.Errorf("package glob reached %s through %v, want samples reader %t", name, doc.Readers, want)
@@ -502,8 +502,8 @@ var _ = "corpus.json"
 	if got := byPath["kernels/README.md"].Readers; len(got) != 0 {
 		t.Errorf("kernels/README.md wrongly matched bare README.md in another package: %v", got)
 	}
-	if got := byPath["internal/guard/testdata/corpus.json"].Readers; !slices.Equal(got, []string{"internal/guard"}) {
-		t.Errorf("internal/guard/testdata/corpus.json readers = %v, want [internal/guard]", got)
+	if got := byPath["internal/sampledata/testdata/corpus.json"].Readers; !slices.Equal(got, []string{"internal/sampledata"}) {
+		t.Errorf("internal/sampledata/testdata/corpus.json readers = %v, want [internal/sampledata]", got)
 	}
 	if got := byPath["skill.md"].Readers; len(got) != 0 {
 		t.Errorf("skill.md wrongly matched bare stem in another package: %v", got)

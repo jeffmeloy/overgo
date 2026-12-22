@@ -840,8 +840,7 @@ func sessionFolders(f *facts, line place) []leftover {
 }
 
 // sessionState decides one session folder by the tmp line's rule with one more keeper, the running session: it is held
-// while its session's end is unrecorded, by the session-end hook, the lead's -end-session or a hold whose process has
-// exited (guard.SessionEnded), since only a positive sign ends a session; and, once ended, while it holds a worktree,
+// until -end-session records its end or its recorded process exits (guard.SessionEnded). Even then, keep a worktree,
 // which the helper-copy line judges first so nothing uncommitted goes with the folder, a location the store registers, a
 // folder named for an open row, as tmp/<row>/ is kept and as a session keeps a probe past its end, or a name a committed
 // line carries. Otherwise it is finished, and the walk still holds it for a link or a store in it (weighed).
@@ -852,7 +851,7 @@ func (f *facts) sessionState(line place, path string, rows func() (map[string]bo
 		return stateUnknown, err.Error()
 	}
 	if !ended {
-		return stateHeld, "its session's end is not recorded: the session-end hook records it, and go run ./cmd/loop -leftovers -end-session " + session + " records one that ended before the hook"
+		return stateHeld, "its session's end is not recorded: go run ./cmd/loop -leftovers -end-session " + session
 	}
 	for _, tree := range f.trees[1:] {
 		if under(path, tree.Root) {
@@ -1160,8 +1159,7 @@ func goProcesses(listed []processcontrol.Process, parent int) (running []string,
 // leftoversCommand prints the listing, an entry a line of six fields (action,
 // state, bytes, place, path, rule) and then the table, a line a place with
 // what the listing found there, and writes the same text as a receipt in the
-// process state of the trunk's checkout: the guard refuses to redirect this
-// command's output into a file. It removes nothing.
+// process state of the trunk's checkout. It removes nothing.
 func leftoversCommand(h hygiene, output io.Writer) error {
 	found, err := listLeftovers(h)
 	head, headErr := gitRead(h.ctx, h.checkout, "rev-parse", "HEAD")
@@ -1196,8 +1194,7 @@ func leftoversCommand(h hygiene, output io.Writer) error {
 }
 
 // sessionFolderName turns a checkout's path into the name of the folder the
-// harness keeps that checkout's sessions in, as cmd/loophook memoryTexts
-// turns it into the name of its memory folder. The folders seen also turn an
+// harness keeps that checkout's sessions in. The folders seen also turn an
 // underscore and a dot into a hyphen; a folder not found is reported as the
 // path tried.
 var sessionFolderName = strings.NewReplacer(":", "-", `\`, "-", "/", "-")

@@ -81,8 +81,8 @@ func TestEntryAuthorityScriptSuffixIsData(t *testing.T) {
 		{"source inventory", `func source(module string) string { return module + ".py" }`, false},
 		{"named script constant", `const entryScript = "main.py"`, false},
 		{"raw script constant", "const entryScript = `main.py`", false},
-		{"shell script literal", `const hook = "run.sh"`, true},
-		{"harness config literal", `const cfg = ".claude/settings.json"`, true},
+		{"shell script literal", `const script = "run.sh"`, true},
+		{"harness config literal", `const cfg = ".claude/launch.json"`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			file := testcheck.Must(parser.ParseFile(token.NewFileSet(), "case.go", "package fixture\n"+tc.source, 0))(t)

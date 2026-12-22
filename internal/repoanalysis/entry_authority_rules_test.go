@@ -211,7 +211,7 @@ func EntryAuthorityRules() []EntryAuthorityRule {
 			Domain: EntryAuthorityGoOnly,
 			Owner:  "compiled Go registrations are the only runtime authority: no Go plugin loading, no embedded script interpreters, no dynamic library loading outside the enumerated OS-ABI owners, no runtime script invocation, and no harness-configuration discovery outside the protection guard",
 			Exceptions: map[string]string{
-				"internal/protection/protection.go": "protection guard names the harness configuration directory, and its tests verify the hook configuration; it grants no capability from it",
+				"internal/protection/protection.go": "the cleanup and stray-file checks share the reserved configuration directory",
 			},
 			Detect: func(file *ast.File) int {
 				sites := 0

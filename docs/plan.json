@@ -21,36 +21,6 @@
       "title": "Load mixed-format media components through shared Go paths.",
       "steps": [
         {
-          "id": "reuse-bookstudio-primitives",
-          "title": "Remove the Claude Code hooks and record which native BookStudio helpers to reuse.",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestExplicitStopAndResume$'",
-          "files": [
-            ".claude/settings.json",
-            ".github/protection.json",
-            "scripts/guard.sh",
-            "scripts/hook_binary.sh",
-            "scripts/overgo_doctrine.sh",
-            "scripts/overgo_next_task.sh",
-            "scripts/overgo_post_commit_dispatch.sh",
-            "scripts/overgo_session_end.sh",
-            "scripts/overgo_stop_gate.sh",
-            "cmd/guard",
-            "cmd/loophook",
-            "cmd/loop",
-            "cmd/plan",
-            "internal/guard",
-            "internal/landing",
-            "internal/plan",
-            "internal/gitauthority",
-            "internal/processcontrol",
-            "internal/processlock",
-            "internal/protection",
-            "internal/repoanalysis",
-            "skill.md"
-          ],
-          "rationale": "Note: Remove shell dispatch and binary refresh in one subtraction. Retain the Git trunk hook, Go landing, gate and explicit CLI stop and resume. Record adopt, wrap or skip decisions for BookStudio lowvram and h3 in the landing message only. Leave model and device code untouched."
-        },
-        {
           "id": "component-roles-and-formats",
           "title": "Load Klein’s two GGUF components and safetensors VAE by role through shared intake.",
           "verify": "go test -count=1 ./internal/mediacapability -run '^TestSDCppComponentRolesAndQuantFormats$'",
@@ -59,10 +29,7 @@
             "internal/mediacapability",
             "internal/modelrecipe"
           ],
-          "rationale": "Note: Handle mixed files in FromFiles with existing header readers and validated identity claims. Use tiny Q8_0 and safetensors fixtures with colliding tensor names. Bind text encoder, transformer and VAE in canonical slot order. Reject malformed files and missing, duplicate or incompatible roles. Defer video, audio VAE, LoRA and other formats until a recipe uses them.",
-          "depends_on": [
-            "sdcpp-primitives/reuse-bookstudio-primitives"
-          ]
+          "rationale": "Note: Handle mixed files in FromFiles with existing header readers and validated identity claims. Use tiny Q8_0 and safetensors fixtures with colliding tensor names. Bind text encoder, transformer and VAE in canonical slot order. Reject malformed files and missing, duplicate or incompatible roles. Defer video, audio VAE, LoRA and other formats until a recipe uses them."
         }
       ]
     },

@@ -169,7 +169,7 @@ func TestAGoCommandOnItsOwnPackageKeysNoTree(t *testing.T) {
 	}{
 		{"", []string{"test", "-count=1", "-tags", "crashpoints", "-overlay", filepath.Join(t.TempDir(), "overlay.json"), "-run", "^(TestA|TestB)$", "-v", "."}, true},
 		{"", []string{"test", "-run", "^TestResolveKeysGoTestCacheOnDataDigest$", "."}, true},
-		{"", []string{"build", "-o", filepath.Join(t.TempDir(), "loophook"), "."}, true},
+		{"", []string{"build", "-o", filepath.Join(t.TempDir(), "loop"), "."}, true},
 		{working, []string{"vet"}, true},
 		{"", []string{"test", ".", "./..."}, false},
 		{"", []string{"run", "../../cmd/plan", "-help"}, false},

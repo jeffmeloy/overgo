@@ -24,10 +24,10 @@ var sessionEnvironment = []string{plan.AutomationRoleEnvironment, plan.Automatio
 
 const nextHolderHelperEnv = "OVERGO_NEXT_HOLDER_HELPER"
 
-// TestNextSaysWhatTheHooksSayHelper is the subprocess side of
-// TestNextSaysWhatTheHooksSay: it holds a synthetic card turn and a shared
+// TestNextReportsDispatchAndHoldersHelper is the subprocess side of
+// TestNextReportsDispatchAndHolders: it holds a synthetic card turn and a shared
 // quiet-machine hold until stdin closes, and is a no-op in any other test run.
-func TestNextSaysWhatTheHooksSayHelper(t *testing.T) {
+func TestNextReportsDispatchAndHoldersHelper(t *testing.T) {
 	t.Parallel()
 	turnName := os.Getenv(nextHolderHelperEnv)
 	if turnName == "" {
@@ -41,10 +41,8 @@ func TestNextSaysWhatTheHooksSayHelper(t *testing.T) {
 	_, _ = io.ReadAll(os.Stdin)
 }
 
-// TestNextSaysWhatTheHooksSay verifies that `plan -next` prints everything the
-// session hooks report: the dispatched step with its land command, an active measurement run, live card and quiet-machine holders, and
-// open decisions.
-func TestNextSaysWhatTheHooksSay(t *testing.T) {
+// TestNextReportsDispatchAndHolders checks the step, landing command, measurement, holders and open decisions.
+func TestNextReportsDispatchAndHolders(t *testing.T) {
 	// The fixture's dispatch is no session's: the calling session's lane role, worker and mode are not its own (SQA-923).
 	for _, name := range sessionEnvironment {
 		t.Setenv(name, "")
@@ -59,7 +57,7 @@ func TestNextSaysWhatTheHooksSay(t *testing.T) {
 			Steps: []plan.Step{{
 				ID:     "do",
 				Title:  "Implement sample step",
-				Verify: "go test ./cmd/plan -count=1 -run '^TestNextSaysWhatTheHooksSay$'",
+				Verify: "go test ./cmd/plan -count=1 -run '^TestNextReportsDispatchAndHolders$'",
 			}},
 		}},
 		Decisions: []plan.Decision{{
@@ -84,7 +82,7 @@ func TestNextSaysWhatTheHooksSay(t *testing.T) {
 	// Hold a synthetic card turn and shared quiet-machine side in a child process
 	// so TurnsHeld and quiet-machine probing see real cross-process holders.
 	turnName := processcontrol.CardTurnPrefix + testcheck.MachineName("next")
-	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNextSaysWhatTheHooksSayHelper$")
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNextReportsDispatchAndHoldersHelper$")
 	child.Env = append(os.Environ(), nextHolderHelperEnv+"="+turnName)
 	stdin := testcheck.Must(child.StdinPipe())(t)
 	stdout := testcheck.Must(child.StdoutPipe())(t)

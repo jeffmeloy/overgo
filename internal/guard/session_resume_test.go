@@ -3,6 +3,7 @@ package guard
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"overgo/internal/processlock"
@@ -22,7 +23,7 @@ func TestASessionThatResumesIsNotEnded(t *testing.T) {
 		t.Fatal("a session whose end is recorded and which holds nothing is not ended")
 	}
 	hold := filepath.Join(root, processlock.StateDirectory, processlock.WorktreeHolder.Name())
-	testcheck.NoError(t, os.WriteFile(hold, []byte(HoldText(session, os.Getpid())), 0o600))
+	testcheck.NoError(t, os.WriteFile(hold, []byte(session+"\n"+strconv.Itoa(os.Getpid())), 0o600))
 	if testcheck.Must(SessionEnded(root, session))(t) {
 		t.Fatal("a session that holds the checkout with a running process is ended by its last incarnation's record")
 	}

@@ -116,7 +116,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	// An invented digest: a media sample is named by the digest of its bytes.
 	sampled := strings.Repeat("ab", sha256.Size)
 	// A record names a path by whole elements: a longer name before it, after it or around it is another path.
-	// The last line, like the hook's, names an entry with a space in it, which the search reads as the end of a path.
+	// The last line names an entry with a space in it, which the search reads as the end of a path.
 	write("repo/docs/verification/run-record.txt", strings.Join([]string{
 		"outputs: read once from Experiments/done.",
 		"store: D:/data/experiments/kept/store",

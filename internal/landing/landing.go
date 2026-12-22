@@ -745,9 +745,7 @@ func (l *landing) shipSet(ctx context.Context) error {
 	return nil
 }
 
-// findingsRegister is the register a review session writes its findings into: a record no code reads, as the plan is
-// one no code compiles, and one the guard keeps a review session from committing, so it waits for the lead's next
-// landing.
+// findingsRegister is the independent review register included in a landing.
 const findingsRegister = plan.FindingsRegister
 
 // reviewProcess is the document the reviewer reviews by, which the reviewer edits as the register and the lead commits
@@ -1698,8 +1696,7 @@ func (l *landing) moveRef(ctx context.Context, arguments ...string) (string, err
 }
 
 // hooked refuses a repository that carries the trunk's hook with the hook off: nothing in a checkout sets core.hooksPath, so
-// a clone runs without it until its setup switches it on (HookTrunk). The refusal names the setup, go run ./cmd/loop
-// -init, and not git's command, which the guard lets no session type (clone-process/setup-command).
+// a clone runs without it until its setup switches it on (HookTrunk). The refusal names go run ./cmd/loop -init.
 func (l *landing) hooked(ctx context.Context) error {
 	if carried, on := trunkHooked(ctx, l.Repo); carried && !on {
 		return errors.New("land: the trunk's hook is off, so a raw commit could move it: go run ./cmd/loop -init switches it on")
@@ -1749,8 +1746,6 @@ func detectedTrunkRef(ctx context.Context, repo string) (string, error) {
 
 // HookTrunk switches the trunk's hook on in the repository at repo, configures overgo.trunk to the repository's trunk
 // branch when unset, and says whether the repository carries the hook and whether this call changed its configuration.
-// It is a clone's setup: a clone copies no setting of the repository it came from, and the guard lets no session type
-// the command that sets this one, so it is written here, by the repository's writer.
 func HookTrunk(ctx context.Context, repo string) (carried, switched bool, err error) {
 	carried, on := trunkHooked(ctx, repo)
 	if !carried || on {

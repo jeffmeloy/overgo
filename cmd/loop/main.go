@@ -69,7 +69,6 @@ func run(args []string) error {
 	signalled, stop := processcontrol.SignalContext(context.Background())
 	defer stop()
 	flags := flag.NewFlagSet("loop", flag.ContinueOnError)
-	prepare := flags.Bool("prepare-hooks", false, "build the committed guard, session hooks and status command together under a shared machine hold")
 	configPath := flags.String("config", "", "machine-local loop configuration (default .overgo-runtime/loop.json)")
 	resourceLanesSpec := flags.String("compare-resource-fitness", "", "replay one resource no-regression proof from this lanes spec")
 	resourceRunsSpec := flags.String("compare-resource-runs", "", "judge a baseline and a candidate run's committed resource observations through the resource no-regression owner from this spec ({name, baseline_run, repeat_runs, candidate_run, required_metrics}; repeat_runs are identical-protocol repeats of the baseline that set the measured noise envelope)")
@@ -99,7 +98,7 @@ func run(args []string) error {
 	leftovers := flags.Bool("leftovers", false, "list every place files accumulate (helper copies, worktrees, branches, stashes, experiment outputs, temporary folders, bin, tmp, store backups), one line an entry with its bytes and the rule that decided it, and every directory no line of the table names; writes the same listing to the trunk checkout's process state and removes nothing")
 	deletePlace := flags.String("delete", "", "with -leftovers: list the finished entries of one place whose finished entries are deleted (helper-copy, branch, experiment, session-scratch, temporary-build, tmp), each with its bytes and its rule, and print a token; removes nothing without -confirm. A confirmed commit clears the same places with no token")
 	withdrawRun := flags.String("withdraw", "", "with -leftovers: list the locations the store registers for the checkpoints in one run's output directory, which lies in the experiments folder and is named itself by a committed record, and print a token; withdraws nothing without -confirm, never a location of a model no checkpoint of the run produced, and nothing when a served model or such a model would be left a component with no location")
-	endSession := flags.String("end-session", "", "with -leftovers: record that the session of this id has ended, as the session-end hook does, for a session that ended before the hook was there; its scratch folder may then be finished, and nothing is removed")
+	endSession := flags.String("end-session", "", "with -leftovers: record that the session of this id has ended, so its scratch folder can be checked for cleanup without removing it")
 	confirmToken := flags.String("confirm", "", "with -leftovers -delete or -withdraw: the token the listing printed; removes or withdraws exactly the entries that listing showed, a line each, appended to a receipt in the trunk checkout's process state, and is refused when the listing is no longer the same")
 	lanesDueRun := flags.Bool("lanes-due", false, "run the cycle's lanes at the newest commit that landed code, which its landing names due, in the lanes checkout under the trunk's process state, and again at the newest that landed while they ran, until none is newer; runs nothing where another run holds the lanes or a stop is recorded (-lanes-revive starts it)")
 	lanesRevive := flags.Bool("lanes-revive", false, "ask for the re-test: start its runner where a commit is due, no runner runs or is being started and nothing holds the lanes; nothing where the re-test is caught up or runs, and refused under a recorded stop. Nothing else starts one, not a landing, a session, a prompt or -run-tests")
@@ -139,9 +138,6 @@ func run(args []string) error {
 	trunk, err := processlock.TrunkOf(signalled, loopWorktree)
 	if err != nil {
 		return err
-	}
-	if *prepare {
-		return prepareHooks(signalled, trunk, true)
 	}
 	if *lanesRevive {
 		return reviveLanes(signalled, trunk, os.Stderr, func() error { return startLanesRunner(signalled, trunk) })

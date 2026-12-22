@@ -71,7 +71,7 @@ func writeDefaultConfig(ctx context.Context, path string, said io.Writer) error 
 // setUpClone makes a clone of the repository ready to commit, and answers the data folder its commits run with. A
 // checkout that carries the trunk's hook or the store's package is such a clone; any other directory is left alone and
 // answers none, and the store is asked for only where the store's package is, whose tests read it (readsStore). The
-// hook is switched on, which the commit tool refuses without and no session may type (landing.HookTrunk). Then what a
+// hook is switched on by the repository writer (landing.HookTrunk). Then what a
 // commit needs and a clone does not bring is asked for, all of it in one refusal: a name and an email for git
 // (landing.Authored), and a data folder whose store opens, the session's (dataroot.Env), else the one configured names,
 // else the checkout's own. The clone this was written for met each lack in a separate commit attempt, the last after

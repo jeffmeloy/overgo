@@ -30,18 +30,6 @@ func TestAnUnknownSessionEndIsNoEnd(t *testing.T) {
 	}
 }
 
-// TestAnUnreadableHoldHoldsTheCheckout holds a checkout whose hold cannot be read to held (session-unknown/do, found
-// where else SQA-384's fault occurs): heldBy read an unreadable hold as no hold, so another session's checkout read as
-// free to land and remove in.
-func TestAnUnreadableHoldHoldsTheCheckout(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, processlock.StateDirectory, processlock.WorktreeHolder.Name()), 0o700))
-	if holder := heldBy(root, "this"); holder == "" {
-		t.Fatal("a checkout whose hold cannot be read reads as held by no session")
-	}
-}
-
 // TestAnUnreadableSessionStateIsNoEnd holds a session whose state cannot be read to no end (SQA-384): its state may
 // hold a turn after its recorded end, so the end is unknown. A state that is not there lets the end stand.
 func TestAnUnreadableSessionStateIsNoEnd(t *testing.T) {

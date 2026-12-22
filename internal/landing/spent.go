@@ -68,7 +68,7 @@ type spent struct {
 	Tree string `json:"tree,omitempty"`
 	Base string `json:"base,omitempty"`
 	// Worktree is the checkout the run started in, its links resolved: the trunk's checkout keeps every worktree's
-	// runs, and this says which ran where (GateRunning, RanIn); none in a record from before (SQA-792), which the
+	// runs, and this says which ran where (RanIn); none in a record from before (SQA-792), which the
 	// trunk's checkout kept of its own runs.
 	Worktree string `json:"worktree,omitempty"`
 	// CPU is the processor time the run's process and the children it waited for spent from its start to its last
@@ -171,20 +171,6 @@ func GateAttempts(ctx context.Context, root string) ([]spent, error) {
 	}
 	_, runs, err := stateRecords[spent](trunk, processlock.LandingWaits)
 	return settled(runs), err
-}
-
-// GateRunning says a gate runs now in the checkout at root: a run the trunk's record holds of that checkout that has
-// not ended, whose process runs. The Stop hook had asked tasklist, and pgrep -f, for a process named gate.exe, which on
-// Linux never matched a gate (SQA-706).
-func GateRunning(root string) bool {
-	trunk, err := processlock.TrunkOf(context.Background(), root)
-	var runs []spent
-	if err == nil {
-		runs, err = ranIn(trunk, root)
-	}
-	return err == nil && slices.ContainsFunc(runs, func(run spent) bool {
-		return run.Ended.IsZero() && processcontrol.Running(run.Process, run.Began)
-	})
 }
 
 // RanIn says a run of a commit's checks started in the checkout at root, as the trunk's record keeps it: a helper copy

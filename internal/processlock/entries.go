@@ -96,8 +96,6 @@ var (
 	StopRecord = StateEntry{name: "stop.json"}
 	// StopLock is the lock the stop's writers take (internal/plan).
 	StopLock = StateEntry{name: "stop.lock"}
-	// StopRequest is the latest prompt that asked to stop (internal/plan).
-	StopRequest = StateEntry{name: "stop_request"}
 	// MeasurementRun is the record a measurement run keeps of itself (internal/plan).
 	MeasurementRun = TrunkEntry{name: "measurement_run.json"}
 	// TestResults is each test's last result (internal/plan).
@@ -108,13 +106,10 @@ var (
 	// LoopConfig is the machine's loop configuration (cmd/loop).
 	LoopConfig = TrunkEntry{name: "loop.json"}
 
-	// SessionState names what the hooks keep of each session, its end and its block, beginning with the one file all
-	// sessions shared before they were told apart (internal/guard, cmd/loophook).
+	// SessionState holds session records used by scratch cleanup (cmd/loop).
 	SessionState = StateEntry{name: "loop_state", prefix: true}
 	// WorktreeHolder is the session that holds the checkout (internal/guard).
 	WorktreeHolder = StateEntry{name: "implementing_session"}
-	// Implementers lists the sessions that have landed in the checkout (cmd/loophook).
-	Implementers = StateEntry{name: "implementers"}
 
 	// Cycle is the checkout the measurement cycle runs in (cmd/loop).
 	Cycle = TrunkEntry{name: "cycle"}
@@ -155,10 +150,8 @@ var keptEntries = []StateEntry{
 	GateLock,
 	StopRecord,
 	StopLock,
-	StopRequest,
 	SessionState,
 	WorktreeHolder,
-	Implementers,
 }
 
 // keptTrunkEntries are the entries this package declares in the trunk's checkout (TrunkEntry), every one of them, a

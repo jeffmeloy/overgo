@@ -166,6 +166,17 @@
       "title": "Expose native media capabilities to standalone and BookStudio clients.",
       "steps": [
         {
+          "id": "shot-request",
+          "title": "Map the BookStudio Wan and FL2VA shot envelope to native text and endpoint controls and let H3 omit audio.",
+          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioShotRequest$' \u0026\u0026 go test -count=1 ./internal/mediacapability -run '^TestFL2VAGenerationControls$'",
+          "files": [
+            "internal/server",
+            "internal/mediacapability",
+            "internal/latentvideo"
+          ],
+          "rationale": "Use active workflow controls, declared frame rate, format, seed and exact steps. Keep bound first and last frames. A silent H3 shot omits the audio VAE and track while sampling the same joint latents. Refuse incompatible engines and unavailable modes. Keep guide, range, face, tail and LoRA mapping under alignment."
+        },
+        {
           "id": "media-contract-alignment",
           "title": "Map BookStudio’s typed image and video requests to the same capabilities as standalone and simple or advanced generation.",
           "verify": "go test -count=1 ./internal/server -run '^TestBookStudioMediaContractMapsToCapabilities$'",
@@ -173,7 +184,7 @@
             "internal/server",
             "internal/mediacapability"
           ],
-          "rationale": "Finish video and cross-client mapping after image-request. Keep the clone isolated. Map URL results, steps, seed, t2v, i2v, continuation, range patches, face refinement, guides, overlap, tails, silence and LoRAs to supported native routes. Check BookStudio image recipes including Krea and Kontext. Only with two real callers, share a shot panel that opens advanced controls and saves takes, cards and references with lineage. Host only."
+          "rationale": "Extend native image-request and shot-request to actual BookStudio Krea, Kontext, reference cards, guides, overlap, tails, continuation, range patches, face refinement and specific LoRAs. Keep engine, URL, fps, steps, guidance, seed and silence checks. Only with two callers, share a shot panel that opens advanced controls and saves takes, cards and references with lineage. Host only. Keep the clone isolated."
         }
       ]
     },

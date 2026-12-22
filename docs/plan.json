@@ -2,6 +2,32 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
+      "id": "runtime",
+      "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
+      "steps": [
+        {
+          "id": "measurement-credit",
+          "title": "Tie saved comparisons to the executed paths and keep equivalent single-test runs across harmless lane additions.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAReplayNeedsTheCurrentDraw$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestVerifyKeepsAnExactLanePassAfterCommit$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-970 and 971. Bind H3 streaming, capped Z-Image and the paired encoder study to live execution. Compare the actual lane build and allow extra idle tests only. Preserve production, imports, embedding and initialization checks. No GPU replays for this change."
+        },
+        {
+          "id": "vae-tiling-and-flash-attn",
+          "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/cuda/executor"
+          ],
+          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
+        }
+      ]
+    },
+    {
       "id": "comparison",
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
@@ -42,23 +68,6 @@
           "depends_on": [
             "comparison/minimax-h3-parity"
           ]
-        }
-      ]
-    },
-    {
-      "id": "runtime",
-      "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
-      "steps": [
-        {
-          "id": "vae-tiling-and-flash-attn",
-          "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/cuda/executor"
-          ],
-          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
         }
       ]
     },
@@ -317,7 +326,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Keep the four 0/12 trials (latest c337303d, 21/35 patches tested). 960c8c825 caught a blocked base before generation. At 794adb638, validate depends on a changed API while loop fails an assertion. Verify independent red controls and full positive controls on all 12 pins. Keep original tests and neighbors. Require a stronger policy or worker and a real repair before 92. Preserve atypical checks 10,46,59,60. Calibrate failure, time, CPU, GPU and review."
+          "rationale": "Four 0/12 trials (latest c337303d). 0330c43c7 isolates 13 base failures and checks all 30 positive invocations. Measure stateful policy 6740bf7a once. Keep controls and neighbors. Require a real repair before 92. Preserve atypical checks 10,46,59,60. Calibrate failure, time, CPU, GPU and review."
         },
         {
           "id": "distill-and-index",

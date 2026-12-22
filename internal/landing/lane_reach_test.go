@@ -251,11 +251,15 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 	const bound = "package devicebudget\nfunc Bound() int {return 1}\n"
 	const runner = "package inference\ntype Runner struct{}\nfunc (*Runner) Generate() int {return 1}\n"
 	const block = "package graphruntime\ntype BlockStreamer struct{}\nfunc (*BlockStreamer) ForEachBlock() int {return 1}\n"
+	const mux = "internal/latentvideo/fl2va_clip.go"
+	const clip = "package latentvideo\ntype FL2VAOutput struct{}\nfunc (FL2VAOutput) mux() int {return 1}\nfunc other() int {return 3}\n"
 	writeModule(t, root, map[string]string{
 		"go.mod":     "module overgo\n\ngo 1.26\n",
 		".gitignore": "/.overgo-runtime/\n",
 		stream:       block,
-		budget:       bound, generate: runner,
+		mux:          clip,
+		"internal/mediacapability/packed_video_model_test.go": "package mediacapability\nfunc TestFL2VACompiledGeneration() {}\n",
+		budget: bound, generate: runner,
 		"cmd/validate/recipe_memory_model_test.go":  "package main\nfunc TestCompositeRecipeMemoryBudgets() {}\n",
 		"internal/server/models_from_files_test.go": "package server\nfunc TestModelsRunFromTheirOwnFiles() {}\n",
 		file:                                   "package latentimage\nfunc DrawH3() int {return 1}\n",
@@ -309,6 +313,34 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 		t.Fatal("resident draw should cover only the resident comparison")
 	}
 	cover("overgo/internal/latentvideo TestFL2VAStreamedVelocity", "internal/latentvideo/fl2va_stream.go fl2vaDiT.prepareStream", "internal/latentvideo/fl2va_stream.go fl2vaDiT.execute", stream+" BlockStreamer.ForEachBlock")
+	if current(pkg, video) {
+		t.Fatal("streaming alone credited a delivered WebM")
+	}
+	const delivery = "overgo/internal/mediacapability TestFL2VACompiledGeneration"
+	stages := []string{
+		"internal/mediacapability/video_cuda.go latentVideoGeneration",
+		"internal/latentvideo/fl2va_text.go fl2vaTextStream.encode",
+		"internal/latentimage/h3_qwen_vision.go h3QwenStream.vision",
+		"internal/latentvideo/fl2va_generate.go FL2VAOutput.sample",
+		"internal/latentvideo/fl2va_vae.go FL2VAOutput.decodeVideo",
+		"internal/latentvideo/fl2va_audio.go audioDecoder.bigVGAN",
+		mux + " FL2VAOutput.mux",
+	}
+	for i, stage := range stages {
+		cover(delivery, slices.Delete(slices.Clone(stages), i, i+1)...)
+		if current(pkg, video) {
+			t.Fatalf("credited delivery without %s", stage)
+		}
+	}
+	cover(delivery, stages...)
+	for _, edit := range []string{"return 3", "return 1"} {
+		testcheck.WriteTextFile(t, root, mux, strings.Replace(clip, edit, "return 2", 1))
+		current = testcheck.Must(CurrentPasses(t.Context(), root, trunk, results))(t)
+		if current(pkg, video) != (edit == "return 3") || !current(pkg, "TestEncoderStageShareAgainstBaseline") {
+			t.Fatalf("after replacing %s in %s video=%t stages=%t", edit, mux, current(pkg, video), current(pkg, "TestEncoderStageShareAgainstBaseline"))
+		}
+	}
+	testcheck.WriteTextFile(t, root, mux, clip)
 	cover("overgo/internal/latentimage TestCPUOffloadStaysWithinVRAMAndMatchesResident", "internal/latentimage/zimage_draw.go turboSession.Draw", stream+" BlockStreamer.ForEachBlock", stream+" BlockStreamer.Park", stream+" BlockStreamer.Resume")
 	if !current(pkg, z) || !current(pkg, video) {
 		t.Fatal("missing offload credit")

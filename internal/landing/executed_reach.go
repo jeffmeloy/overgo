@@ -1981,6 +1981,17 @@ var stillDraws = map[string]struct {
 		[]string{"internal/devicebudget/devicebudget.go Bound", "internal/latentimage/zimage_draw.go turboSession.Draw", "internal/latentimage/zimage_denoiser.go turboSession.newZImageDenoiser"}, []string{budgetReplay}},
 	"overgo/internal/server TestModelsRunFromTheirOwnFiles": {
 		[]string{"internal/devicebudget/devicebudget.go Bound", "internal/inference/runner_generation.go Runner.Generate"}, []string{budgetReplay}},
+	"overgo/internal/mediacapability TestFL2VACompiledGeneration": {
+		[]string{
+			"internal/mediacapability/video_cuda.go latentVideoGeneration",
+			"internal/latentvideo/fl2va_text.go fl2vaTextStream.encode",
+			"internal/latentimage/h3_qwen_vision.go h3QwenStream.vision",
+			"internal/latentvideo/fl2va_generate.go FL2VAOutput.sample",
+			"internal/latentvideo/fl2va_vae.go FL2VAOutput.decodeVideo",
+			"internal/latentvideo/fl2va_audio.go audioDecoder.bigVGAN",
+			"internal/latentvideo/fl2va_clip.go FL2VAOutput.mux",
+		},
+		[]string{"overgo/cmd/evaluate TestVideoOffloadStaysWithinVRAMAndMatchesResident"}},
 	"overgo/internal/latentvideo TestFL2VAStreamedVelocity": {
 		[]string{"internal/latentvideo/fl2va_stream.go fl2vaDiT.prepareStream", "internal/latentvideo/fl2va_stream.go fl2vaDiT.execute", "internal/graphruntime/block_stream.go BlockStreamer.ForEachBlock"},
 		[]string{"overgo/cmd/evaluate TestVideoOffloadStaysWithinVRAMAndMatchesResident"}},

@@ -6,6 +6,16 @@
       "title": "Compare independently against pinned BookStudio snapshots as the studio evolves. Keep editorial acceptance separate from technical work.",
       "steps": [
         {
+          "id": "tail-trim",
+          "title": "Replay BookStudio tail trims with frame and stereo sample hashes on the last retained frame.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioFullSpanFrameHashes$'",
+          "files": [
+            "cmd/evaluate/bookstudio.go",
+            "cmd/evaluate/bookstudio_test.go"
+          ],
+          "rationale": "Use the frame-grid cut from BookStudio e0f7f5d2d. Preserve full-take evidence. Check overlap and both trims, fractional samples, and the half-second compositor minimum. Do not credit cuts the compositor would ignore."
+        },
+        {
           "id": "serving-and-parity",
           "title": "Record which BookStudio stages qualify for native serving and which retain the reference, with separate quality and cost verdicts.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",
@@ -51,7 +61,7 @@
             "cmd/evaluate",
             "internal/trainingworkflow"
           ],
-          "rationale": "Keep candidate ch1-2a72373b replay cb32e40d. Colab L4 13 solo clips, master 1dea099d. Preserve human signoff as outstanding until documented. Never wait for review to advance other work. Reconcile editor choices, guides, voice, screenplay, IDs, pacing, table read, browser and v2. Track PCM gaps and overlaps (audio-clock.json 8f62fb8f). Compare range repair cost and untouched frames. Pin stages, seeds, times, spread and assets. Separate Ch2 and local runs."
+          "rationale": "Keep candidate ch1-2a72373b replay cb32e40d. Colab L4 13 solo clips, master 1dea099d. Preserve human signoff as outstanding until documented. Never wait for review to advance other work. Reconcile editor choices, guides, voice, screenplay, IDs, pacing, table read, browser and v2. Replay ef7296a0 matches all 11 PCM deltas in 8f62fb8f. Compare range repair cost and untouched frames. Pin stages, seeds, times, spread and assets. Separate Ch2 and local runs."
         }
       ]
     },

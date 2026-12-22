@@ -6,6 +6,15 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
+          "id": "decoder-residency",
+          "title": "Reuse the verified H3 video decoder on repeated uncapped draws of the same grid.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFL2VAWarmDecoder$'",
+          "files": [
+            "internal/latentvideo"
+          ],
+          "rationale": "reads56 spends 5.88 s decoding warm endpoints, including a fresh 4.86 GB upload. Keep only the verified decoder and constant rotation with headroom. Rebind changed files and grids. Preserve streaming for capped draws. Require matching pixels with fresh latents and release on eviction or error."
+        },
+        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",
@@ -135,7 +144,7 @@
             "internal/pilot",
             "cmd/validate"
           ],
-          "rationale": "Only for a measured decode bottleneck with exact tokenizer and proven rollback. Test one causal same-role OvergoDB fallback versus suffix/MTP. Confirm tokens after hashing and bound lookup by acceptance. Interleave cold/warm code and general prompts. Require greedy identity, sampled parity, memory limits, KV/recurrent/ngram rollback, boundaries and cancel. Charge misses, storage, lookup, prefetch and rejections. Key tokenizer, snapshot and verifier."
+          "rationale": "Host screen 751 histories, 95,590 local misses, 9.04% first match and 1.43% over three tokens. Keep incumbent pending paired end-to-end suffix/MTP check. Require greedy and sampled parity, KV/recurrent/ngram rollback, boundaries, cancel, limited memory. Use exact-token same-role OvergoDB fallback only on measured decode bottleneck. Charge misses, lookup, prefetch and rejections. Key tokenizer, snapshot and verifier. Interleave cold/warm code and general prompts."
         },
         {
           "id": "offline-donor-reader",

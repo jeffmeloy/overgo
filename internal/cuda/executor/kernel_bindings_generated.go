@@ -90,6 +90,7 @@ const (
 	kernelGatedDeltaNetRowsBackwardF32
 	kernelGatedDeltaNetRowsF32
 	kernelGatedLinearAttentionF32
+	kernelGatedRmsF32
 	kernelGatherLastF32
 	kernelGatherLastQ80F32
 	kernelGeluErfF32
@@ -614,6 +615,7 @@ var kernelFunctionNames = [...]string{
 	"gated_delta_net_rows_backward_f32",
 	"gated_delta_net_rows_f32",
 	"gated_linear_attention_f32",
+	"gated_rms_f32",
 	"gather_last_f32",
 	"gather_last_q8_0_f32",
 	"gelu_erf_f32",
@@ -1139,6 +1141,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	12,
 	7,
 	7,
+	7,
 	3,
 	3,
 	8,
@@ -1661,6 +1664,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4},
+	{8, 8, 8, 8, 8, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 4},
@@ -2105,6 +2109,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
 	0,
 	0,
 	0,

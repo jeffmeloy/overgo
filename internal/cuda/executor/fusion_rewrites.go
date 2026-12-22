@@ -1503,6 +1503,34 @@ func applyAxisRoPERewrite(context *rewriteContext) {
 	}
 }
 
+// foldGatedRMS keeps one-use weighted rows in registers, including
+// self-modulation h + h*gate where both inputs are the same row.
+func foldGatedRMS(context *rewriteContext, node, residual, branch, update, gate *tensor.Tensor) bool {
+	compiled := context.compiled
+	// NORM_ROW_VALUES floats per thread in a 256-thread normalization block.
+	prior := compiled.fusions[update]
+	if prior == nil || prior.kind != compiledFusionWeightedRMS || update.Shape.Dims[0] > 256*16 {
+		return false
+	}
+	rms := prior.weightedRMS
+	if rms.bias != nil || rms.addLeft != nil || rms.weightRows != 1 || rms.normalization.Attrs.(tensor.RMSNormAttributes).MMQ {
+		return false
+	}
+	operands := []*tensor.Tensor{rms.normalization.Inputs[0], rms.weight, gate}
+	uses := 2
+	if residual != update {
+		operands = append(operands, residual)
+		uses = 1
+	}
+	if !context.fusableIntermediate(update, uses) {
+		return false
+	}
+	delete(compiled.fusions, update)
+	skip(compiled, []*tensor.Tensor{branch, update})
+	compiled.setFusion(node, &compiledFusion{kind: compiledFusionGatedRMS, operands: operands, weightedRMS: rms})
+	return true
+}
+
 // applyGatedBiasAddRewrite folds residual + (projection + bias) * gate (with
 // optional bias and/or optional gate) into one gated_bias_add_f32 kernel pass.
 func applyGatedBiasAddRewrite(context *rewriteContext) {
@@ -1538,6 +1566,10 @@ func applyGatedBiasAddRewrite(context *rewriteContext) {
 					update, gate = gate, update
 				}
 				if update.Shape.Equal(node.Shape) && modulationVectorFor(node, gate) {
+					if foldGatedRMS(context, node, residual, branch, update, gate) {
+						matched = true
+						break
+					}
 					var proj, bias *tensor.Tensor
 					parts := []*tensor.Tensor{branch}
 					if update.Op == tensor.OpAdd && len(update.Inputs) == 2 && context.fusableIntermediate(update, 1) && compiled.fusions[update] == nil {

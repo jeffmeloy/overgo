@@ -21,19 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "gated-rms",
-          "title": "Combine Z-Image weighted normalization and per-channel residual modulation.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^gated_RMS$'",
-          "card_work": true,
-          "files": [
-            "internal/cuda/executor",
-            "kernels/cuda",
-            "internal/cuda/kernel",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Note: Z-Image warm generation trails by .27 s after decoder improvements. Fold the 3840-wide attention and feed-forward row updates without materializing normalized intermediates. Require exact fused results and compare both seed pairs with decoder-norm."
-        },
-        {
           "id": "z-image",
           "title": "Match Fantasi Z-Image Turbo generation and init-image edits.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboParity$'",

@@ -48,3 +48,32 @@ extern "C" __global__ void group_norm_apply_f32(
     const unsigned c = i % channels;
     output[i] = fmaf(affine[2*c], input[i], affine[2*c+1]);
 }
+
+// Combine weighted RMS with a per-channel gated update. A null residual
+// denotes self-modulation, so the normalized row never leaves registers.
+extern "C" __global__ void gated_rms_f32(
+        const float * input, const float * weight, const float * gate,
+        const float * residual, float * output, unsigned width, float epsilon) {
+    const size_t row = (size_t)blockIdx.x * width;
+    float value[NORM_ROW_VALUES];
+    float sum = 0.0f;
+#pragma unroll
+    for (unsigned i = 0; i < NORM_ROW_VALUES; ++i) {
+        const unsigned col = threadIdx.x + i * blockDim.x;
+        if (col < width) {
+            value[i] = input[row + col];
+            sum = __fmaf_rn(value[i], value[i], sum);
+        }
+    }
+    __shared__ float partial[256];
+    const float inv = rms_inverse(block_sum_f32(sum, partial), (float)width, epsilon);
+#pragma unroll
+    for (unsigned i = 0; i < NORM_ROW_VALUES; ++i) {
+        const unsigned col = threadIdx.x + i * blockDim.x;
+        if (col < width) {
+            const float h = __fmul_rn(__fmul_rn(value[i], inv), weight[col]);
+            const float base = residual ? residual[row + col] : h;
+            output[row + col] = __fadd_rn(base, __fmul_rn(h, gate[col]));
+        }
+    }
+}

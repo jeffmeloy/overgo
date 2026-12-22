@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 71,
+  "abiVersion": 72,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_packed.cuh",
-          "sha256": "7cfa7efc68085113f1b8832a9c89a38362ad0b57bd9c56ab655934cbf131586f"
+          "sha256": "7d8523ea48295ff673deb2f0c68d440e632ea31badec057520bbe151e4b16e47"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "46b53c9cc4c05e187d877d050e1a7d1dbaccf120b4e2839636a660c75f3f4516",
+      "assetSha256": "67f7cdb999bba369a75a44f6d8336d867c4c62e3c40a651dde962990089e21d6",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -257,6 +257,7 @@
         "gated_delta_net_rows_backward_f32",
         "gated_delta_net_rows_f32",
         "gated_linear_attention_f32",
+        "gated_rms_f32",
         "gather_last_f32",
         "gather_last_q8_0_f32",
         "gelu_erf_f32",
@@ -494,6 +495,7 @@
         "xielu_f32"
       ],
       "roundedFunctions": [
+        "gated_rms_f32",
         "group_norm_apply_f32",
         "group_norm_f32",
         "group_norm_grouped_f32",
@@ -1281,6 +1283,20 @@
           ],
           "functions": [
             "gated_linear_attention_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".f32"
+          ],
+          "functions": [
+            "gated_rms_f32"
           ]
         },
         {

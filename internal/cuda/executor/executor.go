@@ -992,6 +992,7 @@ const (
 	compiledFusionMOSSSituHalves
 	compiledFusionAxisRoPE
 	compiledFusionGatedBiasAdd
+	compiledFusionGatedRMS
 	compiledFusionBF16GeluLinear
 	// compiledFusionKinds follows the last kind, so every kind lies below it: a kind no edge case folds is refused
 	// without the card (TestEveryFusionKindHasAnEdgeCase).
@@ -2324,6 +2325,17 @@ func launchCompiledFusion(
 			state, functions, node, fusion.axisRoPE, pointers,
 			[3]driver.DevicePtr{attributePointers[idx[0]], attributePointers[idx[1]], attributePointers[idx[2]]},
 		)
+	case compiledFusionGatedRMS:
+		width, rows := rowWords(node.Shape)
+		input, weight, gate := pointers.input(0), pointers.input(1), pointers.input(2)
+		var residual driver.DevicePtr
+		if fusion.operandCount-1 == 4 {
+			residual = pointers.input(3)
+		}
+		output := pointers.output()
+		epsilon := fusion.weightedRMS.normalization.Attrs.(tensor.RMSNormAttributes).Epsilon
+		return "gated_rms", launchNormalizationABI(state, functions[kernelGatedRmsF32], rows,
+			&input, &weight, &gate, &residual, &output, &width, &epsilon)
 	case compiledFusionGatedBiasAdd:
 		return "gated_bias_add", launchGatedBiasAdd(state, functions, node, fusion.gatedBiasAdd, pointers)
 	case compiledFusionBF16GeluLinear:

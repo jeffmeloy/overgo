@@ -300,6 +300,24 @@ func modelFusionCases() []fusionEdgeCase {
 			}
 			return fusionChain{outputs: []*tensor.Tensor{joined}, kept: kept}
 		}},
+		{"gated RMS", 2, func(f *compiledFusion) bool {
+			return f.weightedRMS.normalization != nil && f.kind != compiledFusionWeightedRMS
+		}, func(g *chainGraph, edge bool) fusionChain {
+			width, tokens := pick(edge, 3840, 257), pick(edge, 5, 1)
+			var chain fusionChain
+			for _, self := range []bool{true, false} {
+				x := g.input("stream", 1.13, -.1, width, tokens)
+				norm := g.WeightedRMSNorm(x, g.input("scale", .9, .2, width), epsilon)
+				gated := g.Multiply(norm, g.input("gate", .7, -.03, width))
+				base := norm
+				if !self {
+					base = g.input("residual", .2, .8, width, tokens)
+				}
+				chain.kept = append(chain.kept, norm, gated)
+				chain.outputs = append(chain.outputs, g.Add(base, gated))
+			}
+			return chain
+		}},
 		{"gated bias add", 2, folding(compiledFusionGatedBiasAdd), func(g *chainGraph, edge bool) fusionChain {
 			// Wan's gated and ungated biased residual additions.
 			width, tokens := pick(edge, 64, 17), pick(edge, 16, 5)

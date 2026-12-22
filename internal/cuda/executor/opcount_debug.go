@@ -106,6 +106,12 @@ func dumpOpCounts(compiled *CompiledGraph) {
 				key = "fused:axis_rope"
 			case compiledFusionGatedBiasAdd:
 				key = "fused:gated_bias_add"
+			case compiledFusionGatedRMS:
+				key = "fused:gated_rms"
+			case compiledFusionPackedHeads:
+				key = "fused:packed_heads"
+			case compiledFusionPackedFeed:
+				key = "fused:packed_feed"
 			case compiledFusionBF16GeluLinear:
 				key = "fused:bf16_gelu_linear"
 			case compiledFusionLayerNormModulate:

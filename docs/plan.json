@@ -22,15 +22,6 @@
       "title": "Use current rendering paths for parity credit and preserve saved comparisons for diagnosis.",
       "steps": [
         {
-          "id": "h3-draw",
-          "title": "Verify current H3 still generation and reference editing through the native command.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3LiveDraw$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-965. Pair the full local generation and edit with the inspected fcae45bd8 teapot draws. Compare retained shape, color and scene. Check the known same-seed banding separately from the clean seed-43 edit. Never count startup rejection as sd-server parity."
-        },
-        {
           "id": "evidence-identity",
           "title": "Unify evidence scope, pairing, expiry and cell pins with bit-exact replay and fewer measured AST nodes.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestReplayRejectsStaleRuntimeBase$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestUnifiedEvidenceIdentity$'",
@@ -41,10 +32,7 @@
             "internal/scorecard",
             "internal/landing"
           ],
-          "rationale": "SQA-965. Use existing executed reach to distinguish historical replay from current delivery. Cross-check 82dd57c8c inventory against current passes and refresh only uncovered paths. Bind changed inputs including schema, models, recipes, repair tables, retirements, BookStudio assets and backends. Keep cell pins, pairing and replay exact. Do not invalidate working models for unrelated queue edits or require a catalog rerun.",
-          "depends_on": [
-            "live-stills/h3-draw"
-          ]
+          "rationale": "SQA-965. Use existing executed reach to distinguish historical replay from current delivery. Cross-check 82dd57c8c inventory against current passes and refresh only uncovered paths. Bind changed inputs including schema, models, recipes, repair tables, retirements, BookStudio assets and backends. Keep cell pins, pairing and replay exact. Do not invalidate working models for unrelated queue edits or require a catalog rerun."
         }
       ]
     },

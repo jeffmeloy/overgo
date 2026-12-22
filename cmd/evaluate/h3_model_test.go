@@ -9,12 +9,20 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
 // TestH3StillNative checks the inspected prop and its recoloring. The lid,
 // spout, body and handle stay in the same places in both BookStudio frames.
-func TestH3StillNative(t *testing.T) {
+func TestH3StillNative(t *testing.T) { checkH3Teapot(t, false) }
+
+// TestH3LiveDraw feeds the fresh generation into the independent-seed
+// edit. The same-seed failure remains a historical negative control.
+func TestH3LiveDraw(t *testing.T) { checkH3Teapot(t, true) }
+
+func checkH3Teapot(t *testing.T, live bool) {
+	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	license := roots.References("bookstudio", "MiniMax-H3-Image-LICENSE")
 	if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, license))(t).DigestHex() != "0ec3bb5e6d9e885fa2aaf15e84689e50fd51f42b53fa24d3a64ed9d8c76d423b" {
@@ -22,7 +30,13 @@ func TestH3StillNative(t *testing.T) {
 	}
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-still")
 	checkStillFiles(t, base, "SHA256SUMS", "cae41b101baae045c316b3403e771e12c6dc69de3ba702ba1866bf95b22834bb")
-	red := filepath.Join(base, "red", "output.png")
+	outputs := base
+	if live {
+		private, _ := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+		t.Setenv(dataroot.Env, filepath.Dir(private.Store))
+		outputs = t.TempDir()
+	}
+	red := filepath.Join(outputs, "red", "output.png")
 	for _, tc := range []struct {
 		dir, prompt, seed string
 		channel           int
@@ -33,13 +47,26 @@ func TestH3StillNative(t *testing.T) {
 		{"blue", "Change the red ceramic teapot in <Picture 1> to bright cobalt blue, including the lid, handle and spout. Keep its exact shape, position, lighting, shadows and gray background unchanged.", "42", 2},
 		{"separate-seed", "Change the red ceramic teapot in <Picture 1> to bright cobalt blue, including the lid, handle and spout. Keep its exact shape, position, lighting, shadows and gray background unchanged.", "43", 2},
 	} {
-		dir := filepath.Join(base, tc.dir)
-		args := []string{"-render-h3", tc.prompt, "-reference-render", dir, "-seed", tc.seed}
+		if live && tc.dir == "blue" {
+			continue
+		}
+		dir := filepath.Join(outputs, tc.dir)
+		args := []string{"-render-h3", tc.prompt, "-seed", tc.seed}
 		if tc.channel == 2 {
 			args = append(args, "-ref-image", red)
 		}
-		testcheck.NoError(t, runEvaluationCommand(args...))
+		if live {
+			testcheck.NoError(t, runEvaluationCommand(append(args, "-model-path", roots.References("bookstudio"), "-media-out", dir)...))
+		}
+		testcheck.NoError(t, runEvaluationCommand(append(args, "-reference-render", dir)...))
 		pixels := flowPixels(t, filepath.Join(dir, "output.png"))
+		if live {
+			want := flowPixels(t, filepath.Join(base, tc.dir, "output.png"))
+			banded := flowPixels(t, filepath.Join(base, "blue", "output.png"))
+			if flowSquaredError(pixels, want) >= flowSquaredError(pixels, banded) {
+				t.Errorf("%s closer to the banded edit than the inspected result", tc.dir)
+			}
+		}
 		for _, region := range []image.Rectangle{
 			image.Rect(604, 246, 738, 278), image.Rect(371, 305, 405, 354),
 			image.Rect(553, 406, 785, 518), image.Rect(980, 316, 1009, 383),

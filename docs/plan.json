@@ -2,37 +2,32 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
-      "id": "runtime",
-      "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
-      "steps": [
-        {
-          "id": "vae-tiling-and-flash-attn",
-          "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/cuda/executor"
-          ],
-          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
-        }
-      ]
-    },
-    {
       "id": "comparison",
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
           "id": "z-image-turbo-parity",
-          "title": "Verify Z-Image Turbo resident and 7.0 GiB CPU-offloaded output against its own frozen sdcpp row.",
+          "title": "Record the matched Z-Image Turbo resident and 7 GiB offload verdicts against the frozen sd-server.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboReferenceParity$'",
           "files": [
-            "internal/latentimage",
-            "internal/mediacapability",
-            "cmd/evaluate",
-            "internal/scorecard"
+            "cmd/evaluate/packed_http_model_test.go",
+            "internal/landing/executed_reach.go"
           ],
-          "rationale": "1024 square 8 steps CFG 1. Reuse z-http 316afae2, z-open 9ea5c2a5, z-warm-host 0c00b6a0. Same protocol as Klein. Warm 2.281 vs 2.225 resident and 4.023 vs 2.746 offload after host cache. Changing prompt 3.071 after 6d212fb17 vs 2.296. Cut reload and transfer cost. Check prompt, velocity, latent and pixel, power, RSS, cap and both verdicts. Use paired-quality."
+          "rationale": "Pin four matching 1024 square requests per configuration at eight steps and CFG 1. Use a943658aa for live prompt, velocity, latent and pixel equality across placements. Check z7h 31155734 and encoder-planes 7b45175f against their pinned native and server draws. Reuse paired-quality. Keep all speed losses in parity-retire."
+        },
+        {
+          "id": "stage-share",
+          "title": "Measure encoding, denoising and decoding shares of warm time, load time and peak VRAM for Klein and Z-Image.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEncoderStageShareAgainstBaseline$'",
+          "files": [
+            "internal/latentimage",
+            "internal/scorecard",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use the frozen Rule 7 contract. Pair the first four captions of each encoder-planes run to its own Fantasi server. Separate overlapping load, first encoder rebind and steady draws. Report device peak changes. Screen only if removing encoder work could change a tier fit or recoup more time than the full observed steady spread. Never count first load as a warm saving.",
+          "depends_on": [
+            "comparison/z-image-turbo-parity"
+          ]
         },
         {
           "id": "recipe-memory-budgets",
@@ -45,20 +40,6 @@
             "internal/cuda"
           ],
           "rationale": "Label 12/16/24 GiB as strict allocator caps on the local 48 GiB card. Settle quantized serving if used. Use native text plus image fallback unless a verified donor join qualifies. Share offload and remove duplicate loads. Pair cold and warm requests, counting all models and fallback in host/device peaks. Require exact fallback and held-out quality and retention within noise. Reject tiers where swaps erase gains. Key by recipe, policy and tier.",
-          "depends_on": [
-            "comparison/z-image-turbo-parity"
-          ]
-        },
-        {
-          "id": "stage-share",
-          "title": "Measure encoding, denoising and decoding shares of warm time, load time and peak VRAM for Klein and Z-Image.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEncoderStageShareAgainstBaseline$'",
-          "files": [
-            "internal/latentimage",
-            "internal/scorecard",
-            "cmd/evaluate"
-          ],
-          "rationale": "Require a frozen decision rule and a separate reference row for each recipe. Compare native and Fantasi sdcpp in the same environment at four and eight steps respectively. Stop before fitting if encoding has no material share of warm latency, cold load or peak memory.",
           "depends_on": [
             "comparison/z-image-turbo-parity"
           ]
@@ -84,11 +65,28 @@
           "files": [
             "internal/scorecard"
           ],
-          "rationale": "Match or beat each pinned reference before retiring it, including changing captions and interactive saves. Keep improving Klein beyond the archive (1.529 vs 1.416s changing, Qt 1.602 vs 1.560), resident and 7 GiB Z, H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Compare each cell to its newest prior measurement. Preserve drift checks. Recheck only changed or uncertain inputs.",
+          "rationale": "Match or beat each pinned reference before retiring it, including interactive saves. Warm Klein 1.529 vs 1.416s changing, Qt 1.602 vs 1.560. Z fixed 2.284 vs 2.225s, changing paired 2.355 vs 2.250, 7 GiB 3.370 vs 2.746 with first 6.327 vs 6.255. Include H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Compare to newest prior measurement. Preserve drift checks. Recheck only changed or uncertain inputs.",
           "depends_on": [
             "comparison/z-image-turbo-parity",
             "comparison/minimax-h3-parity"
           ]
+        }
+      ]
+    },
+    {
+      "id": "runtime",
+      "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
+      "steps": [
+        {
+          "id": "vae-tiling-and-flash-attn",
+          "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/cuda/executor"
+          ],
+          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
         }
       ]
     },

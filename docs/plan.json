@@ -7,25 +7,12 @@
       "steps": [
         {
           "id": "fit-and-screen",
-          "title": "Fit and screen small local PlatoKeys ridge bridges, recording spatial, photo and reversing-relation results separately.",
+          "title": "Replay the Klein and Z-Image bridge screen and decide audit eligibility for every donor.",
           "verify": "go test -count=1 -tags=modeltest ./internal/pilot -run '^TestSmallDonorEncoderBridgeScreen$'",
           "files": [
             "internal/pilot"
           ],
-          "rationale": "Steady Qwen3 above paired spreads (803e375ba). Fit Qwen3-Embedding-0.6B Q8_0 retrieval, Qwen2.5-0.5B and MiniCPM5-1B caption LMs to Klein and Z with corrected ridge and cached prefix. Use open disjoint fit/tune/reversal pairs, native and projected empty at CFG 1. Replay the pinned answers and image digests, no rerender or serving credit. Keep ACE-Step out and vision attached to H3."
-        },
-        {
-          "id": "audit",
-          "title": "Judge each surviving bridge against native and its own frozen Fantasi sdcpp baseline under the predeclared rule.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/pilot -run '^TestEncoderBridgeBaselineAudit$'",
-          "files": [
-            "internal/pilot",
-            "internal/scorecard"
-          ],
-          "rationale": "Audit every survivor against native and its own Fantasi baseline. If none qualify, record the empty eligible set from the signed screen and retain native without spending sealed families. Otherwise report warm time, cold load, peak VRAM and held-out TIFA with spatial, photo and reversing-relation controls separate. Reject activation on lost photo answers or a broken quality margin. Apply the frozen efficiency tie-breaker.",
-          "depends_on": [
-            "encoder-bridges/fit-and-screen"
-          ]
+          "rationale": "Signed study 404880cd covers Qwen3-Embedding-0.6B, Qwen2.5-0.5B and MiniCPM5-1B, corrected ridge, cached prefix, raw and empty controls. Rescore all 276 exact completions by digest after removing the echoed chat template. Report photo, spatial and reversals. Each raw and cached arm lost native spatial answers. The survivor-only baseline audit has no eligible arm. Retain native and the sealed families. No serving credit."
         }
       ]
     },
@@ -223,7 +210,7 @@
           ],
           "rationale": "Require latent inspection, image and bridge verdicts, reliable non-floor judge and MDE sizing. Pin MOSS, judge and VidGen split by video. Audit fresh families only. Fix noise and schedule. Test passthrough, VAE, zero, signed and unrelated edits. Beat both controls. Separate spatial, photo, protected regions, diversity, failures, latency and cost. Test low-rank velocity, adapter and paired supervision.",
           "depends_on": [
-            "encoder-bridges/audit"
+            "encoder-bridges/fit-and-screen"
           ]
         },
         {

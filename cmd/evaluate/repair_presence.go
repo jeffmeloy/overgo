@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,6 +46,7 @@ type presenceProtocol struct {
 	Prompt                                string
 	Turns, Context, Output                int
 	Wall                                  time.Duration
+	Search                                artifact.ID `json:",omitzero"`
 }
 
 func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presenceProtocol, error) {
@@ -52,7 +54,7 @@ func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presencePro
 	if err != nil {
 		return presenceProtocol{}, err
 	}
-	p := presenceProtocol{presencePanel, presenceRule, presenceSelection, presenceWorker, presenceModel, presenceRecipe, presencePolicy, "plain greedy, thinking off", catalog.ID, repairPrompt, repairTurns, repairContext, repairOutput, wall}
+	p := presenceProtocol{presencePanel, presenceRule, presenceSelection, presenceWorker, presenceModel, presenceRecipe, presencePolicy, "plain greedy, thinking off", catalog.ID, repairPrompt, repairTurns, repairContext, repairOutput, wall, artifact.ID{}}
 	key, err := artifact.JSONID(artifact.KindProfile, p)
 	if err != nil || key.DigestHex() != "7b88a60bafa261336eecdf2e04e8c52d67bb8ec13d0ef99c0de3dcfcd7fcd113" {
 		return presenceProtocol{}, errors.Join(err, errors.New("changed worker protocol or budget"))
@@ -71,6 +73,32 @@ func freezeSearchPresence(manuals []agenttool.Manual, wall time.Duration) (prese
 	series, err := artifact.JSONID(artifact.KindProfile, p)
 	if err != nil || series.DigestHex() != "6255632923123976fcd27dc9667483a034f089d784e1b0106dde51798a9120c4" {
 		return presenceProtocol{}, artifact.ID{}, errors.Join(err, errors.New("changed repair search policy"))
+	}
+	return p, series, nil
+}
+
+// Bind both the instructions and the executable selection and turn policy.
+// Older protocols omit Search and retain their exact serialized identities.
+//
+//go:embed repair_source.go
+var sourcePolicy string
+
+//go:embed repair_worker.go
+var turnPolicy string
+
+func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (presenceProtocol, artifact.ID, error) {
+	p, _, err := freezeSearchPresence(manuals, wall)
+	if err != nil {
+		return presenceProtocol{}, artifact.ID{}, err
+	}
+	p.Prompt = sourcePrompt
+	p.Search, err = artifact.JSONID(artifact.KindProfile, []string{sourcePolicy, turnPolicy})
+	if err != nil {
+		return presenceProtocol{}, artifact.ID{}, err
+	}
+	series, err := artifact.JSONID(artifact.KindProfile, p)
+	if err != nil || series.DigestHex() != "6affee8e2bea2e4f571b858b44e2b90c5ead9be879077ee42641ddc922980d02" {
+		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed source policy %s", series))
 	}
 	return p, series, nil
 }
@@ -183,7 +211,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	if err := p.verify(protocol); err != nil {
 		return err
 	}
-	path := presencePath(roots, "-search")
+	path := presencePath(roots, "-source")
 	if err := jsonfile.Write(path, presenceExport{id, p}, 0600); err != nil {
 		return err
 	}
@@ -202,7 +230,7 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 	if err != nil {
 		return err
 	}
-	protocol, series, err := freezeSearchPresence(manuals, budget)
+	protocol, series, err := freezeSourcePresence(manuals, budget)
 	if err != nil {
 		return err
 	}
@@ -319,8 +347,8 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 		runErr := a.charge(func() error {
 			bounded, cancel := attempt()
 			defer cancel()
-			return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, func(ctx context.Context, offered []modelapi.ChatTool, history []modelapi.ChatMessage) (repairTurn, error) {
-				return nativeRepairTurn(ctx, runner, offered, history)
+			return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, func(ctx context.Context, offered []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+				return nativeRepairTurn(ctx, runner, offered, q)
 			})
 		})
 		if a.Outcome == "verified" {

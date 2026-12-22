@@ -6,15 +6,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "source-presence",
-          "title": "Test the frozen local worker with source excerpts ranked by failure terms and all four tools available throughout.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SourcePresence$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Freeze 843e5c22976d04efa7ed2927d15dc42ff6e8a9933697d2edd76f7c14fa950025 before execution. Same 12, Qwen4-35B-A3B Q8, 8 turns and 3m per task, no retrieval, unchanged admission and judge. Count rejected proposals and tested fixes. Preserve dd0f62d5 and 03f1ac10. No 92-task run before a verified repair."
-        },
-        {
           "id": "search-baseline",
           "title": "Record the 92-task panel 1 ordinary-search baseline and calibration in OvergoDB or document saturation or the search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",
@@ -24,10 +15,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "dd0f62d5 zero proposals. 03f1ac10 scored 0/12 with four submissions, one tested and nine malformed on tool narrowing. Keep all tools stable and improve localization. Require one verified fix on 12 first. Then run the 92 once each with identical worker, policy, isolation, tools and budgets, no retrieval. Measure predicted failure, gate, wall/CPU/GPU and review cost. Stop at fewer than six unsolved or zero solved. Pin tools and panel 1 cut. Isolate judge, splits, limits and protected measures.",
-          "depends_on": [
-            "repair-learning/source-presence"
-          ]
+          "rationale": "dd0f62d5 zero proposals. 03f1ac10 scored 0/12 with four submissions, one tested and nine malformed on tool narrowing. Keep all tools stable and improve localization. Require one verified fix on 12 first. Then run the 92 once each with identical worker, policy, isolation, tools and budgets, no retrieval. Measure predicted failure, gate, wall/CPU/GPU and review cost. Stop at fewer than six unsolved or zero solved. Pin tools and panel 1 cut. Isolate judge, splits, limits and protected measures."
         },
         {
           "id": "distill-and-index",

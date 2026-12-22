@@ -1,0 +1,159 @@
+package main
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+
+	"overgo/internal/modelapi"
+)
+
+const sourcePrompt = `Repair the production behavior described by the failing test names. Tests are hidden. Never disable tests or checks.
+Assigned paths
+%s
+%s
+%s
+Turn %d of %d. Call one tool. %s`
+
+const checkInstruction = "Call repair.check to learn the failure."
+const patchInstruction = "Call repair.patch now with a minimal behavior change. Copy old verbatim from current source. Choose the shortest unique expression or statement, without line numbers or surrounding indentation. Put only its replacement in new. Every accepted edit stays applied and is tested. Revise the current code after a failure. A refusal changes nothing. Never repeat a rejected edit."
+
+// Keep the latest call and result together. Older reads can describe code
+// that a cumulative patch has already replaced.
+type repairRequest struct {
+	prompt, failure, instruction string
+	turn, turns                  int
+	paths, pages                 []string
+	last                         []modelapi.ChatMessage
+	path                         string
+	line                         int
+}
+
+func (q repairRequest) messages() []modelapi.ChatMessage {
+	var source string
+	if len(q.pages) != 0 {
+		source = "Current source excerpts (path and starting line above each excerpt)\n" + strings.Join(q.pages, "\n")
+	}
+	content := fmt.Sprintf(q.prompt, strings.Join(q.paths, "\n"), source, q.failure, q.turn, q.turns, q.instruction)
+	return append([]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: content}}, q.last...)
+}
+
+// Resolve the location before grading. Even a deletion or a replacement
+// with a common expression can then be shown at its original line.
+func (q *repairRequest) focus(call modelapi.ChatToolFunction, files map[string]string) error {
+	var args struct {
+		Path, Old, Symbol string
+		Line              int
+	}
+	if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
+		return err
+	}
+	switch call.Name {
+	case "repair.file":
+		q.path, q.line = args.Path, max(1, args.Line)
+	case "repair.symbol", "repair.patch":
+		needle := args.Symbol
+		if call.Name == "repair.patch" {
+			needle = args.Old
+		}
+		source := files[args.Path]
+		if at := strings.Index(source, needle); at >= 0 {
+			q.path, q.line = args.Path, 1+strings.Count(source[:at], "\n")
+		}
+	}
+	return nil
+}
+
+// Split identifier boundaries in both directions (HTTPServer and readHTTP).
+func repairWords(s string) []string {
+	var words []string
+	upper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
+	for ident := range strings.FieldsFuncSeq(s, func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z') }) {
+		start := 0
+		for i := 1; i <= len(ident); i++ {
+			if i < len(ident) && !(upper(ident[i]) && (!upper(ident[i-1]) || i+1 < len(ident) && !upper(ident[i+1]))) {
+				continue
+			}
+			if i-start >= 3 {
+				word := strings.ToLower(ident[start:i])
+				if len(word) > 3 && !strings.HasSuffix(word, "ss") {
+					word = strings.TrimSuffix(word, "s")
+				}
+				words = append(words, word)
+			}
+			start = i
+		}
+	}
+	return words
+}
+
+// Rank only the assigned in-memory files. A word repeated throughout a
+// file is a weaker locator than a distinctive one, and repeated mentions
+// in one block count once. Match a requested page or edited line first.
+func (q repairRequest) excerpts(files map[string]string) []string {
+	type page struct {
+		path, text string
+		line       int
+		hits       []string
+		score      float64
+	}
+	var pages []page
+	frequency := map[string]int{}
+	for _, word := range repairWords(strings.TrimPrefix(q.failure, "failed ")) {
+		frequency[word] = 0
+	}
+	delete(frequency, "test")
+	for _, path := range q.paths {
+		source := files[path]
+		// Group whole lines up to a repair.file page. Keep a Go
+		// declaration beside its documentation where possible.
+		for line := 1; source != ""; {
+			size, lines := 0, 0
+			for s := range strings.Lines(source) {
+				next := strings.HasPrefix(s, "func ") || strings.HasPrefix(s, "//")
+				if size != 0 && (size+len(s) > repairContext/2 || next && strings.HasSuffix(source[:size], "\n\n")) {
+					break
+				}
+				size += len(s)
+				lines++
+			}
+			p := page{path: path, text: source[:size], line: line}
+			if path == q.path && line <= q.line && q.line < line+lines {
+				p.score = math.Inf(1)
+			}
+			for _, word := range repairWords(p.text) {
+				if _, ok := frequency[word]; ok && !slices.Contains(p.hits, word) {
+					p.hits = append(p.hits, word)
+					frequency[word]++
+				}
+			}
+			pages = append(pages, p)
+			line += lines
+			source = source[size:]
+		}
+	}
+	for i, p := range pages {
+		for _, word := range p.hits {
+			pages[i].score += math.Log(float64(len(pages)+1) / float64(frequency[word]))
+		}
+	}
+	slices.SortStableFunc(pages, func(a, b page) int { return cmp.Compare(b.score, a.score) })
+	var excerpts []string
+	// Start with four repair.file pages. The native tokenizer takes away
+	// the least relevant excerpts until the full output allowance fits.
+	remaining := 2 * repairContext
+	for _, p := range pages {
+		if len(p.text) > remaining {
+			continue
+		}
+		excerpt := fmt.Sprintf("%s (line %d)\n%s", p.path, p.line, p.text)
+		if len(excerpt) <= remaining {
+			excerpts = append(excerpts, excerpt)
+			remaining -= len(excerpt)
+		}
+	}
+	return excerpts
+}

@@ -27,6 +27,16 @@ func TestRSIStage1SearchPresence(t *testing.T) {
 	checkPresence(t, protocol, "-search", "03f1ac105c44f06ac4d00a022c207b2763a944d3e10f3cb04c3c317c32c79862")
 }
 
+func TestRSIStage1SourcePresence(t *testing.T) {
+	manuals := testcheck.Must(agenttool.RepairManuals())(t)
+	// The trial predates propagation of a decode error on an already admitted tool call.
+	protocol, _, err := freezeSearchPresence(manuals, 3*time.Minute)
+	testcheck.NoError(t, err)
+	protocol.Prompt = sourcePrompt
+	protocol.Search = testcheck.Must(artifact.ParseID("profile:sha256:3da8d90b2f03fc5c12234980e8fe46bb999f36c71c4fc0d26afbf063c6e3d22d"))(t)
+	checkPresence(t, protocol, "-source", "e94233315f6fe409d33a36be901f49cc0e5c716e9672518846cdc32530aec78c")
+}
+
 func checkPresence(t *testing.T, protocol presenceProtocol, suffix, pin string) {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)

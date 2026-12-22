@@ -83,10 +83,10 @@ func repairTools(manuals []agenttool.Manual) ([]modelapi.ChatTool, error) {
 }
 
 // nativeRepairTurn uses the same plain greedy chat and stream decoder as
-// the qualifying tool comparison. Drop only whole older call/result pairs.
-func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi.ChatTool, history []modelapi.ChatMessage) (turn repairTurn, err error) {
+// the qualifying tool comparison. Trim whole excerpts in reverse rank.
+func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi.ChatTool, q repairRequest) (turn repairTurn, err error) {
 	for {
-		prompt, err := r.FormatChatWithOptions(history, modelapi.ChatFormatOptions{Tools: tools, AddGenerationPrompt: true})
+		prompt, err := r.FormatChatWithOptions(q.messages(), modelapi.ChatFormatOptions{Tools: tools, AddGenerationPrompt: true})
 		if err != nil {
 			return turn, err
 		}
@@ -95,10 +95,10 @@ func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi
 			return turn, err
 		}
 		if len(ids)+repairOutput > repairContext {
-			if len(history) <= 3 {
+			if len(q.pages) == 0 {
 				return turn, errors.New("repair input exceeds context")
 			}
-			history = slices.Concat(history[:1], history[3:])
+			q.pages = q.pages[:len(q.pages)-1]
 			continue
 		}
 		turn.PromptTokens = len(ids)
@@ -178,7 +178,7 @@ func (a *presenceAttempt) prepare(ctx context.Context, j repairJudge, root strin
 	return files, nil
 }
 
-type repairReply func(context.Context, []modelapi.ChatTool, []modelapi.ChatMessage) (repairTurn, error)
+type repairReply func(context.Context, []modelapi.ChatTool, repairRequest) (repairTurn, error)
 
 func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[string]string, store artifact.Repository, id agentloop.Identity, protocol presenceProtocol, tools []modelapi.ChatTool, reply repairReply) error {
 	status := "failed " + strings.Join(a.Undo, ", ")
@@ -191,17 +191,18 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 		return err
 	}
 	session := &agentloop.Session{ID: "repair-" + a.Base}
-	history := []modelapi.ChatMessage{{Role: modelapi.ChatRoleUser}}
-	paths := strings.Join(j.task.Paths, "\n")
-	var failure string
+	q := repairRequest{prompt: protocol.Prompt, paths: j.task.Paths, turns: protocol.Turns}
 	for i := range protocol.Turns {
-		// All twelve original workers exhausted the search budget. Reserve one
-		// proposal and one correction, even if old pairs fall out of context.
-		if protocol.Turns-i == 2 {
-			tools = slices.DeleteFunc(slices.Clone(tools), func(t modelapi.ChatTool) bool { return t.Function.Name != "repair.patch" })
+		q.turn = i + 1
+		q.instruction = checkInstruction
+		if q.failure != "" {
+			q.pages = q.excerpts(files)
+			q.instruction = patchInstruction
 		}
-		history[0].Content = fmt.Sprintf(protocol.Prompt, paths, failure, i+1, protocol.Turns)
-		turn, err := reply(ctx, tools, history)
+		if i > 0 && len(q.last) == 0 {
+			q.instruction = "The last response was invalid. Use a single native tool call with no prose. " + q.instruction
+		}
+		turn, err := reply(ctx, tools, q)
 		a.Turns = append(a.Turns, turn)
 		last := &a.Turns[len(a.Turns)-1]
 		switch {
@@ -212,15 +213,25 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			return nil
 		case err != nil:
 			return err
-		case turn.Result != "":
-			a.Outcome = turn.Result
-			return nil
-		case len(turn.Reply.ToolCalls) != 1:
-			a.Outcome = "no single tool call"
-			return nil
+		case turn.Result != "" || len(turn.Reply.ToolCalls) != 1:
+			// Charge even invalid generations. Never execute or replay them.
+			if last.Result == "" {
+				last.Result = "no single tool call"
+			}
+			if q.turn == q.turns {
+				a.Outcome = last.Result
+				return nil
+			}
+			q.last = nil
+			continue
 		}
 		call := turn.Reply.ToolCalls[0]
 		value, err := loop.Propose(ctx, session, call.Function.Name, json.RawMessage(call.Function.Arguments))
+		if err == nil {
+			if err := q.focus(call.Function, files); err != nil {
+				return err
+			}
+		}
 		switch {
 		case err != nil:
 			last.Result = "refused: " + err.Error()
@@ -238,8 +249,8 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			if err := json.Unmarshal(value, &last.Result); err != nil {
 				return err
 			}
-			if call.Function.Name == "repair.check" && failure == "" {
-				failure = last.Result
+			if call.Function.Name == "repair.check" && q.failure == "" {
+				q.failure = last.Result
 			}
 		}
 		if errors.Is(ctx.Err(), context.Canceled) {
@@ -249,7 +260,7 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			a.Outcome = "wall limit"
 			return nil
 		}
-		history = append(history, turn.Reply, modelapi.ChatMessage{Role: modelapi.ChatRoleTool, Name: call.Function.Name, ToolCallID: call.ID, Content: last.Result})
+		q.last = []modelapi.ChatMessage{turn.Reply, {Role: modelapi.ChatRoleTool, Name: call.Function.Name, ToolCallID: call.ID, Content: last.Result}}
 	}
 	a.Outcome = "turn limit"
 	return nil

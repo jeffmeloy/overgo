@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ func repairWorkerFixture(t *testing.T) (artifact.Repository, agentloop.Identity,
 		t.Fatal(tools)
 	}
 	testcheck.Must(agenttool.PublishManualCatalog(ctx, store, manuals))(t)
-	protocol, _, err := freezeSearchPresence(manuals, 3*time.Minute)
+	protocol, _, err := freezeSourcePresence(manuals, 3*time.Minute)
 	testcheck.NoError(t, err)
 	return store, id, protocol, tools
 }
@@ -47,7 +48,8 @@ func TestRepairWorkerOnlySeesAssignedSource(t *testing.T) {
 		{"repair.check", `{}`, "failed TestExample"},
 	}
 	n := 0
-	testcheck.NoError(t, a.solve(ctx, judge, view, store, id, protocol, tools, func(_ context.Context, _ []modelapi.ChatTool, history []modelapi.ChatMessage) (repairTurn, error) {
+	testcheck.NoError(t, a.solve(ctx, judge, view, store, id, protocol, tools, func(_ context.Context, _ []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+		history := q.messages()
 		if strings.Contains(string(testcheck.Must(json.Marshal(history))(t)), "forbidden") {
 			t.Fatal("leaked answer")
 		}
@@ -67,43 +69,64 @@ func TestRepairWorkerOnlySeesAssignedSource(t *testing.T) {
 	}
 }
 
-func TestRepairWorkerReservesAPatchAndRevision(t *testing.T) {
+func TestRepairWorkerKeepsSourceAndToolsThroughRevision(t *testing.T) {
 	store, id, protocol, tools := repairWorkerFixture(t)
 	const source = "func count() int { return 0 }"
 	view := map[string]string{"x.go": "package x\n" + source + "\n"}
 	judge := repairJudge{task: presenceCase{Paths: []string{"x.go"}}}
 	a := presenceAttempt{Base: "base", Undo: []string{"TestCountIncludesFirst"}}
-	testcheck.NoError(t, a.solve(t.Context(), judge, view, store, id, protocol, tools, func(_ context.Context, offered []modelapi.ChatTool, history []modelapi.ChatMessage) (repairTurn, error) {
+	testcheck.NoError(t, a.solve(t.Context(), judge, view, store, id, protocol, tools, func(_ context.Context, offered []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
 		n := len(a.Turns) + 1
-		name, args := "repair.file", `{"path":"x.go"}`
-		if n == 1 {
-			name, args = "repair.check", `{}`
+		history := q.messages()
+		if len(offered) != 4 || !reflect.DeepEqual(offered, tools) {
+			t.Fatalf("turn %d changed the catalog", n)
 		}
-		if n < 7 {
-			if len(offered) != 4 {
-				t.Fatalf("turn %d has %d tools", n, len(offered))
-			}
-		} else {
-			if len(offered) != 1 || offered[0].Function.Name != "repair.patch" {
-				t.Fatalf("turn %d offered %v", n, offered)
-			}
-			// Context trimming can drop the first check. The retained user message
-			// must still name the failure when the worker has to propose an edit.
-			if !strings.Contains(history[0].Content, a.Undo[0]) {
-				t.Fatalf("lost failing check at turn %d: %q", n, history[0].Content)
-			}
-			if n == 7 && !strings.Contains(history[len(history)-1].Content, "\n2 "+source+"\n") {
-				t.Fatal("worker cannot copy literal source from the last page")
-			}
-			if n == 8 && !strings.HasPrefix(history[len(history)-1].Content, "refused:") {
-				t.Fatal("missing feedback on the rejected patch")
+		if n > 1 && (!strings.Contains(history[0].Content, a.Undo[0]) || !strings.Contains(history[0].Content, "\n"+source+"\n") || !strings.Contains(history[0].Content, "Call repair.patch now")) {
+			t.Fatalf("no copyable edit on turn %d: %q", n, history[0].Content)
+		}
+		name, args := "repair.file", `{"path":"x.go"}`
+		switch n {
+		case 1:
+			name, args = "repair.check", `{}`
+		case 6:
+			return repairTurn{Result: "malformed tool call"}, nil
+		case 7, 8:
+			if n == 7 && len(history) != 1 || n == 8 && !strings.HasPrefix(history[len(history)-1].Content, "refused:") {
+				t.Fatal("replayed malformed call or lost rejection", history)
 			}
 			name, args = "repair.patch", `{"path":"x.go","old":"missing","new":"return 1"}`
 		}
 		call := modelapi.ChatToolCall{Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: name, Arguments: args}}
 		return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{call}}}, nil
 	}))
-	if len(a.Turns) != 8 || a.Outcome != "turn limit" || tools[0].Function.Name != "repair.file" {
+	if len(a.Turns) != 8 || a.Outcome != "turn limit" || a.Turns[5].Result != "malformed tool call" {
 		t.Fatal(a)
+	}
+}
+
+func TestRepairWorkerRanksCurrentCodeAndOffersAnExactEdit(t *testing.T) {
+	store, id, protocol, _ := repairWorkerFixture(t)
+	const target = "func expireHTTPLeases() bool {\n\treturn now > deadline\n}\n"
+	const old = "now > deadline"
+	paths := []string{"first.go", "last.go"}
+	noise := strings.Repeat("// HTTP requests\n", repairContext)
+	files := map[string]string{"first.go": noise, "last.go": noise + target, "hidden.go": "forbidden expireHTTPLeases"}
+	q := repairRequest{paths: paths, failure: "failed TestHTTPLeaseExpiresAtDeadline"}
+	pages := q.excerpts(files)
+	if len(pages) == 0 || !strings.HasSuffix(pages[0], "\n"+target) || strings.Contains(strings.Join(pages, ""), "forbidden") {
+		t.Fatal("lost late matching code or exposed unassigned contents")
+	}
+	// Check admission through the real tool, without invoking the judge.
+	executor := agenttool.NewExecutor()
+	testcheck.NoError(t, agenttool.RegisterRepairBuiltins(executor, files, func() string { return q.failure }))
+	loop := testcheck.Must(agentloop.New(store, executor, id, protocol.Turns))(t)
+	call := modelapi.ChatToolFunction{Name: "repair.patch", Arguments: `{"path":"last.go","old":"now > deadline","new":"now >= deadline"}`}
+	testcheck.Must(loop.Propose(t.Context(), &agentloop.Session{ID: "fixture"}, call.Name, json.RawMessage(call.Arguments)))(t)
+	testcheck.NoError(t, q.focus(call, files))
+	files["last.go"] = strings.Replace(files["last.go"], old, "now >= deadline", 1)
+	q.failure = "failed TestRequests"
+	current := q.excerpts(files)
+	if !strings.Contains(current[0], "now >= deadline") || strings.Contains(strings.Join(current, ""), old) {
+		t.Fatal("revision lost current edit")
 	}
 }

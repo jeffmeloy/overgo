@@ -21,6 +21,18 @@
       "title": "Verify the full native still-image set and match sd-server wherever applicable.",
       "steps": [
         {
+          "id": "h3-image",
+          "title": "Verify native MiniMax-H3-Image still generation and editing.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3StillNative$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/media"
+          ],
+          "rationale": "Note: Owner confirmed use in a covered territory under MiniMax-H3-Image license 0ec3bb5e6d9e. BookStudio pruned INT8 ConvRot, FP16 VAE and Qwen3VL NVFP4 AWQ 35a88d510442. Use 1344x768, 20 steps Euler/simple, ordered references scaled separately for Qwen and VAE. Verify a red studio prop on a neutral surface, then recolor it blue preserving identity. Stills only. SQA-961. TestStillServerSupport confirms unsupported encoder block scales."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -101,20 +113,6 @@
             "internal/scorecard"
           ],
           "rationale": "Note: BookStudio scaled FP8 b17a8c21703c and 630ba795ec64, CLIP-L, scaled T5 and shared VAE. Match 28 steps at 3.5 for generation, 24 at 2.5 for edits. Check portrait identity and view changes. Reuse flux-dev/*-packed-3e9addec. Warm Krea-dev and Kontext 14.90 and 20.01 s vs 15.92 and 21.88. First 19.42 and 23.80 vs 19.61 and 25.23. Resolve Kontext setup .89 vs .50 s and quality including Krea seed 43."
-        },
-        {
-          "id": "h3-image",
-          "title": "Verify native MiniMax-H3-Image still generation and editing.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3StillNative$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/evaluation",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: Owner confirmed local use in a covered territory under the MiniMax-H3-Image community license 0ec3bb5e6d9e. Use BookStudio's pruned INT8 ConvRot model, FP16 VAE and Qwen3VL NVFP4 AWQ 35a88d510442. Verify native 20-step Euler/simple generation, reference identity and edit fidelity. Exclude Fantasi video. SQA-961. sd-server unsupported by TestStillServerSupport on encoder block scales."
         },
         {
           "id": "model-set",

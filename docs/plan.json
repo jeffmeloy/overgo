@@ -2,9 +2,51 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
+      "id": "encoder-bridges",
+      "title": "Fit measured encoder bottlenecks and audit the survivors.",
+      "steps": [
+        {
+          "id": "fit-and-screen",
+          "title": "Fit and screen small local PlatoKeys ridge bridges, recording spatial, photo and reversing-relation results separately.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSmallDonorEncoderBridgeScreen$'",
+          "files": [
+            "internal/latentimage",
+            "internal/pilot"
+          ],
+          "rationale": "803e375ba measures steady Qwen3 at 66.6–66.9 ms Klein and 58.2–60.4 ms Z, above paired spreads of 33.6 and 28.4 ms. First rebind 445/503 ms. Start with Qwen3-Embedding-0.6B Q8_0, Qwen2.5-0.5B and MiniCPM5-1B. Distinguish retrieval from captioning. Exclude ACE-Step. Qwen3.5-2B optional. Use corrected solve, constant rows and positive/empty crossover. Text-only H3 donors cover T2VA alone unless vision stays connected.",
+          "depends_on": [
+            "comparison/audio-convolution"
+          ]
+        },
+        {
+          "id": "audit",
+          "title": "Judge each surviving bridge against native and its own frozen Fantasi sdcpp baseline under the predeclared rule.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/pilot -run '^TestEncoderBridgeBaselineAudit$'",
+          "files": [
+            "internal/pilot",
+            "internal/scorecard"
+          ],
+          "rationale": "Only after at least one candidate survives. Report warm time, cold load, peak VRAM and held-out TIFA with spatial, photo and reversing-relation controls separate. Reject a win or activation if photo answers are lost for spatial gains or the quality margin breaks. Apply only the frozen efficiency tie-breaker.",
+          "depends_on": [
+            "encoder-bridges/fit-and-screen"
+          ]
+        }
+      ]
+    },
+    {
       "id": "comparison",
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
+        {
+          "id": "audio-convolution",
+          "title": "Shorten H3 stereo decoding so it stops holding the first video window.",
+          "files": [
+            "internal/latentvideo",
+            "internal/hostmath"
+          ],
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestFL2VAAudioConvolutionStaysPlanar$'",
+          "rationale": "CPU profile packed-http/h3/audio/base.pprof puts 84% of audio CPU samples in the convolution tap accumulation. 124 frames take 6.62 s, blocking the first window. Vectorize independent samples with separate F32 multiply and add. Require unchanged 56/124 PCM hashes and planar padding."
+        },
         {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
@@ -14,7 +56,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Licensed. Compare pinned HTTP FL2VA 864x480 at 24 fps, 17k+5 min 5, CFG 1, 4 steps, flash, tiles, offload, MP4/WebM. Reuse clips56 39edc03b, clips124 8b63e1fd, warm-draws f26e3756, combined56 d00f3ecd. Production discovery memo enabled, 31.55/24.50s text and 34.61/26.40 endpoints. Report startup and first/warm separately. Check peak, sync, held-out quality. Distinguish VP9 Opus vs VP8 PCM, investigate can vs cup at seed 42."
+          "rationale": "Licensed. Reuse clips56 39edc03b, clips124 8b63e1fd, warm-draws f26e3756 and combined56 d00f3ecd / combined124 b095bd1d, decoded tracks identical. Production memo 31.55/24.50s text and 34.61/26.40 endpoints at 56, 62.19/54.35 and 67.01/58.77 at 124. Check startup, warm, peak, sync, held-out quality, seed 42 can vs cup, VP9 Opus vs VP8 PCM. Verify 864x480, 24 fps, 17k+5 min 5, CFG 1, 4 steps, flash, tiles, offload, MP4/WebM."
         },
         {
           "id": "parity-retire",
@@ -97,35 +139,6 @@
           "depends_on": [
             "bookstudio/reference",
             "bookstudio/gates-and-2fps-audit"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "encoder-bridges",
-      "title": "Fit measured encoder bottlenecks and audit the survivors.",
-      "steps": [
-        {
-          "id": "fit-and-screen",
-          "title": "Fit and screen small local PlatoKeys ridge bridges, recording spatial, photo and reversing-relation results separately.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSmallDonorEncoderBridgeScreen$'",
-          "files": [
-            "internal/latentimage",
-            "internal/pilot"
-          ],
-          "rationale": "803e375ba measures steady Qwen3 at 66.6–66.9 ms Klein and 58.2–60.4 ms Z, above paired spreads of 33.6 and 28.4 ms. First rebind 445/503 ms. Start with Qwen3-Embedding-0.6B Q8_0, Qwen2.5-0.5B and MiniCPM5-1B. Distinguish retrieval from captioning. Exclude ACE-Step. Qwen3.5-2B optional. Use corrected solve, constant rows and positive/empty crossover. Text-only H3 donors cover T2VA alone unless vision stays connected."
-        },
-        {
-          "id": "audit",
-          "title": "Judge each surviving bridge against native and its own frozen Fantasi sdcpp baseline under the predeclared rule.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/pilot -run '^TestEncoderBridgeBaselineAudit$'",
-          "files": [
-            "internal/pilot",
-            "internal/scorecard"
-          ],
-          "rationale": "Only after at least one candidate survives. Report warm time, cold load, peak VRAM and held-out TIFA with spatial, photo and reversing-relation controls separate. Reject a win or activation if photo answers are lost for spatial gains or the quality margin breaks. Apply only the frozen efficiency tie-breaker.",
-          "depends_on": [
-            "encoder-bridges/fit-and-screen"
           ]
         }
       ]

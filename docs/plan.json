@@ -444,6 +444,15 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
+          "id": "current-assertion",
+          "title": "Show the current failing assertion and its source context on every repair turn.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairWorkerKeepsSourceAndToolsThroughRevision$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "e9423331 task ef58a8ff changed the failing assertion after an edit but kept the first name and previous location. Start from the measured undo names. Refocus when the named failure changes. Keep hidden diagnostics and neighbor private, preserve earlier receipts and pin this policy before sampling."
+        },
+        {
           "id": "search-baseline",
           "title": "Record the 92-task panel 1 ordinary-search baseline and calibration in OvergoDB or document saturation or the search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",
@@ -453,7 +462,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "dd0f62d5, 03f1ac10 and e9423331 all solved zero of 12. Ranked source got 19/28 submissions tested. Examine behavioral feedback from the original assertions without leaking hidden tests. Verify real repair before 92. Preserve twelve pins and all four atypical checks at ranks 10,46,59,60. Then same policy, no retrieval, full panel once with calibrated failure, budget, CPU, GPU and review. Stop under six unsolved or zero solved."
+          "rationale": "dd0f62d5, 03f1ac10 and e9423331 all solved zero of 12. Ranked source got 19/28 submissions tested. Run the current-assertion policy on the same 12 before scaling. Verify real repair before 92. Preserve twelve pins and all four atypical checks at ranks 10,46,59,60. Then same policy, no retrieval, full panel once with calibrated failure, budget, CPU, GPU and review. Stop under six unsolved or zero solved."
         },
         {
           "id": "distill-and-index",

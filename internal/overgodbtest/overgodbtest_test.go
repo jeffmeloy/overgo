@@ -10,6 +10,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/fsatomic"
+	"overgo/internal/pathidentity"
 	"overgo/internal/testcheck"
 )
 
@@ -31,6 +32,9 @@ func TestStagingCreatesNothingUnderTheDataRoot(t *testing.T) {
 	privateRoots, store := ScratchDataRoot(t, liveBase)
 	stagedDir := StageModel(t, privateRoots, liveModelDir)
 	stagedFile := StageModel(t, privateRoots, filepath.Join(liveRoots.Checkpoints, "demo.gguf"))
+	if !testcheck.Must(pathidentity.Contains(stagedDir, filepath.Join(stagedDir, "weights.bin")))(t) {
+		t.Fatal("staged weights escape their model inventory")
+	}
 	if !fsatomic.SameFileVersion(prior, testcheck.Must(os.Stat(weights))(t)) {
 		t.Fatal("staging changed the version of the live weights")
 	}

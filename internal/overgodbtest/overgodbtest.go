@@ -5,10 +5,10 @@ package overgodbtest
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 
 	"overgo/internal/dataroot"
@@ -29,10 +29,8 @@ func DataRoot(t testing.TB) (dataroot.Roots, *overgodb.Store) {
 // temporary folder (without opening its store yet), declaring that it reads
 // files from the data root at sourceBase, read-only (dataroot.SourceDeclaration): its
 // store records a live model it reads where it lies, as a source location, and
-// a model staged into it (StageFile, StageDir, StageModel) is linked from its
-// temporary folder, so nothing is created under the live data root. It had
-// been made in that root's scratch, so its hard links crossed no device
-// (SQA-622).
+// a model staged into it (StageFile, StageDir, StageModel) is copied into its
+// temporary folder, so nothing is created under the live data root.
 func ScratchDataRootDir(t testing.TB, sourceBase string) dataroot.Roots {
 	t.Helper()
 	if sourceBase == "" {
@@ -65,30 +63,10 @@ func initDataRoot(t testing.TB, base string) (dataroot.Roots, *overgodb.Store) {
 	return roots, Create(t, roots.Store)
 }
 
-// Hard links change the source inode's ctime twice, at staging and cleanup.
-// A scratch store can already read its declared source by symbolic link.
-func stageLink(dst, src string) error {
-	for dir := filepath.Dir(dst); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-		if !dataroot.ValidRole(dataroot.Role(filepath.Base(dir))) {
-			continue
-		}
-		base, err := dataroot.ReadSource(filepath.Dir(dir))
-		if err != nil {
-			return err
-		}
-		if base != "" && pathidentity.Within(base, src) {
-			return os.Symlink(src, dst)
-		}
-	}
-	err := os.Link(src, dst)
-	if errors.Is(err, syscall.EXDEV) {
-		return os.Symlink(src, dst)
-	}
-	return err
-}
-
-// linkFile places src at dst without copying its bytes.
-func linkFile(dst, src string) (string, error) {
+// A hard link changes the live inode's version. A symlink puts the resolved
+// component outside its inventory. Copy between files directly so Linux can
+// share extents on the gate's copy-on-write filesystem.
+func stageFile(dst, src string) (string, error) {
 	realSrc, err := pathidentity.Canonical(src)
 	if err != nil {
 		return "", err
@@ -112,22 +90,31 @@ func linkFile(dst, src string) (string, error) {
 			return "", err
 		}
 	}
-	if err := stageLink(dst, realSrc); err != nil {
-		return "", fmt.Errorf("overgodbtest: link %s to %s: %w", realSrc, dst, err)
+	in, err := os.Open(realSrc)
+	if err != nil {
+		return "", err
+	}
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, srcInfo.Mode().Perm())
+	if err != nil {
+		return "", errors.Join(err, in.Close())
+	}
+	_, err = io.Copy(out, in)
+	if err = errors.Join(err, out.Close(), in.Close()); err != nil {
+		return "", errors.Join(err, os.Remove(dst))
 	}
 	return dst, nil
 }
 
-// StageFile links src at dst inside a private data root (linkFile), failing the test on error.
+// StageFile copies src at dst inside a private data root (stageFile), failing the test on error.
 func StageFile(t testing.TB, dst, src string) string {
 	t.Helper()
-	return testcheck.Must(linkFile(dst, src))(t)
+	return testcheck.Must(stageFile(dst, src))(t)
 }
 
-// linkDir mirrors srcDir's directory tree at dstDir via linkFile, its checkout's administration left out
-// (dataroot.WalkData): no model reads it, and linked it had staged thousands of .git/lfs and .cache/huggingface files
+// stageDir mirrors srcDir's directory tree at dstDir via stageFile, its checkout's administration left out
+// (dataroot.WalkData): no model reads it, and including it had staged thousands of .git/lfs and .cache/huggingface files
 // into test scratch (SQA-752).
-func linkDir(dstDir, srcDir string) (string, error) {
+func stageDir(dstDir, srcDir string) (string, error) {
 	realSrc, err := pathidentity.Canonical(srcDir)
 	if err != nil {
 		return "", err
@@ -147,7 +134,7 @@ func linkDir(dstDir, srcDir string) (string, error) {
 		if entry.IsDir() {
 			return os.MkdirAll(target, 0o700)
 		}
-		_, err = linkFile(target, path)
+		_, err = stageFile(target, path)
 		return err
 	}); err != nil {
 		return "", err
@@ -175,11 +162,11 @@ func walkCheckout(root string, fn fs.WalkDirFunc) error {
 // StageDir mirrors srcDir's directory tree at dstDir inside a private data root.
 func StageDir(t testing.TB, dstDir, srcDir string) string {
 	t.Helper()
-	return testcheck.Must(linkDir(dstDir, srcDir))(t)
+	return testcheck.Must(stageDir(dstDir, srcDir))(t)
 }
 
 // StageModel stages a read-only live model (file, multi-shard GGUF via
-// gguf.File.SourcePaths, or directory) into roots.Models by links (linkFile),
+// gguf.File.SourcePaths, or directory) into roots.Models by copy (stageFile),
 // failing the test on error.
 func StageModel(t testing.TB, roots dataroot.Roots, src string) string {
 	t.Helper()

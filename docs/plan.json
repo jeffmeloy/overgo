@@ -8,7 +8,7 @@
         {
           "id": "flux2-klein-4b-smoke-bringup",
           "title": "Verify the remaining Klein numerical boundaries at both 1344×768 and 1024×1024.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinNumericalStages$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLiveFlowDraws$'",
           "files": [
             "cmd/evaluate",
             "internal/latentimage",

@@ -277,7 +277,7 @@ func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, w
 			err = errors.Join(err, session.Close(ctx))
 		}
 	}()
-	program, err := session.Compile(ctx, "Klein denoiser", nil, p.velocity)
+	program, err := graphruntime.CompileResidentProgram("Klein denoiser", nil, []*tensor.Tensor{p.velocity})
 	if err != nil {
 		return nil, err
 	}

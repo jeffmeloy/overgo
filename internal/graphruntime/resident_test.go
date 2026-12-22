@@ -14,7 +14,7 @@ func TestCompiledFeedsUseIndexedInputs(t *testing.T) {
 	dynamic := builder.Input("dynamic", dtype.F32, tensor.MustShape(2))
 	static := builder.Input("static", dtype.F32, tensor.MustShape(2))
 	output := builder.Add(dynamic, static)
-	program := testcheck.Must(compileResidentProgram("resident test", []*tensor.Tensor{dynamic}, []*tensor.Tensor{output}))(t)
+	program := testcheck.Must(CompileResidentProgram("resident test", []*tensor.Tensor{dynamic}, []*tensor.Tensor{output}))(t)
 	dynamicSlot, dynamicOK := program.Graph.InputSlot(dynamic)
 	staticSlot, staticOK := program.Graph.InputSlot(static)
 	if !dynamicOK || !staticOK || len(program.dynamic) != 1 || program.dynamic[0] != dynamicSlot {

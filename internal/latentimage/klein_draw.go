@@ -29,6 +29,13 @@ func (d *KleinDenoiser) Draw(ctx context.Context, r Request) (out FlowDraw, err 
 	}
 	// The session fixes the files and template. Keep just the last prompt.
 	if d.hidden == nil || d.prompt != r.Prompt {
+		// A changed prompt needs its own encoder. Retain bound weights but
+		// give back the denoiser and decoder scratch while it runs.
+		if d.hidden != nil {
+			if err = d.session.ReleaseStageMemory(ctx); err != nil {
+				return out, err
+			}
+		}
 		end := processmeasure.Stage(ctx, "encode prompt")
 		tokens, hidden, err := qwen3Conditioning{
 			parts: []weightedSpan{{p.Prompt.Prefix, unweighted}, {r.Prompt, unweighted}, {p.Prompt.Suffix, unweighted}},

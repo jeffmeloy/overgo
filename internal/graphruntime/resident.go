@@ -161,7 +161,7 @@ func (s *ResidentSession) Compile(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	program, err := compileResidentProgram(label, dynamic, outputs)
+	program, err := CompileResidentProgram(label, dynamic, outputs)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +171,9 @@ func (s *ResidentSession) Compile(
 	return program, nil
 }
 
-func compileResidentProgram(label string, dynamic, outputs []*tensor.Tensor) (*ResidentProgram, error) {
+// CompileResidentProgram fixes the graph and slots without reserving execution
+// memory. Use it when another stage runs before this program executes.
+func CompileResidentProgram(label string, dynamic, outputs []*tensor.Tensor) (*ResidentProgram, error) {
 	indexed, err := executor.CompileIndexed(outputs...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: compile: %w", label, err)

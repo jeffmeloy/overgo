@@ -21,17 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "klein-memory",
-          "title": "Separate prompt encoder and denoiser workspace lifetimes in generation and edits.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestKleinPromptHeadroom$'",
-          "card_work": true,
-          "files": [
-            "internal/graphruntime",
-            "internal/latentimage"
-          ],
-          "rationale": "Note: Peak with four references occurs while encoding text. Bind the immutable weights without reserving scratch for the later denoising pass. Release that scratch before changing prompts and reuse it on warm seeds. Verify allocation ownership and compare the recorded edit tensors and PNGs."
-        },
-        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",

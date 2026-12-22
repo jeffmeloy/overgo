@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"overgo/internal/checked"
+	"overgo/internal/cuda/device"
 	"overgo/internal/gguf"
 	"overgo/internal/graphruntime"
 	"overgo/internal/latentimage"
@@ -130,6 +131,7 @@ func fl2vaSequence(width, height, frames, text int, tags []int32, indices []int,
 type fl2vaDiT struct {
 	session *graphruntime.ResidentSession
 	graph   *fl2vaGraph
+	stream  *fl2vaStream
 	layout  fl2vaLayout
 	table   []float32
 }
@@ -212,10 +214,6 @@ func openFL2VADiT(ctx context.Context, path string, c latentimage.FlowConditioni
 	if err != nil {
 		return nil, err
 	}
-	d.graph, err = compileFL2VADiT(file, c, p)
-	if err != nil {
-		return nil, err
-	}
 	d.session, err = graphruntime.NewResidentSession(0)
 	if err != nil {
 		return nil, err
@@ -228,6 +226,26 @@ func openFL2VADiT(ctx context.Context, path string, c latentimage.FlowConditioni
 		return nil, err
 	}
 	if err := d.session.Release(ctx, refiner.program); err != nil {
+		return nil, err
+	}
+	var capped bool
+	if err := d.session.Do(ctx, func(state *device.State) error {
+		info, err := state.Driver.DeviceInfo(0)
+		capped = info.BudgetBytes != 0
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if capped {
+		d.graph = newFL2VAGraph(c, len(p.mod))
+		d.stream = new(fl2vaStream)
+		if err := d.prepareStream(ctx, path, file, result[refiner.refined].Data, keyframes); err != nil {
+			return nil, err
+		}
+		return d, nil
+	}
+	d.graph, err = compileFL2VADiT(file, c, p)
+	if err != nil {
 		return nil, err
 	}
 	g := d.graph
@@ -245,6 +263,9 @@ func openFL2VADiT(ctx context.Context, path string, c latentimage.FlowConditioni
 }
 
 func (d *fl2vaDiT) close(ctx context.Context) error {
+	if d.stream != nil {
+		return errors.Join(d.stream.blocks.Close(), d.session.Close(ctx))
+	}
 	return d.session.Close(ctx)
 }
 
@@ -268,7 +289,7 @@ func (d *fl2vaDiT) predict(ctx context.Context, video, audio []float32, sigma fl
 	for i, v := range audio {
 		xa[i] = v * scale
 	}
-	out, err := d.session.Execute(ctx, g.program, map[*tensor.Tensor]reference.Value{
+	out, err := d.execute(ctx, map[*tensor.Tensor]reference.Value{
 		g.video: {Shape: g.video.Shape, Data: rows}, g.audio: {Shape: g.audio.Shape, Data: xa}, g.time: {Shape: g.time.Shape, Data: times},
 	})
 	if err != nil {

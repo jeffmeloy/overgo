@@ -67,9 +67,9 @@ func (g *fl2vaGraph) dense(name string, x *tensor.Tensor, in, out uint64, storag
 	return g.b.Add(g.b.MulMat(w, x), g.wide(name+".bias", storage, out))
 }
 
-func (g *fl2vaGraph) compile(file *gguf.File, label string, outputs ...*tensor.Tensor) (*fl2vaGraph, error) {
+func (g *fl2vaGraph) validateWeights(file *gguf.File) error {
 	if err := g.b.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	for _, node := range g.weights {
 		storage, ok := g.widen[node]
@@ -78,8 +78,15 @@ func (g *fl2vaGraph) compile(file *gguf.File, label string, outputs ...*tensor.T
 		}
 		info, ok := file.Tensor(node.Name)
 		if !ok || info.Type != storage || !slices.Equal(info.Extents(), node.Shape.Slice()) {
-			return nil, fmt.Errorf("FL2VA: expected %s %s%v, got %s%v", node.Name, storage, node.Shape.Slice(), info.Type, info.Extents())
+			return fmt.Errorf("FL2VA: expected %s %s%v, got %s%v", node.Name, storage, node.Shape.Slice(), info.Type, info.Extents())
 		}
+	}
+	return nil
+}
+
+func (g *fl2vaGraph) compile(file *gguf.File, label string, outputs ...*tensor.Tensor) (*fl2vaGraph, error) {
+	if err := g.validateWeights(file); err != nil {
+		return nil, err
 	}
 	var err error
 	g.program, err = graphruntime.CompileResidentProgram(label, nil, outputs)
@@ -87,8 +94,15 @@ func (g *fl2vaGraph) compile(file *gguf.File, label string, outputs ...*tensor.T
 }
 
 func (g *fl2vaGraph) bind(ctx context.Context, s *graphruntime.ResidentSession, path string, file *gguf.File) error {
+	if err := bindFL2VAWeights(ctx, s, path, file, g.program, g.weights); err != nil {
+		return err
+	}
+	return g.turbo.Bind(ctx, s, g.program)
+}
+
+func bindFL2VAWeights(ctx context.Context, s *graphruntime.ResidentSession, path string, file *gguf.File, program *graphruntime.ResidentProgram, weights tensor.WeightBindings) error {
 	var raw []byte
-	for _, node := range g.weights {
+	for _, node := range weights {
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
@@ -106,14 +120,14 @@ func (g *fl2vaGraph) bind(ctx context.Context, s *graphruntime.ResidentSession, 
 			if err != nil {
 				return err
 			}
-			if err := s.BindF32(ctx, g.program, path, node, data); err != nil {
+			if err := s.BindF32(ctx, program, path, node, data); err != nil {
 				return err
 			}
-		} else if err := s.Bind(ctx, g.program, path, node.Name, node, func() ([]byte, error) { return raw, nil }); err != nil {
+		} else if err := s.Bind(ctx, program, path, node.Name, node, func() ([]byte, error) { return raw, nil }); err != nil {
 			return err
 		}
 	}
-	return g.turbo.Bind(ctx, s, g.program)
+	return nil
 }
 
 // The pruned GGUF has no architecture tag. Verify consecutive block
@@ -149,6 +163,15 @@ func compileFL2VARefiner(file *gguf.File, c latentimage.FlowConditioning, rows i
 
 func compileFL2VADiT(file *gguf.File, c latentimage.FlowConditioning, p fl2vaLayout) (*fl2vaGraph, error) {
 	g := newFL2VAGraph(c, len(p.mod))
+	x, err := g.blocks(file, g.embed(p), "blocks.", fl2vaDiTLayers)
+	if err != nil {
+		return nil, err
+	}
+	g.final(x, p)
+	return g.compile(file, "FL2VA DiT", g.videoOut, g.audioOut)
+}
+
+func (g *fl2vaGraph) embed(p fl2vaLayout) *tensor.Tensor {
 	b := g.b
 	g.mod = p.mod
 	g.time = b.Input("time", dtype.F32, tensor.MustShape(fl2vaDiTTimeWidth, 3))
@@ -169,13 +192,7 @@ func compileFL2VADiT(file *gguf.File, c latentimage.FlowConditioning, p fl2vaLay
 		x = b.Concat(x, b.FlatSlice(video, 0, fl2vaDiTHidden, uint64(p.refs)), 1)
 		video = b.FlatSlice(video, uint64(p.refs)*fl2vaDiTHidden, fl2vaDiTHidden, uint64(p.video))
 	}
-	x = b.Concat(b.Concat(x, audio, 1), video, 1)
-	x, err := g.blocks(file, x, "blocks.", fl2vaDiTLayers)
-	if err != nil {
-		return nil, err
-	}
-	g.final(x, p)
-	return g.compile(file, "FL2VA DiT", g.videoOut, g.audioOut)
+	return b.Concat(b.Concat(x, audio, 1), video, 1)
 }
 
 // final shares the normalization weights but selects a separate time

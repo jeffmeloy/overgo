@@ -1,0 +1,94 @@
+//go:build modeltest
+
+package latentvideo
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"overgo/internal/artifact"
+	"overgo/internal/cuda/driver"
+	"overgo/internal/dataroot"
+	"overgo/internal/latentimage"
+	"overgo/internal/processcontrol"
+	"overgo/internal/safetensors"
+	"overgo/internal/sampling"
+	"overgo/internal/testcheck"
+)
+
+type fl2vaPlacement struct {
+	Video, Audio          [2]string
+	Peak, Pinned, Uploads uint64
+}
+
+// Compare independent processes because the allocator latches its cap on first use.
+// The two Euler steps exercise reuse of both staging slots across a complete pass.
+func TestFL2VAStreamedVelocity(t *testing.T) {
+	const output = "OVERGO_TEST_H3_PLACEMENT"
+	if path := os.Getenv(output); path != "" {
+		result := measureFL2VAPlacement(t)
+		testcheck.NoError(t, os.WriteFile(path, testcheck.Must(json.Marshal(result))(t), 0600))
+		return
+	}
+	run := func(budget string) fl2vaPlacement {
+		path := filepath.Join(t.TempDir(), "placement.json")
+		var logs bytes.Buffer
+		receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{
+			Path: os.Args[0], Args: []string{"-test.run=^" + t.Name() + "$"},
+			Env:    append(os.Environ(), output+"="+path, "OVERGO_DEVICE_BUDGET_GIB="+budget),
+			Stdout: &logs, Stderr: &logs,
+		})
+		if err != nil || receipt.ExitCode != 0 {
+			t.Fatalf("cap %q: %v exit %d\n%s", budget, err, receipt.ExitCode, logs.Bytes())
+		}
+		var r fl2vaPlacement
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(path))(t), &r))
+		t.Logf("cap %q GiB, peak RSS %d, wall %d ns, %+v", budget, receipt.PeakResidentBytes, receipt.WallNS, r)
+		return r
+	}
+	limited, full := run("12"), run("")
+	if full.Video != limited.Video || full.Audio != limited.Audio || full.Video[0] == full.Video[1] || full.Audio[0] == full.Audio[1] {
+		t.Fatal("placement changed video or audio, or the second step reused the first velocity")
+	}
+	// The pinned suffix has to cross PCIe again on the second step.
+	if limited.Peak > 12<<30 || limited.Peak >= full.Peak || limited.Pinned == 0 || limited.Uploads < full.Uploads+limited.Pinned {
+		t.Fatal("missing capped transfer or peak reduction")
+	}
+}
+
+func measureFL2VAPlacement(t *testing.T) fl2vaPlacement {
+	ctx := t.Context()
+	root := testcheck.Must(dataroot.Resolve())(t).References("minimax-h3", "74f340a66930dc5c")
+	files, path := FL2VAFiles(root)
+	lora := latentimage.FlowLoRA{Path: path, File: testcheck.Must(artifact.ParseID("file:sha256:c396a9a06f58399e9df9754b18299818d84a2ddd371724ba48fe4a41221437dc"))(t), Multiplier: 1, Verified: new(safetensors.FileCheck)}
+	r := latentimage.FlowInputs{Video: FL2VA(true, true, true), Width: 864, Height: 480, Frames: 5, FPS: 24, Steps: 4, LoRA: &lora}
+	c := testcheck.Must(latentimage.BindFlowConditioning(files, r))(t)
+	// Fix the text states independently of the prompt encoder and device placement.
+	noise := func(n int, seed uint64) []float32 {
+		x := make([]float32, n)
+		sampling.FillPlanarNormalNoise(x, seed)
+		return x
+	}
+	d := testcheck.Must(openFL2VADiT(ctx, files.Transformer, c, nil, noise(16*fl2vaDiTTextWidth, 41), nil, r.Width, r.Height, r.Frames))(t)
+	defer func() { testcheck.NoError(t, d.close(ctx)) }()
+	video, audio := noise(d.layout.video*fl2vaDiTFeatures, 42), noise(d.layout.audio*audioChannels, 43)
+	var m fl2vaPlacement
+	sigmas := latentimage.DiscreteSigmas(r.Steps, 1000, FL2VA(true, true, true).Shift, false)
+	for i := range m.Video {
+		dv, da, err := d.predict(ctx, video, audio, sigmas[i])
+		testcheck.NoError(t, err)
+		m.Video[i], m.Audio[i] = artifact.SHA256Hex(driver.Bytes(dv)), artifact.SHA256Hex(driver.Bytes(da))
+		for j, v := range dv {
+			video[j] += v * (sigmas[i+1] - sigmas[i])
+		}
+		for j, v := range da {
+			audio[j] += v * (sigmas[i+1] - sigmas[i])
+		}
+	}
+	stats := testcheck.Must(d.session.Stats())(t)
+	m.Peak, m.Pinned, m.Uploads = driver.ProcessPeakBytes(), stats.Device.PinnedHostBytes, stats.Execution.HostToDeviceBytes
+	return m
+}

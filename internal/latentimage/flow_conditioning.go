@@ -57,7 +57,7 @@ type FlowConditioning struct {
 // Bind uploads only factors actually read by the compiled program.
 type FlowProjections struct {
 	Project func(string, *tensor.Tensor) (*tensor.Tensor, error)
-	Bind    func(context.Context, *graphruntime.ResidentSession, *graphruntime.ResidentProgram) error
+	Bind    func(context.Context, *graphruntime.ResidentSession, ...*graphruntime.ResidentProgram) error
 }
 
 // BindFlowConditioning checks all slots before loading the encoder. Encode
@@ -204,12 +204,17 @@ func bindH3Turbo(path string, lora FlowLoRA) (_ func(tensor.WeightInputs) FlowPr
 				y := g.linear(site, x, patch.in, patch.out, false)
 				return y, g.b.Err()
 			},
-			Bind: func(ctx context.Context, s *graphruntime.ResidentSession, p *graphruntime.ResidentProgram) (err error) {
+			Bind: func(ctx context.Context, s *graphruntime.ResidentSession, programs ...*graphruntime.ResidentProgram) (err error) {
 				defer func() { err = errors.Join(err, adapter.release()) }()
-				if err := bindAdapterInputs(ctx, s, p, "FL2VA", &adapter, inputs[0]); err != nil {
-					return err
+				for _, p := range programs {
+					if err := bindAdapterInputs(ctx, s, p, "FL2VA", &adapter, inputs[0]); err != nil {
+						return err
+					}
+					if err := s.BindF32(ctx, p, adapter.content, strength, []float32{lora.Multiplier}); err != nil {
+						return err
+					}
 				}
-				return s.BindF32(ctx, p, adapter.content, strength, []float32{lora.Multiplier})
+				return nil
 			},
 		}
 	}, nil

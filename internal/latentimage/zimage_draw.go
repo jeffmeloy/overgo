@@ -179,7 +179,7 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 			}
 		}
 		end := processmeasure.Stage(ctx, "load transformer")
-		s.denoiser, err = newZImageDenoiser(ctx, session, s.files.Transformer, s.width, s.height, len(s.tokens), p.Sage, s.hostWeights)
+		s.denoiser, err = s.newZImageDenoiser(ctx, session)
 		end()
 		if err != nil {
 			return out, err

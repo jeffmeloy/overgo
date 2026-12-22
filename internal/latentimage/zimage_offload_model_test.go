@@ -42,15 +42,7 @@ func TestCPUOffloadStaysWithinVRAMAndMatchesResident(t *testing.T) {
 	}
 	run := func(gib string) turboMeasurement {
 		path := filepath.Join(t.TempDir(), "draw.json")
-		var logs bytes.Buffer
-		receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{
-			Path: os.Args[0], Args: []string{"-test.run=^" + t.Name() + "$", "-test.timeout=0"},
-			Env:    append(os.Environ(), output+"="+path, "OVERGO_DEVICE_BUDGET_GIB="+gib),
-			Stdout: &logs, Stderr: &logs,
-		})
-		if err != nil || receipt.ExitCode != 0 {
-			t.Fatalf("budget %q: %v, exit %d\n%s", gib, err, receipt.ExitCode, logs.Bytes())
-		}
+		receipt := runTurboBudget(t, gib, output+"="+path)
 		var m turboMeasurement
 		testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(path))(t), &m))
 		t.Logf("budget %q GiB, peak RSS %d bytes, wall %d ns, %+v", gib, receipt.PeakResidentBytes, receipt.WallNS, m)
@@ -113,26 +105,77 @@ func measureTurboDraw(t *testing.T) turboMeasurement {
 		}
 		m.PeakDevice = driver.ProcessPeakBytes()
 	}
-	pixels := func(data []byte) []byte {
-		src := testcheck.Must(png.Decode(bytes.NewReader(data)))(t)
-		dst := image.NewRGBA(image.Rect(0, 0, r.Width, r.Height))
-		if src.Bounds() != dst.Rect {
-			t.Fatal("wrong image extent", src.Bounds())
-		}
-		draw.Draw(dst, dst.Rect, src, image.Point{}, draw.Src)
-		return dst.Pix
-	}
-	got := pixels(out.PNG)
+	got := turboPixels(t, r, out.PNG)
 	m.Pixels = artifact.SHA256Hex(got)
 	for i, pin := range []string{"4cb4e9c723896bb4b11014689b298b49ea7bcc42cdbc1ccb60efe3766f93db0b", "71b605901a9598c412acdd44e174486a309de1849101f87b1b9450844920820c"} {
 		data := testcheck.Must(artifact.ReadContentFile(roots.References("z-image-turbo", "532d2c15c4", strconv.Itoa(42+i)+".png")))(t)
 		if artifact.SHA256Hex(data) != pin {
 			t.Fatal("sd-server seed control changed")
 		}
-		for j, x := range pixels(data) {
+		for j, x := range turboPixels(t, r, data) {
 			delta := int64(x) - int64(got[j])
 			m.ServerError[i] += delta * delta
 		}
 	}
 	return m
+}
+
+func runTurboBudget(t *testing.T, gib, marker string) processcontrol.Receipt {
+	t.Helper()
+	var logs bytes.Buffer
+	receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{
+		Path: os.Args[0], Args: []string{"-test.run=^" + t.Name() + "$", "-test.timeout=0"},
+		Env:    append(os.Environ(), marker, "OVERGO_DEVICE_BUDGET_GIB="+gib),
+		Stdout: &logs, Stderr: &logs,
+	})
+	if err != nil || receipt.ExitCode != 0 {
+		t.Fatalf("budget %q: %v, exit %d\n%s", gib, err, receipt.ExitCode, logs.Bytes())
+	}
+	return receipt
+}
+
+func TestZImageCappedCaptionChange(t *testing.T) {
+	const child = "OVERGO_TEST_CAPPED_CAPTION"
+	if os.Getenv(child) == "" {
+		runTurboBudget(t, "16", child+"=1")
+		return
+	}
+	ctx := t.Context()
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	files, profile, err := ResolvePackedFiles(roots.References("z-image-turbo", "f3474f68ad26d594"))
+	testcheck.NoError(t, err)
+	r := Request{Width: 1024, Height: 1024, Seed: 42, Steps: 8}
+	s := testcheck.Must(NewFlowSession(ctx, files, testcheck.Must(profile.WithSageAttention())(t), r.Width, r.Height))(t).(*turboSession)
+	defer func() { testcheck.NoError(t, s.Close(ctx)) }()
+	s.hostWeights = make(map[string][]byte)
+	var first *ZImageDenoiser
+	// The first two changing prompts from the full-stack HTTP control.
+	for i, pin := range []struct{ prompt, hash string }{
+		{"a hammer on a table", "450775c6c346acb730680823f58ba2d12030298ef4eb7f022de90fde916470e2"},
+		{"A grey and orange fire hydrant next to a street.", "a81486ab4437d620914b7d2fe6fedbe386bc6744fefb6a9da3e1d80ca8083dd4"},
+	} {
+		r.Prompt = pin.prompt
+		out := testcheck.Must(s.Draw(ctx, r))(t)
+		path := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "packed-http", "heldout", "z-held-native", strconv.Itoa(42+i)+".png")
+		control := testcheck.Must(artifact.ReadContentFile(path))(t)
+		if artifact.SHA256Hex(control) != pin.hash || !bytes.Equal(turboPixels(t, r, control), turboPixels(t, r, out.PNG)) {
+			t.Fatalf("%q differs from full HTTP control", pin.prompt)
+		}
+		if first == nil {
+			first = s.denoiser
+		}
+	}
+	if first.budget != 16<<30 || driver.ProcessPeakBytes() > first.budget || first != s.denoiser || len(s.hostWeights) != 0 || s.encoder.program == nil {
+		t.Fatalf("caption change under %d retained %d host weights, reused transformer %t, encoder bound %t, peak %d", first.budget, len(s.hostWeights), first == s.denoiser, s.encoder.program != nil, driver.ProcessPeakBytes())
+	}
+}
+
+func turboPixels(t *testing.T, r Request, data []byte) []byte {
+	src := testcheck.Must(png.Decode(bytes.NewReader(data)))(t)
+	dst := image.NewRGBA(image.Rect(0, 0, r.Width, r.Height))
+	if src.Bounds() != dst.Rect {
+		t.Fatal("wrong image extent", src.Bounds())
+	}
+	draw.Draw(dst, dst.Rect, src, image.Point{}, draw.Src)
+	return dst.Pix
 }

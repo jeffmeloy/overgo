@@ -6,15 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "z-residency",
-          "title": "Keep packed Z-Image resident across caption changes when the measured working set fits.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestZImageCappedCaptionChange$'",
-          "files": [
-            "internal/latentimage"
-          ],
-          "rationale": "The 12, 16 and 24 GiB HTTP runs all staged Z weights on every caption change despite the full stack peaking at 14.50 GB. Use actual free space, preserve narrow budgets and check both pinned PNGs before repeating only affected tiers."
-        },
-        {
           "id": "vae-tiling-and-flash-attn",
           "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestBoundedImageVAETiles$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanBoundedCodec$'",

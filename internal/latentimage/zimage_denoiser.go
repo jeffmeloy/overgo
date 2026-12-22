@@ -273,16 +273,30 @@ func (d *ZImageDenoiser) resizeCaption(rows int, sage bool) (bool, error) {
 
 // newZImageDenoiser loads Fantasi int8 ConvRot weights for one image and caption shape.
 // On success the denoiser takes ownership of the supplied session.
-func newZImageDenoiser(ctx context.Context, session *graphruntime.ResidentSession, path string, width, height, textRows int, sage bool, cache map[string][]byte) (*ZImageDenoiser, error) {
+func (s *turboSession) newZImageDenoiser(ctx context.Context, session *graphruntime.ResidentSession) (*ZImageDenoiser, error) {
+	path, cache := s.files.Transformer, s.hostWeights
+	split := false
 	d := &ZImageDenoiser{session: session}
 	if err := session.Do(ctx, func(state *device.State) error {
 		info, err := state.Driver.DeviceInfo(0)
 		d.budget = info.BudgetBytes
-		return err
+		if err != nil || d.budget == 0 {
+			return err
+		}
+		split = true
+		// The full HTTP stack peaked at 14,499,291,072 bytes on caption
+		// changes (tiers/full.json, ef24c0b5). Reserve that entire footprint
+		// after other users and only for the measured packed Sage geometry.
+		if s.files.Tokenizer == "" && s.profile.Sage && s.width <= 1024 && s.height <= 1024 {
+			free, _, err := state.Driver.MemInfo()
+			split = free < 14<<30
+			return err
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}
-	p, err := compileZImageDenoiser(width, height, textRows, sage, d.budget != 0)
+	p, err := compileZImageDenoiser(s.width, s.height, len(s.tokens), s.profile.Sage, split)
 	if err != nil {
 		return nil, err
 	}

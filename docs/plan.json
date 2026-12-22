@@ -114,7 +114,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Match Q8_0, Euler/discrete and shift 3 for text and one prepared init_image at strength 0.7. Judge prompt fidelity and scene preservation separately."
+          "rationale": "Note: Match Q8_0, Euler/discrete and shift 3 for text and one prepared init_image at strength 0.7. Judge prompt fidelity and scene preservation separately. Use the live Q8 encoder with the pinned campaign device. Exercise MMQ edge shapes when changing its arithmetic (SQA-963)."
         },
         {
           "id": "bookstudio-turbo",
@@ -162,7 +162,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Use BookStudio's verified pruned INT8 ConvRot image model and FP16 VAE with Qwen3VL NVFP4 AWQ 35a88d510442. Match 20 Euler/simple steps and reference conditioning. Keep Fantasi video separate. The pinned server identified H3 then aborted at ggml_block.hpp:182 on encoder scale geometry. See packed-server/h3-load."
+          "rationale": "Note: Use BookStudio's verified pruned INT8 ConvRot image model and FP16 VAE with Qwen3VL NVFP4 AWQ 35a88d510442. Match 20 Euler/simple steps and reference conditioning. Keep Fantasi video separate. The pinned server identified H3 then aborted at ggml_block.hpp:182 on encoder scale geometry. Reuse the original and f5917dd eager-load failures in TestStillServerSupport."
         },
         {
           "id": "infographic",
@@ -207,9 +207,11 @@
           "rationale": "Note: Replay the same matched results. Fail on any uncovered client or variant, loss, stale binding, missing comparator or unresolved quality result. No catalog remeasurement. Publish a support inventory including no-counterpart entries. Only matched results can satisfy parity.",
           "depends_on": [
             "media-parity/klein-generation",
-            "media-parity/z-image",
             "media-parity/klein-edits",
+            "media-parity/krea",
             "media-parity/moss-krea",
+            "media-parity/z-image",
+            "media-parity/bookstudio-turbo",
             "media-parity/flux-dev",
             "media-parity/h3-image",
             "media-parity/infographic",

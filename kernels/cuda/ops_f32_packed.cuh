@@ -1,7 +1,7 @@
 // A projection ends in one GELU span or adjacent gate and up spans. Single-stream blocks
 // also put their attention output before the activated span in each row.
 extern "C" __global__ void packed_feed_f32(
-        const float * packed, const float * attention, const float * adapter, float * output,
+        const float * packed, const float * attention, const float * adapter, const float * bias, float * output,
         unsigned stride, unsigned width, unsigned prefix, unsigned spans,
         float cubic, float inner, float half_scale, unsigned count, unsigned narrow,
         float input_scale, float output_scale) {
@@ -19,6 +19,12 @@ extern "C" __global__ void packed_feed_f32(
             // Scale before SiLU and after the gate product, as in the unfused graph.
             float gate = projection_value(packed, at, narrow);
             float up = projection_value(packed, at + width, narrow);
+            if (bias) {
+                gate = __fadd_rn(gate, bias[col]);
+                up = __fadd_rn(up, bias[col + width]);
+                output[i] = __fmul_rn(silu_native_value(gate), up);
+                return;
+            }
             if (adapter) {
                 gate = __fadd_rn(gate, adapter[at]);
                 up = __fadd_rn(up, adapter[at + width]);

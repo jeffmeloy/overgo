@@ -6,17 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "decoder-gate",
-          "title": "Apply native SiLU with the private packed decoder bias and gating product in one pass.",
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels"
-          ],
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^native_biased_gate$'",
-          "rationale": "36 H3 decoder layers per tile use 180 group slices, 75 broadcast adds, 36 SiLU passes and 36 multiplies. Keep if a full tile is faster with bitwise agreement and shared projections remain explicit."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

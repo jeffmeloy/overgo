@@ -133,6 +133,15 @@ func modelFusionCases() []fusionEdgeCase {
 			}
 			return chain
 		}},
+		{"native biased gate", 1, folding(compiledFusionPackedFeed), func(g *chainGraph, edge bool) fusionChain {
+			width, tokens := pick(edge, 96, 97), pick(edge, 24, 1)
+			projection := g.Add(g.input("projection", 2.3, -0.4, 2*width, tokens), g.input("bias", 0.8, 0.1, 2*width))
+			part := func(start uint64) *tensor.Tensor {
+				return g.Reshape(g.GroupSlice(projection, start, width, 1, width), width, tokens)
+			}
+			gate, up := g.SiLUNative(part(0)), part(width)
+			return fusionChain{outputs: []*tensor.Tensor{g.Multiply(gate, up)}, kept: []*tensor.Tensor{projection, gate, up}, singleLaunch: true}
+		}},
 		{"scaled packed gate", 1, folding(compiledFusionPackedFeed), func(g *chainGraph, edge bool) fusionChain {
 			width, tokens := pick(edge, 96, 97), pick(edge, 24, 1)
 			projection := g.input("projection", 0.02, 0, 2*width, tokens)

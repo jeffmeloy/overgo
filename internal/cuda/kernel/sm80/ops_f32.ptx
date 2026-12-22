@@ -323069,161 +323069,203 @@ $L__BB318_54:
 	.param .u64 packed_feed_f32_param_1,
 	.param .u64 packed_feed_f32_param_2,
 	.param .u64 packed_feed_f32_param_3,
-	.param .u32 packed_feed_f32_param_4,
+	.param .u64 packed_feed_f32_param_4,
 	.param .u32 packed_feed_f32_param_5,
 	.param .u32 packed_feed_f32_param_6,
 	.param .u32 packed_feed_f32_param_7,
-	.param .f32 packed_feed_f32_param_8,
+	.param .u32 packed_feed_f32_param_8,
 	.param .f32 packed_feed_f32_param_9,
 	.param .f32 packed_feed_f32_param_10,
-	.param .u32 packed_feed_f32_param_11,
+	.param .f32 packed_feed_f32_param_11,
 	.param .u32 packed_feed_f32_param_12,
-	.param .f32 packed_feed_f32_param_13,
-	.param .f32 packed_feed_f32_param_14
+	.param .u32 packed_feed_f32_param_13,
+	.param .f32 packed_feed_f32_param_14,
+	.param .f32 packed_feed_f32_param_15
 )
 {
-	.reg .pred 	%p<7>;
+	.reg .pred 	%p<8>;
 	.reg .b16 	%rs<3>;
-	.reg .f32 	%f<46>;
-	.reg .b32 	%r<19>;
-	.reg .b64 	%rd<32>;
+	.reg .f32 	%f<71>;
+	.reg .b32 	%r<22>;
+	.reg .b64 	%rd<38>;
 
 
-	ld.param.u64 	%rd10, [packed_feed_f32_param_0];
+	ld.param.u64 	%rd11, [packed_feed_f32_param_0];
 	ld.param.u64 	%rd7, [packed_feed_f32_param_1];
 	ld.param.u64 	%rd8, [packed_feed_f32_param_2];
 	ld.param.u64 	%rd9, [packed_feed_f32_param_3];
-	ld.param.u32 	%r4, [packed_feed_f32_param_4];
-	ld.param.u32 	%r5, [packed_feed_f32_param_5];
-	ld.param.u32 	%r6, [packed_feed_f32_param_6];
-	ld.param.u32 	%r7, [packed_feed_f32_param_7];
-	ld.param.f32 	%f11, [packed_feed_f32_param_8];
-	ld.param.f32 	%f12, [packed_feed_f32_param_9];
-	ld.param.f32 	%f13, [packed_feed_f32_param_10];
-	ld.param.u32 	%r9, [packed_feed_f32_param_11];
-	ld.param.u32 	%r8, [packed_feed_f32_param_12];
-	ld.param.f32 	%f14, [packed_feed_f32_param_13];
-	ld.param.f32 	%f15, [packed_feed_f32_param_14];
-	cvta.to.global.u64 	%rd1, %rd10;
+	ld.param.u64 	%rd10, [packed_feed_f32_param_4];
+	ld.param.u32 	%r4, [packed_feed_f32_param_5];
+	ld.param.u32 	%r5, [packed_feed_f32_param_6];
+	ld.param.u32 	%r6, [packed_feed_f32_param_7];
+	ld.param.u32 	%r7, [packed_feed_f32_param_8];
+	ld.param.f32 	%f11, [packed_feed_f32_param_9];
+	ld.param.f32 	%f12, [packed_feed_f32_param_10];
+	ld.param.f32 	%f13, [packed_feed_f32_param_11];
+	ld.param.u32 	%r9, [packed_feed_f32_param_12];
+	ld.param.u32 	%r8, [packed_feed_f32_param_13];
+	ld.param.f32 	%f14, [packed_feed_f32_param_14];
+	ld.param.f32 	%f15, [packed_feed_f32_param_15];
+	cvta.to.global.u64 	%rd1, %rd11;
 	mov.u32 	%r10, %ntid.x;
 	mov.u32 	%r11, %ctaid.x;
 	mov.u32 	%r12, %tid.x;
 	mad.lo.s32 	%r1, %r11, %r10, %r12;
 	setp.ge.u32 	%p1, %r1, %r9;
-	@%p1 bra 	$L__BB319_14;
+	@%p1 bra 	$L__BB319_16;
 
 	add.s32 	%r13, %r6, %r5;
 	div.u32 	%r2, %r1, %r13;
 	mul.lo.s32 	%r14, %r2, %r13;
 	sub.s32 	%r3, %r1, %r14;
 	setp.lt.u32 	%p2, %r3, %r6;
-	cvta.to.global.u64 	%rd11, %rd9;
-	mul.wide.u32 	%rd12, %r1, 4;
-	add.s64 	%rd2, %rd11, %rd12;
-	@%p2 bra 	$L__BB319_13;
+	cvta.to.global.u64 	%rd12, %rd10;
+	mul.wide.u32 	%rd13, %r1, 4;
+	add.s64 	%rd2, %rd12, %rd13;
+	@%p2 bra 	$L__BB319_15;
 	bra.uni 	$L__BB319_2;
 
-$L__BB319_13:
-	mad.lo.s32 	%r18, %r2, %r6, %r3;
-	cvta.to.global.u64 	%rd29, %rd7;
-	mul.wide.u32 	%rd30, %r18, 4;
-	add.s64 	%rd31, %rd29, %rd30;
-	ld.global.f32 	%f41, [%rd31];
-	st.global.f32 	[%rd2], %f41;
-	bra.uni 	$L__BB319_14;
+$L__BB319_15:
+	mad.lo.s32 	%r21, %r2, %r6, %r3;
+	cvta.to.global.u64 	%rd35, %rd7;
+	mul.wide.u32 	%rd36, %r21, 4;
+	add.s64 	%rd37, %rd35, %rd36;
+	ld.global.f32 	%f66, [%rd37];
+	st.global.f32 	[%rd2], %f66;
+	bra.uni 	$L__BB319_16;
 
 $L__BB319_2:
-	mul.wide.u32 	%rd13, %r2, %r4;
+	mul.wide.u32 	%rd14, %r2, %r4;
 	mul.lo.s32 	%r15, %r7, %r5;
 	sub.s32 	%r16, %r4, %r15;
-	cvt.u64.u32 	%rd14, %r16;
-	add.s64 	%rd15, %rd13, %rd14;
+	cvt.u64.u32 	%rd15, %r16;
+	add.s64 	%rd16, %rd14, %rd15;
 	sub.s32 	%r17, %r3, %r6;
-	cvt.u64.u32 	%rd16, %r17;
-	add.s64 	%rd3, %rd15, %rd16;
-	shl.b64 	%rd17, %rd3, 2;
-	add.s64 	%rd4, %rd1, %rd17;
+	cvt.u64.u32 	%rd17, %r17;
+	add.s64 	%rd3, %rd16, %rd17;
+	shl.b64 	%rd18, %rd3, 2;
+	add.s64 	%rd4, %rd1, %rd18;
 	setp.eq.s32 	%p3, %r7, 1;
-	@%p3 bra 	$L__BB319_12;
+	@%p3 bra 	$L__BB319_14;
 	bra.uni 	$L__BB319_3;
 
-$L__BB319_12:
-	ld.global.f32 	%f31, [%rd4];
-	mul.rn.ftz.f32 	%f32, %f31, %f31;
-	mul.rn.ftz.f32 	%f33, %f32, %f31;
-	mul.rn.ftz.f32 	%f34, %f33, %f11;
-	add.rn.ftz.f32 	%f35, %f31, %f34;
-	mul.rn.ftz.f32 	%f36, %f35, %f12;
-	mul.rn.ftz.f32 	%f37, %f31, %f13;
-	tanh.approx.f32 	%f38, %f36;
-	mul.rn.ftz.f32 	%f39, %f37, %f38;
-	add.rn.ftz.f32 	%f40, %f37, %f39;
-	st.global.f32 	[%rd2], %f40;
-	bra.uni 	$L__BB319_14;
+$L__BB319_14:
+	ld.global.f32 	%f56, [%rd4];
+	mul.rn.ftz.f32 	%f57, %f56, %f56;
+	mul.rn.ftz.f32 	%f58, %f57, %f56;
+	mul.rn.ftz.f32 	%f59, %f58, %f11;
+	add.rn.ftz.f32 	%f60, %f56, %f59;
+	mul.rn.ftz.f32 	%f61, %f60, %f12;
+	mul.rn.ftz.f32 	%f62, %f56, %f13;
+	tanh.approx.f32 	%f63, %f61;
+	mul.rn.ftz.f32 	%f64, %f62, %f63;
+	add.rn.ftz.f32 	%f65, %f62, %f64;
+	st.global.f32 	[%rd2], %f65;
+	bra.uni 	$L__BB319_16;
 
 $L__BB319_3:
 	setp.eq.s32 	%p4, %r8, 0;
 	@%p4 bra 	$L__BB319_5;
 
-	shl.b64 	%rd18, %rd3, 1;
-	add.s64 	%rd19, %rd1, %rd18;
-	ld.global.u16 	%rs1, [%rd19];
+	shl.b64 	%rd19, %rd3, 1;
+	add.s64 	%rd20, %rd1, %rd19;
+	ld.global.u16 	%rs1, [%rd20];
 	// begin inline asm
-	{  cvt.f32.f16 %f44, %rs1;}
+	{  cvt.f32.f16 %f67, %rs1;}
 
 	// end inline asm
 	bra.uni 	$L__BB319_6;
 
 $L__BB319_5:
-	ld.global.f32 	%f44, [%rd4];
+	ld.global.f32 	%f67, [%rd4];
 
 $L__BB319_6:
 	cvt.u64.u32 	%rd5, %r5;
 	add.s64 	%rd6, %rd3, %rd5;
 	@%p4 bra 	$L__BB319_8;
 
-	shl.b64 	%rd20, %rd6, 1;
-	add.s64 	%rd21, %rd1, %rd20;
-	ld.global.u16 	%rs2, [%rd21];
+	shl.b64 	%rd21, %rd6, 1;
+	add.s64 	%rd22, %rd1, %rd21;
+	ld.global.u16 	%rs2, [%rd22];
 	// begin inline asm
-	{  cvt.f32.f16 %f45, %rs2;}
+	{  cvt.f32.f16 %f68, %rs2;}
 
 	// end inline asm
 	bra.uni 	$L__BB319_9;
 
 $L__BB319_8:
-	shl.b64 	%rd22, %rd6, 2;
-	add.s64 	%rd23, %rd1, %rd22;
-	ld.global.f32 	%f45, [%rd23];
+	shl.b64 	%rd23, %rd6, 2;
+	add.s64 	%rd24, %rd1, %rd23;
+	ld.global.f32 	%f68, [%rd24];
 
 $L__BB319_9:
-	setp.eq.s64 	%p6, %rd8, 0;
+	setp.eq.s64 	%p6, %rd9, 0;
 	@%p6 bra 	$L__BB319_11;
 
-	cvta.to.global.u64 	%rd24, %rd8;
-	add.s64 	%rd26, %rd24, %rd17;
-	ld.global.f32 	%f18, [%rd26];
-	add.rn.ftz.f32 	%f44, %f44, %f18;
-	shl.b64 	%rd27, %rd5, 2;
-	add.s64 	%rd28, %rd26, %rd27;
-	ld.global.f32 	%f19, [%rd28];
-	add.rn.ftz.f32 	%f45, %f45, %f19;
+	cvta.to.global.u64 	%rd25, %rd9;
+	mul.wide.u32 	%rd26, %r3, 4;
+	add.s64 	%rd27, %rd25, %rd26;
+	ld.global.f32 	%f18, [%rd27];
+	add.rn.ftz.f32 	%f19, %f67, %f18;
+	add.s32 	%r18, %r3, %r5;
+	mul.wide.u32 	%rd28, %r18, 4;
+	add.s64 	%rd29, %rd25, %rd28;
+	ld.global.f32 	%f20, [%rd29];
+	add.rn.ftz.f32 	%f21, %f68, %f20;
+	neg.ftz.f32 	%f22, %f19;
+	mov.f32 	%f23, 0f3F000000;
+	mov.f32 	%f24, 0f3BBB989D;
+	fma.rn.ftz.f32 	%f25, %f22, %f24, %f23;
+	cvt.ftz.sat.f32.f32 	%f26, %f25;
+	mov.f32 	%f27, 0f4B400001;
+	mov.f32 	%f28, 0f437C0000;
+	fma.rm.ftz.f32 	%f29, %f26, %f28, %f27;
+	add.ftz.f32 	%f30, %f29, 0fCB40007F;
+	neg.ftz.f32 	%f31, %f30;
+	mov.f32 	%f32, 0f3FB8AA3B;
+	fma.rn.ftz.f32 	%f33, %f22, %f32, %f31;
+	mov.f32 	%f34, 0f32A57060;
+	fma.rn.ftz.f32 	%f35, %f22, %f34, %f33;
+	mov.b32 	%r19, %f29;
+	shl.b32 	%r20, %r19, 23;
+	mov.b32 	%f36, %r20;
+	ex2.approx.ftz.f32 	%f37, %f35;
+	mul.ftz.f32 	%f38, %f37, %f36;
+	mov.f32 	%f39, 0f3F800000;
+	add.rn.ftz.f32 	%f40, %f39, %f38;
+	div.rn.ftz.f32 	%f41, %f19, %f40;
+	mul.rn.ftz.f32 	%f42, %f41, %f21;
+	st.global.f32 	[%rd2], %f42;
+	bra.uni 	$L__BB319_16;
 
 $L__BB319_11:
-	mul.rn.ftz.f32 	%f20, %f44, %f14;
-	mov.f32 	%f21, 0fBFB8AA3B;
-	mul.rn.ftz.f32 	%f22, %f20, %f21;
-	ex2.approx.ftz.f32 	%f23, %f22;
-	mov.f32 	%f24, 0f3F800000;
-	add.rn.ftz.f32 	%f25, %f23, %f24;
-	rcp.approx.ftz.f32 	%f26, %f25;
-	mul.rn.ftz.f32 	%f27, %f20, %f26;
-	mul.rn.ftz.f32 	%f28, %f45, %f14;
-	mul.rn.ftz.f32 	%f29, %f27, %f28;
-	mul.rn.ftz.f32 	%f30, %f29, %f15;
-	st.global.f32 	[%rd2], %f30;
+	setp.eq.s64 	%p7, %rd8, 0;
+	@%p7 bra 	$L__BB319_13;
 
-$L__BB319_14:
+	cvta.to.global.u64 	%rd30, %rd8;
+	add.s64 	%rd32, %rd30, %rd18;
+	ld.global.f32 	%f43, [%rd32];
+	add.rn.ftz.f32 	%f67, %f67, %f43;
+	shl.b64 	%rd33, %rd5, 2;
+	add.s64 	%rd34, %rd32, %rd33;
+	ld.global.f32 	%f44, [%rd34];
+	add.rn.ftz.f32 	%f68, %f68, %f44;
+
+$L__BB319_13:
+	mul.rn.ftz.f32 	%f45, %f67, %f14;
+	mov.f32 	%f46, 0fBFB8AA3B;
+	mul.rn.ftz.f32 	%f47, %f45, %f46;
+	ex2.approx.ftz.f32 	%f48, %f47;
+	mov.f32 	%f49, 0f3F800000;
+	add.rn.ftz.f32 	%f50, %f48, %f49;
+	rcp.approx.ftz.f32 	%f51, %f50;
+	mul.rn.ftz.f32 	%f52, %f45, %f51;
+	mul.rn.ftz.f32 	%f53, %f68, %f14;
+	mul.rn.ftz.f32 	%f54, %f52, %f53;
+	mul.rn.ftz.f32 	%f55, %f54, %f15;
+	st.global.f32 	[%rd2], %f55;
+
+$L__BB319_16:
 	ret;
 
 }

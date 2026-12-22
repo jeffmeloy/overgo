@@ -414,6 +414,13 @@ func applyActivatedGateRewrite(context *rewriteContext) {
 			continue
 		}
 		activation, up := node.Inputs[0], node.Inputs[1]
+		if _, native := activation.Attrs.(tensor.NativeMathAttributes); native && activation.Op == tensor.OpSiLU {
+			if context.fusableIntermediate(activation, 1) && activation.Shape.Equal(up.Shape) && node.Shape.Equal(up.Shape) {
+				gate := activatedGateFusion{gate: activation.Inputs[0], up: up, activation: activation, kind: activatedGateSiLU}
+				foldPackedFeed(context, node, &compiledFusion{operands: []*tensor.Tensor{gate.gate, up}, activatedGate: gate}, 1)
+			}
+			continue
+		}
 		kind, ok := activatedGateKindFor(activation)
 		if !ok {
 			activation, up = up, activation
@@ -456,6 +463,14 @@ func applyActivatedGateRewrite(context *rewriteContext) {
 	}
 }
 
+func (f *compiledFusion) nativePackedGate() bool {
+	if f.activatedGate.activation == nil {
+		return false
+	}
+	_, native := f.activatedGate.activation.Attrs.(tensor.NativeMathAttributes)
+	return native
+}
+
 // foldPackedFeed reads the projection's trailing GELU or SwiGLU spans in
 // place. A single reader joining attention can take the result directly.
 func foldPackedFeed(context *rewriteContext, node *tensor.Tensor, fusion *compiledFusion, uses int) bool {
@@ -472,12 +487,19 @@ func foldPackedFeed(context *rewriteContext, node *tensor.Tensor, fusion *compil
 		return false
 	}
 	compiled := context.compiled
-	for _, part := range parts {
-		compiled.skipped[part] = struct{}{}
-		compiled.skipped[part.Inputs[0]] = struct{}{}
-	}
 	operands := []*tensor.Tensor{product}
-	if context.fusableIntermediate(node, 1) && len(context.consumers[node]) == 1 {
+	if fusion.nativePackedGate() {
+		// Keep the decoder's bias and native SiLU together. The kernel
+		// reads adjacent halves with the same bias vector on each row.
+		if first.Offset != 0 || product.Op != tensor.OpAdd || product.Type != dtype.F32 ||
+			!context.fusableIntermediate(product, 2) || compiled.fusions[product] != nil ||
+			product.Inputs[0].Type != dtype.F32 || !product.Inputs[0].Shape.Equal(product.Shape) ||
+			product.Inputs[1].Type != dtype.F32 || product.Inputs[1].Shape != tensor.MustShape(product.Shape.Dims[0]) {
+			return false
+		}
+		operands = product.Inputs
+		skip(compiled, []*tensor.Tensor{product, fusion.activatedGate.activation})
+	} else if context.fusableIntermediate(node, 1) && len(context.consumers[node]) == 1 {
 		join := context.consumers[node][0]
 		// H3 rescales the two packed halves and then the gated result.
 		// Skip both scales only when those halves consume the whole scaled
@@ -504,6 +526,10 @@ func foldPackedFeed(context *rewriteContext, node *tensor.Tensor, fusion *compil
 			compiled.skipped[node] = struct{}{}
 			node = join
 		}
+	}
+	for _, part := range parts {
+		compiled.skipped[part] = struct{}{}
+		compiled.skipped[part.Inputs[0]] = struct{}{}
 	}
 	fusion.kind, fusion.operands = compiledFusionPackedFeed, operands
 	compiled.setFusion(node, fusion)

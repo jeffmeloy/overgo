@@ -21,6 +21,19 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "prompt-views",
+          "title": "Allow offset tensor views in Qwen3 normalization and attention.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestMMQPrompt$'",
+          "card_work": true,
+          "files": [
+            "internal/cuda/executor",
+            "kernels/cuda",
+            "internal/cuda/kernel",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Note: SQA-963 edge checks reproduced CUDA misaligned-address failures separately on a one-float RMS input offset and offset key/value views. Exercise MMQ product tails, normalization with and without a residual, rotary and attention against host results. Keep the pinned 114-SM hidden-state check."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -100,7 +113,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Match Fantasi Q8_0, Euler/discrete and shift 3 with and without a prepared init_image at strength 0.7. Reuse heads-fbd00bfb and stock receipts for seeds 42/43. Warm text 2.48 vs 2.15 s, init edit 1.978 vs 1.976. Text RGB RMSE .03852/.00922, edit .00254/.00266. Check prompt fidelity and scene preservation separately. Keep SQA-963 edge shapes in scope for MMQ changes."
+          "rationale": "Note: Match Fantasi Q8_0, Euler/discrete and shift 3 with and without a prepared init_image at strength 0.7. Reuse heads-fbd00bfb and stock receipts for seeds 42/43. Warm text 2.48 vs 2.15 s, init edit 1.978 vs 1.976. Text RGB RMSE .03852/.00922, edit .00254/.00266. Check prompt fidelity and scene preservation separately. Transformer load .86/.82 s with parallel reads."
         },
         {
           "id": "bookstudio-turbo",
@@ -134,7 +147,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: BookStudio scaled FP8 b17a8c21703c and 630ba795ec64, CLIP-L, scaled T5 and shared VAE. Match 28 steps at 3.5 for generation, 24 at 2.5 for edits. Check portrait identity and view changes. Reuse flux-dev/*-packed-3e9addec. Warm Krea-dev and Kontext 14.90 and 20.01 s vs 15.92 and 21.88. First 19.42 and 25.35 vs 19.61 and 25.23. Resolve Kontext setup .87 vs .50 s and quality including Krea seed 43."
+          "rationale": "Note: BookStudio scaled FP8 b17a8c21703c and 630ba795ec64, CLIP-L, scaled T5 and shared VAE. Match 28 steps at 3.5 for generation, 24 at 2.5 for edits. Check portrait identity and view changes. Reuse flux-dev/*-packed-3e9addec. Warm Krea-dev and Kontext 14.90 and 20.01 s vs 15.92 and 21.88. First 19.42 and 23.80 vs 19.61 and 25.23. Resolve Kontext setup .89 vs .50 s and quality including Krea seed 43."
         },
         {
           "id": "h3-image",

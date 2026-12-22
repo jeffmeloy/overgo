@@ -27,6 +27,46 @@ func fixtureGit(t *testing.T, root string) func(arguments ...string) string {
 	}
 }
 
+func TestPrivateHandleReach(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	git := fixtureGit(t, root)
+	git("init", "-q")
+	const library = "package engine\nconst slots = 2\ntype Table [slots]int\ntype Engine struct { state Table }\nfunc (e *Engine) Run() {}\n"
+	writeModule(t, root, map[string]string{
+		"go.mod":           "module fixture\n\ngo 1.26\n",
+		"engine/device.go": library,
+		"app/app.go": `package app
+import gpu "fixture/engine"
+type Server struct { device *gpu.Engine }
+type Inline struct { state [2]gpu.Engine }
+type Embedded struct { *gpu.Engine }
+type Public struct { Device *gpu.Engine }
+func Web(*Server) {}
+func Value(Inline) {}
+func Promoted(Embedded) {}
+func Exported(Public) {}
+func Direct(*gpu.Engine) {}
+`,
+	})
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	base := git("rev-parse", "HEAD")
+	for _, public := range []bool{false, true} {
+		after := strings.Replace(library, "slots = 2", "slots = 3", 1)
+		if public {
+			after = strings.Replace(after, "state Table", "State Table", 1)
+		}
+		testcheck.WriteTextFile(t, root, "engine/device.go", after)
+		changed := testcheck.Must(changesSince(newTreeAt(t.Context(), root, ""), base))(t)
+		for _, name := range []string{"engine/device.go Engine.Run", "app/app.go Value", "app/app.go Promoted", "app/app.go Exported", "app/app.go Direct", "app/app.go Web"} {
+			if changed.functions[name] != (public || name != "app/app.go Web") {
+				t.Errorf("public change %t, unexpected reach for %s in %v", public, name, changed.functions)
+			}
+		}
+	}
+}
+
 // The fixture of TestWhatAChangeReruns: package work, whose code reads the constant consts.Limit, holds cuda tests
 // judged by what they executed (TestOne ran Do), by their lane's package reach (TestTwo, whose record of what it ran
 // names nothing, as a run cut short left one; TestSpawns and TestParent, which start processes, TestParent its own

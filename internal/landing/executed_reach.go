@@ -992,9 +992,17 @@ func declaredNames(general *ast.GenDecl) (names []string) {
 // changed).
 func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]string, packages map[string]string) (packageLevel []string, err error) {
 	pending, seen := changed, map[string]bool{}
+	// Follow API changes first so a second route through private storage
+	// cannot hide one. Only unchanged structs reached via their private
+	// fields start the layout-only pass.
+	storage := map[string][]string{}
+	layoutOnly := false
 	// helpers are the names of each directory's test declarations that name a changed name (testsNaming).
 	helpers := testHelpers{}
-	for len(pending) > 0 {
+	for len(pending) > 0 || len(storage) > 0 {
+		if len(pending) == 0 {
+			pending, storage, layoutOnly = storage, nil, true
+		}
 		var words []string
 		for directory, names := range pending {
 			for _, name := range names {
@@ -1057,6 +1065,14 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 					return !found
 				}
 				for _, node := range nodes {
+					if body, ok := node.(*ast.StructType); ok && layoutOnly {
+						for _, field := range body.Fields.List {
+							if !privateHandle(field, qualified) {
+								ast.Inspect(field, look)
+							}
+						}
+						continue
+					}
 					ast.Inspect(node, look)
 				}
 				return found
@@ -1067,7 +1083,11 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 			}
 			for _, name := range follow {
 				if !seen[directory+" "+name] {
-					next[directory] = append(next[directory], name)
+					if !layoutOnly && ast.IsExported(name) && opaqueStruct(parsed, name) {
+						storage[directory] = append(storage[directory], name)
+					} else {
+						next[directory] = append(next[directory], name)
+					}
 				}
 			}
 		})
@@ -1077,6 +1097,44 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 		pending = next
 	}
 	return packageLevel, c.owe(tree, helpers)
+}
+
+// An unchanged declaration with only private, named fields exposes none
+// of the storage reached through those fields to its importers.
+func opaqueStruct(file *ast.File, name string) bool {
+	for _, group := range file.Decls {
+		gen, ok := group.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			decl := spec.(*ast.TypeSpec)
+			if decl.Name.Name == name {
+				body, ok := decl.Type.(*ast.StructType)
+				return ok && !decl.Assign.IsValid() && !slices.ContainsFunc(body.Fields.List, visibleField)
+			}
+		}
+	}
+	return false
+}
+
+func visibleField(field *ast.Field) bool {
+	return len(field.Names) == 0 || slices.ContainsFunc(field.Names, (*ast.Ident).IsExported)
+}
+
+// A private pointer has the same layout whatever the pointee stores.
+// Keep following value fields, embeddings, aliases and direct uses.
+func privateHandle(field *ast.Field, qualified map[string]map[string]bool) bool {
+	ptr, ok := field.Type.(*ast.StarExpr)
+	if !ok || visibleField(field) {
+		return false
+	}
+	ref, ok := ptr.X.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := ref.X.(*ast.Ident)
+	return ok && qualified[pkg.Name][ref.Sel.Name]
 }
 
 // usersIn marks in c the declarations of the Go file file, parsed, whose code mentions says names something changed: a

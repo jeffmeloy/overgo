@@ -10,9 +10,10 @@
           "title": "Stage H3’s quantized projections through the same budgeted block streamer as Z-Image.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFL2VAStreamedVelocity$'",
           "files": [
-            "internal/latentvideo"
+            "internal/latentvideo",
+            "internal/latentimage/flow_conditioning.go"
           ],
-          "rationale": "Compare two full-stack joint velocities with and without a strict allocator cap on the local card. Require identical audio and video, prefetch traffic, pinned RAM and reduced peak. Preserve uncapped execution. Keep whole-clip delivery, Wan, Z-Image and reference checks in cpu-offload."
+          "rationale": "Bind all 50 blocks from one verified adapter handle. Compare two full-stack joint velocities with and without a strict allocator cap on the local card. Require identical audio and video, prefetch traffic, pinned RAM and reduced peak. Preserve uncapped execution. Keep whole-clip delivery, Wan, Z-Image and reference checks in cpu-offload."
         },
         {
           "id": "cpu-offload",

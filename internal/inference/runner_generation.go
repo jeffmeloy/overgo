@@ -109,9 +109,6 @@ func (r heldRunner) generateHeld(
 	// boundary is the cache before the prompt's last turn, which its entry keeps (nil where it keeps none).
 	var boundary *deviceKVCache
 	var projectionSignature [32]byte
-	if options.ProjectedInputs != nil {
-		projectionSignature = projectedInputsSignature(*options.ProjectedInputs)
-	}
 	// A projected prompt the device reads as the host does is read on the device, and its answer decoded there, as a
 	// text prompt's is. No entry keeps its cache, since an entry is found by tokens an image's placeholders do not
 	// tell apart.
@@ -210,6 +207,7 @@ func (r heldRunner) generateHeld(
 			}
 		} else if options.ProjectedInputs != nil {
 			if options.CachePrompt {
+				projectionSignature = projectedInputsSignature(*options.ProjectedInputs)
 				selectedPromptCache, cached = r.selectProjectedPromptCache(
 					ids, projectionSignature, options.MinCacheReuse,
 				)

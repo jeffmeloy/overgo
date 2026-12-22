@@ -147,6 +147,20 @@ func TestProjectedPromptCacheRequiresExactMediaSignature(t *testing.T) {
 	}
 }
 
+// With no decode, a host request can exercise prompt admission without a device.
+// Its uncached work should not allocate per projected scalar.
+func TestUncachedProjectionAllocations(t *testing.T) {
+	r := heldForTest(&Runner{preparedModel: preparedModel{vocab: chatTestVocab(t)}})
+	measure := func(width int) float64 {
+		projected := modelapi.ProjectedInputs{VisualExpertBlocks: []modelapi.AttentionBlock{{Start: 0, End: 1}}, EmbeddingOverrides: []modelapi.EmbeddingOverride{{TokenIndex: 0, Embedding: make([]float32, width)}}}
+		options := modelapi.GenerateOptions{PromptTokenIDs: []tokenizer.TokenID{1}, PlainDecode: true, ProjectedInputs: &projected}
+		return testing.AllocsPerRun(3, func() { _, _, err := r.generateHeld(t.Context(), "", options); testcheck.NoError(t, err) })
+	}
+	if small, wide := measure(1), measure(4096); wide > small {
+		t.Fatalf("uncached projection allocations grew with embedding width: %g to %g", small, wide)
+	}
+}
+
 func TestT5SourceCacheRequiresExactSequence(t *testing.T) {
 	hidden := testcheck.Must(reference.NewValue(tensor.MustShape(2, 2), []float32{1, 2, 3, 4}))(t)
 	first := &cachedPrompt{Tokens: []tokenizer.TokenID{1, 2}, Hidden: hidden}

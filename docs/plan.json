@@ -2,6 +2,27 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
+      "id": "live-stills",
+      "title": "Use current rendering paths for parity credit and preserve saved comparisons for diagnosis.",
+      "steps": [
+        {
+          "id": "evidence-identity",
+          "title": "Unify evidence scope, pairing, expiry and cell pins with bit-exact replay and fewer measured AST nodes.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestReplayRejectsStaleRuntimeBase$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestUnifiedEvidenceIdentity$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestStaticChecksRunOnceBeforeExpensiveStages$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestValidateGoStyleDelta$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/plan",
+            "internal/dataroot",
+            "internal/scorecard",
+            "internal/landing",
+            "internal/repoanalysis",
+            "skill.md"
+          ],
+          "rationale": "SQA-965. Bind historical comparisons to producer and recipe. Credit only with the matching current live draw. Keep pairing, backend, repair, retirement and BookStudio pins. SQA-964. Remove cosmetic refusals, move real-weight and import checks before expensive stages, derive CSS output and consolidate dropped-error scans. Prefer deleting redundant checks over new rewriting passes. Preserve exact replay, reduce measured AST and leave fresh draws to the normal reached sweep."
+        }
+      ]
+    },
+    {
       "id": "comparison",
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
@@ -132,26 +153,6 @@
           "depends_on": [
             "comparison/minimax-h3-parity"
           ]
-        }
-      ]
-    },
-    {
-      "id": "live-stills",
-      "title": "Use current rendering paths for parity credit and preserve saved comparisons for diagnosis.",
-      "steps": [
-        {
-          "id": "evidence-identity",
-          "title": "Unify evidence scope, pairing, expiry and cell pins with bit-exact replay and fewer measured AST nodes.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestReplayRejectsStaleRuntimeBase$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestUnifiedEvidenceIdentity$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/plan",
-            "internal/dataroot",
-            "internal/scorecard",
-            "internal/landing",
-            "internal/repoanalysis"
-          ],
-          "rationale": "SQA-965. Keep replay distinct from fresh draws. Cover readFlow, checkH3, checkCupRenders and SenseNova infographic. Use reached runtime identity rather than broad expiry on source edits. Keep pairing and schema, model, recipe, repair, retirement, BookStudio and backend pins. SQA-964. Remove redundant static refusals and run cheap checks such as dropped errors and layer imports ahead of compilation. Preserve exact replay and shrink measured AST."
         }
       ]
     },

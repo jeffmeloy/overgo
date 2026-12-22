@@ -65,13 +65,15 @@
         {
           "id": "paired-quality",
           "title": "Freeze and judge a fresh general TIFA comparison of the two packed recipes and their own pinned servers.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPackedHeldoutQuality$'",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAReplayNeedsTheCurrentDraw$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPackedHeldoutQuality$'",
           "files": [
             "cmd/evaluate",
             "internal/evaluation",
-            "internal/pilot"
+            "internal/pilot",
+            "internal/landing/executed_reach.go",
+            "internal/landing/lane_reach_test.go"
           ],
-          "rationale": "Pilot 4fdb1330. Freeze 724ab427cb2f8579c5b08d6f8422448c66c8c010dd7d06d86339b59b7168dd55 of 3657 unspent general families e73a6af4. Seed 42 per caption, fixed 164 Klein and 183 Z, no top-ups. Same judge and permutation. Native minus reference within-family accuracy d. Require product(1+.75*(d+.05)) \u003e= 40 each, alpha .025. Power \u003e=80% at equality conditional on second moment \u003c= pilot. Keep all gains, harms, misses. No sealed control credit."
+          "rationale": "Pilot 4fdb1330. Freeze 724ab427cb2f8579c5b08d6f8422448c66c8c010dd7d06d86339b59b7168dd55 of 3657 unspent general families e73a6af4. Seed 42 per caption, fixed 164 Klein and 183 Z, no top-ups. Same judge and permutation. Native minus reference within-family accuracy d. Require product(1+.75*(d+.05)) \u003e= 40 each, alpha .025. Power \u003e=80% at equality conditional on second moment \u003c= pilot. Keep all gains, harms, misses. No sealed control credit. Current claims also need the existing live draw."
         },
         {
           "id": "packed-residency",
@@ -99,14 +101,14 @@
         {
           "id": "z-image-turbo-parity",
           "title": "Verify Z-Image Turbo resident and 7.0 GiB CPU-offloaded output against its own frozen sdcpp row.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestZImageTurboReferenceParity$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboReferenceParity$'",
           "files": [
             "internal/latentimage",
             "internal/mediacapability",
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "1024 square 8 steps CFG 1. Reuse z-http 316afae2, z-open 9ea5c2a5, z-warm-host 0c00b6a0. Same protocol as Klein. Warm 2.281 vs 2.225 resident and 4.023 vs 2.746 offload after host cache. Changing prompt 4.224 vs 2.296. Cut reload and transfer cost. Check prompt, velocity, latent and pixel, power, RSS, cap and both verdicts. Use paired-quality.",
+          "rationale": "1024 square 8 steps CFG 1. Reuse z-http 316afae2, z-open 9ea5c2a5, z-warm-host 0c00b6a0. Same protocol as Klein. Warm 2.281 vs 2.225 resident and 4.023 vs 2.746 offload after host cache. Changing prompt 3.071 after 6d212fb17 vs 2.296. Cut reload and transfer cost. Check prompt, velocity, latent and pixel, power, RSS, cap and both verdicts. Use paired-quality.",
           "depends_on": [
             "comparison/paired-quality"
           ]
@@ -131,10 +133,11 @@
         {
           "id": "stage-share",
           "title": "Measure encoding, denoising and decoding shares of warm time, load time and peak VRAM for Klein and Z-Image.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestEncoderStageShareAgainstBaseline$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEncoderStageShareAgainstBaseline$'",
           "files": [
             "internal/latentimage",
-            "internal/scorecard"
+            "internal/scorecard",
+            "cmd/evaluate"
           ],
           "rationale": "Require a frozen decision rule and a separate reference row for each recipe. Compare native and Fantasi sdcpp in the same environment at four and eight steps respectively. Stop before fitting if encoding has no material share of warm latency, cold load or peak memory.",
           "depends_on": [

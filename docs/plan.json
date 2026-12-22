@@ -6,6 +6,17 @@
       "title": "Compare independently against pinned BookStudio snapshots as the studio evolves. Keep editorial acceptance separate from technical work.",
       "steps": [
         {
+          "id": "range-splice",
+          "title": "Splice a rendered BookStudio range into a source MP4 on the host, preserving every unedited decoded frame and original sound.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioRangeSplice$'",
+          "files": [
+            "cmd/evaluate/main.go",
+            "cmd/evaluate/bookstudio_splice.go",
+            "cmd/evaluate/bookstudio_test.go"
+          ],
+          "rationale": "HCS 30f7be2 on L4 took 271.01s for [22,68) vs 253.73s base. Locked latents still moved outer RGB by 1.34 and 1.64 of 255. Exercise decoded splicing on that 90-frame geometry, including a whole replacement take or window. Retain the source and reject different clocks. This is separate from inference and human review."
+        },
+        {
           "id": "serving-and-parity",
           "title": "Record which BookStudio stages qualify for native serving and which retain the reference, with separate quality and cost verdicts.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",
@@ -15,7 +26,7 @@
             "internal/latentvideo",
             "internal/latentimage"
           ],
-          "rationale": "Use replay cb32e40d with manifest 2a72373b for technical comparisons now. Keep editorial verdicts open until an approved reference exists. Verify director, review, speech, assets, H3, edits, subtitles and mux independently and across timeline. Check untouched pixels, boundaries, audio sync, continuity and fallback. Locate first divergence. Keep reference on input, quantization or resource failure. Pin fixtures, recipes and SQA modes. Isolate experimental models."
+          "rationale": "Keep Ch1 cb32e40d. L4 v8 913bd75e SRT 1df09ffb matches all 21 cues, 580 ms overlap. Keep editorial verdicts open until an approved reference exists. Verify director, review, speech, assets, H3, edits, subtitles and mux independently and across timeline. Check untouched pixels, boundaries, audio sync, continuity and fallback. Locate first divergence. Keep reference on input, quantization or resource failure. Pin fixtures, recipes and SQA modes. Isolate experimental models."
         },
         {
           "id": "h3-ref2va",

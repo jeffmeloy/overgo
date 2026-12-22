@@ -6,16 +6,6 @@
       "title": "Compare independently against pinned BookStudio snapshots as the studio evolves. Keep editorial acceptance separate from technical work.",
       "steps": [
         {
-          "id": "record-ids",
-          "title": "Match BookStudio v1 record identities for the same normalized project and preserve byte-exact imported snapshots.",
-          "verify": "go test -count=1 ./internal/workflowruntime -run '^TestBookStudioRecordIdentity$'",
-          "files": [
-            "internal/workflowruntime/bookstudio.go",
-            "internal/workflowruntime/bookstudio_test.go"
-          ],
-          "rationale": "The e0f7f5d2d CommitProject receipt 908c1be1 for 22bcb192 matches 13 takes and the snapshot but no book, script, scene or shot. Match all IDs, then edit one dialogue line and check sibling reuse. Preserve imported input digests and keep aliases untouched. Normalization is separate."
-        },
-        {
           "id": "serving-and-parity",
           "title": "Record which BookStudio stages qualify for native serving and which retain the reference, with separate quality and cost verdicts.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",

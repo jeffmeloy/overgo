@@ -7,38 +7,88 @@ import (
 	"overgo/internal/artifact"
 )
 
+// BookStudio v1 hashes the bytes of each Go record. Field order and the
+// presence of zero values are part of the identity. Keep normalized nested
+// documents verbatim and project only the fields each record owns.
+type bookSource struct {
+	ProjectID string `json:"project_id"`
+	Title     string `json:"title"`
+	BookText  string `json:"book_text"`
+}
+
+type bookScreenplay struct {
+	Revision   int             `json:"revision"`
+	Characters json.RawMessage `json:"characters"`
+	Locations  json.RawMessage `json:"locations"`
+	Chapters   json.RawMessage `json:"chapters"`
+}
+
+type bookSceneState struct {
+	SceneID    string          `json:"scene_id"`
+	LocationID string          `json:"location_id"`
+	Lighting   string          `json:"lighting_key"`
+	State      json.RawMessage `json:"scene_state"`
+	SetLayout  json.RawMessage `json:"set_layout,omitempty"`
+}
+
+type bookShotSpec struct {
+	ShotID      string   `json:"shot_id"`
+	InputDigest string   `json:"input_digest"`
+	Mode        string   `json:"mode"`
+	Transition  string   `json:"transition_in"`
+	Dialog      string   `json:"dialog_text"`
+	Prompt      string   `json:"visual_prompt"`
+	Speaker     string   `json:"speaker_id"`
+	Refs        []string `json:"asset_refs"`
+	Seconds     float64  `json:"target_seconds"`
+	Seed        int64    `json:"seed"`
+}
+
 // BookStudioRecords splits a verified project into the v1 documents used by
-// BookStudio. Keep the original snapshot and manifest, including editor fields
-// unknown to the replay reader. A replay has no authority to move a project
-// alias or mark a take approved.
+// BookStudio. Preserve the supplied inputs and snapshot, including unknown
+// editor fields. A replay cannot normalize edits or publish project aliases.
 func BookStudioRecords(project, manifest []byte, replay artifact.Content) (artifact.Batch, error) {
-	type fields = map[string]json.RawMessage
-	type shot struct {
-		ID       string
-		Attempts []json.RawMessage
-	}
 	var p struct {
-		ID       string
-		Chapters []struct {
-			Scenes []json.RawMessage
-		}
+		ID string
+		bookSource
+		bookScreenplay
 	}
 	if err := json.Unmarshal(project, &p); err != nil {
 		return artifact.Batch{}, err
 	}
-	if p.ID == "" || len(p.Chapters) == 0 {
+	var chapters []struct {
+		Scenes []struct {
+			ID string
+			bookSceneState
+			Shots []struct {
+				ID string
+				bookShotSpec
+				Attempts []json.RawMessage
+			}
+		}
+	}
+	if err := json.Unmarshal(p.Chapters, &chapters); err != nil {
+		return artifact.Batch{}, err
+	}
+	if p.ID == "" || len(chapters) == 0 {
 		return artifact.Batch{}, errors.New("missing BookStudio project or chapters")
 	}
 	var batch artifact.Batch
-	batch.Key = "bookstudio/replay/" + replay.Descriptor.ID.String()
+	// An existing replay may already have published the old map projections.
+	batch.Key = "bookstudio/replay/records-v1/" + replay.Descriptor.ID.String()
 	var failure error
-	add := func(kind artifact.Kind, schema string, data []byte, parents ...artifact.ID) artifact.ID {
+	add := func(kind artifact.Kind, schema string, value any, parents ...artifact.ID) artifact.ID {
 		if failure != nil {
 			return artifact.ID{}
 		}
-		content, err := artifact.JSONContract(kind, schema).ContentBytes(data)
-		if err != nil {
-			failure = err
+		contract := artifact.JSONContract(kind, schema)
+		var content artifact.Content
+		if data, ok := value.([]byte); ok {
+			content, failure = contract.ContentBytes(data)
+		} else {
+			content, failure = artifact.JSONContent(contract, value)
+		}
+		if failure != nil {
 			return artifact.ID{}
 		}
 		id := content.Descriptor.ID
@@ -46,59 +96,29 @@ func BookStudioRecords(project, manifest []byte, replay artifact.Content) (artif
 		batch.Lineage = append(batch.Lineage, artifact.UniqueDependencyLineage(id, parents...)...)
 		return id
 	}
-	// The stage projections exclude downstream edits. In particular, a
-	// revised take leaves its shot specification and sibling takes intact.
-	stage := func(schema string, src []byte, key string, names []string, parents ...artifact.ID) artifact.ID {
-		if failure != nil {
-			return artifact.ID{}
-		}
-		var in fields
-		if failure = json.Unmarshal(src, &in); failure != nil {
-			return artifact.ID{}
-		}
-		out := fields{}
-		if key != "" {
-			out[key] = in["id"]
-		}
-		for _, name := range names {
-			if value, ok := in[name]; ok {
-				out[name] = value
-			}
-		}
-		data, err := json.Marshal(out)
-		if err != nil {
-			failure = err
-			return artifact.ID{}
-		}
-		return add(artifact.KindOutput, schema, data, parents...)
-	}
-	book := stage("bookstudio.book_source.v1", project, "project_id", []string{"title", "book_text"})
-	script := stage("bookstudio.screenplay_version.v1", project, "", []string{"revision", "characters", "locations", "chapters"}, book)
+	p.ProjectID = p.ID
+	book := add(artifact.KindOutput, "bookstudio.book_source.v1", p.bookSource)
+	script := add(artifact.KindOutput, "bookstudio.screenplay_version.v1", p.bookScreenplay, book)
 	parents := []artifact.ID{book, script}
-	for _, chapter := range p.Chapters {
-		for _, scene := range chapter.Scenes {
-			state := stage("bookstudio.scene_state.v1", scene, "scene_id", []string{"location_id", "lighting_key", "scene_state", "set_layout"}, script)
+	for _, chapter := range chapters {
+		for _, sc := range chapter.Scenes {
+			sc.SceneID = sc.ID
+			state := add(artifact.KindOutput, "bookstudio.scene_state.v1", sc.bookSceneState, script)
 			parents = append(parents, state)
-			var sc struct{ Shots []json.RawMessage }
-			if err := json.Unmarshal(scene, &sc); err != nil {
-				return artifact.Batch{}, err
-			}
-			for _, raw := range sc.Shots {
-				var sh shot
-				if err := json.Unmarshal(raw, &sh); err != nil {
-					return artifact.Batch{}, err
+			for _, sh := range sc.Shots {
+				sh.ShotID = sh.ID
+				// Normalization builds an empty list when no card is used.
+				// The snapshot omits it but the v1 shot record writes [].
+				if sh.Refs == nil {
+					sh.Refs = []string{}
 				}
-				spec := stage("bookstudio.shot_spec.v1", raw, "shot_id", []string{"input_digest", "mode", "transition_in", "dialog_text", "visual_prompt", "speaker_id", "asset_refs", "target_seconds", "seed"}, state)
+				spec := add(artifact.KindOutput, "bookstudio.shot_spec.v1", sh.bookShotSpec, state)
 				parents = append(parents, spec)
 				for _, attempt := range sh.Attempts {
-					data, err := json.Marshal(struct {
+					take := add(artifact.KindOutput, "bookstudio.take.v1", struct {
 						Shot    string          `json:"shot_id"`
 						Attempt json.RawMessage `json:"attempt"`
-					}{sh.ID, attempt})
-					if err != nil {
-						return artifact.Batch{}, err
-					}
-					take := add(artifact.KindOutput, "bookstudio.take.v1", data, spec)
+					}{sh.ID, attempt}, spec)
 					parents = append(parents, take)
 				}
 			}

@@ -21,6 +21,17 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "klein-memory",
+          "title": "Separate prompt encoder and denoiser workspace lifetimes in generation and edits.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestKleinPromptHeadroom$'",
+          "card_work": true,
+          "files": [
+            "internal/graphruntime",
+            "internal/latentimage"
+          ],
+          "rationale": "Note: Peak with four references occurs while encoding text. Bind the immutable weights without reserving scratch for the later denoising pass. Release that scratch before changing prompts and reuse it on warm seeds. Verify allocation ownership and compare the recorded edit tensors and PNGs."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -52,7 +63,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Preserve first-image dimensions and identity. Exercise single and multiple ordered references up to four images via Fantasi ref_images. Reuse the pinned generation fileset. Match reference preprocessing and resident state on both engines for first and warm edits."
+          "rationale": "Note: Preserve first-image dimensions and identity, one to four ordered Fantasi ref_images. Reuse fresh per-count 1344x768 seed pairs in klein-4b/paired-{1,4}-{native,stock}. Warm one reference 3.24 vs 2.86 s, four 8.46 vs 9.26. Setup 1.62 and 2.32 vs .43 and .44 s. Peak four 13461 vs 12510 MiB before deferring workspace. Match cold readiness and first output, check edit fidelity independently."
         },
         {
           "id": "krea",
@@ -134,7 +145,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: BookStudio scaled FP8 b17a8c21703c and 630ba795ec64, CLIP-L, scaled T5 and shared VAE. Match 28 steps at 3.5 for generation, 24 at 2.5 for edits. Check portrait identity and view changes. Reuse flux-dev/*-sage-3ecd4bf. Warm Krea-dev and Kontext 15.77 and 21.09 s vs 15.92 and 21.88. First 21.73 and 25.85 vs 19.61 and 25.23. Resolve Kontext setup .82 vs .50 s and quality including Krea seed 43."
+          "rationale": "Note: BookStudio scaled FP8 b17a8c21703c and 630ba795ec64, CLIP-L, scaled T5 and shared VAE. Match 28 steps at 3.5 for generation, 24 at 2.5 for edits. Check portrait identity and view changes. Reuse flux-dev/*-packed-3e9addec. Warm Krea-dev and Kontext 14.90 and 20.01 s vs 15.92 and 21.88. First 19.42 and 25.35 vs 19.61 and 25.23. Resolve Kontext setup .87 vs .50 s and quality including Krea seed 43."
         },
         {
           "id": "h3-image",

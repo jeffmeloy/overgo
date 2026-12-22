@@ -6,6 +6,26 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
+          "id": "z-image-stream",
+          "title": "Bind fixed Z-Image layer metadata once and overlap streamed weights with resident work under 7 GiB.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestCPUOffloadStaysWithinVRAMAndMatchesResident$'",
+          "files": [
+            "internal/cuda/executor",
+            "internal/graphruntime",
+            "internal/latentimage"
+          ],
+          "rationale": "stream-planes/z7-static 5163f45d. Identical PNGs, fixed metadata alone 2.967s, with interleaving 2.601 vs 2.746s and cold 4.513 vs 6.255. Check resident and streamed prompt, first velocity, final latent, pixels, transfers, park and resume."
+        },
+        {
+          "id": "local-assembly",
+          "title": "Keep unrelated lane and scorecard passes across isolated SIMD changes.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestANonGoFileOrPureImportReachesOnlyItsPackagesTests$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-973. Avoid repeating 170 browser tests after one stereo convolution edit. Follow local assembly stubs through Go callers and scope function directives. Preserve broad invalidation for unknown assembly, data and build constraints."
+        },
+        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",
@@ -23,9 +43,10 @@
           "files": [
             "internal/scorecard"
           ],
-          "rationale": "Match or beat each pinned reference before retiring it, including interactive saves. Warm Klein 1.529 vs 1.416s changing, Qt 1.602 vs 1.560. Z fixed 2.284 vs 2.225s, changing paired 2.355 vs 2.250, 7 GiB 3.370 vs 2.746 with first 6.327 vs 6.255. Include H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Compare to newest prior measurement. Preserve drift checks. Recheck only changed or uncertain inputs.",
+          "rationale": "Match or beat each pinned reference before retiring it, including interactive saves. Warm Klein 1.529 vs 1.416s changing, Qt 1.602 vs 1.560. Z fixed 2.284 vs 2.225s, changing paired 2.355 vs 2.250, 7 GiB 2.601 vs 2.746 with first 4.513 vs 6.255 (5163f45d). Include H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Compare to newest prior measurement. Preserve drift checks. Recheck changed or uncertain inputs only.",
           "depends_on": [
-            "comparison/minimax-h3-parity"
+            "comparison/minimax-h3-parity",
+            "comparison/z-image-stream"
           ]
         }
       ]

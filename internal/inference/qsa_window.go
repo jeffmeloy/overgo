@@ -401,10 +401,11 @@ func (s *qsaWindowScratch) release(ctx context.Context) error {
 		return nil
 	}
 	errs := []error{s.words.Release(ctx)}
-	for _, buffer := range []*executor.DeviceBuffer{s.rows, s.control} {
-		if buffer != nil {
-			errs = append(errs, buffer.Release(ctx))
-		}
+	if s.rows != nil {
+		errs = append(errs, s.rows.Release(ctx))
+	}
+	if s.control != nil {
+		errs = append(errs, s.control.Release(ctx))
 	}
 	return errors.Join(errs...)
 }

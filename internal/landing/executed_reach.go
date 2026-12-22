@@ -1000,8 +1000,10 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 	// helpers are the names of each directory's test declarations that name a changed name (testsNaming).
 	helpers := testHelpers{}
 	for len(pending) > 0 || len(storage) > 0 {
-		if len(pending) == 0 {
-			pending, storage, layoutOnly = storage, nil, true
+		// Keep opaque structs separate even when one holds another.
+		opaque := len(pending) == 0
+		if opaque {
+			pending, storage, layoutOnly = storage, map[string][]string{}, true
 		}
 		var words []string
 		for directory, names := range pending {
@@ -1067,11 +1069,21 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 				for _, node := range nodes {
 					if body, ok := node.(*ast.StructType); ok && layoutOnly {
 						for _, field := range body.Fields.List {
-							if !privateHandle(field, qualified) {
+							if visibleField(field) || !handlePointer(field, qualified) {
 								ast.Inspect(field, look)
 							}
 						}
 						continue
+					}
+					if signature, ok := node.(*ast.FuncType); ok && opaque && signature.TypeParams == nil {
+						if body, ok := nodes[len(nodes)-1].(*ast.BlockStmt); ok {
+							for _, field := range slices.Concat(fieldsOf(signature.Params), fieldsOf(signature.Results)) {
+								if !handlePointer(field, qualified) || !forwardsHandle(parsed, signature, body, field) {
+									ast.Inspect(field, look)
+								}
+							}
+							continue
+						}
 					}
 					ast.Inspect(node, look)
 				}
@@ -1083,7 +1095,7 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 			}
 			for _, name := range follow {
 				if !seen[directory+" "+name] {
-					if !layoutOnly && ast.IsExported(name) && opaqueStruct(parsed, name) {
+					if ast.IsExported(name) && opaqueStruct(parsed, name) {
 						storage[directory] = append(storage[directory], name)
 					} else {
 						next[directory] = append(next[directory], name)
@@ -1102,6 +1114,11 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 // An unchanged declaration with only private, named fields exposes none
 // of the storage reached through those fields to its importers.
 func opaqueStruct(file *ast.File, name string) bool {
+	body := declaredStruct(file, name)
+	return body != nil && !slices.ContainsFunc(body.Fields.List, visibleField)
+}
+
+func declaredStruct(file *ast.File, name string) *ast.StructType {
 	for _, group := range file.Decls {
 		gen, ok := group.(*ast.GenDecl)
 		if !ok || gen.Tok != token.TYPE {
@@ -1109,24 +1126,23 @@ func opaqueStruct(file *ast.File, name string) bool {
 		}
 		for _, spec := range gen.Specs {
 			decl := spec.(*ast.TypeSpec)
-			if decl.Name.Name == name {
-				body, ok := decl.Type.(*ast.StructType)
-				return ok && !decl.Assign.IsValid() && !slices.ContainsFunc(body.Fields.List, visibleField)
+			if decl.Name.Name == name && !decl.Assign.IsValid() {
+				body, _ := decl.Type.(*ast.StructType)
+				return body
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 func visibleField(field *ast.Field) bool {
 	return len(field.Names) == 0 || slices.ContainsFunc(field.Names, (*ast.Ident).IsExported)
 }
 
-// A private pointer has the same layout whatever the pointee stores.
-// Keep following value fields, embeddings, aliases and direct uses.
-func privateHandle(field *ast.Field, qualified map[string]map[string]bool) bool {
+// A pointer has the same layout whatever the pointee stores.
+func handlePointer(field *ast.Field, qualified map[string]map[string]bool) bool {
 	ptr, ok := field.Type.(*ast.StarExpr)
-	if !ok || visibleField(field) {
+	if !ok {
 		return false
 	}
 	ref, ok := ptr.X.(*ast.SelectorExpr)
@@ -1135,6 +1151,82 @@ func privateHandle(field *ast.Field, qualified map[string]map[string]bool) bool 
 	}
 	pkg, ok := ref.X.(*ast.Ident)
 	return ok && qualified[pkg.Name][ref.Sel.Name]
+}
+
+// A constructor can store a handle in a known private field of the same
+// pointer type. Keep unknown destinations, including interfaces.
+func handleStores(file *ast.File, value ast.Expr, result, pointer string, allowed map[ast.Expr]bool) {
+	addr, ok := value.(*ast.UnaryExpr)
+	if !ok || addr.Op != token.AND {
+		return
+	}
+	lit, ok := addr.X.(*ast.CompositeLit)
+	if !ok || result != "*"+types.ExprString(lit.Type) {
+		return
+	}
+	holder := declaredStruct(file, gosyntax.ReceiverType(lit.Type))
+	if holder == nil {
+		return
+	}
+	for _, member := range holder.Fields.List {
+		if visibleField(member) || types.ExprString(member.Type) != pointer {
+			continue
+		}
+		for _, item := range lit.Elts {
+			pair, ok := item.(*ast.KeyValueExpr)
+			if ok && slices.ContainsFunc(member.Names, func(id *ast.Ident) bool { return id.Name == types.ExprString(pair.Key) }) {
+				allowed[pair.Key], allowed[pair.Value] = true, true
+			}
+		}
+	}
+}
+
+// The body is still checked for explicit value uses. An argument, alias,
+// dereference or other unknown use of the pointer can expose its storage.
+func forwardsHandle(file *ast.File, signature *ast.FuncType, body *ast.BlockStmt, field *ast.Field) bool {
+	var returned ast.Expr
+	if signature.Results.NumFields() == 1 && len(body.List) == 1 {
+		if ret, ok := body.List[0].(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
+			returned = ret.Results[0]
+		}
+	}
+	if slices.Contains(fieldsOf(signature.Results), field) {
+		// Only a direct return rules out an escape through an inferred local.
+		if sel, ok := returned.(*ast.SelectorExpr); ok {
+			returned = sel.X
+		}
+		_, direct := returned.(*ast.Ident)
+		return direct
+	}
+	allowed := map[ast.Expr]bool{}
+	if returned != nil {
+		result, pointer := types.ExprString(signature.Results.List[0].Type), types.ExprString(field.Type)
+		if result == pointer {
+			allowed[returned] = true
+		} else {
+			handleStores(file, returned, result, pointer, allowed)
+		}
+	}
+	for node := range ast.Preorder(body) {
+		switch use := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BinaryExpr:
+			if use.Op == token.EQL || use.Op == token.NEQ {
+				allowed[use.X], allowed[use.Y] = true, true
+			}
+		case *ast.CallExpr:
+			// Executed methods are reached by their own receiver.
+			if method, ok := use.Fun.(*ast.SelectorExpr); ok {
+				allowed[method.X] = true
+			}
+		case *ast.Ident:
+			if !allowed[use] && slices.ContainsFunc(field.Names, func(id *ast.Ident) bool { return id.Name == use.Name }) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // usersIn marks in c the declarations of the Go file file, parsed, whose code mentions says names something changed: a

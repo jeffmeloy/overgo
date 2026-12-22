@@ -129,17 +129,6 @@
       "title": "Use current rendering paths for parity credit and preserve saved comparisons for diagnosis.",
       "steps": [
         {
-          "id": "opaque-handles",
-          "title": "Keep unrelated browser and projector passes after changes to private device storage.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestPrivateHandleReach$'",
-          "files": [
-            "internal/landing",
-            "internal/inference",
-            "internal/projector"
-          ],
-          "rationale": "Isolate SQA-966 from the remaining evidence work. Preserve reach through value copies, reflection, unknown escapes, public fields and executed methods. Check the eight private CUDA changes and the mixed tensor change against saved reach without starting a browser or model."
-        },
-        {
           "id": "evidence-identity",
           "title": "Unify evidence scope, pairing, expiry and cell pins with bit-exact replay and fewer measured AST nodes.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestReplayRejectsStaleRuntimeBase$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestUnifiedEvidenceIdentity$'",

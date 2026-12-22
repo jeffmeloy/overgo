@@ -177,17 +177,15 @@ func newProjectorGraphRuntime(
 	cuda *projectorCUDA,
 	builder *tensor.Builder,
 ) *projectorGraphRuntime {
-	var device *executor.Executor
-	if cuda != nil {
-		device = cuda.executor
-	}
-	feeds := graphruntime.NewFeeds(ctx, device)
 	runtime := &projectorGraphRuntime{
-		ctx: ctx, file: file, builder: builder, feeds: feeds,
+		ctx: ctx, file: file, builder: builder,
 		hostFeeds: make(map[*tensor.Tensor]reference.Value),
 	}
 	if cuda != nil {
-		runtime.binding = cuda.bindWeights(builder, feeds)
+		runtime.feeds = graphruntime.NewFeeds(ctx, cuda.executor)
+		runtime.binding = cuda.bindWeights(builder, runtime.feeds)
+	} else {
+		runtime.feeds = graphruntime.NewFeeds(ctx, nil)
 	}
 	return runtime
 }

@@ -166,13 +166,12 @@ func (r heldRunner) qsaRopeTable(ctx context.Context) (*qsaRope, error) {
 	return rope, nil
 }
 
-// releaseKept releases the device buffer of what the runner keeps at kept, buffer its buffer, and forgets it once
-// released; nothing where it keeps none.
-func releaseKept[T any](ctx context.Context, kept **T, buffer func(*T) *executor.DeviceBuffer) error {
+// releaseKept forgets a resource only once its release succeeds.
+func releaseKept[T any](kept **T, release func(*T) error) error {
 	if *kept == nil {
 		return nil
 	}
-	err := buffer(*kept).Release(ctx)
+	err := release(*kept)
 	if err == nil {
 		*kept = nil
 	}

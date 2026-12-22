@@ -565,5 +565,5 @@ func (r heldRunner) qsaStagePool(ctx context.Context, capacity uint32) (*qsaStag
 
 // releaseQSAStage releases the runner's staging pool.
 func (r heldRunner) releaseQSAStage(ctx context.Context) error {
-	return releaseKept(ctx, &r.qsaStage, func(stage *qsaStage) *executor.DeviceBuffer { return stage.buffer })
+	return releaseKept(&r.qsaStage, func(stage *qsaStage) error { return stage.buffer.Release(ctx) })
 }

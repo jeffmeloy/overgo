@@ -693,7 +693,7 @@ func (r heldRunner) releaseCardLocked(ctx context.Context) error {
 		cacheErr,
 		r.releaseSpanSlots(ctx),
 		r.releaseHyperDraftHistory(ctx),
-		releaseKept(ctx, &r.qsaRope, func(rope *qsaRope) *executor.DeviceBuffer { return rope.buffer }),
+		releaseKept(&r.qsaRope, func(rope *qsaRope) error { return rope.buffer.Release(ctx) }),
 		r.releaseQSAStage(ctx),
 		r.freeQSASession(ctx),
 		r.qsaWindow.release(ctx),

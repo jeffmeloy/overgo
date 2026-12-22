@@ -32,36 +32,79 @@ func TestPrivateHandleReach(t *testing.T) {
 	root := t.TempDir()
 	git := fixtureGit(t, root)
 	git("init", "-q")
-	const library = "package engine\nconst slots = 2\ntype Table [slots]int\ntype Engine struct { state Table }\nfunc (e *Engine) Run() {}\n"
+	const library = `package engine
+const slots = 2
+type Table [slots]int
+type Storage struct { table Table }
+type Engine struct { state Storage }
+func (e *Engine) Run() {}
+`
 	writeModule(t, root, map[string]string{
 		"go.mod":           "module fixture\n\ngo 1.26\n",
 		"engine/device.go": library,
 		"app/app.go": `package app
-import gpu "fixture/engine"
+import (
+	gpu "fixture/engine"
+	"fmt"
+	r "reflect"
+	"unsafe"
+)
 type Server struct { device *gpu.Engine }
 type Inline struct { state [2]gpu.Engine }
 type Embedded struct { *gpu.Engine }
 type Public struct { Device *gpu.Engine }
+type Unknown struct { device any }
 func Web(*Server) {}
+func NewFeeds(device *gpu.Engine) *Server { return &Server{device: device} }
+func Close(e *gpu.Engine) { if e != nil { e.Run() } }
+func (s *Server) close(e *gpu.Engine) { if s != nil { e.Run() } }
+func Forward(e *gpu.Engine) *gpu.Engine { return e }
+func Unused(*gpu.Engine) {}
 func Value(Inline) {}
 func Promoted(Embedded) {}
 func Exported(Public) {}
-func Direct(*gpu.Engine) {}
+func Direct(gpu.Engine) {}
+func Make() *gpu.Engine { return &gpu.Engine{} }
+func Copy(e *gpu.Engine) { _ = *e }
+func Print(e *gpu.Engine) { fmt.Print(e) }
+func Inspect(e *gpu.Engine) { _ = r.TypeOf(e) }
+func Pointer(e *gpu.Engine) { _ = unsafe.Pointer(e) }
+func Escape(e *gpu.Engine, use func(any)) { use(e) }
+func Store(e *gpu.Engine) *Unknown { return &Unknown{device: e} }
+func Named() (e *gpu.Engine) { fmt.Print(e); return }
+func Box(e *gpu.Engine) any { return e }
+func Alias(e *gpu.Engine) { a := e; _ = *a }
 `,
 	})
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
 	base := git("rev-parse", "HEAD")
+	home := trunkAt(t, root)
+	const run = "engine/device.go Engine.Run"
+	cpu := []string{"app/app.go Web", "app/app.go NewFeeds", "app/app.go Close", "app/app.go Server.close"}
+	testcheck.NoError(t, plan.RecordTestReaches(home, map[string]plan.ExecutedReach{
+		"web": {Commit: base, Functions: cpu},
+		"gpu": {Commit: base, Functions: append(cpu, run)},
+	}))
+	kept := testcheck.Must(plan.ReadTestReach(home))(t)
 	for _, public := range []bool{false, true} {
 		after := strings.Replace(library, "slots = 2", "slots = 3", 1)
 		if public {
-			after = strings.Replace(after, "state Table", "State Table", 1)
+			after = strings.Replace(after, "state Storage", "State Storage", 1)
 		}
 		testcheck.WriteTextFile(t, root, "engine/device.go", after)
 		changed := testcheck.Must(changesSince(newTreeAt(t.Context(), root, ""), base))(t)
-		for _, name := range []string{"engine/device.go Engine.Run", "app/app.go Value", "app/app.go Promoted", "app/app.go Exported", "app/app.go Direct", "app/app.go Web"} {
-			if changed.functions[name] != (public || name != "app/app.go Web") {
-				t.Errorf("public change %t, unexpected reach for %s in %v", public, name, changed.functions)
+		if reachStillHolds(kept["web"], "app", changed) == public || reachStillHolds(kept["gpu"], "app", changed) {
+			t.Errorf("public change %t, wrong CPU or GPU reach in %v", public, changed.functions)
+		}
+		for _, name := range append(cpu, "app/app.go Forward", "app/app.go Unused") {
+			if changed.functions[name] != public {
+				t.Errorf("public change %t, unexpected reach for %s", public, name)
+			}
+		}
+		for _, name := range []string{"Value", "Promoted", "Exported", "Direct", "Make", "Copy", "Print", "Inspect", "Pointer", "Escape", "Store", "Named", "Box", "Alias"} {
+			if !changed.functions["app/app.go "+name] {
+				t.Errorf("public change %t missed %s", public, name)
 			}
 		}
 	}

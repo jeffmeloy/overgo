@@ -28,9 +28,15 @@
             "internal/modelartifact",
             "internal/mediacapability",
             "internal/modelrecipe",
-            "internal/latentimage"
+            "internal/latentimage",
+            "internal/landing/startup.go",
+            "internal/landing/what_reruns_test.go",
+            "internal/plan/test_reach.go",
+            "internal/plan/record_order_test.go",
+            "cmd/validate/reach.go",
+            "cmd/validate/executed_credit_test.go"
           ],
-          "rationale": "Note: Use FromFiles and existing header readers. Bind Qwen3 Q8_0, transformer Q8_0 and safetensors VAE by role to slots 1/2/3. In one host test round-trip the profile and recipe with tiny mixed files, colliding names and shuffled inputs. Reject malformed files and missing, duplicate or incompatible roles. Resolve the local draft artifacts once using validated digest claims. Explain ID changes. Keep tokenizer, precision, scheduler and normalization in the recipe."
+          "rationale": "Note: Fold in SQA-957/958 first. Ignore only declared read-only startup captures. Reuse matching covered code across commits only if it holds at the baseline. Keep real startup and executed changes due. Use FromFiles to bind Qwen3 Q8_0, transformer Q8_0 and safetensors VAE to slots 1/2/3. Round-trip tiny shuffled files with name collisions. Reject malformed and invalid roles. Verify local artifacts once, explain ID changes and bind tokenizer, precision, scheduler and normalization."
         },
         {
           "id": "flux2-klein-4b-smoke-bringup",

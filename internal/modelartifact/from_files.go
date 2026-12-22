@@ -238,7 +238,13 @@ func namespacedTensorFacts(source *safetensors.Source, path, namespace string) (
 func shardTensorFacts(source *safetensors.Source, base, namespace string) []TensorFact {
 	var names []string
 	for _, name := range source.Names() {
-		if source.Tensors[name].Shard == base {
+		t := source.Tensors[name]
+		// ComfyUI marks scaled FP8 files with an empty format tag. Its
+		// header is covered by the file digest, but it stores no weights.
+		if name == "scaled_fp8" && t.DType == "F8_E4M3" && len(t.Shape) == 1 && t.Shape[0] == 0 && t.Size() == 0 {
+			continue
+		}
+		if t.Shard == base {
 			names = append(names, name)
 		}
 	}

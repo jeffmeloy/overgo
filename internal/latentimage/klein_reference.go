@@ -23,7 +23,7 @@ func kleinGrids(width, height int, pictures []image.Image) ([]image.Point, error
 	if len(pictures) > 4 || width <= 0 || height <= 0 || width > 4096 || height > 4096 {
 		return nil, errors.New("klein: expected one to four references on a valid canvas")
 	}
-	area := float64(min(1024*1024, width*height))
+
 	var grids []image.Point
 	for i, pic := range pictures {
 		if pic == nil || pic.Bounds().Empty() {
@@ -33,15 +33,21 @@ func kleinGrids(width, height int, pictures []image.Image) ([]image.Point, error
 		if i == 0 && size != image.Pt(width, height) {
 			return nil, errors.New("klein: canvas must match first reference")
 		}
-		w := math.Sqrt(area * float64(size.X) / float64(size.Y))
-		h := w * float64(size.Y) / float64(size.X)
-		grids = append(grids, image.Pt(int(math.Round(w/kleinStride)), int(math.Round(h/kleinStride))))
+		grids = append(grids, fluxReferenceGrid(width, height, size))
 	}
 	return grids, nil
 }
 
+// fluxReferenceGrid follows the area cap and rounding shared by FLUX.1 and FLUX.2.
+func fluxReferenceGrid(width, height int, size image.Point) image.Point {
+	area := float64(min(1024*1024, width*height))
+	w := math.Sqrt(area * float64(size.X) / float64(size.Y))
+	h := w * float64(size.Y) / float64(size.X)
+	return image.Pt(int(math.Round(w/kleinStride)), int(math.Round(h/kleinStride)))
+}
+
 // encodeFluxPictures returns packed Klein references or the unsampled moments
-// of one full-size FLUX.1 image. Only Klein resizes to reference grids.
+// of one FLUX.1 image. Init images keep their original dimensions.
 func encodeFluxPictures(ctx context.Context, vaePath string, cfg spatialVAEConfig, pictures []image.Image, grids []image.Point) (rows []float32, err error) {
 	if len(pictures) == 0 {
 		return nil, nil
@@ -65,7 +71,7 @@ func encodeFluxPictures(ctx context.Context, vaePath string, cfg spatialVAEConfi
 			return nil, err
 		}
 		size := picture.Bounds().Size()
-		if encoder.patch > 0 {
+		if len(grids) > 0 {
 			size = grids[i].Mul(kleinStride)
 		}
 		pixels, err := fluxPicturePixels(picture, size)

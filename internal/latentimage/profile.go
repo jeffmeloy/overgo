@@ -77,6 +77,7 @@ type Profile struct {
 	Rotary   *rotaryPolicy  `json:"rotary,omitempty"`
 	Packed   *packedPolicy  `json:"packed,omitempty"`
 	Turbo    *turboPolicy   `json:"turbo,omitempty"`
+	FluxDev  *fluxDevPolicy `json:"flux_dev,omitempty"`
 	Sage     bool           `json:"sage_attention,omitempty"`
 }
 
@@ -93,23 +94,24 @@ type rotaryPolicy struct {
 type catalogProfile struct {
 	// Model is the published model the entry serves, as the record of its presets' readings names it; no part of a
 	// recipe's profile.
-	Model                 string        `json:"model"`
-	Pipeline              string        `json:"pipeline"`
-	Transformer           string        `json:"transformer"`
-	VAE                   string        `json:"vae"`
-	TextEncoderModule     string        `json:"text_encoder_module"`
-	TextEncoder           string        `json:"text_encoder"`
-	Tokenizer             string        `json:"tokenizer"`
-	Scheduler             string        `json:"scheduler"`
-	DefaultSteps          int           `json:"default_steps"`
-	TrainTimesteps        int           `json:"train_timesteps,omitempty"`
-	TimestepFrequencyBase float64       `json:"timestep_frequency_base"`
-	Prompt                textTemplate  `json:"prompt"`
-	Rotary                *rotaryPolicy `json:"rotary,omitempty"`
-	Packed                *packedPolicy `json:"packed,omitempty"`
-	Turbo                 *turboPolicy  `json:"turbo,omitempty"`
-	Files                 PackedFiles   `json:"files,omitzero"`
-	BookStudio            PackedFiles   `json:"bookstudio,omitzero"`
+	Model                 string         `json:"model"`
+	Pipeline              string         `json:"pipeline"`
+	Transformer           string         `json:"transformer"`
+	VAE                   string         `json:"vae"`
+	TextEncoderModule     string         `json:"text_encoder_module"`
+	TextEncoder           string         `json:"text_encoder"`
+	Tokenizer             string         `json:"tokenizer"`
+	Scheduler             string         `json:"scheduler"`
+	DefaultSteps          int            `json:"default_steps"`
+	TrainTimesteps        int            `json:"train_timesteps,omitempty"`
+	TimestepFrequencyBase float64        `json:"timestep_frequency_base"`
+	Prompt                textTemplate   `json:"prompt"`
+	Rotary                *rotaryPolicy  `json:"rotary,omitempty"`
+	Packed                *packedPolicy  `json:"packed,omitempty"`
+	Turbo                 *turboPolicy   `json:"turbo,omitempty"`
+	FluxDev               *fluxDevPolicy `json:"flux_dev,omitempty"`
+	Files                 PackedFiles    `json:"files,omitzero"`
+	BookStudio            PackedFiles    `json:"bookstudio,omitzero"`
 	// DefaultSize is a flow model's side, as its publisher draws it when asked for nothing else; a rotary model's is
 	// its policy's. It is no part of a recipe's profile, so stating it moves no recipe.
 	DefaultSize int `json:"default_size,omitempty"`
@@ -409,13 +411,25 @@ func (p Profile) WithSageAttention() (Profile, error) {
 }
 
 func (p Profile) validate() error {
-	if p.Sage && p.Packed == nil && p.Turbo == nil {
+	if p.Sage && p.Packed == nil && p.Turbo == nil && p.FluxDev == nil {
 		return errors.New("image profile: Sage attention requires a packed flow pipeline")
 	}
 	if !checked.Equal(p.Version, profileVersion) || !checked.NonzeroAll(
 		p.Classes.Pipeline, p.Classes.Transformer, p.Classes.VAE, p.Classes.TextEncoderModule,
 		p.Classes.TextEncoder, p.Classes.Tokenizer, p.Classes.Scheduler, p.Prompt.PadToken) {
 		return errors.New("latent image: incomplete image profile")
+	}
+	if f := p.FluxDev; f != nil {
+		entry, err := lookupCatalogProfile(p.Classes.Pipeline)
+		if err != nil {
+			return err
+		}
+		if entry.FluxDev == nil || *entry.FluxDev != *f || entry.classes() != p.Classes || p.Turbo != nil || p.Packed != nil || p.Rotary != nil ||
+			p.Sampling.DefaultSteps != entry.DefaultSteps || p.Sampling.TrainTimesteps != entry.TrainTimesteps ||
+			p.Sampling.TimestepFrequencyBase != entry.TimestepFrequencyBase || p.Prompt != entry.Prompt {
+			return errors.New("latent image: invalid FLUX.1 profile")
+		}
+		return nil
 	}
 	if t := p.Turbo; t != nil {
 		if p.Packed != nil || p.Rotary != nil || p.Classes.Pipeline != "ZImagePipeline" || (p.Classes.Scheduler != "DiscreteFlow" && p.Classes.Scheduler != "Simple") ||

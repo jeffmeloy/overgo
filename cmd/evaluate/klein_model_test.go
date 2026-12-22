@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"image"
 	"image/png"
 	"maps"
 	"path/filepath"
@@ -184,5 +185,64 @@ func TestZImageInitialPicture(t *testing.T) {
 	diff := flowSquaredError(got, flowPixels(t, want))
 	if diff >= flowSquaredError(got, flowPixels(t, init)) || diff >= flowSquaredError(got, flowPixels(t, filepath.Join(stock, "init", "43.png"))) {
 		t.Fatalf("expected a closer match to the reference than to the input or the other seed, error %d", diff)
+	}
+}
+
+// TestBookStudioFluxDraws checks the generated cup and the requested edit
+// through the command. The two seeds provide a local correspondence check.
+func TestBookStudioFluxDraws(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	private, _ := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+	t.Setenv(dataroot.Env, filepath.Dir(private.Store))
+	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "flux-dev")
+	for _, tc := range []struct {
+		name, prompt string
+		width        int
+		digest       [2]string
+	}{
+		{"krea", "A red cup on the table.", 1024, [2]string{"2a1998bb9c93de5789ace89e907d5ad80ad4c86df527bd2861d2f958523e23ae", "8898374c5a800cd291ab5a8a16ae3c53a9ff156d25c439b6ee6b06188e8a0888"}},
+		{"kontext", "Change the cup to blue. Keep the rest unchanged.", 768, [2]string{"15cb5cd2ab4e9f93869a479bb993e3f0c4956c6a4c81e09a69118a09fdca5868", "89223ea8f55590bc138b75066f0e042fa06faea53567c920bc7effb67e8e765e"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bounds := image.Rect(0, 0, tc.width, 1024)
+			var stock [2][]byte
+			for i, name := range []string{"42.png", "43.png"} {
+				path := filepath.Join(base, tc.name+"-stock", name)
+				if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t).DigestHex() != tc.digest[i] {
+					t.Fatal("changed server reference")
+				}
+				stock[i] = flowPixelsAt(t, path, bounds)
+			}
+			dir := filepath.Join(t.TempDir(), "draw")
+			args := []string{"-render-flux-dev", tc.prompt, "-seed", "42", "-flow-sage"}
+			edit := tc.name == "kontext"
+			if edit {
+				args = append(args, "-ref-image", filepath.Join(base, "krea-stock", "42.png"))
+			}
+			testcheck.NoError(t, runEvaluationCommand(append(args, "-model-path", roots.References("bookstudio", "flux1-"+tc.name), "-media-out", dir)...))
+			testcheck.NoError(t, runEvaluationCommand(append(args, "-reference-render", dir)...))
+			if edit {
+				args[len(args)-1] = filepath.Join(base, "krea-stock", "43.png")
+				if runEvaluationCommand(append(args, "-reference-render", dir)...) == nil {
+					t.Fatal("accepted a different source image")
+				}
+			}
+			got := flowPixelsAt(t, filepath.Join(dir, "output.png"), bounds)
+			if flowSquaredError(got, stock[0]) >= flowSquaredError(got, stock[1]) {
+				t.Error("result closer to another seed")
+			}
+			// The central fifth is inside the cup in both pinned seed-42 pictures.
+			var red, blue int
+			for y := 2 * bounds.Dy() / 5; y < 3*bounds.Dy()/5; y++ {
+				for x := 2 * tc.width / 5; x < 3*tc.width/5; x++ {
+					at := 4 * (y*tc.width + x)
+					red += int(got[at])
+					blue += int(got[at+2])
+				}
+			}
+			if edit && blue <= red || !edit && red <= blue {
+				t.Errorf("wrong cup color, red %d blue %d", red, blue)
+			}
+		})
 	}
 }

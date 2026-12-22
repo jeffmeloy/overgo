@@ -221,5 +221,65 @@
         "mid_block_add_attention": true
       }
     }
+  },
+  {
+    "model": "FLUX.1-Krea-dev",
+    "pipeline": "FluxPipeline",
+    "transformer": "FluxTransformer2DModel",
+    "vae": "AutoencoderKL",
+    "text_encoder_module": "transformers",
+    "text_encoder": "CLIPTextModel+T5EncoderModel",
+    "tokenizer": "CLIPTokenizer+T5Tokenizer",
+    "scheduler": "Simple",
+    "default_steps": 28,
+    "train_timesteps": 1000,
+    "timestep_frequency_base": 10000,
+    "prompt": {
+      "pad_token": "<pad>",
+      "max_tokens": 256
+    },
+    "flux_dev": {
+      "guidance": 3.5,
+      "kontext": false,
+      "shift": 1.15
+    },
+    "files": {
+      "clip": "text_encoders/clip_l.safetensors",
+      "clip_merges": "tokenizers/merges.txt",
+      "tokenizer": "tokenizers/tokenizer.json",
+      "text_encoder": "text_encoders/t5xxl_fp8_e4m3fn_scaled.safetensors",
+      "transformer": "diffusion_models/flux1-krea-dev_fp8_scaled.safetensors",
+      "vae": "vae/ae.safetensors"
+    }
+  },
+  {
+    "model": "FLUX.1-Kontext-dev",
+    "pipeline": "FluxKontextPipeline",
+    "transformer": "FluxTransformer2DModel",
+    "vae": "AutoencoderKL",
+    "text_encoder_module": "transformers",
+    "text_encoder": "CLIPTextModel+T5EncoderModel",
+    "tokenizer": "CLIPTokenizer+T5Tokenizer",
+    "scheduler": "Simple",
+    "default_steps": 24,
+    "train_timesteps": 1000,
+    "timestep_frequency_base": 10000,
+    "prompt": {
+      "pad_token": "<pad>",
+      "max_tokens": 256
+    },
+    "flux_dev": {
+      "guidance": 2.5,
+      "kontext": true,
+      "shift": 1.15
+    },
+    "files": {
+      "clip": "text_encoders/clip_l.safetensors",
+      "clip_merges": "tokenizers/merges.txt",
+      "tokenizer": "tokenizers/tokenizer.json",
+      "text_encoder": "text_encoders/t5xxl_fp8_e4m3fn_scaled.safetensors",
+      "transformer": "diffusion_models/flux1-dev-kontext_fp8_scaled.safetensors",
+      "vae": "vae/ae.safetensors"
+    }
   }
 ]

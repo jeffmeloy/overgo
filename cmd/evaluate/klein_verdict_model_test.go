@@ -116,9 +116,13 @@ func TestFlux2Klein4BMatchedVerdict(t *testing.T) {
 
 func flowPixels(t *testing.T, path string) []byte {
 	t.Helper()
+	return flowPixelsAt(t, path, image.Rect(0, 0, 1344, 768))
+}
+func flowPixelsAt(t *testing.T, path string, bounds image.Rectangle) []byte {
+	t.Helper()
 
 	src := testcheck.Must(png.Decode(bytes.NewReader(testcheck.Must(artifact.ReadContentFile(path))(t))))(t)
-	if src.Bounds() != image.Rect(0, 0, 1344, 768) {
+	if src.Bounds() != bounds {
 		t.Fatalf("%s has unexpected dimensions", path)
 	}
 	rgba := image.NewRGBA(src.Bounds())

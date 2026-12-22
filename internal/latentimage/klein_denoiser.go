@@ -63,6 +63,64 @@ func kleinRotary(b *tensor.Builder, gh, gw int, refs ...image.Point) func(*tenso
 	}
 }
 
+type flowProjection func(string, *tensor.Tensor, uint64) *tensor.Tensor
+
+func flowDense(bind tensor.WeightInputs) flowProjection {
+	b := bind.Builder
+	return func(name string, x *tensor.Tensor, out uint64) *tensor.Tensor {
+		w := bind.Input(name+".weight", x.Shape.ContiguousExtent(), out)
+		return b.Add(b.MulMat(w, x), bind.Input(name+".bias", out))
+	}
+}
+
+func fluxModulation(b *tensor.Builder, dense flowProjection, t *tensor.Tensor) func(string, int) []*tensor.Tensor {
+	return func(name string, fields int) []*tensor.Tensor {
+		m := dense(name, t, uint64(fields)*kleinHidden)
+		parts := make([]*tensor.Tensor, fields)
+		for i := range parts {
+			parts[i] = b.FlatSlice(m, uint64(i)*kleinHidden, kleinHidden)
+		}
+		return parts
+	}
+}
+
+type fluxBlock struct {
+	bind   tensor.WeightInputs
+	rotate func(*tensor.Tensor) *tensor.Tensor
+	sage   bool
+}
+
+func (f fluxBlock) modulate(x *tensor.Tensor, mod []*tensor.Tensor) *tensor.Tensor {
+	b := f.bind.Builder
+	return b.AdaptiveShiftScale(b.LayerNorm(x, kleinNormEpsilon), mod[0], mod[1])
+}
+
+func (f fluxBlock) residual(x, delta *tensor.Tensor, mod []*tensor.Tensor) *tensor.Tensor {
+	b := f.bind.Builder
+	return b.Add(x, b.Multiply(delta, mod[2]))
+}
+
+// Q, K and V occupy consecutive full-width spans in each token row.
+type fluxHeads struct{ q, k, v *tensor.Tensor }
+
+func (f fluxBlock) qkv(name string, packed *tensor.Tensor) fluxHeads {
+	b := f.bind.Builder
+	bind := f.bind
+	part := func(offset uint64) *tensor.Tensor {
+		return b.GroupSlice(packed, offset, kleinHeadWidth, kleinHeads, kleinHeadWidth)
+	}
+	norm := func(x *tensor.Tensor, kind string) *tensor.Tensor {
+		return b.WeightedRMSNorm(x, bind.Input(name+".norm."+kind+"_norm.scale", kleinHeadWidth), kleinNormEpsilon)
+	}
+	return fluxHeads{norm(part(0), "query"), norm(part(kleinHidden), "key"), part(2 * kleinHidden)}
+}
+
+func (f fluxBlock) attend(h fluxHeads) *tensor.Tensor {
+	b := f.bind.Builder
+	options := tensor.AttentionOptions{EightBit: f.sage, Scale: float32(1 / math.Sqrt(kleinHeadWidth))}
+	return b.Reshape(b.AttentionWithOptions(f.rotate(h.q), f.rotate(h.k), h.v, options), kleinHidden, h.q.Shape.Dims[2])
+}
+
 func compileKleinDenoiser(width, height int, sage bool, refs ...image.Point) (*kleinDenoiserProgram, error) {
 	// The widest activation is the joint QKV and gated feed-forward projection.
 	// Its element count must fit the device's uint32 launch geometry.
@@ -79,7 +137,7 @@ func compileKleinDenoiser(width, height int, sage bool, refs ...image.Point) (*k
 		}
 		count += n
 	}
-	imageRows, rows := uint64(count), uint64(kleinContextRows+count)
+	imageRows := uint64(count)
 	p := &kleinDenoiserProgram{}
 	b := tensor.NewBuilder()
 	b.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
@@ -97,36 +155,8 @@ func compileKleinDenoiser(width, height int, sage bool, refs ...image.Point) (*k
 	t := b.SiLU(dense("time_in.in_layer", p.time, kleinHidden))
 	t = b.SiLU(dense("time_in.out_layer", t, kleinHidden))
 	// All blocks in a stream share time modulation in shift, scale, gate order.
-	modulation := func(name string, fields int) []*tensor.Tensor {
-		m := dense(name, t, uint64(fields)*kleinHidden)
-		parts := make([]*tensor.Tensor, fields)
-		for i := range parts {
-			parts[i] = b.FlatSlice(m, uint64(i)*kleinHidden, kleinHidden)
-		}
-		return parts
-	}
-	modulate := func(x *tensor.Tensor, mod []*tensor.Tensor) *tensor.Tensor {
-		return b.AdaptiveShiftScale(b.LayerNorm(x, kleinNormEpsilon), mod[0], mod[1])
-	}
-	residual := func(x, delta *tensor.Tensor, mod []*tensor.Tensor) *tensor.Tensor {
-		return b.Add(x, b.Multiply(delta, mod[2]))
-	}
-	// Q, K and V occupy consecutive full-width spans in each token row.
-	type heads struct{ q, k, v *tensor.Tensor }
-	qkv := func(name string, packed *tensor.Tensor) heads {
-		part := func(offset uint64) *tensor.Tensor {
-			return b.GroupSlice(packed, offset, kleinHeadWidth, kleinHeads, kleinHeadWidth)
-		}
-		norm := func(x *tensor.Tensor, kind string) *tensor.Tensor {
-			return b.WeightedRMSNorm(x, bind.Input(name+".norm."+kind+"_norm.scale", kleinHeadWidth), kleinNormEpsilon)
-		}
-		return heads{norm(part(0), "query"), norm(part(kleinHidden), "key"), part(2 * kleinHidden)}
-	}
-	rotate := kleinRotary(b, height/kleinStride, width/kleinStride, refs...)
-	attend := func(h heads) *tensor.Tensor {
-		options := tensor.AttentionOptions{EightBit: sage, Scale: float32(1 / math.Sqrt(kleinHeadWidth))}
-		return b.Reshape(b.AttentionWithOptions(rotate(h.q), rotate(h.k), h.v, options), kleinHidden, rows)
-	}
+	modulation := fluxModulation(b, dense, t)
+	block := fluxBlock{bind, kleinRotary(b, height/kleinStride, width/kleinStride, refs...), sage}
 	feed := func(packed *tensor.Tensor, offset uint64) *tensor.Tensor {
 		part := func(start uint64) *tensor.Tensor {
 			return b.Reshape(b.GroupSlice(packed, start, kleinFeed, 1, kleinFeed), kleinFeed, packed.Shape.RowCount())
@@ -143,17 +173,17 @@ func compileKleinDenoiser(width, height int, sage bool, refs ...image.Point) (*k
 	imageMod := modulation("double_stream_modulation_img.lin", 6)
 	for i := range 5 {
 		prefix := fmt.Sprintf("double_blocks.%d.", i)
-		before := func(stream string, x *tensor.Tensor, mod []*tensor.Tensor) heads {
+		before := func(stream string, x *tensor.Tensor, mod []*tensor.Tensor) fluxHeads {
 			name := prefix + stream + "_attn"
-			return qkv(name, project(name+".qkv", modulate(x, mod), kleinQKV))
+			return block.qkv(name, project(name+".qkv", block.modulate(x, mod), kleinQKV))
 		}
 		txt, img := before("txt", text, textMod), before("img", image, imageMod)
-		joint := attend(heads{b.Concat(txt.q, img.q, 2), b.Concat(txt.k, img.k, 2), b.Concat(txt.v, img.v, 2)})
+		joint := block.attend(fluxHeads{b.Concat(txt.q, img.q, 2), b.Concat(txt.k, img.k, 2), b.Concat(txt.v, img.v, 2)})
 		after := func(stream string, x, attn *tensor.Tensor, mod []*tensor.Tensor) *tensor.Tensor {
 			name := prefix + stream
-			x = residual(x, project(name+"_attn.proj", attn, kleinHidden), mod)
-			fused := project(name+"_mlp.0", modulate(x, mod[3:]), 2*kleinFeed)
-			return residual(x, project(name+"_mlp.2", feed(fused, 0), kleinHidden), mod[3:])
+			x = block.residual(x, project(name+"_attn.proj", attn, kleinHidden), mod)
+			fused := project(name+"_mlp.0", block.modulate(x, mod[3:]), 2*kleinFeed)
+			return block.residual(x, project(name+"_mlp.2", feed(fused, 0), kleinHidden), mod[3:])
 		}
 		text = after("txt", text, b.FlatSlice(joint, 0, kleinHidden, kleinContextRows), textMod)
 		image = after("img", image, imagePart(joint), imageMod)
@@ -162,12 +192,12 @@ func compileKleinDenoiser(width, height int, sage bool, refs ...image.Point) (*k
 	mod := modulation("single_stream_modulation.lin", 3)
 	for i := range 20 {
 		name := fmt.Sprintf("single_blocks.%d", i)
-		fused := project(name+".linear1", modulate(x, mod), kleinQKV+2*kleinFeed)
-		attn := attend(qkv(name, fused))
+		fused := project(name+".linear1", block.modulate(x, mod), kleinQKV+2*kleinFeed)
+		attn := block.attend(block.qkv(name, fused))
 		joined := b.Concat(attn, feed(fused, kleinQKV), 0)
-		x = residual(x, project(name+".linear2", joined, kleinHidden), mod)
+		x = block.residual(x, project(name+".linear2", joined, kleinHidden), mod)
 	}
-	output := modulate(b.FlatSlice(x, kleinContextRows*kleinHidden, kleinHidden, target), modulation("final_layer.adaLN_modulation.1", 2))
+	output := block.modulate(b.FlatSlice(x, kleinContextRows*kleinHidden, kleinHidden, target), modulation("final_layer.adaLN_modulation.1", 2))
 	p.velocity = dense("final_layer.linear", output, kleinChannels)
 	return p, b.Err()
 }

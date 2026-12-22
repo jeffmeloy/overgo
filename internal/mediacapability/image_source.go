@@ -98,24 +98,29 @@ func packedImageSource(ctx context.Context, path string, files latentimage.Packe
 		fileset[0].GGUFArchitecture = ""
 		fileset = append(fileset, modelartifact.FileSpec{Path: files.Tokenizer, Name: "text_encoder/tokenizer", Role: artifact.ComponentTokenizer})
 	}
+	if profile.FluxDev != nil {
+		fileset = append(fileset, modelartifact.FileSpec{Path: files.CLIP, Name: "text_encoder/clip", Role: artifact.ComponentWeights}, modelartifact.FileSpec{Path: files.CLIPMerges, Name: "text_encoder/merges", Role: artifact.ComponentTokenizer})
+	}
 	inventory, err := modelartifact.FromFiles(ctx, path, fileset, identify)
 	if err != nil {
 		return Source{}, err
 	}
-	if profile.Turbo != nil {
+	if profile.Turbo != nil || profile.FluxDev != nil {
 		type boundary struct {
 			name, storage string
 			shape         []uint64
 		}
-		embedding := boundary{"text_encoder/weights/token_embd.weight", "q8_0", []uint64{2560, 151936}}
-		if files.Tokenizer != "" {
-			embedding = boundary{"text_encoder/weights/model.embed_tokens.weight", "bf16", []uint64{151936, 2560}}
+		checks := []boundary{{"vae/weights/decoder.conv_in.weight", "f32", []uint64{512, 16, 3, 3}}}
+		if profile.FluxDev != nil {
+			checks = append(checks, boundary{"text_encoder/weights/shared.weight", "f16", []uint64{32128, 4096}}, boundary{"text_encoder/clip/text_model.embeddings.token_embedding.weight", "f16", []uint64{49408, 768}}, boundary{"transformer/weights/img_in.weight", "f8_e4m3", []uint64{3072, 64}})
+		} else {
+			embedding := boundary{"text_encoder/weights/token_embd.weight", "q8_0", []uint64{2560, 151936}}
+			if files.Tokenizer != "" {
+				embedding = boundary{"text_encoder/weights/model.embed_tokens.weight", "bf16", []uint64{151936, 2560}}
+			}
+			checks = append(checks, embedding, boundary{"transformer/weights/layers.0.feed_forward.w2.weight", "i8", []uint64{3840, 10240}})
 		}
-		for _, check := range []boundary{
-			embedding,
-			{"transformer/weights/layers.0.feed_forward.w2.weight", "i8", []uint64{3840, 10240}},
-			{"vae/weights/decoder.conv_in.weight", "f32", []uint64{512, 16, 3, 3}},
-		} {
+		for _, check := range checks {
 			fact, ok := inventory.TensorInventory.Tensor(check.name)
 			if !ok || fact.Storage != check.storage || !slices.Equal(fact.Shape, check.shape) {
 				return Source{}, fmt.Errorf("image-gen: unexpected %s %s %v", check.name, fact.Storage, fact.Shape)

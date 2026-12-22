@@ -35,18 +35,27 @@ import (
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-render-klein|-render-z-image) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-ref-image PNG ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2]"
+	const usage = "evaluate (-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-ref-image PNG ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2]"
 	turbo := given.Has("render-z-image")
-	if turbo == given.Has("render-klein") || o.bookStudioZ && (!turbo || given.Has("init-image")) {
+	flux := given.Has("render-flux-dev")
+	if flux && (turbo || given.Has("render-klein") || len(o.refImages) > 1) || !flux && turbo == given.Has("render-klein") || o.bookStudioZ && (!turbo || given.Has("init-image")) {
 		return errors.New(usage)
 	}
-	prompt := o.klein
+	prompt, variant := o.klein, "klein"
 	if turbo {
-		prompt = o.zImage
+		prompt, variant = o.zImage, "turbo"
+		if o.bookStudioZ {
+			variant = "bookstudio-z"
+		}
+	} else if flux {
+		prompt, variant = o.fluxDev, "krea-dev"
+		if len(o.refImages) == 1 {
+			variant = "kontext-dev"
+		}
 	}
 	for name := range given {
 		switch name {
-		case "init-image", "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "bookstudio-z", "render-set", "seed", "cases":
+		case "init-image", "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases":
 		default:
 			return errors.New(usage)
 		}
@@ -106,7 +115,11 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 			refs = append(refs, id)
 			pictures = append(pictures, pic)
 		}
-		w, h = pictures[0].Bounds().Dx(), pictures[0].Bounds().Dy()
+		if flux {
+			w = 768
+		} else {
+			w, h = pictures[0].Bounds().Dx(), pictures[0].Bounds().Dy()
+		}
 		preparation = time.Since(begin)
 	}
 	for name, value := range settings {
@@ -125,7 +138,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if w <= 0 || h <= 0 || w%16 != 0 || h%16 != 0 || w > 4096 || h > 4096 {
 		return errors.New("image sides must be positive multiples of 16 up to 4096")
 	}
-	if len(pictures) > 0 && pictures[0].Bounds().Size() != image.Pt(w, h) {
+	if !flux && len(pictures) > 0 && pictures[0].Bounds().Size() != image.Pt(w, h) {
 		return errors.New("image candidate: use first picture dimensions")
 	}
 	if o.referenceRender != "" {
@@ -139,7 +152,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 				dir = filepath.Join(dir, "warm")
 			}
 			var held flowReceipt
-			if err := readFlow(dir, prompt, w, h, o.captionSeed+uint64(i), turbo, o.flowSage, o.bookStudioZ, &held); err != nil {
+			if err := readFlow(dir, prompt, w, h, o.captionSeed+uint64(i), variant, o.flowSage, &held); err != nil {
 				return err
 			}
 			if held.Request.Denoise != strength || !slices.Equal(held.References, refs) {
@@ -173,7 +186,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if err != nil {
 		return err
 	}
-	if files.Transformer == "" || (profile.Turbo != nil) != turbo || (files.Tokenizer != "") != o.bookStudioZ {
+	if files.Transformer == "" || (profile.Turbo != nil) != turbo || (profile.FluxDev != nil) != flux || turbo && (files.Tokenizer != "") != o.bookStudioZ || flux && profile.FluxDev.Kontext != (len(pictures) == 1) {
 		return errors.New("image candidate: no matching fileset")
 	}
 	roots, err := dataroot.Resolve()
@@ -272,33 +285,44 @@ type flowReceipt struct {
 	Stages                         []processmeasure.Part
 }
 
+type flowBinding struct{ profile, recipe string }
+
+// flowRecipes pins both attention choices to the same model files.
+var flowRecipes = map[string]struct {
+	steps          int
+	model          string
+	standard, sage flowBinding
+}{
+	"klein": {4, "bc5c4d005ebc32cc303d61755db9b2a7f3c83ba034fa4ecdbee21d06f45927d8",
+		flowBinding{"651c5c60ab1eca5d67e78215d9259a7f8d0ec52e313c993008df91109d63cb90", "eb690433b002da8365a67c59292f7d951912efda5ec61ef5c9918741f5bfd4f8"},
+		flowBinding{"6395c2c0cec6a8a66cf34471bc0db179ece68b51fe42b3aacebb82b2d5cb7b84", "e50385bc4d3c7d271da8a0f3538caa16c97ef0b5f0ff44a2943a88eb162e0e7b"}},
+	"turbo": {8, "92df1591af8e60cfdfc0aca763f3c679b904d82e73ab3998531fd8016b92e05f",
+		flowBinding{"b387720cda49bbc8de9f149b1403eba451d5097c2be9624e2da28e0322736770", "17f8d1242357a4d62f04804c2184c42543a4588356d60554304a0501ac838658"},
+		flowBinding{"e7d62e93ade58f300d57fc16b01c0ad285194dcedcc7527f229fdf8e6ac3bb62", "ba71eff832dd37fce69c29b0552b79c543454f3275da42aabbaec7534fb2bdb3"}},
+	"bookstudio-z": {8, "59c2e991bbe78f484f9a6bb5bc32db14535e19dd048cd346f5bf799ec60a4602",
+		flowBinding{"0327edc0ff4db6872e77d980e8610a1d65fcd3766bc323ef3515a5c5d41be029", "511dd41ea8765f1482180b631cd1ca753a9e2b6c8c1402ce6096127f8b4548dc"},
+		flowBinding{"85e7fa11fe2ad6f19d26ba783091853e3c77713390500ee686562dea3eeadf6d", "46b1904094bd0188d4866091ad1627e4609a1bb399f0b5e6452c4c4603516140"}},
+	"krea-dev": {28, "4a99e159c60820e5f18d65f5e8e9152eb057690466b15b99ebc37b6726fe45f5",
+		flowBinding{"6b2fa77c4124f84dbc2015298dad53cbbca4eab336fcd89ce1cb9026bc5e6a51", "bd6ffd94522d0bf69b65393028acfdd06387bb2f65812037e9c3d002c7666e89"},
+		flowBinding{"d1efdd278751b70cbac838553b3ddd7669196e95f50ad0c8c1e95eb6dbdcdbbc", "9b816fcc749e17faccdf331eee3d0618d2e14e578cd417b727ee18a7776ab715"}},
+	"kontext-dev": {24, "b4b20151530ddf4cdef9c4ae829e54db23a840beac8c8a02193cc77c7f34c4ea",
+		flowBinding{"532e893aeccc9e4f7642c8745f769657f7986a76588f123b713cbe5bdae63392", "a0b27db566c180c0f206ebca30c195e81909aee7600d586649540f4b860ee329"},
+		flowBinding{"9a8fee4daa2e81a435adf323b056c2a5c42c59cbc26383f673063044e77b72b7", "0e0abefdca7551cafc89e2994117a618f8f9b19088b9c3b869d5e3612f923cfe"}},
+}
+
 // readFlow checks a saved candidate without loading the model or drawing again.
-func readFlow(dir, prompt string, width, height int, seed uint64, turbo, sage, bookStudio bool, held *flowReceipt) error {
+func readFlow(dir, prompt string, width, height int, seed uint64, variant string, sage bool, held *flowReceipt) error {
 	if err := jsonfile.Decode(filepath.Join(dir, "render.json"), held); err != nil {
 		return err
 	}
 	r := held.Request
-	steps := 4
-	profile, model, recipeID := "651c5c60ab1eca5d67e78215d9259a7f8d0ec52e313c993008df91109d63cb90", "bc5c4d005ebc32cc303d61755db9b2a7f3c83ba034fa4ecdbee21d06f45927d8", "eb690433b002da8365a67c59292f7d951912efda5ec61ef5c9918741f5bfd4f8"
-	if turbo {
-		steps = 8
-		profile, model, recipeID = "b387720cda49bbc8de9f149b1403eba451d5097c2be9624e2da28e0322736770", "92df1591af8e60cfdfc0aca763f3c679b904d82e73ab3998531fd8016b92e05f", "17f8d1242357a4d62f04804c2184c42543a4588356d60554304a0501ac838658"
-	}
+	expected, ok := flowRecipes[variant]
+	binding := expected.standard
 	if sage {
-		profile, recipeID = "6395c2c0cec6a8a66cf34471bc0db179ece68b51fe42b3aacebb82b2d5cb7b84", "e50385bc4d3c7d271da8a0f3538caa16c97ef0b5f0ff44a2943a88eb162e0e7b"
-		if turbo {
-			profile, recipeID = "e7d62e93ade58f300d57fc16b01c0ad285194dcedcc7527f229fdf8e6ac3bb62", "ba71eff832dd37fce69c29b0552b79c543454f3275da42aabbaec7534fb2bdb3"
-		}
+		binding = expected.sage
 	}
-	if bookStudio {
-		model = "59c2e991bbe78f484f9a6bb5bc32db14535e19dd048cd346f5bf799ec60a4602"
-		profile, recipeID = "0327edc0ff4db6872e77d980e8610a1d65fcd3766bc323ef3515a5c5d41be029", "511dd41ea8765f1482180b631cd1ca753a9e2b6c8c1402ce6096127f8b4548dc"
-		if sage {
-			profile, recipeID = "85e7fa11fe2ad6f19d26ba783091853e3c77713390500ee686562dea3eeadf6d", "46b1904094bd0188d4866091ad1627e4609a1bb399f0b5e6452c4c4603516140"
-		}
-	}
-	if !worklease.ValidCommit(held.Base) || r.Prompt != prompt || r.Width != width || r.Height != height || r.Steps != steps || r.Seed != int64(seed) || held.Binary.Kind() != artifact.KindFile ||
-		held.Profile.DigestHex() != profile || held.Model.DigestHex() != model || held.Recipe.DigestHex() != recipeID {
+	if !ok || !worklease.ValidCommit(held.Base) || r.Prompt != prompt || r.Width != width || r.Height != height || r.Steps != expected.steps || r.Seed != int64(seed) || held.Binary.Kind() != artifact.KindFile ||
+		held.Profile.DigestHex() != binding.profile || held.Model.DigestHex() != expected.model || held.Recipe.DigestHex() != binding.recipe {
 		return errors.New("image candidate: saved request or recipe differs")
 	}
 	for _, name := range []string{"ids.i32", "hidden.f32", "noise.f32", "sigmas.f32", "velocity.f32", "latent.f32", "output.png"} {

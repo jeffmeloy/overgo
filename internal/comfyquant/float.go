@@ -44,7 +44,12 @@ func ReadFP8(source *safetensors.Source, name string, dst []byte) error {
 	if w.DType != "F8_E4M3" || uint64(len(dst)) != size {
 		return fmt.Errorf("comfyquant: invalid FP8 matrix or destination for %s", name)
 	}
-	scale, err := scalarScale(source, name+"_scale")
+	scaleName := name + "_scale"
+	if _, ok := source.Tensors[scaleName]; !ok {
+		// FLUX.1 and T5 store the same scalar under ComfyUI's older name.
+		scaleName = strings.TrimSuffix(name, ".weight") + ".scale_weight"
+	}
+	scale, err := scalarScale(source, scaleName)
 	if err != nil {
 		return err
 	}

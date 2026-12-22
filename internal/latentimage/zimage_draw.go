@@ -23,17 +23,20 @@ type turboSession struct {
 	files         PackedFiles
 	profile       Profile
 	width, height int
-	mean, std     []float32
-	prompt        string
-	tokens        []int32
-	hidden        []float32
-	denoiser      *ZImageDenoiser
+	fluxMoments
+	prompt   string
+	tokens   []int32
+	hidden   []float32
+	denoiser *ZImageDenoiser
 }
 
-// NewFlowSession fixes the geometry and encodes any Klein references or one Turbo init image.
+// NewFlowSession fixes the geometry and encodes any FLUX references or one Turbo init image.
 func NewFlowSession(ctx context.Context, files PackedFiles, p Profile, width, height int, pictures ...image.Image) (FlowSession, error) {
 	if err := p.validateIdentity(); err != nil {
 		return nil, err
+	}
+	if p.FluxDev != nil {
+		return newFluxDevSession(ctx, files, p, width, height, pictures)
 	}
 	if p.Turbo == nil {
 		return NewKleinDenoiser(ctx, files, p, width, height, pictures...)
@@ -53,7 +56,7 @@ func NewFlowSession(ctx context.Context, files PackedFiles, p Profile, width, he
 		if err != nil {
 			return nil, err
 		}
-		if err := s.setMoments(moments); err != nil {
+		if err := s.setMoments(moments, width, height); err != nil {
 			return nil, err
 		}
 	}

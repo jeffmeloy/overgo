@@ -81,10 +81,7 @@ func compileZImageDenoiser(width, height, textRows int, sage bool) (*zImageDenoi
 	p.latent = b.Input("latent", dtype.F32, tensor.MustShape(zImageFeatures, uint64(count)))
 	p.time = b.Input("time", dtype.F32, tensor.MustShape(zImageTimeWidth, 1))
 
-	dense := func(name string, x *tensor.Tensor, out uint64) *tensor.Tensor {
-		w := bind.Input(name+".weight", x.Shape.ContiguousExtent(), out)
-		return b.Add(b.MulMat(w, x), bind.Input(name+".bias", out))
-	}
+	dense := flowDense(bind)
 	project := func(name string, x *tensor.Tensor, out uint64) *tensor.Tensor {
 		w := bind.InputOf(dtype.I8ConvRot, name+".weight", x.Shape.ContiguousExtent(), out)
 		return b.MulMat(w, x)

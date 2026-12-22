@@ -8,10 +8,11 @@
         {
           "id": "z-image-turbo-parity",
           "title": "Record the matched Z-Image Turbo resident and 7 GiB offload verdicts against the frozen sd-server.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboReferenceParity$'",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAReplayNeedsTheCurrentDraw$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboReferenceParity$'",
           "files": [
             "cmd/evaluate/packed_http_model_test.go",
-            "internal/landing/executed_reach.go"
+            "internal/landing/executed_reach.go",
+            "internal/landing/lane_reach_test.go"
           ],
           "rationale": "Pin four matching 1024 square requests per configuration at eight steps and CFG 1. Use a943658aa for live prompt, velocity, latent and pixel equality across placements. Check z7h 31155734 and encoder-planes 7b45175f against their pinned native and server draws. Reuse paired-quality. Keep all speed losses in parity-retire."
         },

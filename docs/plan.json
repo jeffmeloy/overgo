@@ -6,18 +6,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "search-feedback",
-          "title": "Allow source inspection before edits, budget excerpts from the active worker context and roll back broken builds.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairWorkerKeepsSourceAndToolsThroughRevision$'",
-          "files": [
-            "cmd/evaluate/repair_worker.go",
-            "cmd/evaluate/repair_worker_test.go",
-            "cmd/evaluate/repair_source.go",
-            "cmd/evaluate/repair_presence.go"
-          ],
-          "rationale": "SQA-978. In d114473b nine first actions were patches and seven builds or tests were incomplete. Keep diagnostics private. Check failed revision recovery and context sizing on the tuning set before running fresh tasks."
-        },
-        {
           "id": "localization",
           "title": "Score reproduction and file and line localization offline on archived repair tasks.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1StatefulPresence$'",

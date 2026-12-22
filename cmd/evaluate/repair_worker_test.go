@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -75,7 +77,7 @@ func TestRepairWorkerOnlySeesAssignedSource(t *testing.T) {
 func TestRepairWorkerKeepsSourceAndToolsThroughRevision(t *testing.T) {
 	store, id, protocol, tools := repairWorkerFixture(t)
 	const source = "func count() int { return 0 }"
-	view := map[string]string{"x.go": "package x\n" + source + "\n"}
+	view := map[string]string{"x.go": "package x\n" + source + "\n" + strings.Repeat("// other helper\n", repairContext)}
 	judge := repairJudge{task: presenceCase{Paths: []string{"x.go"}}}
 	a := presenceAttempt{Base: "base", Undo: []string{"TestCountIncludesFirst"}}
 	testcheck.NoError(t, a.solve(t.Context(), judge, view, store, id, protocol, tools, func(_ context.Context, offered []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
@@ -84,8 +86,11 @@ func TestRepairWorkerKeepsSourceAndToolsThroughRevision(t *testing.T) {
 		if len(offered) != 4 || !reflect.DeepEqual(offered, tools) {
 			t.Fatalf("turn %d changed the catalog", n)
 		}
-		if !strings.Contains(history[0].Content, a.Undo[0]) || !strings.Contains(history[0].Content, "\n"+source+"\n") || !strings.Contains(history[0].Content, "Call repair.patch now") {
+		if !strings.Contains(history[0].Content, a.Undo[0]) || !strings.Contains(history[0].Content, "\n"+source+"\n") || !strings.Contains(history[0].Content, "repair.patch") {
 			t.Fatalf("no copyable edit on turn %d: %q", n, history[0].Content)
+		}
+		if n == 1 && (!strings.Contains(q.instruction, "repair.file") || strings.Contains(q.instruction, "patch now") || len(strings.Join(q.pages, "")) <= 2*repairContext) {
+			t.Fatal("first turn forced an edit or restricted source to the historical window", q.instruction)
 		}
 		if n == 7 && !strings.Contains(history[0].Content, "repair.file") {
 			t.Fatal("lost earlier read after invalid reply")
@@ -113,17 +118,36 @@ func TestRepairWorkerKeepsSourceAndToolsThroughRevision(t *testing.T) {
 	if len(a.Turns) != 8 || a.Outcome != "no progress" || a.Turns[5].Result != "malformed tool call" {
 		t.Fatal(a)
 	}
+	// Failure before a complete test result must leave both views intact.
+	judge.tree = t.TempDir()
+	judge.task.Checks = []string{"invalid"}
+	path := filepath.Join(judge.tree, "x.go")
+	original := view["x.go"]
+	testcheck.NoError(t, os.WriteFile(path, []byte(original), 0600))
+	var streams []string
+	if _, err := judge.grade(t.Context(), view, json.RawMessage(`{"path":"x.go","old":"return 0","new":"return unknown"}`), &streams); err == nil {
+		t.Fatal("unavailable check accepted")
+	}
+	if view["x.go"] != original || string(testcheck.Must(os.ReadFile(path))(t)) != original {
+		t.Fatal("unfinished build poisoned current source")
+	}
 }
 
 func TestRepairWorkerRanksCurrentCodeAndOffersAnExactEdit(t *testing.T) {
-	store, id, protocol, _ := repairWorkerFixture(t)
+	store, id, protocol, tools := repairWorkerFixture(t)
 	const target = "func expireHTTPLeases() bool {\n\treturn now > deadline\n}\n"
 	const old = "now > deadline"
 	paths := []string{"first.go", "last.go"}
 	noise := strings.Repeat("// HTTP requests\n", repairContext)
 	files := map[string]string{"first.go": noise, "last.go": noise + target, "hidden.go": "forbidden expireHTTPLeases"}
-	q := repairRequest{paths: paths, failure: "failed TestHTTPLeaseExpiresAtDeadline"}
-	pages := q.excerpts(files)
+	var q repairRequest
+	a := presenceAttempt{Base: "source", Undo: []string{"TestHTTPLeaseExpiresAtDeadline"}}
+	protocol.Turns = 1
+	testcheck.NoError(t, a.solve(t.Context(), repairJudge{task: presenceCase{Paths: paths}}, files, store, id, protocol, tools, func(_ context.Context, _ []modelapi.ChatTool, req repairRequest) (repairTurn, error) {
+		q = req
+		return repairTurn{}, nil
+	}))
+	pages := q.pages
 	if len(pages) == 0 || !strings.HasSuffix(pages[0], "\n"+target) || strings.Contains(strings.Join(pages, ""), "forbidden") {
 		t.Fatal("lost late matching code or exposed unassigned contents")
 	}

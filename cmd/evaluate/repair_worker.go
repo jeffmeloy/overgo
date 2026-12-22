@@ -136,12 +136,33 @@ func (j repairJudge) grade(ctx context.Context, files map[string]string, proposa
 	if !ok || !slices.Contains(j.task.Paths, p.Path) {
 		return "", errors.New("out-of-scope repair")
 	}
-	source = strings.Replace(source, p.Old, p.New, 1)
-	if err := os.WriteFile(filepath.Join(j.tree, p.Path), []byte(source), 0600); err != nil {
+	path := filepath.Join(j.tree, p.Path)
+	wasMissing := false
+	if source == "" {
+		_, err := os.Stat(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		wasMissing = errors.Is(err, os.ErrNotExist)
+	}
+	next := strings.Replace(source, p.Old, p.New, 1)
+	if err := os.WriteFile(path, []byte(next), 0600); err != nil {
 		return "", err
 	}
-	files[p.Path] = source
-	return j.verify(ctx, streams)
+	result, err := j.verify(ctx, streams)
+	if err == nil && !strings.HasPrefix(result, "failed build ") {
+		files[p.Path] = next
+		return result, nil
+	}
+	// Never show compiler output from the hidden checks. A patch
+	// which could not be tested must not poison later revisions.
+	var restore error
+	if wasMissing {
+		restore = os.Remove(path)
+	} else {
+		restore = os.WriteFile(path, []byte(source), 0600)
+	}
+	return result + " (rolled back)", errors.Join(err, restore)
 }
 
 func (j repairJudge) verify(ctx context.Context, streams *[]string) (string, error) {
@@ -155,6 +176,9 @@ func (j repairJudge) verify(ctx context.Context, streams *[]string) (string, err
 		}
 	}
 	failed, err := j.run(ctx, j.task.Neighbor, false, streams)
+	if strings.HasPrefix(failed, "build ") {
+		return "failed " + failed, err
+	}
 	if err != nil || failed != "" {
 		return "protected neighbor failed", err
 	}
@@ -214,7 +238,7 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 		return err
 	}
 	session := &agentloop.Session{ID: "repair-" + a.Base}
-	q := repairRequest{prompt: protocol.Prompt, failure: status, paths: j.task.Paths, turns: protocol.Turns}
+	q := repairRequest{prompt: protocol.Prompt, failure: status, paths: j.task.Paths, turns: protocol.Turns, inputBytes: protocol.Context - protocol.Output}
 	for i := range protocol.Turns {
 		q.turn = i + 1
 		q.pages = q.excerpts(files)
@@ -256,8 +280,10 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 		case err != nil:
 			last.Result = "refused: " + err.Error()
 		case call.Function.Name == "repair.patch":
-			status, err = j.grade(ctx, files, value, &last.Streams)
-			last.Result = status
+			last.Result, err = j.grade(ctx, files, value, &last.Streams)
+			if !strings.HasSuffix(last.Result, " (rolled back)") {
+				status = last.Result
+			}
 			if err != nil && !errors.Is(err, ctx.Err()) {
 				return err
 			}

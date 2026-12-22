@@ -18,13 +18,13 @@ Assigned paths
 %s
 Turn %d of %d. Call one tool. %s`
 
-const patchInstruction = "Call repair.patch now with a minimal behavior change. Copy old verbatim from current source. Choose the shortest unique expression or statement, without line numbers or surrounding indentation. Put only its replacement in new. Every accepted edit stays applied and is tested. Revise the current code after a failure. A refusal changes nothing. Never repeat a rejected edit."
+const patchInstruction = "Inspect relevant code with repair.file or repair.symbol as needed. When ready, call repair.patch with a minimal behavior change. Copy the shortest unique old text verbatim, without line numbers. Put only its replacement in new. Edits accumulate unless refused or rolled back after an incomplete build or test. Never repeat a rejected edit."
 
 // Keep the latest call and result together. Older reads can describe code
 // that a cumulative patch has already replaced.
 type repairRequest struct {
 	prompt, failure, instruction string
-	turn, turns                  int
+	turn, turns, inputBytes      int
 	paths, pages, history        []string
 	last                         []modelapi.ChatMessage
 	path                         string
@@ -110,13 +110,13 @@ func (q repairRequest) excerpts(files map[string]string) []string {
 	delete(frequency, "test")
 	for _, path := range q.paths {
 		source := files[path]
-		// Group whole lines up to a repair.file page. Keep a Go
+		// Reserve space for four excerpts in the input window. Keep a Go
 		// declaration beside its documentation where possible.
 		for line := 1; source != ""; {
 			size, lines := 0, 0
 			for s := range strings.Lines(source) {
 				next := strings.HasPrefix(s, "func ") || strings.HasPrefix(s, "//")
-				if size != 0 && (size+len(s) > repairContext/2 || next && strings.HasSuffix(source[:size], "\n\n")) {
+				if size != 0 && (size+len(s) > q.inputBytes/4 || next && strings.HasSuffix(source[:size], "\n\n")) {
 					break
 				}
 				size += len(s)
@@ -144,9 +144,9 @@ func (q repairRequest) excerpts(files map[string]string) []string {
 	}
 	slices.SortStableFunc(pages, func(a, b page) int { return cmp.Compare(b.score, a.score) })
 	var excerpts []string
-	// Start with four repair.file pages. The native tokenizer takes away
-	// the least relevant excerpts until the full output allowance fits.
-	remaining := 2 * repairContext
+	// Allow a byte per input token. The native tokenizer checks the
+	// full request, including tools and history, before generation.
+	remaining := q.inputBytes
 	for _, p := range pages {
 		if len(p.text) > remaining {
 			continue

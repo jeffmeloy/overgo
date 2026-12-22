@@ -4,8 +4,12 @@ package latentvideo
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,8 +40,20 @@ func TestAudioVAEDecodeAndMP4Mux(t *testing.T) {
 		clip.AudioLatent[i] = float32((i*37+13)%127-63) / 32
 	}
 	testcheck.NoError(t, clip.Validate())
-	tracks := testcheck.Must(output.tracks(t.Context(), clip))(t)
-	a := tracks.audio
+	missing := output
+	missing.audioPath = filepath.Join(t.TempDir(), "missing.safetensors")
+	failed := testcheck.Must(missing.integrate(t.Context(), fl2vaPrepared{clip: clip}))(t)
+	if video, err := missing.mux(t.Context(), failed); !errors.Is(err, os.ErrNotExist) || len(video.Data) != 0 {
+		t.Fatalf("missing audio VAE yielded %d video bytes, error %v", len(video.Data), err)
+	}
+	// Reuse the same decoded PCM when checking the two containers.
+	decode := func(clip FL2VAClip) (fl2vaTracks, media.DecodedAudio) {
+		tracks := testcheck.Must(output.integrate(t.Context(), fl2vaPrepared{clip: clip}))(t)
+		a := testcheck.Must(tracks.audio(t.Context()))(t)
+		tracks.audio = func(context.Context) (media.DecodedAudio, error) { return a, nil }
+		return tracks, a
+	}
+	tracks, a := decode(clip)
 	if a.Format.SampleRate != 32000 || a.Format.Channels != 2 || a.Format.Encoding != "pcm-f32le" || len(a.Samples) != 2*6400 {
 		t.Fatalf("audio format %+v, samples %d", a.Format, len(a.Samples))
 	}
@@ -74,7 +90,7 @@ func TestAudioVAEDecodeAndMP4Mux(t *testing.T) {
 		video := testcheck.Must(output.mux(t.Context(), tracks))(t)
 		checkMux(t, video, format, a.Samples)
 		silent := FL2VAOutput{profile: FL2VA(false, false, false)}
-		plain := testcheck.Must(silent.tracks(t.Context(), FL2VAClip{Video: v, Format: format}))(t)
+		plain := testcheck.Must(silent.integrate(t.Context(), fl2vaPrepared{clip: FL2VAClip{Video: v, Format: format}}))(t)
 		muted := testcheck.Must(silent.mux(t.Context(), plain))(t)
 		checkMux(t, muted, format, nil)
 		if format == mp4Clip {
@@ -102,13 +118,13 @@ func TestAudioVAEDecodeAndMP4Mux(t *testing.T) {
 			long.AudioLatent[i] = clip.AudioLatent[i%len(clip.AudioLatent)]
 		}
 		testcheck.NoError(t, long.Validate())
-		tracks := testcheck.Must(output.tracks(t.Context(), long))(t)
-		if len(tracks.audio.Samples) != tc.samples*2 {
+		tracks, a := decode(long)
+		if len(a.Samples) != tc.samples*2 {
 			t.Fatal("wrong audio trim")
 		}
 		for _, format := range []ClipFormat{mp4Clip, webmClip} {
 			tracks.clip.Format = format
-			checkMux(t, testcheck.Must(output.mux(t.Context(), tracks))(t), format, tracks.audio.Samples)
+			checkMux(t, testcheck.Must(output.mux(t.Context(), tracks))(t), format, a.Samples)
 		}
 	}
 }

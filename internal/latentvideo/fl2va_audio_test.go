@@ -3,6 +3,7 @@ package latentvideo
 import (
 	"bytes"
 	"encoding/binary"
+	"path/filepath"
 	"runtime"
 	"testing"
 
@@ -60,5 +61,18 @@ func TestFL2VAAudioConvolutionStaysPlanar(t *testing.T) {
 				t.Fatalf("row %d sample %d: got %g, want %g", row, at, got[row*n+at], want)
 			}
 		}
+	}
+}
+
+func TestFL2VATrackDecode(t *testing.T) {
+	output := FL2VAOutput{profile: FL2VA(true, false, false), audioPath: filepath.Join(t.TempDir(), "missing.safetensors")}
+	clip := FL2VAClip{
+		Video:       SourceVideo{Frames: 5, Height: 32, Width: 64, Channels: 3, Pixels: make([]float32, 5*32*64*3)},
+		AudioLatent: make([]float32, 8*64),
+	}
+	// Integration only produces latents. Both decoders run in the mux stage.
+	_, err := output.integrate(t.Context(), fl2vaPrepared{clip: clip})
+	if err != nil {
+		t.Fatalf("integration waited for the audio VAE: %v", err)
 	}
 }

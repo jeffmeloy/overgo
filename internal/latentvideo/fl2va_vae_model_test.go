@@ -34,7 +34,7 @@ func TestFL2VAVideoDecoder(t *testing.T) {
 	want := testcheck.Must(media.DecodeFloat32LE(data))(t)
 	low, high := media.SignedUnitBounds32()
 	level := float64(high-low) / math.MaxUint8
-	video := testcheck.Must(muxClip(t.Context(), clip.Format, o.profile.FPS, media.DecodedAudio{}, func(sink VideoFrameSink) error {
+	video := testcheck.Must(muxClip(t.Context(), clip.Format, o.profile.FPS, nil, func(sink VideoFrameSink) error {
 		return o.decodeVideo(t.Context(), clip, 0, func(i int, frame []float32, height, width int) error {
 			var sum float64
 			for j, v := range frame {

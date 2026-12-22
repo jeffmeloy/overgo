@@ -181,17 +181,7 @@ func LoadFL2VAOutput(ctx context.Context, store artifact.Repository, root string
 
 type fl2vaTracks struct {
 	clip  FL2VAClip
-	audio media.DecodedAudio
-}
-
-func (o FL2VAOutput) tracks(ctx context.Context, clip FL2VAClip) (fl2vaTracks, error) {
-	tracks := fl2vaTracks{clip: clip}
-	if !o.profile.Audio {
-		return tracks, nil
-	}
-	audio, err := o.decodeAudio(ctx, clip.AudioLatent, clip.Video.Frames, o.profile.FPS)
-	tracks.audio = audio
-	return tracks, err
+	audio func(context.Context) (media.DecodedAudio, error)
 }
 
 func (o FL2VAOutput) mux(ctx context.Context, tracks fl2vaTracks) (EncodedVideo, error) {

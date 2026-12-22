@@ -6,15 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "h3-overlap",
-          "title": "Decode H3 stereo alongside the first video window and join both before encoding.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestFL2VATrackDecode$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "Stereo alone takes 3.75 to 6.78 seconds on the host. Start it while the GPU opens the VAE and produces frames. Keep borrowed frames bounded and propagate decoder errors. Check the existing PCM and mux controls once, then compare with the stored 56 and 124 frame HTTP runs under minimax-h3-parity."
-        },
-        {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",

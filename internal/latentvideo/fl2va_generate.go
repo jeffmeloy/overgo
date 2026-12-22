@@ -12,6 +12,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/heldfile"
 	"overgo/internal/latentimage"
+	"overgo/internal/media"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 )
@@ -161,7 +162,14 @@ func (o FL2VAOutput) integrate(ctx context.Context, p fl2vaPrepared) (fl2vaTrack
 			return fl2vaTracks{}, err
 		}
 	}
-	return o.tracks(ctx, p.clip)
+	tracks := fl2vaTracks{clip: p.clip}
+	if o.profile.Audio {
+		latent, frames := p.clip.AudioLatent, p.clip.Video.Frames
+		tracks.audio = func(ctx context.Context) (media.DecodedAudio, error) {
+			return o.decodeAudio(ctx, latent, frames, o.profile.FPS)
+		}
+	}
+	return tracks, nil
 }
 
 func (o FL2VAOutput) sample(ctx context.Context, p *fl2vaPrepared) (err error) {

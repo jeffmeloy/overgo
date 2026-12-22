@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -89,15 +90,17 @@ type mp4Encoder struct {
 	yuv  bool
 	webm bool
 	// muxDir holds the second input and a seekable MP4 for AAC edit lists.
-	muxDir string
-	audio  media.DecodedAudio
+	muxDir     string
+	audio      media.DecodedAudio
+	audioReady sync.WaitGroup
+	audioErr   error
 }
 
 // muxClip feeds the same raw frame pipe for silent and paired clips. The
 // private working directory keeps random paths out of the encoding record.
-func muxClip(ctx context.Context, format ClipFormat, fps int, audio media.DecodedAudio, generate func(VideoFrameSink) error) (video EncodedVideo, err error) {
+func muxClip(ctx context.Context, format ClipFormat, fps int, decodeAudio func(context.Context) (media.DecodedAudio, error), generate func(VideoFrameSink) error) (video EncodedVideo, err error) {
 	webm := format == webmClip
-	if !webm && len(audio.Samples) == 0 {
+	if !webm && decodeAudio == nil {
 		return WriteClip(ctx, mp4Clip, ClipFinish{}, fps, SignedUnitPixels, generate)
 	}
 	videoCodec, audioCodec := "libx264", "aac"
@@ -105,7 +108,7 @@ func muxClip(ctx context.Context, format ClipFormat, fps int, audio media.Decode
 		videoCodec, audioCodec = "libvpx-vp9", "libopus"
 	}
 	requested := []string{videoCodec}
-	if len(audio.Samples) > 0 {
+	if decodeAudio != nil {
 		requested = append(requested, audioCodec)
 	}
 	ffmpeg, err := media.ResolveFFmpeg("", requested...)
@@ -120,20 +123,20 @@ func muxClip(ctx context.Context, format ClipFormat, fps int, audio media.Decode
 	if webm {
 		encoder.codec = []string{"-c:v", videoCodec, "-threads", "1", "-fflags", "+bitexact"}
 	}
-	if len(audio.Samples) > 0 {
+	if decodeAudio != nil {
 		encoder.muxDir, err = os.MkdirTemp("", "overgo-mux-*")
 		if err != nil {
 			return video, err
 		}
 		defer func() { err = errors.Join(err, os.RemoveAll(encoder.muxDir)) }()
-		f, err := os.Create(filepath.Join(encoder.muxDir, "audio.f32"))
-		if err != nil {
-			return video, err
-		}
-		if err := errors.Join(binary.Write(f, binary.LittleEndian, audio.Samples), f.Close()); err != nil {
-			return video, err
-		}
-		encoder.audio = audio
+		// Decode stereo on the host while the device produces the first
+		// video window. The first borrowed frame starts FFmpeg, so wait
+		// there, without queuing or copying frames.
+		audioCtx, cancel := context.WithCancel(ctx)
+		encoder.audioReady.Go(func() {
+			encoder.audioErr = encoder.prepareAudio(audioCtx, decodeAudio)
+		})
+		defer func() { cancel(); encoder.audioReady.Wait() }()
 		encoder.codec = append(slices.Clone(encoder.codec), "-c:a", audioCodec)
 		if webm {
 			// Opus uses a 48 kHz clock. At its automatic 24 kHz choice
@@ -142,6 +145,19 @@ func muxClip(ctx context.Context, format ClipFormat, fps int, audio media.Decode
 		}
 	}
 	return writeClip(ctx, encoder, generate)
+}
+
+func (s *mp4Encoder) prepareAudio(ctx context.Context, decode func(context.Context) (media.DecodedAudio, error)) error {
+	audio, err := decode(ctx)
+	if err != nil {
+		return err
+	}
+	f, err := os.Create(filepath.Join(s.muxDir, "audio.f32"))
+	if err != nil {
+		return err
+	}
+	s.audio.Format = audio.Format
+	return errors.Join(binary.Write(f, binary.LittleEndian, audio.Samples), f.Close())
 }
 
 // newFinishedMP4Encoder writes a finished clip on NVENC where the FFmpeg at ffmpeg lists it, and with x264 otherwise,
@@ -203,6 +219,10 @@ func (s *mp4Encoder) start(height, width int) error {
 	args := append([]string{"-nostdin", "-hide_banner", "-loglevel", "error", "-f", "rawvideo"}, input...)
 	args = append(args, "-s", fmt.Sprintf("%dx%d", width, height), "-r", strconv.Itoa(s.fps), "-i", "pipe:0")
 	if s.muxDir != "" {
+		s.audioReady.Wait()
+		if s.audioErr != nil {
+			return s.audioErr
+		}
 		args = append(args, "-f", "f32le", "-ar", strconv.FormatUint(s.audio.Format.SampleRate, 10),
 			"-ac", strconv.Itoa(int(s.audio.Format.Channels)), "-i", "audio.f32", "-map", "0:v:0", "-map", "1:a:0")
 	} else {

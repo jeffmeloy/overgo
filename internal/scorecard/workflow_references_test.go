@@ -291,3 +291,37 @@ func TestTheScorecardSaysNoReferenceStandsOnItsMachine(t *testing.T) {
 		t.Errorf("a key of no reference gap was refused: %v", err)
 	}
 }
+
+// The install supplies provenance only. A different server input cannot stand
+// in for one of the three declared files, even if all three digests are present.
+func TestAWorkflowReferenceNamesItsBuildWeightsAndArguments(t *testing.T) {
+	t.Parallel()
+	var doc struct {
+		Klein      map[string]json.RawMessage `json:"klein"`
+		References []WorkflowReference        `json:"references"`
+	}
+	testcheck.NoError(t, json.Unmarshal(workflowReferencesJSON, &doc))
+	if string(doc.Klein["sdcpp_commit"]) != `"532d2c15c430a785a712b2d94281f04e733008a4"` {
+		t.Fatal("missing installed stable-diffusion.cpp revision")
+	}
+	got := testcheck.Must(parseWorkflowReferences(workflowReferencesJSON))(t)
+	if !slices.Equal(got, doc.References) || len(got) != 8 {
+		t.Fatal("only the eight recorded Wan workflows have measurements")
+	}
+	for _, field := range []string{"image", "sdcpp_commit", "image_cuda", "host_cuda", "driver", "kernel", "weights", "argv"} {
+		saved := doc.Klein[field]
+		delete(doc.Klein, field)
+		if _, err := parseWorkflowReferences(testcheck.Must(json.Marshal(doc))(t)); err == nil {
+			t.Errorf("accepted a recipe without %s", field)
+		}
+		doc.Klein[field] = saved
+	}
+	for _, bad := range []string{
+		strings.Replace(string(workflowReferencesJSON), "/models/Qwen3-4B-Q8_0.gguf", "/models/other.gguf", 1),
+		strings.Replace(string(workflowReferencesJSON), `"sha256": "`, `"sha256": "broken`, 1),
+	} {
+		if _, err := parseWorkflowReferences([]byte(bad)); err == nil {
+			t.Error("accepted a substituted encoder or invalid weight digest")
+		}
+	}
+}

@@ -11,15 +11,15 @@ import (
 	"strings"
 	"sync"
 
+	"overgo/internal/artifact"
+	"overgo/internal/gitauthority"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/strictjson"
 )
 
-// workflowReferencesJSON holds external reference ceilings for user-size workflows (such as ComfyUI 0.46.0 on the four
-// official Wan 2.1 1.3B workflows), each naming the machine it was measured on. Every entry is checked against the
-// underlying fixture recordings by workflow_references_test.go so the two never drift.
+// workflowReferencesJSON keeps the installed Klein recipe separate from measured workflow ceilings.
 //
 //go:embed workflow_references.json
 var workflowReferencesJSON []byte
@@ -93,14 +93,60 @@ func (ref WorkflowReference) judges(cell Cell) bool {
 	return cell.Measured() && (ref.Driver == "" || slices.Contains(strings.Fields(cell.Driver), ref.Driver))
 }
 
+// This identifies the installed reference before any timing is taken. The image
+// carries its own CUDA runtime. The host supplies the driver.
+type kleinReference struct {
+	Recipe, Fileset, Image, Driver, Kernel string
+	Commit                                 string `json:"sdcpp_commit"`
+	ImageCUDA                              string `json:"image_cuda"`
+	HostCUDA                               string `json:"host_cuda"`
+	Argv                                   []string
+	Weights                                map[string]struct {
+		Repo, Revision, Path, SHA256 string
+		Size                         uint64
+	}
+}
+
+func (k kleinReference) validate() error {
+	image, digest, _ := strings.Cut(k.Image, "@sha256:")
+	if k.Recipe != "flux2-klein-4b-sdcpp-cuda-x86" || k.Fileset != "004c5cd45fc1b6f0" ||
+		image == "" || !artifact.ValidHexDigest(digest) || !gitauthority.ValidObjectID(k.Commit) ||
+		strings.TrimSpace(k.Driver) == "" || strings.TrimSpace(k.Kernel) == "" ||
+		strings.TrimSpace(k.HostCUDA) == "" || strings.TrimSpace(k.ImageCUDA) == "" {
+		return fmt.Errorf("scorecard: incomplete Klein reference build or environment")
+	}
+	args := []string{"sd-server", "--listen-ip", "0.0.0.0", "--listen-port", "1234"}
+	for _, input := range []struct{ role, flag string }{
+		{"model", "--diffusion-model"}, {"text_encoder", "--llm"}, {"vae", "--vae"},
+	} {
+		w := k.Weights[input.role]
+		if strings.TrimSpace(w.Repo) == "" || !gitauthority.ValidObjectID(w.Revision) ||
+			strings.TrimSpace(w.Path) == "" || w.Size == 0 || !artifact.ValidHexDigest(w.SHA256) {
+			return fmt.Errorf("scorecard: incomplete Klein reference weight %s", input.role)
+		}
+		args = append(args, input.flag, "/models/"+w.Path)
+	}
+	args = append(args, "--cfg-scale", "1.0", "--steps", "4", "--sampling-method", "euler")
+	if len(k.Weights) != 3 || !slices.Equal(k.Argv, args) {
+		return fmt.Errorf("scorecard: Klein server arguments differ from the installed recipe")
+	}
+	return nil
+}
+
 // parseWorkflowReferences reads and validates a workflow references document: each reference complete, a machine it
 // names named whole, and one reference of a model and task on each machine under each driver.
 func parseWorkflowReferences(data []byte) ([]WorkflowReference, error) {
 	var document struct {
 		References []WorkflowReference `json:"references"`
+		Klein      *kleinReference     `json:"klein"`
 	}
 	if err := strictjson.DecodeBytes(data, &document); err != nil {
 		return nil, fmt.Errorf("scorecard: workflow references: %w", err)
+	}
+	if document.Klein != nil {
+		if err := document.Klein.validate(); err != nil {
+			return nil, err
+		}
 	}
 	type slot struct {
 		model   string

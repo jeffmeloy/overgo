@@ -38,17 +38,6 @@
       "title": "Render with the native FLUX recipe and compare it with the installed reference.",
       "steps": [
         {
-          "id": "sd-reference-identity",
-          "title": "Pin the installed Klein reference and distinguish its identity from a timing.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAWorkflowReferenceNamesItsBuildWeightsAndArguments$'",
-          "files": [
-            "internal/scorecard/workflow_references.go",
-            "internal/scorecard/workflow_references.json",
-            "internal/scorecard/workflow_references_test.go"
-          ],
-          "rationale": "Note: Reconcile fileset 004c5cd45fc1b6f0 and sdcpp_recipes with the installed manifest. Pin the runtime image digest, stable-diffusion.cpp 532d2c15c430a785a712b2d94281f04e733008a4, server flags, driver, CUDA, kernel and each weight’s repo, revision, path and digest. Reject incomplete identities. Preserve the Wan measurements. Pin other filesets when used."
-        },
-        {
           "id": "flux2-klein-4b-profile",
           "title": "Resolve the three local Klein weights and compile the exact slotted recipe and profile.",
           "verify": "go test -count=1 ./internal/mediacapability -run '^TestFlux2KleinComponentRolesAndProfile$'",
@@ -59,7 +48,6 @@
           ],
           "rationale": "Note: Check the three local weights once against matched_pair_draft.artifacts using validated digest claims. Bind Qwen3, transformer and VAE to slots 1, 2 and 3. Round-trip the native profile and derived recipe. Record any ID change from the draft JSON with the reason. Match prompt, padding, mask, precision, scheduler and decoder normalization. Use candidate execution without activation.",
           "depends_on": [
-            "media-parity/sd-reference-identity",
             "sdcpp-primitives/component-roles-and-formats"
           ]
         },

@@ -108,5 +108,57 @@
       "warm_ms": 98499.33,
       "peak_card_bytes": 15280513754
     }
-  ]
+  ],
+  "klein": {
+    "recipe": "flux2-klein-4b-sdcpp-cuda-x86",
+    "fileset": "004c5cd45fc1b6f0",
+    "image": "ghcr.io/omacom/omarchy-local-ai/sdcpp-cuda-x86@sha256:58bc4a16ece15372689a97b8d0be9b48e43f4c0a2f120b364bcfbc90572cb6ee",
+    "sdcpp_commit": "532d2c15c430a785a712b2d94281f04e733008a4",
+    "image_cuda": "13.4.3",
+    "host_cuda": "13.5.0",
+    "driver": "620.85.02",
+    "kernel": "7.3.8-4-omarchy",
+    "argv": [
+      "sd-server",
+      "--listen-ip",
+      "0.0.0.0",
+      "--listen-port",
+      "1234",
+      "--diffusion-model",
+      "/models/flux-2-klein-4b-Q8_0.gguf",
+      "--llm",
+      "/models/Qwen3-4B-Q8_0.gguf",
+      "--vae",
+      "/models/split_files/vae/flux2-vae.safetensors",
+      "--cfg-scale",
+      "1.0",
+      "--steps",
+      "4",
+      "--sampling-method",
+      "euler"
+    ],
+    "weights": {
+      "model": {
+        "repo": "leejet/FLUX.2-klein-4B-GGUF",
+        "revision": "3b1f5a9dc3abb32238b053aeb3d823c30afdacbd",
+        "path": "flux-2-klein-4b-Q8_0.gguf",
+        "size": 4300629440,
+        "sha256": "0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28"
+      },
+      "text_encoder": {
+        "repo": "unsloth/Qwen3-4B-GGUF",
+        "revision": "22c9fc8a8c7700b76a1789366280a6a5a1ad1120",
+        "path": "Qwen3-4B-Q8_0.gguf",
+        "size": 4280405792,
+        "sha256": "eed555233267a33c7e8ee31682762cc7751b3f6d224039086e0e846f05fffa5d"
+      },
+      "vae": {
+        "repo": "Comfy-Org/flux2-klein-4B",
+        "revision": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
+        "path": "split_files/vae/flux2-vae.safetensors",
+        "size": 336211292,
+        "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+      }
+    }
+  }
 }

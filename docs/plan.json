@@ -1,5 +1,5 @@
 {
-  "campaign": "Campaign 2. Match stable-diffusion.cpp natively on every still-image generation and edit workflow used by Overgo, BookStudio or Fantasi. Wave 1 ships FLUX.2 Klein 4B Q8_0 generation using matched_pair_draft in ../overgo_plans/overgo_master_plan.json. Next prioritize Z-Image Turbo (Fantasi Q8_0 and BookStudio FP8 encoders separately), Klein edits, MOSS-Image-SFT, Krea-2-Turbo, FLUX.1-Krea-dev, FLUX.1-Kontext-dev edits, MiniMax-H3-Image generation and edits, then SenseNova-U1-8B-MoT-Infographic-V3. Check SimpleDiffusion-TensorProductAttentionRope and Un-0 image variants for exact counterparts. Reuse native profiles and evidence for identical runs. Pin each client’s actual weights, defaults, runtime and environment. Smoke the real task once, checking asset dimensions, identity preservation for edits or text legibility for infographics as applicable. Require usable output, quality within a predeclared margin and no loss beyond variation on warm time, cold load or peak VRAM. Report missing matches, losses and uncertainty separately and move to the next ready recipe. Never substitute U1.5 for U1 or video for stills. Speed cannot offset a quality loss. Measure only the active recipe until catalog close. Read SQA before landing. Keep the Go gate and protected bounds. No activation, training or T3.",
+  "campaign": "Campaign 2. Finish only when native Overgo matches sd-server across the complete still-image generation and editing set used by Overgo, BookStudio and Fantasi. Keep losses, missing counterparts and inconclusive comparisons open while moving to ready work. No substitutions, waivers by default or parity credit for a smoke or report. For every client recipe pin the actual weights, settings, inputs, runtime and device. Require usable output, fidelity on the task, quality within a predeclared margin and no loss beyond measured variation on cold load, first output, warm time or peak VRAM. Speed cannot offset quality. Use identical requests on an idle card. Reuse matching evidence and only remeasure changed paths or resolve uncertainty. Read SQA before each landing, fold in relevant fixes, keep the Go gate and protected bounds. No activation, training or T3.",
   "baseline": {
     "commit": "3f73331a0",
     "production": 2769543,
@@ -15,7 +15,186 @@
     "failing"
   ],
   "lane": "master-lead",
-  "items": [],
+  "items": [
+    {
+      "id": "media-parity",
+      "title": "Reach native sd-server parity across the full still-image model set.",
+      "steps": [
+        {
+          "id": "klein-residency",
+          "title": "Reuse unchanged files, prompt conditioning and VAE for Klein. Preserve both recorded seed outputs.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinResidentDraws$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Reduce setup and warm latency from b3203efd1. Reuse the existing digest memo and resident graph runtime. Compare with the saved native 1344×768 seed 42 and 43 PNGs and intermediates. Keep remaining performance and quality gaps open."
+        },
+        {
+          "id": "z-image-native",
+          "title": "Render Z-Image Turbo from Fantasi’s installed Q8_0 encoder and INT8 ConvRot weights.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboNative$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Use fileset f3474f68ad26d594. Share Qwen3, VAE and sampler execution. Check structure and output against the stock server. Reuse the first draw in the comparison."
+        },
+        {
+          "id": "klein-generation",
+          "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Match square and wide outputs from 004c5cd45fc1b6f0. Optimize the remaining measured bottlenecks. Require paired evidence for speed, memory and quality. Keep the 5 pp quality margin and use a valid powered paired design or exact output agreement.",
+          "depends_on": [
+            "media-parity/klein-residency"
+          ]
+        },
+        {
+          "id": "z-image",
+          "title": "Reach Z-Image Turbo parity for Fantasi and BookStudio.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Keep Q8_0 and FP8 text encoders separate. Match asset and plate sizes, schedules, seeds and prompts. Include composition and prompt fidelity.",
+          "depends_on": [
+            "media-parity/z-image-native"
+          ]
+        },
+        {
+          "id": "klein-edits",
+          "title": "Match Klein image edits from Fantasi.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinEditParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Exercise reference encoding, single and multiple image requests and preservation of unedited identity and layout. Match the actual client limits."
+        },
+        {
+          "id": "moss-krea",
+          "title": "Match MOSS-Image-SFT and Krea-2-Turbo at their native user sizes.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMOSSAndKreaParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Reuse native execution. Establish exact sd-server matches separately. Keep either unsupported or losing model open."
+        },
+        {
+          "id": "flux-dev",
+          "title": "Match FLUX.1-Krea-dev generation and FLUX.1-Kontext-dev edits.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFluxDevParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Bind the BookStudio generator and editor separately. Verify portrait identity and view changes with matched references."
+        },
+        {
+          "id": "h3-image",
+          "title": "Match MiniMax-H3-Image still generation and editing.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3StillParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Match the dedicated image model and each actual client mode. Video H3 cannot stand in for H3-Image."
+        },
+        {
+          "id": "infographic",
+          "title": "Match SenseNova-U1-8B-MoT-Infographic-V3.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSenseNovaInfographicParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Score legibility, numbers, layout and prompt adherence. Keep the exact U1 workflow distinct from U1.5."
+        },
+        {
+          "id": "other-stills",
+          "title": "Resolve and match SimpleDiffusion-TensorProductAttentionRope and Un-0 still variants.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRemainingStillParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Check both Un-0 variants and their actual tasks. Retain any unavailable matching reference as an explicit open gap."
+        },
+        {
+          "id": "model-set",
+          "title": "Confirm parity across the entire installed and client-declared still-image set.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStillModelSetParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Replay the same matched results. Fail on any uncovered client or variant, loss, stale binding, missing comparator or unresolved quality result. No catalog remeasurement.",
+          "depends_on": [
+            "media-parity/klein-residency",
+            "media-parity/z-image-native",
+            "media-parity/klein-generation",
+            "media-parity/z-image",
+            "media-parity/klein-edits",
+            "media-parity/moss-krea",
+            "media-parity/flux-dev",
+            "media-parity/h3-image",
+            "media-parity/infographic",
+            "media-parity/other-stills"
+          ]
+        }
+      ]
+    }
+  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",

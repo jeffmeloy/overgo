@@ -15,7 +15,28 @@
     "failing"
   ],
   "lane": "master-lead",
-  "items": [],
+  "items": [
+    {
+      "id": "queue",
+      "title": "Keep the dispatch queue separate from verification history.",
+      "steps": [
+        {
+          "id": "archive",
+          "title": "Preserve approved evidence in OvergoDB and clear spent campaign fields on the last landing.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestLastLandingArchivesVerificationAndEmptiesQueue$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/plan",
+            "cmd/loop",
+            "cmd/validate",
+            "skill.md"
+          ],
+          "rationale": "Keep Git authority for approvals and campaign history. Reuse the exact baseline, retire local obligations and leave an empty queue without declaring the entire backlog complete."
+        }
+      ]
+    }
+  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",

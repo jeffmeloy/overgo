@@ -123,3 +123,31 @@ func measureFL2VAPlacement(t *testing.T) fl2vaPlacement {
 	m.Peak, m.Pinned, m.Uploads = driver.ProcessPeakBytes(), stats.Device.PinnedHostBytes, stats.Execution.HostToDeviceBytes-extra
 	return m
 }
+
+func TestFL2VAFirstPromptPlacement(t *testing.T) {
+	ctx := t.Context()
+	files, path := FL2VAFiles(testcheck.Must(dataroot.Resolve())(t).References("minimax-h3", "74f340a66930dc5c"))
+	files.Tokenizer = testcheck.Must(fl2vaTokenizer())(t)
+	o := FL2VAOutput{files: files, profile: FL2VA(true, true, true), weights: new(FL2VAWeights),
+		lora: latentimage.FlowLoRA{Path: path, File: testcheck.Must(artifact.ParseID("file:sha256:c396a9a06f58399e9df9754b18299818d84a2ddd371724ba48fe4a41221437dc"))(t), Multiplier: 1, Verified: new(safetensors.FileCheck)}}
+	defer func() { testcheck.NoError(t, o.weights.Close(ctx)) }()
+	v := SourceVideo{Width: 864, Height: 480, Frames: 56, Channels: 3}
+	p := testcheck.Must(o.prepare(ctx, FL2VAClip{Prompt: "A red cup on the table.", Seed: 42, Video: v, Format: webmClip}))(t)
+	s := o.weights.transformer.session
+	if os.Getenv("OVERGO_DEVICE_BUDGET_GIB") != "" {
+		if s != nil {
+			t.Fatal("placed full transformer on capped device")
+		}
+		return
+	}
+	if s == nil || s.StaticBytes() == 0 {
+		t.Fatal("first prompt left the full transformer upload to sampling")
+	}
+	before := testcheck.Must(s.Stats())(t)
+	d := testcheck.Must(openFL2VADiT(ctx, o.weights, files.Transformer, p.conditioning, p.keys, p.hidden, p.tags, v.Width, v.Height, v.Frames))(t)
+	defer func() { testcheck.NoError(t, d.close(ctx)) }()
+	after := testcheck.Must(d.session.Stats())(t)
+	if d.session != s || after.Execution.HostToDeviceBytes-before.Execution.HostToDeviceBytes >= before.StaticBytes {
+		t.Fatal("sampling reloaded the transformer")
+	}
+}

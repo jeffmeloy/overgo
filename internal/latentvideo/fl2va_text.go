@@ -46,6 +46,10 @@ func FL2VAText(ctx context.Context, encoderPath, tokenizerDir, prompt string, pi
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	return encodeFL2VAText(ctx, encoderPath, p, pictures)
+}
+
+func encodeFL2VAText(ctx context.Context, encoderPath string, p *latentimage.H3QwenPrompt, pictures []image.Image) (ids []int32, hidden []float32, tags []int32, err error) {
 	source, err := safetensors.OpenFile(encoderPath)
 	if err != nil {
 		return nil, nil, nil, err

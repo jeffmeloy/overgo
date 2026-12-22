@@ -7,9 +7,13 @@ import (
 	"image"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/cuda/device"
 	"overgo/internal/dataroot"
+	"overgo/internal/gguf"
+	"overgo/internal/graphruntime"
 	"overgo/internal/heldfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
@@ -152,8 +156,74 @@ func (o FL2VAOutput) prepare(ctx context.Context, c FL2VAClip) (fl2vaPrepared, e
 			return p, err
 		}
 	}
-	_, p.hidden, p.tags, err = FL2VAText(ctx, o.files.TextEncoder, o.files.Tokenizer, c.Prompt, p.conditioning.Pictures)
-	return p, err
+	if o.weights == nil || o.weights.transformer.session != nil {
+		_, p.hidden, p.tags, err = FL2VAText(ctx, o.files.TextEncoder, o.files.Tokenizer, c.Prompt, p.conditioning.Pictures)
+		return p, err
+	}
+	prompt, err := latentimage.H3KeyframeTokens(o.files.Tokenizer, c.Prompt, p.conditioning.Pictures)
+	if err != nil {
+		return p, err
+	}
+	var load sync.WaitGroup
+	var loadErr error
+	load.Go(func() { loadErr = o.placeFirstDraw(ctx, p.conditioning, c.Video, prompt.Tags) })
+	_, p.hidden, p.tags, err = encodeFL2VAText(ctx, o.files.TextEncoder, prompt, p.conditioning.Pictures)
+	load.Wait()
+	if err != nil || loadErr != nil {
+		err = errors.Join(err, o.weights.DropTransformer(ctx))
+	}
+	return p, errors.Join(err, loadErr)
+}
+
+// The denoiser's immutable inputs depend on the checkpoint, not the
+// encoded prompt. Give the first draw the same lease a warm draw gets.
+func (o FL2VAOutput) placeFirstDraw(ctx context.Context, c latentimage.FlowConditioning, v SourceVideo, tags []int32) (err error) {
+	s, err := graphruntime.NewResidentSession(0)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if o.weights.transformer.session == nil {
+			err = errors.Join(err, s.Close(ctx))
+		}
+	}()
+	file, err := gguf.Open(o.files.Transformer)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	// Leave a second checkpoint's worth of free space for the concurrent
+	// encoder and adapter. A capped draw must use the streamed path.
+	var fits bool
+	err = s.Do(ctx, func(state *device.State) error {
+		info, err := state.Driver.DeviceInfo(0)
+		if err != nil || info.BudgetBytes != 0 {
+			return err
+		}
+		free, _, err := state.Driver.MemInfo()
+		fits = file.DataSize <= free/2
+		return err
+	})
+	if err != nil || !fits {
+		return err
+	}
+	freq, err := fl2vaTable(file, "rope.inv_freq", 16)
+	if err != nil {
+		return err
+	}
+	layout, err := fl2vaSequence(v.Width, v.Height, v.Frames, len(tags), tags, c.Keyframes, freq)
+	if err != nil {
+		return err
+	}
+	g, err := compileFL2VADiT(file, c, layout)
+	if err != nil {
+		return err
+	}
+	if err := g.bind(ctx, s, o.files.Transformer, file); err != nil {
+		return err
+	}
+	o.weights.transformer = fl2vaResident{s, g.program}
+	return nil
 }
 
 func (o FL2VAOutput) integrate(ctx context.Context, p fl2vaPrepared) (fl2vaTracks, error) {

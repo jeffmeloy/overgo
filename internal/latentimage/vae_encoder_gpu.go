@@ -59,7 +59,7 @@ func bindPictureEncoder(ctx context.Context, session *graphruntime.ResidentSessi
 	for _, feed := range graph.feeds {
 		static[feed.node] = feed.data
 	}
-	program, err := compileResidentStatic(ctx, session, "picture encoder", static, nil, graph.Mean)
+	program, err := compileResidentStatic(ctx, session, "picture encoder", static, nil, graph.Output)
 	if err != nil {
 		return nil, err
 	}
@@ -68,9 +68,8 @@ func bindPictureEncoder(ctx context.Context, session *graphruntime.ResidentSessi
 	return &PictureEncoder{session: session, encoder: encoder, graph: graph, program: program}, nil
 }
 
-// mean runs the encoder over [channels, height*width] rows in the signed unit
-// range and returns the mean half of its moments, [latent channels, h*w] rows.
-func (e *PictureEncoder) mean(ctx context.Context, pixels []float32) ([]float32, error) {
+// encode runs the encoder on signed RGB and returns its channel-innermost output.
+func (e *PictureEncoder) encode(ctx context.Context, pixels []float32) ([]float32, error) {
 	if e == nil || e.session == nil {
 		return nil, errors.New("picture encoder: unavailable")
 	}
@@ -78,13 +77,13 @@ func (e *PictureEncoder) mean(ctx context.Context, pixels []float32) ([]float32,
 	if err != nil {
 		return nil, err
 	}
-	return result[e.graph.Mean].Data, nil
+	return result[e.graph.Output].Data, nil
 }
 
 // Encode returns a picture's latent rows [grid height*grid width, channels],
 // patched and normalized as the transformer reads them, with the grid.
 func (e *PictureEncoder) Encode(ctx context.Context, pixels []float32) (rows []float32, gridHeight, gridWidth int, err error) {
-	mean, err := e.mean(ctx, pixels)
+	mean, err := e.encode(ctx, pixels)
 	if err != nil {
 		return nil, 0, 0, err
 	}

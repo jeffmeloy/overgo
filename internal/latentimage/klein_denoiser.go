@@ -226,7 +226,7 @@ func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, w
 	if err != nil {
 		return nil, err
 	}
-	refs, err := encodeKleinReferences(ctx, files.VAE, pictures, grids)
+	refs, err := encodeFluxPictures(ctx, files.VAE, profile.Packed.Decoder, pictures, grids)
 	if err != nil {
 		return nil, err
 	}

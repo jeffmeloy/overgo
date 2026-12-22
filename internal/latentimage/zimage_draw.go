@@ -16,17 +16,21 @@ type FlowSession interface {
 	Close(context.Context) error
 }
 
+// ZImageInitStrength is Fantasi's denoising strength for a prepared init_image.
+const ZImageInitStrength = 0.7
+
 type turboSession struct {
 	files         PackedFiles
 	profile       Profile
 	width, height int
+	mean, std     []float32
 	prompt        string
 	tokens        []int32
 	hidden        []float32
 	denoiser      *ZImageDenoiser
 }
 
-// NewFlowSession fixes the device geometry before processing prompts.
+// NewFlowSession fixes the geometry and encodes any Klein references or one Turbo init image.
 func NewFlowSession(ctx context.Context, files PackedFiles, p Profile, width, height int, pictures ...image.Image) (FlowSession, error) {
 	if err := p.validateIdentity(); err != nil {
 		return nil, err
@@ -34,13 +38,23 @@ func NewFlowSession(ctx context.Context, files PackedFiles, p Profile, width, he
 	if p.Turbo == nil {
 		return NewKleinDenoiser(ctx, files, p, width, height, pictures...)
 	}
-	if len(pictures) != 0 {
-		return nil, errors.New("Z-Image: reference images require Klein")
-	}
 	if width <= 0 || height <= 0 || width%zImageStride != 0 || height%zImageStride != 0 {
 		return nil, errors.New("Z-Image: invalid image size")
 	}
-	return &turboSession{files: files, profile: p, width: width, height: height}, nil
+	s := &turboSession{files: files, profile: p, width: width, height: height}
+	if len(pictures) != 0 {
+		if len(pictures) != 1 || pictures[0] == nil || pictures[0].Bounds().Size() != image.Pt(width, height) {
+			return nil, errors.New("Z-Image: expected one init image matching the canvas")
+		}
+		moments, err := encodeFluxPictures(ctx, files.VAE, zImageVAE(), pictures, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.setMoments(moments); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
 }
 
 // Close releases the resident transformer and decoder.
@@ -56,7 +70,11 @@ func (s *turboSession) Close(ctx context.Context) error {
 // Draw samples one image and reuses conditioning for an unchanged prompt.
 func (s *turboSession) Draw(ctx context.Context, r Request) (out FlowDraw, err error) {
 	p := s.profile
-	if r.Width != s.width || r.Height != s.height || r.Steps != p.Sampling.DefaultSteps || r.Seed < 0 {
+	strength := 0.0
+	if s.mean != nil {
+		strength = ZImageInitStrength
+	}
+	if r.Denoise != strength || r.Width != s.width || r.Height != s.height || r.Steps != p.Sampling.DefaultSteps || r.Seed < 0 {
 		return out, errors.New("Z-Image: request differs from recipe")
 	}
 	if err := ctx.Err(); err != nil {
@@ -85,22 +103,43 @@ func (s *turboSession) Draw(ctx context.Context, r Request) (out FlowDraw, err e
 		}
 	}
 	out.Tokens, out.Hidden = slices.Clone(s.tokens), slices.Clone(s.hidden)
-	out.Noise = make([]float32, zImageChannels*(s.width/8)*(s.height/8))
+	out.Noise = make([]float32, zImageChannels*(s.width/zImageVAEStride)*(s.height/zImageVAEStride))
 	if err := sampling.FillCounterNormalNoise(out.Noise, sampling.CounterNoisePlan{Seed: uint64(r.Seed), Grid: len(out.Noise), Block: 1, Unroll: 4}); err != nil {
 		return out, err
 	}
-	out.Latent = slices.Clone(out.Noise)
-	// DiscreteScheduler and DiscreteFlowDenoiser at 532d2c15c4 include both training endpoints.
-	out.Sigmas = make([]float32, r.Steps+1)
-	last := float32(p.Sampling.TrainTimesteps - 1)
-	step := last / float32(r.Steps-1)
-	for i := range r.Steps {
-		t := (last - step*float32(i) + 1) / float32(p.Sampling.TrainTimesteps)
-		out.Sigmas[i] = p.Turbo.Shift * t / (1 + (p.Turbo.Shift-1)*t)
-	}
+	s.initialize(&out)
 	if err := out.integrate(ctx, s.denoiser.Velocity); err != nil {
 		return out, err
 	}
 	out.PNG, err = s.denoiser.decode(ctx, s.files.VAE, s.width, s.height, out.Latent)
 	return out, err
+}
+
+func (s *turboSession) initialize(out *FlowDraw) {
+	p := s.profile
+	steps := p.Sampling.DefaultSteps
+	// DiscreteScheduler and DiscreteFlowDenoiser at 532d2c15c4 include both training endpoints.
+	out.Sigmas = make([]float32, steps+1)
+	last := float32(p.Sampling.TrainTimesteps - 1)
+	step := last / float32(steps-1)
+	for i := range steps {
+		t := (last - step*float32(i) + 1) / float32(p.Sampling.TrainTimesteps)
+		out.Sigmas[i] = p.Turbo.Shift * t / (1 + (p.Turbo.Shift-1)*t)
+	}
+	if s.mean == nil {
+		out.Latent = slices.Clone(out.Noise)
+		return
+	}
+	// Fantasi generator.h supplies baseStrength for init_image. At 532d2c15c4
+	// pipeline/image.cpp keeps t_enc+1 steps and reseeds before sampling, so
+	// batch one uses the same planar Philox normals as the VAE posterior.
+	tEnc := int(float32(steps) * ZImageInitStrength)
+	out.Sigmas = out.Sigmas[steps-tEnc-1:]
+	sigma := out.Sigmas[0]
+	out.Latent = make([]float32, len(out.Noise))
+	for i, noise := range out.Noise {
+		sample := s.mean[i] + s.std[i]*noise
+		latent := (sample - zImageVAEShift) * zImageVAEScale
+		out.Latent[i] = latent*(1-sigma) + noise*sigma
+	}
 }

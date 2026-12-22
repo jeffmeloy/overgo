@@ -35,9 +35,9 @@ import (
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-render-klein|-render-z-image) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-ref-image PNG ...] [-seed N] [-cases 1|2]"
+	const usage = "evaluate (-render-klein|-render-z-image) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-ref-image PNG ...|-init-image PNG] [-seed N] [-cases 1|2]"
 	turbo := given.Has("render-z-image")
-	if turbo && given.Has("render-klein") {
+	if turbo == given.Has("render-klein") {
 		return errors.New(usage)
 	}
 	prompt := o.klein
@@ -46,7 +46,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	}
 	for name := range given {
 		switch name {
-		case "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "render-set", "seed", "cases":
+		case "init-image", "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "render-set", "seed", "cases":
 		default:
 			return errors.New(usage)
 		}
@@ -62,6 +62,15 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if err != nil {
 		return err
 	}
+	paths := o.refImages
+	strength := 0.0
+	if given.Has("init-image") {
+		if !turbo || o.initImage == "" {
+			return errors.New(usage)
+		}
+		paths = []string{o.initImage}
+		strength = latentimage.ZImageInitStrength
+	}
 	if len(o.refImages) > 4 || (turbo && len(o.refImages) > 0) {
 		return errors.New(usage)
 	}
@@ -69,9 +78,9 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	var refs []artifact.ID
 	var preparation time.Duration
 	w, h := 1024, 1024
-	if len(o.refImages) > 0 {
+	if len(paths) > 0 {
 		begin := time.Now()
-		for _, path := range o.refImages {
+		for _, path := range paths {
 			raw, err := artifact.ReadContentFile(path)
 			if err != nil {
 				return err
@@ -81,7 +90,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 				return err
 			}
 			if config.Width > 4096 || config.Height > 4096 {
-				return errors.New("klein: expected a prepared reference PNG up to 4096 per side")
+				return errors.New("image candidate: expected a prepared PNG up to 4096 per side")
 			}
 			pic, err := png.Decode(bytes.NewReader(raw))
 			if err != nil {
@@ -114,7 +123,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		return errors.New("image sides must be positive multiples of 16 up to 4096")
 	}
 	if len(pictures) > 0 && pictures[0].Bounds().Size() != image.Pt(w, h) {
-		return errors.New("klein: use first reference dimensions")
+		return errors.New("image candidate: use first picture dimensions")
 	}
 	if o.referenceRender != "" {
 		if o.modelPath != "" || o.mediaOut != "" {
@@ -130,8 +139,8 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 			if err := readFlow(dir, prompt, w, h, o.captionSeed+uint64(i), turbo, o.flowSage, &held); err != nil {
 				return err
 			}
-			if !slices.Equal(held.References, refs) {
-				return errors.New("klein: saved reference images differ in content or order")
+			if held.Request.Denoise != strength || !slices.Equal(held.References, refs) {
+				return errors.New("image candidate: input images, order or strength differ")
 			}
 			if i == 0 {
 				first = held
@@ -205,7 +214,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	loaded := preparation + time.Since(started)
 	for i := range count {
 		seed := o.captionSeed + uint64(i)
-		request := latentimage.Request{Prompt: prompt, Width: w, Height: h, Seed: int64(seed), Steps: profile.Sampling.DefaultSteps}
+		request := latentimage.Request{Denoise: strength, Prompt: prompt, Width: w, Height: h, Seed: int64(seed), Steps: profile.Sampling.DefaultSteps}
 		staged, stages := processmeasure.WithStages(ctx)
 		begin := time.Now()
 		result, err := session.Draw(staged, request)

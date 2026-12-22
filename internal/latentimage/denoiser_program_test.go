@@ -342,7 +342,7 @@ func encoderGoldenCheck(t *testing.T, root, fixture, digest string, height, widt
 			t.Fatalf("%s differs by %g of largest %g", name, worst, largest)
 		}
 	}
-	mean := testcheck.Must(encoder.mean(t.Context(), pixels))(t)
+	mean := testcheck.Must(encoder.encode(t.Context(), pixels))(t)
 	compare("moments mean", mean, interleaved(read("moments_mean"), latent))
 	rows, gridHeight, gridWidth, err := encoder.Encode(t.Context(), pixels)
 	testcheck.NoError(t, err)

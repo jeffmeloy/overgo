@@ -100,46 +100,54 @@ func fluxPNG(pixels []float32, height, width int) ([]byte, error) {
 	return pngBytes, err
 }
 
-// loadFluxDecoder maps single-file FLUX weights to the spatial codec's
-// Diffusers names. stable-diffusion.cpp 532d2c15c4 auto_encoder_kl.hpp
-// numbers decoder levels from the pixel end and executes them in reverse.
-func loadFluxDecoder(path string, cfg spatialVAEConfig) (*VAEDecoder, error) {
+// fluxVAEWeights maps one side of a single-file FLUX VAE to Diffusers names.
+func fluxVAEWeights(path, side string, names []string) (map[string][]float32, error) {
 	src, err := safetensors.OpenFile(path)
 	if err != nil {
 		return nil, err
 	}
 	defer src.Close()
 	catalog, err := src.MaterializeF32(safetensors.F32Selection{Keep: func(name string) bool {
-		return strings.HasPrefix(name, "decoder.") || name == "bn.running_mean" || name == "bn.running_var"
+		return strings.HasPrefix(name, side+".") || name == "bn.running_mean" || name == "bn.running_var"
 	}})
 	if err != nil {
 		return nil, err
 	}
-	names := []string{
-		"decoder.post_quant_conv.", "post_quant_conv.",
-		"decoder.mid.block_1.", "decoder.mid_block.resnets.0.",
-		"decoder.mid.block_2.", "decoder.mid_block.resnets.1.",
-		"decoder.mid.attn_1.norm.", "decoder.mid_block.attentions.0.group_norm.",
-		"decoder.mid.attn_1.q.", "decoder.mid_block.attentions.0.to_q.",
-		"decoder.mid.attn_1.k.", "decoder.mid_block.attentions.0.to_k.",
-		"decoder.mid.attn_1.v.", "decoder.mid_block.attentions.0.to_v.",
-		"decoder.mid.attn_1.proj_out.", "decoder.mid_block.attentions.0.to_out.0.",
+	names = append(names,
+		".mid.block_1.", ".mid_block.resnets.0.",
+		".mid.block_2.", ".mid_block.resnets.1.",
+		".mid.attn_1.norm.", ".mid_block.attentions.0.group_norm.",
+		".mid.attn_1.q.", ".mid_block.attentions.0.to_q.",
+		".mid.attn_1.k.", ".mid_block.attentions.0.to_k.",
+		".mid.attn_1.v.", ".mid_block.attentions.0.to_v.",
+		".mid.attn_1.proj_out.", ".mid_block.attentions.0.to_out.0.",
 		"nin_shortcut.", "conv_shortcut.",
-		"decoder.norm_out.", "decoder.conv_norm_out.",
-	}
-	for i := range cfg.Channels {
-		from := fmt.Sprintf("decoder.up.%d.", len(cfg.Channels)-1-i)
-		to := fmt.Sprintf("decoder.up_blocks.%d.", i)
-		names = append(names, from+"block.", to+"resnets.", from+"upsample.", to+"upsamplers.0.")
-	}
+		".norm_out.", ".conv_norm_out.",
+	)
 	rename := strings.NewReplacer(names...)
 	weights := make(map[string][]float32, len(catalog.Values))
 	for name, data := range catalog.Values {
 		key := rename.Replace(name)
 		if _, exists := weights[key]; exists {
-			return nil, fmt.Errorf("FLUX decoder: duplicate binding %s", key)
+			return nil, fmt.Errorf("FLUX %s: duplicate binding %s", side, key)
 		}
 		weights[key] = data
+	}
+	return weights, nil
+}
+
+// loadFluxDecoder reverses the pixel-first levels of stable-diffusion.cpp
+// 532d2c15c4 auto_encoder_kl.hpp for the spatial decoder.
+func loadFluxDecoder(path string, cfg spatialVAEConfig) (*VAEDecoder, error) {
+	names := []string{"decoder.post_quant_conv.", "post_quant_conv."}
+	for i := range cfg.Channels {
+		from := fmt.Sprintf("decoder.up.%d.", len(cfg.Channels)-1-i)
+		to := fmt.Sprintf("decoder.up_blocks.%d.", i)
+		names = append(names, from+"block.", to+"resnets.", from+"upsample.", to+"upsamplers.0.")
+	}
+	weights, err := fluxVAEWeights(path, "decoder", names)
+	if err != nil {
+		return nil, err
 	}
 	if len(cfg.Patch) == 0 {
 		return buildSpatialDecoderLayers(newSpatialCodecBuilder(weights, cfg.Groups), cfg, &VAEDecoder{})

@@ -21,20 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "z-image-init",
-          "title": "Render Fantasi’s single-image Z-Image fallback with the installed FLUX.1 VAE.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageInitialPicture$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/evaluation",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: Use the prepared PNG, strength 0.7, first-image dimensions and the native eight-step schedule. Compare with the same request on pinned sd-server. Keep full client parity under z-image."
-        },
-        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",

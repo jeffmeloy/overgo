@@ -148,6 +148,7 @@ func (o *evaluationOptions) benchmarkFlags(flags *flag.FlagSet) {
 // evaluationTools adds the options for preparing data, rendering and offline analysis.
 type evaluationTools struct {
 	refImages []string
+	initImage string
 	flowSage  bool
 	*evaluationOptions
 	exportPath, probeProjection, repairs, replayRepairs, admitArms string
@@ -212,6 +213,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.speechJudge, "judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
 	flags.StringVar(&tools.zImage, "render-z-image", "", "draw this prompt with the native Z-Image Turbo candidate at -model-path into -media-out, or check a saved -reference-render")
 	flags.BoolVar(&tools.flowSage, "flow-sage", false, "use the separate SageAttention candidate for -render-klein or -render-z-image")
+	flags.StringVar(&tools.initImage, "init-image", "", "with -render-z-image, start from one prepared Fantasi PNG at strength 0.7")
 	flags.Func("ref-image", "with -render-klein, supply a prepared Fantasi PNG in order (up to four, first sets output size)", func(path string) error {
 		tools.refImages = append(tools.refImages, path)
 		return nil
@@ -309,7 +311,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
-	if given := clioptions.ExplicitOverrides(flag.CommandLine); given.Has("render-klein") || given.Has("render-z-image") {
+	if given := clioptions.ExplicitOverrides(flag.CommandLine); given.Has("render-klein") || given.Has("render-z-image") || given.Has("init-image") || given.Has("ref-image") || given.Has("flow-sage") {
 		return o.renderFlow(ctx, given)
 	}
 	if path := strings.TrimSpace(o.admitArms); path != "" {

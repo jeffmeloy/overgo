@@ -21,8 +21,8 @@ type FlowDraw struct {
 // Draw generates a still image from an admitted Klein fileset.
 func (d *KleinDenoiser) Draw(ctx context.Context, r Request) (out FlowDraw, err error) {
 	p := d.profile
-	if r.Steps != p.Sampling.DefaultSteps || r.Width != d.width || r.Height != d.height || r.Seed < 0 {
-		return out, errors.New("klein: invalid size, steps or seed")
+	if r.Denoise != 0 || r.Steps != p.Sampling.DefaultSteps || r.Width != d.width || r.Height != d.height || r.Seed < 0 {
+		return out, errors.New("klein: invalid strength, size, steps or seed")
 	}
 	if err := ctx.Err(); err != nil {
 		return out, err

@@ -17,16 +17,16 @@ func TestKleinReferencePixels(t *testing.T) {
 	picture := image.NewNRGBA(image.Rect(5, 7, 37, 23))
 	picture.SetNRGBA(5, 7, color.NRGBA{R: 255, G: 128, B: 0, A: 0})
 	picture.SetNRGBA(5, 8, color.NRGBA{R: 0, G: 255, B: 64, A: 128})
-	pixels := testcheck.Must(kleinReferencePixels(picture, picture.Bounds().Size()))(t)
+	pixels := testcheck.Must(fluxPicturePixels(picture, picture.Bounds().Size()))(t)
 	if len(pixels) != 32*16*3 || !slices.Equal(pixels[:3], []float32{1, 0.003921628, -1}) ||
 		!slices.Equal(pixels[96:99], []float32{-1, 1, -0.4980392}) {
 		t.Fatalf("unexpected signed RGB rows %v and %v", pixels[:3], pixels[96:99])
 	}
-	if _, err := kleinReferencePixels(nil, image.Pt(16, 16)); err == nil {
+	if _, err := fluxPicturePixels(nil, image.Pt(16, 16)); err == nil {
 		t.Fatal("missing reference accepted")
 	}
 	for _, size := range []image.Point{image.Pt(8, 16), image.Pt(32, 17)} {
-		if _, err := kleinReferencePixels(picture, size); err == nil {
+		if _, err := fluxPicturePixels(picture, size); err == nil {
 			t.Errorf("invalid size %v accepted", size)
 		}
 	}
@@ -65,8 +65,8 @@ func TestKleinReferenceMean(t *testing.T) {
 	for _, f := range p.feeds {
 		feeds[f.node] = reference.Value{Shape: f.node.Shape, Data: f.data}
 	}
-	out := testcheck.Must(reference.Execute([]*tensor.Tensor{p.Mean}, feeds))(t)
-	mean := out[p.Mean].Data
+	out := testcheck.Must(reference.Execute([]*tensor.Tensor{p.Output}, feeds))(t)
+	mean := out[p.Output].Data
 	rows := testcheck.Must(kleinReferenceLatent(e, mean, h, w))(t)
 	if len(rows) != 6*128 {
 		t.Fatalf("packed length %d", len(rows))

@@ -124,3 +124,30 @@ func TestLiveFlowDraws(t *testing.T) {
 		})
 	}
 }
+
+// TestZImageInitialPicture compares Fantasi's strength-0.7 fallback with
+// sd-server on the same initial PNG. The prompt alone is a different request.
+func TestZImageInitialPicture(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	stock := roots.References("z-image-turbo", "532d2c15c4")
+	private, _ := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+	t.Setenv(dataroot.Env, filepath.Dir(private.Store))
+	dir := filepath.Join(t.TempDir(), "draw")
+	init := filepath.Join(stock, "42.png")
+	request := []string{"-render-z-image", "A blue cup on the table.", "-seed", "42", "-init-image", init}
+	testcheck.NoError(t, runEvaluationCommand(append(request, "-model-path", roots.References("z-image-turbo", "f3474f68ad26d594"), "-media-out", dir)...))
+	testcheck.NoError(t, runEvaluationCommand(append(request, "-reference-render", dir)...))
+	request[len(request)-1] = filepath.Join(stock, "43.png")
+	if runEvaluationCommand(append(request, "-reference-render", dir)...) == nil {
+		t.Fatal("reused draw with a different initial picture")
+	}
+	got := flowPixels(t, filepath.Join(dir, "output.png"))
+	want := filepath.Join(stock, "init", "42.png")
+	if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, want))(t).DigestHex() != "e1720bdec203e23e789157b32f7b181fdb8e5006fafa7804d25b5863569691c9" {
+		t.Fatal("changed stock image-to-image reference")
+	}
+	diff := flowSquaredError(got, flowPixels(t, want))
+	if diff >= flowSquaredError(got, flowPixels(t, init)) || diff >= flowSquaredError(got, flowPixels(t, filepath.Join(stock, "init", "43.png"))) {
+		t.Fatalf("expected a closer match to the reference than to the input or the other seed, error %d", diff)
+	}
+}

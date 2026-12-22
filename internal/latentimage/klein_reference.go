@@ -7,13 +7,11 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"strings"
 
 	"overgo/internal/checked"
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
-	"overgo/internal/safetensors"
 )
 
 // kleinGrids follows the flux2 preset in stable-diffusion.cpp 532d2c15c4
@@ -42,12 +40,17 @@ func kleinGrids(width, height int, pictures []image.Image) ([]image.Point, error
 	return grids, nil
 }
 
-func encodeKleinReferences(ctx context.Context, vaePath string, pictures []image.Image, grids []image.Point) (rows []float32, err error) {
+// encodeFluxPictures returns packed Klein references or the unsampled moments
+// of one full-size FLUX.1 image. Only Klein resizes to reference grids.
+func encodeFluxPictures(ctx context.Context, vaePath string, cfg spatialVAEConfig, pictures []image.Image, grids []image.Point) (rows []float32, err error) {
 	if len(pictures) == 0 {
 		return nil, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	defer processmeasure.Stage(ctx, "encode references")()
-	encoder, err := loadKleinReferenceEncoder(vaePath)
+	encoder, err := loadFluxEncoder(vaePath, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +64,14 @@ func encodeKleinReferences(ctx context.Context, vaePath string, pictures []image
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		size := grids[i].Mul(kleinStride)
+		size := picture.Bounds().Size()
+		if encoder.patch > 0 {
+			size = grids[i].Mul(kleinStride)
+		}
+		pixels, err := fluxPicturePixels(picture, size)
+		if err != nil {
+			return nil, err
+		}
 		if bound[size] == nil {
 			// Binding drops the encoder's host weights. Keep the source
 			// for distinct grids and reuse a program for equal extents.
@@ -71,16 +81,15 @@ func encodeKleinReferences(ctx context.Context, vaePath string, pictures []image
 				return nil, err
 			}
 		}
-		pixels, err := kleinReferencePixels(picture, size)
-		if err != nil {
-			return nil, err
-		}
 		e := bound[size]
-		mean, err := e.mean(ctx, pixels)
+		output, err := e.encode(ctx, pixels)
 		if err != nil {
 			return nil, err
 		}
-		packed, err := kleinReferenceLatent(encoder, mean, e.graph.H, e.graph.W)
+		if encoder.patch == 0 {
+			return output, nil
+		}
+		packed, err := kleinReferenceLatent(encoder, output, e.graph.H, e.graph.W)
 		if err != nil {
 			return nil, err
 		}
@@ -89,18 +98,18 @@ func encodeKleinReferences(ctx context.Context, vaePath string, pictures []image
 	return rows, nil
 }
 
-// kleinReferencePixels drops alpha and preserves the two float32 stages of
+// fluxPicturePixels drops alpha and preserves the two float32 stages of
 // sd_image_to_tensor and scale_tensor_to_minus1_1 in stable-diffusion.cpp 532d2c15c4.
-func kleinReferencePixels(picture image.Image, size image.Point) ([]float32, error) {
+func fluxPicturePixels(picture image.Image, size image.Point) ([]float32, error) {
 	if picture == nil || picture.Bounds().Empty() {
-		return nil, errors.New("klein reference: missing image")
+		return nil, errors.New("FLUX encoder: missing image")
 	}
 	b := picture.Bounds()
 	w, h := size.X, size.Y
 	plane, ok := checked.MulInt(w, h)
 	// The first residual block holds 128 values per pixel, indexed by uint32.
 	if !ok || w <= 0 || h <= 0 || w%kleinStride != 0 || h%kleinStride != 0 || plane > math.MaxUint32/128 {
-		return nil, fmt.Errorf("klein reference: invalid image size %dx%d", w, h)
+		return nil, fmt.Errorf("FLUX encoder: invalid image size %dx%d", w, h)
 	}
 	pixels := make([]float32, plane*media.RGBChannels)
 	for y := range h {
@@ -114,54 +123,6 @@ func kleinReferencePixels(picture image.Image, size image.Point) ([]float32, err
 		}
 	}
 	return pixels, nil
-}
-
-// loadKleinReferenceEncoder maps the single-file VAE to the spatial encoder graph.
-func loadKleinReferenceEncoder(path string) (*VAEEncoder, error) {
-	src, err := safetensors.OpenFile(path)
-	if err != nil {
-		return nil, err
-	}
-	defer src.Close()
-	catalog, err := src.MaterializeF32(safetensors.F32Selection{Keep: func(name string) bool {
-		return strings.HasPrefix(name, "encoder.") || name == "bn.running_mean" || name == "bn.running_var"
-	}})
-	if err != nil {
-		return nil, err
-	}
-	cfg := spatialVAEConfig{
-		ClassName: "AutoencoderKLFlux2", Activation: "silu", EncoderChannels: []int{128, 256, 512, 512},
-		Layers: 2, Latent: 32, InChannels: media.RGBChannels, Groups: 32, Patch: []int{2, 2},
-		BatchEpsilon: 1e-4, QuantConv: true, Attention: true,
-	}
-	names := []string{
-		"encoder.quant_conv.", "quant_conv.",
-		"encoder.mid.block_1.", "encoder.mid_block.resnets.0.",
-		"encoder.mid.block_2.", "encoder.mid_block.resnets.1.",
-		"encoder.mid.attn_1.norm.", "encoder.mid_block.attentions.0.group_norm.",
-		"encoder.mid.attn_1.q.", "encoder.mid_block.attentions.0.to_q.",
-		"encoder.mid.attn_1.k.", "encoder.mid_block.attentions.0.to_k.",
-		"encoder.mid.attn_1.v.", "encoder.mid_block.attentions.0.to_v.",
-		"encoder.mid.attn_1.proj_out.", "encoder.mid_block.attentions.0.to_out.0.",
-		"nin_shortcut.", "conv_shortcut.",
-		"encoder.norm_out.", "encoder.conv_norm_out.",
-	}
-	for i := range cfg.EncoderChannels {
-		cfg.DownBlocks = append(cfg.DownBlocks, "DownEncoderBlock2D")
-		from := fmt.Sprintf("encoder.down.%d.", i)
-		to := fmt.Sprintf("encoder.down_blocks.%d.", i)
-		names = append(names, from+"block.", to+"resnets.", from+"downsample.", to+"downsamplers.0.")
-	}
-	rename := strings.NewReplacer(names...)
-	weights := make(map[string][]float32, len(catalog.Values))
-	for name, data := range catalog.Values {
-		key := rename.Replace(name)
-		if _, exists := weights[key]; exists {
-			return nil, fmt.Errorf("klein reference: duplicate binding %s", key)
-		}
-		weights[key] = data
-	}
-	return buildSpatialVAEEncoder(cfg, weights)
 }
 
 // kleinReferenceLatent packs only the mean half of quant_conv, without sampling.
@@ -190,4 +151,25 @@ func kleinReferenceLatent(e *VAEEncoder, mean []float32, h, w int) ([]float32, e
 		return nil, errors.New("klein reference: nonfinite latent")
 	}
 	return packed, nil
+}
+
+// loadFluxEncoder mirrors the decoder's block widths and optional quantization
+// convolution as in stable-diffusion.cpp 532d2c15c4 auto_encoder_kl.hpp.
+func loadFluxEncoder(path string, cfg spatialVAEConfig) (*VAEEncoder, error) {
+	cfg.EncoderChannels, cfg.QuantConv = cfg.Channels, cfg.PostQuant
+	names := []string{"encoder.quant_conv.", "quant_conv."}
+	for i := range cfg.EncoderChannels {
+		cfg.DownBlocks = append(cfg.DownBlocks, "DownEncoderBlock2D")
+		from := fmt.Sprintf("encoder.down.%d.", i)
+		to := fmt.Sprintf("encoder.down_blocks.%d.", i)
+		names = append(names, from+"block.", to+"resnets.", from+"downsample.", to+"downsamplers.0.")
+	}
+	weights, err := fluxVAEWeights(path, "encoder", names)
+	if err != nil {
+		return nil, err
+	}
+	if len(cfg.Patch) == 0 {
+		return buildSpatialEncoderLayers(newSpatialCodecBuilder(weights, cfg.Groups), cfg, &VAEEncoder{})
+	}
+	return buildSpatialVAEEncoder(cfg, weights)
 }

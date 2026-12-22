@@ -1,6 +1,7 @@
 package latentimage
 
 import (
+	"errors"
 	"image"
 	"math"
 	"os"
@@ -83,6 +84,15 @@ func TestKleinAndZImageSessionDispatch(t *testing.T) {
 		if entry.Turbo != nil {
 			s := testcheck.Must(NewFlowSession(t.Context(), files, fast, 128, 128))(t)
 			testcheck.NoError(t, s.Close(t.Context()))
+			pic := image.NewNRGBA(image.Rect(0, 0, 128, 128))
+			for _, pictures := range [][]image.Image{{nil}, {pic, pic}, {image.NewNRGBA(image.Rect(0, 0, 128, 64))}} {
+				if _, err := NewFlowSession(t.Context(), files, fast, 128, 128, pictures...); err == nil || errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("invalid Turbo init images reached VAE loading: %v", err)
+				}
+			}
+			if _, err := NewFlowSession(t.Context(), files, fast, 128, 128, pic); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expected the missing VAE for one matching Turbo init image, got %v", err)
+			}
 		} else if _, err := NewFlowSession(t.Context(), files, fast, 128, 128); err == nil {
 			t.Fatal("Klein accepted an empty transformer")
 		}

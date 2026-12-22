@@ -54,13 +54,19 @@ func buildSpatialVAEEncoder(config spatialVAEConfig, weights map[string][]float3
 		return nil, err
 	}
 	codec := newSpatialCodecBuilder(weights, config.Groups)
-	e := &VAEEncoder{ZDim: config.Latent, InChannels: config.InChannels, SpatialScale: tensor.SingletonExtent, patch: config.Patch[0], batchEpsilon: config.BatchEpsilon}
+	e := &VAEEncoder{patch: config.Patch[0], batchEpsilon: config.BatchEpsilon}
 	if e.latentMean, err = codec.need("bn.running_mean", packed); err != nil {
 		return nil, err
 	}
 	if e.latentVariance, err = codec.need("bn.running_var", packed); err != nil {
 		return nil, err
 	}
+	return buildSpatialEncoderLayers(codec, config, e)
+}
+
+// buildSpatialEncoderLayers binds the shared path from pixels to Gaussian moments.
+func buildSpatialEncoderLayers(codec *spatialCodecBuilder, config spatialVAEConfig, e *VAEEncoder) (*VAEEncoder, error) {
+	e.ZDim, e.InChannels, e.SpatialScale = config.Latent, config.InChannels, tensor.SingletonExtent
 	first := config.EncoderChannels[0]
 	if err := codec.conv(media.CodecConvolution, "encoder.conv_in", config.InChannels, first, tensor.TripleExtent); err != nil {
 		return nil, err
@@ -102,8 +108,10 @@ func buildSpatialVAEEncoder(config spatialVAEConfig, weights map[string][]float3
 	if err := codec.add(media.CodecHead, "encoder.conv_out", c, moments, []string{"encoder.conv_norm_out.weight", "encoder.conv_out.weight", "encoder.conv_out.bias"}, [][]int{{c}, {moments, c, tensor.TripleExtent, tensor.TripleExtent}, {moments}}, []string{"encoder.conv_norm_out.bias"}); err != nil {
 		return nil, err
 	}
-	if err := codec.conv(media.CodecPointwise, "quant_conv", moments, moments, tensor.SingletonExtent); err != nil {
-		return nil, err
+	if config.QuantConv {
+		if err := codec.conv(media.CodecPointwise, "quant_conv", moments, moments, tensor.SingletonExtent); err != nil {
+			return nil, err
+		}
 	}
 	if err := codec.finish("spatial VAE encoder"); err != nil {
 		return nil, err
@@ -112,12 +120,12 @@ func buildSpatialVAEEncoder(config spatialVAEConfig, weights map[string][]float3
 	return e, nil
 }
 
-// VAEEncoderProgram is the graph from a picture to the mean of its moments.
+// VAEEncoderProgram returns both moments for sampling or just the mean for packed latents.
 type VAEEncoderProgram struct {
-	Pixels, Mean *tensor.Tensor
-	ZDim, H, W   int
-	feeds        []vaeFeed
-	boundaries   map[string]*tensor.Tensor
+	Pixels, Output *tensor.Tensor
+	ZDim, H, W     int
+	feeds          []vaeFeed
+	boundaries     map[string]*tensor.Tensor
 }
 
 // compileVAEEncoderProgram builds the encode graph of a picture of height by
@@ -148,7 +156,10 @@ func compileVAEEncoderProgram(e *VAEEncoder, height, width int) (*VAEEncoderProg
 			return nil, fmt.Errorf("vae encoder program: op %d (%s): %w", i, e.Operations[i].Name, err)
 		}
 	}
-	p.Mean = b.Reshape(b.GroupSlice(x, tensor.FirstOffset, uint64(e.ZDim), tensor.SingletonExtent, uint64(e.ZDim)), uint64(e.ZDim), uint64(ch*cw))
+	p.Output = x
+	if e.patch > 0 {
+		p.Output = b.Reshape(b.GroupSlice(x, tensor.FirstOffset, uint64(e.ZDim), tensor.SingletonExtent, uint64(e.ZDim)), uint64(e.ZDim), uint64(ch*cw))
+	}
 	p.H, p.W = ch, cw
 	if err := b.Err(); err != nil {
 		return nil, fmt.Errorf("vae encoder program graph: %w", err)

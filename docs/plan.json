@@ -2,21 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
-      "id": "encoder-bridges",
-      "title": "Fit measured encoder bottlenecks and audit the survivors.",
-      "steps": [
-        {
-          "id": "fit-and-screen",
-          "title": "Replay the Klein and Z-Image bridge screen and decide audit eligibility for every donor.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/pilot -run '^TestSmallDonorEncoderBridgeScreen$'",
-          "files": [
-            "internal/pilot"
-          ],
-          "rationale": "Signed study 404880cd covers Qwen3-Embedding-0.6B, Qwen2.5-0.5B and MiniCPM5-1B, corrected ridge, cached prefix, raw and empty controls. Rescore all 276 exact completions by digest after removing the echoed chat template. Report photo, spatial and reversals. Each raw and cached arm lost native spatial answers. The survivor-only baseline audit has no eligible arm. Retain native and the sealed families. No serving credit."
-        }
-      ]
-    },
-    {
       "id": "comparison",
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
@@ -208,10 +193,7 @@
             "internal/latentimage",
             "internal/pilot"
           ],
-          "rationale": "Require latent inspection, image and bridge verdicts, reliable non-floor judge and MDE sizing. Pin MOSS, judge and VidGen split by video. Audit fresh families only. Fix noise and schedule. Test passthrough, VAE, zero, signed and unrelated edits. Beat both controls. Separate spatial, photo, protected regions, diversity, failures, latency and cost. Test low-rank velocity, adapter and paired supervision.",
-          "depends_on": [
-            "encoder-bridges/fit-and-screen"
-          ]
+          "rationale": "Require latent inspection, image and bridge verdicts, reliable non-floor judge and MDE sizing. Pin MOSS, judge and VidGen split by video. Audit fresh families only. Fix noise and schedule. Test passthrough, VAE, zero, signed and unrelated edits. Beat both controls. Separate spatial, photo, protected regions, diversity, failures, latency and cost. Test low-rank velocity, adapter and paired supervision."
         },
         {
           "id": "matched-target-motion",

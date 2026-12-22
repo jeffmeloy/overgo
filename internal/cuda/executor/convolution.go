@@ -14,6 +14,34 @@ import (
 	"overgo/internal/tensor/planner"
 )
 
+// Keep native normalization's planar Welford input through the affine
+// and SiLU when only cuDNN can see the layout behind the reshape.
+func applySpatialSiLURewrite(context *rewriteContext) {
+	if len(context.compiled.convolutions) == 0 {
+		return
+	}
+	for _, conv := range context.order {
+		if attr, ok := conv.Attrs.(tensor.Conv2DAttributes); !ok || !attr.WinogradF32 {
+			continue
+		}
+		view := conv.Inputs[0]
+		if view.Op != tensor.OpReshape || !context.fusableIntermediate(view, 1) {
+			continue
+		}
+		act := view.Inputs[0]
+		if _, native := act.Attrs.(tensor.NativeMathAttributes); !native || act.Op != tensor.OpSiLU || !context.fusableIntermediate(act, 1) {
+			continue
+		}
+		norm := act.Inputs[0]
+		if attr, ok := norm.Attrs.(tensor.GroupNormAttributes); !ok || !attr.Native || !context.fusableIntermediate(norm, 1) ||
+			norm.Shape.Dims[0] != view.Shape.Dims[0] || norm.Shape.Dims[1] < uint64(groupReductionThreads) {
+			continue
+		}
+		context.compiled.setFusion(act, &compiledFusion{kind: compiledFusionSpatialSiLU, operands: norm.Inputs})
+		skip(context.compiled, []*tensor.Tensor{norm})
+	}
+}
+
 func spatialConvolutionShape(node *tensor.Tensor) cudnn.Shape {
 	input, weight := node.Inputs[0].Shape, node.Inputs[1].Shape
 	attributes := node.Attrs.(tensor.Conv2DAttributes)
@@ -88,7 +116,9 @@ func (p spatialPlanes) launch(state *device.State, functions functionSet, blas *
 	channelsOut := uint32(shape.Out)
 	outCount := channelsOut * positions
 	workspace := blas.staging
-	if err := launch1DABI(state, functions[kernelTranspose2dF32], count, &input, &planarInput, &channels, &positions, &count); err != nil {
+	if p.planar {
+		planarInput = input
+	} else if err := launch1DABI(state, functions[kernelTranspose2dF32], count, &input, &planarInput, &channels, &positions, &count); err != nil {
 		return err
 	}
 	if err := runExternalCall(state, traceTagSpatialConvolution, func() error {
@@ -104,12 +134,13 @@ func (p spatialPlanes) launch(state *device.State, functions functionSet, blas *
 	return launch1DABI(state, functions[kernelTranspose2dF32], outCount, &planarOutput, &output, &positions, &channelsOut, &outCount)
 }
 
-// A spatial convolution transposes HWC to CHW, convolves, then transposes
-// back. Its input can die after the first transpose and its result starts
-// only at the last. Pack the two planar images with the graph's activations
+// A planar activation must live through cuDNN. An HWC source can die
+// after the input transpose. The HWC result starts at the output transpose.
+// Pack the planar images with the graph's activations
 // so cuDNN needs separate staging only for its own workspace.
 type spatialPlanes struct {
 	input, output driver.DevicePtr
+	planar        bool
 }
 
 func (c *CompiledGraph) packSpatial() error {
@@ -132,9 +163,14 @@ func (c *CompiledGraph) packSpatial() error {
 		}
 		if attr, ok := node.Attrs.(tensor.Conv2DAttributes); ok && attr.WinogradF32 {
 			roots[i].first = i*phases + write
+			view := node.Inputs[0]
+			planar := view.Op == tensor.OpReshape && c.hasFusion(view.Inputs[0], compiledFusionSpatialSiLU)
 			// A weight or bias sharing the image's storage must survive it.
 			if a, ok := c.memory.Allocations[node.Inputs[0]]; ok && a.Last == i {
 				roots[a.First].last = i*phases + read
+				if planar {
+					roots[a.First].last = i*phases + convolve
+				}
 				for _, other := range node.Inputs[1:] {
 					if b, ok := c.memory.Allocations[other]; ok && b.First == a.First {
 						roots[a.First].last = i*phases + write
@@ -146,6 +182,9 @@ func (c *CompiledGraph) packSpatial() error {
 				{first: i*phases + convolve, last: i*phases + write},
 			}
 			for j, t := range [2]*tensor.Tensor{node.Inputs[0], node} {
+				if j == 0 && planar {
+					continue
+				}
 				size, err := t.Shape.Bytes(t.Type)
 				if err != nil {
 					return err
@@ -196,7 +235,7 @@ func (c *CompiledGraph) packSpatial() error {
 		}
 	}
 	for i, p := range planes {
-		c.nodes[i].launcher = spatialPlanes{driver.DevicePtr(p[0].offset), driver.DevicePtr(p[1].offset)}.launch
+		c.nodes[i].launcher = spatialPlanes{driver.DevicePtr(p[0].offset), driver.DevicePtr(p[1].offset), p[0].size == 0}.launch
 	}
 	return nil
 }

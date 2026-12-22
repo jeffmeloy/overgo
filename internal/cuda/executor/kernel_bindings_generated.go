@@ -276,6 +276,7 @@ const (
 	kernelSiluBackwardF32
 	kernelSiluF32
 	kernelSiluNativeF32
+	kernelSiluNativePlanarF32
 	kernelSoftmaxBackwardF32
 	kernelSoftmaxCeGradRowsF32
 	kernelSoftmaxCeGradScaledRowsF32
@@ -805,6 +806,7 @@ var kernelFunctionNames = [...]string{
 	"silu_backward_f32",
 	"silu_f32",
 	"silu_native_f32",
+	"silu_native_planar_f32",
 	"softmax_backward_f32",
 	"softmax_ce_grad_rows_f32",
 	"softmax_ce_grad_scaled_rows_f32",
@@ -1333,6 +1335,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	4,
 	3,
 	3,
+	4,
 	5,
 	6,
 	6,
@@ -1862,6 +1865,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 4},
 	{8, 8, 4},
 	{8, 8, 4},
+	{8, 8, 4, 4},
 	{8, 8, 8, 4, 4},
 	{8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4},
@@ -2125,6 +2129,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
 	0,
 	0,
 	0,

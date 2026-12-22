@@ -265,7 +265,7 @@ func launchMathVision(
 		groups := attributes.Groups
 		epsilon := attributes.Epsilon
 		if attributes.Native {
-			return launchNativeGroupNorm(state, functions, blas, input, weight, bias, output, channels, tokens, groups, epsilon, count)
+			return launchNativeGroupNorm(state, functions, blas, node, pointers, false)
 		}
 		// A block a group sums the group's statistics once.
 		if groups > 0 && channels%groups == 0 && uint64(count) == uint64(channels)*uint64(tokens) {
@@ -349,7 +349,11 @@ func launchBlasConv2D(
 }
 
 func launchNativeGroupNorm(state *device.State, functions functionSet, blas *blasState,
-	input, weight, bias, output driver.DevicePtr, channels, tokens, groups uint32, epsilon float32, count uint32) error {
+	node *tensor.Tensor, pointers launchPointerFrame, planarSiLU bool) error {
+	attrs := node.Attrs.(tensor.GroupNormAttributes)
+	channels, tokens := rowWords(node.Shape)
+	groups, epsilon, count := attrs.Groups, attrs.Epsilon, shapeCount32(node.Shape)
+	input, weight, bias, output := pointers.input(0), pointers.input(1), pointers.input(2), pointers.output()
 	threads := groupReductionThreads
 	if count/groups < groupReductionThreads {
 		threads = groupWarpThreads
@@ -366,6 +370,8 @@ func launchNativeGroupNorm(state *device.State, functions functionSet, blas *bla
 		}
 		blas.stagedNode = nil
 		src, dst, planar = output, blas.staging, 1
+	} else if planarSiLU {
+		return errors.New("spatial SiLU requires planar normalization scratch")
 	}
 	err := launchGridABI(
 		state, functions[kernelGroupNormNativeF32], kernel.Grid1D(int(groups)), kernel.Grid1D(int(threads)),
@@ -373,6 +379,9 @@ func launchNativeGroupNorm(state *device.State, functions functionSet, blas *bla
 	)
 	if err != nil || planar == 0 {
 		return err
+	}
+	if planarSiLU {
+		return launch1DABI(state, functions[kernelSiluNativePlanarF32], count, &output, &dst, &tokens, &count)
 	}
 	return launch1DABI(state, functions[kernelGroupNormApplyF32], count, &input, &dst, &output, &channels, &count)
 }

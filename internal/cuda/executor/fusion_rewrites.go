@@ -207,6 +207,7 @@ var graphRewriteCatalog = [...]graphRewrite{
 	{name: "bf16-gelu-linear", apply: applyBF16GeluLinearRewrite},
 	{name: "layer-norm-modulate", apply: applyLayerNormModulateRewrite},
 	{name: "axis-rope", apply: applyAxisRoPERewrite},
+	{name: "spatial-silu", apply: applySpatialSiLURewrite},
 	{name: "partial-rotary", apply: applyPartialRotaryRewrite},
 	{name: "gated-bias-add", apply: applyGatedBiasAddRewrite},
 	{name: "q8-emission", apply: applyQ8EmissionRewrite},

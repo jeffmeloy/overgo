@@ -174,3 +174,13 @@ extern "C" __global__ void partial_rotary_f32(
     const float b = __fmul_rn(input[first ? i + pairs : i - pairs], sine[pos]);
     output[i] = first ? __fsub_rn(a, b) : __fadd_rn(b, a);
 }
+
+// Keep the Welford input in cuDNN's channel planes. Each thread owns
+// one element, with the same affine rounding as group_norm_apply_f32.
+extern "C" __global__ void silu_native_planar_f32(
+        float * planes, const float * affine, unsigned tokens, unsigned count) {
+    const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    const unsigned c = i / tokens;
+    planes[i] = silu_native_value(fmaf(affine[2*c], planes[i], affine[2*c+1]));
+}

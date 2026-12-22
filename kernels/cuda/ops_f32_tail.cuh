@@ -310,14 +310,17 @@ extern "C" __global__ void __launch_bounds__(512, 1) attention_tiled_bf16_f32(
     }
 }
 
+__device__ __forceinline__ float silu_native_value(float value) {
+    return __fdiv_rn(value, __fadd_rn(1.0f, __nv_expf(-value)));
+}
+
 extern "C" __global__ void silu_native_f32(
         const float * input,
         float * output,
         unsigned int count) {
     const unsigned int index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index < count) {
-        const float value = input[index];
-        output[index] = __fdiv_rn(value, __fadd_rn(1.0f, __nv_expf(-value)));
+        output[index] = silu_native_value(input[index]);
     }
 }
 

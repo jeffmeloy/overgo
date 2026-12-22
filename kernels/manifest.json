@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 81,
+  "abiVersion": 82,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_packed.cuh",
-          "sha256": "09c80eed6e0f0c5c4129f1af130cfecdc922329358edeace62000465fd041021"
+          "sha256": "1e794dadea6bb1e1a2de2f1e7c658e425af0729dc2ba467cf9f292c238a67bd7"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -148,7 +148,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_tail.cuh",
-          "sha256": "95a6881d09fbb15e89d7669db206b04beefe7c879d9efe1be5da365bd167395b"
+          "sha256": "33ce17552fd03b9c80d4f76e833041745f266b14e0a8ad3fb53d4d9b329d55d6"
         },
         {
           "path": "kernels/cuda/ops_f32_unary.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "9988265fa25fb2065c946fa1ecb4e4dc0e54b3ef2c0d66eb8b2997afaf3d00f5",
+      "assetSha256": "2282e5726169c39f87e9038bcab47c4d54cabb931665ad01ab7ddae618f81790",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -443,6 +443,7 @@
         "silu_backward_f32",
         "silu_f32",
         "silu_native_f32",
+        "silu_native_planar_f32",
         "softmax_backward_f32",
         "softmax_ce_grad_rows_f32",
         "softmax_ce_grad_scaled_rows_f32",
@@ -648,6 +649,7 @@
             "moe_expert_dequant_f16",
             "moss_situ_f32",
             "moss_situ_halves_f32",
+            "silu_native_planar_f32",
             "softmax_f32",
             "sum_rows_f32"
           ]

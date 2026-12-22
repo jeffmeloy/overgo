@@ -95,3 +95,24 @@ func TestSpatialConvolutionReusesOnlyDeadImages(t *testing.T) {
 		}
 	}
 }
+
+func TestSpatialSiLUOnlyForPrivatePlanes(t *testing.T) {
+	b := tensor.NewBuilder()
+	x := b.Input("image", dtype.F32, tensor.MustShape(32, 33*19))
+	w := b.Input("kernel", dtype.F32, tensor.MustShape(3, 3, 32, 32))
+	scale := b.Input("scale", dtype.F32, tensor.MustShape(32))
+	bias := b.Input("bias", dtype.F32, scale.Shape)
+	norm := b.GroupNormNative(x, scale, bias, 8, 1e-6)
+	act := b.SiLUNative(norm)
+	view := b.Reshape(act, 32, 33, 19)
+	conv := b.Conv2DWinogradF32(view, w, nil)
+	testcheck.NoError(t, b.Err())
+	for _, outputs := range [][]*tensor.Tensor{{conv}, {conv, norm}, {conv, act}, {conv, view}, {conv, b.Add(view, conv)}} {
+		g := testcheck.Must(Compile(outputs...))(t)
+		f := g.nodes[g.orderIndexes[act]].fusion
+		want := len(outputs) == 1
+		if (f != nil) != want || g.nodes[g.orderIndexes[norm]].skipped != want {
+			t.Fatalf("outputs %v: expected planar fusion %t", outputs, want)
+		}
+	}
+}

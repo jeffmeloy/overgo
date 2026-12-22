@@ -21,6 +21,19 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "packed-rotary",
+          "title": "Rotate normalized Z-Image heads directly from the packed projection.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^axis_RoPE$'",
+          "card_work": true,
+          "files": [
+            "internal/cuda/executor",
+            "kernels/cuda",
+            "internal/cuda/kernel",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Note: The two passes cost 134 ms and warm generation trails by 54 ms. Reuse one rotation table per token and keep intermediate rows in registers. Match the unfused chain, preserve all four int8-swiglu draws and time both paths."
+        },
+        {
           "id": "z-image",
           "title": "Match Fantasi Z-Image Turbo generation and init-image edits.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboParity$'",
@@ -32,7 +45,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Match Fantasi Q8_0, Euler/discrete and shift 3 with and without a prepared init_image at strength 0.7. Reuse gated-rms and stock receipts for seeds 42/43. Warm text 2.284 vs 2.145 s, init edit 1.806 vs 1.976. Text RGB RMSE .03852/.00922, edit .00254/.00266. Check prompt fidelity and scene preservation separately. Transformer load .86/.82 s with parallel reads."
+          "rationale": "Note: Match Fantasi Q8_0, Euler/discrete and shift 3 with and without a prepared init_image at strength 0.7. Reuse int8-swiglu and stock receipts for seeds 42/43. Warm text 2.199 vs 2.145 s, init edit 1.752 vs 1.976. Text RGB RMSE .03852/.00922, edit .00254/.00266. Check prompt fidelity and scene preservation separately. Transformer load .86/.82 s with parallel reads."
         },
         {
           "id": "klein-generation",

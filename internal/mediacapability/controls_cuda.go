@@ -68,7 +68,7 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 	if packed.Packed != nil || packed.Turbo != nil {
 		controls = slices.DeleteFunc(controls, func(c Control) bool {
 			switch c.Name {
-			case "prompt", "width", "height", "steps", "seed":
+			case "prompt", "width", "height", "steps", "seed", "guidance_scale":
 				return false
 			case "image", "denoise":
 				return packed.Turbo == nil || packed.Classes.Scheduler != "DiscreteFlow"
@@ -76,6 +76,10 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 			return packed.Packed == nil || !strings.HasPrefix(c.Name, "reference_")
 		})
 		for i := range controls {
+			if controls[i].Name == "guidance_scale" {
+				controls[i].Help = "This recipe uses fixed guidance 1."
+				controls[i].initial = 1
+			}
 			if controls[i].Name == "denoise" {
 				controls[i].With = "image"
 				controls[i].initial = latentimage.ZImageInitStrength

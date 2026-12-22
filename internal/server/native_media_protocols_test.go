@@ -256,3 +256,36 @@ func TestMediaRequestResolvesItsCapabilityOnce(t *testing.T) {
 		t.Fatalf("one image request listed the capabilities %d times and executed %d times", listings.Load(), executions.Load())
 	}
 }
+
+func TestBookStudioImageRequest(t *testing.T) {
+	t.Parallel()
+	h, ws, want, _ := nativeMediaProtocolFixture(t)
+	c := &ws.capabilities[0]
+	for _, name := range []string{"width", "height", "steps", "seed"} {
+		c.Controls = append(c.Controls, workflowControl{Name: name, Type: workflowControlInteger})
+	}
+	c.Controls = append(c.Controls, workflowControl{Name: "guidance_scale", Type: workflowControlNumber, Role: "guidance"}, workflowControl{Name: "reference_1", Type: workflowControlArtifact, Media: "image"})
+	pic := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: "image/png", Schema: attachmentSchema}.OwnedContentBytes(tinyPNG(t).Data))(t)
+	testcheck.NoError(t, h.publishAttachment(t.Context(), pic))
+	id := pic.Descriptor.ID
+	const route = "/v1/images/generations"
+	body := `{"model":"` + c.Recipe.String() + `","prompt":"oak","size":"768x512","width":768,"height":512,"steps":24,"guidance":2.5,"seed":42,"response_format":"url","reference_images":[{"role":"identity_ref","label":"oak","path":"/client/oak.png","sha256":"` + id.DigestHex() + `"}]}`
+	result := serveTestRequest(h, http.MethodPost, route, body)
+	var resp nativeImageResponse
+	if result.Code != 200 || json.Unmarshal(result.Body.Bytes(), &resp) != nil || len(resp.Data) != 1 || !bytes.Equal(serveTestRequest(h, http.MethodGet, resp.Data[0].URL, "").Body.Bytes(), want) {
+		t.Fatalf("image response %d %s", result.Code, result.Body)
+	}
+	var got map[string]any
+	testcheck.NoError(t, json.Unmarshal(ws.inputs[0], &got))
+	if !reflect.DeepEqual(got, map[string]any{"prompt": "oak", "width": 768.0, "height": 512.0, "steps": 24.0, "seed": 42.0, "guidance_scale": 2.5, "reference_1": id.String()}) {
+		t.Fatalf("workflow input %v", got)
+	}
+	for old, replace := range map[string]string{"768x512": "512x768", id.DigestHex(): strings.Repeat("0", 64), "identity_ref": "guide_audio", `"guidance":`: `"guidance_scale":1,"guidance":`} {
+		if bad := serveTestRequest(h, http.MethodPost, route, strings.Replace(body, old, replace, 1)); bad.Code != 400 {
+			t.Fatalf("accepted %q (%d)", replace, bad.Code)
+		}
+	}
+	if len(ws.inputs) != 1 {
+		t.Fatal("invalid request submitted work")
+	}
+}

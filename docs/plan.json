@@ -166,16 +166,6 @@
       "title": "Expose native media capabilities to standalone and BookStudio clients.",
       "steps": [
         {
-          "id": "image-request",
-          "title": "Serve BookStudio image dimensions, scalar guidance and ordered identity images through the native image route.",
-          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioImageRequest$'",
-          "files": [
-            "internal/server",
-            "internal/mediacapability"
-          ],
-          "rationale": "BookStudio e0f7f5d2d sends both size and dimensions, guidance and local file references. Bind SHA-256 to existing image attachments only. Preserve native controls, fixed packed guidance, URL responses and one workflow submission. Reject conflicts and unavailable roles before generation."
-        },
-        {
           "id": "media-contract-alignment",
           "title": "Map BookStudio’s typed image and video requests to the same capabilities as standalone and simple or advanced generation.",
           "verify": "go test -count=1 ./internal/server -run '^TestBookStudioMediaContractMapsToCapabilities$'",

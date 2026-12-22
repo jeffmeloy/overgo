@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/operation"
 	"overgo/internal/recipe"
@@ -36,6 +40,10 @@ func (h *Handler) nativeImageGeneration(response http.ResponseWriter, request *h
 		writeInvalidRequestMessage(response, "response_format must be url")
 		return
 	}
+	if err := h.nativeImageFields(request.Context(), capability.Controls, fields); err != nil {
+		writeInvalidRequest(response, err)
+		return
+	}
 	input, err := marshalWorkflowInput(capability.Controls, fields)
 	if err != nil {
 		writeInvalidRequest(response, err)
@@ -59,6 +67,82 @@ func (h *Handler) nativeImageGeneration(response http.ResponseWriter, request *h
 		data[index].URL = "/artifacts/content?id=" + url.QueryEscape(id.String())
 	}
 	writeJSON(response, http.StatusOK, nativeImageResponse{Created: started.Unix(), Data: data})
+}
+
+// nativeImageFields translates the alternate spellings used by BookStudio
+// before the ordinary workflow checks required fields and their types.
+func (h *Handler) nativeImageFields(ctx context.Context, controls []workflowControl, fields map[string]json.RawMessage) error {
+	if _, ok := fields["size"]; ok {
+		size, err := takeNativeString(fields, "size")
+		width, height, found := strings.Cut(size, "x")
+		if err != nil || !found {
+			return errors.Join(err, errors.New("size must be WIDTHxHEIGHT"))
+		}
+		for name, dim := range map[string]string{"width": width, "height": height} {
+			n, err := strconv.Atoi(dim)
+			if err != nil || n <= 0 || strconv.Itoa(n) != dim {
+				return errors.Join(err, errors.New("size requires positive integer dimensions"))
+			}
+			if raw, ok := fields[name]; ok && string(raw) != dim {
+				return fmt.Errorf("size conflicts with %s", name)
+			}
+			fields[name] = json.RawMessage(dim)
+		}
+	}
+	if raw := fields["guidance"]; strictjson.Kind(raw) == strictjson.KindNumber {
+		for _, c := range controls {
+			if c.Role == "guidance" && c.Type == workflowControlNumber && c.Name != "guidance" {
+				if _, ok := fields[c.Name]; ok {
+					return fmt.Errorf("guidance conflicts with %s", c.Name)
+				}
+				fields[c.Name] = raw
+				delete(fields, "guidance")
+				break
+			}
+		}
+	}
+	raw, ok := fields["reference_images"]
+	if !ok {
+		return nil
+	}
+	delete(fields, "reference_images")
+	var refs []struct {
+		Role   string `json:"role"`
+		Label  string `json:"label"`
+		Path   string `json:"path"`
+		SHA256 string `json:"sha256"`
+	}
+	if err := strictjson.DecodeBytes(raw, &refs); err != nil {
+		return err
+	}
+	for i, ref := range refs {
+		slot := fmt.Sprintf("reference_%d", i+1)
+		if ref.Role != "identity_ref" || !slices.ContainsFunc(controls, func(c workflowControl) bool {
+			return c.Name == slot && c.Type == workflowControlArtifact && c.Media == "image"
+		}) {
+			return fmt.Errorf("unsupported image reference at position %d", i+1)
+		}
+		if _, ok := fields[slot]; ok {
+			return fmt.Errorf("reference_images conflicts with %s", slot)
+		}
+		// Paths are local to the client. Bind only image bytes already in the store.
+		id, err := artifact.ParseID("file:sha256:" + ref.SHA256)
+		if err != nil || h.repository == nil {
+			return errors.Join(err, fmt.Errorf("%s requires an uploaded image digest", slot))
+		}
+		desc, found, err := h.repository.Artifact(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !found || !strings.HasPrefix(desc.MediaType, "image/") {
+			return fmt.Errorf("%s image is unavailable", slot)
+		}
+		fields[slot], err = json.Marshal(id)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // nativeVideoGeneration runs the registered text-to-video capability

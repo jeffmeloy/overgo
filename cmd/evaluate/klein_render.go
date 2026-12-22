@@ -35,14 +35,23 @@ import (
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-ref-image PNG ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2]"
+	const usage = "evaluate (-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-ref-image PNG ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2]"
 	turbo := given.Has("render-z-image")
 	flux := given.Has("render-flux-dev")
-	if flux && (turbo || given.Has("render-klein") || len(o.refImages) > 1) || !flux && turbo == given.Has("render-klein") || o.bookStudioZ && (!turbo || given.Has("init-image")) {
+	h3 := given.Has("render-h3")
+	modes := 0
+	for _, selected := range []bool{h3, flux, turbo, given.Has("render-klein")} {
+		if selected {
+			modes++
+		}
+	}
+	if modes != 1 || h3 && (given.Has("flow-sage") || given.Has("cases")) || flux && len(o.refImages) > 1 || o.bookStudioZ && (!turbo || given.Has("init-image")) {
 		return errors.New(usage)
 	}
 	prompt, variant := o.klein, "klein"
-	if turbo {
+	if h3 {
+		prompt, variant = o.h3Image, "h3"
+	} else if turbo {
 		prompt, variant = o.zImage, "turbo"
 		if o.bookStudioZ {
 			variant = "bookstudio-z"
@@ -55,7 +64,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	}
 	for name := range given {
 		switch name {
-		case "init-image", "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases":
+		case "init-image", "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases":
 		default:
 			return errors.New(usage)
 		}
@@ -80,14 +89,14 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		paths = []string{o.initImage}
 		strength = latentimage.ZImageInitStrength
 	}
-	if len(o.refImages) > 4 || (turbo && len(o.refImages) > 0) {
+	if len(o.refImages) > 6 || !h3 && len(o.refImages) > 4 || (turbo && len(o.refImages) > 0) {
 		return errors.New(usage)
 	}
 	var pictures []image.Image
 	var refs []artifact.ID
 	var preparation time.Duration
 	w, h := 1024, 1024
-	if o.bookStudioZ {
+	if o.bookStudioZ || h3 {
 		w, h = 1344, 768
 	}
 	if len(paths) > 0 {
@@ -117,7 +126,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		}
 		if flux {
 			w = 768
-		} else {
+		} else if !h3 {
 			w, h = pictures[0].Bounds().Dx(), pictures[0].Bounds().Dy()
 		}
 		preparation = time.Since(begin)
@@ -138,12 +147,15 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if w <= 0 || h <= 0 || w%16 != 0 || h%16 != 0 || w > 4096 || h > 4096 {
 		return errors.New("image sides must be positive multiples of 16 up to 4096")
 	}
-	if !flux && len(pictures) > 0 && pictures[0].Bounds().Size() != image.Pt(w, h) {
+	if !h3 && !flux && len(pictures) > 0 && pictures[0].Bounds().Size() != image.Pt(w, h) {
 		return errors.New("image candidate: use first picture dimensions")
 	}
 	if o.referenceRender != "" {
 		if o.modelPath != "" || o.mediaOut != "" {
 			return errors.New(usage)
+		}
+		if h3 {
+			return o.checkH3(w, h, refs)
 		}
 		var first flowReceipt
 		for i := range count {
@@ -180,6 +192,9 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	binaryID, err := artifact.IdentifyFile(artifact.KindFile, executable)
 	if err != nil {
 		return err
+	}
+	if h3 {
+		return o.renderH3(ctx, w, h, pictures, refs, binaryID)
 	}
 	started := time.Now()
 	files, profile, err := latentimage.ResolvePackedFiles(o.modelPath)

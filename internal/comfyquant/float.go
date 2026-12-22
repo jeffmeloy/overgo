@@ -105,19 +105,31 @@ func DecodeNVFP4(source *safetensors.Source, name string, dst []byte) error {
 		return err
 	}
 	e2m1 := [...]float32{0, .5, 1, 1.5, 2, 3, 4, 6, 0, -.5, -1, -1.5, -2, -3, -4, -6}
+	// Each matrix has a single global scale. Cache a pair of BF16 words
+	// for each packed byte under each block scale actually encountered.
+	var pairs [256][256]uint32
+	var ready [256]bool
 	for row := range int(rows) {
 		for block := range blocks {
 			tile := (row/tileRows)*tiles + block/tileCols
 			at := tile*tileRows*tileCols + (row%32*4+row%tileRows/32)*tileCols + block%tileCols
-			factor := dtype.RoundBF16(scale * dtype.F8E4M3ToFloat32(table[at]))
-			if !checked.NonNegativeFinite32(factor) {
-				return fmt.Errorf("comfyquant: invalid %s_scale at %d", name, at)
+			key := table[at]
+			lookup := &pairs[key]
+			if !ready[key] {
+				factor := dtype.RoundBF16(scale * dtype.F8E4M3ToFloat32(key))
+				if !checked.NonNegativeFinite32(factor) {
+					return fmt.Errorf("comfyquant: invalid %s_scale at %d", name, at)
+				}
+				for pair := range lookup {
+					hi := dtype.Float32ToBF16(e2m1[pair>>4] * factor)
+					lo := dtype.Float32ToBF16(e2m1[pair&15] * factor)
+					lookup[pair] = uint32(hi) | uint32(lo)<<16
+				}
+				ready[key] = true
 			}
 			start := (row*blocks + block) * 8
 			for i := start; i < start+8; i++ {
-				pair := raw[i]
-				binary.LittleEndian.PutUint16(dst[4*i:], dtype.Float32ToBF16(e2m1[pair>>4]*factor))
-				binary.LittleEndian.PutUint16(dst[4*i+2:], dtype.Float32ToBF16(e2m1[pair&15]*factor))
+				binary.LittleEndian.PutUint32(dst[4*i:], lookup[raw[i]])
 			}
 		}
 	}

@@ -158,7 +158,7 @@ type evaluationTools struct {
 	shuffleSources, captionClips, captionSource, framesOut, speechParquet      string
 	transcriptionParquet, speechJudge, tifaQuestions, heldoutTIFA, weightPanel string
 	development, vidgenCaptions, editClips, renderPreset, renderNegative       string
-	klein, zImage, fluxDev, renderSet, mediaOut, suiteOut                      string
+	klein, zImage, h3Image, fluxDev, renderSet, mediaOut, suiteOut             string
 	captionCases                                                               int
 	captionSeed                                                                uint64
 	editOneThing, drawnText                                                    bool
@@ -212,6 +212,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.speechParquet, "build-speech-round-trip", "", "write the speech round-trip suite of this LibriSpeech parquet file's transcripts to -suite-out: -cases of them, read aloud and judged by the recognizer -judge names")
 	flags.StringVar(&tools.transcriptionParquet, "build-transcription", "", "write the transcription resource manifest of this LibriSpeech parquet file's recordings to -suite-out, its suite beside it: the recordings of the -cases texts -build-speech-round-trip picks by the same -seed, counted as that suite is, for -transcription-resource-manifest to run with the recognizer -model-path names")
 	flags.StringVar(&tools.speechJudge, "judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
+	flags.StringVar(&tools.h3Image, "render-h3", "", "draw a MiniMax-H3-Image still at BookStudio settings, with up to six ordered -ref-image PNGs")
 	flags.StringVar(&tools.fluxDev, "render-flux-dev", "", "draw BookStudio Krea-dev (1024x1024) or Kontext-dev with one -ref-image (768x1024)")
 	flags.StringVar(&tools.zImage, "render-z-image", "", "draw this prompt with the native Z-Image Turbo candidate at -model-path into -media-out, or check a saved -reference-render")
 	flags.BoolVar(&tools.bookStudioZ, "bookstudio-z", false, "with -render-z-image, use BookStudio's mixed Qwen3 and Euler/simple schedule, default 1344x768")
@@ -314,7 +315,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
-	if given := clioptions.ExplicitOverrides(flag.CommandLine); given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("flow-sage") || given.Has("bookstudio-z") {
+	if given := clioptions.ExplicitOverrides(flag.CommandLine); given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("flow-sage") || given.Has("bookstudio-z") {
 		return o.renderFlow(ctx, given)
 	}
 	if path := strings.TrimSpace(o.admitArms); path != "" {

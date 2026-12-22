@@ -1,0 +1,236 @@
+package latentimage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"math"
+	"slices"
+
+	"overgo/internal/checked"
+	"overgo/internal/cuda/driver"
+	"overgo/internal/cuda/executor"
+	"overgo/internal/graphruntime"
+	"overgo/internal/safetensors"
+	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
+	"overgo/internal/tensor/reference"
+)
+
+const (
+	h3QwenWidth  = 5120
+	h3QwenLayers = 50
+)
+
+func h3Condition(ctx context.Context, path, tokenizerPath, prompt string, pictures []image.Image) (tokens []int32, hidden []float32, tags []int32, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, nil, err
+	}
+	vocab, err := h3QwenVocab(tokenizerPath)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	p, err := h3QwenTokens(vocab, prompt, pictures)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	source, err := safetensors.OpenFile(path)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
+	embedding, err := p.embedding(source)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	session, err := graphruntime.NewResidentSession(0)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer func() { err = errors.Join(err, session.Close(ctx)) }()
+	stream := h3QwenStream{session: session, source: source, path: path}
+	var deep [3][]float32
+	for i, span := range p.images {
+		if err := stream.vision(ctx, pictures[i], span, embedding, &deep); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	hidden, err = stream.language(ctx, p, embedding, deep)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if !checked.AllFinite32(hidden) {
+		return nil, nil, nil, errors.New("H3: nonfinite Qwen3-VL conditioning")
+	}
+	return p.ids, hidden, p.tags, nil
+}
+
+func (p *h3QwenPrompt) embedding(source *safetensors.Source) ([]float32, error) {
+	table := source.Tensors["model.embed_tokens.weight"]
+	scale := source.Tensors["model.embed_tokens.weight_scale"]
+	if table.DType != "I8" || !slices.Equal(table.Shape, []uint64{151936, h3QwenWidth}) || scale.DType != "F32" || !slices.Equal(scale.Shape, []uint64{151936, 1}) {
+		return nil, errors.New("H3: expected per-row int8 Qwen3-VL embeddings")
+	}
+	scales, err := safetensors.ReadF32(scale)
+	if err != nil {
+		return nil, err
+	}
+	data := make([]float32, h3QwenWidth*len(p.ids))
+	var buf [h3QwenWidth]byte
+	for i, id := range p.ids {
+		if p.tags[i] == 0 && id == h3ImagePad {
+			continue
+		}
+		if id < 0 || int(id) >= len(scales) || !checked.PositiveFinite32(scales[id]) {
+			return nil, fmt.Errorf("H3: invalid embedding row %d", id)
+		}
+		if _, err := table.ReadAt(buf[:], int64(id)*h3QwenWidth); err != nil {
+			return nil, err
+		}
+		row := data[i*h3QwenWidth:]
+		for j, v := range buf {
+			row[j] = dtype.RoundBF16(float32(int8(v)) * scales[id])
+		}
+	}
+	return data, nil
+}
+
+// h3QwenStream shares one upload buffer across the vision tower and all decoder layers.
+type h3QwenStream struct {
+	session *graphruntime.ResidentSession
+	source  *safetensors.Source
+	path    string
+	buf     weightBuffer
+}
+
+func h3QwenWeightShape(node *tensor.Tensor, stored safetensors.Tensor) error {
+	want := node.Shape.Slice()
+	slices.Reverse(want)
+	storage := "BF16"
+	if node.Type == dtype.BF16 && stored.DType == "U8" {
+		storage = "U8"
+		want[1] /= 2
+	} else if node.Name == "visual.patch_embed.proj.weight" {
+		want = []uint64{h3VisionWidth, 3, 2, 16, 16}
+	}
+	if stored.DType != storage || !slices.Equal(want, stored.Shape) {
+		return fmt.Errorf("H3: expected %s %s %v, got %s %v", node.Name, storage, want, stored.DType, stored.Shape)
+	}
+	return nil
+}
+
+func (s *h3QwenStream) bind(ctx context.Context, weights tensor.WeightBindings, dynamic []*tensor.Tensor, outputs ...*tensor.Tensor) (_ *graphruntime.ResidentProgram, err error) {
+	program, err := s.session.Compile(ctx, "H3 Qwen3-VL", dynamic, outputs...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, s.session.Release(ctx, program))
+		}
+	}()
+	reader := zImageTextWeights{s.source}
+	for _, node := range weights {
+		if err := h3QwenWeightShape(node, s.source.Tensors[node.Name]); err != nil {
+			return nil, err
+		}
+		if err := s.session.Bind(ctx, program, s.path, node.Name, node, func() ([]byte, error) {
+			return reader.read(&s.buf, node)
+		}); err != nil {
+			return nil, fmt.Errorf("H3: %s: %w", node.Name, err)
+		}
+	}
+	return program, nil
+}
+
+func (p *h3QwenPrompt) layer(index int, deep []float32) (*modelEncoderProgram, error) {
+	const head, heads, kv, ff = 128, 64, 8, 25600
+	b := tensor.NewBuilder()
+	b.SetMulMatCompute(tensor.MulMatComputeExact)
+	seq := uint64(len(p.ids))
+	graph := &modelEncoderProgram{feeds: map[*tensor.Tensor]reference.Value{}}
+	graph.input = b.Input("hidden", dtype.F32, tensor.MustShape(h3QwenWidth, seq))
+	w := tensor.WeightInputs{Builder: b, Bindings: &graph.weights, MatrixType: dtype.BF16}
+	prefix := fmt.Sprintf("model.layers.%d.", index)
+	norm := func(x *tensor.Tensor, key string, width uint64) *tensor.Tensor {
+		return b.Multiply(b.RMSNormNative(x, 1e-6), w.Input(prefix+key+".weight", width))
+	}
+	linear := func(x *tensor.Tensor, key string, in, out uint64) *tensor.Tensor {
+		// AWQ smoothing is an input-channel scale on the two output projections.
+		if key == "self_attn.o_proj" || key == "mlp.down_proj" {
+			x = b.Multiply(x, w.Input(prefix+key+".pre_quant_scale", in))
+		}
+		return b.MulMat(w.Input(prefix+key+".weight", in, out), x)
+	}
+	x := norm(graph.input, "input_layernorm", h3QwenWidth)
+	qkv := func(key string, n uint64) *tensor.Tensor {
+		y := linear(x, "self_attn."+key+"_proj", h3QwenWidth, n*head)
+		y = b.Reshape(y, head, n, seq)
+		if key == "v" {
+			return y
+		}
+		y = norm(y, "self_attn."+key+"_norm", head)
+		return b.RoPEWithOptions(y, tensor.RoPEOptions{
+			Layout: tensor.RoPELayoutNeoX, MultiPositions: &p.positions,
+			Sections: [4]int32{24, 20, 20}, InterleavedSections: true,
+			RotaryDimensions: head, FrequencyBase: 5000000, FrequencyScale: 1,
+		})
+	}
+	attention := b.AttentionWithOptions(qkv("q", heads), qkv("k", kv), qkv("v", kv), tensor.AttentionOptions{Scale: 1 / float32(math.Sqrt(head)), Causal: true})
+	residual := b.Add(graph.input, linear(b.Reshape(attention, heads*head, seq), "self_attn.o_proj", heads*head, h3QwenWidth))
+	x = norm(residual, "post_attention_layernorm", h3QwenWidth)
+	gate := linear(x, "mlp.gate_proj", h3QwenWidth, ff)
+	up := linear(x, "mlp.up_proj", h3QwenWidth, ff)
+	graph.output = b.Add(residual, linear(b.Multiply(b.SiLUNative(gate), up), "mlp.down_proj", ff, h3QwenWidth))
+	if deep != nil {
+		extra := b.Input("deepstack", dtype.F32, graph.input.Shape)
+		graph.feeds[extra] = reference.Value{Shape: extra.Shape, Data: deep}
+		graph.output = b.Add(graph.output, extra)
+	}
+	return graph, b.Err()
+}
+
+// language retains only the residual rows between layers. Layer 50 has no final norm.
+func (s *h3QwenStream) language(ctx context.Context, p *h3QwenPrompt, embedding []float32, deep [3][]float32) (_ []float32, err error) {
+	var rows *executor.RetainedOutputs
+	var output *tensor.Tensor
+	defer func() { err = errors.Join(err, rows.Release(ctx)) }()
+	layers := countBlocks(s.source, "model.layers.")
+	if layers != h3QwenLayers {
+		return nil, fmt.Errorf("H3: expected %d Qwen layers, found %d", h3QwenLayers, layers)
+	}
+	for index := range layers {
+		var extra []float32
+		if index < len(deep) {
+			extra = deep[index]
+		}
+		g, err := p.layer(index, extra)
+		if err != nil {
+			return nil, err
+		}
+		var dynamic []*tensor.Tensor
+		var pointers []driver.DevicePtr
+		if rows == nil {
+			g.feeds[g.input] = reference.Value{Shape: g.input.Shape, Data: embedding}
+		} else {
+			previous, ok := rows.Value(output)
+			if !ok {
+				return nil, errors.New("H3: Qwen3-VL layer lost its residual")
+			}
+			dynamic, pointers = []*tensor.Tensor{g.input}, []driver.DevicePtr{previous.Pointer}
+		}
+		program, err := s.bind(ctx, g.weights, dynamic, g.output)
+		if err != nil {
+			return nil, err
+		}
+		next, runErr := s.session.Retain(ctx, program, g.feeds, pointers)
+		err = errors.Join(runErr, s.session.Release(ctx, program), rows.Release(ctx))
+		rows, output = next, g.output
+		if err != nil {
+			return nil, err
+		}
+	}
+	result, err := rows.CopyToHost(ctx, output)
+	return result.Data, err
+}

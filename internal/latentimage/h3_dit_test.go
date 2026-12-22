@@ -1,0 +1,110 @@
+package latentimage
+
+import (
+	"math"
+	"slices"
+	"testing"
+
+	"overgo/internal/roundoff"
+	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
+	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
+	"overgo/internal/torchrng"
+)
+
+func TestH3DiTLayout(t *testing.T) {
+	freq := make([]float32, 16)
+	freq[0] = 1
+	z := make([]float32, 192)
+	for i := range z {
+		z[i] = float32(i)
+	}
+	r := h3Reference{z, 64, 32}
+	p := testcheck.Must(packH3Layout([]int32{1, 0}, []h3Reference{r, r}, 64, 64, 17, freq))(t)
+	if !slices.Equal(p.mod, []uint32{1, 0, 3, 3, 3, 3, 0, 0, 0, 0}) || !slices.Equal(p.refs[:192], p.refs[192:]) {
+		t.Fatal("wrong modality rows or reference RNG stream")
+	}
+	noise := testcheck.Must(torchrng.CPUNormal(17, 192))(t)
+	for i, j := range []int{0, 1, 4, 5, 8, 9, 12, 13} {
+		if p.refs[i] != 0.999*z[j]+0.001*noise[i] {
+			t.Fatalf("wrong reference channel or noise at %d", i)
+		}
+	}
+	for row, coords := range map[int][3]float32{1: {1, 0, 0}, 2: {2, 16 * (1 - 1/math.Sqrt2), 16 * (1 - math.Sqrt2)}, 4: {3, 16 * (1 - 1/math.Sqrt2), 16 * (1 - math.Sqrt2)}, 9: {4, 16, 16}} {
+		for axis, v := range coords {
+			j := row*96 + axis*16
+			if p.rope[j] != float32(math.Sin(float64(v))) || p.rope[j+48] != float32(math.Cos(float64(v))) {
+				t.Fatalf("row %d axis %d", row, axis)
+			}
+		}
+	}
+}
+
+func TestH3DiTTimeAndHeadBank(t *testing.T) {
+	s := h3Schedule{Grid: []float32{1, 0.9675236940383911, 0.8875485062599182, 0.75, 0.5327739119529724, 0.23200887441635132, 0}, table: make([]float32, 1025*8)}
+	for i := range s.table {
+		s.table[i] = float32(i/8) / 1024
+	}
+	sigmas := s.sigmas()
+	if len(sigmas) != 21 || sigmas[0] != 1 || sigmas[10] != 0.75 || sigmas[20] != 0 {
+		t.Fatalf("schedule %v", sigmas)
+	}
+	for i := range 20 {
+		pos := float64(i) * 6 / 20
+		lo := int(pos)
+		want := float64(s.Grid[lo]) + (pos-float64(lo))*float64(s.Grid[lo+1]-s.Grid[lo])
+		if math.Abs(float64(sigmas[i])-want) > roundoff.F32Epsilon {
+			t.Fatalf("sigma %d = %g, want %g", i, sigmas[i], want)
+		}
+	}
+	embed, w := s.conditioning(sigmas[10], sigmas[11], true)
+	if embed[0] != 0.25 || embed[8] != 0.999 || !slices.Equal(w, []float32{1, 0, 0, 1, 0, 0}) {
+		t.Fatalf("time %v, heads %v", embed, w)
+	}
+	g := newH3Graph(1, dtype.F32)
+	g.heads = g.b.Input("heads", dtype.F32, tensor.MustShape(6))
+	bank := g.b.Input("bias", dtype.F32, tensor.MustShape(12))
+	y := g.blend(bank, 2)
+	testcheck.NoError(t, g.b.Err())
+	values := testcheck.Must(reference.Execute([]*tensor.Tensor{y}, map[*tensor.Tensor]reference.Value{
+		g.heads: {Shape: g.heads.Shape, Data: w}, bank: {Shape: bank.Shape, Data: []float32{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
+	}))(t)
+	if !slices.Equal(values[y].Data, []float32{8, 10}) {
+		t.Fatalf("base plus offset %v", values[y].Data)
+	}
+}
+
+func TestH3DiTPartialRotation(t *testing.T) {
+	g := newH3Graph(1, dtype.F32)
+	g.sine = g.b.Input("sine", dtype.F32, tensor.MustShape(48, 1, 1))
+	g.cosine = g.b.Input("cosine", dtype.F32, g.sine.Shape)
+	x := g.b.Input("head", dtype.F32, tensor.MustShape(128, 2, 1))
+	y := g.rotateHead(x)
+	testcheck.NoError(t, g.b.Err())
+	sine := make([]float32, 48)
+	for i := range sine {
+		sine[i] = 1
+	}
+	data := make([]float32, 256)
+	for i := range data {
+		data[i] = float32(i)
+	}
+	values := testcheck.Must(reference.Execute([]*tensor.Tensor{y}, map[*tensor.Tensor]reference.Value{
+		x:        {Shape: x.Shape, Data: data},
+		g.sine:   {Shape: g.sine.Shape, Data: sine},
+		g.cosine: {Shape: g.cosine.Shape, Data: make([]float32, 48)},
+	}))(t)
+	for i, v := range values[y].Data {
+		want := data[i]
+		switch {
+		case i%128 < 48:
+			want = -data[i+48]
+		case i%128 < 96:
+			want = data[i-48]
+		}
+		if v != want {
+			t.Fatalf("rotated channel %d = %g, want %g", i, v, want)
+		}
+	}
+}

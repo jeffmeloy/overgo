@@ -62,6 +62,29 @@ func ScaleLikeComfyUI(picture image.Image, width, height int) ([]uint8, error) {
 	if err != nil {
 		return nil, err
 	}
+	return scaleLanczos(picture, width, height, left, top, croppedWidth, croppedHeight), nil
+}
+
+// ResizeLikeComfyUI resamples the full picture with Lanczos and crop disabled.
+func ResizeLikeComfyUI(picture image.Image, width, height int) (image.Image, error) {
+	size := picture.Bounds().Size()
+	if !checked.PositiveInts(size.X, size.Y, width, height) {
+		return nil, errors.New("media: invalid resize dimensions")
+	}
+	if size == image.Pt(width, height) {
+		return picture, nil
+	}
+	levels := scaleLanczos(picture, width, height, 0, 0, size.X, size.Y)
+	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
+	for i := range width * height {
+		copy(dst.Pix[4*i:4*i+3], levels[3*i:3*i+3])
+		dst.Pix[4*i+3] = UnitLevels
+	}
+	return dst, nil
+}
+
+func scaleLanczos(picture image.Image, width, height, left, top, croppedWidth, croppedHeight int) []uint8 {
+	bounds := picture.Bounds()
 	levels, comfy := make([]uint8, croppedWidth*croppedHeight*RGBChannels), comfyLevels()
 	for y := range croppedHeight {
 		for x := range croppedWidth {
@@ -76,7 +99,7 @@ func ScaleLikeComfyUI(picture image.Image, width, height int) ([]uint8, error) {
 	if croppedHeight != height {
 		levels = pillowLanczosColumns(levels, width, croppedHeight, height)
 	}
-	return levels, nil
+	return levels
 }
 
 // ScaleBilinearLikeComfyUI scales picture to width by height as ComfyUI's

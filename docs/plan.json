@@ -6,15 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "h3-webm",
-          "title": "Replay H3 text and endpoint requests for render time, peak VRAM and WebM audio and video clocks.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
-          "files": [
-            "cmd/evaluate/packed_video_model_test.go"
-          ],
-          "rationale": "Match both requests and startup state. gridpair56 76127fa3 text 23.53/24.50s endpoints 26.07/26.40 peak 22409/27692 MiB. tiled124 ee18c11a 51.85/54.35 and 55.64/58.77, 26179/28186 MiB. Clock bcef548f 56 both 8.33ms short, 124 within one sample. Preserve the separate quality verdict."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

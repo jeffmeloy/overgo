@@ -1,8 +1,35 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "branch": "master",
-  "findings": [],
-  "next_finding_number": 975,
+  "findings": [
+    {
+      "actual": "Class defect in internal/landing/executed_reach.go: piecemeal hand-listed AST dependency rules caused 9 reach/credit findings and 3 fix-induced false-credit or over-wide regressions in one day without a unified two-direction probe table, and re-diffing historical pass commits on every commit now imposes a monotonically growing ~9.6s discovery tax on every landing even when webui is skipped (340.2s across 71 skipped landings today).",
+      "expected": "Stop adding narrow static AST special cases to internal/landing/executed_reach.go. Simplify toward observed execution and file-read records, add one unified two-direction probe table in internal/landing covering every dependency kind (seeded safe edit that must not invalidate plus seeded breaking edit that must invalidate, verified for both CurrentTestsAt and ExecutionHolds), and eliminate repeated multi-hundred-commit changesSince re-diffs during skipped-lane lanes discovery so skipped-lane discovery returns to sub-second latency. Prove with targeted go test -count=1 ./internal/landing and replay against a recent H3 landing; any further fix-induced reach regression reopens the class.",
+      "files": [
+        "internal/landing/executed_reach.go",
+        "internal/landing/package_level_reach_test.go",
+        "internal/landing/lanes.go"
+      ],
+      "id": "SQA-975",
+      "input": "git log --since='2026-12-22 00:00:00 -0500' -- internal/landing/executed_reach.go (11 commits, 2,260 lines, 9 closed reach/credit findings SQA-962, SQA-966..970, SQA-972..974 with 3 fix-induced regressions SQA-967 \u003c- SQA-966, SQA-972 \u003c- SQA-970, SQA-974 \u003c- SQA-973); .overgo-runtime/landing_waits.json since c6cc70b98 (71 landed runs skipping webui spent 340.2s in lanes discovery, with the last 10 consecutive H3 landings from comparison/planar-silu through comparison/keyframe-tower averaging 9.6s per landing and 0 webui tests owed against test_passes.json commits back to 496754095 and 4f5103dc0; cmd/validate -cycle-due at 5ed91a7fc took 2m14s on host)."
+    },
+    {
+      "actual": "Recurring class defect in gate stage placement and auto-rewrite parity: oneCallChecks skips token.ASSIGN three-line error checks that TestATestChecksAnErrorInOneCall refuses 39s later in test, and four pure static or generated checks (joined_error_test.go, dependency_boundaries_test.go, operation-kinds.txt, TestANormRowNamesItsRounding) still run inside full go test ./... (15-72s) instead of early rules or derive (~1s), costing 16 campaign refusals (770.3s, 48% of refused gate wall time) and 6 afternoon recurrences after 38bd7175f (196.7s).",
+      "expected": "Reconcile oneCallChecks (internal/landing/rewrites.go:130-133) with repoanalysis.ThreeLineChecks (internal/repoanalysis/test_forms.go:34-40) by auto-rewriting safe token.ASSIGN error checks in fix when err is not read afterward (or aligning ThreeLineChecks with the rewriter), auto-derive docs/verification/operation-kinds.txt in derive, and move the joined-error, CUDA test-closure boundary, and norm-row rounding checks into early rules so all five fix or refuse in ~1s instead of 23-72s. Prove with targeted go test -count=1 ./internal/landing ./internal/repoanalysis ./cmd/kernel-manifest including a regression test on token.ASSIGN rewriting; any further late test-stage refusal for a pure static or auto-fixable rule reopens the class.",
+      "files": [
+        "internal/landing/rewrites.go",
+        "internal/landing/landing.go",
+        "internal/repoanalysis/error_check_test.go",
+        "internal/repoanalysis/joined_error_test.go",
+        "internal/repoanalysis/dependency_boundaries_test.go",
+        "internal/repoanalysis/operation_kinds_record_test.go",
+        "cmd/kernel-manifest/main_test.go"
+      ],
+      "id": "SQA-976",
+      "input": ".overgo-runtime/landing_refusals.json and .overgo-runtime/landing_waits.json since c6cc70b98 (2026-12-22 08:00 EST, 50 refusals totaling 26.8m): 16 late static/style refusals in test/invariants cost 770.3s, including 6 after 38bd7175f (196.7s): TestNoErrorIsJoinedToAnotherReasonAndDropped (4x total 184.5s, 2x afternoon 49.2s), TestCUDATestClosuresStayFreeOfTheRunRecordClosure (49.2s), TestATestChecksAnErrorInOneCall (39.0s on comparison/stage-start refused tree 7f1a2d71f848 at internal/workflowruntime/stage_progress_test.go:132, where if err = r.publishExecutionAuthority(...); err != nil { t.Fatal(err) } bypassed oneCallChecks because assign.Tok != token.DEFINE), TestShapeReadingFindsPlantedFamilies (35.7s), and TestANormRowNamesItsRounding (23.6s)."
+    }
+  ],
+  "next_finding_number": 977,
   "priority_assessment": "The register is ordered by severity, most severe first, with no labels. Priority is the lead's, and is the order of docs/plan.json.",
   "repository": "/home/ai/Projects/overgo",
   "review_author": "SQA \u0026 Orchestrator by a scheduled Neon (Antigravity) session in T3 Code. The same model previously led the Wan 2.1 1.3B close and reordered /home/ai/Projects/overgo_plans/cleanup_plan.json on 2026-12-06; that overlap is disclosed, not independent third-party review.",

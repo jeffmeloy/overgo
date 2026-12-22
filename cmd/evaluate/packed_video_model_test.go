@@ -5,10 +5,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
@@ -21,6 +23,11 @@ import (
 // Compare the actual audio and video of both endpoint and text requests.
 // The saved jobs fix the budgets. Live velocity checks cover the streamer.
 func TestVideoOffloadStaysWithinVRAMAndMatchesResident(t *testing.T) {
+	t.Run("delivery", checkH3WebMClocksAndResources)
+	t.Run("offload", checkVideoOffload)
+}
+
+func checkVideoOffload(t *testing.T) {
 	root := filepath.Join(replayRoots(t).RoleRoot(dataroot.RoleExperiments), "packed-http", "h3")
 	checkStillFiles(t, root, "warm-draws.sha256", "f26e3756edf9785c44269dde0767ef3f41f94167a78d5932575670559c291995")
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
@@ -81,4 +88,112 @@ func TestVideoOffloadStaysWithinVRAMAndMatchesResident(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Replay the matched draws without rerunning inference. This compares the
+// delivery clocks and resources only. Content agreement is a separate check.
+func checkH3WebMClocksAndResources(t *testing.T) {
+	root := filepath.Join(replayRoots(t).RoleRoot(dataroot.RoleExperiments), "packed-http", "h3")
+	for _, c := range []struct {
+		frames                   int
+		native, result, baseline string
+	}{
+		{56, "gridpair56", "76127fa3ee3ed608731e84a4ae93826fa5409b0c9f103cff5b60ae350ab006f1", "39edc03b8aa53b7cbc0b5c043d0626077a47ce0850acf3550dd5a2312e3ba458"},
+		{124, "tiled124", "ee18c11a900b514465d3c45841376833b2824fd2382e1cb173c983ff149a0fc6", "8b63e1fd70b2c383a9a14e1b0766119c039fce013a01df6386e0219d39743887"},
+	} {
+		length := strconv.Itoa(c.frames)
+		checkStillFiles(t, root, "clips"+length+".sha256", c.baseline)
+		checkStillFiles(t, root, c.native+".sha256", c.result)
+		dirs := []string{filepath.Join(root, c.native), filepath.Join(root, "reference"+length)}
+		var resources [2]httpDraws
+		for i, dir := range dirs {
+			resources[i].readResources(t, dir)
+		}
+		t.Logf("%d frames native/reference peaks %d/%d MiB", c.frames, resources[0].CardMiB, resources[1].CardMiB)
+		if resources[0].CardMiB > resources[1].CardMiB {
+			t.Fatal("higher native peak VRAM")
+		}
+		for _, seed := range []string{"42", "43"} {
+			var draws [2]struct {
+				Request json.RawMessage
+				Setup   time.Duration `json:"setup_ns"`
+				Render  time.Duration `json:"render_ns"`
+				Warm    bool
+			}
+			var audio [2]float64
+			for i, dir := range dirs {
+				draw := &draws[i]
+				testcheck.NoError(t, jsonfile.Decode(filepath.Join(dir, seed+".json"), draw))
+				if draw.Warm != (seed == "43") || min(draw.Setup, draw.Render) <= 0 || len(draw.Request) == 0 {
+					t.Fatalf("missing or wrong startup state %s/%s", dir, seed)
+				}
+				audio[i] = h3TrackSeconds(t, filepath.Join(dir, seed+".webm"), c.frames, i == 0)
+			}
+			a, b := draws[0], draws[1]
+			t.Logf("seed %s render %s/%s setup %s/%s audio %.6f/%.6f video %.6f", seed, a.Render, b.Render, a.Setup, b.Setup, audio[0], audio[1], float64(c.frames)/24)
+			if !bytes.Equal(a.Request, b.Request) || a.Render > b.Render || !a.Warm && a.Setup+a.Render > b.Setup+b.Render {
+				t.Fatalf("unmatched request, slower delivery for seed %s", seed)
+			}
+		}
+	}
+}
+
+func h3TrackSeconds(t *testing.T, path string, frames int, native bool) float64 {
+	t.Helper()
+	var probe struct {
+		Streams []struct {
+			Codec                   string `json:"codec_name"`
+			FPS                     string `json:"avg_frame_rate"`
+			Rate                    string `json:"sample_rate"`
+			Width, Height, Channels int
+		}
+		Frames []struct {
+			Index   int    `json:"stream_index"`
+			PTS     string `json:"pts_time"`
+			Samples int    `json:"nb_samples"`
+		}
+	}
+	raw := testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: "ffprobe", Args: []string{"-v", "error", "-show_entries", "stream=codec_name,width,height,avg_frame_rate,sample_rate,channels:frame=stream_index,pts_time,nb_samples", "-of", "json", path}}))(t)
+	testcheck.NoError(t, json.Unmarshal(raw, &probe))
+	video, audio, rate := "vp8", "pcm_s16le", 32000
+	if native {
+		video, audio, rate = "vp9", "opus", 48000
+	}
+	if len(probe.Streams) != 2 {
+		t.Fatalf("%s expected two streams", path)
+	}
+	v, a := probe.Streams[0], probe.Streams[1]
+	if v.Codec != video || v.Width != 864 || v.Height != 480 || v.FPS != "24/1" || a.Codec != audio || a.Rate != strconv.Itoa(rate) || a.Channels != 2 {
+		t.Fatalf("%s unexpected tracks %+v", path, probe.Streams)
+	}
+	tick := time.Millisecond.Seconds()
+	sampleRate := testcheck.Must(strconv.Atoi(a.Rate))(t)
+	var pictures, samples int
+	var skew float64
+	for _, f := range probe.Frames {
+		pts := testcheck.Must(strconv.ParseFloat(f.PTS, 64))(t)
+		if f.Index == 0 {
+			if math.Abs(pts-float64(pictures)/24) > tick {
+				t.Fatalf("%s picture %d at %g", path, pictures, pts)
+			}
+			pictures++
+		} else {
+			if f.Index != 1 || f.Samples <= 0 {
+				t.Fatalf("%s invalid audio frame %+v", path, f)
+			}
+			skew = max(skew, math.Abs(pts-float64(samples)/float64(sampleRate)))
+			samples += f.Samples
+		}
+	}
+	// The 56-frame source emits 2.325s. Its PCM packets follow picture
+	// timestamps. Native packets must follow the decoded samples to one tick.
+	seconds := float64(samples) / float64(sampleRate)
+	want := float64(frames) / 24
+	if frames == 56 {
+		want = 2.325
+	}
+	if pictures != frames || math.Abs(seconds-want) > 1/float64(sampleRate) || native && skew > tick || skew > tick+float64(frames)/24-want {
+		t.Fatalf("%s pictures %d audio %g max timestamp error %g", path, pictures, seconds, skew)
+	}
+	return seconds
 }

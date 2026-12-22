@@ -28,7 +28,8 @@
           "files": [
             "cmd/evaluate",
             "internal/latentimage",
-            "internal/media"
+            "internal/media",
+            "internal/comfyquant"
           ],
           "rationale": "Note: Owner confirmed use in a covered territory under MiniMax-H3-Image license 0ec3bb5e6d9e. BookStudio pruned INT8 ConvRot, FP16 VAE and Qwen3VL NVFP4 AWQ 35a88d510442. Use 1344x768, 20 steps Euler/simple, ordered references scaled separately for Qwen and VAE. Verify a red studio prop on a neutral surface, then recolor it blue preserving identity. Stills only. SQA-961. TestStillServerSupport confirms unsupported encoder block scales."
         },

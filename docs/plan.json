@@ -6,6 +6,17 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
+          "id": "decoder-gate",
+          "title": "Apply native SiLU with the private packed decoder bias and gating product in one pass.",
+          "files": [
+            "internal/cuda/executor",
+            "internal/cuda/kernel",
+            "kernels"
+          ],
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^native_biased_gate$'",
+          "rationale": "36 H3 decoder layers per tile use 180 group slices, 75 broadcast adds, 36 SiLU passes and 36 multiplies. Keep if a full tile is faster with bitwise agreement and shared projections remain explicit."
+        },
+        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",
@@ -14,7 +25,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Licensed FL2VA. Keep clips56 39edc03b, clips124 8b63e1fd, digest56 b6359c9c / digest124 e2edcaf5. decoder56 6a9a6440 identical tracks, 22409/27692 MiB, 25.83/24.50s and 26.47/26.40. reads124 7e13812b 21144 MiB 54.67/54.35 and 57.70/58.77. Seed42 same noise and clock, text error 0.079%, prediction 13.33%, 8.27% upstream text. Check can vs cup, Q4_K MMQ, startup, warm, peak, sync, quality. 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload WebM MP4, VP9 Opus vs VP8 PCM."
+          "rationale": "Licensed FL2VA. Keep clips56 39edc03b, clips124 8b63e1fd, digest56 b6359c9c / digest124 e2edcaf5. cold56 256e2aae decoder56 6a9a6440 same tracks, 22409/27692 MiB, 25.44/24.50s and 26.47/26.40. reads124 7e13812b 21144 MiB 54.67/54.35 and 57.70/58.77. Seed42 same noise and clock, text error 0.079%, prediction 13.33%, 8.27% upstream text. Check can vs cup, Q4_K MMQ, startup, warm, peak, sync, quality. 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload WebM MP4, VP9 Opus vs VP8 PCM."
         },
         {
           "id": "parity-retire",

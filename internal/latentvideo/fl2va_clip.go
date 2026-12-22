@@ -13,6 +13,7 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
+	"overgo/internal/safetensors"
 	"overgo/internal/strictjson"
 	"overgo/internal/workflowruntime"
 )
@@ -81,20 +82,22 @@ func FL2VAAudioPath(root string) string {
 
 // FL2VAOutput binds the final clip to its recipe's decoder slots.
 type FL2VAOutput struct {
-	store     artifact.Reader
-	profile   FL2VAProfile
-	files     latentimage.PackedFiles
-	lora      latentimage.FlowLoRA
-	videoPath string
-	videoID   artifact.ID
-	audioPath string
-	audioID   artifact.ID
+	videoCheck, audioCheck *safetensors.FileCheck
+	store                  artifact.Reader
+	profile                FL2VAProfile
+	files                  latentimage.PackedFiles
+	lora                   latentimage.FlowLoRA
+	videoPath              string
+	videoID                artifact.ID
+	audioPath              string
+	audioID                artifact.ID
 }
 
-// FL2VAWeights holds the two prompt files while their component is warm.
+// FL2VAWeights holds verified checkpoint identities while their component is warm.
 // The director lends it exclusively for binding, never for running a graph.
 type FL2VAWeights struct {
-	release func() error
+	video, audio, adapter safetensors.FileCheck
+	release               func() error
 }
 
 // Close releases the prompt files when the component session goes idle.
@@ -122,6 +125,7 @@ func (w *FL2VAWeights) Load(ctx context.Context, store artifact.Repository, root
 	}
 	err = w.Close(ctx)
 	w.release = release
+	output.videoCheck, output.audioCheck, output.lora.Verified = &w.video, &w.audio, &w.adapter
 	return output, err
 }
 
@@ -185,7 +189,7 @@ func (o FL2VAOutput) tracks(ctx context.Context, clip FL2VAClip) (fl2vaTracks, e
 	if !o.profile.Audio {
 		return tracks, nil
 	}
-	audio, err := decodeAudio(ctx, o.audioPath, o.audioID, clip.AudioLatent, clip.Video.Frames, o.profile.FPS)
+	audio, err := o.decodeAudio(ctx, clip.AudioLatent, clip.Video.Frames, o.profile.FPS)
 	tracks.audio = audio
 	return tracks, err
 }

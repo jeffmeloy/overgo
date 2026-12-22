@@ -67,7 +67,8 @@ type mediaAdapter struct {
 	// source is the file, open while the sampling merges from it, its header read once (bf16Tensor, SQA-439): it had been
 	// opened and its header parsed again for each tensor, 840 times for text to image Turbo's two adapters, 1.8 s of its
 	// sampling. It is closed as the sampling ends (release).
-	source *safetensors.Source
+	source   *safetensors.Source
+	verified *safetensors.FileCheck
 	// lowRank holds each projection's pair, by the graph's projection name (layers.0.proj.q).
 	lowRank map[string]lowRankPatch
 	// diffs holds each weight's or bias's full difference, by the graph's weight name (layers.0.norm1.weight), as the
@@ -120,7 +121,7 @@ func adapterCatalog(path string, previous *mediaAdapter) (*mediaAdapter, error) 
 	if previous != nil && previous.path == path && previous.content == content {
 		return previous, nil
 	}
-	adapter, err := openMediaAdapter(path, content)
+	adapter, err := openMediaAdapter(path, content, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -129,8 +130,11 @@ func adapterCatalog(path string, previous *mediaAdapter) (*mediaAdapter, error) 
 
 // openMediaAdapter reads the catalog and leaves the same checked handle
 // open for the caller to read factors and release.
-func openMediaAdapter(path, content string) (*mediaAdapter, error) {
-	adapter := &mediaAdapter{path: path, content: content, lowRank: map[string]lowRankPatch{}, diffs: map[string]string{}, replaced: map[string]replacement{}}
+func openMediaAdapter(path, content string, verified *safetensors.FileCheck) (*mediaAdapter, error) {
+	if verified == nil {
+		verified = new(safetensors.FileCheck)
+	}
+	adapter := &mediaAdapter{path: path, content: content, verified: verified, lowRank: map[string]lowRankPatch{}, diffs: map[string]string{}, replaced: map[string]replacement{}}
 	source, err := adapter.samplingSource()
 	if err != nil {
 		return nil, err

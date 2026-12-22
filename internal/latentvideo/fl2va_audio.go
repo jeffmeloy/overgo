@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 
-	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/hostmath"
 	"overgo/internal/media"
@@ -208,7 +207,7 @@ func (d *audioDecoder) bigVGAN(z []float32) []float32 {
 
 // decodeAudio turns the unpacked H3 [32, stereo, tick] latent into
 // interleaved PCM. The final partial tick is trimmed to the video clock.
-func decodeAudio(ctx context.Context, path string, expected artifact.ID, latent []float32, frames, fps int) (audio media.DecodedAudio, err error) {
+func (o FL2VAOutput) decodeAudio(ctx context.Context, latent []float32, frames, fps int) (audio media.DecodedAudio, err error) {
 	ticks := audioTicks(frames, fps)
 	if ticks <= 0 || len(latent) != ticks*audioChannels*audioStreams || !checked.AllFinite32(latent) {
 		return audio, errors.New("FL2VA: expected finite stereo audio latents on the video clock")
@@ -216,16 +215,16 @@ func decodeAudio(ctx context.Context, path string, expected artifact.ID, latent 
 	if err := context.Cause(ctx); err != nil {
 		return audio, err
 	}
-	source, err := safetensors.OpenFile(path)
+	source, err := safetensors.OpenFile(o.audioPath)
 	if err != nil {
 		return audio, err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
-	shards, err := source.ShardDigests()
+	matched, err := o.audioCheck.Matches(source, o.audioID.Digest())
 	if err != nil {
 		return audio, err
 	}
-	if len(shards) != 1 || shards[0].Digest != expected.Digest() {
+	if !matched {
 		return audio, errors.New("FL2VA: audio VAE differs from bound weights")
 	}
 	d := audioDecoder{ctx: ctx, source: source}

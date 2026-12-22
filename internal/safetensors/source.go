@@ -12,6 +12,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
+	"syscall"
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/dataroot/readnotes"
@@ -265,6 +267,54 @@ func (s *Source) Shards() []string {
 	}
 	slices.Sort(shards)
 	return shards
+}
+
+// FileCheck remembers the last verified single-file checkpoint for a
+// component. Each reader owns its handle. Compare that handle's inode and
+// change time too, since a writer can restore the modification time.
+type FileCheck struct{ last atomic.Pointer[verifiedFile] }
+
+type verifiedFile struct {
+	info   os.FileInfo
+	digest [sha256.Size]byte
+}
+
+func sameVersion(a, b os.FileInfo) bool {
+	x, ok := a.Sys().(*syscall.Stat_t)
+	y, other := b.Sys().(*syscall.Stat_t)
+	return ok && other && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && x.Ctim == y.Ctim
+}
+
+// Matches verifies the bytes consumed by this source. A nil check always
+// streams them, as for a standalone decode without a session.
+func (c *FileCheck) Matches(s *Source, expected [sha256.Size]byte) (bool, error) {
+	if s == nil || len(s.files) != 1 {
+		return false, errors.New("safetensors: expected one opened shard")
+	}
+	info, err := s.files[0].Stat()
+	if err != nil {
+		return false, err
+	}
+	if c != nil {
+		if prev := c.last.Load(); prev != nil && sameVersion(prev.info, info) {
+			return prev.digest == expected, nil
+		}
+	}
+	shards, err := s.ShardDigests()
+	if err != nil {
+		return false, err
+	}
+	after, err := s.files[0].Stat()
+	if err != nil {
+		return false, err
+	}
+	if !sameVersion(info, after) {
+		return false, errors.New("safetensors: opened checkpoint changed during verification")
+	}
+	if c != nil {
+		c.last.Store(&verifiedFile{after, shards[0].Digest})
+	}
+	return shards[0].Digest == expected, nil
 }
 
 // ShardDigests hashes the exact open handles tensor readers consume. A caller

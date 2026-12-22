@@ -35,7 +35,7 @@ func latentVideoGeneration() capabilityruntime.Executor {
 	}
 }
 
-// Keep only the prompt weight handles across draws. JSONScalar still checks
+// Keep host file identities across draws. JSONScalar still checks
 // for a stored answer before leasing and binds each request to its own store.
 func packedVideoExecutor() capabilityruntime.Executor {
 	files, initErr := capabilityruntime.NewComponentSessionDirector[*latentvideo.FL2VAWeights]("video-gen", "host", imageSessionCapacity)

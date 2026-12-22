@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/heldfile"
+	"overgo/internal/processmeasure"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
@@ -188,15 +189,31 @@ func TestWeightTrialRequiresTheSameControlGraphAndEveryPair(t *testing.T) {
 // TestAdapterReadsRejectChangedSource changes a factor without changing the
 // file identity observed by the session's stat check.
 func TestAdapterReadsRejectChangedSource(t *testing.T) {
-	t.Parallel()
+	// ReadUse counts all reads by this process, including cached pages.
 	root := t.TempDir()
 	path := filepath.Join(root, "source.safetensors")
-	testcheck.NoError(t, SaveAdapterPair(path, "p", [][]float64{{1, 2}}, [][]float64{{3, 4}}))
+	down := make([]float64, 1<<16)
+	down[len(down)-1] = 1
+	testcheck.NoError(t, SaveAdapterPair(path, "p", [][]float64{down}, [][]float64{{3, 4}}))
 	info := testcheck.Must(os.Stat(path))(t)
 	own := testcheck.Must(heldfile.Session.Own(root))(t)
 	defer func() { testcheck.NoError(t, own()) }()
 	a := testcheck.Must(readMediaAdapter(path))(t)
 	defer func() { testcheck.NoError(t, a.release()) }()
+	read := func() uint64 {
+		use, measured, err := processmeasure.ReadUse()
+		testcheck.NoError(t, err)
+		if !measured {
+			t.Fatal("missing process read counter")
+		}
+		return use.ReadBytes
+	}
+	before := read()
+	src := testcheck.Must(a.checkedSource())(t)
+	testcheck.NoError(t, src.Close())
+	if n := read() - before; n >= uint64(info.Size()) {
+		t.Fatalf("reopened adapter read %d bytes for a %d-byte checkpoint", n, info.Size())
+	}
 	if heldfile.RefusesWriters {
 		testcheck.NoError(t, own())
 	}

@@ -24,7 +24,7 @@ func ReadAdapterPair(path, site string) (id artifact.ID, down, up [][]float64, e
 	if err != nil {
 		return id, nil, nil, err
 	}
-	a, err := openMediaAdapter(path, content)
+	a, err := openMediaAdapter(path, content, nil)
 	if err != nil {
 		return id, nil, nil, err
 	}
@@ -145,8 +145,8 @@ func (a *mediaAdapter) checkedSource() (*safetensors.Source, error) {
 	if err != nil {
 		return nil, err
 	}
-	digests, err := src.ShardDigests()
-	if err != nil || len(digests) != 1 || digests[0].Digest != id.Digest() {
+	matched, err := a.verified.Matches(src, id.Digest())
+	if err != nil || !matched {
 		return nil, errors.Join(err, src.Close(), errors.New("media adapter: source bytes changed"))
 	}
 	return src, nil

@@ -12,6 +12,7 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
+	"overgo/internal/safetensors"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -38,6 +39,7 @@ type FlowLoRA struct {
 	Path       string
 	File       artifact.ID
 	Multiplier float32
+	Verified   *safetensors.FileCheck `json:"-"`
 }
 
 // FlowConditioning keeps pictures in encoder order, including both H3 vision
@@ -165,7 +167,7 @@ func bindH3Turbo(path string, lora FlowLoRA) (_ func(tensor.WeightInputs) FlowPr
 	if lora.File.Kind() != artifact.KindFile {
 		return nil, errors.New("FL2VA: missing adapter file identity")
 	}
-	a, err := openMediaAdapter(lora.Path, lora.File.String())
+	a, err := openMediaAdapter(lora.Path, lora.File.String(), lora.Verified)
 	if err != nil {
 		return nil, err
 	}

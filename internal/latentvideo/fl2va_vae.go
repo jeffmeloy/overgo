@@ -213,11 +213,11 @@ func (o FL2VAOutput) decodeVideo(ctx context.Context, clip FL2VAClip, budgetByte
 		return err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
-	shards, err := source.ShardDigests()
+	matched, err := o.videoCheck.Matches(source, o.videoID.Digest())
 	if err != nil {
 		return err
 	}
-	if len(shards) != 1 || shards[0].Digest != o.videoID.Digest() {
+	if !matched {
 		return errors.New("FL2VA: video VAE differs from bound weights")
 	}
 	s, err := graphruntime.NewResidentSession(0)

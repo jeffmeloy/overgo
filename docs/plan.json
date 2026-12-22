@@ -6,18 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "h3-shards",
-          "title": "Reuse H3 decoder and turbo adapter verification on unchanged open files.",
-          "verify": "go test -count=1 ./internal/latentimage -run '^TestAdapterReadsRejectChangedSource$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/latentimage",
-            "internal/safetensors",
-            "internal/mediacapability/video_cuda.go"
-          ],
-          "rationale": "The video and audio VAEs cost about 2.46 s to hash per clip, plus about 0.8 s per adapter open. Keep one verified snapshot per slot. Bind to the reader handle and recheck on replacement or an in-place edit even when mtime is restored. No retained device buffers."
-        },
-        {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",

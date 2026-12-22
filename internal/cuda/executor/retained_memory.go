@@ -241,3 +241,10 @@ func AllocatedBytes(sizes ...uint64) (uint64, error) {
 	}
 	return total, nil
 }
+
+// RetainedPoolBytes counts output and feed leases remaining after PrepareCompiled
+// has sized the arena and scratch. Supplied inputs receive device pointers at run time.
+func (c *CompiledGraph) RetainedPoolBytes(inputs *DeviceInputs, supplied []*tensor.Tensor) (uint64, error) {
+	_, pooled, _, err := c.retainedAllocations(inputs, nil, RetainedBuffers{Inputs: [][]*tensor.Tensor{supplied}})
+	return pooled, err
+}

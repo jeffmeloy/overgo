@@ -1,0 +1,122 @@
+//go:build modeltest
+
+package latentimage
+
+import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/draw"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+
+	"overgo/internal/artifact"
+	"overgo/internal/cuda/driver"
+	"overgo/internal/dataroot"
+	"overgo/internal/graphruntime"
+	"overgo/internal/processcontrol"
+	"overgo/internal/testcheck"
+)
+
+type turboMeasurement struct {
+	Plan                                     graphruntime.StreamPlan
+	Budget, PeakDevice, PeakPinned, H2D, D2H uint64
+	// Placement alone must leave every byte unchanged.
+	Hidden, Velocity, Latent, Pixels string
+	ServerError                      [2]int64
+}
+
+// TestCPUOffloadStaysWithinVRAMAndMatchesResident runs each placement in
+// its own process because the CUDA allocator reads its budget once and RSS
+// has a process-wide high water mark. The 532d2c15c4 control is the same
+// seed correspondence check as TestServedPackedImages.
+func TestCPUOffloadStaysWithinVRAMAndMatchesResident(t *testing.T) {
+	const output = "OVERGO_TEST_TURBO_MEASUREMENT"
+	if path := os.Getenv(output); path != "" {
+		measurement := measureTurboDraw(t)
+		testcheck.NoError(t, os.WriteFile(path, testcheck.Must(json.Marshal(measurement))(t), 0600))
+		return
+	}
+	run := func(gib string) turboMeasurement {
+		path := filepath.Join(t.TempDir(), "draw.json")
+		var logs bytes.Buffer
+		receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{
+			Path: os.Args[0], Args: []string{"-test.run=^" + t.Name() + "$", "-test.timeout=0"},
+			Env:    append(os.Environ(), output+"="+path, "OVERGO_DEVICE_BUDGET_GIB="+gib),
+			Stdout: &logs, Stderr: &logs,
+		})
+		if err != nil || receipt.ExitCode != 0 {
+			t.Fatalf("budget %q: %v, exit %d\n%s", gib, err, receipt.ExitCode, logs.Bytes())
+		}
+		var m turboMeasurement
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(path))(t), &m))
+		t.Logf("budget %q GiB, peak RSS %d bytes, wall %d ns, %+v", gib, receipt.PeakResidentBytes, receipt.WallNS, m)
+		if receipt.PeakResidentBytes == 0 || m.PeakDevice == 0 || m.H2D == 0 || m.D2H == 0 || m.ServerError[0] >= m.ServerError[1] {
+			t.Fatal("missing measured resources or wrong 532d2c15c4 seed")
+		}
+		return m
+	}
+	resident, offload := run(""), run("7")
+	if resident.Budget != 0 || resident.Plan.StreamedBlocks != 0 || offload.Budget != 7<<30 || offload.PeakDevice > offload.Budget || offload.PeakDevice >= resident.PeakDevice {
+		t.Fatal("incorrect device cap or no peak reduction")
+	}
+	p := offload.Plan
+	staged := p.BlockBytes * uint64(p.StreamedBlocks)
+	// Both arms upload the weights once. Seven further Euler steps
+	// must transfer at least the offloaded suffix each time.
+	if p.ResidentBlocks+p.StreamedBlocks != zImageLayers || staged == 0 || p.StagingSlots != 2 || offload.PeakPinned < staged || offload.H2D < resident.H2D+7*staged {
+		t.Fatal("missing staged weight transfers")
+	}
+	if resident.Hidden != offload.Hidden || resident.Velocity != offload.Velocity || resident.Latent != offload.Latent || resident.Pixels != offload.Pixels {
+		t.Fatal("placement changed prompt, first velocity, final latent or decoded pixels")
+	}
+}
+
+func measureTurboDraw(t *testing.T) turboMeasurement {
+	ctx := t.Context()
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	files, profile, err := ResolvePackedFiles(roots.References("z-image-turbo", "f3474f68ad26d594"))
+	testcheck.NoError(t, err)
+	r := Request{Width: 1344, Height: 768, Seed: 42, Steps: 8, Prompt: "A red cup on the table."}
+	s := testcheck.Must(NewFlowSession(ctx, files, profile, r.Width, r.Height))(t)
+	defer func() { testcheck.NoError(t, s.Close(ctx)) }()
+	out := testcheck.Must(s.Draw(ctx, r))(t)
+	d := s.(*turboSession).denoiser
+	stats := testcheck.Must(d.session.Stats())(t)
+	if len(out.Hidden) == 0 || len(out.Velocity) == 0 || len(out.Latent) != len(out.Velocity) || stats.Device.PinnedHostBytes != 0 {
+		t.Fatal("incomplete draw or staged weights still held at decode")
+	}
+	m := turboMeasurement{
+		Budget: d.budget, PeakDevice: driver.ProcessPeakBytes(), PeakPinned: stats.Device.PeakPinnedHostBytes,
+		H2D: stats.Execution.HostToDeviceBytes, D2H: stats.Execution.DeviceToHostBytes,
+		Hidden: artifact.SHA256Hex(driver.Bytes(out.Hidden)), Velocity: artifact.SHA256Hex(driver.Bytes(out.Velocity)), Latent: artifact.SHA256Hex(driver.Bytes(out.Latent)),
+	}
+	if d.blocks != nil {
+		m.Plan = d.blocks.Plan
+	}
+	pixels := func(data []byte) []byte {
+		src := testcheck.Must(png.Decode(bytes.NewReader(data)))(t)
+		dst := image.NewRGBA(image.Rect(0, 0, r.Width, r.Height))
+		if src.Bounds() != dst.Rect {
+			t.Fatal("wrong image extent", src.Bounds())
+		}
+		draw.Draw(dst, dst.Rect, src, image.Point{}, draw.Src)
+		return dst.Pix
+	}
+	got := pixels(out.PNG)
+	m.Pixels = artifact.SHA256Hex(got)
+	for i, pin := range []string{"4cb4e9c723896bb4b11014689b298b49ea7bcc42cdbc1ccb60efe3766f93db0b", "71b605901a9598c412acdd44e174486a309de1849101f87b1b9450844920820c"} {
+		data := testcheck.Must(artifact.ReadContentFile(roots.References("z-image-turbo", "532d2c15c4", strconv.Itoa(42+i)+".png")))(t)
+		if artifact.SHA256Hex(data) != pin {
+			t.Fatal("sd-server seed control changed")
+		}
+		for j, x := range pixels(data) {
+			delta := int64(x) - int64(got[j])
+			m.ServerError[i] += delta * delta
+		}
+	}
+	return m
+}

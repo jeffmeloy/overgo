@@ -17,11 +17,10 @@ import (
 
 // zImageMixedEncode uses the GGUF only for BPE. The embedding and every
 // residual weight come from BookStudio's mixed Qwen3 safetensors file.
-func zImageMixedEncode(ctx context.Context, path, tokenizerPath, prompt string) (ids []int32, text []float32, err error) {
+func (c qwen3Conditioning) zImageMixedEncode(ctx context.Context, path, tokenizerPath string) (ids []int32, text []float32, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	c := zImageConditioning(prompt)
 	file, err := gguf.Open(tokenizerPath)
 	if err != nil {
 		return nil, nil, err

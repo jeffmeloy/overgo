@@ -6,6 +6,7 @@ import (
 	"image"
 	"slices"
 
+	"overgo/internal/graphruntime"
 	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
 )
@@ -92,14 +93,37 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
+	// A staged draw gives the transformer's memory to decode. Its next
+	// draw can reuse the prompt, but needs a new weight placement.
+	if s.denoiser != nil && s.denoiser.blocks != nil {
+		if err := s.Close(ctx); err != nil {
+			return out, err
+		}
+	}
+	var session *graphruntime.ResidentSession
+	defer func() {
+		if err != nil && session != nil {
+			err = errors.Join(err, session.Close(ctx))
+		}
+	}()
 	if s.hidden == nil || s.prompt != r.Prompt {
+		// Use one worker and one allocation and transfer ledger for all
+		// three stages of a cold draw. A warm resident graph is sealed.
+		if s.denoiser == nil {
+			session, err = graphruntime.NewResidentSession(0)
+			if err != nil {
+				return out, err
+			}
+		}
+		c := zImageConditioning(r.Prompt)
+		c.session = session
 		end := processmeasure.Stage(ctx, "encode prompt")
 		var tokens []int32
 		var hidden []float32
 		if s.files.Tokenizer == "" {
-			tokens, hidden, err = ZImageEncode(ctx, s.files.TextEncoder, r.Prompt)
+			tokens, hidden, err = c.encode(ctx, s.files.TextEncoder)
 		} else {
-			tokens, hidden, err = zImageMixedEncode(ctx, s.files.TextEncoder, s.files.Tokenizer, r.Prompt)
+			tokens, hidden, err = c.zImageMixedEncode(ctx, s.files.TextEncoder, s.files.Tokenizer)
 		}
 		end()
 		if err != nil {
@@ -113,8 +137,14 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 		s.prompt, s.tokens, s.hidden = r.Prompt, tokens, hidden
 	}
 	if s.denoiser == nil {
+		if session == nil {
+			session, err = graphruntime.NewResidentSession(0)
+			if err != nil {
+				return out, err
+			}
+		}
 		end := processmeasure.Stage(ctx, "load transformer")
-		s.denoiser, err = NewZImageDenoiser(ctx, s.files.Transformer, s.width, s.height, len(s.tokens), p.Sage)
+		s.denoiser, err = NewZImageDenoiser(ctx, session, s.files.Transformer, s.width, s.height, len(s.tokens), p.Sage)
 		end()
 		if err != nil {
 			return out, err

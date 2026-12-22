@@ -7,6 +7,9 @@ import (
 	"math"
 
 	"overgo/internal/checked"
+	"overgo/internal/cuda/device"
+	"overgo/internal/cuda/driver"
+	"overgo/internal/cuda/executor"
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
 	"overgo/internal/representation"
@@ -30,12 +33,17 @@ const (
 	zImageHidden    = zImageHeads * zImageHeadWidth
 	zImageFeed      = 10240
 	zImageAlignment = 32
+	zImageLayers    = 30
 )
 
 type zImageDenoiserProgram struct {
 	text, latent, time, velocity *tensor.Tensor
 	weights                      tensor.WeightBindings
 	gh, gw                       int
+	// Under a device budget the refiners produce joint and embedding once.
+	// Each layer and the final projection consume them as device inputs.
+	joint, embedding, rows, condition, layer *tensor.Tensor
+	first, stride                            int
 }
 
 // zImageRotary shares the joint coordinates with both independent refiners.
@@ -58,7 +66,7 @@ func zImageRotary(b *tensor.Builder, caption, gh, gw, image int) func(*tensor.Te
 	}
 }
 
-func compileZImageDenoiser(width, height, textRows int, sage bool) (*zImageDenoiserProgram, error) {
+func compileZImageDenoiser(width, height, textRows int, sage, split bool) (*zImageDenoiserProgram, error) {
 	gh, gw, err := media.PatchGrid(height, width, zImageStride)
 	if err != nil {
 		return nil, err
@@ -151,8 +159,20 @@ func compileZImageDenoiser(width, height, textRows int, sage bool) (*zImageDenoi
 		img = block(fmt.Sprintf("noise_refiner.%d", i), img, caption, true)
 	}
 	x := b.Concat(txt, img, 1)
-	for i := range 30 {
+	if split {
+		p.joint, p.embedding, p.first = x, t, len(p.weights)
+		p.rows = b.Input("joint", x.Type, x.Shape)
+		p.condition = b.Input("embedding", t.Type, t.Shape)
+		x, t = p.rows, p.condition
+	}
+	for i := range zImageLayers {
 		x = block(fmt.Sprintf("layers.%d", i), x, 0, true)
+		if split {
+			if i == 0 {
+				p.layer, p.stride = x, len(p.weights)-p.first
+			}
+			x = p.rows
+		}
 	}
 	// The final normalization and projection operate independently per row.
 	x = b.FlatSlice(x, uint64(caption)*zImageHidden, zImageHidden, uint64(count))
@@ -162,7 +182,7 @@ func compileZImageDenoiser(width, height, textRows int, sage bool) (*zImageDenoi
 	return p, b.Err()
 }
 
-// readers validates checkpoint shapes and quantization records before opening a device.
+// readers validates checkpoint shapes and quantization records before binding weights.
 func (p *zImageDenoiserProgram) readers(source *safetensors.Source) ([]func() ([]byte, error), error) {
 	var buf weightBuffer
 	reads := make([]func() ([]byte, error), len(p.weights))
@@ -182,20 +202,29 @@ func (p *zImageDenoiserProgram) readers(source *safetensors.Source) ([]func() ([
 	return reads, nil
 }
 
-// ZImageDenoiser holds one resident Turbo transformer for a fixed image and caption shape.
+// ZImageDenoiser holds one Turbo transformer for a fixed image and caption shape.
 type ZImageDenoiser struct {
-	decoder *residentSpatialDecoder
-	session *graphruntime.ResidentSession
-	program *graphruntime.ResidentProgram
-	graph   *zImageDenoiserProgram
+	decoder       *residentSpatialDecoder
+	session       *graphruntime.ResidentSession
+	program       *graphruntime.ResidentProgram
+	graph         *zImageDenoiserProgram
+	refine, layer *graphruntime.ResidentProgram
+	blocks        *graphruntime.BlockStreamer
+	budget        uint64
 }
 
-// NewZImageDenoiser loads Fantasi int8 ConvRot weights for the given pixel size and unpadded caption length.
-func NewZImageDenoiser(ctx context.Context, path string, width, height, textRows int, sage bool) (_ *ZImageDenoiser, err error) {
-	if err := ctx.Err(); err != nil {
+// NewZImageDenoiser loads Fantasi int8 ConvRot weights for one image and caption shape.
+// On success the denoiser takes ownership of the supplied session.
+func NewZImageDenoiser(ctx context.Context, session *graphruntime.ResidentSession, path string, width, height, textRows int, sage bool) (*ZImageDenoiser, error) {
+	d := &ZImageDenoiser{session: session}
+	if err := session.Do(ctx, func(state *device.State) error {
+		info, err := state.Driver.DeviceInfo(0)
+		d.budget = info.BudgetBytes
+		return err
+	}); err != nil {
 		return nil, err
 	}
-	p, err := compileZImageDenoiser(width, height, textRows, sage)
+	p, err := compileZImageDenoiser(width, height, textRows, sage, d.budget != 0)
 	if err != nil {
 		return nil, err
 	}
@@ -208,25 +237,95 @@ func NewZImageDenoiser(ctx context.Context, path string, width, height, textRows
 	if err != nil {
 		return nil, err
 	}
-	session, err := graphruntime.NewResidentSession(0)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
+	d.graph = p
+	var dynamic []*tensor.Tensor
+	var layerInputs []*tensor.Tensor
+	last := p.first + zImageLayers*p.stride
+	if p.layer != nil {
+		d.refine, err = session.Compile(ctx, "Z-Image refiners", nil, p.joint, p.embedding)
 		if err != nil {
-			err = errors.Join(err, session.Close(ctx))
+			return nil, err
 		}
-	}()
-	program, err := session.Compile(ctx, "Z-Image denoiser", nil, p.velocity)
+		dynamic = []*tensor.Tensor{p.rows, p.condition}
+		layerInputs = append(dynamic, p.weights[p.first:p.first+p.stride]...)
+		d.layer, err = session.Compile(ctx, "Z-Image joint layer", layerInputs, p.layer)
+		if err != nil {
+			return nil, err
+		}
+	}
+	d.program, err = session.Compile(ctx, "Z-Image denoiser", dynamic, p.velocity)
 	if err != nil {
 		return nil, err
 	}
 	for i, node := range p.weights {
+		program := d.program
+		if i < p.first {
+			program = d.refine
+		} else if i < last {
+			continue
+		}
 		if err := session.Bind(ctx, program, path, node.Name, node, reads[i]); err != nil {
 			return nil, fmt.Errorf("Z-Image: bind %s: %w", node.Name, err)
 		}
 	}
-	return &ZImageDenoiser{session: session, program: program, graph: p}, nil
+	if p.layer != nil {
+		// The refiners' joint and time embedding share a lease, held
+		// alongside consecutive layer outputs while the stack runs.
+		fixed, err := d.refine.Graph.RetainedPoolBytes(d.refine.Inputs, nil)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := d.layer.Graph.RetainedPoolBytes(d.layer.Inputs, layerInputs)
+		if err != nil {
+			return nil, err
+		}
+		d.blocks, err = graphruntime.NewBlockStreamer(ctx, session, fixed+2*rows, p.weights[p.first:p.first+p.stride], zImageLayers, func(block, weight int) ([]byte, error) {
+			return reads[p.first+block*p.stride+weight]()
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return d, nil
+}
+
+func (d *ZImageDenoiser) execute(ctx context.Context, inputs map[*tensor.Tensor]reference.Value) (_ map[*tensor.Tensor]reference.Value, err error) {
+	if d.blocks == nil {
+		return d.session.Execute(ctx, d.program, inputs)
+	}
+	p := d.graph
+	fixed, err := d.session.Retain(ctx, d.refine, inputs, nil)
+	if err != nil {
+		return nil, err
+	}
+	var previous *executor.RetainedOutputs
+	defer func() { err = errors.Join(err, previous.Release(ctx), fixed.Release(ctx)) }()
+	joint, ok := fixed.Value(p.joint)
+	embedding, valid := fixed.Value(p.embedding)
+	if !ok || !valid {
+		return nil, errors.New("Z-Image: missing refiner output")
+	}
+	ptrs := make([]driver.DevicePtr, 2+p.stride)
+	ptrs[0], ptrs[1] = joint.Pointer, embedding.Pointer
+	err = d.blocks.ForEachBlock(ctx, func(_ int, weights []driver.DevicePtr) error {
+		copy(ptrs[2:], weights)
+		next, runErr := d.session.Retain(ctx, d.layer, nil, ptrs)
+		releaseErr := previous.Release(ctx)
+		previous = next
+		if err := errors.Join(runErr, releaseErr); err != nil {
+			return err
+		}
+		rows, ok := next.Value(p.layer)
+		if !ok {
+			return errors.New("Z-Image: missing joint residual")
+		}
+		ptrs[0] = rows.Pointer
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return d.session.ExecuteDevice(ctx, d.program, nil, ptrs[:2])
 }
 
 // inputs implements DiT::patchify with patch_last=false and the reversed
@@ -261,7 +360,7 @@ func (d *ZImageDenoiser) Velocity(ctx context.Context, text, latent []float32, s
 	if err != nil {
 		return nil, err
 	}
-	out, err := d.session.Execute(ctx, d.program, inputs)
+	out, err := d.execute(ctx, inputs)
 	if err != nil {
 		return nil, err
 	}
@@ -273,4 +372,6 @@ func (d *ZImageDenoiser) Velocity(ctx context.Context, text, latent []float32, s
 }
 
 // Close releases the transformer and its session.
-func (d *ZImageDenoiser) Close(ctx context.Context) error { return d.session.Close(ctx) }
+func (d *ZImageDenoiser) Close(ctx context.Context) error {
+	return errors.Join(d.blocks.Close(), d.session.Close(ctx))
+}

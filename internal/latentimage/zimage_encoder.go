@@ -1,21 +1,12 @@
 package latentimage
 
 import (
-	"context"
 	"errors"
 	"strconv"
 	"strings"
 
 	"overgo/internal/checked"
 )
-
-// ZImageEncode returns the unpadded chat tokens and one 2560-wide residual per token.
-func ZImageEncode(ctx context.Context, ggufPath, prompt string) ([]int32, []float32, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-	return zImageConditioning(prompt).encode(ctx, ggufPath)
-}
 
 // zImageConditioning follows stable-diffusion.cpp 532d2c15c4 conditioner.hpp
 // and llm.hpp. Qwen3 uses a fixed RoPE base of 1e6 there, even for the

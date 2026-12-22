@@ -2,6 +2,7 @@ package latentimage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 
@@ -39,6 +40,11 @@ func (s *fluxMoments) setMoments(moments []float32, width, height int) error {
 }
 
 func (d *ZImageDenoiser) decode(ctx context.Context, vaePath string, width, height int, latent []float32) ([]byte, error) {
+	if d.blocks != nil && d.decoder == nil {
+		if err := errors.Join(d.blocks.Close(), d.session.Release(ctx, d.refine, d.layer, d.program), d.session.ReleaseStageMemory(ctx)); err != nil {
+			return nil, err
+		}
+	}
 	return decodeFlux1(ctx, d.session, &d.decoder, vaePath, width, height, latent)
 }
 

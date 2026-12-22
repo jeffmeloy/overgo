@@ -19,7 +19,7 @@ func TestZImageDenoiserGraph(t *testing.T) {
 		{1024, 1024, 64, 4096, 0},
 		{336, 272, 35, 357, 2},
 	} {
-		p := testcheck.Must(compileZImageDenoiser(tc.w, tc.h, tc.caption, false))(t)
+		p := testcheck.Must(compileZImageDenoiser(tc.w, tc.h, tc.caption, false, false))(t)
 		plan := testcheck.Must(executor.CompileIndexed(p.velocity))(t)
 		shape := tensor.MustShape(64, uint64(tc.patches))
 		if p.latent.Shape != shape || p.velocity.Shape != shape || p.text.Shape != tensor.MustShape(2560, uint64(tc.caption)) {
@@ -37,14 +37,14 @@ func TestZImageDenoiserGraph(t *testing.T) {
 		}
 	}
 	for _, tc := range [][3]int{{-16, 16, 32}, {16, 17, 1}, {16, 16, 0}, {16, 16, math.MaxInt}, {1 << 30, 1 << 30, 1}} {
-		if _, err := compileZImageDenoiser(tc[0], tc[1], tc[2], false); err == nil {
+		if _, err := compileZImageDenoiser(tc[0], tc[1], tc[2], false, false); err == nil {
 			t.Fatalf("accepted geometry %v", tc)
 		}
 	}
 }
 
 func TestZImageDenoiserInputs(t *testing.T) {
-	p := testcheck.Must(compileZImageDenoiser(32, 16, 1, false))(t)
+	p := testcheck.Must(compileZImageDenoiser(32, 16, 1, false, false))(t)
 	text := make([]float32, 2560)
 	latent := make([]float32, 16*2*4)
 	for i := range latent {
@@ -99,7 +99,7 @@ func TestZImageRotary(t *testing.T) {
 
 func TestZImageWeightReader(t *testing.T) {
 	const base = "layers.0.feed_forward.w2"
-	p := testcheck.Must(compileZImageDenoiser(16, 16, 1, false))(t)
+	p := testcheck.Must(compileZImageDenoiser(16, 16, 1, false, false))(t)
 	p.weights = tensor.WeightBindings{p.weights.Node(base + ".weight"), p.weights.Node("x_embedder.bias")}
 	src := &safetensors.Source{Tensors: make(map[string]safetensors.Tensor)}
 	add := func(name, kind string, shape []uint64, data []byte) {
@@ -122,5 +122,43 @@ func TestZImageWeightReader(t *testing.T) {
 	add("x_embedder.bias", "F32", []uint64{1, 3840}, nil)
 	if _, err := p.readers(src); err == nil {
 		t.Fatal("accepted a matrix as a bias vector")
+	}
+}
+
+func TestZImageOffloadPreservesWeightAndActivationLayouts(t *testing.T) {
+	full := testcheck.Must(compileZImageDenoiser(1344, 768, 16, false, false))(t)
+	p := testcheck.Must(compileZImageDenoiser(1344, 768, 16, false, true))(t)
+	if len(p.weights) != len(full.weights) || p.layer.Shape != p.joint.Shape || p.velocity.Shape != full.velocity.Shape {
+		t.Fatal("staged graph changed the weight inventory or residual geometry")
+	}
+	last := p.first + zImageLayers*p.stride
+	refine := testcheck.Must(executor.CompileIndexed(p.joint, p.embedding))(t)
+	layer := testcheck.Must(executor.CompileIndexed(p.layer))(t)
+	project := testcheck.Must(executor.CompileIndexed(p.velocity))(t)
+	for i, weight := range p.weights {
+		before := full.weights[i]
+		if weight.Name != before.Name || weight.Shape != before.Shape || weight.Type != before.Type {
+			t.Fatalf("weight %d differs from resident", i)
+		}
+		program := project
+		if i < p.first {
+			program = refine
+		} else if i < last {
+			program = layer
+			slot := p.weights[p.first+(i-p.first)%p.stride]
+			if weight.Shape != slot.Shape || weight.Type != slot.Type {
+				t.Fatalf("%s cannot use slot of %s", weight.Name, slot.Name)
+			}
+			weight = slot
+		}
+		if _, ok := program.Graph.InputSlot(weight); !ok {
+			t.Fatalf("missing %s", weight.Name)
+		}
+	}
+	dynamic := append([]*tensor.Tensor{p.rows, p.condition}, p.weights[p.first:p.first+p.stride]...)
+	pool := testcheck.Must(layer.Graph.RetainedPoolBytes(layer.Inputs, dynamic))(t)
+	rows := testcheck.Must(p.layer.Shape.Bytes(p.layer.Type))(t)
+	if pool < rows || pool >= 2*rows {
+		t.Fatalf("layer reserved %d bytes for one %d-byte residual and rotary positions", pool, rows)
 	}
 }

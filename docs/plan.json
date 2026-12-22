@@ -6,17 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "z-image-offload",
-          "title": "Stream Z-Image blocks under the 7 GiB allocator cap and compare the full draw with resident execution.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestCPUOffloadStaysWithinVRAMAndMatchesResident$'",
-          "files": [
-            "internal/latentimage",
-            "internal/graphruntime",
-            "internal/cuda/executor"
-          ],
-          "rationale": "Start with the installed eight-step model. Derive the resident prefix and upload slots from free capacity after fixed inputs and scratch. Report peak RSS, pinned host bytes, PCIe traffic and allocator peak. Require identical hidden state, velocity, latent and decoded pixels and compare to the existing two server seeds. Reuse the streamer for larger recipes."
-        },
-        {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
@@ -25,10 +14,7 @@
             "internal/latentvideo",
             "internal/modelrecipe"
           ],
-          "rationale": "On the 48 GiB host with strict allocator caps, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs.",
-          "depends_on": [
-            "runtime/z-image-offload"
-          ]
+          "rationale": "On the 48 GiB host with strict allocator caps, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs."
         },
         {
           "id": "vae-tiling-and-flash-attn",
@@ -85,10 +71,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Extend 1a1d2dfad to both memory modes. After profile, staging and panel sizing, pair 1024x1024 requests at eight steps and CFG 1. Check prompt states, velocity and decoded image before measuring warm time, peak RAM and VRAM and held-out TIFA for both variants. Capture a distinct Z-Image timing and quality baseline without borrowing Klein’s.",
-          "depends_on": [
-            "runtime/z-image-offload"
-          ]
+          "rationale": "Extend 1a1d2dfad to both memory modes. After profile, staging and panel sizing, pair 1024x1024 requests at eight steps and CFG 1. Check prompt states, velocity and decoded image before measuring warm time, peak RAM and VRAM and held-out TIFA for both variants. Capture a distinct Z-Image timing and quality baseline without borrowing Klein’s."
         },
         {
           "id": "recipe-memory-budgets",

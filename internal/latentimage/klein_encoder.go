@@ -16,6 +16,7 @@ import (
 )
 
 type qwen3Conditioning struct {
+	session      *graphruntime.ResidentSession
 	parts        []weightedSpan
 	width        int
 	blocks       []int
@@ -77,14 +78,20 @@ func (c qwen3Conditioning) encode(ctx context.Context, ggufPath string) (tokens 
 }
 
 func (c qwen3Conditioning) run(ctx context.Context, path string, ids []int32, scales []float32, p *modelEncoderProgram, read func(*weightBuffer, *tensor.Tensor) ([]byte, error)) (tokens []int32, text []float32, err error) {
-	session, err := graphruntime.NewResidentSession(0)
-	if err != nil {
-		return nil, nil, err
+	session := c.session
+	if session == nil {
+		session, err = graphruntime.NewResidentSession(0)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer func() { err = errors.Join(err, session.Close(ctx)) }()
 	}
-	defer func() { err = errors.Join(err, session.Close(ctx)) }()
 	program, err := session.Compile(ctx, "Qwen3 text encoder", nil, p.output)
 	if err != nil {
 		return nil, nil, err
+	}
+	if c.session != nil {
+		defer func() { err = errors.Join(err, session.Release(ctx, program), session.ReleaseStageMemory(ctx)) }()
 	}
 	var buf weightBuffer
 	for _, node := range p.weights {

@@ -704,30 +704,14 @@ func (r *Runtime) beginStage(
 	operation artifact.ID,
 	request StepRequest,
 ) (runrecord.StageReceipt, error) {
-	previous, found, err := runrecord.ResolveStageReceipt(ctx, r.store, operation, stage.Node.ID)
-	if err != nil {
-		return runrecord.StageReceipt{}, err
-	}
-	attempt := previous.Attempt + 1
-	if found {
-		if previous.Recipe != definition.ID {
-			return runrecord.StageReceipt{}, errors.New("workflow runtime: recovery recipe differs")
-		}
-	}
 	inputs, inputFacts, err := stageFacts(request.Inputs)
 	if err != nil {
 		return runrecord.StageReceipt{}, err
 	}
 	base := runrecord.StageReceipt{
-		Recipe: definition.ID, Node: stage.Node.ID, Operation: operation, Attempt: attempt, Inputs: inputs,
+		Recipe: definition.ID, Node: stage.Node.ID, Operation: operation, Inputs: inputs,
 	}
-	if _, err = runrecord.PublishStageReceipt(ctx, r.store, withStageState(base, runrecord.StageAdmitted, ""), inputFacts.contents, inputFacts.descriptors); err != nil {
-		return runrecord.StageReceipt{}, err
-	}
-	if _, err = runrecord.PublishStageReceipt(ctx, r.store, withStageState(base, runrecord.StageRunning, ""), nil, nil); err != nil {
-		return runrecord.StageReceipt{}, err
-	}
-	return base, nil
+	return runrecord.StartStage(ctx, r.store, base, inputFacts.contents, inputFacts.descriptors)
 }
 
 func (r *Runtime) finishStage(

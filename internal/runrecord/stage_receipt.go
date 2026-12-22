@@ -136,10 +136,16 @@ func PublishStageReceipt(
 	contents []artifact.Content,
 	descriptors []artifact.Descriptor,
 ) (StageReceipt, error) {
-	if ctx == nil || repository == nil {
-		return StageReceipt{}, errors.New("run record: stage receipt repository is absent")
-	}
-	prepared, batch, err := PrepareStageReceipt(ctx, repository, value, contents, descriptors)
+	return publishStage(ctx, repository, value, contents, descriptors, false)
+}
+
+// StartStage publishes admission and running atomically before dispatch.
+func StartStage(ctx context.Context, store artifact.Repository, base StageReceipt, contents []artifact.Content, descriptors []artifact.Descriptor) (StageReceipt, error) {
+	return publishStage(ctx, store, base, contents, descriptors, true)
+}
+
+func publishStage(ctx context.Context, repository artifact.Repository, value StageReceipt, contents []artifact.Content, descriptors []artifact.Descriptor, start bool) (StageReceipt, error) {
+	prepared, batch, err := prepareStage(ctx, repository, value, contents, descriptors, start)
 	if err != nil {
 		return StageReceipt{}, err
 	}
@@ -160,29 +166,56 @@ func PrepareStageReceipt(
 	contents []artifact.Content,
 	descriptors []artifact.Descriptor,
 ) (StageReceipt, artifact.Batch, error) {
+	return prepareStage(ctx, reader, value, contents, descriptors, false)
+}
+
+func prepareStage(ctx context.Context, reader artifact.Reader, value StageReceipt, contents []artifact.Content, descriptors []artifact.Descriptor, start bool) (StageReceipt, artifact.Batch, error) {
 	if ctx == nil || reader == nil {
 		return StageReceipt{}, artifact.Batch{}, errors.New("run record: stage receipt reader is absent")
 	}
-	value.Previous = artifact.ID{}
-	previous, found, err := ResolveStageReceipt(ctx, reader, value.Operation, value.Node)
+	previous, _, err := ResolveStageReceipt(ctx, reader, value.Operation, value.Node)
 	if err != nil {
 		return StageReceipt{}, artifact.Batch{}, err
 	}
-	if found {
+	// A workflow starts an attempt with two adjacent transitions. Keep both
+	// documents and their links but compare and swap the alias only once.
+	expected := previous.ID
+	contents = slices.Clone(contents)
+	var lineage []artifact.Lineage
+	if start {
+		value.Attempt, value.State = previous.Attempt+1, StageAdmitted
+	}
+	for {
 		value.Previous = previous.ID
-		if !stageTransition(previous, value) {
+		if previous.ID.Valid() && !stageTransition(previous, value) {
 			return StageReceipt{}, artifact.Batch{}, errors.New("run record: invalid stage transition")
 		}
+		value, err = NewStageReceipt(value)
+		if err != nil {
+			return StageReceipt{}, artifact.Batch{}, err
+		}
+		content, err := stageReceiptCodec().Content(value)
+		if err != nil {
+			return StageReceipt{}, artifact.Batch{}, err
+		}
+		contents = append(contents, content)
+		lineage = append(lineage, value.lineage()...)
+		if !start || value.State == StageRunning {
+			break
+		}
+		previous = value
+		value.State = StageRunning
 	}
-	value, err = NewStageReceipt(value)
+	alias := artifact.AliasMove(value.StageAlias(), value.ID, expected)
+	batch, err := artifact.NewDocumentBatch("stage-receipt/"+value.ID.String(), contents, lineage, []artifact.AliasBinding{alias})
 	if err != nil {
 		return StageReceipt{}, artifact.Batch{}, err
 	}
-	receiptContent, err := stageReceiptCodec().Content(value)
-	if err != nil {
-		return StageReceipt{}, artifact.Batch{}, err
-	}
-	contents = append(slices.Clone(contents), receiptContent)
+	batch.Artifacts = append(batch.Artifacts, descriptors...)
+	return value, batch, nil
+}
+
+func (value StageReceipt) lineage() []artifact.Lineage {
 	parents := []artifact.ID{value.Recipe, value.Operation, value.Previous}
 	for _, bindings := range [][]StageBinding{value.Inputs, value.Outputs} {
 		for _, binding := range bindings {
@@ -193,17 +226,7 @@ func PrepareStageReceipt(
 		parents = append(parents, value.Invocation.Parents()...)
 	}
 	parents = slices.DeleteFunc(parents, func(id artifact.ID) bool { return !id.Valid() })
-	alias := artifact.AliasMove(value.StageAlias(), value.ID, previous.ID)
-	batch, err := artifact.NewDocumentBatch(
-		"stage-receipt/"+value.ID.String(), contents,
-		artifact.DependencyLineage(value.ID, parents...),
-		[]artifact.AliasBinding{alias},
-	)
-	if err != nil {
-		return StageReceipt{}, artifact.Batch{}, err
-	}
-	batch.Artifacts = append(batch.Artifacts, descriptors...)
-	return value, batch, nil
+	return artifact.DependencyLineage(value.ID, parents...)
 }
 
 func canonicalizeStageReceipt(value *StageReceipt) error {

@@ -7,6 +7,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
 )
 
 // commitWatch is a repository that shows a test each batch once the store
@@ -93,5 +94,45 @@ func TestRuntimeHasNoStageObserver(t *testing.T) {
 		if field.Type == callback {
 			t.Errorf("Runtime still keeps a stage receipt callback in its field %s", field.Name)
 		}
+	}
+}
+
+// At the first durable admission a restarted reader must already see
+// running, with admission as its predecessor. An interrupted retry starts
+// from that running receipt, never from a partially published attempt.
+func TestStageStartsWithBothReceiptsDurable(t *testing.T) {
+	store, program := runtimeFixture(t)
+	defer store.Close()
+	ctx := t.Context()
+	def := program.Definition()
+	op := runtimeExecutionID(t, program, "runtime/start")
+	stage := program.ReadySets()[0][0]
+	var last artifact.ID
+	var starts uint32
+	watched := &commitWatch{Repository: store, committed: func(batch artifact.Batch) {
+		for _, c := range batch.Contents {
+			if c.Descriptor.Schema != runrecord.StageReceiptSchema {
+				continue
+			}
+			receipt, err := runrecord.ParseStageReceipt(c.Data)
+			testcheck.NoError(t, err)
+			if receipt.State != runrecord.StageAdmitted {
+				continue
+			}
+			starts++
+			current, ok, err := runrecord.ResolveStageReceipt(ctx, store, op, stage.Node.ID)
+			if err != nil || !ok || current.State != runrecord.StageRunning || current.Previous != receipt.ID || receipt.Previous != last || current.Attempt != starts {
+				t.Fatalf("after admission %d, current state %s, previous %s, wanted running after %s (%v)", starts, current.State, current.Previous, receipt.ID, err)
+			}
+			last = current.ID
+		}
+	}}
+	r := testcheck.Must(NewForProgram(watched, program))(t)
+	testcheck.NoError(t, r.publishExecutionAuthority(ctx, def, op))
+	for range 2 {
+		testcheck.Must(r.beginStage(ctx, def, stage, op, StepRequest{}))(t)
+	}
+	if starts != 2 {
+		t.Fatalf("observed %d starts", starts)
 	}
 }

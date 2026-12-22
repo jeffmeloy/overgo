@@ -245,11 +245,16 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 	git("init", "-q")
 	const pkg, test = "overgo/cmd/evaluate", "TestH3StillNative"
 	const file = "internal/latentimage/h3_draw.go"
+	const stream = "internal/graphruntime/block_stream.go"
+	const block = "package graphruntime\ntype BlockStreamer struct{}\nfunc (*BlockStreamer) ForEachBlock() int {return 1}\n"
 	writeModule(t, root, map[string]string{
-		"go.mod":                           "module overgo\n\ngo 1.26\n",
-		".gitignore":                       "/.overgo-runtime/\n",
-		file:                               "package latentimage\nfunc DrawH3() int {return 1}\n",
-		"cmd/evaluate/still_model_test.go": "package main\nfunc TestH3LiveDraw() {}\nfunc TestH3StillNative() {}\nfunc TestPackedHeldoutQuality() {}\nfunc TestFlux2Klein4BReferenceAndQualityVerdict() {}\nfunc TestZImageTurboReferenceParity() {}\n",
+		"go.mod":                               "module overgo\n\ngo 1.26\n",
+		".gitignore":                           "/.overgo-runtime/\n",
+		stream:                                 block,
+		file:                                   "package latentimage\nfunc DrawH3() int {return 1}\n",
+		"internal/latentimage/z_model_test.go": "package latentimage\nfunc TestCPUOffloadStaysWithinVRAMAndMatchesResident() {}\n",
+		"internal/latentvideo/v_model_test.go": "package latentvideo\nfunc TestFL2VAStreamedVelocity() {}\n",
+		"cmd/evaluate/still_model_test.go":     "package main\nfunc TestLiveFlowDraws() {}\nfunc TestH3LiveDraw() {}\nfunc TestH3StillNative() {}\nfunc TestPackedHeldoutQuality() {}\nfunc TestFlux2Klein4BReferenceAndQualityVerdict() {}\nfunc TestZImageTurboReferenceParity() {}\nfunc TestEncoderStageShareAgainstBaseline() {}\nfunc TestVideoOffloadStaysWithinVRAMAndMatchesResident() {}\n",
 	})
 	git("add", ".")
 	git("commit", "-qm", "draw")
@@ -259,9 +264,11 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 	pass := plan.TestResult{Commit: head, Lane: "models", Reads: map[string]string{}}
 	results := map[string]plan.TestResult{replay: pass, live: pass}
 	// A quality replay has no draw of its own and cannot borrow H3's.
-	archives := []string{"TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict", "TestZImageTurboReferenceParity"}
+	archives := []string{"TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict", "TestZImageTurboReferenceParity", "TestEncoderStageShareAgainstBaseline", "TestVideoOffloadStaysWithinVRAMAndMatchesResident"}
 	for _, name := range archives {
-		results[plan.PassedTest(pkg, name)] = pass
+		key := plan.PassedTest(pkg, name)
+		results[key] = pass
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"cmd/evaluate/still_model_test.go " + name}}}))
 	}
 	grant := func(want bool, functions ...string) {
 		t.Helper()
@@ -281,6 +288,30 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 			t.Fatalf("credited %s without the live draws", name)
 		}
 	}
+	const video = "TestVideoOffloadStaysWithinVRAMAndMatchesResident"
+	const z = "TestZImageTurboReferenceParity"
+	cover := func(key string, functions ...string) {
+		results[key] = pass
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{
+			key: {Commit: head, Machine: plan.MachineIdentity(), Functions: functions},
+		}))
+		current = testcheck.Must(CurrentPasses(t.Context(), root, trunk, results))(t)
+	}
+	cover("overgo/cmd/evaluate TestLiveFlowDraws", "internal/latentimage/klein_draw.go KleinDenoiser.Draw", "internal/latentimage/zimage_draw.go turboSession.Draw")
+	if current(pkg, z) || !current(pkg, "TestEncoderStageShareAgainstBaseline") {
+		t.Fatal("resident draw should cover only the resident comparison")
+	}
+	cover("overgo/internal/latentvideo TestFL2VAStreamedVelocity", "internal/latentvideo/fl2va_stream.go fl2vaDiT.prepareStream", "internal/latentvideo/fl2va_stream.go fl2vaDiT.execute", stream+" BlockStreamer.ForEachBlock")
+	cover("overgo/internal/latentimage TestCPUOffloadStaysWithinVRAMAndMatchesResident", "internal/latentimage/zimage_draw.go turboSession.Draw", stream+" BlockStreamer.ForEachBlock", stream+" BlockStreamer.Park", stream+" BlockStreamer.Resume")
+	if !current(pkg, z) || !current(pkg, video) {
+		t.Fatal("missing offload credit")
+	}
+	testcheck.WriteTextFile(t, root, stream, strings.Replace(block, "return 1", "return 2", 1))
+	current = testcheck.Must(CurrentPasses(t.Context(), root, trunk, results))(t)
+	if current(pkg, z) || current(pkg, video) || !current(pkg, "TestEncoderStageShareAgainstBaseline") {
+		t.Fatalf("streaming edit Z %t, video %t, stages %t, live %t", current(pkg, z), current(pkg, video), current(pkg, "TestEncoderStageShareAgainstBaseline"), current(pkg, "TestLiveFlowDraws"))
+	}
+	testcheck.WriteTextFile(t, root, stream, block)
 	delete(results, live)
 	grant(false, draw...)
 	results[live] = pass

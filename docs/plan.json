@@ -6,15 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "measurement-credit",
-          "title": "Tie saved comparisons to the executed paths and keep equivalent single-test runs across harmless lane additions.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAReplayNeedsTheCurrentDraw$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestVerifyKeepsAnExactLanePassAfterCommit$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "SQA-970 and 971. Bind H3 streaming, capped Z-Image and the paired encoder study to live execution. Compare the actual lane build and allow extra idle tests only. Preserve production, imports, embedding and initialization checks. No GPU replays for this change."
-        },
-        {
           "id": "vae-tiling-and-flash-attn",
           "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",

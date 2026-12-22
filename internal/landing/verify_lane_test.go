@@ -17,13 +17,15 @@ func TestVerifyKeepsAnExactLanePassAfterCommit(t *testing.T) {
 	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("verify-lane"))
 	for _, tc := range []struct {
 		lane, tags, flag, constraint string
-		different                    bool
+		different, sibling           bool
 	}{
-		{"cuda", cudaTag, "-tags=cudatest", "", false},
-		{"models", CycleTags, "-tags=" + CycleTags, "modeltest && integration", false},
-		{"models", CycleTags, "-tags=modeltest", "modeltest", false},
-		{"models-host", CycleTags, "--tags=integration", "integration", false},
-		{"models", CycleTags, "-tags=modeltest", "modeltest", true},
+		{"cuda", cudaTag, "-tags=cudatest", "", false, false},
+		{"models", CycleTags, "-tags=" + CycleTags, "modeltest && integration", false, false},
+		{"models", CycleTags, "-tags=modeltest", "modeltest", false, false},
+		{"models-host", CycleTags, "--tags=integration", "integration", false, false},
+		{"models", CycleTags, "-tags=modeltest", "modeltest", true, false},
+		{"models", CycleTags, "-tags=modeltest", "modeltest", false, true},
+		{"models", CycleTags, "-tags=modeltest", "modeltest", true, true},
 	} {
 		t.Run(tc.lane+"/"+tc.flag, func(t *testing.T) {
 			group := lane{name: tc.lane, tags: tc.tags}
@@ -56,8 +58,15 @@ func TestShipped(t *testing.T) {
 				file:                          "package p\n\nfunc a() string { return \"base\" }\n",
 				"internal/p/p_device_test.go": source,
 			}
+			if tc.sibling {
+				files["internal/p/sibling_test.go"] = "//go:build integration\n\npackage p\nimport \"testing\"\nfunc TestSibling(t *testing.T) {t.Fatal()}\n"
+			}
 			if tc.different {
-				files["internal/p/extra.go"] = "//go:build integration\n\npackage p\nfunc init() {panic(\"wrong build\")}\n"
+				extra := "internal/p/extra.go"
+				if tc.sibling {
+					extra = "internal/p/extra_test.go"
+				}
+				files[extra] = "//go:build integration\n\npackage p\nfunc init() {panic(\"wrong build\")}\n"
 			}
 			f := newCheckedFixture(t, files, check)
 			ctx := withLanes(atLaneTurn(t.Context(), testcheck.MachineName("verify-lane-turn")), []lane{group})
@@ -80,6 +89,12 @@ func TestShipped(t *testing.T) {
 			}
 			if pass.Commit != head || pass.Failed || pass.Lane != group.name || pass.Reads == nil || reach.Commit != head || reach.Machine != plan.MachineIdentity() || !slices.Contains(slices.Collect(reach.Functions()), file+" a") {
 				t.Fatalf("verification kept %+v, reach %+v at %s\n%s", pass, reach, head, log.String())
+			}
+			if tc.sibling {
+				if current := testcheck.Must(CurrentPasses(ctx, f.repo, trunk, map[string]plan.TestResult{key: pass}))(t); !current("overgo/internal/p", "TestShipped") || current("overgo/internal/p", "TestSibling") {
+					t.Fatal("only the selected test earns credit")
+				}
+				return
 			}
 			if got := testcheck.Must(PendingCheckpoint(ctx, trunk))(t); got != head {
 				t.Fatalf("re-test still owes checked commit %s, got %q", head, got)

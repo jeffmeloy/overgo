@@ -1862,7 +1862,13 @@ var stillDraws = map[string]struct {
 }{
 	"overgo/cmd/evaluate TestLiveFlowDraws": {
 		[]string{"internal/latentimage/klein_draw.go KleinDenoiser.Draw", "internal/latentimage/zimage_draw.go turboSession.Draw"},
-		[]string{"TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict", "TestKleinGenerationParity", "TestFlux2Klein4BFirstRender", "TestFlux2Klein4BMatchedVerdict", "TestKleinResidentDraws", "TestZImageTurboNative", "TestZImageTurboReferenceParity", "TestZImageTurboParity"}},
+		[]string{"TestEncoderStageShareAgainstBaseline", "TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict", "TestKleinGenerationParity", "TestFlux2Klein4BFirstRender", "TestFlux2Klein4BMatchedVerdict", "TestKleinResidentDraws", "TestZImageTurboNative", "TestZImageTurboReferenceParity", "TestZImageTurboParity"}},
+	"overgo/internal/latentimage TestCPUOffloadStaysWithinVRAMAndMatchesResident": {
+		[]string{"internal/latentimage/zimage_draw.go turboSession.Draw", "internal/graphruntime/block_stream.go BlockStreamer.ForEachBlock", "internal/graphruntime/block_stream.go BlockStreamer.Park", "internal/graphruntime/block_stream.go BlockStreamer.Resume"},
+		[]string{"TestZImageTurboReferenceParity"}},
+	"overgo/internal/latentvideo TestFL2VAStreamedVelocity": {
+		[]string{"internal/latentvideo/fl2va_stream.go fl2vaDiT.prepareStream", "internal/latentvideo/fl2va_stream.go fl2vaDiT.execute", "internal/graphruntime/block_stream.go BlockStreamer.ForEachBlock"},
+		[]string{"TestVideoOffloadStaysWithinVRAMAndMatchesResident"}},
 	"overgo/internal/mediacapability TestServedKleinEdit": {
 		[]string{"internal/latentimage/klein_draw.go KleinDenoiser.prepareFlow", "internal/latentimage/klein_reference.go kleinReferenceLatent"},
 		[]string{"TestKleinEditParity", "TestKleinReferenceRender"}},

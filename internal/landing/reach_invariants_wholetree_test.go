@@ -100,6 +100,30 @@ func InvariantCycles(t *testing.T) []CycleLane {
 func TestReachInvariants(t *testing.T) {
 	t.Parallel()
 	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
+	// A saved comparison alone can never qualify a changed renderer.
+	archives := map[string]bool{}
+	for _, pair := range stillDraws {
+		for _, name := range pair.replays {
+			archives[name] = true
+		}
+	}
+	files := testcheck.Must(filepath.Glob(filepath.Join(repo, "cmd/evaluate/*_test.go")))(t)
+	for _, path := range files {
+		f := testcheck.Must((treeAt{root: filepath.Dir(path)}).syntax(filepath.Base(path)))(t)
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || !strings.HasPrefix(fn.Name.Name, "Test") || archives[fn.Name.Name] {
+				continue
+			}
+			for call := range ast.Preorder(fn) {
+				if c, ok := call.(*ast.CallExpr); ok {
+					if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "replayRoots" {
+						t.Errorf("%s has no matching live draw", fn.Name)
+					}
+				}
+			}
+		}
+	}
 	// The lanes as a landing finds them in this checkout: the cuda lane reads its packages from the tree, so the table
 	// alone holds none of them and no row would hold an edit off it. The gate's are those it runs, the cycle's those the
 	// re-test runs.

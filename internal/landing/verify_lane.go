@@ -3,7 +3,10 @@ package landing
 import (
 	"context"
 	"fmt"
+	"go/ast"
+	"go/token"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -16,9 +19,9 @@ import (
 )
 
 // sameLaneBuild allows one cycle tag to stand for both only if Go selects
-// the same inputs throughout the test binary, including helpers, native
+// the same executable inputs apart from idle sibling tests. Keep native
 // code, embedded data and imports. Unknown builds keep the original check.
-func sameLaneBuild(ctx context.Context, root, pkg, tags, laneTags string) bool {
+func (l *landing) sameLaneBuild(ctx context.Context, root, pkg, tags, laneTags string) bool {
 	if tags == laneTags {
 		return true
 	}
@@ -26,14 +29,65 @@ func sameLaneBuild(ctx context.Context, root, pkg, tags, laneTags string) bool {
 		return false
 	}
 	check, err := gosource.ListGraph(ctx, root, true, "-test", "-tags="+tags, pkg)
-	if err != nil || len(check) == 0 {
+	if err != nil {
+		fmt.Fprintf(l.Log, "land: cannot check %s for lane credit: %v\n", pkg, err)
+		return false
+	}
+	if len(check) == 0 {
 		return false
 	}
 	lane, err := gosource.ListGraph(ctx, root, true, "-test", "-tags="+laneTags, pkg)
+	// go list -test can repeat a path once for production and again
+	// for a test file. Compare the distinct dependencies.
+	imports := func(paths []string) []string { slices.Sort(paths); return slices.Compact(paths) }
 	return err == nil && slices.EqualFunc(check, lane, func(a, b gosource.Package) bool {
-		return a.ImportPath == b.ImportPath && a.Dir == b.Dir && slices.Equal(a.Imports, b.Imports) &&
-			slices.Equal(a.Compiled(), b.Compiled()) && slices.Equal(a.EmbedFiles, b.EmbedFiles)
+		return a.ImportPath == b.ImportPath && a.Dir == b.Dir && slices.Equal(imports(a.Imports), imports(b.Imports)) &&
+			l.sameLaneSources(a, b) && slices.Equal(a.EmbedFiles, b.EmbedFiles)
 	})
+}
+
+// Go regenerates the test main when the list of tests changes. Only run
+// the lane build when it retains every requested file and adds no hooks,
+// methods, or active initializers. Imports are compared across both graphs.
+func (l *landing) sameLaneSources(a, b gosource.Package) bool {
+	before, after := a.Compiled(), b.Compiled()
+	if slices.Equal(before, after) {
+		return true
+	}
+	if strings.HasSuffix(a.ImportPath, ".test") && len(before) == 1 && len(after) == 1 && filepath.IsAbs(before[0]) && filepath.IsAbs(after[0]) {
+		return true
+	}
+	if len(after) <= len(before) {
+		return false
+	}
+	added := 0
+	for _, name := range after {
+		if slices.Contains(before, name) {
+			continue
+		}
+		if !strings.HasSuffix(name, "_test.go") {
+			return false
+		}
+		file, err := (treeAt{root: b.Dir}).syntax(name)
+		if err != nil {
+			fmt.Fprintf(l.Log, "land: cannot check initialization in %s for lane credit: %v\n", name, err)
+			return false
+		}
+		for _, decl := range file.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				if d.Recv != nil || d.Name.Name == "init" || d.Name.Name == "TestMain" {
+					return false
+				}
+			case *ast.GenDecl:
+				if d.Tok == token.VAR && effectful(d, file) {
+					return false
+				}
+			}
+		}
+		added++
+	}
+	return len(before)+added == len(after)
 }
 
 // verifyLane uses the re-test's covered runner only for one whole test
@@ -61,7 +115,7 @@ func (l *landing) verifyLane(ctx context.Context, temp GateTemp, test verifycmd.
 	host := one.lane.Name == "models-host" && one.lane.Tags == CycleTags && len(one.lane.Environment) == 0
 	if one.pkg != test.Packages[0] || one.test != test.Target.Names[0] || !slices.Equal(one.lane.Command, retestRun) ||
 		!host && !slices.Equal(one.lane.Environment, []string{cudaTestEnvironment}) ||
-		!sameLaneBuild(ctx, root, one.pkg, tags, one.lane.Tags) {
+		!l.sameLaneBuild(ctx, root, one.pkg, tags, one.lane.Tags) {
 		return false, nil
 	}
 	env, err := laneEnvironment(temp, lane{environment: one.lane.Environment})

@@ -21,6 +21,19 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "bookstudio-z",
+          "title": "Render BookStudio Z-Image assets with the original mixed encoder and Euler/simple schedule.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioZImage$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/comfyquant"
+          ],
+          "rationale": "Note: Read the original 72450b197581 checkpoint, including twelve NVFP4 matrices. Use only tokenizer metadata from the linked GGUF. Keep raw sd-server’s scale shape failure distinct from a comparison decoding its unsupported matrices. Do not credit a different encoder."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -60,7 +73,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: On 532d2c15c4 remap only language_model. to model. in the encoder headers and index. Use MOSS SFT 797fa8e678b4f at 1024 and Krea 01e5fa080810 at 2048 with 1024 VAE tiles on sd-server to avoid its full-decoder overflow. Reuse packed-server diagnostics. Warm draws took 49.67 vs 43.70 s and 51.29 vs 44.22 s. Target denoising, check the native noise and schedules and keep each quality comparison separate."
+          "rationale": "Note: Use header-only encoder key changes for 532d2c15c4, CPU RNG for MOSS SFT 797fa8e678b4f at 1024 and 1024 VAE tiles for Krea 01e5fa080810 at 2048. Reuse packed-server diagnostics. With eight-bit attention warm MOSS took 46.74 vs 43.83 s and Krea 40.83 vs 44.22 s. Address cold setup and MOSS denoising. Check each recipe’s output and quality separately."
         },
         {
           "id": "z-image",
@@ -74,7 +87,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Fantasi uses Q8_0, Euler/discrete, shift 3. Include one init_image at strength 0.7 as well as text. BookStudio uses qwen_3_4b_fp8_mixed.safetensors and Euler/simple, shift 3. Resolve the missing FP8 file independently. Check asset and plate geometry and prompt fidelity."
+          "rationale": "Note: Fantasi uses Q8_0, Euler/discrete, shift 3. Include one init_image at strength 0.7 as well as text. BookStudio uses qwen_3_4b_fp8_mixed.safetensors and Euler/simple, shift 3. Check the exact 72450b197581 encoder, including its block scales. Check asset and plate geometry and prompt fidelity."
         },
         {
           "id": "flux-dev",
@@ -88,7 +101,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Locate exact scaled FP8 Krea and Kontext files and CLIP-L. Match BookStudio at 28 steps and guidance 3.5 for generation, 24 and 2.5 for edits with encoded reference. Check portrait identity and view changes."
+          "rationale": "Note: Use BookStudio's scaled FP8 models b17a8c21703c and 630ba795ec64 with CLIP-L, scaled T5 and the shared VAE. Match 28 steps and guidance 3.5 for generation, 24 and 2.5 for edits with encoded reference. Check portrait identity and view changes."
         },
         {
           "id": "h3-image",
@@ -102,7 +115,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Pin BookStudio's pruned INT8 ConvRot image model, FP16 VAE and Qwen3VL NVFP4 AWQ. The available INT8 encoder is a different candidate. Match 20 Euler/simple steps and reference conditioning. No video substitution."
+          "rationale": "Note: Use BookStudio's verified pruned INT8 ConvRot image model and FP16 VAE with Qwen3VL NVFP4 AWQ 35a88d510442. Match 20 Euler/simple steps and reference conditioning. Keep Fantasi video separate."
         },
         {
           "id": "infographic",
@@ -116,7 +129,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Require exact U1 revision 5489f9325e31. Investigate upstream U1.5-only detection before scoring. Check legibility, numbers, layout and prompt adherence."
+          "rationale": "Note: The pinned server rejects revision 5489f9325e31 during model validation. U1.5 requires a convolutional pixel head. Infographic has a two-layer dense head. Require a compatible server for the actual checkpoint, then check legibility, numbers, layout and adherence."
         },
         {
           "id": "other-stills",

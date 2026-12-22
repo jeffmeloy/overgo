@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
+	"overgo/internal/strictjson"
 	"overgo/internal/verifycmd"
 )
 
@@ -69,6 +71,10 @@ func repairTools(manuals []agenttool.Manual) ([]modelapi.ChatTool, error) {
 		schema := map[string]any{"type": "object", "properties": props}
 		if len(required) > 0 {
 			schema["required"] = required
+		}
+		if m.Name == "repair.patch" {
+			m.Description = "Apply an ordered array of exact replacements across assigned files. Each old must be unique in the current revision or empty for an empty file. The judge tests the complete batch once."
+			schema = map[string]any{"type": "object", "required": []string{"edits"}, "properties": map[string]any{"edits": map[string]any{"type": "array", "minItems": 1, "items": schema}}}
 		}
 		data, err := json.Marshal(schema)
 		if err != nil {
@@ -127,42 +133,60 @@ func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi
 	}
 }
 
-func (j repairJudge) grade(ctx context.Context, files map[string]string, proposal json.RawMessage, streams *[]string) (string, error) {
-	var p struct{ Path, Old, New string }
-	if err := json.Unmarshal(proposal, &p); err != nil {
-		return "", err
+// Preserve the original single-edit format for recorded turns. Each edit
+// still goes through the path-scoped manual, in order, before any write.
+func repairCalls(call modelapi.ChatToolFunction) ([]json.RawMessage, error) {
+	raw := json.RawMessage(call.Arguments)
+	if call.Name == "repair.patch" {
+		var args map[string]json.RawMessage
+		if err := strictjson.DecodeBytes(raw, &args); err != nil {
+			return nil, err
+		}
+		if list, ok := args["edits"]; ok {
+			var edits []json.RawMessage
+			if len(args) != 1 || json.Unmarshal(list, &edits) != nil || len(edits) == 0 {
+				return nil, errors.New("expected a nonempty edits array only")
+			}
+			return edits, nil
+		}
 	}
-	source, ok := files[p.Path]
-	if !ok || !slices.Contains(j.task.Paths, p.Path) {
-		return "", errors.New("out-of-scope repair")
-	}
-	path := filepath.Join(j.tree, p.Path)
-	wasMissing := false
-	if source == "" {
-		_, err := os.Stat(path)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+	return []json.RawMessage{raw}, nil
+}
+
+func (j repairJudge) grade(ctx context.Context, files, staged map[string]string, streams *[]string) (result string, err error) {
+	var restore []func() error
+	defer func() {
+		if err == nil && !strings.HasPrefix(result, "failed build ") {
+			maps.Copy(files, staged)
+			return
+		}
+		for _, undo := range restore {
+			err = errors.Join(err, undo())
+		}
+		result += " (rolled back)"
+	}()
+	for name, next := range staged {
+		source, ok := files[name]
+		if !ok || !slices.Contains(j.task.Paths, name) {
+			return "", errors.New("out-of-scope repair")
+		}
+		if source == next {
+			continue
+		}
+		path := filepath.Join(j.tree, name)
+		_, statErr := os.Stat(path)
+		if errors.Is(statErr, os.ErrNotExist) {
+			restore = append(restore, func() error { return os.Remove(path) })
+		} else if statErr != nil {
+			return "", statErr
+		} else {
+			restore = append(restore, func() error { return os.WriteFile(path, []byte(source), 0600) })
+		}
+		if err := os.WriteFile(path, []byte(next), 0600); err != nil {
 			return "", err
 		}
-		wasMissing = errors.Is(err, os.ErrNotExist)
 	}
-	next := strings.Replace(source, p.Old, p.New, 1)
-	if err := os.WriteFile(path, []byte(next), 0600); err != nil {
-		return "", err
-	}
-	result, err := j.verify(ctx, streams)
-	if err == nil && !strings.HasPrefix(result, "failed build ") {
-		files[p.Path] = next
-		return result, nil
-	}
-	// Never show compiler output from the hidden checks. A patch
-	// which could not be tested must not poison later revisions.
-	var restore error
-	if wasMissing {
-		restore = os.Remove(path)
-	} else {
-		restore = os.WriteFile(path, []byte(source), 0600)
-	}
-	return result + " (rolled back)", errors.Join(err, restore)
+	return j.verify(ctx, streams)
 }
 
 func (j repairJudge) verify(ctx context.Context, streams *[]string) (string, error) {
@@ -230,10 +254,13 @@ type repairReply func(context.Context, []modelapi.ChatTool, repairRequest) (repa
 func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[string]string, store artifact.Repository, id agentloop.Identity, protocol presenceProtocol, tools []modelapi.ChatTool, reply repairReply) error {
 	status := "failed " + strings.Join(a.Undo, ", ")
 	executor := agenttool.NewExecutor()
-	if err := agenttool.RegisterRepairBuiltins(executor, files, func() string { return status }); err != nil {
+	staged := maps.Clone(files)
+	if err := agenttool.RegisterRepairBuiltins(executor, staged, func() string { return status }); err != nil {
 		return err
 	}
-	loop, err := agentloop.New(store, executor, id, protocol.Turns)
+	// One generation may contain many scoped inspections. Their number
+	// is bounded by output tokens. Only generations consume turns.
+	loop, err := agentloop.New(store, executor, id, protocol.Turns*protocol.Output)
 	if err != nil {
 		return err
 	}
@@ -270,17 +297,36 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			continue
 		}
 		call := turn.Reply.ToolCalls[0]
-		value, err := loop.Propose(ctx, session, call.Function.Name, json.RawMessage(call.Function.Arguments))
-		if err == nil {
-			if err := q.focus(call.Function, files); err != nil {
+		maps.Copy(staged, files)
+		edits, proposalErr := repairCalls(call.Function)
+		var value json.RawMessage
+		focus := q
+		for _, raw := range edits {
+			value, proposalErr = loop.Propose(ctx, session, call.Function.Name, raw)
+			if proposalErr != nil {
+				break
+			}
+			part := call.Function
+			part.Arguments = string(raw)
+			if err := focus.focus(part, staged); err != nil {
 				return err
 			}
+			if part.Name == "repair.patch" {
+				var edit struct{ Path, Old, New string }
+				if err := json.Unmarshal(value, &edit); err != nil {
+					return err
+				}
+				staged[edit.Path] = strings.Replace(staged[edit.Path], edit.Old, edit.New, 1)
+			}
+		}
+		if proposalErr == nil {
+			q = focus
 		}
 		switch {
-		case err != nil:
-			last.Result = "refused: " + err.Error()
+		case proposalErr != nil:
+			last.Result = "refused: " + proposalErr.Error()
 		case call.Function.Name == "repair.patch":
-			last.Result, err = j.grade(ctx, files, value, &last.Streams)
+			last.Result, err = j.grade(ctx, files, staged, &last.Streams)
 			if !strings.HasSuffix(last.Result, " (rolled back)") {
 				status = last.Result
 			}

@@ -118,19 +118,6 @@ func TestRepairWorkerKeepsSourceAndToolsThroughRevision(t *testing.T) {
 	if len(a.Turns) != 8 || a.Outcome != "no progress" || a.Turns[5].Result != "malformed tool call" {
 		t.Fatal(a)
 	}
-	// Failure before a complete test result must leave both views intact.
-	judge.tree = t.TempDir()
-	judge.task.Checks = []string{"invalid"}
-	path := filepath.Join(judge.tree, "x.go")
-	original := view["x.go"]
-	testcheck.NoError(t, os.WriteFile(path, []byte(original), 0600))
-	var streams []string
-	if _, err := judge.grade(t.Context(), view, json.RawMessage(`{"path":"x.go","old":"return 0","new":"return unknown"}`), &streams); err == nil {
-		t.Fatal("unavailable check accepted")
-	}
-	if view["x.go"] != original || string(testcheck.Must(os.ReadFile(path))(t)) != original {
-		t.Fatal("unfinished build poisoned current source")
-	}
 }
 
 func TestRepairWorkerRanksCurrentCodeAndOffersAnExactEdit(t *testing.T) {
@@ -300,7 +287,7 @@ func TestRepairTrialResume(t *testing.T) {
 		controls = append(controls, []string{pin.Neighbor, "passed", "neighbor"})
 	}
 	protocol.Selection = testcheck.Must(artifact.JSONID(artifact.KindEvidence, p.Cases))(t).String()
-	protocol.Controls = testcheck.Must(artifact.JSONID(artifact.KindEvidence, controls))(t).DigestHex()
+	protocol.Controls = testcheck.Must(artifact.JSONID(artifact.KindEvidence, []any{controls, nil}))(t).DigestHex()
 	p.Protocol = protocol
 	claim := testcheck.Must(p.publish(ctx, dir, alias, artifact.ID{}))(t)
 	if _, err := p.publish(ctx, dir, alias, artifact.ID{}); err == nil {
@@ -327,5 +314,30 @@ func TestRepairTrialResume(t *testing.T) {
 	testcheck.Must(restored.publish(ctx, dir, alias, held))(t)
 	if _, err := restored.publish(ctx, dir, alias, held); err == nil {
 		t.Fatal("checkpoint admitted twice")
+	}
+}
+
+func TestRepairWorkerJudgesCoupledEditsTogether(t *testing.T) {
+	store, id, protocol, tools := repairWorkerFixture(t)
+	judge := repairJudge{tree: t.TempDir(), task: presenceCase{Paths: []string{"x.go", "y.go"}, Checks: []string{"invalid"}}}
+	view := map[string]string{"x.go": "old", "y.go": ""}
+	x := filepath.Join(judge.tree, "x.go")
+	testcheck.NoError(t, os.WriteFile(x, []byte("old"), 0600))
+	const first = `{"edits":[{"path":"x.go","old":"old","new":"next"},`
+	calls := []string{
+		first + `{"path":"hidden.go","old":"","new":"leak"}]}`,
+		first + `{"path":"x.go","old":"next","new":"done"},{"path":"y.go","old":"","new":"new"}]}`,
+	}
+	protocol.Turns = len(calls)
+	a := presenceAttempt{Base: "coupled", Undo: []string{"TestExample"}}
+	err := a.solve(t.Context(), judge, view, store, id, protocol, tools, func(_ context.Context, _ []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+		call := modelapi.ChatToolCall{Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: "repair.patch", Arguments: calls[q.turn-1]}}
+		return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{call}}}, nil
+	})
+	if len(a.Turns) != 2 || !strings.HasPrefix(a.Turns[0].Result, "refused:") || err == nil || !strings.Contains(err.Error(), "unsupported repair oracle") || !strings.HasSuffix(a.Turns[1].Result, "(rolled back)") {
+		t.Fatalf("only the complete scoped batch should reach the unavailable judge: %+v, %v", a.Turns, err)
+	}
+	if _, err := os.Stat(filepath.Join(judge.tree, "y.go")); !os.IsNotExist(err) || string(testcheck.Must(os.ReadFile(x))(t)) != "old" || view["x.go"] != "old" || view["y.go"] != "" {
+		t.Fatal("incomplete revision changed the next turn")
 	}
 }

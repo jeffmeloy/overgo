@@ -107,19 +107,28 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 	p.Context = 2 * p.Output
 	p.Turns = 128
 	p.PositiveControls = true
-	p.Controls = "287dbbb07c5d87c23f5c7b07ded70fdd6a4a8a2eada7c04ba80315addeb06bfd"
+	p.Controls = "1050b7b2428c53d2905bbf430e83782c481e78d6a6e0409f16a1812b4479f53c"
 	p.Search, err = artifact.JSONID(artifact.KindProfile, []string{sourcePolicy, turnPolicy, judgePolicy})
 	if err != nil {
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	series, err := artifact.JSONID(artifact.KindProfile, p)
-	if err != nil || series.DigestHex() != "52f8f7156c5ff4ea01001aa62b4a6869c82555a789d9008b5c8cb4ff09e97eaf" {
+	if err != nil || series.DigestHex() != "c47104094f1c2d69f987c9c6c9f3dd41a66b112cc9c59ee9415b91f196041125" {
 		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed source policy %s", series))
 	}
 	return p, series, nil
 }
 
+// Measured independently of the worker. Only the offline report sees
+// the size and timing of the reference patch.
+type repairControl struct {
+	Hunks, Tokens int
+	Judge         time.Duration
+	Script        string
+}
+
 type presenceReading struct {
+	Controls []repairControl `json:",omitempty"`
 	Protocol presenceProtocol
 	Cases    []presenceCase
 	Started  time.Time
@@ -130,15 +139,17 @@ type presenceReading struct {
 }
 
 type presenceExport struct {
-	Receipt     artifact.ID
-	Reading     presenceReading
-	Calibration []repairScore
+	Receipt                                    artifact.ID
+	Reading                                    presenceReading
+	Calibration                                []repairScore
+	EstimatedFeasible, SolvedEstimatedFeasible int
 }
 
 // Score the immutable attempts on export. Wall includes preparation and
 // judging. A failed build can also report failing tests from another package.
 // Count such a patch once, as incomplete.
 type repairScore struct {
+	EstimatedControlWall                                                            time.Duration
 	Reproduced, ReadFile, ReadLine, EditedFile, EditedLine                          bool
 	Base                                                                            string
 	FailureMatched, SolveMatched                                                    bool
@@ -176,25 +187,28 @@ func (a presenceAttempt) score() repairScore {
 }
 
 // Feasibility ran the exact successful patches through the repair tools
-// and original checks. Only reuse their streams, never their source or cache.
-func (p presenceReading) loadControls(roots dataroot.Roots) error {
-	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "repair-panel", "b5b1d60943dd", "feasibility")
+// and original checks. Reuse stream digests and costs. Keep source and caches separate.
+func (p *presenceReading) loadControls(roots dataroot.Roots) error {
+	p.Controls = make([]repairControl, len(p.Cases))
+	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "repair-panel", "b5b1d60943dd", "coupled")
 	for i, pin := range presencePins {
 		var record struct {
-			Case          presenceCase
-			Outcome       string
-			Undo, Streams []string
+			Case    presenceCase
+			Outcome string
+			Streams []string
+			repairControl
 		}
 		if err := jsonfile.Decode(filepath.Join(dir, fmt.Sprintf("case-%02d.json", pin.Rank)), &record); err != nil {
 			return err
 		}
 		c := p.Cases[i]
 		if record.Outcome != "verified" || record.Case.Base != c.Base || record.Case.Neighbor != c.Neighbor ||
-			!slices.Equal(record.Case.Paths, c.Paths) || !slices.Equal(record.Case.Checks, c.Checks) || len(record.Streams) <= len(record.Undo) {
+			!slices.Equal(record.Case.Paths, c.Paths) || !slices.Equal(record.Case.Checks, c.Checks) || len(record.Streams) == 0 || record.Judge <= 0 || record.Tokens <= 0 || record.Hunks <= 0 {
 			return fmt.Errorf("changed positive controls at rank %d", pin.Rank)
 		}
 		p.Attempts[i].Base = c.Base
-		p.Attempts[i].PositiveStreams = record.Streams[len(record.Undo):]
+		p.Attempts[i].PositiveStreams = record.Streams
+		p.Controls[i] = record.repairControl
 	}
 	return p.checkControls()
 }
@@ -207,7 +221,7 @@ func (p presenceReading) checkControls() error {
 	for i, a := range p.Attempts {
 		rows[i] = append([]string{a.Base}, a.PositiveStreams...)
 	}
-	id, err := artifact.JSONID(artifact.KindEvidence, rows)
+	id, err := artifact.JSONID(artifact.KindEvidence, []any{rows, p.Controls})
 	if err != nil || id.DigestHex() != p.Protocol.Controls {
 		return errors.Join(err, errors.New("expired repair positive controls"))
 	}
@@ -358,6 +372,18 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	export := presenceExport{Receipt: id, Reading: p}
 	for i, a := range p.Attempts {
 		score := a.score()
+		if len(p.Controls) > 0 {
+			// A single known patch at 80 tokens/s plus the measured judge.
+			// Excludes thinking, reading and retries. A shorter fix can exist.
+			c := p.Controls[i]
+			score.EstimatedControlWall = c.Judge + time.Duration(c.Tokens)*time.Second/80
+			if c.Tokens <= protocol.Output && score.EstimatedControlWall <= protocol.Wall {
+				export.EstimatedFeasible++
+				if a.Outcome == "verified" {
+					export.SolvedEstimatedFeasible++
+				}
+			}
+		}
 		if err := score.localize(context.Background(), p.Cases[i], a); err != nil {
 			return err
 		}
@@ -366,7 +392,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	if err := jsonfile.Write(path, export, 0600); err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"receipt": id, "solved": p.Solved, "attempts": len(p.Attempts), "verdict": p.Verdict})
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"receipt": id, "solved": p.Solved, "attempts": len(p.Attempts), "verdict": p.Verdict, "estimated_feasible": export.EstimatedFeasible, "solved_estimated_feasible": export.SolvedEstimatedFeasible})
 }
 
 // workerPresence freezes before the first generation and advances a single

@@ -6,15 +6,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "coupled-repairs",
-          "title": "Test a whole ordered repair in one revision and measure known patch cost before the fresh trial.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairWorkerJudgesCoupledEditsTogether$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-978. Admit every edit through its scoped tool. Check the final revision once, roll back all files on incomplete tests and preserve previous reads. Replay all 12 known fixes through the same path. Report actual judge wall plus estimated generation separately from the 180 s worker budget. Preserve the full denominator."
-        },
-        {
           "id": "search-baseline",
           "title": "Calibrate ordinary search, then record the 92-task panel 1 baseline in OvergoDB or document saturation or the measured search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",

@@ -18,7 +18,7 @@ Assigned paths
 %s
 Turn %d of %d. Call one tool. %s`
 
-const patchInstruction = "Inspect relevant code with repair.file or repair.symbol as needed. When ready, call repair.patch with a minimal behavior change. Copy the shortest unique old text verbatim, without line numbers. Put only its replacement in new. Edits accumulate unless refused or rolled back after an incomplete build or test. Never repeat a rejected edit."
+const patchInstruction = "Inspect relevant code with repair.file or repair.symbol as needed. When ready, call repair.patch with one edits array of {path, old, new} objects. Group all related changes in one call. They apply in order and are tested together. Copy the shortest unique old text verbatim, without line numbers. Put only its replacement in new. Edits accumulate unless refused or rolled back after an incomplete build or test. Never repeat a rejected edit."
 
 // Keep the latest call and result together. Older reads can describe code
 // that a cumulative patch has already replaced.

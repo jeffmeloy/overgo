@@ -34,39 +34,52 @@ func (s *repairScore) localize(ctx context.Context, c presenceCase, a presenceAt
 				continue
 			}
 			call := turn.Reply.ToolCalls[0].Function
-			var q struct{ Path, Old, New string }
-			if err := json.Unmarshal([]byte(call.Arguments), &q); err != nil || q.Path != path {
+			if call.Name == "repair.patch" && len(turn.Streams) == 0 {
 				continue
 			}
-			switch call.Name {
-			case "repair.file", "repair.symbol":
-				for row := range strings.Lines(turn.Result) {
-					number, _, ok := strings.Cut(row, " ")
-					n, err := strconv.Atoi(number)
-					if err != nil || !ok || n < 1 || n > len(changed) {
-						continue
-					}
-					s.ReadFile = true
-					s.ReadLine = s.ReadLine || changed[n-1]
+			edits, err := repairCalls(call)
+			if err != nil {
+				return fmt.Errorf("replay admitted %s: %w", call.Name, err)
+			}
+			original, marksBefore := text, changed
+			rollback := strings.HasSuffix(turn.Result, " (rolled back)")
+			if rollback {
+				changed = slices.Clone(changed)
+			}
+			for _, raw := range edits {
+				var q struct{ Path, Old, New string }
+				if err := json.Unmarshal(raw, &q); err != nil {
+					return err
 				}
-			case "repair.patch":
-				if len(turn.Streams) == 0 {
+				if q.Path != path {
 					continue
 				}
-				before, after, ok := strings.Cut(text, q.Old)
-				if !ok {
-					return fmt.Errorf("cannot replay patch to %s", path)
-				}
-				first := strings.Count(before, "\n")
-				last := first + strings.Count(q.Old, "\n") + 1
-				end := last
-				if strings.HasSuffix(q.Old, "\n") {
-					end--
-				}
-				hit := slices.Contains(changed[first:end], true)
-				s.EditedFile = true
-				s.EditedLine = s.EditedLine || hit
-				if !strings.HasSuffix(turn.Result, " (rolled back)") {
+				switch call.Name {
+				case "repair.file", "repair.symbol":
+					for row := range strings.Lines(turn.Result) {
+						number, _, ok := strings.Cut(row, " ")
+						n, err := strconv.Atoi(number)
+						if err != nil || !ok || n < 1 || n > len(changed) {
+							continue
+						}
+						s.ReadFile = true
+						s.ReadLine = s.ReadLine || changed[n-1]
+					}
+				case "repair.patch":
+					before, after, ok := strings.Cut(text, q.Old)
+					if !ok {
+						return fmt.Errorf("cannot replay patch to %s", path)
+					}
+					first := strings.Count(before, "\n")
+					last := first + strings.Count(q.Old, "\n") + 1
+					end := last
+					if strings.HasSuffix(q.Old, "\n") {
+						end--
+					}
+					hit := slices.Contains(changed[first:end], true)
+					s.EditedFile = true
+					s.EditedLine = s.EditedLine || hit
+
 					// Preserve alignment for later reads after multiline edits.
 					text = before + q.New + after
 					marks := slices.Repeat([]bool{hit}, 1+strings.Count(q.New, "\n"))
@@ -75,6 +88,9 @@ func (s *repairScore) localize(ctx context.Context, c presenceCase, a presenceAt
 					}
 					changed = slices.Replace(changed, first, last, marks...)
 				}
+			}
+			if rollback {
+				text, changed = original, marksBefore
 			}
 		}
 	}

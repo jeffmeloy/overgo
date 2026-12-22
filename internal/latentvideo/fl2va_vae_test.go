@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"testing/synctest"
 
 	"overgo/internal/cuda/executor"
 	"overgo/internal/graphruntime"
@@ -228,4 +229,25 @@ func TestFL2VAVAEStopsAtSink(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v, want cancellation", err)
 	}
+}
+
+func TestFL2VADecodeAhead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := fl2vaVAEGraph{w: 2, h: 2}
+		stop := errors.New("sink stopped")
+		calls := 0
+		err := p.stream(t.Context(), make([]float32, 24*17*4), 32, 32, 56, func([]float32) ([]float32, error) {
+			calls++
+			return make([]float32, 7*4*3072), nil
+		}, func(i int, _ []float32, _, _ int) error {
+			synctest.Wait()
+			if i != 0 || calls != 2 {
+				t.Fatalf("frame %d, decoded %d windows, want current and next", i, calls)
+			}
+			return stop
+		})
+		if !errors.Is(err, stop) || calls != 2 {
+			t.Fatalf("decoded %d windows after sink exit: %v", calls, err)
+		}
+	})
 }

@@ -249,16 +249,44 @@ func (o FL2VAOutput) sample(ctx context.Context, p *fl2vaPrepared) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, d.finish(ctx, o.weights, err == nil)) }()
+
 	// pipeline/video.cpp packs audio channels after the video, followed by
 	// padding never read by either head. Philox assigns one sequence per value.
 	n := d.layout.video * fl2vaDiTFeatures
 	draw := latentimage.FlowDraw{Sigmas: latentimage.DiscreteSigmas(o.profile.Steps, 1000, o.profile.Shift, false), Latent: make([]float32, n+d.layout.audio*audioChannels)}
 	sampling.FillPlanarNormalNoise(draw.Latent, uint64(clip.Seed))
+	// The first prediction allocates the largest denoising workspace.
+	// Only then place the decoder alongside the remaining identical steps.
+	place := o.profile.TiledVAE && o.weights != nil && o.weights.decoder.graph == nil && d.stream == nil
+	var upload sync.WaitGroup
+	var decoder fl2vaDecoder
+	var loadErr error
+	defer func() {
+		upload.Wait()
+		err = errors.Join(err, loadErr)
+		err = errors.Join(err, d.finish(ctx, o.weights, err == nil))
+		if decoder.graph != nil {
+			if err == nil && o.weights.transformer.session != nil {
+				o.weights.decoder = decoder
+			} else {
+				err = errors.Join(err, decoder.session.Close(ctx))
+			}
+		}
+	}()
 	err = draw.Integrate(ctx, func(ctx context.Context, _, z []float32, sigma float32) ([]float32, error) {
 		dv, da, err := d.predict(ctx, z[:n], z[n:], sigma)
 		if err != nil {
 			return nil, err
+		}
+		if place {
+			place = false
+			room, err := fl2vaRoom(ctx, d.session, 0)
+			if err != nil {
+				return nil, err
+			}
+			if room {
+				upload.Go(func() { decoder, loadErr = o.openVideo(ctx, v, 0) })
+			}
 		}
 		return append(dv, da...), nil
 	})

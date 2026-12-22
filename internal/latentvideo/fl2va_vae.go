@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -154,23 +155,47 @@ func (p *fl2vaVAEGraph) stream(ctx context.Context, latent []float32, width, hei
 		previous = make([]float32, size*fl2vaOverlap)
 	}
 	tile := make([]float32, fl2vaChannels*fl2vaWindow*p.w*p.h)
-	for chunk := range max(1, chunks) {
-		clear(canvas)
-		for _, y := range ys {
-			for _, x := range xs {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				p.fill(tile, latent, w, h, tokens, x.start, y.start, chunk*fl2vaAdvance)
-				patches, err := run(tile)
-				if err != nil {
-					return err
-				}
-				if checked.Length(patches, p.w, p.h, fl2vaWindow, fl2vaPatchValues) != nil || !checked.AllFinite32(patches) {
-					return fmt.Errorf("FL2VA video VAE: invalid tile at %d,%d, chunk %d", x.start, y.start, chunk)
-				}
-				p.merge(canvas, patches, width, height, x, y)
-			}
+	// Execute returns owned host patches. Decode at most one tile ahead
+	// while the caller blends or writes frames. Join even on sink failure
+	// before the caller can close the resident session or reuse the latent.
+	perWindow := len(xs) * len(ys)
+	count := max(1, chunks) * perWindow
+	var pending sync.WaitGroup
+	defer pending.Wait()
+	var next []float32
+	var runErr error
+	position := func(i int) (int, fl2vaSpan, fl2vaSpan) { return i / perWindow, xs[i%len(xs)], ys[i%perWindow/len(xs)] }
+	start := func(i int) {
+		chunk, x, y := position(i)
+		p.fill(tile, latent, w, h, tokens, x.start, y.start, chunk*fl2vaAdvance)
+		next, runErr = run(tile)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	start(0)
+	for i := range count {
+		pending.Wait()
+		if runErr != nil {
+			return runErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		patches := next
+		if i+1 < count {
+			pending.Go(func() { start(i + 1) })
+		}
+		chunk, x, y := position(i)
+		if checked.Length(patches, p.w, p.h, fl2vaWindow, fl2vaPatchValues) != nil || !checked.AllFinite32(patches) {
+			return fmt.Errorf("FL2VA video VAE: invalid tile at %d,%d, chunk %d", x.start, y.start, chunk)
+		}
+		if i%perWindow == 0 && chunk > 0 {
+			clear(canvas)
+		}
+		p.merge(canvas, patches, width, height, x, y)
+		if (i+1)%perWindow != 0 {
+			continue
 		}
 		emit := fl2vaKeep
 		if chunk+1 >= chunks {
@@ -221,41 +246,70 @@ type fl2vaDecoder struct {
 	key   fl2vaDecoderKey
 }
 
+func (o FL2VAOutput) openVideo(ctx context.Context, v SourceVideo, budgetBytes uint64) (d fl2vaDecoder, err error) {
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, d.session.Close(ctx))
+			d = fl2vaDecoder{}
+		}
+	}()
+	if err = context.Cause(ctx); err != nil {
+		return d, err
+	}
+
+	w, h := v.Width/fl2vaStride, v.Height/fl2vaStride
+	source, err := safetensors.OpenFile(o.videoPath)
+	if err != nil {
+		return d, err
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
+	matched, err := o.videoCheck.Matches(source, o.videoID.Digest())
+	if err != nil {
+		return d, err
+	}
+	if !matched {
+		return d, errors.New("FL2VA: video VAE differs from bound weights")
+	}
+	// Only a successful uncapped transformer hands its session back.
+	// Every draw still checks the source before reusing device weights.
+	if o.weights != nil {
+		d, o.weights.decoder = o.weights.decoder, fl2vaDecoder{}
+		if d.graph != nil && (o.weights.transformer.session == nil || budgetBytes != 0 || d.key != o.decoderKey(v)) {
+			err = d.session.Close(ctx)
+			d = fl2vaDecoder{}
+			if err != nil {
+				return d, err
+			}
+		}
+	}
+	if d.graph == nil {
+		d.key = o.decoderKey(v)
+		d.session, err = graphruntime.NewResidentSession(0)
+		if err != nil {
+			return d, err
+		}
+		d.graph, d.program, err = o.profile.prepareFL2VAVAE(ctx, d.session, source, w, h, budgetBytes)
+		if err != nil {
+			return d, err
+		}
+		if err = d.graph.bind(ctx, d.session, d.program, o.videoPath, source); err != nil {
+			return d, err
+		}
+	}
+	return d, nil
+}
+
 // decodeVideo streams borrowed planar RGB frames in SignedUnitPixels.
 // The diffusion-normalized input is [24, 2+5*k, height/16, width/16] for
 // 5+17*k output frames. A nonzero budgetBytes caps decoder allocations in
 // addition to the device's available memory.
 func (o FL2VAOutput) decodeVideo(ctx context.Context, clip FL2VAClip, budgetBytes uint64, sink VideoFrameSink) (err error) {
-	if err = context.Cause(ctx); err != nil {
-		return err
-	}
 	v := clip.Video
-	w, h := v.Width/fl2vaStride, v.Height/fl2vaStride
-	source, err := safetensors.OpenFile(o.videoPath)
+	d, err := o.openVideo(ctx, v, budgetBytes)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, source.Close()) }()
-	matched, err := o.videoCheck.Matches(source, o.videoID.Digest())
-	if err != nil {
-		return err
-	}
-	if !matched {
-		return errors.New("FL2VA: video VAE differs from bound weights")
-	}
-	// Only a successful uncapped transformer hands its session back.
-	// Every draw still checks the source before reusing device weights.
-	var d fl2vaDecoder
 	keep := o.weights != nil && o.weights.transformer.session != nil && budgetBytes == 0
-	if o.weights != nil {
-		d, o.weights.decoder = o.weights.decoder, fl2vaDecoder{}
-		if d.graph != nil && (!keep || d.key != o.decoderKey(v)) {
-			if err := d.session.Close(ctx); err != nil {
-				return err
-			}
-			d = fl2vaDecoder{}
-		}
-	}
 	defer func() {
 		if err == nil && keep {
 			err = d.session.ReleaseStageMemory(ctx)
@@ -269,20 +323,6 @@ func (o FL2VAOutput) decodeVideo(ctx context.Context, clip FL2VAClip, budgetByte
 		}
 		err = errors.Join(err, d.session.Close(ctx))
 	}()
-	if d.graph == nil {
-		d.key = o.decoderKey(v)
-		d.session, err = graphruntime.NewResidentSession(0)
-		if err != nil {
-			return err
-		}
-		d.graph, d.program, err = o.profile.prepareFL2VAVAE(ctx, d.session, source, w, h, budgetBytes)
-		if err != nil {
-			return err
-		}
-		if err = d.graph.bind(ctx, d.session, d.program, o.videoPath, source); err != nil {
-			return err
-		}
-	}
 	p := d.graph
 	feeds := make(map[*tensor.Tensor]reference.Value, 1)
 	return p.stream(ctx, clip.VideoLatent, v.Width, v.Height, v.Frames, func(data []float32) ([]float32, error) {

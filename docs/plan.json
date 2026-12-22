@@ -12,10 +12,9 @@
           "files": [
             "internal/latentimage",
             "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/sampling"
+            "internal/mediacapability"
           ],
-          "rationale": "Verify a small actual generated clip through the public capability first. Keep tensor replay usable. Reuse the local Qwen vocabulary, verify the adapter and check both clocks. Measure full-size 56 and 124 frame parity separately under minimax-h3-parity."
+          "rationale": "Prompt-only 128x96 smoke produced five changing frames. Verify both keyframes, stereo Opus and 24 fps through the same compiled capability. Keep replay usable. Reuse pinned vocabulary from Qwen3-VL-Embedding-2B, the admitted adapter, shared discrete scheduler and Euler walker. Keep BF16 attention vs upstream scaled FP16 and both clocks under review for full-size 56 and 124 frame parity."
         },
         {
           "id": "cpu-offload",

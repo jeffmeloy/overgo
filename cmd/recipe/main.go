@@ -107,11 +107,13 @@ type recipeOperation struct {
 	reason, gate, runID, input, inputFile string
 	selection, alias, compatibility       string
 	recorded, reverify, protocol, fresh   bool
+	flowSage                              bool
 }
 
 // operationFlags binds the requested lifecycle or inference operation.
 func (c *modelCommand) operationFlags(flags *flag.FlagSet) func(string, string) error {
 	op := &recipeOperation{modelCommand: c}
+	flags.BoolVar(&op.flowSage, "flow-sage", false, "verify or activate a packed image recipe with the separate SageAttention profile")
 	flags.StringVar(&op.reason, "reason", "", "activation reason recorded in the decision event (activate), or why a recipe's runtime policy moves (policy)")
 	flags.StringVar(&op.gate, "gate", "", "successful verifier gate artifact ID (activate)")
 	flags.StringVar(&op.runID, "run-id", "", "bound verifier run artifact ID (activate)")
@@ -186,6 +188,9 @@ func (c *recipeOperation) run(verb, reference string) error {
 		return err
 	}
 	return c.withModel(verb, reference, func() error {
+		if c.flowSage {
+			c.capability.Resolve = mediacapability.ResolveSageImage
+		}
 		switch verb {
 		case "verify":
 			return c.verify()
@@ -211,6 +216,9 @@ func (c *recipeOperation) run(verb, reference string) error {
 
 // checkInput reads an explicit input and checks the verification switches.
 func (c *recipeOperation) checkInput(verb string) error {
+	if c.flowSage && (recipe.Task(c.task) != recipe.TaskImageGen || verb != "verify" && verb != "activate") {
+		return errors.New("-flow-sage requires verify or activate with -task image-gen")
+	}
 	if c.inputFile != "" {
 		if c.input != "" {
 			return errors.New("-input and -input-file name the task input twice")

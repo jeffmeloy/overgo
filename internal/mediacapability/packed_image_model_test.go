@@ -40,6 +40,13 @@ func TestInstalledStillProfiles(t *testing.T) {
 			t.Fatalf("%s: wrong installed recipe %s", tc.dir, def.ID)
 		}
 		if p.Packed != nil {
+			// This is the recipe used by the paired Fantasi HTTP run at b1be892e0.
+			sage := testcheck.Must(discovery.Identified(t.Context(), db, tc.dir, ResolveSageImage))(t)
+			fast, _, err := sage.Define(sage.Inventory.Manifest.ID)
+			testcheck.NoError(t, err)
+			if fast.ID.DigestHex() != "e50385bc4d3c7d271da8a0f3538caa16c97ef0b5f0ff44a2943a88eb162e0e7b" || sage.Inventory.Manifest.ID != source.Inventory.Manifest.ID {
+				t.Fatal("SageAttention no longer selects the measured Klein recipe")
+			}
 			// Reconstruct the draft by changing only its profile dependency.
 			// This checks every stage, edge, slot and installed component digest.
 			body := testcheck.Must(def.ArtifactContent())(t)

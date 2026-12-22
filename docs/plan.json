@@ -6,17 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "packed-attention",
-          "title": "Make the measured SageAttention image recipe selectable for verification and activation.",
-          "verify": "go test -count=1 ./cmd/recipe -run '^TestPackedAttentionSelection$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestInstalledStillProfiles$'",
-          "files": [
-            "cmd/recipe",
-            "internal/mediacapability",
-            "cmd/evaluate"
-          ],
-          "rationale": "b1be892e0 matched HTTP warm median 2.853 s by default, 1.508 s with the separate Sage profile and 1.440 s on 532d2c15. Expose the measured profile without silently changing active recipes. Reuse experiments/packed-http/klein-http.sha256 (a5aaee5dc6466e2c2e3cb6ad0eace083c48afbcb223e2279591267bb4e411d5b). The remaining timing gap and paired quality stay in the Klein verdict."
-        },
-        {
           "id": "flux2-klein-4b-ref-and-verdict",
           "title": "Record Klein’s own pinned reference and typed verdict on warm time, first output where available, load, peak VRAM, setup and held-out quality.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BReferenceAndQualityVerdict$'",
@@ -24,10 +13,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Extend 6b953b22f with paired loopback HTTP to 532d2c15 and Overgo on idle pinned hardware. Red cup at 1024 square, four steps, seed 42 cold, 43–45 warm. Compare median and range, retain PNGs, clock, power, peaks and stages. Separate Fantasi client and one-click install. Fixed 7198-family audit inapplicable per supply receipt. Check output agreement first, then feasible paired TIFA with frozen judge and questions. Keep harms, gains, ties and gaps distinct. Speed cannot offset quality loss.",
-          "depends_on": [
-            "comparison/packed-attention"
-          ]
+          "rationale": "Extend 6b953b22f with paired loopback HTTP to 532d2c15 and Overgo on idle pinned hardware. Red cup at 1024 square, four steps, seed 42 cold, 43–45 warm. Compare median and range, retain PNGs, clock, power, peaks and stages. Separate Fantasi client and one-click install. Fixed 7198-family audit inapplicable per supply receipt. Check output agreement first, then feasible paired TIFA with frozen judge and questions. Keep harms, gains, ties and gaps distinct. Speed cannot offset quality loss."
         },
         {
           "id": "z-image-turbo-parity",
@@ -39,10 +25,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Extend 1a1d2dfad to both memory modes. After profile, staging and panel sizing, pair 1024x1024 requests at eight steps and CFG 1. Check prompt states, velocity and decoded image before measuring warm time, peak RAM and VRAM and held-out TIFA for both variants. Capture a distinct Z-Image timing and quality baseline without borrowing Klein’s.",
-          "depends_on": [
-            "comparison/packed-attention"
-          ]
+          "rationale": "Extend 1a1d2dfad to both memory modes. After profile, staging and panel sizing, pair 1024x1024 requests at eight steps and CFG 1. Check prompt states, velocity and decoded image before measuring warm time, peak RAM and VRAM and held-out TIFA for both variants. Capture a distinct Z-Image timing and quality baseline without borrowing Klein’s."
         },
         {
           "id": "recipe-memory-budgets",

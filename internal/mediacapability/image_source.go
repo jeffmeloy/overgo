@@ -91,6 +91,22 @@ func resolveImageSource(ctx context.Context, path string, identify modelartifact
 	return imageSource(source, inventory, profileID, contents)
 }
 
+// ResolveSageImage selects the separately verified attention profile before binding the recipe.
+func ResolveSageImage(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
+	files, profile, err := latentimage.ResolvePackedFiles(path)
+	if err != nil {
+		return Source{}, err
+	}
+	if profile.Packed == nil && profile.Turbo == nil {
+		return Source{}, errors.New("image-gen: SageAttention serving requires a packed Klein or Z-Image recipe")
+	}
+	profile, err = profile.WithSageAttention()
+	if err != nil {
+		return Source{}, err
+	}
+	return packedImageSource(ctx, path, files, profile, identify)
+}
+
 func packedImageSource(ctx context.Context, path string, files latentimage.PackedFiles, profile latentimage.Profile, identify modelartifact.Identifier) (Source, error) {
 	fileset := []modelartifact.FileSpec{
 		{Path: files.TextEncoder, Name: "text_encoder/weights", Role: artifact.ComponentWeights, GGUFArchitecture: profile.Classes.TextEncoder},

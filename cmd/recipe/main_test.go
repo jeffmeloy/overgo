@@ -16,6 +16,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/gguf"
 	"overgo/internal/gguftest"
@@ -36,6 +37,27 @@ import (
 	"overgo/internal/textgeneration"
 	"overgo/internal/workflowruntime"
 )
+
+func TestPackedAttentionSelection(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	for _, verb := range []string{"verify", "activate"} {
+		var command modelCommand
+		// Stop before executing the selected candidate or publishing an activation.
+		err := command.run(verb, []string{"-flow-sage", "-task", "image-gen", roots.Models})
+		if err == nil || command.capability.Resolve == nil {
+			t.Fatalf("%s did not select a verifier: %v", verb, err)
+		}
+		if _, err := command.capability.Resolve(t.Context(), roots.Models, nil); err == nil || !strings.Contains(err.Error(), "SageAttention serving requires") {
+			t.Fatalf("%s did not require a supported packed profile: %v", verb, err)
+		}
+	}
+	for _, args := range [][]string{{"verify", "-flow-sage", roots.Models}, {"run", "-flow-sage", "-task", "image-gen", roots.Models}} {
+		if err := runOperation(args); err == nil || !strings.Contains(err.Error(), "-flow-sage requires") {
+			t.Fatalf("selection escaped verification or activation: %v", err)
+		}
+	}
+}
 
 func TestExactVerificationCandidateBinding(t *testing.T) {
 	roots, store := overgodbtest.DataRoot(t)

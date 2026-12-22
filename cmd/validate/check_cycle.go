@@ -155,7 +155,7 @@ func coverage(root, storeRoot string, selected Plan, record scorecard.Record, ce
 		return fmt.Sprintf("%s%s does not cover what a cycle measures now: its cells phase measured %d cells under inputs %s, and one now measures %d under %s",
 			stale, record.Name, cells.Cells.Total, cells.Cells.Inputs, len(selected.Run), inputs), nil
 	}
-	moved, err := (&cellCredit{Store: storeRoot}).moved(cells.Cells.Reads)
+	moved, err := (&cellCredit{Store: storeRoot}).moved(cells.Cells.Reads, cells.Started)
 	if err != nil || moved == "" {
 		return "", err
 	}

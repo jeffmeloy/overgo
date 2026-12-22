@@ -536,7 +536,7 @@ func (credit *cellCredit) servedHere(ctx context.Context, store artifact.Reader,
 		if !device {
 			// Host measurements have no device dependency. Still require
 			// any external programs they recorded to stand.
-			if moved, err := credit.moved(end.Reads); err != nil || moved != "" {
+			if moved, err := credit.moved(end.Reads, end.Ended); err != nil || moved != "" {
 				return "no longer has the same inputs: " + moved, err
 			}
 			continue

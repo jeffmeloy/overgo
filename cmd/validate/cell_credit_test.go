@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/fixtureasset"
+	"overgo/internal/fsatomic"
 	"overgo/internal/fsatomic/fsatomictest"
 	"overgo/internal/hfbpe"
 	"overgo/internal/jsonfile"
@@ -761,7 +763,7 @@ func codeOf(code string) func(ModelValidation, bool) (string, error) {
 
 // holds says the data root is as it was where a run read it (cellCredit.moved).
 func (credit *cellCredit) holds(read map[string]string) (bool, error) {
-	moved, err := credit.moved(read)
+	moved, err := credit.moved(read, time.Time{})
 	return moved == "" && err == nil, err
 }
 
@@ -944,5 +946,42 @@ func TestCellCreditBindsIndirectMetadata(t *testing.T) {
 		if !testcheck.Must(credit.holds(reads))(t) {
 			t.Fatalf("unexpected dependency on %s", name)
 		}
+	}
+}
+
+func TestLegacyCellReadsKeepOnlyUnchangedInputs(t *testing.T) {
+	t.Parallel()
+	roots, _ := overgodbtest.DataRoot(t)
+	base := filepath.Dir(roots.Store)
+	const dir = "models/nested"
+	const name = dir + "/weights"
+	testcheck.WriteTextFile(t, base, name, "one")
+	file := filepath.Join(base, name)
+	info := testcheck.Must(os.Stat(file))(t)
+	stamp := strconv.FormatInt(info.ModTime().UnixNano(), 10)
+	credit := testcheck.Must(openCellCredit(filepath.Join(t.TempDir(), "cells.json"), roots.Store, codeOf("unchanged")))(t)
+	cell := servingCells(t, "served")("example").ModelValidation
+	testcheck.NoError(t, credit.record(cell, false))
+	key := cellIdentity(cell)
+	end := credit.Cells[key]
+	end.Reads[name] = "file:3:" + stamp
+	end.Reads[dir] = "sha256:" + artifact.SHA256Hex([]byte(name+"\x003\x00"+stamp+"\n"))
+	if !creditedTo(t, credit, cell) {
+		t.Fatal("stamp migration lost unchanged cell")
+	}
+	end.Ended = time.Time{}
+	credit.Cells[key] = end
+	if creditedTo(t, credit, cell) {
+		t.Fatal("undated legacy credit")
+	}
+	testcheck.NoError(t, os.WriteFile(file, []byte("two"), 0600))
+	testcheck.NoError(t, os.Chtimes(file, info.ModTime(), info.ModTime()))
+	end.Ended = fsatomic.ChangedAt(testcheck.Must(os.Stat(file))(t))
+	credit.Cells[key] = end
+	for _, key := range []string{dir, name} {
+		if creditedTo(t, credit, cell) {
+			t.Fatal("kept a rewritten cell input", key)
+		}
+		delete(end.Reads, key)
 	}
 }

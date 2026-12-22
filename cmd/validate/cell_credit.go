@@ -352,7 +352,7 @@ func (credit *cellCredit) judged(cell ModelValidation) (passed, failed bool, why
 	default:
 		return false, false, "what it consumes has changed since " + ended, nil
 	}
-	moved, err := credit.moved(end.Reads)
+	moved, err := credit.moved(end.Reads, end.Ended)
 	if err != nil || moved != "" {
 		return false, false, "the data root's " + moved + " has changed since " + ended, err
 	}
@@ -484,14 +484,20 @@ func (credit *cellCredit) readDigest(name, held string) (string, error) {
 // moved names the first entry of the data root, in the order of their names, the trees first, that is not as a run
 // read it (reads): every tree a cell is held by now, each of which the run must have kept, and each file it read; none
 // where every one is.
-func (credit *cellCredit) moved(read map[string]string) (string, error) {
+func (credit *cellCredit) moved(read map[string]string, before time.Time) (string, error) {
+	matches := func(name, now string) (bool, error) {
+		if read[name] == now {
+			return true, nil
+		}
+		return plan.PreviousInputMatches(filepath.Dir(credit.Store), name, read[name], before)
+	}
 	trees, err := credit.heldTrees()
 	if err != nil {
 		return "", err
 	}
 	for _, tree := range slices.Sorted(maps.Keys(trees)) {
-		if read[tree] != trees[tree] {
-			return tree, nil
+		if ok, err := matches(tree, trees[tree]); err != nil || !ok {
+			return tree, err
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(read)) {
@@ -499,7 +505,10 @@ func (credit *cellCredit) moved(read map[string]string) (string, error) {
 			continue
 		}
 		current, err := credit.readDigest(name, read[name])
-		if err != nil || current != read[name] {
+		if err != nil {
+			return name, err
+		}
+		if ok, err := matches(name, current); err != nil || !ok {
 			return name, err
 		}
 	}

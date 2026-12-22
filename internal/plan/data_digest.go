@@ -332,6 +332,35 @@ func PreviousRead(path, held string) (string, time.Time) {
 	return digest, latest
 }
 
+// PreviousInputMatches keeps pre-version cell reads only while every
+// contributing file predates the observation. Unlike test reads, nested
+// cell trees were hashed relative to the data root.
+func PreviousInputMatches(base, name, held string, before time.Time) (bool, error) {
+	if before.IsZero() || held == "" {
+		return false, nil
+	}
+	var digest string
+	var latest time.Time
+	path := filepath.Join(base, name)
+	if !slices.Contains(dataroot.WholeInputTrees(), name) {
+		var err error
+		path, err = NotedPath(base, name)
+		if err != nil {
+			return false, err
+		}
+	}
+	if strings.HasPrefix(held, "sha256:") {
+		var err error
+		digest, err = treeDigest(base, name, &latest)
+		if err != nil {
+			return false, err
+		}
+	} else {
+		digest, latest = PreviousRead(path, held)
+	}
+	return digest == held && !latest.IsZero() && latest.Before(before), nil
+}
+
 func inputVersion(info os.FileInfo, sep string, prior *time.Time) string {
 	if prior == nil {
 		return fsatomic.FileVersion(info)

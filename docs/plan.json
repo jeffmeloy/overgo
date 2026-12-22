@@ -6,17 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "z-image-turbo-parity",
-          "title": "Record the matched Z-Image Turbo resident and 7 GiB offload verdicts against the frozen sd-server.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAReplayNeedsTheCurrentDraw$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboReferenceParity$'",
-          "files": [
-            "cmd/evaluate/packed_http_model_test.go",
-            "internal/landing/executed_reach.go",
-            "internal/landing/lane_reach_test.go"
-          ],
-          "rationale": "Pin four matching 1024 square requests per configuration at eight steps and CFG 1. Use a943658aa for live prompt, velocity, latent and pixel equality across placements. Check z7h 31155734 and encoder-planes 7b45175f against their pinned native and server draws. Reuse paired-quality. Keep all speed losses in parity-retire."
-        },
-        {
           "id": "stage-share",
           "title": "Measure encoding, denoising and decoding shares of warm time, load time and peak VRAM for Klein and Z-Image.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEncoderStageShareAgainstBaseline$'",
@@ -25,10 +14,7 @@
             "internal/scorecard",
             "cmd/evaluate"
           ],
-          "rationale": "Use the frozen Rule 7 contract. Pair the first four captions of each encoder-planes run to its own Fantasi server. Separate overlapping load, first encoder rebind and steady draws. Report device peak changes. Screen only if removing encoder work could change a tier fit or recoup more time than the full observed steady spread. Never count first load as a warm saving.",
-          "depends_on": [
-            "comparison/z-image-turbo-parity"
-          ]
+          "rationale": "Use the frozen Rule 7 contract. Pair the first four captions of each encoder-planes run to its own Fantasi server. Separate overlapping load, first encoder rebind and steady draws. Report device peak changes. Screen only if removing encoder work could change a tier fit or recoup more time than the full observed steady spread. Never count first load as a warm saving."
         },
         {
           "id": "recipe-memory-budgets",
@@ -40,10 +26,7 @@
             "internal/inference",
             "internal/cuda"
           ],
-          "rationale": "Label 12/16/24 GiB as strict allocator caps on the local 48 GiB card. Settle quantized serving if used. Use native text plus image fallback unless a verified donor join qualifies. Share offload and remove duplicate loads. Pair cold and warm requests, counting all models and fallback in host/device peaks. Require exact fallback and held-out quality and retention within noise. Reject tiers where swaps erase gains. Key by recipe, policy and tier.",
-          "depends_on": [
-            "comparison/z-image-turbo-parity"
-          ]
+          "rationale": "Label 12/16/24 GiB as strict allocator caps on the local 48 GiB card. Settle quantized serving if used. Use native text plus image fallback unless a verified donor join qualifies. Share offload and remove duplicate loads. Pair cold and warm requests, counting all models and fallback in host/device peaks. Require exact fallback and held-out quality and retention within noise. Reject tiers where swaps erase gains. Key by recipe, policy and tier."
         },
         {
           "id": "minimax-h3-parity",
@@ -68,7 +51,6 @@
           ],
           "rationale": "Match or beat each pinned reference before retiring it, including interactive saves. Warm Klein 1.529 vs 1.416s changing, Qt 1.602 vs 1.560. Z fixed 2.284 vs 2.225s, changing paired 2.355 vs 2.250, 7 GiB 3.370 vs 2.746 with first 6.327 vs 6.255. Include H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Compare to newest prior measurement. Preserve drift checks. Recheck only changed or uncertain inputs.",
           "depends_on": [
-            "comparison/z-image-turbo-parity",
             "comparison/minimax-h3-parity"
           ]
         }
@@ -189,8 +171,7 @@
           ],
           "rationale": "Only after at least one candidate survives. Report warm time, cold load, peak VRAM and held-out TIFA with spatial, photo and reversing-relation controls separate. Reject a win or activation if photo answers are lost for spatial gains or the quality margin breaks. Apply only the frozen efficiency tie-breaker.",
           "depends_on": [
-            "encoder-bridges/fit-and-screen",
-            "comparison/z-image-turbo-parity"
+            "encoder-bridges/fit-and-screen"
           ]
         }
       ]

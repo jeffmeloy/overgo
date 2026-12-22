@@ -174,6 +174,9 @@ func compareHTTP(t *testing.T, base, native, server string, steps int, quality b
 		rms[i] = math.Sqrt(float64(flowSquaredError(imageAt(a), imageAt(b)))/(3*1024*1024)) / 255
 	}
 	x, y := readHTTPDraws(t, a, steps), readHTTPDraws(t, b, steps)
+	if native == zLimited && x.CardMiB > 7<<10 {
+		t.Fatal("Z-Image exceeded 7 GiB")
+	}
 	result := overlap
 	if x.Warm[2] < y.Warm[0] {
 		result = faster
@@ -232,13 +235,44 @@ func TestFlux2Klein4BReferenceAndQualityVerdict(t *testing.T) {
 
 func checkPlacement(t *testing.T, base, model string) {
 	t.Helper()
+	sameDraws(t, base, model+"-open-native", filepath.Join("encoder-planes", model))
+}
+
+func sameDraws(t *testing.T, base, before, after string) {
+	t.Helper()
 	for i := range 4 {
 		name := strconv.Itoa(42+i) + ".png"
 		imageAt := func(dir string) []byte {
 			return testcheck.Must(artifact.ReadContentFile(filepath.Join(base, dir, name)))(t)
 		}
-		if !bytes.Equal(imageAt(model+"-open-native"), imageAt(filepath.Join("encoder-planes", model))) {
-			t.Fatalf("%s placement changed %s", model, name)
+		if !bytes.Equal(imageAt(before), imageAt(after)) {
+			t.Fatalf("%s placement changed %s", after, name)
+		}
+	}
+}
+
+const zLimited = "stream-planes/z7h"
+
+// Replay only the paired requests. The open server panel includes four
+// additional captions without a matching warm encoder draw. Cost losses
+// remain open even when placement and the held-out quality check pass.
+func TestZImageTurboReferenceParity(t *testing.T) {
+	base := filepath.Join(replayRoots(t).RoleRoot(dataroot.RoleExperiments), "packed-http")
+	checkStillFiles(t, base, "z-http.sha256", "316afae29db3cf0b96cb6108e52f5557ce8c3deb36b4bfb866a3c8cebf18de20")
+	checkStillFiles(t, base, "spatial.sha256", "f5a7c6e7e8dafd4cd7a37890f14a82ef1b5372fd60b2d39a470c2538acb358ea")
+	checkStillFiles(t, base, "z-open.sha256", "9ea5c2a529cc736321e0c516529135dda60faa4947b21e754d5f2f7546f454a9")
+	checkStillFiles(t, filepath.Join(base, "encoder-planes"), "draws.sha256", "7b45175f17c75a51577839da91aafd0ee2dc0965f806ec038770d06d7eb57499")
+	checkStillFiles(t, filepath.Join(base, "stream-planes"), "z7h.sha256", "31155734dbbde428ca72f6b2bd265510941081b8aa5c819f04e811c72dccc678")
+	checkPlacement(t, base, "z")
+	for _, pair := range [][2]string{{"z-spatial", zLimited}, {"z-reference", "z-reference-offload"}} {
+		sameDraws(t, base, pair[0], pair[1])
+	}
+	quality := packedQuality(t, base, "z", "8f8e2ed5298e6a54e8390beef383c741471d13151d3017ec6914f952dfa6ab46")
+	for _, pair := range [][2]string{{"z-spatial", "z-reference"}, {zLimited, "z-reference-offload"}, {"encoder-planes/z", "z-open-reference"}} {
+		got := compareHTTP(t, base, pair[0], pair[1], 8, quality)
+		t.Logf("%s verdict %+v", pair[0], got)
+		if !got.Quality || !got.LowerPeak {
+			t.Fatalf("%s lost quality or peak advantage", pair[0])
 		}
 	}
 }

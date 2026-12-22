@@ -1862,7 +1862,7 @@ var stillDraws = map[string]struct {
 }{
 	"overgo/cmd/evaluate TestLiveFlowDraws": {
 		[]string{"internal/latentimage/klein_draw.go KleinDenoiser.Draw", "internal/latentimage/zimage_draw.go turboSession.Draw"},
-		[]string{"TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict", "TestKleinGenerationParity", "TestFlux2Klein4BFirstRender", "TestFlux2Klein4BMatchedVerdict", "TestKleinResidentDraws", "TestZImageTurboNative", "TestZImageTurboParity"}},
+		[]string{"TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict", "TestKleinGenerationParity", "TestFlux2Klein4BFirstRender", "TestFlux2Klein4BMatchedVerdict", "TestKleinResidentDraws", "TestZImageTurboNative", "TestZImageTurboReferenceParity", "TestZImageTurboParity"}},
 	"overgo/internal/mediacapability TestServedKleinEdit": {
 		[]string{"internal/latentimage/klein_draw.go KleinDenoiser.prepareFlow", "internal/latentimage/klein_reference.go kleinReferenceLatent"},
 		[]string{"TestKleinEditParity", "TestKleinReferenceRender"}},

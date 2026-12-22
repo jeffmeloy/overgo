@@ -249,7 +249,7 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 		"go.mod":                           "module overgo\n\ngo 1.26\n",
 		".gitignore":                       "/.overgo-runtime/\n",
 		file:                               "package latentimage\nfunc DrawH3() int {return 1}\n",
-		"cmd/evaluate/still_model_test.go": "package main\nfunc TestH3LiveDraw() {}\nfunc TestH3StillNative() {}\nfunc TestPackedHeldoutQuality() {}\nfunc TestFlux2Klein4BReferenceAndQualityVerdict() {}\n",
+		"cmd/evaluate/still_model_test.go": "package main\nfunc TestH3LiveDraw() {}\nfunc TestH3StillNative() {}\nfunc TestPackedHeldoutQuality() {}\nfunc TestFlux2Klein4BReferenceAndQualityVerdict() {}\nfunc TestZImageTurboReferenceParity() {}\n",
 	})
 	git("add", ".")
 	git("commit", "-qm", "draw")
@@ -259,7 +259,7 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 	pass := plan.TestResult{Commit: head, Lane: "models", Reads: map[string]string{}}
 	results := map[string]plan.TestResult{replay: pass, live: pass}
 	// A quality replay has no draw of its own and cannot borrow H3's.
-	archives := []string{"TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict"}
+	archives := []string{"TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict", "TestZImageTurboReferenceParity"}
 	for _, name := range archives {
 		results[plan.PassedTest(pkg, name)] = pass
 	}

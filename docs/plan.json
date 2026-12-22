@@ -8,13 +8,13 @@
         {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanBudgetedClip$'",
           "files": [
-            "internal/latentimage",
             "internal/latentvideo",
-            "internal/modelrecipe"
+            "cmd/evaluate/packed_http_model_test.go",
+            "cmd/evaluate/packed_video_model_test.go"
           ],
-          "rationale": "Check complete Wan and H3 outputs under real allocator caps. Use shared residency and stream plans. Compare resident to staged content, PCIe, pinned RAM, process RSS and VRAM. Reuse FL2VA 3bbb35bb1 at 12 GiB and packed-http/h3/cap12-56 6e228bb8 (decoded text and endpoint tracks identical). Use separate 532d2c15 receipts for reference comparisons. Z-Image measured in z-image-placement."
+          "rationale": "Use the shared stream plan. Check the complete Wan fox clip including both prompts at 7 GiB and resident against the authors’ fixture. Compare host, card, transfers, pinned RAM and exact frames. Reuse 3bbb35bb1 and replay H3 cap12-56 6e228bb8 and cap16-124 dd946c72 against warm-draws f26e3756 for both decoded tracks and both request modes. Keep the separate 532d2c15 comparison open."
         },
         {
           "id": "vae-tiling-and-flash-attn",

@@ -6,6 +6,17 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
+          "id": "partial-rotation",
+          "title": "Fuse split-half rotary tables and the unchanged head tail in the H3 transformer and VAE.",
+          "files": [
+            "internal/cuda/executor",
+            "internal/cuda/kernel",
+            "kernels"
+          ],
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$'",
+          "rationale": "The layer trace shows two sets of 13 full-width slice, broadcast and concat launches per block. Use the same arithmetic on precomputed tables for 128-wide diffusion and 64-wide VAE heads. Verify retained intermediates, views, full output bits and a profiled block."
+        },
+        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

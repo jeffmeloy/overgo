@@ -33,7 +33,8 @@
             "kernels/cuda",
             "kernels/manifest.json",
             "internal/cuda/kernel",
-            "SBOM.cdx.json"
+            "SBOM.cdx.json",
+            "docs/verification/operation-kinds.txt"
           ],
           "rationale": "Note: The 3.36% hidden error disappears on all 27 captured wide Klein blocks with block Q8 activation products, matching reduction order, rotary rounding and half attention. Check the three live taps against 532d2c15c4. Saved upstream conditioning drops first velocity error from 4.59% to 1.48% and final latent error from 17.31% to 14.06%. Keep generation and edit verdicts separate. Share the Q8 path with Fantasi Z and leave mixed weights on their own arithmetic."
         },
@@ -41,12 +42,11 @@
           "id": "comparators",
           "title": "Identify which missing comparisons a newer sd-server can run.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStillServerSupport$'",
-          "card_work": true,
           "files": [
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Note: Keep 532d2c15c4 as the client reference. Build f5917dd separately once. Check original BookStudio mixed Z and H3 encoders, Infographic, step_799 and both Un-0 variants. Record exact identities and usable or unsupported outcomes. No parity credit for failed loads, substitutions or conversions."
+          "rationale": "Note: Client pin 532d2c15c4 stays unchanged. Independent f5917dd eager loads rejected both original mixed encoders, Infographic, step_799 and both Un-0 variants. Verify the six recorded startup failures, build and component identities from the existing receipts. No new card run or parity credit for failed loads, substitutions or conversions."
         },
         {
           "id": "klein-generation",

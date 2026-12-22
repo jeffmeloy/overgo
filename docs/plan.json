@@ -2,6 +2,49 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
+      "id": "generation",
+      "title": "Ship simple media generation and the advanced controls using one request path.",
+      "steps": [
+        {
+          "id": "fl2va-controls",
+          "title": "Serve the installed H3 clip profile through typed video controls with stored keyframes and the bound turbo adapter.",
+          "verify": "go test -count=1 ./internal/mediacapability -run '^TestFL2VAGenerationControls$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability"
+          ],
+          "rationale": "6fc11e773 runs the prompt path and both endpoint frames. Replace inherited Wan controls for this recipe. Validate geometry, adapter and format before GPU use. Preserve stored input identities, decoder replay and Wan requests."
+        },
+        {
+          "id": "fantasi-video",
+          "title": "Accept authenticated Fantasi video jobs on verified H3 recipes and deliver rounded WebM clips with cancellation.",
+          "verify": "go test -count=1 ./internal/server -run '^TestFantasiVideoGeneration$'",
+          "files": [
+            "internal/server",
+            "internal/apimanifest"
+          ],
+          "rationale": "Host wire contract from d68ae03. Match 24 fps, round to 17k+5, bind both keyframes and the one installed turbo adapter to the same native operation. Exercise the real client with the full H3 measurements.",
+          "depends_on": [
+            "generation/fl2va-controls"
+          ]
+        },
+        {
+          "id": "fantasi-surface",
+          "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
+          "verify": "go test -count=1 ./internal/server -run '^TestFantasiProjectedPreviewsAndVideo$'",
+          "files": [
+            "internal/server",
+            "internal/apimanifest"
+          ],
+          "rationale": "Reuse paired discovery 2c08324a0fbb0c9849364c94f941c0e57867150a22ae4b084a76c4c625e00855 and the actual Qt saves through b1be892e0 in experiments/packed-http/klein-{native-gpu,sage}/qt. Retain tested auth, ordered image slots, init at 0.7, PNG metadata, cancel and one recorded operation. Finish per-step projected previews and rounded WebM video with first/last frames and structured LoRA. Match job steps, payloads and cancellation.",
+          "depends_on": [
+            "comparison/minimax-h3-parity",
+            "generation/fantasi-video"
+          ]
+        }
+      ]
+    },
+    {
       "id": "comparison",
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
@@ -25,7 +68,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "1024 square, eight steps CFG 1. z-http.sha256 316afae2 at 311e7cc03 against 532d2c15. Same request as Klein. Native vs server medians 2.281 vs 2.225 resident and 4.455 vs 2.746 offloaded. Four exact resident/offload pairs on each engine. Remove 1.1 s repeated prepare under cap. Keep stage, prompt, velocity, latent, pixel, RAM, VRAM and power comparisons. Use exposed 64 pilot only to size held-out TIFA. Verify both distinct verdicts."
+          "rationale": "1024 square 8 steps CFG 1. Reuse z-http 316afae2, z-open 9ea5c2a5, z-warm-host 0c00b6a0. Same protocol as Klein. Warm 2.281 vs 2.225 resident and 4.023 vs 2.746 offload after host cache. Changing prompt 4.224 vs 2.296. Cut reload and transfer cost. Check prompt, velocity, latent and pixel, power, RSS, cap and both verdicts. Pilot 64 only to size held-out TIFA."
         },
         {
           "id": "recipe-memory-budgets",
@@ -112,25 +155,6 @@
             "internal/cuda/executor"
           ],
           "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
-        }
-      ]
-    },
-    {
-      "id": "generation",
-      "title": "Ship simple media generation and the advanced controls using one request path.",
-      "steps": [
-        {
-          "id": "fantasi-surface",
-          "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
-          "verify": "go test -count=1 ./internal/server -run '^TestFantasiProjectedPreviewsAndVideo$'",
-          "files": [
-            "internal/server",
-            "internal/apimanifest"
-          ],
-          "rationale": "Reuse paired discovery 2c08324a0fbb0c9849364c94f941c0e57867150a22ae4b084a76c4c625e00855 and the actual Qt saves through b1be892e0 in experiments/packed-http/klein-{native-gpu,sage}/qt. Retain tested auth, ordered image slots, init at 0.7, PNG metadata, cancel and one recorded operation. Finish per-step projected previews and rounded WebM video with first/last frames and structured LoRA. Match job steps, payloads and cancellation.",
-          "depends_on": [
-            "comparison/minimax-h3-parity"
-          ]
         }
       ]
     },

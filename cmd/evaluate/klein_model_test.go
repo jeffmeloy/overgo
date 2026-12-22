@@ -5,11 +5,13 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"image"
 	"image/png"
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -19,6 +21,47 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
 )
+
+// TestBookStudioTurboNative replays the two BookStudio asset requests.
+// The pinned receipts bind the inspected PNGs showing one silver-haired
+// astronomer with round glasses and a brass telescope under an empty dome.
+func TestBookStudioTurboNative(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "z-image-turbo", "bookstudio-client")
+	for _, card := range []struct {
+		name, receipt, subject string
+		width, height, channel int
+	}{
+		{"portrait", "00bc3171e3253114c840d87bd7003b1d84be84f58ccdc0efd674614f7aec74c4", "bright red field jacket", 1024, 1024, 0},
+		{"plate", "b2b92c44f2ae1f56ecb9935c2d3bbd98b3a3303e3d6c8d3a589dac6e2172d8d2", "blue moonlight across the floor", 1344, 768, 2},
+	} {
+		dir := filepath.Join(base, card.name)
+		raw := testcheck.Must(artifact.ReadContentFile(filepath.Join(dir, "render.json")))(t)
+		if artifact.SHA256Hex(raw) != card.receipt {
+			t.Fatalf("changed %s capture", card.name)
+		}
+		var request flowReceipt
+		testcheck.NoError(t, json.Unmarshal(raw, &request))
+		if !strings.Contains(request.Request.Prompt, card.subject) || request.Warm || len(request.References) != 0 {
+			t.Fatalf("unexpected %s request", card.name)
+		}
+		testcheck.NoError(t, readFlow(dir, request.Request.Prompt, card.width, card.height, 42, "bookstudio-z", true, &request))
+		checkSimpleSchedule(t, dir)
+		// A red jacket and a blue-lit floor both occupy the lower center.
+		pixels := flowPixelsAt(t, filepath.Join(dir, "output.png"), image.Rect(0, 0, card.width, card.height))
+		var rgb [3]int
+		for y := 3 * card.height / 4; y < card.height; y++ {
+			for x := card.width / 4; x < 3*card.width/4; x++ {
+				for c := range rgb {
+					rgb[c] += int(pixels[4*(y*card.width+x)+c])
+				}
+			}
+		}
+		if rgb[card.channel] <= max(rgb[1], rgb[2-card.channel]) {
+			t.Fatalf("%s lower center has RGB totals %v", card.name, rgb)
+		}
+	}
+}
 
 // TestBookStudioZImage runs the original mixed checkpoint. The comparison
 // server required the twelve NVFP4 matrices decoded into BF16 before load.
@@ -34,14 +77,7 @@ func TestBookStudioZImage(t *testing.T) {
 	if runEvaluationCommand(append(args[:len(args)-1], "-reference-render", dir)...) == nil {
 		t.Fatal("BookStudio receipt reused for Fantasi")
 	}
-	// Euler/simple takes training times 1000, 875, ..., 125, then zero.
-	want := []float32{1, 21.0 / 22, 9.0 / 10, 5.0 / 6, 3.0 / 4, 9.0 / 14, 1.0 / 2, 3.0 / 10, 0}
-	data := testcheck.Must(artifact.ReadContentFile(filepath.Join(dir, "sigmas.f32")))(t)
-	got := make([]float32, len(want))
-	n := testcheck.Must(binary.Decode(data, binary.LittleEndian, got))(t)
-	if n != len(data) || !slices.Equal(got, want) {
-		t.Fatalf("BookStudio sigmas %v", got)
-	}
+	checkSimpleSchedule(t, dir)
 	stock := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "z-image-turbo", "bookstudio-decoded")
 	pixels := flowPixels(t, filepath.Join(dir, "output.png"))
 	first := filepath.Join(stock, "42.png")
@@ -244,5 +280,17 @@ func TestBookStudioFluxDraws(t *testing.T) {
 				t.Errorf("wrong cup color, red %d blue %d", red, blue)
 			}
 		})
+	}
+}
+
+func checkSimpleSchedule(t *testing.T, dir string) {
+	t.Helper()
+	// Euler/simple takes training times 1000, 875, ..., 125, then zero.
+	want := []float32{1, 21.0 / 22, 9.0 / 10, 5.0 / 6, 3.0 / 4, 9.0 / 14, 1.0 / 2, 3.0 / 10, 0}
+	data := testcheck.Must(artifact.ReadContentFile(filepath.Join(dir, "sigmas.f32")))(t)
+	got := make([]float32, len(want))
+	n := testcheck.Must(binary.Decode(data, binary.LittleEndian, got))(t)
+	if n != len(data) || !slices.Equal(got, want) {
+		t.Fatalf("BookStudio sigmas %v", got)
 	}
 }

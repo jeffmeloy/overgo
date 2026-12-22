@@ -21,6 +21,31 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "flow-attention",
+          "title": "Accelerate Klein and Z-Image attention and verify the live draws.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLiveFlowDraws$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: SQA-959. Give the faster attention candidate its own explicit profile. Check both real draws against the pinned server, keep historical replay separate and cover shared codec and prompt wiring on the host. Preserve the original path. Leave quality and performance comparisons open."
+        },
+        {
+          "id": "document-reach",
+          "title": "Stop charging unrelated lane work to documentation changes.",
+          "verify": "go test -count=1 -tags=wholetree ./internal/landing -run '^TestReachInvariants$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/gitauthority",
+            "internal/landing"
+          ],
+          "rationale": "Note: SQA-960. Retain actual readers and keep test-only document reads local. Cover README, protection, SQA, linked media and command testdata in existing checks."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",

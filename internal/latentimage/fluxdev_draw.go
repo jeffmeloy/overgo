@@ -103,9 +103,6 @@ func (s *fluxDevSession) Draw(ctx context.Context, r Request) (out FlowDraw, err
 	}
 	out.Tokens = slices.Clone(s.tokens)
 	out.Hidden = slices.Concat(s.text, s.pooled)
-	noise := func(values []float32) error {
-		return sampling.FillCounterNormalNoise(values, sampling.CounterNoisePlan{Seed: uint64(r.Seed), Grid: len(values), Block: 1, Unroll: 4})
-	}
 	pack := func(values []float32, w, h int) ([]float32, error) {
 		x, _, _, err := media.PackPlanar(values, zImageChannels, h/zImageVAEStride, w/zImageVAEStride, zImagePatch, media.PatchChannelsFirst)
 		return x, err
@@ -113,9 +110,7 @@ func (s *fluxDevSession) Draw(ctx context.Context, r Request) (out FlowDraw, err
 	var ref []float32
 	if s.mean != nil {
 		sample := make([]float32, len(s.mean))
-		if err := noise(sample); err != nil {
-			return out, err
-		}
+		sampling.FillPlanarNormalNoise(sample, uint64(r.Seed))
 		for i, n := range sample {
 			sample[i] = (s.mean[i] + s.std[i]*n - zImageVAEShift) * zImageVAEScale
 		}
@@ -126,9 +121,7 @@ func (s *fluxDevSession) Draw(ctx context.Context, r Request) (out FlowDraw, err
 		}
 	}
 	out.Noise = make([]float32, zImageChannels*(s.width/zImageVAEStride)*(s.height/zImageVAEStride))
-	if err := noise(out.Noise); err != nil {
-		return out, err
-	}
+	sampling.FillPlanarNormalNoise(out.Noise, uint64(r.Seed))
 	out.Latent, err = pack(out.Noise, s.width, s.height)
 	if err != nil {
 		return out, err

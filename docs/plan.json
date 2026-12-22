@@ -21,18 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "flow-noise",
-          "title": "Match the shared sd-server planar noise before judging downstream image changes.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLiveFlowDraws$'",
-          "card_work": true,
-          "files": [
-            "internal/sampling",
-            "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "Note: Isolate the shared input from the Klein, Z and FLUX.1 verdicts. Four of the 516096 wide noise values cross BF16 boundaries and explain every mismatched img_in row. Match the pinned planar Philox draw without changing other samplers. Use the existing live Klein and Z smoke for SQA-959, with exact noise and hidden checks only on the live Klein draw."
-        },
-        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",

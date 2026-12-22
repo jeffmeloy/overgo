@@ -116,9 +116,7 @@ func (s *turboSession) Draw(ctx context.Context, r Request) (out FlowDraw, err e
 	}
 	out.Tokens, out.Hidden = slices.Clone(s.tokens), slices.Clone(s.hidden)
 	out.Noise = make([]float32, zImageChannels*(s.width/zImageVAEStride)*(s.height/zImageVAEStride))
-	if err := sampling.FillCounterNormalNoise(out.Noise, sampling.CounterNoisePlan{Seed: uint64(r.Seed), Grid: len(out.Noise), Block: 1, Unroll: 4}); err != nil {
-		return out, err
-	}
+	sampling.FillPlanarNormalNoise(out.Noise, uint64(r.Seed))
 	s.initialize(&out)
 	if err := out.integrate(ctx, s.denoiser.Velocity); err != nil {
 		return out, err

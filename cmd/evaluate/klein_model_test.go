@@ -115,9 +115,9 @@ func TestKleinResidentDraws(t *testing.T) {
 	}
 }
 
-func checkKleinInputs(t *testing.T, roots dataroot.Roots, directory, size string) {
+func checkKleinInputs(t *testing.T, roots dataroot.Roots, directory, size string, extra ...string) {
 	t.Helper()
-	for _, name := range []string{"ids.i32", "sigmas.f32"} {
+	for _, name := range append([]string{"ids.i32", "sigmas.f32"}, extra...) {
 		reference := roots.References("flux2-klein-4b", "532d2c15c4", size, name)
 		want := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, reference))(t)
 		got := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(directory, name)))(t)
@@ -147,7 +147,7 @@ func TestLiveFlowDraws(t *testing.T) {
 				t.Fatal("8-bit receipt accepted for the original recipe")
 			}
 			if tc.flag == "-render-klein" {
-				checkKleinInputs(t, roots, dir, "1344x768")
+				checkKleinInputs(t, roots, dir, "1344x768", "noise.f32", "hidden.f32")
 			}
 			first := filepath.Join(tc.stock, "42.png")
 			if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, first))(t).DigestHex() != tc.first {

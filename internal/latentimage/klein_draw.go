@@ -45,9 +45,7 @@ func (d *KleinDenoiser) Draw(ctx context.Context, r Request) (out FlowDraw, err 
 	// The reference draws one Philox subsequence per planar element.
 	tokens := (r.Width / kleinStride) * (r.Height / kleinStride)
 	out.Noise = make([]float32, tokens*kleinChannels)
-	if err = sampling.FillCounterNormalNoise(out.Noise, sampling.CounterNoisePlan{Seed: uint64(r.Seed), Grid: len(out.Noise), Block: 1, Unroll: 4}); err != nil {
-		return out, err
-	}
+	sampling.FillPlanarNormalNoise(out.Noise, uint64(r.Seed))
 	out.Latent = hostmath.Transpose2D(out.Noise, kleinChannels, tokens)
 	a, b := p.Packed.MuAt10, p.Packed.MuAt200
 	n := float32(tokens)

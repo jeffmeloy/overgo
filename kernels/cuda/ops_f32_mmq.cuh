@@ -1,0 +1,150 @@
+// Block-quantized prompt matrix products. Keep the activation multiplier
+// in float and round its reciprocal separately, as in the D4 Q8 layout.
+extern "C" __global__ void mmq_quantize_f32(const float * input, unsigned char * output, unsigned blocks) {
+    const unsigned block = blockIdx.x, lane = threadIdx.x;
+    if (block >= blocks) return;
+    float x = input[(size_t)block * 32 + lane];
+    float peak = fabsf(x);
+    for (unsigned step = 16; step; step >>= 1) {
+        peak = fmaxf(peak, __shfl_xor_sync(0xffffffff, peak, step));
+    }
+    float inv = peak == 0 ? 0 : 127.0f / peak;
+    unsigned char * dst = output + (size_t)block * Q8_INPUT_BLOCK_BYTES;
+    if (lane == 0) *reinterpret_cast<float *>(dst) = peak == 0 ? 0 : 1.0f / inv;
+    reinterpret_cast<signed char *>(dst + sizeof(float))[lane] = (signed char)roundf(x * inv);
+}
+
+// Each warp owns a 64x64 quadrant of a 128x128 tile. Preserve the reference
+// stream-K boundaries in groups of 256 values. Sum the partials in reverse
+// order, adding the tail last. A warp can do this without a fixup buffer.
+extern "C" __global__ void mmq_product_f32(
+        const unsigned char * left, const unsigned char * right, float * output,
+        unsigned inner, unsigned m, unsigned n, unsigned partitions) {
+    const unsigned lane = threadIdx.x, group = lane / 4, col = lane % 4;
+    const unsigned x = blockIdx.x * 64, y = blockIdx.y * 64;
+    const unsigned cols = (n + 127) / 128, tiles = cols * ((m + 127) / 128);
+    const unsigned tile = x / 128 * cols + y / 128;
+    const unsigned count = inner / 32, start = tile * count;
+    const unsigned end = ((size_t)(start + count) * partitions + tiles * count - 1) / (tiles * count);
+    unsigned part = end, stop = count;
+    bool first = true;
+    for (;;) {
+        unsigned limit = (size_t)(--part) * tiles * count / partitions;
+        limit -= limit % count % 8;
+        unsigned begin = max(start, limit) - start;
+        if (begin >= stop) continue;
+        if (first && stop == count && begin > 0) {
+            stop = begin;
+            continue;
+        }
+        float sum[4][8][4] = {};
+        for (unsigned k = begin; k < stop; ++k) {
+            unsigned a[4][4], b[8][2];
+            float da[4][2], db[8][2];
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+#pragma unroll
+                for (int r = 0; r < 2; ++r) {
+                    unsigned index = min(x + 16*i + group + 8*r, m - 1);
+                    const unsigned char * p = left + ((size_t)index * count + k) * 34;
+                    da[i][r] = __half2float(*reinterpret_cast<const __half *>(p));
+                    a[i][r] = load_i32_unaligned(p + 2 + col*4);
+                    a[i][r+2] = load_i32_unaligned(p + 18 + col*4);
+                }
+            }
+#pragma unroll
+            for (int j = 0; j < 8; ++j) {
+                const unsigned char * p = right + ((size_t)min(y + 8*j + group, n-1) * count + k) * Q8_INPUT_BLOCK_BYTES;
+                b[j][0] = *reinterpret_cast<const unsigned *>(p + 4 + 4*col);
+                b[j][1] = *reinterpret_cast<const unsigned *>(p + 20 + 4*col);
+#pragma unroll
+                for (int r = 0; r < 2; ++r) {
+                    unsigned index = min(y + 8*j + 2*col + r, n - 1);
+                    db[j][r] = *reinterpret_cast<const float *>(right + ((size_t)index * count + k) * Q8_INPUT_BLOCK_BYTES);
+                }
+            }
+#pragma unroll
+            for (int j = 0; j < 8; ++j) {
+#pragma unroll
+                for (int i = 0; i < 4; ++i) {
+                    int d[4] = {};
+                    asm volatile("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
+                        : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3])
+                        : "r"(a[i][0]), "r"(a[i][1]), "r"(a[i][2]), "r"(a[i][3]), "r"(b[j][0]), "r"(b[j][1]));
+#pragma unroll
+                    for (int r = 0; r < 4; ++r) sum[i][j][r] += d[r] * da[i][r/2] * db[j][r%2];
+                }
+            }
+        }
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {
+#pragma unroll
+            for (int j = 0; j < 8; ++j) {
+#pragma unroll
+                for (int r = 0; r < 4; ++r) {
+                    unsigned row = y + 8*j + 2*col + r%2, column = x + 16*i + group + 8*(r/2);
+                    if (row < n && column < m) {
+                        size_t at = (size_t)row * m + column;
+                        output[at] = first ? sum[i][j][r] : output[at] + sum[i][j][r];
+                    }
+                }
+            }
+        }
+        if (stop == count) break;
+        first = false;
+        stop = begin == 0 ? count : begin;
+        if (begin == 0) part = end;
+    }
+}
+
+// Residual RMS uses float4 groups. Per-head RMS next to rotary uses scalar
+// lanes. A different sum can cross a rounding boundary in the following MMQ.
+extern "C" __global__ void mmq_norm_f32(const float * x, const float * add, const float * weight,
+        float * out, unsigned width, float epsilon) {
+    __shared__ float partial[32];
+    const unsigned t = threadIdx.x, lane = t % 32;
+    const size_t offset = (size_t)blockIdx.x * width;
+    float sum = 0;
+    if (width == 128) {
+        if (t < width) {
+            float a = __fadd_rn(x[offset+t], add ? add[offset+t] : 0);
+            sum = __fmul_rn(a, a);
+        }
+    } else {
+        for (unsigned i = t; i < width/4; i += blockDim.x) {
+            float4 a = reinterpret_cast<const float4 *>(x+offset)[i];
+            if (add) {
+                float4 b = reinterpret_cast<const float4 *>(add+offset)[i];
+                a.x = __fadd_rn(a.x, b.x);
+                a.y = __fadd_rn(a.y, b.y);
+                a.z = __fadd_rn(a.z, b.z);
+                a.w = __fadd_rn(a.w, b.w);
+            }
+            float pair = __fmaf_rn(a.x, a.x, __fmul_rn(a.y, a.y));
+            sum = __fadd_rn(sum, __fmaf_rn(a.w, a.w, __fmaf_rn(a.z, a.z, pair)));
+        }
+    }
+    for (int s = 16; s; s >>= 1) sum = __fadd_rn(sum, __shfl_xor_sync(0xffffffff, sum, s));
+    if (lane == 0) partial[t/32] = sum;
+    __syncthreads();
+    sum = lane < blockDim.x/32 ? partial[lane] : 0;
+    for (int s = 16; s; s >>= 1) sum = __fadd_rn(sum, __shfl_xor_sync(0xffffffff, sum, s));
+    float d = rms_inverse(sum, (float)width, epsilon);
+    for (unsigned i = t; i < width; i += blockDim.x) {
+        float a = __fadd_rn(x[offset+i], add ? add[offset+i] : 0);
+        out[offset+i] = __fmul_rn(__fmul_rn(a, d), weight[i]);
+    }
+}
+
+extern "C" __global__ void mmq_rotary_f32(const float * input, const unsigned * positions,
+        float * output, unsigned width, unsigned heads, float theta_scale, unsigned pairs) {
+    const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= pairs) return;
+    const unsigned row = i / (width/2), pair = i % (width/2);
+    float s, c;
+    sincosf(positions[row/heads] * powf(theta_scale, (float)pair), &s, &c);
+    const unsigned lo = row * width + pair, hi = lo + width/2;
+    const float a = input[lo], b = input[hi];
+    output[lo] = __fmaf_rn(a,c,-__fmul_rn(b,s));
+    output[hi] = __fmaf_rn(b,c,__fmul_rn(a,s));
+}

@@ -143,6 +143,7 @@ type ClampAttributes struct {
 }
 
 type RMSNormAttributes struct {
+	MMQ     bool
 	Epsilon float32
 	Native  bool
 	// NativeMean preserves the vectorized source reduction and rounded count ratio.
@@ -186,6 +187,9 @@ const (
 	// weights, including rounding F32 inputs to half precision or quantizing
 	// them in blocks for integer dot products. F32 weights stay exact.
 	MulMatComputeNativeTensorCore
+	// MulMatComputeMMQ selects block Q8 products with the matching prompt
+	// RMS reduction, rotary coefficients and half attention arithmetic.
+	MulMatComputeMMQ
 )
 
 // nativeTensorCoreApplies reports the products that admit native arithmetic.
@@ -204,6 +208,7 @@ type GetRowsAttributes struct {
 }
 
 type RoPEAttributes struct {
+	MMQ bool
 	// NativeBF16 preserves native BF16 coefficients, products and sums.
 	NativeBF16       bool
 	Positions        []uint32
@@ -230,6 +235,7 @@ type RoPEMultiAttributes struct {
 }
 
 type AttentionAttributes struct {
+	MMQ bool
 	// NativeMath preserves source F32 matrix and softmax arithmetic.
 	NativeMath            bool
 	Scale                 float32
@@ -564,8 +570,7 @@ func (b *Builder) SetMulMatCompute(compute MulMatCompute) {
 		b.setError(errors.New("mul_mat compute policy must be set before graph construction"))
 		return
 	}
-	if compute != MulMatComputeExact && compute != MulMatComputeBF16TensorCore &&
-		compute != MulMatComputeNativeTensorCore {
+	if compute > MulMatComputeMMQ {
 		b.setError(fmt.Errorf("mul_mat compute policy %d is invalid", compute))
 		return
 	}

@@ -66,7 +66,7 @@ func (w zImageTextWeights) graph(c qwen3Conditioning, ids []int32) (*modelEncode
 		HiddenLayers: 36, SelectLayers: c.blocks, Heads: 32, KVHeads: 8, HeadDim: 128,
 		RopeTheta: float64(c.ropeBase), Hidden: c.width, Intermediate: 9728,
 	}
-	return qwen3Graph(e, 1e-6, embed, nil, func(bind tensor.WeightInputs, layer int) (model.LayerGraphWeights, error) {
+	return qwen3Graph(e, 1e-6, embed, nil, tensor.MulMatComputeExact, func(bind tensor.WeightInputs, layer int) (model.LayerGraphWeights, error) {
 		prefix := fmt.Sprintf("model.layers.%d.", layer)
 		var invalid error
 		input := func(suffix string, width int, rows ...int) *tensor.Tensor {

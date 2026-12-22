@@ -74,7 +74,7 @@ The preamble's row is the plan's step shape-reading/launch-checks, and TestNoLau
 == switches ==
 family: internal/tensor.Op
 switches: 11
-lines: 1557
+lines: 1565
 functions: 11
 packages: 4
 constants: 77
@@ -99,11 +99,11 @@ row: the entry of each remaining operation with its own kernel arguments
 table: yes
 
 switch: internal/cuda/executor/launch_linear_layout.go#launchLinearLayout
-lines: 393
+lines: 396
 constants: 11
 clauses: 12
 dispatch-lines: 15
-decides: the device launch of the three normalizations, softmax, the two slices, repeat_heads and transpose_2d as one kernel each, of get_rows by the table's element type, and of mul_mat and grouped_mul_mat by the weight's element type (half precision, FP8, quantized or F32) with each path's staging and its cuBLAS or span kernel, a K-quant's of one to eight columns through Strata's native MMVQ
+decides: the device launch of the three normalizations, softmax, the two slices, repeat_heads and transpose_2d as one kernel each, of get_rows by the table's element type, and of mul_mat and grouped_mul_mat by the weight's element type (half precision, FP8, quantized or F32) with each path's staging and its cuBLAS, MMQ or span kernel, a K-quant's of one to eight columns through Strata's native MMVQ
 row: the entry of each operation, while mul_mat's choice by element type is a decision over the tensor element types, which is another family of the shape reading, and stays whole
 table: yes
 
@@ -135,11 +135,11 @@ row: an entry naming the bridge for each of the operations, so the function and 
 table: yes
 
 switch: internal/cuda/executor/launch_rope.go#launchRoPE
-lines: 75
+lines: 80
 constants: 3
 clauses: 3
 dispatch-lines: 6
-decides: the device launch of rope_neox and rope_normal through one launch whose kernel the operation picks, and of rope_multi with its sections and layout, reading positions from device-resident attribute words or a dynamic F32 coordinate tensor
+decides: the device launch of rope_neox and rope_normal with a separate paired NeoX launch for MMQ prompts, and of rope_multi with its sections and layout, reading positions from device-resident attribute words or a dynamic F32 coordinate tensor
 row: the entry of each operation and its kernel as a column
 table: yes
 

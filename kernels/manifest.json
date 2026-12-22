@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 66,
+  "abiVersion": 67,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -64,7 +64,7 @@
     },
     {
       "source": "kernels/cuda/ops_f32.cu",
-      "sourceSha256": "06e6cfde6f8e99fd9770fe24909d854f1520d9fc84e0fe84ead81cc6e0057c95",
+      "sourceSha256": "1375e5e3ce8a528af3ec091eefdbe041d7bdc4a5ac2acfd98625e7c1672a9821",
       "sourceDependencies": [
         {
           "path": "kernels/cuda/attention_row.cuh",
@@ -88,7 +88,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_attention_tensor.cuh",
-          "sha256": "c89853e8e48f6ddaee412292bbff321c9cf5f34384c8a44cce1498536c7bd121"
+          "sha256": "b17bdfa4ea941cc285d7382bf969c1b4350738355348824cae8651e5136a08d3"
         },
         {
           "path": "kernels/cuda/ops_f32_common.cuh",
@@ -109,6 +109,10 @@
         {
           "path": "kernels/cuda/ops_f32_int8_product.cuh",
           "sha256": "f2b22b649eff098724e182311e956ccac7f0c5da3ef511e08916b58c73af8df9"
+        },
+        {
+          "path": "kernels/cuda/ops_f32_mmq.cuh",
+          "sha256": "343fad29005e680e7883f1ed273a2514c7583ad393b379ed6c018d983c841b6d"
         },
         {
           "path": "kernels/cuda/ops_f32_norms.cuh",
@@ -164,7 +168,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "061f97e025eeb7491b98b804e3bcdf9174a11e5010c4e040cbaba14bf0caf2d8",
+      "assetSha256": "6049d871400a25bdf2745b1148ef2c162b89590dbb4efdaf151c8a89da6fff37",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -307,6 +311,11 @@
         "lora_merge_f32",
         "mad_norm_backward_f32",
         "mad_norm_f32",
+        "mmq_attention_f32",
+        "mmq_norm_f32",
+        "mmq_product_f32",
+        "mmq_quantize_f32",
+        "mmq_rotary_f32",
         "moe_activate_f16",
         "moe_combine_f32",
         "moe_down_dot_f32",
@@ -489,6 +498,7 @@
         "layer_norm_modulate_f32",
         "mad_norm_backward_f32",
         "mad_norm_f32",
+        "mmq_norm_f32",
         "moss_norm_rotate_bf16_round_f32",
         "moss_situ_halves_f32",
         "quantize_int8_convrot_norm_columns_f32",
@@ -645,6 +655,7 @@
             "f32_to_f16",
             "gelu_erf_f32",
             "gelu_f32",
+            "mmq_quantize_f32",
             "quantize_q8_0_input_f32",
             "relu_f32",
             "relu_squared_f32",
@@ -765,7 +776,8 @@
             "attention_flash_256_bf16_cache_f32",
             "attention_flash_256_f32",
             "attention_flash_64_bf16_cache_f32",
-            "attention_flash_64_f32"
+            "attention_flash_64_f32",
+            "mmq_attention_f32"
           ]
         },
         {
@@ -1076,6 +1088,7 @@
             "depthwise_causal_conv_f32",
             "gather_last_f32",
             "gather_last_q8_0_f32",
+            "mmq_product_f32",
             "mul_mat_q8_0_input_f32",
             "sage_quantize_v_fp8_f32",
             "ssm_conv_f32"
@@ -1541,6 +1554,33 @@
             "rms_norm_input_backward_f32",
             "weighted_rms_norm_add_f32",
             "weighted_rms_norm_bias_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".f32"
+          ],
+          "functions": [
+            "mmq_norm_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".f32",
+            ".u32"
+          ],
+          "functions": [
+            "mmq_rotary_f32"
           ]
         },
         {

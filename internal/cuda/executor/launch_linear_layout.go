@@ -327,6 +327,9 @@ func launchLinearLayout(
 				if q8Input == nil || q8Input.staging == 0 {
 					return fmt.Errorf("%s mul_mat input workspace is unavailable", leftNode.Type)
 				}
+				if inputKernel == kernelMmqProductF32 {
+					return launchMMQ(state, functions, q8Input, left, right, output, inner, leftRows, rightRows)
+				}
 				if q8Input.stagedNode != rightNode && q8Input.stagedNode != q8Source(rightNode) {
 					blocks := uint64(inner) * uint64(rightRows) / q8InputTraits().BlockSize
 					if blocks > math.MaxUint32 {
@@ -944,6 +947,18 @@ func launchWeightedRMSNorm(
 	epsilon := attributes.Epsilon
 	// A weight of several rows gives row r its row r mod weightRows.
 	weightRows := uint32(max(fusion.weightRows, 1))
+	if attributes.MMQ && width%4 == 0 && weightRows == 1 && fusion.bias == nil && !emitQ8 {
+		var add driver.DevicePtr
+		if fusion.addLeft != nil {
+			input, add = pointers.input(2), pointers.input(3)
+		}
+		threads := 1024
+		if width == 128 {
+			threads = 256
+		}
+		return launchGridABI(state, functions[kernelMmqNormF32], kernel.Grid1D(int(rows)), kernel.Grid1D(threads),
+			&input, &add, &weight, &result, &width, &epsilon)
+	}
 	if fusion.addLeft != nil {
 		left, right := pointers.input(2), pointers.input(3)
 		if emitQ8 {
@@ -1779,11 +1794,47 @@ func q8InputKernel(node *tensor.Tensor) (kernelFunctionID, bool) {
 		return 0, false
 	}
 	attrs, ok := node.Attrs.(tensor.MulMatAttributes)
-	if !ok || attrs.Compute != tensor.MulMatComputeNativeTensorCore || attrs.StageQ8 {
+	if ok && attrs.Compute == tensor.MulMatComputeMMQ && node.Inputs[0].Type == dtype.Q8_0 {
+		return kernelMmqProductF32, true
+	}
+	if !ok || attrs.StageQ8 || attrs.Compute != tensor.MulMatComputeNativeTensorCore {
 		return 0, false
 	}
 	kernel, ok := q8InputMulMatKernels[node.Inputs[0].Type]
 	return kernel, ok
+}
+
+// launchMMQ uses 128-square tiles with four independent 64-square warps.
+// The reference spreads the K dimension over the device unless the final
+// wave already uses at least 90 percent of the available multiprocessors.
+func launchMMQ(state *device.State, functions functionSet, workspace *q8InputState, left, right, output driver.DevicePtr, inner, m, n uint32) error {
+	const tile = 128
+	tiles := uint64((m-1)/tile+1) * uint64((n-1)/tile+1)
+	blocks := uint64(inner/32) * uint64(n)
+	if blocks > math.MaxUint32 || tiles*uint64(inner/32) > math.MaxUint32 || (n-1)/64 >= math.MaxUint16 {
+		return errors.New("MMQ product exceeds CUDA tile limits")
+	}
+	if workspace.processors == 0 {
+		sm, _, err := state.Driver.DeviceProfile(state.Device)
+		if err != nil {
+			return err
+		}
+		workspace.processors = uint64(sm)
+	}
+	sm := workspace.processors
+	waves := (tiles + sm - 1) / sm
+	partitions := uint32(tiles)
+	if 100*tiles < 90*waves*sm {
+		partitions = uint32(min(sm, tiles*uint64((inner-1)/256+1)))
+	}
+	// A span product sharing the input uses a different quantizer.
+	workspace.stagedNode = nil
+	if err := launchQ8InputQuantization(state, functions[kernelMmqQuantizeF32], right, workspace.staging, uint32(blocks)); err != nil {
+		return err
+	}
+	grid := driver.Dim3{X: (m-1)/64 + 1, Y: (n-1)/64 + 1, Z: 1}
+	return launchGridABI(state, functions[kernelMmqProductF32], grid, kernel.Grid1D(32),
+		&left, &workspace.staging, &output, &inner, &m, &n, &partitions)
 }
 
 // launchQuantMulMatSpans splits columns without changing individual dot products.

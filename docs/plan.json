@@ -21,24 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "qwen3",
-          "title": "Align shared Qwen3 conditioning with the pinned encoder.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestFlowQwen3Conditioning$'",
-          "card_work": true,
-          "files": [
-            "internal/latentimage",
-            "internal/cuda/executor",
-            "internal/tensor",
-            "skill.md",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "internal/cuda/kernel",
-            "SBOM.cdx.json",
-            "docs/verification/operation-kinds.txt"
-          ],
-          "rationale": "Note: The 3.36% hidden error disappears on all 27 captured wide Klein blocks with block Q8 activation products, matching reduction order, rotary rounding and half attention. Check the three live taps against 532d2c15c4. Saved upstream conditioning drops first velocity error from 4.59% to 1.48% and final latent error from 17.31% to 14.06%. Keep generation and edit verdicts separate. Share the Q8 path with Fantasi Z and leave mixed weights on their own arithmetic."
-        },
-        {
           "id": "comparators",
           "title": "Identify which missing comparisons a newer sd-server can run.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStillServerSupport$'",

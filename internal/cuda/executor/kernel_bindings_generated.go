@@ -148,6 +148,11 @@ const (
 	kernelLoraMergeF32
 	kernelMadNormBackwardF32
 	kernelMadNormF32
+	kernelMmqAttentionF32
+	kernelMmqNormF32
+	kernelMmqProductF32
+	kernelMmqQuantizeF32
+	kernelMmqRotaryF32
 	kernelMoeActivateF16
 	kernelMoeCombineF32
 	kernelMoeDownDotF32
@@ -664,6 +669,11 @@ var kernelFunctionNames = [...]string{
 	"lora_merge_f32",
 	"mad_norm_backward_f32",
 	"mad_norm_f32",
+	"mmq_attention_f32",
+	"mmq_norm_f32",
+	"mmq_product_f32",
+	"mmq_quantize_f32",
+	"mmq_rotary_f32",
 	"moe_activate_f16",
 	"moe_combine_f32",
 	"moe_down_dot_f32",
@@ -1179,6 +1189,11 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	10,
 	7,
 	5,
+	15,
+	6,
+	7,
+	3,
+	7,
 	7,
 	10,
 	15,
@@ -1695,6 +1710,11 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4},
 	{8, 8, 4, 4, 4},
+	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
+	{8, 8, 8, 8, 4, 4},
+	{8, 8, 8, 4, 4, 4, 4},
+	{8, 8, 4},
+	{8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4},
@@ -2073,6 +2093,11 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
+	0,
+	0,
+	0,
+	0,
 	0,
 	0,
 	0,

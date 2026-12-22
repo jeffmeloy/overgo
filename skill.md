@@ -104,7 +104,7 @@ Notation: `A => B` (if A then B), `A <=> B` (A iff B), `A -> B` (A then B), `A =
 Rules no code can hold stand here, each stating why.
 
 - propose a row only when it closes or speeds the loop or serves inference or training, because a row states its work and never its purpose
-- change a costly or mistaken rule and the code that enforces it together, because following a rule that defeats its purpose repeats the harm in every session
+- change a costly, mistaken or unsatisfiable rule and the code that enforces it together, because following a rule that defeats its purpose repeats the harm in every session
 - aim every change at capability, performance, development velocity or memory use, because the gate checks labels rather than aim
 - prefer bold changes (rewritten slow path, deleted subsystem, new kernel, better data layout) over cautious increments, never shrinking to hand-checkable size, hedging with flags or shims, or deferring for fear of breaking checks, because ambition, scope and hedging are chosen before any diff exists
 - before spending time on a check, name the user-visible failure and the decision its result could change, reuse an existing answer or remove the check and its scaffolding first, then seek the cheapest independent observation still missing, because a duplicate pass provides no independent evidence
@@ -115,6 +115,6 @@ Rules no code can hold stand here, each stating why.
 - queue a new request as #1 once current work lands rather than interrupting mid-step, and reorder or split accepted rows from each step's result, because work order belongs to the session and scope does not
 - state each predicted scorecard metric by exact name, call out deliberate regressions or internal-only work in words, and combine measured gains of one row into one landing, because intent and batching live outside the gate's syntax checks
 - justify distribution, geometry or metric assumptions per model and task, reuse hot-path buffers, and scale up only on measured benefit, because fit and hot paths are measured per change
-- adopt a reference's better structure literally and prove it costs here what it costs there rather than squeezing it into ours, because structural comparison requires reading both
+- compare a reference's structure and arithmetic at each measured stage and adopt the parts that improve the result here, because rounding an activation before a projection can change every later stage
 - treat any hand step as a system defect (fix it where the current step reaches, else park it for triage, and use the system's path) and prove one real model end-to-end before claiming a path, because hand steps leave no trace and isolated parts do not prove the whole path
 - report outcome, material measurements, checks and remaining obligations concisely, because a session's report to its reader is prose

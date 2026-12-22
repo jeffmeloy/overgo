@@ -231,6 +231,7 @@ func (b *Builder) buildRoPE(input *Tensor, options ropeOptions) *Tensor {
 		}
 	}
 	attributes := RoPEAttributes{
+		MMQ:              b.mulMatCompute == MulMatComputeMMQ,
 		NativeBF16:       options.nativeBF16,
 		Positions:        slices.Clone(options.positions),
 		RotaryDimensions: options.rotaryDimensions,

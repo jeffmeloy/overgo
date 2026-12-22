@@ -1057,7 +1057,7 @@ __device__ __forceinline__ void attention_flash_stage(
     }
 }
 
-template <unsigned int WIDTH, unsigned int KEYS, typename KV>
+template <unsigned int WIDTH, unsigned int KEYS, bool MMQ = false, typename KV>
 __device__ __forceinline__ void attention_flash(
         const float * query,
         const KV * key,
@@ -1136,6 +1136,13 @@ __device__ __forceinline__ void attention_flash(
         queries_lo[step][1] = half2_remainder(high.x, high.y, queries[step][1]);
         queries_lo[step][2] = half2_remainder(low_far.x, low_far.y, queries[step][2]);
         queries_lo[step][3] = half2_remainder(high_far.x, high_far.y, queries[step][3]);
+        if (MMQ) {
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+                __half2 * pair = reinterpret_cast<__half2 *>(&queries[step][i]);
+                *pair = __hmul2(*pair, __float2half2_rn(scale));
+            }
+        }
     }
 
     // The keys any row of the block reads.
@@ -1178,9 +1185,11 @@ __device__ __forceinline__ void attention_flash(
                 const float2 far = *reinterpret_cast<const float2 *>(key_row + step * 16u + 8u);
                 const unsigned int k0 = half2_pack(near.x, near.y), k1 = half2_pack(far.x, far.y);
                 mma_f16_16x8x16(scores[column], queries[step], k0, k1);
-                mma_f16_16x8x16(scores[column], queries_lo[step], k0, k1);
-                mma_f16_16x8x16(scores[column], queries[step],
-                    half2_remainder(near.x, near.y, k0), half2_remainder(far.x, far.y, k1));
+                if (!MMQ) {
+                    mma_f16_16x8x16(scores[column], queries_lo[step], k0, k1);
+                    mma_f16_16x8x16(scores[column], queries[step],
+                        half2_remainder(near.x, near.y, k0), half2_remainder(far.x, far.y, k1));
+                }
             }
         }
 
@@ -1192,7 +1201,7 @@ __device__ __forceinline__ void attention_flash(
             for (unsigned int element = 0; element < 4u; ++element) {
                 const unsigned int half = element / 2u;
                 const unsigned int key_token = base + column * 8u + 2u * t + element % 2u;
-                float score = scores[column][element] * scale;
+                float score = MMQ ? scores[column][element] : scores[column][element] * scale;
                 if (softcap > 0.0f) {
                     score = softcap * tanhf(score / softcap);
                 }
@@ -1209,7 +1218,8 @@ __device__ __forceinline__ void attention_flash(
         for (unsigned int half = 0; half < 2u; ++half) {
             tile_maximum[half] = fmaxf(tile_maximum[half], __shfl_xor_sync(0xffffffffu, tile_maximum[half], 1));
             tile_maximum[half] = fmaxf(tile_maximum[half], __shfl_xor_sync(0xffffffffu, tile_maximum[half], 2));
-            const float next = fmaxf(maximum[half], tile_maximum[half]);
+            // The reference reserves three bits of headroom for the half value product.
+            const float next = fmaxf(maximum[half], tile_maximum[half] + (MMQ ? 3.0f * 0.6931f : 0.0f));
             rescale[half] = maximum[half] == -INFINITY ? 0.0f : expf(maximum[half] - next);
             maximum[half] = next;
             sum[half] *= rescale[half];
@@ -1259,19 +1269,31 @@ __device__ __forceinline__ void attention_flash(
                 const float * column = value_rows + tile * 8u;
                 const unsigned int v0 = half2_pack(column[0], column[VALUE_STRIDE]);
                 const unsigned int v1 = half2_pack(column[8u * VALUE_STRIDE], column[9u * VALUE_STRIDE]);
-                mma_f16_16x8x16(weighted[tile], probabilities, v0, v1);
-                mma_f16_16x8x16(weighted[tile], probabilities_lo, v0, v1);
-                mma_f16_16x8x16(weighted[tile], probabilities,
-                    half2_remainder(column[0], column[VALUE_STRIDE], v0),
-                    half2_remainder(column[8u * VALUE_STRIDE], column[9u * VALUE_STRIDE], v1));
+                if (MMQ) {
+                    unsigned c0 = half2_pack(weighted[tile][0], weighted[tile][1]);
+                    unsigned c1 = half2_pack(weighted[tile][2], weighted[tile][3]);
+                    asm volatile("mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%0,%1}, {%2,%3,%4,%5}, {%6,%7}, {%0,%1};"
+                        : "+r"(c0), "+r"(c1)
+                        : "r"(probabilities[0]), "r"(probabilities[1]), "r"(probabilities[2]), "r"(probabilities[3]), "r"(v0), "r"(v1));
+                    float2 x = __half22float2(*reinterpret_cast<__half2 *>(&c0));
+                    float2 y = __half22float2(*reinterpret_cast<__half2 *>(&c1));
+                    weighted[tile][0] = x.x; weighted[tile][1] = x.y;
+                    weighted[tile][2] = y.x; weighted[tile][3] = y.y;
+                } else {
+                    mma_f16_16x8x16(weighted[tile], probabilities, v0, v1);
+                    mma_f16_16x8x16(weighted[tile], probabilities_lo, v0, v1);
+                    mma_f16_16x8x16(weighted[tile], probabilities,
+                        half2_remainder(column[0], column[VALUE_STRIDE], v0),
+                        half2_remainder(column[8u * VALUE_STRIDE], column[9u * VALUE_STRIDE], v1));
+                }
             }
         }
     }
 
 #pragma unroll
     for (unsigned int half = 0; half < 2u; ++half) {
-        sum[half] += __shfl_xor_sync(0xffffffffu, sum[half], 1);
-        sum[half] += __shfl_xor_sync(0xffffffffu, sum[half], 2);
+        sum[half] += __shfl_xor_sync(0xffffffffu, sum[half], MMQ ? 2 : 1);
+        sum[half] += __shfl_xor_sync(0xffffffffu, sum[half], MMQ ? 1 : 2);
     }
 #pragma unroll
     for (unsigned int half = 0; half < 2u; ++half) {
@@ -1307,6 +1329,10 @@ extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) attention_
 
 extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) attention_flash_128_f32(ATTENTION_FLASH_ARGUMENTS(float)) {
     attention_flash<128u, 32u>(ATTENTION_FLASH_FORWARD);
+}
+
+extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) mmq_attention_f32(ATTENTION_FLASH_ARGUMENTS(float)) {
+    attention_flash<128u, 32u, true>(ATTENTION_FLASH_FORWARD);
 }
 
 extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) attention_flash_256_f32(ATTENTION_FLASH_ARGUMENTS(float)) {

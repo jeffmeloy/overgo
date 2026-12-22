@@ -34,6 +34,10 @@ in them that contradicts a lens below is a finding.
 - **Reviewer:** owns the findings register alone, judges independently and writes only the register, in
   **severity** order. It states defects, evidence and the fixed state, never plan rows or work orders,
   and never raises severity to push priority; an owner request is stated in the finding's text.
+- **Strategy:** reads the repository, plans and records, maintains advisory strategy and backlog
+  documents outside the repository, and recommends only. It never edits the active plan, repository
+  code or the findings register; its recommendations enter the active plan only through an owner
+  decision.
 - **Role rotation:** lead and reviewer run in separate sessions, ideally different model families, with
   each scheduled review starting from a fresh session so earlier assumptions do not carry over. They
   may swap roles at campaign boundaries (never mid-campaign): rotation breaks shared blind spots
@@ -71,7 +75,8 @@ Every change and every failure is judged through these five.
 - The same inputs give the same outputs; identities come from content; nothing is lost silently, and
   every input is kept or excluded with a counted reason.
 - Contracts are proven through their real consumers, and references are checked before anything relies
-  on them. A check that passes while its defect is present is itself a defect.
+  on them. A check that passes while its defect is present is itself a defect; so is an exit condition
+  that cannot pass while the work is correct.
 - A check covers code only once it has run on it. Every group of tests has a last commit it ran on, in
   a landing or in a background run; code changed since then is unverified, and a gap in that coverage
   is a broken check, whatever the gate reports.
@@ -183,8 +188,10 @@ Every change and every failure is judged through these five.
 Campaigns run one at a time in the owner's order, each from the commit the previous one closed on,
 with later plans brought up to date at each close.
 
-- **Start:** judge whether the plan is current with its starting commit; record the baseline for the
-  lenses (size, time, memory, capability).
+- **Start:** judge whether the plan is current with its starting commit; verify on the host before
+  the first expensive run that every exit condition is reachable with what exists (pinned comparators
+  load on the declared inputs and available audit-family supply covers the required power); record the
+  baseline for the lenses (size, time, memory, capability).
 - **During:** judge each row against its campaign's goal and the lenses, before it lands and after.
   While a capability campaign runs, only first-class findings and whatever keeps work from landing
   (brittleness above zero, runs that die, retries that redo what passed) are new work for the lead: a
@@ -205,15 +212,18 @@ with later plans brought up to date at each close.
 - Run anything that executes in a scratch export of the current state, at low priority while the lead's
   work runs; read-only commands may use the live copy.
 - Cite instruction lines by location and paraphrase; never quote them in the register.
-- At most three new findings per review, only first-class ones during a capability campaign, and none
-  when nothing clears the bar; consolidating open findings is preferred to adding, and merges and
-  splits do not count.
+- File only verified defect classes that clear the bar (first-class soundness, false-credit,
+  unreachable exit conditions, or work-blocking/high-cost classes during a capability campaign; none
+  when nothing clears it). Always file every verified false-credit defect, and consolidate related
+  instances into one class-level finding rather than rationing by an arbitrary fixed count.
 
 ## 8. The review
 
 **Scope.** What changed since the last review: commits, uncommitted work, the plan and its status, the
 window's records (including active and recent run logs in `.overgo-runtime/` and `tmp/` for wall-time
-and GPU-hour sinks), and whether a campaign started or closed. Audit both the verification/landing
+and GPU-hour sinks), and whether a campaign started or closed. Trace each constraint in the active
+campaign text back to its owner decision, and flag any constraint that widened silently in a rewrite
+or lacks owner authorization. Audit both the verification/landing
 machinery and the core product packages, and review `docs/plan.json` ordering and remaining rows with
 the same measured cost-vs-complexity bar so sequencing bugs (such as running a multi-hour baseline
 before environment-identity or leak fixes), over-engineered steps and diminishing-returns churn are
@@ -257,8 +267,7 @@ the row lacks.
 - **Trim** wording the current evidence no longer supports.
 
 A merge or split is justified only by shared or differing causes and fixes, never by a wish to resurface
-a deferred finding. It is not a new finding and does not count toward the limit, and the report says
-which ids it touched.
+a deferred finding, and the report says which ids it touched.
 
 **Rank.** Re-rank the whole register every review, most severe first, by class:
 1. wrong results, lost or corrupted data, broken or missing checks (coverage gaps and checks that

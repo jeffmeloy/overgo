@@ -500,6 +500,9 @@ func bindDenseAttention(node *tensor.Tensor, a tensor.AttentionAttributes) atten
 		binding.scores = splitScoreBytes(rows, v.Dims[0], binding.splits)
 	case flashAttention(node, a):
 		binding.flash, binding.flashKeys, _ = flashAttentionKernel(q.Dims[0])
+		if a.MMQ && binding.flash == kernelAttentionFlash128F32 && node.Inputs[1].Type == dtype.F32 {
+			binding.flash = kernelMmqAttentionF32
+		}
 	case !a.NaiveF32 && node.Inputs[1].Type != dtype.BF16:
 		// The initial logical length may grow up to the cache capacity. Bound the tile for that
 		// maximum and shorten it at execution, retaining the same per-row window and bias.

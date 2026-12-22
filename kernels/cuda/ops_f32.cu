@@ -27,6 +27,7 @@ extern "C" __device__ float __nv_expf(float);
 #include "ops_f32_attention_tensor.cuh"
 #include "ops_f32_sage_attention.cuh"
 #include "ops_f32_quant.cuh"
+#include "ops_f32_mmq.cuh"
 #include "ops_f32_experts.cuh"
 #include "ops_f32_vae.cuh"
 #include "ops_f32_tail.cuh"

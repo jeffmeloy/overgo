@@ -3066,6 +3066,7 @@ var (
 )
 
 type q8InputState struct {
+	processors   uint64
 	staging      driver.DevicePtr
 	stagingBytes uint64
 	stagedNode   *tensor.Tensor

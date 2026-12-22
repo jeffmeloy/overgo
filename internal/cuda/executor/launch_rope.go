@@ -3,6 +3,7 @@ package executor
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
@@ -44,6 +45,11 @@ func launchRoPE(
 		attentionFactor := attributes.AttentionFactor
 		betaFast := attributes.BetaFast
 		betaSlow := attributes.BetaSlow
+		if attributes.MMQ && node.Op == tensor.OpRoPENeoX && rotary == width && frequencyFactors == 0 && frequencyScale == 1 && extFactor == 0 && attentionFactor == 1 {
+			thetaScale := float32(math.Pow(float64(frequencyBase), -2/float64(width)))
+			pairs := count / 2
+			return launch1DABI(state, functions[kernelMmqRotaryF32], pairs, &input, &positions, &output, &width, &heads, &thetaScale, &pairs)
+		}
 		function := functions[kernelRopeNeoxF32]
 		if node.Op == tensor.OpRoPENormal {
 			function = functions[kernelRopeNormalF32]

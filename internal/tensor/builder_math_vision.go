@@ -84,7 +84,7 @@ func (b *Builder) RMSNorm(input *Tensor, epsilon float32) *Tensor {
 		b.setError(errors.New("RMSNorm epsilon must be positive"))
 		return nil
 	}
-	return b.unary(OpRMSNorm, input, RMSNormAttributes{Epsilon: epsilon})
+	return b.unary(OpRMSNorm, input, RMSNormAttributes{Epsilon: epsilon, MMQ: b.mulMatCompute == MulMatComputeMMQ})
 }
 
 // RMSNormNativeMean preserves the vectorized source reduction and mean rounding.

@@ -124,7 +124,7 @@ func qwen3EncoderGraph(spec model.Spec, weights model.Weights, embed reference.V
 		Heads: int(spec.HeadCount), KVHeads: int(spec.HeadCountKV),
 		HeadDim: int(spec.KeyLength), RopeTheta: float64(spec.RopeFrequencyBase),
 	}
-	return qwen3Graph(e, spec.RMSNormEpsilon, embed, bias, func(bind tensor.WeightInputs, layer int) (model.LayerGraphWeights, error) {
+	return qwen3Graph(e, spec.RMSNormEpsilon, embed, bias, tensor.MulMatComputeMMQ, func(bind tensor.WeightInputs, layer int) (model.LayerGraphWeights, error) {
 		bind.MatrixType = dtype.Q8_0
 		input := func(_ model.LayerBindingSlot, info *gguf.TensorInfo) (*tensor.Tensor, error) {
 			node := bind.Input(info.Name, info.Extents()...)
@@ -142,12 +142,13 @@ func qwen3EncoderGraph(spec model.Spec, weights model.Weights, embed reference.V
 	})
 }
 
-func qwen3Graph(e TextEncoderSpec, eps float32, embed reference.Value, bias []float32, layer func(tensor.WeightInputs, int) (model.LayerGraphWeights, error)) (*modelEncoderProgram, error) {
+func qwen3Graph(e TextEncoderSpec, eps float32, embed reference.Value, bias []float32, compute tensor.MulMatCompute, layer func(tensor.WeightInputs, int) (model.LayerGraphWeights, error)) (*modelEncoderProgram, error) {
 	slots, err := captureSlots(e)
 	if err != nil {
 		return nil, err
 	}
 	b := tensor.NewBuilder()
+	b.SetMulMatCompute(compute)
 	p := &modelEncoderProgram{}
 	p.input = b.Input("encoder_embed", dtype.F32, embed.Shape)
 	rows := int(embed.Shape.RowCount())

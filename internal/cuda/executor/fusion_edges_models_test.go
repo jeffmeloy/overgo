@@ -52,6 +52,20 @@ func modelFusionCases() []fusionEdgeCase {
 			outputs := append([]*tensor.Tensor{swiglu, gated}, quantized(g, "down", swiglu, 64)...)
 			return fusionChain{outputs: outputs, kept: []*tensor.Tensor{silu, sigmoid}}
 		}},
+		{"packed heads", 2, func(f *compiledFusion) bool {
+			return f.weightedRMS.normalization != nil && f.kind != compiledFusionWeightedRMS
+		}, func(g *chainGraph, edge bool) fusionChain {
+			heads, step, tokens := pick(edge, 24, 3), pick(edge, 128, 133), pick(edge, 4, 1)
+			packed := g.input("projection", 2.3, -0.1, 3*heads*step, tokens)
+			var chain fusionChain
+			for _, offset := range []uint64{0, heads * step} {
+				part := g.GroupSlice(packed, offset, 128, heads, step)
+				norm := g.RMSNorm(part, epsilon)
+				chain.kept = append(chain.kept, part, norm)
+				chain.outputs = append(chain.outputs, g.Multiply(norm, g.input("scale", 0.5, 1, 128)))
+			}
+			return chain
+		}},
 		{"packed gate", 2, func(f *compiledFusion) bool {
 			return f.activatedGate.gate != nil && f.kind != compiledFusionActivatedGate
 		}, func(g *chainGraph, edge bool) fusionChain {

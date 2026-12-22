@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 69,
+  "abiVersion": 70,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_packed.cuh",
-          "sha256": "bcf35a9bec1752f13b6212d10b946b744adf05ffe0b0b0b708d51f951cd4171c"
+          "sha256": "8a4575394aafa95601aa9ec831cd65029a9223ea8fc5d3649d9528d555fc06d0"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "fa6eecdd40e829d1c2ec76d0cc2cd42c32423143ec8268dc7560ef3b3d03a8d3",
+      "assetSha256": "e40aae43663982e644169f6ff0275524daebfbe0ff7bbf2766d87c46b73d92a6",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -391,6 +391,7 @@
         "multiply_bf16_round_f32",
         "multiply_f32",
         "packed_feed_f32",
+        "packed_heads_f32",
         "pixel_shuffle_2d_f32",
         "quantize_fp8_columns_f32",
         "quantize_int8_convrot_columns_f32",
@@ -1944,6 +1945,22 @@
           "parameters": [
             ".u64",
             ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".f32",
+            ".u32"
+          ],
+          "functions": [
+            "packed_heads_f32",
+            "stream_sum_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
             ".u32",
             ".u32",
             ".u32",
@@ -2470,21 +2487,6 @@
           ],
           "functions": [
             "stream_combine_f32"
-          ]
-        },
-        {
-          "parameters": [
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u32",
-            ".u32",
-            ".u32",
-            ".f32",
-            ".u32"
-          ],
-          "functions": [
-            "stream_sum_f32"
           ]
         },
         {

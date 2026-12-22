@@ -958,6 +958,7 @@ const (
 	compiledFusionWeightedRMS compiledFusionKind = iota + 1
 	compiledFusionActivatedGate
 	compiledFusionPackedFeed
+	compiledFusionPackedHeads
 	compiledFusionGELUTanh
 	compiledFusionLayerNormModulate
 	compiledFusionWeightedRMSGate
@@ -2262,6 +2263,21 @@ func launchCompiledFusion(
 		return "weighted_rms_norm", launchWeightedRMSNorm(state, functions, q8Input, node, fusion.weightedRMS, fusion.emitQ8, pointers)
 	case compiledFusionActivatedGate:
 		return "activated_gate", launchActivatedGate(state, functions, q8Input, node, fusion.activatedGate, fusion.emitQ8, pointers)
+	case compiledFusionPackedHeads:
+		count, err := elementCount32(node.Shape)
+		if err != nil {
+			return "packed_heads", err
+		}
+		norm := fusion.weightedRMS.normalization
+		epsilon := norm.Attrs.(tensor.RMSNormAttributes).Epsilon
+		part := norm.Inputs[0]
+		layout := part.Attrs.(tensor.GroupSliceAttributes)
+		input := pointers.input(0) + driver.DevicePtr(layout.Offset*f32ScalarBytes())
+		weight, result := pointers.input(1), pointers.output()
+		stride, step := uint32(part.Inputs[0].Shape.Dims[0]), uint32(layout.Stride)
+		heads, rows := uint32(layout.Groups), count/uint32(layout.Width)
+		return "packed_heads", launch1DABI(state, functions[kernelPackedHeadsF32], rows*uint32(kernel.WarpThreads()),
+			&input, &weight, &result, &stride, &step, &heads, &epsilon, &rows)
 	case compiledFusionPackedFeed:
 		count, err := elementCount32(node.Shape)
 		if err != nil {

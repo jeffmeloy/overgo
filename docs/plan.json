@@ -21,19 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "packed-heads",
-          "title": "Read FLUX query and key heads directly from their projection during normalization.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^packed_heads$'",
-          "card_work": true,
-          "files": [
-            "internal/cuda/executor",
-            "kernels/cuda",
-            "internal/cuda/kernel",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Note: Remove two full copies per attention block on the Klein and FLUX.1 paths. Keep the existing reduction order. Compare with the unfused CUDA chain and saved native draws before judging speed."
-        },
-        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",

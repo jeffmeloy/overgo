@@ -322,6 +322,18 @@ func applyWeightedRMSRewrite(context *rewriteContext) {
 		}
 		fusion := weightedRMSFusion{normalization: normalization, weight: weight, weightRows: weightRows}
 		operands := []*tensor.Tensor{fusion.normalization.Inputs[0], fusion.weight}
+		kind := compiledFusionWeightedRMS
+		// A query or key head needs only its own span of the projection.
+		// Keep a shared slice, and leave MMQ's reduction order alone.
+		if part := operands[0]; part.Op == tensor.OpGroupSlice && part.Type == dtype.F32 && weightRows == 1 &&
+			!normalization.Attrs.(tensor.RMSNormAttributes).MMQ && context.fusableIntermediate(part, 1) {
+			layout := part.Attrs.(tensor.GroupSliceAttributes)
+			if layout.Width == 128 && layout.Stride <= math.MaxUint32 && part.Inputs[0].Shape.Dims[0] <= math.MaxUint32 {
+				kind = compiledFusionPackedHeads
+				operands[0] = part.Inputs[0]
+				compiled.skipped[part] = struct{}{}
+			}
+		}
 		if source := normalization.Inputs[0]; weightRows == 1 && source.Op == tensor.OpAdd && context.uses[source] == 1 {
 			if _, retained := context.outputSet[source]; !retained {
 				if source.Inputs[0].Shape.Equal(source.Shape) && source.Inputs[1].Shape.Equal(source.Shape) {
@@ -341,7 +353,7 @@ func applyWeightedRMSRewrite(context *rewriteContext) {
 				}
 			}
 		}
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionWeightedRMS, operands: operands, weightedRMS: fusion})
+		compiled.setFusion(node, &compiledFusion{kind: kind, operands: operands, weightedRMS: fusion})
 		compiled.skipped[normalization] = struct{}{}
 	}
 }

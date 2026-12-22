@@ -70,3 +70,13 @@ func checkPresence(t *testing.T, protocol presenceProtocol, suffix, pin string) 
 	}
 	t.Logf("%s %d submissions, %d tested, %d/%d solved, %s", digest, submitted, judged, p.Solved, len(p.Attempts), p.Verdict)
 }
+
+func TestRSIStage1StatefulPresence(t *testing.T) {
+	manuals := testcheck.Must(agenttool.RepairManuals())(t)
+	protocol, _, err := freezeSearchPresence(manuals, 3*time.Minute)
+	testcheck.NoError(t, err)
+	protocol.Prompt = sourcePrompt
+	protocol.PositiveControls = true
+	protocol.Search = testcheck.Must(artifact.ParseID("profile:sha256:c46f9a5300c596c3c5c7ac4312cf0c356b81940f943359f36d1303149d188f27"))(t)
+	checkPresence(t, protocol, "-stateful", "d114473bbfbd2bcf0824a626fe3b926bea67c61b8a2c3875dc72489af4e8a7b5")
+}

@@ -49,6 +49,7 @@ func TestRepairWorkerOnlySeesAssignedSource(t *testing.T) {
 		{"repair.patch", `{"path":"x_test.go","old":"a","new":"b"}`, "refused"},
 		{"repair.check", `{}`, "failed TestExample"},
 	}
+	protocol.Turns = len(calls) + 1
 	n := 0
 	testcheck.NoError(t, a.solve(ctx, judge, view, store, id, protocol, tools, func(_ context.Context, _ []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
 		history := q.messages()
@@ -96,6 +97,8 @@ func TestRepairWorkerKeepsSourceAndToolsThroughRevision(t *testing.T) {
 		switch n {
 		case 2:
 			name, args = "repair.check", `{}`
+		case 4:
+			name, args = "repair.symbol", `{"path":"x.go","symbol":"count"}`
 		case 6:
 			return repairTurn{Result: "malformed tool call"}, nil
 		case 7, 8:
@@ -107,7 +110,7 @@ func TestRepairWorkerKeepsSourceAndToolsThroughRevision(t *testing.T) {
 		call := modelapi.ChatToolCall{Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: name, Arguments: args}}
 		return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{call}}}, nil
 	}))
-	if len(a.Turns) != 8 || a.Outcome != "turn limit" || a.Turns[5].Result != "malformed tool call" {
+	if len(a.Turns) != 8 || a.Outcome != "no progress" || a.Turns[5].Result != "malformed tool call" {
 		t.Fatal(a)
 	}
 }
@@ -167,12 +170,12 @@ func TestRepairFailureSeparatesMixedBuilds(t *testing.T) {
 
 func TestRepairIndependentUndo(t *testing.T) {
 	const original = "go test ./cmd/validate ./cmd/loop -count=1 -run '^(TestARerunMeasuresOnlyWhatFailedOrChanged|TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds)$'"
-	c := presenceCase{Base: presencePins[1].Base, Checks: []string{original}}
+	c := presenceCase{Base: cellCreditBase, Checks: []string{original}}
 	subset := testcheck.Must(verifycmd.ParseVerify(c.undoCheck(c.Checks[0])))(t).Segments[0]
 	if !reflect.DeepEqual(subset.Packages, []string{"./cmd/loop"}) || !reflect.DeepEqual(subset.Target.Names, []string{"TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds"}) || c.Checks[0] != original {
 		t.Fatal("wrong independent check or changed candidate", subset, c.Checks)
 	}
-	c.Base = presencePins[0].Base
+	c.Base = "another base"
 	if c.undoCheck(original) != original {
 		t.Fatal("narrowed an unrelated undo")
 	}
@@ -218,5 +221,23 @@ func TestRepairRequiresBothPackagesForTheSameName(t *testing.T) {
 		if err := repairPass(report, seg); (err == nil) != (stream == both) {
 			t.Fatalf("verdict %v for %s", err, stream)
 		}
+	}
+}
+
+func TestFreshSearchStopsUnproductiveCycles(t *testing.T) {
+	store, id, protocol, tools := repairWorkerFixture(t)
+	judge := repairJudge{task: presenceCase{Paths: []string{"x.go"}}}
+	view := map[string]string{"x.go": "package x\nfunc Example() {}\n"}
+	a := presenceAttempt{Base: "base", Undo: []string{"TestExample"}}
+	testcheck.NoError(t, a.solve(t.Context(), judge, view, store, id, protocol, tools, func(_ context.Context, _ []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+		name, args := "repair.check", "{}"
+		if q.turn%2 == 0 {
+			name, args = "repair.file", `{"path":"x.go"}`
+		}
+		call := modelapi.ChatToolCall{Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: name, Arguments: args}}
+		return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{call}}}, nil
+	}))
+	if len(a.Turns) != 4 || a.Outcome != "no progress" {
+		t.Fatalf("two identical inspection cycles took %d turns and ended with %q", len(a.Turns), a.Outcome)
 	}
 }

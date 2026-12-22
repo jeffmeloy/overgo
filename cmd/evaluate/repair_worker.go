@@ -20,7 +20,7 @@ import (
 	"overgo/internal/verifycmd"
 )
 
-// Bound the presence screen to eight calls (two read, locate, patch,
+// The historical tuning screen was bound to eight calls (two read, locate, patch,
 // check cycles) and one baseline context of generated tokens per task.
 // Three minutes caps the complete worker panel at 36 card minutes.
 const (
@@ -85,7 +85,7 @@ func repairTools(manuals []agenttool.Manual) ([]modelapi.ChatTool, error) {
 
 // nativeRepairTurn uses the same plain greedy chat and stream decoder as
 // the qualifying tool comparison. Trim whole excerpts in reverse rank.
-func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi.ChatTool, q repairRequest) (turn repairTurn, err error) {
+func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi.ChatTool, q repairRequest, protocol presenceProtocol) (turn repairTurn, err error) {
 	for {
 		prompt, err := r.FormatChatWithOptions(q.messages(), modelapi.ChatFormatOptions{Tools: tools, AddGenerationPrompt: true})
 		if err != nil {
@@ -95,7 +95,7 @@ func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi
 		if err != nil {
 			return turn, err
 		}
-		if len(ids)+repairOutput > repairContext {
+		if len(ids)+protocol.Output > protocol.Context {
 			if len(q.pages) == 0 {
 				return turn, errors.New("repair input exceeds context")
 			}
@@ -107,7 +107,7 @@ func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi
 		if err != nil {
 			return turn, err
 		}
-		opts := modelapi.GenerateOptions{PromptTokenIDs: ids, MaxNewTokens: repairOutput, DeviceGreedy: true, PlainDecode: true, TokenEventDecoder: stream.(modelapi.ChatOutputTokenDecoder).TokenEventDecoder()}
+		opts := modelapi.GenerateOptions{PromptTokenIDs: ids, MaxNewTokens: protocol.Output, DeviceGreedy: true, PlainDecode: true, TokenEventDecoder: stream.(modelapi.ChatOutputTokenDecoder).TokenEventDecoder()}
 		var malformed error
 		opts.OnToken = func(e modelapi.TokenEvent) error { _, malformed = stream.Accept(e.Piece); return malformed }
 		started := time.Now()
@@ -182,6 +182,23 @@ func (a *presenceAttempt) prepare(ctx context.Context, j repairJudge, root strin
 		a.Undo = append(a.Undo, name)
 	}
 	return files, j.positive(ctx, root, &a.PositiveStreams)
+}
+
+// Stop on two identical cycles of tool calls and answers without an
+// intervening revision. Tool IDs and durations change on every request.
+func repeatedInspection(turns []repairTurn) bool {
+	same := func(a, b repairTurn) bool {
+		return len(a.Streams) == 0 && len(b.Streams) == 0 &&
+			len(a.Reply.ToolCalls) == 1 && len(b.Reply.ToolCalls) == 1 &&
+			a.Reply.ToolCalls[0].Function == b.Reply.ToolCalls[0].Function && a.Result == b.Result
+	}
+	for n := 1; 2*n <= len(turns); n++ {
+		at := len(turns) - n
+		if slices.EqualFunc(turns[at-n:at], turns[at:], same) {
+			return true
+		}
+	}
+	return false
 }
 
 type repairReply func(context.Context, []modelapi.ChatTool, repairRequest) (repairTurn, error)
@@ -264,6 +281,10 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 		}
 		if ctx.Err() != nil {
 			a.Outcome = "wall limit"
+			return nil
+		}
+		if repeatedInspection(a.Turns) {
+			a.Outcome = "no progress"
 			return nil
 		}
 		// Keep only the latest tool output verbatim. A short action log

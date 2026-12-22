@@ -6,15 +6,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "fresh-search",
-          "title": "Prepare ordinary repair search for the fresh cases with calibrated limits and stop repeated inspections.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestFreshSearchStopsUnproductiveCycles$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Prepare the worker command on CPU. Keep the stateful tuning archive and controls separate. Derive the fresh case set from panel 91681c27 and the verified neighbors. Match the 12-case selection before taking the card. Test that repeated read cycles end without stopping productive revisions. Leave actual worker measurement to search-baseline."
-        },
-        {
           "id": "search-baseline",
           "title": "Calibrate ordinary search, then record the 92-task panel 1 baseline in OvergoDB or document saturation or the measured search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",

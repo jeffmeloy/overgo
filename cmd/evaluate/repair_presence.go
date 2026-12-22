@@ -96,13 +96,21 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	p.Prompt = sourcePrompt
+	p.Rule = "panel 1, midpoint sample of 12 from 80 after removing the tuning cases"
+	p.Selection = "evidence:sha256:c7fdd53eca90e48ca42a1699b578de5089d475ad916f5f324d78c8e0b35ad3ec"
+	// The largest one-file control needed 31991 argument tokens. Leave
+	// another window for the request. The panel caps the turn count and
+	// the three-minute wall budget still bounds each attempt.
+	p.Output = 1 << 15
+	p.Context = 2 * p.Output
+	p.Turns = 128
 	p.PositiveControls = true
 	p.Search, err = artifact.JSONID(artifact.KindProfile, []string{sourcePolicy, turnPolicy, judgePolicy})
 	if err != nil {
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	series, err := artifact.JSONID(artifact.KindProfile, p)
-	if err != nil || series.DigestHex() != "6740bf7a81ffe9ca4722f341a564e2c0c286018ffd9fc16a8ae45bebaa0f63d8" {
+	if err != nil || series.DigestHex() != "93ae2051d57371c48ecb14df9bcfac3313dd660ae272faacba4d6629a9759931" {
 		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed source policy %s", series))
 	}
 	return p, series, nil
@@ -125,12 +133,12 @@ type presenceExport struct {
 
 func (p presenceReading) verify(protocol presenceProtocol) error {
 	selection, err := artifact.JSONID(artifact.KindEvidence, p.Cases)
-	if err != nil || selection.String() != presenceSelection || p.Protocol != protocol || p.Started.IsZero() || p.CardWall <= 0 || len(p.Attempts) != len(presencePins) {
+	if err != nil || selection.String() != protocol.Selection || len(p.Cases) != len(p.Attempts) || p.Protocol != protocol || p.Started.IsZero() || p.CardWall <= 0 || len(p.Attempts) != len(presencePins) {
 		return errors.Join(err, errors.New("incomplete or expired worker presence"))
 	}
 	solved := 0
 	for i, a := range p.Attempts {
-		if a.Base != presencePins[i].Base || a.Base != p.Cases[i].Base || a.PredictedFailure == "" || a.PredictedWall != protocol.Wall || len(a.Undo) != len(p.Cases[i].Checks) || a.Wall <= 0 || a.CPU <= 0 || len(a.Turns) == 0 || len(a.Turns) > repairTurns {
+		if a.Base != p.Cases[i].Base || a.PredictedFailure == "" || a.PredictedWall != protocol.Wall || len(a.Undo) != len(p.Cases[i].Checks) || a.Wall <= 0 || a.CPU <= 0 || len(a.Turns) == 0 || len(a.Turns) > protocol.Turns {
 			return fmt.Errorf("invalid attempt %d", i)
 		}
 		// A chain stops at its first failing assertion on undo. A solve
@@ -155,7 +163,7 @@ func (p presenceReading) verify(protocol presenceProtocol) error {
 			return fmt.Errorf("missing control evidence %d", i)
 		}
 		for _, turn := range a.Turns {
-			if turn.Generation <= 0 || turn.PromptTokens <= 0 || turn.PromptTokens+turn.OutputTokens > repairContext || turn.OutputTokens > repairOutput {
+			if turn.Generation <= 0 || turn.PromptTokens <= 0 || turn.PromptTokens+turn.OutputTokens > protocol.Context || turn.OutputTokens > protocol.Output {
 				return fmt.Errorf("missing or over-budget generation %d", i)
 			}
 		}
@@ -166,8 +174,12 @@ func (p presenceReading) verify(protocol presenceProtocol) error {
 				return fmt.Errorf("unverified repair %d", i)
 			}
 			solved++
+		case "no progress":
+			if !repeatedInspection(a.Turns) {
+				return fmt.Errorf("missing repeated inspection %d", i)
+			}
 		case "turn limit":
-			if len(a.Turns) != repairTurns {
+			if len(a.Turns) != protocol.Turns {
 				return fmt.Errorf("early turn limit %d", i)
 			}
 		case "no single tool call":
@@ -219,7 +231,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	if err := p.verify(protocol); err != nil {
 		return err
 	}
-	path := presencePath(roots, "-stateful")
+	path := presencePath(roots, "-fresh")
 	if err := jsonfile.Write(path, presenceExport{id, p}, 0600); err != nil {
 		return err
 	}
@@ -341,6 +353,9 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 		return err
 	}
 	defer func() { err = errors.Join(err, runner.Close()) }()
+	if int(runner.ModelProperties().ContextLength) < protocol.Context {
+		return errors.New("worker context below search protocol")
+	}
 	loaded, err := runner.RecipeRuntimeDescription(recipe.TaskInference)
 	if err != nil || loaded.Identity.Model != desc.Identity.Model || loaded.Identity.Recipe != desc.Identity.Recipe || runner.RuntimePolicy().ID != policy.ID {
 		return errors.Join(err, errors.New("worker changed on load"))
@@ -356,7 +371,7 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 			bounded, cancel := attempt()
 			defer cancel()
 			return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, func(ctx context.Context, offered []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
-				return nativeRepairTurn(ctx, runner, offered, q)
+				return nativeRepairTurn(ctx, runner, offered, q, protocol)
 			})
 		})
 		if a.Outcome == "verified" {

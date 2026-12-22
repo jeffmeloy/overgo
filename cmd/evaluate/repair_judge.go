@@ -22,21 +22,25 @@ const presenceRule = "wave 1, zero-based floor((2*i+1)*92/24), i=0..11"
 const cellCreditBase = "794adb638670d4921aafad627f368ffc86e59a4a"
 const cellCreditUndo = "TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds"
 
-// Keep the midpoint of each equal chronological interval, including batches.
-// Each base pins one adjacent regression test outside the worker's view.
-var presencePins = [...]struct{ Base, Neighbor string }{
-	{"df83a03fe92c685c72b546e90aba57f483d74ed8", "./internal/landing -run ^TestARedVerdictBlocksOnlyWhileItsTestsFail$"},
-	{cellCreditBase, "./cmd/validate -run ^TestCellCreditSurvivesAKilledRun$"},
-	{"7d0c7a8699dfea95b5e779c641f022101dd79e78", "./internal/server -run ^TestWebUIBrowserAgentThread$"},
-	{"a3c70fd546db05c387bdd250b46b14f61d638f3e", "./cmd/loop -run ^TestAPublishedScorecardFilesItsGaps$"},
-	{"e63129e1a78e0447e61a349ab7eaca148d71830c", "./internal/scorecard -run ^TestServingCountsWhatUsersHit$"},
-	{"b43fea2dcc8723d07fa70d050854e53bcd59d9d2", "./internal/landing -run ^TestCleanCandidateCommitsOnlyItsDiff$"},
-	{"ef58a8fff24b5d21259fb42e79c12633789d954a", "./cmd/validate -run ^TestALaneStopsAtItsFirstFailingTest$"},
-	{"e9d7a1d530aab0dc529502c24342d068d56f3697", "./cmd/validate -run ^TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged$"},
-	{"ea90e51dc7dffc06a51ef1ccb9d6976ad726cb84", "./cmd/benchmark -run ^TestPairedComparison$"},
-	{"f484c2e2a7d34a0abe69d7df02bacd0cecaf4873", "./cmd/evaluate -run ^TestAPresetVerdictRefusesArmsOfAnotherRequest$"},
-	{"b8cddadacd8d4aeec6077b856c8a581dbe3088ae", "./internal/landing -run ^TestLandingSpaceCountsOwnWrittenBytes$"},
-	{"769a05d424ddd56f43619318b42a1d98b13c65e4", "./internal/evaluation -run ^TestMatchChoiceLetterReadsTheFirstStandaloneLetter$"},
+// Original panel ranks after excluding the twelve tuning cases and taking
+// the midpoint of each equal interval of the remaining eighty. Each
+// neighboring test ran on the known repair before the worker trial.
+var presencePins = [...]struct {
+	Rank     int
+	Neighbor string
+}{
+	{4, "go test -count=1 ./internal/repoanalysis -run ^TestAliasMovesHaveOneOwner$"},
+	{12, "go test -count=1 ./cmd/validate -run ^TestAPublishedScorecardFilesItsGaps$"},
+	{18, "go test -count=1 ./cmd/validate -run ^TestARerunMeasuresOnlyWhatFailedOrChanged$"},
+	{27, "go test -count=1 ./cmd/validate -run ^TestCellCreditSurvivesAKilledRun$"},
+	{35, "go test -count=1 ./internal/overgodbtest -run ^TestScratchDataRootAndStageModelKeepCanonicalPathsInRoot$"},
+	{41, "go test -count=1 ./internal/sampling -run ^TestSamplingIsSeedDeterministic$"},
+	{50, "go test -count=1 ./internal/overgodb -run ^TestProjectionPublicationIsAtomic$"},
+	{58, "go test -count=1 ./cmd/validate -run ^TestACardLaneRunsInTheCardsTurn$"},
+	{64, "go test -count=1 ./cmd/validate -run ^TestALaneStopsAtItsFirstFailingTest$"},
+	{73, "go test -count=1 ./cmd/overgodb -run ^TestQueryHelpContract$"},
+	{81, "go test -count=1 ./internal/server -run ^TestServingObservationPublication$"},
+	{87, "go test -count=1 ./internal/audioparity -run ^TestFirstASRArtifactElection$"},
 }
 
 type presenceCase struct {
@@ -80,13 +84,13 @@ func presenceCases(ctx context.Context, store artifact.Reader, root string) ([]p
 		return nil, errors.New("unpaired repair ledger")
 	}
 	var cases []presenceCase
-	for i, pin := range presencePins {
-		rank := (2*i + 1) * 92 / 24
+	for _, pin := range presencePins {
+		rank := pin.Rank
 		task, key := panel.Tasks[rank], admitted[rank]
-		if task.Wave != 1 || task.Base != pin.Base || task.Rows != key.Rows || len(key.Checks) == 0 {
+		if task.Wave != 1 || task.Rows != key.Rows || len(key.Checks) == 0 {
 			return nil, fmt.Errorf("changed repair at rank %d", rank)
 		}
-		c := presenceCase{Base: pin.Base, Neighbor: "go test -count=1 " + pin.Neighbor, Checks: key.Checks, solution: key.Commit}
+		c := presenceCase{Base: task.Base, Neighbor: pin.Neighbor, Checks: key.Checks, solution: key.Commit}
 		if strings.HasPrefix(c.Checks[0], "OVERGO_WEBUI_LANE=1 ") {
 			c.Neighbor = "OVERGO_WEBUI_LANE=1 " + c.Neighbor
 		}

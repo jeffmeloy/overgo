@@ -134,7 +134,7 @@ func (s *fluxDevSession) Draw(ctx context.Context, r Request) (out FlowDraw, err
 		t := (train - float32(int(float32(i)*stride))) / train
 		out.Sigmas[i] = shift / (shift + (1/t - 1))
 	}
-	err = out.integrate(ctx, func(ctx context.Context, hidden, latent []float32, sigma float32) ([]float32, error) {
+	err = out.Integrate(ctx, func(ctx context.Context, hidden, latent []float32, sigma float32) ([]float32, error) {
 		return s.denoiser.velocity(ctx, hidden[:len(s.text)], hidden[len(s.text):], latent, ref, sigma)
 	})
 	if err != nil {

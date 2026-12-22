@@ -165,3 +165,14 @@ func TestFL2VALatentClip(t *testing.T) {
 		}
 	}
 }
+
+func TestFL2VAPromptForm(t *testing.T) {
+
+	var clip latentvideo.FL2VAClip
+	testcheck.NoError(t, strictjson.DecodeBytes([]byte(`{"prompt":"waves breaking","seed":42,"video":{"frames":56,"width":864,"height":480,"channels":3},"output_format":"webm"}`), &clip))
+	testcheck.NoError(t, clip.Validate())
+	clip.AudioLatent = make([]float32, 93*64)
+	if clip.Validate() == nil {
+		t.Fatal("accepted a supplied latent on a prompt request")
+	}
+}

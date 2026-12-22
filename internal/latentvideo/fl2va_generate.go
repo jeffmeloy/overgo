@@ -1,0 +1,183 @@
+package latentvideo
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+
+	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
+	"overgo/internal/heldfile"
+	"overgo/internal/latentimage"
+	"overgo/internal/recipe"
+	"overgo/internal/sampling"
+)
+
+// FL2VAFiles names the pruned Q4_K transformer, ConvRot encoder and turbo adapter.
+func FL2VAFiles(root string) (latentimage.PackedFiles, string) {
+	return latentimage.PackedFiles{
+		Transformer: filepath.Join(root, "minimax_h3_fl2va_pruned-Q4_K_M.gguf"),
+		TextEncoder: filepath.Join(root, "text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors"),
+		VAE:         FL2VAVideoPath(root),
+	}, filepath.Join(root, "loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors")
+}
+
+// The server embeds Qwen2 tokenization in its binary. Use only the matching
+// local vocabulary from Qwen3-VL-Embedding-2B, not the embedding model.
+func fl2vaTokenizer() (string, error) {
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return "", err
+	}
+	dir := roots.References("Qwen3-VL-Embedding-2B")
+	for name, want := range map[string]string{
+		"merges.txt":            "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+		"tokenizer_config.json": "355f2b4e5bad7b01f11ef6cb68ebc176f61b95c3276092ea225b1bea0e01e95c",
+		"vocab.json":            "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+	} {
+		id, err := heldfile.Session.Identity(filepath.Join(dir, name))
+		if err != nil {
+			return "", err
+		}
+		if id.DigestHex() != want {
+			return "", fmt.Errorf("FL2VA: unexpected tokenizer file %s", name)
+		}
+	}
+	return dir, nil
+}
+
+func (o *FL2VAOutput) bindPrompt(ctx context.Context, store artifact.Repository, root string, def recipe.Definition) error {
+	if !o.profile.Connector {
+		return errors.New("FL2VA: missing text connector")
+	}
+	files, adapter := FL2VAFiles(root)
+	dir, err := fl2vaTokenizer()
+	if err != nil {
+		return err
+	}
+	files.Tokenizer = dir
+	o.files = files
+	for i, slot := range []struct{ role, path string }{{"text_encoder/weights", files.TextEncoder}, {"transformer/weights", files.Transformer}, {"lora/weights", adapter}} {
+		id, _ := def.Dependency(recipe.DependencyModel, uint32(i+1))
+		if i == 2 {
+			id, _ = def.PrimaryDependency(recipe.DependencyAdapter)
+		}
+		m, found, err := store.Manifest(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !found || len(m.Components) != 1 || m.Components[0].Name != slot.role {
+			return fmt.Errorf("FL2VA: missing bound %s", slot.role)
+		}
+		expected := m.Components[0].Artifact
+		if i == 2 {
+			fileID, err := artifact.NewID(artifact.KindFile, expected.Digest())
+			if err != nil {
+				return err
+			}
+			o.lora = latentimage.FlowLoRA{File: fileID, Path: adapter, Multiplier: 1}
+			continue
+		}
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		got, err := heldfile.Session.Identity(slot.path)
+		if err != nil {
+			return err
+		}
+		if got.Digest() != expected.Digest() {
+			return fmt.Errorf("FL2VA: %s differs from binding", slot.role)
+		}
+	}
+	return nil
+}
+
+type fl2vaPrepared struct {
+	clip         FL2VAClip
+	conditioning latentimage.FlowConditioning
+	keys, hidden []float32
+	tags         []int32
+}
+
+func (o FL2VAOutput) prepare(ctx context.Context, c FL2VAClip) (fl2vaPrepared, error) {
+	p := fl2vaPrepared{clip: c}
+	if err := c.Validate(); err != nil {
+		return p, err
+	}
+	if !c.generate() {
+		return p, nil
+	}
+	r := latentimage.FlowInputs{Video: o.profile, Width: c.Video.Width, Height: c.Video.Height, Frames: c.Video.Frames, FPS: o.profile.FPS, Steps: o.profile.Steps, Seed: c.Seed, LoRA: &o.lora}
+	var err error
+	if c.InitImage != "" {
+		r.InitImage, err = latentimage.RequestPNG(c.InitImage, "init_image")
+		if err != nil {
+			return p, err
+		}
+	}
+	if c.EndImage != "" {
+		r.EndImage, err = latentimage.RequestPNG(c.EndImage, "end_image")
+		if err != nil {
+			return p, err
+		}
+	}
+	p.conditioning, err = latentimage.BindFlowConditioning(o.files, r)
+	if err != nil {
+		return p, err
+	}
+	if len(p.conditioning.Pictures) > 0 {
+		if !o.profile.Vision {
+			return p, errors.New("FL2VA: missing vision tower")
+		}
+		p.keys, err = p.conditioning.Encode(ctx)
+		if err != nil {
+			return p, err
+		}
+	}
+	_, p.hidden, p.tags, err = FL2VAText(ctx, o.files.TextEncoder, o.files.Tokenizer, c.Prompt, p.conditioning.Pictures)
+	return p, err
+}
+
+func (o FL2VAOutput) integrate(ctx context.Context, p fl2vaPrepared) (fl2vaTracks, error) {
+	if p.clip.generate() {
+		if err := o.sample(ctx, &p); err != nil {
+			return fl2vaTracks{}, err
+		}
+	}
+	return o.tracks(ctx, p.clip)
+}
+
+func (o FL2VAOutput) sample(ctx context.Context, p *fl2vaPrepared) (err error) {
+	clip := &p.clip
+	v := clip.Video
+	d, err := openFL2VADiT(ctx, o.files.Transformer, p.conditioning, p.keys, p.hidden, p.tags, v.Width, v.Height, v.Frames)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, d.close(ctx)) }()
+	// pipeline/video.cpp packs audio channels after the video, followed by
+	// padding never read by either head. Philox assigns one sequence per value.
+	n := d.layout.video * fl2vaDiTFeatures
+	draw := latentimage.FlowDraw{Sigmas: latentimage.DiscreteSigmas(o.profile.Steps, 1000, o.profile.Shift, false), Latent: make([]float32, n+d.layout.audio*audioChannels)}
+	sampling.FillPlanarNormalNoise(draw.Latent, uint64(clip.Seed))
+	err = draw.Integrate(ctx, func(ctx context.Context, _, z []float32, sigma float32) ([]float32, error) {
+		dv, da, err := d.predict(ctx, z[:n], z[n:], sigma)
+		if err != nil {
+			return nil, err
+		}
+		return append(dv, da...), nil
+	})
+	if err != nil {
+		return err
+	}
+	clip.VideoLatent = draw.Latent[:n:n]
+	if o.profile.Audio {
+		// H3AVFlowDenoiser::process_latent_out restores the audio clock.
+		clip.AudioLatent = draw.Latent[n:]
+		for i := range clip.AudioLatent {
+			clip.AudioLatent[i] *= fl2vaAudioShift / o.profile.Shift
+		}
+	}
+	return nil
+}

@@ -720,7 +720,7 @@ func (g *Generator) integrate(ctx context.Context, session *Generator) (*Generat
 		return nil, errors.New("latent image: integration session is unavailable")
 	}
 	if g.flow != nil {
-		if err := g.draw.integrate(ctx, g.draw.predict); err != nil {
+		if err := g.draw.Integrate(ctx, g.draw.predict); err != nil {
 			return nil, err
 		}
 		g.integrated = true

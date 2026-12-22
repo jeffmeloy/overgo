@@ -6,17 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "fl2va-generation",
-          "title": "Connect the P-H3 text and vision towers, turbo DiT and joint Euler sampler to compiled video generation.",
-          "verify": "go test -count=1 ./internal/mediacapability -run '^TestFL2VAPromptForm$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestFL2VACompiledGeneration$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/mediacapability"
-          ],
-          "rationale": "Prompt-only 128x96 smoke produced five changing frames. Verify both keyframes, stereo Opus and 24 fps through the same compiled capability. Keep replay usable. Reuse pinned vocabulary from Qwen3-VL-Embedding-2B, the admitted adapter, shared discrete scheduler and Euler walker. Keep BF16 attention vs upstream scaled FP16 and both clocks under review for full-size 56 and 124 frame parity."
-        },
-        {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
@@ -25,10 +14,7 @@
             "internal/latentvideo",
             "internal/modelrecipe"
           ],
-          "rationale": "On the 48 GiB host with strict allocator caps, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs.",
-          "depends_on": [
-            "runtime/fl2va-generation"
-          ]
+          "rationale": "On the 48 GiB host with strict allocator caps, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs."
         },
         {
           "id": "vae-tiling-and-flash-attn",
@@ -39,10 +25,7 @@
             "internal/latentvideo",
             "internal/cuda/executor"
           ],
-          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes.",
-          "depends_on": [
-            "runtime/fl2va-generation"
-          ]
+          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
         }
       ]
     },

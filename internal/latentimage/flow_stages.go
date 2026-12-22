@@ -26,7 +26,7 @@ type stagedFlow interface {
 func drawFlow(ctx context.Context, s stagedFlow, r Request) (FlowDraw, error) {
 	d, err := s.prepareFlow(ctx, r)
 	if err == nil {
-		err = d.integrate(ctx, d.predict)
+		err = d.Integrate(ctx, d.predict)
 	}
 	if err == nil {
 		d.PNG, err = d.decode(ctx, d.Latent)

@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 
+	"overgo/internal/graphruntime"
 	"overgo/internal/media"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -19,6 +20,17 @@ const (
 	h3VisionWidth = 1152
 	h3VisionPatch = 3 * 2 * 16 * 16
 )
+
+type h3VisionSpec struct {
+	prefix                      string
+	width, intermediate, output uint64
+	layers                      int
+	taps                        [3]int
+	ggml                        bool
+}
+
+var h3ImageVision = h3VisionSpec{"visual.", h3VisionWidth, 4304, h3QwenWidth, 27, [3]int{8, 16, 24}, false}
+var h3VideoVision = h3VisionSpec{"model.visual.", 1024, 4096, 2560, 24, [3]int{5, 11, 17}, true}
 
 type h3QwenVision struct {
 	weights           tensor.WeightBindings
@@ -37,7 +49,7 @@ func h3PatchGrid(span h3QwenSpan) (ys, xs []uint32) {
 	return ys, xs
 }
 
-func h3QwenPatches(pic image.Image, span h3QwenSpan, table []float32) ([]float32, []float32, error) {
+func (v h3VisionSpec) patches(pic image.Image, span h3QwenSpan, table []float32) ([]float32, []float32, error) {
 	size := pic.Bounds().Size()
 	pixels, err := media.ScaleBilinearLikeComfyUI(pic, size.X, size.Y)
 	if err != nil {
@@ -52,7 +64,8 @@ func h3QwenPatches(pic image.Image, span h3QwenSpan, table []float32) ([]float32
 	}
 	ys, xs := h3PatchGrid(span)
 	patches := make([]float32, len(ys)*h3VisionPatch)
-	position := make([]float32, len(ys)*h3VisionWidth)
+	channels := int(v.width)
+	position := make([]float32, len(ys)*channels)
 	for i := range ys {
 		y, x := int(ys[i]), int(xs[i])
 		patch := patches[i*h3VisionPatch:]
@@ -67,14 +80,22 @@ func h3QwenPatches(pic image.Image, span h3QwenSpan, table []float32) ([]float32
 				}
 			}
 		}
-		// ComfyUI interpolates the learned 48 x 48 table at its own BF16 precision.
-		fy, fx := float32(y*47)/float32(span.height*2-1), float32(x*47)/float32(span.width*2-1)
-		y0, x0 := int(fy), int(fx)
-		dy, dx := fy-float32(y0), fx-float32(x0)
-		row := position[i*h3VisionWidth : (i+1)*h3VisionWidth]
-		for j, w := range [...]float32{(1 - dy) * (1 - dx), (1 - dy) * dx, dy * (1 - dx), dy * dx} {
+		// GGML computes interpolation weights in double and sums in F32.
+		// ComfyUI rounds both the weights and intermediate sums to BF16.
+		y0, x0, weights := h3PositionWeights[float32](y, x, span)
+		if v.ggml {
+			y0, x0, weights = h3PositionWeights[float64](y, x, span)
+		}
+		row := position[i*channels : (i+1)*channels]
+		for j, w := range weights {
 			index := min(47, y0+j/2)*48 + min(47, x0+j%2)
-			values := table[index*h3VisionWidth:]
+			values := table[index*channels:]
+			if v.ggml {
+				for k := range row {
+					row[k] += values[k] * w
+				}
+				continue
+			}
 			w = dtype.RoundBF16(w)
 			for k := range row {
 				row[k] = dtype.RoundBF16(row[k] + dtype.RoundBF16(values[k]*w))
@@ -84,19 +105,27 @@ func h3QwenPatches(pic image.Image, span h3QwenSpan, table []float32) ([]float32
 	return patches, position, nil
 }
 
+func h3PositionWeights[T float32 | float64](y, x int, span h3QwenSpan) (int, int, [4]float32) {
+	fy, fx := T(y*47)/T(span.height*2-1), T(x*47)/T(span.width*2-1)
+	y0, x0 := int(fy), int(fx)
+	dy, dx := fy-T(y0), fx-T(x0)
+	return y0, x0, [4]float32{float32((1 - dy) * (1 - dx)), float32((1 - dy) * dx), float32(dy * (1 - dx)), float32(dy * dx)}
+}
+
 // h3VisionRoPE rotates the Y and X quarters against the matching quarters of the second half.
 func h3VisionRoPE(b *tensor.Builder, x *tensor.Tensor, ys, xs []uint32) *tensor.Tensor {
 	rows := uint64(len(ys))
+	quarter := x.Shape.Dims[0] / 4
 	axis := func(offset uint64, positions []uint32) *tensor.Tensor {
-		pair := b.Reshape(b.GroupSlice(x, offset, 18, 2, 36), 36, 16, rows)
-		rotated := b.RoPEWithOptions(pair, tensor.RoPEOptions{Layout: tensor.RoPELayoutNeoX, Positions: positions, RotaryDimensions: 36, FrequencyBase: 10000, FrequencyScale: 1})
-		return b.Reshape(rotated, 18, 2, 16*rows)
+		pair := b.Reshape(b.GroupSlice(x, offset, quarter, 2, 2*quarter), 2*quarter, 16, rows)
+		rotated := b.RoPEWithOptions(pair, tensor.RoPEOptions{Layout: tensor.RoPELayoutNeoX, Positions: positions, RotaryDimensions: uint32(2 * quarter), FrequencyBase: 10000, FrequencyScale: 1})
+		return b.Reshape(rotated, quarter, 2, 16*rows)
 	}
-	return b.Reshape(b.Concat(axis(0, ys), axis(18, xs), 0), 72, 16, rows)
+	return b.Reshape(b.Concat(axis(0, ys), axis(quarter, xs), 0), 4*quarter, 16, rows)
 }
 
-func h3VisionGraph(span h3QwenSpan) (*h3QwenVision, error) {
-	const width = h3VisionWidth
+func (v h3VisionSpec) graph(span h3QwenSpan) (*h3QwenVision, error) {
+	width, head := v.width, v.width/16
 	g := &h3QwenVision{}
 	b := tensor.NewBuilder()
 	b.SetMulMatCompute(tensor.MulMatComputeExact)
@@ -109,9 +138,9 @@ func h3VisionGraph(span h3QwenSpan) (*h3QwenVision, error) {
 	rows := uint64(len(ys))
 	g.patches = b.Input("patches", dtype.F32, tensor.MustShape(h3VisionPatch, rows))
 	g.position = b.Input("position", dtype.F32, tensor.MustShape(width, rows))
-	x := b.Add(linear("visual.patch_embed.proj", g.patches, width), g.position)
+	x := b.Add(linear(v.prefix+"patch_embed.proj", g.patches, width), g.position)
 	merge := func(key string, postShuffle bool) *tensor.Tensor {
-		const merged = width * 4
+		merged := width * 4
 		var y *tensor.Tensor
 		if postShuffle {
 			y = norm(b.Reshape(x, merged, rows/4), key+".norm", merged)
@@ -119,41 +148,41 @@ func h3VisionGraph(span h3QwenSpan) (*h3QwenVision, error) {
 			y = b.Reshape(norm(x, key+".norm", width), merged, rows/4)
 		}
 		y = b.GELUErf(linear(key+".linear_fc1", y, merged))
-		return linear(key+".linear_fc2", y, h3QwenWidth)
+		return linear(key+".linear_fc2", y, v.output)
 	}
-	for layer := range 27 {
-		key := fmt.Sprintf("visual.blocks.%d.", layer)
+	for layer := range v.layers {
+		key := fmt.Sprintf("%sblocks.%d.", v.prefix, layer)
 		n := norm(x, key+"norm1", width)
 		qkv := linear(key+"attn.qkv", n, width*3)
-		part := func(offset uint64) *tensor.Tensor { return b.GroupSlice(qkv, offset, 72, 16, 72) }
+		part := func(offset uint64) *tensor.Tensor { return b.GroupSlice(qkv, offset, head, 16, head) }
 		q, k := h3VisionRoPE(b, part(0), ys, xs), h3VisionRoPE(b, part(width), ys, xs)
-		attn := b.AttentionWithOptions(q, k, part(2*width), tensor.AttentionOptions{Scale: 1 / float32(math.Sqrt(72))})
+		attn := b.AttentionWithOptions(q, k, part(2*width), tensor.AttentionOptions{Scale: 1 / float32(math.Sqrt(float64(head)))})
 		x = b.Add(x, linear(key+"attn.proj", b.Reshape(attn, width, rows), width))
 		n = norm(x, key+"norm2", width)
-		up := b.GELUTanhExact(linear(key+"mlp.linear_fc1", n, 4304))
+		up := b.GELUTanhExact(linear(key+"mlp.linear_fc1", n, v.intermediate))
 		x = b.Add(x, linear(key+"mlp.linear_fc2", up, width))
-		if i := slices.Index([]int{8, 16, 24}, layer); i >= 0 {
-			g.outputs[i+1] = merge(fmt.Sprintf("visual.deepstack_merger_list.%d", i), true)
+		if i := slices.Index(v.taps[:], layer); i >= 0 {
+			g.outputs[i+1] = merge(fmt.Sprintf("%sdeepstack_merger_list.%d", v.prefix, i), true)
 		}
 	}
-	g.outputs[0] = merge("visual.merger", false)
+	g.outputs[0] = merge(v.prefix+"merger", false)
 	return g, b.Err()
 }
 
-func (s *h3QwenStream) vision(ctx context.Context, pic image.Image, span h3QwenSpan, embedding []float32, deep *[3][]float32) (err error) {
-	weight := s.source.Tensors["visual.pos_embed.weight"]
-	if weight.DType != "BF16" || !slices.Equal(weight.Shape, []uint64{2304, h3VisionWidth}) {
+func (s *h3QwenStream) vision(ctx context.Context, pic image.Image, span h3QwenSpan, embedding []float32, deep *[3][]float32, v h3VisionSpec) (err error) {
+	weight := s.source.Tensors[v.prefix+"pos_embed.weight"]
+	if weight.DType != "BF16" || !slices.Equal(weight.Shape, []uint64{2304, v.width}) {
 		return errors.New("H3: invalid vision position table")
 	}
 	table, err := safetensors.ReadF32(weight)
 	if err != nil {
 		return err
 	}
-	pixels, positions, err := h3QwenPatches(pic, span, table)
+	pixels, positions, err := v.patches(pic, span, table)
 	if err != nil {
 		return err
 	}
-	g, err := h3VisionGraph(span)
+	g, err := v.graph(span)
 	if err != nil {
 		return err
 	}
@@ -169,7 +198,7 @@ func (s *h3QwenStream) vision(ctx context.Context, pic image.Image, span h3QwenS
 	if err != nil {
 		return err
 	}
-	start := span.start * h3QwenWidth
+	start := span.start * int(v.output)
 	copy(embedding[start:], results[g.outputs[0]].Data)
 	for i := range deep {
 		if deep[i] == nil {
@@ -178,4 +207,18 @@ func (s *h3QwenStream) vision(ctx context.Context, pic image.Image, span h3QwenS
 		copy(deep[i][start:], results[g.outputs[i+1]].Data)
 	}
 	return nil
+}
+
+// KeyframeVision inserts the 4B tower's patch and three DeepStack outputs into the expanded prompt.
+func (p *H3QwenPrompt) KeyframeVision(ctx context.Context, session *graphruntime.ResidentSession, source *safetensors.Source, path string, pictures []image.Image, embedding []float32) (deep [3][]float32, err error) {
+	if len(pictures) != len(p.images) || len(embedding) != len(p.IDs)*int(h3VideoVision.output) {
+		return deep, errors.New("H3: keyframes and embedding do not match the prompt")
+	}
+	stream := h3QwenStream{session: session, source: source, path: path}
+	for i, span := range p.images {
+		if err := stream.vision(ctx, pictures[i], span, embedding, &deep, h3VideoVision); err != nil {
+			return deep, err
+		}
+	}
+	return deep, nil
 }

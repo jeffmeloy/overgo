@@ -23,38 +23,38 @@ func TestH3QwenPictureTokens(t *testing.T) {
 		gguf.ArrayMetadata("tokenizer.ggml.tokens", gguf.ValueTypeString, []string{"P", "i", "c", "t", "u", "r", "e", "Ġ", "1", "2", ":", "a"}),
 		gguf.ArrayMetadata("tokenizer.ggml.merges", gguf.ValueTypeString, []string{}),
 	}}))(t)
-	empty := testcheck.Must(h3QwenTokens(vocab, "", nil))(t)
-	if !slices.Equal(empty.ids, []int32{151643}) || !slices.Equal(empty.tags, []int32{1}) {
+	empty := testcheck.Must(h3QwenTokens(vocab, "", nil, false))(t)
+	if !slices.Equal(empty.IDs, []int32{151643}) || !slices.Equal(empty.Tags, []int32{1}) {
 		t.Fatal(empty)
 	}
-	plain := testcheck.Must(h3QwenTokens(vocab, "a", nil))(t)
-	if !slices.Equal(plain.ids, []int32{11}) || !slices.Equal(plain.tags, []int32{1}) {
+	plain := testcheck.Must(h3QwenTokens(vocab, "a", nil, false))(t)
+	if !slices.Equal(plain.IDs, []int32{11}) || !slices.Equal(plain.Tags, []int32{1}) {
 		t.Fatal(plain)
 	}
 	p := testcheck.Must(h3QwenTokens(vocab, "a", []image.Image{
 		image.NewRGBA(image.Rect(0, 0, 96, 64)), image.NewRGBA(image.Rect(0, 0, 64, 96)),
-	}))(t)
-	if !slices.Equal(p.images, []h3QwenSpan{{12, 2, 3}, {31, 3, 2}}) || len(p.ids) != 39 || p.ids[8] != 8 || p.ids[27] != 9 || p.ids[38] != 11 {
-		t.Fatal(p.ids, p.images)
+	}, false))(t)
+	if !slices.Equal(p.images, []h3QwenSpan{{12, 2, 3}, {31, 3, 2}}) || len(p.IDs) != 39 || p.IDs[8] != 8 || p.IDs[27] != 9 || p.IDs[38] != 11 {
+		t.Fatal(p.IDs, p.images)
 	}
-	for i := range p.ids {
+	for i := range p.IDs {
 		want := int32(1)
 		if i >= 11 && i <= 18 || i >= 30 && i <= 37 {
 			want = 0
 		}
-		if p.tags[i] != want {
-			t.Fatalf("row %d tag %d", i, p.tags[i])
+		if p.Tags[i] != want {
+			t.Fatalf("row %d tag %d", i, p.Tags[i])
 		}
 		if i == 11 || i == 30 {
-			if !slices.Equal(p.ids[i:i+8], []int32{151652, 151655, 151655, 151655, 151655, 151655, 151655, 151653}) {
-				t.Fatal(p.ids)
+			if !slices.Equal(p.IDs[i:i+8], []int32{151652, 151655, 151655, 151655, 151655, 151655, 151655, 151653}) {
+				t.Fatal(p.IDs)
 			}
 		}
 	}
 	for row, want := range map[int][4]uint32{17: {12, 13, 14, 12}, 18: {15, 15, 15, 15}, 36: {28, 30, 29, 28}, 38: {32, 32, 32, 32}} {
 		for axis, v := range want {
-			if p.positions[axis][row] != v {
-				t.Fatalf("axis %d row %d got %d want %d", axis, row, p.positions[axis][row], v)
+			if p.Positions[axis][row] != v {
+				t.Fatalf("axis %d row %d got %d want %d", axis, row, p.Positions[axis][row], v)
 			}
 		}
 	}
@@ -65,7 +65,7 @@ func TestH3QwenVisionPatches(t *testing.T) {
 	pic.SetNRGBA(5+16, 8, color.NRGBA{R: 255, G: 128, A: 255})
 	table := make([]float32, 48*48*h3VisionWidth)
 	table[0], table[len(table)-1] = 2, 3
-	patches, pos, err := h3QwenPatches(pic, h3QwenSpan{width: 3, height: 2}, table)
+	patches, pos, err := h3ImageVision.patches(pic, h3QwenSpan{width: 3, height: 2}, table)
 	testcheck.NoError(t, err)
 	if pos[0] != 2 || pos[len(pos)-1] != 3 || patches[0] != -1 || patches[1536] != 1 || patches[1536+256] != 1 || patches[1536+512] != float32(128)/255*2-1 || patches[1536+1024] != -1 {
 		t.Fatal("patch order, temporal duplication, RGB channels or position endpoints changed")
@@ -83,17 +83,30 @@ func TestH3QwenVisionPatches(t *testing.T) {
 	}
 }
 
+func TestH3QwenKeyframeGraph(t *testing.T) {
+	g := testcheck.Must(h3VideoVision.graph(h3QwenSpan{height: 24, width: 42}))(t)
+	testcheck.Must(graphruntime.CompileResidentProgram("FL2VA vision", nil, g.outputs[:]))(t)
+	if len(g.weights) != 314 || g.weights.Node("model.visual.blocks.23.attn.qkv.weight").Shape != tensor.MustShape(1024, 3072) {
+		t.Fatal("expected the 24-layer 4B vision tower")
+	}
+	for _, out := range g.outputs {
+		if out.Shape != tensor.MustShape(2560, 24*42) {
+			t.Fatal(out.Shape)
+		}
+	}
+}
+
 func TestH3QwenGraphs(t *testing.T) {
-	vision := testcheck.Must(h3VisionGraph(h3QwenSpan{height: 32, width: 48}))(t)
+	vision := testcheck.Must(h3ImageVision.graph(h3QwenSpan{height: 32, width: 48}))(t)
 	testcheck.Must(graphruntime.CompileResidentProgram("H3 vision", nil, vision.outputs[:]))(t)
 	for _, out := range vision.outputs {
 		if out.Shape != tensor.MustShape(5120, 32*48) {
 			t.Fatal(out.Shape)
 		}
 	}
-	p := h3QwenPrompt{ids: []int32{1, 2}}
-	for i := range p.positions {
-		p.positions[i] = []uint32{0, 1}
+	p := H3QwenPrompt{IDs: []int32{1, 2}}
+	for i := range p.Positions {
+		p.Positions[i] = []uint32{0, 1}
 	}
 	layer := testcheck.Must(p.layer(49, nil))(t)
 	testcheck.Must(graphruntime.CompileResidentProgram("H3 decoder", []*tensor.Tensor{layer.input}, []*tensor.Tensor{layer.output}))(t)

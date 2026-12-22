@@ -4,6 +4,7 @@ package mediacapability
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"testing"
 
@@ -19,7 +20,8 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func TestInstalledFL2VAOutput(t *testing.T) {
+func installedFL2VA(t *testing.T) func(latentvideo.FL2VAClip) (any, error) {
+	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	root := roots.References("minimax-h3", "74f340a66930dc5c")
 	db := overgodbtest.Open(t, t.TempDir())
@@ -40,17 +42,50 @@ func TestInstalledFL2VAOutput(t *testing.T) {
 	}
 	program := testcheck.Must(modelrecipe.CompileCapability(def))(t)
 	selection := modelrecipetest.CandidateExecution(t, db, program)
-	clip := latentvideo.FL2VAClip{Video: latentvideo.SourceVideo{Frames: 5, Channels: 3, Width: 32, Height: 32, Pixels: make([]float32, 5*3*32*32)}, Format: "webm"}
-	run := func() (any, error) {
+	return func(clip latentvideo.FL2VAClip) (any, error) {
 		return capability.Execute(t.Context(), db, root, selection, string(testcheck.Must(json.Marshal(clip))(t)))
 	}
-	if _, err := run(); err == nil {
+}
+func TestInstalledFL2VAOutput(t *testing.T) {
+	run := installedFL2VA(t)
+	clip := latentvideo.FL2VAClip{Video: latentvideo.SourceVideo{Frames: 5, Channels: 3, Width: 32, Height: 32, Pixels: make([]float32, 5*3*32*32)}, Format: "webm"}
+	if _, err := run(clip); err == nil {
 		t.Fatal("audio recipe accepted missing latent")
 	}
 	clip.AudioLatent = make([]float32, 8*64)
-	first := capabilityruntime.Unwrap(testcheck.Must(run())(t)).(latentvideo.EncodedVideo)
-	again := capabilityruntime.Unwrap(testcheck.Must(run())(t)).(latentvideo.EncodedVideo)
+	first := capabilityruntime.Unwrap(testcheck.Must(run(clip))(t)).(latentvideo.EncodedVideo)
+	again := capabilityruntime.Unwrap(testcheck.Must(run(clip))(t)).(latentvideo.EncodedVideo)
 	if first.MediaType != media.WebMMediaType || first.Frames != 5 || first.FPS != 24 || !bytes.Equal(first.Data, again.Data) || !again.Encoding.IsZero() {
 		t.Fatal("packed video execution or replay differs")
 	}
+}
+
+func TestFL2VACompiledGeneration(t *testing.T) {
+	run := installedFL2VA(t)
+	clip := latentvideo.FL2VAClip{Prompt: "A red cup on the table.", Seed: 42, Video: latentvideo.SourceVideo{Frames: 5, Channels: 3, Width: 128, Height: 96}, Format: "webm"}
+	keyframe := func(offset int) string {
+		return base64.StdEncoding.EncodeToString(encodePNG(t, 96, 128, func(x, y, c int) uint8 { return uint8(x + y*(c+1) + offset) }))
+	}
+	clip.InitImage, clip.EndImage = keyframe(0), keyframe(64)
+	out := capabilityruntime.Unwrap(testcheck.Must(run(clip))(t)).(latentvideo.EncodedVideo)
+	frames := testcheck.Must(media.DecodeEncodedVideo(t.Context(), out.Data, "", 24, 6))(t)
+	if out.MediaType != media.WebMMediaType || out.FPS != 24 || len(frames) != 5 || frames[0].Bounds().Dx() != 128 || frames[0].Bounds().Dy() != 96 {
+		t.Fatalf("unexpected clip %s %d fps %d frames", out.MediaType, out.FPS, len(frames))
+	}
+	// RFC 7845, Opus identification header, version 1 and two channels.
+	if !bytes.Contains(out.Data, []byte("OpusHead\x01\x02")) {
+		t.Fatal("missing stereo Opus header")
+	}
+	var changed int
+	for y := range 96 {
+		for x := range 128 {
+			if frames[0].At(x, y) != frames[4].At(x, y) {
+				changed++
+			}
+		}
+	}
+	if changed == 0 {
+		t.Fatal("frozen clip")
+	}
+	t.Logf("generated %d bytes, %d pixels changed between endpoints", len(out.Data), changed)
 }

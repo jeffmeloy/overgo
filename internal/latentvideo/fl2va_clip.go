@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/latentimage"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -15,12 +17,20 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-// FL2VAClip pairs signed planar RGB frames or diffusion latents with the unpacked audio latent.
+// FL2VAClip requests a prompt draw or replays pixels or latents on the same frame grid.
 type FL2VAClip struct {
+	Prompt      string      `json:"prompt,omitempty"`
+	Seed        int64       `json:"seed,omitempty"`
+	InitImage   string      `json:"init_image,omitempty"`
+	EndImage    string      `json:"end_image,omitempty"`
 	Video       SourceVideo `json:"video"`
 	VideoLatent []float32   `json:"video_latent,omitempty"`
 	AudioLatent []float32   `json:"audio_latent,omitempty"`
 	Format      ClipFormat  `json:"output_format,omitempty"`
+}
+
+func (clip FL2VAClip) generate() bool {
+	return clip.Prompt != "" || clip.InitImage != "" || clip.EndImage != ""
 }
 
 // Validate checks the frame grid and both tensor lengths before opening any weights.
@@ -35,6 +45,15 @@ func (clip FL2VAClip) Validate() error {
 	p := FL2VA(clip.AudioLatent != nil, false, false)
 	if err := p.CheckClip(v.Width, v.Height, v.Frames, p.FPS); err != nil {
 		return err
+	}
+	if clip.generate() {
+		if clip.Seed < 0 || v.Pixels != nil || v.Fitted != nil || clip.VideoLatent != nil || clip.AudioLatent != nil || (strings.TrimSpace(clip.Prompt) == "" && clip.InitImage == "" && clip.EndImage == "") {
+			return errors.New("FL2VA: generation expects a prompt or keyframes, a nonnegative seed and no supplied tensors")
+		}
+		return nil
+	}
+	if clip.Seed != 0 {
+		return errors.New("FL2VA: a seed requires generation")
 	}
 	if clip.VideoLatent != nil {
 		_, fits := checked.ProductInt(v.Width, v.Height, 3, fl2vaKeep+fl2vaOverlap, 4)
@@ -63,6 +82,8 @@ func FL2VAAudioPath(root string) string {
 // FL2VAOutput binds the final clip to its recipe's decoder slots.
 type FL2VAOutput struct {
 	profile   FL2VAProfile
+	files     latentimage.PackedFiles
+	lora      latentimage.FlowLoRA
 	videoPath string
 	videoID   artifact.ID
 	audioPath string
@@ -84,7 +105,7 @@ func LoadFL2VAOutput(ctx context.Context, store artifact.Repository, root string
 	}
 	p := output.profile
 	_, audio := def.Dependency(recipe.DependencyModel, 4)
-	if p != FL2VA(audio, p.Vision, p.Connector) || audio != (clip.AudioLatent != nil) {
+	if p != FL2VA(audio, p.Vision, p.Connector) || !clip.generate() && audio != (clip.AudioLatent != nil) {
 		return output, errors.New("FL2VA: clip and decoder slots differ from profile")
 	}
 	for i, role := range []string{"vae/weights", "audio_vae/weights"} {
@@ -105,6 +126,11 @@ func LoadFL2VAOutput(ctx context.Context, store artifact.Repository, root string
 		} else {
 			output.audioID = m.Components[0].Artifact
 			output.audioPath = FL2VAAudioPath(root)
+		}
+	}
+	if clip.generate() {
+		if err := output.bindPrompt(ctx, store, root, def); err != nil {
+			return output, err
 		}
 	}
 	return output, nil
@@ -148,10 +174,10 @@ func (o FL2VAOutput) mux(ctx context.Context, tracks fl2vaTracks) (EncodedVideo,
 	})
 }
 
-// RegisterFL2VAOutput registers the paired tensor form of a packed video request.
+// RegisterFL2VAOutput registers generation and replay through the same packed video pipeline.
 func RegisterFL2VAOutput(runtime *workflowruntime.Runtime, modelID artifact.ID, o FL2VAOutput) error {
 	return workflowruntime.RegisterContextPipeline(runtime, modelID,
-		modelrecipe.ModuleLatentVideoPrepare, func(_ context.Context, c FL2VAClip) (FL2VAClip, error) { return c, c.Validate() },
-		modelrecipe.ModuleLatentVideoIntegrate, o.tracks,
+		modelrecipe.ModuleLatentVideoPrepare, o.prepare,
+		modelrecipe.ModuleLatentVideoIntegrate, o.integrate,
 		modelrecipe.ModuleLatentVideoDecode, o.mux, VideoContent)
 }

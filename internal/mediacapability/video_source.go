@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 
 	"overgo/internal/artifact"
@@ -26,11 +25,11 @@ import (
 )
 
 func resolveDeclaredVideoSource(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
-	transformer := filepath.Join(path, "minimax_h3_fl2va_pruned-Q4_K_M.gguf")
-	if _, held, err := pathidentity.Present(readnotes.Path(transformer)); err != nil {
+	packed, loraPath := latentvideo.FL2VAFiles(path)
+	if _, held, err := pathidentity.Present(readnotes.Path(packed.Transformer)); err != nil {
 		return Source{}, err
 	} else if held {
-		return fl2vaSource(ctx, path, transformer, identify)
+		return fl2vaSource(ctx, path, packed, loraPath, identify)
 	}
 	identity, err := hfrepo.InspectIdentity(path)
 	if err != nil {
@@ -52,12 +51,12 @@ func resolveDeclaredVideoSource(ctx context.Context, path string, identify model
 
 // fl2vaSource reads the standalone MiniMax H3 FL2VA fileset. Both decoders
 // live under vae and declare latents_mean, but have distinct precisions and widths.
-func fl2vaSource(ctx context.Context, path, transformer string, identify modelartifact.Identifier) (Source, error) {
-	encoder := filepath.Join(path, "text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors")
+func fl2vaSource(ctx context.Context, path string, packed latentimage.PackedFiles, loraPath string, identify modelartifact.Identifier) (Source, error) {
+	encoder := packed.TextEncoder
 	files := []modelartifact.FileSpec{
 		{Path: encoder, Name: "text_encoder/weights", Role: artifact.ComponentWeights},
-		{Path: transformer, Name: "transformer/weights", Role: artifact.ComponentWeights},
-		{Path: latentvideo.FL2VAVideoPath(path), Name: "vae/weights", Role: artifact.ComponentWeights},
+		{Path: packed.Transformer, Name: "transformer/weights", Role: artifact.ComponentWeights},
+		{Path: packed.VAE, Name: "vae/weights", Role: artifact.ComponentWeights},
 	}
 	audioPath := latentvideo.FL2VAAudioPath(path)
 	_, hasAudio, err := pathidentity.Present(readnotes.Path(audioPath))
@@ -67,7 +66,7 @@ func fl2vaSource(ctx context.Context, path, transformer string, identify modelar
 	if hasAudio {
 		files = append(files, modelartifact.FileSpec{Path: audioPath, Name: "audio_vae/weights", Role: artifact.ComponentWeights})
 	}
-	files = append(files, modelartifact.FileSpec{Path: filepath.Join(path, "loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"), Name: "lora/weights", Role: artifact.ComponentWeights})
+	files = append(files, modelartifact.FileSpec{Path: loraPath, Name: "lora/weights", Role: artifact.ComponentWeights})
 	inventory, err := modelartifact.FromFiles(ctx, path, files, identify)
 	if err != nil {
 		return Source{}, err

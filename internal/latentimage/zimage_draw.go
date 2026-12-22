@@ -161,22 +161,31 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 	return out, nil
 }
 
+// DiscreteSigmas returns the shifted 532d2c15 flow schedule for Z-Image and H3.
+func DiscreteSigmas(steps, train int, shift float32, simple bool) []float32 {
+	// At 532d2c15c4 DiscreteScheduler includes both training endpoints.
+	// SimpleScheduler instead walks back by floor(i * train / steps).
+	if steps <= 0 || train <= 0 {
+		return nil
+	}
+	sigmas := make([]float32, steps+1)
+	last := float32(train - 1)
+	step := last / float32(max(1, steps-1))
+	for i := range steps {
+		offset := step * float32(i)
+		if simple {
+			offset = float32(i * train / steps)
+		}
+		t := (last - offset + 1) / float32(train)
+		sigmas[i] = shift * t / (1 + (shift-1)*t)
+	}
+	return sigmas
+}
+
 func (s *turboSession) initialize(out *FlowDraw) {
 	p := s.profile
 	steps := p.Sampling.DefaultSteps
-	// At 532d2c15c4 DiscreteScheduler includes both training endpoints.
-	// SimpleScheduler instead walks back by floor(i * train / steps).
-	out.Sigmas = make([]float32, steps+1)
-	last := float32(p.Sampling.TrainTimesteps - 1)
-	step := last / float32(steps-1)
-	for i := range steps {
-		offset := step * float32(i)
-		if p.Classes.Scheduler == "Simple" {
-			offset = float32(i * p.Sampling.TrainTimesteps / steps)
-		}
-		t := (last - offset + 1) / float32(p.Sampling.TrainTimesteps)
-		out.Sigmas[i] = p.Turbo.Shift * t / (1 + (p.Turbo.Shift-1)*t)
-	}
+	out.Sigmas = DiscreteSigmas(steps, p.Sampling.TrainTimesteps, p.Turbo.Shift, p.Classes.Scheduler == "Simple")
 	if s.mean == nil {
 		out.Latent = slices.Clone(out.Noise)
 		return

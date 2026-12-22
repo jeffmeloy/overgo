@@ -83,7 +83,11 @@ func (d *KleinDenoiser) prepareFlow(ctx context.Context, r Request) (out flowSta
 	return out, nil
 }
 
-func (out *FlowDraw) integrate(ctx context.Context, predict func(context.Context, []float32, []float32, float32) ([]float32, error)) error {
+// Integrate walks the packed Euler schedule, keeping the first velocity for diagnostics.
+func (out *FlowDraw) Integrate(ctx context.Context, predict func(context.Context, []float32, []float32, float32) ([]float32, error)) error {
+	if err := sampling.ValidateFlowSigmas(out.Sigmas); err != nil {
+		return err
+	}
 	steps := len(out.Sigmas) - 1
 	sigmas := make([]float64, steps+1)
 	deltas := make([]float32, steps)
@@ -101,6 +105,9 @@ func (out *FlowDraw) integrate(ctx context.Context, predict func(context.Context
 		end()
 		if err != nil {
 			return err
+		}
+		if len(velocity) != len(out.Latent) {
+			return errors.New("flow: velocity and latent lengths differ")
 		}
 		if i == 0 {
 			out.Velocity = slices.Clone(velocity)

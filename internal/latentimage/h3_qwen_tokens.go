@@ -26,7 +26,7 @@ const (
 )
 
 // h3QwenVocab gives the shared Qwen2 BPE scanner the split Hugging Face vocabulary.
-func h3QwenVocab(dir string) (*tokens.Vocab, error) {
+func h3QwenVocab(dir string, video bool) (*tokens.Vocab, error) {
 	var base map[string]int
 	if err := jsonfile.Decode(filepath.Join(dir, "vocab.json"), &base); err != nil {
 		return nil, err
@@ -48,7 +48,11 @@ func h3QwenVocab(dir string) (*tokens.Vocab, error) {
 		merges = merges[1:]
 	}
 	const extraStart = 151669
-	extra := [...]string{"<d>", "</d>", "<|cutoff|>", "<|lyrics_start|>", "<|lyrics_end|>", "<|caption_start|>", "<|caption_end|>"}
+	extra := []string{"<d>", "</d>", "<|cutoff|>", "<|lyrics_start|>", "<|lyrics_end|>", "<|caption_start|>", "<|caption_end|>"}
+	if video {
+		// The built-in tokenizer in 532d2c15, tokenizers/qwen2_tokenizer.cpp.
+		extra = []string{"<|boi_token|>", "<|bor_token|>", "<|eor_token|>", "<|bot_token|>", "<|tms_token|>"}
+	}
 	words := make([]string, extraStart+len(extra))
 	types := make([]int32, len(words))
 	for word, id := range base {
@@ -83,27 +87,40 @@ type h3QwenSpan struct {
 	start, height, width int // Merged patch grid, excluding both vision delimiters.
 }
 
-type h3QwenPrompt struct {
-	ids, tags []int32
+// H3QwenPrompt holds the expanded text and patch rows in decoder order.
+type H3QwenPrompt struct {
+	IDs, Tags []int32
 	images    []h3QwenSpan
-	positions [tensor.MaxDimensions][]uint32
+	Positions [tensor.MaxDimensions][]uint32
 }
 
-func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image) (*h3QwenPrompt, error) {
+// H3KeyframeTokens wraps the first and last frames as pictures in the video prompt.
+func H3KeyframeTokens(dir, prompt string, pictures []image.Image) (*H3QwenPrompt, error) {
+	vocab, err := h3QwenVocab(dir, true)
+	if err != nil {
+		return nil, err
+	}
+	return h3QwenTokens(vocab, prompt, pictures, true)
+}
+
+func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, video bool) (*H3QwenPrompt, error) {
 	if !utf8.ValidString(prompt) {
 		return nil, errors.New("H3: invalid UTF-8 prompt")
 	}
-	p := &h3QwenPrompt{}
+	p := &H3QwenPrompt{}
 	position := uint32(0)
 	appendRow := func(id, tag int32, y, x int) {
-		p.ids = append(p.ids, id)
-		p.tags = append(p.tags, tag)
-		p.positions[0] = append(p.positions[0], position)
-		p.positions[1] = append(p.positions[1], position+uint32(y))
-		p.positions[2] = append(p.positions[2], position+uint32(x))
+		p.IDs = append(p.IDs, id)
+		p.Tags = append(p.Tags, tag)
+		p.Positions[0] = append(p.Positions[0], position)
+		p.Positions[1] = append(p.Positions[1], position+uint32(y))
+		p.Positions[2] = append(p.Positions[2], position+uint32(x))
 	}
 	text := func(s string) error {
-		ids, err := vocab.Encode(unicodenorm.NFC(s), tokens.EncodeOptions{ParseSpecial: true})
+		if !video {
+			s = unicodenorm.NFC(s)
+		}
+		ids, err := vocab.Encode(s, tokens.EncodeOptions{ParseSpecial: true})
 		if err != nil {
 			return err
 		}
@@ -112,6 +129,12 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image) (*
 			position++
 		}
 		return nil
+	}
+	label := "Picture %d: "
+	if video {
+		label = "<Picture %d>: "
+	} else {
+		prompt = strings.NewReplacer(`\(`, "(", `\)`, ")").Replace(prompt)
 	}
 	for i, pic := range pictures {
 		if pic == nil {
@@ -122,12 +145,12 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image) (*
 		if err != nil {
 			return nil, err
 		}
-		if err := text(fmt.Sprintf("Picture %d: ", i+1)); err != nil {
+		if err := text(fmt.Sprintf(label, i+1)); err != nil {
 			return nil, err
 		}
 		appendRow(h3VisionStart, 0, 0, 0)
 		position++
-		span := h3QwenSpan{len(p.ids), h / 32, w / 32}
+		span := h3QwenSpan{len(p.IDs), h / 32, w / 32}
 		p.images = append(p.images, span)
 		for y := range span.height {
 			for x := range span.width {
@@ -138,13 +161,18 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image) (*
 		appendRow(h3VisionEnd, 0, 0, 0)
 		position++
 	}
-	if err := text(strings.NewReplacer(`\(`, "(", `\)`, ")").Replace(prompt)); err != nil {
+	if err := text(prompt); err != nil {
 		return nil, err
 	}
-	if len(p.ids) == 0 {
+	if len(p.IDs) == 0 {
 		appendRow(h3QwenPad, 1, 0, 0)
 	}
-	// The last four pairs of interleaved MRoPE use the time axis.
-	p.positions[3] = p.positions[0]
+	// GGML's build_position_ids leaves the fourth axis zero.
+	// ComfyUI reuses time when an interleaved spatial section runs out.
+	if video {
+		p.Positions[3] = make([]uint32, len(p.IDs))
+	} else {
+		p.Positions[3] = p.Positions[0]
+	}
 	return p, nil
 }

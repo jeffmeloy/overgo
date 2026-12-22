@@ -30,7 +30,7 @@ func (g *Generator) startLatent(ctx context.Context, noise []float32) ([]float32
 	rest := 1 - sigma
 	var latent []float32
 	if g.request.Image != "" && rest == 0 {
-		picture, err := requestPNG(g.request.Image, "picture")
+		picture, err := RequestPNG(g.request.Image, "picture")
 		if err != nil {
 			return nil, err
 		}
@@ -63,7 +63,7 @@ func (g *Generator) startLatent(ctx context.Context, noise []float32) ([]float32
 // picture, and encoded (encodeUnit). A picture other than a PNG is refused: the scaling is ComfyUI's to the byte for a
 // PNG.
 func (s *pictureSections) sourceLatent(ctx context.Context, encoded string) ([]float32, error) {
-	picture, err := requestPNG(encoded, "picture")
+	picture, err := RequestPNG(encoded, "picture")
 	if err != nil {
 		return nil, err
 	}
@@ -115,9 +115,9 @@ func (s *pictureSections) sectionDepth(ctx context.Context, picture image.Image)
 // controlDepth is the depth map a request's control samples by: its map, or the section's depth of its picture.
 func (s *pictureSections) controlDepth(ctx context.Context, control DepthControl) (image.Image, error) {
 	if control.Picture == "" {
-		return requestPNG(control.Map, "depth map")
+		return RequestPNG(control.Map, "depth map")
 	}
-	picture, err := requestPNG(control.Picture, "depth control's picture")
+	picture, err := RequestPNG(control.Picture, "depth control's picture")
 	if err != nil {
 		return nil, err
 	}
@@ -265,15 +265,15 @@ func (r Request) ReadPictures(ctx context.Context, store artifact.Reader) (Reque
 	return r, nil
 }
 
-// requestPNG is a PNG a request carries in base64, which of the request's pictures it is named in a refusal.
-func requestPNG(encoded, which string) (image.Image, error) {
+// RequestPNG is a PNG a request carries in base64, which of the request's pictures it is named in a refusal.
+func RequestPNG(encoded, which string) (image.Image, error) {
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return nil, fmt.Errorf("rotary image: the request's %s is not base64: %w", which, err)
+		return nil, fmt.Errorf("image: the request's %s is not base64: %w", which, err)
 	}
 	picture, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("rotary image: the request's %s is not a PNG: %w", which, err)
+		return nil, fmt.Errorf("image: the request's %s is not a PNG: %w", which, err)
 	}
 	return picture, nil
 }

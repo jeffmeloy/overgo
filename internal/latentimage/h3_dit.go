@@ -135,25 +135,29 @@ type h3Layout struct {
 	rope, refs    []float32
 }
 
+// AppendH3Position appends 16 pairs per axis for the split-half rotation
+// of the first 96 channels. Keep angles in F32 until the graph casts them.
+func AppendH3Position(dst []float32, freq *[16]float32, t, y, x float32) []float32 {
+	var row [96]float32
+	for axis, v := range [...]float32{t, y, x} {
+		for k, f := range freq {
+			s, c := math.Sincos(float64(v * f))
+			j := axis*len(freq) + k
+			row[j], row[j+len(row)/2] = float32(s), float32(c)
+		}
+	}
+	return append(dst, row[:]...)
+}
+
 func packH3Layout(tags []int32, refs []h3Reference, width, height int, seed int64, freq []float32) (h3Layout, error) {
 	const maxRows = math.MaxUint32 / (2 * h3Feed)
 	p := h3Layout{text: len(tags), width: width / h3Stride, height: height / h3Stride}
 	if p.text == 0 || p.text > maxRows || len(freq) != 16 {
 		return p, errors.New("H3: invalid text or rotary dimensions")
 	}
-	// Each axis contributes 16 pairs to a split-half rotation of the first
-	// 96 channels. Keep angles in F32 until the table is cast in the graph.
 	add := func(mod uint32, t, y, x float32) {
 		p.mod = append(p.mod, mod)
-		var row [96]float32
-		for axis, v := range [...]float32{t, y, x} {
-			for k, f := range freq {
-				s, c := math.Sincos(float64(v * f))
-				j := axis*16 + k
-				row[j], row[j+48] = float32(s), float32(c)
-			}
-		}
-		p.rope = append(p.rope, row[:]...)
+		p.rope = AppendH3Position(p.rope, (*[16]float32)(freq), t, y, x)
 	}
 	for i, tag := range tags {
 		if tag != 0 && tag != 1 {
@@ -275,7 +279,7 @@ func h3Denoise(ctx context.Context, path string, hidden []float32, tags []int32,
 	}
 	out.Latent = slices.Clone(out.Noise)
 	step := 0
-	err = out.integrate(ctx, func(ctx context.Context, _, latent []float32, sigma float32) ([]float32, error) {
+	err = out.Integrate(ctx, func(ctx context.Context, _, latent []float32, sigma float32) ([]float32, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

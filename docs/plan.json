@@ -21,6 +21,18 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "packed-load",
+          "title": "Reuse upload storage and parallel reads for packed image checkpoints.",
+          "verify": "go test -count=1 ./internal/latentimage -run '^TestAConvRotWeightBindsThroughTheResidentPath$'",
+          "files": [
+            "internal/binaryschema",
+            "internal/gguf",
+            "internal/comfyquant",
+            "internal/latentimage"
+          ],
+          "rationale": "Note: Z-Image spent 1.57 s binding the transformer after a warm file read. Reuse the GGUF positioned read path for large ConvRot and scaled FP8 matrices. Preserve lazy views, row scales and independent storage for simultaneous uploads. Compare the changed path with saved native output."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -100,7 +112,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Match Q8_0, Euler/discrete and shift 3 for text and one prepared init_image at strength 0.7. Judge prompt fidelity and scene preservation separately. Use the live Q8 encoder with the pinned campaign device. Exercise MMQ edge shapes when changing its arithmetic (SQA-963)."
+          "rationale": "Note: Match Fantasi Q8_0, Euler/discrete and shift 3 with and without a prepared init_image at strength 0.7. Reuse heads-fbd00bfb and stock receipts for seeds 42/43. Warm text 2.48 vs 2.15 s, init edit 1.978 vs 1.976. Text RGB RMSE .03852/.00922, edit .00254/.00266. Check prompt fidelity and scene preservation separately. Keep SQA-963 edge shapes in scope for MMQ changes."
         },
         {
           "id": "bookstudio-turbo",

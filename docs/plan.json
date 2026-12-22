@@ -7,8 +7,8 @@
       "steps": [
         {
           "id": "evidence-identity",
-          "title": "Unify evidence scope, pairing, expiry and cell pins with bit-exact replay and fewer measured AST nodes.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestReplayRejectsStaleRuntimeBase$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestUnifiedEvidenceIdentity$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestStaticChecksRunOnceBeforeExpensiveStages$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestValidateGoStyleDelta$'",
+          "title": "Keep pinned archives readable and credit them only alongside current draws. Reduce verification overhead and measured AST.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAReplayNeedsTheCurrentDraw$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestReplayRejectsStaleRuntimeBase$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestUnifiedEvidenceIdentity$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestStaticChecksRunOnceBeforeExpensiveStages$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestValidateGoStyleDelta$'",
           "files": [
             "cmd/evaluate",
             "internal/plan",

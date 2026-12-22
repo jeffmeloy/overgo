@@ -6,18 +6,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "reuse-controls",
-          "title": "Reuse the fresh panel's 29 verified positive check streams and share compilation only across trusted bases.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairIndependentUndo$'",
-          "files": [
-            "cmd/evaluate/repair_judge.go",
-            "cmd/evaluate/repair_worker.go",
-            "cmd/evaluate/repair_presence.go",
-            "cmd/evaluate/repair_worker_test.go"
-          ],
-          "rationale": "Bind 287dbbb0 to the same 12 bases in c7fdd53e. Keep live undo assertions for reproduction and a warm compiler. Never share proposal writes or trust a count alone. Replay old trials without generating new answers."
-        },
-        {
           "id": "search-baseline",
           "title": "Calibrate ordinary search, then record the 92-task panel 1 baseline in OvergoDB or document saturation or the measured search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",
@@ -27,7 +15,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Keep five 0/12 trials for tuning. 508e8d6c fresh 12/80. Host 70d0e3a2 reproduced all 12 and verified the known edits plus neighbors. This proves tool feasibility only. Run fresh search 93ae2051 once, 3m per case. Report solved/12 and solved/feasible. Score reproduction, localization, patch attempts, build, original check, neighbors and undo separately. Keep controls and checks 10,46,59,60. Require a verified repair before 92 or indexing."
+          "rationale": "Keep five 0/12 trials for tuning. 508e8d6c fresh 12/80. Host 70d0e3a2 reproduced all 12 and verified the known edits plus neighbors. This proves tool feasibility only. Run fresh search 960ab652 once, 3m per case. Report solved/12 and solved/feasible. Score reproduction, localization, patch attempts, build, original check, neighbors and undo separately. Keep controls and checks 10,46,59,60. Require a verified repair before 92 or indexing."
         },
         {
           "id": "distill-and-index",

@@ -48,6 +48,7 @@ type presenceProtocol struct {
 	Wall                                  time.Duration
 	Search                                artifact.ID `json:",omitzero"`
 	PositiveControls                      bool        `json:",omitempty"`
+	Controls                              string      `json:",omitempty"`
 }
 
 func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presenceProtocol, error) {
@@ -55,7 +56,7 @@ func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presencePro
 	if err != nil {
 		return presenceProtocol{}, err
 	}
-	p := presenceProtocol{presencePanel, presenceRule, presenceSelection, presenceWorker, presenceModel, presenceRecipe, presencePolicy, "plain greedy, thinking off", catalog.ID, repairPrompt, repairTurns, repairContext, repairOutput, wall, artifact.ID{}, false}
+	p := presenceProtocol{presencePanel, presenceRule, presenceSelection, presenceWorker, presenceModel, presenceRecipe, presencePolicy, "plain greedy, thinking off", catalog.ID, repairPrompt, repairTurns, repairContext, repairOutput, wall, artifact.ID{}, false, ""}
 	key, err := artifact.JSONID(artifact.KindProfile, p)
 	if err != nil || key.DigestHex() != "7b88a60bafa261336eecdf2e04e8c52d67bb8ec13d0ef99c0de3dcfcd7fcd113" {
 		return presenceProtocol{}, errors.Join(err, errors.New("changed worker protocol or budget"))
@@ -105,12 +106,13 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 	p.Context = 2 * p.Output
 	p.Turns = 128
 	p.PositiveControls = true
+	p.Controls = "287dbbb07c5d87c23f5c7b07ded70fdd6a4a8a2eada7c04ba80315addeb06bfd"
 	p.Search, err = artifact.JSONID(artifact.KindProfile, []string{sourcePolicy, turnPolicy, judgePolicy})
 	if err != nil {
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	series, err := artifact.JSONID(artifact.KindProfile, p)
-	if err != nil || series.DigestHex() != "93ae2051d57371c48ecb14df9bcfac3313dd660ae272faacba4d6629a9759931" {
+	if err != nil || series.DigestHex() != "960ab65262747220f8b1ecdc8fd4ef3a486092d92b3fc15618a1b852d41f96cc" {
 		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed source policy %s", series))
 	}
 	return p, series, nil
@@ -131,10 +133,52 @@ type presenceExport struct {
 	Reading presenceReading
 }
 
+// Feasibility ran the exact successful patches through the repair tools
+// and original checks. Only reuse their streams, never their source or cache.
+func (p presenceReading) loadControls(roots dataroot.Roots) error {
+	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "repair-panel", "b5b1d60943dd", "feasibility")
+	for i, pin := range presencePins {
+		var record struct {
+			Case          presenceCase
+			Outcome       string
+			Undo, Streams []string
+		}
+		if err := jsonfile.Decode(filepath.Join(dir, fmt.Sprintf("case-%02d.json", pin.Rank)), &record); err != nil {
+			return err
+		}
+		c := p.Cases[i]
+		if record.Outcome != "verified" || record.Case.Base != c.Base || record.Case.Neighbor != c.Neighbor ||
+			!slices.Equal(record.Case.Paths, c.Paths) || !slices.Equal(record.Case.Checks, c.Checks) || len(record.Streams) <= len(record.Undo) {
+			return fmt.Errorf("changed positive controls at rank %d", pin.Rank)
+		}
+		p.Attempts[i].Base = c.Base
+		p.Attempts[i].PositiveStreams = record.Streams[len(record.Undo):]
+	}
+	return p.checkControls()
+}
+
+func (p presenceReading) checkControls() error {
+	if p.Protocol.Controls == "" {
+		return nil // Earlier tuning trials ran their own controls.
+	}
+	rows := make([][]string, len(p.Attempts))
+	for i, a := range p.Attempts {
+		rows[i] = append([]string{a.Base}, a.PositiveStreams...)
+	}
+	id, err := artifact.JSONID(artifact.KindEvidence, rows)
+	if err != nil || id.DigestHex() != p.Protocol.Controls {
+		return errors.Join(err, errors.New("expired repair positive controls"))
+	}
+	return nil
+}
+
 func (p presenceReading) verify(protocol presenceProtocol) error {
 	selection, err := artifact.JSONID(artifact.KindEvidence, p.Cases)
 	if err != nil || selection.String() != protocol.Selection || len(p.Cases) != len(p.Attempts) || p.Protocol != protocol || p.Started.IsZero() || p.CardWall <= 0 || len(p.Attempts) != len(presencePins) {
 		return errors.Join(err, errors.New("incomplete or expired worker presence"))
+	}
+	if err := p.checkControls(); err != nil {
+		return err
 	}
 	solved := 0
 	for i, a := range p.Attempts {
@@ -321,13 +365,19 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 	p := presenceReading{Protocol: protocol, Cases: cases, Started: time.Now().UTC()}
 	judges := make([]repairJudge, len(cases))
 	p.Attempts = make([]presenceAttempt, len(cases))
+	if err := p.loadControls(roots); err != nil {
+		return err
+	}
 	views := make([]map[string]string, len(cases))
+	// Only trusted bases populate the trial cache. Proposal builds
+	// see that cache under a disposable overlay in repairJudge.run.
+	cache := filepath.Join(scratch, "cache")
+	if err := os.Mkdir(cache, 0700); err != nil {
+		return err
+	}
 	for i, c := range cases {
 		dir := filepath.Join(scratch, c.Base)
-		judges[i] = repairJudge{filepath.Join(dir, "src"), filepath.Join(dir, "cache"), strings.TrimSpace(string(modules)), c}
-		if err := os.MkdirAll(judges[i].cache, 0700); err != nil {
-			return err
-		}
+		judges[i] = repairJudge{dir, cache, strings.TrimSpace(string(modules)), c}
 		fmt.Fprintf(os.Stderr, "checking base %d/%d\n", i+1, len(cases))
 		if err := p.Attempts[i].charge(func() error {
 			var err error

@@ -169,6 +169,24 @@ func TestRepairFailureSeparatesMixedBuilds(t *testing.T) {
 }
 
 func TestRepairIndependentUndo(t *testing.T) {
+	// A complete-looking panel with unrelated positive streams must
+	// not qualify as a measured worker ceiling.
+	_, _, protocol, _ := repairWorkerFixture(t)
+	p := presenceReading{Started: time.Now(), CardWall: time.Minute, Verdict: "worker ceiling"}
+	for _, pin := range presencePins {
+		p.Cases = append(p.Cases, presenceCase{Base: pin.Neighbor, Checks: []string{"go test ./cmd/evaluate -run ^TestExample$"}})
+		p.Attempts = append(p.Attempts, presenceAttempt{
+			Base: pin.Neighbor, PredictedFailure: "TestExample", PredictedWall: protocol.Wall,
+			Undo: []string{"TestExample"}, UndoStreams: []string{"failed"}, PositiveStreams: []string{"passed", "neighbor"},
+			Turns: []repairTurn{{Generation: time.Second, PromptTokens: 1}}, Outcome: "no single tool call", Wall: time.Second, CPU: time.Second,
+		})
+	}
+	protocol.Selection = testcheck.Must(artifact.JSONID(artifact.KindEvidence, p.Cases))(t).String()
+	p.Protocol = protocol
+	if err := p.verify(protocol); err == nil || !strings.Contains(err.Error(), "positive controls") {
+		t.Fatalf("wrong verdict on substituted positive controls: %v", err)
+	}
+
 	const original = "go test ./cmd/validate ./cmd/loop -count=1 -run '^(TestARerunMeasuresOnlyWhatFailedOrChanged|TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds)$'"
 	c := presenceCase{Base: cellCreditBase, Checks: []string{original}}
 	subset := testcheck.Must(verifycmd.ParseVerify(c.undoCheck(c.Checks[0])))(t).Segments[0]

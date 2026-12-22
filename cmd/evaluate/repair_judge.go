@@ -161,28 +161,6 @@ func (j repairJudge) overlay(ctx context.Context, root string, paths []string) e
 	return nil
 }
 
-// Apply the key only in a disposable copy of the tested base. Like a
-// proposal, it can read the base cache but writes to a throwaway overlay.
-func (j repairJudge) positive(ctx context.Context, root string, streams *[]string) error {
-	dir, err := os.MkdirTemp(filepath.Dir(j.tree), "positive-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	if err := os.CopyFS(dir, os.DirFS(j.tree)); err != nil {
-		return err
-	}
-	j.tree = dir
-	if err := j.overlay(ctx, root, j.task.Paths); err != nil {
-		return err
-	}
-	status, err := j.verify(ctx, streams)
-	if err != nil || status != "verified" {
-		return errors.Join(err, fmt.Errorf("positive control %s: %s", j.task.Base, status))
-	}
-	return nil
-}
-
 // run confines even compiled proposals to a read-only snapshot, private
 // process and network namespaces and throwaway scratch. Only the unmodified
 // undo controls may populate this trial's initially empty build cache.

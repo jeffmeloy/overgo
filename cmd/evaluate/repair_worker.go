@@ -181,7 +181,7 @@ func (a *presenceAttempt) prepare(ctx context.Context, j repairJudge, root strin
 		}
 		a.Undo = append(a.Undo, name)
 	}
-	return files, j.positive(ctx, root, &a.PositiveStreams)
+	return files, nil
 }
 
 // Stop on two identical cycles of tool calls and answers without an

@@ -66,6 +66,24 @@ func (c qwen3Conditioning) encode(ctx context.Context, ggufPath string) (tokens 
 	if err != nil {
 		return nil, nil, err
 	}
+	return c.run(ctx, ggufPath, tokens, scales, p, func(buf *weightBuffer, node *tensor.Tensor) ([]byte, error) {
+		info, ok := file.Tensor(node.Name)
+		if !ok {
+			return nil, fmt.Errorf("missing %s", node.Name)
+		}
+		data := buf.reserve(info.Size)
+		return data, file.ReadTensorData(info, data)
+	})
+}
+
+func (buf *weightBuffer) reserve(size uint64) []byte {
+	if uint64(cap(*buf)) < size {
+		*buf = make(weightBuffer, size)
+	}
+	return (*buf)[:size]
+}
+
+func (c qwen3Conditioning) run(ctx context.Context, path string, ids []int32, scales []float32, p *modelEncoderProgram, read func(*weightBuffer, *tensor.Tensor) ([]byte, error)) (tokens []int32, text []float32, err error) {
 	session, err := graphruntime.NewResidentSession(0)
 	if err != nil {
 		return nil, nil, err
@@ -77,19 +95,11 @@ func (c qwen3Conditioning) encode(ctx context.Context, ggufPath string) (tokens 
 	}
 	var buf weightBuffer
 	for _, node := range p.weights {
-		info, ok := file.Tensor(node.Name)
-		if !ok {
-			return nil, nil, fmt.Errorf("latent image: Qwen3 text encoder is missing %s", node.Name)
-		}
-		err = session.Bind(ctx, program, ggufPath, info.Name, node, func() ([]byte, error) {
-			if uint64(cap(buf)) < info.Size {
-				buf = make(weightBuffer, info.Size)
-			}
-			data := buf[:info.Size]
-			return data, file.ReadTensorData(info, data)
+		err = session.Bind(ctx, program, path, node.Name, node, func() ([]byte, error) {
+			return read(&buf, node)
 		})
 		if err != nil {
-			return nil, nil, fmt.Errorf("latent image: Qwen3 text encoder %s: %w", info.Name, err)
+			return nil, nil, fmt.Errorf("latent image: Qwen3 text encoder %s: %w", node.Name, err)
 		}
 	}
 	result, err := session.Execute(ctx, program, p.feeds)
@@ -105,7 +115,7 @@ func (c qwen3Conditioning) encode(ctx context.Context, ggufPath string) (tokens 
 	if !checked.AllFinite32(text) {
 		return nil, nil, errors.New("latent image: nonfinite Qwen3 conditioning")
 	}
-	return tokens, text, nil
+	return ids, text, nil
 }
 
 func qwen3EncoderGraph(spec model.Spec, weights model.Weights, embed reference.Value, bias []float32, blocks []int) (*modelEncoderProgram, error) {
@@ -114,6 +124,25 @@ func qwen3EncoderGraph(spec model.Spec, weights model.Weights, embed reference.V
 		Heads: int(spec.HeadCount), KVHeads: int(spec.HeadCountKV),
 		HeadDim: int(spec.KeyLength), RopeTheta: float64(spec.RopeFrequencyBase),
 	}
+	return qwen3Graph(e, spec.RMSNormEpsilon, embed, bias, func(bind tensor.WeightInputs, layer int) (model.LayerGraphWeights, error) {
+		bind.MatrixType = dtype.Q8_0
+		input := func(_ model.LayerBindingSlot, info *gguf.TensorInfo) (*tensor.Tensor, error) {
+			node := bind.Input(info.Name, info.Extents()...)
+			if err := bind.Builder.Err(); err != nil {
+				return nil, err
+			}
+			if node.Type != info.Type {
+				return nil, fmt.Errorf("latent image: Qwen3 text encoder %s requires %s, got %s", info.Name, node.Type, info.Type)
+			}
+			return node, nil
+		}
+		var w model.LayerGraphWeights
+		err := model.BindLayerGraphInventory(&weights.Layers[layer], &w, input)
+		return w, err
+	})
+}
+
+func qwen3Graph(e TextEncoderSpec, eps float32, embed reference.Value, bias []float32, layer func(tensor.WeightInputs, int) (model.LayerGraphWeights, error)) (*modelEncoderProgram, error) {
 	slots, err := captureSlots(e)
 	if err != nil {
 		return nil, err
@@ -128,26 +157,16 @@ func qwen3EncoderGraph(spec model.Spec, weights model.Weights, embed reference.V
 		keyBias = b.Input("encoder_key_bias", dtype.F32, tensor.MustShape(uint64(rows)))
 		p.feeds[keyBias] = reference.Value{Shape: keyBias.Shape, Data: bias}
 	}
-	bind := tensor.WeightInputs{Builder: b, Bindings: &p.weights, MatrixType: dtype.Q8_0}
-	input := func(_ model.LayerBindingSlot, info *gguf.TensorInfo) (*tensor.Tensor, error) {
-		node := bind.Input(info.Name, info.Extents()...)
-		if err := b.Err(); err != nil {
-			return nil, err
-		}
-		if node.Type != info.Type {
-			return nil, fmt.Errorf("latent image: Qwen3 text encoder %s requires %s, got %s", info.Name, node.Type, info.Type)
-		}
-		return node, nil
-	}
+	bind := tensor.WeightInputs{Builder: b, Bindings: &p.weights}
 	// Every query has its own rotary position, even when its key is masked.
 	positions := attendedPositions(rows, nil)
 	hidden := p.input
 	for l := range e.SelectLayers[len(e.SelectLayers)-1] {
-		var w model.LayerGraphWeights
-		if err := model.BindLayerGraphInventory(&weights.Layers[l], &w, input); err != nil {
+		w, err := layer(bind, l)
+		if err != nil {
 			return nil, err
 		}
-		hidden = encoderResidual(b, &w, e, spec.RMSNormEpsilon, rows, positions, keyBias, hidden)
+		hidden = encoderResidual(b, &w, e, eps, rows, positions, keyBias, hidden)
 		if slot, selected := slots[l+1]; selected {
 			if slot == 0 {
 				p.output = hidden

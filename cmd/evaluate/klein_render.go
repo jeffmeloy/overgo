@@ -35,9 +35,9 @@ import (
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-render-klein|-render-z-image) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-ref-image PNG ...|-init-image PNG] [-seed N] [-cases 1|2]"
+	const usage = "evaluate (-render-klein|-render-z-image) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-ref-image PNG ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2]"
 	turbo := given.Has("render-z-image")
-	if turbo == given.Has("render-klein") {
+	if turbo == given.Has("render-klein") || o.bookStudioZ && (!turbo || given.Has("init-image")) {
 		return errors.New(usage)
 	}
 	prompt := o.klein
@@ -46,7 +46,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	}
 	for name := range given {
 		switch name {
-		case "init-image", "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "render-set", "seed", "cases":
+		case "init-image", "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "bookstudio-z", "render-set", "seed", "cases":
 		default:
 			return errors.New(usage)
 		}
@@ -78,6 +78,9 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	var refs []artifact.ID
 	var preparation time.Duration
 	w, h := 1024, 1024
+	if o.bookStudioZ {
+		w, h = 1344, 768
+	}
 	if len(paths) > 0 {
 		begin := time.Now()
 		for _, path := range paths {
@@ -136,7 +139,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 				dir = filepath.Join(dir, "warm")
 			}
 			var held flowReceipt
-			if err := readFlow(dir, prompt, w, h, o.captionSeed+uint64(i), turbo, o.flowSage, &held); err != nil {
+			if err := readFlow(dir, prompt, w, h, o.captionSeed+uint64(i), turbo, o.flowSage, o.bookStudioZ, &held); err != nil {
 				return err
 			}
 			if held.Request.Denoise != strength || !slices.Equal(held.References, refs) {
@@ -170,7 +173,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if err != nil {
 		return err
 	}
-	if files.Transformer == "" || (profile.Turbo != nil) != turbo {
+	if files.Transformer == "" || (profile.Turbo != nil) != turbo || (files.Tokenizer != "") != o.bookStudioZ {
 		return errors.New("image candidate: no matching fileset")
 	}
 	roots, err := dataroot.Resolve()
@@ -270,7 +273,7 @@ type flowReceipt struct {
 }
 
 // readFlow checks a saved candidate without loading the model or drawing again.
-func readFlow(dir, prompt string, width, height int, seed uint64, turbo, sage bool, held *flowReceipt) error {
+func readFlow(dir, prompt string, width, height int, seed uint64, turbo, sage, bookStudio bool, held *flowReceipt) error {
 	if err := jsonfile.Decode(filepath.Join(dir, "render.json"), held); err != nil {
 		return err
 	}
@@ -285,6 +288,13 @@ func readFlow(dir, prompt string, width, height int, seed uint64, turbo, sage bo
 		profile, recipeID = "6395c2c0cec6a8a66cf34471bc0db179ece68b51fe42b3aacebb82b2d5cb7b84", "e50385bc4d3c7d271da8a0f3538caa16c97ef0b5f0ff44a2943a88eb162e0e7b"
 		if turbo {
 			profile, recipeID = "e7d62e93ade58f300d57fc16b01c0ad285194dcedcc7527f229fdf8e6ac3bb62", "ba71eff832dd37fce69c29b0552b79c543454f3275da42aabbaec7534fb2bdb3"
+		}
+	}
+	if bookStudio {
+		model = "59c2e991bbe78f484f9a6bb5bc32db14535e19dd048cd346f5bf799ec60a4602"
+		profile, recipeID = "0327edc0ff4db6872e77d980e8610a1d65fcd3766bc323ef3515a5c5d41be029", "511dd41ea8765f1482180b631cd1ca753a9e2b6c8c1402ce6096127f8b4548dc"
+		if sage {
+			profile, recipeID = "85e7fa11fe2ad6f19d26ba783091853e3c77713390500ee686562dea3eeadf6d", "46b1904094bd0188d4866091ad1627e4609a1bb399f0b5e6452c4c4603516140"
 		}
 	}
 	if !worklease.ValidCommit(held.Base) || r.Prompt != prompt || r.Width != width || r.Height != height || r.Steps != steps || r.Seed != int64(seed) || held.Binary.Kind() != artifact.KindFile ||

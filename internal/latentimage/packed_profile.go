@@ -9,8 +9,10 @@ import (
 	"overgo/internal/pathidentity"
 )
 
-// PackedFiles names the three files of a packed flow pipeline outside its recipe identity.
+// PackedFiles names a packed flow pipeline. A separate tokenizer supplies
+// vocabulary and merges only when the encoder is a safetensors checkpoint.
 type PackedFiles struct {
+	Tokenizer   string `json:"tokenizer,omitempty"`
 	TextEncoder string `json:"text_encoder"`
 	Transformer string `json:"transformer"`
 	VAE         string `json:"vae"`
@@ -68,22 +70,31 @@ func ResolvePackedFiles(directory string) (PackedFiles, Profile, error) {
 		if entry.Packed == nil && entry.Turbo == nil {
 			continue
 		}
-		files := entry.Files
-		files.Transformer = filepath.Join(directory, files.Transformer)
-		_, held, err := pathidentity.Present(readnotes.Path(files.Transformer))
-		if err != nil {
-			return PackedFiles{}, Profile{}, err
+		for _, files := range []PackedFiles{entry.Files, entry.BookStudio} {
+			if files.Transformer == "" {
+				continue
+			}
+			files.Transformer = filepath.Join(directory, files.Transformer)
+			_, held, err := pathidentity.Present(readnotes.Path(files.Transformer))
+			if err != nil {
+				return PackedFiles{}, Profile{}, err
+			}
+			if !held {
+				continue
+			}
+			classes := entry.classes()
+			if files.Tokenizer != "" {
+				files.Tokenizer = filepath.Join(directory, files.Tokenizer)
+				classes.Scheduler = "Simple"
+			}
+			files.TextEncoder = filepath.Join(directory, files.TextEncoder)
+			files.VAE = filepath.Join(directory, files.VAE)
+			profile, err := profileCodec().New(Profile{
+				Version: profileVersion, Classes: classes, Prompt: entry.Prompt, Packed: entry.Packed, Turbo: entry.Turbo,
+				Sampling: samplingPolicy{DefaultSteps: entry.DefaultSteps, TrainTimesteps: entry.TrainTimesteps, TimestepFrequencyBase: entry.TimestepFrequencyBase},
+			})
+			return files, profile, err
 		}
-		if !held {
-			continue
-		}
-		files.TextEncoder = filepath.Join(directory, files.TextEncoder)
-		files.VAE = filepath.Join(directory, files.VAE)
-		profile, err := profileCodec().New(Profile{
-			Version: profileVersion, Classes: entry.classes(), Prompt: entry.Prompt, Packed: entry.Packed, Turbo: entry.Turbo,
-			Sampling: samplingPolicy{DefaultSteps: entry.DefaultSteps, TrainTimesteps: entry.TrainTimesteps, TimestepFrequencyBase: entry.TimestepFrequencyBase},
-		})
-		return files, profile, err
 	}
 	return PackedFiles{}, Profile{}, nil
 }

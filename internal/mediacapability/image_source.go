@@ -89,20 +89,30 @@ func resolveImageSource(ctx context.Context, path string, identify modelartifact
 }
 
 func packedImageSource(ctx context.Context, path string, files latentimage.PackedFiles, profile latentimage.Profile, identify modelartifact.Identifier) (Source, error) {
-	inventory, err := modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{
+	fileset := []modelartifact.FileSpec{
 		{Path: files.TextEncoder, Name: "text_encoder/weights", Role: artifact.ComponentWeights, GGUFArchitecture: profile.Classes.TextEncoder},
 		{Path: files.Transformer, Name: "transformer/weights", Role: artifact.ComponentWeights},
 		{Path: files.VAE, Name: "vae/weights", Role: artifact.ComponentWeights},
-	}, identify)
+	}
+	if files.Tokenizer != "" {
+		fileset[0].GGUFArchitecture = ""
+		fileset = append(fileset, modelartifact.FileSpec{Path: files.Tokenizer, Name: "text_encoder/tokenizer", Role: artifact.ComponentTokenizer})
+	}
+	inventory, err := modelartifact.FromFiles(ctx, path, fileset, identify)
 	if err != nil {
 		return Source{}, err
 	}
 	if profile.Turbo != nil {
-		for _, check := range []struct {
+		type boundary struct {
 			name, storage string
 			shape         []uint64
-		}{
-			{"text_encoder/weights/token_embd.weight", "q8_0", []uint64{2560, 151936}},
+		}
+		embedding := boundary{"text_encoder/weights/token_embd.weight", "q8_0", []uint64{2560, 151936}}
+		if files.Tokenizer != "" {
+			embedding = boundary{"text_encoder/weights/model.embed_tokens.weight", "bf16", []uint64{151936, 2560}}
+		}
+		for _, check := range []boundary{
+			embedding,
 			{"transformer/weights/layers.0.feed_forward.w2.weight", "i8", []uint64{3840, 10240}},
 			{"vae/weights/decoder.conv_in.weight", "f32", []uint64{512, 16, 3, 3}},
 		} {

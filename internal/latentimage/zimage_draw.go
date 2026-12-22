@@ -38,6 +38,9 @@ func NewFlowSession(ctx context.Context, files PackedFiles, p Profile, width, he
 	if p.Turbo == nil {
 		return NewKleinDenoiser(ctx, files, p, width, height, pictures...)
 	}
+	if (p.Classes.Scheduler == "Simple") != (files.Tokenizer != "") || files.Tokenizer != "" && len(pictures) != 0 {
+		return nil, errors.New("Z-Image: BookStudio requires the mixed encoder and a text-only request")
+	}
 	if width <= 0 || height <= 0 || width%zImageStride != 0 || height%zImageStride != 0 {
 		return nil, errors.New("Z-Image: invalid image size")
 	}
@@ -82,7 +85,13 @@ func (s *turboSession) Draw(ctx context.Context, r Request) (out FlowDraw, err e
 	}
 	if s.hidden == nil || s.prompt != r.Prompt {
 		end := processmeasure.Stage(ctx, "encode prompt")
-		tokens, hidden, err := ZImageEncode(ctx, s.files.TextEncoder, r.Prompt)
+		var tokens []int32
+		var hidden []float32
+		if s.files.Tokenizer == "" {
+			tokens, hidden, err = ZImageEncode(ctx, s.files.TextEncoder, r.Prompt)
+		} else {
+			tokens, hidden, err = zImageMixedEncode(ctx, s.files.TextEncoder, s.files.Tokenizer, r.Prompt)
+		}
 		end()
 		if err != nil {
 			return out, err
@@ -118,12 +127,17 @@ func (s *turboSession) Draw(ctx context.Context, r Request) (out FlowDraw, err e
 func (s *turboSession) initialize(out *FlowDraw) {
 	p := s.profile
 	steps := p.Sampling.DefaultSteps
-	// DiscreteScheduler and DiscreteFlowDenoiser at 532d2c15c4 include both training endpoints.
+	// At 532d2c15c4 DiscreteScheduler includes both training endpoints.
+	// SimpleScheduler instead walks back by floor(i * train / steps).
 	out.Sigmas = make([]float32, steps+1)
 	last := float32(p.Sampling.TrainTimesteps - 1)
 	step := last / float32(steps-1)
 	for i := range steps {
-		t := (last - step*float32(i) + 1) / float32(p.Sampling.TrainTimesteps)
+		offset := step * float32(i)
+		if p.Classes.Scheduler == "Simple" {
+			offset = float32(i * p.Sampling.TrainTimesteps / steps)
+		}
+		t := (last - offset + 1) / float32(p.Sampling.TrainTimesteps)
 		out.Sigmas[i] = p.Turbo.Shift * t / (1 + (p.Turbo.Shift-1)*t)
 	}
 	if s.mean == nil {

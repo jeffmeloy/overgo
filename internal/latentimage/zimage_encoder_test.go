@@ -1,11 +1,17 @@
 package latentimage
 
 import (
+	"bytes"
+	"encoding/binary"
+	"math"
 	"slices"
 	"testing"
 
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/safetensors"
+	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -80,5 +86,46 @@ func TestZImagePromptGraph(t *testing.T) {
 	program := testcheck.Must(qwen3EncoderGraph(spec, weights, embed, bias, []int{1}))(t)
 	if program.output.Shape != embed.Shape {
 		t.Fatalf("residual shape %v", program.output.Shape)
+	}
+}
+
+// TestZImageMixedWeights checks the native FP8 row scales and NVFP4's
+// high-first nibbles across both dimensions of a cuBLAS scale tile.
+func TestZImageMixedWeights(t *testing.T) {
+	w := zImageTextWeights{&safetensors.Source{Tensors: map[string]safetensors.Tensor{}}}
+	add := func(name, storage string, data []byte, shape ...uint64) {
+		w.Tensors[name] = testcheck.Must(safetensors.NewTensor(name, storage, shape, bytes.NewReader(data), 0, int64(len(data))))(t)
+	}
+	var buf weightBuffer
+	read := func(name string, storage dtype.Type, dims ...uint64) []byte {
+		return testcheck.Must(w.read(&buf, &tensor.Tensor{Name: name, Type: storage, Shape: tensor.MustShape(dims...)}))(t)
+	}
+	add("norm.weight", "BF16", []byte{0, 0xbf}, 1)
+	if got := math.Float32frombits(binary.LittleEndian.Uint32(read("norm.weight", dtype.F32, 1))); got != -.5 {
+		t.Fatalf("BF16 norm = %g", got)
+	}
+	half := []byte{0, 0, 0, 0x3f}
+	add("q.weight", "F8_E4M3", []byte{0x38, 0xc0, 0x01, 0x7e}, 2, 2)
+	add("q.weight_scale", "F32", half)
+	fp8 := read("q.weight", dtype.F8E4M3, 2, 2)
+	for i, want := range []float32{.5, -1, 1.0 / 1024, 224} {
+		scale := math.Float32frombits(binary.LittleEndian.Uint32(fp8[4+4*(i/2):]))
+		if got := dtype.F8E4M3ToFloat32(fp8[i]) * scale; got != want {
+			t.Fatalf("FP8 weight %d = %g, want %g", i, got, want)
+		}
+	}
+	const rows, cols = 256, 128
+	record := []byte(`{"format":"nvfp4"}`)
+	add("k.comfy_quant", "U8", record, uint64(len(record)))
+	add("k.weight", "U8", bytes.Repeat([]byte{0x7b}, rows*cols/2), rows, cols/2)
+	add("k.weight_scale_2", "F32", binary.LittleEndian.AppendUint32(nil, math.Float32bits(.5019))) // rounds to .5 in BF16
+	scales := make([]byte, rows*cols/16)
+	scales[0], scales[4], scales[16], scales[512], scales[1024] = 0x38, 0x40, 0x48, 0x50, 0x58
+	add("k.weight_scale", "F8_E4M3", scales, rows, cols/16)
+	bf16 := read("k.weight", dtype.BF16, cols, rows)
+	for i, want := range map[int]float32{0: 3, 1: -.75, 16: 0, 32 * cols: 6, cols: 12, 64: 24, 128 * cols: 48} {
+		if got := dtype.BF16ToFloat32(binary.LittleEndian.Uint16(bf16[2*i:])); got != want {
+			t.Fatalf("NVFP4 weight %d = %g, want %g", i, got, want)
+		}
 	}
 }

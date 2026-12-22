@@ -4,9 +4,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"image/png"
 	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -16,6 +18,39 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
 )
+
+// TestBookStudioZImage runs the original mixed checkpoint. The comparison
+// server required the twelve NVFP4 matrices decoded into BF16 before load.
+// This checks the schedule and seed correspondence only.
+func TestBookStudioZImage(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	private, _ := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+	t.Setenv(dataroot.Env, filepath.Dir(private.Store))
+	dir := filepath.Join(t.TempDir(), "draw")
+	args := []string{"-render-z-image", "A red cup on the table.", "-seed", "42", "-render-set", "width=1344,height=768", "-bookstudio-z"}
+	testcheck.NoError(t, runEvaluationCommand(append(args, "-model-path", roots.References("bookstudio"), "-media-out", dir)...))
+	testcheck.NoError(t, runEvaluationCommand(append(args, "-reference-render", dir)...))
+	if runEvaluationCommand(append(args[:len(args)-1], "-reference-render", dir)...) == nil {
+		t.Fatal("BookStudio receipt reused for Fantasi")
+	}
+	// Euler/simple takes training times 1000, 875, ..., 125, then zero.
+	want := []float32{1, 21.0 / 22, 9.0 / 10, 5.0 / 6, 3.0 / 4, 9.0 / 14, 1.0 / 2, 3.0 / 10, 0}
+	data := testcheck.Must(artifact.ReadContentFile(filepath.Join(dir, "sigmas.f32")))(t)
+	got := make([]float32, len(want))
+	n := testcheck.Must(binary.Decode(data, binary.LittleEndian, got))(t)
+	if n != len(data) || !slices.Equal(got, want) {
+		t.Fatalf("BookStudio sigmas %v", got)
+	}
+	stock := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "z-image-turbo", "bookstudio-decoded")
+	pixels := flowPixels(t, filepath.Join(dir, "output.png"))
+	first := filepath.Join(stock, "42.png")
+	if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, first))(t).DigestHex() != "18cde50f66e00093352511643525adb2e9bf499e631600b4fc8cbdced0eb264a" {
+		t.Fatal("changed server reference")
+	}
+	if flowSquaredError(pixels, flowPixels(t, first)) >= flowSquaredError(pixels, flowPixels(t, filepath.Join(stock, "43.png"))) {
+		t.Fatal("BookStudio draw closer to a different seed")
+	}
+}
 
 // Replay the real first draw, with the same inputs the candidate CLI used.
 func TestFlux2Klein4BFirstRender(t *testing.T) {

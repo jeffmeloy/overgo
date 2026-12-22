@@ -126,6 +126,12 @@
       "transformer": "split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors",
       "vae": "split_files/vae/ae.safetensors"
     },
+    "bookstudio": {
+      "tokenizer": "text_encoders/Qwen3-4B-Instruct-2507-Q8_0.gguf",
+      "text_encoder": "text_encoders/qwen_3_4b_fp8_mixed.safetensors",
+      "transformer": "diffusion_models/z_image_turbo_int8_convrot.safetensors",
+      "vae": "vae/ae.safetensors"
+    },
     "text_encoder": "qwen3",
     "text_encoder_module": "Qwen3Model",
     "tokenizer": "GGUF",

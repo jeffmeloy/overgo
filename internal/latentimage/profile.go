@@ -109,6 +109,7 @@ type catalogProfile struct {
 	Packed                *packedPolicy `json:"packed,omitempty"`
 	Turbo                 *turboPolicy  `json:"turbo,omitempty"`
 	Files                 PackedFiles   `json:"files,omitzero"`
+	BookStudio            PackedFiles   `json:"bookstudio,omitzero"`
 	// DefaultSize is a flow model's side, as its publisher draws it when asked for nothing else; a rotary model's is
 	// its policy's. It is no part of a recipe's profile, so stating it moves no recipe.
 	DefaultSize int `json:"default_size,omitempty"`
@@ -417,7 +418,8 @@ func (p Profile) validate() error {
 		return errors.New("latent image: incomplete image profile")
 	}
 	if t := p.Turbo; t != nil {
-		if p.Packed != nil || p.Rotary != nil || p.Classes.Pipeline != "ZImagePipeline" || t.Shift != 3 || t.CFG != 1 || t.Sampler != "euler" || t.TextBlock != 35 || t.RopeBase != 1e6 ||
+		if p.Packed != nil || p.Rotary != nil || p.Classes.Pipeline != "ZImagePipeline" || (p.Classes.Scheduler != "DiscreteFlow" && p.Classes.Scheduler != "Simple") ||
+			t.Shift != 3 || t.CFG != 1 || t.Sampler != "euler" || t.TextBlock != 35 || t.RopeBase != 1e6 ||
 			p.Sampling.TrainTimesteps != 1000 || p.Sampling.DefaultSteps != 8 || p.Prompt.Prefix == "" || p.Prompt.Suffix == "" {
 			return errors.New("latent image: invalid turbo profile")
 		}

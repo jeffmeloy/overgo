@@ -58,7 +58,7 @@
             "internal/inference",
             "internal/cuda"
           ],
-          "rationale": "Resolve allocator caps versus physical hardware and settle quantized serving if used. Use native text plus image fallback unless a verified donor join qualifies. Share offload and remove duplicate loads. Pair cold and warm requests, counting all models and fallback in host/device peaks. Require exact fallback and held-out quality and retention within noise. Reject tiers where swaps erase gains. Key by recipe, policy and tier.",
+          "rationale": "Label 12/16/24 GiB as strict allocator caps on the local 48 GiB card. Settle quantized serving if used. Use native text plus image fallback unless a verified donor join qualifies. Share offload and remove duplicate loads. Pair cold and warm requests, counting all models and fallback in host/device peaks. Require exact fallback and held-out quality and retention within noise. Reject tiers where swaps erase gains. Key by recipe, policy and tier.",
           "depends_on": [
             "runtime/cpu-offload",
             "comparison/flux2-klein-4b-ref-and-verdict",
@@ -89,7 +89,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Verify the MiniMax H3 community license and all four runtime primitives including offload. Match CFG 1, four steps, flash attention, tiled VAE and MP4/WebM at 24 fps. Round up to 17k+5 frames, minimum five. Compare 864x480 at 56 and 124 frames, including init_image/end_image. Record separate sdcpp warm time, peak VRAM, audio sync and held-out clip quality.",
+          "rationale": "Verify the MiniMax H3 community license and all four runtime primitives including offload. Match CFG 1, four steps, flash attention, tiled VAE and MP4/WebM at 24 fps. Round up to 17k+5 frames, minimum five. Compare 864x480 at 56 and 124 frames, including init_image/end_image. Record separate sdcpp warm time, peak VRAM, audio sync and held-out clip quality. Before runtime work probe the pinned FL2VA server once with the five inputs from 24a0cb24e.",
           "depends_on": [
             "runtime/vae-tiling-and-flash-attn",
             "runtime/conditioning-and-lora",
@@ -127,7 +127,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Start with the largest qualified local worker. Freeze evenly spaced IDs and offset from cb757d371 receipt 91681c27. Supply touched paths only. Allow file and symbol lookup, patch and independent test. At zero, stop before indexing or 92 tasks until a stronger worker exists. One verified repair establishes presence only. Bind to worker, policy, tools and selection. Use isolated checkouts with fixed turn, context and wall limits."
+          "rationale": "Start with the largest qualified local worker. Freeze evenly spaced IDs and offset from cb757d371 receipt 91681c27. Supply touched paths only. Allow file and symbol lookup, patch and independent test. At zero, stop before indexing or 92 tasks until a stronger worker exists. One verified repair establishes presence only. Bind to worker, policy, tools and selection. Use isolated checkouts with fixed turn, context and wall limits. Store per-task elapsed time, GPU generation time and tokens."
         }
       ]
     },
@@ -142,7 +142,8 @@
           "files": [
             "cmd/evaluate",
             "internal/scorecard",
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "Extend Klein (fdead4ca7) to every applicable cell. Use exact finite-sample sign, binomial or permutation bounds from repeat noise and family counts for quality, timing and memory. Inventory spent families in OvergoDB, including MOSS and weight audits. Report power and supply before opening a panel. Stop below MDE or at zero supply. Refresh when registry or family manifests change."
         },
@@ -220,7 +221,7 @@
             "internal/latentvideo",
             "internal/modelrecipe"
           ],
-          "rationale": "After role binding and the memory hardware choice, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs."
+          "rationale": "On the 48 GiB host with strict allocator caps, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs."
         },
         {
           "id": "conditioning-and-lora",
@@ -392,7 +393,7 @@
             "cmd/evaluate",
             "internal/trainingworkflow"
           ],
-          "rationale": "Use the working branch, approved material and quiet external recording. Reconcile screenplay, stable IDs, pacing, table read, editor and browser with v2 at d1a7cddd5. Reuse valid H3 runs. Compare range repair and rerender cost and untouched decoded pixels. Separate Colab from local runs. Pin engines, seeds, timing, spread, script and assets. Block native work until Go replay proves determinism and bounded variation."
+          "rationale": "Use the working branch, approved material and quiet external recording. Reconcile screenplay, stable IDs, pacing, table read, editor and browser with v2 at d1a7cddd5. Reuse valid H3 runs. Compare range repair and rerender cost and untouched decoded pixels. Separate Colab from local runs. Pin engines, seeds, timing, spread, script and assets. Block native work until Go replay proves determinism and bounded variation. Keep Ch1 and Ch2 fixture identities and separate approval from a script score."
         },
         {
           "id": "gates-and-2fps-audit",
@@ -430,9 +431,10 @@
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3Ref2VAParity$'",
           "files": [
             "internal/latentvideo",
-            "internal/modelrecipe"
+            "internal/modelrecipe",
+            "internal/mediacapability"
           ],
-          "rationale": "Follow FL2VA and verify the applicable license. Check PRISM_DMAD_PDMD_int8, eight Euler/beta steps, shift 12/3, BasicGuider, SLA 20%, numbered Picture and Audio references and 32 kHz audio. Verify pass-two 3D latent upscale from 960x544 to 1344x768 in four steps at 0.45 denoise. Exclude zero-VAE motion context with upscale because it drops noise_mask.",
+          "rationale": "Follow FL2VA and verify the applicable license. Check PRISM_DMAD_PDMD_int8, eight Euler/beta steps, shift 12/3, BasicGuider, SLA 20%, numbered Picture and Audio references and 32 kHz audio. Verify pass-two 3D latent upscale from 960x544 to 1344x768 in four steps at 0.45 denoise. Exclude zero-VAE motion context with upscale because it drops noise_mask. Bind the separate Ref2VA fileset, decoder roles and adapters by digest. Reuse 6c336f0f9 for shared slots.",
           "depends_on": [
             "comparison/minimax-h3-parity",
             "media-ui/media-contract-alignment"

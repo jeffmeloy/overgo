@@ -5,8 +5,10 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"iter"
 	"math"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -19,7 +21,7 @@ import (
 	"overgo/internal/strictjson"
 )
 
-// workflowReferencesJSON keeps the installed Klein recipe separate from measured workflow ceilings.
+// workflowReferencesJSON keeps the installed server recipes separate from measured workflow ceilings.
 //
 //go:embed workflow_references.json
 var workflowReferencesJSON []byte
@@ -93,42 +95,73 @@ func (ref WorkflowReference) judges(cell Cell) bool {
 	return cell.Measured() && (ref.Driver == "" || slices.Contains(strings.Fields(cell.Driver), ref.Driver))
 }
 
-// This identifies the installed reference before any timing is taken. The image
-// carries its own CUDA runtime. The host supplies the driver.
-type kleinReference struct {
-	Recipe, Fileset, Image, Driver, Kernel string
-	Commit                                 string `json:"sdcpp_commit"`
-	ImageCUDA                              string `json:"image_cuda"`
-	HostCUDA                               string `json:"host_cuda"`
-	Argv                                   []string
-	Weights                                map[string]struct {
+// The three installed recipes share an engine but have different inputs
+// and launch arguments. They supply identities, never measured ceilings.
+type serverReference struct {
+	Image, Driver, Kernel string
+	Commit                string `json:"sdcpp_commit"`
+	ImageCUDA             string `json:"image_cuda"`
+	HostCUDA              string `json:"host_cuda"`
+	Recipes               map[string]serverRecipe
+}
+
+type serverRecipe struct {
+	Fileset     string
+	Argv        []string
+	OffloadArgs []string `json:"offload_args"`
+	Weights     map[string]struct {
 		Repo, Revision, Path, SHA256 string
 		Size                         uint64
 	}
 }
 
-func (k kleinReference) validate() error {
-	image, digest, _ := strings.Cut(k.Image, "@sha256:")
-	if k.Recipe != "flux2-klein-4b-sdcpp-cuda-x86" || k.Fileset != "004c5cd45fc1b6f0" ||
-		image == "" || !artifact.ValidHexDigest(digest) || !gitauthority.ValidObjectID(k.Commit) ||
-		strings.TrimSpace(k.Driver) == "" || strings.TrimSpace(k.Kernel) == "" ||
-		strings.TrimSpace(k.HostCUDA) == "" || strings.TrimSpace(k.ImageCUDA) == "" {
-		return fmt.Errorf("scorecard: incomplete Klein reference build or environment")
+func (r serverReference) validate() error {
+	image, digest, _ := strings.Cut(r.Image, "@sha256:")
+	if image == "" || !artifact.ValidHexDigest(digest) || !gitauthority.ValidObjectID(r.Commit) ||
+		strings.TrimSpace(r.Driver) == "" || strings.TrimSpace(r.Kernel) == "" || strings.TrimSpace(r.HostCUDA) == "" || strings.TrimSpace(r.ImageCUDA) == "" || len(r.Recipes) != 3 {
+		return fmt.Errorf("scorecard: incomplete sd-server build, environment or recipe set")
 	}
-	args := []string{"sd-server", "--listen-ip", "0.0.0.0", "--listen-port", "1234"}
-	for _, input := range []struct{ role, flag string }{
-		{"model", "--diffusion-model"}, {"text_encoder", "--llm"}, {"vae", "--vae"},
-	} {
-		w := k.Weights[input.role]
-		if strings.TrimSpace(w.Repo) == "" || !gitauthority.ValidObjectID(w.Revision) ||
-			strings.TrimSpace(w.Path) == "" || w.Size == 0 || !artifact.ValidHexDigest(w.SHA256) {
-			return fmt.Errorf("scorecard: incomplete Klein reference weight %s", input.role)
+	for name, s := range r.Recipes {
+		args := []string{"sd-server", "--listen-ip", "0.0.0.0", "--listen-port", "1234"}
+		var entries []string
+		for _, input := range []struct{ role, flag string }{
+			{"model", "--diffusion-model"}, {"text_encoder", "--llm"}, {"vae", "--vae"}, {"audio_vae", "--audio-vae"}, {"lora", "--lora-model-dir"},
+		} {
+			if input.role == "audio_vae" && name != "minimax-h3-sdcpp-cuda-x86" {
+				break
+			}
+			w := s.Weights[input.role]
+			if strings.TrimSpace(w.Repo) == "" || !gitauthority.ValidObjectID(w.Revision) || !fs.ValidPath(w.Path) || w.Path == "." || w.Size == 0 || !artifact.ValidHexDigest(w.SHA256) {
+				return fmt.Errorf("scorecard: incomplete %s weight %s", name, input.role)
+			}
+			// Omarchy names the set by sorted destination and content digest.
+			entries = append(entries, w.Path+"\x00"+w.SHA256+"\n")
+			file := "/models/" + w.Path
+			if input.role == "lora" {
+				file = path.Dir(file)
+			}
+			args = append(args, input.flag, file)
 		}
-		args = append(args, input.flag, "/models/"+w.Path)
-	}
-	args = append(args, "--cfg-scale", "1.0", "--steps", "4", "--sampling-method", "euler")
-	if len(k.Weights) != 3 || !slices.Equal(k.Argv, args) {
-		return fmt.Errorf("scorecard: Klein server arguments differ from the installed recipe")
+		slices.Sort(entries)
+		if len(entries) != len(s.Weights) || s.Fileset != artifact.SHA256Hex([]byte(strings.Join(entries, "")))[:16] {
+			return fmt.Errorf("scorecard: %s files differ from the installed set", name)
+		}
+		args = append(args, "--cfg-scale", "1.0", "--steps")
+		var offload []string
+		switch name {
+		case "flux2-klein-4b-sdcpp-cuda-x86":
+			args = append(args, "4", "--sampling-method", "euler")
+		case "z-image-turbo-sdcpp-cuda-x86":
+			args = append(args, "8")
+			offload = []string{"--offload-to-cpu"}
+		case "minimax-h3-sdcpp-cuda-x86":
+			args = append(args, "4", "--flash-attn", "on", "--vae-tiling")
+		default:
+			return fmt.Errorf("scorecard: unknown server recipe %s", name)
+		}
+		if !slices.Equal(s.Argv, args) || !slices.Equal(s.OffloadArgs, offload) {
+			return fmt.Errorf("scorecard: server arguments differ for %s", name)
+		}
 	}
 	return nil
 }
@@ -138,13 +171,13 @@ func (k kleinReference) validate() error {
 func parseWorkflowReferences(data []byte) ([]WorkflowReference, error) {
 	var document struct {
 		References []WorkflowReference `json:"references"`
-		Klein      *kleinReference     `json:"klein"`
+		Server     *serverReference    `json:"server"`
 	}
 	if err := strictjson.DecodeBytes(data, &document); err != nil {
 		return nil, fmt.Errorf("scorecard: workflow references: %w", err)
 	}
-	if document.Klein != nil {
-		if err := document.Klein.validate(); err != nil {
+	if document.Server != nil {
+		if err := document.Server.validate(); err != nil {
 			return nil, err
 		}
 	}

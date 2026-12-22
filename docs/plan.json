@@ -6,15 +6,6 @@
       "title": "Pin the installed engines and bind the missing recipe profiles.",
       "steps": [
         {
-          "id": "sd-reference-identity",
-          "title": "Pin the installed server build, arguments and every weight for Klein, Z-Image Turbo and H3 video.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestInstalledServerFilesets$'",
-          "files": [
-            "internal/scorecard"
-          ],
-          "rationale": "Extend Klein (83c54d68b) to Z-Image Turbo and H3 FL2VA. Read installed manifests and omarchy models status --json. Extend the existing record and reject absent image digest, server arguments, driver/CUDA, per-weight repository, revision or hashes. Record stable-diffusion.cpp 532d2c15c430a785a712b2d94281f04e733008a4 separately from upstream HEAD so package updates invalidate stale evidence."
-        },
-        {
           "id": "still-profiles",
           "title": "Check both installed still recipes against the slotted loader, including Z-Image resident and CPU offload.",
           "verify": "go test -count=1 ./internal/mediacapability -run '^TestInstalledStillProfiles$'",
@@ -23,10 +14,7 @@
             "internal/latentimage",
             "internal/modelrecipe"
           ],
-          "rationale": "Reconcile Klein 485dc2ea4 and 6b953b22f with recipe 506161659e8ed585ce7cbbf8c9416c773be86528ffc81724f9653ec0ccbc1ca7, slots 1–3, fileset 004c5cd45fc1b6f0. Record encoder precision, tiling, attention, LoRA and normalization differences. Verify Z-Image ConvRot, 16-channel Flux VAE, Qwen3 Instruct Q8 and separate BookStudio FP8. Check [1,16,3], shift 3, discrete Euler, CFG 1 and eight steps. Reuse current file digests. No parity across precision or step substitutions.",
-          "depends_on": [
-            "media-parity/sd-reference-identity"
-          ]
+          "rationale": "Reconcile Klein 485dc2ea4 and 6b953b22f with recipe 506161659e8ed585ce7cbbf8c9416c773be86528ffc81724f9653ec0ccbc1ca7, slots 1–3, fileset 004c5cd45fc1b6f0. Record encoder precision, tiling, attention, LoRA and normalization differences. Verify Z-Image ConvRot, 16-channel Flux VAE, Qwen3 Instruct Q8 and separate BookStudio FP8. Check [1,16,3], shift 3, discrete Euler, CFG 1 and eight steps. Reuse current file digests. No parity across precision or step substitutions."
         },
         {
           "id": "minimax-h3-profile",
@@ -37,10 +25,7 @@
             "internal/latentvideo",
             "internal/modelrecipe"
           ],
-          "rationale": "Check community license and rehash fileset 74f340a66930dc5c. Bind Q4_K_M DiT, P-H3 ConvRot encoder, FP16 video VAE, optional FP32 audio VAE and four-step BF16 turbo LoRA. Verify [2,24,3], H3 AV flow shift 12, discrete Euler, size multiple 32 and optional vision connectors. Keep Ref2VA separate. Verify local terms against the admitted license.",
-          "depends_on": [
-            "media-parity/sd-reference-identity"
-          ]
+          "rationale": "Check community license and rehash fileset 74f340a66930dc5c. Bind Q4_K_M DiT, P-H3 ConvRot encoder, FP16 video VAE, optional FP32 audio VAE and four-step BF16 turbo LoRA. Verify [2,24,3], H3 AV flow shift 12, discrete Euler, size multiple 32 and optional vision connectors. Keep Ref2VA separate. Verify local terms against the admitted license."
         }
       ]
     },

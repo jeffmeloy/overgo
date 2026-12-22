@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -292,36 +293,55 @@ func TestTheScorecardSaysNoReferenceStandsOnItsMachine(t *testing.T) {
 	}
 }
 
-// The install supplies provenance only. A different server input cannot stand
-// in for one of the three declared files, even if all three digests are present.
-func TestAWorkflowReferenceNamesItsBuildWeightsAndArguments(t *testing.T) {
+// TestInstalledServerFilesets checks the installed runtime against the
+// package lock. None of the identity records supplies a timing.
+func TestInstalledServerFilesets(t *testing.T) {
 	t.Parallel()
 	var doc struct {
-		Klein      map[string]json.RawMessage `json:"klein"`
+		Server     map[string]json.RawMessage `json:"server"`
 		References []WorkflowReference        `json:"references"`
 	}
 	testcheck.NoError(t, json.Unmarshal(workflowReferencesJSON, &doc))
-	if string(doc.Klein["sdcpp_commit"]) != `"532d2c15c430a785a712b2d94281f04e733008a4"` {
+	if string(doc.Server["sdcpp_commit"]) != `"532d2c15c430a785a712b2d94281f04e733008a4"` {
 		t.Fatal("missing installed stable-diffusion.cpp revision")
 	}
 	got := testcheck.Must(parseWorkflowReferences(workflowReferencesJSON))(t)
 	if !slices.Equal(got, doc.References) || len(got) != 8 {
 		t.Fatal("only the eight recorded Wan workflows have measurements")
 	}
-	for _, field := range []string{"image", "sdcpp_commit", "image_cuda", "host_cuda", "driver", "kernel", "weights", "argv"} {
-		saved := doc.Klein[field]
-		delete(doc.Klein, field)
+	for _, field := range []string{"image", "sdcpp_commit", "image_cuda", "host_cuda", "driver", "kernel", "recipes"} {
+		saved := doc.Server[field]
+		delete(doc.Server, field)
 		if _, err := parseWorkflowReferences(testcheck.Must(json.Marshal(doc))(t)); err == nil {
-			t.Errorf("accepted a recipe without %s", field)
+			t.Errorf("accepted a reference without %s", field)
 		}
-		doc.Klein[field] = saved
+		doc.Server[field] = saved
 	}
-	for _, bad := range []string{
-		strings.Replace(string(workflowReferencesJSON), "/models/Qwen3-4B-Q8_0.gguf", "/models/other.gguf", 1),
-		strings.Replace(string(workflowReferencesJSON), `"sha256": "`, `"sha256": "broken`, 1),
+	var installed map[string]map[string]json.RawMessage
+	testcheck.NoError(t, json.Unmarshal(doc.Server["recipes"], &installed))
+	for name, id := range map[string]string{
+		"flux2-klein-4b": "004c5cd45fc1b6f0",
+		"z-image-turbo":  "f3474f68ad26d594",
+		"minimax-h3":     "74f340a66930dc5c",
 	} {
-		if _, err := parseWorkflowReferences([]byte(bad)); err == nil {
-			t.Error("accepted a substituted encoder or invalid weight digest")
+		r := installed[name+"-sdcpp-cuda-x86"]
+		if string(r["fileset"]) != strconv.Quote(id) {
+			t.Fatal("wrong installed fileset for", name)
+		}
+		for _, field := range []string{"weights", "argv", "fileset"} {
+			saved := r[field]
+			delete(r, field)
+			doc.Server["recipes"] = testcheck.Must(json.Marshal(installed))(t)
+			if _, err := parseWorkflowReferences(testcheck.Must(json.Marshal(doc))(t)); err == nil {
+				t.Errorf("accepted %s without %s", name, field)
+			}
+			r[field] = saved
+		}
+	}
+	for _, wrong := range []string{"/models/Qwen3-4B-Q8_0.gguf", "--offload-to-cpu", "--audio-vae", "/models/loras", "--vae-tiling", "0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28"} {
+		changed := strings.Replace(string(workflowReferencesJSON), wrong, strings.Repeat("0", len(wrong)), 1)
+		if _, err := parseWorkflowReferences([]byte(changed)); err == nil {
+			t.Error("accepted substituted", wrong)
 		}
 	}
 }

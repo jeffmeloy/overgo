@@ -249,7 +249,7 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 		"go.mod":                           "module overgo\n\ngo 1.26\n",
 		".gitignore":                       "/.overgo-runtime/\n",
 		file:                               "package latentimage\nfunc DrawH3() int {return 1}\n",
-		"cmd/evaluate/still_model_test.go": "package main\nfunc TestH3LiveDraw() {}\nfunc TestH3StillNative() {}\nfunc TestPackedHeldoutQuality() {}\n",
+		"cmd/evaluate/still_model_test.go": "package main\nfunc TestH3LiveDraw() {}\nfunc TestH3StillNative() {}\nfunc TestPackedHeldoutQuality() {}\nfunc TestFlux2Klein4BReferenceAndQualityVerdict() {}\n",
 	})
 	git("add", ".")
 	git("commit", "-qm", "draw")
@@ -259,8 +259,10 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 	pass := plan.TestResult{Commit: head, Lane: "models", Reads: map[string]string{}}
 	results := map[string]plan.TestResult{replay: pass, live: pass}
 	// A quality replay has no draw of its own and cannot borrow H3's.
-	const paired = "TestPackedHeldoutQuality"
-	results[plan.PassedTest(pkg, paired)] = pass
+	archives := []string{"TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict"}
+	for _, name := range archives {
+		results[plan.PassedTest(pkg, name)] = pass
+	}
 	grant := func(want bool, functions ...string) {
 		t.Helper()
 		run := plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: functions}
@@ -273,8 +275,11 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 	grant(false, file+" DrawH3")
 	draw := []string{file + " DrawH3", "internal/latentimage/h3_vae.go h3Encode"}
 	grant(true, draw...)
-	if testcheck.Must(CurrentPasses(t.Context(), root, trunk, results))(t)(pkg, paired) {
-		t.Fatal("credited the archived panel without a live Klein and Z-Image draw")
+	current := testcheck.Must(CurrentPasses(t.Context(), root, trunk, results))(t)
+	for _, name := range archives {
+		if current(pkg, name) {
+			t.Fatalf("credited %s without the live draws", name)
+		}
 	}
 	delete(results, live)
 	grant(false, draw...)

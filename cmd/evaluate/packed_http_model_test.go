@@ -1,0 +1,236 @@
+//go:build modeltest
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"math"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
+	"overgo/internal/jsonfile"
+	"overgo/internal/testcheck"
+)
+
+// The HTTP clock runs from POST to decoded PNG bytes. Startup ends at
+// readiness. Model loading is lazy and included in the first request.
+// No files were evicted so these are process starts, not cold file loads.
+type httpDraws struct {
+	Ready, First            time.Duration
+	Warm                    [3]time.Duration
+	CardMiB, HostKiB        int
+	SessionLoad, TensorLoad time.Duration
+	PeakMHz                 int
+	PeakWatts               float64
+}
+
+func readHTTPDraws(t *testing.T, dir string, steps int) httpDraws {
+	t.Helper()
+	var out httpDraws
+	var lastPrompt string
+	for i := range 4 {
+		var draw struct {
+			Setup   time.Duration `json:"setup_ns"`
+			Render  time.Duration `json:"render_ns"`
+			Warm    bool
+			Request struct {
+				Width, Height, Seed int
+				Prompt              string
+				Params              struct {
+					Steps int `json:"sample_steps"`
+				} `json:"sample_params"`
+			}
+		}
+		seed := 42 + i
+		testcheck.NoError(t, jsonfile.Decode(filepath.Join(dir, strconv.Itoa(seed)+".json"), &draw))
+		r := draw.Request
+		if r.Width != 1024 || r.Height != 1024 || r.Seed != seed || r.Prompt == "" || r.Params.Steps != steps || draw.Warm != (i > 0) || min(draw.Setup, draw.Render) <= 0 {
+			t.Fatalf("unmatched %s request %+v", dir, draw)
+		}
+		changing := strings.Contains(dir, "encoder-planes") || strings.Contains(dir, "-open-reference")
+		if i > 0 && (r.Prompt != lastPrompt) != changing {
+			t.Fatal("wrong prompt reuse")
+		}
+		lastPrompt = r.Prompt
+		if i > 0 && draw.Setup != out.Ready {
+			t.Fatal("startup changed during a run")
+		}
+		if i == 0 {
+			out.Ready = draw.Setup
+			out.First = draw.Render + out.Ready
+		} else {
+			out.Warm[i-1] = draw.Render
+		}
+	}
+	slices.Sort(out.Warm[:])
+	read := func(name string) string {
+		return string(testcheck.Must(artifact.ReadContentFile(filepath.Join(dir, name)))(t))
+	}
+	for line := range strings.Lines(read("vram")) {
+		fields := strings.Split(strings.TrimSpace(line), ", ")
+		if len(fields) != 5 {
+			t.Fatalf("incomplete device sample %q", line)
+		}
+		out.CardMiB = max(out.CardMiB, testcheck.Must(strconv.Atoi(fields[1]))(t))
+		out.PeakMHz = max(out.PeakMHz, testcheck.Must(strconv.Atoi(fields[3]))(t))
+		out.PeakWatts = max(out.PeakWatts, testcheck.Must(strconv.ParseFloat(fields[4], 64))(t))
+	}
+	// The earliest Klein server run predates RSS sampling.
+	if filepath.Base(dir) != "klein-reference" {
+		for line := range strings.Lines(read("ram")) {
+			fields := strings.Fields(line)
+			if len(fields) > 1 && fields[0] == "VmHWM:" {
+				out.HostKiB = max(out.HostKiB, testcheck.Must(strconv.Atoi(fields[1]))(t))
+			}
+		}
+		if out.HostKiB == 0 {
+			t.Fatal("missing process RSS")
+		}
+	}
+	if out.CardMiB == 0 || out.PeakMHz == 0 || out.PeakWatts <= 0 {
+		t.Fatal("missing device samples")
+	}
+	// Report what each server exposes. The native session load excludes
+	// the lazy weight binds inside prepare and decode. Tensor load on the
+	// comparator is the sum of its three explicitly reported loads.
+	if strings.Contains(filepath.Base(dir), "reference") {
+		for line := range strings.Lines(read("server.log")) {
+			if _, rest, ok := strings.Cut(line, "loading tensors completed, taking "); ok {
+				duration, _, _ := strings.Cut(rest, " ")
+				out.TensorLoad += testcheck.Must(time.ParseDuration(duration))(t)
+			}
+		}
+		if out.TensorLoad <= 0 {
+			t.Fatal("missing reference load")
+		}
+	} else {
+		var first struct {
+			Load time.Duration `json:"load_ns"`
+		}
+		line, _, _ := strings.Cut(read("stages.jsonl"), "\n")
+		testcheck.NoError(t, json.Unmarshal([]byte(line), &first))
+		out.SessionLoad = first.Load
+		if out.SessionLoad <= 0 {
+			t.Fatal("missing session load")
+		}
+	}
+	return out
+}
+
+type warmOutcome string
+
+const (
+	faster  warmOutcome = "faster"
+	overlap warmOutcome = "overlapping ranges"
+	slower  warmOutcome = "slower"
+)
+
+// An overlap does not establish a win. Preserve individual measures and
+// the observed range, without claiming statistical equivalence.
+type packedVerdict struct {
+	Warm                             warmOutcome
+	EarlierFirst, LowerPeak, Quality bool
+}
+
+func compareHTTP(t *testing.T, base, native, server string, steps int, quality bool) packedVerdict {
+	t.Helper()
+	a, b := filepath.Join(base, native), filepath.Join(base, server)
+	read := func(dir, name string) []byte {
+		return testcheck.Must(artifact.ReadContentFile(filepath.Join(dir, name)))(t)
+	}
+	if !bytes.Equal(read(a, "pin.json"), read(b, "pin.json")) {
+		t.Fatal("different comparator pins")
+	}
+	var rms [4]float64
+	for i := range 4 {
+		prefix := strconv.Itoa(42 + i)
+		request := func(dir string) json.RawMessage {
+			var row struct{ Request json.RawMessage }
+			testcheck.NoError(t, jsonfile.Decode(filepath.Join(dir, prefix+".json"), &row))
+			return row.Request
+		}
+		if !bytes.Equal(request(a), request(b)) {
+			t.Fatalf("different requests for seed %s", prefix)
+		}
+		imageAt := func(dir string) []byte {
+			return flowPixelsAt(t, filepath.Join(dir, prefix+".png"), image.Rect(0, 0, 1024, 1024))
+		}
+		rms[i] = math.Sqrt(float64(flowSquaredError(imageAt(a), imageAt(b)))/(3*1024*1024)) / 255
+	}
+	x, y := readHTTPDraws(t, a, steps), readHTTPDraws(t, b, steps)
+	result := overlap
+	if x.Warm[2] < y.Warm[0] {
+		result = faster
+	}
+	if x.Warm[0] > y.Warm[2] {
+		result = slower
+	}
+	t.Logf("%s %+v vs %s %+v warm %s RGB RMS %v", native, x, server, y, result, rms)
+	return packedVerdict{result, x.First < y.First, x.CardMiB < y.CardMiB, quality}
+}
+
+// The quality look belongs to the held-out candidate only. Placement
+// inherits the reading only after the corresponding output equality test.
+func packedQuality(t *testing.T, base, model, pin string) bool {
+	var reports []packedComparison
+	path := filepath.Join(base, "heldout", "paired", model+".json")
+	data := testcheck.Must(artifact.ReadContentFile(path))(t)
+	if artifact.SHA256Hex(data) != pin {
+		t.Fatal("held-out verdict changed")
+	}
+	testcheck.NoError(t, json.Unmarshal(data, &reports))
+	if len(reports) != 1 || reports[0].Model != model {
+		t.Fatal("wrong quality report")
+	}
+	return reports[0].MeetsMargin && reports[0].LogProduct >= math.Log(40)
+}
+
+func TestFlux2Klein4BReferenceAndQualityVerdict(t *testing.T) {
+	base := filepath.Join(replayRoots(t).RoleRoot(dataroot.RoleExperiments), "packed-http")
+	checkStillFiles(t, base, "klein-http.sha256", "a5aaee5dc6466e2c2e3cb6ad0eace083c48afbcb223e2279591267bb4e411d5b")
+	checkStillFiles(t, base, "spatial.sha256", "f5a7c6e7e8dafd4cd7a37890f14a82ef1b5372fd60b2d39a470c2538acb358ea")
+	checkStillFiles(t, base, "klein-open.sha256", "95c59dba93e920558ae7b9200558ef389152573ab3831d40c489e1fd0f789fd5")
+	checkStillFiles(t, filepath.Join(base, "encoder-planes"), "draws.sha256", "7b45175f17c75a51577839da91aafd0ee2dc0965f806ec038770d06d7eb57499")
+	quality := packedQuality(t, base, "klein", "57677444c70fdc8f82e7a1dc29dcd531802739b985a88ec93be47007b625661c")
+	got := compareHTTP(t, base, "klein-spatial", "klein-reference", 4, quality)
+	if got != (packedVerdict{overlap, true, true, true}) {
+		t.Fatalf("Klein reading changed %+v", got)
+	}
+	checkPlacement(t, base, "klein")
+	changed := compareHTTP(t, base, "encoder-planes/klein", "klein-open-reference", 4, quality)
+	if !changed.Quality || !changed.EarlierFirst || !changed.LowerPeak {
+		t.Fatalf("changing prompts %+v", changed)
+	}
+	// d68ae03 generates a PNG using a separate process for each seed.
+	// Only seed 47 was warm on both sides. Do not infer noise from it.
+	wall := func(dir string) time.Duration {
+		data := testcheck.Must(artifact.ReadContentFile(filepath.Join(base, dir, "qt", "47.wall")))(t)
+		return testcheck.Must(time.ParseDuration(strings.TrimSpace(string(data)) + "s"))(t)
+	}
+	native, stock := wall("encoder-planes/klein"), wall("klein-reference-qt")
+	t.Logf("Fantasi client warm %v vs %v", native, stock)
+	if min(native, stock) <= 0 {
+		t.Fatal("missing client timing")
+	}
+}
+
+func checkPlacement(t *testing.T, base, model string) {
+	t.Helper()
+	for i := range 4 {
+		name := strconv.Itoa(42+i) + ".png"
+		imageAt := func(dir string) []byte {
+			return testcheck.Must(artifact.ReadContentFile(filepath.Join(base, dir, name)))(t)
+		}
+		if !bytes.Equal(imageAt(model+"-open-native"), imageAt(filepath.Join("encoder-planes", model))) {
+			t.Fatalf("%s placement changed %s", model, name)
+		}
+	}
+}

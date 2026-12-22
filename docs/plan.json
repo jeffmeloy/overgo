@@ -34,17 +34,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "flux2-klein-4b-ref-and-verdict",
-          "title": "Record Klein’s own pinned reference and typed verdict on warm time, first output where available, load, peak VRAM, setup and held-out quality.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAReplayNeedsTheCurrentDraw$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BReferenceAndQualityVerdict$'",
-          "files": [
-            "cmd/evaluate/packed_http_model_test.go",
-            "internal/landing/executed_reach.go",
-            "internal/landing/lane_reach_test.go"
-          ],
-          "rationale": "Reuse packed-http/klein-http.sha256 a5aaee5d, klein-png 4107eaf4, spatial f5a7c6e7. 1024 square seeds 42 then 43–45. Warm ranges overlap after 495170bfb. Actual Fantasi d68ae03 warm 47 slower at 1.997 vs 1.560. Report setup, load, stages, peak, power separately. Fixed 7198-family design inapplicable. Exposed pilot 5842ea86 klein-open 95c59dba RMS 0.96–12.51%. Use paired-quality for the held-out verdict. Qt 47 now 1.602s, paired-quality bba920a15 passed."
-        },
-        {
           "id": "z-image-turbo-parity",
           "title": "Verify Z-Image Turbo resident and 7.0 GiB CPU-offloaded output against its own frozen sdcpp row.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboReferenceParity$'",
@@ -69,7 +58,6 @@
           "rationale": "Label 12/16/24 GiB as strict allocator caps on the local 48 GiB card. Settle quantized serving if used. Use native text plus image fallback unless a verified donor join qualifies. Share offload and remove duplicate loads. Pair cold and warm requests, counting all models and fallback in host/device peaks. Require exact fallback and held-out quality and retention within noise. Reject tiers where swaps erase gains. Key by recipe, policy and tier.",
           "depends_on": [
             "runtime/cpu-offload",
-            "comparison/flux2-klein-4b-ref-and-verdict",
             "comparison/z-image-turbo-parity"
           ]
         },
@@ -84,7 +72,6 @@
           ],
           "rationale": "Require a frozen decision rule and a separate reference row for each recipe. Compare native and Fantasi sdcpp in the same environment at four and eight steps respectively. Stop before fitting if encoding has no material share of warm latency, cold load or peak memory.",
           "depends_on": [
-            "comparison/flux2-klein-4b-ref-and-verdict",
             "comparison/z-image-turbo-parity"
           ]
         },
@@ -112,7 +99,6 @@
           ],
           "rationale": "Match or beat each pinned reference before retiring it, including changing captions and interactive saves. Keep improving Klein beyond the archive (1.529 vs 1.416s changing, Qt 1.602 vs 1.560), resident and 7 GiB Z, H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Compare each cell to its newest prior measurement. Preserve drift checks. Recheck only changed or uncertain inputs.",
           "depends_on": [
-            "comparison/flux2-klein-4b-ref-and-verdict",
             "comparison/z-image-turbo-parity",
             "comparison/minimax-h3-parity"
           ]
@@ -240,7 +226,6 @@
           "rationale": "Only after at least one candidate survives. Report warm time, cold load, peak VRAM and held-out TIFA with spatial, photo and reversing-relation controls separate. Reject a win or activation if photo answers are lost for spatial gains or the quality margin breaks. Apply only the frozen efficiency tie-breaker.",
           "depends_on": [
             "encoder-bridges/fit-and-screen",
-            "comparison/flux2-klein-4b-ref-and-verdict",
             "comparison/z-image-turbo-parity"
           ]
         }

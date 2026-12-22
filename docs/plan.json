@@ -6,15 +6,6 @@
       "title": "Verify the native production path and integrate the proven slices.",
       "steps": [
         {
-          "id": "master-clock",
-          "title": "Replay Chapter 1 at its original 96 kHz audio and fractional-frame video clock.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioFullSpanFrameHashes$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "dcc_v12_validation Ch1 1dea099d starts at 135/12288s. Rounding each hold to 24 Hz invents gaps. Check the first PCM window and cadence against the actual demux ticks and retain the 48 kHz path. Two repeat replays of the 76-file candidate 2a72373b gave afac3a76. Keep editorial review separate."
-        },
-        {
           "id": "reference",
           "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",

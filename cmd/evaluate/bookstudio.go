@@ -21,6 +21,8 @@ import (
 // Read the golden_release.v1, project and audit fields written by BookStudio
 // e0f7f5d2d. The old six-picture grids and the audit's pass bit confer no approval.
 type bookFixture struct {
+	VideoTimescale                   int `json:"video_timescale"`
+	VideoStartPTS                    int `json:"video_start_pts"`
 	ID, Stage, Engine, Model, SHA256 string
 	Path                             string `json:"rel_path"`
 	Size                             int64  `json:"size_bytes"`
@@ -81,6 +83,8 @@ type bookReplay struct {
 }
 
 type bookClip struct {
+	VideoTimescale                                                   int `json:",omitempty"`
+	VideoStartPTS                                                    int `json:",omitempty"`
 	Fixture, Chapter, Scene, Take, PromptSHA256                      string
 	Seed                                                             int64
 	StartFrame, StartSample, Frames, VideoTicks, SampleRate, Samples int
@@ -254,10 +258,26 @@ func (r *bookReplay) timeline(p bookProject, a bookAudit, files map[string]bookF
 		}
 	}
 	master := files["composite:master_mp4"]
-	if len(r.Clips) != len(a.Clips) || master.ID == "" || master.Model != "libx264+aac48k" {
-		return errors.New("incomplete timeline or missing 48 kHz cinema master")
+	if len(r.Clips) != len(a.Clips) || master.ID == "" {
+		return errors.New("incomplete timeline or missing cinema master")
 	}
-	r.Clips = append(r.Clips, bookClip{Fixture: master.ID, SampleRate: 48000})
+	m := bookClip{Fixture: master.ID, VideoTimescale: master.VideoTimescale, VideoStartPTS: master.VideoStartPTS}
+	switch master.Model {
+	case "libx264+aac48k":
+		m.SampleRate = 48000
+	case "libx264+aac96k":
+		m.SampleRate = 96000
+	default:
+		return errors.New("unsupported cinema master")
+	}
+	if m.VideoTimescale == 0 {
+		if m.VideoStartPTS != 0 {
+			return errors.New("video start requires a timescale")
+		}
+	} else if m.VideoTimescale < cfg.FPS || m.VideoTimescale%cfg.FPS != 0 || m.VideoStartPTS < 0 || m.VideoStartPTS >= m.VideoTimescale/cfg.FPS {
+		return errors.New("invalid master time base or offset")
+	}
+	r.Clips = append(r.Clips, m)
 	return nil
 }
 
@@ -276,13 +296,24 @@ func (r *bookReplay) decode(ctx context.Context, tool string, root *os.Root, f b
 	sample := func(frame int) int { return (frame*c.SampleRate + r.FPS/2) / r.FPS }
 	c.StartSample = sample(c.StartFrame)
 	end := sample(c.StartFrame + 1)
-	data, err := processcontrol.Output(ctx, processcontrol.Command{Path: tool, Args: []string{
+	if c.VideoTimescale != 0 {
+		c.StartSample = (c.VideoStartPTS*c.SampleRate + c.VideoTimescale/2) / c.VideoTimescale
+		end += c.StartSample
+	}
+	args := []string{
 		"-nostdin", "-v", "error", "-xerror", "-threads", "1", "-protocol_whitelist", "file", "-f", "mov", "-i", tmp.Name(),
 		"-map", "0:v:0", "-map", "0:a:0", "-map", "0:a:0",
 		"-filter:a:0", fmt.Sprintf("asetnsamples=n=%d:p=0", c.SampleRate/2),
 		"-filter:a:1", fmt.Sprintf("atrim=start_sample=%d:end_sample=%d,asetnsamples=n=%d:p=0", c.StartSample, end, end-c.StartSample),
-		"-fps_mode", "passthrough", "-threads", "1", "-f", "framehash", "-hash", "sha256", "pipe:1",
-	}})
+		"-fps_mode", "passthrough",
+	}
+	if c.VideoTimescale != 0 {
+		// Rounding the display PTS and duration independently to whole
+		// frames invents gaps and overlaps at fractional-frame edits.
+		args = append(args, "-enc_time_base:v", "demux")
+	}
+	args = append(args, "-threads", "1", "-f", "framehash", "-hash", "sha256", "pipe:1")
+	data, err := processcontrol.Output(ctx, processcontrol.Command{Path: tool, Args: args})
 	if err != nil {
 		return err
 	}
@@ -293,6 +324,10 @@ func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 	header := map[string]string{}
 	frames, audioEnd := 0, 0
 	video := sha256.New()
+	scale := c.VideoTimescale
+	if scale == 0 {
+		scale = r.FPS
+	}
 	for row := range strings.Lines(string(data)) {
 		if strings.HasPrefix(row, "#") {
 			key, value, _ := strings.Cut(row, ":")
@@ -307,17 +342,17 @@ func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 		}
 		switch stream {
 		case 0:
-			if pts != c.VideoTicks || (c.Take != "" && duration != 1) {
-				return fmt.Errorf("non-contiguous video at frame %d (tick %d, expected %d, duration %d)", frames, pts, c.VideoTicks, duration)
+			if pts != c.VideoStartPTS+c.VideoTicks || (c.Take != "" && duration != 1) || (c.VideoTimescale != 0 && duration < scale/r.FPS) {
+				return fmt.Errorf("non-contiguous video at frame %d (tick %d, expected %d, duration %d)", frames, pts, c.VideoStartPTS+c.VideoTicks, duration)
 			}
 			io.WriteString(video, digest)
 			// A master can hold a frame through more than one tick. Sample the
 			// displayed frame at each half second, preserving its recorded duration.
 			c.VideoTicks += duration
-			for len(c.Video2FPS)*(r.FPS/2) < c.VideoTicks {
+			for len(c.Video2FPS)*(scale/2) < c.VideoTicks {
 				c.Video2FPS = append(c.Video2FPS, digest)
 			}
-			if pts == c.StartFrame {
+			if pts == c.VideoStartPTS+c.StartFrame {
 				c.FrameSHA256 = digest
 			}
 			c.LastFrameSHA256 = digest
@@ -343,7 +378,7 @@ func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 		}
 	}
 	if header["#hash"] != "SHA256" ||
-		header["#dimensions 0"] != fmt.Sprintf("%dx%d", r.Width, r.Height) || header["#tb 0"] != fmt.Sprintf("1/%d", r.FPS) ||
+		header["#dimensions 0"] != fmt.Sprintf("%dx%d", r.Width, r.Height) || header["#tb 0"] != fmt.Sprintf("1/%d", scale) ||
 		header["#tb 1"] != fmt.Sprintf("1/%d", c.SampleRate) || header["#tb 2"] != header["#tb 1"] ||
 		header["#codec_id 0"] != "rawvideo" ||
 		header["#codec_id 1"] != "pcm_s16le" || header["#codec_id 2"] != "pcm_s16le" ||
@@ -355,7 +390,7 @@ func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 	}
 	c.Frames = frames
 	c.VideoSHA256 = fmt.Sprintf("%x", video.Sum(nil))
-	c.AVDriftSamples = audioEnd - (c.VideoTicks*c.SampleRate+r.FPS/2)/r.FPS
+	c.AVDriftSamples = audioEnd - ((c.VideoStartPTS+c.VideoTicks)*c.SampleRate+scale/2)/scale
 	// BookStudio BuildProjectAuditSheets calls VerifyMuxedMedia with a 350 ms drift limit.
 	limit := c.SampleRate * 350 / 1000
 	if c.AVDriftSamples < -limit || c.AVDriftSamples > limit {

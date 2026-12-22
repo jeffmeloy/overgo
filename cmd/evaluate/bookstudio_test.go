@@ -49,10 +49,14 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 	}
 	add("video:shot", "take.mp4", `,"seed":2,"engine":"h3","model":"model"`)
 	add("composite:master_mp4", "master.mp4", `,"model":"libx264+aac48k"`)
-	manifest := fmt.Sprintf(`{"schema":"bookstudio.golden_release.v1","release_id":"r","project_id":"p","provenance":"local","fixtures":[%s]}`, strings.Join(fixtures, ","))
-	testcheck.WriteTextFile(t, dir, "manifest.json", manifest)
+	writeManifest := func() string {
+		manifest := fmt.Sprintf(`{"schema":"bookstudio.golden_release.v1","release_id":"r","project_id":"p","provenance":"local","fixtures":[%s]}`, strings.Join(fixtures, ","))
+		testcheck.WriteTextFile(t, dir, "manifest.json", manifest)
+		return artifact.SHA256Hex([]byte(manifest))
+	}
+	pin := writeManifest()
 	run := func() error {
-		return runEvaluationCommand("-replay-bookstudio", artifact.SHA256Hex([]byte(manifest)), "-reference-render", dir)
+		return runEvaluationCommand("-replay-bookstudio", pin, "-reference-render", dir)
 	}
 	out := testcheck.Must(os.CreateTemp(t.TempDir(), "replay"))(t)
 	stdout := os.Stdout
@@ -75,6 +79,27 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 	c := report.Clips[0]
 	if c.Take != "second" || c.Frames != 96 || c.StartFrame != 12 || c.StartSample != 16000 || !artifact.ValidHexDigest(c.SplicePCMSHA256) || len(c.Video2FPS) != 8 || c.Video2FPS[1] != c.FrameSHA256 || c.FrameSHA256 == c.Video2FPS[0] {
 		t.Fatalf("wrong selected frame, sample or cadence: %+v", c)
+	}
+	// Chapter 1 starts 135 ticks after audio, then holds a frame across
+	// a cut for 360 extra ticks. Rounding the timestamps to 24 Hz loses both.
+	testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: tool, Args: []string{
+		"-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=96x64:rate=24:duration=4",
+		"-f", "lavfi", "-i", "sine=sample_rate=96000:duration=4", "-ac", "2", "-c:a", "aac", "-c:v", "libx264", "-threads", "1",
+		"-vf", "settb=1/12288,setpts=PTS+135+360*gte(N\\,12)", "-fps_mode", "passthrough", "-enc_time_base:v", "filter",
+		"-video_track_timescale", "12288", "-movie_timescale", "12288", "-bf", "0", filepath.Join(dir, "chapter.mp4"),
+	}}))(t)
+	fixtures = fixtures[:len(fixtures)-1]
+	add("composite:master_mp4", "chapter.mp4", `,"model":"libx264+aac96k","video_timescale":12288,"video_start_pts":135`)
+	pin = writeManifest()
+	chapter := testcheck.Must(replayBookStudio(t.Context(), dir, pin))(t)
+	m := chapter.Clips[1]
+	if m.SampleRate != 96000 || m.StartSample != 1055 || m.VideoTicks != 96*512+360 || m.Frames != 96 || len(m.Video2FPS) != 9 {
+		t.Fatalf("lost fractional cut or PCM start: %+v", m)
+	}
+	fixtures[len(fixtures)-1] = strings.Replace(fixtures[len(fixtures)-1], `"video_start_pts":135`, `"video_start_pts":134`, 1)
+	pin = writeManifest()
+	if _, err := replayBookStudio(t.Context(), dir, pin); err == nil || !strings.Contains(err.Error(), "non-contiguous video") {
+		t.Fatalf("misaligned master accepted: %v", err)
 	}
 	testcheck.WriteTextFile(t, dir, "audit.json", "changed")
 	if err := run(); err == nil || !strings.Contains(err.Error(), "review:audit_report.json: size or digest differs") {

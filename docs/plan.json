@@ -34,6 +34,16 @@
       "title": "Ship simple media generation and the advanced controls using one request path.",
       "steps": [
         {
+          "id": "fantasi-job",
+          "title": "Separate Fantasi job replies from route registration so preview changes spare unrelated browser checks.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestFantasiJobReach$'",
+          "files": [
+            "internal/server",
+            "internal/landing/what_reruns_test.go"
+          ],
+          "rationale": "SQA-967. Keep authorization and cancellation intact. Replay a settings and polling change against startup and job readers. Keep configuration changes reaching the browser suite. Leave shared reach analysis unchanged."
+        },
+        {
           "id": "fantasi-surface",
           "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
           "verify": "go test -count=1 ./internal/server -run '^TestFantasiProjectedPreviewsAndVideo$'",
@@ -41,7 +51,7 @@
             "internal/server",
             "internal/apimanifest"
           ],
-          "rationale": "Reuse paired discovery 2c08324a0fbb0c9849364c94f941c0e57867150a22ae4b084a76c4c625e00855 and the actual Qt saves through b1be892e0 in experiments/packed-http/klein-{native-gpu,sage}/qt. Retain tested auth, ordered image slots, init at 0.7, PNG metadata, cancel and one recorded operation. H3 5-frame both endpoints WebM 6b5f144e. Check SQA-967. Verify live previews and a04a596f6 rounded WebM video with first/last frames and structured LoRA. Match job steps, payloads and cancellation.",
+          "rationale": "Reuse paired discovery 2c08324a0fbb0c9849364c94f941c0e57867150a22ae4b084a76c4c625e00855 and the actual Qt saves through b1be892e0 in experiments/packed-http/klein-{native-gpu,sage}/qt. Retain tested auth, ordered image slots, init at 0.7, PNG metadata, cancel and one recorded operation. H3 5-frame both endpoints WebM 6b5f144e. Verify live previews and a04a596f6 rounded WebM video with first/last frames and structured LoRA. Match job steps, payloads and cancellation.",
           "depends_on": [
             "comparison/minimax-h3-parity"
           ]

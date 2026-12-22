@@ -24,7 +24,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Keep five 0/12 trials for tuning. 508e8d6c fresh 12/80. Host 70d0e3a2 reproduced all 12 and verified the known edits plus neighbors. This proves tool feasibility only. Host tuning d114473b read 7 and edited 4 target cases. Run 52f8f715 once, 3m per case. Report solved/12 and solved/feasible. Score reproduction, localization, patch attempts, build, original check, neighbors and undo separately. Keep controls and checks 10,46,59,60. Require a verified repair before 92 or indexing."
+          "rationale": "Five 0/12 trials for tuning only. d114473b read 7 and edited 4 target cases. Fresh 508e8d6c, 12/80. CPU controls 1050b7b2 verified all 12 in one batch each. At 80 tok/s plus judge, median 49 s, rank 87 takes 159 s before search. Run 91a2a531 once at 3m each. Report solved/12 and solved/estimated feasible, reproduction, file and line reads and edits, build, assertion, neighbors and undo. Keep checks 10,46,59,60. Require a verified worker repair before 92 or indexing."
         },
         {
           "id": "distill-and-index",

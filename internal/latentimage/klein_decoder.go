@@ -2,7 +2,6 @@ package latentimage
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -11,59 +10,71 @@ import (
 	"overgo/internal/graphruntime"
 	"overgo/internal/hostmath"
 	"overgo/internal/media"
+	"overgo/internal/processmeasure"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 )
 
-// KleinDecode renders a PNG from the transformer's token-major packed latent.
-func KleinDecode(ctx context.Context, vaePath string, width, height int, latent []float32) (pngBytes []byte, err error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	const stride, features = 16, 128
-	h, w := height/stride, width/stride
-	if width%stride != 0 || height%stride != 0 || checked.Length(latent, h, w, features) != nil || !checked.AllFinite32(latent) {
-		return nil, fmt.Errorf("FLUX.2 Klein decoder: invalid packed latent of length %d for %dx%d", len(latent), width, height)
-	}
-	decoder, err := loadKleinDecoder(vaePath)
-	if err != nil {
-		return nil, err
-	}
+// residentSpatialDecoder binds the static VAE inputs once for a fixed latent grid.
+type residentSpatialDecoder struct {
+	session        *graphruntime.ResidentSession
+	program        *graphruntime.ResidentProgram
+	latent, pixels *tensor.Tensor
+	height, width  int
+}
+
+func bindSpatialDecoder(ctx context.Context, session *graphruntime.ResidentSession, decoder *VAEDecoder, h, w int) (*residentSpatialDecoder, error) {
 	p, err := CompileVAEProgram(decoder, h, w, dtype.F32)
 	if err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	session, err := graphruntime.NewResidentSession(tensor.FirstOffset)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, session.Close(ctx)) }()
 	static := make(map[*tensor.Tensor][]float32, len(p.feeds))
 	for _, feed := range p.feeds {
 		static[feed.node] = feed.data
 	}
-	program, err := compileResidentStatic(ctx, session, "Klein decoder", static, nil, p.pixels)
+	program, err := compileResidentStatic(ctx, session, "spatial decoder", static, nil, p.pixels)
 	if err != nil {
 		return nil, err
 	}
-	// The spatial VAE takes one plane per packed channel, then applies
-	// the checkpoint batch statistics before unpacking each 2x2 patch.
-	planar := hostmath.Transpose2D(latent, h*w, features)
-	output, err := session.Execute(ctx, program, map[*tensor.Tensor]reference.Value{
-		p.Latent: {Shape: p.Latent.Shape, Data: planar},
+	return &residentSpatialDecoder{session: session, program: program, latent: p.Latent, pixels: p.pixels, height: p.OutH, width: p.OutW}, nil
+}
+
+func (d *residentSpatialDecoder) decode(ctx context.Context, planar []float32) ([]byte, error) {
+	end := processmeasure.Stage(ctx, "VAE")
+	output, err := d.session.Execute(ctx, d.program, map[*tensor.Tensor]reference.Value{
+		d.latent: {Shape: d.latent.Shape, Data: planar},
 	})
+	end()
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return kleinPNG(output[p.pixels].Data, height, width)
+	defer processmeasure.Stage(ctx, "PNG")()
+	return kleinPNG(output[d.pixels].Data, d.height, d.width)
+}
+
+func (d *KleinDenoiser) decode(ctx context.Context, latent []float32) ([]byte, error) {
+	h, w := d.height/kleinStride, d.width/kleinStride
+	if checked.Length(latent, h, w, kleinChannels) != nil || !checked.AllFinite32(latent) {
+		return nil, fmt.Errorf("FLUX.2 Klein decoder: invalid packed latent of length %d for %dx%d", len(latent), d.width, d.height)
+	}
+	if d.decoder == nil {
+		defer processmeasure.Stage(ctx, "load decoder")()
+		decoder, err := loadKleinDecoder(d.files.VAE)
+		if err != nil {
+			return nil, err
+		}
+		d.decoder, err = bindSpatialDecoder(ctx, d.session, decoder, h, w)
+		if err != nil {
+			return nil, err
+		}
+		d.session.Seal()
+	}
+	return d.decoder.decode(ctx, hostmath.Transpose2D(latent, h*w, kleinChannels))
 }
 
 // kleinPNG rounds clamped unit samples as preprocessing_float_to_u8 does

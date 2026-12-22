@@ -17,11 +17,14 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/atomicfile"
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/overgodb"
+	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 )
@@ -66,10 +69,27 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 		return errors.New("klein image sides must be positive multiples of 16 up to 4096")
 	}
 	if o.referenceRender != "" {
-		if o.modelPath != "" || o.mediaOut != "" || count != 1 {
+		if o.modelPath != "" || o.mediaOut != "" {
 			return errors.New(usage)
 		}
-		return readKlein(o.referenceRender, o.klein, w, h, o.captionSeed)
+		var first kleinReceipt
+		for i := range count {
+			dir := o.referenceRender
+			if i != 0 {
+				dir = filepath.Join(dir, "warm")
+			}
+			var held kleinReceipt
+			if err := readKlein(dir, o.klein, w, h, o.captionSeed+uint64(i), &held); err != nil {
+				return err
+			}
+			if i == 0 {
+				first = held
+			}
+			if count == 2 && (held.Warm != (i != 0) || held.Binary != first.Binary || held.Setup != first.Setup || held.Setup <= 0 || held.Render <= 0) {
+				return errors.New("klein: mismatched cold and warm requests")
+			}
+		}
+		return nil
 	}
 	if o.modelPath == "" || o.mediaOut == "" {
 		return errors.New(usage)
@@ -93,8 +113,16 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 	if files.Transformer == "" {
 		return errors.New("klein: no matching fileset")
 	}
-	source, err := mediacapability.Catalog()[recipe.TaskImageGen].Resolve(ctx, o.modelPath, discovery.NewMemo().Identify)
+	roots, err := dataroot.Resolve()
 	if err != nil {
+		return err
+	}
+	store, err := overgodb.OpenReadOnly(roots.Store)
+	if err != nil {
+		return err
+	}
+	source, err := discovery.Identified(ctx, store, o.modelPath, mediacapability.Catalog()[recipe.TaskImageGen].Resolve)
+	if err = errors.Join(err, store.Close()); err != nil {
 		return err
 	}
 	def, _, err := source.Define(source.Inventory.Manifest.ID)
@@ -108,7 +136,7 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 	if id, ok := program.Definition().PrimaryDependency(recipe.DependencyProfile); !ok || id != profile.ID {
 		return errors.New("klein: mismatched image profile")
 	}
-	session, err := latentimage.NewKleinDenoiser(ctx, files.Transformer, w, h)
+	session, err := latentimage.NewKleinDenoiser(ctx, files, profile, w, h)
 	if err != nil {
 		return err
 	}
@@ -117,8 +145,9 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 	for i := range count {
 		seed := o.captionSeed + uint64(i)
 		request := latentimage.Request{Prompt: o.klein, Width: w, Height: h, Seed: int64(seed), Steps: profile.Sampling.DefaultSteps}
+		staged, stages := processmeasure.WithStages(ctx)
 		begin := time.Now()
-		result, err := session.DrawKlein(ctx, files, profile, request)
+		result, err := session.DrawKlein(staged, request)
 		if err != nil {
 			return err
 		}
@@ -145,7 +174,11 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 			}
 			ids[name] = id
 		}
-		receipt := map[string]any{"request": request, "model": source.Inventory.Manifest.ID, "recipe": program.Definition().ID, "profile": profile.ID, "command": os.Args[1:], "binary": binaryID, "base": runrecord.RunningCommit(), "setup_ns": loaded, "render_ns": elapsed, "warm": i != 0, "files": ids}
+		parts, err := stages.Parts()
+		if err != nil {
+			return err
+		}
+		receipt := map[string]any{"stages": parts, "request": request, "model": source.Inventory.Manifest.ID, "recipe": program.Definition().ID, "profile": profile.ID, "command": os.Args[1:], "binary": binaryID, "base": runrecord.RunningCommit(), "setup_ns": loaded, "render_ns": elapsed, "warm": i != 0, "files": ids}
 		if err := jsonfile.Write(filepath.Join(directory, "render.json"), receipt, 0644); err != nil {
 			return err
 		}
@@ -154,14 +187,19 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 	return nil
 }
 
+type kleinReceipt struct {
+	Request                        latentimage.Request
+	Model, Recipe, Profile, Binary artifact.ID
+	Files                          map[string]artifact.ID
+	Warm                           bool
+	Setup                          time.Duration `json:"setup_ns"`
+	Render                         time.Duration `json:"render_ns"`
+	Stages                         []processmeasure.Part
+}
+
 // readKlein checks a saved candidate without loading the model or drawing again.
-func readKlein(dir, prompt string, width, height int, seed uint64) error {
-	var held struct {
-		Request                        latentimage.Request
-		Model, Recipe, Profile, Binary artifact.ID
-		Files                          map[string]artifact.ID
-	}
-	if err := jsonfile.Decode(filepath.Join(dir, "render.json"), &held); err != nil {
+func readKlein(dir, prompt string, width, height int, seed uint64, held *kleinReceipt) error {
+	if err := jsonfile.Decode(filepath.Join(dir, "render.json"), held); err != nil {
 		return err
 	}
 	r := held.Request

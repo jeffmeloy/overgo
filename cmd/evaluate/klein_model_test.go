@@ -5,11 +5,14 @@ package main
 import (
 	"bytes"
 	"image/png"
+	"maps"
 	"path/filepath"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/jsonfile"
+	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
 )
 
@@ -24,14 +27,7 @@ func TestFlux2Klein4BFirstRender(t *testing.T) {
 	if err := replay("A blue cup on the table."); err == nil {
 		t.Fatal("an unrelated prompt received the saved picture")
 	}
-	for _, name := range []string{"ids.i32", "sigmas.f32"} {
-		reference := roots.References("flux2-klein-4b", "532d2c15c4", "1024x1024", name)
-		want := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, reference))(t)
-		got := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(directory, name)))(t)
-		if got != want {
-			t.Fatalf("%s differs from stable-diffusion.cpp", name)
-		}
-	}
+	checkKleinInputs(t, roots, directory, "1024x1024")
 	data := testcheck.Must(artifact.ReadContentFile(filepath.Join(directory, "output.png")))(t)
 	image := testcheck.Must(png.Decode(bytes.NewReader(data)))(t)
 	// Check a property of the requested subject independently of the receipt.
@@ -47,5 +43,49 @@ func TestFlux2Klein4BFirstRender(t *testing.T) {
 	t.Logf("%d predominantly red pixels", red)
 	if red == 0 || red == image.Bounds().Dx()*image.Bounds().Dy() {
 		t.Fatal("expected red subject on a contrasting background")
+	}
+}
+
+// TestKleinResidentDraws compares two different seeds with the original per-request loads.
+func TestKleinResidentDraws(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b")
+	dir := filepath.Join(base, "resident", "1344x768")
+	testcheck.NoError(t, runEvaluationCommand("-render-klein", "A red cup on the table.", "-seed", "42", "-render-set", "width=1344,height=768", "-cases", "2", "-reference-render", dir))
+	checkKleinInputs(t, roots, dir, "1344x768")
+	for _, part := range []string{"", "warm"} {
+		type record struct {
+			Files  map[string]artifact.ID
+			Stages []processmeasure.Part
+		}
+		var old, now record
+		testcheck.NoError(t, jsonfile.Decode(filepath.Join(base, "native", "1344x768", part, "render.json"), &old))
+		testcheck.NoError(t, jsonfile.Decode(filepath.Join(dir, part, "render.json"), &now))
+		if !maps.Equal(old.Files, now.Files) {
+			t.Fatal("resident execution changed tensors or pixels")
+		}
+		counts := map[string]int{}
+		for _, stage := range now.Stages {
+			counts[stage.Name] += stage.Times
+		}
+		loads := 1
+		if part == "warm" {
+			loads = 0
+		}
+		if counts["encode prompt"] != loads || counts["spatial decoder compiled"] != loads || counts["velocity"] != 4 || counts["VAE"] != 1 {
+			t.Fatalf("unexpected %q request stages %v", part, counts)
+		}
+	}
+}
+
+func checkKleinInputs(t *testing.T, roots dataroot.Roots, directory, size string) {
+	t.Helper()
+	for _, name := range []string{"ids.i32", "sigmas.f32"} {
+		reference := roots.References("flux2-klein-4b", "532d2c15c4", size, name)
+		want := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, reference))(t)
+		got := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(directory, name)))(t)
+		if got != want {
+			t.Fatalf("%s differs from stable-diffusion.cpp", name)
+		}
 	}
 }

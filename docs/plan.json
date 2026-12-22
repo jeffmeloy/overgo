@@ -21,20 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "klein-residency",
-          "title": "Reuse unchanged files, prompt conditioning and VAE for Klein. Preserve both recorded seed outputs.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinResidentDraws$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/evaluation",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: Reduce setup and warm latency from b3203efd1. Reuse the existing digest memo and resident graph runtime. Compare with the saved native 1344×768 seed 42 and 43 PNGs and intermediates. Keep remaining performance and quality gaps open."
-        },
-        {
           "id": "z-image-native",
           "title": "Render Z-Image Turbo from Fantasi’s installed Q8_0 encoder and INT8 ConvRot weights.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboNative$'",
@@ -60,10 +46,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Match square and wide outputs from 004c5cd45fc1b6f0. Optimize the remaining measured bottlenecks. Require paired evidence for speed, memory and quality. Keep the 5 pp quality margin and use a valid powered paired design or exact output agreement.",
-          "depends_on": [
-            "media-parity/klein-residency"
-          ]
+          "rationale": "Note: Match square and wide outputs from 004c5cd45fc1b6f0. Optimize the remaining measured bottlenecks. Require paired evidence for speed, memory and quality. Keep the 5 pp quality margin and use a valid powered paired design or exact output agreement."
         },
         {
           "id": "klein-edits",
@@ -180,7 +163,6 @@
           ],
           "rationale": "Note: Replay the same matched results. Fail on any uncovered client or variant, loss, stale binding, missing comparator or unresolved quality result. No catalog remeasurement.",
           "depends_on": [
-            "media-parity/klein-residency",
             "media-parity/z-image-native",
             "media-parity/klein-generation",
             "media-parity/z-image",

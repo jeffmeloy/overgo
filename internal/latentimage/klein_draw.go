@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"overgo/internal/hostmath"
+	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
 )
 
@@ -18,14 +19,25 @@ type KleinDraw struct {
 }
 
 // DrawKlein generates a still image from an admitted Klein fileset.
-func (d *KleinDenoiser) DrawKlein(ctx context.Context, files PackedFiles, p Profile, r Request) (out KleinDraw, err error) {
-	if p.Packed == nil || r.Steps != p.Sampling.DefaultSteps || r.Width <= 0 || r.Height <= 0 || r.Width%kleinStride != 0 || r.Height%kleinStride != 0 || r.Seed < 0 {
-		return out, errors.New("klein: invalid profile, size, steps or seed")
+func (d *KleinDenoiser) DrawKlein(ctx context.Context, r Request) (out KleinDraw, err error) {
+	p := d.profile
+	if r.Steps != p.Sampling.DefaultSteps || r.Width != d.width || r.Height != d.height || r.Seed < 0 {
+		return out, errors.New("klein: invalid size, steps or seed")
 	}
-	out.Tokens, out.Hidden, err = kleinEncode(ctx, files.TextEncoder, r.Prompt, p)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return out, err
 	}
+	// The session fixes the files and template. Keep just the last prompt.
+	if d.hidden == nil || d.prompt != r.Prompt {
+		end := processmeasure.Stage(ctx, "encode prompt")
+		tokens, hidden, err := kleinEncode(ctx, d.files.TextEncoder, r.Prompt, p)
+		end()
+		if err != nil {
+			return out, err
+		}
+		d.prompt, d.tokens, d.hidden = r.Prompt, tokens, hidden
+	}
+	out.Tokens, out.Hidden = slices.Clone(d.tokens), slices.Clone(d.hidden)
 	// The reference draws one Philox subsequence per planar element.
 	tokens := (r.Width / kleinStride) * (r.Height / kleinStride)
 	out.Noise = make([]float32, tokens*kleinChannels)
@@ -57,7 +69,9 @@ func (d *KleinDenoiser) DrawKlein(ctx context.Context, files PackedFiles, p Prof
 		return out, err
 	}
 	for i := range r.Steps {
+		end := processmeasure.Stage(ctx, "velocity")
 		velocity, err := d.Velocity(ctx, out.Hidden, out.Latent, out.Sigmas[i])
+		end()
 		if err != nil {
 			return out, err
 		}
@@ -74,6 +88,6 @@ func (d *KleinDenoiser) DrawKlein(ctx context.Context, files PackedFiles, p Prof
 			return out, err
 		}
 	}
-	out.PNG, err = KleinDecode(ctx, files.VAE, r.Width, r.Height, out.Latent)
+	out.PNG, err = d.decode(ctx, out.Latent)
 	return out, err
 }

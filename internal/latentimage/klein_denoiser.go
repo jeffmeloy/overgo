@@ -176,13 +176,24 @@ func (p *kleinDenoiserProgram) checkWeights(file *gguf.File) error {
 
 // KleinDenoiser holds a resident velocity graph for one packed image geometry.
 type KleinDenoiser struct {
-	session *graphruntime.ResidentSession
-	program *graphruntime.ResidentProgram
-	graph   *kleinDenoiserProgram
+	files         PackedFiles
+	profile       Profile
+	width, height int
+	prompt        string
+	tokens        []int32
+	hidden        []float32
+	decoder       *residentSpatialDecoder
+	session       *graphruntime.ResidentSession
+	program       *graphruntime.ResidentProgram
+	graph         *kleinDenoiserProgram
 }
 
 // NewKleinDenoiser loads the Klein 4B Q8_0 transformer once for repeated Euler steps.
-func NewKleinDenoiser(ctx context.Context, ggufPath string, width, height int) (_ *KleinDenoiser, err error) {
+func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, width, height int) (_ *KleinDenoiser, err error) {
+	if profile.Packed == nil || files.TextEncoder == "" || files.VAE == "" {
+		return nil, errors.New("klein: missing packed profile or component")
+	}
+	ggufPath := files.Transformer
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -231,8 +242,7 @@ func NewKleinDenoiser(ctx context.Context, ggufPath string, width, height int) (
 			return nil, fmt.Errorf("klein denoiser: bind %s: %w", node.Name, err)
 		}
 	}
-	session.Seal()
-	return &KleinDenoiser{session: session, program: program, graph: p}, nil
+	return &KleinDenoiser{files: files, profile: profile, width: width, height: height, session: session, program: program, graph: p}, nil
 }
 
 // Velocity predicts a token-major velocity from 512 text rows and packed image rows of 128 features.

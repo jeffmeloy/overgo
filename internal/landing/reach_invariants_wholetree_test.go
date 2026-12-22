@@ -107,20 +107,31 @@ func TestReachInvariants(t *testing.T) {
 			archives[name] = true
 		}
 	}
-	files := testcheck.Must(filepath.Glob(filepath.Join(repo, "cmd/evaluate/*_test.go")))(t)
+	files := testcheck.Must(filepath.Glob(filepath.Join(repo, "cmd/*/*_test.go")))(t)
 	for _, path := range files {
+		src := string(testcheck.Must(os.ReadFile(path))(t))
+		if !strings.Contains(src, "replayRoots") && !strings.Contains(src, "packed-http") && !strings.Contains(src, "packed-server") {
+			continue
+		}
+		pkg := "overgo/cmd/" + filepath.Base(filepath.Dir(path))
 		f := testcheck.Must((treeAt{root: filepath.Dir(path)}).syntax(filepath.Base(path)))(t)
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || !strings.HasPrefix(fn.Name.Name, "Test") || archives[fn.Name.Name] {
+			if !ok || !strings.HasPrefix(fn.Name.Name, "Test") || archives[pkg+" "+fn.Name.Name] || pkg == "overgo/cmd/evaluate" && fn.Name.Name == "TestStillServerSupport" {
 				continue
 			}
-			for call := range ast.Preorder(fn) {
-				if c, ok := call.(*ast.CallExpr); ok {
-					if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "replayRoots" {
-						t.Errorf("%s has no matching live draw", fn.Name)
-					}
+			var replay, experiment, packed bool
+			for node := range ast.Preorder(fn) {
+				switch n := node.(type) {
+				case *ast.Ident:
+					replay = replay || n.Name == "replayRoots"
+					experiment = experiment || n.Name == "RoleExperiments"
+				case *ast.BasicLit:
+					packed = packed || n.Value == `"packed-http"` || n.Value == `"packed-server"`
 				}
+			}
+			if replay || experiment && packed {
+				t.Errorf("%s %s has no matching live draw", pkg, fn.Name)
 			}
 		}
 	}

@@ -246,13 +246,20 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 	const pkg, test = "overgo/cmd/evaluate", "TestH3StillNative"
 	const file = "internal/latentimage/h3_draw.go"
 	const stream = "internal/graphruntime/block_stream.go"
+	const validation, archive = "overgo/cmd/validate", "TestCompositeRecipeMemoryBudgets"
+	const budget, generate = "internal/devicebudget/devicebudget.go", "internal/inference/runner_generation.go"
+	const bound = "package devicebudget\nfunc Bound() int {return 1}\n"
+	const runner = "package inference\ntype Runner struct{}\nfunc (*Runner) Generate() int {return 1}\n"
 	const block = "package graphruntime\ntype BlockStreamer struct{}\nfunc (*BlockStreamer) ForEachBlock() int {return 1}\n"
 	writeModule(t, root, map[string]string{
-		"go.mod":                               "module overgo\n\ngo 1.26\n",
-		".gitignore":                           "/.overgo-runtime/\n",
-		stream:                                 block,
+		"go.mod":     "module overgo\n\ngo 1.26\n",
+		".gitignore": "/.overgo-runtime/\n",
+		stream:       block,
+		budget:       bound, generate: runner,
+		"cmd/validate/recipe_memory_model_test.go":  "package main\nfunc TestCompositeRecipeMemoryBudgets() {}\n",
+		"internal/server/models_from_files_test.go": "package server\nfunc TestModelsRunFromTheirOwnFiles() {}\n",
 		file:                                   "package latentimage\nfunc DrawH3() int {return 1}\n",
-		"internal/latentimage/z_model_test.go": "package latentimage\nfunc TestCPUOffloadStaysWithinVRAMAndMatchesResident() {}\n",
+		"internal/latentimage/z_model_test.go": "package latentimage\nfunc TestCPUOffloadStaysWithinVRAMAndMatchesResident() {}\nfunc TestZImageCappedCaptionChange() {}\n",
 		"internal/latentvideo/v_model_test.go": "package latentvideo\nfunc TestFL2VAStreamedVelocity() {}\n",
 		"cmd/evaluate/still_model_test.go":     "package main\nfunc TestLiveFlowDraws() {}\nfunc TestH3LiveDraw() {}\nfunc TestH3StillNative() {}\nfunc TestPackedHeldoutQuality() {}\nfunc TestFlux2Klein4BReferenceAndQualityVerdict() {}\nfunc TestZImageTurboReferenceParity() {}\nfunc TestEncoderStageShareAgainstBaseline() {}\nfunc TestVideoOffloadStaysWithinVRAMAndMatchesResident() {}\n",
 	})
@@ -306,9 +313,26 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 	if !current(pkg, z) || !current(pkg, video) {
 		t.Fatal("missing offload credit")
 	}
+	cover(plan.PassedTest(validation, archive), "cmd/validate/recipe_memory_model_test.go "+archive)
+	if current(validation, archive) {
+		t.Fatal("credited the memory table without capped images or text serving")
+	}
+	cover("overgo/internal/latentimage TestZImageCappedCaptionChange", budget+" Bound", "internal/latentimage/zimage_draw.go turboSession.Draw", "internal/latentimage/zimage_denoiser.go turboSession.newZImageDenoiser")
+	cover("overgo/internal/server TestModelsRunFromTheirOwnFiles", budget+" Bound", generate+" Runner.Generate")
+	if !current(validation, archive) {
+		t.Fatal("missing memory table credit with all four live paths")
+	}
+	for path, src := range map[string]string{budget: bound, generate: runner} {
+		testcheck.WriteTextFile(t, root, path, strings.Replace(src, "return 1", "return 2", 1))
+		current = testcheck.Must(CurrentPasses(t.Context(), root, trunk, results))(t)
+		if current(validation, archive) {
+			t.Fatalf("memory table survived a change to %s", path)
+		}
+		testcheck.WriteTextFile(t, root, path, src)
+	}
 	testcheck.WriteTextFile(t, root, stream, strings.Replace(block, "return 1", "return 2", 1))
 	current = testcheck.Must(CurrentPasses(t.Context(), root, trunk, results))(t)
-	if current(pkg, z) || current(pkg, video) || !current(pkg, "TestEncoderStageShareAgainstBaseline") {
+	if current(validation, archive) || current(pkg, z) || current(pkg, video) || !current(pkg, "TestEncoderStageShareAgainstBaseline") {
 		t.Fatalf("streaming edit Z %t, video %t, stages %t, live %t", current(pkg, z), current(pkg, video), current(pkg, "TestEncoderStageShareAgainstBaseline"), current(pkg, "TestLiveFlowDraws"))
 	}
 	testcheck.WriteTextFile(t, root, stream, block)

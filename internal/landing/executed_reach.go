@@ -1854,6 +1854,8 @@ func executedReach(changes func(base string) (codeChanges, error), kept processl
 	return recordedReach(changes, reaches, plan.MachineIdentity()), nil
 }
 
+const budgetReplay = "overgo/cmd/validate TestCompositeRecipeMemoryBudgets"
+
 // stillDraws binds each historical comparison to the test that executes
 // its renderer. The lane refreshes only that test when its execution expires.
 // Replaying a saved draw never refreshes its partner.
@@ -1862,30 +1864,46 @@ var stillDraws = map[string]struct {
 }{
 	"overgo/cmd/evaluate TestLiveFlowDraws": {
 		[]string{"internal/latentimage/klein_draw.go KleinDenoiser.Draw", "internal/latentimage/zimage_draw.go turboSession.Draw"},
-		[]string{"TestEncoderStageShareAgainstBaseline", "TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict", "TestKleinGenerationParity", "TestFlux2Klein4BFirstRender", "TestFlux2Klein4BMatchedVerdict", "TestKleinResidentDraws", "TestZImageTurboNative", "TestZImageTurboReferenceParity", "TestZImageTurboParity"}},
+		[]string{
+			budgetReplay,
+			"overgo/cmd/evaluate TestEncoderStageShareAgainstBaseline",
+			"overgo/cmd/evaluate TestPackedHeldoutQuality",
+			"overgo/cmd/evaluate TestFlux2Klein4BReferenceAndQualityVerdict",
+			"overgo/cmd/evaluate TestKleinGenerationParity",
+			"overgo/cmd/evaluate TestFlux2Klein4BFirstRender",
+			"overgo/cmd/evaluate TestFlux2Klein4BMatchedVerdict",
+			"overgo/cmd/evaluate TestKleinResidentDraws",
+			"overgo/cmd/evaluate TestZImageTurboNative",
+			"overgo/cmd/evaluate TestZImageTurboReferenceParity",
+			"overgo/cmd/evaluate TestZImageTurboParity",
+		}},
 	"overgo/internal/latentimage TestCPUOffloadStaysWithinVRAMAndMatchesResident": {
 		[]string{"internal/latentimage/zimage_draw.go turboSession.Draw", "internal/graphruntime/block_stream.go BlockStreamer.ForEachBlock", "internal/graphruntime/block_stream.go BlockStreamer.Park", "internal/graphruntime/block_stream.go BlockStreamer.Resume"},
-		[]string{"TestZImageTurboReferenceParity"}},
+		[]string{budgetReplay, "overgo/cmd/evaluate TestZImageTurboReferenceParity"}},
+	"overgo/internal/latentimage TestZImageCappedCaptionChange": {
+		[]string{"internal/devicebudget/devicebudget.go Bound", "internal/latentimage/zimage_draw.go turboSession.Draw", "internal/latentimage/zimage_denoiser.go turboSession.newZImageDenoiser"}, []string{budgetReplay}},
+	"overgo/internal/server TestModelsRunFromTheirOwnFiles": {
+		[]string{"internal/devicebudget/devicebudget.go Bound", "internal/inference/runner_generation.go Runner.Generate"}, []string{budgetReplay}},
 	"overgo/internal/latentvideo TestFL2VAStreamedVelocity": {
 		[]string{"internal/latentvideo/fl2va_stream.go fl2vaDiT.prepareStream", "internal/latentvideo/fl2va_stream.go fl2vaDiT.execute", "internal/graphruntime/block_stream.go BlockStreamer.ForEachBlock"},
-		[]string{"TestVideoOffloadStaysWithinVRAMAndMatchesResident"}},
+		[]string{"overgo/cmd/evaluate TestVideoOffloadStaysWithinVRAMAndMatchesResident"}},
 	"overgo/internal/mediacapability TestServedKleinEdit": {
 		[]string{"internal/latentimage/klein_draw.go KleinDenoiser.prepareFlow", "internal/latentimage/klein_reference.go kleinReferenceLatent"},
-		[]string{"TestKleinEditParity", "TestKleinReferenceRender"}},
+		[]string{"overgo/cmd/evaluate TestKleinEditParity", "overgo/cmd/evaluate TestKleinReferenceRender"}},
 	"overgo/cmd/evaluate TestZImageInitialPicture": {
-		[]string{"internal/latentimage/zimage_draw.go turboSession.Draw", "internal/latentimage/klein_reference.go encodeFluxPictures"}, []string{"TestZImageTurboParity"}},
+		[]string{"internal/latentimage/zimage_draw.go turboSession.Draw", "internal/latentimage/klein_reference.go encodeFluxPictures"}, []string{"overgo/cmd/evaluate TestZImageTurboParity"}},
 	"overgo/cmd/evaluate TestBookStudioZImage": {
-		[]string{"internal/latentimage/zimage_draw.go turboSession.Draw"}, []string{"TestBookStudioTurboNative"}},
+		[]string{"internal/latentimage/zimage_draw.go turboSession.Draw"}, []string{"overgo/cmd/evaluate TestBookStudioTurboNative"}},
 	"overgo/cmd/evaluate TestBookStudioFluxDraws": {
-		[]string{"internal/latentimage/fluxdev_draw.go fluxDevSession.Draw", "internal/latentimage/klein_reference.go encodeFluxPictures"}, []string{"TestFluxDevParity"}},
+		[]string{"internal/latentimage/fluxdev_draw.go fluxDevSession.Draw", "internal/latentimage/klein_reference.go encodeFluxPictures"}, []string{"overgo/cmd/evaluate TestFluxDevParity"}},
 	"overgo/cmd/evaluate TestH3LiveDraw": {
-		[]string{"internal/latentimage/h3_draw.go DrawH3", "internal/latentimage/h3_vae.go h3Encode"}, []string{"TestH3StillNative"}},
+		[]string{"internal/latentimage/h3_draw.go DrawH3", "internal/latentimage/h3_vae.go h3Encode"}, []string{"overgo/cmd/evaluate TestH3StillNative"}},
 	"overgo/internal/mediacapability TestFrozenKreaGeneration": {
-		[]string{"internal/latentimage/runtime_cuda.go Generator.integrate"}, []string{"TestKreaTurboParity"}},
+		[]string{"internal/latentimage/runtime_cuda.go Generator.integrate"}, []string{"overgo/cmd/evaluate TestKreaTurboParity"}},
 	"overgo/internal/latentimage TestMOSSGenerationCheckpoint": {
-		[]string{"internal/latentimage/generator_rotary_gpu.go Generator.integrateRotary"}, []string{"TestMOSSImageParity"}},
+		[]string{"internal/latentimage/generator_rotary_gpu.go Generator.integrateRotary"}, []string{"overgo/cmd/evaluate TestMOSSImageParity"}},
 	"overgo/internal/sensenovarecipe TestFrozenSenseNovaGeneration": {
-		[]string{"internal/sensenovarecipe/runtime_cuda.go Generator.integrate"}, []string{"TestSenseNovaInfographicNative"}},
+		[]string{"internal/sensenovarecipe/runtime_cuda.go Generator.integrate"}, []string{"overgo/cmd/evaluate TestSenseNovaInfographicNative"}},
 }
 
 // matchingRun rules out a result before any comparison of the candidate source.
@@ -1999,14 +2017,13 @@ func CurrentPasses(ctx context.Context, root string, kept processlock.Trunk, res
 		return inside && results[key].Passed() && current(results[key].Lane, "./"+directory, key)
 	}
 	return func(pkg, test string) bool {
-		if pkg == "overgo/cmd/evaluate" {
-			for live, draw := range stillDraws {
-				if slices.Contains(draw.replays, test) && !passed(live) {
-					return false
-				}
+		key := plan.PassedTest(pkg, test)
+		for live, draw := range stillDraws {
+			if slices.Contains(draw.replays, key) && !passed(live) {
+				return false
 			}
 		}
-		return passed(plan.PassedTest(pkg, test))
+		return passed(key)
 	}, nil
 }
 

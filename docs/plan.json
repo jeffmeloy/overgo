@@ -23,7 +23,7 @@
         {
           "id": "moss-krea",
           "title": "Match MOSS-Image-SFT at 1024 square.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMOSSImageParity$'",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestMOSSPrivateProjections$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMOSSImageParity$'",
           "card_work": true,
           "files": [
             "cmd/evaluate",

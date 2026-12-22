@@ -21,20 +21,6 @@
       "title": "Verify the full native still-image set and match sd-server wherever applicable.",
       "steps": [
         {
-          "id": "flux-dev",
-          "title": "Match FLUX.1-Krea-dev generation and FLUX.1-Kontext-dev edits.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFluxDevParity$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/evaluation",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: BookStudio scaled FP8 b17a8c21703c and 630ba795ec64, CLIP-L, scaled T5 and shared VAE. Match 28 steps at 3.5 for generation, 24 at 2.5 for edits. Inspect paired portraits and full-body views from the same portrait. Check both seeds for the cup task, including warm times. Charge source preparation to first output, compare model setup separately. Reuse earlier matching evidence."
-        },
-        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -98,8 +84,7 @@
           "depends_on": [
             "media-parity/klein-generation",
             "media-parity/klein-edits",
-            "media-parity/moss-krea",
-            "media-parity/flux-dev"
+            "media-parity/moss-krea"
           ]
         }
       ]

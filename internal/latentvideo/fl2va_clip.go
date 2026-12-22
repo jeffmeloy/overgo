@@ -84,6 +84,7 @@ func FL2VAAudioPath(root string) string {
 
 // FL2VAOutput binds the final clip to its recipe's decoder slots.
 type FL2VAOutput struct {
+	weights                *FL2VAWeights
 	videoCheck, audioCheck *safetensors.FileCheck
 	store                  artifact.Reader
 	profile                FL2VAProfile
@@ -96,18 +97,30 @@ type FL2VAOutput struct {
 }
 
 // FL2VAWeights holds verified checkpoint identities while their component is warm.
-// The director lends it exclusively for binding, never for running a graph.
+// One component lease covers binding and execution.
 type FL2VAWeights struct {
+	transformer           fl2vaResident
+	identity              artifact.ID
 	video, audio, adapter *safetensors.FileCheck
 	release               func() error
 }
 
-// Close releases the prompt files when the component session goes idle.
-func (w *FL2VAWeights) Close(context.Context) error {
-	if w.release == nil {
-		return nil
+// DropTransformer releases device state on a failed request. Verified
+// host file identities remain usable while the component is leased.
+func (w *FL2VAWeights) DropTransformer(ctx context.Context) error {
+	err := w.transformer.session.Close(ctx)
+	w.transformer = fl2vaResident{}
+	return err
+}
+
+// Close releases both device weights and prompt files on eviction.
+func (w *FL2VAWeights) Close(ctx context.Context) error {
+	err := w.DropTransformer(ctx)
+	if w.release != nil {
+		err = errors.Join(err, w.release())
+		w.release = nil
 	}
-	return w.release()
+	return err
 }
 
 // Load checks every binding again. Overlap ownership so a repeated path
@@ -125,8 +138,15 @@ func (w *FL2VAWeights) Load(ctx context.Context, store artifact.Repository, root
 	if err != nil {
 		return FL2VAOutput{}, errors.Join(err, release())
 	}
-	err = w.Close(ctx)
+	transformer, _ := program.Definition().Dependency(recipe.DependencyModel, 2)
+	if w.identity != transformer {
+		err = w.Close(ctx)
+		w.identity = transformer
+	} else if w.release != nil {
+		err = w.release()
+	}
 	w.release = release
+	output.weights = w
 	if w.video == nil {
 		identify := heldfile.Session.DigestReader()
 		w.video = &safetensors.FileCheck{Identify: identify}

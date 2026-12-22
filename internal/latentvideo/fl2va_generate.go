@@ -175,11 +175,11 @@ func (o FL2VAOutput) integrate(ctx context.Context, p fl2vaPrepared) (fl2vaTrack
 func (o FL2VAOutput) sample(ctx context.Context, p *fl2vaPrepared) (err error) {
 	clip := &p.clip
 	v := clip.Video
-	d, err := openFL2VADiT(ctx, o.files.Transformer, p.conditioning, p.keys, p.hidden, p.tags, v.Width, v.Height, v.Frames)
+	d, err := openFL2VADiT(ctx, o.weights, o.files.Transformer, p.conditioning, p.keys, p.hidden, p.tags, v.Width, v.Height, v.Frames)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, d.close(ctx)) }()
+	defer func() { err = errors.Join(err, d.finish(ctx, o.weights, err == nil)) }()
 	// pipeline/video.cpp packs audio channels after the video, followed by
 	// padding never read by either head. Philox assigns one sequence per value.
 	n := d.layout.video * fl2vaDiTFeatures

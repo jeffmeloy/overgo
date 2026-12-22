@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/gguf"
 	"overgo/internal/graphruntime"
 	"overgo/internal/latentimage"
@@ -107,23 +108,21 @@ func bindFL2VAWeights(ctx context.Context, s *graphruntime.ResidentSession, path
 			return err
 		}
 		info, _ := file.Tensor(node.Name)
-		raw = slices.Grow(raw[:0], int(info.Size))[:info.Size]
-		if err := file.ReadTensorData(info, raw); err != nil {
-			return err
-		}
-		if node.Type != info.Type {
+		if err := s.Bind(ctx, program, path, node.Name, node, func() ([]byte, error) {
+			raw = slices.Grow(raw[:0], int(info.Size))[:info.Size]
+			if err := file.ReadTensorData(info, raw); err != nil {
+				return nil, err
+			}
+			if node.Type == info.Type {
+				return raw, nil
+			}
 			n, err := info.ElementCount()
 			if err != nil {
-				return err
+				return nil, err
 			}
 			data, err := quant.Dequantize(info.Type, raw, n)
-			if err != nil {
-				return err
-			}
-			if err := s.BindF32(ctx, program, path, node, data); err != nil {
-				return err
-			}
-		} else if err := s.Bind(ctx, program, path, node.Name, node, func() ([]byte, error) { return raw, nil }); err != nil {
+			return driver.Bytes(data), err
+		}); err != nil {
 			return err
 		}
 	}

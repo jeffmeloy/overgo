@@ -72,14 +72,45 @@ func measureFL2VAPlacement(t *testing.T) fl2vaPlacement {
 		sampling.FillPlanarNormalNoise(x, seed)
 		return x
 	}
-	d := testcheck.Must(openFL2VADiT(ctx, files.Transformer, c, nil, noise(16*fl2vaDiTTextWidth, 41), nil, r.Width, r.Height, r.Frames))(t)
+	var weights FL2VAWeights
+	defer func() { testcheck.NoError(t, weights.Close(ctx)) }()
+	open := func(seed uint64) *fl2vaDiT {
+		return testcheck.Must(openFL2VADiT(ctx, &weights, files.Transformer, c, nil, noise(16*fl2vaDiTTextWidth, seed), nil, r.Width, r.Height, r.Frames))(t)
+	}
+	seed := uint64(41)
+	if os.Getenv("OVERGO_DEVICE_BUDGET_GIB") == "" {
+		seed = 40
+	}
+	d := open(seed)
 	defer func() { testcheck.NoError(t, d.close(ctx)) }()
 	video, audio := noise(d.layout.video*fl2vaDiTFeatures, 42), noise(d.layout.audio*audioChannels, 43)
 	var m fl2vaPlacement
 	sigmas := latentimage.DiscreteSigmas(r.Steps, 1000, FL2VA(true, true, true).Shift, false)
+	// Change only the prompt, preserving its shape. Compare the warm
+	// prediction with the fresh streamed one in the other process.
+	var extra uint64
+	if d.stream == nil {
+		before := testcheck.Must(d.session.Stats())(t)
+		first, _, err := d.predict(ctx, video, audio, sigmas[0])
+		testcheck.NoError(t, err)
+		session := d.session
+		testcheck.NoError(t, d.finish(ctx, &weights, true))
+		d = open(41)
+		after := testcheck.Must(d.session.Stats())(t)
+		// The capped process has only one prompt. Compare both placements
+		// over the same initial load and two Euler steps.
+		extra = after.Execution.HostToDeviceBytes - before.Execution.HostToDeviceBytes
+		if d.session != session || extra >= before.StaticBytes {
+			t.Fatalf("reloaded transformer: %v then %v", before, after)
+		}
+		m.Video[0] = artifact.SHA256Hex(driver.Bytes(first))
+	}
 	for i := range m.Video {
 		dv, da, err := d.predict(ctx, video, audio, sigmas[i])
 		testcheck.NoError(t, err)
+		if i == 0 && m.Video[0] == artifact.SHA256Hex(driver.Bytes(dv)) {
+			t.Fatal("reused the previous prompt")
+		}
 		m.Video[i], m.Audio[i] = artifact.SHA256Hex(driver.Bytes(dv)), artifact.SHA256Hex(driver.Bytes(da))
 		for j, v := range dv {
 			video[j] += v * (sigmas[i+1] - sigmas[i])
@@ -89,6 +120,6 @@ func measureFL2VAPlacement(t *testing.T) fl2vaPlacement {
 		}
 	}
 	stats := testcheck.Must(d.session.Stats())(t)
-	m.Peak, m.Pinned, m.Uploads = driver.ProcessPeakBytes(), stats.Device.PinnedHostBytes, stats.Execution.HostToDeviceBytes
+	m.Peak, m.Pinned, m.Uploads = driver.ProcessPeakBytes(), stats.Device.PinnedHostBytes, stats.Execution.HostToDeviceBytes-extra
 	return m
 }

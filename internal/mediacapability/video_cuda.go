@@ -35,14 +35,15 @@ func latentVideoGeneration() capabilityruntime.Executor {
 	}
 }
 
-// Keep host file identities across draws. JSONScalar still checks
+// Keep the component leased through sampling. JSONScalar still checks
 // for a stored answer before leasing and binds each request to its own store.
 func packedVideoExecutor() capabilityruntime.Executor {
-	files, initErr := capabilityruntime.NewComponentSessionDirector[*latentvideo.FL2VAWeights]("video-gen", "host", imageSessionCapacity)
+	files, initErr := capabilityruntime.NewComponentSessionDirector[*latentvideo.FL2VAWeights]("video-gen", imageDevice, imageSessionCapacity)
 	return func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
 		if initErr != nil {
 			return nil, initErr
 		}
+		var active *capabilityruntime.SessionLease[*latentvideo.FL2VAWeights]
 		load := func(ctx context.Context, store artifact.Repository, path string, program recipe.Program, clip latentvideo.FL2VAClip) (latentvideo.FL2VAOutput, error) {
 			components := selection.Resources.Components
 			if len(components) == 0 {
@@ -54,12 +55,19 @@ func packedVideoExecutor() capabilityruntime.Executor {
 			if err != nil {
 				return latentvideo.FL2VAOutput{}, err
 			}
-			output, err := lease.Model().Load(ctx, store, path, program, clip)
-			return output, errors.Join(err, lease.Release())
+			active = lease
+			return lease.Model().Load(ctx, store, path, program, clip)
 		}
 		execute := capabilityruntime.JSONScalar[latentvideo.FL2VAClip, latentvideo.FL2VAOutput, latentvideo.EncodedVideo](
 			"video-gen", latentvideo.FL2VAClip.Validate, load, latentvideo.RegisterFL2VAOutput)
-		return execute(ctx, store, path, selection, raw)
+		output, err := execute(ctx, store, path, selection, raw)
+		if active != nil {
+			if err != nil {
+				err = errors.Join(err, active.Model().DropTransformer(ctx))
+			}
+			err = errors.Join(err, active.Release())
+		}
+		return output, err
 	}
 }
 

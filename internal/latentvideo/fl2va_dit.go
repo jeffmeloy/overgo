@@ -128,7 +128,15 @@ func fl2vaSequence(width, height, frames, text int, tags []int32, indices []int,
 	return p, nil
 }
 
+// The previous program holds immutable checkpoint bindings until its
+// successor binds them. Request inputs are never resident bindings.
+type fl2vaResident struct {
+	session *graphruntime.ResidentSession
+	program *graphruntime.ResidentProgram
+}
+
 type fl2vaDiT struct {
+	request *graphruntime.ResidentProgram
 	session *graphruntime.ResidentSession
 	graph   *fl2vaGraph
 	stream  *fl2vaStream
@@ -175,7 +183,7 @@ func fl2vaTable(file *gguf.File, name string, dims ...uint64) ([]float32, error)
 	return values, nil
 }
 
-func openFL2VADiT(ctx context.Context, path string, c latentimage.FlowConditioning, keyframes, hidden []float32, tags []int32, width, height, frames int) (_ *fl2vaDiT, err error) {
+func openFL2VADiT(ctx context.Context, weights *FL2VAWeights, path string, c latentimage.FlowConditioning, keyframes, hidden []float32, tags []int32, width, height, frames int) (_ *fl2vaDiT, err error) {
 	if err := context.Cause(ctx); err != nil {
 		return nil, err
 	}
@@ -214,9 +222,16 @@ func openFL2VADiT(ctx context.Context, path string, c latentimage.FlowConditioni
 	if err != nil {
 		return nil, err
 	}
-	d.session, err = graphruntime.NewResidentSession(0)
-	if err != nil {
-		return nil, err
+	var prior *graphruntime.ResidentProgram
+	if weights != nil {
+		d.session, prior = weights.transformer.session, weights.transformer.program
+		weights.transformer = fl2vaResident{}
+	}
+	if d.session == nil {
+		d.session, err = graphruntime.NewResidentSession(0)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := refiner.bind(ctx, d.session, path, file); err != nil {
 		return nil, err
@@ -252,14 +267,49 @@ func openFL2VADiT(ctx context.Context, path string, c latentimage.FlowConditioni
 	if err := g.bind(ctx, d.session, path, file); err != nil {
 		return nil, err
 	}
+	if prior != nil {
+		if err := d.session.Release(ctx, prior); err != nil {
+			return nil, err
+		}
+	}
+	// Share the graph's slots, but give the per-draw allocations their
+	// own lifetime. All four steps read the same prompt and rotation.
+	d.request = &graphruntime.ResidentProgram{IndexedGraph: g.program.IndexedGraph}
 	for node, values := range map[*tensor.Tensor][]float32{g.text: result[refiner.refined].Data, g.rope: p.rope, g.refs: keyframes} {
 		if node != nil {
-			if err := d.session.BindF32(ctx, g.program, "FL2VA inputs", node, values); err != nil {
+			if err := d.session.BindF32(ctx, d.request, "FL2VA inputs", node, values); err != nil {
 				return nil, err
 			}
 		}
 	}
 	return d, nil
+}
+
+func (d *fl2vaDiT) finish(ctx context.Context, w *FL2VAWeights, success bool) error {
+	if !success || w == nil || d.stream != nil || ctx.Err() != nil {
+		return d.close(ctx)
+	}
+	// Release also clears the shared slots. Only weight references are
+	// handed off, never an executable graph.
+	if err := d.session.Release(ctx, d.request); err != nil {
+		return errors.Join(err, d.close(ctx))
+	}
+	if err := d.session.ReleaseStageMemory(ctx); err != nil {
+		return errors.Join(err, d.close(ctx))
+	}
+	// The decoder and next prompt need room beside the retained weights.
+	// Keep at least the size of the larger transformer free for those stages.
+	var free uint64
+	err := d.session.Do(ctx, func(state *device.State) error {
+		available, _, err := state.Driver.MemInfo()
+		free = available
+		return err
+	})
+	if err != nil || free < d.session.StaticBytes() {
+		return errors.Join(err, d.close(ctx))
+	}
+	w.transformer = fl2vaResident{d.session, d.graph.program}
+	return nil
 }
 
 func (d *fl2vaDiT) close(ctx context.Context) error {

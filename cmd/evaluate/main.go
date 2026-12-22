@@ -160,6 +160,7 @@ type evaluationTools struct {
 	bookStudioZ bool
 	*evaluationOptions
 	workerPresence                                                 bool
+	bookStudioRelease                                              string
 	exportPath, probeProjection, repairs, replayRepairs, admitArms string
 	dnaLimit                                                       int
 
@@ -206,6 +207,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.IntVar(&tools.dnaLimit, "dna-limit", 16, "sequences imported per corpus subset for -import-dna-corpus")
 	flags.StringVar(&tools.promptCases, "read-prompts", "", "print, as JSON, each multiple-choice case of this file as the model file -model-path names is given it, read from that file's chat template and vocabulary without loading the model: under -protocol chat-template the question as one user turn with the answer opened, and the tokens a generation starts from; else the prompt's tokens and each candidate's continuation, as raw completion scores them; a case that is a bare sequence, as a sequence-scoring suite holds, is read whole after the prefix the vocabulary declares")
 	flags.StringVar(&tools.exportPath, "replay-exports", "", "print offline counts and token boundaries for a request naming four pinned M6 manifests, a template and a tokenizer, without training")
+	flags.StringVar(&tools.bookStudioRelease, "replay-bookstudio", "", "verify this SHA-256 of manifest.json under -reference-render and replay the selected BookStudio takes and master on the host")
 	flags.StringVar(&tools.probeProjection, "probe-projection", "", "with -model-path, read a positive text projection for one JSON request and optional edit, printing its tensors and completed PNG")
 	flags.BoolVar(&tools.workerPresence, "worker-presence", false, "measure the pinned twelve-repair local worker trial once and export its OvergoDB receipt")
 	flags.StringVar(&tools.repairs, "repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
@@ -330,6 +332,16 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
 	given := clioptions.ExplicitOverrides(flag.CommandLine)
+	if given.Has("replay-bookstudio") {
+		if len(given) != 2 || !given.Has("reference-render") || flag.NArg() != 0 {
+			return errors.New("usage: evaluate -replay-bookstudio <manifest SHA-256> -reference-render <release directory>")
+		}
+		report, err := replayBookStudio(ctx, o.referenceRender, o.bookStudioRelease)
+		if err != nil {
+			return err
+		}
+		return clioptions.WriteJSON(os.Stdout, report)
+	}
 	if given.Has("audit-power") || given.Has("audit-task") || given.Has("audit-effect") && !given.Has("heldout-tifa") {
 		return o.audit(ctx, given)
 	}

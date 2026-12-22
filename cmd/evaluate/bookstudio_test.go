@@ -1,0 +1,83 @@
+//go:build modeltest
+
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"overgo/internal/artifact"
+	"overgo/internal/media"
+	"overgo/internal/processcontrol"
+	"overgo/internal/testcheck"
+)
+
+// Exercise the public replay command with a real, short movie. The first
+// retained frame is on the half-second boundary after overlap and trim.
+func TestBookStudioFullSpanFrameHashes(t *testing.T) {
+	dir := t.TempDir()
+	tool := testcheck.Must(media.FFmpeg())(t)
+	var fixtures []string
+	add := func(id, path, extra string) {
+		data := testcheck.Must(os.ReadFile(filepath.Join(dir, path)))(t)
+		stage, _, _ := strings.Cut(id, ":")
+		fixtures = append(fixtures, fmt.Sprintf(`{"id":%q,"stage":%q,"rel_path":%q,"size_bytes":%d,"sha256":%q%s}`, id, stage, path, len(data), artifact.SHA256Hex(data), extra))
+	}
+	testcheck.WriteTextFile(t, dir, "project.json", `{"id":"p","config":{"fps":24,"refine_width":96,"refine_height":64,"video_engine":"h3","video_model":"model"},
+ "chapters":[{"id":"ch2","scenes":[{"id":"scene","shots":[
+ {"id":"shot","mode":"continue","transition_in":"continuous_latent","selected_attempt_id":"second","nle":{"trim_in_frames":7},
+ "attempts":[{"id":"first","seed":1},{"id":"second","seed":2,"engine":"h3","prompt":"move","video_path":"take.mp4","guide_overlap_frames":5}]}
+ ]}]}]}`)
+	testcheck.WriteTextFile(t, dir, "audit.json", `{"project_id":"p","clips":[{
+ "shot_id":"shot","scene_id":"scene","video_path":"take.mp4","width":96,"height":64,"mode":"continue","transition_in":"continuous_latent",
+ "audio_sample_hz":32000,"start_frame":12,"frames":96}]}`)
+	add("screenplay:project", "project.json", "")
+	add("review:audit_report.json", "audit.json", "")
+	for _, rate := range []string{"32000", "48000"} {
+		name := "take.mp4"
+		if rate == "48000" {
+			name = "master.mp4"
+		}
+		testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: tool, Args: []string{
+			"-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=96x64:rate=24:duration=4",
+			"-f", "lavfi", "-i", "sine=sample_rate=" + rate + ":duration=4", "-ac", "2", "-c:a", "aac", "-c:v", "libx264", "-threads", "1", filepath.Join(dir, name),
+		}}))(t)
+	}
+	add("video:shot", "take.mp4", `,"seed":2,"engine":"h3","model":"model"`)
+	add("composite:master_mp4", "master.mp4", `,"model":"libx264+aac48k"`)
+	manifest := fmt.Sprintf(`{"schema":"bookstudio.golden_release.v1","release_id":"r","project_id":"p","provenance":"local","fixtures":[%s]}`, strings.Join(fixtures, ","))
+	testcheck.WriteTextFile(t, dir, "manifest.json", manifest)
+	run := func() error {
+		return runEvaluationCommand("-replay-bookstudio", artifact.SHA256Hex([]byte(manifest)), "-reference-render", dir)
+	}
+	out := testcheck.Must(os.CreateTemp(t.TempDir(), "replay"))(t)
+	stdout := os.Stdout
+	os.Stdout = out
+	err := run()
+	os.Stdout = stdout
+	testcheck.NoError(t, out.Close())
+	testcheck.NoError(t, err)
+	var report struct {
+		Clips []struct {
+			Take, FrameSHA256, SplicePCMSHA256          string
+			StartFrame, StartSample, Frames, SampleRate int
+			Video2FPS                                   []string
+		}
+	}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(out.Name()))(t), &report))
+	if len(report.Clips) != 2 || report.Clips[1].SampleRate != 48000 || len(report.Clips[1].Video2FPS) != 8 {
+		t.Fatal("incomplete cinema master")
+	}
+	c := report.Clips[0]
+	if c.Take != "second" || c.Frames != 96 || c.StartFrame != 12 || c.StartSample != 16000 || !artifact.ValidHexDigest(c.SplicePCMSHA256) || len(c.Video2FPS) != 8 || c.Video2FPS[1] != c.FrameSHA256 || c.FrameSHA256 == c.Video2FPS[0] {
+		t.Fatalf("wrong selected frame, sample or cadence: %+v", c)
+	}
+	testcheck.WriteTextFile(t, dir, "audit.json", "changed")
+	if err := run(); err == nil || !strings.Contains(err.Error(), "review:audit_report.json: size or digest differs") {
+		t.Fatalf("changed fixture accepted: %v", err)
+	}
+}

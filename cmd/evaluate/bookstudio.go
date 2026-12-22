@@ -1,0 +1,365 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
+	"overgo/internal/media"
+	"overgo/internal/processcontrol"
+)
+
+// Read the golden_release.v1, project and audit fields written by BookStudio
+// e0f7f5d2d. The old six-picture grids and the audit's pass bit confer no approval.
+type bookFixture struct {
+	ID, Stage, Engine, Model, SHA256 string
+	Path                             string `json:"rel_path"`
+	Size                             int64  `json:"size_bytes"`
+	Seed                             *int64
+}
+
+type bookProject struct {
+	ID     string
+	Config struct {
+		FPS    int
+		Width  int    `json:"refine_width"`
+		Height int    `json:"refine_height"`
+		Engine string `json:"video_engine"`
+		Model  string `json:"video_model"`
+	}
+	Chapters []struct {
+		ID     string
+		Scenes []struct {
+			ID    string
+			Shots []struct {
+				ID, Mode   string
+				Transition string `json:"transition_in"`
+				Selected   string `json:"selected_attempt_id"`
+				NLE        struct {
+					In  int `json:"trim_in_frames"`
+					Out int `json:"trim_out_frames"`
+				}
+				Attempts []struct {
+					ID, Engine, Prompt string
+					Seed               *int64
+					Path               string `json:"video_path"`
+					Overlap            int    `json:"guide_overlap_frames"`
+				}
+			}
+		}
+	}
+}
+
+type bookAudit struct {
+	Project string `json:"project_id"`
+	Clips   []struct {
+		Shot                  string `json:"shot_id"`
+		Scene                 string `json:"scene_id"`
+		Path                  string `json:"video_path"`
+		Start                 int    `json:"start_frame"`
+		Rate                  int    `json:"audio_sample_hz"`
+		Transition            string `json:"transition_in"`
+		Mode                  string
+		Frames, Width, Height int
+	}
+}
+
+type bookReplay struct {
+	Release, Project, Provenance, ManifestSHA256 string
+	Decoder                                      artifact.ID
+	Fixtures, Width, Height, FPS                 int
+	Clips                                        []bookClip
+}
+
+type bookClip struct {
+	Fixture, Chapter, Scene, Take, PromptSHA256                      string
+	Seed                                                             int64
+	StartFrame, StartSample, Frames, VideoTicks, SampleRate, Samples int
+	FrameSHA256, LastFrameSHA256, SplicePCMSHA256                    string
+	Video2FPS                                                        []string
+	PCMHalfSeconds                                                   []bookPCM
+	AVDriftSamples                                                   int
+	VideoSHA256                                                      string // SHA-256 of each decoded frame’s hex digest in display order.
+}
+
+type bookPCM struct {
+	PTS    int
+	SHA256 string
+}
+
+func replayBookStudio(ctx context.Context, directory, pin string) (*bookReplay, error) {
+	if directory == "" || !artifact.ValidHexDigest(pin) {
+		return nil, errors.New("expected a BookStudio release directory and manifest SHA-256")
+	}
+	root, err := os.OpenRoot(dataroot.ReadPath(directory))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	raw, err := root.ReadFile("manifest.json")
+	if err != nil {
+		return nil, err
+	}
+	if artifact.SHA256Hex(raw) != pin {
+		return nil, errors.New("BookStudio manifest digest differs")
+	}
+	var manifest struct {
+		Schema, Provenance string
+		Release            string `json:"release_id"`
+		Project            string `json:"project_id"`
+		Fixtures           []bookFixture
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return nil, err
+	}
+	if manifest.Schema != "bookstudio.golden_release.v1" || manifest.Project == "" || manifest.Release == "" || manifest.Provenance == "" {
+		return nil, errors.New("incomplete BookStudio golden release identity")
+	}
+	report := &bookReplay{Release: manifest.Release, Project: manifest.Project, Provenance: manifest.Provenance, ManifestSHA256: pin, Fixtures: len(manifest.Fixtures)}
+	var project bookProject
+	var audit bookAudit
+	files := map[string]bookFixture{}
+	paths := map[string]bool{}
+	videos := 0
+	for _, f := range manifest.Fixtures {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if f.Stage == "" || !strings.HasPrefix(f.ID, f.Stage+":") || files[f.ID].ID != "" || paths[f.Path] ||
+			!filepath.IsLocal(f.Path) || filepath.ToSlash(filepath.Clean(f.Path)) != f.Path || strings.Contains(f.Path, "\\") ||
+			f.Size <= 0 || !artifact.ValidHexDigest(f.SHA256) {
+			return nil, fmt.Errorf("invalid or repeated fixture %q (%q)", f.ID, f.Path)
+		}
+		files[f.ID] = f
+		paths[f.Path] = true
+		if f.Stage == "video" {
+			videos++
+			continue
+		}
+		if f.ID == "composite:master_mp4" {
+			continue
+		}
+		var doc bytes.Buffer
+		var dst io.Writer = io.Discard
+		if f.ID == "screenplay:project" || f.ID == "review:audit_report.json" {
+			dst = &doc
+		}
+		if err := f.copy(root, dst); err != nil {
+			return nil, err
+		}
+		switch f.ID {
+		case "screenplay:project":
+			err = json.Unmarshal(doc.Bytes(), &project)
+		case "review:audit_report.json":
+			err = json.Unmarshal(doc.Bytes(), &audit)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f.ID, err)
+		}
+	}
+	if project.ID != manifest.Project || audit.Project != project.ID || videos == 0 || len(audit.Clips) != videos {
+		return nil, errors.New("BookStudio release, screenplay, audit or take count disagree")
+	}
+	if err := report.timeline(project, audit, files); err != nil {
+		return nil, err
+	}
+	tool, err := media.FFmpeg()
+	if err != nil {
+		return nil, err
+	}
+	report.Decoder, err = artifact.IdentifyFile(artifact.KindFile, tool)
+	if err != nil {
+		return nil, err
+	}
+	for i := range report.Clips {
+		clip := &report.Clips[i]
+		if err := report.decode(ctx, tool, root, files[clip.Fixture], clip); err != nil {
+			return nil, fmt.Errorf("%s: %w", clip.Fixture, err)
+		}
+	}
+	return report, nil
+}
+
+func (f bookFixture) copy(root *os.Root, dst io.Writer) error {
+	file, err := root.Open(f.Path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	sum := sha256.New()
+	n, err := io.Copy(io.MultiWriter(dst, sum), file)
+	if err != nil {
+		return err
+	}
+	if n != f.Size || fmt.Sprintf("%x", sum.Sum(nil)) != f.SHA256 {
+		return fmt.Errorf("%s: size or digest differs", f.ID)
+	}
+	return nil
+}
+
+func (r *bookReplay) timeline(p bookProject, a bookAudit, files map[string]bookFixture) error {
+	cfg := p.Config
+	r.Width, r.Height, r.FPS = cfg.Width, cfg.Height, cfg.FPS
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.FPS <= 0 || cfg.FPS%2 != 0 || cfg.Engine == "" || cfg.Model == "" {
+		return errors.New("expected refined BookStudio geometry, even frame rate and video engine")
+	}
+	seen := map[string]bool{}
+	for _, ch := range p.Chapters {
+		for _, sc := range ch.Scenes {
+			for _, sh := range sc.Shots {
+				if ch.ID == "" || sc.ID == "" || sh.ID == "" || seen[sh.ID] || sh.Selected == "" || len(r.Clips) >= len(a.Clips) {
+					return fmt.Errorf("invalid or repeated shot %q", sh.ID)
+				}
+				seen[sh.ID] = true
+				audit := a.Clips[len(r.Clips)]
+				f := files["video:"+sh.ID]
+				var clip bookClip
+				for _, take := range sh.Attempts {
+					if take.ID != sh.Selected {
+						continue
+					}
+					if clip.Take != "" || take.Prompt == "" || take.Seed == nil || f.Seed == nil || *take.Seed != *f.Seed ||
+						take.Engine != cfg.Engine || f.Engine != take.Engine || f.Model != cfg.Model || f.Path != take.Path {
+						return fmt.Errorf("%s: selected take differs from fixture", sh.ID)
+					}
+					start := sh.NLE.In
+					if sh.Mode == "continue" && (sh.Transition == "" || sh.Transition == "continuous_latent") {
+						start += take.Overlap
+					}
+					if sh.NLE.Out != 0 || sh.NLE.In < 0 || take.Overlap < 0 || start < 0 || start >= audit.Frames || start != audit.Start ||
+						audit.Shot != sh.ID || audit.Scene != sc.ID || audit.Path != f.Path || audit.Mode != sh.Mode || audit.Transition != sh.Transition ||
+						audit.Width != cfg.Width || audit.Height != cfg.Height || audit.Rate <= 0 || audit.Rate%2 != 0 {
+						return fmt.Errorf("%s: unsupported trim or audit disagrees with screenplay", sh.ID)
+					}
+					clip = bookClip{
+						Fixture: f.ID, Chapter: ch.ID, Scene: sc.ID, Take: take.ID,
+						Seed: *take.Seed, PromptSHA256: artifact.SHA256Hex([]byte(take.Prompt)),
+						StartFrame: start, SampleRate: audit.Rate, Frames: audit.Frames,
+					}
+				}
+				if clip.Take == "" {
+					return fmt.Errorf("%s: missing selected take %q", sh.ID, sh.Selected)
+				}
+				r.Clips = append(r.Clips, clip)
+			}
+		}
+	}
+	master := files["composite:master_mp4"]
+	if len(r.Clips) != len(a.Clips) || master.ID == "" || master.Model != "libx264+aac48k" {
+		return errors.New("incomplete timeline or missing 48 kHz cinema master")
+	}
+	r.Clips = append(r.Clips, bookClip{Fixture: master.ID, SampleRate: 48000})
+	return nil
+}
+
+// Decode the verified snapshot through EOF on the host. The source cadence
+// checks all frames, even between the half-second samples. A second PCM map
+// isolates exactly the first retained frame's audio after the editor cut.
+func (r *bookReplay) decode(ctx context.Context, tool string, root *os.Root, f bookFixture, c *bookClip) error {
+	tmp, err := os.CreateTemp("", "bookstudio-*.mp4")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := errors.Join(f.copy(root, tmp), tmp.Close()); err != nil {
+		return err
+	}
+	sample := func(frame int) int { return (frame*c.SampleRate + r.FPS/2) / r.FPS }
+	c.StartSample = sample(c.StartFrame)
+	end := sample(c.StartFrame + 1)
+	data, err := processcontrol.Output(ctx, processcontrol.Command{Path: tool, Args: []string{
+		"-nostdin", "-v", "error", "-xerror", "-threads", "1", "-protocol_whitelist", "file", "-f", "mov", "-i", tmp.Name(),
+		"-map", "0:v:0", "-map", "0:a:0", "-map", "0:a:0",
+		"-filter:a:0", fmt.Sprintf("asetnsamples=n=%d:p=0", c.SampleRate/2),
+		"-filter:a:1", fmt.Sprintf("atrim=start_sample=%d:end_sample=%d,asetnsamples=n=%d:p=0", c.StartSample, end, end-c.StartSample),
+		"-fps_mode", "passthrough", "-threads", "1", "-f", "framehash", "-hash", "sha256", "pipe:1",
+	}})
+	if err != nil {
+		return err
+	}
+	return r.checkFrames(c, data, end-c.StartSample)
+}
+
+func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
+	header := map[string]string{}
+	frames, audioEnd := 0, 0
+	video := sha256.New()
+	for row := range strings.Lines(string(data)) {
+		if strings.HasPrefix(row, "#") {
+			key, value, _ := strings.Cut(row, ":")
+			header[key] = strings.TrimSpace(value)
+			continue
+		}
+		var stream, dts, pts, duration, size int
+		var digest string
+		if _, err := fmt.Sscanf(row, "%d, %d, %d, %d, %d, %s", &stream, &dts, &pts, &duration, &size, &digest); err != nil ||
+			!artifact.ValidHexDigest(digest) || pts != dts || duration <= 0 || size <= 0 {
+			return errors.Join(err, errors.New("invalid decoded frame checksum"))
+		}
+		switch stream {
+		case 0:
+			if pts != c.VideoTicks || (c.Take != "" && duration != 1) {
+				return fmt.Errorf("non-contiguous video at frame %d (tick %d, expected %d, duration %d)", frames, pts, c.VideoTicks, duration)
+			}
+			io.WriteString(video, digest)
+			// A master can hold a frame through more than one tick. Sample the
+			// displayed frame at each half second, preserving its recorded duration.
+			c.VideoTicks += duration
+			for len(c.Video2FPS)*(r.FPS/2) < c.VideoTicks {
+				c.Video2FPS = append(c.Video2FPS, digest)
+			}
+			if pts == c.StartFrame {
+				c.FrameSHA256 = digest
+			}
+			c.LastFrameSHA256 = digest
+			frames++
+		case 1:
+			// A muxed master can have AAC timestamps offset from the decoded sample count.
+			// Preserve those timestamps. A source take must be contiguous for a sample-indexed trim.
+			if (c.Take != "" || c.Samples == 0) && pts != c.Samples ||
+				(c.Samples > 0 && pts <= c.PCMHalfSeconds[len(c.PCMHalfSeconds)-1].PTS) ||
+				c.Samples%(c.SampleRate/2) != 0 || duration > c.SampleRate/2 || size != duration*4 {
+				return fmt.Errorf("non-contiguous stereo audio at sample %d", c.Samples)
+			}
+			c.PCMHalfSeconds = append(c.PCMHalfSeconds, bookPCM{pts, digest})
+			audioEnd = pts + duration
+			c.Samples += duration
+		case 2:
+			if c.SplicePCMSHA256 != "" || pts != c.StartSample || duration != splice || size != duration*4 {
+				return errors.New("misaligned PCM splice")
+			}
+			c.SplicePCMSHA256 = digest
+		default:
+			return errors.New("unexpected frame stream")
+		}
+	}
+	if header["#hash"] != "SHA256" ||
+		header["#dimensions 0"] != fmt.Sprintf("%dx%d", r.Width, r.Height) || header["#tb 0"] != fmt.Sprintf("1/%d", r.FPS) ||
+		header["#tb 1"] != fmt.Sprintf("1/%d", c.SampleRate) || header["#tb 2"] != header["#tb 1"] ||
+		header["#codec_id 0"] != "rawvideo" ||
+		header["#codec_id 1"] != "pcm_s16le" || header["#codec_id 2"] != "pcm_s16le" ||
+		header["#channel_layout_name 1"] != "stereo" || header["#channel_layout_name 2"] != "stereo" {
+		return errors.New("decoded dimensions, cadence or stereo PCM format disagree")
+	}
+	if c.FrameSHA256 == "" || c.SplicePCMSHA256 == "" || c.Samples == 0 || c.Frames != 0 && frames != c.Frames {
+		return fmt.Errorf("incomplete MP4: %d frames, expected %d, %d samples", frames, c.Frames, c.Samples)
+	}
+	c.Frames = frames
+	c.VideoSHA256 = fmt.Sprintf("%x", video.Sum(nil))
+	c.AVDriftSamples = audioEnd - (c.VideoTicks*c.SampleRate+r.FPS/2)/r.FPS
+	// BookStudio BuildProjectAuditSheets calls VerifyMuxedMedia with a 350 ms drift limit.
+	limit := c.SampleRate * 350 / 1000
+	if c.AVDriftSamples < -limit || c.AVDriftSamples > limit {
+		return fmt.Errorf("A/V end drift of %d samples exceeds 350 ms", c.AVDriftSamples)
+	}
+	return nil
+}

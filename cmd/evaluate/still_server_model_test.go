@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/latentimage"
 	"overgo/internal/testcheck"
 )
 
@@ -74,5 +75,52 @@ func checkStillFiles(t *testing.T, base, inventory, pin string) {
 		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(base, name)))(t).DigestHex() != digest {
 			t.Fatalf("changed comparison input %s", name)
 		}
+	}
+}
+
+// TestStillModelSetParity checks installed packed profiles and replays pinned
+// draws. The plan checks the two oscillator paths and SimpleDiffusion in
+// their own packages, separately from sd-server startup support.
+func TestStillModelSetParity(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	packed := map[string]string{
+		"klein":        roots.References("flux2-klein-4b", "004c5cd45fc1b6f0"),
+		"turbo":        roots.References("z-image-turbo", "f3474f68ad26d594"),
+		"bookstudio-z": roots.References("bookstudio"),
+		"krea-dev":     roots.References("bookstudio", "flux1-krea"),
+		"kontext-dev":  roots.References("bookstudio", "flux1-kontext"),
+	}
+	if len(packed) != len(flowRecipes) {
+		t.Fatal("packed recipe coverage changed")
+	}
+	for name, path := range packed {
+		_, profile, err := latentimage.ResolvePackedFiles(path)
+		testcheck.NoError(t, err)
+		profile = testcheck.Must(profile.WithSageAttention())(t)
+		pin := flowRecipes[name]
+		if profile.ID.DigestHex() != pin.sage.profile {
+			t.Fatalf("%s installed profile differs from the draw", name)
+		}
+	}
+
+	for _, check := range []struct {
+		name, scope string
+		verify      func(*testing.T)
+	}{
+		{"Klein generation", "sd-server", TestKleinGenerationParity},
+		{"Klein edits", "sd-server", TestKleinEditParity},
+		{"Fantasi Z-Image Turbo", "sd-server", TestZImageTurboParity},
+		{"FLUX.1 Krea and Kontext", "sd-server", TestFluxDevParity},
+		{"Krea-2-Turbo", "sd-server", TestKreaTurboParity},
+		{"MOSS-Image-SFT", "sd-server", TestMOSSImageParity},
+		{"BookStudio mixed Z-Image", "native only", TestBookStudioTurboNative},
+		{"SenseNova Infographic", "native only", TestSenseNovaInfographicNative},
+		{"MiniMax H3 Image", "native only", TestH3StillNative},
+	} {
+		verdict := stillPass
+		if !t.Run(check.name, check.verify) {
+			verdict = stillFail
+		}
+		reportStillCheck(t, check.name, verdict, check.scope)
 	}
 }

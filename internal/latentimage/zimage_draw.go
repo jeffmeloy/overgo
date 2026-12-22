@@ -135,12 +135,18 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 		if err != nil {
 			return out, err
 		}
-		if len(tokens) != len(s.tokens) {
+		s.prompt, s.tokens, s.hidden = r.Prompt, tokens, hidden
+	}
+	if d := s.denoiser; d != nil && int(d.graph.text.Shape.RowCount()) != len(s.tokens) {
+		reused, err := d.resizeCaption(len(s.tokens), p.Sage)
+		if err != nil {
+			return out, err
+		}
+		if !reused {
 			if err := s.releasePlacement(ctx); err != nil {
 				return out, err
 			}
 		}
-		s.prompt, s.tokens, s.hidden = r.Prompt, tokens, hidden
 	}
 	if s.denoiser == nil {
 		if session == nil {

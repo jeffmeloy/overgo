@@ -6,10 +6,50 @@ import (
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/cuda/driver"
+	"overgo/internal/graphruntime"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
 )
+
+func TestZImageResidentCaptionChange(t *testing.T) {
+	const w, h = 32, 16
+	p := testcheck.Must(compileZImageDenoiser(w, h, 31, true, false))(t)
+	program := testcheck.Must(graphruntime.CompileResidentProgram("Z-Image", nil, []*tensor.Tensor{p.velocity}))(t)
+	// Give each weight a distinct address. Aligned captions omit cap_pad_token,
+	// so the graph's slot order cannot stand in for the weight names.
+	address := make(map[string]driver.DevicePtr)
+	for i, node := range p.weights {
+		address[node.Name] = driver.DevicePtr(i + 1)
+		testcheck.NoError(t, program.Inputs.Set(node, address[node.Name]))
+	}
+	decoder := new(residentSpatialDecoder)
+	d := &ZImageDenoiser{graph: p, program: program, decoder: decoder}
+	profile := Profile{Turbo: &turboPolicy{Shift: 3}, Sage: true, Sampling: samplingPolicy{DefaultSteps: 4, TrainTimesteps: 1000}}
+	s := &turboSession{profile: profile, width: w, height: h, denoiser: d}
+	r := Request{Width: w, Height: h, Steps: profile.Sampling.DefaultSteps}
+	for _, rows := range []int{17, 32, 64, 65, 31} {
+		// Supply the new encoding directly so preparation needs no model or device.
+		s.tokens, s.hidden = make([]int32, rows), make([]float32, rows*zImageTextWidth)
+		draw := testcheck.Must(s.prepareFlow(t.Context(), r))(t)
+		if s.denoiser != d || d.program != program || d.decoder != decoder || d.graph.text.Shape.RowCount() != uint64(rows) {
+			t.Fatalf("caption of %d rows lost the placement or kept the wrong graph", rows)
+		}
+		for node := range testcheck.Must(d.graph.inputs(draw.Hidden, draw.Latent, 1))(t) {
+			slot, ok := program.Graph.InputSlot(node)
+			if !ok || program.Inputs.Pointers[slot] != 0 {
+				t.Fatalf("caption of %d rows lost dynamic input %s", rows, node.Name)
+			}
+		}
+		for _, node := range d.graph.weights {
+			slot, ok := program.Graph.InputSlot(node)
+			if !ok || address[node.Name] == 0 || program.Inputs.Pointers[slot] != address[node.Name] {
+				t.Fatalf("caption of %d rows lost %s", rows, node.Name)
+			}
+		}
+	}
+}
 
 func TestZImageWarmPackedRequest(t *testing.T) {
 	ctx := t.Context()

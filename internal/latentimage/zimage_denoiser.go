@@ -222,7 +222,7 @@ func (p *zImageDenoiserProgram) readers(source *safetensors.Source, cache map[st
 	return reads, nil
 }
 
-// ZImageDenoiser holds one Turbo transformer for a fixed image and caption shape.
+// ZImageDenoiser holds one Turbo transformer for a fixed image shape.
 type ZImageDenoiser struct {
 	decoder       *residentSpatialDecoder
 	session       *graphruntime.ResidentSession
@@ -231,6 +231,43 @@ type ZImageDenoiser struct {
 	refine, layer *graphruntime.ResidentProgram
 	blocks        *graphruntime.BlockStreamer
 	budget        uint64
+	resident      map[string]tensor.InputBinding[driver.DevicePtr]
+}
+
+// resizeCaption rebuilds the full graph, including padding and rotary coordinates.
+// The program keeps its allocation references even when an aligned caption omits
+// cap_pad_token. A placement that never loaded that weight needs a fresh load.
+func (d *ZImageDenoiser) resizeCaption(rows int, sage bool) (bool, error) {
+	p, err := compileZImageDenoiser(d.graph.gw*zImageStride, d.graph.gh*zImageStride, rows, sage, false)
+	if err != nil {
+		return false, err
+	}
+	if d.resident == nil {
+		held := make(map[string]tensor.InputBinding[driver.DevicePtr], len(d.graph.weights))
+		for _, node := range d.graph.weights {
+			slot, ok := d.program.Graph.InputSlot(node)
+			if !ok || d.program.Inputs.Pointers[slot] == 0 {
+				return false, nil
+			}
+			held[node.Name] = tensor.InputBinding[driver.DevicePtr]{Node: node, Value: d.program.Inputs.Pointers[slot]}
+		}
+		d.resident = held
+	}
+	indexed, err := executor.CompileIndexed(p.velocity)
+	if err != nil {
+		return false, err
+	}
+	for _, node := range p.weights {
+		binding := d.resident[node.Name]
+		if !tensor.Compatible(node, binding.Node) {
+			return false, nil
+		}
+		if err := indexed.Inputs.Set(node, binding.Value); err != nil {
+			return false, err
+		}
+	}
+	d.graph, d.program.IndexedGraph = p, indexed
+	return true, nil
 }
 
 // newZImageDenoiser loads Fantasi int8 ConvRot weights for one image and caption shape.

@@ -34,17 +34,30 @@ func drawFlow(ctx context.Context, s stagedFlow, r Request) (FlowDraw, error) {
 	return d.FlowDraw, err
 }
 
+// PackedGuidance is the fixed guidance of the selected packed recipe.
+func (p Profile) PackedGuidance() float32 {
+	if p.FluxDev != nil {
+		return p.FluxDev.Guidance
+	}
+	return 1
+}
+
 // packedRequest admits the generation and edit controls each packed recipe implements.
 func packedRequest(p Profile, r Request) (Request, error) {
 	if r.Steps == 0 {
 		r.Steps = p.Sampling.DefaultSteps
 	}
-	if r.GuidanceScale != nil && *r.GuidanceScale == 1 {
+	if r.GuidanceScale != nil && *r.GuidanceScale == p.PackedGuidance() {
 		r.GuidanceScale = nil
 	}
 	allowed := Request{Prompt: r.Prompt, Width: r.Width, Height: r.Height, Seed: r.Seed, Steps: r.Steps}
 	if p.Packed != nil {
 		allowed.Reference1, allowed.Reference2, allowed.Reference3, allowed.Reference4 = r.Reference1, r.Reference2, r.Reference3, r.Reference4
+	} else if p.FluxDev != nil && p.FluxDev.Kontext {
+		if r.Reference1 == "" {
+			return Request{}, errors.New("latent image: Kontext requires one reference")
+		}
+		allowed.Reference1 = r.Reference1
 	} else if p.Turbo != nil && p.Classes.Scheduler == "DiscreteFlow" && r.Image != "" {
 		if r.Denoise == 0 {
 			r.Denoise = ZImageInitStrength
@@ -75,7 +88,7 @@ func loadPacked(ctx context.Context, dir string, p Profile, r Request) (*Generat
 	if held.ID != p.ID {
 		return nil, errors.New("latent image: packed profile differs from installed components")
 	}
-	pics, err := r.packedPictures()
+	pics, err := r.packedPictures(p)
 	if err != nil {
 		return nil, err
 	}
@@ -122,5 +135,5 @@ func (g *Generator) decodePacked(ctx context.Context) (EncodedImage, error) {
 	g.draw.FlowDraw = FlowDraw{}
 	r := g.request
 	return EncodedImage{Data: data, MediaType: media.PNGMediaType, Channels: media.RGBChannels, Width: r.Width, Height: r.Height, Prompt: r.Prompt,
-		Preset: media.Preset{Width: r.Width, Height: r.Height, Steps: r.Steps, Guidance: 1, Sampler: "euler"}}, nil
+		Preset: media.Preset{Width: r.Width, Height: r.Height, Steps: r.Steps, Guidance: float64(g.profile.PackedGuidance()), Sampler: "euler"}}, nil
 }

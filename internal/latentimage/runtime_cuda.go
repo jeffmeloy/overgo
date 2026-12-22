@@ -385,11 +385,11 @@ func loadGenerator(ctx context.Context, modelDir string, profile Profile, reques
 	if err := profile.validateIdentity(); err != nil {
 		return nil, err
 	}
-	if profile.Packed != nil || profile.Turbo != nil {
+	if profile.Packed != nil || profile.Turbo != nil || profile.FluxDev != nil {
 		return loadPacked(ctx, modelDir, profile, request)
 	}
 	if request.Reference1 != "" {
-		return nil, errors.New("latent image: references require Klein")
+		return nil, errors.New("latent image: references require Klein or Kontext")
 	}
 	catalog, err := catalogOf(modelDir)
 	if err != nil {
@@ -603,7 +603,7 @@ func (g *Generator) Reset(ctx context.Context, request Request) error {
 	}
 	if g.rotary != nil {
 		if request.Reference1 != "" {
-			return errors.New("latent image: references require Klein")
+			return errors.New("latent image: references require Klein or Kontext")
 		}
 		return g.resetRotary(ctx, request)
 	}

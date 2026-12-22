@@ -82,7 +82,11 @@ func (s *fluxDevSession) condition(ctx context.Context, prompt string) error {
 // Draw uses the Simple scheduler and FLUX flow shift from denoiser.hpp
 // at 532d2c15c4. The reference posterior and target noise both start
 // at the request seed, on independent planar grids.
-func (s *fluxDevSession) Draw(ctx context.Context, r Request) (out FlowDraw, err error) {
+func (s *fluxDevSession) Draw(ctx context.Context, r Request) (FlowDraw, error) {
+	return drawFlow(ctx, s, r)
+}
+
+func (s *fluxDevSession) prepareFlow(ctx context.Context, r Request) (out flowStages, err error) {
 	p := s.profile
 	if r.Denoise != 0 || r.Width != s.width || r.Height != s.height || r.Steps != p.Sampling.DefaultSteps || r.Seed < 0 {
 		return out, errors.New("FLUX.1: request differs from recipe")
@@ -134,16 +138,16 @@ func (s *fluxDevSession) Draw(ctx context.Context, r Request) (out FlowDraw, err
 		t := (train - float32(int(float32(i)*stride))) / train
 		out.Sigmas[i] = shift / (shift + (1/t - 1))
 	}
-	err = out.Integrate(ctx, func(ctx context.Context, hidden, latent []float32, sigma float32) ([]float32, error) {
+	out.resident = s.denoiser.session
+	out.predict = func(ctx context.Context, hidden, latent []float32, sigma float32) ([]float32, error) {
 		return s.denoiser.velocity(ctx, hidden[:len(s.text)], hidden[len(s.text):], latent, ref, sigma)
-	})
-	if err != nil {
-		return out, err
 	}
-	planar, err := media.UnpackPlanar(out.Latent, zImageChannels, s.height/kleinStride, s.width/kleinStride, zImagePatch, media.PatchChannelsFirst)
-	if err != nil {
-		return out, err
+	out.decode = func(ctx context.Context, latent []float32) ([]byte, error) {
+		planar, err := media.UnpackPlanar(latent, zImageChannels, s.height/kleinStride, s.width/kleinStride, zImagePatch, media.PatchChannelsFirst)
+		if err != nil {
+			return nil, err
+		}
+		return decodeFlux1(ctx, s.denoiser.session, &s.decoder, s.files.VAE, s.width, s.height, planar)
 	}
-	out.PNG, err = decodeFlux1(ctx, s.denoiser.session, &s.decoder, s.files.VAE, s.width, s.height, planar)
-	return out, err
+	return out, nil
 }

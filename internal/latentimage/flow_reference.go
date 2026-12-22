@@ -11,19 +11,24 @@ import (
 	"overgo/internal/media"
 )
 
+func referenceSize(raw []byte) (image.Config, error) {
+	size, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err == nil && (size.Width > 4096 || size.Height > 4096) {
+		err = errors.New("flow: expected a PNG up to 4096 per side")
+	}
+	return size, err
+}
+
 // PrepareReference applies Fantasi d68ae03's prepareBase geometry to a PNG.
 // The upstream client handles orientation before submitting a picture.
 // Keep a suitable source byte for byte, including its metadata.
 func PrepareReference(raw []byte) ([]byte, error) {
-	size, err := png.DecodeConfig(bytes.NewReader(raw))
+	size, err := referenceSize(raw)
 	if err != nil {
 		return nil, err
 	}
 	w, h := size.Width, size.Height
 	const grid, area = 64, 1024 * 1024
-	if w > 4096 || h > 4096 {
-		return nil, errors.New("flow: expected a PNG up to 4096 per side")
-	}
 	if w%grid == 0 && h%grid == 0 && 5*w*h >= 2*area && 5*w*h <= 8*area {
 		return raw, nil
 	}
@@ -51,7 +56,7 @@ func (r Request) references() [4]string {
 	return [4]string{r.Reference1, r.Reference2, r.Reference3, r.Reference4}
 }
 
-func (r Request) packedPictures() ([]image.Image, error) {
+func (r Request) packedPictures(p Profile) ([]image.Image, error) {
 	refs := r.references()
 	if r.Image != "" {
 		refs[0] = r.Image
@@ -65,7 +70,12 @@ func (r Request) packedPictures() ([]image.Image, error) {
 		if err != nil {
 			return nil, err
 		}
-		data, err = PrepareReference(data)
+		if p.FluxDev == nil {
+			data, err = PrepareReference(data)
+		} else {
+			// Kontext chooses its own reference grid from the original aspect ratio.
+			_, err = referenceSize(data)
+		}
 		if err != nil {
 			return nil, err
 		}

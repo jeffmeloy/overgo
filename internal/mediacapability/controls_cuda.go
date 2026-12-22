@@ -61,15 +61,19 @@ func part(control *Control, name string) *Control {
 }
 
 func imageControls(directory string, controls []Control) ([]Control, error) {
-	_, packed, err := latentimage.ResolvePackedFiles(directory)
+	files, packed, err := latentimage.ResolvePackedFiles(directory)
 	if err != nil {
 		return nil, err
 	}
-	if packed.Packed != nil || packed.Turbo != nil {
+	if files.Transformer != "" {
 		controls = slices.DeleteFunc(controls, func(c Control) bool {
 			switch c.Name {
 			case "prompt", "width", "height", "steps", "seed", "guidance_scale":
 				return false
+			case "reference_1":
+				if packed.FluxDev != nil {
+					return !packed.FluxDev.Kontext
+				}
 			case "image", "denoise":
 				return packed.Turbo == nil || packed.Classes.Scheduler != "DiscreteFlow"
 			}
@@ -77,8 +81,11 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 		})
 		for i := range controls {
 			if controls[i].Name == "guidance_scale" {
-				controls[i].Help = "This recipe uses fixed guidance 1."
-				controls[i].initial = 1
+				controls[i].Help = fmt.Sprintf("This recipe uses fixed guidance %g.", packed.PackedGuidance())
+				controls[i].initial = packed.PackedGuidance()
+			}
+			if controls[i].Name == "reference_1" && packed.FluxDev != nil {
+				controls[i].Required = true
 			}
 			if controls[i].Name == "denoise" {
 				controls[i].With = "image"

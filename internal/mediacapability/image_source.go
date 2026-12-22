@@ -97,8 +97,8 @@ func ResolveSageImage(ctx context.Context, path string, identify modelartifact.I
 	if err != nil {
 		return Source{}, err
 	}
-	if profile.Packed == nil && profile.Turbo == nil {
-		return Source{}, errors.New("image-gen: SageAttention serving requires a packed Klein or Z-Image recipe")
+	if files.Transformer == "" {
+		return Source{}, errors.New("image-gen: SageAttention serving requires a packed image recipe")
 	}
 	profile, err = profile.WithSageAttention()
 	if err != nil {

@@ -2,6 +2,21 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
+      "id": "landing",
+      "title": "Stop work made unnecessary by a failing package.",
+      "steps": [
+        {
+          "id": "cancel-siblings",
+          "title": "Cancel the current go test invocation on a complete package failure while retaining its diagnostic.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestGoTestsFailFastCancelsSlowSiblings$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-964. Stop waiting on unrelated siblings after a failure. No additional package runs, no serial precheck, preserve the parent context and existing native caching."
+        }
+      ]
+    },
+    {
       "id": "comparison",
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
@@ -25,7 +40,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Extend 1a1d2dfad. Red cup 1024 square, 8 steps, CFG 1, same 42 first and 43–45 warm HTTP protocol as Klein. Compare pinned 532d2c15 with and without --offload-to-cpu vs native Sage resident and 7 GiB cap. Record host RSS, VRAM, clocks, power, stage and wall times. Check prompt, velocity, latent and pixels, then pilot the same 64 prompts if needed. Reuse answers only for identical pixels. Keep held-out TIFA and both Z verdicts distinct from Klein."
+          "rationale": "1024 square, eight steps CFG 1. z-http.sha256 316afae2 at 311e7cc03 against 532d2c15. Same request as Klein. Native vs server medians 2.281 vs 2.225 resident and 4.455 vs 2.746 offloaded. Four exact resident/offload pairs on each engine. Remove 1.1 s repeated prepare under cap. Keep stage, prompt, velocity, latent, pixel, RAM, VRAM and power comparisons. Use exposed 64 pilot only to size held-out TIFA. Verify both distinct verdicts."
         },
         {
           "id": "recipe-memory-budgets",
@@ -416,7 +431,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "dd0f62d5 scored 0/12 with no patches. Require one verified fix of 12 with a stronger worker or policy. Run once per task with the same local worker, policy, isolation, four tools and budgets, without retrieval. Record predictions for failing check, gate and cost against outcomes. Stop at fewer than six unsolved. At zero solved record the localization ceiling before spending panel 2. Pin tools and panel 1 cut. Keep the judge, splits, limits and paired protected measures outside solver scope."
+          "rationale": "dd0f62d5 zero proposals. 03f1ac10 scored 0/12 with four submissions, one tested and nine malformed on tool narrowing. Keep all tools stable and improve localization. Require one verified fix on 12 first. Then run the 92 once each with identical worker, policy, isolation, tools and budgets, no retrieval. Measure predicted failure, gate, wall/CPU/GPU and review cost. Stop at fewer than six unsolved or zero solved. Pin tools and panel 1 cut. Isolate judge, splits, limits and protected measures."
         },
         {
           "id": "distill-and-index",

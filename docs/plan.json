@@ -23,7 +23,7 @@
         {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestKleinPromptHeadroom$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
           "card_work": true,
           "files": [
             "cmd/evaluate",
@@ -38,7 +38,7 @@
             "internal/cuda/kernel",
             "kernels/manifest.json"
           ],
-          "rationale": "Note: Match square and wide 004c5cd45fc1b6f0. Wide seed 42 F32 / tensor-core / eight-bit latent errors 14.10 / 14.15 / 7.76 percent favor eight-bit. With packed heads RGB RMSE .00973 wide, .01040 square, .03100 wide seed 43. Packed four-axis warm 1.716 vs 1.40 s. The fixed 5 pp Hoeffding audit is inapplicable. Its 7198 families exceed the 3657 left in TIFA 5842ea86171d. Verify output and task quality directly. Match timing and peak VRAM."
+          "rationale": "Note: Pin square and wide 004c5cd45fc1b6f0 at four steps against 532d2c15c4. Overlap first weight placement with Qwen. Check Sage Q8 half projections against unfused reads and both seeds against the server for the red cup task, seed correspondence, cold, first, warm and peak. Report pixel differences including handles. The fixed 5 pp Hoeffding audit is inapplicable. Its 7198 families exceed the 3657 left in TIFA 5842ea86171d. No population claim."
         },
         {
           "id": "klein-edits",
@@ -52,7 +52,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Preserve first-image dimensions and identity, one to four ordered Fantasi ref_images. Reuse fresh per-count 1344x768 seed pairs in klein-4b/paired-{1,4}-{native,stock}. Warm one reference 3.16 vs 2.86 s, four 8.46 vs 9.26. Setup 1.62 and 2.32 vs .43 and .44 s. Deferring workspace cut the four-reference peak from 13461 to 11782 vs 12510 MiB. Both native draws match the originals byte for byte. Match cold readiness and first output, check edit fidelity independently."
+          "rationale": "Note: Compare ordered Fantasi ref_images with 532d2c15c4, one through four at 1344x768. Pin actual image bytes and order. Reuse both matched endpoint pairs for cold, first output, warm and peak. Verify blue edits and scene identity against the input and server. Show any shared prompt failures separately, including seed 43 where both servers can follow image 2."
         },
         {
           "id": "moss-krea",

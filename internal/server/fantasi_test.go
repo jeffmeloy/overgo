@@ -22,6 +22,7 @@ import (
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
+	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -30,6 +31,7 @@ import (
 
 type fantasiWorkspace struct {
 	*nativeMediaWorkspace
+	frame    []byte
 	sampling chan struct{}
 	sources  []artifact.ID
 }
@@ -37,6 +39,11 @@ type fantasiWorkspace struct {
 func (w *fantasiWorkspace) ExecuteWorkflow(ctx context.Context, kind WorkflowKind, capability WorkflowCapability, input json.RawMessage, reporter operation.Reporter) (operation.Completion, error) {
 	if bytes.Contains(input, []byte("cancel me")) {
 		total := uint64(4)
+		if observe := processmeasure.Preview(ctx); observe != nil {
+			defer observe(0, nil)
+			observe(1, []byte("obsolete"))
+			observe(2, w.frame)
+		}
 		reporter.Progress(2, &total)
 		close(w.sampling)
 		<-ctx.Done()
@@ -70,6 +77,7 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 	h, native, _, _ := nativeMediaProtocolFixture(t)
 	workspace := &fantasiWorkspace{nativeMediaWorkspace: native, sampling: make(chan struct{})}
 	h.config.Workflows = workspace
+	workspace.frame = tinyPNG(t).Data
 	capability := &workspace.capabilities[0]
 	capability.Name = "Drawing"
 	capability.Verification = modelrecipe.StateVerified
@@ -120,7 +128,7 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 	if result := call("GET", base+"models/status", "", testBearerToken, 200); !bytes.Contains(result, []byte(`"state":"ready"`)) {
 		t.Fatalf("status %s", result)
 	}
-	if result := call("GET", base+"capabilities", "", testBearerToken, 200); !bytes.Contains(result, []byte(`"img_gen":{"sample_params":{"sample_steps":4}}`)) || !bytes.Contains(result, []byte(`"loras":[]`)) || !bytes.Contains(result, []byte(`"preview":false`)) {
+	if result := call("GET", base+"capabilities", "", testBearerToken, 200); !bytes.Contains(result, []byte(`"img_gen":{"sample_params":{"sample_steps":4}}`)) || !bytes.Contains(result, []byte(`"loras":[]`)) || !bytes.Contains(result, []byte(`"preview":true`)) {
 		t.Fatalf("capabilities %s", result)
 	}
 	const probe = `{"batch_count":1,"embed_image_metadata":true,"height":1024,"output_format":"png","preview":"proj","preview_interval":1,"prompt":"A red cup on the table.","sample_params":{"sample_steps":4},"seed":42,"width":1024}`
@@ -214,6 +222,10 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 	<-workspace.sampling
 	call("POST", strings.Replace(path, base, otherBase, 1)+"/cancel", "{}", testBearerToken, 404)
 	var running struct {
+		Preview struct {
+			Step int
+			PNG  []byte `json:"b64_json"`
+		}
 		Status   string
 		Progress struct {
 			Stage, Unit      string
@@ -221,6 +233,9 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 		}
 	}
 	testcheck.NoError(t, json.Unmarshal(call("GET", path, "", testBearerToken, 200), &running))
+	if running.Preview.Step != 2 || !bytes.Equal(running.Preview.PNG, workspace.frame) {
+		t.Fatalf("missing latest projection %+v", running)
+	}
 	if p := running.Progress; running.Status != "generating" || p.Stage != "sampling" || p.Unit != "steps" || p.Completed != 2 || p.Total != 4 {
 		t.Fatalf("progress %+v", running)
 	}
@@ -229,7 +244,7 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 		t.Fatal("operation was not cancelled")
 	}
 	call("POST", path+"/cancel", "{}", testBearerToken, 200)
-	if cancelled := call("GET", path, "", testBearerToken, 200); !bytes.Contains(cancelled, []byte(`"status":"cancelled"`)) || bytes.Contains(cancelled, []byte(`"result"`)) {
+	if cancelled := call("GET", path, "", testBearerToken, 200); bytes.Contains(cancelled, []byte(`"preview"`)) || !bytes.Contains(cancelled, []byte(`"status":"cancelled"`)) || bytes.Contains(cancelled, []byte(`"result"`)) {
 		t.Fatalf("cancel %s", cancelled)
 	}
 

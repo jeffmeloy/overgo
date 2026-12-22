@@ -160,6 +160,7 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 	out.Noise = make([]float32, zImageChannels*(s.width/zImageVAEStride)*(s.height/zImageVAEStride))
 	sampling.FillPlanarNormalNoise(out.Noise, uint64(r.Seed))
 	s.initialize(&out.FlowDraw)
+	out.previewWidth, out.previewHeight = r.Width/zImageVAEStride, r.Height/zImageVAEStride
 	out.predict, out.resident = s.denoiser.Velocity, s.denoiser.session
 	out.decode = func(ctx context.Context, latent []float32) ([]byte, error) {
 		return s.denoiser.decode(ctx, s.files.VAE, s.width, s.height, latent)

@@ -21,3 +21,20 @@ func Stepped(ctx context.Context, done, total int) {
 		observe(done, total)
 	}
 }
+
+type previewKey struct{}
+
+// WithPreview gives a sampling request an observer for successive denoised PNG previews.
+// The sampler clears the latest preview with (0, nil) when it exits.
+func WithPreview(ctx context.Context, observe func(step int, png []byte)) context.Context {
+	return context.WithValue(ctx, previewKey{}, observe)
+}
+
+// Preview returns the request's observer or nil to skip projection and encoding entirely.
+func Preview(ctx context.Context) func(int, []byte) {
+	if ctx == nil {
+		return nil
+	}
+	observe, _ := ctx.Value(previewKey{}).(func(int, []byte))
+	return observe
+}

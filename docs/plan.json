@@ -6,18 +6,6 @@
       "title": "Ship simple media generation and the advanced controls using one request path.",
       "steps": [
         {
-          "id": "fantasi-preview",
-          "title": "Show Fantasi the most recent denoised Klein or Z-Image projection while sampling.",
-          "verify": "go test -count=1 ./internal/server -run '^TestFantasiSDCppCompatibility$' \u0026\u0026 go test -count=1 ./internal/latentimage -run '^TestFlowProjectedPreview$'",
-          "files": [
-            "internal/server",
-            "internal/processmeasure",
-            "internal/latentimage",
-            "licenses"
-          ],
-          "rationale": "Use the 532d2c15 projection and d68ae03 job protocol only on request. Keep a single step and PNG per live job. Test patch order, channel layout, optional delivery and cancellation."
-        },
-        {
           "id": "fantasi-surface",
           "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
           "verify": "go test -count=1 ./internal/server -run '^TestFantasiProjectedPreviewsAndVideo$'",

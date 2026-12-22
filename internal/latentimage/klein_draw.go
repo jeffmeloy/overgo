@@ -14,6 +14,7 @@ import (
 
 // FlowDraw retains diagnostic tensors in token order before the next Euler update.
 type FlowDraw struct {
+	previewWidth, previewHeight             int
 	Tokens                                  []int32
 	Hidden, Noise, Sigmas, Velocity, Latent []float32
 	PNG                                     []byte
@@ -79,6 +80,7 @@ func (d *KleinDenoiser) prepareFlow(ctx context.Context, r Request) (out flowSta
 		out.Sigmas[i] = shift / (shift + (1/t - 1))
 	}
 
+	out.previewWidth, out.previewHeight = r.Width/zImageVAEStride, r.Height/zImageVAEStride
 	out.predict, out.decode, out.resident = d.Velocity, d.decode, d.session
 	return out, nil
 }
@@ -99,6 +101,12 @@ func (out *FlowDraw) Integrate(ctx context.Context, predict func(context.Context
 	if err != nil {
 		return err
 	}
+	observe := processmeasure.Preview(ctx)
+	var sample []float32
+	if observe != nil && out.previewWidth > 0 {
+		defer observe(0, nil)
+		sample = make([]float32, len(out.Latent))
+	}
 	for i := range steps {
 		end := processmeasure.Stage(ctx, "velocity")
 		velocity, err := predict(ctx, out.Hidden, out.Latent, out.Sigmas[i])
@@ -116,10 +124,20 @@ func (out *FlowDraw) Integrate(ctx context.Context, predict func(context.Context
 		// denoised sample, rounding to float32 between operations.
 		for j, x := range out.Latent {
 			denoised := x - out.Sigmas[i]*velocity[j]
+			if sample != nil {
+				sample[j] = denoised
+			}
 			velocity[j] = (x - denoised) / out.Sigmas[i]
 		}
 		if err := walk.Step(out.Latent, out.Latent, velocity); err != nil {
 			return err
+		}
+		if sample != nil {
+			data, err := out.project(sample)
+			if err != nil {
+				return err
+			}
+			observe(i+1, data)
 		}
 		processmeasure.Stepped(ctx, i+1, steps)
 	}

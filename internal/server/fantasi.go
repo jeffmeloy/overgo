@@ -15,12 +15,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
+	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 )
 
@@ -42,6 +44,7 @@ type fantasiModel struct {
 	Kind       string `json:"kind"`
 	Unit       string `json:"unit"`
 	Edit       bool   `json:"edit"`
+	projection bool
 	mode       string
 	steps      int
 	adapter    string
@@ -108,6 +111,8 @@ nextModel:
 			model.Kind, model.mode, model.adapter, model.frames = "video", "vid_gen", adapter.Choices[0], *frames.Bounds
 		} else {
 			model.Edit = imageSlot(controls["reference_1"])
+			// Only the packed workflows offer references or the fixed-strength init pair without a schedule.
+			model.projection = model.Edit || imageSlot(controls["image"]) && controls["denoise"].With == "image" && controls["schedule"].Name == ""
 		}
 		models = append(models, model)
 	}
@@ -146,6 +151,10 @@ func (h *Handler) fantasiCapabilities(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Fantasi attaches every listed LoRA. Advertise only the recipe's installed adapter.
+	modes := []string{"none"}
+	if model.projection {
+		modes = append(modes, "proj")
+	}
 	loras := []map[string]string{}
 	if model.adapter != "" {
 		loras = append(loras, map[string]string{"path": model.adapter})
@@ -153,8 +162,8 @@ func (h *Handler) fantasiCapabilities(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"defaults_by_mode":    map[string]any{model.mode: map[string]any{"sample_params": map[string]int{"sample_steps": model.steps}}},
 		"loras":               loras,
-		"preview_modes":       []string{"none"},
-		"generation_features": map[string]bool{"preview": false},
+		"preview_modes":       modes,
+		"generation_features": map[string]bool{"preview": model.projection},
 	})
 }
 
@@ -170,6 +179,7 @@ type fantasiRequest struct {
 	pictures []fantasiPicture
 	steps    int
 	embed    bool
+	project  bool
 }
 
 type fantasiPicture struct{ name, encoded string }
@@ -255,9 +265,8 @@ func (h *Handler) fantasiImage(w http.ResponseWriter, r *http.Request) {
 	if !h.decodeMultimodalJSON(w, r, &body) {
 		return
 	}
-	// d68ae03 asks for proj even on a server offering no preview mode. Return progress alone.
 	if body.Format != "png" || body.Batch != 1 || body.Preview != "" && body.Preview != "none" && body.Preview != "proj" || body.Interval < 0 || body.Interval > 1 {
-		writeInvalidRequestMessage(w, "request a single PNG. Only progress is available during generation")
+		writeInvalidRequestMessage(w, "request a single PNG with preview none or proj and interval 0 or 1")
 		return
 	}
 	// Fantasi's Generator::maxBases allows four ordered references. An init image instead starts a denoising schedule.
@@ -265,6 +274,7 @@ func (h *Handler) fantasiImage(w http.ResponseWriter, r *http.Request) {
 		writeInvalidRequestMessage(w, "send up to four ref_images or one init_image with strength")
 		return
 	}
+	body.project = model.projection && body.Preview == "proj"
 	body.steps, body.embed, body.fields = body.Sample.Steps, body.Embed, map[string]any{}
 	for i, ref := range body.References {
 		body.pictures = append(body.pictures, fantasiPicture{fmt.Sprintf("reference_%d", i+1), ref})
@@ -323,7 +333,13 @@ type fantasiMetadata struct {
 	jobs map[artifact.ID]fantasiSettings
 }
 
+type fantasiPreview struct {
+	Step int    `json:"step"`
+	PNG  []byte `json:"b64_json"`
+}
+
 type fantasiSettings struct {
+	preview    *atomic.Pointer[fantasiPreview]
 	scope      string
 	mode       string
 	video      media.MP4Shape
@@ -353,12 +369,24 @@ func (h *Handler) submitFantasi(w http.ResponseWriter, r *http.Request, model fa
 		}
 		sources = append(sources, content.Descriptor.ID)
 	}
-	id, err := h.submitWorkflow(context.WithoutCancel(r.Context()), workflowGeneration, model.capability, input, sources)
+	ctx := context.WithoutCancel(r.Context())
+	var preview *atomic.Pointer[fantasiPreview]
+	if body.project {
+		preview = new(atomic.Pointer[fantasiPreview])
+		ctx = processmeasure.WithPreview(ctx, func(step int, png []byte) {
+			if png == nil {
+				preview.Store(nil)
+				return
+			}
+			preview.Store(&fantasiPreview{step, png})
+		})
+	}
+	id, err := h.submitWorkflow(ctx, workflowGeneration, model.capability, input, sources)
 	if err != nil {
 		writeGenerationError(w, err)
 		return
 	}
-	settings := fantasiSettings{scope: r.PathValue("recipe"), mode: model.mode, created: time.Now().UnixMilli(), steps: body.steps, video: video}
+	settings := fantasiSettings{preview: preview, scope: r.PathValue("recipe"), mode: model.mode, created: time.Now().UnixMilli(), steps: body.steps, video: video}
 	if body.embed {
 		settings.parameters = fmt.Sprintf("%s\nSteps: %d, Seed: %d, Size: %dx%d", body.Prompt, settings.steps, body.Seed, body.Width, body.Height)
 	}
@@ -400,6 +428,12 @@ func fantasiJob(cancel bool) routeHandler {
 			answer["cancel_requested"] = true
 		}
 		switch status.State {
+		case operation.StateRunning:
+			if settings.preview != nil && !cancel {
+				if frame := settings.preview.Load(); frame != nil {
+					answer["preview"] = frame
+				}
+			}
 		case operation.StateAdmitted:
 			answer["status"], progress["stage"] = "queued", "queued"
 		case operation.StatePublishing:

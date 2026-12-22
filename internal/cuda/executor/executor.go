@@ -2314,9 +2314,11 @@ func launchCompiledFusion(
 		stride := uint32(part.Inputs[0].Inputs[0].Shape.Dims[0])
 		width := uint32(part.Shape.Dims[0])
 		prefix := uint32(node.Shape.Dims[0]) - width
-		var attention driver.DevicePtr
+		var attention, adapter driver.DevicePtr
 		if prefix != 0 {
 			attention = pointers.input(1)
+		} else if fusion.operandCount == 3 { // Output, base and adapter.
+			adapter = pointers.input(1)
 		}
 		inputScale, outputScale := float32(1), float32(1)
 		if node.Op == tensor.OpScale {
@@ -2324,7 +2326,7 @@ func launchCompiledFusion(
 			outputScale, _ = scaleFactorFor(node)
 		}
 		return "packed_feed", launch1DABI(state, functions[kernelPackedFeedF32], count,
-			&packed, &attention, &result, &stride, &width, &prefix, &spans,
+			&packed, &attention, &adapter, &result, &stride, &width, &prefix, &spans,
 			&gelu.cubicCoefficient, &gelu.innerScale, &gelu.halfScale, &count, &narrow, &inputScale, &outputScale)
 	case compiledFusionGELUTanh:
 		return "gelu_tanh", launchGELUTanh(state, functions, node, fusion.geluTanh, pointers)

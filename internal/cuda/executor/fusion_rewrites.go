@@ -444,7 +444,16 @@ func foldPackedFeed(context *rewriteContext, node *tensor.Tensor, fusion *compil
 			context.fusableIntermediate(product, len(parts)) && compiled.fusions[product] == nil && compiled.fusions[join] == nil {
 			compiled.skipped[product] = struct{}{}
 			compiled.skipped[node] = struct{}{}
-			operands[0] = product.Inputs[0]
+			sum := product.Inputs[0]
+			operands[0] = sum
+			// Read the adapter alongside the base projection. Broadcast biases
+			// and shared sums still need their own layout or storage.
+			if sum.Op == tensor.OpAdd && context.fusableIntermediate(sum, 1) && compiled.fusions[sum] == nil &&
+				sum.Inputs[0].Shape.Equal(sum.Shape) && sum.Inputs[1].Shape.Equal(sum.Shape) &&
+				sum.Inputs[0].Type == dtype.F32 && sum.Inputs[1].Type == dtype.F32 {
+				compiled.skipped[sum] = struct{}{}
+				operands = sum.Inputs
+			}
 			node = join
 		} else if attr, ok := join.Attrs.(tensor.ConcatAttributes); ok && join.Op == tensor.OpConcat && attr.Axis == 0 && join.Inputs[1] == node && join.Inputs[0] != node {
 			operands = append(operands, join.Inputs[0])

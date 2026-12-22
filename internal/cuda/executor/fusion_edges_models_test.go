@@ -111,13 +111,19 @@ func modelFusionCases() []fusionEdgeCase {
 		}},
 		{"scaled packed gate", 1, folding(compiledFusionPackedFeed), func(g *chainGraph, edge bool) fusionChain {
 			width, tokens := pick(edge, 96, 97), pick(edge, 24, 1)
-			packed := g.Scale(g.input("projection", 0.02, 0, 2*width, tokens), 128)
+			projection := g.input("projection", 0.02, 0, 2*width, tokens)
+			var kept []*tensor.Tensor
+			if !edge {
+				projection = g.Add(projection, g.input("adapter", 0.01, 0.003, 2*width, tokens))
+				kept = append(kept, projection)
+			}
+			packed := g.Scale(projection, 128)
 			part := func(start uint64) *tensor.Tensor {
 				return g.Reshape(g.GroupSlice(packed, start, width, 1, width), width, tokens)
 			}
 			gate, up := part(0), part(width)
 			feed := g.SwiGLU(gate, up)
-			return fusionChain{outputs: []*tensor.Tensor{g.Scale(feed, 1.0/128)}, kept: []*tensor.Tensor{packed, gate, up, feed}, singleLaunch: true}
+			return fusionChain{outputs: []*tensor.Tensor{g.Scale(feed, 1.0/128)}, kept: append(kept, packed, gate, up, feed), singleLaunch: true}
 		}},
 		{"packed GELU", 1, func(f *compiledFusion) bool {
 			return f.geluTanh.input != nil && f.kind != compiledFusionGELUTanh

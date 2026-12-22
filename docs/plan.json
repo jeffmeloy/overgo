@@ -6,17 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "packed-adapter",
-          "title": "Combine the H3 adapter addition with the scaled packed feed-forward pass.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels"
-          ],
-          "rationale": "The 16,273-row fc1 add costs 5.87 ms per block. Eliminate the temporary only for matching, privately consumed projections. Compare the output digest and profile before any whole clip repeats."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

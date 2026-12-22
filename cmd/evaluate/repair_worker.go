@@ -260,6 +260,16 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			a.Outcome = "wall limit"
 			return nil
 		}
+		// Keep only the latest tool output verbatim. A short action log
+		// survives invalid turns and cannot reintroduce old source pages.
+		summary := call.Function.Name
+		if summary != "repair.check" {
+			summary += fmt.Sprintf(" %.120s", call.Function.Arguments)
+		}
+		if call.Function.Name == "repair.patch" || strings.HasPrefix(last.Result, "refused:") {
+			summary += fmt.Sprintf(" -> %.100s", last.Result)
+		}
+		q.history = append(q.history, summary)
 		q.last = []modelapi.ChatMessage{turn.Reply, {Role: modelapi.ChatRoleTool, Name: call.Function.Name, ToolCallID: call.ID, Content: last.Result}}
 	}
 	a.Outcome = "turn limit"

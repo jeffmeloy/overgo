@@ -25,7 +25,7 @@ const patchInstruction = "Call repair.patch now with a minimal behavior change. 
 type repairRequest struct {
 	prompt, failure, instruction string
 	turn, turns                  int
-	paths, pages                 []string
+	paths, pages, history        []string
 	last                         []modelapi.ChatMessage
 	path                         string
 	line                         int
@@ -35,6 +35,9 @@ func (q repairRequest) messages() []modelapi.ChatMessage {
 	var source string
 	if len(q.pages) != 0 {
 		source = "Current source excerpts (path and starting line above each excerpt)\n" + strings.Join(q.pages, "\n")
+	}
+	if len(q.history) > 0 {
+		source += "\nAttempts so far (edits are cumulative, use current source). Do not repeat a read or check that returned this result.\n" + strings.Join(q.history, "\n")
 	}
 	content := fmt.Sprintf(q.prompt, strings.Join(q.paths, "\n"), source, q.failure, q.turn, q.turns, q.instruction)
 	return append([]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: content}}, q.last...)

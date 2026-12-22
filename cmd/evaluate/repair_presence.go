@@ -86,18 +86,21 @@ var sourcePolicy string
 //go:embed repair_worker.go
 var turnPolicy string
 
+//go:embed repair_judge.go
+var judgePolicy string
+
 func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (presenceProtocol, artifact.ID, error) {
 	p, _, err := freezeSearchPresence(manuals, wall)
 	if err != nil {
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	p.Prompt = sourcePrompt
-	p.Search, err = artifact.JSONID(artifact.KindProfile, []string{sourcePolicy, turnPolicy})
+	p.Search, err = artifact.JSONID(artifact.KindProfile, []string{sourcePolicy, turnPolicy, judgePolicy})
 	if err != nil {
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	series, err := artifact.JSONID(artifact.KindProfile, p)
-	if err != nil || series.DigestHex() != "87b686341bc8b9c0da398454cbcd12136437454a8d8e53d5f8002bfccfc2fbe5" {
+	if err != nil || series.DigestHex() != "4ea5a3f57b1372412a1d5bf1cd531b48f406b9a0f129b4dc95f58b99f61228a7" {
 		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed source policy %s", series))
 	}
 	return p, series, nil
@@ -211,7 +214,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	if err := p.verify(protocol); err != nil {
 		return err
 	}
-	path := presencePath(roots, "-current")
+	path := presencePath(roots, "-stateful")
 	if err := jsonfile.Write(path, presenceExport{id, p}, 0600); err != nil {
 		return err
 	}

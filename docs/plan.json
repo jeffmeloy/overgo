@@ -355,16 +355,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "search-feedback",
-          "title": "Preserve attempted edits and distinguish incomplete builds from failing repair assertions.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairWorkerKeepsSourceAndToolsThroughRevision$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestRepairFailureSeparatesMixedBuilds$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1CurrentPresence$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agenttool/repair.go"
-          ],
-          "rationale": "c337303d solved 0/12. Repeated reads lost prior actions and a failing sibling masked broken builds. Keep bounded history, precise patch refusals and deterministic failure names. Preserve all hidden assertions and the neighbor. Freeze one ordinary policy with the same tools, worker, tasks and budget. Run it once before expansion."
-        },
-        {
           "id": "search-baseline",
           "title": "Record the 92-task panel 1 ordinary-search baseline and calibration in OvergoDB or document saturation or the search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",
@@ -374,10 +364,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Four 12-task trials, most recently c337303d, solved zero. Current assertion produced 35 patch calls, 21 tested. Replay the pinned receipt, diagnose worker ceiling and demonstrate one independent verified repair before 92. Keep 12 pins and atypical checks at ranks 10,46,59,60. Run the qualifying ordinary policy without retrieval once with calibrated failure, time, CPU, GPU and review. Stop under six unsolved or zero solved.",
-          "depends_on": [
-            "repair-learning/search-feedback"
-          ]
+          "rationale": "Four 12-task trials, most recently c337303d, solved zero. Current assertion produced 35 patch calls, 21 tested. Replay the pinned receipt, diagnose worker ceiling and demonstrate one independent verified repair before 92. Keep 12 pins and atypical checks at ranks 10,46,59,60. Run the qualifying ordinary policy without retrieval once with calibrated failure, time, CPU, GPU and review. Stop under six unsolved or zero solved."
         },
         {
           "id": "distill-and-index",
@@ -389,10 +376,7 @@
             "internal/dataset",
             "cmd/evaluate"
           ],
-          "rationale": "Index only after a verified repair on the 12 with the new worker or policy. Use exactly base_commit, symptom, invariant, minimal_fix and independent_check digests, and evidence ID. Record authorship and producer cost. Hosted text earns no local credit. Return bounded read-only exact-error and lexical citations from earlier panels only. Test reverse postings and sealed-neighbor injection. Add dense search only for proven recoverable misses. Bind schema, producer, cut and index. Check independent proof.",
-          "depends_on": [
-            "repair-learning/search-feedback"
-          ]
+          "rationale": "Index only after a verified repair on the 12 with the new worker or policy. Use exactly base_commit, symptom, invariant, minimal_fix and independent_check digests, and evidence ID. Record authorship and producer cost. Hosted text earns no local credit. Return bounded read-only exact-error and lexical citations from earlier panels only. Test reverse postings and sealed-neighbor injection. Add dense search only for proven recoverable misses. Bind schema, producer, cut and index. Check independent proof."
         },
         {
           "id": "retrieval",

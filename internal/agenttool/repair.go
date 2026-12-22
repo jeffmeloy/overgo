@@ -61,8 +61,15 @@ func RegisterRepairBuiltins(e *Executor, files map[string]string, result func() 
 				return nil, errors.New("path outside assigned files")
 			}
 			if m.Name == "repair.patch" {
-				if q.Old == q.New || q.Old == "" && source != "" || q.Old != "" && strings.Count(source, q.Old) != 1 {
-					return nil, errors.New("need one exact nontrivial replacement")
+				switch {
+				case q.Old == q.New:
+					return nil, errors.New("unchanged replacement")
+				case q.Old == "" && source != "":
+					return nil, errors.New("empty old requires an empty file")
+				case q.Old != "" && !strings.Contains(source, q.Old):
+					return nil, errors.New("old not found in current source")
+				case q.Old != "" && strings.Count(source, q.Old) > 1:
+					return nil, errors.New("ambiguous old, include surrounding code")
 				}
 				return json.Marshal(struct{ Path, Old, New string }{q.Path, q.Old, q.New})
 			}

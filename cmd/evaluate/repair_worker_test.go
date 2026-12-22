@@ -14,6 +14,7 @@ import (
 	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
+	"overgo/internal/testevidence"
 	"overgo/internal/testutil"
 )
 
@@ -84,6 +85,12 @@ func TestRepairWorkerKeepsSourceAndToolsThroughRevision(t *testing.T) {
 		if !strings.Contains(history[0].Content, a.Undo[0]) || !strings.Contains(history[0].Content, "\n"+source+"\n") || !strings.Contains(history[0].Content, "Call repair.patch now") {
 			t.Fatalf("no copyable edit on turn %d: %q", n, history[0].Content)
 		}
+		if n == 7 && !strings.Contains(history[0].Content, "repair.file") {
+			t.Fatal("lost earlier read after invalid reply")
+		}
+		if n == 8 && !strings.Contains(history[len(history)-1].Content, "not found") {
+			t.Fatal("missing stale edit feedback")
+		}
 		name, args := "repair.file", `{"path":"x.go"}`
 		switch n {
 		case 2:
@@ -128,5 +135,31 @@ func TestRepairWorkerRanksCurrentCodeAndOffersAnExactEdit(t *testing.T) {
 	current := q.excerpts(files)
 	if !strings.Contains(current[0], "now >= deadline") || strings.Contains(strings.Join(current, ""), old) {
 		t.Fatal("revision lost current edit")
+	}
+}
+
+func TestRepairFailureSeparatesMixedBuilds(t *testing.T) {
+	const assertions = `{"Package":"a","Action":"start"}
+{"Package":"a","Action":"run","Test":"TestZ"}
+{"Package":"a","Action":"fail","Test":"TestZ"}
+{"Package":"a","Action":"run","Test":"TestA"}
+{"Package":"a","Action":"fail","Test":"TestA"}
+{"Package":"a","Action":"fail"}
+`
+	const broken = `{"Package":"b","Action":"start"}
+{"Package":"b","Action":"output","Output":"hidden.go: private diagnostic"}
+{"Package":"b","Action":"fail"}
+`
+	for _, tc := range []struct{ stream, want string }{
+		{assertions, "TestA, TestZ"}, {broken, "build or incomplete test"}, {assertions + broken, "build or incomplete test, TestA, TestZ"},
+	} {
+		report := testcheck.Must(testevidence.GoTestJSONReport(tc.stream))(t)
+		got := repairFailure(report, []string{"TestZ", "TestA"}, false)
+		if got != tc.want {
+			t.Fatalf("feedback %q, want %q", got, tc.want)
+		}
+		if strings.Contains(tc.stream, "hidden.go") && repairFailure(report, []string{"TestZ", "TestA"}, true) != "" {
+			t.Fatal("broken package certified an undo")
+		}
 	}
 }

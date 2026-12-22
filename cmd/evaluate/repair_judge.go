@@ -170,13 +170,13 @@ func (j repairJudge) run(ctx context.Context, command string, undo bool, streams
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
+		if failure := repairFailure(report, seg.Target.Names, undo); runErr != nil && failure != "" {
+			return failure, nil
+		}
 		passed := map[string]bool{}
 		for _, test := range report.TestCosts() {
 			if !slices.Contains(seg.Target.Names, test.Name) {
 				continue
-			}
-			if test.Action == "fail" && runErr != nil && len(report.Unfinished) == 0 {
-				return test.Name, nil
 			}
 			if test.Action == "pass" && report.PackagePassed(test.Package) {
 				passed[test.Name] = true
@@ -190,4 +190,35 @@ func (j repairJudge) run(ctx context.Context, command string, undo bool, streams
 		}
 	}
 	return "", nil
+}
+
+// TestCosts orders by elapsed time. Only complete assertion failures
+// establish an undo. Never send package diagnostics to the worker.
+func repairFailure(report testevidence.GoTestReport, declared []string, undo bool) string {
+	var failures []string
+	failedPackages := map[string]bool{}
+	for _, test := range report.TestCosts() {
+		if test.Action == "fail" && slices.Contains(declared, test.Name) {
+			failures = append(failures, test.Name)
+			failedPackages[test.Package] = true
+		}
+	}
+	slices.Sort(failures)
+	failures = slices.Compact(failures)
+	incomplete := len(report.Unfinished) > 0 || len(report.Skipped) > 0
+	for _, pkg := range report.Executions {
+		if pkg.Action == "fail" && !failedPackages[pkg.Package] {
+			incomplete = true
+		}
+	}
+	if incomplete {
+		if undo {
+			return ""
+		}
+		failures = append([]string{"build or incomplete test"}, failures...)
+	}
+	if undo && len(failures) > 0 {
+		return failures[0]
+	}
+	return strings.Join(failures, ", ")
 }

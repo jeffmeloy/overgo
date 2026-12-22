@@ -221,6 +221,11 @@ func latentImageComponentBindings(
 	if source.Prepare != modelrecipe.ModuleLatentImagePrepare {
 		return nil, nil, nil
 	}
+	return latentStageBindings(inventory)
+}
+
+// latentStageBindings binds the three stages shared by packed images and video.
+func latentStageBindings(inventory modelartifact.Inventory) ([]modelrecipe.ComponentBinding, []artifact.Manifest, error) {
 	groups := []struct {
 		node      recipe.NodeID
 		directory string
@@ -232,30 +237,34 @@ func latentImageComponentBindings(
 	bindings := make([]modelrecipe.ComponentBinding, 0, len(groups))
 	manifests := make([]artifact.Manifest, 0, len(groups))
 	for _, group := range groups {
-		var members []artifact.Component
-		for _, component := range inventory.Manifest.Components {
-			if strings.HasPrefix(component.Name, group.directory+"/") {
-				members = append(members, component)
-			}
-		}
-		if len(members) == 0 {
-			return nil, nil, fmt.Errorf("image-gen: component group %q is empty", group.directory)
-		}
-		if inventory.TensorInventory.Format == modelartifact.TensorFormatMixed && (len(members) != 1 || members[0].Role != artifact.ComponentWeights) {
-			return nil, nil, fmt.Errorf("image-gen: expected one weights file for %s", group.directory)
-		}
-		slices.SortFunc(members, func(a, b artifact.Component) int { return strings.Compare(a.Name, b.Name) })
-		ordinals := map[artifact.ComponentRole]uint32{}
-		for i := range members {
-			members[i].Ordinal = ordinals[members[i].Role]
-			ordinals[members[i].Role]++
-		}
-		manifest, err := artifact.NewManifest(artifact.KindModel, members)
+		manifest, err := componentManifest(inventory, group.directory, artifact.KindModel)
 		if err != nil {
-			return nil, nil, fmt.Errorf("image-gen: component group %q: %w", group.directory, err)
+			return nil, nil, err
 		}
 		bindings = append(bindings, modelrecipe.ComponentBinding{Node: group.node, Model: manifest.ID})
 		manifests = append(manifests, manifest)
 	}
 	return bindings, manifests, nil
+}
+
+func componentManifest(inventory modelartifact.Inventory, directory string, kind artifact.Kind) (artifact.Manifest, error) {
+	var members []artifact.Component
+	for _, component := range inventory.Manifest.Components {
+		if strings.HasPrefix(component.Name, directory+"/") {
+			members = append(members, component)
+		}
+	}
+	if len(members) == 0 {
+		return artifact.Manifest{}, fmt.Errorf("media: component group %q is empty", directory)
+	}
+	if inventory.TensorInventory.Format == modelartifact.TensorFormatMixed && (len(members) != 1 || members[0].Role != artifact.ComponentWeights) {
+		return artifact.Manifest{}, fmt.Errorf("media: expected one weights file for %s", directory)
+	}
+	slices.SortFunc(members, func(a, b artifact.Component) int { return strings.Compare(a.Name, b.Name) })
+	ordinals := map[artifact.ComponentRole]uint32{}
+	for i := range members {
+		members[i].Ordinal = ordinals[members[i].Role]
+		ordinals[members[i].Role]++
+	}
+	return artifact.NewManifest(kind, members)
 }

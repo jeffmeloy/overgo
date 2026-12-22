@@ -4,22 +4,34 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/comfyquant"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/hfrepo"
 	"overgo/internal/latentimage"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/pathidentity"
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
+	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/workflowruntime"
 )
 
 func resolveDeclaredVideoSource(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
+	transformer := filepath.Join(path, "minimax_h3_fl2va_pruned-Q4_K_M.gguf")
+	if _, held, err := pathidentity.Present(readnotes.Path(transformer)); err != nil {
+		return Source{}, err
+	} else if held {
+		return fl2vaSource(ctx, path, transformer, identify)
+	}
 	identity, err := hfrepo.InspectIdentity(path)
 	if err != nil {
 		return Source{}, err
@@ -36,6 +48,73 @@ func resolveDeclaredVideoSource(ctx context.Context, path string, identify model
 		definition, err := modelrecipe.GenerationDefinition(source.Prepare, modelID, artifact.ID{})
 		return definition, nil, err
 	}}, nil
+}
+
+// fl2vaSource reads the standalone MiniMax H3 FL2VA fileset. Both decoders
+// live under vae and declare latents_mean, but have distinct precisions and widths.
+func fl2vaSource(ctx context.Context, path, transformer string, identify modelartifact.Identifier) (Source, error) {
+	encoder := filepath.Join(path, "text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors")
+	inventory, err := modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{
+		{Path: encoder, Name: "text_encoder/weights", Role: artifact.ComponentWeights},
+		{Path: transformer, Name: "transformer/weights", Role: artifact.ComponentWeights},
+		{Path: filepath.Join(path, "vae/minimax_h3_video_vae_fp16.safetensors"), Name: "vae/weights", Role: artifact.ComponentWeights},
+		{Path: filepath.Join(path, "vae/minimax_h3_audio_vae_fp32.safetensors"), Name: "audio_vae/weights", Role: artifact.ComponentWeights},
+		{Path: filepath.Join(path, "loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"), Name: "lora/weights", Role: artifact.ComponentWeights},
+	}, identify)
+	if err != nil {
+		return Source{}, err
+	}
+	if err := checkFL2VABoundaries(inventory.TensorInventory, encoder); err != nil {
+		return Source{}, err
+	}
+	bindings, manifests, err := latentStageBindings(inventory)
+	if err != nil {
+		return Source{}, err
+	}
+	audio, err := componentManifest(inventory, "audio_vae", artifact.KindModel)
+	if err != nil {
+		return Source{}, err
+	}
+	lora, err := componentManifest(inventory, "lora", artifact.KindAdapter)
+	if err != nil {
+		return Source{}, err
+	}
+	return Source{Inventory: inventory, Manifests: append(manifests, audio, lora), Define: func(modelID artifact.ID) (recipe.Definition, []artifact.Content, error) {
+		definition, err := modelrecipe.PackedVideoDefinition(modelID, bindings, audio.ID, lora.ID)
+		return definition, nil, err
+	}}, nil
+}
+
+func checkFL2VABoundaries(facts modelartifact.TensorInventoryDocument, encoder string) error {
+	video, _ := facts.Tensor("vae/weights/latents_mean")
+	audio, _ := facts.Tensor("audio_vae/weights/latents_mean")
+	if video.Storage != "f16" || !slices.Equal(video.Shape, []uint64{24}) || audio.Storage != "f32" || !slices.Equal(audio.Shape, []uint64{32}) {
+		return errors.New("video-gen: FL2VA requires a 24-channel FP16 video VAE and a 32-channel FP32 audio VAE")
+	}
+	// The Q4_K_M GGUF has no architecture tag. Match the first adapter
+	// pair against its target in GGUF's input-first dimension order.
+	const projection = "blocks.0.attn.out_proj"
+	const adapter = "lora/weights/diffusion_model." + projection
+	base, _ := facts.Tensor("transformer/weights/" + projection + ".weight")
+	down, _ := facts.Tensor(adapter + ".lora_A.weight")
+	up, _ := facts.Tensor(adapter + ".lora_B.weight")
+	if base.Storage != "q4_k" || down.Storage != "bf16" || up.Storage != "bf16" ||
+		len(base.Shape) != 2 || len(down.Shape) != 2 || len(up.Shape) != 2 ||
+		down.Shape[1] != base.Shape[0] || up.Shape[0] != base.Shape[1] || down.Shape[0] != up.Shape[1] {
+		return errors.New("video-gen: FL2VA expects a BF16 turbo LoRA matching the Q4_K attention projection")
+	}
+	source, err := safetensors.OpenFile(encoder)
+	if err != nil {
+		return err
+	}
+	weight, quantized, err := comfyquant.Find(source, "model.language_model.embed_tokens.weight")
+	if err := errors.Join(err, source.Close()); err != nil {
+		return err
+	}
+	if !quantized || weight.Group() != comfyquant.Group || weight.Shape()[1] != 2560 {
+		return errors.New("video-gen: FL2VA expects 2560-wide ConvRot text embeddings")
+	}
+	return nil
 }
 
 // Autoencoder is an installed autoencoder held open for many round trips,

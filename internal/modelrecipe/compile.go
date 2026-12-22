@@ -339,26 +339,26 @@ func (c linearCapability) componentDefinition(
 	bindings []ComponentBinding,
 	dependencies ...recipe.Dependency,
 ) (recipe.Definition, error) {
-	slots := make(map[recipe.NodeID]uint32, len(bindings))
-	slotted := make([]recipe.Dependency, 0, len(bindings))
-	for index, binding := range bindings {
-		if _, duplicate := slots[binding.Node]; duplicate {
+	models := make(map[recipe.NodeID]artifact.ID, len(bindings))
+	for _, binding := range bindings {
+		if _, duplicate := models[binding.Node]; duplicate {
 			return recipe.Definition{}, fmt.Errorf("model recipe: node %q has two component bindings", binding.Node)
 		}
-		slot := uint32(index) + 1
-		slots[binding.Node] = slot
-		slotted = append(slotted, recipe.Dependency{Role: recipe.DependencyModel, Slot: slot, Artifact: binding.Model})
+		models[binding.Node] = binding.Model
 	}
 	nodes := make([]recipe.Node, len(c.stages))
 	edges := make([]recipe.Edge, len(c.stages)-1)
-	bound := 0
+	// Stage order fixes the slots regardless of the order files were discovered.
+	slotted := make([]recipe.Dependency, 0, len(bindings))
 	for index, stage := range c.stages {
 		nodes[index] = recipe.Node{
 			ID: stage.node, Module: stage.module, Placement: c.placement,
-			Session: stage.session, ModelSlot: slots[stage.node],
+			Session: stage.session,
 		}
-		if _, ok := slots[stage.node]; ok {
-			bound++
+		if model, ok := models[stage.node]; ok {
+			slot := uint32(len(slotted)) + 1
+			nodes[index].ModelSlot = slot
+			slotted = append(slotted, recipe.Dependency{Role: recipe.DependencyModel, Slot: slot, Artifact: model})
 		}
 		if index > 0 {
 			prior := c.stages[index-1]
@@ -368,7 +368,7 @@ func (c linearCapability) componentDefinition(
 			}
 		}
 	}
-	if bound != len(bindings) {
+	if len(slotted) != len(bindings) {
 		return recipe.Definition{}, errors.New("model recipe: component binding names an unknown stage")
 	}
 	first, last := c.stages[0], c.stages[len(c.stages)-1]
@@ -512,6 +512,18 @@ func AdaptedSpeechDefinition(base recipe.Definition, checkpoint artifact.ID) (re
 	}
 	return linearCapabilities[recipe.TaskSpeech].definition(recipe.TaskSpeech, base.Model,
 		recipe.Dependency{Role: recipe.DependencyCheckpoint, Artifact: checkpoint})
+}
+
+// PackedVideoDefinition binds the video stages and their auxiliary weights for host intake.
+// The audio decoder follows the three stage models. The LoRA is the primary adapter.
+// No execution profile is inferred from a collection of weights.
+func PackedVideoDefinition(modelID artifact.ID, bindings []ComponentBinding, audioVAE, lora artifact.ID) (recipe.Definition, error) {
+	if len(bindings) != len(latentVideoCapability.stages) {
+		return recipe.Definition{}, errors.New("model recipe: packed video requires all stage models")
+	}
+	return latentVideoCapability.componentDefinition(recipe.TaskVideoGen, modelID, bindings,
+		recipe.Dependency{Role: recipe.DependencyModel, Slot: uint32(len(bindings) + 1), Artifact: audioVAE},
+		recipe.Dependency{Role: recipe.DependencyAdapter, Artifact: lora})
 }
 
 // ReferenceVideoEditDefinition returns a prompt and source-video conditioned graph.

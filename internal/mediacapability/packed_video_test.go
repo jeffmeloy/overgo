@@ -1,0 +1,118 @@
+package mediacapability
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"overgo/internal/gguf"
+	"overgo/internal/modelartifact"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/overgodbtest"
+	"overgo/internal/recipe"
+	"overgo/internal/safetensors"
+	"overgo/internal/testcheck"
+)
+
+func TestSDCppComponentRolesAndQuantFormats(t *testing.T) {
+	roots, store := overgodbtest.DataRoot(t)
+	ctx, root := t.Context(), filepath.Join(roots.Models, "packed")
+	const projection = "blocks.0.attn.out_proj"
+	const embedding = "model.language_model.embed_tokens"
+	const adapter = "diffusion_model." + projection
+	const record = `{"format":"int8_tensorwise","convrot":true,"convrot_groupsize":256}`
+	write := func(name string, tensors ...safetensors.StreamingTensorSpec) string {
+		t.Helper()
+		path := filepath.Join(root, name)
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		dir := filepath.Join(t.TempDir(), "source")
+		writer := testcheck.Must(safetensors.NewStreamingWriter(dir, safetensors.StreamingPlan{
+			Shards: []safetensors.StreamingShardSpec{{Name: "model.safetensors", Tensors: tensors}},
+		}))(t)
+		for _, tensor := range tensors {
+			n := testcheck.Must(safetensors.TensorBytes(tensor.DType, tensor.Shape))(t)
+			data := make([]byte, n)
+			if tensor.DType == "U8" {
+				copy(data, record)
+			}
+			testcheck.NoError(t, writer.WriteTensor(tensor.Name, n, bytes.NewReader(data)))
+		}
+		testcheck.NoError(t, writer.Finalize())
+		testcheck.NoError(t, os.Rename(filepath.Join(dir, "model.safetensors"), path))
+		return path
+	}
+	writeLoRA := func(width uint64) string {
+		return write("loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+			safetensors.StreamingTensorSpec{Name: adapter + ".lora_A.weight", DType: "BF16", Shape: []uint64{2, width}},
+			safetensors.StreamingTensorSpec{Name: adapter + ".lora_B.weight", DType: "BF16", Shape: []uint64{4, 2}})
+	}
+	lora := writeLoRA(256)
+	audio := write("vae/minimax_h3_audio_vae_fp32.safetensors", safetensors.StreamingTensorSpec{Name: "latents_mean", DType: "F32", Shape: []uint64{32}})
+	video := write("vae/minimax_h3_video_vae_fp16.safetensors", safetensors.StreamingTensorSpec{Name: "latents_mean", DType: "F16", Shape: []uint64{24}})
+	text := write("text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors",
+		safetensors.StreamingTensorSpec{Name: embedding + ".weight", DType: "I8", Shape: []uint64{1, 2560}},
+		safetensors.StreamingTensorSpec{Name: embedding + ".weight_scale", DType: "F32", Shape: []uint64{1, 1}},
+		safetensors.StreamingTensorSpec{Name: embedding + ".comfy_quant", DType: "U8", Shape: []uint64{uint64(len(record))}})
+	testcheck.NoError(t, gguf.WriteFileExclusive(filepath.Join(root, "minimax_h3_fl2va_pruned-Q4_K_M.gguf"), nil, []gguf.TensorData{
+		{Name: projection + ".weight", Type: gguf.DTypeQ4K, Shape: []uint64{256, 4}, Data: bytes.NewReader(make([]byte, 144*4))},
+	}, gguf.WriteOptions{}))
+	resolve := Catalog()[recipe.TaskVideoGen].Resolve
+	source := testcheck.Must(resolve(ctx, root, nil))(t)
+	model, definition, err := PrepareSource(ctx, store, recipe.TaskVideoGen, source)
+	testcheck.NoError(t, err)
+	content := testcheck.Must(definition.ArtifactContent())(t)
+	parsed := testcheck.Must(recipe.ParseDefinition(content.Data))(t)
+	program := testcheck.Must(modelrecipe.CompileCapability(parsed))(t)
+	if _, ok := parsed.PrimaryDependency(recipe.DependencyProfile); ok {
+		t.Fatal("host intake assigned an execution profile")
+	}
+	if parsed.Model != model || program.Definition().ID != definition.ID || len(source.Manifests) != 5 || source.Inventory.TensorInventory.Format != modelartifact.TensorFormatMixed {
+		t.Fatalf("unexpected packed video recipe %v", parsed)
+	}
+	for i, check := range []struct{ role, tensor, storage string }{
+		{"text_encoder", embedding + ".weight", "i8"},
+		{"transformer", projection + ".weight", "q4_k"},
+		{"vae", "latents_mean", "f16"},
+		{"audio_vae", "latents_mean", "f32"},
+		{"lora", adapter + ".lora_A.weight", "bf16"},
+	} {
+		slot, role := uint32(i+1), recipe.DependencyModel
+		if check.role == "lora" {
+			slot, role = 0, recipe.DependencyAdapter
+		}
+		id, ok := parsed.Dependency(role, slot)
+		if !ok || i < 3 && program.Stages()[i].Node.ModelSlot != slot {
+			t.Fatalf("missing %s slot in %v", check.role, parsed)
+		}
+		group, found, err := store.Manifest(ctx, id)
+		testcheck.NoError(t, err)
+		name := check.role + "/weights"
+		if !found || len(group.Components) != 1 || group.Components[0].Name != name || group.Components[0].Ordinal != 0 ||
+			group.Components[0].Artifact != source.Inventory.Manifest.Components[i].Artifact {
+			t.Fatalf("wrong %s binding %v", check.role, group)
+		}
+		fact, ok := source.Inventory.TensorInventory.Tensor(name + "/" + check.tensor)
+		if !ok || fact.Storage != check.storage {
+			t.Fatalf("%s tensor = %+v", check.role, fact)
+		}
+	}
+	reject := func(reason string) {
+		t.Helper()
+		if _, err := resolve(ctx, root, nil); err == nil {
+			t.Fatalf("accepted %s", reason)
+		}
+	}
+	testcheck.NoError(t, os.Remove(lora))
+	reject("missing LoRA")
+	writeLoRA(255)
+	reject("LoRA for another projection")
+	writeLoRA(256)
+	original := testcheck.Must(os.ReadFile(audio))(t)
+	testcheck.NoError(t, os.WriteFile(audio, testcheck.Must(os.ReadFile(video))(t), 0o600))
+	reject("video VAE in audio slot")
+	testcheck.NoError(t, os.WriteFile(audio, original, 0o600))
+	data := testcheck.Must(os.ReadFile(text))(t)
+	testcheck.NoError(t, os.WriteFile(text, bytes.Replace(data, []byte("true"), []byte("null"), 1), 0o600))
+	reject("non-ConvRot int8 encoder")
+}

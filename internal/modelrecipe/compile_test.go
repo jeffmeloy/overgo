@@ -150,6 +150,11 @@ func TestCapabilityComponentSlots(t *testing.T) {
 		{Node: "decode", Model: vae},
 	}
 	definition := testcheck.Must(GenerationDefinitionWithComponents(ModuleLatentImagePrepare, composite, profileID, bindings))(t)
+	slices.Reverse(bindings)
+	reordered := testcheck.Must(GenerationDefinitionWithComponents(ModuleLatentImagePrepare, composite, profileID, bindings))(t)
+	if reordered.ID != definition.ID {
+		t.Fatal("reordering component bindings changed the recipe")
+	}
 	if definition.Model != composite {
 		t.Fatalf("composite identity lost: %s", definition.Model)
 	}

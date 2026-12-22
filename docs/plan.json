@@ -1,9 +1,9 @@
 {
-  "campaign": "Complete the six SQA repairs and the two gaps found while reviewing their implementation. Keep the Linux close, targets, evidence and approvals. Read live SQA and update the current step before landing. Remove redundant work, reuse valid evidence and check the smallest real failure that could change a decision. Keep the reviewer’s register independent. No broad retest, GPU measurements, training, activation, publication, push or RSI work.",
+  "campaign": "Campaign 2, wave 1. Run native FLUX.2 Klein 4B Q8_0 text-to-image and report a matched verdict against Fantasi’s pinned stable-diffusion.cpp recipe. Use ../overgo_plans/overgo_master_plan.json for matched_pair_draft and the later backlog. Read SQA and refine each step before landing. Freeze the verification harness except to remove friction or unblock a real failure. Reuse valid evidence and measure only named requests, with one catalog pass at campaign close. Preserve protected bounds. Report other gaps for triage. No activation, training or T3 work in this wave.",
   "baseline": {
-    "commit": "0e9dba5ba",
-    "production": 2761490,
-    "test": 3102276,
+    "commit": "3f73331a0",
+    "production": 2769543,
+    "test": 3104177,
     "doctrine": 91
   },
   "closing_baseline": {
@@ -15,7 +15,118 @@
     "failing"
   ],
   "lane": "master-lead",
-  "items": [],
+  "items": [
+    {
+      "id": "sdcpp-primitives",
+      "title": "Load mixed-format media components through shared Go paths.",
+      "steps": [
+        {
+          "id": "reuse-bookstudio-primitives",
+          "title": "Review BookStudio reuse and load GGUF and safetensors together through FromFiles.",
+          "verify": "go test -count=1 ./internal/modelartifact -run '^TestFromFilesReadsMixedGGUFAndSafetensors$'",
+          "files": [
+            "internal/modelartifact"
+          ],
+          "rationale": "Note: Review ../overgo-bookstudio/internal/bookstudio/{lowvram,h3} first. In the landing record adopt, wrap or skip and one owner or reason for each of DeriveStreamPlan, BlockStreamer, ApplyLowRankAdd, PlanVAETiles, FeatherWeight1D, DeriveMoEScalingPlan, InspectSafetensors, AVTailState and ResolveContinuation. Keep modeldevice’s expert cache. Use existing header readers and identity claims. Check separate tensor facts for like-named weights in tiny mixed files and reject a bad header."
+        },
+        {
+          "id": "component-roles-and-formats",
+          "title": "Bind the transformer, text encoder, VAE, audio VAE and LoRA by declared role.",
+          "verify": "go test -count=1 ./internal/mediacapability -run '^TestSDCppComponentRolesAndQuantFormats$'",
+          "files": [
+            "internal/mediacapability",
+            "internal/modelrecipe"
+          ],
+          "rationale": "Note: Extend the existing component manifests and recipe slots. Resolve GGUF Q8_0 and Q4_K_M alongside safetensors int8 ConvRot, BF16, FP16 and FP32 through the existing decoders. Exercise image and video intake with small files. Reordering leaves identities stable. Reject missing, duplicate and incompatible bindings before any device load.",
+          "depends_on": [
+            "sdcpp-primitives/reuse-bookstudio-primitives"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "media-parity",
+      "title": "Render with the native FLUX recipe and compare it with the installed reference.",
+      "steps": [
+        {
+          "id": "sd-reference-identity",
+          "title": "Pin the installed sdcpp runtime, source, arguments and three filesets before timing.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAWorkflowReferenceNamesItsBuildWeightsAndArguments$'",
+          "files": [
+            "internal/scorecard/workflow_references.go",
+            "internal/scorecard/workflow_references.json",
+            "internal/scorecard/workflow_references_test.go"
+          ],
+          "rationale": "Note: Reconcile the installed manifest with sdcpp_recipes. Bind the image digest, stable-diffusion.cpp 532d2c15c430a785a712b2d94281f04e733008a4, server flags, driver, CUDA and kernel plus each weight’s repo, revision, path and digest for Klein, Z-Image Turbo and MiniMax H3. Extend the workflow reference document. Incomplete pins fail and identity alone supplies no measured values. Preserve the Wan readings."
+        },
+        {
+          "id": "flux2-klein-4b-profile",
+          "title": "Resolve the three local Klein weights and compile the exact slotted recipe and profile.",
+          "verify": "go test -count=1 ./internal/mediacapability -run '^TestFlux2KleinComponentRolesAndProfile$'",
+          "files": [
+            "internal/mediacapability",
+            "internal/modelrecipe",
+            "internal/latentimage"
+          ],
+          "rationale": "Note: Check fileset 004c5cd45fc1b6f0 against matched_pair_draft.artifacts once, reusing validated digest claims. Bind Qwen3, transformer and VAE to slots 1, 2 and 3. Preserve the compact definition and profile identities through real intake and profile readback. Check the prompt template, mask, weight layouts, scheduler and decoder constants. Record residual differences. Mismatched precision or steps disqualify parity.",
+          "depends_on": [
+            "media-parity/sd-reference-identity",
+            "sdcpp-primitives/component-roles-and-formats"
+          ]
+        },
+        {
+          "id": "flux2-klein-4b-smoke-bringup",
+          "title": "Render “A red cup on the table.” at 1344×768 and 1024×1024 through native image-gen.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestFlux2Klein4BSmokeParity$'",
+          "card_work": true,
+          "files": [
+            "internal/latentimage",
+            "internal/mediacapability",
+            "cmd/evaluate"
+          ],
+          "rationale": "Note: Use matched_pair_draft.proposed_profile and shared builders. Mask right padding to 512, join Q8_0 Qwen3 states 9/18/27, run 5 double and 20 single blocks with four-axis RoPE, then four Euler steps at CFG 1. Transpose and unpack 2×2 for AutoencoderKLFlux2. Match reference tokens, initial noise and sigmas. Check hidden states, first velocity, decoder input including normalization, and both images. Bind receipts to executed inputs and code. Verify without redrawing.",
+          "depends_on": [
+            "media-parity/flux2-klein-4b-profile"
+          ]
+        },
+        {
+          "id": "flux2-klein-4b-ref-and-verdict",
+          "title": "Record a matched Klein verdict for warm latency, cold load, peak VRAM and held-out quality.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BMatchedVerdict$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "cmd/comfy-reference",
+            "internal/evaluation",
+            "internal/scorecard",
+            "README.md"
+          ],
+          "rationale": "Note: Freeze the protocol, quality margin, primary endpoint and stop rule first. On an idle card time each engine alone, one warm-up and one uncached reading. Repeat only uncertain timings. Separate HTTP from fantasi generate --json, first output and setup. Use the same frozen TIFA cases and independent judge, compare distributions and count harms and failures. Keep images for rescoring. Check both receipts, report ties, losses and insufficient power per measure. Speed alone cannot earn parity.",
+          "depends_on": [
+            "media-parity/flux2-klein-4b-smoke-bringup",
+            "foundations/mde-and-supply"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "foundations",
+      "title": "Establish what the available evidence can resolve before spending audit families.",
+      "steps": [
+        {
+          "id": "mde-and-supply",
+          "title": "Report the smallest detectable effect per cell and remaining sealed families per task.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestAuditPowerMDEAndSupplyInventory$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Run independently on the host. Use existing noise records, family counts and OvergoDB spending to derive exact finite-sample bounds for quality, timing and memory. Bind supply to the cell registry, manifests and spend history. Report unknowns where data are insufficient. Refuse an exhausted or underpowered audit before it draws a case. Only the verdict needs this report. Leave smoke rendering unblocked."
+        }
+      ]
+    }
+  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",

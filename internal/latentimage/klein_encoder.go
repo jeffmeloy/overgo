@@ -76,13 +76,6 @@ func (c qwen3Conditioning) encode(ctx context.Context, ggufPath string) (tokens 
 	})
 }
 
-func (buf *weightBuffer) reserve(size uint64) []byte {
-	if uint64(cap(*buf)) < size {
-		*buf = make(weightBuffer, size)
-	}
-	return (*buf)[:size]
-}
-
 func (c qwen3Conditioning) run(ctx context.Context, path string, ids []int32, scales []float32, p *modelEncoderProgram, read func(*weightBuffer, *tensor.Tensor) ([]byte, error)) (tokens []int32, text []float32, err error) {
 	session, err := graphruntime.NewResidentSession(0)
 	if err != nil {

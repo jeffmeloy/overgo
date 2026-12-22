@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"overgo/internal/binaryschema"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor/dtype"
 )
@@ -122,13 +123,30 @@ func (w Weight) Group() uint64 {
 // stores both.
 func (w Weight) Stored() ([]byte, error) {
 	stored := make([]byte, w.rows*w.columns+w.rows*4)
-	if _, err := w.values.ReadAt(stored[:w.rows*w.columns], int64(w.first*w.columns)); err != nil {
-		return nil, err
-	}
-	if _, err := w.scales.ReadAt(stored[w.rows*w.columns:], int64(w.first*4)); err != nil {
+	if err := w.ReadStored(stored); err != nil {
 		return nil, err
 	}
 	return stored, nil
+}
+
+// ReadStored fills a reusable upload buffer with the selected rows and their scales.
+func (w Weight) ReadStored(stored []byte) error {
+	n := w.rows * w.columns
+	if uint64(len(stored)) != n+w.rows*4 {
+		return fmt.Errorf("convrot: invalid upload size %d for %s", len(stored), w.stored)
+	}
+	if err := readMatrix(w.values, stored[:n], w.first*w.columns); err != nil {
+		return err
+	}
+	_, err := w.scales.ReadAt(stored[n:], int64(w.first*4))
+	return err
+}
+
+func readMatrix(values safetensors.Tensor, dst []byte, base uint64) error {
+	return binaryschema.ReadPayload(dst, func(offset uint64, part []byte) error {
+		_, err := values.ReadAt(part, int64(base+offset))
+		return err
+	})
 }
 
 // Decode reads the weight's int8 rows and their scales and decodes them as bfloat16 bits (DecodeRow), its rows spread

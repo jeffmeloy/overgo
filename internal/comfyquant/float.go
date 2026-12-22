@@ -53,7 +53,7 @@ func ReadFP8(source *safetensors.Source, name string, dst []byte) error {
 	if err != nil {
 		return err
 	}
-	if _, err := w.ReadAt(dst[:w.Size()], 0); err != nil {
+	if err := readMatrix(w, dst[:w.Size()], 0); err != nil {
 		return err
 	}
 	for at := int(w.Size()); at < len(dst); at += 4 {

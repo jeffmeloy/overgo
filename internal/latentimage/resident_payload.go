@@ -16,6 +16,13 @@ import (
 // owns it until its last weight is placed, so a session keeps no host copy.
 type weightBuffer []byte
 
+func (buf *weightBuffer) reserve(size uint64) []byte {
+	if uint64(cap(*buf)) < size {
+		*buf = make(weightBuffer, size)
+	}
+	return (*buf)[:size]
+}
+
 // residentPayload returns an independent reader for a single weight.
 func residentPayload(source *safetensors.Source, node *tensor.Tensor) (func() ([]byte, error), error) {
 	return new(weightBuffer).payload(source, node)
@@ -40,7 +47,17 @@ func (buf *weightBuffer) payload(source *safetensors.Source, node *tensor.Tensor
 			return nil, errors.New("shape differs from graph")
 		}
 		if node.Type == dtype.I8ConvRot {
-			return stored.Stored, nil
+			size, err := node.Shape.Bytes(node.Type)
+			if err != nil {
+				return nil, err
+			}
+			return func() ([]byte, error) {
+				dst := buf.reserve(size)
+				if err := stored.ReadStored(dst); err != nil {
+					return nil, err
+				}
+				return dst, nil
+			}, nil
 		}
 		return func() ([]byte, error) {
 			decoded, err := stored.Decode()
@@ -89,10 +106,7 @@ func bf16Payload(bits []uint16, storage dtype.Type) []byte {
 func (buf *weightBuffer) read(value safetensors.Tensor, storage dtype.Type) ([]byte, error) {
 	elements := int(value.Elements())
 	if storage == dtype.BF16 && value.DType == "BF16" {
-		if cap(*buf) < elements*2 {
-			*buf = make([]byte, elements*2)
-		}
-		data := (*buf)[:elements*2]
+		data := buf.reserve(uint64(elements) * 2)
 		_, err := io.ReadFull(value.Reader(), data)
 		return data, err
 	}

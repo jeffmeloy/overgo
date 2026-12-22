@@ -71,6 +71,20 @@ func TestAConvRotWeightBindsThroughTheResidentPath(t *testing.T) {
 		t.Fatal("the weight held under its own name did not bind as its decoded rows")
 	}
 
+	var pass weightBuffer
+	packed := b.Input("held.weight", dtype.I8ConvRot, tensor.MustShape(columns, rows))
+	upload := testcheck.Must(pass.payload(source, packed))(t)
+	raw := testcheck.Must(upload())(t)
+	packedBytes := append(quantized, scaleBytes[:4*rows]...)
+	if !bytes.Equal(raw, packedBytes) {
+		t.Fatal("stored upload lost rows or scales")
+	}
+	clear(raw)
+	again := testcheck.Must(upload())(t)
+	if &again[0] != &raw[0] || !bytes.Equal(again, packedBytes) {
+		t.Fatal("stored upload did not refill its own buffer")
+	}
+
 	wide := b.Input("wide.weight", dtype.BF16, tensor.MustShape(columns, rows))
 	if _, err := residentPayload(source, wide); err == nil || payloadReads("wide") != 0 {
 		t.Fatalf("a weight with two scales a row resolved with error %v after %d reads of its values and scales; want it refused from the header, unread", err, payloadReads("wide"))

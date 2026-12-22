@@ -6,6 +6,15 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
+          "id": "keyframe-tower",
+          "title": "Reuse one vision tower upload for both H3 endpoints on the same patch grid.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestH3KeyframeTowerReuse$'",
+          "files": [
+            "internal/latentimage"
+          ],
+          "rationale": "Warm preparation reloaded the tower for each picture. Check both embeddings and all three DeepStack taps against independent calls and count transfer bytes."
+        },
+        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",
@@ -14,7 +23,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Licensed FL2VA, 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. parallelvae56 7a0053e7 text 23.77/24.50s endpoints 26.60/26.40 (was 26.16), peak 22409/27692 MiB. tiled124 ee18c11a 51.85/54.35 and 55.64/58.77, 26179/28186 MiB. Clock bcef548f 56 both end 8.33ms early, 124 within one sample. edc32350 39edc03b 8b63e1fd b6359c9c e2edcaf5. Resolve warm preparation, seed42 red can then cup vs two cups at 56. Check Q4_K MMQ, hidden states, held-out quality, sync, WebM MP4 VP9 Opus vs VP8 PCM."
+          "rationale": "Licensed FL2VA, 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. gridpair56 76127fa3 text 23.53/24.50s endpoints 26.07/26.40 (was 26.60), peak 22409/27692 MiB. tiled124 ee18c11a 51.85/54.35 and 55.64/58.77, 26179/28186 MiB. Clock bcef548f 56 both end 8.33ms early, 124 within one sample. edc32350 39edc03b 8b63e1fd b6359c9c e2edcaf5. Resolve seed42 red can then cup vs two cups at 56. Check Q4_K MMQ, hidden states, held-out quality, sync, WebM MP4 VP9 Opus vs VP8 PCM."
         },
         {
           "id": "parity-retire",

@@ -6,17 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "h3-projections",
-          "title": "Remove redundant full-tensor work from H3 transformer blocks under the admitted four-step recipe.",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/cuda/executor"
-          ],
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFL2VADiTWeights$'",
-          "rationale": "Profiled 16,273 rows using the installed Q4_K block and BF16 turbo factors. Both scales are fixed to one but the four projection branches launch eight passes over the output. Keep all factors and match the previous F32 residual exactly. Measure launch cost before spending another full clip."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

@@ -51,8 +51,8 @@ func TestFL2VADiTWeights(t *testing.T) {
 		quantized := 0
 		for _, stage := range []*fl2vaGraph{refiner, g} {
 			// Each packed projection also consumes its own down/up pair.
-			// One strength is shared across every pair in this graph.
-			inputs := len(stage.weights) + 1
+			// The fixed unit multiplier requires no device binding.
+			inputs := len(stage.weights)
 			for _, input := range []*tensor.Tensor{stage.text, stage.time, stage.rope, stage.video, stage.audio, stage.refs} {
 				if input != nil {
 					inputs++

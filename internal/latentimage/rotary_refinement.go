@@ -86,7 +86,7 @@ type rotaryOptions struct {
 type graphAdapter struct {
 	adapter  *mediaAdapter
 	inputs   tensor.WeightInputs
-	strength *tensor.Tensor
+	strength *tensor.Tensor // nil for the fixed unit-strength H3 turbo adapter
 	place    string
 }
 
@@ -150,7 +150,9 @@ func (g *rotaryGraph) lowRank(name string, x *tensor.Tensor, in, out uint64) *te
 		down := applied.input(patch.down, in, patch.rank)
 		up := applied.input(patch.upInputName(), patch.rank, out)
 		branch := g.b.MulMatWithCompute(up, g.b.MulMatWithCompute(down, x, tensor.MulMatComputeExact), tensor.MulMatComputeExact)
-		branch = g.b.Multiply(g.b.Scale(branch, float32(patch.scale)), applied.strength)
+		if applied.strength != nil {
+			branch = g.b.Multiply(g.b.Scale(branch, float32(patch.scale)), applied.strength)
+		}
 		if sum == nil {
 			sum = branch
 		} else {

@@ -192,9 +192,12 @@ func bindH3Turbo(path string, lora FlowLoRA) (_ func(tensor.WeightInputs) FlowPr
 		adapter := *a
 		bind.MatrixType = dtype.Q4K
 		g := rotaryGraph{b: bind.Builder, bind: bind, storage: dtype.F32}
-		inputs := make([]tensor.WeightBindings, 1)
-		strength := g.use(rotaryOptions{adapters: []*mediaAdapter{&adapter}}, inputs)[0]
-		g.adapters[0].inputs.MatrixType = dtype.BF16
+		// The request and all 208 alpha/rank ratios were checked at
+		// unit strength. Bind only the two factors at each site.
+		var inputs tensor.WeightBindings
+		g.adapters = []graphAdapter{{adapter: &adapter, inputs: tensor.WeightInputs{
+			Builder: g.b, Bindings: &inputs, MatrixType: dtype.BF16,
+		}}}
 		return FlowProjections{
 			Project: func(site string, x *tensor.Tensor) (*tensor.Tensor, error) {
 				patch, ok := a.lowRank[site]
@@ -207,10 +210,7 @@ func bindH3Turbo(path string, lora FlowLoRA) (_ func(tensor.WeightInputs) FlowPr
 			Bind: func(ctx context.Context, s *graphruntime.ResidentSession, programs ...*graphruntime.ResidentProgram) (err error) {
 				defer func() { err = errors.Join(err, adapter.release()) }()
 				for _, p := range programs {
-					if err := bindAdapterInputs(ctx, s, p, "FL2VA", &adapter, inputs[0]); err != nil {
-						return err
-					}
-					if err := s.BindF32(ctx, p, adapter.content, strength, []float32{lora.Multiplier}); err != nil {
+					if err := bindAdapterInputs(ctx, s, p, "FL2VA", &adapter, inputs); err != nil {
 						return err
 					}
 				}

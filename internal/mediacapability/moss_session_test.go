@@ -118,6 +118,11 @@ func catalogPictures(t *testing.T, root string) servedPictures {
 func catalogPicturesIn(t *testing.T, store *overgodb.Store, modelsDir, root string) servedPictures {
 	t.Helper()
 	staged := overgodbtest.StageDir(t, filepath.Join(modelsDir, filepath.Base(root)), root)
+	return publishedPictures(t, store, staged)
+}
+
+func publishedPictures(t *testing.T, store *overgodb.Store, staged string) servedPictures {
+	t.Helper()
 	source := testcheck.Must(Catalog()[recipe.TaskImageGen].Resolve(t.Context(), staged, nil))(t)
 	definition, facts, err := source.Define(source.Inventory.Manifest.ID)
 	testcheck.NoError(t, err)

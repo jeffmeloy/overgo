@@ -20,7 +20,11 @@ type FlowDraw struct {
 }
 
 // Draw generates a still image from an admitted Klein fileset.
-func (d *KleinDenoiser) Draw(ctx context.Context, r Request) (out FlowDraw, err error) {
+func (d *KleinDenoiser) Draw(ctx context.Context, r Request) (FlowDraw, error) {
+	return drawFlow(ctx, d, r)
+}
+func (d *KleinDenoiser) prepareFlow(ctx context.Context, r Request) (out flowStages, err error) {
+
 	p := d.profile
 	if r.Denoise != 0 || r.Steps != p.Sampling.DefaultSteps || r.Width != d.width || r.Height != d.height || r.Seed < 0 {
 		return out, errors.New("klein: invalid strength, size, steps or seed")
@@ -75,11 +79,8 @@ func (d *KleinDenoiser) Draw(ctx context.Context, r Request) (out FlowDraw, err 
 		out.Sigmas[i] = shift / (shift + (1/t - 1))
 	}
 
-	if err := out.integrate(ctx, d.Velocity); err != nil {
-		return out, err
-	}
-	out.PNG, err = d.decode(ctx, out.Latent)
-	return out, err
+	out.predict, out.decode, out.resident = d.Velocity, d.decode, d.session
+	return out, nil
 }
 
 func (out *FlowDraw) integrate(ctx context.Context, predict func(context.Context, []float32, []float32, float32) ([]float32, error)) error {
@@ -113,6 +114,7 @@ func (out *FlowDraw) integrate(ctx context.Context, predict func(context.Context
 		if err := walk.Step(out.Latent, out.Latent, velocity); err != nil {
 			return err
 		}
+		processmeasure.Stepped(ctx, i+1, steps)
 	}
 
 	return nil

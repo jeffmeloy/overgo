@@ -1,0 +1,111 @@
+package latentimage
+
+import (
+	"context"
+	"errors"
+
+	"overgo/internal/graphruntime"
+	"overgo/internal/media"
+)
+
+// Keep diagnostics and serving on the same Euler walk, with the three
+// recipe nodes doing their own work. A session keeps only the weights
+// and conditioning between requests, not the previous diagnostic trace.
+type flowStages struct {
+	FlowDraw
+	predict  func(context.Context, []float32, []float32, float32) ([]float32, error)
+	decode   func(context.Context, []float32) ([]byte, error)
+	resident *graphruntime.ResidentSession
+}
+
+type stagedFlow interface {
+	FlowSession
+	prepareFlow(context.Context, Request) (flowStages, error)
+}
+
+func drawFlow(ctx context.Context, s stagedFlow, r Request) (FlowDraw, error) {
+	d, err := s.prepareFlow(ctx, r)
+	if err == nil {
+		err = d.integrate(ctx, d.predict)
+	}
+	if err == nil {
+		d.PNG, err = d.decode(ctx, d.Latent)
+	}
+	return d.FlowDraw, err
+}
+
+// packedRequest admits the controls the standalone text-to-image recipes
+// implement. Do not silently ignore a source, adapter or sampler override.
+func packedRequest(p Profile, r Request) (Request, error) {
+	if r.Steps == 0 {
+		r.Steps = p.Sampling.DefaultSteps
+	}
+	if r.GuidanceScale != nil && *r.GuidanceScale == 1 {
+		r.GuidanceScale = nil
+	}
+	if r.Prompt == "" || r.Seed < 0 || r.Steps != p.Sampling.DefaultSteps || r != (Request{Prompt: r.Prompt, Width: r.Width, Height: r.Height, Seed: r.Seed, Steps: r.Steps}) {
+		return Request{}, errors.New("latent image: unsupported packed image request")
+	}
+	return r, nil
+}
+
+func loadPacked(ctx context.Context, dir string, p Profile, r Request) (*Generator, error) {
+	r, err := packedRequest(p, r)
+	if err != nil {
+		return nil, err
+	}
+	files, held, err := ResolvePackedFiles(dir)
+	if err != nil {
+		return nil, err
+	}
+	if p.Sage {
+		held, err = held.WithSageAttention()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if held.ID != p.ID {
+		return nil, errors.New("latent image: packed profile differs from installed components")
+	}
+	session, err := NewFlowSession(ctx, files, p, r.Width, r.Height)
+	if err != nil {
+		return nil, err
+	}
+	flow, ok := session.(stagedFlow)
+	if !ok {
+		return nil, errors.Join(errors.New("latent image: no staged flow for this profile"), session.Close(ctx))
+	}
+	return &Generator{modelDir: dir, profile: p, request: r, flow: flow}, nil
+}
+
+func (g *Generator) preparePacked(ctx context.Context, r Request) (*Generator, error) {
+	request, err := packedRequest(g.profile, r)
+	if err != nil {
+		return nil, err
+	}
+	if request != g.request || g.prepared {
+		return nil, errors.New("latent image: unexpected packed request")
+	}
+	stages, err := g.flow.prepareFlow(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	g.draw = stages
+	g.prepared = true
+	return g, nil
+}
+
+func (g *Generator) decodePacked(ctx context.Context) (EncodedImage, error) {
+	if g.completed {
+		return EncodedImage{}, errors.New("latent image: packed request already decoded")
+	}
+	data, err := g.draw.decode(ctx, g.draw.Latent)
+	if err != nil {
+		return EncodedImage{}, err
+	}
+	g.completed = true
+	g.draw.FlowDraw = FlowDraw{}
+	r := g.request
+	return EncodedImage{Data: data, MediaType: media.PNGMediaType, Channels: media.RGBChannels, Width: r.Width, Height: r.Height, Prompt: r.Prompt,
+		Preset: media.Preset{Width: r.Width, Height: r.Height, Steps: r.Steps, Guidance: 1, Sampler: "euler"}}, nil
+}

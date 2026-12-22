@@ -199,6 +199,8 @@ func flowSchedule(request Request) (FlowSchedule, error) {
 }
 
 type Generator struct {
+	flow      stagedFlow
+	draw      flowStages
 	request   Request
 	profile   Profile
 	spec      *Spec
@@ -372,6 +374,9 @@ func loadGenerator(ctx context.Context, modelDir string, profile Profile, reques
 	}
 	if err := profile.validateIdentity(); err != nil {
 		return nil, err
+	}
+	if profile.Packed != nil || profile.Turbo != nil {
+		return loadPacked(ctx, modelDir, profile, request)
 	}
 	catalog, err := catalogOf(modelDir)
 	if err != nil {
@@ -568,6 +573,18 @@ func (g *Generator) Reset(ctx context.Context, request Request) error {
 	if err != nil {
 		return err
 	}
+	if g.flow != nil {
+		if !g.completed || request.Width != g.request.Width || request.Height != g.request.Height {
+			return errors.New("latent image: packed session is unavailable")
+		}
+		next, err := packedRequest(g.profile, request)
+		if err != nil {
+			return err
+		}
+		g.request = next
+		g.prepared, g.integrated, g.completed = false, false, false
+		return nil
+	}
 	if g.rotary != nil {
 		return g.resetRotary(ctx, request)
 	}
@@ -631,6 +648,9 @@ func (g *Generator) prepare(ctx context.Context, request Request) (*Generator, e
 	if err != nil {
 		return nil, err
 	}
+	if g.flow != nil {
+		return g.preparePacked(ctx, request)
+	}
 	if g.rotary != nil {
 		return g.prepareRotary(ctx, request, nil)
 	}
@@ -680,6 +700,13 @@ func (g *Generator) integrate(ctx context.Context, session *Generator) (*Generat
 	if g == nil || session != g || !g.prepared || g.integrated {
 		return nil, errors.New("latent image: integration session is unavailable")
 	}
+	if g.flow != nil {
+		if err := g.draw.integrate(ctx, g.draw.predict); err != nil {
+			return nil, err
+		}
+		g.integrated = true
+		return g, nil
+	}
 	if g.rotary != nil {
 		return g.integrateRotary(ctx, nil)
 	}
@@ -704,6 +731,9 @@ func (g *Generator) decode(ctx context.Context, session *Generator) (EncodedImag
 	defer processmeasure.Stage(ctx, "picture decoded")()
 	if g == nil || session != g || !g.integrated {
 		return EncodedImage{}, errors.New("latent image: decode session is unavailable")
+	}
+	if g.flow != nil {
+		return g.decodePacked(ctx)
 	}
 	if g.rotary != nil {
 		return g.decodeRotary(ctx)
@@ -736,6 +766,11 @@ func (g *Generator) Close(ctx context.Context) error {
 		pictures = errors.Join(pictures, g.held())
 	}
 	g.pictures, g.held = nil, nil
+	if g.flow != nil {
+		flow := g.flow
+		g.flow, g.draw = nil, flowStages{}
+		return errors.Join(pictures, flow.Close(ctx))
+	}
 	if g.rotary != nil {
 		return errors.Join(pictures, g.closeRotary(ctx))
 	}
@@ -754,6 +789,8 @@ func (g *Generator) PeakDeviceBytes() (uint64, error) {
 	switch {
 	case g == nil:
 		return 0, errors.New("latent image: resident session is unavailable")
+	case g.flow != nil:
+		session = g.draw.resident
 	case g.rotary != nil:
 		session = g.rotary.runtime
 	case g.pipeline != nil:
@@ -764,7 +801,7 @@ func (g *Generator) PeakDeviceBytes() (uint64, error) {
 }
 
 func RegisterRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, generator *Generator) error {
-	if generator == nil || (generator.pipeline == nil && generator.rotary == nil) {
+	if generator == nil || (generator.pipeline == nil && generator.rotary == nil && generator.flow == nil) {
 		return errors.New("latent image: incomplete runtime binding")
 	}
 	return workflowruntime.RegisterContextPipeline(

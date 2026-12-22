@@ -74,7 +74,11 @@ func (s *turboSession) Close(ctx context.Context) error {
 }
 
 // Draw samples one image and reuses conditioning for an unchanged prompt.
-func (s *turboSession) Draw(ctx context.Context, r Request) (out FlowDraw, err error) {
+func (s *turboSession) Draw(ctx context.Context, r Request) (FlowDraw, error) {
+	return drawFlow(ctx, s, r)
+}
+func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStages, err error) {
+
 	p := s.profile
 	strength := 0.0
 	if s.mean != nil {
@@ -117,12 +121,12 @@ func (s *turboSession) Draw(ctx context.Context, r Request) (out FlowDraw, err e
 	out.Tokens, out.Hidden = slices.Clone(s.tokens), slices.Clone(s.hidden)
 	out.Noise = make([]float32, zImageChannels*(s.width/zImageVAEStride)*(s.height/zImageVAEStride))
 	sampling.FillPlanarNormalNoise(out.Noise, uint64(r.Seed))
-	s.initialize(&out)
-	if err := out.integrate(ctx, s.denoiser.Velocity); err != nil {
-		return out, err
+	s.initialize(&out.FlowDraw)
+	out.predict, out.resident = s.denoiser.Velocity, s.denoiser.session
+	out.decode = func(ctx context.Context, latent []float32) ([]byte, error) {
+		return s.denoiser.decode(ctx, s.files.VAE, s.width, s.height, latent)
 	}
-	out.PNG, err = s.denoiser.decode(ctx, s.files.VAE, s.width, s.height, out.Latent)
-	return out, err
+	return out, nil
 }
 
 func (s *turboSession) initialize(out *FlowDraw) {

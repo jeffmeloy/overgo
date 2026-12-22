@@ -6,16 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "serve-packed",
-          "title": "Run Klein and Z-Image text-to-image through the compiled image capability and a second resident request.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestServedPackedImages$'",
-          "files": [
-            "internal/latentimage",
-            "internal/mediacapability"
-          ],
-          "rationale": "Separate the missing service binding shared by both comparisons. Only cmd/evaluate opens NewFlowSession today. Reuse its encode, integrate and decode stages. Verify fresh recorded outputs against both server seeds, session reuse and device metering. This gives no timing or population credit."
-        },
-        {
           "id": "flux2-klein-4b-edit-parity",
           "title": "Match single and multi-reference Klein edits against 532d2c15 before exposing Fantasi’s change action.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestFantasiReferencePreparation$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinEditParity$'",
@@ -37,10 +27,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Carry 6b953b22f fixed-task results. Resolve timing variation and quality. Pin driver, CUDA and kernels on an idle card. Warm once and measure repeat noise via direct HTTP, timing Fantasi separately. Count its one-click install. Size the sealed panel first. Compare frozen TIFA distributions with identical judge and questions across engines. Save images for rescoring. Separate harms, gains and ties. Speed cannot offset quality loss. File each gap against its reference reading. A report alone earns no credit.",
-          "depends_on": [
-            "comparison/serve-packed"
-          ]
+          "rationale": "Carry 6b953b22f fixed-task results. Resolve timing variation and quality. Pin driver, CUDA and kernels on an idle card. Warm once and measure repeat noise via direct HTTP, timing Fantasi separately. Count its one-click install. Size the sealed panel first. Compare frozen TIFA distributions with identical judge and questions across engines. Save images for rescoring. Separate harms, gains and ties. Speed cannot offset quality loss. File each gap against its reference reading. A report alone earns no credit."
         },
         {
           "id": "z-image-turbo-parity",
@@ -54,8 +41,7 @@
           ],
           "rationale": "Extend 1a1d2dfad to both memory modes. After profile, staging and panel sizing, pair 1024x1024 requests at eight steps and CFG 1. Check prompt states, velocity and decoded image before measuring warm time, peak RAM and VRAM and held-out TIFA for both variants. Capture a distinct Z-Image timing and quality baseline without borrowing Klein’s.",
           "depends_on": [
-            "runtime/cpu-offload",
-            "comparison/serve-packed"
+            "runtime/cpu-offload"
           ]
         },
         {

@@ -1,0 +1,124 @@
+//go:build modeltest
+
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"image"
+	"image/draw"
+	"image/png"
+	"math"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
+	"overgo/internal/evaluation"
+	"overgo/internal/hostmath"
+	"overgo/internal/jsonfile"
+	"overgo/internal/testcheck"
+)
+
+// TestFlux2Klein4BMatchedVerdict reproduces a fixed comparison, including losses.
+// A replay gives no evidence about a newer generator or an unseen prompt.
+func TestFlux2Klein4BMatchedVerdict(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b")
+	upstream := roots.References("flux2-klein-4b", "532d2c15c4")
+	read := func(path string) []byte { return testcheck.Must(artifact.ReadContentFile(path))(t) }
+
+	// Pin both producers' receipts, the raw jobs, device traces and independent
+	// C API captures. The CLI checks the native files against their receipts.
+	sums := read(filepath.Join(base, "SHA256SUMS"))
+	if artifact.SHA256Hex(sums) != "588de281d3cdc9a8a3e5159aa41d083daa93c41225fe2f1990bb253d1242910f" {
+		t.Fatal("Klein comparison inputs changed")
+	}
+	for line := range strings.Lines(string(sums)) {
+		digest, name, _ := strings.Cut(strings.TrimSpace(line), "  ")
+		path := filepath.Join(base, name)
+		if suffix, ok := strings.CutPrefix(name, "diagnostic/"); ok {
+			path = filepath.Join(upstream, suffix)
+		}
+		if artifact.SHA256Hex(read(path)) != digest {
+			t.Fatalf("changed comparison input %s", name)
+		}
+	}
+
+	const prompt = "A red cup on the table."
+	for _, size := range []string{"1024x1024", "1344x768"} {
+		width, height, _ := strings.Cut(size, "x")
+		native, reference := filepath.Join(base, "native", size), filepath.Join(upstream, size)
+		testcheck.NoError(t, runEvaluationCommand("-render-klein", prompt, "-seed", "42", "-render-set", "width="+width+",height="+height, "-reference-render", native))
+		for _, name := range []string{"ids.i32", "sigmas.f32"} {
+			if !bytes.Equal(read(filepath.Join(native, name)), read(filepath.Join(reference, name))) {
+				t.Fatalf("%s %s differs from upstream", size, name)
+			}
+		}
+		for _, name := range []string{"noise.f32", "hidden.f32", "velocity.f32", "latent.f32"} {
+			floats := func(dir string) []float32 {
+				data := read(filepath.Join(dir, name))
+				values := make([]float32, len(data)/4)
+				testcheck.Must(binary.Decode(data, binary.LittleEndian, values))(t)
+				return values
+			}
+			got, want := floats(native), floats(reference)
+			if name == "velocity.f32" || name == "latent.f32" {
+				got = hostmath.Transpose2D(got, len(got)/128, 128)
+			}
+			cosine := evaluation.Cosine(got, want)
+			if math.IsNaN(cosine) {
+				t.Fatalf("%s %s incompatible tensors", size, name)
+			}
+			var squared, norm float64
+			for i, v := range want {
+				d := float64(got[i]) - float64(v)
+				squared += d * d
+				norm += float64(v) * float64(v)
+			}
+			t.Logf("%s %s relative L2 %.8g cosine %.8g", size, name, math.Sqrt(squared/norm), cosine)
+		}
+	}
+
+	wide := filepath.Join(base, "native", "1344x768")
+	testcheck.NoError(t, runEvaluationCommand("-render-klein", prompt, "-seed", "43", "-render-set", "width=1344,height=768", "-reference-render", filepath.Join(wide, "warm")))
+	pixels := func(path string) []byte {
+		src := testcheck.Must(png.Decode(bytes.NewReader(read(path))))(t)
+		if src.Bounds() != image.Rect(0, 0, 1344, 768) {
+			t.Fatalf("%s has unexpected dimensions", path)
+		}
+		rgba := image.NewRGBA(src.Bounds())
+		draw.Draw(rgba, rgba.Bounds(), src, image.Point{}, draw.Src)
+		return rgba.Pix
+	}
+	stock := filepath.Join(base, "stock")
+	if !bytes.Equal(pixels(filepath.Join(stock, "42.png")), pixels(filepath.Join(upstream, "1344x768", "output.png"))) {
+		t.Fatal("instrumented output differs from the timed server")
+	}
+	for i, seed := range []string{"42", "43"} {
+		directory := []string{wide, filepath.Join(wide, "warm")}[i]
+		var job struct {
+			Started, Completed int64
+			Status             string
+		}
+		testcheck.NoError(t, jsonfile.Decode(filepath.Join(stock, seed+".job.json"), &job))
+		if job.Status != "completed" || job.Completed <= job.Started {
+			t.Fatal("missing server result")
+		}
+		for _, path := range []string{filepath.Join(directory, "render.json"), filepath.Join(stock, seed+".json")} {
+			var r struct {
+				Setup  time.Duration `json:"setup_ns"`
+				Render time.Duration `json:"render_ns"`
+				Warm   bool
+			}
+			testcheck.NoError(t, jsonfile.Decode(path, &r))
+			if r.Warm != (i == 1) || r.Render <= 0 || r.Setup <= 0 {
+				t.Fatalf("invalid timing in %s", path)
+			}
+			t.Logf("%s setup %v request %v", path, r.Setup, r.Render)
+		}
+		t.Logf("seed %s server job %d ms", seed, job.Completed-job.Started)
+	}
+}

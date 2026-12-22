@@ -255,6 +255,56 @@ tokens over decode time on a request again on the loaded model.
 | Wan2.1-T2V-1.3B | 244.5 s (832 x 480, 81 frames, 50 steps, flow UniPC, guidance 6, shift 5) | 13.1 s (32 x 16, 21 frames, 2 steps, flow UniPC, guidance 6, shift 5) | 244.4 s: clip denoised 228.1 s |
 <!-- end of the speed table -->
 
+### FLUX.2 Klein 4B generation candidate
+
+Overgo rendered the requested red cup at both sizes. **Performance fell short
+of stable-diffusion.cpp, and quality parity remains inconclusive.** This
+candidate runs independently of active recipes. To draw from the
+[pinned Omarchy fileset](internal/scorecard/workflow_references.json), set
+`FILESET` to its `004c5cd45fc1b6f0` directory and choose a new output directory.
+
+```sh
+go run ./cmd/evaluate -model-path "$FILESET" -render-klein 'A red cup on the table.' \
+  -render-set width=1344,height=768 -seed 42 -cases 2 -media-out "$OVERGO_DATA_ROOT/experiments/klein-example"
+```
+
+Both engines used the same Q8_0 transformer and Qwen3 encoder, Flux2 VAE,
+four Euler steps and CFG 1. Each ran alone on the RTX 4090 D with Linux
+driver 620.85.02. These are single observations with a fresh process and
+the OS file cache retained. The two requests used the same prompt.
+
+| 1344×768 | Overgo `8b4ee55c7` | sd-server `532d2c15c4` |
+| --- | ---: | ---: |
+| Setup | 5.019 s | 0.603 s |
+| First request, seed 42 | 4.833 s | 2.785 s |
+| Setup through first PNG | 9.852 s | 3.388 s |
+| Warm request, seed 43 | 4.699 s | 1.399 s |
+| Peak card use sampled every 100 ms | 12,303 MiB | 11,062 MiB |
+
+Native setup includes fileset verification. Requests end at PNG encoding,
+before evidence writes. Only the transformer stays resident. The encoder
+and VAE reload for the warm request. Server setup includes container launch
+through readiness. HTTP times include polling and base64 decoding. Server
+jobs took 2.734 s and 1.365 s, with a conditioning cache hit on the second.
+Fantasi UI latency and run-to-run variation remain unmeasured.
+
+At seed 42 the instrumented upstream build matched the stock server's wide
+image pixel for pixel. Native token IDs and sigma values matched upstream
+at both sizes. Relative L2 errors for square (1024×1024) and wide were
+about 5×10⁻⁸ for noise and 3.36% for hidden states, then 6.88% and 4.59%
+for first velocity and 22.74% and 17.31% for the packed VAE input.
+
+The local Qwen3.8-27B judge identified the red cup in the external square
+image. This checks one question. The existing `-heldout-tifa klein-power`
+design needs 7,198 independent families to certify 80% power at a five-point
+margin under its conservative bound. At most 3,657 remain. No sealed cases
+were spent, so neither overall quality nor family-specific harms are known.
+
+With the retained data root, replay the comparison without a GPU draw using
+`go test -v -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BMatchedVerdict$'`.
+The receipts, HTTP client, jobs and images live under `experiments/klein-4b`
+and the independent tensors under `references/flux2-klein-4b/532d2c15c4`.
+
 ### ComfyUI workflow reference parity
 
 Overgo's warm user-size wall time and peak device memory are compared with an

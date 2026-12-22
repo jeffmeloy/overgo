@@ -36,7 +36,8 @@
             "internal/cuda/cublas",
             "kernels/cuda",
             "internal/cuda/kernel",
-            "kernels/manifest.json"
+            "kernels/manifest.json",
+            "docs/verification/operation-kinds.txt"
           ],
           "rationale": "Note: Pin square and wide 004c5cd45fc1b6f0 at four steps against 532d2c15c4. Overlap first weight placement with Qwen. Check Sage Q8 half projections against unfused reads and both seeds against the server for the red cup task, seed correspondence, cold, first, warm and peak. Report pixel differences including handles. The fixed 5 pp Hoeffding audit is inapplicable. Its 7198 families exceed the 3657 left in TIFA 5842ea86171d. No population claim."
         },

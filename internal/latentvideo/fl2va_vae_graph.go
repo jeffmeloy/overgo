@@ -180,8 +180,7 @@ func (p *fl2vaVAEGraph) bind(ctx context.Context, s *graphruntime.ResidentSessio
 				buffer = make([]byte, t.Size())
 			}
 			data := buffer[:t.Size()]
-			_, err := t.ReadAt(data, 0)
-			return data, err
+			return data, t.ReadPayload(data, 0)
 		})
 		if err != nil {
 			return fmt.Errorf("FL2VA video VAE: %s: %w", node.Name, err)

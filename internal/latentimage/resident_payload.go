@@ -107,8 +107,7 @@ func (buf *weightBuffer) read(value safetensors.Tensor, storage dtype.Type) ([]b
 	elements := int(value.Elements())
 	if storage == dtype.BF16 && value.DType == "BF16" {
 		data := buf.reserve(uint64(elements) * 2)
-		_, err := io.ReadFull(value.Reader(), data)
-		return data, err
+		return data, value.ReadPayload(data, 0)
 	}
 	reader, err := safetensors.F32Reader(value)
 	if err != nil {

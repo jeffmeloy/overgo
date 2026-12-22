@@ -117,6 +117,21 @@ func (t Tensor) ReadAt(destination []byte, offset int64) (int, error) {
 	return t.reader.ReadAt(destination, t.offset+offset)
 }
 
+// ReadPayload fills a tensor range using disjoint positioned reads for
+// large matrices. Reject a crossing before touching any destination bytes.
+func (t Tensor) ReadPayload(dst []byte, base uint64) error {
+	if base > uint64(t.size) || uint64(len(dst)) > uint64(t.size)-base {
+		return io.ErrUnexpectedEOF
+	}
+	return binaryschema.ReadPayload(dst, func(offset uint64, part []byte) error {
+		n, err := t.ReadAt(part, int64(base+offset))
+		if n == len(part) && err == io.EOF {
+			return nil
+		}
+		return err
+	})
+}
+
 // Size: payload bytes.
 func (t Tensor) Size() int64 {
 	return t.size

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"sync/atomic"
 	"testing"
 
 	"overgo/internal/comfyquant"
@@ -16,11 +17,11 @@ import (
 // countedReads is a tensor's payload in memory, counting the reads made of it.
 type countedReads struct {
 	data  []byte
-	reads int
+	reads atomic.Int64
 }
 
 func (r *countedReads) ReadAt(destination []byte, offset int64) (int, error) {
-	r.reads++
+	r.reads.Add(1)
 	return bytes.NewReader(r.data).ReadAt(destination, offset)
 }
 
@@ -55,7 +56,9 @@ func TestAConvRotWeightBindsThroughTheResidentPath(t *testing.T) {
 	add("wide.weight_scale", "F32", []uint64{rows, 2}, scaleBytes)
 	add("wide.comfy_quant", "U8", []uint64{uint64(len(record))}, record)
 	source := &safetensors.Source{Tensors: tensors}
-	payloadReads := func(base string) int { return reads[base+".weight"].reads + reads[base+".weight_scale"].reads }
+	payloadReads := func(base string) int64 {
+		return reads[base+".weight"].reads.Load() + reads[base+".weight_scale"].reads.Load()
+	}
 
 	b := tensor.NewBuilder()
 	held := b.Input("held.weight", dtype.BF16, tensor.MustShape(columns, rows))
@@ -105,20 +108,22 @@ func TestResidentUploadsReuseBF16Storage(t *testing.T) {
 		node := b.Input(name, dtype.BF16, tensor.MustShape(words))
 		return testcheck.Must(buf.payload(src, node))(t), r
 	}
-	large, a := prepare(&pass, "large", []byte{0, 128, 255, 127, 1, 0}, 3)
+	// Leave an uneven tail across the parallel reads of a large matrix.
+	data := bytes.Repeat([]byte{0, 128, 255, 127, 1, 0}, (1<<19)+1)
+	large, a := prepare(&pass, "large", data, uint64(len(data)/2))
 	small, bRead := prepare(&pass, "small", []byte{4, 3}, 1)
-	if a.reads != 0 || bRead.reads != 0 {
+	if a.reads.Load() != 0 || bRead.reads.Load() != 0 {
 		t.Fatal("binding read a weight before the session requested its payload")
 	}
 	first := testcheck.Must(large())(t)
-	if !bytes.Equal(first, a.data) {
-		t.Fatal("large weight changed")
+	if a.reads.Load() <= 1 || !bytes.Equal(first, a.data) {
+		t.Fatalf("large weight must load in parts with unchanged bytes, got %d reads", a.reads.Load())
 	}
 	next := testcheck.Must(small())(t)
 	if !bytes.Equal(next, bRead.data) || &first[0] != &next[0] {
 		t.Fatal("smaller upload must reuse the buffer with the exact payload length and bytes")
 	}
-	short, _ := prepare(&pass, "short", []byte{1, 2}, 2)
+	short, _ := prepare(&pass, "short", data[:len(data)-1], uint64(len(data)/2))
 	if _, err := short(); err == nil {
 		t.Fatal("truncated payload reused stale bytes")
 	}

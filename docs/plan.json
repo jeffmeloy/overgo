@@ -6,18 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "h3-weight-reads",
-          "title": "Load H3 decoder and adapter weights with the existing bounded parallel reader, preserving bytes and limited-memory placement.",
-          "verify": "go test -count=1 ./internal/latentimage -run '^TestResidentUploadsReuseBF16Storage$'",
-          "files": [
-            "internal/safetensors",
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/comfyquant"
-          ],
-          "rationale": "Use existing BF16 reuse and truncation test with a large tail. Split reads took 654–749 ms vs 913 ms. Pinned buffers did not help. Reuse matched HTTP streams from reads56 f59128af with the SwiGLU change."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

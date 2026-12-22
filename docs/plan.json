@@ -8,7 +8,7 @@
         {
           "id": "fl2va-decoder",
           "title": "Stream H3 video latents through the bound decoder into the existing clip mux.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestFL2VAVAE' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFL2VAVideoDecoder$'",
+          "verify": "go test -count=1 ./internal/mediacapability -run '^TestFL2VALatentClip$' \u0026\u0026 go test -count=1 ./internal/latentvideo -run '^TestFL2VAVAE' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFL2VAVideoDecoder$'",
           "files": [
             "internal/latentvideo",
             "internal/mediacapability"

@@ -2,163 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
-      "id": "media-ui",
-      "title": "Expose native media capabilities to standalone and BookStudio clients.",
-      "steps": [
-        {
-          "id": "media-contract-alignment",
-          "title": "Map BookStudio’s typed image and video requests to the same capabilities as standalone and simple or advanced generation.",
-          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioMediaContractMapsToCapabilities$'",
-          "files": [
-            "internal/server",
-            "internal/mediacapability"
-          ],
-          "rationale": "Keep the clone isolated. Start only when ready to upstream. Map references, URL results, steps, guidance, seed, t2v, i2v, continuation, range patches, face refinement, guides, overlap, tails, silence and LoRAs to native routes. Only with two real callers, share a shot panel that opens advanced controls and saves takes, cards and references with lineage. Host only."
-        }
-      ]
-    },
-    {
-      "id": "live-stills",
-      "title": "Use current rendering paths for parity credit and preserve saved comparisons for diagnosis.",
-      "steps": [
-        {
-          "id": "evidence-identity",
-          "title": "Unify evidence scope, pairing, expiry and cell pins with bit-exact replay and fewer measured AST nodes.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestReplayRejectsStaleRuntimeBase$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestUnifiedEvidenceIdentity$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/plan",
-            "internal/dataroot",
-            "internal/scorecard",
-            "internal/landing"
-          ],
-          "rationale": "SQA-965. Use existing executed reach to distinguish historical replay from current delivery. Cross-check 82dd57c8c inventory against current passes and refresh only uncovered paths. Bind changed inputs including schema, models, recipes, repair tables, retirements, BookStudio assets and backends. Keep cell pins, pairing and replay exact. Do not invalidate working models for unrelated queue edits or require a catalog rerun."
-        }
-      ]
-    },
-    {
-      "id": "rsi-repair",
-      "title": "Test the local worker on the frozen 12-task selection before spending on the full panel.",
-      "steps": [
-        {
-          "id": "worker-presence",
-          "title": "Measure T3 worker presence once per task and store the solved count out of 12 or the worker ceiling in OvergoDB.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1WorkerPresence$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/agenttool",
-            "internal/pilot"
-          ],
-          "rationale": "Start with the largest qualified local worker. Freeze evenly spaced IDs and offset from cb757d371 receipt 91681c27. Supply touched paths only. Allow file and symbol lookup, patch and independent test. At zero, stop before indexing or 92 tasks until a stronger worker exists. One verified repair establishes presence only. Bind to worker, policy, tools and selection. Use isolated checkouts with fixed turn, context and wall limits."
-        }
-      ]
-    },
-    {
-      "id": "foundations",
-      "title": "Size quality comparisons before consuming audit families.",
-      "steps": [
-        {
-          "id": "mde-and-supply",
-          "title": "Publish each cell’s smallest detectable effect (MDE) and each task’s unspent sealed families. Guard every audit before card use.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestAuditPowerMDEAndSupplyInventory$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/evaluation"
-          ],
-          "rationale": "Extend Klein (fdead4ca7) to every applicable cell. Use exact finite-sample sign, binomial or permutation bounds from repeat noise and family counts for quality, timing and memory. Inventory spent families in OvergoDB, including MOSS and weight audits. Report power and supply before opening a panel. Stop below MDE or at zero supply. Refresh when registry or family manifests change."
-        },
-        {
-          "id": "rule7-contract",
-          "title": "Freeze the encoder bridge efficiency criterion, quality margin, panel power and invariant-row cache contract before measurement.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestEncoderBridgeRule7AndCacheContract$'",
-          "files": [
-            "internal/pilot",
-            "internal/latentimage"
-          ],
-          "rationale": "Host after MDE inventory. Pin cold load and peak VRAM, then warm time, and the held-out margin before screening. Size spatial and photo panels separately and add the reversing-relation control. Pin Klein’s 512-token right pad and fixed template rows. Default CFG 1 removes the negative branch for all three recipes.",
-          "depends_on": [
-            "foundations/mde-and-supply"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "generation",
-      "title": "Ship simple media generation and the advanced controls using one request path.",
-      "steps": [
-        {
-          "id": "simple-mode-page",
-          "title": "Deliver prompt, history, progress, cancellation, follow-on actions and an advanced drawer in the same page.",
-          "verify": "go test -count=1 ./internal/server -run '^TestSimpleGenerationJourney$'",
-          "files": [
-            "internal/server",
-            "internal/operation"
-          ],
-          "rationale": "Default to simple mode. Reuse workbench forms, OvergoDB history and arrow recall. Carry model, dimensions, length, defaults and overrides between modes. Show result, counts, edit, animate, repeat with new seed. Bind drops only to supported slots including Wan InP/Control/Camera. Keep lineage. Show applicable sampler, scheduler, steps, guidance, negative, LoRA, seed and strength with per-model reset and differences. Exclude previews from timing and reject costly previews."
-        },
-        {
-          "id": "fantasi-surface",
-          "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
-          "verify": "go test -count=1 ./internal/server -run '^TestFantasiSDCppCompatibility$'",
-          "files": [
-            "internal/server",
-            "internal/apimanifest"
-          ],
-          "rationale": "Probe a paired HTTPS DNS gateway with a fake schema-1 /local-ai/models.json listing. Stop on failure. Verify defaults, empty LoRAs by default, ready state, four references or init at 0.7, per-step projected previews and PNG metadata, rounded WebM video with first/last frames and structured LoRA, job steps, results and cancel. Keep one recorded operation per submission. Match job result payloads and cancellation."
-        }
-      ]
-    },
-    {
-      "id": "runtime",
-      "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
-      "steps": [
-        {
-          "id": "cpu-offload",
-          "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestCPUOffloadStaysWithinVRAMAndMatchesResident$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/modelrecipe"
-          ],
-          "rationale": "After role binding and the memory hardware choice, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs."
-        },
-        {
-          "id": "conditioning-and-lora",
-          "title": "Verify one conditioning and LoRA contract for edits, img2img, first/last-frame video and quantized transformers.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSDCppConditioningAndTurboLoRA$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo"
-          ],
-          "rationale": "After role binding, follow the ApplyLowRankAdd decision and reuse compatible adapter pairs and on-card merges. Match Fantasi’s flux2 preset with up to four references, non-edit init_image at strength 0.7, and H3 FL2VA init_image/end_image with structured four-step BF16 turbo LoRA on Q4_K_M. Exclude prompt-tag binding."
-        },
-        {
-          "id": "vae-tiling-and-flash-attn",
-          "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSharedVAETilingAndFlashAttention$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo"
-          ],
-          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
-        },
-        {
-          "id": "audio-vae-and-av-mux",
-          "title": "Decode optional H3 audio latents and verify synchronized MP4 and WebM output while preserving silent video.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAudioVAEDecodeAndMP4Mux$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/media",
-            "internal/mediacapability"
-          ],
-          "rationale": "After role binding, pair the 32 kHz FP32 audio VAE with the FP16 video VAE in H3. Reuse the FFmpeg video path for optional audio. Check synchronization, frame rate, duration and container for MP4 and Fantasi WebM, including unchanged behavior when the audio slot is absent."
-        }
-      ]
-    },
-    {
       "id": "comparison",
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
@@ -169,9 +12,10 @@
           "files": [
             "cmd/evaluate",
             "internal/latentimage",
-            "internal/mediacapability"
+            "internal/mediacapability",
+            "internal/mediatest"
           ],
-          "rationale": "Reuse 093a897d4 and 1f074910b. Check remaining numerical boundaries. Use matched_pair_draft’s red cup, identical tokens, noise and sigmas. Check 297 tensors, masked right pad to 512 with 151643, blocks 9/18/27 [7680,512], 5 double and 20 single blocks, 149 tensors, RoPE [32,32,32,32] at theta 2000, Euler 4 CFG 1, transpose and 2x2 unpack. Compare embeddings, states, first velocity and decoder input with normalization delta \u003c0.00005. Smoke alone earns no parity."
+          "rationale": "Reuse 093a897d4 and 1f074910b. Red cup with identical tokens, noise and sigmas. Check 297 tensors, masked right pad 512/151643, blocks 9/18/27 [7680,512], 5 double and 20 single blocks, 149 tensors, RoPE [32,32,32,32] theta 2000, Euler 4 CFG 1, transpose and 2x2 unpack. Compare embeddings, states, first velocity and decoder input. Normalization delta below 0.00005. SQA-963. Exact hidden state on the pinned 114-SM card, relative L2 and cosine elsewhere. Smoke only."
         },
         {
           "id": "flux2-klein-4b-edit-parity",
@@ -280,6 +124,164 @@
             "comparison/flux2-klein-4b-ref-and-verdict",
             "live-stills/evidence-identity"
           ]
+        }
+      ]
+    },
+    {
+      "id": "rsi-repair",
+      "title": "Test the local worker on the frozen 12-task selection before spending on the full panel.",
+      "steps": [
+        {
+          "id": "worker-presence",
+          "title": "Measure T3 worker presence once per task and store the solved count out of 12 or the worker ceiling in OvergoDB.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1WorkerPresence$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/agenttool",
+            "internal/pilot"
+          ],
+          "rationale": "Start with the largest qualified local worker. Freeze evenly spaced IDs and offset from cb757d371 receipt 91681c27. Supply touched paths only. Allow file and symbol lookup, patch and independent test. At zero, stop before indexing or 92 tasks until a stronger worker exists. One verified repair establishes presence only. Bind to worker, policy, tools and selection. Use isolated checkouts with fixed turn, context and wall limits."
+        }
+      ]
+    },
+    {
+      "id": "foundations",
+      "title": "Size quality comparisons before consuming audit families.",
+      "steps": [
+        {
+          "id": "mde-and-supply",
+          "title": "Publish each cell’s smallest detectable effect (MDE) and each task’s unspent sealed families. Guard every audit before card use.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestAuditPowerMDEAndSupplyInventory$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "internal/evaluation"
+          ],
+          "rationale": "Extend Klein (fdead4ca7) to every applicable cell. Use exact finite-sample sign, binomial or permutation bounds from repeat noise and family counts for quality, timing and memory. Inventory spent families in OvergoDB, including MOSS and weight audits. Report power and supply before opening a panel. Stop below MDE or at zero supply. Refresh when registry or family manifests change."
+        },
+        {
+          "id": "rule7-contract",
+          "title": "Freeze the encoder bridge efficiency criterion, quality margin, panel power and invariant-row cache contract before measurement.",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestEncoderBridgeRule7AndCacheContract$'",
+          "files": [
+            "internal/pilot",
+            "internal/latentimage"
+          ],
+          "rationale": "Host after MDE inventory. Pin cold load and peak VRAM, then warm time, and the held-out margin before screening. Size spatial and photo panels separately and add the reversing-relation control. Pin Klein’s 512-token right pad and fixed template rows. Default CFG 1 removes the negative branch for all three recipes.",
+          "depends_on": [
+            "foundations/mde-and-supply"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "live-stills",
+      "title": "Use current rendering paths for parity credit and preserve saved comparisons for diagnosis.",
+      "steps": [
+        {
+          "id": "evidence-identity",
+          "title": "Unify evidence scope, pairing, expiry and cell pins with bit-exact replay and fewer measured AST nodes.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestReplayRejectsStaleRuntimeBase$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestUnifiedEvidenceIdentity$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/plan",
+            "internal/dataroot",
+            "internal/scorecard",
+            "internal/landing",
+            "internal/repoanalysis"
+          ],
+          "rationale": "SQA-965. Separate replay from live delivery by executed reach. Refresh only uncovered paths since 82dd57c8c. Bind schema, model, recipe, repair, retirement, BookStudio and backend changes. Preserve exact pins, pairing and replay. No catalog sweeps or resets on plan edits. SQA-966. Exclude opaque pointer forwarding from private layout changes. Retain copies, dereferences, reflection and executed methods. SQA-964. Remove redundant static checks and surface source errors before compilation."
+        }
+      ]
+    },
+    {
+      "id": "generation",
+      "title": "Ship simple media generation and the advanced controls using one request path.",
+      "steps": [
+        {
+          "id": "simple-mode-page",
+          "title": "Deliver prompt, history, progress, cancellation, follow-on actions and an advanced drawer in the same page.",
+          "verify": "go test -count=1 ./internal/server -run '^TestSimpleGenerationJourney$'",
+          "files": [
+            "internal/server",
+            "internal/operation"
+          ],
+          "rationale": "Default to simple mode. Reuse workbench forms, OvergoDB history and arrow recall. Carry model, dimensions, length, defaults and overrides between modes. Show result, counts, edit, animate, repeat with new seed. Bind drops only to supported slots including Wan InP/Control/Camera. Keep lineage. Show applicable sampler, scheduler, steps, guidance, negative, LoRA, seed and strength with per-model reset and differences. Exclude previews from timing and reject costly previews."
+        },
+        {
+          "id": "fantasi-surface",
+          "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
+          "verify": "go test -count=1 ./internal/server -run '^TestFantasiSDCppCompatibility$'",
+          "files": [
+            "internal/server",
+            "internal/apimanifest"
+          ],
+          "rationale": "Probe a paired HTTPS DNS gateway with a fake schema-1 /local-ai/models.json listing. Stop on failure. Verify defaults, empty LoRAs by default, ready state, four references or init at 0.7, per-step projected previews and PNG metadata, rounded WebM video with first/last frames and structured LoRA, job steps, results and cancel. Keep one recorded operation per submission. Match job result payloads and cancellation."
+        }
+      ]
+    },
+    {
+      "id": "runtime",
+      "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
+      "steps": [
+        {
+          "id": "cpu-offload",
+          "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestCPUOffloadStaysWithinVRAMAndMatchesResident$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/modelrecipe"
+          ],
+          "rationale": "After role binding and the memory hardware choice, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs."
+        },
+        {
+          "id": "conditioning-and-lora",
+          "title": "Verify one conditioning and LoRA contract for edits, img2img, first/last-frame video and quantized transformers.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSDCppConditioningAndTurboLoRA$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "After role binding, follow the ApplyLowRankAdd decision and reuse compatible adapter pairs and on-card merges. Match Fantasi’s flux2 preset with up to four references, non-edit init_image at strength 0.7, and H3 FL2VA init_image/end_image with structured four-step BF16 turbo LoRA on Q4_K_M. Exclude prompt-tag binding."
+        },
+        {
+          "id": "vae-tiling-and-flash-attn",
+          "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSharedVAETilingAndFlashAttention$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
+        },
+        {
+          "id": "audio-vae-and-av-mux",
+          "title": "Decode optional H3 audio latents and verify synchronized MP4 and WebM output while preserving silent video.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAudioVAEDecodeAndMP4Mux$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/media",
+            "internal/mediacapability"
+          ],
+          "rationale": "After role binding, pair the 32 kHz FP32 audio VAE with the FP16 video VAE in H3. Reuse the FFmpeg video path for optional audio. Check synchronization, frame rate, duration and container for MP4 and Fantasi WebM, including unchanged behavior when the audio slot is absent."
+        }
+      ]
+    },
+    {
+      "id": "media-ui",
+      "title": "Expose native media capabilities to standalone and BookStudio clients.",
+      "steps": [
+        {
+          "id": "media-contract-alignment",
+          "title": "Map BookStudio’s typed image and video requests to the same capabilities as standalone and simple or advanced generation.",
+          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioMediaContractMapsToCapabilities$'",
+          "files": [
+            "internal/server",
+            "internal/mediacapability"
+          ],
+          "rationale": "Keep the clone isolated. Start only when ready to upstream. Map references, URL results, steps, guidance, seed, t2v, i2v, continuation, range patches, face refinement, guides, overlap, tails, silence and LoRAs to native routes. Only with two real callers, share a shot panel that opens advanced controls and saves takes, cards and references with lineage. Host only."
         }
       ]
     },

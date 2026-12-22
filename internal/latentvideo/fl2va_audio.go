@@ -79,10 +79,7 @@ func (d *audioDecoder) conv(x []float32, name string, in, out, kernel, dilation 
 				}
 				base := (row/out*in+j/kernel)*n + offset
 				src := x[base+start : base+end]
-				target := dst[start:end]
-				for i, v := range src {
-					target[i] += weight * v
-				}
+				hostmath.AccumulateScaled(dst[start:end], src, weight)
 			}
 			if b != nil {
 				bias := b[row%out]

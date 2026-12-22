@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"testing"
 
+	"overgo/internal/hostmath"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
@@ -28,6 +29,21 @@ func TestFL2VAAudioConvolutionStaysPlanar(t *testing.T) {
 		testcheck.NoError(t, binary.Write(&data, binary.LittleEndian, x))
 		d.source.Tensors[name] = testcheck.Must(safetensors.NewTensor(name, "F32", shape, bytes.NewReader(data.Bytes()), 0, int64(data.Len())))(t)
 	}
+	// A clipped tap can start at any alignment and end anywhere in
+	// the last vector. Guard both margins, including a sub-vector span.
+	for length := 0; length <= 2*16; length++ {
+		dst, src := values(length+2), values(length+1)
+		want := values(len(dst))
+		for i := range length {
+			want[i+1] += float32(src[i] * src[length])
+		}
+		hostmath.AccumulateScaled(dst[1:1+length], src[:length], src[length])
+		for i := range dst {
+			if dst[i] != want[i] {
+				t.Fatalf("tap length %d changed sample %d: %g want %g", length, i, dst[i], want[i])
+			}
+		}
+	}
 	w, b := values(channels*channels*kernel), values(channels)
 	bind("conv.weight", w, channels, channels, kernel)
 	bind("conv.bias", b, channels)
@@ -47,7 +63,7 @@ func TestFL2VAAudioConvolutionStaysPlanar(t *testing.T) {
 		t.Fatalf("allocated %d bytes for %d bytes of output", allocated, len(x)*4)
 	}
 	for row := range audioStreams * channels {
-		for _, at := range []int{0, 1, n / 2, n - 2, n - 1} {
+		for _, at := range []int{0, 1, 15, 16, 17, n / 2, n - 17, n - 16, n - 15, n - 2, n - 1} {
 			var sum float32
 			for c := range channels {
 				for tap := range kernel {

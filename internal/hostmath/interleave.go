@@ -92,3 +92,12 @@ func axpyShared4(source []float32, destinations [interleave][]float32, gradients
 // anyZero reports whether a block holds a zero gradient, which the one-row loops
 // skip and a block must too.
 func anyZero(gradients [interleave]float32) bool { return slices.Contains(gradients[:], 0) }
+
+// AccumulateScaled adds one scaled row into a disjoint row of equal
+// length. Preserve each tap's product rounding and the order of the sum.
+func AccumulateScaled(dst, src []float32, weight float32) {
+	src = src[:len(dst)]
+	for i := accumulateBlocks(dst, src, weight); i < len(dst); i++ {
+		dst[i] += float32(src[i] * weight)
+	}
+}

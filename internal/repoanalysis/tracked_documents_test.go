@@ -121,6 +121,42 @@ func TestGolden(t *testing.T) { load("fixtures/model/latent.f32le"); open("fixtu
 // package's directory named as a package, read nothing.
 func TestTrackedDocumentCensusFollowsTheName(t *testing.T) {
 	// Serial: AllocsPerRun measures process-wide allocation counts.
+	t.Run("status paths and package selectors", func(t *testing.T) {
+		tree := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
+			"cmd/tool/main.go": []byte("package main\n"),
+			"internal/status/status.go": []byte(`package status
+func inputs(file, command string) {
+	switch file { case ".github": return }
+	if file == "README.md" { list("./" + command) }
+}
+`),
+			"internal/read/read.go": []byte(`package read
+func load(name string) {
+	if read("README.md") == "" { read(".github/protection.json") }
+	read("./testdata/" + name)
+ read("./cmd/" + name)
+}
+`),
+		}))(t)
+		docs := []string{"README.md", ".github/protection.json", "cmd/tool/testdata/a.json", "internal/read/testdata/b.json"}
+		reaches := DocumentReaches(testcheck.Must(TrackedDocumentCensus(tree, docs))(t))
+		for _, name := range docs {
+			got := reaches[name]
+			if slices.Contains(got.Production, "internal/status") || slices.Contains(got.Unbound, "internal/status") {
+				t.Errorf("%s treated as a status reader's input: %+v", name, got)
+			}
+		}
+		for _, name := range docs[:2] {
+			if !slices.Contains(reaches[name].Production, "internal/read") {
+				t.Errorf("lost direct read of %s", name)
+			}
+		}
+		for _, name := range docs[2:] {
+			if !slices.Contains(reaches[name].Unbound, "internal/read") {
+				t.Errorf("lost computed testdata read %s", name)
+			}
+		}
+	})
 	t.Run("computed fixtures and directory listings", func(t *testing.T) {
 		tree := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
 			"internal/reader/paths.go": []byte("package reader\nconst bank = \"frozen-inputs\"\n"),
@@ -511,10 +547,21 @@ var _ = "corpus.json"
 	// The same inventory may also name a real checkout input. Keep local,
 	// mixed and indeterminate references, even when the names coincide.
 	license := `{"source_repository":"https://example.org/model","source_commit":"7e74c6438b7cfb5090cb6a131538f5e8515a7de3","license":{"path":"README.md","artifact":"file:sha256:4953938517b4d2e25313f1b6853f4f8cec6e64ac629beacba91008ef6f2fe280"}}`
+	files := `{"revision":"7e74c6438b7cfb5090cb6a131538f5e8515a7de3","files":{"README.md":"4953938517b4d2e25313f1b6853f4f8cec6e64ac629beacba91008ef6f2fe280"},"prompt":"a\nb"}`
+	citation := `{"source":"https://example.org/model at 7e74c6438b7cfb5090cb6a131538f5e8515a7de3, README.md, published result"}`
 	for _, row := range []struct {
 		text string
 		root bool
 	}{
+		{files, false},
+		{strings.Replace(files, `a\nb`, `README\u002emd`, 1), true},
+		{strings.Replace(files, "prompt", `README\u002emd`, 1), true},
+		{strings.Replace(files, "49539", "wrong", 1), true},
+		{strings.Replace(files, `"files":{`, `"files":{"other":"pending",`, 1), true},
+		{strings.Replace(files, "7e74c", "wrong", 1), true},
+		{citation, false},
+		{strings.Replace(citation, "7e74c", "wrong", 1), true},
+		{strings.Replace(citation, "published result", "local README.md", 1), true},
 		{`{"model_dir":"models/example","model_files":[{"name":"README.md","bytes":17}]}`, false},
 		{`{"model_dir":"models/example","model_files":[{"name":"README.md","bytes":17}],"input":"README.md"}`, true},
 		{`{"model_dir":"models/../local","model_files":[{"name":"README.md","bytes":17}]}`, true},
@@ -539,9 +586,11 @@ var _ = "corpus.json"
 	readers := DocumentReaders(live)
 	for _, doc := range live {
 		if doc.Path == "README.md" && (slices.Contains(doc.ReferencedBy, "internal/audioparity/testdata/granite_speech_5_election.json") ||
+			slices.Contains(doc.ReferencedBy, "internal/server/testdata/qwen3vl_retrieval.json") ||
+			slices.Contains(doc.ReferencedBy, "internal/mediacapability/testdata/firered_vad_published.json") ||
 			slices.Contains(doc.ReferencedBy, "internal/audioparity/testdata/registered_models.json") ||
 			!slices.Contains(doc.ReferencedBy, "docs/assets/overgo_graphic.json")) {
-			t.Errorf("expected the graphic to cite the checkout README and the speech inventories to cite upstream licenses, got %v", doc.ReferencedBy)
+			t.Errorf("expected only the checkout graphic among the graphic and upstream citations, got %v", doc.ReferencedBy)
 		}
 	}
 	for _, pkg := range []string{"internal/latentvideo", "internal/latentimage"} {

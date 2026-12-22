@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"io"
 	"maps"
 	"os"
 	"path"
@@ -65,9 +66,7 @@ type documentNames struct {
 	names, declarations []string
 }
 
-// entryDocuments are the documents a person opens first, which no tool reads:
-// the repository's own description, its agent instructions, its security
-// policy, and the license notices beneath licensesRoot that its terms keep.
+// entryDocuments are the documents a person opens first.
 var entryDocuments = []string{"README.md", "skill.md", "SECURITY.md"}
 
 // licensesRoot holds the license notices the repository carries.
@@ -85,9 +84,8 @@ const embedDirective = "//go:embed "
 // name a document.
 var fileWriterCalls = []string{"write", "create", "openfile", "replace", "compareandswap", "outputgenerated"}
 
-// documentsRoot and fixturesRoot are the two directories whose bare name names
-// nothing beneath them: every document is beneath the one and every fixture
-// beneath the other, so a walk of either reads no one of them.
+// documentsRoot and fixturesRoot are checkout roots whose bare names
+// identify no individual document.
 const documentsRoot, fixturesRoot = "docs", "fixtures"
 
 // modulePrefix turns an import path of this module into a package directory.
@@ -836,7 +834,7 @@ func (constants pathConstants) value(expr ast.Expr) (string, bool) {
 // that joins the checkout's root to "docs", "verification" and a file's name
 // reads that file. Import paths name packages.
 func (constants pathConstants) stringLiterals(node ast.Node) (names []string) {
-	ast.Inspect(node, func(node ast.Node) bool {
+	ast.PreorderStack(node, nil, func(node ast.Node, stack []ast.Node) bool {
 		switch typed := node.(type) {
 		case *ast.ImportSpec:
 			return false
@@ -850,6 +848,13 @@ func (constants pathConstants) stringLiterals(node ast.Node) (names []string) {
 			}
 		case *ast.BasicLit:
 			if typed.Kind == token.STRING {
+				// A literal compared with a status path classifies the name.
+				// Keep actual reads nested inside either operand.
+				if len(stack) != 0 {
+					if op, ok := stack[len(stack)-1].(*ast.BinaryExpr); ok && (op.Op == token.EQL || op.Op == token.NEQ) {
+						return false
+					}
+				}
 				if value := gosyntax.Unquoted(typed); strings.ContainsAny(value, "./") || contentDigest(value) != "" {
 					names = append(names, value)
 				}
@@ -1087,7 +1092,10 @@ func (index documentIndex) named(pkg, name string, into map[int]bool) {
 			}
 		}
 	}
-	if directory := strings.TrimSuffix(name, "/"); directory != wholeCheckout && directory != documentsRoot && directory != fixturesRoot {
+	switch directory := strings.TrimSuffix(name, "/"); directory {
+	case wholeCheckout, documentsRoot, fixturesRoot, ".github":
+		// Git status classifiers name these roots without opening their contents.
+	default:
 		index.beneath(directory, func(at int) { into[at] = true })
 	}
 }
@@ -1159,17 +1167,37 @@ func DocumentReferences(census []TrackedDocument, read func(document string) ([]
 }
 
 // externalModelFile recognizes a bare name only when every occurrence belongs
-// to a model inventory. Keep mixed, escaped and ambiguous references attached
-// to the checkout. The referrer's own relative paths are resolved separately.
+// to a model inventory or pinned citation. Keep mixed and ambiguous references
+// attached to the checkout. Relative paths are resolved separately.
 func externalModelFile(content []byte, name string) (bool, error) {
-	if strings.Contains(name, "/") || bytes.ContainsRune(content, '\\') {
+	if strings.Contains(name, "/") {
 		return false, nil
 	}
-	pinned := func(source, revision, digest string) bool {
-		return strings.HasPrefix(source, "https://") && worklease.ValidCommit(revision) &&
-			len(digest) == hex.EncodedLen(sha256.Size) && strings.Trim(digest, hexDigits) == ""
+	validDigest := func(digest string) bool {
+		return len(digest) == hex.EncodedLen(sha256.Size) && strings.Trim(digest, hexDigits) == ""
 	}
+	pinned := func(source, revision, digest string) bool {
+		return strings.HasPrefix(source, "https://") && worklease.ValidCommit(revision) && validDigest(digest)
+	}
+	// Count decoded keys and values, including repeated keys. An escape in
+	// a prompt is harmless, but an escaped second path may be local.
 	mentions := bytes.Count(content, []byte(name))
+	if bytes.ContainsRune(content, '\\') {
+		mentions = 0
+		decoder := json.NewDecoder(bytes.NewReader(content))
+		for {
+			token, err := decoder.Token()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return false, err
+			}
+			if text, ok := token.(string); ok {
+				mentions += strings.Count(text, name)
+			}
+		}
+	}
 	if bytes.HasPrefix(bytes.TrimSpace(content), []byte("[")) {
 		var registry []struct {
 			Repository string `json:"source_repository"`
@@ -1197,7 +1225,7 @@ func externalModelFile(content []byte, name string) (bool, error) {
 		} `json:"model_files"`
 		Source, Revision string
 		ModelSource      struct{ Repository, Commit string } `json:"model_source"`
-		Files            []struct{ Path, SHA256, Artifact string }
+		Files            json.RawMessage
 	}
 	if err := json.Unmarshal(content, &inventory); err != nil {
 		return false, err
@@ -1209,7 +1237,35 @@ func externalModelFile(content []byte, name string) (bool, error) {
 			}
 		}
 	}
-	for _, file := range inventory.Files {
+	if source, rest, ok := strings.Cut(inventory.Source, " at "); ok && strings.HasPrefix(source, "https://") {
+		commit, citation, _ := strings.Cut(rest, ", ")
+		if worklease.ValidCommit(commit) && (citation == name || strings.HasPrefix(citation, name+",")) {
+			return true, nil
+		}
+	}
+	if bytes.HasPrefix(inventory.Files, []byte("{")) {
+		var files map[string]string
+		if err := json.Unmarshal(inventory.Files, &files); err != nil {
+			return false, err
+		}
+		if !worklease.ValidCommit(inventory.Revision) || files[name] == "" {
+			return false, nil
+		}
+		for _, digest := range files {
+			if !validDigest(digest) {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
+	if len(inventory.Files) == 0 {
+		return false, nil
+	}
+	var files []struct{ Path, SHA256, Artifact string }
+	if err := json.Unmarshal(inventory.Files, &files); err != nil {
+		return false, err
+	}
+	for _, file := range files {
 		if file.Path != name {
 			continue
 		}
@@ -1255,7 +1311,7 @@ func referencesOnto(referrers []string, targets []TrackedDocument, read func(doc
 					// A malformed example or a different schema is still searched as text.
 					_, syntax := errors.AsType[*json.SyntaxError](err)
 					_, otherShape := errors.AsType[*json.UnmarshalTypeError](err)
-					if !syntax && !otherShape {
+					if !syntax && !otherShape && !errors.Is(err, io.ErrUnexpectedEOF) {
 						return fmt.Errorf("document references: %s: %w", referrer, err)
 					}
 				}
@@ -1326,26 +1382,20 @@ func DocumentReaches(census []TrackedDocument) map[string]DocumentReach {
 
 // reachOf is what reads the document at path among byPath, following the manifests that name it (DocumentReach).
 func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
-	seen, pending, production, tests, unbound, proven := map[string]bool{document: true}, []string{document}, map[string]bool{}, map[string]bool{}, map[string]bool{}, true
+	seen, pending := map[string]bool{document: true}, []string{document}
+	production, tests, unbound := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	declared, productionReads := map[string][]string{}, map[string][]string{}
-	// unboundProduction are the unbound readers that may read it in production code: those of a manifest it is read
-	// through, or its own, whose read is not their tests' alone, and every reader of prose naming it.
+	// A possible read through a prose link runs in the same binary as
+	// the read of the prose. Only production reads reach importers.
 	unboundProduction := map[string]bool{}
-	for len(pending) > 0 {
-		named := byPath[pending[0]]
-		pending, proven = pending[1:], proven && len(named.Unbound) == 0
-		for _, reader := range named.Unbound {
+	possible := func(readers, testOnly []string) {
+		for _, reader := range readers {
 			unbound[reader] = true
-			unboundProduction[reader] = unboundProduction[reader] || !slices.Contains(named.UnboundTests, reader)
+			unboundProduction[reader] = unboundProduction[reader] || !slices.Contains(testOnly, reader)
 		}
-		for _, reader := range named.Readers {
-			if !slices.Contains(named.Tests, reader) {
-				production[reader] = true
-				recordDeclarations(productionReads, reader, named.ProductionDeclarations[reader])
-				continue
-			}
-			tests[reader] = true
-		}
+	}
+	indirect := func(named TrackedDocument) {
+		possible(named.Unbound, named.UnboundTests)
 		for reader, names := range named.TestDeclarations {
 			recordDeclarations(declared, reader, names)
 		}
@@ -1353,6 +1403,19 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 			if len(named.TestDeclarations[reader]) == 0 {
 				declared[reader] = nil
 			}
+		}
+	}
+	for len(pending) > 0 {
+		named := byPath[pending[0]]
+		pending = pending[1:]
+		indirect(named)
+		for _, reader := range named.Readers {
+			if !slices.Contains(named.Tests, reader) {
+				production[reader] = true
+				recordDeclarations(productionReads, reader, named.ProductionDeclarations[reader])
+				continue
+			}
+			tests[reader] = true
 		}
 		for _, referrer := range named.ReferencedBy {
 			if seen[referrer] || slices.Contains(WorkRecords, referrer) {
@@ -1366,10 +1429,17 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 					continue
 				}
 				prose := byPath[referrer]
-				proven = proven && len(prose.Readers)+len(prose.Unbound) == 0
-				for _, reader := range slices.Concat(prose.Readers, prose.Unbound) {
-					unbound[reader], unboundProduction[reader] = true, true
+				// Reading an entry document as text (for example, counting
+				// doctrine lines) does not consume its linked pages or examples.
+				// Keep link checks, directory walks and explicit reads.
+				if slices.Contains(entryDocuments, referrer) && (path.Ext(named.Path) == ".md" || strings.HasPrefix(named.Path, assetsRoot+"/")) {
+					prose.Readers = prose.Tests
+					for reader := range prose.TestDeclarations {
+						unbound[reader] = true
+					}
 				}
+				possible(prose.Readers, prose.Tests)
+				indirect(prose)
 				continue
 			}
 			seen[referrer] = true
@@ -1398,7 +1468,7 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 	}
 	unboundTests := slices.DeleteFunc(slices.Sorted(maps.Keys(unbound)), func(reader string) bool { return unboundProduction[reader] })
 	return DocumentReach{Production: slices.Sorted(maps.Keys(production)), Tests: slices.Sorted(maps.Keys(tests)),
-		Unbound: slices.Sorted(maps.Keys(unbound)), UnboundTests: unboundTests, Proven: proven, TestDeclarations: declared, ProductionDeclarations: productionReads}
+		Unbound: slices.Sorted(maps.Keys(unbound)), UnboundTests: unboundTests, Proven: len(unbound) == 0, TestDeclarations: declared, ProductionDeclarations: productionReads}
 }
 
 // AbsentReaches returns what reads each of absent, documents the checkout no longer holds, against census, the

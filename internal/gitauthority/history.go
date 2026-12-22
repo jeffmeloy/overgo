@@ -157,7 +157,9 @@ func CleanHead(ctx context.Context, root string) (commit string, clean bool, err
 			switch command {
 			case "loop", "validate", "gate", "plan":
 			default:
-				build = []string{"./cmd/" + command}
+				// Use the package path from the executable directly. This
+				// selects a Go package and reads no files below cmd/.
+				build = []string{"." + strings.TrimPrefix(info.Path, info.Main.Path)}
 			}
 		}
 	}

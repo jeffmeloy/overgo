@@ -52,6 +52,8 @@ func TestATestOnlyDocumentInvalidatesOnlyItsReaders(t *testing.T) {
 	writeModule(t, root, map[string]string{
 		"go.mod": "module fixture\n\ngo 1.26\n", "fixtures/e4b/audio.wav": "RIFF audio\n", "fixtures/e4b/voice.wav": "RIFF voice\n",
 		"README.md":                  "checkout\n",
+		"skill.md":                   "see docs/sqa.md\n",
+		"docs/sqa.md":                "review process\n",
 		"fixtures/e4b/manifest.json": `{"voice":"voice.wav","model_dir":"models/speech","model_files":[{"name":"README.md","bytes":17}]}`,
 		"fixtures/e4b/clip.wav":      "RIFF clip\n", "fixtures/walked/tone.wav": "RIFF tone\n",
 		"internal/walk/walk_test.go": documentWalkTest,
@@ -73,6 +75,7 @@ func Palette() { _, _ = os.ReadFile(shared); _, _ = os.ReadFile("fixtures/e4b/mi
 import ("testing"; "os")
 func TestLoad(t *testing.T) { Loader{}.Load(); _, _ = os.ReadFile("../../fixtures/e4b/mixed.json") }
 func TestPalette(t *testing.T) { Palette() }
+func TestDocs(t *testing.T) { _, _ = os.ReadFile("../../skill.md") }
 `,
 		"internal/clip/startup.go": "package clip\nimport \"os\"\nvar startup, _ = os.ReadFile(\"fixtures/e4b/startup.json\")\n",
 		"internal/clip/clip.go":    documentClip, "internal/clip/clip_test.go": documentClipTest,
@@ -84,6 +87,7 @@ func TestPalette(t *testing.T) { Palette() }
 	// executed are the tests by package directory, each with the functions its pass executed.
 	executed := map[string]map[string][]string{
 		"internal/server": {"TestWebUIBrowserPage": {"internal/server/server.go Serve"}, "TestWebUIBrowserForm": {"internal/server/server.go Serve"},
+			"TestDocs":     {"internal/server/server.go Serve"},
 			"TestResource": {"internal/server/server.go Serve"}, "TestVoice": {"internal/server/server.go Serve"}, "TestTone": {"internal/server/server.go Serve"},
 			"TestLoad": {"internal/server/reader.go Loader.Load"}, "TestPalette": {"internal/server/reader.go Palette"}},
 		"internal/clip": {"TestClip": {"internal/clip/clip.go Clip"}, "TestOther": {"internal/clip/clip.go Clip"}},
@@ -107,6 +111,7 @@ func TestPalette(t *testing.T) { Palette() }
 		{name: "test and production readers", edits: map[string]string{"fixtures/e4b/mixed.json": "{ }"}, owed: []string{"TestLoad", "TestPalette"}},
 		{name: "production startup", edits: map[string]string{"fixtures/e4b/startup.json": "{ }"}, owed: []string{"TestClip", "TestOther"}},
 		{name: "checkout file with the name of an external model file", edits: map[string]string{"README.md": "amended checkout\n"}},
+		{name: "link followed by a test", edits: map[string]string{"docs/sqa.md": "amended process\n"}, owed: []string{"TestDocs"}},
 		{name: "audio.wav", edits: map[string]string{"fixtures/e4b/audio.wav": "RIFF audio again\n"}, owed: []string{"TestResource"}},
 		{name: "voice.wav, through the manifest", edits: map[string]string{"fixtures/e4b/voice.wav": "RIFF voice again\n"}, owed: []string{"TestVoice"}},
 		{name: "the manifest", edits: map[string]string{"fixtures/e4b/manifest.json": "{\"voice\": \"voice.wav\", \"rate\": 16000}\n"}, owed: []string{"TestVoice"}},

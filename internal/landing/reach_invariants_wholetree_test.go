@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"go/ast"
+	"go/token"
 	"maps"
 	"os"
 	"path"
@@ -118,13 +119,17 @@ func TestReachInvariants(t *testing.T) {
 	for _, candidate := range cycles {
 		allLanes = append(allLanes, candidate.name)
 	}
-	rows := []struct {
+	type boundary struct {
 		path         string
 		mustNotReach []string
 		production   bool
 		cycle        string
 		reason       string
-	}{
+	}
+	rows := []boundary{
+		{"README.md", servingLanes, false, "", "Git status and upstream model inventories never open the checkout README"},
+		{".github/protection.json", allLanes, false, "", "the Git status classifier never opens the branch protection policy"},
+		{"docs/sqa.md", servingLanes, false, "", "tests that read skill.md do not link its review process into serving code"},
 		{"SBOM.cdx.json", allLanes, false, "", "a package glob over training data never reads the checkout's software bill of materials"},
 		{"compatibility.json", slices.Concat(servingLanes, kernelLanes), false, "models", "model checks read compatibility claims, but dataset globs never involve the browser, CUDA kernels or served journeys"},
 		{"skill.md", gateLanes, false, "", "skill.md is read only by governance and landing checks; editing it runs no device, browser, CUDA or model lane"},
@@ -144,6 +149,14 @@ func TestReachInvariants(t *testing.T) {
 	}
 	// One census of what reads each document serves both tables, as one landing's serves its stages.
 	readers := checkoutCensus(repo)
+	for _, document := range testcheck.Must(readers())(t).documents {
+		switch {
+		case strings.HasPrefix(document.Path, "assets/"):
+			rows = append(rows, boundary{document.Path, servingLanes, false, "", "README examples do not become serving inputs through a test-only reader"})
+		case strings.HasPrefix(document.Path, "cmd/") && strings.Contains(document.Path, "/testdata/"):
+			rows = append(rows, boundary{document.Path, servingLanes, false, "", "selecting a command package never reads its testdata"})
+		}
+	}
 	pins, known := readers.known("docs/verification/exact-pins/adaptiveparity.json")
 	if !known || !slices.Equal(pins.TestDeclarations["internal/adaptiveparity"], []string{"TestServedEditMatchesTheModelsOwnEdit"}) {
 		t.Errorf("LiveEdit pin readers = %v, want its edit test", pins.TestDeclarations)
@@ -208,7 +221,7 @@ func TestReachInvariants(t *testing.T) {
 
 // provenReadersComplete holds every document whose readers the census proves (census.proven), the ones a change
 // reaches no further than, to a reader set that misses none: every package go list reports embedding it, under no tags
-// and under every tag the tree is checked with, and every package one of whose literals spells its path from the
+// and under every tag the tree is checked with, and every package whose literals outside comparisons spell its path from the
 // package's directory or from the root, or its file name from a directory above it, is among them.
 func provenReadersComplete(t *testing.T, repo string, readers census) {
 	t.Helper()
@@ -239,12 +252,15 @@ func provenReadersComplete(t *testing.T, repo string, readers census) {
 	for _, file := range snapshot.Files {
 		syntax := testcheck.Must(file.Syntax())(t)
 		pkg := path.Dir(file.Path)
-		ast.Inspect(syntax, func(node ast.Node) bool {
+		ast.PreorderStack(syntax, nil, func(node ast.Node, stack []ast.Node) bool {
 			var spelled string
 			switch typed := node.(type) {
 			case *ast.ImportSpec:
 				return false
 			case *ast.BasicLit:
+				if op, ok := stack[len(stack)-1].(*ast.BinaryExpr); ok && (op.Op == token.EQL || op.Op == token.NEQ) {
+					return false
+				}
 				spelled, _ = strconv.Unquote(typed.Value)
 			}
 			if spelled == "" {

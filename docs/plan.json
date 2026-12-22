@@ -21,17 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "document-reach",
-          "title": "Stop charging unrelated lane work to documentation changes.",
-          "verify": "go test -count=1 -tags=wholetree ./internal/landing -run '^TestReachInvariants$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/gitauthority",
-            "internal/landing"
-          ],
-          "rationale": "Note: SQA-960. The Qwen3 landing spent 88 seconds running 170 unrelated browser tests for docs/sqa.md. Keep real readers and test-only declarations, remove transitive invalidation through prose, and cover README, protection, SQA, linked assets and command testdata. Reuse the existing reach invariants."
-        },
-        {
           "id": "comparators",
           "title": "Identify which missing comparisons a newer sd-server can run.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStillServerSupport$'",

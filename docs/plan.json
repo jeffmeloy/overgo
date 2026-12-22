@@ -29,7 +29,8 @@
             "cmd/evaluate",
             "internal/latentimage",
             "internal/mediacapability",
-            "internal/comfyquant"
+            "internal/comfyquant",
+            "internal/modelartifact/from_files.go"
           ],
           "rationale": "Note: Use the verified original scaled FP8 DiTs, T5 and CLIP-L. Exercise text and a single reference with BookStudio settings. Reuse the shared packed-image request path, weights and VAE. Keep quality and timing comparisons under flux-dev."
         },

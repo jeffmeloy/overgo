@@ -11,14 +11,17 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/media"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
 // Exercise the public replay command with a real, short movie. The first
 // retained frame is on the half-second boundary after overlap and trim.
-func TestBookStudioFullSpanFrameHashes(t *testing.T) {
+func bookStudioFixture(t *testing.T) (string, func(string, string) string) {
+	t.Helper()
 	dir := t.TempDir()
 	tool := testcheck.Must(media.FFmpeg())(t)
 	var fixtures []string
@@ -48,13 +51,20 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 		}}))(t)
 	}
 	add("video:shot", "take.mp4", `,"seed":2,"engine":"h3","model":"model"`)
-	add("composite:master_mp4", "master.mp4", `,"model":"libx264+aac48k"`)
-	writeManifest := func() string {
+	count := len(fixtures)
+	return dir, func(path, clock string) string {
+		fixtures = fixtures[:count]
+		add("composite:master_mp4", path, clock)
 		manifest := fmt.Sprintf(`{"schema":"bookstudio.golden_release.v1","release_id":"r","project_id":"p","provenance":"local","fixtures":[%s]}`, strings.Join(fixtures, ","))
 		testcheck.WriteTextFile(t, dir, "manifest.json", manifest)
 		return artifact.SHA256Hex([]byte(manifest))
 	}
-	pin := writeManifest()
+}
+
+func TestBookStudioFullSpanFrameHashes(t *testing.T) {
+	tool := testcheck.Must(media.FFmpeg())(t)
+	dir, master := bookStudioFixture(t)
+	pin := master("master.mp4", `,"model":"libx264+aac48k"`)
 	run := func() error {
 		return runEvaluationCommand("-replay-bookstudio", pin, "-reference-render", dir)
 	}
@@ -88,21 +98,79 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 		"-vf", "settb=1/12288,setpts=PTS+135+360*gte(N\\,12)", "-fps_mode", "passthrough", "-enc_time_base:v", "filter",
 		"-video_track_timescale", "12288", "-movie_timescale", "12288", "-bf", "0", filepath.Join(dir, "chapter.mp4"),
 	}}))(t)
-	fixtures = fixtures[:len(fixtures)-1]
-	add("composite:master_mp4", "chapter.mp4", `,"model":"libx264+aac96k","video_timescale":12288,"video_start_pts":135`)
-	pin = writeManifest()
+	clock := `,"model":"libx264+aac96k","video_timescale":12288,"video_start_pts":135`
+	pin = master("chapter.mp4", clock)
 	chapter := testcheck.Must(replayBookStudio(t.Context(), dir, pin))(t)
 	m := chapter.Clips[1]
 	if m.SampleRate != 96000 || m.StartSample != 1055 || m.VideoTicks != 96*512+360 || m.Frames != 96 || len(m.Video2FPS) != 9 {
 		t.Fatalf("lost fractional cut or PCM start: %+v", m)
 	}
-	fixtures[len(fixtures)-1] = strings.Replace(fixtures[len(fixtures)-1], `"video_start_pts":135`, `"video_start_pts":134`, 1)
-	pin = writeManifest()
+	pin = master("chapter.mp4", strings.Replace(clock, "135", "134", 1))
 	if _, err := replayBookStudio(t.Context(), dir, pin); err == nil || !strings.Contains(err.Error(), "non-contiguous video") {
 		t.Fatalf("misaligned master accepted: %v", err)
 	}
 	testcheck.WriteTextFile(t, dir, "audit.json", "changed")
 	if err := run(); err == nil || !strings.Contains(err.Error(), "review:audit_report.json: size or digest differs") {
 		t.Fatalf("changed fixture accepted: %v", err)
+	}
+}
+
+func TestBookStudioPreRenderGatesAnd2FPSAuditContract(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	dir, master := bookStudioFixture(t)
+	pin := master("master.mp4", `,"model":"libx264+aac48k"`)
+	testcheck.NoError(t, runEvaluationCommand("-check-bookstudio", filepath.Join(dir, "project.json")))
+	testcheck.WriteTextFile(t, dir, "bad.json", `{"chapters":[{"scenes":[{"id":"scene","shots":[{"id":"silent","soundscape":"AI voice"}]}]}]}`)
+	if err := runEvaluationCommand("-check-bookstudio", filepath.Join(dir, "bad.json")); err == nil || !strings.Contains(err.Error(), "pre-render") {
+		t.Fatalf("silent voice leak: %v", err)
+	}
+	out := testcheck.Must(os.CreateTemp(t.TempDir(), "record"))(t)
+	stdout := os.Stdout
+	os.Stdout = out
+	err := runEvaluationCommand("-replay-bookstudio", pin, "-reference-render", dir, "-record-bookstudio")
+	os.Stdout = stdout
+	testcheck.NoError(t, out.Close())
+	testcheck.NoError(t, err)
+	var recorded struct{ Replay artifact.ID }
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(out.Name()))(t), &recorded))
+	reader := overgodbtest.OpenReadOnly(t, roots.Store)
+	replay := testcheck.Must(artifact.RequireTypedContent(t.Context(), reader, recorded.Replay))(t)
+	var report bookReplay
+	testcheck.NoError(t, json.Unmarshal(replay.Data, &report))
+	if report.ManifestSHA256 != pin || len(report.Clips) != 2 {
+		t.Fatal("record lost the selected take or the master")
+	}
+	for _, clip := range report.Clips {
+		if len(clip.Video2FPS) != 8 || len(clip.PCMHalfSeconds) < 8 || !artifact.ValidHexDigest(clip.SplicePCMSHA256) {
+			t.Fatalf("incomplete four second audit for %s", clip.Fixture)
+		}
+	}
+	seen := map[artifact.ID]bool{}
+	counts := map[string]int{}
+	var visit func(artifact.ID)
+	visit = func(id artifact.ID) {
+		if seen[id] {
+			return
+		}
+		seen[id] = true
+		content := testcheck.Must(artifact.RequireTypedContent(t.Context(), reader, id))(t)
+		counts[content.Descriptor.Schema]++
+		for _, edge := range testcheck.Must(reader.Parents(t.Context(), id))(t) {
+			visit(edge.Parent)
+		}
+	}
+	visit(recorded.Replay)
+	for _, stage := range []string{"replay", "golden_release", "project_snapshot", "scene_state", "screenplay_version", "book_source", "shot_spec", "take"} {
+		want := 1
+		if stage == "take" {
+			want = 2
+		}
+		if got := counts["bookstudio."+stage+".v1"]; got != want {
+			t.Errorf("%s parents %d, want %d", stage, got, want)
+		}
+	}
+	if _, found, err := reader.ResolveAlias(t.Context(), "bookstudio/project/p"); err != nil || found {
+		t.Fatalf("unexpected published project %v, %v", found, err)
 	}
 }

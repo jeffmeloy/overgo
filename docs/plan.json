@@ -6,17 +6,6 @@
       "title": "Verify the native production path and integrate the proven slices.",
       "steps": [
         {
-          "id": "gates-and-2fps-audit",
-          "title": "Verify deterministic pre-render checks, bookstudio.*.v1 lineage and a high-resolution full-MP4 audit at 2 fps on the host.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioPreRenderGatesAnd2FPSAuditContract$'",
-          "files": [
-            "internal/workflowruntime",
-            "internal/evaluation",
-            "cmd/evaluate"
-          ],
-          "rationale": "Apply d1a7cddd5 v2 checks for lighting isolation, onscreen voice binding and VoiceID, exterior collisions, garment changes, action padding, CFG 1 negatives, redundant props, silent-shot leaks, future spoilers and timeless detail motifs. Keep work off the local card. Check selected takes and the master through EOF. Store the pinned manifest, replay and stage dependencies in OvergoDB without promoting a candidate. Six-frame grids cannot qualify a render."
-        },
-        {
           "id": "reference",
           "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
@@ -67,8 +56,7 @@
           ],
           "rationale": "Require Go and browser checks per integration. Serving replacements also need their own parity verdicts. Reuse proven loader, streaming, expert residency and CUDA mechanisms. Keep Python and Colab drivers out of the gate. Retire duplicates only after replacement and rollback pass. Bind to slice commits and the manifest of retired paths. With two callers share the shot panel for advanced controls and save takes, cards and references with lineage. Exercise real advanced media workflows and registered aliases.",
           "depends_on": [
-            "bookstudio/reference",
-            "bookstudio/gates-and-2fps-audit"
+            "bookstudio/reference"
           ]
         }
       ]

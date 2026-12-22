@@ -1,0 +1,9 @@
+{
+  "source": "overgo-bookstudio e0f7f5d2d5ed32b73da92d9d8561aca503dde4d5 internal/bookstudio/pacing.go DeriveShotPacing and reference_library.go action_duration_padding_bloat",
+  "words_per_second": 3,
+  "beat_seconds": 1,
+  "floor_seconds": 6,
+  "maximum_padding_seconds": 7.2,
+  "short_dialog_words": 6,
+  "long_shot_seconds": 12.5
+}

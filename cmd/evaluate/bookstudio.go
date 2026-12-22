@@ -13,9 +13,12 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
+	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
+	"overgo/internal/workflowruntime"
 )
 
 // Read the golden_release.v1, project and audit fields written by BookStudio
@@ -76,6 +79,7 @@ type bookAudit struct {
 }
 
 type bookReplay struct {
+	manifest, project                            []byte
 	Release, Project, Provenance, ManifestSHA256 string
 	Decoder                                      artifact.ID
 	Fixtures, Width, Height, FPS                 int
@@ -128,7 +132,7 @@ func replayBookStudio(ctx context.Context, directory, pin string) (*bookReplay, 
 	if manifest.Schema != "bookstudio.golden_release.v1" || manifest.Project == "" || manifest.Release == "" || manifest.Provenance == "" {
 		return nil, errors.New("incomplete BookStudio golden release identity")
 	}
-	report := &bookReplay{Release: manifest.Release, Project: manifest.Project, Provenance: manifest.Provenance, ManifestSHA256: pin, Fixtures: len(manifest.Fixtures)}
+	report := &bookReplay{manifest: raw, Release: manifest.Release, Project: manifest.Project, Provenance: manifest.Provenance, ManifestSHA256: pin, Fixtures: len(manifest.Fixtures)}
 	var project bookProject
 	var audit bookAudit
 	files := map[string]bookFixture{}
@@ -162,7 +166,8 @@ func replayBookStudio(ctx context.Context, directory, pin string) (*bookReplay, 
 		}
 		switch f.ID {
 		case "screenplay:project":
-			err = json.Unmarshal(doc.Bytes(), &project)
+			report.project = doc.Bytes()
+			err = json.Unmarshal(report.project, &project)
 		case "review:audit_report.json":
 			err = json.Unmarshal(doc.Bytes(), &audit)
 		}
@@ -191,6 +196,48 @@ func replayBookStudio(ctx context.Context, directory, pin string) (*bookReplay, 
 		}
 	}
 	return report, nil
+}
+
+// Record the host replay, never an editorial verdict. Both documents come
+// from the exact buffers verified before decoding the referenced movies.
+func (r *bookReplay) record(ctx context.Context) (err error) {
+	batch, err := r.records()
+	if err != nil {
+		return err
+	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	store, err := overgodb.Open(roots.Store)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, store.Close()) }()
+	if _, err = artifact.Publish(ctx, store, batch); err != nil {
+		return err
+	}
+	return clioptions.WriteJSON(os.Stdout, struct {
+		Replay         artifact.ID
+		ManifestSHA256 string
+	}{batch.Contents[len(batch.Contents)-1].Descriptor.ID, r.ManifestSHA256})
+}
+
+func (r *bookReplay) records() (artifact.Batch, error) {
+	for _, c := range r.Clips {
+		scale := c.VideoTimescale
+		if scale == 0 {
+			scale = r.FPS
+		}
+		if len(c.Video2FPS) != (2*c.VideoTicks+scale-1)/scale || len(c.PCMHalfSeconds) != (2*c.Samples+c.SampleRate-1)/c.SampleRate {
+			return artifact.Batch{}, fmt.Errorf("%s: incomplete half-second audit", c.Fixture)
+		}
+	}
+	replay, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "bookstudio.replay.v1"), r)
+	if err != nil {
+		return artifact.Batch{}, err
+	}
+	return workflowruntime.BookStudioRecords(r.project, r.manifest, replay)
 }
 
 func (f bookFixture) copy(root *os.Root, dst io.Writer) error {

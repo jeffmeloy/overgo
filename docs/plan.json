@@ -66,23 +66,6 @@
           ]
         },
         {
-          "id": "z-image",
-          "title": "Reach Z-Image Turbo parity for Fantasi and BookStudio.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboParity$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/evaluation",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: Keep Q8_0 and FP8 text encoders separate. Match asset and plate sizes, schedules, seeds and prompts. Include composition and prompt fidelity.",
-          "depends_on": [
-            "media-parity/z-image-native"
-          ]
-        },
-        {
           "id": "klein-edits",
           "title": "Match Klein image edits from Fantasi.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinEditParity$'",
@@ -94,7 +77,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Exercise reference encoding, single and multiple image requests and preservation of unedited identity and layout. Match the actual client limits."
+          "rationale": "Note: Preserve first-image dimensions and identity. Exercise single and multiple ordered references up to four images via Fantasi ref_images. Reuse the pinned generation fileset."
         },
         {
           "id": "moss-krea",
@@ -108,7 +91,24 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Reuse native execution. Establish exact sd-server matches separately. Keep either unsupported or losing model open."
+          "rationale": "Note: Use installed MOSS 797fa8e678b4f and Krea 01e5fa080810. Check upstream language_model tensor naming and shard indexes. If necessary remap keys without changing weights. Keep either unsupported or losing model open."
+        },
+        {
+          "id": "z-image",
+          "title": "Reach Z-Image Turbo parity for Fantasi and BookStudio.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboParity$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
+          ],
+          "rationale": "Note: Fantasi uses Q8_0, Euler/discrete, shift 3. Include one init_image at strength 0.7 as well as text. BookStudio uses qwen_3_4b_fp8_mixed.safetensors and Euler/simple, shift 3. Resolve the missing FP8 file independently. Check asset and plate geometry and prompt fidelity.",
+          "depends_on": [
+            "media-parity/z-image-native"
+          ]
         },
         {
           "id": "flux-dev",
@@ -122,7 +122,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Bind the BookStudio generator and editor separately. Verify portrait identity and view changes with matched references."
+          "rationale": "Note: Locate exact scaled FP8 Krea and Kontext files and CLIP-L. Match BookStudio at 28 steps and guidance 3.5 for generation, 24 and 2.5 for edits with encoded reference. Check portrait identity and view changes."
         },
         {
           "id": "h3-image",
@@ -136,7 +136,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Match the dedicated image model and each actual client mode. Video H3 cannot stand in for H3-Image."
+          "rationale": "Note: Pin BookStudio's pruned INT8 ConvRot image model, FP16 VAE and Qwen3VL NVFP4 AWQ. The available INT8 encoder is a different candidate. Match 20 Euler/simple steps and reference conditioning. No video substitution."
         },
         {
           "id": "infographic",
@@ -150,7 +150,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Score legibility, numbers, layout and prompt adherence. Keep the exact U1 workflow distinct from U1.5."
+          "rationale": "Note: Require exact U1 revision 5489f9325e31. Investigate upstream U1.5-only detection before scoring. Check legibility, numbers, layout and prompt adherence."
         },
         {
           "id": "other-stills",
@@ -164,7 +164,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Check both Un-0 variants and their actual tasks. Retain any unavailable matching reference as an explicit open gap."
+          "rationale": "Note: No upstream counterpart found at 532d2c15c4 for step_799, Un-0 or Un-0-cifar10-n1024. Establish actual matching sd-server support or leave each unresolved."
         },
         {
           "id": "model-set",

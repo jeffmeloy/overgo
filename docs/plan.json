@@ -22,12 +22,12 @@
       "steps": [
         {
           "id": "flow-load",
-          "title": "Overlap weight reads with GPU uploads and remove per-pixel allocations in flow image preparation.",
+          "title": "Remove per-pixel allocations from reference preparation for FLUX and Z-Image.",
           "verify": "go test -count=1 ./internal/latentimage -run '^TestKleinReferencePixels$'",
           "files": [
             "internal/latentimage"
           ],
-          "rationale": "Note: Klein spends 190 ms reading GGUF within 590 ms of binding, plus reference preparation. Share bounded read-ahead with Qwen3 and FLUX.1 fresh sessions. Verify the original draw bytes and timing, including setup, without drawing sealed families."
+          "rationale": "Note: Retain floor-indexed resizing, crop coordinates and straight RGB including transparency. Compare with a matched four-reference Klein draw. Double buffering GGUF reads did not reliably improve cold loading, so keep single-buffer uploads."
         },
         {
           "id": "klein-generation",

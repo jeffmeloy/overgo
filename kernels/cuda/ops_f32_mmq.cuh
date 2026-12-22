@@ -112,9 +112,9 @@ extern "C" __global__ void mmq_norm_f32(const float * x, const float * add, cons
         }
     } else {
         for (unsigned i = t; i < width/4; i += blockDim.x) {
-            float4 a = reinterpret_cast<const float4 *>(x+offset)[i];
+            float4 a = load_f32x4_any(x + offset + 4*i);
             if (add) {
-                float4 b = reinterpret_cast<const float4 *>(add+offset)[i];
+                float4 b = load_f32x4_any(add + offset + 4*i);
                 a.x = __fadd_rn(a.x, b.x);
                 a.y = __fadd_rn(a.y, b.y);
                 a.z = __fadd_rn(a.z, b.z);

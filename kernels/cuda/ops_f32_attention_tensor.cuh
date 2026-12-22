@@ -1050,7 +1050,13 @@ __device__ __forceinline__ void attention_flash_stage(
         const unsigned int channel = (copy % (WIDTH / 4u)) * 4u;
         float * destination = tile + row * STRIDE + channel;
         if (first + row < keys) {
-            __pipeline_memcpy_async(destination, cache + (size_t) (first + row) * token_stride + channel, 16);
+            // A view can begin at any float. Only aligned sources admit a 16-byte copy.
+            const float * source = cache + (size_t) (first + row) * token_stride + channel;
+            if ((reinterpret_cast<size_t>(source) & 15u) == 0) {
+                __pipeline_memcpy_async(destination, source, 16);
+            } else {
+                *reinterpret_cast<float4 *>(destination) = load_f32x4_any(source);
+            }
         } else {
             *reinterpret_cast<float4 *>(destination) = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
         }
@@ -1121,12 +1127,12 @@ __device__ __forceinline__ void attention_flash(
         const unsigned int channel = step * 16u + 2u * t;
         float2 low = make_float2(0.0f, 0.0f), high = low, low_far = low, high_far = low;
         if (row_valid[0]) {
-            low = *reinterpret_cast<const float2 *>(query_row[0] + channel);
-            low_far = *reinterpret_cast<const float2 *>(query_row[0] + channel + 8u);
+            low = make_float2((query_row[0] + channel)[0], (query_row[0] + channel)[1]);
+            low_far = make_float2((query_row[0] + channel + 8u)[0], (query_row[0] + channel + 8u)[1]);
         }
         if (row_valid[1]) {
-            high = *reinterpret_cast<const float2 *>(query_row[1] + channel);
-            high_far = *reinterpret_cast<const float2 *>(query_row[1] + channel + 8u);
+            high = make_float2((query_row[1] + channel)[0], (query_row[1] + channel)[1]);
+            high_far = make_float2((query_row[1] + channel + 8u)[0], (query_row[1] + channel + 8u)[1]);
         }
         queries[step][0] = half2_pack(low.x, low.y);
         queries[step][1] = half2_pack(high.x, high.y);

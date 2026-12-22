@@ -3,12 +3,14 @@
 package executor
 
 import (
+	"math"
 	"math/rand/v2"
 	"testing"
 
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
 
@@ -91,4 +93,63 @@ func kQuantBlockScales(dataType dtype.Type) (int, []int) {
 		return 136, []int{0}
 	}
 	return 0, nil
+}
+
+// TestMMQPrompt checks partial product tiles and prompt tails without model weights.
+func TestMMQPrompt(t *testing.T) {
+	for _, dims := range [][3]uint64{{32, 3, 1}, {544, 129, 65}, {768, 63, 131}} {
+		k, m, n := dims[0], dims[1], dims[2]
+		// Signed integer rows with peaks of 0, 127 or 254 quantize exactly. Use a
+		// different peak per block and include zero blocks and negative lanes.
+		x := patternedValue(tensor.MustShape(k, n), 5, 1, 0)
+		for j := 0; j < len(x.Data); j += 32 {
+			block := x.Data[j : j+32]
+			block[0] = -127
+			for i := range block {
+				block[i] *= float32((j/32 + 1) % 3)
+			}
+		}
+		shape := tensor.MustShape(k, m)
+		raw := make([]byte, k*m/32*34)
+		for j := 0; j < len(raw); j += 34 {
+			raw[j+1] = 0x3c // FP16 scale 1
+			for i := range 32 {
+				raw[j+2+i] = byte((i+j)%17 - 8)
+			}
+		}
+		w := testcheck.Must(quant.Dequantize(dtype.Q8_0, raw, k*m))(t)
+		checkResidentBinaryGraphWithPolicy(t, dtype.Q8_0, shape, raw, w, x,
+			func(b *tensor.Builder, l, r *tensor.Tensor) *tensor.Tensor { return b.MulMat(l, r) },
+			0, func(b *tensor.Builder) { b.SetMulMatCompute(tensor.MulMatComputeMMQ) })
+	}
+	b := tensor.NewBuilder()
+	b.SetMulMatCompute(tensor.MulMatComputeMMQ)
+	feeds := map[*tensor.Tensor]reference.Value{}
+	input := func(name string, dims ...uint64) *tensor.Tensor {
+		x := b.Input(name, dtype.F32, tensor.MustShape(dims...))
+		feeds[x] = patternedValue(x.Shape, len(feeds), .03125, .125)
+		return x
+	}
+	var checks []graphOutputCheck
+	// Four-byte-aligned views do not necessarily admit vector loads.
+	for _, width := range []uint64{128, 4100} {
+		a := b.FlatSlice(input("x", width*3+1), 1, width, 3)
+		bias := b.FlatSlice(input("bias", width*3+2), 2, width, 3)
+		w := input("scale", width)
+		for _, h := range []*tensor.Tensor{a, b.Add(a, bias)} {
+			y := b.WeightedRMSNorm(h, w, 1e-6)
+			checks = append(checks, graphOutputCheck{output: y, tolerance: 2e-5})
+		}
+	}
+	const tokens = 65
+	q := b.FlatSlice(input("query", 128*2*tokens+1), 1, 128, 2, tokens)
+	k := b.FlatSlice(input("key", 128*tokens+1), 1, 128, 1, tokens)
+	v := b.FlatSlice(input("value", 128*tokens+3), 3, 128, 1, tokens)
+	rot := b.RoPEWithOptions(q, tensor.RoPEOptions{
+		Layout: tensor.RoPELayoutNeoX, Positions: fixturePositions(tokens),
+		RotaryDimensions: 128, FrequencyBase: 1e6, FrequencyScale: 1,
+	})
+	out := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Causal: true, Scale: float32(1 / math.Sqrt(128))})
+	checks = append(checks, graphOutputCheck{output: rot, tolerance: 2e-5}, graphOutputCheck{output: out, tolerance: accuracyAttention})
+	checkCUDAGraph(t, feeds, checks...)
 }

@@ -21,15 +21,18 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "document-reach",
-          "title": "Stop charging unrelated lane work to documentation changes.",
-          "verify": "go test -count=1 -tags=wholetree ./internal/landing -run '^TestReachInvariants$'",
+          "id": "z-image-init",
+          "title": "Render Fantasi’s single-image Z-Image fallback with the installed FLUX.1 VAE.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageInitialPicture$'",
+          "card_work": true,
           "files": [
-            "internal/repoanalysis",
-            "internal/gitauthority",
-            "internal/landing"
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/evaluation",
+            "internal/scorecard"
           ],
-          "rationale": "Note: SQA-960. Retain actual readers and keep test-only document reads local. Cover README, protection, SQA, linked media and command testdata in existing checks."
+          "rationale": "Note: Use the prepared PNG, strength 0.7, first-image dimensions and the native eight-step schedule. Compare with the same request on pinned sd-server. Keep full client parity under z-image."
         },
         {
           "id": "klein-generation",
@@ -71,7 +74,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Use installed MOSS 797fa8e678b4f and Krea 01e5fa080810. Check upstream language_model tensor naming and shard indexes. If necessary remap keys without changing weights. Keep either unsupported or losing model open."
+          "rationale": "Note: SFT 797fa8e678b4f and Krea 01e5fa080810 both reached ready on 532d2c15c4 using language_model. to model. key changes and the corresponding shard index. Use the untouched original tensor payloads. Compare actual renders, schedules and conditioning at client sizes. Keep either unsupported or losing model open."
         },
         {
           "id": "z-image",
@@ -142,6 +145,17 @@
             "internal/scorecard"
           ],
           "rationale": "Note: No upstream counterpart found at 532d2c15c4 for step_799, Un-0 or Un-0-cifar10-n1024. Establish actual matching sd-server support or leave each unresolved."
+        },
+        {
+          "id": "document-reach",
+          "title": "Stop charging unrelated lane work to documentation changes.",
+          "verify": "go test -count=1 -tags=wholetree ./internal/landing -run '^TestReachInvariants$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/gitauthority",
+            "internal/landing"
+          ],
+          "rationale": "Note: SQA-960. Retain actual readers and keep test-only document reads local. Cover README, protection, SQA, linked media and command testdata in existing checks."
         },
         {
           "id": "model-set",

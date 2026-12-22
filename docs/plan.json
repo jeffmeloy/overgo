@@ -34,7 +34,7 @@
             "internal/latentimage",
             "README.md"
           ],
-          "rationale": "Note: Reuse the square capture. Add 1344×768. Match tokens, noise, sigmas, hidden states, first velocity and decoder input. Time each engine alone on the idle card, one warm-up and one fresh request each. Repeat only uncertain timings. Separate first output and client cost. Retain images. Rescore one external image first. Reuse klein-power. If underpowered, report inconclusive and skip sealed cases. Otherwise use identical permuted TIFA and judge. Report family harms and coverage."
+          "rationale": "Note: Rescore the external square by local VQA. Reuse both square captures. Compare tokens, noise, sigmas, hidden states, first velocity and packed VAE input at 1024×1024 and 1344×768. Time only 1344×768 on the idle card, seed 42 cold then 43 warm per engine. Separate setup, PNG and HTTP costs. Retain images. Use klein-power at 5 pp. If underpowered report inconclusive, skip sealed cases. Otherwise use identical permuted TIFA and judge. Report family harms and coverage."
         }
       ]
     }

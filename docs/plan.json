@@ -233,7 +233,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Five 0/12 trials (6740bf7a, d114473b) as tuning. Freeze 12 of 80 unseen before calibration. Replay known fixes host-only through tools isolated from worker. Prove feasibility before one fresh trial with the supported context, declared wall budget and repeated no-progress stop. Report solved/12 and solved/feasible. Score reproduction, localization, patch attempts, build, original check, neighbors and undo separately. Keep controls and checks 10,46,59,60. Require a verified repair before 92 or indexing."
+          "rationale": "Keep five 0/12 trials for tuning. Fresh panel 508e8d6c takes 12 midpoints of the remaining 80. Replay known fixes host-only through tools isolated from worker. Prove feasibility before one fresh trial with the supported context, declared wall budget and repeated no-progress stop. Report solved/12 and solved/feasible. Score reproduction, localization, patch attempts, build, original check, neighbors and undo separately. Keep controls and checks 10,46,59,60. Require a verified repair before 92 or indexing."
         },
         {
           "id": "distill-and-index",

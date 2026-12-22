@@ -166,6 +166,16 @@
       "title": "Expose native media capabilities to standalone and BookStudio clients.",
       "steps": [
         {
+          "id": "flux-serving",
+          "title": "Run BookStudio Krea and Kontext through native image preparation, sampling and decoding.",
+          "verify": "go test -count=1 ./internal/latentimage -run '^TestBookStudioFluxServing$'",
+          "files": [
+            "internal/latentimage",
+            "internal/mediacapability"
+          ],
+          "rationale": "Share the two existing FLUX.1 draws with the served recipe. Bind Krea to 28 steps and guidance 3.5, Kontext to 24 steps and 2.5 with exactly one stored identity reference. Keep the client contract and live shot verification in alignment and serving-and-parity."
+        },
+        {
           "id": "media-contract-alignment",
           "title": "Map BookStudio’s typed image and video requests to the same capabilities as standalone and simple or advanced generation.",
           "verify": "go test -count=1 ./internal/server -run '^TestBookStudioMediaContractMapsToCapabilities$'",

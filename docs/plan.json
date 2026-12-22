@@ -6,6 +6,16 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
+          "id": "calibration",
+          "title": "Score predicted effects and report where ordinary repair attempts fail using the existing export.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1StatefulPresence$'",
+          "files": [
+            "cmd/evaluate/repair_presence.go",
+            "cmd/evaluate/repair_presence_model_test.go"
+          ],
+          "rationale": "R7 requires prediction scoring. Use the archived d114473b trial to check actual first assertion, solve, charged time, submitted edits, tool admission, build or incomplete results, failing assertions, original checks and protected outcomes. Keep raw immutable receipts intact and accrue no fresh solves."
+        },
+        {
           "id": "search-baseline",
           "title": "Calibrate ordinary search, then record the 92-task panel 1 baseline in OvergoDB or document saturation or the measured search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",

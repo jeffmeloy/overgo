@@ -26,10 +26,11 @@ type turboSession struct {
 	width, height int
 	strength      float64
 	fluxMoments
-	prompt   string
-	tokens   []int32
-	hidden   []float32
-	denoiser *ZImageDenoiser
+	prompt      string
+	tokens      []int32
+	hidden      []float32
+	denoiser    *ZImageDenoiser
+	hostWeights map[string][]byte
 }
 
 // NewFlowSession fixes the geometry and encodes any FLUX references or one Turbo init image.
@@ -72,6 +73,11 @@ func NewFlowSession(ctx context.Context, files PackedFiles, p Profile, width, he
 
 // Close releases the resident transformer and decoder.
 func (s *turboSession) Close(ctx context.Context) error {
+	s.hostWeights = nil
+	return s.releasePlacement(ctx)
+}
+
+func (s *turboSession) releasePlacement(ctx context.Context) error {
 	if s.denoiser == nil {
 		return nil
 	}
@@ -96,7 +102,7 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 	// A staged draw gives the transformer's memory to decode. Its next
 	// draw can reuse the prompt, but needs a new weight placement.
 	if s.denoiser != nil && s.denoiser.blocks != nil {
-		if err := s.Close(ctx); err != nil {
+		if err := s.releasePlacement(ctx); err != nil {
 			return out, err
 		}
 	}
@@ -130,7 +136,7 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 			return out, err
 		}
 		if len(tokens) != len(s.tokens) {
-			if err := s.Close(ctx); err != nil {
+			if err := s.releasePlacement(ctx); err != nil {
 				return out, err
 			}
 		}
@@ -144,7 +150,7 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 			}
 		}
 		end := processmeasure.Stage(ctx, "load transformer")
-		s.denoiser, err = NewZImageDenoiser(ctx, session, s.files.Transformer, s.width, s.height, len(s.tokens), p.Sage)
+		s.denoiser, err = newZImageDenoiser(ctx, session, s.files.Transformer, s.width, s.height, len(s.tokens), p.Sage, s.hostWeights)
 		end()
 		if err != nil {
 			return out, err

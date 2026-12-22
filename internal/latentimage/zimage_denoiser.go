@@ -183,7 +183,7 @@ func compileZImageDenoiser(width, height, textRows int, sage, split bool) (*zIma
 }
 
 // readers validates checkpoint shapes and quantization records before binding weights.
-func (p *zImageDenoiserProgram) readers(source *safetensors.Source) ([]func() ([]byte, error), error) {
+func (p *zImageDenoiserProgram) readers(source *safetensors.Source, cache map[string][]byte) ([]func() ([]byte, error), error) {
 	var buf weightBuffer
 	reads := make([]func() ([]byte, error), len(p.weights))
 	for i, node := range p.weights {
@@ -193,11 +193,31 @@ func (p *zImageDenoiserProgram) readers(source *safetensors.Source) ([]func() ([
 				return nil, fmt.Errorf("Z-Image: %s has %s %v, need F32 %v", node.Name, info.DType, info.Shape, node.Shape.Slice())
 			}
 		}
-		read, err := buf.payload(source, node)
+		// A staged server can keep the immutable upload bytes across placements.
+		// Each retained weight needs its own buffer. Other paths share one.
+		buffer := &buf
+		if cache != nil {
+			buffer = new(weightBuffer)
+		}
+		read, err := buffer.payload(source, node)
 		if err != nil {
 			return nil, fmt.Errorf("Z-Image: %s: %w", node.Name, err)
 		}
-		reads[i] = read
+		if cache == nil {
+			reads[i] = read
+			continue
+		}
+		reads[i] = func() ([]byte, error) {
+			if payload, ok := cache[node.Name]; ok {
+				return payload, nil
+			}
+			data, err := read()
+			if err != nil {
+				return nil, err
+			}
+			cache[node.Name] = data
+			return data, nil
+		}
 	}
 	return reads, nil
 }
@@ -213,9 +233,9 @@ type ZImageDenoiser struct {
 	budget        uint64
 }
 
-// NewZImageDenoiser loads Fantasi int8 ConvRot weights for one image and caption shape.
+// newZImageDenoiser loads Fantasi int8 ConvRot weights for one image and caption shape.
 // On success the denoiser takes ownership of the supplied session.
-func NewZImageDenoiser(ctx context.Context, session *graphruntime.ResidentSession, path string, width, height, textRows int, sage bool) (*ZImageDenoiser, error) {
+func newZImageDenoiser(ctx context.Context, session *graphruntime.ResidentSession, path string, width, height, textRows int, sage bool, cache map[string][]byte) (*ZImageDenoiser, error) {
 	d := &ZImageDenoiser{session: session}
 	if err := session.Do(ctx, func(state *device.State) error {
 		info, err := state.Driver.DeviceInfo(0)
@@ -233,7 +253,10 @@ func NewZImageDenoiser(ctx context.Context, session *graphruntime.ResidentSessio
 		return nil, err
 	}
 	defer source.Close()
-	reads, err := p.readers(source)
+	if p.layer == nil {
+		cache = nil
+	}
+	reads, err := p.readers(source, cache)
 	if err != nil {
 		return nil, err
 	}

@@ -111,16 +111,16 @@ func TestZImageWeightReader(t *testing.T) {
 	add(base+".weight_scale", "F32", []uint64{3840, 1}, nil)
 	add("x_embedder.bias", "F32", []uint64{3840}, nil)
 	add(base+".weight", "I8", []uint64{3840, 5120}, nil)
-	if _, err := p.readers(src); err == nil {
+	if _, err := p.readers(src, nil); err == nil {
 		t.Fatal("accepted half of the checkpoint projection")
 	}
 	add(base+".weight", "I8", []uint64{3840, 10240}, nil)
-	reads := testcheck.Must(p.readers(src))(t)
+	reads := testcheck.Must(p.readers(src, nil))(t)
 	if _, err := reads[0](); err == nil {
 		t.Fatal("accepted truncated weight data")
 	}
 	add("x_embedder.bias", "F32", []uint64{1, 3840}, nil)
-	if _, err := p.readers(src); err == nil {
+	if _, err := p.readers(src, nil); err == nil {
 		t.Fatal("accepted a matrix as a bias vector")
 	}
 }

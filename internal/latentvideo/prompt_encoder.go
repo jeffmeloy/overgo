@@ -87,21 +87,38 @@ var releasesCardEncoders = sync.OnceFunc(func() { capabilityruntime.ReleasesIdle
 // token it is given.
 func (e *promptEncoder) onCard(ctx context.Context, sequences []encoderSequence) ([][]float32, encoderStats, error) {
 	stats := encoderStats{Engine: "card", Layers: e.plan.Config.Layers, OutputDim: e.plan.Config.Dim}
+	placing := false
 	if e.card == nil {
 		releasesCardEncoders()
-		card, err := openUMT5Device(e.checkpoint, e.plan, 0)
+		card, err := openUMT5Device(ctx, e.checkpoint, e.plan, 0)
 		if err != nil {
 			return nil, stats, err
 		}
 		e.card = card
+		placing = card.budget != 0
 	}
-	encoded := make([][]float32, len(sequences))
+	// Place the stack after preparing the largest prompt's scratch and leases.
+	// Keep results in request order even when the negative prompt is longer.
+	lengths := make([]int, len(sequences))
+	longest := 0
 	for index, sequence := range sequences {
-		kept := slices.Index(append(slices.Clone(sequence.mask), 0), 0)
+		kept := slices.Index(sequence.mask, 0)
+		if kept < 0 {
+			kept = len(sequence.mask)
+		}
 		if kept == 0 || slices.Contains(sequence.mask[kept:], 1) {
 			return nil, stats, errors.New("latent video: the card encodes a sequence of attended tokens and no other")
 		}
-		rows, err := e.card.encode(ctx, sequence.tokens[:kept])
+		lengths[index] = kept
+		if placing && kept > lengths[longest] {
+			longest = index
+		}
+	}
+	encoded := make([][]float32, len(sequences))
+	for i := range sequences {
+		index := (longest + i) % len(sequences)
+		kept := lengths[index]
+		rows, err := e.card.encode(ctx, sequences[index].tokens[:kept])
 		if err != nil {
 			return nil, stats, err
 		}

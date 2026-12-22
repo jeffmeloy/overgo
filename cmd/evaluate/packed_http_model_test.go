@@ -71,6 +71,39 @@ func readHTTPDraws(t *testing.T, dir string, steps int) httpDraws {
 		}
 	}
 	slices.Sort(out.Warm[:])
+	out.readResources(t, dir)
+	read := func(name string) string {
+		return string(testcheck.Must(artifact.ReadContentFile(filepath.Join(dir, name)))(t))
+	}
+	// Report what each server exposes. The native session load excludes
+	// the lazy weight binds inside prepare and decode. Tensor load on the
+	// comparator is the sum of its three explicitly reported loads.
+	if strings.Contains(filepath.Base(dir), "reference") {
+		for line := range strings.Lines(read("server.log")) {
+			if _, rest, ok := strings.Cut(line, "loading tensors completed, taking "); ok {
+				duration, _, _ := strings.Cut(rest, " ")
+				out.TensorLoad += testcheck.Must(time.ParseDuration(duration))(t)
+			}
+		}
+		if out.TensorLoad <= 0 {
+			t.Fatal("missing reference load")
+		}
+	} else {
+		var first struct {
+			Load time.Duration `json:"load_ns"`
+		}
+		line, _, _ := strings.Cut(read("stages.jsonl"), "\n")
+		testcheck.NoError(t, json.Unmarshal([]byte(line), &first))
+		out.SessionLoad = first.Load
+		if out.SessionLoad <= 0 {
+			t.Fatal("missing session load")
+		}
+	}
+	return out
+}
+
+func (out *httpDraws) readResources(t *testing.T, dir string) {
+	t.Helper()
 	read := func(name string) string {
 		return string(testcheck.Must(artifact.ReadContentFile(filepath.Join(dir, name)))(t))
 	}
@@ -98,31 +131,6 @@ func readHTTPDraws(t *testing.T, dir string, steps int) httpDraws {
 	if out.CardMiB == 0 || out.PeakMHz == 0 || out.PeakWatts <= 0 {
 		t.Fatal("missing device samples")
 	}
-	// Report what each server exposes. The native session load excludes
-	// the lazy weight binds inside prepare and decode. Tensor load on the
-	// comparator is the sum of its three explicitly reported loads.
-	if strings.Contains(filepath.Base(dir), "reference") {
-		for line := range strings.Lines(read("server.log")) {
-			if _, rest, ok := strings.Cut(line, "loading tensors completed, taking "); ok {
-				duration, _, _ := strings.Cut(rest, " ")
-				out.TensorLoad += testcheck.Must(time.ParseDuration(duration))(t)
-			}
-		}
-		if out.TensorLoad <= 0 {
-			t.Fatal("missing reference load")
-		}
-	} else {
-		var first struct {
-			Load time.Duration `json:"load_ns"`
-		}
-		line, _, _ := strings.Cut(read("stages.jsonl"), "\n")
-		testcheck.NoError(t, json.Unmarshal([]byte(line), &first))
-		out.SessionLoad = first.Load
-		if out.SessionLoad <= 0 {
-			t.Fatal("missing session load")
-		}
-	}
-	return out
 }
 
 type warmOutcome string

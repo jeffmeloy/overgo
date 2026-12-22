@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 
+	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/cuda/executor"
 	"overgo/internal/graphruntime"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/tensor"
@@ -13,25 +15,27 @@ import (
 	"overgo/internal/tensor/reference"
 )
 
-// umt5Device is the text encoder resident on the card: its weights bound once into one session by name, and a program
-// for each sequence length compiled when a prompt of it first comes, which takes the weights the session holds. The
-// host encoder streams the 11 GB checkpoint through the CPU for every new prompt.
+// umt5Device shares one weight placement across programs for different prompt
+// lengths. Under a device cap only the prefix and upload slots stay on the card.
 type umt5Device struct {
 	session    *graphruntime.ResidentSession
 	checkpoint string
 	plan       encoderPlan
 	byName     map[string]pytorchzip.TensorBinding
 	programs   map[int]umt5Resident
+	budget     uint64
+	blocks     *graphruntime.BlockStreamer
 }
 
 // umt5Resident is one sequence length's compiled program and the graph it was compiled from.
 type umt5Resident struct {
 	program *graphruntime.ResidentProgram
+	block   *graphruntime.ResidentProgram
 	graph   *umt5Program
 }
 
 // openUMT5Device opens the encoder of the checkpoint, under its validated plan, on the card of ordinal.
-func openUMT5Device(checkpoint string, plan encoderPlan, ordinal int) (*umt5Device, error) {
+func openUMT5Device(ctx context.Context, checkpoint string, plan encoderPlan, ordinal int) (*umt5Device, error) {
 	byName, err := encoderBindingsByName(plan)
 	if err != nil {
 		return nil, err
@@ -40,7 +44,15 @@ func openUMT5Device(checkpoint string, plan encoderPlan, ordinal int) (*umt5Devi
 	if err != nil {
 		return nil, err
 	}
-	return &umt5Device{session: session, checkpoint: checkpoint, plan: plan, byName: byName, programs: map[int]umt5Resident{}}, nil
+	d := &umt5Device{session: session, checkpoint: checkpoint, plan: plan, byName: byName, programs: map[int]umt5Resident{}}
+	if err := session.Do(ctx, func(state *device.State) error {
+		info, err := state.Driver.DeviceInfo(ordinal)
+		d.budget = info.BudgetBytes
+		return err
+	}); err != nil {
+		return nil, errors.Join(err, d.Close(ctx))
+	}
+	return d, nil
 }
 
 // encode gives a sequence's final rows, a row of Dim values for each token, rounded to BF16 as the host encoder's are
@@ -62,7 +74,7 @@ func (d *umt5Device) encode(ctx context.Context, tokens []int) ([]float32, error
 	if err != nil {
 		return nil, err
 	}
-	outputs, err := d.session.Execute(ctx, resident.program, map[*tensor.Tensor]reference.Value{
+	outputs, err := d.execute(ctx, resident, map[*tensor.Tensor]reference.Value{
 		resident.graph.Embed: {Shape: resident.graph.Embed.Shape, Data: embed},
 	})
 	if err != nil {
@@ -86,11 +98,15 @@ func (d *umt5Device) programFor(ctx context.Context, reader wanCheckpoint, seq i
 	if fp8, ok := reader.(fp8WanCheckpoint); ok && fp8.IsFP8("blocks.0.attn.q.weight") {
 		matrixType = dtype.F8E4M3
 	}
-	graph, err := compileUMT5Program(d.plan.Config, seq, matrixType)
+	graph, err := compileUMT5Program(d.plan.Config, seq, matrixType, d.budget != 0)
 	if err != nil {
 		return umt5Resident{}, err
 	}
-	program, err := d.session.Compile(ctx, "umt5 encoder", nil, graph.Output)
+	var dynamic []*tensor.Tensor
+	if graph.block != nil {
+		dynamic = []*tensor.Tensor{graph.Embed}
+	}
+	program, err := d.session.Compile(ctx, "umt5 encoder", dynamic, graph.Output)
 	if err != nil {
 		return umt5Resident{}, err
 	}
@@ -103,8 +119,66 @@ func (d *umt5Device) programFor(ctx context.Context, reader wanCheckpoint, seq i
 			return umt5Resident{}, errors.Join(fmt.Errorf("umt5 device: %s: %w", node.Name, err), d.session.Release(ctx, program))
 		}
 	}
-	d.programs[seq] = umt5Resident{program: program, graph: graph}
+	resident := umt5Resident{program: program, graph: graph}
+	if graph.block != nil {
+		resident.block, err = d.session.Compile(ctx, "umt5 block", graph.blockWeights, graph.block)
+		if err == nil && d.blocks == nil {
+			err = d.placeBlocks(ctx, reader, resident)
+		}
+		if err != nil {
+			return umt5Resident{}, errors.Join(err, d.session.Release(ctx, program, resident.block))
+		}
+	}
+	d.programs[seq] = resident
 	return d.programs[seq], nil
+}
+
+// The first block leases a feed and a result. Each later block holds the
+// previous result until its own is ready, reusing those two equal-sized leases.
+// Both guidance branches share one placement even at different token counts.
+func (d *umt5Device) placeBlocks(ctx context.Context, reader wanCheckpoint, r umt5Resident) error {
+	weights := r.graph.blockWeights
+	reserve, err := r.block.Graph.RetainedPoolBytes(r.block.Inputs, weights)
+	if err != nil {
+		return err
+	}
+	d.blocks, err = graphruntime.NewBlockStreamer(ctx, d.session, reserve, weights, d.plan.Config.Layers, func(i, j int) ([]byte, error) {
+		// The embedding precedes the block bindings, the final norm follows them.
+		return umt5Payload(reader, d.plan.bindings[1+i*blockTensorCount+j], weights[j].Type)
+	})
+	return err
+}
+
+func (d *umt5Device) execute(ctx context.Context, r umt5Resident, host map[*tensor.Tensor]reference.Value) (_ map[*tensor.Tensor]reference.Value, err error) {
+	if r.block == nil {
+		return d.session.Execute(ctx, r.program, host)
+	}
+	var previous *executor.RetainedOutputs
+	defer func() {
+		err = errors.Join(err, previous.Release(ctx), r.block.Inputs.Set(r.graph.Embed, 0))
+	}()
+	var rows driver.DevicePtr
+	err = d.blocks.ForEachBlock(ctx, func(_ int, weights []driver.DevicePtr) error {
+		if err := r.block.Inputs.Set(r.graph.Embed, rows); err != nil {
+			return err
+		}
+		next, runErr := d.session.Retain(ctx, r.block, host, weights)
+		releaseErr := previous.Release(ctx)
+		previous, host = next, nil
+		if err := errors.Join(runErr, releaseErr); err != nil {
+			return err
+		}
+		out, ok := next.Value(r.graph.block)
+		if !ok {
+			return errors.New("umt5 device: missing block rows")
+		}
+		rows = out.Pointer
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return d.session.ExecuteDevice(ctx, r.program, nil, []driver.DevicePtr{rows})
 }
 
 // umt5Payload is a tensor's bytes in the storage its graph input reads: a
@@ -133,7 +207,7 @@ func (d *umt5Device) Close(ctx context.Context) error {
 	if d == nil || d.session == nil {
 		return nil
 	}
-	err := d.session.Close(ctx)
+	err := errors.Join(d.blocks.Close(), d.session.Close(ctx))
 	d.session, d.programs = nil, nil
 	return err
 }

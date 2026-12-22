@@ -7,9 +7,36 @@ import (
 	"testing"
 	"unsafe"
 
+	"overgo/internal/graphruntime"
 	"overgo/internal/pytorchzip"
+	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
+
+// Check both checkpoint layouts before any CUDA allocation. The block's
+// indexed inputs must follow the checkpoint plan, including the F32 bias.
+func TestUMT5StreamBindings(t *testing.T) {
+	cfg := encoderConfig{Layers: 2, Dim: 4096, Heads: 64, FFNDim: 10240, RelativeBuckets: 32, NormEps: 1e-6}
+	for _, storage := range []dtype.Type{dtype.BF16, dtype.F8E4M3} {
+		full := testcheck.Must(compileUMT5Program(cfg, 17, storage, false))(t)
+		part := testcheck.Must(compileUMT5Program(cfg, 17, storage, true))(t)
+		if len(part.weights) != 1 || part.weights[0].Name != "norm.weight" || len(part.blockWeights) != blockTensorCount || !tensor.Compatible(part.block, part.Embed) {
+			t.Fatal("unexpected streamed UMT5 graph boundary")
+		}
+		for i, name := range encoderBlockTensorNames(1) {
+			if !tensor.Compatible(part.blockWeights[i], full.weights.Node(name)) || part.blockWeights[i].Name != encoderBlockTensorNames(0)[i] {
+				t.Fatal("wrong streamed UMT5 input for", name)
+			}
+		}
+		block := testcheck.Must(graphruntime.CompileResidentProgram("umt5 block", part.blockWeights, []*tensor.Tensor{part.block}))(t)
+		testcheck.Must(graphruntime.CompileResidentProgram("umt5 norm", []*tensor.Tensor{part.Embed}, []*tensor.Tensor{part.Output}))(t)
+		reserve := testcheck.Must(block.Graph.RetainedPoolBytes(block.Inputs, part.blockWeights))(t)
+		if reserve < 2*testcheck.Must(part.Embed.Shape.Bytes(dtype.F32))(t) {
+			t.Fatal("missing simultaneous input and output leases")
+		}
+	}
+}
 
 // heldTensor is a checkpoint that gives back the values it holds, so a test sees whether what is uploaded is them, and
 // records whether a read was handed storage to reuse.

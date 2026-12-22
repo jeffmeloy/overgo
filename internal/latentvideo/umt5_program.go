@@ -19,11 +19,15 @@ import (
 type umt5Program struct {
 	Embed, Output *tensor.Tensor
 	weights       tensor.WeightBindings
+	// Under a cap one block is replayed for every layer. Its weights follow
+	// encoderBlockTensorNames, and the final norm takes the last block's rows.
+	block        *tensor.Tensor
+	blockWeights tensor.WeightBindings
 }
 
 // compileUMT5Program builds the encoder's graph for seq tokens under config
 // with matrix weights in matrixType (dtype.F8E4M3 or dtype.BF16).
-func compileUMT5Program(config encoderConfig, seq int, matrixType dtype.Type) (*umt5Program, error) {
+func compileUMT5Program(config encoderConfig, seq int, matrixType dtype.Type, stream bool) (*umt5Program, error) {
 	if !checked.PositiveInts(seq, config.Layers, config.Dim, config.Heads, config.FFNDim, config.RelativeBuckets) {
 		return nil, fmt.Errorf("umt5 program: tokens=%d and the encoder's geometry must be positive", seq)
 	}
@@ -61,6 +65,15 @@ func compileUMT5Program(config encoderConfig, seq int, matrixType dtype.Type) (*
 		up := b.BF16Round(b.MulMat(bind.Input(prefix+"ffn.fc1.weight", width, hidden), normed))
 		ffn := b.BF16Round(b.MulMat(bind.Input(prefix+"ffn.fc2.weight", hidden, width), b.BF16Round(b.Multiply(gate, up))))
 		rows = b.BF16Round(b.Add(rows, ffn))
+		if stream {
+			program.block = rows
+			for _, name := range encoderBlockTensorNames(layer) {
+				program.blockWeights = append(program.blockWeights, program.weights.Node(name))
+			}
+			program.weights = nil
+			rows = program.Embed
+			break
+		}
 	}
 	program.Output = b.WeightedRMSNorm(rows, bind.Input("norm.weight", width), eps)
 	if err := b.Err(); err != nil {

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"overgo/internal/cuda/driver"
+	"overgo/internal/devicebudget"
 	"overgo/internal/devicestats"
 	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
@@ -166,6 +167,14 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 	}
 	// The denoiser's run memory is given back before the decode grows the autoencoder's workspace beside it, and on
 	// every exit of the denoise, a cancelled one among them.
+	// Under a cap, return both prompt projection leases to the pool before
+	// trimming it. The decoder can then use these bytes for upsampling.
+	if budget, budgetErr := devicebudget.Declared(); budgetErr != nil {
+		err = errors.Join(err, budgetErr)
+	} else if budget != 0 {
+		clear(g.branches)
+		err = errors.Join(err, g.denoiser.ReleaseRequestResources())
+	}
 	if err = errors.Join(err, g.denoiser.cuda.ReleaseStageMemory(ctx)); err != nil {
 		return result, err
 	}

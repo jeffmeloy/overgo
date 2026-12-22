@@ -6,17 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "cpu-offload",
-          "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanBudgetedClip$'",
-          "files": [
-            "internal/latentvideo",
-            "cmd/evaluate/packed_http_model_test.go",
-            "cmd/evaluate/packed_video_model_test.go"
-          ],
-          "rationale": "Use the shared stream plan. Check the complete Wan fox clip including both prompts at 7 GiB and resident against the authors’ fixture. Compare host, card, transfers, pinned RAM and exact frames. Reuse 3bbb35bb1 and replay H3 cap12-56 6e228bb8 and cap16-124 dd946c72 against warm-draws f26e3756 for both decoded tracks and both request modes. Keep the separate 532d2c15 comparison open."
-        },
-        {
           "id": "vae-tiling-and-flash-attn",
           "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",
@@ -57,7 +46,6 @@
           ],
           "rationale": "Label 12/16/24 GiB as strict allocator caps on the local 48 GiB card. Settle quantized serving if used. Use native text plus image fallback unless a verified donor join qualifies. Share offload and remove duplicate loads. Pair cold and warm requests, counting all models and fallback in host/device peaks. Require exact fallback and held-out quality and retention within noise. Reject tiers where swaps erase gains. Key by recipe, policy and tier.",
           "depends_on": [
-            "runtime/cpu-offload",
             "comparison/z-image-turbo-parity"
           ]
         },
@@ -86,8 +74,7 @@
           ],
           "rationale": "Licensed. Reuse packed-http/h3/clips56.sha256 39edc03b, clips124 8b63e1fd and warm-draws f26e3756 (decoded A/V identical). 864x480 endpoints 35.84/26.40s and 74.17/58.77s, text 39.85/24.50s at 56. Exclude lock-contended 124 text timing. Optimize velocity and decode. Verify offload, CFG 1, 4 steps, flash, tiles, MP4/WebM at 24 fps, 17k+5 min 5. Compare peak, sync, held-out quality. Separate VP9 Opus vs VP8 PCM.",
           "depends_on": [
-            "runtime/vae-tiling-and-flash-attn",
-            "runtime/cpu-offload"
+            "runtime/vae-tiling-and-flash-attn"
           ]
         },
         {

@@ -41,10 +41,7 @@
             "internal/server",
             "internal/apimanifest"
           ],
-          "rationale": "Reuse paired discovery 2c08324a0fbb0c9849364c94f941c0e57867150a22ae4b084a76c4c625e00855 and the actual Qt saves through b1be892e0 in experiments/packed-http/klein-{native-gpu,sage}/qt. Retain tested auth, ordered image slots, init at 0.7, PNG metadata, cancel and one recorded operation. H3 5-frame both endpoints WebM 6b5f144e. Verify live previews and a04a596f6 rounded WebM video with first/last frames and structured LoRA. Match job steps, payloads and cancellation.",
-          "depends_on": [
-            "comparison/minimax-h3-parity"
-          ]
+          "rationale": "Use d68ae03, 532d2c15, paired discovery 2c08324a and 11 Qt responses in packed-http/encoder-planes/klein/qt (draws 7b45175f). Verify previews, sampling and encoding counts, ordered slots, PNG metadata, auth, cancellation and one operation. Cover rounded H3 WebM, first and last frames and structured LoRA against 6b5f144e and warm-draws f26e3756. H3 performance and quality remain independent in minimax-h3-parity."
         }
       ]
     },
@@ -60,7 +57,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Reuse packed-http/klein-http.sha256 a5aaee5d, klein-png 4107eaf4, spatial f5a7c6e7. 1024 square seeds 42 then 43–45. Warm ranges overlap after 495170bfb. Actual Fantasi d68ae03 warm 47 slower at 1.997 vs 1.560. Report setup, load, stages, peak, power separately. Fixed 7198-family design inapplicable. Exposed pilot 5842ea86 klein-open 95c59dba RMS 0.96–12.51%. Use paired-quality for the held-out verdict."
+          "rationale": "Reuse packed-http/klein-http.sha256 a5aaee5d, klein-png 4107eaf4, spatial f5a7c6e7. 1024 square seeds 42 then 43–45. Warm ranges overlap after 495170bfb. Actual Fantasi d68ae03 warm 47 slower at 1.997 vs 1.560. Report setup, load, stages, peak, power separately. Fixed 7198-family design inapplicable. Exposed pilot 5842ea86 klein-open 95c59dba RMS 0.96–12.51%. Use paired-quality for the held-out verdict. Qt 47 now 1.602s, paired-quality bba920a15 passed."
         },
         {
           "id": "z-image-turbo-parity",
@@ -115,7 +112,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "License confirmed. Reuse packed-http/h3/clips56.sha256 39edc03b and clips124 8b63e1fd. 864x480 native vs server: text 45.19/24.50s and 81.44/54.35s, endpoints 51.11/26.40s and 88.84/58.77s. Native peak 18014/22424 MiB vs 27692/28186. Optimize. Verify all primitives incl offload, CFG 1, 4 steps, flash, tiles, MP4/WebM at 24 fps, 17k+5 min 5. Report warm, peak, sync, held-out quality. Separate VP9 Opus vs VP8 PCM.",
+          "rationale": "Licensed. Reuse packed-http/h3/clips56.sha256 39edc03b, clips124 8b63e1fd and warm-draws f26e3756 (decoded A/V identical). 864x480 endpoints 35.84/26.40s and 74.17/58.77s, text 39.85/24.50s at 56. Exclude lock-contended 124 text timing. Optimize velocity and decode. Verify offload, CFG 1, 4 steps, flash, tiles, MP4/WebM at 24 fps, 17k+5 min 5. Compare peak, sync, held-out quality. Separate VP9 Opus vs VP8 PCM.",
           "depends_on": [
             "runtime/vae-tiling-and-flash-attn",
             "runtime/cpu-offload"

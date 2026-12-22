@@ -2,6 +2,7 @@ package mediacapability
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -21,8 +22,7 @@ import (
 // latentVideoGeneration selects packed output before opening a Wan text pipeline.
 func latentVideoGeneration() capabilityruntime.Executor {
 	wan := wanVideoExecutor(generationExecutor(lazyExecutor(wanExecutor), lazyExecutor(studentExecutor)), heldfile.Session)
-	packed := capabilityruntime.JSONScalar[latentvideo.FL2VAClip, latentvideo.FL2VAOutput, latentvideo.EncodedVideo](
-		"video-gen", latentvideo.FL2VAClip.Validate, latentvideo.LoadFL2VAOutput, latentvideo.RegisterFL2VAOutput)
+	packed := lazyExecutor(packedVideoExecutor)
 	return func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
 		if _, bound := selection.Program.Definition().Dependency(recipe.DependencyModel, 3); bound {
 			raw, err := packedVideoInput(raw)
@@ -32,6 +32,34 @@ func latentVideoGeneration() capabilityruntime.Executor {
 			return packed(ctx, store, path, selection, raw)
 		}
 		return wan(ctx, store, path, selection, raw)
+	}
+}
+
+// Keep only the prompt weight handles across draws. JSONScalar still checks
+// for a stored answer before leasing and binds each request to its own store.
+func packedVideoExecutor() capabilityruntime.Executor {
+	files, initErr := capabilityruntime.NewComponentSessionDirector[*latentvideo.FL2VAWeights]("video-gen", "host", imageSessionCapacity)
+	return func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
+		if initErr != nil {
+			return nil, initErr
+		}
+		load := func(ctx context.Context, store artifact.Repository, path string, program recipe.Program, clip latentvideo.FL2VAClip) (latentvideo.FL2VAOutput, error) {
+			components := selection.Resources.Components
+			if len(components) == 0 {
+				return latentvideo.LoadFL2VAOutput(ctx, store, path, program, clip)
+			}
+			lease, err := files.LeaseComponent(ctx, components[0], func(context.Context) (*latentvideo.FL2VAWeights, error) {
+				return new(latentvideo.FL2VAWeights), nil
+			})
+			if err != nil {
+				return latentvideo.FL2VAOutput{}, err
+			}
+			output, err := lease.Model().Load(ctx, store, path, program, clip)
+			return output, errors.Join(err, lease.Release())
+		}
+		execute := capabilityruntime.JSONScalar[latentvideo.FL2VAClip, latentvideo.FL2VAOutput, latentvideo.EncodedVideo](
+			"video-gen", latentvideo.FL2VAClip.Validate, load, latentvideo.RegisterFL2VAOutput)
+		return execute(ctx, store, path, selection, raw)
 	}
 }
 

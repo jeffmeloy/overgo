@@ -2,14 +2,20 @@ package mediacapability
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
+	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
+	"overgo/internal/heldfile"
 	"overgo/internal/latentvideo"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -116,6 +122,77 @@ func TestMiniMaxH3RecipeAndFiveSlotBinding(t *testing.T) {
 			t.Fatalf("%s tensor = %+v", check.role, fact)
 		}
 	}
+	t.Run("warm prompt weights", func(t *testing.T) {
+		// Declare the connector without materializing its matrix. The small
+		// adapter stops each draw after binding and before any device work.
+		profile := testcheck.Must(latentvideo.FL2VA(true, false, true).Content())(t)
+		testcheck.Must(artifact.Publish(ctx, store, artifact.Batch{Key: t.Name(), Contents: []artifact.Content{profile}}))(t)
+		bindings, _, err := latentStageBindings(source.Inventory)
+		testcheck.NoError(t, err)
+		def := testcheck.Must(modelrecipe.PackedVideoDefinition(model, bindings, profile.Descriptor.ID, source.Manifests[3].ID, source.Manifests[4].ID))(t)
+		selection := testcheck.Must(modelrecipe.CompileCandidateExecution(ctx, store, testcheck.Must(modelrecipe.CompileCapability(def))(t)))(t)
+		t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+		dir := roots.References("Qwen3-VL-Embedding-2B")
+		tokenizer := map[string]string{
+			"merges.txt":            "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+			"tokenizer_config.json": "355f2b4e5bad7b01f11ef6cb68ebc176f61b95c3276092ea225b1bea0e01e95c",
+			"vocab.json":            "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+		}
+		for name := range tokenizer {
+			testcheck.WriteTextFile(t, dir, name, "")
+		}
+		hashes := map[string]int{}
+		t.Cleanup(heldfile.Session.Use(func(f *os.File, _ os.FileInfo) (artifact.ID, error) {
+			if filepath.Dir(f.Name()) == dir {
+				return artifact.ParseID("file:sha256:" + tokenizer[filepath.Base(f.Name())])
+			}
+			hashes[f.Name()]++
+			id, _, err := artifact.Identify(artifact.KindFile, f)
+			return id, err
+		}))
+		release := func() {
+			_, err := capabilityruntime.ReleaseIdleSessions(ctx)
+			testcheck.NoError(t, err)
+		}
+		defer release()
+		draw := func(ctx context.Context, seed int) error {
+			raw := testcheck.Must(json.Marshal(map[string]any{"prompt": "waves", "seed": seed}))(t)
+			_, err := Catalog()[recipe.TaskVideoGen].Execute(ctx, store, root, selection, string(raw))
+			return err
+		}
+		for _, seed := range []int{42, 43} {
+			if err := draw(ctx, seed); err == nil || !strings.Contains(err.Error(), "incomplete turbo adapter") {
+				t.Fatalf("seed %d: %v", seed, err)
+			}
+		}
+		files, _ := latentvideo.FL2VAFiles(root)
+		if hashes[text] != 1 || hashes[files.Transformer] != 1 {
+			t.Fatalf("two distinct draws hashed weights %v, want once each", hashes)
+		}
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		if err := draw(cancelled, 44); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled draw: %v", err)
+		}
+		if !heldfile.RefusesWriters {
+			data := testcheck.Must(os.ReadFile(files.Transformer))(t)
+			stamp := testcheck.Must(os.Stat(files.Transformer))(t).ModTime()
+			data[len(data)-1]++
+			replacement := files.Transformer + ".new"
+			testcheck.NoError(t, os.WriteFile(replacement, data, 0600))
+			testcheck.NoError(t, os.Chtimes(replacement, stamp, stamp))
+			testcheck.NoError(t, os.Rename(replacement, files.Transformer))
+			if err := draw(ctx, 45); err == nil || !strings.Contains(err.Error(), "transformer/weights differs from binding") {
+				t.Fatalf("replaced transformer: %v", err)
+			}
+			data[len(data)-1]--
+			testcheck.NoError(t, os.WriteFile(files.Transformer, data, 0600))
+		}
+		release()
+		if err := draw(ctx, 46); err == nil || !strings.Contains(err.Error(), "incomplete turbo adapter") || hashes[text] != 2 {
+			t.Fatalf("after idle release: %v, hashes %v", err, hashes)
+		}
+	})
 	reject := func(reason string) {
 		t.Helper()
 		if _, err := resolve(ctx, root, nil); err == nil {

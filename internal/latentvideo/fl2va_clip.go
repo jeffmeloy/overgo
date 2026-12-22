@@ -91,6 +91,40 @@ type FL2VAOutput struct {
 	audioID   artifact.ID
 }
 
+// FL2VAWeights holds the two prompt files while their component is warm.
+// The director lends it exclusively for binding, never for running a graph.
+type FL2VAWeights struct {
+	release func() error
+}
+
+// Close releases the prompt files when the component session goes idle.
+func (w *FL2VAWeights) Close(context.Context) error {
+	if w.release == nil {
+		return nil
+	}
+	return w.release()
+}
+
+// Load checks every binding again. Overlap ownership so a repeated path
+// keeps its stat-checked digest and a moved model drops the old files.
+func (w *FL2VAWeights) Load(ctx context.Context, store artifact.Repository, root string, program recipe.Program, clip FL2VAClip) (FL2VAOutput, error) {
+	if !clip.generate() {
+		return LoadFL2VAOutput(ctx, store, root, program, clip)
+	}
+	files, _ := FL2VAFiles(root)
+	release, err := ownModelDirectories(nil, files.TextEncoder, files.Transformer)
+	if err != nil {
+		return FL2VAOutput{}, err
+	}
+	output, err := LoadFL2VAOutput(ctx, store, root, program, clip)
+	if err != nil {
+		return FL2VAOutput{}, errors.Join(err, release())
+	}
+	err = w.Close(ctx)
+	w.release = release
+	return output, err
+}
+
 // LoadFL2VAOutput checks the decoder slots against the stored profile.
 // A later file cannot add an audio slot.
 func LoadFL2VAOutput(ctx context.Context, store artifact.Repository, root string, program recipe.Program, clip FL2VAClip) (FL2VAOutput, error) {

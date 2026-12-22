@@ -21,18 +21,6 @@
       "title": "Ship native Klein generation, then compare it with the pinned stable-diffusion.cpp recipe.",
       "steps": [
         {
-          "id": "flux2-klein-4b-smoke-bringup",
-          "title": "Ship a runnable native image-gen candidate that renders “A red cup on the table.” at 1024×1024.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BFirstRender$'",
-          "card_work": true,
-          "files": [
-            "internal/latentimage",
-            "internal/mediacapability",
-            "cmd/evaluate"
-          ],
-          "rationale": "Note: Draw the candidate via cmd/evaluate -render-klein with seed 42. Use masked 512-token Qwen3 states after blocks 9/18/27, 5 double and 20 single blocks with four-axis RoPE, four Euler steps at CFG 1 and unpacked Flux2 VAE. Retain command, binary, recipe, model, request, tensors and PNG. Replay through the same CLI and check the decoded output without redrawing. Keep cold setup and warm requests separate. No activation."
-        },
-        {
           "id": "flux2-klein-4b-ref-and-verdict",
           "title": "Report Klein quality and performance against sd-server, then identify the next ready recipe.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BMatchedVerdict$'",
@@ -46,10 +34,7 @@
             "internal/latentimage",
             "README.md"
           ],
-          "rationale": "Note: Reuse the square capture. Add 1344×768. Match tokens, noise, sigmas, hidden states, first velocity and decoder input. Time each engine alone on the idle card, one warm-up and one fresh request each. Repeat only uncertain timings. Separate first output and client cost. Retain images. Rescore one external image first. Reuse klein-power. If underpowered, report inconclusive and skip sealed cases. Otherwise use identical permuted TIFA and judge. Report family harms and coverage.",
-          "depends_on": [
-            "media-parity/flux2-klein-4b-smoke-bringup"
-          ]
+          "rationale": "Note: Reuse the square capture. Add 1344×768. Match tokens, noise, sigmas, hidden states, first velocity and decoder input. Time each engine alone on the idle card, one warm-up and one fresh request each. Repeat only uncertain timings. Separate first output and client cost. Retain images. Rescore one external image first. Reuse klein-power. If underpowered, report inconclusive and skip sealed cases. Otherwise use identical permuted TIFA and judge. Report family harms and coverage."
         }
       ]
     }

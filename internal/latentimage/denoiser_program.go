@@ -201,8 +201,8 @@ func CompileDenoiserProgram(t TransformerSpec, eps float32, textMask []bool, tex
 			if valueScale != nil {
 				v = b.Multiply(v, valueScale)
 			}
-			q = buildInterleavedRoPE(b, zeroCenteredRMSNorm(b, q, normQ, eps), axes, positions, theta)
-			k = buildInterleavedRoPE(b, zeroCenteredRMSNorm(b, k, normK, eps), axes, positions, theta)
+			q = buildInterleavedRoPE(b, zeroCenteredRMSNorm(b, q, normQ, eps), axes[:], positions[:], theta)
+			k = buildInterleavedRoPE(b, zeroCenteredRMSNorm(b, k, normK, eps), axes[:], positions[:], theta)
 			if !eightBit {
 				q, k, v = roundAttentionForStorage(b, matmulType, q, k, v)
 			}
@@ -316,11 +316,11 @@ func zeroCenteredRMSNorm(b *tensor.Builder, x, weight *tensor.Tensor, eps float3
 	return b.Add(n, b.Multiply(n, weight))
 }
 
-// buildInterleavedRoPE applies the 3-axis interleaved (adjacent-pair) RoPE over
-// contiguous per-axis channel spans of x ([head_dim, heads, tokens]): axis a of
+// buildInterleavedRoPE applies adjacent-pair RoPE independently to each axis.
+// Over contiguous channel spans of x ([head_dim, heads, tokens]), axis a of
 // width axes[a] rotates pair j by position*theta^(-2j/axes[a]). Slice, rotate,
 // reassemble -- every stage is a cataloged op, matching the host ropeTable.
-func buildInterleavedRoPE(b *tensor.Builder, x *tensor.Tensor, axes [tensor.TripleExtent]uint64, positions [tensor.TripleExtent][]uint32, theta float32) *tensor.Tensor {
+func buildInterleavedRoPE(b *tensor.Builder, x *tensor.Tensor, axes []uint64, positions [][]uint32, theta float32) *tensor.Tensor {
 	heads := x.Shape.Dims[tensor.SingletonExtent]
 	tokens := x.Shape.Dims[tensor.PairedExtent]
 	var joined *tensor.Tensor

@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"overgo/internal/checked"
+	"overgo/internal/model"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 )
@@ -170,45 +171,59 @@ func (p *EncoderProgram) block(l int) (*encoderBlock, error) {
 func encoderLayer(b *tensor.Builder, bind tensor.WeightInputs, e TextEncoderSpec, eps float32, seq int, positions []uint32, keyBias, hidden *tensor.Tensor, l int) *tensor.Tensor {
 	h := uint64(e.Hidden)
 	headDim := uint64(e.HeadDim)
+	qDim := uint64(e.Heads) * headDim
+	kvDim := uint64(e.KVHeads) * headDim
+	inter := uint64(e.Intermediate)
+	prefix := fmt.Sprintf("%slayers.%d.", textEncoderPrefix, l)
+	w := model.LayerGraphWeights{
+		AttentionNorm:   bind.Input(prefix+"input_layernorm.weight", h),
+		AttentionQ:      bind.Input(prefix+"self_attn.q_proj.weight", h, qDim),
+		AttentionK:      bind.Input(prefix+"self_attn.k_proj.weight", h, kvDim),
+		AttentionV:      bind.Input(prefix+"self_attn.v_proj.weight", h, kvDim),
+		AttentionQNorm:  bind.Input(prefix+"self_attn.q_norm.weight", headDim),
+		AttentionKNorm:  bind.Input(prefix+"self_attn.k_norm.weight", headDim),
+		AttentionOutput: bind.Input(prefix+"self_attn.o_proj.weight", qDim, h),
+		FeedForwardNorm: bind.Input(prefix+"post_attention_layernorm.weight", h),
+		FeedForwardGate: bind.Input(prefix+"mlp.gate_proj.weight", h, inter),
+		FeedForwardUp:   bind.Input(prefix+"mlp.up_proj.weight", h, inter),
+		FeedForwardDown: bind.Input(prefix+"mlp.down_proj.weight", inter, h),
+	}
+	return encoderResidual(b, &w, e, eps, seq, positions, keyBias, hidden)
+}
+
+// encoderResidual builds the same masked decoder block from either checkpoint's bound weights.
+func encoderResidual(b *tensor.Builder, w *model.LayerGraphWeights, e TextEncoderSpec, eps float32, seq int, positions []uint32, keyBias, hidden *tensor.Tensor) *tensor.Tensor {
+	headDim := uint64(e.HeadDim)
 	heads := uint64(e.Heads)
 	kvHeads := uint64(e.KVHeads)
 	qDim := heads * headDim
-	kvDim := kvHeads * headDim
-	inter := uint64(e.Intermediate)
 	scale := float32(1.0 / math.Sqrt(float64(headDim)))
 	theta := float32(e.RopeTheta)
 
-	prefix := fmt.Sprintf("%slayers.%d.", textEncoderPrefix, l)
-
 	// --- causal GQA self-attention (standard RMSNorm, per-head q/k norm) ---
-	n1 := b.WeightedRMSNorm(hidden, bind.Input(prefix+"input_layernorm.weight", h), eps)
-	q := b.MulMat(bind.Input(prefix+"self_attn.q_proj.weight", h, qDim), n1)
-	k := b.MulMat(bind.Input(prefix+"self_attn.k_proj.weight", h, kvDim), n1)
-	v := b.MulMat(bind.Input(prefix+"self_attn.v_proj.weight", h, kvDim), n1)
+	n1 := b.WeightedRMSNorm(hidden, w.AttentionNorm, eps)
+	q := b.MulMat(w.AttentionQ, n1)
+	k := b.MulMat(w.AttentionK, n1)
+	v := b.MulMat(w.AttentionV, n1)
 
 	q = b.Reshape(q, headDim, heads, uint64(seq))
 	k = b.Reshape(k, headDim, kvHeads, uint64(seq))
 	v = b.Reshape(v, headDim, kvHeads, uint64(seq))
-	q = b.WeightedRMSNorm(q, bind.Input(prefix+"self_attn.q_norm.weight", headDim), eps)
-	k = b.WeightedRMSNorm(k, bind.Input(prefix+"self_attn.k_norm.weight", headDim), eps)
+	q = b.WeightedRMSNorm(q, w.AttentionQNorm, eps)
+	k = b.WeightedRMSNorm(k, w.AttentionKNorm, eps)
 	q = b.RoPEWithOptions(q, tensor.RoPEOptions{Layout: tensor.RoPELayoutNeoX, Positions: positions, RotaryDimensions: uint32(headDim), FrequencyBase: theta, FrequencyScale: tensor.SingletonExtent})
 	k = b.RoPEWithOptions(k, tensor.RoPEOptions{Layout: tensor.RoPELayoutNeoX, Positions: positions, RotaryDimensions: uint32(headDim), FrequencyBase: theta, FrequencyScale: tensor.SingletonExtent})
 
-	var attn *tensor.Tensor
-	if keyBias != nil {
-		attn = b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{KeyBias: keyBias, Scale: scale, Causal: true}) // causal GQA + pad-key mask
-	} else {
-		attn = b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: scale, Causal: true}) // causal GQA
-	}
+	attn := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{KeyBias: keyBias, Scale: scale, Causal: true})
 	attn = b.Reshape(attn, qDim, uint64(seq))
-	attn = b.MulMat(bind.Input(prefix+"self_attn.o_proj.weight", qDim, h), attn)
+	attn = b.MulMat(w.AttentionOutput, attn)
 	hidden = b.Add(hidden, attn)
 
 	// --- SwiGLU MLP (standard RMSNorm) ---
-	n2 := b.WeightedRMSNorm(hidden, bind.Input(prefix+"post_attention_layernorm.weight", h), eps)
-	g := b.MulMat(bind.Input(prefix+"mlp.gate_proj.weight", h, inter), n2)
-	u := b.MulMat(bind.Input(prefix+"mlp.up_proj.weight", h, inter), n2)
-	ff := b.MulMat(bind.Input(prefix+"mlp.down_proj.weight", inter, h), b.SwiGLU(g, u))
+	n2 := b.WeightedRMSNorm(hidden, w.FeedForwardNorm, eps)
+	g := b.MulMat(w.FeedForwardGate, n2)
+	u := b.MulMat(w.FeedForwardUp, n2)
+	ff := b.MulMat(w.FeedForwardDown, b.SwiGLU(g, u))
 	hidden = b.Add(hidden, ff)
 	return hidden
 }

@@ -1,0 +1,196 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"flag"
+	"fmt"
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/atomicfile"
+	"overgo/internal/clioptions"
+	"overgo/internal/discovery"
+	"overgo/internal/jsonfile"
+	"overgo/internal/latentimage"
+	"overgo/internal/mediacapability"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
+)
+
+// renderKlein exercises an unactivated image recipe. The optional second
+// request changes the seed and reuses the resident transformer.
+func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Overrides) (err error) {
+	const usage = "evaluate -render-klein <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-seed N] [-cases 1|2]"
+	for name := range given {
+		switch name {
+		case "reference-render", "model-path", "media-out", "render-klein", "render-set", "seed", "cases":
+		default:
+			return errors.New(usage)
+		}
+	}
+	count := 1
+	if given.Has("cases") {
+		count = o.captionCases
+	}
+	if flag.NArg() != 0 || strings.TrimSpace(o.klein) == "" || count < 1 || count > 2 || o.captionSeed > math.MaxInt64-1 {
+		return errors.New(usage)
+	}
+	settings, err := parseSettings(o.renderSet)
+	if err != nil {
+		return err
+	}
+	w, h := 1024, 1024
+	for name, value := range settings {
+		if value != float64(int(value)) {
+			return errors.New(usage)
+		}
+		switch name {
+		case "width":
+			w = int(value)
+		case "height":
+			h = int(value)
+		default:
+			return errors.New(usage)
+		}
+	}
+	if w <= 0 || h <= 0 || w%16 != 0 || h%16 != 0 || w > 4096 || h > 4096 {
+		return errors.New("klein image sides must be positive multiples of 16 up to 4096")
+	}
+	if o.referenceRender != "" {
+		if o.modelPath != "" || o.mediaOut != "" || count != 1 {
+			return errors.New(usage)
+		}
+		return readKlein(o.referenceRender, o.klein, w, h, o.captionSeed)
+	}
+	if o.modelPath == "" || o.mediaOut == "" {
+		return errors.New(usage)
+	}
+	if err := os.Mkdir(o.mediaOut, 0755); err != nil {
+		return err
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	binaryID, err := artifact.IdentifyFile(artifact.KindFile, executable)
+	if err != nil {
+		return err
+	}
+	started := time.Now()
+	files, profile, err := latentimage.ResolvePackedFiles(o.modelPath)
+	if err != nil {
+		return err
+	}
+	if files.Transformer == "" {
+		return errors.New("klein: no matching fileset")
+	}
+	source, err := mediacapability.Catalog()[recipe.TaskImageGen].Resolve(ctx, o.modelPath, discovery.NewMemo().Identify)
+	if err != nil {
+		return err
+	}
+	def, _, err := source.Define(source.Inventory.Manifest.ID)
+	if err != nil {
+		return err
+	}
+	program, err := modelrecipe.CompileCapability(def)
+	if err != nil {
+		return err
+	}
+	if id, ok := program.Definition().PrimaryDependency(recipe.DependencyProfile); !ok || id != profile.ID {
+		return errors.New("klein: mismatched image profile")
+	}
+	session, err := latentimage.NewKleinDenoiser(ctx, files.Transformer, w, h)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, session.Close(ctx)) }()
+	loaded := time.Since(started)
+	for i := range count {
+		seed := o.captionSeed + uint64(i)
+		request := latentimage.Request{Prompt: o.klein, Width: w, Height: h, Seed: int64(seed), Steps: profile.Sampling.DefaultSteps}
+		begin := time.Now()
+		result, err := session.DrawKlein(ctx, files, profile, request)
+		if err != nil {
+			return err
+		}
+		elapsed := time.Since(begin)
+		directory := o.mediaOut
+		if i != 0 {
+			directory = filepath.Join(directory, "warm")
+			if err := os.Mkdir(directory, 0755); err != nil {
+				return err
+			}
+		}
+		ids := map[string]artifact.ID{}
+		for name, data := range map[string]any{"ids.i32": result.Tokens, "hidden.f32": result.Hidden, "noise.f32": result.Noise, "sigmas.f32": result.Sigmas, "velocity.f32": result.Velocity, "latent.f32": result.Latent, "output.png": result.PNG} {
+			var buf bytes.Buffer
+			if err := binary.Write(&buf, binary.LittleEndian, data); err != nil {
+				return err
+			}
+			if err := atomicfile.Write(filepath.Join(directory, name), buf.Bytes(), 0644); err != nil {
+				return err
+			}
+			id, err := artifact.IdentifyBytes(artifact.KindFile, buf.Bytes())
+			if err != nil {
+				return err
+			}
+			ids[name] = id
+		}
+		receipt := map[string]any{"request": request, "model": source.Inventory.Manifest.ID, "recipe": program.Definition().ID, "profile": profile.ID, "command": os.Args[1:], "binary": binaryID, "base": runrecord.RunningCommit(), "setup_ns": loaded, "render_ns": elapsed, "warm": i != 0, "files": ids}
+		if err := jsonfile.Write(filepath.Join(directory, "render.json"), receipt, 0644); err != nil {
+			return err
+		}
+		fmt.Printf("%s: setup %s, render %s, recipe %s\n", filepath.Join(directory, "output.png"), loaded, elapsed, program.Definition().ID)
+	}
+	return nil
+}
+
+// readKlein checks a saved candidate without loading the model or drawing again.
+func readKlein(dir, prompt string, width, height int, seed uint64) error {
+	var held struct {
+		Request                        latentimage.Request
+		Model, Recipe, Profile, Binary artifact.ID
+		Files                          map[string]artifact.ID
+	}
+	if err := jsonfile.Decode(filepath.Join(dir, "render.json"), &held); err != nil {
+		return err
+	}
+	r := held.Request
+	if r.Prompt != prompt || r.Width != width || r.Height != height || r.Steps != 4 || r.Seed != int64(seed) || held.Binary.Kind() != artifact.KindFile ||
+		held.Profile.DigestHex() != "651c5c60ab1eca5d67e78215d9259a7f8d0ec52e313c993008df91109d63cb90" ||
+		held.Model.DigestHex() != "bc5c4d005ebc32cc303d61755db9b2a7f3c83ba034fa4ecdbee21d06f45927d8" ||
+		held.Recipe.DigestHex() != "eb690433b002da8365a67c59292f7d951912efda5ec61ef5c9918741f5bfd4f8" {
+		return errors.New("klein: saved request or recipe differs")
+	}
+	for _, name := range []string{"ids.i32", "hidden.f32", "noise.f32", "sigmas.f32", "velocity.f32", "latent.f32", "output.png"} {
+		id, err := artifact.IdentifyFile(artifact.KindFile, filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		if held.Files[name] != id {
+			return fmt.Errorf("klein: changed %s", name)
+		}
+	}
+	data, err := artifact.ReadContentFile(filepath.Join(dir, "output.png"))
+	if err != nil {
+		return err
+	}
+	image, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	if image.Bounds().Dx() != width || image.Bounds().Dy() != height {
+		return errors.New("klein: wrong decoded size")
+	}
+	fmt.Printf("%s: %dx%d from %s\n", dir, width, height, held.Recipe)
+	return nil
+}

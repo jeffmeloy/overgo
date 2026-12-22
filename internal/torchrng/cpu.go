@@ -94,6 +94,17 @@ func (m *mersenne) uniform() float32 {
 	return float32(m.word()&uniformMask) / uniformScale
 }
 
+// CPUUniform fills values with the float32 draws of torch.rand on a seeded CPU generator.
+func CPUUniform(seed int64, values []float32) {
+	newMersenne(seed).fillUniform(values)
+}
+
+func (m *mersenne) fillUniform(values []float32) {
+	for index := range values {
+		values[index] = m.uniform()
+	}
+}
+
 // CPUNormal draws contiguous float32 normals with pinned PyTorch CPU AVX2 semantics.
 //   - The seed initializes a fresh MT19937 generator from its low word.
 //   - Counts below one reference chunk use Torch's scalar F64 distribution.
@@ -121,17 +132,13 @@ func CPUNormal(seed int64, count int) ([]float32, error) {
 		}
 		return values, nil
 	}
-	for index := range values {
-		values[index] = generator.uniform()
-	}
+	generator.fillUniform(values)
 	for start := 0; start+normalChunk <= count; start += normalChunk {
 		boxMuller(values[start : start+normalChunk])
 	}
 	if count%normalChunk != 0 {
 		tail := values[count-normalChunk:]
-		for index := range tail {
-			tail[index] = generator.uniform()
-		}
+		generator.fillUniform(tail)
 		boxMuller(tail)
 	}
 	return values, nil

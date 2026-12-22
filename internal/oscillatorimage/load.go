@@ -4,10 +4,8 @@
 // Reference: adaptive_new go/extmodel/conditional_oscillator_image.go (the
 // artifact is adaptive-TRAINED; provenance family carried by the artifact).
 //
-// Every geometric dimension is DERIVED from the artifact's flat tensor
-// lengths; config.json contributes only execution facts the shapes cannot
-// carry (integration horizon, plane split, readout conventions) and restated
-// dims that are cross-checked against the derivation.
+// The flat safetensors release uses config.json for execution facts. The
+// PyTorch release carries its own configuration and shaped weights.
 package oscillatorimage
 
 import (
@@ -62,9 +60,10 @@ type DecoderBlock struct {
 
 // Model: validated config, derived namespace, and bound tensors.
 type Model struct {
-	Cfg       Config
-	Namespace string
-	Slope     float64
+	Cfg         Config
+	Namespace   string
+	Slope       float64
+	torchPhases bool
 
 	Omega, OmegaCond []float32
 	K, KCond         []float32
@@ -84,12 +83,13 @@ func (c Config) readoutWidth() int {
 	return c.N
 }
 
-// Load reads config.json and the safetensors weights, derives dims from flat
-// tensor lengths, and cross-checks the config's restated dims.
+// Load reads an oscillator checkpoint and checks its configuration against its weights.
 func Load(directory string) (*Model, error) {
 	var cfg Config
-	if err := jsonfile.Decode(filepath.Join(directory, "config.json"), &cfg); err != nil {
+	if found, err := jsonfile.DecodeKept(filepath.Join(directory, "config.json"), &cfg); err != nil {
 		return nil, fmt.Errorf("oscillatorimage: parse config.json: %w", err)
+	} else if !found {
+		return loadCIFAR(filepath.Join(directory, "cifar10_n1024.pt"))
 	}
 	tensors, err := loadTensors(directory)
 	if err != nil {

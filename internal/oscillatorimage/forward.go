@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/hostmath"
 	"overgo/internal/latentimage"
+	"overgo/internal/torchrng"
 )
 
 // kuramotoVelocityRowInto: one uncoupled-group velocity row. The coupling
@@ -155,10 +156,17 @@ func (m *Model) prepare(ctx context.Context, request Request) (phasePlan, error)
 	if request.Class < 0 || request.Class >= cfg.NClasses {
 		return phasePlan{}, fmt.Errorf("oscillatorimage: class %d out of [0,%d)", request.Class, cfg.NClasses)
 	}
-	rng := rand.New(rand.NewSource(request.Seed))
 	state := make([]float32, cfg.N+cfg.NCond)
-	for index := range state {
-		state[index] = float32((rng.Float64()*2 - 1) * math.Pi)
+	if m.torchPhases {
+		torchrng.CPUUniform(request.Seed, state)
+		for index, u := range state {
+			state[index] = float32(u*(2*math.Pi)) - math.Pi
+		}
+	} else {
+		rng := rand.New(rand.NewSource(request.Seed))
+		for index := range state {
+			state[index] = float32((rng.Float64()*2 - 1) * math.Pi)
+		}
 	}
 	start := request.Class * cfg.N * cfg.NCond
 	return phasePlan{state: state, drive: m.Drive[start : start+cfg.N*cfg.NCond]}, nil

@@ -6,15 +6,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "localization",
-          "title": "Score reproduction and file and line localization offline on archived repair tasks.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1StatefulPresence$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-978. Keep solution commits, hidden checks and source ranges outside the worker. Compare reads and proposed edits to the archived change, replay all twelve tuning attempts and retain the distinction between localization, verification and a solve."
-        },
-        {
           "id": "search-baseline",
           "title": "Calibrate ordinary search, then record the 92-task panel 1 baseline in OvergoDB or document saturation or the measured search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",
@@ -24,7 +15,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Keep five 0/12 trials for tuning. 508e8d6c fresh 12/80. Host 70d0e3a2 reproduced all 12 and verified the known edits plus neighbors. This proves tool feasibility only. Replace unrun 960ab652 after SQA-978. Run fresh search once, 3m per case. Report solved/12 and solved/feasible. Score reproduction, localization, patch attempts, build, original check, neighbors and undo separately. Keep controls and checks 10,46,59,60. Require a verified repair before 92 or indexing."
+          "rationale": "Keep five 0/12 trials for tuning. 508e8d6c fresh 12/80. Host 70d0e3a2 reproduced all 12 and verified the known edits plus neighbors. This proves tool feasibility only. Host tuning d114473b read 7 and edited 4 target cases. Run 52f8f715 once, 3m per case. Report solved/12 and solved/feasible. Score reproduction, localization, patch attempts, build, original check, neighbors and undo separately. Keep controls and checks 10,46,59,60. Require a verified repair before 92 or indexing."
         },
         {
           "id": "distill-and-index",

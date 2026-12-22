@@ -139,6 +139,7 @@ type presenceExport struct {
 // judging. A failed build can also report failing tests from another package.
 // Count such a patch once, as incomplete.
 type repairScore struct {
+	Reproduced, ReadFile, ReadLine, EditedFile, EditedLine                          bool
 	Base                                                                            string
 	FailureMatched, SolveMatched                                                    bool
 	WallDelta                                                                       time.Duration
@@ -147,7 +148,7 @@ type repairScore struct {
 
 func (a presenceAttempt) score() repairScore {
 	s := repairScore{
-		Base: a.Base, FailureMatched: a.PredictedFailure == a.Undo[0],
+		Base: a.Base, Reproduced: len(a.Undo) > 0 && len(a.UndoStreams) >= len(a.Undo), FailureMatched: a.PredictedFailure == a.Undo[0],
 		SolveMatched: a.PredictedSolve == (a.Outcome == "verified"), WallDelta: a.Wall - a.PredictedWall,
 	}
 	for i, turn := range a.Turns {
@@ -355,8 +356,12 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	}
 	path := presencePath(roots, "-fresh")
 	export := presenceExport{Receipt: id, Reading: p}
-	for _, a := range p.Attempts {
-		export.Calibration = append(export.Calibration, a.score())
+	for i, a := range p.Attempts {
+		score := a.score()
+		if err := score.localize(context.Background(), p.Cases[i], a); err != nil {
+			return err
+		}
+		export.Calibration = append(export.Calibration, score)
 	}
 	if err := jsonfile.Write(path, export, 0600); err != nil {
 		return err
@@ -399,12 +404,29 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 	if err != nil {
 		return err
 	}
+	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	cases, err := presenceCases(ctx, db, root)
+	if err != nil {
+		return err
+	}
 	var p presenceReading
 	start := 0
 	if resuming {
 		p, err = artifact.RequireJSON[presenceReading](ctx, db, presenceEvidence, previous)
 		if err != nil {
 			return err
+		}
+		if len(cases) != len(p.Cases) {
+			return errors.New("worker selection size changed")
+		}
+		for i, c := range cases {
+			if c.Base != p.Cases[i].Base {
+				return errors.New("worker base changed")
+			}
+			p.Cases[i].solution = c.solution
 		}
 		switch p.Verdict {
 		case "in flight":
@@ -417,14 +439,6 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 		default:
 			return p.export(roots, previous, protocol)
 		}
-	}
-	root, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	cases, err := presenceCases(ctx, db, root)
-	if err != nil {
-		return err
 	}
 	selection, err := artifact.JSONID(artifact.KindEvidence, cases)
 	if err != nil || selection.String() != protocol.Selection {

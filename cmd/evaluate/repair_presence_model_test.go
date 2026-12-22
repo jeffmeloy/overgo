@@ -4,6 +4,8 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -70,12 +72,33 @@ func TestRSIStage1StatefulPresence(t *testing.T) {
 	protocol.PositiveControls = true
 	protocol.Search = testcheck.Must(artifact.ParseID("profile:sha256:c46f9a5300c596c3c5c7ac4312cf0c356b81940f943359f36d1303149d188f27"))(t)
 	held := checkPresence(t, protocol, "-stateful", "d114473bbfbd2bcf0824a626fe3b926bea67c61b8a2c3875dc72489af4e8a7b5")
+	// Match each tuning case back to the independent first-parent ledger.
+	data := testcheck.Must(dataroot.Resolve())(t)
+	var archive repairArchive
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(data.RoleRoot(dataroot.RoleExperiments), "repair-panel", "b5b1d60943dd", "feasibility", "panel.json"), &archive))
+	if testcheck.Must(artifact.JSONID(artifact.KindEvidence, archive))(t).String() != presencePanel {
+		t.Fatal("wrong repair archive")
+	}
+	index := 0
+	for _, row := range archive.Ledger {
+		if row.Excluded != "" {
+			continue
+		}
+		for i, c := range held.Reading.Cases {
+			if c.Base == archive.Tasks[index].Base {
+				held.Reading.Cases[i].solution = row.Commit
+			}
+		}
+		index++
+	}
+	t.Chdir("../..")
 	roots := dataroot.ForBase(t.TempDir())
 	testcheck.NoError(t, os.MkdirAll(roots.RoleRoot(dataroot.RoleExperiments), 0700))
 	testcheck.NoError(t, held.Reading.export(roots, held.Receipt, protocol))
 	var report struct {
 		Calibration []struct {
 			Base                                                                            string
+			Reproduced, ReadFile, ReadLine, EditedFile, EditedLine                          bool
 			FailureMatched, SolveMatched                                                    bool
 			WallDelta                                                                       time.Duration
 			Submitted, Tested, BuildOrIncomplete, AssertionFailed, OriginalPassed, Verified int
@@ -86,8 +109,21 @@ func TestRSIStage1StatefulPresence(t *testing.T) {
 		t.Fatalf("scored %d of 12 attempts", len(report.Calibration))
 	}
 	var hits, submitted, tested, incomplete, assertions int
+	var readLines, editedFiles, editedLines []int
 	for i, score := range report.Calibration {
 		a := held.Reading.Attempts[i]
+		if score.ReadLine {
+			readLines = append(readLines, i)
+		}
+		if score.EditedFile {
+			editedFiles = append(editedFiles, i)
+		}
+		if score.EditedLine {
+			editedLines = append(editedLines, i)
+		}
+		if !score.Reproduced || !score.ReadFile {
+			t.Errorf("wrong reproduction or localization at %s", a.Base)
+		}
 		if score.Base != a.Base || !score.SolveMatched || score.WallDelta != a.Wall-a.PredictedWall || score.OriginalPassed != 0 || score.Verified != 0 {
 			t.Fatalf("wrong attempt score %+v", score)
 		}
@@ -98,6 +134,9 @@ func TestRSIStage1StatefulPresence(t *testing.T) {
 		tested += score.Tested
 		incomplete += score.BuildOrIncomplete
 		assertions += score.AssertionFailed
+	}
+	if !slices.Equal(readLines, []int{0, 1, 4, 5, 6, 9, 10}) || !slices.Equal(editedFiles, []int{0, 1, 3, 5, 6, 7, 8, 9, 10, 11}) || !slices.Equal(editedLines, []int{1, 5, 6, 9}) {
+		t.Fatalf("changed tuning locations: read lines %v, edited files %v, edited lines %v", readLines, editedFiles, editedLines)
 	}
 	if hits != 10 || submitted != 25 || tested != 19 || incomplete != 7 || assertions != 12 {
 		t.Fatalf("hits %d submitted %d tested %d incomplete %d assertion failures %d", hits, submitted, tested, incomplete, assertions)

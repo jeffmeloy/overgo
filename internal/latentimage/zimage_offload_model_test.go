@@ -83,11 +83,13 @@ func measureTurboDraw(t *testing.T) turboMeasurement {
 	r := Request{Width: 1344, Height: 768, Seed: 42, Steps: 8, Prompt: "A red cup on the table."}
 	s := testcheck.Must(NewFlowSession(ctx, files, profile, r.Width, r.Height))(t)
 	defer func() { testcheck.NoError(t, s.Close(ctx)) }()
+	session := s.(*turboSession)
+	session.hostWeights = make(map[string][]byte)
 	out := testcheck.Must(s.Draw(ctx, r))(t)
-	d := s.(*turboSession).denoiser
+	d := session.denoiser
 	stats := testcheck.Must(d.session.Stats())(t)
-	if len(out.Hidden) == 0 || len(out.Velocity) == 0 || len(out.Latent) != len(out.Velocity) || stats.Device.PinnedHostBytes != 0 {
-		t.Fatal("incomplete draw or staged weights still held at decode")
+	if len(out.Hidden) == 0 || len(out.Velocity) == 0 || len(out.Latent) != len(out.Velocity) {
+		t.Fatal("incomplete draw")
 	}
 	m := turboMeasurement{
 		Budget: d.budget, PeakDevice: driver.ProcessPeakBytes(), PeakPinned: stats.Device.PeakPinnedHostBytes,
@@ -96,6 +98,20 @@ func measureTurboDraw(t *testing.T) turboMeasurement {
 	}
 	if d.blocks != nil {
 		m.Plan = d.blocks.Plan
+		// A server must restore exactly the resident blocks from the same
+		// host payloads while preserving the pinned suffix for every step.
+		warm := testcheck.Must(s.Draw(ctx, r))(t)
+		if !bytes.Equal(warm.PNG, out.PNG) || artifact.SHA256Hex(driver.Bytes(warm.Latent)) != m.Latent {
+			t.Fatal("warm placement changed the draw")
+		}
+		if session.denoiser != d || stats.Device.PinnedHostBytes == 0 {
+			t.Fatal("identical warm request discarded the graph or pinned transfers")
+		}
+		after := testcheck.Must(d.session.Stats())(t)
+		if after.Device.PinnedHostBytes != stats.Device.PinnedHostBytes || after.Execution.HostToDeviceBytes-stats.Execution.HostToDeviceBytes >= m.H2D {
+			t.Fatal("warm request duplicated pinned storage or reloaded more than the cold draw")
+		}
+		m.PeakDevice = driver.ProcessPeakBytes()
 	}
 	pixels := func(data []byte) []byte {
 		src := testcheck.Must(png.Decode(bytes.NewReader(data)))(t)

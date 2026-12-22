@@ -6,16 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "z-image-placement",
-          "title": "Keep the capped Z-Image graph and pinned transfers between equal-caption requests.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestCPUOffloadStaysWithinVRAMAndMatchesResident$'",
-          "files": [
-            "internal/latentimage",
-            "internal/graphruntime/block_stream.go"
-          ],
-          "rationale": "Reuse the existing warm host cache and decoder. Lend block memory to decoding, then refill the resident weights. Drop the placement on a changed caption or inadequate memory. Compare two identical requests at 7 GiB, including full output, peak, transfers and retained graph. z7h 3.370s vs 4.023s prior, byte-identical. Keep speed work open against 2.746s."
-        },
-        {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
@@ -53,10 +43,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "1024 square 8 steps CFG 1. Reuse z-http 316afae2, z-open 9ea5c2a5, z-warm-host 0c00b6a0. Same protocol as Klein. Warm 2.281 vs 2.225 resident and 4.023 vs 2.746 offload after host cache. Changing prompt 3.071 after 6d212fb17 vs 2.296. Cut reload and transfer cost. Check prompt, velocity, latent and pixel, power, RSS, cap and both verdicts. Use paired-quality.",
-          "depends_on": [
-            "runtime/z-image-placement"
-          ]
+          "rationale": "1024 square 8 steps CFG 1. Reuse z-http 316afae2, z-open 9ea5c2a5, z-warm-host 0c00b6a0. Same protocol as Klein. Warm 2.281 vs 2.225 resident and 4.023 vs 2.746 offload after host cache. Changing prompt 3.071 after 6d212fb17 vs 2.296. Cut reload and transfer cost. Check prompt, velocity, latent and pixel, power, RSS, cap and both verdicts. Use paired-quality."
         },
         {
           "id": "recipe-memory-budgets",

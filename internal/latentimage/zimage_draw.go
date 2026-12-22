@@ -6,6 +6,7 @@ import (
 	"image"
 	"slices"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/graphruntime"
 	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
@@ -101,11 +102,27 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	// A staged draw gives the transformer's memory to decode. Its next
-	// draw can reuse the prompt, but needs a new weight placement.
-	if s.denoiser != nil && s.denoiser.blocks != nil {
-		if err := s.releasePlacement(ctx); err != nil {
-			return out, err
+	// A changed caption needs the encoder's full budget. For the same
+	// caption restore only the resident prefix from the existing host cache.
+	if d := s.denoiser; d != nil && d.blocks != nil {
+		reuse := d.keep && s.prompt == r.Prompt
+		if reuse {
+			if err := d.session.ReleaseStageMemory(ctx); err != nil {
+				return out, err
+			}
+			p := d.graph
+			err := d.blocks.Resume(ctx, func(i, j int) []byte {
+				return s.hostWeights[p.weights[p.first+i*p.stride+j].Name]
+			})
+			if err != nil && !driver.IsOutOfMemory(err) {
+				return out, err
+			}
+			reuse = err == nil
+		}
+		if !reuse {
+			if err := s.releasePlacement(ctx); err != nil {
+				return out, err
+			}
 		}
 	}
 	var session *graphruntime.ResidentSession

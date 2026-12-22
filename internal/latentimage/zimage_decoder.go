@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"overgo/internal/checked"
+	"overgo/internal/cuda/driver"
 	"overgo/internal/graphruntime"
 	"overgo/internal/hostmath"
 	"overgo/internal/media"
@@ -40,6 +41,24 @@ func (s *fluxMoments) setMoments(moments []float32, width, height int) error {
 }
 
 func (d *ZImageDenoiser) decode(ctx context.Context, vaePath string, width, height int, latent []float32) ([]byte, error) {
+	if d.keep {
+		if err := errors.Join(d.blocks.Park(), d.session.ReleaseStageMemory(ctx)); err != nil {
+			return nil, err
+		}
+		pixels, err := decodeFlux1(ctx, d.session, &d.decoder, vaePath, width, height, latent)
+		if !driver.IsOutOfMemory(err) {
+			return pixels, err
+		}
+		// When the decoder needs the fixed refiners' space too, return
+		// to the single-draw placement and retry only the decode.
+		d.keep = false
+		if d.decoder != nil {
+			if err := d.session.Release(ctx, d.decoder.program); err != nil {
+				return nil, err
+			}
+			d.decoder = nil
+		}
+	}
 	if d.blocks != nil && d.decoder == nil {
 		if err := errors.Join(d.blocks.Close(), d.session.Release(ctx, d.refine, d.layer, d.program), d.session.ReleaseStageMemory(ctx)); err != nil {
 			return nil, err

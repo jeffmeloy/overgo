@@ -41,6 +41,7 @@ type BlockStreamer struct {
 	copies  driver.Stream
 	host    []byte
 	offsets []uint64
+	sizes   []uint64
 }
 
 func blockLayout(weights tensor.WeightBindings) ([]uint64, uint64, error) {
@@ -70,7 +71,7 @@ func NewBlockStreamer(ctx context.Context, session *ResidentSession, reserve uin
 	if err != nil {
 		return nil, err
 	}
-	b := &BlockStreamer{session: session, offsets: offsets}
+	b := &BlockStreamer{session: session, offsets: offsets, sizes: make([]uint64, len(weights))}
 	err = session.Do(ctx, func(state *device.State) error {
 		lib := state.Driver
 		free, total, err := lib.MemInfo()
@@ -120,6 +121,7 @@ func NewBlockStreamer(ctx context.Context, session *ResidentSession, reserve uin
 				if err != nil {
 					return err
 				}
+				b.sizes[j] = want
 				if uint64(len(data)) != want {
 					return fmt.Errorf("block %d weight %d has %d bytes, want %d", i, j, len(data), want)
 				}
@@ -155,8 +157,8 @@ func (b *BlockStreamer) payload(i int) []byte {
 // ForEachBlock passes device pointers in graph input order. Compute must finish
 // using them before returning, as ResidentSession.Retain and ExecuteDevice do.
 func (b *BlockStreamer) ForEachBlock(ctx context.Context, compute func(int, []driver.DevicePtr) error) error {
-	if b == nil || b.session == nil {
-		return errors.New("block streamer is closed")
+	if b == nil || b.session == nil || b.base == 0 {
+		return errors.New("block streamer is closed or parked")
 	}
 	p := b.Plan
 	pointers := make([]driver.DevicePtr, len(b.offsets))
@@ -193,6 +195,67 @@ func (b *BlockStreamer) ForEachBlock(ctx context.Context, compute func(int, []dr
 		}
 	}
 	return nil
+}
+
+// Park lends the stack's device allocation to a different stage. Keep
+// the pinned suffix and copy stream until the placement closes.
+func (b *BlockStreamer) Park() error {
+	if b == nil || b.session == nil || b.base == 0 {
+		return nil
+	}
+	return b.session.Cleanup(func(state *device.State) error {
+		if b.copies != 0 {
+			if err := state.Driver.StreamSynchronize(b.copies); err != nil {
+				return err
+			}
+		}
+		if err := b.session.executor.DropGraphExecs(state); err != nil {
+			return err
+		}
+		if err := state.Driver.MemFree(b.base); err != nil {
+			return err
+		}
+		b.base = 0
+		return nil
+	})
+}
+
+// Resume restores a parked stack from the same immutable host weights.
+// A failed upload never leaves a partially restored placement executable.
+func (b *BlockStreamer) Resume(ctx context.Context, read func(int, int) []byte) error {
+	if b == nil || b.session == nil {
+		return errors.New("block streamer is closed")
+	}
+	if b.base != 0 {
+		return nil
+	}
+	return b.session.Do(ctx, func(state *device.State) (err error) {
+		base, err := state.Driver.MemAlloc(b.Plan.PeakBytes)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil {
+				err = errors.Join(err, state.Driver.MemFree(base))
+			}
+		}()
+		for i := range b.Plan.ResidentBlocks {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			for j, offset := range b.offsets {
+				data := read(i, j)
+				if uint64(len(data)) != b.sizes[j] {
+					return errors.New("invalid resident block")
+				}
+				if err := state.Driver.MemcpyHtoD(base+driver.DevicePtr(uint64(i)*b.Plan.BlockBytes+offset), data); err != nil {
+					return err
+				}
+			}
+		}
+		b.base = base
+		return nil
+	})
 }
 
 // Close drains any pending prefetch before releasing pinned and device storage.

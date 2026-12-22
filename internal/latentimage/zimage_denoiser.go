@@ -224,6 +224,7 @@ func (p *zImageDenoiserProgram) readers(source *safetensors.Source, cache map[st
 
 // ZImageDenoiser holds one Turbo transformer for a fixed image shape.
 type ZImageDenoiser struct {
+	keep          bool
 	decoder       *residentSpatialDecoder
 	session       *graphruntime.ResidentSession
 	program       *graphruntime.ResidentProgram
@@ -339,6 +340,7 @@ func newZImageDenoiser(ctx context.Context, session *graphruntime.ResidentSessio
 		if err != nil {
 			return nil, err
 		}
+		d.keep = cache != nil
 		d.blocks, err = graphruntime.NewBlockStreamer(ctx, session, fixed+2*rows, p.weights[p.first:p.first+p.stride], zImageLayers, func(block, weight int) ([]byte, error) {
 			return reads[p.first+block*p.stride+weight]()
 		})

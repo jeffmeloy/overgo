@@ -27,7 +27,7 @@
         {
           "id": "projection-cache",
           "title": "Skip hashing projected media when the answer cannot use a prompt cache.",
-          "verify": "go test -count=1 ./internal/inference -run '^TestProjectedPromptCacheRequiresExactMediaSignature$'",
+          "verify": "go test -count=1 ./internal/inference -run '^TestUncachedProjectionAllocations$'",
           "files": [
             "internal/inference"
           ],
@@ -115,7 +115,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Verify the MiniMax H3 community license and all four runtime primitives including offload. Match CFG 1, four steps, flash attention, tiled VAE and MP4/WebM at 24 fps. Round up to 17k+5 frames, minimum five. Compare 864x480 at 56 and 124 frames, including init_image/end_image. Record separate sdcpp warm time, peak VRAM, audio sync and held-out clip quality. Reuse the successful pinned FL2VA startup in experiments/h3-video/receipt (SHA-256 d1b2e7e42dcf60aa80c0910562b0898f1d1fd6c58d5a3a3b90c10f968a041c20).",
+          "rationale": "License confirmed. Pinned startup d1b2e7e4. Reuse packed-http/h3/clips56.sha256 39edc03b. 864x480 56 frames text 45.19 vs 24.50 s, endpoints 51.11 vs 26.40, native peak 18014 vs 27692 MiB. Optimize. Check 124 too. Compare all primitives incl offload, CFG 1, 4 steps, flash, tiles and MP4/WebM at 24 fps, 17k+5 min 5. Report warm, peak, sync, held-out quality. Compare VP9 Opus vs VP8 PCM separately.",
           "depends_on": [
             "runtime/vae-tiling-and-flash-attn",
             "runtime/cpu-offload"

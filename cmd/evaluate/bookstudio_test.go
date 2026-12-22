@@ -114,6 +114,10 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 			StartFrame, StartSample, Frames, SampleRate int
 			Video2FPS                                   []string
 			PCMDiscontinuities                          []struct{ PTS, Delta int }
+			VideoHolds                                  []struct {
+				Frame, PTS, Duration, NextSample int
+				FrameSHA256                      string
+			}
 		}
 	}
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(out.Name()))(t), &report))
@@ -140,6 +144,11 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 	m := chapter.Clips[1]
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(chapter))(t), &report))
 	events := report.Clips[1].PCMDiscontinuities
+	holds := report.Clips[1].VideoHolds
+	// The 12th frame holds until tick 6639 (51867.1875 samples).
+	if len(holds) != 1 || holds[0].Frame != 11 || holds[0].PTS != 5767 || holds[0].Duration != 872 || holds[0].NextSample != 51867 || holds[0].FrameSHA256 != m.Video2FPS[1] || len(report.Clips[0].VideoHolds) != 0 {
+		t.Fatalf("wrong display hold: %+v", holds)
+	}
 	if m.Samples != 384000 || len(events) != 2 || events[0].PTS != 98432 || events[0].Delta != 128 || events[1].PTS != 99328 || events[1].Delta != -128 {
 		t.Fatalf("lost PCM clock changes across %d samples: %+v", m.Samples, events)
 	}

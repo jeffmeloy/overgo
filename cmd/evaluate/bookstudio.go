@@ -91,9 +91,10 @@ type bookReplay struct {
 }
 
 type bookClip struct {
-	Tail                                                             *bookCut `json:",omitempty"`
-	VideoTimescale                                                   int      `json:",omitempty"`
-	VideoStartPTS                                                    int      `json:",omitempty"`
+	VideoHolds                                                       []bookHold `json:",omitempty"`
+	Tail                                                             *bookCut   `json:",omitempty"`
+	VideoTimescale                                                   int        `json:",omitempty"`
+	VideoStartPTS                                                    int        `json:",omitempty"`
 	Fixture, Chapter, Scene, Take, PromptSHA256                      string
 	Seed                                                             int64
 	StartFrame, StartSample, Frames, VideoTicks, SampleRate, Samples int
@@ -103,6 +104,13 @@ type bookClip struct {
 	PCMDiscontinuities                                               []struct{ PTS, Delta int } `json:",omitempty"`
 	AVDriftSamples                                                   int
 	VideoSHA256                                                      string // SHA-256 of each decoded frame’s hex digest in display order.
+}
+
+// NextSample is the PCM timestamp of the following display boundary.
+// Audio gaps and overlaps make it different from a decoded sample index.
+type bookHold struct {
+	Frame, PTS, Duration, NextSample int
+	FrameSHA256                      string
 }
 
 type bookCut struct {
@@ -436,6 +444,10 @@ func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 				return fmt.Errorf("non-contiguous video at frame %d (tick %d, expected %d, duration %d)", frames, pts, c.VideoStartPTS+c.VideoTicks, duration)
 			}
 			io.WriteString(video, digest)
+			if duration > scale/r.FPS {
+				next := ((pts+duration)*c.SampleRate + scale/2) / scale
+				c.VideoHolds = append(c.VideoHolds, bookHold{frames, pts, duration, next, digest})
+			}
 			// A master can hold a frame through more than one tick. Sample the
 			// displayed frame at each half second, preserving its recorded duration.
 			c.VideoTicks += duration

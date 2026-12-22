@@ -57,6 +57,15 @@ func TestChangedSourcesFailBeforeTheExpensiveGate(t *testing.T) {
 	)
 	for _, tc := range []struct{ name, file, body, rule string }{
 		{"initializer", production, "var loaded = read()\n\nfunc read() int { return 1 }\n", "package-state"},
+		{"joined", production, `import "errors"
+
+func read(startErr, endErr error, empty bool) error {
+	if startErr != nil || endErr != nil || empty {
+		return errors.Join(startErr, errors.New("invalid range"))
+	}
+	return nil
+}
+`, "error-branch"},
 		{"fallback", production, "func read(err error) int {\n	if err != nil {\n		return 0\n	}\n	return 1\n}\n", "error-branch"},
 		{"test-fallback", test, "import \"testing\"\n\nfunc TestRead(t *testing.T) {\n	_, err := load()\n	if err != nil {\n		t.Skip(err)\n	}\n}\n", "error-branch"},
 		{"tolerance", test, "import \"testing\"\n\nfunc TestRead(t *testing.T) {\n	if read() > 0.031 {\n		t.Fatal(\"changed\")\n	}\n}\n", "number-provenance"},
@@ -79,7 +88,11 @@ func TestChangedSourcesFailBeforeTheExpensiveGate(t *testing.T) {
 			if !slices.Contains(got.Rules, tc.rule) {
 				t.Fatalf("wrong rule %v for %v", got.Rules, err)
 			}
-			f.write(tc.file, start+"func ok(x, bound float64) bool { return x > bound }\n")
+			fixed := "func ok(x, bound float64) bool { return x > bound }\n"
+			if tc.name == "joined" {
+				fixed = strings.Replace(tc.body, "Join(startErr, ", "Join(startErr, endErr, ", 1)
+			}
+			f.write(tc.file, start+fixed)
 			if err := f.candidate().rules(t.Context()); err != nil {
 				t.Fatal("refused the clearing edit", err)
 			}

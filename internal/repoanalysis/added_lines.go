@@ -116,7 +116,7 @@ func ValidateSourceDelta(ctx context.Context, root, tree, from, to string, candi
 				continue
 			}
 		}
-		edit := "return, wrap, test or report the error"
+		edit := "return, wrap, test or report each error (errors.Join for combined failures)"
 		if file.Test {
 			edit = "fail the test, propagate the error or check it with errors.Is"
 		}

@@ -157,21 +157,25 @@ func declares(scope ast.Node, name string) bool {
 // test, naming the error to say it or to skip answers nothing (unsaid), and failing the test answers it (testFailures),
 // packages naming the packages the file imports, whose functions are no test's handle.
 func unnamedErrorBranch(statement *ast.IfStmt, results *ast.FieldList, packages map[string]string, test bool) bool {
-	name, call := comparedWithNil(statement.Cond, true)
-	if name == "" && !call {
-		return false
-	}
-	failure := &ast.Ident{Name: name}
 	returnsError := false
 	if results != nil && len(results.List) > 0 {
 		last, isIdent := results.List[len(results.List)-1].Type.(*ast.Ident)
 		returnsError = isIdent && last.Name == "error"
 	}
+	if cond, ok := ast.Unparen(statement.Cond).(*ast.BinaryExpr); ok && cond.Op == token.LOR && returnsError && !test && len(statement.Body.List) > 0 {
+		if _, ok := statement.Body.List[len(statement.Body.List)-1].(*ast.ReturnStmt); ok && dropsJoinedName(cond, statement.Body, results) {
+			return true
+		}
+	}
+	name, call := comparedWithNil(statement.Cond, true)
+	if name == "" && !call {
+		return false
+	}
 	answered := false
 	ast.Inspect(statement.Body, func(inner ast.Node) bool {
 		switch typed := inner.(type) {
 		case *ast.Ident:
-			answered = answered || failure.Name != "" && typed.Name == failure.Name
+			answered = answered || name != "" && typed.Name == name
 		case *ast.ReturnStmt:
 			if returnsError && len(typed.Results) > 0 {
 				last, isIdent := typed.Results[len(typed.Results)-1].(*ast.Ident)
@@ -194,6 +198,24 @@ func unnamedErrorBranch(statement *ast.IfStmt, results *ast.FieldList, packages 
 		return !answered
 	})
 	return !answered
+}
+
+// Check conventional error names while reading the changed source. The
+// typed check also understands aliases, shadowing and assignment targets.
+func dropsJoinedName(expr ast.Expr, body *ast.BlockStmt, results *ast.FieldList) bool {
+	if pair, ok := ast.Unparen(expr).(*ast.BinaryExpr); ok && pair.Op == token.LOR {
+		return dropsJoinedName(pair.X, body, results) || dropsJoinedName(pair.Y, body, results)
+	}
+	name, _ := comparedWithNil(expr, true)
+	if name == "" || declares(results, name) {
+		return false
+	}
+	for node := range ast.Preorder(body) {
+		if id, ok := node.(*ast.Ident); ok && id.Name == name {
+			return false
+		}
+	}
+	return true
 }
 
 // testSkips are the methods of a test's handle that skip it, and testSkipPackage the package whose functions skip a test

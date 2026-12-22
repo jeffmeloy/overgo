@@ -38,8 +38,7 @@ const prefillAttentionTolerance = 5e-5
 // context, a causal window, a softcap, a logical key count below the cache's capacity, a key bias and two sequences.
 // The graph reserves no score staging, and a replay reproduces every bit. The f32 path's rows hold the strided-batched
 // SGEMM prefill to it as well, at head widths the tensor-core kernel does not take, every row at or above the SGEMM
-// query floor and its graph requesting BLAS. A non-causal attention, an encoder's, keeps the f32 paths and the
-// staging they read.
+// query floor and its graph requesting BLAS. Bidirectional heads read every key on tensor cores only by opt-in.
 func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 	cases := []struct {
 		name                    string
@@ -53,6 +52,7 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 		// f32 runs the row on the f32 path, not tensor cores.
 		f32 bool
 	}{
+		{name: "noncausal_mha_64", width: 64, queryHeads: 4, keyValHeads: 4, queryTokens: 69},
 		{name: "causal_mha_64", width: 64, queryHeads: 4, keyValHeads: 4, queryTokens: 96, causal: true},
 		{name: "causal_group7_64", width: 64, queryHeads: 14, keyValHeads: 2, queryTokens: 100, causal: true},
 		{name: "causal_group8_128", width: 128, queryHeads: 16, keyValHeads: 2, queryTokens: 70, causal: true},
@@ -109,9 +109,13 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 				feeds[pastValue] = patternedValue(pastValue.Shape, 3, 0.07, 0)
 				feeds[newValue] = patternedValue(newValue.Shape, 5, 0.07, 0)
 			}
-			options := tensor.AttentionOptions{Scale: 0.0883883, Causal: testCase.causal, Window: testCase.window, Softcap: testCase.softcap, TensorCores: !testCase.f32}
+			options := tensor.AttentionOptions{Scale: 0.0883883, Causal: testCase.causal, Window: testCase.window, Softcap: testCase.softcap}
 			if testCase.causal {
 				options.QueryStart = uint32(testCase.pastTokens)
+				options.TensorCores = !testCase.f32
+			} else {
+				options.Scale = 0.125
+				options.NonCausalFlash = !testCase.f32
 			}
 			if testCase.keyBias {
 				options.KeyBias = builder.Input("key_bias", dtype.F32, tensor.MustShape(logical))

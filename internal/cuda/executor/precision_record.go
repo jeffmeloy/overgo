@@ -167,6 +167,9 @@ func precisionKey(node *tensor.Tensor) (PrecisionKey, bool) {
 		fmt.Fprintf(&name, " native=%t naive-f32=%t panel-f32=%t tensor-cores=%t eight-bit=%t registers=%t int8=%t",
 			attributes.NativeMath, attributes.NaiveF32, attributes.MemoryEfficientF32, attributes.TensorCores,
 			attributes.EightBit, attributes.ScoresInRegisters, attributes.Int8)
+		if attributes.NonCausalFlash {
+			name.WriteString(" non-causal-flash")
+		}
 	case tensor.CellAttentionAttributes:
 		// A prompt chunk read over its own keys and values names it; one that reads the cells keeps the key it had.
 		_, key.FreshPrompt = freshPromptOf(node)

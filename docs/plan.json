@@ -6,18 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "fl2va-tiles",
-          "title": "Use pinned spatial blending for H3 keyframes and opt in to bidirectional flash for the video decoder.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestFL2VAKeyframeTiles$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestNonCausalFlashRequiresOptIn$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorFlashAttentionMatchesReference$/^noncausal_mha_64$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFL2VAVideoDecoder$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/tensor",
-            "internal/cuda/executor"
-          ],
-          "rationale": "Check the noncausal attention kernel against F32 before using it. Retain exact attention elsewhere, including MMQ encoders. Compare 5-frame H3 decode RMS to the same pinned CPU output and verify seam weights against 532d2c15."
-        },
-        {
           "id": "fl2va-generation",
           "title": "Connect the P-H3 text and vision towers, turbo DiT and joint Euler sampler to compiled video generation.",
           "verify": "go test -count=1 ./internal/mediacapability -run '^TestFL2VAPromptForm$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestFL2VACompiledGeneration$'",
@@ -27,10 +15,7 @@
             "internal/mediacapability",
             "internal/sampling"
           ],
-          "rationale": "Verify a small actual generated clip through the public capability first. Keep tensor replay usable. Reuse the local Qwen vocabulary, verify the adapter and check both clocks. Measure full-size 56 and 124 frame parity separately under minimax-h3-parity.",
-          "depends_on": [
-            "runtime/fl2va-tiles"
-          ]
+          "rationale": "Verify a small actual generated clip through the public capability first. Keep tensor replay usable. Reuse the local Qwen vocabulary, verify the adapter and check both clocks. Measure full-size 56 and 124 frame parity separately under minimax-h3-parity."
         },
         {
           "id": "cpu-offload",

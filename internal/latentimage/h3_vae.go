@@ -65,7 +65,7 @@ func h3Decode(ctx context.Context, path string, latent []float32, width, height 
 	if err != nil {
 		return nil, err
 	}
-	frames, err := p.run(ctx, path, w, h, false, 1, func(dst []float32, _, x, y int) {
+	frames, err := p.run(ctx, path, w, h, false, nil, 1, func(dst []float32, _, x, y int) {
 		for j := range th {
 			for i := range tw {
 				for c := range h3VAEChannels {
@@ -88,15 +88,20 @@ func h3Decode(ctx context.Context, path string, latent []float32, width, height 
 }
 
 func h3Encode(ctx context.Context, path string, picture image.Image) ([]float32, error) {
-	moments, err := h3Moments(ctx, path, []image.Image{picture})
+	moments, err := h3Moments(ctx, path, []image.Image{picture}, nil)
 	if err != nil {
 		return nil, err
 	}
 	return h3Posterior(moments[0])
 }
 
+// h3KeyframeTiler stitches the video VAE's means in latent coordinates.
+type h3KeyframeTiler interface {
+	KeyframeTiles(w, h, tile int, run func(x, y int) ([]float32, error)) ([]float32, error)
+}
+
 // h3Moments encodes equal-sized pictures independently on one resident VAE.
-func h3Moments(ctx context.Context, path string, pictures []image.Image) ([][]float32, error) {
+func h3Moments(ctx context.Context, path string, pictures []image.Image, video h3KeyframeTiler) ([][]float32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -123,7 +128,7 @@ func h3Moments(ctx context.Context, path string, pictures []image.Image) ([][]fl
 	if err != nil {
 		return nil, err
 	}
-	return p.run(ctx, path, w, h, true, len(pictures), func(dst []float32, frame, x, y int) {
+	return p.run(ctx, path, w, h, true, video, len(pictures), func(dst []float32, frame, x, y int) {
 		picture := pictures[frame]
 		origin := picture.Bounds().Min.Add(image.Pt(x*h3VAEStride, y*h3VAEStride))
 		for j := range th {
@@ -155,7 +160,7 @@ func h3Posterior(moments []float32) ([]float32, error) {
 	return latents, media.NormalizePlanarChannelsInto(latents, latents, h3VAEMean[:], h3VAEStd[:], h3VAEChannels, n/h3VAEChannels)
 }
 
-func (p *h3VAEGraph) run(ctx context.Context, path string, w, h int, encode bool, frames int, fill func([]float32, int, int, int)) (_ [][]float32, err error) {
+func (p *h3VAEGraph) run(ctx context.Context, path string, w, h int, encode bool, video h3KeyframeTiler, frames int, fill func([]float32, int, int, int)) (_ [][]float32, err error) {
 	source, err := safetensors.OpenFile(path)
 	if err != nil {
 		return nil, err
@@ -183,7 +188,7 @@ func (p *h3VAEGraph) run(ctx context.Context, path string, w, h int, encode bool
 	feeds := map[*tensor.Tensor]reference.Value{p.input: {Shape: p.input.Shape, Data: data}}
 	result := make([][]float32, frames)
 	for frame := range result {
-		result[frame], err = h3VAETiles(w, h, encode, func(x, y int) ([]float32, error) {
+		run := func(x, y int) ([]float32, error) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -200,7 +205,12 @@ func (p *h3VAEGraph) run(ctx context.Context, path string, w, h int, encode bool
 				return tile, nil
 			}
 			return media.UnpackPlanar(tile, 3, min(h, h3VAETile), min(w, h3VAETile), h3VAEStride, media.PatchChannelsFirst)
-		})
+		}
+		if video != nil {
+			result[frame], err = video.KeyframeTiles(w, h, h3VAETile, run)
+		} else {
+			result[frame], err = h3VAETiles(w, h, encode, run)
+		}
 		if err != nil {
 			return nil, err
 		}

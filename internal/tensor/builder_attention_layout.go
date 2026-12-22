@@ -306,6 +306,7 @@ type attentionOptions struct {
 	memoryEfficientF32    bool
 	nativeMath            bool
 	tensorCores           bool
+	nonCausalFlash        bool
 	eightBit              bool
 	scoresInRegisters     bool
 	int8                  bool
@@ -336,6 +337,8 @@ type AttentionOptions struct {
 	MemoryEfficientF32 bool
 	// TensorCores admits a prompt's causal attention to the half-precision tensor-core kernel (AttentionAttributes.TensorCores).
 	TensorCores bool
+	// NonCausalFlash admits unmasked F32 attention over 64-channel heads to the tensor-core kernel.
+	NonCausalFlash bool
 	// EightBit computes the attention in 8 bits (AttentionAttributes.EightBit).
 	EightBit bool
 	// ScoresInRegisters keeps a BF16 attention's scores in registers (AttentionAttributes.ScoresInRegisters).
@@ -368,6 +371,7 @@ func (b *Builder) AttentionWithOptions(
 		window: options.Window, naiveF32: options.NaiveF32, memoryEfficientF32: options.MemoryEfficientF32,
 		nativeMath:        options.NativeMath,
 		tensorCores:       options.TensorCores,
+		nonCausalFlash:    options.NonCausalFlash,
 		eightBit:          options.EightBit,
 		scoresInRegisters: options.ScoresInRegisters,
 		int8:              options.Int8,
@@ -538,6 +542,13 @@ func (b *Builder) buildAttention(
 	if options.keyBias != nil {
 		inputs = append(inputs, options.keyBias)
 	}
+	if options.nonCausalFlash && (query.Type != dtype.F32 || key.Type != dtype.F32 ||
+		query.Shape.Dims[0] != 64 || value.Shape.Dims[0] != 64 || options.causal || options.window != 0 ||
+		options.queryStart != 0 || options.softcap != 0 || options.maxALiBiBias != 0 || len(inputs) != 3 ||
+		options.nativeMath || options.naiveF32 || options.scoresInRegisters || key.Op == OpCacheAppend) {
+		b.setError(errors.New("non-causal flash attention requires unmasked F32 heads of 64 channels"))
+		return nil
+	}
 	if options.eightBit && (query.Type != dtype.F32 || key.Type != dtype.F32 || value.Type != dtype.F32 ||
 		query.Shape.Dims[0] != EightBitAttentionWidth || value.Shape.Dims[0] != EightBitAttentionWidth ||
 		options.causal || options.symmetricWindow || options.chunkedWindow || options.queryStart != 0 || options.window != 0 ||
@@ -595,7 +606,8 @@ func (b *Builder) buildAttention(
 			NaiveF32:              options.naiveF32,
 			MemoryEfficientF32:    options.memoryEfficientF32,
 			MMQ:                   b.mulMatCompute == MulMatComputeMMQ,
-			TensorCores:           options.tensorCores || b.mulMatCompute == MulMatComputeMMQ,
+			TensorCores:           options.tensorCores || options.nonCausalFlash || b.mulMatCompute == MulMatComputeMMQ,
+			NonCausalFlash:        options.nonCausalFlash,
 			EightBit:              options.eightBit,
 			ScoresInRegisters:     options.scoresInRegisters,
 			Int8:                  options.int8,

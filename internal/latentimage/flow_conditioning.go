@@ -26,6 +26,7 @@ type FlowInputs struct {
 	InitImage, EndImage image.Image
 	Video               interface {
 		CheckClip(width, height, frames, fps int) error
+		h3KeyframeTiler
 	}
 	Frames, FPS, Steps int
 	Seed               int64
@@ -115,7 +116,7 @@ func BindFlowConditioning(files PackedFiles, r FlowInputs) (FlowConditioning, er
 	}
 	c.LoRA = lora
 	c.Encode = func(ctx context.Context) ([]float32, error) {
-		encoded, err := h3Moments(ctx, files.VAE, c.Pictures)
+		encoded, err := h3Moments(ctx, files.VAE, c.Pictures, r.Video)
 		if err != nil {
 			return nil, err
 		}

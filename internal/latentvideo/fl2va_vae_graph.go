@@ -109,7 +109,7 @@ func fl2vaDecoderGraph(w, h int) (*fl2vaVAEGraph, error) {
 		base := fmt.Sprintf("decoder.transformer_blocks.%d.", layer)
 		y := b.WeightedRMSNorm(x, bind.Input(base+"norm1.weight", fl2vaDim), fl2vaEpsilon)
 		q, k, v := fl2vaVAEQKV(b, dense(base+"attn.to_qkv", y, 3*fl2vaDim), p.sin, p.cos)
-		attn := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: 1.0 / 8, TensorCores: true})
+		attn := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: 1.0 / 8, NonCausalFlash: true})
 		y = dense(base+"attn.to_out", b.Reshape(attn, fl2vaDim, tokens), fl2vaDim)
 		x = b.Add(x, b.Multiply(y, bind.Input(base+"scale1", fl2vaDim)))
 		y = b.WeightedRMSNorm(x, bind.Input(base+"norm2.weight", fl2vaDim), fl2vaEpsilon)

@@ -51,7 +51,7 @@ func TestFL2VAVAEGraph(t *testing.T) {
 	for _, node := range testcheck.Must(tensor.Topological(p.output))(t) {
 		if node.Op == tensor.OpAttention {
 			a := node.Attrs.(tensor.AttentionAttributes)
-			if a.Causal || !a.TensorCores || a.Scale != 0.125 || node.Shape != tensor.MustShape(64, 32, 1797) {
+			if a.Causal || !a.NonCausalFlash || !a.TensorCores || a.Scale != 0.125 || node.Shape != tensor.MustShape(64, 32, 1797) {
 				t.Fatalf("attention %v %v", node.Shape, a)
 			}
 			count++

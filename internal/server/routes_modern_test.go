@@ -79,7 +79,7 @@ func TestPathValueCompatibility(t *testing.T) {
 	if response.Code != http.StatusOK || repository != "acme/tiny" {
 		t.Fatalf("escaped path value = %q status=%d", repository, response.Code)
 	}
-	if route, found := resolveRoute("/v1/models/acme/tiny"); !found || route.Path != versionedRouteFallback.Path {
+	if route, found := matchRoute("/v1/models/acme/tiny", nil); !found || route.Path != versionedRouteFallback.Path {
 		t.Fatalf("versioned fallback = (%+v, %t)", route, found)
 	}
 }

@@ -6,18 +6,6 @@
       "title": "Ship simple media generation and the advanced controls using one request path.",
       "steps": [
         {
-          "id": "fantasi-images",
-          "title": "Serve Fantasi authenticated discovery and image jobs from active capabilities.",
-          "verify": "go test -count=1 ./internal/server -run '^TestFantasiSDCppCompatibility$'",
-          "files": [
-            "internal/server",
-            "internal/apimanifest",
-            "internal/mediacapability",
-            "internal/repoanalysis/source_reader_suites_test.go"
-          ],
-          "rationale": "Use the paired discovery capture. Map the default empty LoRA list, up to four ordered references, Z-Image init at 0.7, progress, result metadata and cancellation to a single recorded operation. Check live matched rendering separately in comparison and keep previews, structured adapters and WebM in fantasi-surface."
-        },
-        {
           "id": "fantasi-surface",
           "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
           "verify": "go test -count=1 ./internal/server -run '^TestFantasiProjectedPreviewsAndVideo$'",
@@ -27,7 +15,6 @@
           ],
           "rationale": "Paired HTTPS discovery passed. Reuse experiments/fantasi-compat/receipt SHA-256 2c08324a0fbb0c9849364c94f941c0e57867150a22ae4b084a76c4c625e00855. Verify defaults, empty LoRAs by default, ready state, four references or init at 0.7, per-step projected previews and PNG metadata, rounded WebM video with first/last frames and structured LoRA, job steps, results and cancel. Keep one recorded operation per submission. Match job result payloads and cancellation.",
           "depends_on": [
-            "generation/fantasi-images",
             "comparison/minimax-h3-parity"
           ]
         }

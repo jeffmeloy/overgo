@@ -555,7 +555,8 @@ type Handler struct {
 	config   Config
 	inflight inflightRegistry
 	// runs remembers the numbered workflow submissions, so a repeat starts nothing.
-	runs runLedger
+	runs    runLedger
+	fantasi fantasiMetadata
 	// keeping lets one kept example at a time write its file and register its dataset again (keepExample).
 	keeping sync.Mutex
 	// requests keeps the API requests the server answered, for the Requests tab.
@@ -925,7 +926,7 @@ func (h *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request)
 	h.requestsTotal.Add(counterStep)
 	h.requestsActive.Add(counterStep)
 	defer h.requestsActive.Add(-counterStep)
-	route, routed := resolveRoute(request.URL.Path)
+	route, routed := matchRoute(request.URL.Path, request)
 	// A routed request is answered through the recorder that keeps its status: the inventory
 	// change reads it, and the monitor shows it. The static page is no API request.
 	var recorder *statusRecorder

@@ -48,6 +48,7 @@ var workspaceFileAllowances = map[string][]string{
 	"capability_bundles.go":          {"operator"},
 	"dataset_drafting.go":            {"serving"},
 	"evaluation_workspace.go":        {"operator"},
+	"fantasi.go":                     {"operator"},
 	"generation_workspace.go":        {"operator"},
 	"hub_workspace.go":               {"hub", "workbench"},
 	"library_workspace.go":           {"operator"},

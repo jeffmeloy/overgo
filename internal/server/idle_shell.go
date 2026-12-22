@@ -72,7 +72,7 @@ func (s *IdleShell) ServeHTTP(response http.ResponseWriter, request *http.Reques
 		}
 		libraryProviderRetireRoute(response, request, s.Repository, s.Intake.RetireProvider, body)
 	default:
-		if _, api := resolveRoute(request.URL.Path); api {
+		if _, api := matchRoute(request.URL.Path, nil); api {
 			if s.Workbench != nil {
 				s.Workbench.ServeHTTP(response, request)
 				return

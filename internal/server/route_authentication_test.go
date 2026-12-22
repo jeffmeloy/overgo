@@ -30,7 +30,7 @@ func TestRouteAuthenticationRefusesUnauthenticated(t *testing.T) {
 		"/hub/search", "/hub/downloads", "/agents/tools", "/agents/step",
 		"/agents/approval", "/agents/provenance", "/agents/sessions",
 	} {
-		route, found := resolveRoute(path)
+		route, found := matchRoute(path, nil)
 		if !found || route.Authentication != routeBearer {
 			t.Errorf("route %s authentication = %q found=%t, want bearer", path, route.Authentication, found)
 		}

@@ -70,11 +70,17 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 			switch c.Name {
 			case "prompt", "width", "height", "steps", "seed":
 				return false
-			case "image":
+			case "image", "denoise":
 				return packed.Turbo == nil || packed.Classes.Scheduler != "DiscreteFlow"
 			}
 			return packed.Packed == nil || !strings.HasPrefix(c.Name, "reference_")
 		})
+		for i := range controls {
+			if controls[i].Name == "denoise" {
+				controls[i].With = "image"
+				controls[i].initial = latentimage.ZImageInitStrength
+			}
+		}
 		applyBounds(controls, map[string]Bounds{"width": {Default: 1024, Step: 64}, "height": {Default: 1024, Step: 64}, "steps": {Default: packed.Sampling.DefaultSteps, Step: 1}})
 		return controls, nil
 	}

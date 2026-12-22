@@ -28,6 +28,8 @@ type Handlers[H any] struct {
 	Health, Metrics, Models, Completions, NativeCompletions, Infill, ChatCompletions, Responses  H
 	ChatInputTokens, ResponsesInputTokens, AnthropicInputTokens, AnthropicMessages, Embeddings   H
 	NativeImageGeneration, NativeVideoGeneration, NativeAudioSpeech, NativeAudioTranscriptions   H
+	FantasiModels, FantasiCapabilities, FantasiStatus, FantasiImage, FantasiVideo                H
+	FantasiJob, FantasiCancel                                                                    H
 	LiveTranscription, NativeEmbeddings, Rerank, ApplyTemplate, Tokenize, Detokenize, Properties H
 	AnalyzeModel, AnalyzeVocab, AnalyzeStates, AnalyzeAttention, AnalyzeTensors                  H
 	AnalyzeTensorsSimilar, BrowseDatasets, PreviewDataset, DraftDataset, KeepExample             H
@@ -52,7 +54,7 @@ type Handlers[H any] struct {
 
 // Catalog binds the HTTP interface to the supplied operations.
 func Catalog[H any](h Handlers[H]) []Endpoint[H] {
-	return []Endpoint[H]{
+	routes := []Endpoint[H]{
 		{Path: "/health", Authentication: "public", Methods: []string{http.MethodGet}, Handler: h.Health, Unrecorded: true},
 		{Path: "/healthz", Authentication: "public", Methods: []string{http.MethodGet}, Handler: h.Health, Unrecorded: true},
 		{Path: "/v1/health", Authentication: "public", Methods: []string{http.MethodGet}, Handler: h.Health, Unrecorded: true},
@@ -191,7 +193,19 @@ func Catalog[H any](h Handlers[H]) []Endpoint[H] {
 		{Path: "/agents/approval", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.AgentApprovalPreview},
 		{Path: "/agents/chat", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.AgentChat},
 		{Path: "/agents/evidence", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.AgentObservables},
+		{Path: "/local-ai/models.json", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.FantasiModels},
 	}
+	for _, base := range []string{"/sdcpp/v1/", "/local-ai/{recipe}/sdcpp/v1/"} {
+		routes = append(routes,
+			Endpoint[H]{Path: base + "capabilities", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.FantasiCapabilities},
+			Endpoint[H]{Path: base + "models/status", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.FantasiStatus},
+			Endpoint[H]{Path: base + "img_gen", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.FantasiImage},
+			Endpoint[H]{Path: base + "vid_gen", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.FantasiVideo},
+			Endpoint[H]{Path: base + "jobs/{id}", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.FantasiJob},
+			Endpoint[H]{Path: base + "jobs/{id}/cancel", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.FantasiCancel},
+		)
+	}
+	return routes
 }
 
 // Routes projects the catalog into release metadata without linking the server.

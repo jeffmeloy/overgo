@@ -174,7 +174,7 @@ func (h *Handler) nativeWorkflowRequest(
 	return capability, fields, true
 }
 
-func marshalWorkflowInput(controls []workflowControl, fields map[string]json.RawMessage) (json.RawMessage, error) {
+func marshalWorkflowInput[T any](controls []workflowControl, fields map[string]T) (json.RawMessage, error) {
 	input, err := json.Marshal(fields)
 	if err == nil {
 		err = validateWorkflowInput(controls, input)

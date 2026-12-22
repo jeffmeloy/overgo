@@ -29,6 +29,13 @@ var routeCatalog = sync.OnceValue(func() []routeDescriptor {
 		AnthropicMessages:         (*Handler).anthropicMessages,
 		Embeddings:                (*Handler).embeddings,
 		NativeImageGeneration:     (*Handler).nativeImageGeneration,
+		FantasiModels:             fantasiRoute((*Handler).fantasiModels),
+		FantasiCapabilities:       fantasiRoute((*Handler).fantasiCapabilities),
+		FantasiStatus:             fantasiRoute((*Handler).fantasiStatus),
+		FantasiImage:              fantasiRoute((*Handler).fantasiImage),
+		FantasiVideo:              fantasiRoute((*Handler).fantasiVideo),
+		FantasiJob:                fantasiRoute(fantasiJob(false)),
+		FantasiCancel:             fantasiRoute(fantasiJob(true)),
 		NativeVideoGeneration:     (*Handler).nativeVideoGeneration,
 		NativeAudioSpeech:         (*Handler).nativeAudioSpeech,
 		NativeAudioTranscriptions: (*Handler).nativeAudioTranscriptions,
@@ -137,47 +144,56 @@ var routeCatalog = sync.OnceValue(func() []routeDescriptor {
 	})
 })
 
-// routeIndex is routeCatalog by path, and by parent where a route's last segment is a parameter.
-var routeIndex = sync.OnceValues(func() (map[string]routeDescriptor, map[string]routeDescriptor) {
-	return compileRouteIndex(routeCatalog())
-})
-var versionedRouteFallback = routeDescriptor{Path: "/v1/", Authentication: routeBearer, Handler: (*Handler).serveWebUI}
+type routeTemplate struct {
+	route routeDescriptor
+	parts []string
+}
 
-// routeParameter opens a route's last segment as a parameter (/slots/{id_slot}).
-//   - such a route serves every path of one more segment under its parent
-//   - the manifest keeps the template, as llama-server documents the route
-const routeParameter = "{"
-
-func compileRouteIndex(routes []routeDescriptor) (map[string]routeDescriptor, map[string]routeDescriptor) {
-	index := make(map[string]routeDescriptor, len(routes))
-	parents := make(map[string]routeDescriptor)
-	for _, route := range routes {
+// routeIndex keeps exact paths on the fast path and compiles templates with one or more whole-segment parameters.
+var routeIndex = sync.OnceValues(func() (map[string]routeDescriptor, []routeTemplate) {
+	index := make(map[string]routeDescriptor)
+	var templates []routeTemplate
+	for _, route := range routeCatalog() {
 		if route.Path == "" || len(route.Methods) == 0 || route.Handler == nil || index[route.Path].Path != "" {
 			panic("server: invalid or duplicate route")
 		}
 		index[route.Path] = route
-		if parent, segment := splitRoutePath(route.Path); strings.HasPrefix(segment, routeParameter) {
-			parents[parent] = route
+		if strings.Contains(route.Path, "{") {
+			templates = append(templates, routeTemplate{route, strings.Split(route.Path, "/")})
 		}
 	}
-	return index, parents
-}
+	return index, templates
+})
+var versionedRouteFallback = routeDescriptor{Path: "/v1/", Authentication: routeBearer, Handler: (*Handler).serveWebUI}
 
-func resolveRoute(path string) (routeDescriptor, bool) {
-	routesByPath, routesByParent := routeIndex()
-	if route, found := routesByPath[path]; found {
+func matchRoute(path string, request *http.Request) (routeDescriptor, bool) {
+	routes, templates := routeIndex()
+	if route, found := routes[path]; found && !strings.Contains(path, "{") {
 		return route, true
 	}
-	if parent, segment := splitRoutePath(path); segment != "" {
-		if route, found := routesByParent[parent]; found {
-			return route, true
+	parts := strings.Split(path, "/")
+next:
+	for _, template := range templates {
+		if len(parts) != len(template.parts) {
+			continue
 		}
+		for i, part := range template.parts {
+			if strings.HasPrefix(part, "{") {
+				if parts[i] == "" || parts[i] == "." || parts[i] == ".." {
+					continue next
+				}
+			} else if parts[i] != part {
+				continue next
+			}
+		}
+		if request != nil {
+			for i, part := range template.parts {
+				if strings.HasPrefix(part, "{") {
+					request.SetPathValue(part[1:len(part)-1], parts[i])
+				}
+			}
+		}
+		return template.route, true
 	}
 	return versionedRouteFallback, strings.HasPrefix(path, versionedRouteFallback.Path)
-}
-
-// splitRoutePath parts a path at its last slash into the parent, slash included, and the last segment.
-func splitRoutePath(path string) (string, string) {
-	slash := strings.LastIndex(path, "/") + 1
-	return path[:slash], path[slash:]
 }

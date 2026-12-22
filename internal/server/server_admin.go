@@ -400,7 +400,7 @@ type slotRestoreResponse struct {
 //   - it serves max_concurrent 1 alone, because the prompt cache belongs to the runner and the continuous scheduler keeps none
 //   - a slot running a task is refused, never waited for
 func (h *Handler) slotAction(response http.ResponseWriter, request *http.Request) {
-	text := request.URL.Path[strings.LastIndex(request.URL.Path, "/")+1:]
+	text := request.PathValue("id_slot")
 	id, err := strconv.Atoi(text)
 	if err != nil || id < 0 || id >= len(h.slotBusy) {
 		writeInvalidRequestMessage(response, fmt.Sprintf("id_slot %q must be in [0,%d]", text, len(h.slotBusy)-1))

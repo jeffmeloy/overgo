@@ -87,8 +87,9 @@ type bookReplay struct {
 }
 
 type bookClip struct {
-	VideoTimescale                                                   int `json:",omitempty"`
-	VideoStartPTS                                                    int `json:",omitempty"`
+	Tail                                                             *bookCut `json:",omitempty"`
+	VideoTimescale                                                   int      `json:",omitempty"`
+	VideoStartPTS                                                    int      `json:",omitempty"`
 	Fixture, Chapter, Scene, Take, PromptSHA256                      string
 	Seed                                                             int64
 	StartFrame, StartSample, Frames, VideoTicks, SampleRate, Samples int
@@ -98,6 +99,11 @@ type bookClip struct {
 	PCMDiscontinuities                                               []struct{ PTS, Delta int } `json:",omitempty"`
 	AVDriftSamples                                                   int
 	VideoSHA256                                                      string // SHA-256 of each decoded frame’s hex digest in display order.
+}
+
+type bookCut struct {
+	Frame, Sample, Samples int
+	FrameSHA256, PCMSHA256 string
 }
 
 type bookPCM struct {
@@ -287,7 +293,7 @@ func (r *bookReplay) timeline(p bookProject, a bookAudit, files map[string]bookF
 					if sh.Mode == "continue" && (sh.Transition == "" || sh.Transition == "continuous_latent") {
 						start += take.Overlap
 					}
-					if sh.NLE.Out != 0 || sh.NLE.In < 0 || take.Overlap < 0 || start < 0 || start >= audit.Frames || start != audit.Start ||
+					if sh.NLE.Out < 0 || sh.NLE.In < 0 || take.Overlap < 0 || start < 0 || start >= audit.Frames || start != audit.Start ||
 						audit.Shot != sh.ID || audit.Scene != sc.ID || audit.Path != f.Path || audit.Mode != sh.Mode || audit.Transition != sh.Transition ||
 						audit.Width != cfg.Width || audit.Height != cfg.Height || audit.Rate <= 0 || audit.Rate%2 != 0 {
 						return fmt.Errorf("%s: unsupported trim or audit disagrees with screenplay", sh.ID)
@@ -296,6 +302,14 @@ func (r *bookReplay) timeline(p bookProject, a bookAudit, files map[string]bookF
 						Fixture: f.ID, Chapter: ch.ID, Scene: sc.ID, Take: take.ID,
 						Seed: *take.Seed, PromptSHA256: artifact.SHA256Hex([]byte(take.Prompt)),
 						StartFrame: start, SampleRate: audit.Rate, Frames: audit.Frames,
+					}
+					if sh.NLE.Out > 0 {
+						// BookStudio's compositor ignores a tail trim that
+						// would leave less than half a second on screen.
+						if audit.Frames-start-sh.NLE.Out < r.FPS/2 {
+							return fmt.Errorf("%s: tail trim leaves less than half a second", sh.ID)
+						}
+						clip.Tail = &bookCut{Frame: audit.Frames - sh.NLE.Out - 1}
 					}
 				}
 				if clip.Take == "" {
@@ -342,6 +356,9 @@ func (r *bookReplay) decode(ctx context.Context, tool string, root *os.Root, f b
 		return err
 	}
 	sample := func(frame int) int { return (frame*c.SampleRate + r.FPS/2) / r.FPS }
+	window := func(start, end int) string {
+		return fmt.Sprintf("atrim=start_sample=%d:end_sample=%d,asetnsamples=n=%d:p=0", start, end, end-start)
+	}
 	c.StartSample = sample(c.StartFrame)
 	end := sample(c.StartFrame + 1)
 	if c.VideoTimescale != 0 {
@@ -352,13 +369,18 @@ func (r *bookReplay) decode(ctx context.Context, tool string, root *os.Root, f b
 		"-nostdin", "-v", "error", "-xerror", "-threads", "1", "-protocol_whitelist", "file", "-f", "mov", "-i", tmp.Name(),
 		"-map", "0:v:0", "-map", "0:a:0", "-map", "0:a:0",
 		"-filter:a:0", fmt.Sprintf("asetnsamples=n=%d:p=0", c.SampleRate/2),
-		"-filter:a:1", fmt.Sprintf("atrim=start_sample=%d:end_sample=%d,asetnsamples=n=%d:p=0", c.StartSample, end, end-c.StartSample),
+		"-filter:a:1", window(c.StartSample, end),
 		"-fps_mode", "passthrough",
 	}
 	if c.Take == "" {
 		// Grouping samples for hashes hides timestamp changes inside a
 		// window. Read the original master clock in the same decode.
 		args = append(args, "-map", "0:a:0")
+	} else if cut := c.Tail; cut != nil {
+		cut.Sample = sample(cut.Frame)
+		stop := sample(cut.Frame + 1)
+		cut.Samples = stop - cut.Sample
+		args = append(args, "-map", "0:a:0", "-filter:a:2", window(cut.Sample, stop))
 	}
 	if c.VideoTimescale != 0 {
 		// Rounding the display PTS and duration independently to whole
@@ -409,6 +431,9 @@ func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 				c.FrameSHA256 = digest
 			}
 			c.LastFrameSHA256 = digest
+			if cut := c.Tail; cut != nil && frames == cut.Frame {
+				cut.FrameSHA256 = digest
+			}
 			frames++
 		case 1:
 			// A muxed master can have AAC timestamps offset from the decoded sample count.
@@ -429,6 +454,13 @@ func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 			}
 			c.SplicePCMSHA256 = digest
 		case 3:
+			if cut := c.Tail; cut != nil {
+				if cut.PCMSHA256 != "" || pts != cut.Sample || duration != cut.Samples || size != duration*4 {
+					return errors.New("misaligned tail PCM splice")
+				}
+				cut.PCMSHA256 = digest
+				continue
+			}
 			if c.Take != "" || size != duration*4 {
 				return errors.New("invalid master PCM frame")
 			}
@@ -441,16 +473,19 @@ func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 			return errors.New("unexpected frame stream")
 		}
 	}
-	if c.Take == "" && (rawSamples != c.Samples || header["#tb 3"] != header["#tb 1"] ||
-		header["#codec_id 3"] != "pcm_s16le" || header["#channel_layout_name 3"] != "stereo") {
-		return errors.New("master PCM clock and grouped stereo samples disagree")
+	if cut := c.Tail; cut != nil && (cut.FrameSHA256 == "" || cut.PCMSHA256 == "") {
+		return errors.New("incomplete tail splice")
+	}
+	if c.Take == "" && rawSamples != c.Samples {
+		return errors.New("PCM clock and grouped stereo samples disagree")
+	}
+	stereo := func(stream string) bool {
+		return header["#tb "+stream] == fmt.Sprintf("1/%d", c.SampleRate) &&
+			header["#codec_id "+stream] == "pcm_s16le" && header["#channel_layout_name "+stream] == "stereo"
 	}
 	if header["#hash"] != "SHA256" ||
 		header["#dimensions 0"] != fmt.Sprintf("%dx%d", r.Width, r.Height) || header["#tb 0"] != fmt.Sprintf("1/%d", scale) ||
-		header["#tb 1"] != fmt.Sprintf("1/%d", c.SampleRate) || header["#tb 2"] != header["#tb 1"] ||
-		header["#codec_id 0"] != "rawvideo" ||
-		header["#codec_id 1"] != "pcm_s16le" || header["#codec_id 2"] != "pcm_s16le" ||
-		header["#channel_layout_name 1"] != "stereo" || header["#channel_layout_name 2"] != "stereo" {
+		header["#codec_id 0"] != "rawvideo" || !stereo("1") || !stereo("2") || (c.Take == "" || c.Tail != nil) && !stereo("3") {
 		return errors.New("decoded dimensions, cadence or stereo PCM format disagree")
 	}
 	if c.FrameSHA256 == "" || c.SplicePCMSHA256 == "" || c.Samples == 0 || c.Frames != 0 && frames != c.Frames {

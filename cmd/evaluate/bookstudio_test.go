@@ -38,8 +38,6 @@ func bookStudioFixture(t *testing.T) (string, func(string, string) string) {
 	testcheck.WriteTextFile(t, dir, "audit.json", `{"project_id":"p","clips":[{
  "shot_id":"shot","scene_id":"scene","video_path":"take.mp4","width":96,"height":64,"mode":"continue","transition_in":"continuous_latent",
  "audio_sample_hz":32000,"start_frame":12,"frames":96}]}`)
-	add("screenplay:project", "project.json", "")
-	add("review:audit_report.json", "audit.json", "")
 	for _, rate := range []string{"32000", "48000"} {
 		name := "take.mp4"
 		if rate == "48000" {
@@ -54,6 +52,8 @@ func bookStudioFixture(t *testing.T) (string, func(string, string) string) {
 	count := len(fixtures)
 	return dir, func(path, clock string) string {
 		fixtures = fixtures[:count]
+		add("screenplay:project", "project.json", "")
+		add("review:audit_report.json", "audit.json", "")
 		add("composite:master_mp4", path, clock)
 		manifest := fmt.Sprintf(`{"schema":"bookstudio.golden_release.v1","release_id":"r","project_id":"p","provenance":"local","fixtures":[%s]}`, strings.Join(fixtures, ","))
 		testcheck.WriteTextFile(t, dir, "manifest.json", manifest)
@@ -116,6 +116,31 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 	pin = master("chapter.mp4", strings.Replace(clock, "135", "134", 1))
 	if _, err := replayBookStudio(t.Context(), dir, pin); err == nil || !strings.Contains(err.Error(), "non-contiguous video") {
 		t.Fatalf("misaligned master accepted: %v", err)
+	}
+	// Check the outgoing cut against a separate incoming cut at the
+	// same frame. At 32 kHz frame 83 starts on a fractional sample.
+	project := string(testcheck.Must(os.ReadFile(filepath.Join(dir, "project.json")))(t))
+	audit := string(testcheck.Must(os.ReadFile(filepath.Join(dir, "audit.json")))(t))
+	cut := func(in, out int) (*bookReplay, error) {
+		testcheck.WriteTextFile(t, dir, "project.json", strings.Replace(project, `"trim_in_frames":7`, fmt.Sprintf(`"trim_in_frames":%d,"trim_out_frames":%d`, in, out), 1))
+		testcheck.WriteTextFile(t, dir, "audit.json", strings.Replace(audit, `"start_frame":12`, fmt.Sprintf(`"start_frame":%d`, in+5), 1))
+		pin = master("master.mp4", `,"model":"libx264+aac48k"`)
+		return replayBookStudio(t.Context(), dir, pin)
+	}
+	trimmed := testcheck.Must(cut(7, 12))(t)
+	incoming := testcheck.Must(cut(78, 0))(t).Clips[0]
+	var edit struct {
+		Tail struct {
+			Frame, Sample          int
+			FrameSHA256, PCMSHA256 string
+		}
+	}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(trimmed.Clips[0]))(t), &edit))
+	if edit.Tail.Frame != 83 || edit.Tail.Sample != 110667 || edit.Tail.FrameSHA256 != incoming.FrameSHA256 || edit.Tail.PCMSHA256 != incoming.SplicePCMSHA256 || trimmed.Clips[0].VideoSHA256 != incoming.VideoSHA256 {
+		t.Fatalf("wrong last retained frame or samples: %+v", edit.Tail)
+	}
+	if _, err := cut(7, 73); err == nil || !strings.Contains(err.Error(), "trim") {
+		t.Fatalf("credited a cut leaving only eleven frames: %v", err)
 	}
 	testcheck.WriteTextFile(t, dir, "audit.json", "changed")
 	if err := run(); err == nil || !strings.Contains(err.Error(), "review:audit_report.json: size or digest differs") {

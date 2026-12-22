@@ -36,6 +36,24 @@ const (
 	heldoutTIFASeed      = 17
 )
 
+// TestKleinAuditSupply replays the pinned exclusions without drawing or judging.
+func TestKleinAuditSupply(t *testing.T) {
+	t.Chdir(testcheck.RepoRoot(t))
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	path := roots.Dataset("tifa_v1.0", "tifa_v1.0_question_answers.json")
+	out := testcheck.Must(os.CreateTemp(t.TempDir(), "power"))(t)
+	stdout := os.Stdout
+	os.Stdout = out
+	err := kleinPower(roots, path, 7198)
+	os.Stdout = stdout
+	testcheck.NoError(t, out.Close())
+	testcheck.NoError(t, err)
+	report := testcheck.Must(os.ReadFile(out.Name()))(t)
+	if !strings.Contains(string(report), "inapplicable: fixed Hoeffding audit needs 7198 families, at most 3657 remain for "+heldoutTIFASelection) {
+		t.Fatalf("missing pinned audit disposition in %s", report)
+	}
+}
+
 // TestHeldoutTIFAReceiptCoversAllThreeGenerators holds the image models' held-out reading to the records the store
 // exported of it and the render directories, drawing and asking nothing. Krea, SenseNova and native MOSS each drew the
 // same fresh families once, at their recipe's own request, with no preset or changed setting, and one judge under one

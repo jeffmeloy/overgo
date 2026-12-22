@@ -529,7 +529,9 @@ func kleinPower(roots dataroot.Roots, path string, count int) error {
 	fmt.Printf("%d independent families after control and overlap exclusions, %d spent on %d questions, %d on the weight study. "+
 		"At most %d remain (best conservative bound %.2f pp). Sealed supply and matched Klein variance unknown.\n",
 		prior.Eligible, prior.Cases, prior.Questions, weightFamilies, left, 100*scale/math.Sqrt(float64(left)))
-	if count < needed || count > left {
+	if left < needed {
+		fmt.Printf("inapplicable: fixed Hoeffding audit needs %d families, at most %d remain for %s. Verify native output and applicable comparisons.\n", needed, left, prior.Selection)
+	} else if count < needed || count > left {
 		fmt.Println("Inconclusive: proposed panel exceeds supply or cannot certify planned power. Do not spend sealed families. Timing may proceed.")
 	} else {
 		fmt.Println("Confirm sealed membership before any audit. No families spent.")

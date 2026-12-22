@@ -54,6 +54,12 @@ func loadMOSSDevelopment(path string, roots dataroot.Roots) (MOSSDevelopment, er
 	if err != nil {
 		return MOSSDevelopment{}, err
 	}
+	// A live MOSS freeze binds the current kernels. Counting historical
+	// exclusions only needs the original control identity and source.
+	const manifest = "kernels/manifest.json"
+	if id, err := artifact.IdentifyFile(artifact.KindFile, manifest); err != nil || id != in.Kernels {
+		return MOSSDevelopment{}, errors.Join(fmt.Errorf("evaluation: changed control input %s", manifest), err)
+	}
 	return pairMOSSDevelopment(in, rows)
 }
 
@@ -73,17 +79,9 @@ func approvedTIFA(path string, roots dataroot.Roots) (ControlSliceInputs, []eval
 	if src.Content.Kind() != artifact.KindFile || src.Content.DigestHex() != artifact.SHA256Hex(data) {
 		return in, nil, errors.New("evaluation: TIFA content differs from approved source")
 	}
-	for _, file := range []struct {
-		path string
-		want artifact.ID
-	}{
-		{roots.References("tifa", src.Revision, "LICENSE"), src.Licence},
-		{"kernels/manifest.json", in.Kernels},
-	} {
-		id, err := artifact.IdentifyFile(artifact.KindFile, file.path)
-		if err != nil || id != file.want {
-			return in, nil, errors.Join(fmt.Errorf("evaluation: changed control input %s", file.path), err)
-		}
+	license := roots.References("tifa", src.Revision, "LICENSE")
+	if id, err := artifact.IdentifyFile(artifact.KindFile, license); err != nil || id != src.Licence {
+		return in, nil, errors.Join(fmt.Errorf("evaluation: changed control input %s", license), err)
 	}
 	var rows []evaluation.TIFARow
 	if err := json.Unmarshal(data, &rows); err != nil {

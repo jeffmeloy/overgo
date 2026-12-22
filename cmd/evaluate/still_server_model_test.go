@@ -12,6 +12,23 @@ import (
 	"overgo/internal/testcheck"
 )
 
+type stillVerdict string
+
+const (
+	stillPass        stillVerdict = "pass"
+	stillFail        stillVerdict = "fail"
+	stillUnsupported stillVerdict = "unsupported"
+)
+
+// reportStillCheck keeps unsupported comparisons visible alongside real outcomes.
+func reportStillCheck(t *testing.T, name string, verdict stillVerdict, detail string) {
+	t.Helper()
+	t.Logf("%-46s  %-11s  %s", name, verdict, detail)
+	if verdict != stillPass && verdict != stillUnsupported {
+		t.Fail()
+	}
+}
+
 // TestStillServerSupport identifies the six missing counterparts on the
 // separate f5917dd build. A failed preload establishes no render, timing
 // or quality result. The installed client reference remains 532d2c15c4.
@@ -34,6 +51,7 @@ func TestStillServerSupport(t *testing.T) {
 		}
 	}
 
+	t.Logf("%-46s  %-11s  %s", "Checkpoint", "sd-server", "f5917dd27b startup")
 	for _, probe := range []struct{ name, model, reason string }{
 		{"mixed", "qwen_3_4b_fp8_mixed.safetensors", "[160, 1024, 1, 1], expected a scalar or 1024 output scales"},
 		{"h3", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "[1600, 5120, 1, 1], expected a scalar or 5120 output scales"},
@@ -47,8 +65,9 @@ func TestStillServerSupport(t *testing.T) {
 		if !strings.Contains(argv, "--eager-load\n") || !strings.Contains(argv, probe.model+"\n") ||
 			!strings.Contains(log, "commit f5917dd27b") || !strings.Contains(log, "Startup model loading failed:") ||
 			!strings.Contains(log, probe.reason) || string(read(dir+"exit-code")) != "1\n" {
-			t.Fatalf("unconfirmed startup outcome for %s", probe.model)
+			reportStillCheck(t, probe.model, stillFail, "unconfirmed startup outcome")
+			continue
 		}
-		t.Logf("%s unavailable on f5917dd, %s", probe.model, probe.reason)
+		reportStillCheck(t, probe.model, stillUnsupported, probe.reason)
 	}
 }

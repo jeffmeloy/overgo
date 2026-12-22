@@ -21,16 +21,6 @@
       "title": "Verify the full native still-image set and match sd-server wherever applicable.",
       "steps": [
         {
-          "id": "applicability",
-          "title": "Report unsupported comparators and an inapplicable fixed Klein audit.",
-          "verify": "go test -count=1 -v -tags=modeltest ./cmd/evaluate -run '^(TestStillServerSupport|TestKleinAuditSupply)$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/pilot"
-          ],
-          "rationale": "Note: SQA-961. Record six verified checkpoint rejections as unsupported and unreachable audit power as inapplicable without card time. Retain native obligations, real losses and unknown inputs. Reconstruct the pinned family inventory independently of the current CUDA build."
-        },
-        {
           "id": "packed-rotary",
           "title": "Rotate normalized Z-Image heads directly from the packed projection.",
           "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^axis_RoPE$'",

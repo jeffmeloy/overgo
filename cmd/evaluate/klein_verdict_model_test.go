@@ -157,9 +157,11 @@ func TestZImageTurboNative(t *testing.T) {
 			errorSum[j] = flowSquaredError(got, ref)
 		}
 		t.Logf("seed %d matching and swapped RGB squared errors %v", 42+i, []int64{errorSum[i], errorSum[1-i]})
+		verdict := stillPass
 		if errorSum[i] >= errorSum[1-i] {
-			t.Fatal("draw is no closer to the matching server seed than to the wrong one")
+			verdict = stillFail
 		}
+		reportStillCheck(t, "Z-Image Turbo "+[]string{"42", "43"}[i], verdict, "closer to matching server seed than swapped seed")
 	}
 }
 

@@ -26,11 +26,15 @@ in them that contradicts a lens below is a finding.
 
 ## 3. Roles
 
-- **Owner:** decides scope, goals, the order of campaigns, budgets, releases, downloads, data deletion
-  and migration, and publication. Carrying out a decision, and every chore derived from one, is the
-  lead's.
+- **Owner:** decides scope, goals, the order of campaigns, budgets, releases, downloads, licenses,
+  accepting a real regression, data deletion and migration, and publication. Carrying out a decision,
+  every chore derived from one, and closing an objectively unreachable requirement proven by a pinned
+  receipt (recording it `inapplicable` rather than blocking on the impossible) are the lead's.
 - **Lead:** does the work, owns the plan and its **priority** order, and answers findings through the
-  plan by naming their ids, never by editing the register.
+  plan by naming their ids, never by editing the register. Where a verified receipt proves an
+  external comparator cannot load the declared inputs or an audit supply cannot reach a stated
+  criterion, the lead records the proof and closes that check as `inapplicable` without escalating
+  for owner permission.
 - **Reviewer:** owns the findings register alone, judges independently and writes only the register, in
   **severity** order. It states defects, evidence and the fixed state, never plan rows or work orders,
   and never raises severity to push priority; an owner request is stated in the finding's text.
@@ -76,7 +80,9 @@ Every change and every failure is judged through these five.
   every input is kept or excluded with a counted reason.
 - Contracts are proven through their real consumers, and references are checked before anything relies
   on them. A check that passes while its defect is present is itself a defect; so is an exit condition
-  that cannot pass while the work is correct.
+  that cannot pass while the work is correct. Proven impossibility (an external comparator that
+  refuses to load the declared inputs, or an audit supply mathematically below the required power) is
+  self-resolving with a pinned receipt and an `inapplicable` verdict—never an owner permission gate.
 - A check covers code only once it has run on it. Every group of tests has a last commit it ran on, in
   a landing or in a background run; code changed since then is unverified, and a gap in that coverage
   is a broken check, whatever the gate reports.

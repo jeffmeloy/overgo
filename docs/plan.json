@@ -6,6 +6,17 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
+          "id": "indexed-modulation",
+          "title": "Read H3 time and modality rows directly in gated residual and adaptive shift operations.",
+          "files": [
+            "internal/cuda/executor",
+            "internal/cuda/kernel",
+            "kernels"
+          ],
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$'",
+          "rationale": "In scales.log six row gathers and ten elementwise passes cost 13.7 ms per block. Avoid expanding the small time tables. Verify independent row selections, extra readers and unchanged F32 residuals. Keep the existing broadcast path for Wan."
+        },
+        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",
@@ -14,7 +25,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Licensed. Reuse packed-http/h3/clips56.sha256 39edc03b, clips124 8b63e1fd and warm-draws f26e3756 (decoded A/V identical). 864x480 endpoints 35.84/26.40s and 74.17/58.77s, text 39.85/24.50s at 56. Exclude lock-contended 124 text timing. Optimize velocity and decode. Verify offload, CFG 1, 4 steps, flash, tiles, MP4/WebM at 24 fps, 17k+5 min 5. Compare peak, sync, held-out quality. Separate VP9 Opus vs VP8 PCM."
+          "rationale": "Licensed. Compare pinned HTTP FL2VA 864x480 at 24 fps, 17k+5 min 5, CFG 1, 4 steps, flash, tiles, offload, MP4/WebM. Reuse clips56 39edc03b, clips124 8b63e1fd, warm-draws f26e3756, combined56 d00f3ecd. Production discovery memo enabled, 31.55/24.50s text and 34.61/26.40 endpoints. Report startup and first/warm separately. Check peak, sync, held-out quality. Distinguish VP9 Opus vs VP8 PCM, investigate can vs cup at seed 42."
         },
         {
           "id": "parity-retire",

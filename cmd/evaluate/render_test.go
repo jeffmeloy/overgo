@@ -1,13 +1,14 @@
 package main
 
 import (
-	"errors"
-	"strings"
-
 	"encoding/json"
+	"errors"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
@@ -19,6 +20,8 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/scorecard"
+	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -283,6 +286,63 @@ func TestAuditPowerMDEAndSupplyInventory(t *testing.T) {
 		if err := runEvaluationCommand(append(args, extra...)...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("invalid power request %v reached source or generator: %v", extra, err)
 		}
+	}
+
+	// A missing sealed manifest must not hide the measured cells or give
+	// the proposed sample any supply. Five trials require unanimity, so
+	// at 80% power the alternative win probability is the fifth root of .8.
+	row := scorecard.Row{Name: "generator", Task: recipe.TaskImageGen, Cells: map[metric.Name]scorecard.Cell{}}
+	for _, column := range metric.Columns {
+		row.Cells[column] = scorecard.Cell{Reason: "unmeasured"}
+	}
+	source := testutil.ArtifactID(t, artifact.KindEvidence, "reference")
+	row.Cells[metric.Load] = scorecard.Cell{Source: source, Unit: "ms", Repeats: []float64{11, 11, 11, 11, 14}}
+	row.Cells[metric.PeakMemory] = scorecard.Cell{Source: source, Unit: "bytes", Repeats: []float64{10, 10, 10, 10}}
+	row.Heldout = []scorecard.Cell{{Source: source, Cases: 5, Version: &evaluation.VersionReading{Lower: 3, Higher: 1, Same: 1}}}
+	testcheck.Must(scorecard.Publish(scorecard.Directory(roots.Store), time.Now(), scorecard.Record{Rows: []scorecard.Row{row}}))(t)
+	out := testcheck.Must(os.CreateTemp(t.TempDir(), "audit"))(t)
+	stdout := os.Stdout
+	os.Stdout = out
+	err := runEvaluationCommand("-audit-power")
+	os.Stdout = stdout
+	testcheck.NoError(t, out.Close())
+	if err == nil || !strings.Contains(err.Error(), "supply unknown") {
+		t.Fatalf("missing manifest gave %v", err)
+	}
+	var report struct {
+		Registry string
+		Cells    []struct {
+			Column metric.Name
+			Wins   int      `json:"required_wins"`
+			MDE    float64  `json:"mde_win_probability_above_half"`
+			Shift  *float64 `json:"empirical_shift_must_exceed"`
+			Reason string
+		}
+	}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(out.Name()))(t), &report))
+	if report.Registry == "" || len(report.Cells) != 3 {
+		t.Fatalf("lost registry or cells: %+v", report)
+	}
+	for _, cell := range report.Cells {
+		if cell.Column == metric.PeakMemory {
+			if cell.Reason == "" || cell.Wins != 0 || cell.Shift != nil {
+				t.Fatal("four pairs gave a decision", cell)
+			}
+			continue
+		}
+		if cell.Wins != 5 || math.Abs(cell.MDE-(math.Pow(0.8, 0.2)-0.5)) > testcheck.MixedRoundingBound(0, 2*cell.Wins+1, 1) {
+			t.Fatal("wrong five-pair power", cell)
+		}
+		if cell.Column == metric.Load && (cell.Shift == nil || *cell.Shift != 3) {
+			t.Fatal("lost empirical noise", cell)
+		}
+	}
+	proposal := []string{"-audit-power", "-audit-task", "image-gen", "-cases", "5", "-audit-effect", "0.5"}
+	if err := runEvaluationCommand(proposal...); err == nil || !strings.Contains(err.Error(), "unspent") {
+		t.Fatalf("spent unknown supply: %v", err)
+	}
+	if err := runEvaluationCommand(append(proposal, "-model-path", "native")...); err == nil || !strings.Contains(err.Error(), "usage:") {
+		t.Fatalf("mixed audit and device work: %v", err)
 	}
 }
 

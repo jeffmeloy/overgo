@@ -27,10 +27,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Carry 6b953b22f fixed-task results. Resolve timing variation and quality. Pin driver, CUDA and kernels on an idle card. Warm once and measure repeat noise via direct HTTP, timing Fantasi separately. Count its one-click install. Size the sealed panel first. Compare frozen TIFA distributions with identical judge and questions across engines. Save images for rescoring. Separate harms, gains and ties. Speed cannot offset quality loss. File each gap against its reference reading. A report alone earns no credit.",
-          "depends_on": [
-            "foundations/mde-and-supply"
-          ]
+          "rationale": "Carry 6b953b22f fixed-task results. Resolve timing variation and quality. Pin driver, CUDA and kernels on an idle card. Warm once and measure repeat noise via direct HTTP, timing Fantasi separately. Count its one-click install. Size the sealed panel first. Compare frozen TIFA distributions with identical judge and questions across engines. Save images for rescoring. Separate harms, gains and ties. Speed cannot offset quality loss. File each gap against its reference reading. A report alone earns no credit."
         },
         {
           "id": "z-image-turbo-parity",
@@ -44,8 +41,7 @@
           ],
           "rationale": "Extend 1a1d2dfad to both memory modes. After profile, staging and panel sizing, pair 1024x1024 requests at eight steps and CFG 1. Check prompt states, velocity and decoded image before measuring warm time, peak RAM and VRAM and held-out TIFA for both variants. Capture a distinct Z-Image timing and quality baseline without borrowing Klein’s.",
           "depends_on": [
-            "runtime/cpu-offload",
-            "foundations/mde-and-supply"
+            "runtime/cpu-offload"
           ]
         },
         {
@@ -94,7 +90,6 @@
             "runtime/vae-tiling-and-flash-attn",
             "runtime/conditioning-and-lora",
             "runtime/audio-vae-and-av-mux",
-            "foundations/mde-and-supply",
             "runtime/cpu-offload"
           ]
         },
@@ -136,18 +131,6 @@
       "title": "Size quality comparisons before consuming audit families.",
       "steps": [
         {
-          "id": "mde-and-supply",
-          "title": "Publish each cell’s smallest detectable effect (MDE) and each task’s unspent sealed families. Guard every audit before card use.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestAuditPowerMDEAndSupplyInventory$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "Extend Klein (fdead4ca7) to every applicable cell. Use exact finite-sample sign, binomial or permutation bounds from repeat noise and family counts for quality, timing and memory. Inventory spent families in OvergoDB, including MOSS and weight audits. Report power and supply before opening a panel. Stop below MDE or at zero supply. Refresh when registry or family manifests change."
-        },
-        {
           "id": "rule7-contract",
           "title": "Freeze the encoder bridge efficiency criterion, quality margin, panel power and invariant-row cache contract before measurement.",
           "verify": "go test -count=1 ./internal/pilot -run '^TestEncoderBridgeRule7AndCacheContract$'",
@@ -155,10 +138,7 @@
             "internal/pilot",
             "internal/latentimage"
           ],
-          "rationale": "Host after MDE inventory. Pin cold load and peak VRAM, then warm time, and the held-out margin before screening. Size spatial and photo panels separately and add the reversing-relation control. Pin Klein’s 512-token right pad and fixed template rows. Default CFG 1 removes the negative branch for all three recipes.",
-          "depends_on": [
-            "foundations/mde-and-supply"
-          ]
+          "rationale": "Host after MDE inventory. Pin cold load and peak VRAM, then warm time, and the held-out margin before screening. Size spatial and photo panels separately and add the reversing-relation control. Pin Klein’s 512-token right pad and fixed template rows. Default CFG 1 removes the negative branch for all three recipes."
         }
       ]
     },
@@ -590,7 +570,6 @@
           ],
           "rationale": "Require latent inspection, image and bridge verdicts, reliable non-floor judge and MDE sizing. Pin MOSS, judge and VidGen split by video. Audit fresh families only. Fix noise and schedule. Test passthrough, VAE, zero, signed and unrelated edits. Beat both controls. Separate spatial, photo, protected regions, diversity, failures, latency and cost. Test low-rank velocity, adapter and paired supervision.",
           "depends_on": [
-            "foundations/mde-and-supply",
             "encoder-bridges/audit"
           ]
         },

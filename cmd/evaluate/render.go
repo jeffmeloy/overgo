@@ -513,22 +513,20 @@ func kleinPower(roots dataroot.Roots, path string, count int) error {
 		"At equality the bound requires %d families. One fixed look, no top-ups. Missing pairs are inconclusive.\n",
 		100*margin, alpha, 1-beta, count, 100*mde, needed)
 
-	// Reconstruct the spent prefix, never a fresh selection. The three
-	// generators shared these families. The frozen weight study used the
-	// next five depth and five retention families in the same shuffle.
-	prior, err := pilot.HeldoutTIFA(path, roots, 64, 17)
+	prior, err := priorTIFA(path, roots)
 	if err != nil {
 		return fmt.Errorf("%ssupply unknown, no audit: %w", design, err)
 	}
-	const weightFamilies = 5 + 5
-	if prior.Selection.String() != "profile:sha256:5842ea86171de7e3943965e6a8c4eba91cd7ae430b0a17a01c95e82192640457" || prior.Eligible <= prior.Cases+weightFamilies {
-		return fmt.Errorf("%ssupply unknown, prior TIFA exposure changed", design)
+	supply, err := tifaSupply(context.Background(), roots, prior)
+	if err != nil {
+		return fmt.Errorf("%ssupply unknown, no audit: %w", design, err)
 	}
-	left := prior.Eligible - prior.Cases - weightFamilies
+	left := supply.Eligible - supply.Spent - supply.Reserved
 	fmt.Print(design)
-	fmt.Printf("%d independent families after control and overlap exclusions, %d spent on %d questions, %d on the weight study. "+
-		"At most %d remain (best conservative bound %.2f pp). Sealed supply and matched Klein variance unknown.\n",
-		prior.Eligible, prior.Cases, prior.Questions, weightFamilies, left, 100*scale/math.Sqrt(float64(left)))
+	if left > 0 {
+		fmt.Printf("Best conservative bound %.2f pp. ", 100*scale/math.Sqrt(float64(left)))
+	}
+	fmt.Printf("%d eligible families, %d spent including %d weight families, %d reserved. At most %d remain. General TIFA sealed membership and matched Klein variance unknown. Manifest %s.\n", supply.Eligible, supply.Spent, supply.Weight, supply.Reserved, left, supply.Manifest)
 	if left < needed {
 		fmt.Printf("inapplicable: fixed Hoeffding audit needs %d families, at most %d remain for %s. Verify native output and applicable comparisons.\n", needed, left, prior.Selection)
 	} else if count < needed || count > left {
@@ -539,7 +537,16 @@ func kleinPower(roots dataroot.Roots, path string, count int) error {
 	return nil
 }
 
-func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out, weight, reference string) error {
+func tifaSupply(ctx context.Context, roots dataroot.Roots, sample pilot.TIFASample) (pilot.AuditSupply, error) {
+	store, err := overgodb.OpenReadOnly(roots.Store)
+	if err != nil {
+		return pilot.AuditSupply{}, err
+	}
+	supply, err := sample.AuditSupply(ctx, store)
+	return supply, errors.Join(err, store.Close())
+}
+
+func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out, weight, reference string, effect float64) error {
 	sample, err := pilot.HeldoutTIFA(path, roots, count, seed)
 	if err != nil {
 		return err
@@ -563,6 +570,13 @@ func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection st
 			return errors.New("evaluate: rejudgment needs a new suite file")
 		}
 		return writeSuite(out, suite, len(suite.Cases), "permuted TIFA")
+	}
+	supply, err := tifaSupply(ctx, roots, sample)
+	if err != nil {
+		return fmt.Errorf("evaluate: supply unknown, no audit: %w", err)
+	}
+	if err := sample.CheckPanels(os.Stderr, supply, weight != "", effect); err != nil {
+		return err
 	}
 	if weight != "" {
 		id, err := artifact.ParseID(weight)

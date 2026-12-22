@@ -3,14 +3,17 @@ package pilot
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -211,26 +214,65 @@ func TestTIFASamplingExcludesRelatedControlFamilies(t *testing.T) {
 	for _, c := range panel.inputs.Cases {
 		items = append(items, caption(c.Item, c.Prompt))
 	}
-	type sampler interface {
-		heldoutFamilies([]evaluation.TIFAItem, []string) ([]evaluation.TIFAItem, error)
-	}
-	s, ok := any(panel).(sampler)
-	if !ok {
-		t.Fatal("caption sampling has no exclusion for the pilot families or their reversals")
-	}
 	previous := []string{"coco_old"}
-	got := testcheck.Must(s.heldoutFamilies(items, previous))(t)
+	got := testcheck.Must(panel.heldoutFamilies(items, previous))(t).fresh
 	if len(got) != 2 || got[0].ID != "coco_again" || got[1].ID != "drawbench_new" || !reflect.DeepEqual(got[1].Questions, []evaluation.TIFAQuestion{question}) {
 		t.Fatal("expected one representative of each fresh family", got)
 	}
 	slices.Reverse(items)
-	if again := testcheck.Must(s.heldoutFamilies(items, previous))(t); !reflect.DeepEqual(again, got) {
+	if again := testcheck.Must(panel.heldoutFamilies(items, previous))(t).fresh; !reflect.DeepEqual(again, got) {
 		t.Fatal("source order changed the panel")
 	}
-	if _, err := s.heldoutFamilies(items, []string{"missing"}); err == nil {
+	if _, err := panel.heldoutFamilies(items, []string{"missing"}); err == nil {
 		t.Fatal("missing prior exposure was ignored")
 	}
-	if _, err := s.heldoutFamilies(items[1:], previous); err == nil {
+	if _, err := panel.heldoutFamilies(items[1:], previous); err == nil {
 		t.Fatal("absent control case was ignored")
 	}
+}
+
+// TestAuditPanelsUseOnlyUnspentFamilies checks the same guard used before
+// rendering and freezing. A partially recorded draw consumes its whole
+// family even without a judgment, and refresh changes the manifest.
+func TestAuditPanelsUseOnlyUnspentFamilies(t *testing.T) {
+	t.Parallel()
+	_, store := overgodbtest.DataRoot(t)
+	s := TIFASample{Source: testutil.ArtifactID(t, artifact.KindFile, "questions"), Control: testutil.ArtifactID(t, artifact.KindProfile, "controls")}
+	s.families.byItem = map[string]string{}
+	s.families.byPrompt = map[string]string{}
+	for i := range 15 {
+		id := fmt.Sprintf("item%d", i)
+		s.families.fresh = append(s.families.fresh, evaluation.TIFAItem{ID: id, Caption: id, Questions: []evaluation.TIFAQuestion{{Question: "photo?"}}})
+		s.families.byItem[id] = id
+		s.families.byPrompt[promptKey(id)] = id
+	}
+	s.Eligible, s.Cases = 15, 5
+	s.Items, s.remaining = s.families.fresh[:5], s.families.fresh[5:]
+	initial := testcheck.Must(s.AuditSupply(t.Context(), store))(t)
+	var log strings.Builder
+	for _, weight := range []bool{false, true} {
+		testcheck.NoError(t, s.CheckPanels(&log, initial, weight, 0.46))
+		for _, effect := range []float64{0, 0.45, math.NaN(), 0.51} {
+			if s.CheckPanels(&log, initial, weight, effect) == nil {
+				t.Fatal("invalid or undetectable effect", effect)
+			}
+		}
+	}
+	input := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.image-gen-input.v1"), map[string]string{"prompt": "ITEM5"}))(t)
+	panel := testcheck.Must(artifact.JSONContent(weightPanelContract, weightPanel{
+		Package: testutil.ArtifactID(t, artifact.KindEvidence, "package"), Scorecard: s.Control, Control: s.Control,
+		Base: testutil.ArtifactID(t, artifact.KindRecipe, "base"), Teacher: s.Source, Adapter: s.Source, Graph: s.Control, Template: s.Source,
+		Judge: evaluation.MediaRuntime{Model: testutil.ArtifactID(t, artifact.KindModel, "judge"), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "judge")},
+		Depth: []DevelopmentDraw{{Family: "item5"}}, Retention: []DevelopmentDraw{{Family: "item14"}},
+	}))(t)
+	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "exposure", Contents: []artifact.Content{input, panel}}))(t)
+	next := testcheck.Must(s.AuditSupply(t.Context(), store))(t)
+	if next.Spent != 1 || next.Reserved != 1 || next.Manifest == initial.Manifest {
+		t.Fatalf("exposure lost or double counted: %+v", next)
+	}
+	log.Reset()
+	if s.CheckPanels(&log, next, true, 0.5) == nil || strings.Count(log.String(), "4 unspent") != 2 {
+		t.Fatal("reopened a weight panel", log.String())
+	}
+	testcheck.NoError(t, s.CheckPanels(&log, next, false, 0.46))
 }

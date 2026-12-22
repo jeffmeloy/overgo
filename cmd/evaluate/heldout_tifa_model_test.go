@@ -34,6 +34,7 @@ const (
 	heldoutTIFAFamilies  = 64
 	heldoutTIFAQuestions = 402
 	heldoutTIFASeed      = 17
+	kreaPermuted         = "23a4e66d59703f99ab5a86c3924495f50e66325bc10a9ebbe9c4936aa7daf77b"
 )
 
 // TestKleinAuditSupply replays the pinned exclusions without drawing or judging.
@@ -41,10 +42,25 @@ func TestKleinAuditSupply(t *testing.T) {
 	t.Chdir(testcheck.RepoRoot(t))
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	path := roots.Dataset("tifa_v1.0", "tifa_v1.0_question_answers.json")
+	// Replay the exported requests and weight receipt in a private store.
+	local, store := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, os.CopyFS(local.References("tifa"), os.DirFS(roots.References("tifa"))))
+	var batch artifact.Batch
+	testcheck.NoError(t, jsonfile.DecodeStrict(roots.References("heldout-readings", kreaPermuted+".json"), &batch))
+	testcheck.Must(store.Commit(t.Context(), batch))(t)
+	var audit pilot.WeightAudit
+	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "control-study", "a6d3f3b506edc67c", "weight-1c4c6dda", "result.json"), &audit))
+	receipt := audit.Receipt
+	audit.Receipt = artifact.ID{}
+	content := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/pilot-weight-audit/v1"), audit))(t)
+	if content.Descriptor.ID != receipt {
+		t.Fatal("changed weight receipt")
+	}
+	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "weight-audit", Contents: []artifact.Content{content}}))(t)
 	out := testcheck.Must(os.CreateTemp(t.TempDir(), "power"))(t)
 	stdout := os.Stdout
 	os.Stdout = out
-	err := kleinPower(roots, path, 7198)
+	err := kleinPower(local, path, 7198)
 	os.Stdout = stdout
 	testcheck.NoError(t, out.Close())
 	testcheck.NoError(t, err)
@@ -72,7 +88,7 @@ func TestHeldoutTIFAReceiptCoversAllThreeGenerators(t *testing.T) {
 	// judged is what the plan of each reading must share: who answered each picture's questions, and how they were scored.
 	var judged judging
 	for _, generator := range [3]struct{ name, original, permuted string }{
-		{"krea-2-turbo", "2860f363caa75685ef2a53051faac9bfff69a7cbfdda897add4625f0dc5ad43a", "23a4e66d59703f99ab5a86c3924495f50e66325bc10a9ebbe9c4936aa7daf77b"},
+		{"krea-2-turbo", "2860f363caa75685ef2a53051faac9bfff69a7cbfdda897add4625f0dc5ad43a", kreaPermuted},
 		{"sensenova", "6ad91c7eeb88e614501333bfb61a2c21f0f90811188728991fc79b4cc5b63976", "28d17843e893ac48e40a2806c6dc7be6f3bd88fd6363d771a0531c5beacc24f3"},
 		{"moss-image-sft", "1126abb86ccbfa4405115a8cdc872f7d0d108fb68717398a3c0f54552393aa33", "02e7d4f4c4a3aba38b7bd07c003aed786419cf11731eac30fc2fdc9cce8630e8"},
 	} {

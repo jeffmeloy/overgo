@@ -437,12 +437,25 @@ func CaseMedia(ctx context.Context, store *overgodb.Store, record artifact.ID) (
 	if content, err = RequireContent(ctx, store, named.Dataset); err != nil {
 		return nil, err
 	}
-	var cases []struct {
+	type item struct {
 		Name   string `json:"name"`
 		Prompt string `json:"prompt"`
 		Group  string `json:"group"`
+		Clip   string `json:"clip"`
 	}
-	if err := json.Unmarshal(content.Data, &cases); err != nil {
+	var cases []item
+	// Reconstruction, tabular and normalized speech datasets keep the
+	// shared cut, context or normalization alongside the cases.
+	if len(content.Data) > 0 && content.Data[0] == '{' {
+		var wrapped struct {
+			Cases []item `json:"cases"`
+		}
+		err = json.Unmarshal(content.Data, &wrapped)
+		cases = wrapped.Cases
+	} else {
+		err = json.Unmarshal(content.Data, &cases)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("evaluation: the dataset %s: %w", named.Dataset, err)
 	}
 	if len(cases) == 0 {
@@ -454,6 +467,8 @@ func CaseMedia(ctx context.Context, store *overgodb.Store, record artifact.ID) (
 		switch {
 		case testCase.Group != "":
 			media[testCase.Name] = testCase.Group
+		case testCase.Clip != "":
+			media[testCase.Name] = testCase.Clip
 		case framed:
 			media[testCase.Name] = name
 		default:

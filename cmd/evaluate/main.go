@@ -147,6 +147,9 @@ func (o *evaluationOptions) benchmarkFlags(flags *flag.FlagSet) {
 
 // evaluationTools adds the options for preparing data, rendering and offline analysis.
 type evaluationTools struct {
+	auditPower  bool
+	auditTask   string
+	auditEffect float64
 	refImages   []string
 	initImage   string
 	flowSage    bool
@@ -224,7 +227,10 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	})
 	flags.StringVar(&tools.klein, "render-klein", "", "draw this prompt with the native Klein candidate at -model-path into -media-out, or check a saved -reference-render without drawing")
 	flags.StringVar(&tools.tifaQuestions, "render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
-	flags.StringVar(&tools.heldoutTIFA, "heldout-tifa", "", "with -render-tifa, prepare prints the sample identity and coverage. Pass its selection ID to draw those families. klein-power reports the quality limit for -cases families without selecting or drawing them")
+	flags.BoolVar(&tools.auditPower, "audit-power", false, "report scorecard power and confirmed sealed family counts without opening an audit")
+	flags.StringVar(&tools.auditTask, "audit-task", "", "with -audit-power, check this task's sealed supply for -cases independent families")
+	flags.Float64Var(&tools.auditEffect, "audit-effect", 0, "predeclared excess probability of a strict paired win above 0.5")
+	flags.StringVar(&tools.heldoutTIFA, "heldout-tifa", "", "with -render-tifa, prepare prints the sample identity and coverage. Pass its selection ID and -audit-effect for a fresh draw. klein-power reports the quality limit for -cases families without selecting or drawing them")
 	flags.StringVar(&tools.weightPanel, "weight-panel", "", "with -render-tifa and -heldout-tifa <selection>, freeze separate depth and retention requests for this assembled weight package without rendering")
 	flags.StringVar(&tools.development, "moss-development", "", "check the pinned TIFA file and write the native development panel to -suite-out. With -model-path, -media-out and -judge, draw the matched pairs and write their question suite instead. With -model-path, -reference-render and -reference-evaluation, verify the answers against the draws and publish the native receipt")
 	flags.StringVar(&tools.vidgenCaptions, "render-vidgen", "", "draw a clip of each of -cases VidGen captions with the video model -model-path names, and write the suite that asks the judge which of four captions each shows to -suite-out, the clips to -media-out: the argument is VidGen's caption file")
@@ -315,7 +321,14 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
-	if given := clioptions.ExplicitOverrides(flag.CommandLine); given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("flow-sage") || given.Has("bookstudio-z") {
+	given := clioptions.ExplicitOverrides(flag.CommandLine)
+	if given.Has("audit-power") || given.Has("audit-task") || given.Has("audit-effect") && !given.Has("heldout-tifa") {
+		return o.audit(ctx, given)
+	}
+	if given.Has("heldout-tifa") || given.Has("weight-panel") {
+		return runHeldoutImages(ctx, given, o.tifaQuestions, o.heldoutTIFA, o.captionCases, o.captionSeed, o.modelPath, o.speechJudge, o.mediaOut, o.suiteOut, o.weightPanel, o.referenceRender, o.auditEffect)
+	}
+	if given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("flow-sage") || given.Has("bookstudio-z") {
 		return o.renderFlow(ctx, given)
 	}
 	if path := strings.TrimSpace(o.admitArms); path != "" {
@@ -328,9 +341,6 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 	}
 	if o.repairs != "" || o.replayRepairs != "" {
 		return o.repair(ctx)
-	}
-	if given := clioptions.ExplicitOverrides(flag.CommandLine); given.Has("heldout-tifa") || given.Has("weight-panel") {
-		return runHeldoutImages(ctx, given, o.tifaQuestions, o.heldoutTIFA, o.captionCases, o.captionSeed, o.modelPath, o.speechJudge, o.mediaOut, o.suiteOut, o.weightPanel, o.referenceRender)
 	}
 	if o.probeProjection != "" {
 		return o.projection(ctx)
@@ -1448,11 +1458,13 @@ func transcriptionFlagsRefused(transcription, transcriptionResource, cpuProfile 
 }
 
 // runHeldoutImages checks the flags for a single held-out image operation.
-func runHeldoutImages(ctx context.Context, given clioptions.Overrides, questions, selection string, count int, seed uint64, model, judge, directory, out, weight, reference string) error {
+func runHeldoutImages(ctx context.Context, given clioptions.Overrides, questions, selection string, count int, seed uint64, model, judge, directory, out, weight, reference string, effect float64) error {
 	var renderArgs, unrelated bool
 	for name := range given {
 		switch name {
 		case "heldout-tifa", "weight-panel", "render-tifa", "cases", "seed":
+		case "audit-effect":
+			unrelated = unrelated || selection == "prepare" || selection == "klein-power" || reference != ""
 		case "model-path", "media-out", "judge", "suite-out", "reference-render":
 			renderArgs = true
 		default:
@@ -1471,7 +1483,7 @@ func runHeldoutImages(ctx context.Context, given clioptions.Overrides, questions
 		valid = judge != "" && out != "" && (reference != "" && model == "" && directory == "" || reference == "" && model != "" && directory != "")
 	}
 	if !valid || selection == "" || questions == "" || flag.NArg() != 0 || unrelated {
-		return errors.New("usage: evaluate -render-tifa <questions> [-cases N] [-seed N] -heldout-tifa prepare | -heldout-tifa klein-power (no seed) | -heldout-tifa <selection ID> {-weight-panel <package ID> | {-model-path <generator> -media-out <directory> | -reference-render <directory>} -judge <model> -suite-out <suite>}")
+		return errors.New("usage: evaluate -render-tifa <questions> [-cases N] [-seed N] [-audit-effect <excess win probability>] -heldout-tifa prepare | -heldout-tifa klein-power (no seed) | -heldout-tifa <selection ID> {-weight-panel <package ID> | {-model-path <generator> -media-out <directory> | -reference-render <directory>} -judge <model> -suite-out <suite>}")
 	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
@@ -1480,5 +1492,5 @@ func runHeldoutImages(ctx context.Context, given clioptions.Overrides, questions
 	if selection == "klein-power" {
 		return kleinPower(roots, questions, count)
 	}
-	return heldoutImages(ctx, roots, questions, selection, count, seed, model, judge, directory, out, weight, reference)
+	return heldoutImages(ctx, roots, questions, selection, count, seed, model, judge, directory, out, weight, reference, effect)
 }

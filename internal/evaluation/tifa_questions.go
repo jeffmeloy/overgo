@@ -1,6 +1,7 @@
 package evaluation
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/overgodb"
 )
 
 const (
@@ -182,4 +184,34 @@ func questionCases(source string, kind MediaKind, items []TIFAItem, drawn map[st
 		}
 	}
 	return cases, nil
+}
+
+// ExposedTIFA counts a caption as exposed as soon as its question dataset
+// exists, even if judgment failed. Early datasets predate the Group field.
+// A rejudgment, another generator or another question never spends it twice.
+func ExposedTIFA(ctx context.Context, store overgodb.DocumentReader) (map[string]bool, error) {
+	used := map[string]bool{}
+	_, err := store.VisitDocuments(ctx, overgodb.DocumentQuery{Contracts: []artifact.DocumentContract{generatedAnswerDatasetContract}, Order: overgodb.DocumentOldestFirst}, func(v overgodb.DocumentView) error {
+		var cases []struct{ Name, Group string }
+		if err := json.Unmarshal(v.Content.Data, &cases); err != nil {
+			return err
+		}
+		for _, c := range cases {
+			for _, source := range []string{TIFASource, permutedTIFA} {
+				suffix, ok := strings.CutPrefix(c.Name, source+"/")
+				if !ok {
+					continue
+				}
+				id, _, ok := strings.Cut(suffix, "/")
+				if !ok || id == "" || c.Group != "" && c.Group != id {
+					return fmt.Errorf("evaluation: inconsistent TIFA family in %s", v.Content.Descriptor.ID)
+				}
+				if !strings.HasPrefix(id, "composed_") {
+					used[id] = true
+				}
+			}
+		}
+		return nil
+	})
+	return used, err
 }

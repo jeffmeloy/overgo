@@ -236,6 +236,31 @@ func TestBookStudioPreRenderGatesAnd2FPSAuditContract(t *testing.T) {
 		}
 	}
 	visit(recorded.Replay)
+	// Once recorded, both the audit and the screenplay are usable
+	// independently of the original release directory.
+	testcheck.NoError(t, os.RemoveAll(dir))
+	testcheck.NoError(t, runEvaluationCommand("-check-bookstudio", recorded.Replay.String()))
+	saved := testcheck.Must(os.CreateTemp(t.TempDir(), "audit"))(t)
+	os.Stdout = saved
+	err = runEvaluationCommand("-replay-bookstudio", recorded.Replay.String())
+	os.Stdout = stdout
+	testcheck.NoError(t, saved.Close())
+	testcheck.NoError(t, err)
+	if !bytes.Equal(bytes.TrimSpace(testcheck.Must(os.ReadFile(saved.Name()))(t)), replay.Data) {
+		t.Fatal("stored replay changed")
+	}
+	if err := runEvaluationCommand("-replay-bookstudio", recorded.Replay.String(), "-record-bookstudio"); err == nil {
+		t.Fatal("republished an archived replay")
+	}
+	report.ManifestSHA256 = artifact.SHA256Hex([]byte("different release"))
+	other := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "bookstudio.replay.v1"), report))(t)
+	parents := testcheck.Must(reader.Parents(t.Context(), recorded.Replay))(t)
+	store := overgodbtest.Open(t, roots.Store)
+	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "test-mismatch", Contents: []artifact.Content{other}, Lineage: artifact.DependencyLineage(other.Descriptor.ID, parents[0].Parent)}))(t)
+	testcheck.NoError(t, store.Close())
+	if err := runEvaluationCommand("-check-bookstudio", other.Descriptor.ID.String()); err == nil {
+		t.Fatal("checked the wrong project")
+	}
 	for _, stage := range []string{"replay", "golden_release", "project_snapshot", "scene_state", "screenplay_version", "book_source", "shot_spec", "take"} {
 		want := 1
 		if stage == "take" {

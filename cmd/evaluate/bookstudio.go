@@ -123,6 +123,67 @@ type bookPCM struct {
 	SHA256 string
 }
 
+type bookManifest struct {
+	Schema, Provenance string
+	Release            string `json:"release_id"`
+	Project            string `json:"project_id"`
+	Fixtures           []bookFixture
+}
+
+// A stored replay answers only for the recorded bytes. Follow the two
+// dependency edges and verify each digest before exposing its screenplay.
+func storedBookStudio(ctx context.Context, ref string) (report *bookReplay, err error) {
+	id, err := artifact.ParseID(ref)
+	if err != nil {
+		return nil, err
+	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return nil, err
+	}
+	db, err := overgodb.OpenReadOnly(roots.Store)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	replay, err := artifact.RequireJSON[bookReplay](ctx, db, artifact.JSONContract(artifact.KindEvidence, "bookstudio.replay.v1"), id)
+	if err != nil {
+		return nil, err
+	}
+	parent := func(contract artifact.DocumentContract, digest string) (json.RawMessage, error) {
+		edges, err := db.Parents(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if len(edges) != 1 || edges[0].Relation != artifact.RelationDependsOn || edges[0].Parent.DigestHex() != digest {
+			return nil, fmt.Errorf("wrong BookStudio parent of %s", id)
+		}
+		id = edges[0].Parent
+		return artifact.RequireJSON[json.RawMessage](ctx, db, contract, id)
+	}
+	raw, err := parent(artifact.JSONContract(artifact.KindOutput, "bookstudio.golden_release.v1"), replay.ManifestSHA256)
+	if err != nil {
+		return nil, err
+	}
+	var manifest bookManifest
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return nil, err
+	}
+	if manifest.Project != replay.Project || manifest.Release != replay.Release {
+		return nil, errors.New("BookStudio release and replay disagree")
+	}
+	for _, f := range manifest.Fixtures {
+		if f.ID == "screenplay:project" {
+			replay.project, err = parent(artifact.JSONContract(artifact.KindCheckpoint, "bookstudio.project_snapshot.v1"), f.SHA256)
+			if err != nil {
+				return nil, err
+			}
+			return &replay, nil
+		}
+	}
+	return nil, errors.New("missing recorded BookStudio project")
+}
+
 func replayBookStudio(ctx context.Context, directory, pin string) (*bookReplay, error) {
 	if directory == "" || !artifact.ValidHexDigest(pin) {
 		return nil, errors.New("expected a BookStudio release directory and manifest SHA-256")
@@ -139,12 +200,7 @@ func replayBookStudio(ctx context.Context, directory, pin string) (*bookReplay, 
 	if artifact.SHA256Hex(raw) != pin {
 		return nil, errors.New("BookStudio manifest digest differs")
 	}
-	var manifest struct {
-		Schema, Provenance string
-		Release            string `json:"release_id"`
-		Project            string `json:"project_id"`
-		Fixtures           []bookFixture
-	}
+	var manifest bookManifest
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		return nil, err
 	}

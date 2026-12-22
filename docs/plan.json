@@ -6,17 +6,6 @@
       "title": "Compare independently against pinned BookStudio snapshots as the studio evolves. Keep editorial acceptance separate from technical work.",
       "steps": [
         {
-          "id": "stored-project",
-          "title": "Read a recorded BookStudio audit and check its exact screenplay from OvergoDB without decoding the master again.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioPreRenderGatesAnd2FPSAuditContract$'",
-          "files": [
-            "cmd/evaluate/main.go",
-            "cmd/evaluate/bookstudio.go",
-            "cmd/evaluate/bookstudio_test.go"
-          ],
-          "rationale": "Reuse the recorded Ch1 evidence cb32e40d. Bind replay, release and project by their typed lineage and file digests. Test after removing the source fixture. Keep replaying live files explicit and never grant approval or move an alias on inspection."
-        },
-        {
           "id": "serving-and-parity",
           "title": "Record which BookStudio stages qualify for native serving and which retain the reference, with separate quality and cost verdicts.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",

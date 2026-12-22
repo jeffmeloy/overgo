@@ -253,115 +253,6 @@
       ]
     },
     {
-      "id": "repair-learning",
-      "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
-      "steps": [
-        {
-          "id": "search-baseline",
-          "title": "Record the 92-task panel 1 ordinary-search baseline and calibration in OvergoDB or document saturation or the search ceiling.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/agenttool",
-            "internal/pilot"
-          ],
-          "rationale": "Require at least one verified repair of 12. Run once per task with the same local worker, policy, isolation, four tools and budgets, without retrieval. Record predictions for failing check, gate and cost against outcomes. Stop at fewer than six unsolved. At zero solved record the localization ceiling before spending panel 2. Pin tools and panel 1 cut. Keep the judge, splits, limits and paired protected measures outside solver scope.",
-          "depends_on": [
-            "rsi-repair/worker-presence"
-          ]
-        },
-        {
-          "id": "distill-and-index",
-          "title": "Distill the 92 verified panel 1 repairs and prove immutable OvergoDB lookup rebuilds exactly after withdrawal, expiry and isolation.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestRSIDistillAndRetrievalIsolation$'",
-          "files": [
-            "internal/pilot",
-            "internal/agenttool",
-            "internal/dataset",
-            "cmd/evaluate"
-          ],
-          "rationale": "Require worker presence. Use exactly base_commit, symptom, invariant, minimal_fix and independent_check digests, and evidence ID. Record authorship and producer cost. Hosted text earns no local credit. Return bounded read-only exact-error and lexical citations from earlier panels only. Test reverse postings and sealed-neighbor injection. Add dense search only for proven recoverable misses. Bind schema, producer, cut and index. Check independent proof.",
-          "depends_on": [
-            "rsi-repair/worker-presence"
-          ]
-        },
-        {
-          "id": "retrieval",
-          "title": "Judge cited retrieval against both ordinary search and an unrelated, length-matched panel 1 placebo on 92 unseen panel 2 repairs.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1Retrieval$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/pilot"
-          ],
-          "rationale": "Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves and failures plus full cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6–0 or 8–1). Break ties only by paired sign test of cost on joint solves without net loss. Estimate sampled timing noise with repeated search. Pin worker, snapshot and cut. Greedy decoding uses the paired test alone.",
-          "depends_on": [
-            "repair-learning/distill-and-index",
-            "repair-learning/search-baseline"
-          ]
-        },
-        {
-          "id": "single-arm-screens",
-          "title": "Screen and ablate each T3 mechanism separately against the panel 2 incumbent on the same 92 tasks.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage2SingleArmScreens$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/pilot",
-            "internal/landing"
-          ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
-          "depends_on": [
-            "repair-learning/retrieval"
-          ]
-        },
-        {
-          "id": "freeze-and-compound",
-          "title": "Freeze about 92 new post-cb757d371 repairs by the same first-parent undo assertion rule. Separate compounding from static memory across panels 3 and 4.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage3Compounding$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/pilot",
-            "internal/agentloop"
-          ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
-          "depends_on": [
-            "repair-learning/single-arm-screens"
-          ]
-        },
-        {
-          "id": "live-cycle",
-          "title": "Verify bounded local propose-test-land episodes with separately authored checks, an independent judge, rollback and restart replay.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage4LiveEnvelope$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Require compounding or strong frozen gain. Enforce files, retries, card budget and rollback. Compare wall, GPU, refusals and review cost to ordinary work. Abort, retain incumbent and file any scope breach, unexpected protected loss or false credit. Only with real use and opt-in, queue model-bound interactions and corrections separately for independent checks. Pin envelope, worker and memory. Require local proposals and protected measures.",
-          "depends_on": [
-            "repair-learning/freeze-and-compound"
-          ]
-        },
-        {
-          "id": "base-portability",
-          "title": "Measure the net value of earlier repair tables on a newer base over 92 unseen repairs at matched effort.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage5BasePortability$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/pilot",
-            "internal/agentloop"
-          ],
-          "rationale": "Requires an installed newer base, independent of live trials. Compare new base with and without the table against old base. Cut after panel 2 for panel 3 or after panel 3 for panel 4. Reject same-panel leakage and stale base_commit or model_digest bindings. Revalidate changed knowledge and preserve valid lessons. Key by model, serving policy and prior snapshot.",
-          "depends_on": [
-            "repair-learning/freeze-and-compound"
-          ]
-        }
-      ]
-    },
-    {
       "id": "bookstudio",
       "title": "Verify the native production path and integrate the proven slices.",
       "steps": [
@@ -610,6 +501,115 @@
           "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict.",
           "depends_on": [
             "bookstudio/h3-ref2va"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "repair-learning",
+      "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
+      "steps": [
+        {
+          "id": "search-baseline",
+          "title": "Record the 92-task panel 1 ordinary-search baseline and calibration in OvergoDB or document saturation or the search ceiling.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/agenttool",
+            "internal/pilot"
+          ],
+          "rationale": "dd0f62d5 scored 0/12 with no patches. Require one verified fix of 12 with a stronger worker or policy. Run once per task with the same local worker, policy, isolation, four tools and budgets, without retrieval. Record predictions for failing check, gate and cost against outcomes. Stop at fewer than six unsolved. At zero solved record the localization ceiling before spending panel 2. Pin tools and panel 1 cut. Keep the judge, splits, limits and paired protected measures outside solver scope.",
+          "depends_on": [
+            "rsi-repair/worker-presence"
+          ]
+        },
+        {
+          "id": "distill-and-index",
+          "title": "Distill the 92 verified panel 1 repairs and prove immutable OvergoDB lookup rebuilds exactly after withdrawal, expiry and isolation.",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestRSIDistillAndRetrievalIsolation$'",
+          "files": [
+            "internal/pilot",
+            "internal/agenttool",
+            "internal/dataset",
+            "cmd/evaluate"
+          ],
+          "rationale": "Index only after a verified repair on the 12 with the new worker or policy. Use exactly base_commit, symptom, invariant, minimal_fix and independent_check digests, and evidence ID. Record authorship and producer cost. Hosted text earns no local credit. Return bounded read-only exact-error and lexical citations from earlier panels only. Test reverse postings and sealed-neighbor injection. Add dense search only for proven recoverable misses. Bind schema, producer, cut and index. Check independent proof.",
+          "depends_on": [
+            "rsi-repair/worker-presence"
+          ]
+        },
+        {
+          "id": "retrieval",
+          "title": "Judge cited retrieval against both ordinary search and an unrelated, length-matched panel 1 placebo on 92 unseen panel 2 repairs.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1Retrieval$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/pilot"
+          ],
+          "rationale": "Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves and failures plus full cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6–0 or 8–1). Break ties only by paired sign test of cost on joint solves without net loss. Estimate sampled timing noise with repeated search. Pin worker, snapshot and cut. Greedy decoding uses the paired test alone.",
+          "depends_on": [
+            "repair-learning/distill-and-index",
+            "repair-learning/search-baseline"
+          ]
+        },
+        {
+          "id": "single-arm-screens",
+          "title": "Screen and ablate each T3 mechanism separately against the panel 2 incumbent on the same 92 tasks.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage2SingleArmScreens$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/pilot",
+            "internal/landing"
+          ],
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "depends_on": [
+            "repair-learning/retrieval"
+          ]
+        },
+        {
+          "id": "freeze-and-compound",
+          "title": "Freeze about 92 new post-cb757d371 repairs by the same first-parent undo assertion rule. Separate compounding from static memory across panels 3 and 4.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage3Compounding$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/pilot",
+            "internal/agentloop"
+          ],
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "depends_on": [
+            "repair-learning/single-arm-screens"
+          ]
+        },
+        {
+          "id": "live-cycle",
+          "title": "Verify bounded local propose-test-land episodes with separately authored checks, an independent judge, rollback and restart replay.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage4LiveEnvelope$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/landing",
+            "cmd/loop"
+          ],
+          "rationale": "Require compounding or strong frozen gain. Enforce files, retries, card budget and rollback. Compare wall, GPU, refusals and review cost to ordinary work. Abort, retain incumbent and file any scope breach, unexpected protected loss or false credit. Only with real use and opt-in, queue model-bound interactions and corrections separately for independent checks. Pin envelope, worker and memory. Require local proposals and protected measures.",
+          "depends_on": [
+            "repair-learning/freeze-and-compound"
+          ]
+        },
+        {
+          "id": "base-portability",
+          "title": "Measure the net value of earlier repair tables on a newer base over 92 unseen repairs at matched effort.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage5BasePortability$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/pilot",
+            "internal/agentloop"
+          ],
+          "rationale": "Requires an installed newer base, independent of live trials. Compare new base with and without the table against old base. Cut after panel 2 for panel 3 or after panel 3 for panel 4. Reject same-panel leakage and stale base_commit or model_digest bindings. Revalidate changed knowledge and preserve valid lessons. Key by model, serving policy and prior snapshot.",
+          "depends_on": [
+            "repair-learning/freeze-and-compound"
           ]
         }
       ]

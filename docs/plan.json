@@ -84,7 +84,7 @@
             "internal/cuda/kernel",
             "kernels/manifest.json"
           ],
-          "rationale": "Note: Use 01e5fa080810, the header-only key mapping and 1024 VAE tiles with 532d2c15c4. Warm 40.83 vs 44.22 s. Resolve cold setup. Repeat only uncertain pairs, alternating engines with clock, power and peak VRAM sampled. Require quality independently."
+          "rationale": "Note: Use 01e5fa080810, the header-only key mapping and 1024 VAE tiles with 532d2c15c4. Warm 40.83 and 41.37 vs 44.22 and 44.78 s. Repeat first 52.81 vs 55.45 s, peak 32050 vs 38246 MiB. Resolve setup 1.10 vs 0.71 s and quality. Reuse packed-server/krea-repeat-{native,stock} including clocks and power."
         },
         {
           "id": "moss-krea",
@@ -98,7 +98,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Use 797fa8e678b4f, the header-only key mapping and CPU RNG for 532d2c15c4. Warm 46.74 vs 43.83 s. Resolve denoising. Repeat only uncertain pairs, alternating engines with clock, power and peak VRAM sampled. Require quality independently."
+          "rationale": "Note: Use 797fa8e678b4f, the header-only key mapping and CPU RNG for 532d2c15c4. Warm 46.74 and 47.24 vs 43.83 and 44.26 s. Repeat first 126.29 vs 61.10 s includes 48.26 s encoding and 77.45 s denoising on native. Separate first-load variability from warm denoising and quality. Reuse packed-server/moss-repeat-{native,stock} including clocks and power."
         },
         {
           "id": "z-image",

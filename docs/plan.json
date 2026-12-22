@@ -21,6 +21,19 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "flux-draw",
+          "title": "Render BookStudio Krea-dev and Kontext-dev through the shared FLUX.1 VAE.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioFluxDraws$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/comfyquant"
+          ],
+          "rationale": "Note: Use the verified original scaled FP8 DiTs, T5 and CLIP-L. Exercise text and a single reference with BookStudio settings. Reuse the shared packed-image request path, weights and VAE. Keep quality and timing comparisons under flux-dev."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -74,7 +87,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Fantasi uses Q8_0, Euler/discrete, shift 3. Include one init_image at strength 0.7 as well as text. BookStudio uses qwen_3_4b_fp8_mixed.safetensors and Euler/simple, shift 3. Check the exact 72450b197581 encoder, including its block scales. Check asset and plate geometry and prompt fidelity."
+          "rationale": "Note: Fantasi uses Q8_0, Euler/discrete, shift 3. Include one init_image at strength 0.7 as well as text. BookStudio uses qwen_3_4b_fp8_mixed.safetensors and Euler/simple, shift 3. Check the exact 72450b197581 encoder, including its block scales. Check asset and plate geometry and prompt fidelity. The server requires twelve decoded NVFP4 matrices for the mixed encoder. Keep that diagnostic separate."
         },
         {
           "id": "flux-dev",

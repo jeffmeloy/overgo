@@ -15,7 +15,10 @@
             "internal/safetensors",
             "internal/discovery",
             "internal/modelartifact",
-            "internal/server"
+            "internal/server",
+            "cmd/validate/unchanged_weights_test.go",
+            "cmd/recipe/unchanged_weights_test.go",
+            "internal/modelcli/open_claimed_test.go"
           ],
           "rationale": "SQA-968. One Linux version check for held handles, discovery records, model reads and tensor inventories. Reject restored-mtime rewrites, same-stat replacements and changes during hashing. Preserve genuine hits, verify new persisted claims and refresh old ones only as accessed."
         },

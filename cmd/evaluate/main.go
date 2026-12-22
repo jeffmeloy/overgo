@@ -161,7 +161,7 @@ type evaluationTools struct {
 	recordBookStudio bool
 	*evaluationOptions
 	workerPresence                                                 bool
-	checkBookStudio, bookStudioRelease                             string
+	checkBookStudio, bookStudioRelease, spliceBookStudio           string
 	exportPath, probeProjection, repairs, replayRepairs, admitArms string
 	dnaLimit                                                       int
 
@@ -211,6 +211,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.checkBookStudio, "check-bookstudio", "", "check a compiled BookStudio screenplay or project before rendering and list issues in shot order")
 	flags.BoolVar(&tools.recordBookStudio, "record-bookstudio", false, "with -replay-bookstudio, archive project lineage and the full timeline audit in OvergoDB without promoting the release")
 	flags.StringVar(&tools.bookStudioRelease, "replay-bookstudio", "", "verify this SHA-256 of manifest.json under -reference-render and replay the selected BookStudio takes and master on the host")
+	flags.StringVar(&tools.spliceBookStudio, "splice-bookstudio", "", "replace frames [in,out) of -reference-render with the full take or window in -media, keeping source audio in a new -media-out MP4")
 	flags.StringVar(&tools.probeProjection, "probe-projection", "", "with -model-path, read a positive text projection for one JSON request and optional edit, printing its tensors and completed PNG")
 	flags.BoolVar(&tools.workerPresence, "worker-presence", false, "measure the pinned twelve-repair local worker trial once and export its OvergoDB receipt")
 	flags.StringVar(&tools.repairs, "repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
@@ -335,6 +336,12 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
 	given := clioptions.ExplicitOverrides(flag.CommandLine)
+	if given.Has("splice-bookstudio") {
+		if len(given) != 4 || flag.NArg() != 0 || o.referenceRender == "" || o.motionMedia == "" || o.mediaOut == "" {
+			return errors.New("usage: evaluate -splice-bookstudio in:out -reference-render source.mp4 -media patch.mp4 -media-out new.mp4")
+		}
+		return spliceBookStudio(ctx, o.referenceRender, o.motionMedia, o.mediaOut, o.spliceBookStudio)
+	}
 	if given.Has("check-bookstudio") {
 		if len(given) != 1 || flag.NArg() != 0 || o.checkBookStudio == "" {
 			return errors.New("usage: evaluate -check-bookstudio <compiled screenplay or project>")

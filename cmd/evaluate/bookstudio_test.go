@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -236,5 +237,50 @@ func TestBookStudioPreRenderGatesAnd2FPSAuditContract(t *testing.T) {
 	}
 	if _, found, err := reader.ResolveAlias(t.Context(), "bookstudio/project/p"); err != nil || found {
 		t.Fatalf("unexpected published project %v, %v", found, err)
+	}
+}
+
+func TestBookStudioRangeSplice(t *testing.T) {
+	dir := t.TempDir()
+	tool := testcheck.Must(media.FFmpeg())(t)
+	run := func(args ...string) []byte {
+		t.Helper()
+		return testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: tool, Args: append([]string{"-nostdin", "-v", "error"}, args...)}))(t)
+	}
+	makeTake := func(name, filter string, fps, count int) string {
+		file := filepath.Join(dir, name+".mp4")
+		run("-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=96x64:rate=%d%s", fps, filter), "-f", "lavfi", "-i", "sine=sample_rate=32000:duration=3.75", "-ac", "2", "-c:a", "aac", "-c:v", "libx264", "-threads", "1", "-frames:v", fmt.Sprint(count), file)
+		return file
+	}
+	source := makeTake("source", "", 24, 90)
+	decode := func(path string) []byte {
+		return run("-i", path, "-map", "0:v", "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
+	}
+	audio := func(path string) []byte { return run("-i", path, "-map", "0:a", "-f", "s16le", "-") }
+	before := decode(source)
+	sound := audio(source)
+	splice := func(patch, span, out string) error {
+		return runEvaluationCommand("-splice-bookstudio", span, "-reference-render", source, "-media", patch, "-media-out", out)
+	}
+	const frame = 96 * 64 * 3
+	for _, count := range []int{90, 46} {
+		patch := makeTake(fmt.Sprint(count), ",negate", 24, count)
+		out := patch + ".edited.mp4"
+		testcheck.NoError(t, splice(patch, "22:68", out))
+		after, edit := decode(out), decode(patch)
+		if count == 90 {
+			edit = edit[22*frame : 68*frame]
+		}
+		if len(after) != 90*frame || !bytes.Equal(after[:22*frame], before[:22*frame]) || !bytes.Equal(after[68*frame:], before[68*frame:]) ||
+			!bytes.Equal(after[22*frame:68*frame], edit) || bytes.Equal(after, before) || len(sound) == 0 || !bytes.Equal(sound, audio(out)) {
+			t.Fatalf("changed retained frames or audio, or misplaced the %d-frame edit", count)
+		}
+		if err := splice(patch, "22:68", source); err == nil {
+			t.Fatal("overwrote the source")
+		}
+	}
+	other := makeTake("other", ",negate", 25, 46)
+	if err := splice(other, "22:68", other+".edited.mp4"); err == nil {
+		t.Fatal("accepted different frame clocks")
 	}
 }

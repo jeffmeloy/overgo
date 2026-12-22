@@ -10,7 +10,8 @@ import (
 
 // ThreeLineChecks are the checks of a test file that say in three lines what testcheck.NoError says in one: an if
 // whose condition is err != nil, with no else and no else-if before it, and whose body is t.Fatal(err), tb's or b's,
-// bare or after an init that assigns err from one call. The module's tests are held to a count of them
+// bare or after a short declaration of err from one call. A replacement must preserve assignments
+// to an outer err and comments inside the check. The module's tests are held to a count of them
 // (TestATestChecksAnErrorInOneCall), and a commit's fix stage rewrites those of the files a change wrote
 // (internal/landing, rewriteTests), so the form does not come back by hand.
 func ThreeLineChecks(file *ast.File) []*ast.IfStmt {
@@ -33,14 +34,16 @@ func ThreeLineChecks(file *ast.File) []*ast.IfStmt {
 		}
 		if statement.Init != nil {
 			assign, isAssign := statement.Init.(*ast.AssignStmt)
-			if !isAssign || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 || !isNamed(assign.Lhs[0], "err") {
+			if !isAssign || assign.Tok != token.DEFINE || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 || !isNamed(assign.Lhs[0], "err") {
 				return true
 			}
 			if _, isCall := assign.Rhs[0].(*ast.CallExpr); !isCall {
 				return true
 			}
 		}
-		if FatalReceiver(statement) != "" {
+		if FatalReceiver(statement) != "" && !slices.ContainsFunc(file.Comments, func(group *ast.CommentGroup) bool {
+			return group.Pos() >= statement.Pos() && group.End() <= statement.End()
+		}) {
 			checks = append(checks, statement)
 		}
 		return true

@@ -36,6 +36,13 @@ func checked(t *testing.T) {
 	if err := run(); err != nil {
 		t.Fatal(err)
 	}
+	if err = run(); err != nil {
+		t.Fatal(err)
+	}
+	if err != nil {
+		// Preserve the reason for checking this assignment.
+		t.Fatal(err)
+	}
 	if err == nil {
 	} else if err != nil {
 		t.Fatal(err)
@@ -54,7 +61,7 @@ func checked(t *testing.T) {
 }
 `
 	if got := len(scanFixture(t, "p_test.go", fixture, threeLineCheckLines)); got != 2 {
-		t.Fatalf("the fixture holds %d three-line checks, want the bare check and its init form", got)
+		t.Fatalf("the fixture holds %d three-line checks, want only the bare check and short declaration", got)
 	}
 	total, added := scanGoFiles(t, checkoutRoot, readAddedLines(t, checkoutRoot), true, threeLineCheckLines)
 	t.Logf("%sthree_line_check=%d", testevidence.ShapeCountPrefix, total)

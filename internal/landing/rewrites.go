@@ -126,17 +126,10 @@ func oneCallChecks(source []byte, testcheck string) ([]byte, error) {
 	name, imported := testcheckImportName(file, testcheck)
 	var writes []textWrite
 	for _, check := range repoanalysis.ThreeLineChecks(file) {
-		if slices.ContainsFunc(file.Comments, func(group *ast.CommentGroup) bool { return group.Pos() >= check.Pos() && group.End() <= check.End() }) {
-			continue
-		}
 		prefix := name + ".NoError(" + repoanalysis.FatalReceiver(check) + ", "
 		if check.Init != nil {
-			assign := check.Init.(*ast.AssignStmt)
-			if assign.Tok != token.DEFINE {
-				continue
-			}
 			// Leave the call in place. Its callbacks may have their own edits.
-			value := assign.Rhs[0]
+			value := check.Init.(*ast.AssignStmt).Rhs[0]
 			writes = append(writes, textWrite{at(check.Pos()), at(value.Pos()), prefix},
 				textWrite{at(value.End()), at(check.End()), ")"})
 			continue

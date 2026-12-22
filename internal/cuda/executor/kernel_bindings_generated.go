@@ -227,6 +227,7 @@ const (
 	kernelMultiplyF32
 	kernelPackedFeedF32
 	kernelPackedHeadsF32
+	kernelPackedRotaryF32
 	kernelPixelShuffle2dF32
 	kernelQuantizeFp8ColumnsF32
 	kernelQuantizeInt8ConvrotColumnsF32
@@ -753,6 +754,7 @@ var kernelFunctionNames = [...]string{
 	"multiply_f32",
 	"packed_feed_f32",
 	"packed_heads_f32",
+	"packed_rotary_f32",
 	"pixel_shuffle_2d_f32",
 	"quantize_fp8_columns_f32",
 	"quantize_int8_convrot_columns_f32",
@@ -1278,6 +1280,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	4,
 	11,
 	8,
+	13,
 	7,
 	5,
 	5,
@@ -1804,6 +1807,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 4},
 	{8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4, 4},
+	{8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 4, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4},
 	{8, 8, 8, 4, 4},
@@ -2113,6 +2117,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
 	0,
 	0,
 	0,

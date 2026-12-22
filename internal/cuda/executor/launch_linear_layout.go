@@ -1105,6 +1105,14 @@ func launchAxisRoPE(
 	c0, c1, c2 := fusion.channels[0], fusion.channels[1], fusion.channels[2]
 	p0, p1, p2 := posPtrs[0], posPtrs[1], posPtrs[2]
 	base := fusion.frequencyBase
+	if part := fusion.packed; part != nil {
+		layout := part.Attrs.(tensor.GroupSliceAttributes)
+		input += driver.DevicePtr(layout.Offset * f32ScalarBytes())
+		stride, step := uint32(part.Inputs[0].Shape.Dims[0]), uint32(layout.Stride)
+		weight, eps := pointers.input(1), fusion.normEpsilon
+		return launchNormalizationABI(state, functions[kernelPackedRotaryF32], tokens,
+			&input, &weight, &p0, &p1, &p2, &result, &c0, &c1, &heads, &stride, &step, &base, &eps)
+	}
 	if fusion.hasNorm {
 		weight := pointers.input(1)
 		var bias driver.DevicePtr

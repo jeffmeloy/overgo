@@ -66,6 +66,7 @@ type layerNormModulateFusion struct {
 // axisRoPEFusion collapses three contiguous per-axis normal RoPE partitions
 // (GroupSlice -> Reshape -> RoPENormal -> Concat -> Concat) into one pass.
 type axisRoPEFusion struct {
+	packed           *tensor.Tensor
 	channels         [3]uint32
 	frequencyBase    float32
 	attributeIndexes [3]int
@@ -1469,6 +1470,15 @@ func applyAxisRoPERewrite(context *rewriteContext) {
 			attributeIndexes: attrIdx,
 		}
 		operands := []*tensor.Tensor{source}
+		// Z-Image normalizes individual packed heads before slicing the axes.
+		if prior := compiled.fusions[source]; prior != nil && prior.kind == compiledFusionPackedHeads && context.fusableIntermediate(source, 3) {
+			norm := prior.weightedRMS.normalization
+			fusion.packed = norm.Inputs[0]
+			fusion.normEpsilon = norm.Attrs.(tensor.RMSNormAttributes).Epsilon
+			operands = prior.operands
+			delete(compiled.fusions, source)
+			parts = append(parts, source)
+		}
 		// Fold a preceding Reshape(WeightedRMSNorm[+Bias](x, w)) directly into
 		// the 3-axis RoPE pass when the source reshape serves only these 3 slices.
 		if source.Op == tensor.OpReshape && len(source.Inputs) == 1 && context.fusableIntermediate(source, 3) &&

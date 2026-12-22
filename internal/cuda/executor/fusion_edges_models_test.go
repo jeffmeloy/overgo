@@ -272,33 +272,28 @@ func modelFusionCases() []fusionEdgeCase {
 			attend("int8", g.BF16RoundNative, 128, tensor.AttentionOptions{Int8: true})
 			return fusionChain{outputs: outputs, kept: kept}
 		}},
-		{"axis RoPE", 1, folding(compiledFusionAxisRoPE), func(g *chainGraph, edge bool) fusionChain {
-			// Wan's three-axis partitioned normal RoPE over contiguous head spans.
+		{"plain axis RoPE", 1, folding(compiledFusionAxisRoPE), func(g *chainGraph, edge bool) fusionChain {
 			heads, tokens := uint64(2), pick(edge, 16, 7)
-			spans := [3]uint64{44, 42, 42}
-			width := spans[0] + spans[1] + spans[2]
-			x := g.input("x", 1.1, -0.1, width, heads, tokens)
-			var joined *tensor.Tensor
-			var kept []*tensor.Tensor
-			offset := uint64(0)
-			for axis, span := range spans {
-				pos := make([]uint32, tokens)
-				for i := range pos {
-					pos[i] = uint32((i + axis) % 5)
-				}
-				part := g.Reshape(g.GroupSlice(x, offset, span, 1, span), span, heads, tokens)
-				rot := g.RoPEWithOptions(part, tensor.RoPEOptions{
-					Layout: tensor.RoPELayoutNormal, Positions: pos, RotaryDimensions: uint32(span), FrequencyBase: 10000, FrequencyScale: 1,
-				})
-				kept = append(kept, rot)
-				if joined == nil {
-					joined = rot
-				} else {
-					joined = g.Concat(joined, rot, 0)
-				}
-				offset += span
+			x := g.input("x", 1.1, -0.1, 128, heads, tokens)
+			return g.axisRotation(x, [3]uint64{44, 42, 42}, 10000)
+		}},
+		{"axis RoPE", 1, func(f *compiledFusion) bool {
+			return f.kind == compiledFusionAxisRoPE && f.operandCount-1 == 2
+		}, func(g *chainGraph, edge bool) fusionChain {
+			// Z-Image's normalized QKV slice, with uneven partitions at the edge.
+			heads, tokens, step := pick(edge, 30, 3), pick(edge, 16, 7), pick(edge, 128, 133)
+			spans := [3]uint64{32, 48, 48}
+			if edge {
+				spans = [3]uint64{44, 42, 42}
 			}
-			return fusionChain{outputs: []*tensor.Tensor{joined}, kept: kept}
+			packed := g.input("projection", 1.1, -0.1, 3*heads*step, tokens)
+			part := g.GroupSlice(packed, heads*step, 128, heads, step)
+			norm := g.RMSNorm(part, epsilon)
+			x := g.Multiply(norm, g.input("scale", 0.5, 1, 128))
+			chain := g.axisRotation(x, spans, 256)
+			chain.kept = append(chain.kept, part, norm, x)
+			return chain
+
 		}},
 		{"gated RMS", 2, func(f *compiledFusion) bool {
 			return f.weightedRMS.normalization != nil && f.kind != compiledFusionWeightedRMS
@@ -349,4 +344,29 @@ func modelFusionCases() []fusionEdgeCase {
 			return fusionChain{outputs: []*tensor.Tensor{out}, kept: []*tensor.Tensor{act}, maxRelL2: 1.0 / 128.0}
 		}},
 	}
+}
+
+func (g *chainGraph) axisRotation(x *tensor.Tensor, spans [3]uint64, base float32) fusionChain {
+	heads, tokens := x.Shape.Dims[1], x.Shape.Dims[2]
+	var kept []*tensor.Tensor
+	var joined *tensor.Tensor
+	offset := uint64(0)
+	for axis, span := range spans {
+		pos := make([]uint32, tokens)
+		for i := range pos {
+			pos[i] = uint32((i + axis) % 5)
+		}
+		part := g.Reshape(g.GroupSlice(x, offset, span, 1, span), span, heads, tokens)
+		rot := g.RoPEWithOptions(part, tensor.RoPEOptions{
+			Layout: tensor.RoPELayoutNormal, Positions: pos, RotaryDimensions: uint32(span), FrequencyBase: base, FrequencyScale: 1,
+		})
+		kept = append(kept, rot)
+		if joined == nil {
+			joined = rot
+		} else {
+			joined = g.Concat(joined, rot, 0)
+		}
+		offset += span
+	}
+	return fusionChain{outputs: []*tensor.Tensor{joined}, kept: kept}
 }

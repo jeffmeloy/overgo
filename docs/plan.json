@@ -21,19 +21,6 @@
       "title": "Verify the full native still-image set and match sd-server wherever applicable.",
       "steps": [
         {
-          "id": "packed-rotary",
-          "title": "Rotate normalized Z-Image heads directly from the packed projection.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^axis_RoPE$'",
-          "card_work": true,
-          "files": [
-            "internal/cuda/executor",
-            "kernels/cuda",
-            "internal/cuda/kernel",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Note: The two passes cost 134 ms and warm generation trails by 54 ms. Reuse one rotation table per token and keep intermediate rows in registers. Match the unfused chain, preserve all four int8-swiglu draws and time both paths."
-        },
-        {
           "id": "z-image",
           "title": "Match Fantasi Z-Image Turbo generation and init-image edits.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboParity$'",

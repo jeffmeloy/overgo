@@ -84,3 +84,51 @@ extern "C" __global__ void quantize_int8_convrot_swiglu_columns_f32(
         unsigned int inner, unsigned int columns) {
     int8_quantize_columns<INT8_QUANTIZE_SWIGLU>(gate, up, nullptr, nullptr, 0u, 0.0f, output, scale, inner, columns);
 }
+
+// One block shares the rotation of a token across all its 128-wide heads.
+// Each lane reads two pairs, 64 channels apart. Sum the even and odd
+// channels separately to reproduce packed_heads_f32's reduction order.
+extern "C" __global__ void packed_rotary_f32(
+        const float * packed, const float * weight,
+        const unsigned * pos0, const unsigned * pos1, const unsigned * pos2,
+        float * output, unsigned c0, unsigned c1, unsigned heads,
+        unsigned stride, unsigned step, float base, float epsilon) {
+    const unsigned token = blockIdx.x;
+    __shared__ float2 rotation[64];
+    if (threadIdx.x < 64) {
+        const unsigned pair = threadIdx.x;
+        const unsigned p0 = c0 / 2, p1 = (c0 + c1) / 2;
+        const unsigned pos = pair < p0 ? pos0[token] : pair < p1 ? pos1[token] : pos2[token];
+        const unsigned local = pair < p0 ? pair : pair < p1 ? pair - p0 : pair - p1;
+        const unsigned width = pair < p0 ? c0 : pair < p1 ? c1 : 128 - c0 - c1;
+        const float theta = (float)pos * powf(base, -2.0f * (float)local / (float)width);
+        float s, c;
+        sincosf(theta, &s, &c);
+        rotation[pair] = make_float2(s, c);
+    }
+    __syncthreads();
+    const unsigned lane = threadIdx.x % 32;
+    const unsigned i = lane * 2;
+    const float2 lo = rotation[lane], hi = rotation[lane + 32];
+    for (unsigned head = threadIdx.x / 32; head < heads; head += blockDim.x / 32) {
+        const float * x = packed + (size_t)token * stride + head * step + i;
+        const float a = x[0], b = x[1], c = x[64], d = x[65];
+        float even = __fadd_rn(__fmul_rn(a, a), __fmul_rn(c, c));
+        float odd = __fadd_rn(__fmul_rn(b, b), __fmul_rn(d, d));
+        for (unsigned offset = 16; offset; offset >>= 1) {
+            even = __fadd_rn(even, __shfl_down_sync(0xffffffff, even, offset));
+            odd = __fadd_rn(odd, __shfl_down_sync(0xffffffff, odd, offset));
+        }
+        const float sum = __shfl_sync(0xffffffff, __fadd_rn(even, odd), 0);
+        const float inverse = rms_inverse(sum, 128.f, epsilon);
+        float * y = output + ((size_t)token * heads + head) * 128 + i;
+        const float2 low = rope_rotated(__fmul_rn(__fmul_rn(a, inverse), weight[i]),
+                            __fmul_rn(__fmul_rn(b, inverse), weight[i+1]), lo.x, lo.y);
+        const float2 high = rope_rotated(__fmul_rn(__fmul_rn(c, inverse), weight[i+64]),
+                             __fmul_rn(__fmul_rn(d, inverse), weight[i+65]), hi.x, hi.y);
+        y[0] = low.x;
+        y[1] = low.y;
+        y[64] = high.x;
+        y[65] = high.y;
+    }
+}

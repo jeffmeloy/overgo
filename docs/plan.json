@@ -68,9 +68,10 @@
           "verify": "go test -count=1 ./internal/cuda/executor -run '^TestSpatialConvolutionReusesOnlyDeadImages$' \u0026\u0026 go test -count=1 ./internal/latentimage -run '^TestQwen3CaptionVocabulary$'",
           "files": [
             "internal/cuda/executor",
-            "internal/latentimage"
+            "internal/latentimage",
+            "docs/verification/operation-kinds.txt"
           ],
-          "rationale": "Compare the exposed first four changing captions with klein-open and z-open, including byte equality, memory and stage timing. Keep the measured decoder headroom, 7 GiB offload and fallback for incompatible shapes. Only use the current held-out reading across an output-preserving improvement."
+          "rationale": "Compare the exposed first four changing captions with klein-open and z-open, including byte equality, memory and stage timing. Keep the measured decoder headroom, 7 GiB offload and fallback for incompatible shapes. Only use the current held-out reading across an output-preserving improvement. Record direct Winograd binding in the existing dispatch inventory."
         },
         {
           "id": "flux2-klein-4b-ref-and-verdict",

@@ -6,6 +6,34 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
+          "id": "file-versions",
+          "title": "Bind warm weights and tensor inventories to the file version verified on disk.",
+          "verify": "go test -count=1 ./internal/heldfile -run '^TestHeldFileFollowsContentWhenWritersAreNotRefused$' \u0026\u0026 go test -count=1 ./internal/discovery -run '^TestIdentityMemoPersistence$'",
+          "files": [
+            "internal/fsatomic",
+            "internal/heldfile",
+            "internal/safetensors",
+            "internal/discovery",
+            "internal/modelartifact",
+            "internal/server"
+          ],
+          "rationale": "SQA-968. One Linux version check for held handles, discovery records, model reads and tensor inventories. Reject restored-mtime rewrites, same-stat replacements and changes during hashing. Preserve genuine hits, verify new persisted claims and refresh old ones only as accessed."
+        },
+        {
+          "id": "read-versions",
+          "title": "Keep checkpoint and real-data credit only across matching input versions.",
+          "verify": "go test -count=1 ./internal/plan -run '^TestDataDigestTracksExternalDataChangesOnly$'",
+          "files": [
+            "internal/plan",
+            "internal/landing",
+            "internal/fsatomic"
+          ],
+          "rationale": "SQA-968. Carry the same file identity through read, listing, tree and checkpoint stamps. Check what legacy passes can safely retain and avoid blanket replay or penalizing unchanged content on scratch links.",
+          "depends_on": [
+            "runtime/file-versions"
+          ]
+        },
+        {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
@@ -19,7 +47,7 @@
         {
           "id": "vae-tiling-and-flash-attn",
           "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSharedVAETilingAndFlashAttention$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",
           "files": [
             "internal/latentimage",
             "internal/latentvideo",

@@ -6,17 +6,6 @@
       "title": "Pin the installed engines and bind the missing recipe profiles.",
       "steps": [
         {
-          "id": "still-profiles",
-          "title": "Check both installed still recipes against the slotted loader, including Z-Image resident and CPU offload.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestInstalledStillProfiles$'",
-          "files": [
-            "internal/mediacapability",
-            "internal/latentimage",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Reconcile Klein 485dc2ea4 and 6b953b22f with recipe 506161659e8ed585ce7cbbf8c9416c773be86528ffc81724f9653ec0ccbc1ca7, slots 1–3, fileset 004c5cd45fc1b6f0. Record encoder precision, tiling, attention, LoRA and normalization differences. Verify Z-Image ConvRot, 16-channel Flux VAE, Qwen3 Instruct Q8 and separate BookStudio FP8. Check [1,16,3], shift 3, discrete Euler, CFG 1 and eight steps. Reuse current file digests. No parity across precision or step substitutions."
-        },
-        {
           "id": "minimax-h3-profile",
           "title": "Compile the five-slot MiniMax H3 FL2VA recipe and check 17k+5 frames at 24 fps on the host.",
           "verify": "go test -count=1 ./internal/mediacapability -run '^TestMiniMaxH3RecipeAndFiveSlotBinding$'",
@@ -233,10 +222,7 @@
             "internal/latentimage",
             "internal/mediacapability"
           ],
-          "rationale": "Reuse 093a897d4 and 1f074910b. Check remaining numerical boundaries. Use matched_pair_draft’s red cup, identical tokens, noise and sigmas. Check 297 tensors, masked right pad to 512 with 151643, blocks 9/18/27 [7680,512], 5 double and 20 single blocks, 149 tensors, RoPE [32,32,32,32] at theta 2000, Euler 4 CFG 1, transpose and 2x2 unpack. Compare embeddings, states, first velocity and decoder input with normalization delta \u003c0.00005. Smoke alone earns no parity.",
-          "depends_on": [
-            "media-parity/still-profiles"
-          ]
+          "rationale": "Reuse 093a897d4 and 1f074910b. Check remaining numerical boundaries. Use matched_pair_draft’s red cup, identical tokens, noise and sigmas. Check 297 tensors, masked right pad to 512 with 151643, blocks 9/18/27 [7680,512], 5 double and 20 single blocks, 149 tensors, RoPE [32,32,32,32] at theta 2000, Euler 4 CFG 1, transpose and 2x2 unpack. Compare embeddings, states, first velocity and decoder input with normalization delta \u003c0.00005. Smoke alone earns no parity."
         },
         {
           "id": "flux2-klein-4b-edit-parity",
@@ -279,7 +265,6 @@
           ],
           "rationale": "Extend 1a1d2dfad to both memory modes. After profile, staging and panel sizing, pair 1024x1024 requests at eight steps and CFG 1. Check prompt states, velocity and decoded image before measuring warm time, peak RAM and VRAM and held-out TIFA for both variants. Capture a distinct Z-Image timing and quality baseline without borrowing Klein’s.",
           "depends_on": [
-            "media-parity/still-profiles",
             "runtime/cpu-offload",
             "foundations/mde-and-supply"
           ]

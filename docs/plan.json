@@ -140,6 +140,29 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
+          "id": "z-caption",
+          "title": "Keep Z-Image resident weights across changes of caption length.",
+          "verify": "go test -count=1 ./internal/latentimage -run '^TestZImageResidentCaptionChange$'",
+          "files": [
+            "internal/latentimage"
+          ],
+          "rationale": "Use the saved 64-prompt panel’s first four requests to exercise changing token counts. Require unchanged decoded pixels and measure the removal of the repeated transformer load. Preserve the staged offload path."
+        },
+        {
+          "id": "paired-quality",
+          "title": "Freeze and judge a fresh general TIFA comparison of the two packed recipes and their own pinned servers.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPackedHeldoutQuality$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/pilot"
+          ],
+          "rationale": "Open pilot 4fdb1330 Klein 353/353 (+2/-2) and Z 356/358 (+4/-6) of 402. One uniform draw without replacement from unspent families, shared first 164 Klein and 183 Z. One look. Delta d = native minus reference within-family accuracy. Require product(1+.75*(d+.05)) \u003e= 40 per model, alpha .025. Power \u003e=80% at equality conditional on second moment \u003c= pilot. Same judge, permutation, fixed seed per family. Keep all gains, harms, misses. No top-ups or sealed control credit.",
+          "depends_on": [
+            "comparison/z-caption"
+          ]
+        },
+        {
           "id": "flux2-klein-4b-ref-and-verdict",
           "title": "Record Klein’s own pinned reference and typed verdict on warm time, first output where available, load, peak VRAM, setup and held-out quality.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BReferenceAndQualityVerdict$'",
@@ -147,7 +170,10 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Reuse packed-http/klein-http.sha256 a5aaee5d, klein-png 4107eaf4, spatial f5a7c6e7. 1024 square seeds 42 then 43–45. Warm ranges overlap after 495170bfb. Actual Fantasi d68ae03 warm 47 slower at 1.997 vs 1.560. Report setup, load, stages, peak, power separately. Fixed 7198-family design inapplicable. Exposed pilot 5842ea86 klein-open 95c59dba RMS 0.96–12.51%. Paired permuted 402 questions, count gains, losses, ties. Size a feasible held-out test. No sealed credit."
+          "rationale": "Reuse packed-http/klein-http.sha256 a5aaee5d, klein-png 4107eaf4, spatial f5a7c6e7. 1024 square seeds 42 then 43–45. Warm ranges overlap after 495170bfb. Actual Fantasi d68ae03 warm 47 slower at 1.997 vs 1.560. Report setup, load, stages, peak, power separately. Fixed 7198-family design inapplicable. Exposed pilot 5842ea86 klein-open 95c59dba RMS 0.96–12.51%. Use paired-quality for the held-out verdict.",
+          "depends_on": [
+            "comparison/paired-quality"
+          ]
         },
         {
           "id": "z-image-turbo-parity",
@@ -159,7 +185,10 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "1024 square 8 steps CFG 1. Reuse z-http 316afae2, z-open 9ea5c2a5, z-warm-host 0c00b6a0. Same protocol as Klein. Warm 2.281 vs 2.225 resident and 4.023 vs 2.746 offload after host cache. Changing prompt 4.224 vs 2.296. Cut reload and transfer cost. Check prompt, velocity, latent and pixel, power, RSS, cap and both verdicts. Pilot 64 only to size held-out TIFA."
+          "rationale": "1024 square 8 steps CFG 1. Reuse z-http 316afae2, z-open 9ea5c2a5, z-warm-host 0c00b6a0. Same protocol as Klein. Warm 2.281 vs 2.225 resident and 4.023 vs 2.746 offload after host cache. Changing prompt 4.224 vs 2.296. Cut reload and transfer cost. Check prompt, velocity, latent and pixel, power, RSS, cap and both verdicts. Use paired-quality.",
+          "depends_on": [
+            "comparison/paired-quality"
+          ]
         },
         {
           "id": "recipe-memory-budgets",

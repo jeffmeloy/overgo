@@ -18,10 +18,17 @@ import (
 	"overgo/internal/strictjson"
 )
 
-// wanGeneration keeps the text pipeline files open across requests.
-// Select the base or student before registering either director.
-func wanGeneration() capabilityruntime.Executor {
-	return wanVideoExecutor(generationExecutor(lazyExecutor(wanExecutor), lazyExecutor(studentExecutor)), heldfile.Session)
+// latentVideoGeneration selects packed output before opening a Wan text pipeline.
+func latentVideoGeneration() capabilityruntime.Executor {
+	wan := wanVideoExecutor(generationExecutor(lazyExecutor(wanExecutor), lazyExecutor(studentExecutor)), heldfile.Session)
+	packed := capabilityruntime.JSONScalar[latentvideo.FL2VAClip, latentvideo.FL2VAOutput, latentvideo.EncodedVideo](
+		"video-gen", latentvideo.FL2VAClip.Validate, latentvideo.LoadFL2VAOutput, latentvideo.RegisterFL2VAOutput)
+	return func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
+		if _, bound := selection.Program.Definition().Dependency(recipe.DependencyModel, 3); bound {
+			return packed(ctx, store, path, selection, raw)
+		}
+		return wan(ctx, store, path, selection, raw)
+	}
 }
 
 func wanExecutor() capabilityruntime.Executor     { return sessionExecutor(wanSessions()) }
@@ -44,7 +51,7 @@ func videoCapability() Capability {
 	return Capability{
 		Resolve: resolveVideoSource,
 		Execute: capabilityruntime.ExecutorCatalog{
-			modelrecipe.ModuleLatentVideoPrepare:     lazyExecutor(wanGeneration),
+			modelrecipe.ModuleLatentVideoPrepare:     lazyExecutor(latentVideoGeneration),
 			modelrecipe.ModuleReferenceVideoPrepare:  lazyExecutor(videoEdit),
 			modelrecipe.ModuleOscillatorVideoPrepare: lazyExecutor(oscillatorVideoExecutor),
 		}.Execute,

@@ -6,17 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "audio-vae-and-av-mux",
-          "title": "Decode optional H3 audio latents and verify synchronized MP4 and WebM output while preserving silent video.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestInstalledFL2VAOutput$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAudioVAEDecodeAndMP4Mux$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/media",
-            "internal/mediacapability"
-          ],
-          "rationale": "After role binding, pair the 32 kHz FP32 audio VAE with the FP16 video VAE in H3. Reuse the FFmpeg video path for optional audio. Check synchronization, frame rate, duration and container for MP4 and Fantasi WebM, including unchanged behavior when the audio slot is absent."
-        },
-        {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestCPUOffloadStaysWithinVRAMAndMatchesResident$'",
@@ -141,7 +130,6 @@
           "rationale": "Verify the MiniMax H3 community license and all four runtime primitives including offload. Match CFG 1, four steps, flash attention, tiled VAE and MP4/WebM at 24 fps. Round up to 17k+5 frames, minimum five. Compare 864x480 at 56 and 124 frames, including init_image/end_image. Record separate sdcpp warm time, peak VRAM, audio sync and held-out clip quality. Reuse the successful pinned FL2VA startup in experiments/h3-video/receipt (SHA-256 d1b2e7e42dcf60aa80c0910562b0898f1d1fd6c58d5a3a3b90c10f968a041c20).",
           "depends_on": [
             "runtime/vae-tiling-and-flash-attn",
-            "runtime/audio-vae-and-av-mux",
             "runtime/cpu-offload"
           ]
         },

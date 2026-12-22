@@ -3,10 +3,13 @@ package latentvideo
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,7 +86,62 @@ type mp4Encoder struct {
 	// codec is the encoder's options, x264Codec where none is set.
 	codec []string
 	// yuv says the clip's frames come as 8-bit BT.709 limited-range YUV 4:2:0 (addYUV), set by its first frame.
-	yuv bool
+	yuv  bool
+	webm bool
+	// muxDir holds the second input and a seekable MP4 for AAC edit lists.
+	muxDir string
+	audio  media.DecodedAudio
+}
+
+// muxClip feeds the same raw frame pipe for silent and paired clips. The
+// private working directory keeps random paths out of the encoding record.
+func muxClip(ctx context.Context, format ClipFormat, fps int, audio media.DecodedAudio, generate func(VideoFrameSink) error) (video EncodedVideo, err error) {
+	webm := format == webmClip
+	if !webm && len(audio.Samples) == 0 {
+		return WriteClip(ctx, mp4Clip, ClipFinish{}, fps, SignedUnitPixels, generate)
+	}
+	videoCodec, audioCodec := "libx264", "aac"
+	if webm {
+		videoCodec, audioCodec = "libvpx-vp9", "libopus"
+	}
+	requested := []string{videoCodec}
+	if len(audio.Samples) > 0 {
+		requested = append(requested, audioCodec)
+	}
+	ffmpeg, err := media.ResolveFFmpeg("", requested...)
+	if err != nil {
+		return video, err
+	}
+	encoder, err := NewMP4Encoder(ctx, ffmpeg, fps, SignedUnitPixels)
+	if err != nil {
+		return video, err
+	}
+	encoder.webm = webm
+	if webm {
+		encoder.codec = []string{"-c:v", videoCodec, "-threads", "1", "-fflags", "+bitexact"}
+	}
+	if len(audio.Samples) > 0 {
+		encoder.muxDir, err = os.MkdirTemp("", "overgo-mux-*")
+		if err != nil {
+			return video, err
+		}
+		defer func() { err = errors.Join(err, os.RemoveAll(encoder.muxDir)) }()
+		f, err := os.Create(filepath.Join(encoder.muxDir, "audio.f32"))
+		if err != nil {
+			return video, err
+		}
+		if err := errors.Join(binary.Write(f, binary.LittleEndian, audio.Samples), f.Close()); err != nil {
+			return video, err
+		}
+		encoder.audio = audio
+		encoder.codec = append(slices.Clone(encoder.codec), "-c:a", audioCodec)
+		if webm {
+			// Opus uses a 48 kHz clock. At its automatic 24 kHz choice
+			// FFmpeg drops source frequencies above 12 kHz and rounds the tail.
+			encoder.codec = append(encoder.codec, "-ar", "48000")
+		}
+	}
+	return writeClip(ctx, encoder, generate)
 }
 
 // newFinishedMP4Encoder writes a finished clip on NVENC where the FFmpeg at ffmpeg lists it, and with x264 otherwise,
@@ -142,13 +200,29 @@ func (s *mp4Encoder) start(height, width int) error {
 		input = append(slices.Clone(bt709Tags), centredChroma...)
 		conversion, frameBytes = input, yuv420Bytes(height, width)
 	}
-	s.encoding.Args = append(append(append(append(append([]string{
-		"-nostdin", "-hide_banner", "-loglevel", "error", "-f", "rawvideo"}, input...),
-		"-s", fmt.Sprintf("%dx%d", width, height), "-r", strconv.Itoa(s.fps), "-i", "pipe:0", "-an"),
-		codec...), conversion...), "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1")
+	args := append([]string{"-nostdin", "-hide_banner", "-loglevel", "error", "-f", "rawvideo"}, input...)
+	args = append(args, "-s", fmt.Sprintf("%dx%d", width, height), "-r", strconv.Itoa(s.fps), "-i", "pipe:0")
+	if s.muxDir != "" {
+		args = append(args, "-f", "f32le", "-ar", strconv.FormatUint(s.audio.Format.SampleRate, 10),
+			"-ac", strconv.Itoa(int(s.audio.Format.Channels)), "-i", "audio.f32", "-map", "0:v:0", "-map", "1:a:0")
+	} else {
+		args = append(args, "-an")
+	}
+	args = append(append(args, codec...), conversion...)
+	switch {
+	case s.webm:
+		s.encoding.Args = append(args, "-f", "webm", "pipe:1")
+	case s.muxDir != "":
+		// A fragmented empty moov loses the relative video reordering
+		// and AAC encoder delays. Let FFmpeg write both edit lists.
+		s.encoding.Args = append(args, "-movflags", "+faststart", "-f", "mp4", "clip.mp4")
+	default:
+		s.encoding.Args = append(args, "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1")
+	}
 	frameInput, frameSource := io.Pipe()
 	supervised, err := processcontrol.Start(s.wait, processcontrol.Command{
 		Path:   s.ffmpeg,
+		Dir:    s.muxDir,
 		Args:   s.encoding.Args,
 		Stdin:  frameInput,
 		Stdout: &s.output,
@@ -298,8 +372,17 @@ func (s *mp4Encoder) Finish() (EncodedVideo, error) {
 	if err != nil || receipt.ExitCode != 0 {
 		return EncodedVideo{}, fmt.Errorf("latent video: FFmpeg exit %d: %v: %s", receipt.ExitCode, err, strings.TrimSpace(s.errors.Tail()))
 	}
+	data, mediaType := s.output.Bytes(), media.MP4MediaType
+	if s.webm {
+		mediaType = media.WebMMediaType
+	} else if s.muxDir != "" {
+		data, err = os.ReadFile(filepath.Join(s.muxDir, "clip.mp4"))
+		if err != nil {
+			return EncodedVideo{}, err
+		}
+	}
 	return EncodedVideo{
-		Data: s.output.Bytes(), MediaType: media.MP4MediaType, Frames: s.frames, Channels: media.RGBChannels,
+		Data: data, MediaType: mediaType, Frames: s.frames, Channels: media.RGBChannels,
 		Height: s.height, Width: s.width, FPS: s.fps, ChangedPixels: s.changed, Encoding: s.encoding,
 	}, nil
 }

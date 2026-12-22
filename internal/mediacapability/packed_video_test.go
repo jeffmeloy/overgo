@@ -127,6 +127,8 @@ func TestMiniMaxH3RecipeAndFiveSlotBinding(t *testing.T) {
 	original := testcheck.Must(os.ReadFile(audio))(t)
 	testcheck.NoError(t, os.WriteFile(audio, testcheck.Must(os.ReadFile(video))(t), 0o600))
 	reject("video VAE in audio slot")
+	write("vae/minimax_h3_audio_vae_fp32.safetensors", safetensors.StreamingTensorSpec{Name: "latents_std", DType: "F32", Shape: []uint64{32}})
+	reject("audio slot without channel means")
 	testcheck.NoError(t, os.Remove(audio))
 	silent := testcheck.Must(resolve(ctx, root, nil))(t)
 	def, _, err := silent.Define(silent.Inventory.Manifest.ID)

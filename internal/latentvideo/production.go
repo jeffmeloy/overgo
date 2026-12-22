@@ -68,6 +68,9 @@ var (
 	encodedGIFContract = artifact.DocumentContract{
 		Kind: artifact.KindOutput, MediaType: media.GIFMediaType, Schema: "overgo.encoded-video.gif.v1",
 	}
+	encodedWebMContract = artifact.DocumentContract{
+		Kind: artifact.KindOutput, MediaType: media.WebMMediaType, Schema: "overgo.encoded-video.webm.v1",
+	}
 	encodedMP4Contract = artifact.DocumentContract{
 		Kind: artifact.KindOutput, MediaType: media.MP4MediaType, Schema: "overgo.encoded-video.mp4.v1",
 	}
@@ -356,7 +359,7 @@ func IsLiveEdit(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// EncodedVideo owns a deterministic clip artifact, a GIF or an MP4.
+// EncodedVideo owns a deterministic GIF, MP4 or WebM clip.
 type EncodedVideo struct {
 	Data      []byte `json:"data"`
 	MediaType string `json:"media_type"`
@@ -371,7 +374,7 @@ type EncodedVideo struct {
 	ResidentRun   int `json:"resident_run"`
 	// Preset is what the generation that made the clip ran; a clip decoded from its bytes holds none.
 	Preset media.Preset `json:"preset,omitzero"`
-	// Encoding is the FFmpeg and the arguments that wrote an MP4; a GIF, and a clip decoded from its bytes, holds none.
+	// Encoding identifies FFmpeg and its arguments for a newly written MP4 or WebM.
 	Encoding media.Encoding `json:"encoding,omitzero"`
 	// SourceClip is the held source clip redrawn by depth control when one guided this run.
 	SourceClip artifact.ID `json:"source_clip,omitzero"`
@@ -387,10 +390,17 @@ func (video EncodedVideo) RanEncoding() media.Encoding { return video.Encoding }
 
 // VideoContent is the artifact a clip is published as, under the contract of
 // its media type.
-//   - a GIF or an MP4 of positive frames, size and rate, three colours a pixel
+//   - a GIF, MP4 or WebM of positive frames, size and rate, three colours a pixel
 //   - an MP4 opens with its file type box, so bytes of another form labelled as one are refused.
 func VideoContent(video EncodedVideo) (artifact.Content, error) {
 	contract := encodedGIFContract
+	if video.MediaType == media.WebMMediaType {
+		contract = encodedWebMContract
+		shape, err := media.DecodeWebMShape(video.Data)
+		if err != nil || shape.Frames != video.Frames || shape.Width != video.Width || shape.Height != video.Height || shape.FPS != video.FPS {
+			return artifact.Content{}, errors.Join(err, errors.New("latent video: WebM track differs from clip"))
+		}
+	}
 	if video.MediaType == media.MP4MediaType {
 		contract = encodedMP4Contract
 		if !media.OpensAsMP4(video.Data) {
@@ -398,7 +408,7 @@ func VideoContent(video EncodedVideo) (artifact.Content, error) {
 		}
 	}
 	if err := media.ValidateEncodedRGBVideo(video.Data, video.MediaType, contract.MediaType, video.Frames, video.Channels, video.Height, video.Width, video.FPS); err != nil {
-		return artifact.Content{}, fmt.Errorf("latent video: invalid encoded clip of %q (a GIF or an MP4 is published): %w", video.MediaType, err)
+		return artifact.Content{}, fmt.Errorf("latent video: invalid encoded clip of %q: %w", video.MediaType, err)
 	}
 	return contract.OwnedContentBytes(video.Data)
 }
@@ -410,8 +420,9 @@ func VideoContent(video EncodedVideo) (artifact.Content, error) {
 type ClipFormat string
 
 const (
-	gifClip ClipFormat = "gif"
-	mp4Clip ClipFormat = "mp4"
+	gifClip  ClipFormat = "gif"
+	mp4Clip  ClipFormat = "mp4"
+	webmClip ClipFormat = "webm"
 )
 
 // IsZero reports whether the format is GIF, which a request names by naming none.

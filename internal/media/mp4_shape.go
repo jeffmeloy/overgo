@@ -31,7 +31,7 @@ const (
 	trunSampleCompositions = 0x800 // each trun sample carries its composition offset
 )
 
-// MP4Shape is what an MP4 says of its one track: its frame count,
+// MP4Shape is what a clip says of its video track: its frame count,
 // its display size and its frame rate, read from the file rather than a JSON
 // copy.
 type MP4Shape struct {
@@ -41,7 +41,7 @@ type MP4Shape struct {
 	FPS    int
 }
 
-// DecodeMP4Shape reads the display size and sample clock of a single-track MP4.
+// DecodeMP4Shape reads the display size and sample clock of an MP4's video track.
 // ComfyUI writes samples in the movie's time-to-sample table. Streamed
 // clips start with an empty table and describe samples in fragment runs.
 // The rate is the average over the track, rounded to a whole frame per second.
@@ -51,7 +51,7 @@ func DecodeMP4Shape(data []byte) (MP4Shape, error) {
 		return MP4Shape{}, err
 	}
 	if walk.tracks != 1 || walk.frames == 0 || walk.duration == 0 || walk.timescale == 0 {
-		return MP4Shape{}, fmt.Errorf("media: an MP4 of %d tracks and %d samples lasting %d ticks of %d a second, want one track of timed samples",
+		return MP4Shape{}, fmt.Errorf("media: an MP4 of %d video tracks and %d samples lasting %d ticks of %d a second, want one track of timed samples",
 			walk.tracks, walk.frames, walk.duration, walk.timescale)
 	}
 	shape := MP4Shape{
@@ -67,6 +67,9 @@ func DecodeMP4Shape(data []byte) (MP4Shape, error) {
 // mp4Walk gathers a clip's shape from its boxes in file order: the track
 // defaults precede the fragments, and a fragment's header precedes its runs.
 type mp4Walk struct {
+	handler                         string
+	trackID                         uint32
+	skipFragment                    bool
 	tracks                          int
 	width, height, timescale        uint32
 	trackDuration, fragmentDuration uint32
@@ -107,8 +110,20 @@ func (w *mp4Walk) boxes(data []byte) error {
 func (w *mp4Walk) box(kind string, body []byte) error {
 	switch kind {
 	case "trak":
-		w.tracks++
-		return w.boxes(body)
+		var track mp4Walk
+		if err := track.boxes(body); err != nil {
+			return err
+		}
+		if track.handler == "soun" {
+			return nil
+		}
+		track.tracks = w.tracks + 1
+		*w = track
+	case "hdlr":
+		if len(body) < 3*mp4Field {
+			return errMP4Overrun
+		}
+		w.handler = string(body[2*mp4Field : 3*mp4Field])
 	case "moov", "mdia", "minf", "stbl", "mvex", "moof", "traf":
 		return w.boxes(body)
 	case "stts":
@@ -118,6 +133,14 @@ func (w *mp4Walk) box(kind string, body []byte) error {
 			return errMP4Overrun
 		}
 		w.width, w.height = binary.BigEndian.Uint32(body[len(body)-mp4WideField:]), binary.BigEndian.Uint32(body[len(body)-mp4Field:])
+		// A complete track header also identifies its fragment runs.
+		if len(body) > mp4WideField {
+			times := mp4Field
+			if body[0] == 1 {
+				times = mp4WideField
+			}
+			return mp4Read(body, mp4Field+2*times, &w.trackID)
+		}
 	case "mdhd":
 		times := mp4Field
 		if len(body) > 0 && body[0] == 1 {
@@ -125,8 +148,15 @@ func (w *mp4Walk) box(kind string, body []byte) error {
 		}
 		return mp4Read(body, mp4Field+times+times, &w.timescale)
 	case "trex":
+		if len(body) >= 2*mp4Field && w.trackID != 0 && binary.BigEndian.Uint32(body[mp4Field:]) != w.trackID {
+			return nil
+		}
 		return mp4Read(body, mp4Field+mp4Field+mp4Field, &w.trackDuration)
 	case "tfhd":
+		if len(body) < 2*mp4Field {
+			return errMP4Overrun
+		}
+		w.skipFragment = w.trackID != 0 && binary.BigEndian.Uint32(body[mp4Field:]) != w.trackID
 		flags, offset := mp4Flags(body), mp4Field+mp4Field
 		if flags&tfhdBaseDataOffset != 0 {
 			offset += mp4WideField
@@ -139,6 +169,9 @@ func (w *mp4Walk) box(kind string, body []byte) error {
 			return mp4Read(body, offset, &w.fragmentDuration)
 		}
 	case "trun":
+		if w.skipFragment {
+			return nil
+		}
 		return w.run(body)
 	}
 	return nil

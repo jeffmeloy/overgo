@@ -59,7 +59,7 @@ func fl2vaSource(ctx context.Context, path, transformer string, identify modelar
 		{Path: transformer, Name: "transformer/weights", Role: artifact.ComponentWeights},
 		{Path: filepath.Join(path, "vae/minimax_h3_video_vae_fp16.safetensors"), Name: "vae/weights", Role: artifact.ComponentWeights},
 	}
-	audioPath := filepath.Join(path, "vae/minimax_h3_audio_vae_fp32.safetensors")
+	audioPath := latentvideo.FL2VAAudioPath(path)
 	_, hasAudio, err := pathidentity.Present(readnotes.Path(audioPath))
 	if err != nil {
 		return Source{}, err
@@ -72,7 +72,7 @@ func fl2vaSource(ctx context.Context, path, transformer string, identify modelar
 	if err != nil {
 		return Source{}, err
 	}
-	if err := checkFL2VABoundaries(inventory.TensorInventory, encoder); err != nil {
+	if err := checkFL2VABoundaries(inventory.TensorInventory, encoder, hasAudio); err != nil {
 		return Source{}, err
 	}
 	bindings, manifests, err := latentStageBindings(inventory)
@@ -106,10 +106,10 @@ func fl2vaSource(ctx context.Context, path, transformer string, identify modelar
 	}}, nil
 }
 
-func checkFL2VABoundaries(facts modelartifact.TensorInventoryDocument, encoder string) error {
+func checkFL2VABoundaries(facts modelartifact.TensorInventoryDocument, encoder string, hasAudio bool) error {
 	video, _ := facts.Tensor("vae/weights/latents_mean")
 	audio, found := facts.Tensor("audio_vae/weights/latents_mean")
-	if video.Storage != "f16" || !slices.Equal(video.Shape, []uint64{24}) || found && (audio.Storage != "f32" || !slices.Equal(audio.Shape, []uint64{32})) {
+	if video.Storage != "f16" || !slices.Equal(video.Shape, []uint64{24}) || hasAudio != found || found && (audio.Storage != "f32" || !slices.Equal(audio.Shape, []uint64{32})) {
 		return errors.New("video-gen: FL2VA requires a 24-channel FP16 video VAE and a 32-channel FP32 audio VAE")
 	}
 	// The Q4_K_M GGUF has no architecture tag. Match the first adapter

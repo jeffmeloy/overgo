@@ -101,7 +101,7 @@ func (m *Model) prepare(ctx context.Context, request Request) (samplePlan, error
 	if m == nil {
 		return samplePlan{}, errors.New("diffusionimage: model is unavailable")
 	}
-	tile := m.Cfg.PatchSize << uint(m.Cfg.NumLevels-1)
+	tile := m.Cfg.tile()
 	if request.Height%tile != 0 || request.Width%tile != 0 {
 		return samplePlan{}, errors.New("diffusionimage: image size is incompatible with artifact tile")
 	}

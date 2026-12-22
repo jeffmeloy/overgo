@@ -202,8 +202,8 @@ func TestOfficialWanInPControlsExposePictureSlotsAndPreset(t *testing.T) {
 		name, label string
 	}{{"start_image", "start picture"}, {"end_image", "end picture"}} {
 		c, ok := byName[want.name]
-		if !ok || c.Type != ControlArtifact || c.Media != "image" || c.Label != want.label || c.Required {
-			t.Fatalf("slot %s = %+v, want optional image artifact labelled %q", want.name, c, want.label)
+		if !ok || c.Type != ControlArtifact || c.Media != "image" || c.Label != want.label || c.Required != (want.name == "start_image") {
+			t.Fatalf("slot %s = %+v, want image artifact labelled %q with only the starting picture required", want.name, c, want.label)
 		}
 	}
 	preset, ok := byName[presetControl]

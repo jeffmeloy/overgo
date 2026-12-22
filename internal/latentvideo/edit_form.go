@@ -283,7 +283,7 @@ func fitEditFrames(frames []image.Image, policy editPolicy, profile Profile, sca
 	if policy.FramesPerChunk > 0 && stride > 0 {
 		kept := policy.admittedFrames(origFrames, stride)
 		if kept == 0 {
-			minFrames := (2*policy.FramesPerChunk-1)*stride + 1
+			minFrames := policy.minimumFrames(stride)
 			return SourceVideo{}, fmt.Errorf("latent video: source clip has %d frames; LiveEdit requires at least %d frames (chunks of %d latent frames)",
 				origFrames, minFrames, policy.FramesPerChunk)
 		}
@@ -362,6 +362,9 @@ func planarSource(frames []image.Image) (SourceVideo, error) {
 	return SourceVideo{Pixels: pixels, Channels: media.RGBChannels, Frames: len(frames), Height: height, Width: width}, nil
 }
 
+// minimumFrames is the first source length with two complete latent chunks.
+func (policy editPolicy) minimumFrames(stride int) int { return (2*policy.FramesPerChunk-1)*stride + 1 }
+
 // admittedFrames is the most frames, at most count, of a clip whose latent
 // frames the policy admits, or zero when it admits none of so few; stride is
 // the autoencoder's temporal stride.
@@ -397,7 +400,7 @@ func sourceVideoFromMP4(ctx context.Context, data []byte, policy editPolicy, pro
 	origFrames := len(frames)
 	kept := policy.admittedFrames(origFrames, stride)
 	if kept == 0 {
-		minFrames := (2*policy.FramesPerChunk-1)*stride + 1
+		minFrames := policy.minimumFrames(stride)
 		return SourceVideo{}, fmt.Errorf("latent video: source clip has %d frames; LiveEdit requires at least %d frames (chunks of %d latent frames)",
 			origFrames, minFrames, policy.FramesPerChunk)
 	}
@@ -560,4 +563,20 @@ func chunkCausalSchedule(policy editPolicy, profile Profile) (ReferenceEditCondi
 		FramesPerChunk: policy.FramesPerChunk, LocalAttention: policy.LocalAttentionFrames,
 		Timesteps: policy.DenoisingTimesteps, Sigmas: sigmas, ContextTimestep: policy.ContextTimestep, Warp: policy.WarpDenoisingStep,
 	}, err
+}
+
+// EditShape describes the size and whole chunks the editor keeps from its source clip.
+func EditShape(directory string) (media.FrameShape, error) {
+	policy, err := resolveEditPolicy(directory)
+	if err != nil {
+		return media.FrameShape{}, err
+	}
+	profile, err := declaredProfile()
+	if err != nil {
+		return media.FrameShape{}, err
+	}
+	stride := profile.Policy.VAEStride[0]
+	return media.FrameShape{Width: policy.SourceWidth, Height: policy.SourceHeight,
+		MinFrames: policy.minimumFrames(stride), MaxFrames: policy.admittedFrames(math.MaxInt, stride),
+		Step: policy.FramesPerChunk * stride, Rate: profile.SampleFPS}, nil
 }

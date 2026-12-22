@@ -33,6 +33,7 @@ type samplerDeclaration struct {
 	Statistics string  `json:"statistics"`
 	Encoder    string  `json:"encoder"`
 	Steps      int     `json:"num_steps"`
+	Side       int     `json:"image_size"`
 	Guidance   float32 `json:"cfg_scale"`
 }
 
@@ -229,4 +230,10 @@ func (g *Generator) decode(ctx context.Context, sampled sampledLatent) (latentim
 	image, err := latentimage.EncodePlanarPNG(pixels, side, side)
 	image.Preset = media.Preset{Width: side, Height: side, Steps: sampled.steps, Guidance: float64(g.guidance), Sampler: "Euler", Shift: g.model.shift()}
 	return image, err
+}
+
+// GenerationDefaults returns the reviewed collection's image side and sampling grid size.
+func GenerationDefaults() (side, steps int, err error) {
+	sampler, err := servedSampler()
+	return sampler.Side, sampler.Steps, err
 }

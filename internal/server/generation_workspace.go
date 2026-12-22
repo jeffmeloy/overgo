@@ -53,9 +53,11 @@ type workflowControl struct {
 	// Choices are the values the model's artifact exports for the field;
 	// a page offers them instead of a free input.
 	Choices []string `json:"choices,omitempty"`
-	// Default is the value a request that leaves the field out is given
-	// where it is taken in (withDefaults), so the request recorded names it.
-	Default string `json:"default,omitzero"`
+	// Default describes the field left unset. A hint shows a recipe default that a preset may override.
+	// A null default leaves the field to the model or selected preset.
+	Default any `json:"default,omitempty"`
+	hint    bool
+	Shape   *media.FrameShape `json:"shape,omitempty"`
 	// With names the field the control applies with (a clip's upscale level, its upscale): a request is given Default
 	// only where it asks for that field, and a page may offer the control beside it.
 	With string `json:"with,omitzero"`
@@ -720,9 +722,19 @@ func validateWorkflowControls(controls []workflowControl) error {
 }
 
 func validateWorkflowControl(control workflowControl) error {
+	if control.Default != nil {
+		raw, err := json.Marshal(control.Default)
+		if err == nil && string(raw) != "null" {
+			err = validateWorkflowValue(control.Type, raw)
+		}
+		if err != nil {
+			return fmt.Errorf("workflow workspace: invalid default for %q: %w", control.Name, err)
+		}
+	}
+	value, _ := control.Default.(string)
 	if !control.Type.valid() || !slotMedia[control.Media] ||
 		control.Format != "" && control.Type != workflowControlDataset ||
-		control.Default != "" && (control.Type != workflowControlText || len(control.Choices) > 0 && !slices.Contains(control.Choices, control.Default)) ||
+		value != "" && len(control.Choices) > 0 && !slices.Contains(control.Choices, value) ||
 		control.Bounds != nil && (control.Bounds.Step < 0 || control.Bounds.Rate < 0) ||
 		(control.Type == workflowControlObject) != (len(control.Fields) > 0) || (control.Type == workflowControlList) != (control.Item != nil) {
 		return fmt.Errorf("workflow workspace: invalid control %q", control.Name)
@@ -832,7 +844,7 @@ func withDefaults(controls []workflowControl, input json.RawMessage) (json.RawMe
 	var fields map[string]json.RawMessage
 	filled := false
 	for _, control := range controls {
-		if control.Default == "" {
+		if control.hint || control.Default == nil {
 			continue
 		}
 		if fields == nil {

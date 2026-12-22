@@ -627,3 +627,13 @@ func ExecuteCodecProgram[Bindings, Storage, State any](
 	}
 	return current, nil
 }
+
+// FrameShape describes a model's native picture size or the geometry a source clip is fitted to.
+type FrameShape struct {
+	Width     int `json:"width"`
+	Height    int `json:"height"`
+	MinFrames int `json:"min_frames,omitzero"`
+	MaxFrames int `json:"max_frames,omitzero"`
+	Step      int `json:"step,omitzero"`
+	Rate      int `json:"rate,omitzero"`
+}

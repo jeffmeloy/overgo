@@ -1,6 +1,7 @@
 [
   {
     "default_size": 2048,
+    "spatial_step": 16,
     "default_steps": 8,
     "negative_guidance": {"scale": 4, "tau": 2.5, "alpha": 0.25},
     "presets": {

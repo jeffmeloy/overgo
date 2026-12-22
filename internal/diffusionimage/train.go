@@ -148,7 +148,7 @@ func (trainer *Trainer) Step(x, target []float32, b, height, width int) (float64
 
 func (trainer *Trainer) forward(state *trainingState) error {
 	m := trainer.model
-	tile := m.Cfg.PatchSize << uint(m.Cfg.NumLevels-1)
+	tile := m.Cfg.tile()
 	if state.batch <= 0 || state.height <= 0 || state.width <= 0 || state.height%tile != 0 || state.width%tile != 0 {
 		return fmt.Errorf("diffusionimage train: batch=%d size=%dx%d must be positive tile %d multiples", state.batch, state.width, state.height, tile)
 	}

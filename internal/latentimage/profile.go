@@ -115,6 +115,7 @@ type catalogProfile struct {
 	// DefaultSize is a flow model's side, as its publisher draws it when asked for nothing else; a rotary model's is
 	// its policy's. It is no part of a recipe's profile, so stating it moves no recipe.
 	DefaultSize int `json:"default_size,omitempty"`
+	SpatialStep int `json:"spatial_step,omitempty"`
 	// Presets are the model's other recipes beside the authors', each named, which a request may name: no part of a
 	// recipe's profile either.
 	Presets map[string]imagePreset `json:"presets,omitempty"`
@@ -216,19 +217,13 @@ func ResolveProfile(modelDir string) (Profile, error) {
 	})
 }
 
-// PersonSize is the side of the square picture a person gets from the model in directory by asking for nothing else,
-// as its publisher draws it: a rotary model's default size, or a flow model's catalog one (Krea-2-Turbo's official
-// example draws 2048 x 2048); zero where neither states one.
-func PersonSize(directory string) (int, error) {
-	var index modelIndex
-	if err := readJSON(filepath.Join(directory, "model_index.json"), &index); err != nil {
-		return 0, err
+// PersonGeometry gives the default side and the pixel stride of a latent patch.
+func PersonGeometry(directory string) (side, step int, err error) {
+	catalog, err := catalogOf(directory)
+	if catalog.Rotary != nil {
+		return catalog.Rotary.DefaultSize, catalog.Rotary.SpatialScale, err
 	}
-	catalog, err := lookupCatalogProfile(index.ClassName)
-	if err != nil || catalog.Rotary == nil {
-		return catalog.DefaultSize, err
-	}
-	return catalog.Rotary.DefaultSize, nil
+	return catalog.DefaultSize, catalog.SpatialStep, err
 }
 
 // imagePreset is a named recipe's steps, guidance scale and guidance over the steps, each filling a request that leaves

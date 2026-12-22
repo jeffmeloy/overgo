@@ -11,12 +11,14 @@ import (
 
 // SenseNova-U1 draws, asked for nothing else, its app's first text-to-image resolution, 2048 x 2048, in 50 steps
 // (SenseNova-U1/apps/comfyui: T2I_RESOLUTIONS "1:1", num_steps).
-const routedImageSide, routedImageSteps = 2048, 50
+// The reference uses a 32-pixel token patch, CFG 4 and shift 3 (fixtures/sensenova/generation_oracle_256.json).
+const routedImageSide, routedImageSteps, routedImagePatch = 2048, 50, 32
 
 // routedImageControls offers SenseNova's own defaults as the page's, and its presets as the preset control's choices.
 func routedImageControls(_ string, controls []Control) ([]Control, error) {
 	applyBounds(controls, map[string]Bounds{
-		"width": {Default: routedImageSide}, "height": {Default: routedImageSide}, "steps": {Default: routedImageSteps, Step: 1},
+		"width": {Default: routedImageSide, Step: routedImagePatch}, "height": {Default: routedImageSide, Step: routedImagePatch}, "steps": {Default: routedImageSteps, Step: 1},
+		"cfg_scale": {Default: 4}, "timestep_shift": {Default: 3},
 	})
 	presets, err := sensenovarecipe.PresetNames()
 	if err != nil {
@@ -113,13 +115,14 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 		}
 	}
 	if profile.Rotary == nil {
-		// A flow model offers the side its publisher draws (latentimage.PersonSize).
-		side, err := latentimage.PersonSize(directory)
+		// A flow model offers the side its publisher draws (latentimage.PersonGeometry).
+		side, stride, err := latentimage.PersonGeometry(directory)
 		if err != nil {
 			return nil, err
 		}
 		applyBounds(controls, map[string]Bounds{
-			"width": {Default: side}, "height": {Default: side}, "steps": {Default: profile.Sampling.DefaultSteps, Step: 1},
+			"width": {Default: side, Step: stride}, "height": {Default: side, Step: stride}, "steps": {Default: profile.Sampling.DefaultSteps, Step: 1},
+			"num_train_timesteps": {Default: profile.Sampling.TrainTimesteps},
 		})
 		// It runs unguided, so it takes a negative prompt only where it honours one by normalized attention guidance.
 		guided, err := latentimage.NegativeGuided(directory)
@@ -154,8 +157,15 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 		case adapterNameControl:
 			control.Choices = adapters
 		case adaptersControl:
+			applyBounds(control.Item.Fields, map[string]Bounds{"strength": {Default: 1}})
 			if name := part(control, "name"); name != nil {
 				name.Choices = adapters
+			}
+		case "control":
+			applyBounds(control.Fields, map[string]Bounds{"strength": {Default: 1}, "end": {Default: 1}})
+		case "canvas", "sharpen":
+			for i := range control.Fields {
+				control.Fields[i].Required = control.Fields[i].Name != "alpha"
 			}
 		case "schedule":
 			for field, choices := range map[string][]string{"sampler": sampling.SamplerNames(), "name": sampling.ScheduleNames()} {
@@ -169,7 +179,7 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 			}
 		}
 	}
-	applyBounds(controls, map[string]Bounds{adapterStrengthControl: {Default: 1}})
+	applyBounds(controls, map[string]Bounds{adapterStrengthControl: {Default: 1}, "denoise": {Default: 1}})
 	policy := profile.Rotary
 	if policy.DefaultSize <= 0 || float32(int(policy.Guidance)) != policy.Guidance {
 		return nil, fmt.Errorf("image controls: source default extent or guidance cannot be represented")

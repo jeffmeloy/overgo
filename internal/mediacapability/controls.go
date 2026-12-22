@@ -3,6 +3,7 @@ package mediacapability
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,8 +11,10 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/audioparity"
 	"overgo/internal/diffusionimage"
+	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/latentvideo"
+	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/oscillatorimage"
 	"overgo/internal/rae"
@@ -52,7 +55,9 @@ type Control struct {
 	Label, Media string
 	// Bounds are a numeric field's declared default, step and rate (the
 	// model's profile and strides), from which a page derives its presets.
-	Bounds *Bounds
+	Bounds  *Bounds
+	shape   *media.FrameShape
+	initial any
 	// Role is the common control the field is on every media page (its role tag, one of controlRoles), whatever its
 	// own JSON name: guidance strength is guidance_scale, cfg_scale or guide_scale by model, and "guidance" on each.
 	Role string
@@ -140,6 +145,7 @@ func byRole(controls []Control) []Control {
 		slices.SortStableFunc(controls, func(a, b Control) int { return parts(a) - parts(b) })
 		return controls
 	}
+	pageDefaults(controls)
 	rank := func(control Control) int {
 		if at := slices.Index(controlRoles, control.Role); at >= 0 {
 			return at
@@ -162,6 +168,9 @@ func (control Control) Labelled() string { return control.Role }
 type Bounds struct {
 	Default, Step, Rate int
 }
+
+// FrameShape reports a native class output size or the geometry an editor fits its source clip to.
+func (control Control) FrameShape() *media.FrameShape { return control.shape }
 
 // Bounded reports a control's bounds as one tuple; declared is false for a
 // control without them.
@@ -188,6 +197,14 @@ func (control Control) Defaulted() string {
 		return ""
 	}
 	return control.fill.Default()
+}
+
+// PageDefault reports the intake default or the value a page shows when a request omits this field.
+func (control Control) PageDefault() (value any, hint bool) {
+	if value := control.Defaulted(); value != "" {
+		return value, false
+	}
+	return control.initial, true
 }
 
 // Accompanies reports the field the control applies with, empty where it applies alone.
@@ -312,9 +329,42 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		}
 		return controls, nil
 	},
-	modelrecipe.ModuleOscillatorVideoPrepare: func(_ string, controls []Control) ([]Control, error) {
-		frames, scale, rate := oscillatorimage.VideoDefaults()
-		applyBounds(controls, map[string]Bounds{"frames": {Default: frames, Rate: rate}, "scale": {Default: scale}})
+	modelrecipe.ModuleOscillatorVideoPrepare: oscillatorControls,
+	modelrecipe.ModuleOscillatorImagePrepare: oscillatorControls,
+	modelrecipe.ModuleRAEImagePrepare: func(_ string, controls []Control) ([]Control, error) {
+		side, steps, err := rae.GenerationDefaults()
+		if err != nil {
+			return nil, err
+		}
+		applyBounds(controls, map[string]Bounds{"steps": {Default: steps, Step: 1}})
+		classShape(controls, side, side)
+		return controls, nil
+	},
+	modelrecipe.ModuleDiffusionImagePrepare: func(directory string, controls []Control) ([]Control, error) {
+		tile, err := diffusionimage.ImageTile(directory)
+		if err != nil {
+			return nil, err
+		}
+		// Use the author's 256-square, 50-step request (train.py sample), aligned to the checkpoint tile.
+		const sampleSide = 256
+		side := ((sampleSide-1)/tile + 1) * tile
+		applyBounds(controls, map[string]Bounds{"width": {Default: side, Step: tile}, "height": {Default: side, Step: tile}, "steps": {Default: 50, Step: 1}, "batch": {Default: 1, Step: 1}})
+		return controls, nil
+	},
+	modelrecipe.ModuleReferenceVideoPrepare: func(directory string, controls []Control) ([]Control, error) {
+		shape, err := latentvideo.EditShape(directory)
+		if err != nil {
+			return nil, err
+		}
+		for i := range controls {
+			switch controls[i].Role {
+			case "source":
+				controls[i].shape = &shape
+				controls[i].Required = true
+			case "prompt":
+				controls[i].Required = true
+			}
+		}
 		return controls, nil
 	},
 	modelrecipe.ModuleLatentVideoPrepare: func(directory string, controls []Control) ([]Control, error) {
@@ -322,11 +372,16 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		if err != nil {
 			return nil, err
 		}
-		bounds := make(map[string]Bounds, len(declared))
-		for name, bound := range declared {
-			bounds[name] = Bounds{Default: bound.Default, Step: bound.Step, Rate: bound.Rate}
+		for i := range controls {
+			c := &controls[i]
+			if b, ok := declared[c.Name]; ok {
+				if b.Text != "" {
+					c.initial = b.Text
+				} else {
+					c.Bounds = &Bounds{Default: b.Default, Step: b.Step, Rate: b.Rate}
+				}
+			}
 		}
-		applyBounds(controls, bounds)
 		presets, err := latentvideo.PresetNames(directory)
 		if err != nil {
 			return nil, err
@@ -342,6 +397,7 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		hasInP := latentvideo.HasOfficialInP(directory)
 		hasControl := latentvideo.HasOfficialControl(directory)
 		hasCamera := latentvideo.HasOfficialCamera(directory)
+		student := latentvideo.IsWanStudent(directory)
 		controls = slices.DeleteFunc(controls, func(c Control) bool {
 			switch c.Name {
 			case "start_image":
@@ -350,6 +406,8 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 				return !hasInP
 			case "source_clip", "control_clip":
 				return !hasControl
+			case "guide_scale", "sampler", "schedule", "shift":
+				return student
 			case "camera_move", "camera_speed":
 				return !hasCamera
 			default:
@@ -376,8 +434,17 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 					}
 					control.Shows = shows
 				}
+			case "prompt":
+				control.Required = true
+			case "start_image":
+				control.Role = "source"
+				preset := declared["preset"].Text
+				control.Required = preset == latentvideo.OfficialPresetInP || preset == latentvideo.OfficialPresetCamera
+			case "camera_speed":
+				control.Bounds = &Bounds{Default: 1}
 			case "camera_move":
 				control.Choices = latentvideo.WanCameraMoves()
+				control.initial = control.Choices[0]
 			case "sampler":
 				control.Choices = []string{latentvideo.WanSamplerFlowUniPC, latentvideo.WanSamplerComfyUniPC}
 			case "schedule":
@@ -550,4 +617,42 @@ func nested(typed reflect.Type) (Control, string) {
 		}
 	}
 	return Control{}, fmt.Sprintf("a page cannot set %s part by part", typed)
+}
+
+func classShape(controls []Control, width, height int) {
+	for i := range controls {
+		if controls[i].Role == "class" {
+			controls[i].shape = &media.FrameShape{Width: width, Height: height}
+		}
+	}
+}
+
+func oscillatorControls(directory string, controls []Control) ([]Control, error) {
+	frames, scale, rate := oscillatorimage.VideoDefaults()
+	applyBounds(controls, map[string]Bounds{"frames": {Default: frames, Rate: rate}, "scale": {Default: scale}})
+	var config oscillatorimage.Config
+	found, err := jsonfile.DecodeKept(filepath.Join(directory, "config.json"), &config)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		classShape(controls, config.OutW(), config.OutH())
+	}
+	return controls, nil
+}
+
+// pageDefaults exposes omitted values without supplying them as overrides of a preset.
+func pageDefaults(controls []Control) {
+	for i := range controls {
+		c := &controls[i]
+		pageDefaults(c.Fields)
+		if c.Item != nil {
+			pageDefaults(c.Item.Fields)
+		}
+		if c.Required || c.Bounds != nil || c.initial != nil {
+			continue
+		}
+		// A missing override is distinct from an explicit zero or false.
+		c.initial = json.RawMessage("null")
+	}
 }

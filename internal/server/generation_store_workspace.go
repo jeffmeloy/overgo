@@ -59,14 +59,15 @@ func BindGenerationCatalog[
 	},
 	Control interface {
 		Declared() (name, kind string, required bool, choices []string)
-		// Defaulted reports the value a request that leaves the field out is given, empty where none is declared.
-		Defaulted() string
+		// PageDefault reports a control's value when left unset.
+		PageDefault() (value any, hint bool)
 		// Accompanies reports the field the control applies with, empty where it applies alone.
 		Accompanies() string
 		// Slot reports an artifact control's label and media kind (empty for a typed field).
 		Slot() (label, media string)
 		// Bounded reports a numeric control's declared default, step and rate; declared is false without them.
 		Bounded() (defaultValue, step, rate int, declared bool)
+		FrameShape() *media.FrameShape
 		// Secondary reports whether the page should collapse an optional tuning control.
 		Secondary() bool
 		// Guidance describes the control's accepted input.
@@ -116,7 +117,8 @@ func BindGenerationCatalog[
 		for _, control := range declared {
 			name, kind, required, choices := control.Declared()
 			label, media := control.Slot()
-			wire := workflowControl{Name: name, Type: workflowControlType(kind), Required: required, Advanced: control.Secondary(), Choices: choices, Default: control.Defaulted(), With: control.Accompanies(), Label: label, Media: media, Help: control.Guidance(), Role: control.Labelled(), Settings: control.ChoiceSettings(), Shows: control.ChoiceShows(), Names: control.ChoiceNames(), Group: control.Grouped()}
+			wire := workflowControl{Name: name, Type: workflowControlType(kind), Required: required, Advanced: control.Secondary(), Choices: choices, Shape: control.FrameShape(), With: control.Accompanies(), Label: label, Media: media, Help: control.Guidance(), Role: control.Labelled(), Settings: control.ChoiceSettings(), Shows: control.ChoiceShows(), Names: control.ChoiceNames(), Group: control.Grouped()}
+			wire.Default, wire.hint = control.PageDefault()
 			if defaultValue, step, rate, declared := control.Bounded(); declared {
 				wire.Bounds = &workflowControlBounds{Default: defaultValue, Step: step, Rate: rate}
 			}

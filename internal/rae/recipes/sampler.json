@@ -6,6 +6,7 @@
     "statistics": "stats/dinov2/wReg_base/imagenet1k/stat.pt",
     "encoder": "facebook/dinov2-with-registers-base",
     "num_steps": 50,
+    "image_size": 256,
     "cfg_scale": 1.0
   }
 }

@@ -195,12 +195,7 @@ func deriveConfig(tensors map[string][]float32) (Config, error) {
 	}
 	// Levels: encoder modules alternate blocks (even index) and 1x1
 	// transitions (odd index); count the level modules.
-	for module := 0; ; module += 2 {
-		if _, ok := tensors[fmt.Sprintf("encoders.%d.blocks.0.norm1.weight", module)]; !ok {
-			break
-		}
-		c.NumLevels++
-	}
+	c.NumLevels = encoderLevels(tensors)
 	if c.NumLevels == 0 {
 		return Config{}, fmt.Errorf("diffusionimage: no encoder levels")
 	}
@@ -396,4 +391,36 @@ func Compile(tensors map[string][]float32) (*Model, error) {
 		}
 	}
 	return m, nil
+}
+
+// ImageTile reads just the tensor headers to find the smallest supported side increment.
+func ImageTile(directory string) (int, error) {
+	source, err := safetensors.OpenSource(directory)
+	if err != nil {
+		return 0, err
+	}
+	defer source.Close()
+	shapes, err := source.IntShapes()
+	if err != nil {
+		return 0, err
+	}
+	for name, shape := range shapes {
+		shapes[strings.TrimPrefix(name, compilePrefix)] = shape
+	}
+	patch := shapes["patch_embed.weight"]
+	levels := encoderLevels(shapes)
+	if len(patch) != 4 || patch[2] != patch[3] || patch[2] <= 0 || levels == 0 || patch[2] > math.MaxInt>>(levels-1) {
+		return 0, errors.New("diffusionimage: incomplete patch or encoder geometry")
+	}
+	return Config{PatchSize: patch[2], NumLevels: levels}.tile(), nil
+}
+
+func (c Config) tile() int { return c.PatchSize << uint(c.NumLevels-1) }
+
+func encoderLevels[T any](tensors map[string]T) int {
+	for level := 0; ; level++ {
+		if _, ok := tensors[fmt.Sprintf("encoders.%d.blocks.0.norm1.weight", 2*level)]; !ok {
+			return level
+		}
+	}
 }

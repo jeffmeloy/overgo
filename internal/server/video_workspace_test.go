@@ -131,13 +131,8 @@ func TestAVideoRequestIsGivenItsFormatsDefault(t *testing.T) {
 	}
 }
 
-// TestTheWorkbenchOffersTheOfficialWanPreset holds the workbench's Wan video controls (wan-t2v-run/served):
-// BindGenerationCatalog exposes comfy-official on the preset control with the official workflow settings, passes
-// capability validation, keeps a preset-only request free of default overrides through intake, and validates cleanly
-// as a Wan prompt-form request.
-func TestTheWorkbenchOffersTheOfficialWanPreset(t *testing.T) {
-	t.Parallel()
-	wanDir := t.TempDir()
+func writeWanDenoiser(t *testing.T, wanDir string) {
+	t.Helper()
 	cfg := `{"dim":16,"ffn_dim":32,"freq_dim":16,"in_dim":16,"out_dim":16,"num_heads":2,"num_layers":1,"text_len":512,"eps":1e-6}`
 	testcheck.NoError(t, os.WriteFile(filepath.Join(wanDir, "config.json"), []byte(cfg), 0o600))
 	testcheck.NoError(t, safetensors.Save(
@@ -146,6 +141,13 @@ func TestTheWorkbenchOffersTheOfficialWanPreset(t *testing.T) {
 		map[string][]int{"patch_embedding.weight": {16, 16, 1, 2, 2}},
 		nil,
 	))
+}
+
+// TestTheWorkbenchOffersTheOfficialWanPreset checks that the profile defaults do not override a preset.
+func TestTheWorkbenchOffersTheOfficialWanPreset(t *testing.T) {
+	t.Parallel()
+	wanDir := t.TempDir()
+	writeWanDenoiser(t, wanDir)
 	catalog := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
 	controls, refusal := catalog.Controls(modelrecipe.ModuleLatentVideoPrepare, wanDir)
 	if refusal != "" {
@@ -181,7 +183,7 @@ func TestTheWorkbenchOffersTheOfficialWanPreset(t *testing.T) {
 	var req latentvideo.WanRequest
 	testcheck.NoError(t, json.Unmarshal(filled, &req))
 	testcheck.NoError(t, latentvideo.ValidateWanRequestForm(req))
-	if req.Preset != "comfy-official" || req.Format != "mp4" || req.Frames != 0 || req.Steps != 0 || req.Width != 0 || req.Height != 0 {
+	if req.Sampler != "" || req.Schedule != "" || req.CameraMove != "" || req.Preset != "comfy-official" || req.Format != "mp4" || req.Frames != 0 || req.Steps != 0 || req.Width != 0 || req.Height != 0 {
 		t.Fatalf("intake filled preset request as %+v (%s); want preset comfy-official, format mp4, and zero overrides", req, filled)
 	}
 }

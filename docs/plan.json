@@ -6,6 +6,17 @@
       "title": "Verify the native production path and integrate the proven slices.",
       "steps": [
         {
+          "id": "gates-and-2fps-audit",
+          "title": "Verify deterministic pre-render checks, bookstudio.*.v1 lineage and a high-resolution full-MP4 audit at 2 fps on the host.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioPreRenderGatesAnd2FPSAuditContract$'",
+          "files": [
+            "internal/workflowruntime",
+            "internal/evaluation",
+            "cmd/evaluate"
+          ],
+          "rationale": "Apply d1a7cddd5 v2 checks for lighting isolation, onscreen voice binding and VoiceID, exterior collisions, garment changes, action padding, CFG 1 negatives, redundant props, silent-shot leaks, future spoilers and timeless detail motifs. Keep work off the local card. Check selected takes and the master through EOF. Store the pinned manifest, replay and stage dependencies in OvergoDB without promoting a candidate. Six-frame grids cannot qualify a render."
+        },
+        {
           "id": "reference",
           "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
@@ -14,16 +25,6 @@
             "internal/trainingworkflow"
           ],
           "rationale": "Ch1 candidate 2a72373b, experiments/bookstudio/ch1-2a72373b. Check human acceptance and actual host, editor choices, guides and voice provenance. Resolve PCM overlaps at sc2-sh03 (64) and sc3-sh04 (1024). Reconcile screenplay, stable IDs, pacing, table read, editor and browser with v2 d1a7cddd5. Compare range repair and rerender cost and untouched pixels. Pin engines, seeds, timings, spread, script and assets. Require bounded replay before native work. Keep Ch2 and local versus Colab distinct."
-        },
-        {
-          "id": "gates-and-2fps-audit",
-          "title": "Verify deterministic pre-render checks, bookstudio.*.v1 lineage and a high-resolution full-MP4 audit at 2 fps on the host.",
-          "verify": "go test -count=1 ./internal/workflowruntime -run '^TestBookStudioPreRenderGatesAnd2FPSAuditContract$'",
-          "files": [
-            "internal/workflowruntime",
-            "internal/evaluation"
-          ],
-          "rationale": "Only when ready to upstream. Apply d1a7cddd5 v2 checks for lighting isolation, onscreen voice binding and VoiceID, exterior collisions, garment changes, action padding, CFG 1 negatives, redundant props, silent-shot leaks, future spoilers and timeless detail motifs. Keep work off the local card. Six-frame grids cannot qualify a render."
         },
         {
           "id": "serving-and-parity",

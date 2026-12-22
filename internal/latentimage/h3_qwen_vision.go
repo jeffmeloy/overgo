@@ -169,7 +169,24 @@ func (v h3VisionSpec) graph(span h3QwenSpan) (*h3QwenVision, error) {
 	return g, b.Err()
 }
 
-func (s *h3QwenStream) vision(ctx context.Context, pic image.Image, span h3QwenSpan, embedding []float32, deep *[3][]float32, v h3VisionSpec) (err error) {
+// A grid fixes the patch positions and attention geometry. Bind the
+// tower once for adjacent pictures on that grid, keeping attention
+// independent and scattering each picture to its own prompt span.
+func (s *h3QwenStream) vision(ctx context.Context, pictures []image.Image, spans []h3QwenSpan, embedding []float32, deep *[3][]float32, v h3VisionSpec) error {
+	for len(spans) > 0 {
+		n := 1
+		for n < len(spans) && spans[n].height == spans[0].height && spans[n].width == spans[0].width {
+			n++
+		}
+		if err := s.visionGrid(ctx, pictures[:n], spans[:n], embedding, deep, v); err != nil {
+			return err
+		}
+		pictures, spans = pictures[n:], spans[n:]
+	}
+	return nil
+}
+
+func (s *h3QwenStream) visionGrid(ctx context.Context, pictures []image.Image, spans []h3QwenSpan, embedding []float32, deep *[3][]float32, v h3VisionSpec) (err error) {
 	weight := s.source.Tensors[v.prefix+"pos_embed.weight"]
 	if weight.DType != "BF16" || !slices.Equal(weight.Shape, []uint64{2304, v.width}) {
 		return errors.New("H3: invalid vision position table")
@@ -178,11 +195,7 @@ func (s *h3QwenStream) vision(ctx context.Context, pic image.Image, span h3QwenS
 	if err != nil {
 		return err
 	}
-	pixels, positions, err := v.patches(pic, span, table)
-	if err != nil {
-		return err
-	}
-	g, err := v.graph(span)
+	g, err := v.graph(spans[0])
 	if err != nil {
 		return err
 	}
@@ -191,20 +204,26 @@ func (s *h3QwenStream) vision(ctx context.Context, pic image.Image, span h3QwenS
 		return err
 	}
 	defer func() { err = errors.Join(err, s.session.Release(ctx, program), s.session.ReleaseStageMemory(ctx)) }()
-	results, err := s.session.Execute(ctx, program, map[*tensor.Tensor]reference.Value{
-		g.patches:  {Shape: g.patches.Shape, Data: pixels},
-		g.position: {Shape: g.position.Shape, Data: positions},
-	})
-	if err != nil {
-		return err
-	}
-	start := span.start * int(v.output)
-	copy(embedding[start:], results[g.outputs[0]].Data)
-	for i := range deep {
-		if deep[i] == nil {
-			deep[i] = make([]float32, len(embedding))
+	for i, span := range spans {
+		pixels, positions, err := v.patches(pictures[i], span, table)
+		if err != nil {
+			return err
 		}
-		copy(deep[i][start:], results[g.outputs[i+1]].Data)
+		results, err := s.session.Execute(ctx, program, map[*tensor.Tensor]reference.Value{
+			g.patches:  {Shape: g.patches.Shape, Data: pixels},
+			g.position: {Shape: g.position.Shape, Data: positions},
+		})
+		if err != nil {
+			return err
+		}
+		start := span.start * int(v.output)
+		copy(embedding[start:], results[g.outputs[0]].Data)
+		for i := range deep {
+			if deep[i] == nil {
+				deep[i] = make([]float32, len(embedding))
+			}
+			copy(deep[i][start:], results[g.outputs[i+1]].Data)
+		}
 	}
 	return nil
 }
@@ -215,10 +234,6 @@ func (p *H3QwenPrompt) KeyframeVision(ctx context.Context, session *graphruntime
 		return deep, errors.New("H3: keyframes and embedding do not match the prompt")
 	}
 	stream := h3QwenStream{session: session, source: source, path: path}
-	for i, span := range p.images {
-		if err := stream.vision(ctx, pictures[i], span, embedding, &deep, h3VideoVision); err != nil {
-			return deep, err
-		}
-	}
-	return deep, nil
+	err = stream.vision(ctx, pictures, p.images, embedding, &deep, h3VideoVision)
+	return deep, err
 }

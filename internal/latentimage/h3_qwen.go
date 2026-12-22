@@ -55,10 +55,8 @@ func h3Condition(ctx context.Context, path, tokenizerPath, prompt string, pictur
 	defer func() { err = errors.Join(err, session.Close(ctx)) }()
 	stream := h3QwenStream{session: session, source: source, path: path}
 	var deep [3][]float32
-	for i, span := range p.images {
-		if err := stream.vision(ctx, pictures[i], span, embedding, &deep, h3ImageVision); err != nil {
-			return nil, nil, nil, err
-		}
+	if err := stream.vision(ctx, pictures, p.images, embedding, &deep, h3ImageVision); err != nil {
+		return nil, nil, nil, err
 	}
 	hidden, err = stream.language(ctx, p, embedding, deep)
 	if err != nil {

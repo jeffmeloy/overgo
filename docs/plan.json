@@ -14,7 +14,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Licensed FL2VA, 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. gridpair56 76127fa3 text 23.53/24.50s endpoints 26.07/26.40 (was 26.60), peak 22409/27692 MiB. tiled124 ee18c11a 51.85/54.35 and 55.64/58.77, 26179/28186 MiB. Clock bcef548f 56 both end 8.33ms early, 124 within one sample. edc32350 39edc03b 8b63e1fd b6359c9c e2edcaf5. Resolve seed42 red can then cup vs two cups at 56. Check Q4_K MMQ, hidden states, held-out quality, sync, WebM MP4 VP9 Opus vs VP8 PCM."
+          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. gridpair56 76127fa3 text 23.53/24.50s endpoints 26.07/26.40 peak 22409/27692 MiB. tiled124 ee18c11a 51.85/54.35 and 55.64/58.77, 26179/28186 MiB. Clock bcef548f 56 both 8.33ms short, 124 within one sample. Seed42 can vs cup persists after F32 ConvRot 2c10c4a5. Isolate Q4_K MMQ on matched hidden input. Check held-out quality, sync, WebM MP4 VP9 Opus vs VP8 PCM. edc32350 39edc03b 8b63e1fd b6359c9c e2edcaf5."
         },
         {
           "id": "parity-retire",

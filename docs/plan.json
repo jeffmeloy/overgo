@@ -6,18 +6,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "reader-cost",
-          "title": "Skip document analysis for paths outside the document set and batch source reads for historical checks.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestReaderCensusKeepsItsSource$'",
-          "files": [
-            "internal/landing/lanes.go",
-            "internal/landing/document_reach_test.go",
-            "internal/landing/executed_reach.go",
-            "internal/repoanalysis/tracked_documents.go"
-          ],
-          "rationale": "SQA-975. bbe0b9e60 spent 9.73s skipping webui. Profiling the 182 tests found full source and document scans for every removed hook script and individual Git reads for committed search matches. Filter before scanning. Preserve measured documents, current tests and execution checks. Compare the same pass records."
-        },
-        {
           "id": "search-baseline",
           "title": "Calibrate ordinary search, then record the 92-task panel 1 baseline in OvergoDB or document saturation or the measured search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",

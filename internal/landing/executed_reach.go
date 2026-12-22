@@ -774,8 +774,14 @@ func eachGoFileHolding(tree treeAt, match string, patterns []string, visit func(
 	if err != nil {
 		return err
 	}
+	var files []string
 	for line := range strings.Lines(string(listed)) {
-		file := strings.TrimPrefix(strings.TrimSpace(line), tree.at+":")
+		files = append(files, strings.TrimPrefix(strings.TrimSpace(line), tree.at+":"))
+	}
+	if err := tree.prefetch(files); err != nil {
+		return err
+	}
+	for _, file := range files {
 		parsed, err := tree.syntax(file)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue

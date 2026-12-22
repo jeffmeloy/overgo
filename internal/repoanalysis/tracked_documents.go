@@ -1471,38 +1471,32 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 		Unbound: slices.Sorted(maps.Keys(unbound)), UnboundTests: unboundTests, Proven: len(unbound) == 0, TestDeclarations: declared, ProductionDeclarations: productionReads}
 }
 
-// AbsentReaches returns what reads each of absent, documents the checkout no longer holds, against census, the
-// checkout's: the packages of snapshot that still name each, and the documents of census whose text names it, which
+// AbsentReach returns what reads one document the checkout no longer holds, against census, the
+// checkout's: the packages of snapshot that still name it, and the documents of census whose text names it, which
 // fail where they are read. A deleted document's readers are those of the tree that held it, and a moved one's those of
 // both trees: what named it there and names it no longer changed with it, and is judged as a change of its own.
-func AbsentReaches(snapshot gosyntax.Snapshot, census []TrackedDocument, absent []string, read func(document string) ([]byte, error)) (map[string]DocumentReach, error) {
-	measured, err := TrackedDocumentCensus(snapshot, absent)
+func AbsentReach(snapshot gosyntax.Snapshot, census []TrackedDocument, absent string, read func(document string) ([]byte, error)) (DocumentReach, error) {
+	measured, err := TrackedDocumentCensus(snapshot, []string{absent})
 	if err != nil {
-		return nil, err
+		return DocumentReach{}, err
 	}
 	referrers := make([]string, len(census))
 	for at, document := range census {
 		referrers[at] = document.Path
 	}
 	if err := referencesOnto(referrers, measured, read); err != nil {
-		return nil, err
+		return DocumentReach{}, err
 	}
 	byPath := map[string]TrackedDocument{}
 	for _, document := range slices.Concat(census, measured) {
 		byPath[document.Path] = document
 	}
-	reaches := map[string]DocumentReach{}
-	for _, document := range absent {
-		if trackedDocument(document) {
-			reaches[document] = reachOf(byPath, document)
-		}
-	}
-	return reaches, nil
+	return reachOf(byPath, absent), nil
 }
 
-// trackedDocument says the census measures a file at the slash path name, as documentPathspecs select it: one it does
+// DocumentPath says the census measures a file at the slash path name, as documentPathspecs select it: one it does
 // not, as a kernel's module or a compiled source, is read by nothing it knows of, held or not, and proves nothing.
-func trackedDocument(name string) bool {
+func DocumentPath(name string) bool {
 	return Testdata(name) || slices.ContainsFunc(documentPathspecs, func(spec string) bool {
 		if extension, isExtension := strings.CutPrefix(spec, "*"); isExtension {
 			return path.Ext(name) == extension

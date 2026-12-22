@@ -152,6 +152,19 @@ func TestReaderCensusKeepsItsSource(t *testing.T) {
 	const file = "internal/p/p.go"
 	f := newRepoFixture(t, map[string]string{file: documentServer, "cmd/tool/main.go": "package main\nfunc main() {}\n"})
 	readers := checkoutCensus(f.repo)
+	// A removed script outside the census has no document readers to
+	// look up. The same suffix under testdata is a measured fixture.
+	calls := 0
+	var count census = func() (*documentCensus, error) {
+		calls++
+		return readers()
+	}
+	if _, known, err := count.possible("scripts/removed.sh"); err != nil || known || calls != 0 {
+		t.Fatalf("non-document triggered %d census lookups, known=%t err=%v", calls, known, err)
+	}
+	if _, known, err := count.possible("internal/p/testdata/removed.sh"); err != nil || !known {
+		t.Fatalf("missing fixture reader analysis, known=%t err=%v", known, err)
+	}
 	taken := testcheck.Must(readers())(t)
 	f.write(file, "package server\n")
 	snapshot := testcheck.Must(taken.source())(t)

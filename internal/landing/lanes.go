@@ -1268,10 +1268,8 @@ type documentCensus struct {
 	root      string
 	documents []repoanalysis.TrackedDocument
 	reaches   map[string]repoanalysis.DocumentReach
-	// unmeasured are the paths the checkout no longer holds that the census does not measure (measure).
-	unmeasured map[string]bool
-	source     func() (gosyntax.Snapshot, error)
-	mu         sync.Mutex
+	source    func() (gosyntax.Snapshot, error)
+	mu        sync.Mutex
 }
 
 // checkoutCensus is the document census of the checkout at repo, taken once when first asked for. A directory that is
@@ -1303,9 +1301,12 @@ func (readers census) reach(name string) (repoanalysis.DocumentReach, error) {
 }
 
 // measure is what reads the document name, and whether the census measures it: a held one's as the census measured it,
-// and one the checkout no longer holds as what still names it there (repoanalysis.AbsentReaches), measured once. A path
+// and one the checkout no longer holds as what still names it there (repoanalysis.AbsentReach), measured once. A path
 // that is no document, as a kernel's .ptx, is read by nothing the census knows, and proves nothing.
 func (readers census) measure(name string) (repoanalysis.DocumentReach, bool, error) {
+	if !repoanalysis.DocumentPath(name) {
+		return repoanalysis.DocumentReach{}, false, nil
+	}
 	taken, err := readers()
 	if err != nil {
 		return repoanalysis.DocumentReach{}, false, err
@@ -1315,26 +1316,18 @@ func (readers census) measure(name string) (repoanalysis.DocumentReach, bool, er
 	if reach, held := taken.reaches[name]; held || taken.documents == nil {
 		return reach, held, nil
 	}
-	if _, err := os.Stat(filepath.Join(taken.root, filepath.FromSlash(name))); !errors.Is(err, fs.ErrNotExist) || taken.unmeasured[name] {
+	if _, err := os.Stat(filepath.Join(taken.root, filepath.FromSlash(name))); !errors.Is(err, fs.ErrNotExist) {
 		return repoanalysis.DocumentReach{}, false, nil
 	}
 	snapshot, err := taken.source()
 	if err != nil {
 		return repoanalysis.DocumentReach{}, false, err
 	}
-	absent, err := repoanalysis.AbsentReaches(snapshot, taken.documents, []string{name}, func(document string) ([]byte, error) {
+	reach, err := repoanalysis.AbsentReach(snapshot, taken.documents, name, func(document string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(taken.root, filepath.FromSlash(document)))
 	})
 	if err != nil {
 		return repoanalysis.DocumentReach{}, false, err
-	}
-	reach, measured := absent[name]
-	if !measured {
-		if taken.unmeasured == nil {
-			taken.unmeasured = map[string]bool{}
-		}
-		taken.unmeasured[name] = true
-		return reach, false, nil
 	}
 	taken.reaches[name] = reach
 	return reach, true, nil

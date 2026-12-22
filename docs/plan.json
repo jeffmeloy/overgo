@@ -21,6 +21,19 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "packed-heads",
+          "title": "Read FLUX query and key heads directly from their projection during normalization.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^packed_heads$'",
+          "card_work": true,
+          "files": [
+            "internal/cuda/executor",
+            "kernels/cuda",
+            "internal/cuda/kernel",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Note: Remove two full copies per attention block on the Klein and FLUX.1 paths. Keep the existing reduction order. Compare with the unfused CUDA chain and saved native draws before judging speed."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -52,7 +65,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Preserve first-image dimensions and identity, one to four ordered Fantasi ref_images. Reuse fresh per-count 1344x768 seed pairs in klein-4b/paired-{1,4}-{native,stock}. Warm one reference 3.24 vs 2.86 s, four 8.46 vs 9.26. Setup 1.62 and 2.32 vs .43 and .44 s. Peak four 13461 vs 12510 MiB before deferring workspace. Match cold readiness and first output, check edit fidelity independently."
+          "rationale": "Note: Preserve first-image dimensions and identity, one to four ordered Fantasi ref_images. Reuse fresh per-count 1344x768 seed pairs in klein-4b/paired-{1,4}-{native,stock}. Warm one reference 3.24 vs 2.86 s, four 8.46 vs 9.26. Setup 1.62 and 2.32 vs .43 and .44 s. Deferring workspace cut the four-reference peak from 13461 to 11782 vs 12510 MiB. Both native draws match the originals byte for byte. Match cold readiness and first output, check edit fidelity independently."
         },
         {
           "id": "krea",

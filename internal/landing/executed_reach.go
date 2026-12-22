@@ -362,8 +362,8 @@ func compareFiles(tree treeAt, base string, traceReaders bool) (fileChanges, err
 			if err != nil {
 				return fileChanges{}, err
 			}
-			old, priorErr := baseTree.localAssembly(directory, before)
-			now, currentErr := tree.localAssembly(directory, after)
+			old, priorErr := baseTree.localAssembly(directory, before, packages)
+			now, currentErr := tree.localAssembly(directory, after, packages)
 			if err := errors.Join(priorErr, currentErr); err != nil {
 				return fileChanges{}, err
 			}
@@ -442,7 +442,7 @@ func compareFiles(tree treeAt, base string, traceReaders bool) (fileChanges, err
 // localAssembly follows plain leaf functions through their Go callers.
 // Assembly stubs have no coverage counters. Unknown symbols, shared data,
 // macros and calls keep the whole-package fallback.
-func (tree treeAt) localAssembly(directory string, source []byte) ([]string, error) {
+func (tree treeAt) localAssembly(directory string, source []byte, packages map[string]string) ([]string, error) {
 	if source == nil {
 		return nil, nil
 	}
@@ -487,6 +487,7 @@ func (tree treeAt) localAssembly(directory string, source []byte) ([]string, err
 		for _, decl := range parsed.Decls {
 			if f, ok := decl.(*ast.FuncDecl); ok && f.Recv == nil && f.Body == nil {
 				stubs[f.Name.Name] = true
+				packages[directory] = cmp.Or(packages[directory], parsed.Name.Name)
 			}
 		}
 	}
@@ -856,10 +857,13 @@ func changedDeclarations(file string, before, after []byte) (functions, names, i
 						}
 					}
 				}
-				// A bodyless stub has no coverage of its own. Follow its callers.
-				if function.Body == nil {
+				// Stubs have no coverage. Only free functions can be traced by bare name.
+				switch {
+				case function.Body == nil && function.Recv != nil:
+					read.others = append(read.others, tokens.String())
+				case function.Body == nil:
 					read.named[function.Name.Name] = tokens.String()
-				} else {
+				default:
 					read.functions[plan.FunctionKey(file, function)] = tokens.String()
 				}
 				continue

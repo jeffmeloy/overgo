@@ -6,15 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "assembly-callers",
-          "title": "Invalidate actual Go callers of changed assembly regardless of file order, keeping other packages current.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAssemblyCallersBeforeTheStub$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "SQA-974. Cover early test files, an imported declared name unlike the directory and bodyless methods. Recheck both test and cell credit."
-        },
-        {
           "id": "h3-weight-reads",
           "title": "Load H3 decoder and adapter weights with the existing bounded parallel reader, preserving bytes and limited-memory placement.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSharedVAETilingAndFlashAttention$'",

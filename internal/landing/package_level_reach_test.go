@@ -206,3 +206,53 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 		})
 	}
 }
+
+// The test and the importer sort before the stub. Neither can depend on
+// git grep having already visited the package's non-test Go file.
+func TestAssemblyCallersBeforeTheStub(t *testing.T) {
+	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
+	root := t.TempDir()
+	git := fixtureGit(t, root)
+	git("init", "-q")
+	const dir = "internal/z"
+	const stub = dir + "/kernel.go"
+	const asm = dir + "/leaf.s"
+	const code = "package kernel\nfunc Leaf()\nfunc Stable(){}\ntype K struct{}\nfunc (K) method()\nfunc Call(){K{}.method()}\n"
+	writeModule(t, root, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.26\n", stub: code, asm: "TEXT ·Leaf(SB),0,$0-0\n RET\n",
+		dir + "/a_test.go":     "package kernel\nimport \"testing\"\nfunc TestDirect(t *testing.T){ Stable(); Leaf() }\nfunc TestMethod(t *testing.T){ Call() }\n",
+		"internal/a/a.go":      "package a\nimport \"fixture/internal/z\"\nfunc Call(){ kernel.Leaf() }\n",
+		"internal/a/a_test.go": "package a\nimport \"testing\"\nfunc TestImported(t *testing.T){Call()}\n",
+	})
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	base := git("rev-parse", "HEAD")
+	trunk := trunkAt(t, root)
+	digest := testcheck.Must(plan.CurrentDataDigest())(t)
+	machine := plan.MachineIdentity()
+	for _, tc := range []struct{ file, edit, pkg, name, fn string }{
+		{asm, "TEXT ·Leaf(SB),0,$0-0\n NOP\n RET\n", dir, "TestDirect", stub + " Stable"},
+		{asm, "TEXT ·Leaf(SB),0,$0-0\n NOP\n RET\n", "internal/a", "TestImported", "internal/a/a.go Call"},
+		{stub, strings.Replace(code, "func (K)", "//go:noescape\nfunc (K)", 1), dir, "TestMethod", stub + " Call"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer git("checkout", "-q", "--", tc.file)
+			key := plan.PassedTest("fixture/"+tc.pkg, tc.name)
+			reach := plan.ExecutedReach{Commit: base, Machine: machine, Functions: []string{tc.fn}}
+			testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: {Commit: base, Lane: "cuda", DataDigest: digest, Ended: time.Now()}}))
+			testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: reach}))
+			testcheck.WriteTextFile(t, root, tc.file, tc.edit)
+			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", trunk, testcheck.Must(plan.ReadTestResults(trunk))(t)))(t)
+			if current("cuda", "./"+tc.pkg, key) {
+				t.Error("test kept stale credit")
+			}
+			if tc.name != "TestDirect" {
+				holds, _, err := ExecutionHolds(t.Context(), root)("", base, testcheck.Must(plan.ReadTestReach(trunk))(t)[key])
+				testcheck.NoError(t, err)
+				if holds {
+					t.Error("cell kept stale credit")
+				}
+			}
+		})
+	}
+}

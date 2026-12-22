@@ -48,6 +48,14 @@ type packedPolicy struct {
 	Decoder             spatialVAEConfig `json:"decoder"`
 }
 
+type turboPolicy struct {
+	Shift     float32 `json:"shift"`
+	CFG       float32 `json:"cfg_scale"`
+	Sampler   string  `json:"sampler"`
+	TextBlock int     `json:"text_block"`
+	RopeBase  float32 `json:"rope_base"`
+}
+
 // ResolvePackedFiles recognizes a standalone transformer and names its encoder and decoder.
 // An empty fileset means the directory holds no registered standalone transformer.
 // The image capability inventories all three files before binding the returned profile.
@@ -57,7 +65,7 @@ func ResolvePackedFiles(directory string) (PackedFiles, Profile, error) {
 		return PackedFiles{}, Profile{}, err
 	}
 	for _, entry := range catalog {
-		if entry.Packed == nil {
+		if entry.Packed == nil && entry.Turbo == nil {
 			continue
 		}
 		files := entry.Files
@@ -72,7 +80,7 @@ func ResolvePackedFiles(directory string) (PackedFiles, Profile, error) {
 		files.TextEncoder = filepath.Join(directory, files.TextEncoder)
 		files.VAE = filepath.Join(directory, files.VAE)
 		profile, err := profileCodec().New(Profile{
-			Version: profileVersion, Classes: entry.classes(), Prompt: entry.Prompt, Packed: entry.Packed,
+			Version: profileVersion, Classes: entry.classes(), Prompt: entry.Prompt, Packed: entry.Packed, Turbo: entry.Turbo,
 			Sampling: samplingPolicy{DefaultSteps: entry.DefaultSteps, TrainTimesteps: entry.TrainTimesteps, TimestepFrequencyBase: entry.TimestepFrequencyBase},
 		})
 		return files, profile, err

@@ -11,15 +11,15 @@ import (
 	"overgo/internal/sampling"
 )
 
-// KleinDraw retains diagnostic tensors in token order before the next Euler update.
-type KleinDraw struct {
+// FlowDraw retains diagnostic tensors in token order before the next Euler update.
+type FlowDraw struct {
 	Tokens                                  []int32
 	Hidden, Noise, Sigmas, Velocity, Latent []float32
 	PNG                                     []byte
 }
 
-// DrawKlein generates a still image from an admitted Klein fileset.
-func (d *KleinDenoiser) DrawKlein(ctx context.Context, r Request) (out KleinDraw, err error) {
+// Draw generates a still image from an admitted Klein fileset.
+func (d *KleinDenoiser) Draw(ctx context.Context, r Request) (out FlowDraw, err error) {
 	p := d.profile
 	if r.Steps != p.Sampling.DefaultSteps || r.Width != d.width || r.Height != d.height || r.Seed < 0 {
 		return out, errors.New("klein: invalid size, steps or seed")
@@ -30,7 +30,11 @@ func (d *KleinDenoiser) DrawKlein(ctx context.Context, r Request) (out KleinDraw
 	// The session fixes the files and template. Keep just the last prompt.
 	if d.hidden == nil || d.prompt != r.Prompt {
 		end := processmeasure.Stage(ctx, "encode prompt")
-		tokens, hidden, err := kleinEncode(ctx, d.files.TextEncoder, r.Prompt, p)
+		tokens, hidden, err := qwen3Conditioning{
+			parts: []weightedSpan{{p.Prompt.Prefix, unweighted}, {r.Prompt, unweighted}, {p.Prompt.Suffix, unweighted}},
+			width: p.Packed.TextHidden, blocks: p.Packed.ResidualAfterBlocks,
+			parseSpecial: p.Packed.ParseSpecial, padID: p.Packed.PadID, rows: kleinContextRows,
+		}.encode(ctx, d.files.TextEncoder)
 		end()
 		if err != nil {
 			return out, err
@@ -54,26 +58,36 @@ func (d *KleinDenoiser) DrawKlein(ctx context.Context, r Request) (out KleinDraw
 	}
 	shift := float32(math.Exp(float64(mu)))
 	out.Sigmas = make([]float32, r.Steps+1)
-	sigmas := make([]float64, r.Steps+1)
-	deltas := make([]float32, r.Steps)
 	for i := range r.Steps {
 		t := 1 - float32(i)/float32(r.Steps)
 		out.Sigmas[i] = shift / (shift + (1/t - 1))
-		sigmas[i] = float64(out.Sigmas[i])
 	}
+
+	if err := out.integrate(ctx, d.Velocity); err != nil {
+		return out, err
+	}
+	out.PNG, err = d.decode(ctx, out.Latent)
+	return out, err
+}
+
+func (out *FlowDraw) integrate(ctx context.Context, predict func(context.Context, []float32, []float32, float32) ([]float32, error)) error {
+	steps := len(out.Sigmas) - 1
+	sigmas := make([]float64, steps+1)
+	deltas := make([]float32, steps)
 	for i := range deltas {
+		sigmas[i] = float64(out.Sigmas[i])
 		deltas[i] = out.Sigmas[i+1] - out.Sigmas[i]
 	}
 	walk, err := sampling.NewFlowEuler(sigmas, deltas)
 	if err != nil {
-		return out, err
+		return err
 	}
-	for i := range r.Steps {
+	for i := range steps {
 		end := processmeasure.Stage(ctx, "velocity")
-		velocity, err := d.Velocity(ctx, out.Hidden, out.Latent, out.Sigmas[i])
+		velocity, err := predict(ctx, out.Hidden, out.Latent, out.Sigmas[i])
 		end()
 		if err != nil {
-			return out, err
+			return err
 		}
 		if i == 0 {
 			out.Velocity = slices.Clone(velocity)
@@ -85,9 +99,9 @@ func (d *KleinDenoiser) DrawKlein(ctx context.Context, r Request) (out KleinDraw
 			velocity[j] = (x - denoised) / out.Sigmas[i]
 		}
 		if err := walk.Step(out.Latent, out.Latent, velocity); err != nil {
-			return out, err
+			return err
 		}
 	}
-	out.PNG, err = d.decode(ctx, out.Latent)
-	return out, err
+
+	return nil
 }

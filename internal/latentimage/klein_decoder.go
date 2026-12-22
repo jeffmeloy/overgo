@@ -23,6 +23,7 @@ type residentSpatialDecoder struct {
 	program        *graphruntime.ResidentProgram
 	latent, pixels *tensor.Tensor
 	height, width  int
+	signed         bool
 }
 
 func bindSpatialDecoder(ctx context.Context, session *graphruntime.ResidentSession, decoder *VAEDecoder, h, w int) (*residentSpatialDecoder, error) {
@@ -34,11 +35,15 @@ func bindSpatialDecoder(ctx context.Context, session *graphruntime.ResidentSessi
 	for _, feed := range p.feeds {
 		static[feed.node] = feed.data
 	}
-	program, err := compileResidentStatic(ctx, session, "spatial decoder", static, nil, p.pixels)
+	pixels := p.pixels
+	if pixels == nil {
+		pixels = p.Output
+	}
+	program, err := compileResidentStatic(ctx, session, "spatial decoder", static, nil, pixels)
 	if err != nil {
 		return nil, err
 	}
-	return &residentSpatialDecoder{session: session, program: program, latent: p.Latent, pixels: p.pixels, height: p.OutH, width: p.OutW}, nil
+	return &residentSpatialDecoder{session: session, program: program, latent: p.Latent, pixels: pixels, signed: p.pixels == nil, height: p.OutH, width: p.OutW}, nil
 }
 
 func (d *residentSpatialDecoder) decode(ctx context.Context, planar []float32) ([]byte, error) {
@@ -54,7 +59,13 @@ func (d *residentSpatialDecoder) decode(ctx context.Context, planar []float32) (
 		return nil, err
 	}
 	defer processmeasure.Stage(ctx, "PNG")()
-	return kleinPNG(output[d.pixels].Data, d.height, d.width)
+	pixels := output[d.pixels].Data
+	if d.signed {
+		for i, x := range pixels {
+			pixels[i] = (x + 1) * 0.5
+		}
+	}
+	return fluxPNG(pixels, d.height, d.width)
 }
 
 func (d *KleinDenoiser) decode(ctx context.Context, latent []float32) ([]byte, error) {
@@ -64,7 +75,7 @@ func (d *KleinDenoiser) decode(ctx context.Context, latent []float32) ([]byte, e
 	}
 	if d.decoder == nil {
 		defer processmeasure.Stage(ctx, "load decoder")()
-		decoder, err := loadKleinDecoder(d.files.VAE)
+		decoder, err := loadFluxDecoder(d.files.VAE, d.profile.Packed.Decoder)
 		if err != nil {
 			return nil, err
 		}
@@ -77,10 +88,10 @@ func (d *KleinDenoiser) decode(ctx context.Context, latent []float32) ([]byte, e
 	return d.decoder.decode(ctx, hostmath.Transpose2D(latent, h*w, kleinChannels))
 }
 
-// kleinPNG rounds clamped unit samples as preprocessing_float_to_u8 does
+// fluxPNG rounds clamped unit samples as preprocessing_float_to_u8 does
 // in stable-diffusion.cpp 532d2c15c4. Resolve half steps upward before
 // the shared PNG writer applies its ties-to-even conversion.
-func kleinPNG(pixels []float32, height, width int) ([]byte, error) {
+func fluxPNG(pixels []float32, height, width int) ([]byte, error) {
 	const peak = float32(^uint8(0))
 	for i, v := range pixels {
 		pixels[i] = float32(math.Floor(float64(v*peak+0.5))) / peak
@@ -89,10 +100,10 @@ func kleinPNG(pixels []float32, height, width int) ([]byte, error) {
 	return pngBytes, err
 }
 
-// loadKleinDecoder maps the single-file FLUX.2 checkpoint to the spatial
-// codec's Diffusers names. stable-diffusion.cpp 532d2c15c4 auto_encoder_kl.hpp
+// loadFluxDecoder maps single-file FLUX weights to the spatial codec's
+// Diffusers names. stable-diffusion.cpp 532d2c15c4 auto_encoder_kl.hpp
 // numbers decoder levels from the pixel end and executes them in reverse.
-func loadKleinDecoder(path string) (*VAEDecoder, error) {
+func loadFluxDecoder(path string, cfg spatialVAEConfig) (*VAEDecoder, error) {
 	src, err := safetensors.OpenFile(path)
 	if err != nil {
 		return nil, err
@@ -104,11 +115,9 @@ func loadKleinDecoder(path string) (*VAEDecoder, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg := spatialVAEConfig{
-		ClassName: "AutoencoderKLFlux2", Activation: "silu", Channels: []int{128, 256, 512, 512},
-		Layers: 2, Latent: 32, Output: media.RGBChannels, Groups: 32, Patch: []int{2, 2},
-		BatchEpsilon: 1e-4, PostQuant: true, Attention: true,
-	}
+	cfg.Channels = []int{128, 256, 512, 512}
+	cfg.Activation, cfg.Attention = "silu", true
+	cfg.Layers, cfg.Output, cfg.Groups = 2, media.RGBChannels, 32
 	names := []string{
 		"decoder.post_quant_conv.", "post_quant_conv.",
 		"decoder.mid.block_1.", "decoder.mid_block.resnets.0.",
@@ -132,9 +141,12 @@ func loadKleinDecoder(path string) (*VAEDecoder, error) {
 	for name, data := range catalog.Values {
 		key := rename.Replace(name)
 		if _, exists := weights[key]; exists {
-			return nil, fmt.Errorf("FLUX.2 Klein decoder: duplicate binding %s", key)
+			return nil, fmt.Errorf("FLUX decoder: duplicate binding %s", key)
 		}
 		weights[key] = data
+	}
+	if len(cfg.Patch) == 0 {
+		return buildSpatialDecoderLayers(newSpatialCodecBuilder(weights, cfg.Groups), cfg, &VAEDecoder{})
 	}
 	return buildSpatialVAEDecoder(cfg, weights)
 }

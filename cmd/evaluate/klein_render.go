@@ -29,13 +29,21 @@ import (
 	"overgo/internal/runrecord"
 )
 
-// renderKlein exercises an unactivated image recipe. The optional second
+// renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
-func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate -render-klein <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-seed N] [-cases 1|2]"
+func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
+	const usage = "evaluate (-render-klein|-render-z-image) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-seed N] [-cases 1|2]"
+	turbo := given.Has("render-z-image")
+	if turbo && given.Has("render-klein") {
+		return errors.New(usage)
+	}
+	prompt := o.klein
+	if turbo {
+		prompt = o.zImage
+	}
 	for name := range given {
 		switch name {
-		case "reference-render", "model-path", "media-out", "render-klein", "render-set", "seed", "cases":
+		case "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "render-set", "seed", "cases":
 		default:
 			return errors.New(usage)
 		}
@@ -44,7 +52,7 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 	if given.Has("cases") {
 		count = o.captionCases
 	}
-	if flag.NArg() != 0 || strings.TrimSpace(o.klein) == "" || count < 1 || count > 2 || o.captionSeed > math.MaxInt64-1 {
+	if flag.NArg() != 0 || strings.TrimSpace(prompt) == "" || count < 1 || count > 2 || o.captionSeed > math.MaxInt64-1 {
 		return errors.New(usage)
 	}
 	settings, err := parseSettings(o.renderSet)
@@ -66,27 +74,27 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 		}
 	}
 	if w <= 0 || h <= 0 || w%16 != 0 || h%16 != 0 || w > 4096 || h > 4096 {
-		return errors.New("klein image sides must be positive multiples of 16 up to 4096")
+		return errors.New("image sides must be positive multiples of 16 up to 4096")
 	}
 	if o.referenceRender != "" {
 		if o.modelPath != "" || o.mediaOut != "" {
 			return errors.New(usage)
 		}
-		var first kleinReceipt
+		var first flowReceipt
 		for i := range count {
 			dir := o.referenceRender
 			if i != 0 {
 				dir = filepath.Join(dir, "warm")
 			}
-			var held kleinReceipt
-			if err := readKlein(dir, o.klein, w, h, o.captionSeed+uint64(i), &held); err != nil {
+			var held flowReceipt
+			if err := readFlow(dir, prompt, w, h, o.captionSeed+uint64(i), turbo, &held); err != nil {
 				return err
 			}
 			if i == 0 {
 				first = held
 			}
 			if count == 2 && (held.Warm != (i != 0) || held.Binary != first.Binary || held.Setup != first.Setup || held.Setup <= 0 || held.Render <= 0) {
-				return errors.New("klein: mismatched cold and warm requests")
+				return errors.New("image candidate: mismatched cold and warm requests")
 			}
 		}
 		return nil
@@ -110,8 +118,8 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 	if err != nil {
 		return err
 	}
-	if files.Transformer == "" {
-		return errors.New("klein: no matching fileset")
+	if files.Transformer == "" || (profile.Turbo != nil) != turbo {
+		return errors.New("image candidate: no matching fileset")
 	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
@@ -134,9 +142,9 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 		return err
 	}
 	if id, ok := program.Definition().PrimaryDependency(recipe.DependencyProfile); !ok || id != profile.ID {
-		return errors.New("klein: mismatched image profile")
+		return errors.New("image candidate: mismatched image profile")
 	}
-	session, err := latentimage.NewKleinDenoiser(ctx, files, profile, w, h)
+	session, err := latentimage.NewFlowSession(ctx, files, profile, w, h)
 	if err != nil {
 		return err
 	}
@@ -144,10 +152,10 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 	loaded := time.Since(started)
 	for i := range count {
 		seed := o.captionSeed + uint64(i)
-		request := latentimage.Request{Prompt: o.klein, Width: w, Height: h, Seed: int64(seed), Steps: profile.Sampling.DefaultSteps}
+		request := latentimage.Request{Prompt: prompt, Width: w, Height: h, Seed: int64(seed), Steps: profile.Sampling.DefaultSteps}
 		staged, stages := processmeasure.WithStages(ctx)
 		begin := time.Now()
-		result, err := session.DrawKlein(staged, request)
+		result, err := session.Draw(staged, request)
 		if err != nil {
 			return err
 		}
@@ -187,7 +195,7 @@ func (o *evaluationTools) renderKlein(ctx context.Context, given clioptions.Over
 	return nil
 }
 
-type kleinReceipt struct {
+type flowReceipt struct {
 	Request                        latentimage.Request
 	Model, Recipe, Profile, Binary artifact.ID
 	Files                          map[string]artifact.ID
@@ -197,17 +205,21 @@ type kleinReceipt struct {
 	Stages                         []processmeasure.Part
 }
 
-// readKlein checks a saved candidate without loading the model or drawing again.
-func readKlein(dir, prompt string, width, height int, seed uint64, held *kleinReceipt) error {
+// readFlow checks a saved candidate without loading the model or drawing again.
+func readFlow(dir, prompt string, width, height int, seed uint64, turbo bool, held *flowReceipt) error {
 	if err := jsonfile.Decode(filepath.Join(dir, "render.json"), held); err != nil {
 		return err
 	}
 	r := held.Request
-	if r.Prompt != prompt || r.Width != width || r.Height != height || r.Steps != 4 || r.Seed != int64(seed) || held.Binary.Kind() != artifact.KindFile ||
-		held.Profile.DigestHex() != "651c5c60ab1eca5d67e78215d9259a7f8d0ec52e313c993008df91109d63cb90" ||
-		held.Model.DigestHex() != "bc5c4d005ebc32cc303d61755db9b2a7f3c83ba034fa4ecdbee21d06f45927d8" ||
-		held.Recipe.DigestHex() != "eb690433b002da8365a67c59292f7d951912efda5ec61ef5c9918741f5bfd4f8" {
-		return errors.New("klein: saved request or recipe differs")
+	steps := 4
+	profile, model, recipeID := "651c5c60ab1eca5d67e78215d9259a7f8d0ec52e313c993008df91109d63cb90", "bc5c4d005ebc32cc303d61755db9b2a7f3c83ba034fa4ecdbee21d06f45927d8", "eb690433b002da8365a67c59292f7d951912efda5ec61ef5c9918741f5bfd4f8"
+	if turbo {
+		steps = 8
+		profile, model, recipeID = "b387720cda49bbc8de9f149b1403eba451d5097c2be9624e2da28e0322736770", "92df1591af8e60cfdfc0aca763f3c679b904d82e73ab3998531fd8016b92e05f", "17f8d1242357a4d62f04804c2184c42543a4588356d60554304a0501ac838658"
+	}
+	if r.Prompt != prompt || r.Width != width || r.Height != height || r.Steps != steps || r.Seed != int64(seed) || held.Binary.Kind() != artifact.KindFile ||
+		held.Profile.DigestHex() != profile || held.Model.DigestHex() != model || held.Recipe.DigestHex() != recipeID {
+		return errors.New("image candidate: saved request or recipe differs")
 	}
 	for _, name := range []string{"ids.i32", "hidden.f32", "noise.f32", "sigmas.f32", "velocity.f32", "latent.f32", "output.png"} {
 		id, err := artifact.IdentifyFile(artifact.KindFile, filepath.Join(dir, name))
@@ -215,7 +227,7 @@ func readKlein(dir, prompt string, width, height int, seed uint64, held *kleinRe
 			return err
 		}
 		if held.Files[name] != id {
-			return fmt.Errorf("klein: changed %s", name)
+			return fmt.Errorf("image candidate: changed %s", name)
 		}
 	}
 	data, err := artifact.ReadContentFile(filepath.Join(dir, "output.png"))
@@ -227,7 +239,7 @@ func readKlein(dir, prompt string, width, height int, seed uint64, held *kleinRe
 		return err
 	}
 	if image.Bounds().Dx() != width || image.Bounds().Dy() != height {
-		return errors.New("klein: wrong decoded size")
+		return errors.New("image candidate: wrong decoded size")
 	}
 	fmt.Printf("%s: %dx%d from %s\n", dir, width, height, held.Recipe)
 	return nil

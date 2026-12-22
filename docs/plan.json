@@ -21,24 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "z-image-native",
-          "title": "Render Z-Image Turbo from Fantasi’s installed Q8_0 encoder and INT8 ConvRot weights.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboNative$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/evaluation",
-            "internal/scorecard",
-            "internal/cuda/executor/launch_int8_convrot.go",
-            "kernels/cuda/ops_f32_int8_product.cuh",
-            "internal/cuda/kernel",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Note: Use f3474f68ad26d594. Share Qwen3, VAE and sampler execution. Extend the activation quantizer to admit the 10,240-column down projection with one scale per token, preserving small kernels. Check structure and output against the stock server. Reuse the first draw in the comparison."
-        },
-        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -92,10 +74,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Fantasi uses Q8_0, Euler/discrete, shift 3. Include one init_image at strength 0.7 as well as text. BookStudio uses qwen_3_4b_fp8_mixed.safetensors and Euler/simple, shift 3. Resolve the missing FP8 file independently. Check asset and plate geometry and prompt fidelity.",
-          "depends_on": [
-            "media-parity/z-image-native"
-          ]
+          "rationale": "Note: Fantasi uses Q8_0, Euler/discrete, shift 3. Include one init_image at strength 0.7 as well as text. BookStudio uses qwen_3_4b_fp8_mixed.safetensors and Euler/simple, shift 3. Resolve the missing FP8 file independently. Check asset and plate geometry and prompt fidelity."
         },
         {
           "id": "flux-dev",
@@ -167,7 +146,6 @@
           ],
           "rationale": "Note: Replay the same matched results. Fail on any uncovered client or variant, loss, stale binding, missing comparator or unresolved quality result. No catalog remeasurement.",
           "depends_on": [
-            "media-parity/z-image-native",
             "media-parity/klein-generation",
             "media-parity/z-image",
             "media-parity/klein-edits",

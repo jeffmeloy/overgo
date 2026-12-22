@@ -154,7 +154,7 @@ type evaluationTools struct {
 	shuffleSources, captionClips, captionSource, framesOut, speechParquet      string
 	transcriptionParquet, speechJudge, tifaQuestions, heldoutTIFA, weightPanel string
 	development, vidgenCaptions, editClips, renderPreset, renderNegative       string
-	klein, renderSet, mediaOut, suiteOut                                       string
+	klein, zImage, renderSet, mediaOut, suiteOut                               string
 	captionCases                                                               int
 	captionSeed                                                                uint64
 	editOneThing, drawnText                                                    bool
@@ -208,6 +208,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.speechParquet, "build-speech-round-trip", "", "write the speech round-trip suite of this LibriSpeech parquet file's transcripts to -suite-out: -cases of them, read aloud and judged by the recognizer -judge names")
 	flags.StringVar(&tools.transcriptionParquet, "build-transcription", "", "write the transcription resource manifest of this LibriSpeech parquet file's recordings to -suite-out, its suite beside it: the recordings of the -cases texts -build-speech-round-trip picks by the same -seed, counted as that suite is, for -transcription-resource-manifest to run with the recognizer -model-path names")
 	flags.StringVar(&tools.speechJudge, "judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
+	flags.StringVar(&tools.zImage, "render-z-image", "", "draw this prompt with the native Z-Image Turbo candidate at -model-path into -media-out, or check a saved -reference-render")
 	flags.StringVar(&tools.klein, "render-klein", "", "draw this prompt with the native Klein candidate at -model-path into -media-out, or check a saved -reference-render without drawing")
 	flags.StringVar(&tools.tifaQuestions, "render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
 	flags.StringVar(&tools.heldoutTIFA, "heldout-tifa", "", "with -render-tifa, prepare prints the sample identity and coverage. Pass its selection ID to draw those families. klein-power reports the quality limit for -cases families without selecting or drawing them")
@@ -301,8 +302,8 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
-	if given := clioptions.ExplicitOverrides(flag.CommandLine); given.Has("render-klein") {
-		return o.renderKlein(ctx, given)
+	if given := clioptions.ExplicitOverrides(flag.CommandLine); given.Has("render-klein") || given.Has("render-z-image") {
+		return o.renderFlow(ctx, given)
 	}
 	if path := strings.TrimSpace(o.admitArms); path != "" {
 		return o.admit(ctx, path)

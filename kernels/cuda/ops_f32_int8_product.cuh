@@ -410,11 +410,11 @@ extern "C" __global__ void __launch_bounds__(INT8_PRODUCT_THREADS, 1) int8_convr
 // time, each lane holding INT8_QUANTIZE_LANE of them, two runs of INT8_QUANTIZE_RUN adjacent values INT8_QUANTIZE_HALF
 // apart, so a group's first radix-4 stage is a lane's own, its second and third a quad's of lanes and its fourth a
 // lane's and the lane half a warp away's. A warp holds at most INT8_QUANTIZE_GROUPS groups, INT8_QUANTIZE_WARPS warps a
-// row of INT8_CONVROT_MAX_INNER values, in registers until they are quantized.
+// row in registers until quantized. Z-Image's 10240-wide projection needs 40 groups, i.e. 10 warps rounded to a power of two.
 constexpr unsigned int INT8_QUANTIZE_LANE = 8;
 constexpr unsigned int INT8_QUANTIZE_RUN = 4;
 constexpr unsigned int INT8_QUANTIZE_GROUPS = 4;
-constexpr unsigned int INT8_QUANTIZE_WARPS = INT8_CONVROT_MAX_INNER / INT8_CONVROT_GROUP / INT8_QUANTIZE_GROUPS;
+constexpr unsigned int INT8_QUANTIZE_WARPS = 16;
 constexpr unsigned int INT8_QUANTIZE_HALF = INT8_CONVROT_GROUP / 2;
 static_assert(INT8_QUANTIZE_LANE * CUDA_WARP_WIDTH == INT8_CONVROT_GROUP, "a warp holds a group");
 
@@ -508,7 +508,7 @@ __device__ __forceinline__ void int8_quantize_columns(
     const unsigned int column = blockIdx.x;
     const unsigned int warps = blockDim.x / CUDA_WARP_WIDTH;
     const unsigned int groups = inner / INT8_CONVROT_GROUP;
-    if (column >= columns || inner > INT8_CONVROT_MAX_INNER || inner % INT8_CONVROT_GROUP != 0 || warps > INT8_QUANTIZE_WARPS ||
+    if (column >= columns || inner % INT8_CONVROT_GROUP != 0 || warps > INT8_QUANTIZE_WARPS ||
         groups > warps * INT8_QUANTIZE_GROUPS) {
         return;
     }
@@ -585,7 +585,7 @@ __device__ __forceinline__ void int8_quantize_columns(
 
 // quantize_int8_convrot_columns_f32: the activation side of the int8 ConvRot product, as comfy_kitchen's CUDA
 // int8_linear forms it (moss-int8, its product matched bit for bit): each token column of inner F32 values, inner a
-// multiple of INT8_CONVROT_GROUP and at most INT8_CONVROT_MAX_INNER, rotated and quantized to the nearest with its scale
+// multiple of INT8_CONVROT_GROUP fitting the launched warps, rotated and quantized to the nearest with its scale
 // stored per column (int8_quantize_columns).
 extern "C" __global__ void quantize_int8_convrot_columns_f32(
         const float * input,

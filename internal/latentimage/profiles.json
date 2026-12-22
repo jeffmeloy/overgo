@@ -119,6 +119,37 @@
     "vae": "AutoencoderKLFlux2"
   },
   {
+    "model": "Z-Image-Turbo",
+    "pipeline": "ZImagePipeline",
+    "files": {
+      "text_encoder": "Qwen3-4B-Instruct-2507-Q8_0.gguf",
+      "transformer": "split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors",
+      "vae": "split_files/vae/ae.safetensors"
+    },
+    "text_encoder": "qwen3",
+    "text_encoder_module": "Qwen3Model",
+    "tokenizer": "GGUF",
+    "prompt": {
+      "prefix": "\u003c|im_start|\u003euser\n",
+      "suffix": "\u003c|im_end|\u003e\n\u003c|im_start|\u003eassistant\n",
+      "pad_token": "\u003c|endoftext|\u003e"
+    },
+    "transformer": "ZImageTransformer2DModel",
+    "vae": "AutoencoderKL",
+    "scheduler": "DiscreteFlow",
+    "default_size": 1024,
+    "default_steps": 8,
+    "train_timesteps": 1000,
+    "timestep_frequency_base": 10000,
+    "turbo": {
+      "sampler": "euler",
+      "shift": 3,
+      "cfg_scale": 1,
+      "text_block": 35,
+      "rope_base": 1000000
+    }
+  },
+  {
     "model": "FLUX.2-klein-4B-Q8_0",
     "pipeline": "Flux2KleinPipeline",
     "files": {

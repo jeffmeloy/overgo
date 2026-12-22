@@ -199,7 +199,7 @@ func buildSpatialVAEDecoder(config spatialVAEConfig, weights map[string][]float3
 	if err != nil {
 		return nil, err
 	}
-	d := &VAEDecoder{ZDim: config.Latent, OutChannels: config.Output, SpatialScale: tensor.SingletonExtent, patch: config.Patch[0], batchEpsilon: config.BatchEpsilon, convolutionWinograd: true}
+	d := &VAEDecoder{patch: config.Patch[0], batchEpsilon: config.BatchEpsilon}
 	codec := newSpatialCodecBuilder(weights, config.Groups)
 	d.LatentsMean, err = codec.need("bn.running_mean", packed)
 	if err != nil {
@@ -214,6 +214,13 @@ func buildSpatialVAEDecoder(config spatialVAEConfig, weights map[string][]float3
 			return nil, fmt.Errorf("spatial VAE: negative running variance")
 		}
 	}
+	return buildSpatialDecoderLayers(codec, config, d)
+}
+
+// buildSpatialDecoderLayers binds the layers shared by plain and patch-packed latents.
+func buildSpatialDecoderLayers(codec *spatialCodecBuilder, config spatialVAEConfig, d *VAEDecoder) (*VAEDecoder, error) {
+	d.ZDim, d.OutChannels = config.Latent, config.Output
+	d.SpatialScale, d.convolutionWinograd = tensor.SingletonExtent, true
 	c := config.Latent
 	if config.PostQuant {
 		if err := codec.conv(media.CodecPointwise, "post_quant_conv", c, c, tensor.SingletonExtent); err != nil {

@@ -97,6 +97,22 @@ func packedImageSource(ctx context.Context, path string, files latentimage.Packe
 	if err != nil {
 		return Source{}, err
 	}
+	if profile.Turbo != nil {
+		for _, check := range []struct {
+			name, storage string
+			shape         []uint64
+		}{
+			{"text_encoder/weights/token_embd.weight", "q8_0", []uint64{2560, 151936}},
+			{"transformer/weights/layers.0.feed_forward.w2.weight", "i8", []uint64{3840, 10240}},
+			{"vae/weights/decoder.conv_in.weight", "f32", []uint64{512, 16, 3, 3}},
+		} {
+			fact, ok := inventory.TensorInventory.Tensor(check.name)
+			if !ok || fact.Storage != check.storage || !slices.Equal(fact.Shape, check.shape) {
+				return Source{}, fmt.Errorf("image-gen: unexpected %s %s %v", check.name, fact.Storage, fact.Shape)
+			}
+		}
+		return packedSource(inventory, profile)
+	}
 	policy := profile.Packed
 	width, err := media.PatchVectorWidth(policy.Decoder.Latent, policy.Decoder.Patch[0])
 	if err != nil {
@@ -123,6 +139,10 @@ func packedImageSource(ctx context.Context, path string, files latentimage.Packe
 			return Source{}, fmt.Errorf("image-gen: expected %d F32 values for VAE %s", width, name)
 		}
 	}
+	return packedSource(inventory, profile)
+}
+
+func packedSource(inventory modelartifact.Inventory, profile latentimage.Profile) (Source, error) {
 	content, err := profile.Content()
 	if err != nil {
 		return Source{}, err

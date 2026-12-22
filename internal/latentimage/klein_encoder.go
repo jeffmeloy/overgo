@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"overgo/internal/checked"
 	"overgo/internal/gguf"
 	"overgo/internal/graphruntime"
 	"overgo/internal/model"
@@ -14,8 +15,16 @@ import (
 	tokens "overgo/internal/tokenizer"
 )
 
-// kleinEncode returns the padded prompt and each token's concatenated Qwen3 residuals.
-func kleinEncode(ctx context.Context, ggufPath, prompt string, profile Profile) (tokens []int32, text []float32, err error) {
+type qwen3Conditioning struct {
+	parts        []weightedSpan
+	width        int
+	blocks       []int
+	parseSpecial bool
+	rows, padID  int
+	ropeBase     float32
+}
+
+func (c qwen3Conditioning) encode(ctx context.Context, ggufPath string) (tokens []int32, text []float32, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -28,17 +37,17 @@ func kleinEncode(ctx context.Context, ggufPath, prompt string, profile Profile) 
 	if err != nil {
 		return nil, nil, err
 	}
-	if spec.Architecture != "qwen3" || spec.EmbeddingLength != uint32(profile.Packed.TextHidden) {
-		return nil, nil, fmt.Errorf("latent image: Klein requires a Qwen3 text encoder of width %d, got %s width %d", profile.Packed.TextHidden, spec.Architecture, spec.EmbeddingLength)
+	if spec.Architecture != "qwen3" || spec.EmbeddingLength != uint32(c.width) {
+		return nil, nil, fmt.Errorf("latent image: expected a Qwen3 text encoder of width %d, got %s width %d", c.width, spec.Architecture, spec.EmbeddingLength)
 	}
 	weights, err := model.ReadWeights(file, spec)
 	if err != nil {
 		return nil, nil, err
 	}
 	if weights.TokenEmbedding.Type != dtype.Q8_0 {
-		return nil, nil, fmt.Errorf("latent image: Klein requires Q8_0 token embeddings, got %s", weights.TokenEmbedding.Type)
+		return nil, nil, fmt.Errorf("latent image: Qwen3 requires Q8_0 token embeddings, got %s", weights.TokenEmbedding.Type)
 	}
-	tokens, bias, err := kleinPrompt(file, prompt, profile)
+	tokens, bias, scales, err := c.tokenize(file, int(spec.ContextLength))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -50,7 +59,10 @@ func kleinEncode(ctx context.Context, ggufPath, prompt string, profile Profile) 
 	if err != nil {
 		return nil, nil, err
 	}
-	p, err := kleinEncoderGraph(spec, weights, embed, bias, profile.Packed.ResidualAfterBlocks)
+	if c.ropeBase != 0 {
+		spec.RopeFrequencyBase = c.ropeBase
+	}
+	p, err := qwen3EncoderGraph(spec, weights, embed, bias, c.blocks)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -59,7 +71,7 @@ func kleinEncode(ctx context.Context, ggufPath, prompt string, profile Profile) 
 		return nil, nil, err
 	}
 	defer func() { err = errors.Join(err, session.Close(ctx)) }()
-	program, err := session.Compile(ctx, "Klein text encoder", nil, p.output)
+	program, err := session.Compile(ctx, "Qwen3 text encoder", nil, p.output)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -67,7 +79,7 @@ func kleinEncode(ctx context.Context, ggufPath, prompt string, profile Profile) 
 	for _, node := range p.weights {
 		info, ok := file.Tensor(node.Name)
 		if !ok {
-			return nil, nil, fmt.Errorf("latent image: Klein text encoder is missing %s", node.Name)
+			return nil, nil, fmt.Errorf("latent image: Qwen3 text encoder is missing %s", node.Name)
 		}
 		err = session.Bind(ctx, program, ggufPath, info.Name, node, func() ([]byte, error) {
 			if uint64(cap(buf)) < info.Size {
@@ -77,48 +89,26 @@ func kleinEncode(ctx context.Context, ggufPath, prompt string, profile Profile) 
 			return data, file.ReadTensorData(info, data)
 		})
 		if err != nil {
-			return nil, nil, fmt.Errorf("latent image: Klein text encoder %s: %w", info.Name, err)
+			return nil, nil, fmt.Errorf("latent image: Qwen3 text encoder %s: %w", info.Name, err)
 		}
 	}
 	result, err := session.Execute(ctx, program, p.feeds)
 	if err != nil {
 		return nil, nil, err
 	}
-	return tokens, result[p.output].Data, nil
-}
-
-func kleinPrompt(file *gguf.File, prompt string, profile Profile) ([]int32, []float32, error) {
-	kleinPromptPad := profile.Packed.PadID
-	vocab, err := tokens.Load(file)
-	if err != nil {
-		return nil, nil, err
-	}
-	if pad, ok := vocab.ID("<|endoftext|>"); !ok || int(pad) != kleinPromptPad {
-		return nil, nil, fmt.Errorf("latent image: Klein requires <|endoftext|> at %d", kleinPromptPad)
-	}
-	// The conditioner tokenizes the wrapper and the prompt separately.
-	sequence := make([]int32, 0, kleinContextRows)
-	for _, part := range []string{profile.Prompt.Prefix, prompt, profile.Prompt.Suffix} {
-		partIDs, err := vocab.Encode(part, tokens.EncodeOptions{ParseSpecial: profile.Packed.ParseSpecial})
-		if err != nil {
+	text = result[p.output].Data
+	if scales != nil {
+		if err := weightQwen3Rows(text, scales, c.width*len(c.blocks)); err != nil {
 			return nil, nil, err
 		}
-		if len(sequence)+len(partIDs) > kleinContextRows {
-			return nil, nil, fmt.Errorf("latent image: Klein prompt with template exceeds %d tokens", kleinContextRows)
-		}
-		for _, id := range partIDs {
-			sequence = append(sequence, int32(id))
-		}
 	}
-	bias := make([]float32, kleinContextRows)
-	for len(sequence) < kleinContextRows {
-		bias[len(sequence)] = padKeyBias
-		sequence = append(sequence, int32(kleinPromptPad))
+	if !checked.AllFinite32(text) {
+		return nil, nil, errors.New("latent image: nonfinite Qwen3 conditioning")
 	}
-	return sequence, bias, nil
+	return tokens, text, nil
 }
 
-func kleinEncoderGraph(spec model.Spec, weights model.Weights, embed reference.Value, bias []float32, blocks []int) (*modelEncoderProgram, error) {
+func qwen3EncoderGraph(spec model.Spec, weights model.Weights, embed reference.Value, bias []float32, blocks []int) (*modelEncoderProgram, error) {
 	e := TextEncoderSpec{
 		HiddenLayers: int(spec.BlockCount), SelectLayers: blocks,
 		Heads: int(spec.HeadCount), KVHeads: int(spec.HeadCountKV),
@@ -131,8 +121,13 @@ func kleinEncoderGraph(spec model.Spec, weights model.Weights, embed reference.V
 	b := tensor.NewBuilder()
 	p := &modelEncoderProgram{}
 	p.input = b.Input("encoder_embed", dtype.F32, embed.Shape)
-	keyBias := b.Input("encoder_key_bias", dtype.F32, tensor.MustShape(kleinContextRows))
-	p.feeds = map[*tensor.Tensor]reference.Value{p.input: embed, keyBias: {Shape: keyBias.Shape, Data: bias}}
+	rows := int(embed.Shape.RowCount())
+	var keyBias *tensor.Tensor
+	p.feeds = map[*tensor.Tensor]reference.Value{p.input: embed}
+	if bias != nil {
+		keyBias = b.Input("encoder_key_bias", dtype.F32, tensor.MustShape(uint64(rows)))
+		p.feeds[keyBias] = reference.Value{Shape: keyBias.Shape, Data: bias}
+	}
 	bind := tensor.WeightInputs{Builder: b, Bindings: &p.weights, MatrixType: dtype.Q8_0}
 	input := func(_ model.LayerBindingSlot, info *gguf.TensorInfo) (*tensor.Tensor, error) {
 		node := bind.Input(info.Name, info.Extents()...)
@@ -140,19 +135,19 @@ func kleinEncoderGraph(spec model.Spec, weights model.Weights, embed reference.V
 			return nil, err
 		}
 		if node.Type != info.Type {
-			return nil, fmt.Errorf("latent image: Klein text encoder %s requires %s, got %s", info.Name, node.Type, info.Type)
+			return nil, fmt.Errorf("latent image: Qwen3 text encoder %s requires %s, got %s", info.Name, node.Type, info.Type)
 		}
 		return node, nil
 	}
 	// Every query has its own rotary position, even when its key is masked.
-	positions := attendedPositions(kleinContextRows, nil)
+	positions := attendedPositions(rows, nil)
 	hidden := p.input
 	for l := range e.SelectLayers[len(e.SelectLayers)-1] {
 		var w model.LayerGraphWeights
 		if err := model.BindLayerGraphInventory(&weights.Layers[l], &w, input); err != nil {
 			return nil, err
 		}
-		hidden = encoderResidual(b, &w, e, spec.RMSNormEpsilon, kleinContextRows, positions, keyBias, hidden)
+		hidden = encoderResidual(b, &w, e, spec.RMSNormEpsilon, rows, positions, keyBias, hidden)
 		if slot, selected := slots[l+1]; selected {
 			if slot == 0 {
 				p.output = hidden
@@ -165,4 +160,53 @@ func kleinEncoderGraph(spec model.Spec, weights model.Weights, embed reference.V
 		}
 	}
 	return p, nil
+}
+
+// tokenize runs BPE separately for the wrapper and each prompt span.
+func (c qwen3Conditioning) tokenize(file *gguf.File, limit int) (ids []int32, bias, scales []float32, err error) {
+	vocab, err := tokens.Load(file)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if c.rows > 0 {
+		if pad, ok := vocab.ID("<|endoftext|>"); !ok || int(pad) != c.padID {
+			return nil, nil, nil, fmt.Errorf("latent image: expected <|endoftext|> at %d", c.padID)
+		}
+		limit = min(c.rows, limit)
+	}
+	for _, part := range c.parts {
+		if !checked.Finite32(part.weight) {
+			return nil, nil, nil, errors.New("latent image: nonfinite Qwen3 prompt weight")
+		}
+		partIDs, err := vocab.Encode(part.text, tokens.EncodeOptions{ParseSpecial: c.parseSpecial})
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if len(ids)+len(partIDs) > limit {
+			return nil, nil, nil, fmt.Errorf("latent image: Qwen3 prompt with template exceeds %d tokens", limit)
+		}
+		if scales == nil && part.weight != unweighted {
+			scales = make([]float32, len(ids))
+			for i := range scales {
+				scales[i] = unweighted
+			}
+		}
+		for _, id := range partIDs {
+			ids = append(ids, int32(id))
+			if scales != nil {
+				scales = append(scales, part.weight)
+			}
+		}
+	}
+	if c.rows > 0 {
+		bias = make([]float32, c.rows)
+		for len(ids) < c.rows {
+			bias[len(ids)] = padKeyBias
+			ids = append(ids, int32(c.padID))
+			if scales != nil {
+				scales = append(scales, unweighted)
+			}
+		}
+	}
+	return ids, bias, scales, nil
 }

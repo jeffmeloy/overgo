@@ -84,17 +84,8 @@ func TestFlux2Klein4BMatchedVerdict(t *testing.T) {
 
 	wide := filepath.Join(base, "native", "1344x768")
 	testcheck.NoError(t, runEvaluationCommand("-render-klein", prompt, "-seed", "43", "-render-set", "width=1344,height=768", "-reference-render", filepath.Join(wide, "warm")))
-	pixels := func(path string) []byte {
-		src := testcheck.Must(png.Decode(bytes.NewReader(read(path))))(t)
-		if src.Bounds() != image.Rect(0, 0, 1344, 768) {
-			t.Fatalf("%s has unexpected dimensions", path)
-		}
-		rgba := image.NewRGBA(src.Bounds())
-		draw.Draw(rgba, rgba.Bounds(), src, image.Point{}, draw.Src)
-		return rgba.Pix
-	}
 	stock := filepath.Join(base, "stock")
-	if !bytes.Equal(pixels(filepath.Join(stock, "42.png")), pixels(filepath.Join(upstream, "1344x768", "output.png"))) {
+	if !bytes.Equal(flowPixels(t, filepath.Join(stock, "42.png")), flowPixels(t, filepath.Join(upstream, "1344x768", "output.png"))) {
 		t.Fatal("instrumented output differs from the timed server")
 	}
 	for i, seed := range []string{"42", "43"} {
@@ -120,5 +111,53 @@ func TestFlux2Klein4BMatchedVerdict(t *testing.T) {
 			t.Logf("%s setup %v request %v", path, r.Setup, r.Render)
 		}
 		t.Logf("seed %s server job %d ms", seed, job.Completed-job.Started)
+	}
+}
+
+func flowPixels(t *testing.T, path string) []byte {
+	t.Helper()
+
+	src := testcheck.Must(png.Decode(bytes.NewReader(testcheck.Must(artifact.ReadContentFile(path))(t))))(t)
+	if src.Bounds() != image.Rect(0, 0, 1344, 768) {
+		t.Fatalf("%s has unexpected dimensions", path)
+	}
+	rgba := image.NewRGBA(src.Bounds())
+	draw.Draw(rgba, rgba.Bounds(), src, image.Point{}, draw.Src)
+	return rgba.Pix
+}
+
+// TestZImageTurboNative checks seed correspondence against two independent
+// sd-server PNGs. This smoke does not estimate population quality.
+func TestZImageTurboNative(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	native := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "z-image-turbo", "native", "1344x768")
+	replay := func(flag string) error {
+		return runEvaluationCommand(flag, "A red cup on the table.", "-seed", "42", "-render-set", "width=1344,height=768", "-cases", "2", "-reference-render", native)
+	}
+	testcheck.NoError(t, replay("-render-z-image"))
+	if replay("-render-klein") == nil {
+		t.Fatal("Z-Image accepted as Klein")
+	}
+	var stock [2][]byte
+	for i, digest := range []string{"4cb4e9c723896bb4b11014689b298b49ea7bcc42cdbc1ccb60efe3766f93db0b", "71b605901a9598c412acdd44e174486a309de1849101f87b1b9450844920820c"} {
+		path := roots.References("z-image-turbo", "532d2c15c4", []string{"42.png", "43.png"}[i])
+		if id := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t); id.DigestHex() != digest {
+			t.Fatal("changed stock PNG")
+		}
+		stock[i] = flowPixels(t, path)
+	}
+	for i, part := range []string{"", "warm"} {
+		got := flowPixels(t, filepath.Join(native, part, "output.png"))
+		var errorSum [2]int64
+		for j, ref := range stock {
+			for k, x := range got {
+				d := int64(x) - int64(ref[k])
+				errorSum[j] += d * d
+			}
+		}
+		t.Logf("seed %d matching and swapped RGB squared errors %v", 42+i, []int64{errorSum[i], errorSum[1-i]})
+		if errorSum[i] >= errorSum[1-i] {
+			t.Fatal("draw is no closer to the matching server seed than to the wrong one")
+		}
 	}
 }

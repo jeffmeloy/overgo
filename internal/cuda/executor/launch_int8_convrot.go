@@ -28,7 +28,7 @@ func int8ConvRotMulMat(node *tensor.Tensor) bool {
 		return false
 	}
 	inner, leftRows := node.Inputs[0].Shape.Dims[0], node.Inputs[0].Shape.Dims[1]
-	return inner%int8ConvRotGroup == 0 && inner <= int8ConvRotMaxInner && leftRows%fp8QuadWidth == 0
+	return inner%int8ConvRotGroup == 0 && inner <= int8ActivationMaxInner && leftRows%fp8QuadWidth == 0
 }
 
 // int8ConvRotQuantizer writes an int8 ConvRot product's activation side: each token column's int8 values at activation
@@ -38,6 +38,11 @@ type int8ConvRotQuantizer func(activation, columnScale driver.DevicePtr) error
 // int8QuantizeGroups mirrors the kernels' INT8_QUANTIZE_GROUPS: the most rotation groups a warp of the activation
 // quantizer holds.
 const int8QuantizeGroups = uint32(4)
+
+// The activation quantizer holds four groups per warp in registers. Its
+// sixteen warp maxima fit a 512-thread block. Weight merging still uses
+// the smaller shared-memory limit (int8ConvRotMaxInner).
+const int8ActivationMaxInner = 16 * uint64(int8QuantizeGroups) * int8ConvRotGroup
 
 // int8QuantizeBlock is the activation quantizer's block for token columns of inner values: a power of two of warps,
 // the fewest of which none holds more than int8QuantizeGroups of a column's rotation groups.

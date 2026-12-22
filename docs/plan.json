@@ -71,7 +71,6 @@
           ],
           "rationale": "Require a frozen decision rule and a separate reference row for each recipe. Compare native and Fantasi sdcpp in the same environment at four and eight steps respectively. Stop before fitting if encoding has no material share of warm latency, cold load or peak memory.",
           "depends_on": [
-            "foundations/rule7-contract",
             "comparison/flux2-klein-4b-ref-and-verdict",
             "comparison/z-image-turbo-parity"
           ]
@@ -105,22 +104,6 @@
             "comparison/flux2-klein-4b-ref-and-verdict",
             "live-stills/evidence-identity"
           ]
-        }
-      ]
-    },
-    {
-      "id": "foundations",
-      "title": "Size quality comparisons before consuming audit families.",
-      "steps": [
-        {
-          "id": "rule7-contract",
-          "title": "Freeze the encoder bridge efficiency criterion, quality margin, panel power and invariant-row cache contract before measurement.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestEncoderBridgeRule7AndCacheContract$' \u0026\u0026 go test -count=1 ./internal/latentimage -run '^TestKleinTemplateRows$'",
-          "files": [
-            "internal/pilot",
-            "internal/latentimage"
-          ],
-          "rationale": "Host after MDE inventory. Pin cold load and peak VRAM, then warm time, and the held-out margin before screening. Size spatial and photo panels separately and add the reversing-relation control. Pin Klein’s 512-token right pad and fixed template rows. Default CFG 1 removes the negative branch for all three recipes."
         }
       ]
     },

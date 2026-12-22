@@ -116,7 +116,7 @@ func (p Profile) validatePacked() error {
 	policy := p.Packed
 	if p.Rotary != nil || !policy.ParseSpecial || policy.PadID < 0 || policy.PadSide != "right" || !policy.MaskPaddedKeys ||
 		!checked.NonzeroAll(p.Prompt.Prefix, p.Prompt.Suffix, policy.TextStorage, policy.TextNorm, policy.MatrixStorage, policy.ProjectionStorage, policy.NormStorage) ||
-		!checked.PositiveInts(policy.MinTokens, policy.TextHidden, len(policy.ResidualAfterBlocks), policy.DoubleBlocks, policy.SingleBlocks, policy.Heads, policy.HeadWidth, policy.MLPHidden, policy.TimeWidth) ||
+		policy.MinTokens != kleinContextRows || !checked.PositiveInts(policy.TextHidden, len(policy.ResidualAfterBlocks), policy.DoubleBlocks, policy.SingleBlocks, policy.Heads, policy.HeadWidth, policy.MLPHidden, policy.TimeWidth) ||
 		!checked.PositiveFinite64(policy.NormEpsilon) || !checked.PositiveFinite64(policy.Theta) {
 		return errors.New("latent image: invalid packed flow profile")
 	}

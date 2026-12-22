@@ -46,7 +46,7 @@ func (d *KleinDenoiser) Draw(ctx context.Context, r Request) (out FlowDraw, err 
 		tokens, hidden, err := qwen3Conditioning{
 			parts: []weightedSpan{{p.Prompt.Prefix, unweighted}, {r.Prompt, unweighted}, {p.Prompt.Suffix, unweighted}},
 			width: p.Packed.TextHidden, blocks: p.Packed.ResidualAfterBlocks,
-			parseSpecial: p.Packed.ParseSpecial, padID: p.Packed.PadID, rows: kleinContextRows,
+			parseSpecial: p.Packed.ParseSpecial, padID: p.Packed.PadID, rows: p.Packed.MinTokens,
 		}.encode(ctx, d.files.TextEncoder)
 		end()
 		load.Wait()

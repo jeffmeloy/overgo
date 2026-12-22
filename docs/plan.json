@@ -6,6 +6,15 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
+          "id": "h3-webm",
+          "title": "Replay H3 text and endpoint requests for render time, peak VRAM and WebM audio and video clocks.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3WebMClocksAndResources$'",
+          "files": [
+            "cmd/evaluate/packed_video_model_test.go"
+          ],
+          "rationale": "Match both requests and startup state. gridpair56 76127fa3 text 23.53/24.50s endpoints 26.07/26.40 peak 22409/27692 MiB. tiled124 ee18c11a 51.85/54.35 and 55.64/58.77, 26179/28186 MiB. Clock bcef548f 56 both 8.33ms short, 124 within one sample. Preserve the separate quality verdict."
+        },
+        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",
@@ -14,7 +23,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. gridpair56 76127fa3 text 23.53/24.50s endpoints 26.07/26.40 peak 22409/27692 MiB. tiled124 ee18c11a 51.85/54.35 and 55.64/58.77, 26179/28186 MiB. Clock bcef548f 56 both 8.33ms short, 124 within one sample. Seed42 can vs cup persists after F32 ConvRot 2c10c4a5. Isolate Q4_K MMQ on matched hidden input. Check held-out quality, sync, WebM MP4 VP9 Opus vs VP8 PCM. edc32350 39edc03b 8b63e1fd b6359c9c e2edcaf5."
+          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. Reuse gridpair56 76127fa3 and tiled124 ee18c11a. Seed42 can vs cup persists after F32 ConvRot 2c10c4a5. Q4_K large ff8c5798 keeps cup, text b4d4195c changes object. Native split 4314e2ed worsens audio, own hidden 3037c08d still can. Separate refiner from main blocks. Check held-out quality, sync, WebM MP4 VP9 Opus vs VP8 PCM. edc32350 39edc03b 8b63e1fd b6359c9c e2edcaf5."
         },
         {
           "id": "parity-retire",
@@ -233,7 +242,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Preserve five 0/12 trials (6740bf7a, d114473b) as tuning. Freeze 12 unseen cases from the other 80 before calibration. Replay each known fix host-only through the tools, isolated from the worker. Prove feasibility before one fresh trial with the supported context, declared wall budget and repeated no-progress stop. Score reproduction, localization, patch attempts, build, original check, neighbors and undo separately. Keep controls and checks 10,46,59,60. Require a verified repair before 92 or indexing."
+          "rationale": "Five 0/12 trials (6740bf7a, d114473b) as tuning. Freeze 12 of 80 unseen before calibration. Replay known fixes host-only through tools isolated from worker. Prove feasibility before one fresh trial with the supported context, declared wall budget and repeated no-progress stop. Report solved/12 and solved/feasible. Score reproduction, localization, patch attempts, build, original check, neighbors and undo separately. Keep controls and checks 10,46,59,60. Require a verified repair before 92 or indexing."
         },
         {
           "id": "distill-and-index",

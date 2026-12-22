@@ -6,11 +6,43 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
+	"overgo/internal/processmeasure"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
+
+func TestSpatialGroupNormalization(t *testing.T) {
+	cuda := newFixtureExecutor(t)
+	b := tensor.NewBuilder()
+	const channels, width, height = 32, 33, 19
+	x := b.Input("image", dtype.F32, tensor.MustShape(channels, width*height))
+	scale := b.Input("scale", dtype.F32, tensor.MustShape(channels))
+	bias := b.Input("bias", dtype.F32, scale.Shape)
+	norm := b.GroupNormNative(x, scale, bias, 8, 1e-6)
+	feeds := map[*tensor.Tensor]reference.Value{
+		x:     patternedValue(x.Shape, 1, 0.1, 0.3),
+		scale: patternedValue(scale.Shape, 2, 0.07, 1),
+		bias:  patternedValue(bias.Shape, 3, 0.02, -0.1),
+	}
+	// Without convolution scratch the standalone operation evaluates
+	// the original group at a time, including its affine transform.
+	want := testcheck.Must(cuda.Execute(t.Context(), []*tensor.Tensor{norm}, feeds))(t)
+	w := b.Input("kernel", dtype.F32, tensor.MustShape(3, 3, channels, channels))
+	conv := b.Conv2DWinogradF32(b.Reshape(norm, channels, width, height), w, nil)
+	feeds[w] = patternedValue(w.Shape, 4, 0.1, 0)
+	ctx, stages := processmeasure.WithStages(t.Context())
+	var applied bool
+	stages.Launches = func(l processmeasure.Launch) {
+		applied = applied || l.Kernel == "group_norm_apply_f32"
+	}
+	got := testcheck.Must(cuda.Execute(ctx, []*tensor.Tensor{norm, conv}, feeds))(t)
+	compareBits(t, got[norm].Data, want[norm].Data)
+	if !applied {
+		t.Fatal("spatial normalization still applies the transform one group at a time")
+	}
+}
 
 func TestSpatialConvolutionResidency(t *testing.T) {
 	worker := newFixtureWorker(t)

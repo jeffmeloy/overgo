@@ -124,6 +124,7 @@ const (
 	kernelGetRowsQ8KF32
 	kernelGetRowsTq10F32
 	kernelGetRowsTq20F32
+	kernelGroupNormApplyF32
 	kernelGroupNormF32
 	kernelGroupNormGroupedF32
 	kernelGroupNormNativeF32
@@ -647,6 +648,7 @@ var kernelFunctionNames = [...]string{
 	"get_rows_q8_K_f32",
 	"get_rows_tq1_0_f32",
 	"get_rows_tq2_0_f32",
+	"group_norm_apply_f32",
 	"group_norm_f32",
 	"group_norm_grouped_f32",
 	"group_norm_native_f32",
@@ -1140,6 +1142,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	3,
 	3,
 	8,
+	5,
 	5,
 	5,
 	5,
@@ -1692,6 +1695,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 4, 4},
 	{8, 8, 8, 4, 4},
 	{8, 8, 8, 4, 4},
+	{8, 8, 8, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4, 4},
@@ -2101,6 +2105,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
 	0,
 	0,
 	0,

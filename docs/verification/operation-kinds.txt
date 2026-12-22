@@ -74,7 +74,7 @@ The preamble's row is the plan's step shape-reading/launch-checks, and TestNoLau
 == switches ==
 family: internal/tensor.Op
 switches: 11
-lines: 1565
+lines: 1558
 functions: 11
 packages: 4
 constants: 77
@@ -108,7 +108,7 @@ row: the entry of each operation, while mul_mat's choice by element type is a de
 table: yes
 
 switch: internal/cuda/executor/launch_math_vision.go#launchMathVision
-lines: 263
+lines: 256
 constants: 28
 clauses: 17
 dispatch-lines: 20

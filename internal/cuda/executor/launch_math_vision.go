@@ -268,14 +268,7 @@ func launchMathVision(
 		groups := attributes.Groups
 		epsilon := attributes.Epsilon
 		if attributes.Native {
-			threads := groupReductionThreads
-			if count/groups < groupReductionThreads {
-				threads = groupWarpThreads
-			}
-			return launchGridABI(
-				state, functions[kernelGroupNormNativeF32], kernel.Grid1D(int(groups)), kernel.Grid1D(int(threads)),
-				&input, &weight, &bias, &output, &channels, &tokens, &groups, &epsilon, &count,
-			)
+			return launchNativeGroupNorm(state, functions, blas, input, weight, bias, output, channels, tokens, groups, epsilon, count)
 		}
 		// A block a group sums the group's statistics once.
 		if groups > 0 && channels%groups == 0 && uint64(count) == uint64(channels)*uint64(tokens) {
@@ -356,4 +349,33 @@ func launchBlasConv2D(
 	}
 	blas.stagedNode = nil
 	return nil
+}
+
+func launchNativeGroupNorm(state *device.State, functions functionSet, blas *blasState,
+	input, weight, bias, output driver.DevicePtr, channels, tokens, groups uint32, epsilon float32, count uint32) error {
+	threads := groupReductionThreads
+	if count/groups < groupReductionThreads {
+		threads = groupWarpThreads
+	}
+	// A spatial convolution already owns scratch for entire planes.
+	// Borrow two floats per channel. Transpose into the unfilled
+	// output so the Welford reduction reads contiguous values.
+	var planar uint32
+	src, dst := input, output
+	if blas != nil && len(blas.convolutionPlans) != 0 && input != output &&
+		tokens >= groupReductionThreads && blas.stagingBytes >= 2*uint64(channels)*f32ScalarBytes() {
+		if err := launch1DABI(state, functions[kernelTranspose2dF32], count, &input, &output, &channels, &tokens, &count); err != nil {
+			return err
+		}
+		blas.stagedNode = nil
+		src, dst, planar = output, blas.staging, 1
+	}
+	err := launchGridABI(
+		state, functions[kernelGroupNormNativeF32], kernel.Grid1D(int(groups)), kernel.Grid1D(int(threads)),
+		&src, &weight, &bias, &dst, &channels, &tokens, &groups, &epsilon, &planar,
+	)
+	if err != nil || planar == 0 {
+		return err
+	}
+	return launch1DABI(state, functions[kernelGroupNormApplyF32], count, &input, &dst, &output, &channels, &count)
 }

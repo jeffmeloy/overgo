@@ -456,14 +456,15 @@ extern "C" __global__ void group_norm_native_f32(
 		unsigned int tokens,
 		unsigned int groups,
 		float epsilon,
-		unsigned int count) {
+		unsigned int planar) {
 	const unsigned int channels_per_group = channels / groups;
 	const unsigned int first_channel = blockIdx.x * channels_per_group;
 	const unsigned int values_per_group = channels_per_group * tokens;
 	group_moments_f32 value = {0.0f, 0.0f, 0.0f};
 	unsigned int observations = 0;
 	for (unsigned int j = threadIdx.x; j < values_per_group; j += blockDim.x) {
-		const float x = input[(j % tokens) * channels + first_channel + j / tokens];
+		const float x = planar ? input[blockIdx.x * values_per_group + j]
+                               : input[(j % tokens) * channels + first_channel + j / tokens];
 		const float delta = __fsub_rn(x, value.mean);
 		value.count = (float) ++observations;
 		value.mean = __fadd_rn(value.mean, __fdiv_rn(delta, value.count));
@@ -483,6 +484,17 @@ extern "C" __global__ void group_norm_native_f32(
 		inverse = rsqrtf(__fadd_rn(__fdiv_rn(value.m2, value.count), epsilon));
 	}
 	__syncthreads();
+	// In a spatial graph, the output here is a small table in the
+	// convolution workspace. Apply it across all pixels in parallel.
+	if (planar) {
+		for (unsigned j = threadIdx.x; j < channels_per_group; j += blockDim.x) {
+			const unsigned c = first_channel + j;
+			const float scale = __fmul_rn(inverse, weight[c]);
+			output[2*c] = scale;
+			output[2*c+1] = __fadd_rn(__fmul_rn(-scale, mean), bias[c]);
+		}
+		return;
+	}
 	for (unsigned int j = threadIdx.x; j < values_per_group; j += blockDim.x) {
 		const unsigned int channel = first_channel + j % channels_per_group;
 		const unsigned int index = (j / channels_per_group) * channels + channel;

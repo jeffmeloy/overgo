@@ -39,3 +39,12 @@ extern "C" __global__ void packed_heads_f32(
     y[64] = __fmul_rn(__fmul_rn(c, inverse), weight[lane + 64]);
     y[96] = __fmul_rn(__fmul_rn(d, inverse), weight[lane + 96]);
 }
+
+// Apply the packed per-channel scale and shift from group_norm_native_f32.
+extern "C" __global__ void group_norm_apply_f32(
+        const float * input, const float * affine, float * output, unsigned channels, unsigned count) {
+    const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    const unsigned c = i % channels;
+    output[i] = fmaf(affine[2*c], input[i], affine[2*c+1]);
+}

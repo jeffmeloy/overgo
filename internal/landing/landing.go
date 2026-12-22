@@ -1228,6 +1228,36 @@ func (l *landing) goTests(ctx context.Context, stage string, runs ...[]string) (
 	return l.goTestsWith(ctx, stage, nil, runs...)
 }
 
+// Cancel at the package failure, after go test has emitted the failing
+// tests and their diagnostics. A single test failure can precede cleanup.
+type packageFailure struct {
+	cancel context.CancelFunc
+	line   []byte
+}
+
+func (f *packageFailure) Write(p []byte) (int, error) {
+	size := len(p)
+	for len(p) > 0 {
+		part, rest, complete := bytes.Cut(p, []byte{'\n'})
+		f.line = append(f.line, part...)
+		if !complete {
+			break
+		}
+		if bytes.Contains(f.line, []byte(`"fail"`)) {
+			var event struct{ Action, Package, Test string }
+			if err := json.Unmarshal(f.line, &event); err != nil {
+				return size - len(rest), err
+			}
+			if event.Action == "fail" && event.Package != "" && event.Test == "" {
+				f.cancel()
+			}
+		}
+		f.line = f.line[:0]
+		p = rest
+	}
+	return size, nil
+}
+
 // goTestsWith is goTests with settings added to the gate's test environment.
 func (l *landing) goTestsWith(ctx context.Context, stage string, settings []string, runs ...[]string) (_ string, err error) {
 	gateTemp, err := HoldGateTemp(nil)
@@ -1252,7 +1282,9 @@ func (l *landing) goTestsWith(ctx context.Context, stage string, settings []stri
 		if len(arguments) == 0 {
 			continue
 		}
-		output, err := l.runIn(ctx, l.stageRoot(), environment, "go", append([]string{"test", "-json"}, arguments...)...)
+		run, cancel := context.WithCancel(ctx)
+		output, err := l.runMirrored(run, &packageFailure{cancel: cancel}, l.stageRoot(), environment, "go", append([]string{"test", "-json"}, arguments...)...)
+		cancel()
 		if err != nil {
 			return "", testFailure(output, err)
 		}

@@ -2,6 +2,7 @@ package landing
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -91,5 +92,41 @@ func TestReadsPathAndTempDir(t *testing.T) {
 	second := testcheck.Must(l.goTests(t.Context(), "test", []string{"./p"}))(t)
 	if ran := ranPackages(second); !strings.HasPrefix(ran, "ran 0 packages:") {
 		t.Fatalf("second goTests run missed Go test cache across session PATH/TMPDIR change (ran=%q):\n%s", ran, second)
+	}
+}
+
+func TestGoTestsFailFastCancelsSlowSiblings(t *testing.T) {
+	t.Parallel()
+	fixture := newRepoFixture(t, map[string]string{
+		"slow/slow_test.go": `package slow
+
+import ("testing";"time";"os")
+
+func TestSlow(t *testing.T){
+	if err:=os.WriteFile("../started",nil,0600);err!=nil{t.Fatal(err)}
+	time.Sleep(4*time.Second)
+	if err:=os.WriteFile("../finished",nil,0600);err!=nil{t.Fatal(err)}
+}
+`,
+		"fast/fast_test.go": `package fast
+
+import ("testing";"time";"os")
+
+func TestBroken(t *testing.T){
+	for until:=time.Now().Add(15*time.Second); time.Now().Before(until); {
+		if _,err:=os.Stat("../started");err==nil{t.Fatal("broken alongside slow sibling")}
+		time.Sleep(10*time.Millisecond)
+	}
+	t.Fatal("slow package did not start")
+}
+`,
+	})
+	l := &landing{Options: Options{Repo: fixture.repo}, details: map[string]string{}}
+	_, err := l.goTests(t.Context(), "test", []string{"-p=2", "-count=1", "./..."})
+	if err == nil || !strings.Contains(err.Error(), "TestBroken") || !strings.Contains(err.Error(), "broken alongside slow sibling") {
+		t.Fatalf("lost the failing assertion: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(fixture.repo, "finished")); !os.IsNotExist(err) {
+		t.Fatalf("waited for slow sibling: %v", err)
 	}
 }

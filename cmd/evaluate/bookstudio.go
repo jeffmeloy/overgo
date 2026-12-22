@@ -95,6 +95,7 @@ type bookClip struct {
 	FrameSHA256, LastFrameSHA256, SplicePCMSHA256                    string
 	Video2FPS                                                        []string
 	PCMHalfSeconds                                                   []bookPCM
+	PCMDiscontinuities                                               []struct{ PTS, Delta int } `json:",omitempty"`
 	AVDriftSamples                                                   int
 	VideoSHA256                                                      string // SHA-256 of each decoded frame’s hex digest in display order.
 }
@@ -354,6 +355,11 @@ func (r *bookReplay) decode(ctx context.Context, tool string, root *os.Root, f b
 		"-filter:a:1", fmt.Sprintf("atrim=start_sample=%d:end_sample=%d,asetnsamples=n=%d:p=0", c.StartSample, end, end-c.StartSample),
 		"-fps_mode", "passthrough",
 	}
+	if c.Take == "" {
+		// Grouping samples for hashes hides timestamp changes inside a
+		// window. Read the original master clock in the same decode.
+		args = append(args, "-map", "0:a:0")
+	}
 	if c.VideoTimescale != 0 {
 		// Rounding the display PTS and duration independently to whole
 		// frames invents gaps and overlaps at fractional-frame edits.
@@ -369,7 +375,7 @@ func (r *bookReplay) decode(ctx context.Context, tool string, root *os.Root, f b
 
 func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 	header := map[string]string{}
-	frames, audioEnd := 0, 0
+	frames, audioEnd, rawSamples := 0, 0, 0
 	video := sha256.New()
 	scale := c.VideoTimescale
 	if scale == 0 {
@@ -413,16 +419,31 @@ func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 				return fmt.Errorf("non-contiguous stereo audio at sample %d", c.Samples)
 			}
 			c.PCMHalfSeconds = append(c.PCMHalfSeconds, bookPCM{pts, digest})
-			audioEnd = pts + duration
+			if c.Take != "" {
+				audioEnd = pts + duration
+			}
 			c.Samples += duration
 		case 2:
 			if c.SplicePCMSHA256 != "" || pts != c.StartSample || duration != splice || size != duration*4 {
 				return errors.New("misaligned PCM splice")
 			}
 			c.SplicePCMSHA256 = digest
+		case 3:
+			if c.Take != "" || size != duration*4 {
+				return errors.New("invalid master PCM frame")
+			}
+			if delta := pts - audioEnd; delta != 0 {
+				c.PCMDiscontinuities = append(c.PCMDiscontinuities, struct{ PTS, Delta int }{pts, delta})
+			}
+			audioEnd = pts + duration
+			rawSamples += duration
 		default:
 			return errors.New("unexpected frame stream")
 		}
+	}
+	if c.Take == "" && (rawSamples != c.Samples || header["#tb 3"] != header["#tb 1"] ||
+		header["#codec_id 3"] != "pcm_s16le" || header["#channel_layout_name 3"] != "stereo") {
+		return errors.New("master PCM clock and grouped stereo samples disagree")
 	}
 	if header["#hash"] != "SHA256" ||
 		header["#dimensions 0"] != fmt.Sprintf("%dx%d", r.Width, r.Height) || header["#tb 0"] != fmt.Sprintf("1/%d", scale) ||

@@ -80,10 +80,11 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 			Take, FrameSHA256, SplicePCMSHA256          string
 			StartFrame, StartSample, Frames, SampleRate int
 			Video2FPS                                   []string
+			PCMDiscontinuities                          []struct{ PTS, Delta int }
 		}
 	}
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(out.Name()))(t), &report))
-	if len(report.Clips) != 2 || report.Clips[1].SampleRate != 48000 || len(report.Clips[1].Video2FPS) != 8 {
+	if len(report.Clips) != 2 || report.Clips[1].SampleRate != 48000 || len(report.Clips[1].Video2FPS) != 8 || len(report.Clips[1].PCMDiscontinuities) != 0 {
 		t.Fatal("incomplete cinema master")
 	}
 	c := report.Clips[0]
@@ -95,6 +96,8 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 	testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: tool, Args: []string{
 		"-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=96x64:rate=24:duration=4",
 		"-f", "lavfi", "-i", "sine=sample_rate=96000:duration=4", "-ac", "2", "-c:a", "aac", "-c:v", "libx264", "-threads", "1",
+		// A gap and overlap cancel inside one half-second hash window.
+		"-af", "asetpts=PTS+128*eq(N\\,98304)",
 		"-vf", "settb=1/12288,setpts=PTS+135+360*gte(N\\,12)", "-fps_mode", "passthrough", "-enc_time_base:v", "filter",
 		"-video_track_timescale", "12288", "-movie_timescale", "12288", "-bf", "0", filepath.Join(dir, "chapter.mp4"),
 	}}))(t)
@@ -102,6 +105,11 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 	pin = master("chapter.mp4", clock)
 	chapter := testcheck.Must(replayBookStudio(t.Context(), dir, pin))(t)
 	m := chapter.Clips[1]
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(chapter))(t), &report))
+	events := report.Clips[1].PCMDiscontinuities
+	if m.Samples != 384000 || len(events) != 2 || events[0].PTS != 98432 || events[0].Delta != 128 || events[1].PTS != 99328 || events[1].Delta != -128 {
+		t.Fatalf("lost PCM clock changes across %d samples: %+v", m.Samples, events)
+	}
 	if m.SampleRate != 96000 || m.StartSample != 1055 || m.VideoTicks != 96*512+360 || m.Frames != 96 || len(m.Video2FPS) != 9 {
 		t.Fatalf("lost fractional cut or PCM start: %+v", m)
 	}

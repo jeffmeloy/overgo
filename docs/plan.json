@@ -106,22 +106,6 @@
       ]
     },
     {
-      "id": "media-ui",
-      "title": "Expose native media capabilities to standalone and BookStudio clients.",
-      "steps": [
-        {
-          "id": "media-contract-alignment",
-          "title": "Map BookStudio’s typed image and video requests to the same capabilities as standalone and simple or advanced generation.",
-          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioMediaContractMapsToCapabilities$'",
-          "files": [
-            "internal/server",
-            "internal/mediacapability"
-          ],
-          "rationale": "Bind real BookStudio image-request and shot-request fields under the declared workflow controls. Verify Krea, Kontext, ordered cards, guide overlap, continuation, tails, range patches, face refinement and exact LoRAs. Preserve engine, URL, fps, steps, guidance, seed and silence checks. Refuse unavailable operations. Host only. Keep the clone isolated."
-        }
-      ]
-    },
-    {
       "id": "bookstudio",
       "title": "Verify the native production path and integrate the proven slices.",
       "steps": [
@@ -143,10 +127,7 @@
             "internal/workflowruntime",
             "internal/evaluation"
           ],
-          "rationale": "Only when ready to upstream. Apply d1a7cddd5 v2 checks for lighting isolation, onscreen voice binding and VoiceID, exterior collisions, garment changes, action padding, CFG 1 negatives, redundant props, silent-shot leaks, future spoilers and timeless detail motifs. Keep work off the local card. Six-frame grids cannot qualify a render.",
-          "depends_on": [
-            "media-ui/media-contract-alignment"
-          ]
+          "rationale": "Only when ready to upstream. Apply d1a7cddd5 v2 checks for lighting isolation, onscreen voice binding and VoiceID, exterior collisions, garment changes, action padding, CFG 1 negatives, redundant props, silent-shot leaks, future spoilers and timeless detail motifs. Keep work off the local card. Six-frame grids cannot qualify a render."
         },
         {
           "id": "serving-and-parity",
@@ -160,8 +141,7 @@
           ],
           "rationale": "After golden replay, alignment and SQA modes and provenance, audit only remaining serving gaps. Isolate experimental models. Check director, review, speech, assets, H3, edits, subtitles and mux separately and across the timeline. Compare untouched pixels, boundaries, audio sync, continuity and fallback. Locate first divergence and keep reference on input, quantization or resource failure. Pin fixture and recipes.",
           "depends_on": [
-            "bookstudio/reference",
-            "media-ui/media-contract-alignment"
+            "bookstudio/reference"
           ]
         },
         {
@@ -175,8 +155,7 @@
           ],
           "rationale": "Follow FL2VA and verify the applicable license. Check PRISM_DMAD_PDMD_int8, eight Euler/beta steps, shift 12/3, BasicGuider, SLA 20%, numbered Picture and Audio references and 32 kHz audio. Verify pass-two 3D latent upscale from 960x544 to 1344x768 in four steps at 0.45 denoise. Exclude zero-VAE motion context with upscale because it drops noise_mask. Bind the separate Ref2VA fileset, decoder roles and adapters by digest. Reuse 6c336f0f9 for shared slots.",
           "depends_on": [
-            "comparison/minimax-h3-parity",
-            "media-ui/media-contract-alignment"
+            "comparison/minimax-h3-parity"
           ]
         },
         {
@@ -192,7 +171,6 @@
           "rationale": "Require Go and browser checks per integration. Serving replacements also need their own parity verdicts. Reuse proven loader, streaming, expert residency and CUDA mechanisms. Keep Python and Colab drivers out of the gate. Retire duplicates only after replacement and rollback pass. Bind to slice commits and the manifest of retired paths. With two callers share the shot panel for advanced controls and save takes, cards and references with lineage. Exercise real advanced media workflows and registered aliases.",
           "depends_on": [
             "bookstudio/reference",
-            "media-ui/media-contract-alignment",
             "bookstudio/gates-and-2fps-audit"
           ]
         }

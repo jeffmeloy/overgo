@@ -57,9 +57,11 @@ type Control struct {
 	Label, Media string
 	// Bounds are a numeric field's declared default, step and rate (the
 	// model's profile and strides), from which a page derives its presets.
-	Bounds  *Bounds
-	shape   *media.FrameShape
-	initial any
+	Bounds      *Bounds
+	shape       *media.FrameShape
+	initial     any
+	nativeModel string
+	fixed       float64
 	// Role is the common control the field is on every media page (its role tag, one of controlRoles), whatever its
 	// own JSON name: guidance strength is guidance_scale, cfg_scale or guide_scale by model, and "guidance" on each.
 	Role string
@@ -163,6 +165,10 @@ func byRole(controls []Control) []Control {
 
 // Labelled reports the name a page shows a control by: its role where it has one, empty where the page names it.
 func (control Control) Labelled() string { return control.Role }
+
+// NativeBinding identifies the profile by its native client name and a
+// sampling value the executor fixes (zero for an adjustable setting).
+func (control Control) NativeBinding() (string, float64) { return control.nativeModel, control.fixed }
 
 // Bounds is a numeric control's declared default, the step a valid value
 // moves by (zero when any value is valid) and, for a frame count, the
@@ -382,6 +388,9 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		}
 		for i := range controls {
 			c := &controls[i]
+			if c.Name == "frames" {
+				c.nativeModel = "overgo-wan"
+			}
 			if b, ok := declared[c.Name]; ok {
 				if b.Text != "" {
 					c.initial = b.Text

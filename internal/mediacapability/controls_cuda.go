@@ -80,9 +80,19 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 			return packed.Packed == nil || !strings.HasPrefix(c.Name, "reference_")
 		})
 		for i := range controls {
+			if controls[i].Name == "steps" {
+				controls[i].fixed = float64(packed.Sampling.DefaultSteps)
+			}
 			if controls[i].Name == "guidance_scale" {
 				controls[i].Help = fmt.Sprintf("This recipe uses fixed guidance %g.", packed.PackedGuidance())
 				controls[i].initial = packed.PackedGuidance()
+				controls[i].fixed = float64(packed.PackedGuidance())
+				if packed.FluxDev != nil {
+					controls[i].nativeModel = "flux-krea-dev"
+					if packed.FluxDev.Kontext {
+						controls[i].nativeModel = "flux-kontext-dev"
+					}
+				}
 			}
 			if controls[i].Name == "reference_1" && packed.FluxDev != nil {
 				controls[i].Required = true

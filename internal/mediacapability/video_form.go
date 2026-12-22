@@ -85,6 +85,10 @@ func fl2vaControls(adapter string) ([]Control, error) {
 	})
 	for i := range controls {
 		switch c := &controls[i]; c.Name {
+		case "frames":
+			c.nativeModel = "minimax-h3-fl2va"
+		case "steps":
+			c.fixed = float64(p.Steps)
 		case "output_format":
 			c.Choices = []string{"mp4", "webm"}
 		case "turbo_adapter":

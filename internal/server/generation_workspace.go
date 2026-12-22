@@ -55,9 +55,11 @@ type workflowControl struct {
 	Choices []string `json:"choices,omitempty"`
 	// Default describes the field left unset. A hint shows a recipe default that a preset may override.
 	// A null default leaves the field to the model or selected preset.
-	Default any `json:"default,omitempty"`
-	hint    bool
-	Shape   *media.FrameShape `json:"shape,omitempty"`
+	Default     any `json:"default,omitempty"`
+	hint        bool
+	nativeModel string
+	fixed       float64
+	Shape       *media.FrameShape `json:"shape,omitempty"`
 	// With names the field the control applies with (a clip's upscale level, its upscale): a request is given Default
 	// only where it asks for that field, and a page may offer the control beside it.
 	With string `json:"with,omitzero"`

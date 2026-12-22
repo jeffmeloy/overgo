@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image/color"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -34,6 +35,7 @@ type nativeMediaWorkspace struct {
 	mu           sync.Mutex
 	executed     []recipe.Task
 	inputs       []json.RawMessage
+	sources      []artifact.ID
 	// root is the directory of the store the outputs are committed to.
 	root string
 	// answer, where set, gives a run its completion from its capability and input; a run it does not answer is given
@@ -46,7 +48,7 @@ func (workspace *nativeMediaWorkspace) WorkflowCapabilities(context.Context, Wor
 }
 
 func (workspace *nativeMediaWorkspace) ExecuteWorkflow(
-	_ context.Context,
+	ctx context.Context,
 	_ WorkflowKind,
 	capability WorkflowCapability,
 	input json.RawMessage,
@@ -55,6 +57,7 @@ func (workspace *nativeMediaWorkspace) ExecuteWorkflow(
 	workspace.mu.Lock()
 	workspace.executed = append(workspace.executed, capability.Task)
 	workspace.inputs = append(workspace.inputs, bytes.Clone(input))
+	workspace.sources = workflowSources(ctx)
 	workspace.mu.Unlock()
 	reporter.Publishing()
 	if workspace.answer != nil {
@@ -326,9 +329,172 @@ func TestBookStudioShotRequest(t *testing.T) {
 	if input := send(edit); input["start_image"] != image.String() {
 		t.Fatal(input)
 	}
-	c.Controls = []workflowControl{{Name: "prompt", Type: workflowControlText}, {Name: "frames", Type: workflowControlInteger, Bounds: &workflowControlBounds{Rate: 16}}, {Name: "guide_scale", Role: "guidance", Type: workflowControlNumber}, {Name: "format", Role: "format", Type: workflowControlText}}
+	wan := t.TempDir()
+	writeWanDenoiser(t, wan)
+	c.Controls, c.Refusal = catalog.Controls(modelrecipe.ModuleLatentVideoPrepare, wan)
 	input := send(`{"engine":"overgo-wan","mode":"t2v","prompt":"waves","frames":49,"fps":16,"format":"mp4","silent_shot":true}`)
-	if len(ws.inputs) != 3 || input["frames"] != 49.0 || input["format"] != "mp4" || len(input) != 3 {
+	var want map[string]any
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(withDefaults(c.Controls, json.RawMessage(`{"prompt":"waves","frames":49,"format":"mp4"}`)))(t), &want))
+	if len(ws.inputs) != 3 || !reflect.DeepEqual(input, want) {
 		t.Fatalf("received %d operations, Wan input %v", len(ws.inputs), input)
+	}
+}
+
+// The image builder uses the same project model for a still and its identity edit.
+// Resolve both against the real catalog forms, including their fixed sampling.
+func TestBookStudioMediaContractMapsToCapabilities(t *testing.T) {
+	t.Parallel()
+	h, ws, _, _ := nativeMediaProtocolFixture(t)
+	catalog := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
+	for i, name := range []string{"flux1-krea-dev_fp8_scaled.safetensors", "flux1-dev-kontext_fp8_scaled.safetensors"} {
+		root := t.TempDir()
+		dir := filepath.Join(root, "diffusion_models")
+		testcheck.NoError(t, os.Mkdir(dir, 0700))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0600))
+		c := ws.capabilities[0]
+		c.Recipe = testutil.ArtifactID(t, artifact.KindRecipe, name)
+		c.Controls, c.Refusal = catalog.Controls(modelrecipe.ModuleLatentImagePrepare, root)
+		ws.capabilities[i] = c
+	}
+	pic := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: "image/png", Schema: attachmentSchema}.OwnedContentBytes(tinyPNG(t).Data))(t)
+	testcheck.NoError(t, h.publishAttachment(t.Context(), pic))
+	id := pic.Descriptor.ID
+	const route = "/v1/images/generations"
+	const common = `{"model":"flux-krea-dev","prompt":"Herbert","width":768,"height":1024,"size":"768x1024","seed":101,"response_format":"url",`
+	still := common + `"steps":28,"guidance":3.5}`
+	edit := common + `"steps":24,"guidance":2.5,"reference_images":[{"role":"identity_ref","path":"/client/face.png","sha256":"` + id.DigestHex() + `"}]}`
+	for i, body := range []string{still, edit} {
+		got := serveTestRequest(h, http.MethodPost, route, body)
+		if got.Code != 200 {
+			t.Fatalf("image %d: %d %s", i, got.Code, got.Body)
+		}
+		var input map[string]any
+		testcheck.NoError(t, json.Unmarshal(ws.inputs[i], &input))
+		if input["steps"] != []float64{28, 24}[i] || input["guidance_scale"] != []float64{3.5, 2.5}[i] || input["seed"] != 101.0 || i == 1 && input["reference_1"] != id.String() {
+			t.Fatal(input)
+		}
+	}
+	for _, bad := range []string{strings.Replace(edit, "2.5", "3.5", 1), strings.Replace(still, "28", "24", 1), strings.Replace(still, "101", "-1", 1), strings.Replace(edit, "url", "b64_json", 1), strings.Replace(edit, "flux-krea-dev", ws.capabilities[0].Recipe.String(), 1)} {
+		if got := serveTestRequest(h, http.MethodPost, route, bad); got.Code != 400 {
+			t.Fatalf("image %s: %d %s", bad, got.Code, got.Body)
+		}
+	}
+	if len(ws.inputs) != 2 || !reflect.DeepEqual(ws.sources, []artifact.ID{id}) {
+		t.Fatalf("got %d requests and sources %v", len(ws.inputs), ws.sources)
+	}
+	t.Run("shots", testBookStudioShots)
+}
+
+func testBookStudioShots(t *testing.T) {
+	h, _ := videoOutputFixture(t, "video/mp4", []byte("take"))
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	c := &ws.capabilities[0]
+	root := t.TempDir()
+	files, adapter := latentvideo.FL2VAFiles(root)
+	testcheck.NoError(t, os.WriteFile(files.Transformer, nil, 0600))
+	catalog := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
+	c.Controls, c.Refusal = catalog.Controls(modelrecipe.ModuleLatentVideoPrepare, root)
+	upload := func(kind string, data []byte) artifact.ID {
+		t.Helper()
+		content := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: kind, Schema: attachmentSchema}.OwnedContentBytes(data))(t)
+		testcheck.NoError(t, h.publishAttachment(t.Context(), content))
+		return content.Descriptor.ID
+	}
+	pic := upload("image/png", tinyPNG(t).Data)
+	room := upload("image/png", syntheticSolidPNG(t, 4, 4, color.RGBA{R: 255, A: 255}))
+	prop := upload("image/png", syntheticSolidPNG(t, 4, 4, color.RGBA{G: 255, A: 255}))
+	audio := upload("audio/wav", tinyPCM16WAV())
+	clip := upload("video/mp4", []byte("earlier take"))
+	tail := upload("application/json", []byte(`{"shot_id":"sh00"}`))
+	latent := upload("application/octet-stream", []byte("earlier latent"))
+	testcheck.Must(h.repository.Commit(t.Context(), artifact.Batch{Key: "shot/inputs", Aliases: []artifact.AliasBinding{
+		{Name: "video/sh00_tail.json", Target: tail}, {Name: "video/sh00.safetensors", Target: latent},
+	}}))(t)
+	ref := func(role string, id artifact.ID) string {
+		return `{"role":"` + role + `","label":"card","path":"/client/local","sha256":"` + id.DigestHex() + `"}`
+	}
+	const common = `{"model":"minimax-h3-fl2va","engine":"minimax-h3-fl2va","prompt":"Parlour","width":1344,"height":768,"fps":24,"seed":102,"format":"mp4",`
+	const route = "/v1/videos/generations"
+	send := func(body string, status int) map[string]any {
+		t.Helper()
+		before := len(ws.inputs)
+		got := serveTestRequest(h, http.MethodPost, route, common+body+"}")
+		if got.Code != status || status != 200 && before != len(ws.inputs) {
+			t.Fatalf("%s: got %d %s", body, got.Code, got.Body)
+		}
+		if status != 200 {
+			return nil
+		}
+		var input map[string]any
+		testcheck.NoError(t, json.Unmarshal(ws.inputs[before], &input))
+		return input
+	}
+	handoff := `"mode":"continue","frames":56,"steps":4,"silent_shot":true,"guide_video":` + ref("guide_video", pic) + `,"guide_overlap_frames":1,"loras":[{"id":"` + filepath.Base(adapter) + `","strength":1}]`
+	if input := send(handoff, 200); input["start_image"] != pic.String() || input["turbo_adapter"] != filepath.Base(adapter) || input["silent_shot"] != true || !reflect.DeepEqual(ws.sources, []artifact.ID{pic}) {
+		t.Fatal(input, ws.sources)
+	}
+	for old, replacement := range map[string]string{
+		`"steps":4`: `"steps":8`, `"guide_overlap_frames":1`: `"guide_overlap_frames":22`,
+		`"strength":1`: `"strength":0.5`, filepath.Base(adapter): "pika-h3-flex", pic.DigestHex(): audio.DigestHex(),
+		`"role":"guide_video"`: `"role":"identity_ref"`, `"frames":56`: `"frames":56,"use_speed_lora":true`,
+	} {
+		send(strings.Replace(handoff, old, replacement, 1), 400)
+	}
+	continuation := `"mode":"continue","frames":56,"guide_overlap_frames":22,"tail_state":"video/sh00_tail.json","guide_video":` + ref("guide_video", pic) +
+		`,"guide_audio":` + ref("guide_audio", audio) + `,"reference_images":[` + ref("character", pic) + "," + ref("location", room) + "," + ref("prop", prop) +
+		`],"loras":[{"id":"camera-motion","strength":0.8}],"refine_width":1344,"refine_height":768,"refine_steps":4,"refine_denoise":0.5`
+	source := `"source_video":` + ref("guide_video", clip)
+	patch := `"mode":"range_patch","frames":56,"range_patch":{` + source + `,"source_latent":"video/sh00.safetensors","in_frame":17,"out_frame":39,"exit_mode":"keep_ending","fix_frame":` + ref("fix_frame", pic) + "}"
+	face := `"mode":"face_refine","frames":0,"face_refine":{` + source + `,"character_name":"Herbert","face_image":` + ref("identity_ref", pic) + `,"strength":0.4,"use_plus":true}`
+	// The installed endpoint recipe must refuse every unsupported operation.
+	for _, body := range []string{continuation, patch, face} {
+		send(body, 400)
+	}
+	// Exercise the same host route when a workspace explicitly offers these
+	// slots. No additional controls are published for the installed model.
+	slot := func(name, kind string) workflowControl {
+		return workflowControl{Name: name, Type: workflowControlArtifact, Media: kind}
+	}
+	c.Controls = append(c.Controls, slot("guide_video", "image"), slot("guide_audio", "audio"), slot("tail_state", ""),
+		slot("reference_1", "image"), slot("reference_2", "image"), slot("reference_3", "image"),
+		workflowControl{Name: "refine_denoise", Type: workflowControlNumber},
+		workflowControl{Name: "adapters", Type: workflowControlList, Item: &workflowControl{Type: workflowControlObject, Fields: []workflowControl{
+			{Name: "name", Type: workflowControlText, Choices: []string{"camera-motion"}}, {Name: "strength", Type: workflowControlNumber},
+		}}},
+		workflowControl{Name: "range_patch", Type: workflowControlObject, Fields: []workflowControl{
+			slot("source_video", "video"), slot("fix_frame", "image"), slot("source_latent", ""),
+			{Name: "in_frame", Type: workflowControlInteger}, {Name: "out_frame", Type: workflowControlInteger}, {Name: "exit_mode", Type: workflowControlText},
+		}},
+		workflowControl{Name: "face_refine", Type: workflowControlObject, Fields: []workflowControl{
+			slot("source_video", "video"), slot("face_image", "image"), {Name: "character_name", Type: workflowControlText},
+			{Name: "strength", Type: workflowControlNumber}, {Name: "use_plus", Type: workflowControlBoolean},
+		}})
+	for _, name := range []string{"guide_overlap_frames", "refine_width", "refine_height", "refine_steps"} {
+		c.Controls = append(c.Controls, workflowControl{Name: name, Type: workflowControlInteger})
+	}
+	input := send(continuation, 200)
+	if input["reference_1"] != pic.String() || input["reference_2"] != room.String() || input["reference_3"] != prop.String() ||
+		input["guide_audio"] != audio.String() || input["guide_video"] != pic.String() || input["tail_state"] != tail.String() ||
+		input["guide_overlap_frames"] != 22.0 || input["refine_denoise"] != 0.5 ||
+		!reflect.DeepEqual(input["adapters"], []any{map[string]any{"name": "camera-motion", "strength": 0.8}}) {
+		t.Fatal(input)
+	}
+	if got := send(patch, 200)["range_patch"]; !reflect.DeepEqual(got, map[string]any{"source_video": clip.String(), "source_latent": latent.String(), "in_frame": 17.0, "out_frame": 39.0, "exit_mode": "keep_ending", "fix_frame": pic.String()}) {
+		t.Fatal(got)
+	}
+	if got := send(face, 200)["face_refine"]; !reflect.DeepEqual(got, map[string]any{"source_video": clip.String(), "character_name": "Herbert", "face_image": pic.String(), "strength": 0.4, "use_plus": true}) {
+		t.Fatal(got)
+	}
+	for _, bad := range []string{
+		continuation + `,"silent_shot":true`,
+		strings.Replace(continuation, "camera-motion", "face-swap", 1),
+		strings.Replace(continuation, "sh00_tail", "missing", 1),
+		strings.Replace(patch, "keep_ending", "bad", 1),
+		strings.Replace(patch, `"out_frame":39`, `"out_frame":40`, 1),
+		strings.Replace(face, "face_refine", "range_patch", 1),
+		strings.Replace(face, "0.4", "1.1", 1),
+		strings.Replace(face, clip.DigestHex(), pic.DigestHex(), 1),
+	} {
+		send(bad, 400)
 	}
 }

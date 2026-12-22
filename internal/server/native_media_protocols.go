@@ -50,11 +50,15 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 		return
 	}
 	accept := videoOutput
+	refs := nativeReferences{h: h, ctx: request.Context()}
 	if task == recipe.TaskImageGen {
 		accept = func(kind string) bool { return strings.HasPrefix(kind, "image/") }
-		err = h.nativeImageFields(request.Context(), capability.Controls, fields)
+		err = nativeImageFields(capability.Controls, fields)
 	} else {
-		err = nativeVideoFields(capability.Controls, fields)
+		err = refs.videoFields(capability.Controls, fields)
+	}
+	if err == nil {
+		err = refs.visualFields(task, capability.Controls, fields)
 	}
 	if err != nil {
 		writeInvalidRequest(response, err)
@@ -65,7 +69,7 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 		writeInvalidRequest(response, err)
 		return
 	}
-	status, ok := h.runNativeWorkflow(response, request, capability, input)
+	status, ok := h.runNativeWorkflow(response, request, capability, input, refs.sources...)
 	if !ok {
 		return
 	}
@@ -87,7 +91,7 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 
 // nativeImageFields translates the alternate spellings used by BookStudio
 // before the ordinary workflow checks required fields and their types.
-func (h *Handler) nativeImageFields(ctx context.Context, controls []workflowControl, fields map[string]json.RawMessage) error {
+func nativeImageFields(controls []workflowControl, fields map[string]json.RawMessage) error {
 	if _, ok := fields["size"]; ok {
 		size, err := takeNativeString(fields, "size")
 		width, height, found := strings.Cut(size, "x")
@@ -116,114 +120,6 @@ func (h *Handler) nativeImageFields(ctx context.Context, controls []workflowCont
 				break
 			}
 		}
-	}
-	raw, ok := fields["reference_images"]
-	if !ok {
-		return nil
-	}
-	delete(fields, "reference_images")
-	var refs []struct {
-		Role   string `json:"role"`
-		Label  string `json:"label"`
-		Path   string `json:"path"`
-		SHA256 string `json:"sha256"`
-	}
-	if err := strictjson.DecodeBytes(raw, &refs); err != nil {
-		return err
-	}
-	for i, ref := range refs {
-		slot := fmt.Sprintf("reference_%d", i+1)
-		if ref.Role != "identity_ref" || !slices.ContainsFunc(controls, func(c workflowControl) bool {
-			return c.Name == slot && c.Type == workflowControlArtifact && c.Media == "image"
-		}) {
-			return fmt.Errorf("unsupported image reference at position %d", i+1)
-		}
-		if _, ok := fields[slot]; ok {
-			return fmt.Errorf("reference_images conflicts with %s", slot)
-		}
-		// Paths are local to the client. Bind only image bytes already in the store.
-		id, err := artifact.ParseID("file:sha256:" + ref.SHA256)
-		if err != nil || h.repository == nil {
-			return errors.Join(err, fmt.Errorf("%s requires an uploaded image digest", slot))
-		}
-		desc, found, err := h.repository.Artifact(ctx, id)
-		if err != nil {
-			return err
-		}
-		if !found || !strings.HasPrefix(desc.MediaType, "image/") {
-			return fmt.Errorf("%s image is unavailable", slot)
-		}
-		fields[slot], err = json.Marshal(id)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// nativeVideoFields binds BookStudio's shot settings to the selected
-// workflow. More specialized operations must have their own controls.
-func nativeVideoFields(controls []workflowControl, fields map[string]json.RawMessage) error {
-	if _, ok := fields["engine"]; !ok {
-		return nil
-	}
-	engine, err := takeNativeString(fields, "engine")
-	if err != nil {
-		return err
-	}
-	mode, err := takeNativeString(fields, "mode")
-	if err != nil {
-		return err
-	}
-	var frames, format workflowControl
-	var turbo, wan bool
-	for _, c := range controls {
-		switch c.Name {
-		case "frames":
-			frames = c
-		case "turbo_adapter":
-			turbo = len(c.Choices) == 1
-		case "guide_scale":
-			wan = c.Role == "guidance"
-		}
-		if c.Role == "format" {
-			format = c
-		}
-	}
-	switch engine {
-	case "minimax-h3-fl2va":
-		if !turbo {
-			return errors.New("selected recipe has no FL2VA adapter")
-		}
-	case "overgo-wan":
-		if !wan || turbo {
-			return errors.New("selected recipe is not Wan")
-		}
-		// The Wan generator always produces a video-only clip.
-		if raw := fields["silent_shot"]; strictjson.Kind(raw) == strictjson.KindBool {
-			delete(fields, "silent_shot")
-		}
-	default:
-		return errors.New("unsupported video engine")
-	}
-	if mode != "i2v" && mode != "t2v" {
-		return fmt.Errorf("unsupported shot mode %q", mode)
-	}
-	if (mode == "i2v") != strictjson.HasValue(fields["start_image"]) || mode == "t2v" && strictjson.HasValue(fields["end_image"]) {
-		return errors.New("shot mode and endpoint pictures disagree")
-	}
-	if raw, ok := fields["fps"]; ok {
-		if frames.Bounds == nil || frames.Bounds.Rate <= 0 || string(raw) != strconv.Itoa(frames.Bounds.Rate) {
-			return errors.New("shot fps differs from the selected recipe")
-		}
-		delete(fields, "fps")
-	}
-	if raw, ok := fields["format"]; ok && format.Name != "" && format.Name != "format" {
-		if _, dup := fields[format.Name]; dup {
-			return fmt.Errorf("format conflicts with %s", format.Name)
-		}
-		fields[format.Name] = raw
-		delete(fields, "format")
 	}
 	return nil
 }
@@ -288,6 +184,9 @@ func (h *Handler) nativeWorkflowRequest(
 		return WorkflowCapability{}, nil, false
 	}
 	model, err := takeNativeString(fields, "model")
+	if err == nil && model == "" && task == recipe.TaskVideoGen && fields["engine"] != nil {
+		err = strictjson.DecodeBytes(fields["engine"], &model)
+	}
 	if err != nil {
 		writeInvalidRequest(response, err)
 		return WorkflowCapability{}, nil, false
@@ -296,6 +195,19 @@ func (h *Handler) nativeWorkflowRequest(
 	if err != nil {
 		writeGenerationError(response, err)
 		return WorkflowCapability{}, nil, false
+	}
+	// BookStudio's project has one configured still model for both stages.
+	// An explicit recipe or artifact identity always selects only itself.
+	if task == recipe.TaskImageGen {
+		switch strings.ToLower(model) {
+		case "flux.1-krea-dev", "flux-krea-dev":
+			model = "flux-krea-dev"
+			if strictjson.HasValue(fields["reference_images"]) {
+				model = "flux-kontext-dev"
+			}
+		case "flux.1-kontext-dev", "flux-kontext-dev":
+			model = "flux-kontext-dev"
+		}
 	}
 	capability, err := h.selectNativeWorkflowCapability(capabilities, task, model)
 	if err != nil {
@@ -324,10 +236,23 @@ func (h *Handler) selectNativeWorkflowCapability(
 	if model == h.config.ModelID && h.modelArtifact.Valid() {
 		model = h.modelArtifact.String()
 	}
+	var match WorkflowCapability
 	for _, capability := range capabilities {
-		if capability.Task == task && capability.Refusal == "" && (model == "" || model == capability.Recipe.String() || model == capability.model.String()) {
+		if capability.Task != task || capability.Refusal != "" {
+			continue
+		}
+		if model == "" || model == capability.Recipe.String() || model == capability.model.String() {
 			return capability, nil
 		}
+		if slices.ContainsFunc(capability.Controls, func(c workflowControl) bool { return c.nativeModel == model }) {
+			if match.Recipe.Valid() {
+				return WorkflowCapability{}, errors.New("multiple native media recipes match, specify a recipe ID")
+			}
+			match = capability
+		}
+	}
+	if match.Recipe.Valid() {
+		return match, nil
 	}
 	return WorkflowCapability{}, errors.New("workflow workspace: active native media recipe is absent")
 }
@@ -337,8 +262,9 @@ func (h *Handler) runNativeWorkflow(
 	request *http.Request,
 	capability WorkflowCapability,
 	input json.RawMessage,
+	sources ...artifact.ID,
 ) (operation.Status, bool) {
-	status, err := h.waitNativeWorkflow(request.Context(), capability, input)
+	status, err := h.waitNativeWorkflow(request.Context(), capability, input, sources...)
 	if err != nil {
 		writeGenerationError(response, err)
 		return operation.Status{}, false
@@ -350,8 +276,8 @@ func (h *Handler) runNativeWorkflow(
 	return status, true
 }
 
-func (h *Handler) waitNativeWorkflow(ctx context.Context, capability WorkflowCapability, input json.RawMessage) (operation.Status, error) {
-	id, err := h.submitWorkflow(ctx, workflowGeneration, capability, input, nil)
+func (h *Handler) waitNativeWorkflow(ctx context.Context, capability WorkflowCapability, input json.RawMessage, sources ...artifact.ID) (operation.Status, error) {
+	id, err := h.submitWorkflow(ctx, workflowGeneration, capability, input, sources)
 	if err != nil {
 		return operation.Status{}, err
 	}

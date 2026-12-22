@@ -24,8 +24,8 @@ const (
 	levelImports = "import (\n\t_ \"embed\"\n\n\t\"fixture/internal/hashing\"\n)"
 	levelCode    = "package kernel\n\n" + levelImports + "\n\n// OpsPTX is the kernels' module.\n//\n//go:embed ops.ptx\nvar OpsPTX []byte\n\n" +
 		"var (\n\t//go:embed sm80/ops_sm80.ptx\n\topsSM80 []byte\n)\n\n" +
-		"// Load loads the modules.\nfunc Load() int { return len(OpsPTX) + len(opsSM80) + hashing.Size() }\n\n" +
-		"// Version is the kernels' version.\nfunc Version() int { return 1 }\n"
+		"// Load loads the modules.\nfunc Load() int { leaf(); return len(OpsPTX) + len(opsSM80) + hashing.Size() }\n\n" +
+		"// Version is the kernels' version.\nfunc Version() int { return 1 }\n\nfunc leaf()\n"
 	levelLoad   = "return len(OpsPTX) + len(opsSM80) + hashing.Size()"
 	levelServer = "//go:build cudatest\n\npackage server\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\n" +
 		"func TestServe(t *testing.T) { _ = Serve() }\n\nfunc TestModules(t *testing.T) { _ = Modules() }\n\n" +
@@ -58,6 +58,7 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 	git("init", "-q")
 	writeModule(t, root, map[string]string{
 		"go.mod": "module fixture\n\ngo 1.26\n", levelKernel: levelCode,
+		"internal/kernel/leaf.s":  "TEXT ·leaf(SB),0,$0-0\n RET\n",
 		"internal/kernel/ops.ptx": "ops 1\n", "internal/kernel/sm80/ops_sm80.ptx": "ops sm80 1\n", "internal/kernel/notes.json": "{}\n",
 		"internal/kernel/kernel_cuda_test.go": "//go:build cudatest\n\npackage kernel\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
 			"func TestLoad(t *testing.T) { _ = Load() }\n\nfunc TestVersion(t *testing.T) {\n\t_, _ = os.ReadFile(t.Name() + \".json\")\n\t_ = Version()\n}\n",
@@ -150,6 +151,12 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 			added: []string{"internal/fresh/fresh.go"}, owed: []string{"TestLoad"}},
 		{name: "an import of a module package that registers", edits: map[string]string{levelKernel: withImport(`_ "fixture/internal/reg"`, levelLoad)}, owed: every},
 		{name: "an import of a standard package that registers", edits: map[string]string{levelKernel: withImport(`_ "image/png"`, levelLoad)}, owed: every},
+		{name: "local assembly", edits: map[string]string{"internal/kernel/leaf.s": "#include \"textflag.h\"\nTEXT ·leaf(SB),NOSPLIT,$0-0\n NOP\n RET\n"}, owed: []string{"TestLoad"}},
+		{name: "unmatched symbol", edits: map[string]string{"internal/kernel/leaf.s": "TEXT ·other(SB),0,$0-0\n RET\n"}, owed: every},
+		{name: "assembly data", edits: map[string]string{"internal/kernel/leaf.s": "TEXT ·leaf(SB),0,$0-0\n RET\nGLOBL ·word(SB), $8\n"}, owed: every},
+		{name: "assembly stub", edits: map[string]string{levelKernel: strings.Replace(levelCode, "func leaf()", "//go:noescape\nfunc leaf()", 1)}, owed: []string{"TestLoad"}},
+		{name: "function directive", edits: map[string]string{levelKernel: strings.Replace(levelCode, "func Version", "//go:noinline\nfunc Version", 1)}, owed: []string{"TestVersion"}},
+		{name: "generator directive", edits: map[string]string{levelKernel: levelCode + "\n//go:generate echo source\n"}},
 		{name: "an assembly file", edits: map[string]string{"internal/kernel/ops.s": "// The kernels' assembly.\n"}, added: []string{"internal/kernel/ops.s"}, owed: every},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -168,6 +175,16 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 				testcheck.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(path))))
 			}
 			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
+			if row.name == "local assembly" {
+				reaches := testcheck.Must(plan.ReadTestReach(trunkAt(t, root)))(t)
+				judge := ExecutionHolds(t.Context(), root)
+				for _, name := range []string{"TestLoad", "TestVersion"} {
+					holds, built, err := judge("", base, reaches[key("internal/kernel", name)])
+					if err != nil || len(built) != 0 || holds != (name == "TestVersion") {
+						t.Errorf("%s cell holds %v, built %v, error %v", name, holds, built, err)
+					}
+				}
+			}
 			var owed []string
 			for directory, tests := range executed {
 				for test := range tests {

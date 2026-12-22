@@ -357,6 +357,21 @@ func compareFiles(tree treeAt, base string, traceReaders bool) (fileChanges, err
 		}
 		read := status == "M" || status == "A" || status == "D"
 		switch {
+		case traceReaders && read && strings.HasSuffix(path, ".s") && compiledByName(path):
+			before, after, err := sides()
+			if err != nil {
+				return fileChanges{}, err
+			}
+			old, priorErr := baseTree.localAssembly(directory, before)
+			now, currentErr := tree.localAssembly(directory, after)
+			if err := errors.Join(priorErr, currentErr); err != nil {
+				return fileChanges{}, err
+			}
+			if (before == nil || len(old) != 0) && (after == nil || len(now) != 0) {
+				named[directory] = append(named[directory], slices.Concat(old, now)...)
+			} else {
+				data = append(data, path)
+			}
 		case strings.HasSuffix(path, "_test.go") && read:
 			before, after, err := sides()
 			if err != nil {
@@ -422,6 +437,65 @@ func compareFiles(tree treeAt, base string, traceReaders bool) (fileChanges, err
 		}
 	}
 	return fileChanges{code: changes, base: baseTree, data: data, named: named, packages: packages, methods: methods}, nil
+}
+
+// localAssembly follows plain leaf functions through their Go callers.
+// Assembly stubs have no coverage counters. Unknown symbols, shared data,
+// macros and calls keep the whole-package fallback.
+func (tree treeAt) localAssembly(directory string, source []byte) ([]string, error) {
+	if source == nil {
+		return nil, nil
+	}
+	var names []string
+	for line := range strings.Lines(string(source)) {
+		code, _, _ := strings.Cut(line, "//")
+		code = strings.TrimSpace(code)
+		if code == "" || code == "#include \"textflag.h\"" {
+			continue
+		}
+		if strings.ContainsAny(code, "#;") || strings.Contains(code, "/*") {
+			return nil, nil
+		}
+		fields := strings.Fields(code)
+		if fields[0] == "TEXT" && len(fields) > 1 {
+			symbol, _, ok := strings.Cut(fields[1], "(SB)")
+			name, private := strings.CutPrefix(symbol, "·")
+			if !ok || !private || !token.IsIdentifier(name) {
+				return nil, nil
+			}
+			names = append(names, name)
+		} else if len(names) == 0 || strings.Contains(code, "SB") || fields[0] == "DATA" || fields[0] == "GLOBL" {
+			return nil, nil
+		}
+	}
+	files, err := tree.goFiles(directory)
+	if err != nil || len(names) == 0 {
+		return nil, err
+	}
+	if err := tree.prefetch(files); err != nil {
+		return nil, err
+	}
+	stubs := map[string]bool{}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		parsed, err := tree.syntax(file)
+		if err != nil {
+			return nil, err
+		}
+		for _, decl := range parsed.Decls {
+			if f, ok := decl.(*ast.FuncDecl); ok && f.Recv == nil && f.Body == nil {
+				stubs[f.Name.Name] = true
+			}
+		}
+	}
+	for _, name := range names {
+		if !stubs[name] {
+			return nil, nil
+		}
+	}
+	return names, nil
 }
 
 // dataChanges marks in c what a change to each file of paths, none of them Go, reaches, and says the paths beneath no
@@ -768,10 +842,26 @@ func changedDeclarations(file string, before, after []byte) (functions, names, i
 		if err != nil {
 			return read, err
 		}
+		scoped := map[*ast.Comment]bool{}
 		for _, declaration := range parsed.Decls {
-			tokens := declarationTokens(fset, source, declaration)
+			var tokens strings.Builder
+			tokens.WriteString(declarationTokens(fset, source, declaration))
 			if function, isFunction := declaration.(*ast.FuncDecl); isFunction && function.Name.Name != "init" {
-				read.functions[plan.FunctionKey(file, function)] = tokens
+				if function.Doc != nil {
+					for _, comment := range function.Doc.List {
+						switch comment.Text {
+						case "//go:noescape", "//go:nosplit", "//go:noinline", "//go:norace", "//go:uintptrescapes":
+							scoped[comment] = true
+							tokens.WriteString(" " + comment.Text)
+						}
+					}
+				}
+				// A bodyless stub has no coverage of its own. Follow its callers.
+				if function.Body == nil {
+					read.named[function.Name.Name] = tokens.String()
+				} else {
+					read.functions[plan.FunctionKey(file, function)] = tokens.String()
+				}
 				continue
 			}
 			general, isGeneral := declaration.(*ast.GenDecl)
@@ -788,7 +878,7 @@ func changedDeclarations(file string, before, after []byte) (functions, names, i
 				// that repeats the one above it) is one key (SQA-700: one lock name added to processlock's group made
 				// 941 of 1,076 recorded lane tests owed).
 				for _, single := range specsKeyedAlone(general) {
-					specTokens := tokens
+					specTokens := tokens.String()
 					if single != general {
 						specTokens = general.Tok.String() + " " + declarationTokens(fset, source, single)
 					}
@@ -801,12 +891,15 @@ func changedDeclarations(file string, before, after []byte) (functions, names, i
 				}
 				continue
 			}
-			read.others = append(read.others, tokens)
+			read.others = append(read.others, tokens.String())
 		}
 		// The build line of a file one side lacks gates that file alone, whose declarations are all changed already.
 		gatesItself := len(before) == 0 || len(after) == 0
 		for _, group := range parsed.Comments {
 			for _, comment := range group.List {
+				if scoped[comment] || strings.HasPrefix(comment.Text, "//go:generate ") || strings.HasPrefix(comment.Text, "//go:generate\t") {
+					continue
+				}
 				constraint := strings.HasPrefix(comment.Text, "//go:build") || strings.HasPrefix(comment.Text, "// +build")
 				directive := strings.HasPrefix(comment.Text, "//go:") && !strings.HasPrefix(comment.Text, embedDirective)
 				if (directive || constraint) && !(constraint && gatesItself) {
@@ -1947,7 +2040,7 @@ func holdsAcross(reach plan.TestReach, pkg string, changed codeChanges) (bool, [
 // a lane test's is judged by (holdsAcross): whether it holds across what changed in the Go code of the checkout at root
 // from base to the commit at, its working tree where at is empty, and the changed paths the closure of the command's
 // build decides (built): every package-level change, an init, a variable computed as its package initializes, cgo,
-// assembly, a directive, an import that runs code as it initializes, and every path outside a package. A changed
+// untraced assembly, a package directive, an import that runs code as it initializes, and every path outside a package. A changed
 // constant, type, embedded or literal-named data file is read through the functions that use it, and a deleted or added
 // Go file as a changed one, as for a lane test. Changes that cannot be read are the error, and the caller runs the cell.
 // Each tree and base is read once.

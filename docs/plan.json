@@ -21,6 +21,19 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "packed-gelu",
+          "title": "Remove FLUX.1 intermediate feed-forward copies while preserving image and edit output.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^packed_GELU$'",
+          "card_work": true,
+          "files": [
+            "internal/cuda/executor",
+            "kernels/cuda",
+            "internal/cuda/kernel",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Note: FLUX.1 joins attention with GELU on the final span of each of 38 single-stream projections. Apply the measured Klein copy reduction to this layout. Check the original chain and matched Sage draws independently of the parity decision."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -134,7 +147,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Use BookStudio's scaled FP8 models b17a8c21703c and 630ba795ec64 with CLIP-L, scaled T5 and the shared VAE. Match 28 steps and guidance 3.5 for generation, 24 and 2.5 for edits with encoded reference. Check portrait identity and view changes. Reuse flux-dev stock and native seed pairs. Standard warm generation and edit took 31.42 and 50.52 s vs 15.92 and 21.88 s. Evaluate the separate Sage recipes."
+          "rationale": "Note: BookStudio scaled FP8 b17a8c21703c and 630ba795ec64, CLIP-L, scaled T5 and shared VAE. Match 28 steps at 3.5 for generation, 24 at 2.5 for edits. Check portrait identity and view changes. Reuse flux-dev/*-sage-3ecd4bf. Warm Krea-dev and Kontext 15.77 and 21.09 s vs 15.92 and 21.88. First 21.73 and 25.85 vs 19.61 and 25.23. Resolve Kontext setup .82 vs .50 s and quality including Krea seed 43."
         },
         {
           "id": "h3-image",

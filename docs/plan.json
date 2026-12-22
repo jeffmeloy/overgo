@@ -6,6 +6,16 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
+          "id": "z-image-placement",
+          "title": "Keep the capped Z-Image graph and pinned transfers between equal-caption requests.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestCPUOffloadStaysWithinVRAMAndMatchesResident$'",
+          "files": [
+            "internal/latentimage",
+            "internal/graphruntime/block_stream.go"
+          ],
+          "rationale": "Reuse the existing warm host cache and decoder. Lend block memory to decoding, then refill the resident weights. Drop the placement on a changed caption or inadequate memory. Compare two identical requests at 7 GiB, including full output, peak, transfers and retained graph. z7h 3.370s vs 4.023s prior, byte-identical. Keep speed work open against 2.746s."
+        },
+        {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
@@ -14,7 +24,7 @@
             "internal/latentvideo",
             "internal/modelrecipe"
           ],
-          "rationale": "On the 48 GiB host with strict allocator caps, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs."
+          "rationale": "Check complete Wan and H3 outputs under real allocator caps. Use shared residency and stream plans. Compare resident to staged content, PCIe, pinned RAM, process RSS and VRAM. Reuse FL2VA 3bbb35bb1 at 12 GiB and packed-http/h3/cap12-56 6e228bb8 (decoded text and endpoint tracks identical). Use separate 532d2c15 receipts for reference comparisons. Z-Image measured in z-image-placement."
         },
         {
           "id": "vae-tiling-and-flash-attn",
@@ -43,7 +53,10 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "1024 square 8 steps CFG 1. Reuse z-http 316afae2, z-open 9ea5c2a5, z-warm-host 0c00b6a0. Same protocol as Klein. Warm 2.281 vs 2.225 resident and 4.023 vs 2.746 offload after host cache. Changing prompt 3.071 after 6d212fb17 vs 2.296. Cut reload and transfer cost. Check prompt, velocity, latent and pixel, power, RSS, cap and both verdicts. Use paired-quality."
+          "rationale": "1024 square 8 steps CFG 1. Reuse z-http 316afae2, z-open 9ea5c2a5, z-warm-host 0c00b6a0. Same protocol as Klein. Warm 2.281 vs 2.225 resident and 4.023 vs 2.746 offload after host cache. Changing prompt 3.071 after 6d212fb17 vs 2.296. Cut reload and transfer cost. Check prompt, velocity, latent and pixel, power, RSS, cap and both verdicts. Use paired-quality.",
+          "depends_on": [
+            "runtime/z-image-placement"
+          ]
         },
         {
           "id": "recipe-memory-budgets",

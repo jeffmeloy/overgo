@@ -25,11 +25,7 @@ const (
 	IdentityEvidenceAlias = "discovery/file-identities/latest"
 )
 
-// identityRow is one persisted digest claim: this digest held for these
-// bytes while the file carried this size and modification time. A row
-// whose stat no longer matches misses and the file re-hashes. Reuse assumes
-// immutable artifacts; stat checks do not detect edits that preserve both
-// file size and modification time.
+// Rows written before Version lack a trustworthy change time and miss on first use.
 type identityRow struct {
 	Path       string      `json:"path"`
 	Kind       string      `json:"kind"`
@@ -37,6 +33,7 @@ type identityRow struct {
 	Size       uint64      `json:"size"`
 	StatSize   int64       `json:"stat_size"`
 	ModifiedNS int64       `json:"modified_ns"`
+	Version    string      `json:"version,omitempty"`
 }
 
 // IdentityEvidence is the persisted digest memo: the identities the
@@ -126,7 +123,7 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 		memo.entries[row.Path+"\x00"+row.Kind] = memoEntry{
 			identity: fileIdentity{id: row.Digest, size: row.Size, present: true},
 			size:     row.StatSize,
-			modified: time.Unix(0, row.ModifiedNS),
+			modified: time.Unix(0, row.ModifiedNS), version: row.Version,
 		}
 		if filepath.IsAbs(row.Path) {
 			held[identityKey{row.Digest, row.Kind}] = true
@@ -138,12 +135,12 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 		return roots, err
 	})
 	// A Windows row read on another host is found where its bytes are now, by its trailing components under the data
-	// root's models and checkpoints, if the live stat matches its size and modification time, so hundreds of
+	// root's models and checkpoints, if the live stat matches the recorded file version, so hundreds of
 	// gigabytes of unchanged weights are not hashed again. One whose identity a row of this host holds is not looked
 	// for: its bytes are found here already, and each LoadMemo had stat'ed about 2,266 absent paths for such rows,
 	// which every m-reading test's record of its reads kept (SQA-735).
 	for _, row := range evidence.Rows {
-		if !artifact.IsWindowsDrivePath(row.Path) || filepath.IsAbs(row.Path) || held[identityKey{row.Digest, row.Kind}] {
+		if row.Version == "" || !artifact.IsWindowsDrivePath(row.Path) || filepath.IsAbs(row.Path) || held[identityKey{row.Digest, row.Kind}] {
 			continue
 		}
 		entry := memo.entries[row.Path+"\x00"+row.Kind]
@@ -165,14 +162,11 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 	return memo
 }
 
-// statMatches says the file or model directory at candidate carries the size and modification time entry was hashed
+// statMatches says the file or model directory at candidate carries the file version entry was hashed
 // under, a directory by its signature (Memo.Claim); one that cannot be read carries none.
 func statMatches(candidate string, entry memoEntry) bool {
-	info, err := os.Stat(candidate)
-	if err == nil && info.IsDir() {
-		info, err = directorySignature(candidate)
-	}
-	return err == nil && info.Size() == entry.size && info.ModTime().Equal(entry.modified)
+	v, err := ModelVersion(candidate)
+	return err == nil && v != "" && v == entry.version
 }
 
 // RememberInventory publishes the identities an open already hashed, so the next open of these files claims them and
@@ -251,7 +245,7 @@ func publishMemoRows(ctx context.Context, repository artifact.Repository, memo *
 		}
 		rows = append(rows, identityRow{
 			Path: path, Kind: kind, Digest: entry.identity.id, Size: entry.identity.size,
-			StatSize: entry.size, ModifiedNS: entry.modified.UnixNano(),
+			StatSize: entry.size, ModifiedNS: entry.modified.UnixNano(), Version: entry.version,
 		})
 	}
 	memo.mu.Unlock()

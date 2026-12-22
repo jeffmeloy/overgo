@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/fsatomic"
 	"overgo/internal/pathidentity"
 )
 
@@ -95,7 +96,7 @@ func (s *Set) owned(path string) bool {
 
 // Identity is the identity by its bytes of the file at path. A file an owner holds (Own) is held from its first naming:
 // on hosts that refuse concurrent writers (RefusesWriters), the first open locks out writers and later calls read
-// nothing; on hosts without mandatory share locks, later calls verify inode, size, and modification time so an in-place
+// nothing; on hosts without mandatory share locks, later calls verify the file version so an in-place
 // edit, replacement, or deletion invalidates the held handle and re-hashes the live file rather than returning a stale
 // digest. Even a memo hit holds the open handle. An unowned file is closed immediately.
 func (s *Set) Identity(path string) (artifact.ID, error) {
@@ -114,7 +115,7 @@ func (s *Set) Identity(path string) (artifact.ID, error) {
 			return artifact.ID{}, statErr
 		}
 		if present && existing.info != nil &&
-			os.SameFile(existing.info, current) && existing.info.Size() == current.Size() && existing.info.ModTime().Equal(current.ModTime()) {
+			fsatomic.SameFileVersion(existing.info, current) {
 			return existing.id, nil
 		}
 		// The file was only read, and is identified again below.
@@ -138,6 +139,12 @@ func (s *Set) Identity(path string) (artifact.ID, error) {
 		id, err = s.identify(file, info)
 	} else {
 		id, _, err = artifact.Identify(artifact.KindFile, file)
+	}
+	if err == nil && !RefusesWriters {
+		current, statErr := os.Stat(key)
+		if statErr != nil || !fsatomic.SameFileVersion(info, current) {
+			return artifact.ID{}, errors.Join(statErr, errors.New("heldfile: file changed while identifying "+key), file.Close())
+		}
 	}
 	if err != nil || !s.owned(key) {
 		return id, errors.Join(err, file.Close())

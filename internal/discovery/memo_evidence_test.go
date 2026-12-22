@@ -54,7 +54,10 @@ func TestIdentityMemoPersistence(t *testing.T) {
 
 	// A file whose bytes changed misses: the persisted claim is bound to
 	// the stat under which it was hashed.
-	testcheck.NoError(t, os.WriteFile(path, append(payload, " grown"...), 0o644))
+	payload[0] ^= 1
+	testcheck.NoError(t, os.WriteFile(path, payload, 0o644))
+	testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
+	loaded = LoadMemo(ctx, store)
 	changed := testcheck.Must(os.Stat(path))(t)
 	if _, hit := loaded.lookup(key, changed); hit {
 		t.Fatal("changed file served a stale identity")

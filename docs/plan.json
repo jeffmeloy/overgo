@@ -6,26 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "file-versions",
-          "title": "Bind warm weights and tensor inventories to the file version verified on disk.",
-          "verify": "go test -count=1 ./internal/heldfile -run '^TestHeldFileFollowsContentWhenWritersAreNotRefused$' \u0026\u0026 go test -count=1 ./internal/discovery -run '^TestIdentityMemoPersistence$'",
-          "files": [
-            "internal/fsatomic",
-            "internal/heldfile",
-            "internal/safetensors",
-            "internal/discovery",
-            "internal/modelartifact",
-            "internal/server",
-            "cmd/validate/unchanged_weights_test.go",
-            "cmd/recipe/unchanged_weights_test.go",
-            "internal/modelcli/open_claimed_test.go",
-            "cmd/seam-align/model_identity_test.go",
-            "internal/servingtest/active_gguf_test.go",
-            "internal/latentimage/adapter_pair_test.go"
-          ],
-          "rationale": "SQA-968. One Linux version check for held handles, discovery records, model reads and tensor inventories. Reject restored-mtime rewrites, same-stat replacements and changes during hashing. Preserve genuine hits, verify new persisted claims and refresh old ones only as accessed."
-        },
-        {
           "id": "read-versions",
           "title": "Keep checkpoint and real-data credit only across matching input versions.",
           "verify": "go test -count=1 ./internal/plan -run '^TestDataDigestTracksExternalDataChangesOnly$'",
@@ -36,10 +16,7 @@
             "internal/overgodbtest",
             "cmd/validate/cell_credit_test.go"
           ],
-          "rationale": "SQA-968. Checkpoint and file read, listing and tree stamps must detect same-size rewrites even with restored mtime. Temporary hard links change source ctime. Use source links where declared. Preserve valid legacy credit where supported by evidence and avoid triggering broad GPU work.",
-          "depends_on": [
-            "runtime/file-versions"
-          ]
+          "rationale": "SQA-968. Checkpoint and file read, listing and tree stamps must detect same-size rewrites even with restored mtime. Temporary hard links change source ctime. Use source links where declared. Preserve valid legacy credit where supported by evidence and avoid triggering broad GPU work."
         },
         {
           "id": "cpu-offload",

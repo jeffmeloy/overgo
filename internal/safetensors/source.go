@@ -13,11 +13,11 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
-	"syscall"
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/extent"
+	"overgo/internal/fsatomic"
 	"overgo/internal/pathidentity"
 	"overgo/internal/strictjson"
 )
@@ -279,12 +279,6 @@ type verifiedFile struct {
 	digest [sha256.Size]byte
 }
 
-func sameVersion(a, b os.FileInfo) bool {
-	x, ok := a.Sys().(*syscall.Stat_t)
-	y, other := b.Sys().(*syscall.Stat_t)
-	return ok && other && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && x.Ctim == y.Ctim
-}
-
 // Matches verifies the bytes consumed by this source. A nil check always
 // streams them, as for a standalone decode without a session.
 func (c *FileCheck) Matches(s *Source, expected [sha256.Size]byte) (bool, error) {
@@ -296,7 +290,7 @@ func (c *FileCheck) Matches(s *Source, expected [sha256.Size]byte) (bool, error)
 		return false, err
 	}
 	if c != nil {
-		if prev := c.last.Load(); prev != nil && sameVersion(prev.info, info) {
+		if prev := c.last.Load(); prev != nil && fsatomic.SameFileVersion(prev.info, info) {
 			return prev.digest == expected, nil
 		}
 	}
@@ -308,7 +302,7 @@ func (c *FileCheck) Matches(s *Source, expected [sha256.Size]byte) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	if !sameVersion(info, after) {
+	if !fsatomic.SameFileVersion(info, after) {
 		return false, errors.New("safetensors: opened checkpoint changed during verification")
 	}
 	if c != nil {
@@ -336,7 +330,7 @@ func (s *Source) ShardDigests() ([]ShardDigest, error) {
 			return nil, fmt.Errorf("safetensors: hash opened shard %s: %w", s.shards[index], err)
 		}
 		after, err := file.Stat()
-		if err != nil || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		if err != nil || !fsatomic.SameFileVersion(before, after) {
 			return nil, errors.Join(errors.New("safetensors: opened shard changed while hashing"), err)
 		}
 		result[index] = ShardDigest{Name: s.shards[index], Size: uint64(after.Size())}

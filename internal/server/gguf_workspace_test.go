@@ -189,3 +189,21 @@ func TestModelBuilderListsNothingWithoutAMerge(t *testing.T) {
 		t.Fatalf("one model lists %+v for Model Builder, %v", capabilities, err)
 	}
 }
+
+func TestServedTensorInventoryTracksReplacement(t *testing.T) {
+	t.Parallel()
+	path := testutil.HermeticLlamaGGUF(t, 32)
+	var w workbenchWorkspace
+	inventory := func() artifact.ID { return testcheck.Must(w.servedTensorInventory(t.Context(), path, nil))(t).Owner }
+	original := inventory()
+	info := testcheck.Must(os.Stat(path))(t)
+	data := testcheck.Must(os.ReadFile(path))(t)
+	data[len(data)-1] ^= 1
+	tmp := path + ".new"
+	testcheck.NoError(t, os.WriteFile(tmp, data, 0600))
+	testcheck.NoError(t, os.Chtimes(tmp, info.ModTime(), info.ModTime()))
+	testcheck.NoError(t, os.Rename(tmp, path))
+	if inventory() == original {
+		t.Fatal("same-size replacement inherited the old tensor inventory")
+	}
+}

@@ -5,27 +5,22 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/discovery"
 	"overgo/internal/modelartifact"
+	"overgo/internal/processmeasure"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
 
-// TestUnchangedWeightsAreNotRehashed holds an inventory given the store's digest memo (discovery.Memo.Identify) to
-// reading no component whose size and modification time are those it was read under, a Hugging Face directory's and
-// a declared file list's alike, and to reading again one whose time moved. Each capability measurement had read its
-// model's weights whole to name it, some 550 GB a measurement's preflight and as much again its cells (SQA-756). That
-// the weights are not read is the memo's own evidence: their bytes rewritten under the size and time they were read
-// under name the model they were read as, which a reading of them would not.
+// A warm lookup must still notice new bytes under the old size and mtime.
 func TestUnchangedWeightsAreNotRehashed(t *testing.T) {
-	t.Parallel()
+	// Serial because the byte counter is process-wide.
 	directory := t.TempDir()
 	config, weights := filepath.Join(directory, "config.json"), filepath.Join(directory, "model.safetensors")
 	testcheck.NoError(t, os.WriteFile(config, []byte(`{"model_type":"un0"}`), 0o600))
-	testcheck.NoError(t, safetensors.Save(weights, map[string][]float32{"w": {1, 2}}, map[string][]int{"w": {2}}, nil))
+	testcheck.NoError(t, safetensors.Save(weights, map[string][]float32{"w": make([]float32, 1<<18)}, map[string][]int{"w": {1 << 18}}, nil))
 	memo := discovery.NewMemo()
 	inventories := map[string]func() (modelartifact.Inventory, error){
 		"a Hugging Face directory": func() (modelartifact.Inventory, error) {
@@ -44,6 +39,16 @@ func TestUnchangedWeightsAreNotRehashed(t *testing.T) {
 	}
 
 	info := testcheck.Must(os.Stat(weights))(t)
+	reads := func() uint64 { u, _, err := processmeasure.ReadUse(); testcheck.NoError(t, err); return u.ReadBytes }
+	before := reads()
+	for name, inventory := range inventories {
+		if testcheck.Must(inventory())(t).Manifest.ID != named[name] {
+			t.Fatal("unstable identity", name)
+		}
+	}
+	if n := reads() - before; n >= uint64(info.Size()) {
+		t.Fatalf("warm inventories read %d bytes for %d bytes of weights", n, info.Size())
+	}
 	file := testcheck.Must(os.OpenFile(weights, os.O_RDWR, 0))(t)
 	last := make([]byte, 1)
 	testcheck.Must(file.ReadAt(last, info.Size()-int64(len(last))))(t)
@@ -52,15 +57,8 @@ func TestUnchangedWeightsAreNotRehashed(t *testing.T) {
 	testcheck.NoError(t, file.Close())
 	testcheck.NoError(t, os.Chtimes(weights, info.ModTime(), info.ModTime()))
 	for name, inventory := range inventories {
-		if again := testcheck.Must(inventory())(t).Manifest.ID; again != named[name] {
-			t.Errorf("%s read again weights of the size and time they were read under: %s, then %s", name, named[name], again)
-		}
-	}
-	moved := info.ModTime().Add(time.Second)
-	testcheck.NoError(t, os.Chtimes(weights, moved, moved))
-	for name, inventory := range inventories {
 		if changed := testcheck.Must(inventory())(t).Manifest.ID; changed == named[name] {
-			t.Errorf("%s named weights whose time moved as the model they had been read as, %s", name, changed)
+			t.Errorf("%s named weights whose bytes changed as the model they had been read as, %s", name, changed)
 		}
 	}
 }

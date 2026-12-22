@@ -129,7 +129,7 @@ func TestOpenRunnerProvesTheRememberedIdentity(t *testing.T) {
 	}
 	testcheck.NoError(t, runner.Close())
 
-	// The same size and modification time over other bytes: the memo cannot tell.
+	// The same size and modification time over other bytes: the version must miss before loading.
 	replaceInPlace := func(source string) {
 		data := testcheck.Must(os.ReadFile(source))(t)
 		testcheck.NoError(t, os.WriteFile(path, data, 0o600))
@@ -138,8 +138,8 @@ func TestOpenRunnerProvesTheRememberedIdentity(t *testing.T) {
 	replaceInPlace(rewritten)
 	runner, err, stderr = open(path)
 	testcheck.NoError(t, err)
-	if runner.ModelID() != replacement || !strings.Contains(stderr, "remembered identity") {
-		t.Fatalf("stale memo: opened %s with stderr %q, want %s under the fallback notice", runner.ModelID(), stderr, replacement)
+	if runner.ModelID() != replacement || strings.Contains(stderr, "remembered identity") {
+		t.Fatalf("stale memo: opened %s with stderr %q, want %s without a stale claim", runner.ModelID(), stderr, replacement)
 	}
 	testcheck.NoError(t, runner.Close())
 

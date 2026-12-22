@@ -107,13 +107,6 @@ func TestFixtureReusesShardClaimsWithoutSkippingVerification(t *testing.T) {
 		memo := testcheck.Must(ModelMemo())(t)
 		id, _, err := memo.Identify(t.Context(), path, artifact.KindTensorSet)
 		testcheck.NoError(t, err)
-		// A same-stat overwrite distinguishes the remembered identity from
-		// a second hash. The actual model load must still reject these bytes.
-		info := testcheck.Must(os.Stat(path))(t)
-		data := testcheck.Must(os.ReadFile(path))(t)
-		data[len(data)-1] ^= 1
-		testcheck.NoError(t, os.WriteFile(path, data, info.Mode()))
-		testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
 		loaded := testcheck.Must(ResolveActiveGGUFWithPolicy(
 			t, path, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference,
 		))(t)
@@ -123,6 +116,13 @@ func TestFixtureReusesShardClaimsWithoutSkippingVerification(t *testing.T) {
 		if len(claims) == 0 || claims[0] != id {
 			t.Fatalf("staged shard lost the source claim %v: %v", id, claims)
 		}
+		// Change the staged bytes after claiming them, before the load proves them.
+		path = file.SourcePaths()[0]
+		info := testcheck.Must(os.Stat(path))(t)
+		data := testcheck.Must(os.ReadFile(path))(t)
+		data[len(data)-1] ^= 1
+		testcheck.NoError(t, os.WriteFile(path, data, info.Mode()))
+		testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
 		refused(t, file, claims)
 	})
 	t.Run("intact", func(t *testing.T) {

@@ -97,9 +97,11 @@ func TestHeldFileFollowsContentWhenWritersAreNotRefused(t *testing.T) {
 	}
 
 	// Same-size in-place byte flip (the exact mutation TestAKeptMergeFollowsItsAdaptersContent performs).
+	old := testcheck.Must(os.Stat(modelFile))(t).ModTime()
 	rw := testcheck.Must(os.OpenFile(modelFile, os.O_RDWR, 0))(t)
 	testcheck.Must(rw.WriteAt([]byte{'Z'}, 15))(t)
 	testcheck.NoError(t, rw.Close())
+	testcheck.NoError(t, os.Chtimes(modelFile, old, old))
 	flipped := testcheck.Must(set.Identity(modelFile))(t)
 	if flipped == first || opens != 2 {
 		t.Fatalf("after in-place byte flip, Identity = %v (%d opens); want new digest (2 opens)", flipped, opens)
@@ -117,6 +119,7 @@ func TestHeldFileFollowsContentWhenWritersAreNotRefused(t *testing.T) {
 	loaded := discovery.LoadMemo(t.Context(), store)
 	testcheck.NoError(t, loaded.Unread())
 	set.Use(loaded.IdentifyHeld)
+	beforeReplace := discovery.LoadMemo(t.Context(), store)
 	if _, _, hit := loaded.Claim(modelFile); !hit {
 		t.Fatal("expected a persisted tensor claim")
 	}
@@ -127,6 +130,9 @@ func TestHeldFileFollowsContentWhenWritersAreNotRefused(t *testing.T) {
 	stamp := testcheck.Must(os.Stat(modelFile))(t).ModTime()
 	testcheck.NoError(t, os.Chtimes(replacement, stamp, stamp))
 	testcheck.NoError(t, os.Rename(replacement, modelFile))
+	if _, _, hit := beforeReplace.Claim(modelFile); hit {
+		t.Fatal("persisted claim transferred to replacement before first lookup")
+	}
 	replaced := testcheck.Must(set.Identity(modelFile))(t)
 	if replaced == flipped || replaced == first || opens != 3 {
 		t.Fatalf("after atomic rename replacement, Identity = %v (%d opens); want new digest (3 opens)", replaced, opens)

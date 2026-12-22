@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"os"
 	"strconv"
 	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
+	"overgo/internal/discovery"
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
 	"overgo/internal/modelartifact"
@@ -248,13 +248,7 @@ func (h *Handler) characterizeLoadedModel(ctx context.Context, response http.Res
 	return profiles, state, pass, true
 }
 
-// tensorFile is a model file's identity on disk: a changed path, size or
-// modification time is a model to inventory again.
-type tensorFile struct {
-	path     string
-	size     int64
-	modified int64
-}
+type tensorFile struct{ path, version string }
 
 // servedTensorModel names the served model as the tensor pool names each
 // model, by its inventory's owner, from the cached inventory; empty when no
@@ -275,11 +269,11 @@ func (h *Handler) servedTensorModel() (string, error) {
 // the file only when its identity on disk changed; a nil file is opened only
 // when the inventory must be built.
 func (w *workbenchWorkspace) servedTensorInventory(ctx context.Context, path string, file *gguf.File) (modelartifact.TensorInventoryDocument, error) {
-	info, err := os.Stat(path)
+	version, err := discovery.ModelVersion(path)
 	if err != nil {
 		return modelartifact.TensorInventoryDocument{}, err
 	}
-	key := tensorFile{path: path, size: info.Size(), modified: info.ModTime().UnixNano()}
+	key := tensorFile{path: path, version: version}
 	if held, ok := w.tensorInventories.Load(key); ok {
 		return held.(modelartifact.TensorInventoryDocument), nil
 	}
@@ -292,6 +286,10 @@ func (w *workbenchWorkspace) servedTensorInventory(ctx context.Context, path str
 	inventory, err := modelartifact.FromGGUFContext(ctx, file, artifact.KindModel, w.catalogMemo.Claim)
 	if err != nil {
 		return modelartifact.TensorInventoryDocument{}, err
+	}
+	after, err := discovery.ModelVersion(path)
+	if err != nil || version == "" || version != after {
+		return modelartifact.TensorInventoryDocument{}, errors.Join(err, errors.New("model changed during tensor inventory"))
 	}
 	w.tensorInventories.Store(key, inventory.TensorInventory)
 	return inventory.TensorInventory, nil

@@ -48,7 +48,7 @@ func TestTheMemoProbesNoWindowsPathItHolds(t *testing.T) {
 	found := filepath.Join(roots.Checkpoints, "fresh", "weights.bin")
 	writeFile(t, found, fresh)
 	testcheck.NoError(t, os.Chtimes(found, testcheck.Must(os.Stat(underDrive))(t).ModTime(), testcheck.Must(os.Stat(underDrive))(t).ModTime()))
-	remember("C:/Users/person/fresh/weights.bin", underDrive, fresh)
+	remember("C:/Users/person/fresh/weights.bin", found, fresh)
 	testcheck.NoError(t, PublishMemo(ctx, store, memo))
 
 	loaded := LoadMemo(ctx, store)

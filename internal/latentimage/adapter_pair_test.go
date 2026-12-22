@@ -187,7 +187,7 @@ func TestWeightTrialRequiresTheSameControlGraphAndEveryPair(t *testing.T) {
 }
 
 // TestAdapterReadsRejectChangedSource changes a factor without changing the
-// file identity observed by the session's stat check.
+// file size or modification time. Fresh opens see the new weights while the old reader refuses them.
 func TestAdapterReadsRejectChangedSource(t *testing.T) {
 	// ReadUse counts all reads by this process, including cached pages.
 	root := t.TempDir()
@@ -221,19 +221,19 @@ func TestAdapterReadsRejectChangedSource(t *testing.T) {
 	testcheck.Must(f.WriteAt([]byte{0, 0}, info.Size()-2))(t)
 	testcheck.NoError(t, f.Close())
 	testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
-	if a.content == testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t).String() {
+	current := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t)
+	if current.String() == a.content {
 		t.Fatal("fixture did not modify the file")
 	}
-	if !heldfile.RefusesWriters {
-		if got := testcheck.Must(fileContent(path))(t); got != a.content {
-			t.Fatal("fixture did not retain the original identity")
-		}
-		if _, err := readMediaAdapter(path); err == nil {
-			t.Error("parsed a changed catalog under the original identity")
-		}
-		if id, _, _, err := ReadAdapterPair(path, "p"); err == nil {
-			t.Errorf("paired %s with modified factors", id)
-		}
+	fresh := testcheck.Must(adapterCatalog(path, a))(t)
+	defer func() { testcheck.NoError(t, fresh.release()) }()
+	if fresh.content != current.String() {
+		t.Fatal("reused the old adapter catalog after a same-size overwrite")
+	}
+	id, _, _, err := ReadAdapterPair(path, "p")
+	testcheck.NoError(t, err)
+	if id != current {
+		t.Errorf("modified factors identified as %s, want %s", id, current)
 	}
 	if _, err := a.bf16Tensor(a.lowRank["p"].up); err == nil {
 		t.Error("merged factors from a changed source")

@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot/readnotes"
+	"overgo/internal/fsatomic"
 	"overgo/internal/gguf"
 	"overgo/internal/hfrepo"
 	"overgo/internal/pathidentity"
@@ -442,7 +443,7 @@ func ReadIdentity(ctx context.Context, path string, kind artifact.Kind) (artifac
 	if err != nil {
 		return artifact.ID{}, nil, err
 	}
-	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || size != uint64(after.Size()) {
+	if !fsatomic.SameFileVersion(before, after) || size != uint64(after.Size()) {
 		return artifact.ID{}, nil, errors.New("component changed while hashing")
 	}
 	return id, after, nil

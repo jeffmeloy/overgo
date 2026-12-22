@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/overgodb"
@@ -15,14 +14,7 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestUnchangedWeightsAreNotRehashed holds a model directory's binding, as each phase of a measurement binds it in a
-// process of its own over the store validate reads, opened for reading, to reading no file an earlier binding read
-// while the file's size and modification time are those it was read under: a dry run's binding and a preflight's had
-// each read every file a cell consumes, 230.95 GB in 3m24s at fc0a24612 (SQA-756). That no file is read is the
-// store's digest memo's own evidence: bytes rewritten under the size and time they were read under are judged as the
-// bytes read then, which a binding that read them would not judge them as. A file whose time moves is read again and
-// judged by its bytes: a side file's makes the cell another, and a declared component's, bytes its manifest does not
-// declare, withholds the cell's credit.
+// A warm lookup must still notice new bytes under the old size and mtime.
 func TestUnchangedWeightsAreNotRehashed(t *testing.T) {
 	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
@@ -47,9 +39,8 @@ func TestUnchangedWeightsAreNotRehashed(t *testing.T) {
 		testcheck.NoError(t, reader.Close())
 		return cells[0]
 	}
-	// rewrite gives the file name other bytes of the size its own have, under the modification time it had, or, moved,
-	// under a later one.
-	rewrite := func(name string, moved bool) {
+	// rewrite gives the file name other bytes of the size its own have, under the modification time it had.
+	rewrite := func(name string) {
 		t.Helper()
 		path := filepath.Join(directory, filepath.FromSlash(name))
 		info := testcheck.Must(os.Stat(path))(t)
@@ -59,9 +50,6 @@ func TestUnchangedWeightsAreNotRehashed(t *testing.T) {
 		}
 		testcheck.NoError(t, os.WriteFile(path, other, 0o600))
 		modified := info.ModTime()
-		if moved {
-			modified = modified.Add(time.Second)
-		}
 		testcheck.NoError(t, os.Chtimes(path, modified, modified))
 	}
 
@@ -69,19 +57,16 @@ func TestUnchangedWeightsAreNotRehashed(t *testing.T) {
 	if first.Consumed == "" || first.Withheld != "" {
 		t.Fatalf("an unchanged model directory was not judged: consumed %q, withheld %q", first.Consumed, first.Withheld)
 	}
-	for name := range files {
-		rewrite(name, false)
-	}
 	if again := bound(); again.Withheld != "" || again.Consumed != first.Consumed {
-		t.Fatalf("a binding read again files an earlier one read, of the size and time they were read under: consumed %q, then %q withheld %q",
+		t.Fatalf("unchanged binding: consumed %q, then %q withheld %q",
 			first.Consumed, again.Consumed, again.Withheld)
 	}
-	rewrite("README.md", true)
+	rewrite("README.md")
 	if moved := bound(); moved.Withheld != "" || moved.Consumed == first.Consumed {
-		t.Fatalf("a side file whose time moved was not read again: consumed %q, then %q withheld %q", first.Consumed, moved.Consumed, moved.Withheld)
+		t.Fatalf("a side file whose bytes changed was not read again: consumed %q, then %q withheld %q", first.Consumed, moved.Consumed, moved.Withheld)
 	}
-	rewrite("model.safetensors", true)
+	rewrite("model.safetensors")
 	if moved := bound(); !strings.Contains(moved.Withheld, weights) {
-		t.Fatalf("declared weights whose time moved were not read again: withheld %q", moved.Withheld)
+		t.Fatalf("declared weights whose bytes changed were not read again: withheld %q", moved.Withheld)
 	}
 }

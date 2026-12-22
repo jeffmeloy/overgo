@@ -13,15 +13,13 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/fsatomic"
 	"overgo/internal/modelartifact"
 )
 
 // Memo remembers file digests across the passes that judge a file's bytes: the
 // catalog's, a cell's binding and its producer's inventory (Identify).
-// A remembered identity is reused only while the file's size and modification
-// time are unchanged since it was hashed, so the claim it carries is exact:
-// this is the digest of these bytes as last read. Callers assume immutable
-// artifact files; a size or modification-time change forces hashing again.
+// Only the same file version can reuse a digest across calls or processes.
 // Callers without a memo hash every file.
 type Memo struct {
 	mu      sync.Mutex
@@ -50,8 +48,7 @@ type memoEntry struct {
 	identity fileIdentity
 	size     int64
 	modified time.Time
-	// Bind a regular file to its inode as soon as this process observes it.
-	info os.FileInfo
+	version  string
 }
 
 // NewMemo returns an empty digest memo.
@@ -79,23 +76,25 @@ func (m *Memo) lookup(key string, info os.FileInfo) (fileIdentity, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	entry, ok := m.entries[key]
-	if !ok || entry.size != info.Size() || !entry.modified.Equal(info.ModTime()) {
+	if !ok || !entry.matches(info) {
 		return fileIdentity{}, false
-	}
-	if info.Mode().IsRegular() {
-		if entry.info != nil && !os.SameFile(entry.info, info) {
-			return fileIdentity{}, false
-		}
-		if entry.info == nil {
-			entry.info = info
-			m.entries[key] = entry
-		}
 	}
 	return entry.identity, true
 }
 
+func (e memoEntry) matches(info os.FileInfo) bool {
+	return e.version != "" && e.size == info.Size() && e.modified.Equal(info.ModTime()) && e.version == version(info)
+}
+
+func version(info os.FileInfo) string {
+	if dir, ok := info.(directoryInfo); ok {
+		return dir.version
+	}
+	return fsatomic.FileVersion(info)
+}
+
 // Claim is the identity remembered for the weights file at path, and the size
-// it had, while the file's size and modification time still match what was
+// it had, while the file version still matches what was
 // hashed. It never reads the file: whoever reads the bytes next must prove the
 // claim, and a claim they do not carry must fail that read. An absent file has none; one that cannot be stat'ed has
 // none either, said here, and the read of its bytes that follows meets the same failure (modelartifact.Claimer).
@@ -122,8 +121,7 @@ func (m *Memo) fileClaim(path string, kind artifact.Kind, info os.FileInfo) (fil
 	if !info.Mode().IsRegular() || kind != artifact.KindFile && kind != artifact.KindTensorSet {
 		return m.lookup(path+"\x00"+kind.String(), info)
 	}
-	// Bind both persisted names to the inode on the first lookup. Leaving
-	// one unobserved could grant its old digest to a same-stat replacement.
+	// Both persisted names must agree when the same version has two claims.
 	var claimed fileIdentity
 	for _, source := range [...]artifact.Kind{artifact.KindFile, artifact.KindTensorSet} {
 		identity, hit := m.lookup(path+"\x00"+source.String(), info)
@@ -164,7 +162,7 @@ func (m *Memo) IdentifyHeld(file *os.File, info os.FileInfo) (artifact.ID, error
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	if info.Size() != int64(size) || after.Size() != info.Size() || !info.ModTime().Equal(after.ModTime()) {
+	if info.Size() != int64(size) || !fsatomic.SameFileVersion(info, after) {
 		return artifact.ID{}, fmt.Errorf("discovery: %s changed while hashing", path)
 	}
 	m.record(path+"\x00"+artifact.KindFile.String(), info, fileIdentity{id: id, size: size, present: true})
@@ -172,7 +170,7 @@ func (m *Memo) IdentifyHeld(file *os.File, info os.FileInfo) (artifact.ID, error
 }
 
 // Identify is the identity of kind of the regular file at path, and its size, as a modelartifact.Identifier: the one
-// the memo remembers while the file's size and modification time are those it was read under, else its bytes read
+// the memo remembers while the file's version is the one it was read under, else its bytes read
 // whole (modelartifact.ReadIdentity) and remembered under the stat they were read under. Every judge of a file's bytes
 // a cell consumes reads them through it, so unchanged weights are read once and not at every judging of them: the
 // catalog's, a cell's binding (cmd/validate's consumedFiles) and its producer's inventory (cmd/recipe), where each had
@@ -212,6 +210,6 @@ func (m *Memo) record(key string, info os.FileInfo, identity fileIdentity) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.entries[key] = memoEntry{identity: identity, size: info.Size(), modified: info.ModTime(), info: info}
+	m.entries[key] = memoEntry{identity: identity, size: info.Size(), modified: info.ModTime(), version: version(info)}
 	m.dirty = true
 }

@@ -8,6 +8,7 @@ package discovery
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/fsatomic"
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
 	"overgo/internal/modelrecipe"
@@ -476,7 +478,7 @@ func identifyDirectory(path, key string, kind artifact.Kind, view directoryView,
 	if !viewed {
 		return fileIdentity{}, fmt.Errorf("%w: %s opened as no view", errNoView, path)
 	}
-	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || size != shard.Size {
+	if version(before) != version(after) || size != shard.Size {
 		return fileIdentity{}, nil
 	}
 	identity := fileIdentity{id: id, size: size, present: true}
@@ -484,33 +486,51 @@ func identifyDirectory(path, key string, kind artifact.Kind, view directoryView,
 	return identity, nil
 }
 
-// directorySignature stats a directory as its files: their sizes summed and
-// the newest change among them, so a change to any file the directory holds
-// changes it, as a file's size and time do for a file.
+// ModelVersion is the version a served tensor inventory can reuse. A
+// directory view changes with any component, including older files.
+func ModelVersion(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err == nil && info.IsDir() {
+		info, err = directorySignature(path)
+	}
+	if err != nil {
+		return "", err
+	}
+	return version(info), nil
+}
+
+// directorySignature includes each member name and version in ReadDir order.
 func directorySignature(path string) (os.FileInfo, error) {
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		return nil, err
 	}
+	hash := sha256.New()
 	signature := directoryInfo{name: filepath.Base(path)}
 	for _, entry := range entries {
-		if !entry.Type().IsRegular() {
+		if entry.IsDir() {
 			continue
 		}
-		info, err := entry.Info()
+		info, present, err := pathidentity.Present(filepath.Join(path, entry.Name()))
 		if err != nil {
 			return nil, err
 		}
+		if !present || !info.Mode().IsRegular() {
+			continue
+		}
+		fmt.Fprintf(hash, "%s\x00%s\x00", entry.Name(), fsatomic.FileVersion(info))
 		signature.size += info.Size()
 		if info.ModTime().After(signature.modified) {
 			signature.modified = info.ModTime()
 		}
 	}
+	signature.version = fmt.Sprintf("dir:%x", hash.Sum(nil))
 	return signature, nil
 }
 
 // directoryInfo is a directory's signature as a file stat (directorySignature).
 type directoryInfo struct {
+	version  string
 	name     string
 	size     int64
 	modified time.Time

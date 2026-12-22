@@ -27,8 +27,13 @@
           "title": "Publish a host-side gap table for simple and advanced controls across all active image and video recipes.",
           "verify": "go test -count=1 ./internal/server -run '^TestEveryImageAndVideoCapabilityStatesItsDefaultsShapesAndSlots$'",
           "files": [
-            "internal/server",
-            "internal/modelrecipe"
+            "internal/diffusionimage",
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/media",
+            "internal/mediacapability",
+            "internal/rae",
+            "internal/server"
           ],
           "rationale": "Compare /generation/capabilities with each recipe’s optional defaults, supported sizes and lengths, and labeled media slots. Keep model-family facts in recipes and artifacts so the page can be generated without per-model code."
         },
@@ -63,7 +68,7 @@
         {
           "id": "evidence-identity",
           "title": "Unify evidence scope, pairing, expiry and cell pins with bit-exact replay and fewer measured AST nodes.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestReplayRejectsStaleRuntimeBase$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestUnifiedEvidenceIdentity$'",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestReplayRejectsStaleRuntimeBase$' && go test -count=1 ./internal/plan -run '^TestUnifiedEvidenceIdentity$'",
           "files": [
             "cmd/evaluate",
             "internal/plan",
@@ -222,12 +227,12 @@
             "internal/latentimage",
             "internal/mediacapability"
           ],
-          "rationale": "Reuse 093a897d4 and 1f074910b. Check remaining numerical boundaries. Use matched_pair_draft’s red cup, identical tokens, noise and sigmas. Check 297 tensors, masked right pad to 512 with 151643, blocks 9/18/27 [7680,512], 5 double and 20 single blocks, 149 tensors, RoPE [32,32,32,32] at theta 2000, Euler 4 CFG 1, transpose and 2x2 unpack. Compare embeddings, states, first velocity and decoder input with normalization delta \u003c0.00005. Smoke alone earns no parity."
+          "rationale": "Reuse 093a897d4 and 1f074910b. Check remaining numerical boundaries. Use matched_pair_draft’s red cup, identical tokens, noise and sigmas. Check 297 tensors, masked right pad to 512 with 151643, blocks 9/18/27 [7680,512], 5 double and 20 single blocks, 149 tensors, RoPE [32,32,32,32] at theta 2000, Euler 4 CFG 1, transpose and 2x2 unpack. Compare embeddings, states, first velocity and decoder input with normalization delta <0.00005. Smoke alone earns no parity."
         },
         {
           "id": "flux2-klein-4b-edit-parity",
           "title": "Match single and multi-reference Klein edits against 532d2c15 before exposing Fantasi’s change action.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestFantasiReferencePreparation$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinEditParity$'",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestFantasiReferencePreparation$' && go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinEditParity$'",
           "files": [
             "cmd/evaluate",
             "internal/latentimage",
@@ -378,7 +383,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves and failures plus full cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6–0 or 8–1). Break ties only by paired sign test of cost on joint solves without net loss. Estimate sampled timing noise with repeated search. Pin worker, snapshot and cut. Greedy decoding uses the paired test alone.",
+          "rationale": "Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves and failures plus full cost per fix. Require exclusive wins against both controls by two-sided exact sign test p<0.05 (6–0 or 8–1). Break ties only by paired sign test of cost on joint solves without net loss. Estimate sampled timing noise with repeated search. Pin worker, snapshot and cut. Greedy decoding uses the paired test alone.",
           "depends_on": [
             "repair-learning/distill-and-index",
             "repair-learning/search-baseline"
@@ -394,7 +399,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-learning/retrieval"
           ]
@@ -408,7 +413,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-learning/single-arm-screens"
           ]

@@ -6,16 +6,6 @@
       "title": "Ship simple media generation and the advanced controls using one request path.",
       "steps": [
         {
-          "id": "fantasi-video",
-          "title": "Accept authenticated Fantasi video jobs on verified H3 recipes and deliver rounded WebM clips with cancellation.",
-          "verify": "go test -count=1 ./internal/server -run '^TestFantasiVideoGeneration$'",
-          "files": [
-            "internal/server",
-            "internal/apimanifest"
-          ],
-          "rationale": "Host wire contract from d68ae03. Match 24 fps, round to 17k+5, bind both keyframes and the one installed turbo adapter to the same native operation. Exercise the real client with the full H3 measurements."
-        },
-        {
           "id": "fantasi-surface",
           "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
           "verify": "go test -count=1 ./internal/server -run '^TestFantasiProjectedPreviewsAndVideo$'",
@@ -25,8 +15,7 @@
           ],
           "rationale": "Reuse paired discovery 2c08324a0fbb0c9849364c94f941c0e57867150a22ae4b084a76c4c625e00855 and the actual Qt saves through b1be892e0 in experiments/packed-http/klein-{native-gpu,sage}/qt. Retain tested auth, ordered image slots, init at 0.7, PNG metadata, cancel and one recorded operation. Finish per-step projected previews and rounded WebM video with first/last frames and structured LoRA. Match job steps, payloads and cancellation.",
           "depends_on": [
-            "comparison/minimax-h3-parity",
-            "generation/fantasi-video"
+            "comparison/minimax-h3-parity"
           ]
         }
       ]

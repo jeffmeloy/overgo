@@ -10,11 +10,16 @@ import (
 	"image/color"
 	"image/png"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/latentimage"
+	"overgo/internal/latentvideo"
+	"overgo/internal/media"
+	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
 	"overgo/internal/recipe"
@@ -42,6 +47,21 @@ func (w *fantasiWorkspace) ExecuteWorkflow(ctx context.Context, kind WorkflowKin
 	}
 	w.sources = workflowSources(ctx)
 	return w.nativeMediaWorkspace.ExecuteWorkflow(ctx, kind, capability, input, reporter)
+}
+
+func fantasiCalls(t *testing.T, h *Handler) func(method, path, body, auth string, status int) []byte {
+	return func(method, path, body, auth string, status int) []byte {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", auth)
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, req)
+		if response.Code != status {
+			t.Fatalf("%s %s returned %d, want %d: %s", method, path, response.Code, status, response.Body)
+		}
+		return response.Body.Bytes()
+	}
 }
 
 // TestFantasiSDCppCompatibility replays Fantasi d68ae03's paired request and reads the fields its poller and history use.
@@ -72,18 +92,7 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 	completion := workspace.completion[recipe.TaskImageGen]
 	completion.Outputs = []artifact.ID{picture.Descriptor.ID, workspace.completion[recipe.TaskSpeech].Outputs[0]}
 	workspace.completion[recipe.TaskImageGen] = completion
-	call := func(method, path, body, auth string, status int) []byte {
-		t.Helper()
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", auth)
-		response := httptest.NewRecorder()
-		h.ServeHTTP(response, req)
-		if response.Code != status {
-			t.Fatalf("%s %s returned %d, want %d: %s", method, path, response.Code, status, response.Body)
-		}
-		return response.Body.Bytes()
-	}
+	call := fantasiCalls(t, h)
 	const listing = "/local-ai/models.json"
 	call("GET", listing, "", testBearerToken, 401)
 	h.config.APIKey = testAPIKey
@@ -230,6 +239,7 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.Must(activate(t.Context(), &recordingReporter{}))(t)
 	h = f.handler
+	call = fantasiCalls(t, h)
 	h.config.APIKey = testAPIKey
 	base = "/sdcpp/v1/"
 	call("POST", base+"img_gen", probe[:len(probe)-1]+fmt.Sprintf(`,"ref_images":[%q]}`, encoded), testBearerToken, 400)
@@ -245,5 +255,105 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 	testcheck.NoError(t, json.Unmarshal(call("GET", path, "", testBearerToken, 200), &done))
 	if !bytes.Contains(done.Result.Images[0].PNG, []byte(fmt.Sprintf("Seed: %d,", f.requests()[0].Seed))) {
 		t.Fatal("history lost the resolved seed")
+	}
+}
+
+// TestFantasiVideoGeneration replays Generator::makeVideo at d68ae03. The host
+// output is 124 blue frames encoded with FFmpeg's libvpx-vp9 at 864x480, 24 fps.
+func TestFantasiVideoGeneration(t *testing.T) {
+	t.Parallel()
+	const adapter = "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
+	clip := testcheck.Must(os.ReadFile("testdata/fantasi.webm"))(t)
+	h, id := videoOutputFixture(t, media.WebMMediaType, clip)
+	workspace := &fantasiWorkspace{nativeMediaWorkspace: h.config.Workflows.(*nativeMediaWorkspace), sampling: make(chan struct{})}
+	h.config.Workflows, h.config.APIKey = workspace, testAPIKey
+	model := &workspace.capabilities[0]
+	model.Verification = modelrecipe.StateVerified
+	call := fantasiCalls(t, h)
+	base := "/local-ai/" + id.DigestHex() + "/sdcpp/v1/"
+	call("GET", base+"models/status", "", testBearerToken, 404)
+	root := t.TempDir()
+	files, _ := latentvideo.FL2VAFiles(root)
+	testcheck.NoError(t, os.WriteFile(files.Transformer, nil, 0600))
+	catalog := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
+	model.Controls, model.Refusal = catalog.Controls(modelrecipe.ModuleLatentVideoPrepare, root)
+	var listing struct {
+		Models []struct{ Recipe, Kind, Unit string }
+	}
+	testcheck.NoError(t, json.Unmarshal(call("GET", "/local-ai/models.json", "", testBearerToken, 200), &listing))
+	if len(listing.Models) != 1 || listing.Models[0].Recipe != id.DigestHex() || listing.Models[0].Kind != "video" || listing.Models[0].Unit != "active" {
+		t.Fatalf("listing %+v", listing)
+	}
+	var caps struct{ Loras []struct{ Path string } }
+	testcheck.NoError(t, json.Unmarshal(call("GET", base+"capabilities", "", testBearerToken, 200), &caps))
+	if len(caps.Loras) != 1 || caps.Loras[0].Path != adapter {
+		t.Fatalf("adapters %+v", caps)
+	}
+	lora := fmt.Sprintf(`{"path":%q,"multiplier":1.0}`, caps.Loras[0].Path)
+	probe := `{"prompt":"snow falls","width":864,"height":480,"video_frames":120,"fps":24,"seed":-1,"output_format":"webm","vae_tiling_params":{"enabled":true},"lora":[` + lora + `]}`
+	call("POST", base+"vid_gen", probe, "", 401)
+	call("POST", base+"img_gen", probe, testBearerToken, 501)
+	for _, change := range [][2]string{
+		{adapter, "../" + adapter}, {adapter, "other.safetensors"}, {`"multiplier":1.0`, `"multiplier":0.5`},
+		{lora, ""}, {lora, lora + "," + lora}, {"120", "1441"},
+		{"snow falls", "<lora:other:1>"}, {"webm", "mp4"}, {"480", "481"}, {"120", "0"}, {"24", "25"},
+		{"true", "false"}, {`"seed":-1`, `"init_image":"/local.png"`}, {`"seed":-1`, `"end_image":"https://host/key.png"`},
+	} {
+		call("POST", base+"vid_gen", strings.Replace(probe, change[0], change[1], 1), testBearerToken, 400)
+	}
+	if len(h.operations.List()) != 0 {
+		t.Fatal("a refused request submitted work")
+	}
+	submit := func(body string) (artifact.ID, string) {
+		t.Helper()
+		var job struct {
+			ID      artifact.ID
+			Kind    string
+			PollURL string `json:"poll_url"`
+		}
+		testcheck.NoError(t, json.Unmarshal(call("POST", base+"vid_gen", body, testBearerToken, 202), &job))
+		if job.Kind != "vid_gen" || job.PollURL != base+"jobs/"+job.ID.String() {
+			t.Fatalf("submitted %+v", job)
+		}
+		return job.ID, job.PollURL
+	}
+	first, last := tinyPNG(t).Data, syntheticSolidPNG(t, 2, 2, color.RGBA{G: 255, A: 255})
+	job, path := submit(probe[:len(probe)-1] + fmt.Sprintf(`,"init_image":%q,"end_image":%q}`, base64.StdEncoding.EncodeToString(first), base64.StdEncoding.EncodeToString(last)))
+	if done := testcheck.Must(h.operations.Wait(t.Context(), job))(t); done.State != operation.StateCompleted || done.Recipe != id {
+		t.Fatalf("operation %+v", done)
+	}
+	sources := []artifact.ID{testutil.ArtifactBytesID(t, artifact.KindFile, first), testutil.ArtifactBytesID(t, artifact.KindFile, last)}
+	var input struct{ Seed int64 }
+	testcheck.NoError(t, json.Unmarshal(workspace.inputs[0], &input))
+	want := fmt.Sprintf(`{"end_image":%q,"frames":124,"height":480,"output_format":"webm","prompt":"snow falls","seed":%d,"start_image":%q,"steps":4,"turbo_adapter":%q,"width":864}`, sources[1], input.Seed, sources[0], adapter)
+	if input.Seed < 0 || !slices.Equal(workspace.sources, sources) || string(workspace.inputs[0]) != want {
+		t.Fatalf("sources %v, input %s", workspace.sources, workspace.inputs[0])
+	}
+	call("GET", path, "", "", 401)
+	var done struct {
+		Kind, Status string
+		Result       struct {
+			Clip []byte `json:"b64_json"`
+		}
+	}
+	testcheck.NoError(t, json.Unmarshal(call("GET", path, "", testBearerToken, 200), &done))
+	if done.Kind != "vid_gen" || done.Status != "completed" || !bytes.Equal(done.Result.Clip, clip) {
+		t.Fatalf("video poll %s %s, %d bytes", done.Kind, done.Status, len(done.Result.Clip))
+	}
+	for _, frames := range [][2]int{{1, 5}, {22, 22}, {48, 56}, {360, 362}} {
+		job, path = submit(strings.Replace(probe, "120", fmt.Sprint(frames[0]), 1))
+		testcheck.Must(h.operations.Wait(t.Context(), job))(t)
+		got := workspace.inputs[len(workspace.inputs)-1]
+		if len(workspace.sources) != 0 || !bytes.Contains(got, []byte(fmt.Sprintf(`"frames":%d,`, frames[1]))) {
+			t.Fatalf("%d frames became %s", frames[0], got)
+		}
+	}
+	// The fixture still holds 124 frames. Never return it for the longer job.
+	call("GET", path, "", testBearerToken, 500)
+	job, path = submit(strings.Replace(probe, "snow falls", "cancel me", 1))
+	<-workspace.sampling
+	call("POST", path+"/cancel", "{}", testBearerToken, 200)
+	if testcheck.Must(h.operations.Wait(t.Context(), job))(t).State != operation.StateCancelled {
+		t.Fatal("video job was not cancelled")
 	}
 }

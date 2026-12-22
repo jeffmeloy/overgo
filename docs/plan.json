@@ -29,9 +29,13 @@
             "internal/latentimage",
             "internal/cuda/executor",
             "internal/tensor",
-            "skill.md"
+            "skill.md",
+            "kernels/cuda",
+            "kernels/manifest.json",
+            "internal/cuda/kernel",
+            "SBOM.cdx.json"
           ],
-          "rationale": "Note: At 1344x768 the hidden error is 3.36%. Using upstream hidden states drops first velocity error from 4.59% to 1.48% and final latent error from 17.31% to 14.06%. Compare individual residual blocks and prompt versus padding rows, fix the first material divergence and check the saved taps. Cover Klein generation and edits and both Z-Image encoders without redoing four image sweeps. On Q8_0 the reference quantizes activation blocks. Keep the separate mixed encoder on its own weight arithmetic."
+          "rationale": "Note: The 3.36% hidden error disappears on all 27 captured wide Klein blocks with block Q8 activation products, matching reduction order, rotary rounding and half attention. Check the three live taps against 532d2c15c4. Saved upstream conditioning drops first velocity error from 4.59% to 1.48% and final latent error from 17.31% to 14.06%. Keep generation and edit verdicts separate. Share the Q8 path with Fantasi Z and leave mixed weights on their own arithmetic."
         },
         {
           "id": "comparators",

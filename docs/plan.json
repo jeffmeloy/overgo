@@ -52,6 +52,15 @@
       "title": "Verify the native production path and integrate the proven slices.",
       "steps": [
         {
+          "id": "decode-release",
+          "title": "Replay selected BookStudio takes, splice samples and the complete master on the host from a pinned release.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioFullSpanFrameHashes$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "The v8 Colab L4 release has 55 fixtures, 14 selected takes and one master. Keep the extra display tick and AAC drift visible. Capture full-span hashes at 2 fps. Reuse matching replays without awarding approval or judging semantic continuity."
+        },
+        {
           "id": "reference",
           "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
@@ -59,7 +68,10 @@
             "cmd/evaluate",
             "internal/trainingworkflow"
           ],
-          "rationale": "Use the working branch, approved material and quiet external recording. Reconcile screenplay, stable IDs, pacing, table read, editor and browser with v2 at d1a7cddd5. Reuse valid H3 runs. Compare range repair and rerender cost and untouched decoded pixels. Separate Colab from local runs. Pin engines, seeds, timing, spread, script and assets. Block native work until Go replay proves determinism and bounded variation. Keep Ch1 and Ch2 fixture identities and separate approval from a script score."
+          "rationale": "Use the working branch, approved material and quiet external recording. Reconcile screenplay, stable IDs, pacing, table read, editor and browser with v2 at d1a7cddd5. Reuse valid H3 runs. Compare range repair and rerender cost and untouched decoded pixels. Separate Colab from local runs. Pin engines, seeds, timing, spread, script and assets. Block native work until Go replay proves determinism and bounded variation. Keep Ch1 and Ch2 fixture identities and separate approval from a script score.",
+          "depends_on": [
+            "bookstudio/decode-release"
+          ]
         },
         {
           "id": "gates-and-2fps-audit",
@@ -69,7 +81,10 @@
             "internal/workflowruntime",
             "internal/evaluation"
           ],
-          "rationale": "Only when ready to upstream. Apply d1a7cddd5 v2 checks for lighting isolation, onscreen voice binding and VoiceID, exterior collisions, garment changes, action padding, CFG 1 negatives, redundant props, silent-shot leaks, future spoilers and timeless detail motifs. Keep work off the local card. Six-frame grids cannot qualify a render."
+          "rationale": "Only when ready to upstream. Apply d1a7cddd5 v2 checks for lighting isolation, onscreen voice binding and VoiceID, exterior collisions, garment changes, action padding, CFG 1 negatives, redundant props, silent-shot leaks, future spoilers and timeless detail motifs. Keep work off the local card. Six-frame grids cannot qualify a render.",
+          "depends_on": [
+            "bookstudio/decode-release"
+          ]
         },
         {
           "id": "serving-and-parity",

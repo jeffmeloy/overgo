@@ -179,14 +179,21 @@ func (s *spatialCodecBuilder) finish(scope string) error {
 	return s.program.Validate(scope)
 }
 
-func buildSpatialVAEDecoder(config spatialVAEConfig, weights map[string][]float32) (*VAEDecoder, error) {
+func (config spatialVAEConfig) validateDecoder() error {
 	if config.ClassName != "AutoencoderKLFlux2" || config.Activation != "silu" || !checked.PositiveInts(config.Latent, config.Output, config.Layers) || config.Groups == 0 || len(config.Channels) == 0 || len(config.Blocks) != len(config.Channels) || len(config.Patch) != tensor.PairedExtent || config.Patch[0] <= 0 || config.Patch[0] != config.Patch[1] || !checked.Finite32(config.BatchEpsilon) || config.BatchEpsilon <= 0 {
-		return nil, fmt.Errorf("spatial VAE: unsupported configuration")
+		return fmt.Errorf("spatial VAE: unsupported configuration")
 	}
 	for i, c := range config.Channels {
 		if c <= 0 || c%int(config.Groups) != 0 || config.Blocks[i] != "UpDecoderBlock2D" {
-			return nil, fmt.Errorf("spatial VAE: invalid decoder block %d", i)
+			return fmt.Errorf("spatial VAE: invalid decoder block %d", i)
 		}
+	}
+	return nil
+}
+
+func buildSpatialVAEDecoder(config spatialVAEConfig, weights map[string][]float32) (*VAEDecoder, error) {
+	if err := config.validateDecoder(); err != nil {
+		return nil, err
 	}
 	packed, err := media.PatchVectorWidth(config.Latent, config.Patch[0])
 	if err != nil {

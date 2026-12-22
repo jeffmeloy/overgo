@@ -111,7 +111,7 @@ func (tree treeAt) startsCode(importPath string, tags []string) (bool, error) {
 				if err != nil {
 					return true, err
 				}
-				if runsAtStart(parsed) {
+				if runsAtStart(file, parsed) {
 					return true, nil
 				}
 			}
@@ -122,8 +122,8 @@ func (tree treeAt) startsCode(importPath string, tags []string) (bool, error) {
 }
 
 // runsAtStart says a Go file runs code as its package initializes: it imports "C", or declares an init function or a
-// variable whose initializer runs code (effectful).
-func runsAtStart(file *ast.File) bool {
+// variable whose initializer runs code beyond a declared read-only capture.
+func runsAtStart(name string, file *ast.File) bool {
 	for _, declaration := range file.Decls {
 		switch typed := declaration.(type) {
 		case *ast.FuncDecl:
@@ -131,8 +131,12 @@ func runsAtStart(file *ast.File) bool {
 				return true
 			}
 		case *ast.GenDecl:
-			if typed.Tok == token.VAR && effectful(typed, file) {
-				return true
+			if typed.Tok == token.VAR {
+				for _, single := range specsKeyedAlone(typed) {
+					if effectful(single, file) && startCaptures[name+" "+strings.Join(declaredNames(single), ", ")] == "" {
+						return true
+					}
+				}
 			}
 		}
 	}
@@ -370,7 +374,7 @@ func outsideStartsCode(ctx context.Context, root, importPath string) (bool, erro
 		if err != nil {
 			return true, err
 		}
-		starts = runsAtStart(parsed)
+		starts = runsAtStart(file, parsed)
 	}
 	listing.starts[importPath] = starts
 	return starts, nil

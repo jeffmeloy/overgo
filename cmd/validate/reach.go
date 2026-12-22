@@ -65,7 +65,7 @@ func (code *codeReach) reaches(cell ModelValidation, args []string, digest, base
 		return why, err
 	}
 	build := commandBuild(args)
-	reach, err := code.reach(cell, build, base)
+	reach, err := code.reach(cell, build)
 	if err != nil {
 		return "", err
 	}
@@ -74,13 +74,17 @@ func (code *codeReach) reaches(cell ModelValidation, args []string, digest, base
 		if err != nil {
 			return "", err
 		}
-		if reach.Inputs != inputs {
+		commit, err := code.coveredAt(build, inputs, base, reach)
+		if err != nil {
+			return "", err
+		}
+		if commit == "" {
 			reach = nil
 		}
 	}
 	why, err = code.movedBy(build, "HEAD", base, changed, reach)
 	if why != "" && reach == nil {
-		why += "; no covered run of the cell at the record's commit says what it executed, so it is judged by all its command builds"
+		why += "; no covered run holds at the record's commit, so it is judged by all its command builds"
 	}
 	return why, err
 }
@@ -101,7 +105,7 @@ func (code *codeReach) readsChanged(cell ModelValidation, args, changed []string
 // codeReach is the one rule a cell's credit (cellCode) and its output check (readHere) read of whether a change moves the
 // code its command runs, in the checkout at root, so no cell is credited by one and chosen by the other for one change:
 // a changed file the closure of its command's build names (scorecard.CommandClosure, its compiled, excluded and embedded
-// files) moves it, unless a covered run of the cell, at the commit the change is read from, said all it executed
+// files) moves it, unless a covered run of the cell, still valid at the commit the change is read from, said all it executed
 // (plan.CellReach), and the change, read by the rule a lane test's reach is read by (landing.ExecutionHolds), changed
 // none of it, no package-level code or path outside a package the closure names, and neither the kernels nor the module's
 // requirements (scorecard.TouchesSurface). A cell with no such reach, and one whose changes cannot be read, is judged by
@@ -190,9 +194,9 @@ func (code *codeReach) changedTo(base, at string) ([]string, error) {
 }
 
 // reach is the newest reach kept of cell where it says all a covered run of its command executed, of the build it runs
-// now, on this machine, at the commit at (at any commit where at is empty); none for a go test, whose own tests no
+// now, on this machine; none for a go test, whose own tests no
 // coverage of the module counts, and none otherwise.
-func (code *codeReach) reach(cell ModelValidation, build []string, at string) (*plan.TestReach, error) {
+func (code *codeReach) reach(cell ModelValidation, build []string) (*plan.TestReach, error) {
 	reaches, err := code.cellReaches()
 	if err != nil {
 		return nil, err
@@ -201,12 +205,18 @@ func (code *codeReach) reach(cell ModelValidation, build []string, at string) (*
 	if len(kept) == 0 || slices.Contains(build, "-test") {
 		return nil, nil
 	}
-	newest := kept[len(kept)-1]
-	if newest.Spawns || len(newest.Executed) == 0 || newest.Commit == "" || at != "" && newest.Commit != at ||
-		newest.Build != strings.Join(build, " ") || newest.Machine != code.machine() {
-		return nil, nil
+	machine, command := code.machine(), strings.Join(build, " ")
+	for _, run := range slices.Backward(kept) {
+		if run.Build != command || run.Machine != "" && run.Machine != machine {
+			continue
+		}
+		// Never look past an incomplete capture of this build.
+		if run.Machine == "" || run.Spawns || len(run.Executed) == 0 || run.Commit == "" {
+			return nil, nil
+		}
+		return &run, nil
 	}
-	return &newest, nil
+	return nil, nil
 }
 
 // moved says the paths changed from base to at move the code build's binary runs: a changed file its closure names
@@ -263,15 +273,26 @@ func (code *codeReach) movedBy(build []string, at, base string, changed []string
 // run executed has changed in the code since (moved); none where no such reach is kept, and the cell's code is named by
 // its whole build (cellCode).
 func (code *codeReach) executed(cell ModelValidation, build []string, inputs string) (string, error) {
-	reach, err := code.reach(cell, build, "")
-	if err != nil || reach == nil || inputs == "" || reach.Inputs != inputs {
+	reach, err := code.reach(cell, build)
+	if err != nil {
 		return "", err
 	}
-	// A commit whose changes to HEAD cannot be listed moves it.
-	changed, err := code.changed(reach.Commit)
+	return code.coveredAt(build, inputs, "HEAD", reach)
+}
+
+// coveredAt checks the same execution at a measured base or at HEAD.
+// Unreadable history leaves the whole build responsible for the cell.
+func (code *codeReach) coveredAt(build []string, inputs, at string, reach *plan.TestReach) (string, error) {
+	if reach == nil || inputs == "" || reach.Inputs != inputs {
+		return "", nil
+	}
+	if reach.Commit == at {
+		return executedAt + reach.Commit, nil
+	}
+	changed, err := code.changedTo(reach.Commit, at)
 	moved := err != nil
 	if !moved {
-		if moved, err = code.moved(build, "HEAD", reach.Commit, changed, reach); err != nil {
+		if moved, err = code.moved(build, at, reach.Commit, changed, reach); err != nil {
 			return "", err
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/dataroot/readnotes"
+	"overgo/internal/gguf"
 	"overgo/internal/pathidentity"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/safetensors"
@@ -19,18 +20,18 @@ import (
 
 // FileSpec: one explicit inventory component.
 type FileSpec struct {
-	Path string // component file path
-	Name string // logical component name; also the tensor-fact namespace for weights
-	Role artifact.ComponentRole
+	Path             string // component file path
+	Name             string // logical component name; also the tensor-fact namespace for weights
+	Role             artifact.ComponentRole
+	GGUFArchitecture string `json:"-"` // optional general.architecture constraint
 }
 
 // FromFiles builds an Inventory from an explicit component list, for
 // artifacts whose directory layout no repository walker owns (e.g. a
 // multi-sub-model directory holding one safetensors file per head), each
 // file identified by identify (Identifier), with cancellation between reads.
-// Safetensors weights get tensor facts namespaced "<name>/<tensor>" so
-// heads with identical tensor names stay distinct. PyTorch ZIP weights
-// (.pth/.pt, including .tar-suffixed checkpoint names) use the same namespaces.
+// Safetensors, single-file GGUF and PyTorch ZIP weights get tensor facts
+// namespaced "<name>/<tensor>" so identical tensor names stay distinct.
 func FromFiles(ctx context.Context, directory string, specs []FileSpec, identify Identifier) (inventory Inventory, err error) {
 	if directory == "" || len(specs) == 0 {
 		return Inventory{}, errors.New("model artifact: file inventory requires a directory and components")
@@ -60,9 +61,12 @@ func FromFiles(ctx context.Context, directory string, specs []FileSpec, identify
 		}
 	}()
 	var facts []TensorFact
-	hasSafetensors, hasPyTorch := false, false
+	var format TensorFormat
 	for _, spec := range specs {
 		kind, mediaType := fileContract(spec.Role, spec.Path)
+		if spec.GGUFArchitecture != "" && mediaType != ggufMediaType {
+			return Inventory{}, fmt.Errorf("model artifact: component %s requires GGUF weights", spec.Name)
+		}
 		descriptor, absolute, err := identifyFileContext(ctx, spec.Path, kind, mediaType, identify)
 		if err != nil {
 			return Inventory{}, fmt.Errorf("model artifact: component %s: %w", spec.Name, err)
@@ -78,10 +82,12 @@ func FromFiles(ctx context.Context, directory string, specs []FileSpec, identify
 		})
 		descriptors = append(descriptors, descriptor)
 		locations = append(locations, artifact.Location{Artifact: descriptor.ID, Kind: artifact.LocationFile, Value: absolute})
-		if mediaType == safetensorsMediaType {
-			hasSafetensors = true
+		var weightFacts []TensorFact
+		var current TensorFormat
+		switch mediaType {
+		case safetensorsMediaType:
+			current = TensorFormatSafetensors
 			sourceDir := filepath.Dir(absolute)
-			var weightFacts []TensorFact
 			if shardedDirs[sourceDir] {
 				source := sources[sourceDir]
 				if source == nil {
@@ -95,18 +101,24 @@ func FromFiles(ctx context.Context, directory string, specs []FileSpec, identify
 			} else {
 				weightFacts, err = singleFileSafetensorsFacts(absolute, spec.Name)
 			}
-			if err != nil {
-				return Inventory{}, fmt.Errorf("model artifact: component %s: %w", spec.Name, err)
-			}
-			facts = append(facts, weightFacts...)
-		} else if mediaType == pytorchZipMediaType {
-			hasPyTorch = true
-			weightFacts, err := pytorchTensorFacts(absolute, spec.Name)
-			if err != nil {
-				return Inventory{}, fmt.Errorf("model artifact: component %s: %w", spec.Name, err)
-			}
-			facts = append(facts, weightFacts...)
+		case pytorchZipMediaType:
+			current = TensorFormatPyTorch
+			weightFacts, err = pytorchTensorFacts(absolute, spec.Name)
+		case ggufMediaType:
+			current = TensorFormatGGUF
+			weightFacts, err = singleFileGGUFFacts(absolute, spec)
+		default:
+			continue
 		}
+		if err != nil {
+			return Inventory{}, fmt.Errorf("model artifact: component %s: %w", spec.Name, err)
+		}
+		if format == "" {
+			format = current
+		} else if format != current {
+			format = TensorFormatMixed
+		}
+		facts = append(facts, weightFacts...)
 	}
 	manifest, err := artifact.NewManifest(artifact.KindModel, components)
 	if err != nil {
@@ -118,18 +130,29 @@ func FromFiles(ctx context.Context, directory string, specs []FileSpec, identify
 	}
 	locations = append(locations, manifestLocation)
 	slices.SortFunc(facts, func(left, right TensorFact) int { return strings.Compare(left.Name, right.Name) })
-	format := TensorFormatSafetensors
-	if hasPyTorch {
-		format = TensorFormatPyTorch
-		if hasSafetensors {
-			format = TensorFormatMixed
-		}
-	}
 	tensors, err := NewTensorInventoryDocument(manifest.ID, format, facts)
 	if err != nil {
 		return Inventory{}, err
 	}
 	return Inventory{Manifest: manifest, TensorInventory: tensors, Components: descriptors, Locations: locations}, nil
+}
+
+func singleFileGGUFFacts(path string, spec FileSpec) ([]TensorFact, error) {
+	// Only this file is identified. Never follow a split into an unlisted sibling.
+	file, err := gguf.OpenWithOptions(path, gguf.Options{MaxSplitFiles: 1})
+	if err != nil {
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+	if arch, _ := file.MetadataValue("general.architecture"); spec.GGUFArchitecture != "" && arch.Data != spec.GGUFArchitecture {
+		return nil, fmt.Errorf("expected GGUF architecture %q", spec.GGUFArchitecture)
+	}
+	if len(file.Tensors) == 0 {
+		return nil, errors.New("empty GGUF weights")
+	}
+	return ggufTensorFacts(file, spec.Name+"/"), nil
 }
 
 func pytorchTensorFacts(filename, namespace string) ([]TensorFact, error) {
@@ -176,6 +199,8 @@ func fileContract(role artifact.ComponentRole, path string) (artifact.Kind, stri
 		// PyTorch convention also uses .pth.tar for ZIP checkpoints. The
 		// selected reader validates the actual container and tensor metadata.
 		switch filepath.Ext(strings.TrimSuffix(strings.ToLower(path), ".tar")) {
+		case ".gguf":
+			return artifact.KindTensorSet, ggufMediaType
 		case ".pth", ".pt":
 			return artifact.KindTensorSet, pytorchZipMediaType
 		}

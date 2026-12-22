@@ -231,15 +231,20 @@ func NewGGUFTensorInventory(owner artifact.ID, file *gguf.File) (TensorInventory
 	if file == nil {
 		return TensorInventoryDocument{}, errors.New("tensor inventory: nil GGUF source")
 	}
+	facts := ggufTensorFacts(file, "")
+	sort.Slice(facts, func(left, right int) bool { return facts[left].Name < facts[right].Name })
+	return NewTensorInventoryDocument(owner, TensorFormatGGUF, facts)
+}
+
+func ggufTensorFacts(file *gguf.File, prefix string) []TensorFact {
 	facts := make([]TensorFact, len(file.Tensors))
 	for index, tensor := range file.Tensors {
 		facts[index] = TensorFact{
-			Name: tensor.Name, Shape: slices.Clone(tensor.Shape[:tensor.Dimensions]),
+			Name: prefix + tensor.Name, Shape: tensor.Extents(),
 			Storage: strings.ToLower(tensor.Type.String()), Bytes: tensor.Size,
 		}
 	}
-	sort.Slice(facts, func(left, right int) bool { return facts[left].Name < facts[right].Name })
-	return NewTensorInventoryDocument(owner, TensorFormatGGUF, facts)
+	return facts
 }
 
 // NewSafetensorsTensorInventory captures logical facts from a validated source.

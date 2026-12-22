@@ -10,6 +10,7 @@ import (
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/hfrepo"
 	"overgo/internal/latentimage"
+	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/rae"
@@ -24,6 +25,13 @@ func resolveImageSource(ctx context.Context, path string, identify modelartifact
 	}
 	if held {
 		return raeImageSource(ctx, path, collection, identify)
+	}
+	files, packed, err := latentimage.ResolvePackedFiles(path)
+	if err != nil {
+		return Source{}, err
+	}
+	if files.Transformer != "" {
+		return packedImageSource(ctx, path, files, packed, identify)
 	}
 	identity, err := hfrepo.InspectIdentity(path)
 	if err != nil {
@@ -77,6 +85,52 @@ func resolveImageSource(ctx context.Context, path string, identify modelartifact
 		return Source{}, fmt.Errorf("image-gen: unsupported profile strategy %q", source.Profile)
 	}
 
+	return imageSource(source, inventory, profileID, contents)
+}
+
+func packedImageSource(ctx context.Context, path string, files latentimage.PackedFiles, profile latentimage.Profile, identify modelartifact.Identifier) (Source, error) {
+	inventory, err := modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{
+		{Path: files.TextEncoder, Name: "text_encoder/weights", Role: artifact.ComponentWeights, GGUFArchitecture: profile.Classes.TextEncoder},
+		{Path: files.Transformer, Name: "transformer/weights", Role: artifact.ComponentWeights},
+		{Path: files.VAE, Name: "vae/weights", Role: artifact.ComponentWeights},
+	}, identify)
+	if err != nil {
+		return Source{}, err
+	}
+	policy := profile.Packed
+	width, err := media.PatchVectorWidth(policy.Decoder.Latent, policy.Decoder.Patch[0])
+	if err != nil {
+		return Source{}, err
+	}
+	// Check the input width and precision at each stage boundary. The
+	// transformer GGUF has no architecture tag. Full graph checks belong
+	// to the stage builders.
+	for _, matrix := range []struct {
+		name, storage string
+		input         int
+	}{
+		{"text_encoder/weights/token_embd.weight", policy.TextStorage, policy.TextHidden},
+		{"transformer/weights/double_blocks.0.img_attn.qkv.weight", policy.MatrixStorage, policy.Heads * policy.HeadWidth},
+	} {
+		fact, ok := inventory.TensorInventory.Tensor(matrix.name)
+		if !ok || fact.Storage != matrix.storage || len(fact.Shape) != 2 || fact.Shape[0] != uint64(matrix.input) {
+			return Source{}, fmt.Errorf("image-gen: expected %s matrix %s with input width %d", matrix.storage, matrix.name, matrix.input)
+		}
+	}
+	for _, name := range []string{"bn.running_mean", "bn.running_var"} {
+		fact, ok := inventory.TensorInventory.Tensor("vae/weights/" + name)
+		if !ok || fact.Storage != "f32" || !slices.Equal(fact.Shape, []uint64{uint64(width)}) {
+			return Source{}, fmt.Errorf("image-gen: expected %d F32 values for VAE %s", width, name)
+		}
+	}
+	content, err := profile.Content()
+	if err != nil {
+		return Source{}, err
+	}
+	return imageSource(modelrecipe.GenerationSourceProfile{Prepare: modelrecipe.ModuleLatentImagePrepare}, inventory, profile.ID, []artifact.Content{content})
+}
+
+func imageSource(source modelrecipe.GenerationSourceProfile, inventory modelartifact.Inventory, profileID artifact.ID, contents []artifact.Content) (Source, error) {
 	bindings, manifests, err := latentImageComponentBindings(source, inventory)
 	if err != nil {
 		return Source{}, err
@@ -118,7 +172,7 @@ func raeImage() capabilityruntime.Executor {
 }
 
 // latentImageComponentBindings slots the latent-image stages onto the
-// diffusers-layout component groups: prepare on the text encoder,
+// named component groups: prepare on the text encoder,
 // integrate on the transformer, decode on the VAE. Each group becomes
 // its own content-identified model manifest, so a byte-identical
 // component shared across models (a Flux-lineage VAE, for example)
@@ -150,6 +204,9 @@ func latentImageComponentBindings(
 		}
 		if len(members) == 0 {
 			return nil, nil, fmt.Errorf("image-gen: component group %q is empty", group.directory)
+		}
+		if inventory.TensorInventory.Format == modelartifact.TensorFormatMixed && (len(members) != 1 || members[0].Role != artifact.ComponentWeights) {
+			return nil, nil, fmt.Errorf("image-gen: expected one weights file for %s", group.directory)
 		}
 		slices.SortFunc(members, func(a, b artifact.Component) int { return strings.Compare(a.Name, b.Name) })
 		ordinals := map[artifact.ComponentRole]uint32{}

@@ -46,12 +46,15 @@ func TestAnOlderCommitNeverOverwritesANewerRecord(t *testing.T) {
 	if kept := testcheck.Must(ReadTestReach(trunk))(t)[test]; kept.Commit != "unknown" {
 		t.Fatalf("a reach at a commit git does not relate did not write: %+v", kept)
 	}
-	// The two cell records are one trunk history, even across drivers. An
-	// old checkout must neither replace the newest nor rotate its predecessor.
+	// On one machine a historical capture must not rotate the pair.
 	for _, at := range []string{older, newer, older} {
-		testcheck.NoError(t, RecordCellReach(trunk, "cell", ExecutedReach{Commit: at, Machine: at, Functions: []string{at}}))
+		testcheck.NoError(t, RecordCellReach(trunk, "cell", ExecutedReach{Commit: at, Machine: "m", Functions: []string{at}}))
 	}
 	if pair := testcheck.Must(CellReach(trunk))(t)["cell"]; len(pair) != 2 || pair[0].Commit != older || pair[1].Commit != newer {
 		t.Fatalf("historical measurement displaced the cell's trunk history: %+v", pair)
+	}
+	testcheck.NoError(t, RecordCellReach(trunk, "cell", ExecutedReach{Commit: older, Machine: "another", Functions: []string{older}}))
+	if pair := testcheck.Must(CellReach(trunk))(t)["cell"]; len(pair) != 2 || pair[0].Commit != newer || pair[1].Machine != "another" || pair[1].Commit != older {
+		t.Fatalf("the prior machine displaced the current machine's capture: %+v", pair)
 	}
 }

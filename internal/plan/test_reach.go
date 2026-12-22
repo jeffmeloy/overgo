@@ -198,7 +198,7 @@ func keepReaches(trunk processlock.Trunk, change func(kept *testReaches, functio
 // CellReach is what the last two measurements of a cycle's cell executed, the newer last, by the cell's identity
 // (cmd/validate's cellIdentity): each read from one covered run of its command after the measurement passed, at the
 // commit and on the machine it was measured at, or, where that run did not say all it executed, a reach that Spawns
-// and names no function, which no change is judged by. The newer decides the cell's credit and choice; the two together
+// and names no function, which no change is judged by. The newest matching machine and build decides credit; the two together
 // are what a replay judges, the newer saying what the code between them that the older let stand executed.
 func CellReach(trunk processlock.Trunk) (map[string][]TestReach, error) {
 	kept, err := readReaches(trunk)
@@ -222,12 +222,12 @@ func CellReach(trunk processlock.Trunk) (map[string][]TestReach, error) {
 const earlierReach = " earlier"
 
 // orderCells repairs pairs inverted by a historical checkout. An ancestor's
-// capture cannot replace a descendant's reach, even across drivers.
+// capture cannot replace a descendant's reach on the same machine.
 func (kept testReaches) orderCells(trunk processlock.Trunk) {
 	ancestor := ancestorOf(trunk.Checkout())
 	for key, earlier := range kept.Cells {
 		if id, ok := strings.CutSuffix(key, earlierReach); ok {
-			if newest := kept.Cells[id]; ancestor(newest.Commit, earlier.Commit) {
+			if newest := kept.Cells[id]; newest.Machine == earlier.Machine && ancestor(newest.Commit, earlier.Commit) {
 				kept.Cells[id], kept.Cells[key] = earlier, newest
 			}
 		}
@@ -242,7 +242,7 @@ func RecordCellReach(trunk processlock.Trunk, identity string, reach ExecutedRea
 		}
 		kept.orderCells(trunk)
 		if newest, held := kept.Cells[identity]; held {
-			if ancestorOf(trunk.Checkout())(reach.Commit, newest.Commit) {
+			if reach.Machine == newest.Machine && ancestorOf(trunk.Checkout())(reach.Commit, newest.Commit) {
 				return false
 			}
 			kept.Cells[identity+earlierReach] = newest

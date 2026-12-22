@@ -103,10 +103,11 @@ func TestWhatAChangeReruns(t *testing.T) {
 	writeModule(t, root, map[string]string{
 		"go.mod": "module fixture\n\ngo 1.26\n", reranCode: reranWork, reranConsts: reranLimits,
 		"internal/work/work_model_test.go": reranModels, reranTests: reranCUDA("1", "1", "Do()", ""), reranStage: reranStages("t.Log(1)", "os.Exit(m.Run())"),
-		"internal/other/other.go": "package other\n\n// Else is elsewhere.\nfunc Else() int { return 2 }\n",
-		reranRegistry:             "package reg\n\n// Registered is what registers as the package initializes.\nvar Registered = map[string]bool{}\n\nfunc init() { Registered[\"reg\"] = true }\n",
-		reranExtra:                "package work\n\n// Extra is extra.\nfunc Extra() int { return 0 }\n",
-		reranWindows:              "package work\n\nimport _ \"fixture/internal/reg\"\n",
+		"internal/other/other.go":         "package other\n\n// Else is elsewhere.\nfunc Else() int { return 2 }\n",
+		"internal/dataroot/test_reach.go": "package dataroot\n\nimport \"os\"\n\nvar liveRoot = os.Getenv(\"OVERGO_DATA_ROOT\")\n",
+		reranRegistry:                     "package reg\n\n// Registered is what registers as the package initializes.\nvar Registered = map[string]bool{}\n\nfunc init() { Registered[\"reg\"] = true }\n",
+		reranExtra:                        "package work\n\n// Extra is extra.\nfunc Extra() int { return 0 }\n",
+		reranWindows:                      "package work\n\nimport _ \"fixture/internal/reg\"\n",
 	})
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
@@ -168,6 +169,8 @@ func TestWhatAChangeReruns(t *testing.T) {
 		{name: "a test helper", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do() + 0", "")}, owed: owed("TestOne", "TestTwo")},
 		{name: "a test file's declaration nothing names", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do()", "\nvar seed = 3\n")}, owed: owed()},
 		{name: "an import the test binary links anyway", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do()", "\nimport _ \"os\"\n")}, owed: owed()},
+		{name: "an import that only captures the initial data root", edits: map[string]string{
+			reranTests: reranCUDA("1", "1", "Do()", "\nimport _ \"fixture/internal/dataroot\"\n")}, owed: owed()},
 		{name: "an import the test binary links nowhere else", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do()", "\nimport _ \"net/http/pprof\"\n")}, owed: every},
 		{name: "two test files of one build add one import that registers", edits: map[string]string{
 			reranTests: reranCUDA("1", "1", "Do()", "\nimport _ \"fixture/internal/reg\"\n"),

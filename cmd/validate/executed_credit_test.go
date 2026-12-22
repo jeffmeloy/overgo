@@ -100,6 +100,24 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 	if kept[0].Spawns || kept[0].Commit != base || !slices.Contains(executed, creditWork+" A") || !slices.Contains(executed, creditWork+" B") || slices.Contains(executed, creditWork+" C") {
 		t.Fatalf("the covered run kept %+v executing %v; want a reach at %s naming A and the child's B, and no C", kept[0], executed, base)
 	}
+	// A close can reuse the earlier covered binary without another covered
+	// run. A later capture on a different driver must not shadow it.
+	testcheck.WriteTextFile(t, root, creditWork, strings.Replace(creditCode, "return 3", "return 3 - 0", 1))
+	git("commit", "-q", "-am", "uncovered close after unrelated edit")
+	base = git("rev-parse", "HEAD")
+	testcheck.NoError(t, plan.RecordCellReach(testcheck.Must(processlock.TrunkOf(ctx, root))(t), cellIdentity(cell),
+		plan.ExecutedReach{Commit: base, Machine: "other driver", Build: kept[0].Build, Inputs: kept[0].Inputs, Functions: []string{creditWork + " C"}}))
+	// An edit to A before the close breaks the chain. A subsequent
+	// edit to C must then be judged by the full command build.
+	altered := strings.Replace(creditCode, "return ready", "return ready && true", 1)
+	testcheck.WriteTextFile(t, root, creditWork, altered)
+	git("commit", "-q", "-am", "executed code changed before close")
+	uncovered := git("rev-parse", "HEAD")
+	testcheck.WriteTextFile(t, root, creditWork, strings.Replace(altered, "return 3", "return 3 + 0", 1))
+	git("commit", "-q", "-am", "other mode changed after close")
+	if !testcheck.Must(chosenCells(ctx, root, storeRoot, uncovered, []ModelValidation{cell}))(t)(cell) {
+		t.Fatal("a covered run that did not hold at the close narrowed a later change")
+	}
 	for _, row := range []struct {
 		name, from, to string
 		incomplete     bool

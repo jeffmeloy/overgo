@@ -75,6 +75,7 @@ type Profile struct {
 	Prompt   textTemplate   `json:"prompt"`
 	Sampling samplingPolicy `json:"sampling"`
 	Rotary   *rotaryPolicy  `json:"rotary,omitempty"`
+	Packed   *packedPolicy  `json:"packed,omitempty"`
 }
 
 // rotaryPolicy binds joint rotary execution and its fixed training-grid sampler.
@@ -99,9 +100,12 @@ type catalogProfile struct {
 	Tokenizer             string        `json:"tokenizer"`
 	Scheduler             string        `json:"scheduler"`
 	DefaultSteps          int           `json:"default_steps"`
+	TrainTimesteps        int           `json:"train_timesteps,omitempty"`
 	TimestepFrequencyBase float64       `json:"timestep_frequency_base"`
 	Prompt                textTemplate  `json:"prompt"`
 	Rotary                *rotaryPolicy `json:"rotary,omitempty"`
+	Packed                *packedPolicy `json:"packed,omitempty"`
+	Files                 PackedFiles   `json:"files,omitzero"`
 	// DefaultSize is a flow model's side, as its publisher draws it when asked for nothing else; a rotary model's is
 	// its policy's. It is no part of a recipe's profile, so stating it moves no recipe.
 	DefaultSize int `json:"default_size,omitempty"`
@@ -142,6 +146,14 @@ type schedulerProfile struct {
 	Terminal        *float64 `json:"shift_terminal"`
 }
 
+func (c catalogProfile) classes() classPolicy {
+	return classPolicy{
+		Pipeline: c.Pipeline, Transformer: c.Transformer, VAE: c.VAE,
+		TextEncoderModule: c.TextEncoderModule, TextEncoder: c.TextEncoder,
+		Tokenizer: c.Tokenizer, Scheduler: c.Scheduler,
+	}
+}
+
 func ResolveProfile(modelDir string) (Profile, error) {
 	var index modelIndex
 	if err := readJSON(filepath.Join(modelDir, "model_index.json"), &index); err != nil {
@@ -162,11 +174,7 @@ func ResolveProfile(modelDir string) (Profile, error) {
 	if err := readJSON(filepath.Join(modelDir, "tokenizer", "tokenizer_config.json"), &tokenizer); err != nil {
 		return Profile{}, err
 	}
-	classes := classPolicy{
-		Pipeline: catalog.Pipeline, Transformer: catalog.Transformer, VAE: catalog.VAE,
-		TextEncoderModule: catalog.TextEncoderModule, TextEncoder: catalog.TextEncoder,
-		Tokenizer: catalog.Tokenizer, Scheduler: catalog.Scheduler,
-	}
+	classes := catalog.classes()
 	if index.Transformer[1] != classes.Transformer || index.VAE[1] != classes.VAE ||
 		index.TextEncoder[1] != classes.TextEncoderModule || index.Tokenizer[1] != classes.Tokenizer ||
 		index.Scheduler[1] != classes.Scheduler || tokenizer.ClassName != classes.Tokenizer ||
@@ -390,8 +398,13 @@ func (p Profile) validateIdentity() error { return profileCodec().ValidateIdenti
 func (p Profile) validate() error {
 	if !checked.Equal(p.Version, profileVersion) || !checked.NonzeroAll(
 		p.Classes.Pipeline, p.Classes.Transformer, p.Classes.VAE, p.Classes.TextEncoderModule,
-		p.Classes.TextEncoder, p.Classes.Tokenizer, p.Classes.Scheduler, p.Prompt.PadToken) ||
-		!checked.PositiveInts(p.Prompt.MaxTokens) {
+		p.Classes.TextEncoder, p.Classes.Tokenizer, p.Classes.Scheduler, p.Prompt.PadToken) {
+		return errors.New("latent image: incomplete image profile")
+	}
+	if p.Packed != nil {
+		return p.validatePacked()
+	}
+	if !checked.PositiveInts(p.Prompt.MaxTokens) {
 		return errors.New("latent image: incomplete image profile")
 	}
 	sampling := p.Sampling

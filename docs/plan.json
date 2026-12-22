@@ -6,16 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "fl2va-decoder",
-          "title": "Stream H3 video latents through the bound decoder into the existing clip mux.",
-          "verify": "go test -count=1 ./internal/mediacapability -run '^TestFL2VALatentClip$' \u0026\u0026 go test -count=1 ./internal/latentvideo -run '^TestFL2VAVAE' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFL2VAVideoDecoder$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability"
-          ],
-          "rationale": "Compare all signed RGB samples of a five-frame 64-square GPU decode against the 532d2c15 CPU runner within one 8-bit level RMS per frame. Exercise overlap, admission and WebM. Full-size Wan and H3 tiling, offload, prompt sampling and matched parity remain separate checks."
-        },
-        {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
@@ -35,10 +25,7 @@
             "internal/latentvideo",
             "internal/cuda/executor"
           ],
-          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes.",
-          "depends_on": [
-            "runtime/fl2va-decoder"
-          ]
+          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
         }
       ]
     },

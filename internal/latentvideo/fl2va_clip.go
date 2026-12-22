@@ -15,9 +15,10 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-// FL2VAClip pairs signed planar RGB frames with the unpacked audio latent.
+// FL2VAClip pairs signed planar RGB frames or diffusion latents with the unpacked audio latent.
 type FL2VAClip struct {
 	Video       SourceVideo `json:"video"`
+	VideoLatent []float32   `json:"video_latent,omitempty"`
 	AudioLatent []float32   `json:"audio_latent,omitempty"`
 	Format      ClipFormat  `json:"output_format,omitempty"`
 }
@@ -31,17 +32,27 @@ func (clip FL2VAClip) Validate() error {
 	if v.Channels != media.RGBChannels || !checked.AllFinite32(v.Pixels) {
 		return errors.New("FL2VA: expected finite RGB frames")
 	}
-	if err := media.ValidatePlanarVideo(v.Pixels, v.Channels, v.Frames, v.Height, v.Width); err != nil {
-		return err
-	}
 	p := FL2VA(clip.AudioLatent != nil, false, false)
 	if err := p.CheckClip(v.Width, v.Height, v.Frames, p.FPS); err != nil {
+		return err
+	}
+	if clip.VideoLatent != nil {
+		_, fits := checked.ProductInt(v.Width, v.Height, 3, fl2vaKeep+fl2vaOverlap, 4)
+		if v.Pixels != nil || !fits || checked.Length(clip.VideoLatent, fl2vaChannels, fl2vaLatentFrames(v.Frames), v.Height/fl2vaStride, v.Width/fl2vaStride) != nil || !checked.AllFinite32(clip.VideoLatent) {
+			return errors.New("FL2VA: expected finite video latents matching the frame grid without pixels")
+		}
+	} else if err := media.ValidatePlanarVideo(v.Pixels, v.Channels, v.Frames, v.Height, v.Width); err != nil {
 		return err
 	}
 	if p.Audio && (len(clip.AudioLatent) != audioTicks(v.Frames, p.FPS)*audioStreams*audioChannels || !checked.AllFinite32(clip.AudioLatent)) {
 		return errors.New("FL2VA: expected finite stereo audio latents on the video clock")
 	}
 	return nil
+}
+
+// FL2VAVideoPath locates the video decoder in the packed fileset.
+func FL2VAVideoPath(root string) string {
+	return filepath.Join(root, "vae", "minimax_h3_video_vae_fp16.safetensors")
 }
 
 // FL2VAAudioPath locates the optional decoder beside the video VAE.
@@ -52,6 +63,8 @@ func FL2VAAudioPath(root string) string {
 // FL2VAOutput binds the final clip to its recipe's decoder slots.
 type FL2VAOutput struct {
 	profile   FL2VAProfile
+	videoPath string
+	videoID   artifact.ID
 	audioPath string
 	audioID   artifact.ID
 }
@@ -86,7 +99,10 @@ func LoadFL2VAOutput(ctx context.Context, store artifact.Repository, root string
 		if !found || len(m.Components) != 1 || m.Components[0].Name != role {
 			return output, fmt.Errorf("FL2VA: missing bound %s", role)
 		}
-		if i == 1 {
+		if i == 0 {
+			output.videoID = m.Components[0].Artifact
+			output.videoPath = FL2VAVideoPath(root)
+		} else {
 			output.audioID = m.Components[0].Artifact
 			output.audioPath = FL2VAAudioPath(root)
 		}
@@ -112,6 +128,9 @@ func (o FL2VAOutput) tracks(ctx context.Context, clip FL2VAClip) (fl2vaTracks, e
 func (o FL2VAOutput) mux(ctx context.Context, tracks fl2vaTracks) (EncodedVideo, error) {
 	v := tracks.clip.Video
 	return muxClip(ctx, tracks.clip.Format, o.profile.FPS, tracks.audio, func(sink VideoFrameSink) error {
+		if tracks.clip.VideoLatent != nil {
+			return o.decodeVideo(ctx, tracks.clip, 0, sink)
+		}
 		spatial := v.Width * v.Height
 		frame := make([]float32, v.Channels*spatial)
 		for i := range v.Frames {

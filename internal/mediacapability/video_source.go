@@ -57,7 +57,7 @@ func fl2vaSource(ctx context.Context, path, transformer string, identify modelar
 	files := []modelartifact.FileSpec{
 		{Path: encoder, Name: "text_encoder/weights", Role: artifact.ComponentWeights},
 		{Path: transformer, Name: "transformer/weights", Role: artifact.ComponentWeights},
-		{Path: filepath.Join(path, "vae/minimax_h3_video_vae_fp16.safetensors"), Name: "vae/weights", Role: artifact.ComponentWeights},
+		{Path: latentvideo.FL2VAVideoPath(path), Name: "vae/weights", Role: artifact.ComponentWeights},
 	}
 	audioPath := latentvideo.FL2VAAudioPath(path)
 	_, hasAudio, err := pathidentity.Present(readnotes.Path(audioPath))

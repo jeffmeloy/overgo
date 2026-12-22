@@ -9,11 +9,13 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/latentvideo"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/safetensors"
+	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 )
 
@@ -144,4 +146,22 @@ func TestMiniMaxH3RecipeAndFiveSlotBinding(t *testing.T) {
 	data := testcheck.Must(os.ReadFile(text))(t)
 	testcheck.NoError(t, os.WriteFile(text, bytes.Replace(data, []byte("true"), []byte("null"), 1), 0o600))
 	reject("non-ConvRot int8 encoder")
+}
+
+func TestFL2VALatentClip(t *testing.T) {
+	for _, n := range []int{24 * 2 * 2 * 4, 24*2*2*4 - 1} {
+		raw := testcheck.Must(json.Marshal(map[string]any{
+			"video":        latentvideo.SourceVideo{Frames: 5, Channels: 3, Height: 32, Width: 64},
+			"video_latent": make([]float32, n),
+		}))(t)
+		var clip latentvideo.FL2VAClip
+		testcheck.NoError(t, strictjson.DecodeBytes(raw, &clip))
+		if err := clip.Validate(); (err == nil) != (n == 384) {
+			t.Fatalf("%d latent values: %v", n, err)
+		}
+		clip.Video.Pixels = make([]float32, 5*3*32*64)
+		if clip.Validate() == nil {
+			t.Fatal("ambiguous request accepted pixels alongside a latent")
+		}
+	}
 }

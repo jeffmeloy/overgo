@@ -7,6 +7,7 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/sensenovarecipe"
 	"slices"
+	"strings"
 )
 
 // SenseNova-U1 draws, asked for nothing else, its app's first text-to-image resolution, 2048 x 2048, in 50 steps
@@ -60,6 +61,24 @@ func part(control *Control, name string) *Control {
 }
 
 func imageControls(directory string, controls []Control) ([]Control, error) {
+	_, packed, err := latentimage.ResolvePackedFiles(directory)
+	if err != nil {
+		return nil, err
+	}
+	if packed.Packed != nil || packed.Turbo != nil {
+		controls = slices.DeleteFunc(controls, func(c Control) bool {
+			switch c.Name {
+			case "prompt", "width", "height", "steps", "seed":
+				return false
+			case "image":
+				return packed.Turbo == nil || packed.Classes.Scheduler != "DiscreteFlow"
+			}
+			return packed.Packed == nil || !strings.HasPrefix(c.Name, "reference_")
+		})
+		applyBounds(controls, map[string]Bounds{"width": {Default: 1024, Step: 64}, "height": {Default: 1024, Step: 64}, "steps": {Default: packed.Sampling.DefaultSteps, Step: 1}})
+		return controls, nil
+	}
+	controls = slices.DeleteFunc(controls, func(c Control) bool { return strings.HasPrefix(c.Name, "reference_") })
 	profile, err := latentimage.ResolveProfile(directory)
 	if err != nil {
 		return nil, err

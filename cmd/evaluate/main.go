@@ -223,10 +223,12 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.BoolVar(&tools.bookStudioZ, "bookstudio-z", false, "with -render-z-image, use BookStudio's mixed Qwen3 and Euler/simple schedule, default 1344x768")
 	flags.BoolVar(&tools.flowSage, "flow-sage", false, "use the separate SageAttention candidate for -render-klein, -render-flux-dev or -render-z-image")
 	flags.StringVar(&tools.initImage, "init-image", "", "with -render-z-image, start from one prepared Fantasi PNG at strength 0.7")
-	flags.Func("ref-image", "with -render-klein, supply a prepared Fantasi PNG in order (up to four, first sets output size)", func(path string) error {
+	addReference := func(path string) error {
 		tools.refImages = append(tools.refImages, path)
 		return nil
-	})
+	}
+	flags.Func("ref-image", "supply a prepared reference PNG in order", addReference)
+	flags.Func("from", "with -render-klein, prepare one to four ordered PNGs at Fantasi dimensions", addReference)
 	flags.StringVar(&tools.klein, "render-klein", "", "draw this prompt with the native Klein candidate at -model-path into -media-out, or check a saved -reference-render without drawing")
 	flags.StringVar(&tools.tifaQuestions, "render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
 	flags.BoolVar(&tools.auditPower, "audit-power", false, "report scorecard power and confirmed sealed family counts without opening an audit")
@@ -330,7 +332,7 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 	if given.Has("heldout-tifa") || given.Has("weight-panel") {
 		return runHeldoutImages(ctx, given, o.tifaQuestions, o.heldoutTIFA, o.captionCases, o.captionSeed, o.modelPath, o.speechJudge, o.mediaOut, o.suiteOut, o.weightPanel, o.referenceRender, o.auditEffect)
 	}
-	if given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("flow-sage") || given.Has("bookstudio-z") {
+	if given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("from") || given.Has("flow-sage") || given.Has("bookstudio-z") {
 		return o.renderFlow(ctx, given)
 	}
 	if path := strings.TrimSpace(o.admitArms); path != "" {

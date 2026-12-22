@@ -239,6 +239,11 @@ func (r Request) ReadPictures(ctx context.Context, store artifact.Reader) (Reque
 		return base64.StdEncoding.EncodeToString(content.Data), nil
 	}
 	var err error
+	for i, ref := range []*string{&r.Reference1, &r.Reference2, &r.Reference3, &r.Reference4} {
+		if *ref, err = read(*ref, fmt.Sprintf("reference %d", i+1)); err != nil {
+			return Request{}, err
+		}
+	}
 	if r.Image, err = read(r.Image, "picture"); err != nil {
 		return Request{}, err
 	}

@@ -34,8 +34,7 @@ func drawFlow(ctx context.Context, s stagedFlow, r Request) (FlowDraw, error) {
 	return d.FlowDraw, err
 }
 
-// packedRequest admits the controls the standalone text-to-image recipes
-// implement. Do not silently ignore a source, adapter or sampler override.
+// packedRequest admits the generation and edit controls each packed recipe implements.
 func packedRequest(p Profile, r Request) (Request, error) {
 	if r.Steps == 0 {
 		r.Steps = p.Sampling.DefaultSteps
@@ -43,7 +42,16 @@ func packedRequest(p Profile, r Request) (Request, error) {
 	if r.GuidanceScale != nil && *r.GuidanceScale == 1 {
 		r.GuidanceScale = nil
 	}
-	if r.Prompt == "" || r.Seed < 0 || r.Steps != p.Sampling.DefaultSteps || r != (Request{Prompt: r.Prompt, Width: r.Width, Height: r.Height, Seed: r.Seed, Steps: r.Steps}) {
+	allowed := Request{Prompt: r.Prompt, Width: r.Width, Height: r.Height, Seed: r.Seed, Steps: r.Steps}
+	if p.Packed != nil {
+		allowed.Reference1, allowed.Reference2, allowed.Reference3, allowed.Reference4 = r.Reference1, r.Reference2, r.Reference3, r.Reference4
+	} else if p.Turbo != nil && p.Classes.Scheduler == "DiscreteFlow" && r.Image != "" {
+		if r.Denoise == 0 {
+			r.Denoise = ZImageInitStrength
+		}
+		allowed.Image, allowed.Denoise = r.Image, ZImageInitStrength
+	}
+	if r.Prompt == "" || r.Seed < 0 || r.Steps != p.Sampling.DefaultSteps || r != allowed {
 		return Request{}, errors.New("latent image: unsupported packed image request")
 	}
 	return r, nil
@@ -67,7 +75,11 @@ func loadPacked(ctx context.Context, dir string, p Profile, r Request) (*Generat
 	if held.ID != p.ID {
 		return nil, errors.New("latent image: packed profile differs from installed components")
 	}
-	session, err := NewFlowSession(ctx, files, p, r.Width, r.Height)
+	pics, err := r.packedPictures()
+	if err != nil {
+		return nil, err
+	}
+	session, err := NewFlowSession(ctx, files, p, r.Width, r.Height, pics...)
 	if err != nil {
 		return nil, err
 	}

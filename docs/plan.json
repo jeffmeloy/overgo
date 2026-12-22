@@ -6,17 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "flux2-klein-4b-edit-parity",
-          "title": "Match single and multi-reference Klein edits against 532d2c15 before exposing Fantasi’s change action.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestFantasiReferencePreparation$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinEditParity$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestServedKleinEdit$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability"
-          ],
-          "rationale": "Extend 475f638c9 to Fantasi input preparation. After bring-up and shared conditioning, check edit=true and flux2 ref_images with one through four --from inputs. Preserve unmodified PNGs at multiples of 64 pixels in the 0.4–1.6 MP range. Otherwise scale and center-crop to about 1 MP as Fantasi does."
-        },
-        {
           "id": "flux2-klein-4b-ref-and-verdict",
           "title": "Record Klein’s own pinned reference and typed verdict on warm time, first output where available, load, peak VRAM, setup and held-out quality.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BReferenceAndQualityVerdict$'",

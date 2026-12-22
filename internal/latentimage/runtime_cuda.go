@@ -73,7 +73,11 @@ type Request struct {
 	// times the picture's latent (sourceLatent). It is text so the request stays comparable. A page names it by its
 	// stored identity instead, the file it attached, as the workflow's LoadImage reads one, which the image capability
 	// reads into its bytes before the session takes the request (ReadPictures).
-	Image string `json:"image,omitzero" label:"picture" media:"image" role:"source"`
+	Image      string `json:"image,omitzero" label:"picture" media:"image" role:"source"`
+	Reference1 string `json:"reference_1,omitzero" label:"reference 1" media:"image" role:"source"`
+	Reference2 string `json:"reference_2,omitzero" label:"reference 2" media:"image" with:"reference_1"`
+	Reference3 string `json:"reference_3,omitzero" label:"reference 3" media:"image" with:"reference_2"`
+	Reference4 string `json:"reference_4,omitzero" label:"reference 4" media:"image" with:"reference_3"`
 	// Denoise is the share of its schedule a request samples, as ComfyUI's KSampler takes it: below 1 the schedule is
 	// drawn for int(steps / denoise) steps and its last steps + 1 sigmas kept (cutSchedule), and the sampling starts
 	// from σ₀ times the noise plus 1 − σ₀ times the picture's latent, or none. 0 where the request states none, 1 in
@@ -262,6 +266,12 @@ func Admit(request Request) error {
 }
 
 func ValidateRequest(request Request) error {
+	refs := request.references()
+	for i, ref := range refs {
+		if ref != "" && (request.Image != "" || i > 0 && refs[i-1] == "") {
+			return errors.New("latent image: supply ordered references without an init image")
+		}
+	}
 	if request.Enhanced() {
 		if request.Layout != nil {
 			return errEnhanceBesideLayout
@@ -377,6 +387,9 @@ func loadGenerator(ctx context.Context, modelDir string, profile Profile, reques
 	}
 	if profile.Packed != nil || profile.Turbo != nil {
 		return loadPacked(ctx, modelDir, profile, request)
+	}
+	if request.Reference1 != "" {
+		return nil, errors.New("latent image: references require Klein")
 	}
 	catalog, err := catalogOf(modelDir)
 	if err != nil {
@@ -581,11 +594,17 @@ func (g *Generator) Reset(ctx context.Context, request Request) error {
 		if err != nil {
 			return err
 		}
+		if g.request.references() != next.references() || g.request.Image != next.Image {
+			return capabilityruntime.ErrResidentRefuses
+		}
 		g.request = next
 		g.prepared, g.integrated, g.completed = false, false, false
 		return nil
 	}
 	if g.rotary != nil {
+		if request.Reference1 != "" {
+			return errors.New("latent image: references require Klein")
+		}
 		return g.resetRotary(ctx, request)
 	}
 	if request.rotaryOnly() {
@@ -995,7 +1014,7 @@ var errRotaryOnly = errors.New("latent image: selected profile does not support 
 func (r Request) rotaryOnly() bool {
 	return !r.attentionGuided() && (r.NegativePrompt != "" || r.Guidance != (sampling.Guidance{})) ||
 		r.GuidanceScale != nil || r.PromptMode == promptLayout || r.Layout != nil || r.Adapter != "" || r.Adapters != nil ||
-		r.AdapterStrength != nil || r.Image != "" || r.Denoise != 0 || r.Control != nil || r.SkipBlocks != nil
+		r.AdapterStrength != nil || r.Reference1 != "" || r.Image != "" || r.Denoise != 0 || r.Control != nil || r.SkipBlocks != nil
 }
 
 // attentionGuided says the request's guidance is normalized attention guidance's alone, which a Krea session runs by

@@ -35,7 +35,7 @@ import (
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-ref-image PNG ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2]"
+	const usage = "evaluate (-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-from PNG ...|-ref-image PNG ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2]"
 	turbo := given.Has("render-z-image")
 	flux := given.Has("render-flux-dev")
 	h3 := given.Has("render-h3")
@@ -45,7 +45,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 			modes++
 		}
 	}
-	if modes != 1 || h3 && (given.Has("flow-sage") || given.Has("cases")) || flux && len(o.refImages) > 1 || o.bookStudioZ && (!turbo || given.Has("init-image")) {
+	if given.Has("from") && (!given.Has("render-klein") || given.Has("ref-image")) || modes != 1 || h3 && (given.Has("flow-sage") || given.Has("cases")) || flux && len(o.refImages) > 1 || o.bookStudioZ && (!turbo || given.Has("init-image")) {
 		return errors.New(usage)
 	}
 	prompt, variant := o.klein, "klein"
@@ -64,7 +64,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	}
 	for name := range given {
 		switch name {
-		case "init-image", "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases":
+		case "from", "init-image", "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases":
 		default:
 			return errors.New(usage)
 		}
@@ -105,6 +105,12 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 			raw, err := artifact.ReadContentFile(path)
 			if err != nil {
 				return err
+			}
+			if given.Has("from") {
+				raw, err = latentimage.PrepareReference(raw)
+				if err != nil {
+					return err
+				}
 			}
 			config, err := png.DecodeConfig(bytes.NewReader(raw))
 			if err != nil {

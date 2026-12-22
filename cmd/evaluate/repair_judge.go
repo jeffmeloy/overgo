@@ -19,12 +19,14 @@ import (
 
 const presencePanel = "evidence:sha256:91681c272c39e4315c19baf6ca2b5ee70f1e67f518d80386d80b1b85ad84ea5a"
 const presenceRule = "wave 1, zero-based floor((2*i+1)*92/24), i=0..11"
+const cellCreditBase = "794adb638670d4921aafad627f368ffc86e59a4a"
+const cellCreditUndo = "TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds"
 
 // Keep the midpoint of each equal chronological interval, including batches.
 // Each base pins one adjacent regression test outside the worker's view.
 var presencePins = [...]struct{ Base, Neighbor string }{
 	{"df83a03fe92c685c72b546e90aba57f483d74ed8", "./internal/landing -run ^TestARedVerdictBlocksOnlyWhileItsTestsFail$"},
-	{"794adb638670d4921aafad627f368ffc86e59a4a", "./cmd/validate -run ^TestCellCreditSurvivesAKilledRun$"},
+	{cellCreditBase, "./cmd/validate -run ^TestCellCreditSurvivesAKilledRun$"},
 	{"7d0c7a8699dfea95b5e779c641f022101dd79e78", "./internal/server -run ^TestWebUIBrowserAgentThread$"},
 	{"a3c70fd546db05c387bdd250b46b14f61d638f3e", "./cmd/loop -run ^TestAPublishedScorecardFilesItsGaps$"},
 	{"e63129e1a78e0447e61a349ab7eaca148d71830c", "./internal/scorecard -run ^TestServingCountsWhatUsersHit$"},
@@ -43,6 +45,16 @@ type presenceCase struct {
 	Paths          []string
 	solution       string
 	tests          []string
+}
+
+// The new validate tests require the repaired cell-credit API. The loop
+// regression builds independently on the base. Only the undo uses this
+// subset. Both the repair and the candidate owe the original command.
+func (c presenceCase) undoCheck(check string) string {
+	if c.Base == cellCreditBase {
+		return "go test ./cmd/loop -count=1 -run ^" + cellCreditUndo + "$"
+	}
+	return check
 }
 
 func presenceCases(ctx context.Context, store artifact.Reader, root string) ([]presenceCase, error) {
@@ -123,10 +135,14 @@ func (j repairJudge) checkout(ctx context.Context, root string) (map[string]stri
 		}
 		files[path] = string(data)
 	}
-	for _, path := range j.task.tests {
+	return files, j.overlay(ctx, root, j.task.tests)
+}
+
+func (j repairJudge) overlay(ctx context.Context, root string, paths []string) error {
+	for _, path := range paths {
 		data, ok, err := gitauthority.Blob(ctx, root, j.task.solution+":"+path)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		target := filepath.Join(j.tree, path)
 		if ok {
@@ -135,10 +151,32 @@ func (j repairJudge) checkout(ctx context.Context, root string) (map[string]stri
 			err = os.Remove(target)
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return files, nil
+	return nil
+}
+
+// Apply the key only in a disposable copy of the tested base. Like a
+// proposal, it can read the base cache but writes to a throwaway overlay.
+func (j repairJudge) positive(ctx context.Context, root string, streams *[]string) error {
+	dir, err := os.MkdirTemp(filepath.Dir(j.tree), "positive-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	if err := os.CopyFS(dir, os.DirFS(j.tree)); err != nil {
+		return err
+	}
+	j.tree = dir
+	if err := j.overlay(ctx, root, j.task.Paths); err != nil {
+		return err
+	}
+	status, err := j.verify(ctx, streams)
+	if err != nil || status != "verified" {
+		return errors.Join(err, fmt.Errorf("positive control %s: %s", j.task.Base, status))
+	}
+	return nil
 }
 
 // run confines even compiled proposals to a read-only snapshot, private
@@ -173,16 +211,7 @@ func (j repairJudge) run(ctx context.Context, command string, undo bool, streams
 		if failure := repairFailure(report, seg.Target.Names, undo); runErr != nil && failure != "" {
 			return failure, nil
 		}
-		passed := map[string]bool{}
-		for _, test := range report.TestCosts() {
-			if !slices.Contains(seg.Target.Names, test.Name) {
-				continue
-			}
-			if test.Action == "pass" && report.PackagePassed(test.Package) {
-				passed[test.Name] = true
-			}
-		}
-		if err := errors.Join(runErr, testevidence.RequireComplete(report), seg.Target.RequireNames(passed)); err != nil {
+		if err := errors.Join(runErr, repairPass(report, seg)); err != nil {
 			if !undo && len(report.Executions) > 0 {
 				return "build or test", nil
 			}
@@ -192,6 +221,24 @@ func (j repairJudge) run(ctx context.Context, command string, undo bool, streams
 	return "", nil
 }
 
+// Two packages can declare the same test. A pass in one cannot stand in
+// for a missing or skipped execution in the other.
+func repairPass(report testevidence.GoTestReport, seg verifycmd.VerifySegment) error {
+	if err := testevidence.RequiredPass(report, seg.Packages, seg.Target.RunsTest); err != nil {
+		return err
+	}
+	if len(report.ClassifiedSkipped) > 0 {
+		return errors.New("incomplete repair check")
+	}
+	passed := map[string]bool{}
+	for _, test := range report.TestCosts() {
+		if test.Action == "pass" && report.PackagePassed(test.Package) {
+			passed[test.Name] = true
+		}
+	}
+	return seg.Target.RequireNames(passed)
+}
+
 // TestCosts orders by elapsed time. Only complete assertion failures
 // establish an undo. Never send package diagnostics to the worker.
 func repairFailure(report testevidence.GoTestReport, declared []string, undo bool) string {
@@ -199,19 +246,24 @@ func repairFailure(report testevidence.GoTestReport, declared []string, undo boo
 	failedPackages := map[string]bool{}
 	for _, test := range report.TestCosts() {
 		if test.Action == "fail" && slices.Contains(declared, test.Name) {
+			if undo && test.Unknown != "" {
+				return ""
+			}
 			failures = append(failures, test.Name)
 			failedPackages[test.Package] = true
 		}
 	}
 	slices.Sort(failures)
 	failures = slices.Compact(failures)
-	incomplete := len(report.Unfinished) > 0 || len(report.Skipped) > 0
+	incomplete := len(report.Unfinished) > 0 || len(report.Skipped) > 0 || len(report.ClassifiedSkipped) > 0
 	for _, pkg := range report.Executions {
-		if pkg.Action == "fail" && !failedPackages[pkg.Package] {
+		if pkg.Action == "fail" && failedPackages[pkg.Package] && pkg.Started {
+			delete(failedPackages, pkg.Package)
+		} else if pkg.Action != "pass" {
 			incomplete = true
 		}
 	}
-	if incomplete {
+	if incomplete || len(failedPackages) > 0 {
 		if undo {
 			return ""
 		}

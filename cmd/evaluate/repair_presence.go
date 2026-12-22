@@ -47,6 +47,7 @@ type presenceProtocol struct {
 	Turns, Context, Output                int
 	Wall                                  time.Duration
 	Search                                artifact.ID `json:",omitzero"`
+	PositiveControls                      bool        `json:",omitempty"`
 }
 
 func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presenceProtocol, error) {
@@ -54,7 +55,7 @@ func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presencePro
 	if err != nil {
 		return presenceProtocol{}, err
 	}
-	p := presenceProtocol{presencePanel, presenceRule, presenceSelection, presenceWorker, presenceModel, presenceRecipe, presencePolicy, "plain greedy, thinking off", catalog.ID, repairPrompt, repairTurns, repairContext, repairOutput, wall, artifact.ID{}}
+	p := presenceProtocol{presencePanel, presenceRule, presenceSelection, presenceWorker, presenceModel, presenceRecipe, presencePolicy, "plain greedy, thinking off", catalog.ID, repairPrompt, repairTurns, repairContext, repairOutput, wall, artifact.ID{}, false}
 	key, err := artifact.JSONID(artifact.KindProfile, p)
 	if err != nil || key.DigestHex() != "7b88a60bafa261336eecdf2e04e8c52d67bb8ec13d0ef99c0de3dcfcd7fcd113" {
 		return presenceProtocol{}, errors.Join(err, errors.New("changed worker protocol or budget"))
@@ -95,12 +96,13 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	p.Prompt = sourcePrompt
+	p.PositiveControls = true
 	p.Search, err = artifact.JSONID(artifact.KindProfile, []string{sourcePolicy, turnPolicy, judgePolicy})
 	if err != nil {
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	series, err := artifact.JSONID(artifact.KindProfile, p)
-	if err != nil || series.DigestHex() != "4ea5a3f57b1372412a1d5bf1cd531b48f406b9a0f129b4dc95f58b99f61228a7" {
+	if err != nil || series.DigestHex() != "6740bf7a81ffe9ca4722f341a564e2c0c286018ffd9fc16a8ae45bebaa0f63d8" {
 		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed source policy %s", series))
 	}
 	return p, series, nil
@@ -140,13 +142,16 @@ func (p presenceReading) verify(protocol presenceProtocol) error {
 				return err
 			}
 			segment := slices.IndexFunc(parsed.Segments, func(s verifycmd.VerifySegment) bool { return s.Target.RunsTest(a.Undo[n]) })
+			if protocol.PositiveControls && a.Base == cellCreditBase && a.Undo[n] != cellCreditUndo {
+				return fmt.Errorf("wrong independent undo assertion %d", i)
+			}
 			if segment < 0 || n == 0 && a.PredictedFailure != parsed.Segments[0].Target.Names[0] {
 				return fmt.Errorf("wrong undo assertion %d", i)
 			}
 			undo += segment + 1
 			all += len(parsed.Segments)
 		}
-		if len(a.UndoStreams) != undo || a.PredictedSolve {
+		if len(a.UndoStreams) != undo || a.PredictedSolve || protocol.PositiveControls && len(a.PositiveStreams) != all {
 			return fmt.Errorf("missing control evidence %d", i)
 		}
 		for _, turn := range a.Turns {

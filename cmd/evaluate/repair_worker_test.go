@@ -16,6 +16,7 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 	"overgo/internal/testutil"
+	"overgo/internal/verifycmd"
 )
 
 func repairWorkerFixture(t *testing.T) (artifact.Repository, agentloop.Identity, presenceProtocol, []modelapi.ChatTool) {
@@ -40,7 +41,7 @@ func TestRepairWorkerOnlySeesAssignedSource(t *testing.T) {
 	store, id, protocol, tools := repairWorkerFixture(t)
 	view := map[string]string{"x.go": "package x\nfunc Example() {}\n"}
 	judge := repairJudge{task: presenceCase{Paths: []string{"x.go"}, solution: "forbidden", Neighbor: "forbidden", tests: []string{"forbidden"}}}
-	a := presenceAttempt{Base: "forbidden", Undo: []string{"TestExample"}}
+	a := presenceAttempt{Base: "forbidden", Undo: []string{"TestExample"}, PositiveStreams: []string{"forbidden"}}
 	calls := [][3]string{
 		{"repair.file", `{"path":"../docs/plan.json"}`, "refused"},
 		{"repair.file", `{"path":"x.go"}`, "package x"},
@@ -160,6 +161,62 @@ func TestRepairFailureSeparatesMixedBuilds(t *testing.T) {
 		}
 		if strings.Contains(tc.stream, "hidden.go") && repairFailure(report, []string{"TestZ", "TestA"}, true) != "" {
 			t.Fatal("broken package certified an undo")
+		}
+	}
+}
+
+func TestRepairIndependentUndo(t *testing.T) {
+	const original = "go test ./cmd/validate ./cmd/loop -count=1 -run '^(TestARerunMeasuresOnlyWhatFailedOrChanged|TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds)$'"
+	c := presenceCase{Base: presencePins[1].Base, Checks: []string{original}}
+	subset := testcheck.Must(verifycmd.ParseVerify(c.undoCheck(c.Checks[0])))(t).Segments[0]
+	if !reflect.DeepEqual(subset.Packages, []string{"./cmd/loop"}) || !reflect.DeepEqual(subset.Target.Names, []string{"TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds"}) || c.Checks[0] != original {
+		t.Fatal("wrong independent check or changed candidate", subset, c.Checks)
+	}
+	c.Base = presencePins[0].Base
+	if c.undoCheck(original) != original {
+		t.Fatal("narrowed an unrelated undo")
+	}
+	const start = `{"Package":"loop","Action":"start"}
+{"Package":"loop","Action":"run","Test":"TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds","Time":"2026-01-01T00:00:00Z"}
+`
+	const fail = `{"Package":"loop","Action":"fail","Test":"TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds","Time":"2026-01-01T00:00:01Z","Elapsed":1}
+`
+	const end = `{"Package":"loop","Action":"fail"}
+`
+	const build = `{"Package":"validate","Action":"start"}
+{"Package":"validate","Action":"fail","FailedBuild":"validate"}
+`
+	for stream, want := range map[string]string{
+		start + fail + end:         cellCreditUndo,
+		build:                      "",
+		start + fail + end + build: "",
+		fail + end:                 "",
+		start + fail:               "",
+		strings.ReplaceAll(start+fail+end, cellCreditUndo, "TestUnrelated"): "",
+	} {
+		report := testcheck.Must(testevidence.GoTestJSONReport(stream))(t)
+		if got := repairFailure(report, subset.Target.Names, true); got != want {
+			t.Fatalf("undo %q, want %q for %s", got, want, stream)
+		}
+	}
+}
+
+func TestRepairRequiresBothPackagesForTheSameName(t *testing.T) {
+	const command = "go test ./internal/scorecard ./cmd/validate -count=1 -run '^TestAReadingIsItsOwnRunsMedian$'"
+	seg := testcheck.Must(verifycmd.ParseVerify(command))(t).Segments[0]
+	const pass = `{"Package":"overgo/internal/scorecard","Action":"start"}
+{"Package":"overgo/internal/scorecard","Action":"run","Test":"TestAReadingIsItsOwnRunsMedian"}
+{"Package":"overgo/internal/scorecard","Action":"pass","Test":"TestAReadingIsItsOwnRunsMedian"}
+{"Package":"overgo/internal/scorecard","Action":"pass"}
+`
+	const empty = `{"Package":"overgo/cmd/validate","Action":"start"}
+{"Package":"overgo/cmd/validate","Action":"pass"}
+`
+	both := pass + strings.ReplaceAll(pass, "internal/scorecard", "cmd/validate")
+	for _, stream := range []string{pass, pass + empty, both} {
+		report := testcheck.Must(testevidence.GoTestJSONReport(stream))(t)
+		if err := repairPass(report, seg); (err == nil) != (stream == both) {
+			t.Fatalf("verdict %v for %s", err, stream)
 		}
 	}
 }

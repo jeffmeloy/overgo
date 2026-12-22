@@ -49,6 +49,7 @@ type presenceAttempt struct {
 	PredictedWall    time.Duration
 	Undo             []string
 	UndoStreams      []string
+	PositiveStreams  []string `json:",omitempty"`
 	Turns            []repairTurn
 	Outcome          string
 	CPU, Wall        time.Duration
@@ -140,6 +141,10 @@ func (j repairJudge) grade(ctx context.Context, files map[string]string, proposa
 		return "", err
 	}
 	files[p.Path] = source
+	return j.verify(ctx, streams)
+}
+
+func (j repairJudge) verify(ctx context.Context, streams *[]string) (string, error) {
 	for _, check := range j.task.Checks {
 		failed, err := j.run(ctx, check, false, streams)
 		if err != nil {
@@ -169,13 +174,14 @@ func (a *presenceAttempt) prepare(ctx context.Context, j repairJudge, root strin
 		return nil, err
 	}
 	for _, check := range j.task.Checks {
+		check = j.task.undoCheck(check)
 		name, err := j.run(ctx, check, true, &a.UndoStreams)
 		if err != nil || name == "" {
 			return nil, errors.Join(err, fmt.Errorf("missing undo assertion for %s", check))
 		}
 		a.Undo = append(a.Undo, name)
 	}
-	return files, nil
+	return files, j.positive(ctx, root, &a.PositiveStreams)
 }
 
 type repairReply func(context.Context, []modelapi.ChatTool, repairRequest) (repairTurn, error)

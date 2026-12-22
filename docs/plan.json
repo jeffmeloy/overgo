@@ -1,5 +1,5 @@
 {
-  "campaign": "Campaign 2. Match stable-diffusion.cpp natively for every image generation and editing recipe used by Overgo, BookStudio or Fantasi. Wave 1 uses FLUX.2 Klein 4B Q8_0 from matched_pair_draft in ../overgo_plans/overgo_master_plan.json. Follow with Klein edits, Z-Image Turbo (Fantasi Q8_0 and BookStudio FP8 encoders separately), MOSS-Image-SFT, Krea-2-Turbo, FLUX.1-Krea-dev, FLUX.1-Kontext-dev edits, MiniMax-H3-Image generation and edits, and SenseNova-U1-8B-MoT-Infographic-V3. Check SimpleDiffusion-TensorProductAttentionRope and Un-0 image variants for exact counterparts too. Reconcile served recipes, BookStudio asset workflows and installed Fantasi manifests at each handoff. Prioritize the next unmatched recipe. Keep unsupported or inconclusive cases open without blocking other models. Never substitute U1.5 for U1 or video for stills. Parity requires usable output, quality within a predeclared margin and no loss beyond variation on warm time, cold load or peak VRAM. Speed cannot offset quality loss. Measure only the active recipe. Reuse valid evidence across clients for identical inputs. Reserve catalog checks for close. Read SQA before landing. Keep the Go gate and protected bounds. No activation, training or T3.",
+  "campaign": "Campaign 2. Match stable-diffusion.cpp natively on every still-image generation and edit workflow used by Overgo, BookStudio or Fantasi. Wave 1 ships FLUX.2 Klein 4B Q8_0 generation using matched_pair_draft in ../overgo_plans/overgo_master_plan.json. Next prioritize Z-Image Turbo (Fantasi Q8_0 and BookStudio FP8 encoders separately), Klein edits, MOSS-Image-SFT, Krea-2-Turbo, FLUX.1-Krea-dev, FLUX.1-Kontext-dev edits, MiniMax-H3-Image generation and edits, then SenseNova-U1-8B-MoT-Infographic-V3. Check SimpleDiffusion-TensorProductAttentionRope and Un-0 image variants for exact counterparts. Reuse native profiles and evidence for identical runs. Pin each client’s actual weights, defaults, runtime and environment. Smoke the real task once, checking asset dimensions, identity preservation for edits or text legibility for infographics as applicable. Require usable output, quality within a predeclared margin and no loss beyond variation on warm time, cold load or peak VRAM. Report missing matches, losses and uncertainty separately and move to the next ready recipe. Never substitute U1.5 for U1 or video for stills. Speed cannot offset a quality loss. Measure only the active recipe until catalog close. Read SQA before landing. Keep the Go gate and protected bounds. No activation, training or T3.",
   "baseline": {
     "commit": "3f73331a0",
     "production": 2769543,
@@ -17,43 +17,24 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "sdcpp-primitives",
-      "title": "Load mixed-format media components through shared Go paths.",
-      "steps": [
-        {
-          "id": "component-roles-and-formats",
-          "title": "Load Klein’s two GGUF components and safetensors VAE by role through shared intake.",
-          "verify": "go test -count=1 ./internal/mediacapability -run '^TestSDCppComponentRolesAndQuantFormats$'",
-          "files": [
-            "internal/modelartifact",
-            "internal/mediacapability",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Note: Use FromFiles, existing header readers and validated identity claims. Bind encoder, transformer and VAE by role in canonical order. Exercise tiny Q8_0 and safetensors files with colliding tensor names. Reject malformed files and missing, duplicate or incompatible roles. Keep format and slot choices in recipes so later images reuse intake. Add other roles or formats only when required."
-        }
-      ]
-    },
-    {
       "id": "media-parity",
-      "title": "Match stable-diffusion.cpp across Overgo, BookStudio and Fantasi, starting with Klein.",
+      "title": "Ship native Klein generation, then compare it with the pinned stable-diffusion.cpp recipe.",
       "steps": [
         {
           "id": "flux2-klein-4b-profile",
-          "title": "Resolve the three local Klein weights and compile the exact slotted recipe and profile.",
+          "title": "Bind the three Klein components through shared intake and compile the native profile on the host.",
           "verify": "go test -count=1 ./internal/mediacapability -run '^TestFlux2KleinComponentRolesAndProfile$'",
           "files": [
+            "internal/modelartifact",
             "internal/mediacapability",
             "internal/modelrecipe",
             "internal/latentimage"
           ],
-          "rationale": "Note: Verify matched_pair_draft.artifacts once using validated digest claims. Bind Qwen3, transformer and VAE to slots 1, 2 and 3. Round-trip the profile and derived recipe and explain any ID change. Match tokenizer, padding, mask, precision, scheduler and decoder normalization. Use candidate execution without activation. For each later recipe pin the actual client defaults, weight digests, runtime, server arguments and environment before comparison. Reuse existing native profiles first.",
-          "depends_on": [
-            "sdcpp-primitives/component-roles-and-formats"
-          ]
+          "rationale": "Note: Use FromFiles and existing header readers. Bind Qwen3 Q8_0, transformer Q8_0 and safetensors VAE by role to slots 1/2/3. In one host test round-trip the profile and recipe with tiny mixed files, colliding names and shuffled inputs. Reject malformed files and missing, duplicate or incompatible roles. Resolve the local draft artifacts once using validated digest claims. Explain ID changes. Keep tokenizer, precision, scheduler and normalization in the recipe."
         },
         {
           "id": "flux2-klein-4b-smoke-bringup",
-          "title": "Produce a usable 1024×1024 PNG for “A red cup on the table.” through native image-gen.",
+          "title": "Ship a runnable native image-gen candidate that renders “A red cup on the table.” at 1024×1024.",
           "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestFlux2Klein4BFirstRender$'",
           "card_work": true,
           "files": [
@@ -61,14 +42,14 @@
             "internal/mediacapability",
             "cmd/evaluate"
           ],
-          "rationale": "Note: Give a candidate command. Mask Qwen3 right padding to 512, join states 9/18/27, run 5 double and 20 single blocks with four-axis RoPE, four Euler steps at CFG 1 and the unpacked Flux2 VAE. Retain request, build, recipe, samples and image. Check decoded output and actual model without fallback or redraw. For later recipes smoke the real task once, including asset dimensions, reference preservation for edits and legible infographic text. A smoke pass proves generation only.",
+          "rationale": "Note: Use the shared builders. Mask Qwen3 right padding to 512, join states 9/18/27, run 5 double and 20 single blocks with four-axis RoPE, four Euler steps at CFG 1 and the unpacked Flux2 VAE. Check the actual model and decoded PNG without fallback. Save the command, request, build, recipe, image and numerical samples for comparison. Verify from that evidence without redrawing. Ship this smoke result independently of the reference and quality panel.",
           "depends_on": [
             "media-parity/flux2-klein-4b-profile"
           ]
         },
         {
           "id": "flux2-klein-4b-ref-and-verdict",
-          "title": "Compare Klein end to end and publish coverage and remaining gaps for every image recipe.",
+          "title": "Report Klein quality and performance against sd-server, then identify the next ready recipe.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BMatchedVerdict$'",
           "card_work": true,
           "files": [
@@ -80,7 +61,7 @@
             "internal/latentimage",
             "README.md"
           ],
-          "rationale": "Note: At both sizes including 1344×768 match tokens, noise, sigmas, hidden states, first velocity and decoder input. Rescore one external image first. Time stock sd-server and native alone on the idle card, one warm-up and one fresh request each. Repeat only uncertain timings. Separate client overhead and first output. Retain images. Use klein-power before sealed cases, identical permuted TIFA and judge. Report family scores and harms. Publish coverage and next gaps. Klein closes only Wave 1.",
+          "rationale": "Note: Reuse the square capture. Add 1344×768. Match tokens, noise, sigmas, hidden states, first velocity and decoder input. Time each engine alone on the idle card, one warm-up and one fresh request each. Repeat only uncertain timings. Separate first output and client cost. Retain images. Rescore one external image first. Reuse klein-power. If underpowered, report inconclusive and skip sealed cases. Otherwise use identical permuted TIFA and judge. Report family harms and coverage.",
           "depends_on": [
             "media-parity/flux2-klein-4b-smoke-bringup"
           ]

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -213,6 +214,20 @@ func (p presenceReading) checkControls() error {
 }
 
 func (p presenceReading) verify(protocol presenceProtocol) error {
+	return p.checkAttempts(protocol, len(p.Attempts))
+}
+
+// Only a checkpoint between attempts may advance. A crash during generation
+// leaves an explicit claim, never a second chance at the same problem.
+func (p presenceReading) checkpoint(protocol presenceProtocol) (int, error) {
+	next := slices.IndexFunc(p.Attempts, func(a presenceAttempt) bool { return a.Outcome == "" })
+	if p.Verdict != "checkpoint" || next <= 0 {
+		return 0, errors.New("missing completed worker prefix")
+	}
+	return next, p.checkAttempts(protocol, next)
+}
+
+func (p presenceReading) checkAttempts(protocol presenceProtocol, done int) error {
 	selection, err := artifact.JSONID(artifact.KindEvidence, p.Cases)
 	if err != nil || selection.String() != protocol.Selection || len(p.Cases) != len(p.Attempts) || p.Protocol != protocol || p.Started.IsZero() || p.CardWall <= 0 || len(p.Attempts) != len(presencePins) {
 		return errors.Join(err, errors.New("incomplete or expired worker presence"))
@@ -222,7 +237,7 @@ func (p presenceReading) verify(protocol presenceProtocol) error {
 	}
 	solved := 0
 	for i, a := range p.Attempts {
-		if a.Base != p.Cases[i].Base || a.PredictedFailure == "" || a.PredictedWall != protocol.Wall || len(a.Undo) != len(p.Cases[i].Checks) || a.Wall <= 0 || a.CPU <= 0 || len(a.Turns) == 0 || len(a.Turns) > protocol.Turns {
+		if a.Base != p.Cases[i].Base || a.PredictedFailure == "" || a.PredictedWall != protocol.Wall || len(a.Undo) != len(p.Cases[i].Checks) || a.Wall <= 0 || a.CPU <= 0 || len(a.Turns) > protocol.Turns {
 			return fmt.Errorf("invalid attempt %d", i)
 		}
 		// A chain stops at its first failing assertion on undo. A solve
@@ -245,6 +260,15 @@ func (p presenceReading) verify(protocol presenceProtocol) error {
 		}
 		if len(a.UndoStreams) != undo || a.PredictedSolve || protocol.PositiveControls && len(a.PositiveStreams) != all {
 			return fmt.Errorf("missing control evidence %d", i)
+		}
+		if i >= done {
+			if a.Outcome != "" || len(a.Turns) != 0 {
+				return fmt.Errorf("attempt %d after a gap", i)
+			}
+			continue
+		}
+		if len(a.Turns) == 0 {
+			return fmt.Errorf("empty attempt %d", i)
 		}
 		for _, turn := range a.Turns {
 			if turn.Generation <= 0 || turn.PromptTokens <= 0 || turn.PromptTokens+turn.OutputTokens > protocol.Context || turn.OutputTokens > protocol.Output {
@@ -282,6 +306,9 @@ func (p presenceReading) verify(protocol presenceProtocol) error {
 			return fmt.Errorf("missing verdict %d", i)
 		}
 	}
+	if done < len(p.Attempts) && solved == p.Solved {
+		return nil
+	}
 	if solved != p.Solved || solved == 0 && p.Verdict != "worker ceiling" || solved > 0 && p.Verdict != "presence only" {
 		return errors.New("wrong worker presence count")
 	}
@@ -291,6 +318,11 @@ func (p presenceReading) verify(protocol presenceProtocol) error {
 var presenceEvidence = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/repair-presence/v1"}
 
 func (p presenceReading) publish(ctx context.Context, path, alias string, previous artifact.ID) (artifact.ID, error) {
+	if p.Verdict == "checkpoint" {
+		if _, err := p.checkpoint(p.Protocol); err != nil {
+			return artifact.ID{}, err
+		}
+	}
 	record, err := artifact.JSONContent(presenceEvidence, p)
 	if err != nil {
 		return artifact.ID{}, err
@@ -302,7 +334,13 @@ func (p presenceReading) publish(ctx context.Context, path, alias string, previo
 	id := record.Descriptor.ID
 	panel, err := artifact.ParseID(presencePanel)
 	if err == nil {
-		_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/worker-presence/" + id.String(), Contents: []artifact.Content{record}, Aliases: []artifact.AliasBinding{artifact.AliasMove(alias, id, previous)}, Lineage: artifact.DependencyLineage(id, panel)})
+		// Repeating a batch key replays its prior success before checking
+		// the alias. Each claimant must win its own compare-and-swap.
+		key := "evaluation/worker-presence/" + id.String()
+		if p.Verdict == "in flight" {
+			key += "/" + rand.Text()
+		}
+		_, err = artifact.CommitBatch(ctx, store, artifact.Batch{Key: key, Contents: []artifact.Content{record}, Aliases: []artifact.AliasBinding{artifact.AliasMove(alias, id, previous)}, Lineage: artifact.DependencyLineage(id, panel)})
 	}
 	return id, errors.Join(err, store.Close())
 }
@@ -357,14 +395,28 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 	if err != nil || desc.Identity.Model.String() != protocol.Model || desc.Identity.Recipe.String() != protocol.Recipe || policy.ID.String() != protocol.Policy {
 		return errors.Join(err, errors.New("expired repair worker"))
 	}
-	if held, ok, err := db.ResolveAlias(ctx, alias); err != nil {
+	previous, resuming, err := db.ResolveAlias(ctx, alias)
+	if err != nil {
 		return err
-	} else if ok {
-		p, err := artifact.RequireJSON[presenceReading](ctx, db, presenceEvidence, held)
+	}
+	var p presenceReading
+	start := 0
+	if resuming {
+		p, err = artifact.RequireJSON[presenceReading](ctx, db, presenceEvidence, previous)
 		if err != nil {
 			return err
 		}
-		return p.export(roots, held, protocol)
+		switch p.Verdict {
+		case "in flight":
+			return fmt.Errorf("worker attempt interrupted or active at %s, refusing a duplicate generation", previous)
+		case "checkpoint":
+			start, err = p.checkpoint(protocol)
+			if err != nil {
+				return err
+			}
+		default:
+			return p.export(roots, previous, protocol)
+		}
 	}
 	root, err := os.Getwd()
 	if err != nil {
@@ -406,12 +458,13 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 	if err != nil {
 		return err
 	}
-	p := presenceReading{Protocol: protocol, Cases: cases, Started: time.Now().UTC()}
-	judges := make([]repairJudge, len(cases))
-	p.Attempts = make([]presenceAttempt, len(cases))
-	if err := p.loadControls(roots); err != nil {
-		return err
+	if !resuming {
+		p = presenceReading{Protocol: protocol, Cases: cases, Started: time.Now().UTC(), Attempts: make([]presenceAttempt, len(cases))}
+		if err := p.loadControls(roots); err != nil {
+			return err
+		}
 	}
+	judges := make([]repairJudge, len(cases))
 	views := make([]map[string]string, len(cases))
 	// Only trusted bases populate the trial cache. Proposal builds
 	// see that cache under a disposable overlay in repairJudge.run.
@@ -419,14 +472,27 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 	if err := os.Mkdir(cache, 0700); err != nil {
 		return err
 	}
-	for i, c := range cases {
+	for i := start; i < len(cases); i++ {
+		c := cases[i]
 		dir := filepath.Join(scratch, c.Base)
 		judges[i] = repairJudge{dir, cache, strings.TrimSpace(string(modules)), c}
 		fmt.Fprintf(os.Stderr, "checking base %d/%d\n", i+1, len(cases))
 		if err := p.Attempts[i].charge(func() error {
 			var err error
-			views[i], err = p.Attempts[i].prepare(ctx, judges[i], root, protocol.Wall)
-			return err
+			// A restart has a fresh compiler cache. Warm it with only
+			// unfinished bases so proposals never pay for a cold rebuild
+			// on every patch. Preserve the prior preparation charges.
+			a := &p.Attempts[i]
+			prior := a.Undo
+			a.Undo, a.UndoStreams = nil, nil
+			views[i], err = a.prepare(ctx, judges[i], root, protocol.Wall)
+			if err != nil {
+				return err
+			}
+			if resuming && !slices.Equal(prior, a.Undo) {
+				return fmt.Errorf("changed undo assertion at %d", i)
+			}
+			return nil
 		}); err != nil {
 			return err
 		}
@@ -455,11 +521,17 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 		return errors.Join(err, errors.New("worker changed on load"))
 	}
 	id := agentloop.Identity{Recipe: desc.Identity.Recipe, Model: desc.Identity.Model, Node: desc.Outputs[0].Source.Node}
-	previous, err := p.publish(ctx, roots.Store, alias, artifact.ID{})
-	if err != nil {
-		return err
-	}
-	for i := range p.Attempts {
+	priorWall := p.CardWall
+	for i := start; i < len(cases); i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		p.Verdict = "in flight"
+		p.CardWall = priorWall + time.Since(heldSince)
+		previous, err = p.publish(ctx, roots.Store, alias, previous)
+		if err != nil {
+			return err
+		}
 		a := &p.Attempts[i]
 		runErr := a.charge(func() error {
 			bounded, cancel := attempt()
@@ -471,7 +543,10 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 		if a.Outcome == "verified" {
 			p.Solved++
 		}
-		p.CardWall = time.Since(heldSince)
+		p.CardWall = priorWall + time.Since(heldSince)
+		if runErr == nil {
+			p.Verdict = "checkpoint"
+		}
 		if i+1 == len(cases) && runErr == nil {
 			p.Verdict = "worker ceiling"
 			if p.Solved > 0 {

@@ -6,16 +6,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "resume",
-          "title": "Resume a pinned worker trial between attempts, keeping completed results and charging each generation once.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairTrialResume$'",
-          "files": [
-            "cmd/evaluate/repair_presence.go",
-            "cmd/evaluate/repair_worker_test.go"
-          ],
-          "rationale": "A partial trial currently enters final export and cannot advance. Reuse validated control evidence and completed attempts. Claim each new attempt before inference. Refuse a duplicate claim, an unknown in-flight result or a broken prefix. Keep all costs and require the full sample for any verdict."
-        },
-        {
           "id": "search-baseline",
           "title": "Calibrate ordinary search, then record the 92-task panel 1 baseline in OvergoDB or document saturation or the measured search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",

@@ -259,3 +259,49 @@ func TestFreshSearchStopsUnproductiveCycles(t *testing.T) {
 		t.Fatalf("two identical inspection cycles took %d turns and ended with %q", len(a.Turns), a.Outcome)
 	}
 }
+
+func TestRepairTrialResume(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	const alias = "evaluation.test-trial"
+	panel := testcheck.Must(artifact.ParseID(presencePanel))(t)
+	store := overgodbtest.Open(t, dir)
+	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "test-panel", Artifacts: []artifact.Descriptor{{ID: panel}}}))(t)
+	testcheck.NoError(t, store.Close())
+	_, _, protocol, _ := repairWorkerFixture(t)
+	p := presenceReading{Started: time.Now(), CardWall: time.Minute, Verdict: "in flight"}
+	var controls [][]string
+	for _, pin := range presencePins {
+		p.Cases = append(p.Cases, presenceCase{Base: pin.Neighbor, Checks: []string{"go test ./cmd/evaluate -run ^TestExample$"}})
+		p.Attempts = append(p.Attempts, presenceAttempt{Base: pin.Neighbor, PredictedFailure: "TestExample", PredictedWall: protocol.Wall, Undo: []string{"TestExample"}, UndoStreams: []string{"failed"}, PositiveStreams: []string{"passed", "neighbor"}, Wall: time.Second, CPU: time.Second})
+		controls = append(controls, []string{pin.Neighbor, "passed", "neighbor"})
+	}
+	protocol.Selection = testcheck.Must(artifact.JSONID(artifact.KindEvidence, p.Cases))(t).String()
+	protocol.Controls = testcheck.Must(artifact.JSONID(artifact.KindEvidence, controls))(t).DigestHex()
+	p.Protocol = protocol
+	claim := testcheck.Must(p.publish(ctx, dir, alias, artifact.ID{}))(t)
+	if _, err := p.publish(ctx, dir, alias, artifact.ID{}); err == nil {
+		t.Fatal("two workers admitted to the same attempt")
+	}
+	p.Attempts[0].Turns = []repairTurn{{Generation: time.Second, PromptTokens: 1}}
+	p.Attempts[0].Outcome = "no single tool call"
+	p.Verdict = "checkpoint"
+	held := testcheck.Must(p.publish(ctx, dir, alias, claim))(t)
+	db := overgodbtest.OpenReadOnly(t, dir)
+	restored := testcheck.Must(artifact.RequireJSON[presenceReading](ctx, db, presenceEvidence, held))(t)
+	if err := restored.verify(protocol); err == nil {
+		t.Fatal("partial trial earned a verdict")
+	}
+	if !reflect.DeepEqual(restored.Attempts, p.Attempts) || restored.CardWall != p.CardWall {
+		t.Fatal("lost prior results or charges")
+	}
+	restored.Attempts[2].Turns = restored.Attempts[0].Turns
+	if _, err := restored.publish(ctx, dir, alias, held); err == nil {
+		t.Fatal("accepted a generation after a gap")
+	}
+	restored.Attempts[2].Turns = nil
+	restored.Verdict = "in flight"
+	testcheck.Must(restored.publish(ctx, dir, alias, held))(t)
+	if _, err := restored.publish(ctx, dir, alias, held); err == nil {
+		t.Fatal("checkpoint admitted twice")
+	}
+}

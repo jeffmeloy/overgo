@@ -1,0 +1,331 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"overgo/internal/agentloop"
+	"overgo/internal/agenttool"
+	"overgo/internal/artifact"
+	"overgo/internal/cuda/device"
+	"overgo/internal/cuda/driver"
+	"overgo/internal/dataroot"
+	"overgo/internal/inference"
+	"overgo/internal/jsonfile"
+	"overgo/internal/model"
+	"overgo/internal/modelapi"
+	"overgo/internal/modelcli"
+	"overgo/internal/overgodb"
+	"overgo/internal/processcontrol"
+	"overgo/internal/recipe"
+	"overgo/internal/verifycmd"
+)
+
+// The original Q8_0 release passed all four tool tasks in the paired
+// comparison. Pin its installed shards, active recipe and serving policy.
+const (
+	presenceWorker    = "Qwen4-35B-A3B"
+	presenceModel     = "model:sha256:0114bb37da3082d74e39d4935fd8fc11bdbaa52e472e0d30a2df2d274b851509"
+	presenceRecipe    = "recipe:sha256:5b211e325d7054858d3e05d3b3c362c9e479bc90aa939f29c2085f0370b4e7ec"
+	presencePolicy    = "profile:sha256:6fdf19fbe64ccd1624d5991940be3a7303f81c49cafd402e41c8ddbe00bb3f67"
+	presenceSelection = "evidence:sha256:a7243f19b1d2daf34eba560e3d955d3af40ee87b4d940d95707b3dc2c5f2a431"
+)
+
+type presenceProtocol struct {
+	Panel, Rule, Selection                string
+	Worker, Model, Recipe, Policy, Decode string
+	Tools                                 artifact.ID
+	Prompt                                string
+	Turns, Context, Output                int
+	Wall                                  time.Duration
+}
+
+func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presenceProtocol, error) {
+	catalog, err := agenttool.NewCatalogSnapshot(manuals)
+	if err != nil {
+		return presenceProtocol{}, err
+	}
+	p := presenceProtocol{presencePanel, presenceRule, presenceSelection, presenceWorker, presenceModel, presenceRecipe, presencePolicy, "plain greedy, thinking off", catalog.ID, repairPrompt, repairTurns, repairContext, repairOutput, wall}
+	key, err := artifact.JSONID(artifact.KindProfile, p)
+	if err != nil || key.DigestHex() != "7b88a60bafa261336eecdf2e04e8c52d67bb8ec13d0ef99c0de3dcfcd7fcd113" {
+		return presenceProtocol{}, errors.Join(err, errors.New("changed worker protocol or budget"))
+	}
+	return p, nil
+}
+
+type presenceReading struct {
+	Protocol presenceProtocol
+	Cases    []presenceCase
+	Started  time.Time
+	CardWall time.Duration
+	Attempts []presenceAttempt
+	Solved   int
+	Verdict  string
+}
+
+type presenceExport struct {
+	Receipt artifact.ID
+	Reading presenceReading
+}
+
+func (p presenceReading) verify(protocol presenceProtocol) error {
+	selection, err := artifact.JSONID(artifact.KindEvidence, p.Cases)
+	if err != nil || selection.String() != presenceSelection || p.Protocol != protocol || p.Started.IsZero() || p.CardWall <= 0 || len(p.Attempts) != len(presencePins) {
+		return errors.Join(err, errors.New("incomplete or expired worker presence"))
+	}
+	solved := 0
+	for i, a := range p.Attempts {
+		if a.Base != presencePins[i].Base || a.Base != p.Cases[i].Base || a.PredictedFailure == "" || a.PredictedWall != protocol.Wall || len(a.Undo) != len(p.Cases[i].Checks) || a.Wall <= 0 || a.CPU <= 0 || len(a.Turns) == 0 || len(a.Turns) > repairTurns {
+			return fmt.Errorf("invalid attempt %d", i)
+		}
+		// A chain stops at its first failing assertion on undo. A solve
+		// owes every invocation of every chain and its protected neighbor.
+		all, undo := 1, 0
+		for n, check := range p.Cases[i].Checks {
+			parsed, err := verifycmd.ParseVerify(check)
+			if err != nil {
+				return err
+			}
+			segment := slices.IndexFunc(parsed.Segments, func(s verifycmd.VerifySegment) bool { return s.Target.RunsTest(a.Undo[n]) })
+			if segment < 0 || n == 0 && a.PredictedFailure != parsed.Segments[0].Target.Names[0] {
+				return fmt.Errorf("wrong undo assertion %d", i)
+			}
+			undo += segment + 1
+			all += len(parsed.Segments)
+		}
+		if len(a.UndoStreams) != undo || a.PredictedSolve {
+			return fmt.Errorf("missing control evidence %d", i)
+		}
+		for _, turn := range a.Turns {
+			if turn.Generation <= 0 || turn.PromptTokens <= 0 || turn.PromptTokens+turn.OutputTokens > repairContext || turn.OutputTokens > repairOutput {
+				return fmt.Errorf("missing or over-budget generation %d", i)
+			}
+		}
+		last := a.Turns[len(a.Turns)-1]
+		switch a.Outcome {
+		case "verified":
+			if last.Result != "verified" || len(last.Streams) != all || len(last.Reply.ToolCalls) != 1 || last.Reply.ToolCalls[0].Function.Name != "repair.patch" {
+				return fmt.Errorf("unverified repair %d", i)
+			}
+			solved++
+		case "turn limit":
+			if len(a.Turns) != repairTurns {
+				return fmt.Errorf("early turn limit %d", i)
+			}
+		case "no single tool call":
+			if len(last.Reply.ToolCalls) == 1 {
+				return fmt.Errorf("unanswered call %d", i)
+			}
+		case "malformed tool call":
+			if last.Result != a.Outcome {
+				return fmt.Errorf("missing format error %d", i)
+			}
+		case "wall limit":
+			if a.Wall < protocol.Wall {
+				return fmt.Errorf("early timeout %d", i)
+			}
+		default:
+			return fmt.Errorf("missing verdict %d", i)
+		}
+	}
+	if solved != p.Solved || solved == 0 && p.Verdict != "worker ceiling" || solved > 0 && p.Verdict != "presence only" {
+		return errors.New("wrong worker presence count")
+	}
+	return nil
+}
+
+var presenceEvidence = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/repair-presence/v1"}
+
+func (p presenceReading) publish(ctx context.Context, path, alias string, previous artifact.ID) (artifact.ID, error) {
+	record, err := artifact.JSONContent(presenceEvidence, p)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	store, err := overgodb.OpenContext(ctx, path)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	id := record.Descriptor.ID
+	panel, err := artifact.ParseID(presencePanel)
+	if err == nil {
+		_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/worker-presence/" + id.String(), Contents: []artifact.Content{record}, Aliases: []artifact.AliasBinding{artifact.AliasMove(alias, id, previous)}, Lineage: artifact.DependencyLineage(id, panel)})
+	}
+	return id, errors.Join(err, store.Close())
+}
+
+func presencePath(roots dataroot.Roots) string {
+	return filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "worker-presence.json")
+}
+
+func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol presenceProtocol) error {
+	if err := p.verify(protocol); err != nil {
+		return err
+	}
+	if err := jsonfile.Write(presencePath(roots), presenceExport{id, p}, 0600); err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"receipt": id, "solved": p.Solved, "attempts": len(p.Attempts), "verdict": p.Verdict})
+}
+
+// workerPresence freezes before the first generation and advances a single
+// compare-and-swap binding after each charged attempt. An interrupted panel
+// cannot silently rerun a task or publish a ceiling.
+func workerPresence(ctx context.Context, budget time.Duration, attempt func() (context.Context, context.CancelFunc)) (err error) {
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	manuals, err := agenttool.RepairManuals()
+	if err != nil {
+		return err
+	}
+	protocol, err := freezePresence(manuals, budget)
+	if err != nil {
+		return err
+	}
+	series, err := artifact.JSONID(artifact.KindProfile, protocol)
+	if err != nil {
+		return err
+	}
+	alias := "evaluation.worker-presence." + series.String()
+	db, err := overgodb.OpenReadOnly(roots.Store)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	pin, err := model.OpenPinnedRecipe(presenceWorker, roots.ResolveModelPath(presenceWorker))
+	if err != nil {
+		return err
+	}
+	path := pin.Paths()[0]
+	desc, policy, err := modelcli.ResolveProgram(ctx, db, path)
+	if err != nil || desc.Identity.Model.String() != protocol.Model || desc.Identity.Recipe.String() != protocol.Recipe || policy.ID.String() != protocol.Policy {
+		return errors.Join(err, errors.New("expired repair worker"))
+	}
+	if held, ok, err := db.ResolveAlias(ctx, alias); err != nil {
+		return err
+	} else if ok {
+		p, err := artifact.RequireJSON[presenceReading](ctx, db, presenceEvidence, held)
+		if err != nil {
+			return err
+		}
+		return p.export(roots, held, protocol)
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	cases, err := presenceCases(ctx, db, root)
+	if err != nil {
+		return err
+	}
+	selection, err := artifact.JSONID(artifact.KindEvidence, cases)
+	if err != nil || selection.String() != protocol.Selection {
+		return errors.Join(err, errors.New("changed worker selection"))
+	}
+	scratch := filepath.Join(root, "tmp", "rsi-repair")
+	if err = os.MkdirAll(scratch, 0700); err != nil {
+		return err
+	}
+	scratch, err = os.MkdirTemp(scratch, "presence-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	modules, err := processcontrol.Output(ctx, processcontrol.Command{Path: "go", Args: []string{"env", "GOMODCACHE"}})
+	if err != nil {
+		return err
+	}
+	private, err := overgodb.Create(filepath.Join(scratch, "tools"))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, private.Close()) }()
+	if _, err = private.Commit(ctx, artifact.Batch{Key: "repair/identity", Artifacts: []artifact.Descriptor{{ID: desc.Identity.Recipe}}}); err != nil {
+		return err
+	}
+	if _, err = agenttool.PublishManualCatalog(ctx, private, manuals); err != nil {
+		return err
+	}
+	tools, err := repairTools(manuals)
+	if err != nil {
+		return err
+	}
+	p := presenceReading{Protocol: protocol, Cases: cases, Started: time.Now().UTC()}
+	judges := make([]repairJudge, len(cases))
+	p.Attempts = make([]presenceAttempt, len(cases))
+	views := make([]map[string]string, len(cases))
+	for i, c := range cases {
+		dir := filepath.Join(scratch, c.Base)
+		judges[i] = repairJudge{filepath.Join(dir, "src"), filepath.Join(dir, "cache"), strings.TrimSpace(string(modules)), c}
+		if err := os.MkdirAll(judges[i].cache, 0700); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "checking base %d/%d\n", i+1, len(cases))
+		if err := p.Attempts[i].charge(func() error {
+			var err error
+			views[i], err = p.Attempts[i].prepare(ctx, judges[i], root, protocol.Wall)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	ordinal := device.DefaultOrdinal()
+	card, err := driver.CardTurnOf(ordinal)
+	if err != nil {
+		return err
+	}
+	release, err := processcontrol.TakeCard(card, 0, processcontrol.CommandPurpose(), os.Stderr)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	heldSince := time.Now()
+	runner, err := modelcli.OpenRunner(ctx, roots.Store, path, inference.OpenOptions{DeviceOrdinal: ordinal})
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, runner.Close()) }()
+	loaded, err := runner.RecipeRuntimeDescription(recipe.TaskInference)
+	if err != nil || loaded.Identity.Model != desc.Identity.Model || loaded.Identity.Recipe != desc.Identity.Recipe || runner.RuntimePolicy().ID != policy.ID {
+		return errors.Join(err, errors.New("worker changed on load"))
+	}
+	id := agentloop.Identity{Recipe: desc.Identity.Recipe, Model: desc.Identity.Model, Node: desc.Outputs[0].Source.Node}
+	previous, err := p.publish(ctx, roots.Store, alias, artifact.ID{})
+	if err != nil {
+		return err
+	}
+	for i := range p.Attempts {
+		a := &p.Attempts[i]
+		runErr := a.charge(func() error {
+			bounded, cancel := attempt()
+			defer cancel()
+			return a.solve(bounded, judges[i], views[i], private, id, protocol.Turns, func(ctx context.Context, history []modelapi.ChatMessage) (repairTurn, error) {
+				return nativeRepairTurn(ctx, runner, tools, history)
+			})
+		})
+		if a.Outcome == "verified" {
+			p.Solved++
+		}
+		p.CardWall = time.Since(heldSince)
+		if i+1 == len(cases) && runErr == nil {
+			p.Verdict = "worker ceiling"
+			if p.Solved > 0 {
+				p.Verdict = "presence only"
+			}
+		}
+		previous, err = p.publish(context.WithoutCancel(ctx), roots.Store, alias, previous)
+		if err != nil || runErr != nil {
+			return errors.Join(err, runErr)
+		}
+		fmt.Fprintf(os.Stderr, "worker %d/%d %s in %v\n", i+1, len(cases), a.Outcome, a.Wall)
+	}
+	return p.export(roots, previous, protocol)
+}

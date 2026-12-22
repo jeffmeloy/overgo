@@ -155,6 +155,7 @@ type evaluationTools struct {
 	flowSage    bool
 	bookStudioZ bool
 	*evaluationOptions
+	workerPresence                                                 bool
 	exportPath, probeProjection, repairs, replayRepairs, admitArms string
 	dnaLimit                                                       int
 
@@ -202,6 +203,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.promptCases, "read-prompts", "", "print, as JSON, each multiple-choice case of this file as the model file -model-path names is given it, read from that file's chat template and vocabulary without loading the model: under -protocol chat-template the question as one user turn with the answer opened, and the tokens a generation starts from; else the prompt's tokens and each candidate's continuation, as raw completion scores them; a case that is a bare sequence, as a sequence-scoring suite holds, is read whole after the prefix the vocabulary declares")
 	flags.StringVar(&tools.exportPath, "replay-exports", "", "print offline counts and token boundaries for a request naming four pinned M6 manifests, a template and a tokenizer, without training")
 	flags.StringVar(&tools.probeProjection, "probe-projection", "", "with -model-path, read a positive text projection for one JSON request and optional edit, printing its tensors and completed PNG")
+	flags.BoolVar(&tools.workerPresence, "worker-presence", false, "measure the pinned twelve-repair local worker trial once and export its OvergoDB receipt")
 	flags.StringVar(&tools.repairs, "repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
 	flags.StringVar(&tools.replayRepairs, "replay-repairs", "", "reconstruct a frozen repair panel from its evidence ID and immutable history")
 	flags.StringVar(&tools.admitArms, "admit-research", "", "screen the research arms a declaration file names against the store on the host, recording each as admitted, pending or denied; it runs no model")
@@ -339,7 +341,7 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 			return err
 		}
 	}
-	if o.repairs != "" || o.replayRepairs != "" {
+	if o.workerPresence || o.repairs != "" || o.replayRepairs != "" {
 		return o.repair(ctx)
 	}
 	if o.probeProjection != "" {
@@ -392,6 +394,14 @@ func (o *evaluationTools) admit(ctx context.Context, path string) error {
 
 // repair checks a repair panel request.
 func (o *evaluationTools) repair(ctx context.Context) error {
+	if o.workerPresence {
+		if flag.NFlag() != 2 || flag.NArg() != 0 || o.budget <= 0 {
+			return errors.New("usage: evaluate -worker-presence -budget 3m (per task)")
+		}
+		return workerPresence(ctx, o.budget, func() (context.Context, context.CancelFunc) {
+			return clioptions.Limited(ctx, o.budget, errors.New("worker attempt exhausted its budget"))
+		})
+	}
 	if flag.NFlag() != 1 || flag.NArg() != 0 {
 		return errors.New("usage: evaluate -repair-panel <commit> | -replay-repairs <evidence>")
 	}

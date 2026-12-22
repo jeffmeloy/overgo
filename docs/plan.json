@@ -109,24 +109,6 @@
       ]
     },
     {
-      "id": "rsi-repair",
-      "title": "Test the local worker on the frozen 12-task selection before spending on the full panel.",
-      "steps": [
-        {
-          "id": "worker-presence",
-          "title": "Measure T3 worker presence once per task and store the solved count out of 12 or the worker ceiling in OvergoDB.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1WorkerPresence$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/agenttool",
-            "internal/pilot"
-          ],
-          "rationale": "Start with the largest qualified local worker. Freeze evenly spaced IDs and offset from cb757d371 receipt 91681c27. Supply touched paths only. Allow file and symbol lookup, patch and independent test. At zero, stop before indexing or 92 tasks until a stronger worker exists. One verified repair establishes presence only. Bind to worker, policy, tools and selection. Use isolated checkouts with fixed turn, context and wall limits. Store per-task elapsed time, GPU generation time and tokens."
-        }
-      ]
-    },
-    {
       "id": "foundations",
       "title": "Size quality comparisons before consuming audit families.",
       "steps": [
@@ -519,10 +501,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "dd0f62d5 scored 0/12 with no patches. Require one verified fix of 12 with a stronger worker or policy. Run once per task with the same local worker, policy, isolation, four tools and budgets, without retrieval. Record predictions for failing check, gate and cost against outcomes. Stop at fewer than six unsolved. At zero solved record the localization ceiling before spending panel 2. Pin tools and panel 1 cut. Keep the judge, splits, limits and paired protected measures outside solver scope.",
-          "depends_on": [
-            "rsi-repair/worker-presence"
-          ]
+          "rationale": "dd0f62d5 scored 0/12 with no patches. Require one verified fix of 12 with a stronger worker or policy. Run once per task with the same local worker, policy, isolation, four tools and budgets, without retrieval. Record predictions for failing check, gate and cost against outcomes. Stop at fewer than six unsolved. At zero solved record the localization ceiling before spending panel 2. Pin tools and panel 1 cut. Keep the judge, splits, limits and paired protected measures outside solver scope."
         },
         {
           "id": "distill-and-index",
@@ -534,10 +513,7 @@
             "internal/dataset",
             "cmd/evaluate"
           ],
-          "rationale": "Index only after a verified repair on the 12 with the new worker or policy. Use exactly base_commit, symptom, invariant, minimal_fix and independent_check digests, and evidence ID. Record authorship and producer cost. Hosted text earns no local credit. Return bounded read-only exact-error and lexical citations from earlier panels only. Test reverse postings and sealed-neighbor injection. Add dense search only for proven recoverable misses. Bind schema, producer, cut and index. Check independent proof.",
-          "depends_on": [
-            "rsi-repair/worker-presence"
-          ]
+          "rationale": "Index only after a verified repair on the 12 with the new worker or policy. Use exactly base_commit, symptom, invariant, minimal_fix and independent_check digests, and evidence ID. Record authorship and producer cost. Hosted text earns no local credit. Return bounded read-only exact-error and lexical citations from earlier panels only. Test reverse postings and sealed-neighbor injection. Add dense search only for proven recoverable misses. Bind schema, producer, cut and index. Check independent proof."
         },
         {
           "id": "retrieval",

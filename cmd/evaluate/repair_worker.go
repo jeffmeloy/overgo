@@ -1,0 +1,251 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"overgo/internal/agentloop"
+	"overgo/internal/agenttool"
+	"overgo/internal/artifact"
+	"overgo/internal/inference"
+	"overgo/internal/modelapi"
+	"overgo/internal/processmeasure"
+	"overgo/internal/verifycmd"
+)
+
+// Bound the presence screen to eight calls (two read, locate, patch,
+// check cycles) and one baseline context of generated tokens per task.
+// Three minutes caps the complete worker panel at 36 card minutes.
+const (
+	repairTurns   = 8
+	repairContext = 4096
+	repairOutput  = repairContext / repairTurns
+	repairPrompt  = "Repair the failing regression. Use repair.check to identify the failing test, then inspect the assigned production files. Use repair.patch for a minimal real fix, omitting displayed line numbers. Each patch is applied cumulatively and tested. Never disable tests or checks. Call one tool at a time."
+)
+
+type repairTurn struct {
+	PromptTokens, OutputTokens int
+	Generation                 time.Duration
+	Reply                      modelapi.ChatMessage
+	Result                     string
+	Streams                    []string
+}
+type presenceAttempt struct {
+	Base             string
+	PredictedFailure string
+	PredictedSolve   bool
+	PredictedWall    time.Duration
+	Undo             []string
+	UndoStreams      []string
+	Turns            []repairTurn
+	Outcome          string
+	CPU, Wall        time.Duration
+}
+
+func repairTools(manuals []agenttool.Manual) ([]modelapi.ChatTool, error) {
+	var tools []modelapi.ChatTool
+	for _, m := range manuals {
+		props := map[string]any{}
+		var required []string
+		for _, field := range m.Arguments {
+			props[field.Name] = map[string]string{"type": string(field.Kind)}
+			if field.Required {
+				required = append(required, field.Name)
+			}
+		}
+		schema := map[string]any{"type": "object", "properties": props}
+		if len(required) > 0 {
+			schema["required"] = required
+		}
+		data, err := json.Marshal(schema)
+		if err != nil {
+			return nil, err
+		}
+		tool, err := modelapi.FunctionTool(m.Name, m.Description, data)
+		if err != nil {
+			return nil, err
+		}
+		tools = append(tools, tool)
+	}
+	return tools, nil
+}
+
+// nativeRepairTurn uses the same plain greedy chat and stream decoder as
+// the qualifying tool comparison. Drop only whole older call/result pairs.
+func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi.ChatTool, history []modelapi.ChatMessage) (turn repairTurn, err error) {
+	for {
+		prompt, err := r.FormatChatWithOptions(history, modelapi.ChatFormatOptions{Tools: tools, AddGenerationPrompt: true})
+		if err != nil {
+			return turn, err
+		}
+		ids, err := r.TokenizeText(prompt, true, true)
+		if err != nil {
+			return turn, err
+		}
+		if len(ids)+repairOutput > repairContext {
+			if len(history) <= 3 {
+				return turn, errors.New("repair input exceeds context")
+			}
+			history = slices.Concat(history[:1], history[3:])
+			continue
+		}
+		turn.PromptTokens = len(ids)
+		stream, err := r.NewChatOutputStreamForPrompt(prompt, ids, tools)
+		if err != nil {
+			return turn, err
+		}
+		opts := modelapi.GenerateOptions{PromptTokenIDs: ids, MaxNewTokens: repairOutput, DeviceGreedy: true, PlainDecode: true, TokenEventDecoder: stream.(modelapi.ChatOutputTokenDecoder).TokenEventDecoder()}
+		var malformed error
+		opts.OnToken = func(e modelapi.TokenEvent) error { _, malformed = stream.Accept(e.Piece); return malformed }
+		started := time.Now()
+		tokens, _, err := r.Generate(ctx, prompt, opts)
+		turn.Generation = time.Since(started)
+		turn.OutputTokens = max(0, len(tokens)-len(ids))
+		if err != nil && !errors.Is(err, malformed) {
+			return turn, err
+		}
+		if malformed == nil {
+			turn.Reply, malformed = stream.Finish()
+		}
+		if malformed != nil {
+			turn.Result = "malformed tool call"
+		}
+		return turn, nil
+	}
+}
+
+func (j repairJudge) grade(ctx context.Context, files map[string]string, proposal json.RawMessage, streams *[]string) (string, error) {
+	var p struct{ Path, Old, New string }
+	if err := json.Unmarshal(proposal, &p); err != nil {
+		return "", err
+	}
+	source, ok := files[p.Path]
+	if !ok || !slices.Contains(j.task.Paths, p.Path) {
+		return "", errors.New("out-of-scope repair")
+	}
+	source = strings.Replace(source, p.Old, p.New, 1)
+	if err := os.WriteFile(filepath.Join(j.tree, p.Path), []byte(source), 0600); err != nil {
+		return "", err
+	}
+	files[p.Path] = source
+	for _, check := range j.task.Checks {
+		failed, err := j.run(ctx, check, false, streams)
+		if err != nil {
+			return "build or test failed", err
+		}
+		if failed != "" {
+			return "failed " + failed, nil
+		}
+	}
+	failed, err := j.run(ctx, j.task.Neighbor, false, streams)
+	if err != nil || failed != "" {
+		return "protected neighbor failed", err
+	}
+	return "verified", nil
+}
+
+func (a *presenceAttempt) prepare(ctx context.Context, j repairJudge, root string, wall time.Duration) (map[string]string, error) {
+	// The null forecast uses the first declared assertion and no repair
+	// within budget. Freeze before seeing even the base run.
+	parsed, err := verifycmd.ParseVerify(j.task.Checks[0])
+	if err != nil {
+		return nil, err
+	}
+	a.Base, a.PredictedFailure, a.PredictedWall = j.task.Base, parsed.Segments[0].Target.Names[0], wall
+	files, err := j.checkout(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	for _, check := range j.task.Checks {
+		name, err := j.run(ctx, check, true, &a.UndoStreams)
+		if err != nil || name == "" {
+			return nil, errors.Join(err, fmt.Errorf("missing undo assertion for %s", check))
+		}
+		a.Undo = append(a.Undo, name)
+	}
+	return files, nil
+}
+
+type repairReply func(context.Context, []modelapi.ChatMessage) (repairTurn, error)
+
+func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[string]string, store artifact.Repository, id agentloop.Identity, turns int, reply repairReply) error {
+	status := "failed " + strings.Join(a.Undo, ", ")
+	executor := agenttool.NewExecutor()
+	if err := agenttool.RegisterRepairBuiltins(executor, files, func() string { return status }); err != nil {
+		return err
+	}
+	loop, err := agentloop.New(store, executor, id, turns)
+	if err != nil {
+		return err
+	}
+	session := &agentloop.Session{ID: "repair-" + a.Base}
+	history := []modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: repairPrompt + "\n" + strings.Join(j.task.Paths, "\n")}}
+	for range turns {
+		turn, err := reply(ctx, history)
+		a.Turns = append(a.Turns, turn)
+		last := &a.Turns[len(a.Turns)-1]
+		switch {
+		case errors.Is(ctx.Err(), context.Canceled):
+			return ctx.Err()
+		case ctx.Err() != nil:
+			a.Outcome = "wall limit"
+			return nil
+		case err != nil:
+			return err
+		case turn.Result != "":
+			a.Outcome = turn.Result
+			return nil
+		case len(turn.Reply.ToolCalls) != 1:
+			a.Outcome = "no single tool call"
+			return nil
+		}
+		call := turn.Reply.ToolCalls[0]
+		value, err := loop.Propose(ctx, session, call.Function.Name, json.RawMessage(call.Function.Arguments))
+		switch {
+		case err != nil:
+			last.Result = "refused: " + err.Error()
+		case call.Function.Name == "repair.patch":
+			status, err = j.grade(ctx, files, value, &last.Streams)
+			last.Result = status
+			if err != nil && !errors.Is(err, ctx.Err()) {
+				return err
+			}
+			if status == "verified" {
+				a.Outcome = status
+				return nil
+			}
+		default:
+			last.Result = string(value)
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return ctx.Err()
+		}
+		if ctx.Err() != nil {
+			a.Outcome = "wall limit"
+			return nil
+		}
+		history = append(history, turn.Reply, modelapi.ChatMessage{Role: modelapi.ChatRoleTool, Name: call.Function.Name, ToolCallID: call.ID, Content: last.Result})
+	}
+	a.Outcome = "turn limit"
+	return nil
+}
+
+func (a *presenceAttempt) charge(run func() error) error {
+	started := time.Now()
+	cpu, err := processmeasure.ReadTreeCPU()
+	if err != nil {
+		return err
+	}
+	err = run()
+	end, readErr := processmeasure.ReadTreeCPU()
+	a.Wall += time.Since(started)
+	a.CPU += end - cpu
+	return errors.Join(err, readErr)
+}

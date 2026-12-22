@@ -21,6 +21,20 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
+          "id": "packed-gate",
+          "title": "Eliminate intermediate feed-forward copies in Klein without changing generated pixels.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^packed_gate$'",
+          "card_work": true,
+          "files": [
+            "internal/cuda/executor",
+            "kernels/cuda",
+            "internal/cuda/kernel",
+            "kernels/manifest.json",
+            "docs/verification/operation-kinds.txt"
+          ],
+          "rationale": "Note: Group slices and joins cost 204 ms in the wide profile. Read adjacent gate and up spans from the projection and write alongside attention directly. Check bitwise against separate operations and the live wide draw. Keep the generation verdict independent."
+        },
+        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -38,7 +52,7 @@
             "internal/cuda/kernel",
             "kernels/manifest.json"
           ],
-          "rationale": "Note: Match square and wide 004c5cd45fc1b6f0 requests. All 27 prompt blocks match on the wide trace. Compare exact, non-causal tensor-core and eight-bit attention using captured hidden, velocity, latent and output. Prefer exact output agreement. Otherwise use independent open pilot families to size a paired 5 pp noninferiority test before drawing sealed families. Keep insufficient power inconclusive. Match speed and peak memory separately."
+          "rationale": "Note: Match square and wide 004c5cd45fc1b6f0. Wide seed 42 F32 / tensor-core / eight-bit attention velocity took 2.58 / 2.00 / 1.54 s. Latent errors 14.10 / 14.15 / 7.76 percent and RGB RMSE .02108 / .02118 / .00973 favor eight-bit here. Decoder alone .00035. Require exact output or use independent open pilot families to power a paired 5 pp noninferiority test before drawing sealed families. Insufficient power is inconclusive. Match timings and peak VRAM."
         },
         {
           "id": "klein-edits",

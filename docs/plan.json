@@ -33,7 +33,7 @@
             "internal/evaluation",
             "internal/pilot"
           ],
-          "rationale": "Open pilot 4fdb1330 Klein 353/353 (+2/-2) and Z 356/358 (+4/-6) of 402. One uniform draw without replacement from unspent families, shared first 164 Klein and 183 Z. One look. Delta d = native minus reference within-family accuracy. Require product(1+.75*(d+.05)) \u003e= 40 per model, alpha .025. Power \u003e=80% at equality conditional on second moment \u003c= pilot. Same judge, permutation, fixed seed per family. Keep all gains, harms, misses. No top-ups or sealed control credit."
+          "rationale": "Pilot 4fdb1330. Freeze 724ab427cb2f8579c5b08d6f8422448c66c8c010dd7d06d86339b59b7168dd55 of 3657 unspent general families e73a6af4. Seed 42 per caption, fixed 164 Klein and 183 Z, no top-ups. Same judge and permutation. Native minus reference within-family accuracy d. Require product(1+.75*(d+.05)) \u003e= 40 each, alpha .025. Power \u003e=80% at equality conditional on second moment \u003c= pilot. Keep all gains, harms, misses. No sealed control credit."
         },
         {
           "id": "flux2-klein-4b-ref-and-verdict",

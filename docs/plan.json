@@ -6,6 +6,16 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
+          "id": "h3-delivery-credit",
+          "title": "Bind H3 WebM replay to the existing served generation and streamed velocity tests.",
+          "files": [
+            "internal/landing/executed_reach.go",
+            "internal/landing/lane_reach_test.go"
+          ],
+          "verify": "go test -count=1 ./internal/landing -run '^TestAReplayNeedsTheCurrentDraw$'",
+          "rationale": "SQA-977. A streamed denoiser alone cannot establish live encoding, decode or WebM delivery. Reuse recorded execution. Prove a delivery edit expires the replay and an unrelated edit preserves it."
+        },
+        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",
@@ -14,7 +24,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. Reuse gridpair56 76127fa3 and tiled124 ee18c11a. Seed42 can vs cup persists after F32 ConvRot 2c10c4a5. Q4_K large ff8c5798 keeps cup, text b4d4195c changes object. Native split 4314e2ed worsens audio, own hidden 3037c08d still can. 2ccaea3c refiner alone gives glass, main alone can. VidGen screen 2c00021d. Check held-out quality, sync, WebM MP4 VP9 Opus vs VP8 PCM. edc32350 39edc03b 8b63e1fd b6359c9c e2edcaf5."
+          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. Reuse gridpair56 76127fa3 and tiled124 ee18c11a. Seed42 can vs cup persists. 2ccaea3c refiner alone gives glass, main alone can. VidGen 2c00021d renders 21ee5580 motion e1f71db7. Finish paired caption judge on saved clips. Shared GPU invalidates time comparison. Check longer prompts uncontended. Require held-out quality, audio content and A/V sync, WebM MP4 VP9 Opus vs VP8 PCM. edc32350 39edc03b 8b63e1fd b6359c9c e2edcaf5."
         },
         {
           "id": "parity-retire",

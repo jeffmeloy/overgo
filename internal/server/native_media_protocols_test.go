@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/latentvideo"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
@@ -287,5 +288,47 @@ func TestBookStudioImageRequest(t *testing.T) {
 	}
 	if len(ws.inputs) != 1 {
 		t.Fatal("invalid request submitted work")
+	}
+}
+
+func TestBookStudioShotRequest(t *testing.T) {
+	t.Parallel()
+	const route = "/v1/videos/generations"
+	h, id := videoOutputFixture(t, "video/mp4", []byte("video"))
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	c := &ws.capabilities[0]
+	root := t.TempDir()
+	files, _ := latentvideo.FL2VAFiles(root)
+	testcheck.NoError(t, os.WriteFile(files.Transformer, nil, 0600))
+	catalog := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
+	c.Controls, c.Refusal = catalog.Controls(modelrecipe.ModuleLatentVideoPrepare, root)
+	body := `{"model":"` + id.String() + `","engine":"minimax-h3-fl2va","mode":"t2v","prompt":"water","width":864,"height":480,"frames":56,"steps":4,"seed":42,"fps":24,"format":"mp4","silent_shot":true}`
+	for _, pair := range [][2]string{{"24", "25"}, {"t2v", "continue"}, {"t2v", "i2v"}, {"minimax-h3-fl2va", "overgo-wan"}, {`"format":`, `"output_format":"webm","format":`}, {`"silent_shot"`, `"guide_audio"`}} {
+		if got := serveTestRequest(h, http.MethodPost, route, strings.Replace(body, pair[0], pair[1], 1)); got.Code != 400 {
+			t.Fatalf("accepted %q, status %d", pair[1], got.Code)
+		}
+	}
+	send := func(req string) map[string]any {
+		t.Helper()
+		got := serveTestRequest(h, http.MethodPost, route, req)
+		if got.Code != 200 {
+			t.Fatalf("status %d %s", got.Code, got.Body)
+		}
+		var input map[string]any
+		testcheck.NoError(t, json.Unmarshal(ws.inputs[len(ws.inputs)-1], &input))
+		return input
+	}
+	if input := send(body); input["output_format"] != "mp4" || input["silent_shot"] != true || input["seed"] != 42.0 || input["steps"] != 4.0 {
+		t.Fatal(input)
+	}
+	image := testutil.ArtifactID(t, artifact.KindFile, "opening")
+	edit := strings.Replace(body, `"t2v"`, `"i2v","start_image":"`+image.String()+`"`, 1)
+	if input := send(edit); input["start_image"] != image.String() {
+		t.Fatal(input)
+	}
+	c.Controls = []workflowControl{{Name: "prompt", Type: workflowControlText}, {Name: "frames", Type: workflowControlInteger, Bounds: &workflowControlBounds{Rate: 16}}, {Name: "guide_scale", Role: "guidance", Type: workflowControlNumber}, {Name: "format", Role: "format", Type: workflowControlText}}
+	input := send(`{"engine":"overgo-wan","mode":"t2v","prompt":"waves","frames":49,"fps":16,"format":"mp4","silent_shot":true}`)
+	if len(ws.inputs) != 3 || input["frames"] != 49.0 || input["format"] != "mp4" || len(input) != 3 {
+		t.Fatalf("received %d operations, Wan input %v", len(ws.inputs), input)
 	}
 }

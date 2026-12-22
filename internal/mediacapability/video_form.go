@@ -69,6 +69,7 @@ type fl2vaForm struct {
 	First   artifact.ID            `json:"start_image,omitzero" label:"start picture" media:"image"`
 	Last    artifact.ID            `json:"end_image,omitzero" label:"end picture" media:"image"`
 	Format  latentvideo.ClipFormat `json:"output_format,omitempty" role:"format"`
+	Silent  bool                   `json:"silent_shot,omitempty"`
 	Adapter string                 `json:"turbo_adapter,omitempty"`
 }
 
@@ -112,7 +113,7 @@ func packedVideoInput(raw string) (string, error) {
 		return "", errors.New("FL2VA: expected the installed four-step turbo adapter")
 	}
 	v := latentvideo.SourceVideo{Channels: media.RGBChannels, Width: cmp.Or(form.Width, p.Width), Height: cmp.Or(form.Height, p.Height), Frames: cmp.Or(form.Frames, p.Frames)}
-	clip := latentvideo.FL2VAClip{Prompt: form.Prompt, Seed: form.Seed, Format: form.Format, Video: v}
+	clip := latentvideo.FL2VAClip{Prompt: form.Prompt, Seed: form.Seed, Format: form.Format, Silent: form.Silent, Video: v}
 	if form.First.Valid() {
 		clip.InitImage = form.First.String()
 	}

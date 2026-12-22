@@ -163,7 +163,7 @@ func (o FL2VAOutput) integrate(ctx context.Context, p fl2vaPrepared) (fl2vaTrack
 		}
 	}
 	tracks := fl2vaTracks{clip: p.clip}
-	if o.profile.Audio {
+	if o.profile.Audio && !p.clip.Silent {
 		latent, frames := p.clip.AudioLatent, p.clip.Video.Frames
 		tracks.audio = func(ctx context.Context) (media.DecodedAudio, error) {
 			return o.decodeAudio(ctx, latent, frames, o.profile.FPS)

@@ -89,9 +89,10 @@ func TestAudioVAEDecodeAndMP4Mux(t *testing.T) {
 		tracks.clip.Format = format
 		video := testcheck.Must(output.mux(t.Context(), tracks))(t)
 		checkMux(t, video, format, a.Samples)
-		silent := FL2VAOutput{profile: FL2VA(false, false, false)}
-		plain := testcheck.Must(silent.integrate(t.Context(), fl2vaPrepared{clip: FL2VAClip{Video: v, Format: format}}))(t)
-		muted := testcheck.Must(silent.mux(t.Context(), plain))(t)
+		quiet := clip
+		quiet.Silent, quiet.Format = true, format
+		plain := testcheck.Must(missing.integrate(t.Context(), fl2vaPrepared{clip: quiet}))(t)
+		muted := testcheck.Must(missing.mux(t.Context(), plain))(t)
 		checkMux(t, muted, format, nil)
 		if format == mp4Clip {
 			old := testcheck.Must(WriteClip(t.Context(), mp4Clip, ClipFinish{}, 24, SignedUnitPixels, func(sink VideoFrameSink) error {

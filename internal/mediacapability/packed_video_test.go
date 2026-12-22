@@ -267,10 +267,18 @@ func TestFL2VAGenerationControls(t *testing.T) {
 	for _, c := range controls {
 		fields[c.Name] = c
 	}
-	if len(fields) != 10 || !fields["prompt"].Required || fields["seed"].Type != ControlInteger ||
+	if fields["silent_shot"].Type != ControlBoolean || !fields["prompt"].Required || fields["seed"].Type != ControlInteger ||
 		!slices.Equal(fields["output_format"].Choices, []string{"mp4", "webm"}) ||
 		!slices.Equal(fields["turbo_adapter"].Choices, []string{filepath.Base(adapter)}) {
 		t.Fatalf("unexpected clip controls %+v", controls)
+	}
+	raw := testcheck.Must(packedVideoInput(`{"prompt":"river","silent_shot":true,"output_format":"mp4","steps":4,"width":864,"height":480,"frames":56}`))(t)
+	var clip struct {
+		Silent bool `json:"silent_shot"`
+	}
+	testcheck.NoError(t, json.Unmarshal([]byte(raw), &clip))
+	if !clip.Silent {
+		t.Fatal("silent shot request lost before execution")
 	}
 	for _, name := range []string{"start_image", "end_image"} {
 		slot := fields[name]

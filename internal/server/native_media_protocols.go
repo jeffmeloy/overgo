@@ -30,8 +30,17 @@ type nativeImageResponse struct {
 }
 
 func (h *Handler) nativeImageGeneration(response http.ResponseWriter, request *http.Request) {
+	h.nativeVisualGeneration(response, request, recipe.TaskImageGen)
+}
+
+func (h *Handler) nativeVideoGeneration(response http.ResponseWriter, request *http.Request) {
+	h.nativeVisualGeneration(response, request, recipe.TaskVideoGen)
+}
+
+// Both routes submit one operation and return URLs for its committed outputs.
+func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *http.Request, task recipe.Task) {
 	started := time.Now()
-	capability, fields, ok := h.nativeWorkflowRequest(response, request, recipe.TaskImageGen)
+	capability, fields, ok := h.nativeWorkflowRequest(response, request, task)
 	if !ok {
 		return
 	}
@@ -40,7 +49,14 @@ func (h *Handler) nativeImageGeneration(response http.ResponseWriter, request *h
 		writeInvalidRequestMessage(response, "response_format must be url")
 		return
 	}
-	if err := h.nativeImageFields(request.Context(), capability.Controls, fields); err != nil {
+	accept := videoOutput
+	if task == recipe.TaskImageGen {
+		accept = func(kind string) bool { return strings.HasPrefix(kind, "image/") }
+		err = h.nativeImageFields(request.Context(), capability.Controls, fields)
+	} else {
+		err = nativeVideoFields(capability.Controls, fields)
+	}
+	if err != nil {
 		writeInvalidRequest(response, err)
 		return
 	}
@@ -60,8 +76,8 @@ func (h *Handler) nativeImageGeneration(response http.ResponseWriter, request *h
 	data := make([]nativeImageData, len(status.Outputs))
 	for index, id := range status.Outputs {
 		descriptor, found, err := store.Artifact(request.Context(), id)
-		if err != nil || !found || !strings.HasPrefix(descriptor.MediaType, "image/") {
-			writeError(response, http.StatusInternalServerError, "invalid_output", "generation output is not an image artifact")
+		if err != nil || !found || !accept(descriptor.MediaType) {
+			writeError(response, http.StatusInternalServerError, "invalid_output", "generation returned an unexpected media type")
 			return
 		}
 		data[index].URL = "/artifacts/content?id=" + url.QueryEscape(id.String())
@@ -145,40 +161,71 @@ func (h *Handler) nativeImageFields(ctx context.Context, controls []workflowCont
 	return nil
 }
 
-// nativeVideoGeneration runs the registered text-to-video capability
-// through the same native workflow the image route uses: the prompt
-// and controls become one workflow operation, the outputs must be
-// committed video artifacts, and the response carries their content
-// URLs so the workbench plays them straight from the store.
-func (h *Handler) nativeVideoGeneration(response http.ResponseWriter, request *http.Request) {
-	started := time.Now()
-	capability, fields, ok := h.nativeWorkflowRequest(response, request, recipe.TaskVideoGen)
-	if !ok {
-		return
+// nativeVideoFields binds BookStudio's shot settings to the selected
+// workflow. More specialized operations must have their own controls.
+func nativeVideoFields(controls []workflowControl, fields map[string]json.RawMessage) error {
+	if _, ok := fields["engine"]; !ok {
+		return nil
 	}
-	input, err := marshalWorkflowInput(capability.Controls, fields)
+	engine, err := takeNativeString(fields, "engine")
 	if err != nil {
-		writeInvalidRequest(response, err)
-		return
+		return err
 	}
-	status, ok := h.runNativeWorkflow(response, request, capability, input)
-	if !ok {
-		return
+	mode, err := takeNativeString(fields, "mode")
+	if err != nil {
+		return err
 	}
-	store, ok := h.requireBrowseStore(response, request)
-	if !ok {
-		return
-	}
-	data := make([]nativeImageData, len(status.Outputs))
-	for index, id := range status.Outputs {
-		descriptor, found, err := store.Artifact(request.Context(), id)
-		if err != nil || !found || !videoOutput(descriptor.MediaType) {
-			writeError(response, http.StatusInternalServerError, "invalid_output", "generation output is not a video artifact")
-			return
+	var frames, format workflowControl
+	var turbo, wan bool
+	for _, c := range controls {
+		switch c.Name {
+		case "frames":
+			frames = c
+		case "turbo_adapter":
+			turbo = len(c.Choices) == 1
+		case "guide_scale":
+			wan = c.Role == "guidance"
 		}
-		data[index].URL = "/artifacts/content?id=" + url.QueryEscape(id.String())
+		if c.Role == "format" {
+			format = c
+		}
 	}
-	writeJSON(response, http.StatusOK, nativeImageResponse{Created: started.Unix(), Data: data})
+	switch engine {
+	case "minimax-h3-fl2va":
+		if !turbo {
+			return errors.New("selected recipe has no FL2VA adapter")
+		}
+	case "overgo-wan":
+		if !wan || turbo {
+			return errors.New("selected recipe is not Wan")
+		}
+		// The Wan generator always produces a video-only clip.
+		if raw := fields["silent_shot"]; strictjson.Kind(raw) == strictjson.KindBool {
+			delete(fields, "silent_shot")
+		}
+	default:
+		return errors.New("unsupported video engine")
+	}
+	if mode != "i2v" && mode != "t2v" {
+		return fmt.Errorf("unsupported shot mode %q", mode)
+	}
+	if (mode == "i2v") != strictjson.HasValue(fields["start_image"]) || mode == "t2v" && strictjson.HasValue(fields["end_image"]) {
+		return errors.New("shot mode and endpoint pictures disagree")
+	}
+	if raw, ok := fields["fps"]; ok {
+		if frames.Bounds == nil || frames.Bounds.Rate <= 0 || string(raw) != strconv.Itoa(frames.Bounds.Rate) {
+			return errors.New("shot fps differs from the selected recipe")
+		}
+		delete(fields, "fps")
+	}
+	if raw, ok := fields["format"]; ok && format.Name != "" && format.Name != "format" {
+		if _, dup := fields[format.Name]; dup {
+			return fmt.Errorf("format conflicts with %s", format.Name)
+		}
+		fields[format.Name] = raw
+		delete(fields, "format")
+	}
+	return nil
 }
 
 // videoOutput accepts what the video executors publish: GIF-encoded video

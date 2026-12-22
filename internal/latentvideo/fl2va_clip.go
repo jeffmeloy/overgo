@@ -27,6 +27,7 @@ type FL2VAClip struct {
 	Video       SourceVideo `json:"video"`
 	VideoLatent []float32   `json:"video_latent,omitempty"`
 	AudioLatent []float32   `json:"audio_latent,omitempty"`
+	Silent      bool        `json:"silent_shot,omitempty"`
 	Format      ClipFormat  `json:"output_format,omitempty"`
 }
 

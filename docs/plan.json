@@ -23,14 +23,14 @@
         {
           "id": "flux2-klein-4b-smoke-bringup",
           "title": "Ship a runnable native image-gen candidate that renders “A red cup on the table.” at 1024×1024.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestFlux2Klein4BFirstRender$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BFirstRender$'",
           "card_work": true,
           "files": [
             "internal/latentimage",
             "internal/mediacapability",
             "cmd/evaluate"
           ],
-          "rationale": "Note: Use the shared builders. Mask Qwen3 right padding to 512, join states 9/18/27, run 5 double and 20 single blocks with four-axis RoPE, four Euler steps at CFG 1 and the unpacked Flux2 VAE. Check the actual model and decoded PNG without fallback. Save the command, request, build, recipe, image and numerical samples for comparison. Verify from that evidence without redrawing. Ship this smoke result independently of the reference and quality panel."
+          "rationale": "Note: Draw the candidate via cmd/evaluate -render-klein with seed 42. Use masked 512-token Qwen3 states after blocks 9/18/27, 5 double and 20 single blocks with four-axis RoPE, four Euler steps at CFG 1 and unpacked Flux2 VAE. Retain command, binary, recipe, model, request, tensors and PNG. Replay through the same CLI and check the decoded output without redrawing. Keep cold setup and warm requests separate. No activation."
         },
         {
           "id": "flux2-klein-4b-ref-and-verdict",

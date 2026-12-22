@@ -30,22 +30,6 @@
       ]
     },
     {
-      "id": "generation",
-      "title": "Ship simple media generation and the advanced controls using one request path.",
-      "steps": [
-        {
-          "id": "fantasi-surface",
-          "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
-          "verify": "go test -count=1 ./internal/server -run '^TestFantasiProjectedPreviewsAndVideo$'",
-          "files": [
-            "internal/server",
-            "internal/apimanifest"
-          ],
-          "rationale": "Use d68ae03, 532d2c15, paired discovery 2c08324a and 11 Qt responses in packed-http/encoder-planes/klein/qt (draws 7b45175f). Verify previews, sampling and encoding counts, ordered slots, PNG metadata, auth, cancellation and one operation. Cover rounded H3 WebM, first and last frames and structured LoRA against 6b5f144e and warm-draws f26e3756. H3 performance and quality remain independent in minimax-h3-parity."
-        }
-      ]
-    },
-    {
       "id": "comparison",
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [

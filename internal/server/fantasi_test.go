@@ -31,20 +31,15 @@ import (
 
 type fantasiWorkspace struct {
 	*nativeMediaWorkspace
-	frame    []byte
 	sampling chan struct{}
+	preview  func(int, []byte)
+	reporter operation.Reporter
 	sources  []artifact.ID
 }
 
 func (w *fantasiWorkspace) ExecuteWorkflow(ctx context.Context, kind WorkflowKind, capability WorkflowCapability, input json.RawMessage, reporter operation.Reporter) (operation.Completion, error) {
 	if bytes.Contains(input, []byte("cancel me")) {
-		total := uint64(4)
-		if observe := processmeasure.Preview(ctx); observe != nil {
-			defer observe(0, nil)
-			observe(1, []byte("obsolete"))
-			observe(2, w.frame)
-		}
-		reporter.Progress(2, &total)
+		w.preview, w.reporter = processmeasure.Preview(ctx), reporter
 		close(w.sampling)
 		<-ctx.Done()
 		return w.completion[capability.Task], ctx.Err()
@@ -71,13 +66,17 @@ func fantasiCalls(t *testing.T, h *Handler) func(method, path, body, auth string
 	}
 }
 
-// TestFantasiSDCppCompatibility replays Fantasi d68ae03's paired request and reads the fields its poller and history use.
-func TestFantasiSDCppCompatibility(t *testing.T) {
+func TestFantasiProjectedPreviewsAndVideo(t *testing.T) {
 	t.Parallel()
+	t.Run("image", testFantasiSDCppCompatibility)
+	t.Run("video", testFantasiVideoGeneration)
+}
+
+// Replay Fantasi d68ae03's paired request and read the fields its poller and history use.
+func testFantasiSDCppCompatibility(t *testing.T) {
 	h, native, _, _ := nativeMediaProtocolFixture(t)
 	workspace := &fantasiWorkspace{nativeMediaWorkspace: native, sampling: make(chan struct{})}
 	h.config.Workflows = workspace
-	workspace.frame = tinyPNG(t).Data
 	capability := &workspace.capabilities[0]
 	capability.Name = "Drawing"
 	capability.Verification = modelrecipe.StateVerified
@@ -159,17 +158,27 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 	call("GET", strings.Replace(path, base, otherBase, 1), "", testBearerToken, 404)
 	call("GET", strings.Replace(path, base, "/sdcpp/v1/", 1), "", testBearerToken, 404)
 	var done struct {
-		Status  string
-		Preview any
-		Result  struct {
+		Status   string
+		Preview  any
+		Progress struct {
+			Stage, Detail, Unit string
+			Completed, Total    int
+		}
+		Result struct {
+			Format string `json:"output_format"`
 			Images []struct {
-				PNG []byte `json:"b64_json"`
+				Index *int
+				PNG   []byte `json:"b64_json"`
 			}
 		}
 	}
 	testcheck.NoError(t, json.Unmarshal(call("GET", path, "", testBearerToken, 200), &done))
-	if done.Status != "completed" || done.Preview != nil || len(done.Result.Images) != 1 {
+	if done.Status != "completed" || done.Preview != nil || done.Result.Format != "png" || len(done.Result.Images) != 1 ||
+		done.Result.Images[0].Index == nil || *done.Result.Images[0].Index != 0 {
 		t.Fatalf("result %+v", done)
+	}
+	if p := done.Progress; p.Stage != "encoding" || p.Detail != "image" || p.Unit != "images" || p.Completed != 1 || p.Total != 1 {
+		t.Fatalf("image encoding progress %+v", p)
 	}
 	data := done.Result.Images[0].PNG
 	_, err = png.Decode(bytes.NewReader(data))
@@ -208,7 +217,8 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 			t.Fatalf("references %s", workspace.inputs[1])
 		}
 	}
-	id, _ = submit(probe[:len(probe)-1] + fmt.Sprintf(`,"init_image":%q,"strength":0.7}`, encoded))
+	initProbe := probe[:len(probe)-1] + fmt.Sprintf(`,"init_image":%q,"strength":0.7}`, encoded)
+	id, _ = submit(initProbe)
 	await(id)
 	if !bytes.Contains(workspace.inputs[2], []byte(`"denoise":0.7`)) || !bytes.Contains(workspace.inputs[2], []byte(`"image":"`+pngID.String()+`"`)) {
 		t.Fatalf("init %s", workspace.inputs[2])
@@ -218,33 +228,62 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 	if failed := call("GET", path, "", testBearerToken, 200); !bytes.Contains(failed, []byte(`"status":"failed"`)) || !bytes.Contains(failed, []byte("sampling failed")) {
 		t.Fatalf("failure %s", failed)
 	}
-	id, path = submit(strings.Replace(probe, "A red cup on the table.", "cancel me", 1))
+	// At strength 0.7 the init schedule keeps four of five requested steps.
+	id, path = submit(strings.NewReplacer("A red cup on the table.", "cancel me", `"sample_steps":4`, `"sample_steps":5`).Replace(initProbe))
 	<-workspace.sampling
+	call("POST", path+"/cancel", "{}", "", 401)
 	call("POST", strings.Replace(path, base, otherBase, 1)+"/cancel", "{}", testBearerToken, 404)
-	var running struct {
-		Preview struct {
-			Step int
-			PNG  []byte `json:"b64_json"`
+	if workspace.preview == nil {
+		t.Fatal("proj request did not install a preview observer")
+	}
+	// The sampler publishes its projection before reporting the corresponding step.
+	// Fantasi can poll between them, skip steps, or poll again after the sampler exits.
+	total := uint64(4)
+	for i, frame := range [][]byte{picture.Data, picture.Data, second} {
+		step := i + 1
+		workspace.preview(step, frame)
+		if step == 3 && bytes.Contains(call("GET", path, "", testBearerToken, 200), []byte(`"preview"`)) {
+			t.Fatal("projection preceded its sampling progress")
 		}
-		Status   string
-		Progress struct {
-			Stage, Unit      string
-			Completed, Total int
+		workspace.reporter.Progress(uint64(step), &total)
+		if step == 2 {
+			continue
+		}
+		var running struct {
+			Preview struct {
+				Pass, Step int
+				Total      int    `json:"total_steps"`
+				PNG        []byte `json:"b64_json"`
+			}
+			Status   string
+			Progress struct {
+				Stage, Unit            string
+				Pass, Completed, Total int
+			}
+		}
+		testcheck.NoError(t, json.Unmarshal(call("GET", path, "", testBearerToken, 200), &running))
+		if p := running.Preview; p.Pass != 1 || p.Step != step || p.Total != 4 || !bytes.Equal(p.PNG, frame) {
+			t.Fatalf("missing latest projection %+v", running)
+		}
+		if p := running.Progress; running.Status != "generating" || p.Stage != "sampling" || p.Unit != "steps" || p.Pass != 1 || p.Completed != step || p.Total != 4 {
+			t.Fatalf("progress %+v", running)
 		}
 	}
-	testcheck.NoError(t, json.Unmarshal(call("GET", path, "", testBearerToken, 200), &running))
-	if running.Preview.Step != 2 || !bytes.Equal(running.Preview.PNG, workspace.frame) {
-		t.Fatalf("missing latest projection %+v", running)
+	workspace.reporter.Progress(total, &total)
+	workspace.preview(0, nil)
+	if raw := call("GET", path, "", testBearerToken, 200); bytes.Contains(raw, []byte(`"preview"`)) || !bytes.Contains(raw, []byte(`"completed":4`)) {
+		t.Fatalf("after sampling %s", raw)
 	}
-	if p := running.Progress; running.Status != "generating" || p.Stage != "sampling" || p.Unit != "steps" || p.Completed != 2 || p.Total != 4 {
-		t.Fatalf("progress %+v", running)
+	if raw := call("POST", path+"/cancel", "{}", testBearerToken, 200); !bytes.Contains(raw, []byte(`"cancel_requested":true`)) {
+		t.Fatalf("cancel request %s", raw)
 	}
-	call("POST", path+"/cancel", "{}", testBearerToken, 200)
 	if await(id).State != operation.StateCancelled {
 		t.Fatal("operation was not cancelled")
 	}
-	call("POST", path+"/cancel", "{}", testBearerToken, 200)
-	if cancelled := call("GET", path, "", testBearerToken, 200); bytes.Contains(cancelled, []byte(`"preview"`)) || !bytes.Contains(cancelled, []byte(`"status":"cancelled"`)) || bytes.Contains(cancelled, []byte(`"result"`)) {
+	cancelled := call("GET", path, "", testBearerToken, 200)
+	if !bytes.Equal(cancelled, call("POST", path+"/cancel", "{}", testBearerToken, 200)) ||
+		!bytes.Contains(cancelled, []byte(`"status":"cancelled"`)) || !bytes.Contains(cancelled, []byte(`"cancel_requested":true`)) ||
+		bytes.Contains(cancelled, []byte(`"preview"`)) || bytes.Contains(cancelled, []byte(`"result"`)) {
 		t.Fatalf("cancel %s", cancelled)
 	}
 
@@ -273,10 +312,9 @@ func TestFantasiSDCppCompatibility(t *testing.T) {
 	}
 }
 
-// TestFantasiVideoGeneration replays Generator::makeVideo at d68ae03. The host
+// Replay Generator::makeVideo at d68ae03. The host
 // output is 124 blue frames encoded with FFmpeg's libvpx-vp9 at 864x480, 24 fps.
-func TestFantasiVideoGeneration(t *testing.T) {
-	t.Parallel()
+func testFantasiVideoGeneration(t *testing.T) {
 	const adapter = "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
 	clip := testcheck.Must(os.ReadFile("testdata/fantasi.webm"))(t)
 	h, id := videoOutputFixture(t, media.WebMMediaType, clip)
@@ -347,13 +385,27 @@ func TestFantasiVideoGeneration(t *testing.T) {
 	call("GET", path, "", "", 401)
 	var done struct {
 		Kind, Status string
-		Result       struct {
-			Clip []byte `json:"b64_json"`
+		Progress     struct {
+			Stage, Detail          string
+			Unit, Completed, Total any
+		}
+		Result struct {
+			Format string `json:"output_format"`
+			MIME   string `json:"mime_type"`
+			Frames int    `json:"frame_count"`
+			FPS    int
+			Clip   []byte `json:"b64_json"`
 		}
 	}
 	testcheck.NoError(t, json.Unmarshal(call("GET", path, "", testBearerToken, 200), &done))
 	if done.Kind != "vid_gen" || done.Status != "completed" || !bytes.Equal(done.Result.Clip, clip) {
 		t.Fatalf("video poll %s %s, %d bytes", done.Kind, done.Status, len(done.Result.Clip))
+	}
+	if v := done.Result; v.Format != "webm" || v.MIME != "video/webm" || v.Frames != 124 || v.FPS != 24 {
+		t.Fatalf("video metadata %q %q, %d frames at %d fps", v.Format, v.MIME, v.Frames, v.FPS)
+	}
+	if p := done.Progress; p.Stage != "encoding" || p.Detail != "video" || p.Unit != nil || p.Completed != nil || p.Total != nil {
+		t.Fatalf("video encoding progress %+v", p)
 	}
 	for _, frames := range [][2]int{{1, 5}, {22, 22}, {48, 56}, {360, 362}} {
 		job, path = submit(strings.Replace(probe, "120", fmt.Sprint(frames[0]), 1))
@@ -367,6 +419,11 @@ func TestFantasiVideoGeneration(t *testing.T) {
 	call("GET", path, "", testBearerToken, 500)
 	job, path = submit(strings.Replace(probe, "snow falls", "cancel me", 1))
 	<-workspace.sampling
+	total := uint64(4)
+	workspace.reporter.Progress(2, &total)
+	if raw := call("GET", path, "", testBearerToken, 200); workspace.preview != nil || !bytes.Contains(raw, []byte(`"completed":2`)) || !bytes.Contains(raw, []byte(`"total":4`)) {
+		t.Fatalf("video sampling %s", raw)
+	}
 	call("POST", path+"/cancel", "{}", testBearerToken, 200)
 	if testcheck.Must(h.operations.Wait(t.Context(), job))(t).State != operation.StateCancelled {
 		t.Fatal("video job was not cancelled")

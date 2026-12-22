@@ -340,17 +340,19 @@ type fantasiJob struct {
 }
 
 type fantasiPreview struct {
-	Step int    `json:"step"`
-	PNG  []byte `json:"b64_json"`
+	Pass  int    `json:"pass"`
+	Step  int    `json:"step"`
+	Total uint64 `json:"total_steps"`
+	PNG   []byte `json:"b64_json"`
 }
 
 type fantasiSettings struct {
-	preview    *atomic.Pointer[fantasiPreview]
-	mode       string
-	video      media.MP4Shape
-	parameters string
-	steps      int
-	created    int64
+	preview         atomic.Pointer[fantasiPreview]
+	cancelRequested atomic.Bool
+	mode            string
+	video           media.MP4Shape
+	parameters      string
+	created         int64
 }
 
 func (h *Handler) submitFantasi(w http.ResponseWriter, r *http.Request, model fantasiModel, body fantasiRequest, video media.MP4Shape) {
@@ -375,25 +377,23 @@ func (h *Handler) submitFantasi(w http.ResponseWriter, r *http.Request, model fa
 		sources = append(sources, content.Descriptor.ID)
 	}
 	ctx := context.WithoutCancel(r.Context())
-	var preview *atomic.Pointer[fantasiPreview]
+	settings := &fantasiSettings{mode: model.mode, created: time.Now().UnixMilli(), video: video}
+	if body.embed {
+		settings.parameters = fmt.Sprintf("%s\nSteps: %d, Seed: %d, Size: %dx%d", body.Prompt, body.steps, body.Seed, body.Width, body.Height)
+	}
 	if body.project {
-		preview = new(atomic.Pointer[fantasiPreview])
 		ctx = processmeasure.WithPreview(ctx, func(step int, png []byte) {
 			if png == nil {
-				preview.Store(nil)
+				settings.preview.Store(nil)
 				return
 			}
-			preview.Store(&fantasiPreview{step, png})
+			settings.preview.Store(&fantasiPreview{Pass: 1, Step: step, PNG: png})
 		})
 	}
 	id, err := h.submitWorkflow(ctx, workflowGeneration, model.capability, input, sources)
 	if err != nil {
 		writeGenerationError(w, err)
 		return
-	}
-	settings := fantasiSettings{preview: preview, mode: model.mode, created: time.Now().UnixMilli(), steps: body.steps, video: video}
-	if body.embed {
-		settings.parameters = fmt.Sprintf("%s\nSteps: %d, Seed: %d, Size: %dx%d", body.Prompt, settings.steps, body.Seed, body.Width, body.Height)
 	}
 	h.fantasi.mu.Lock()
 	if h.fantasi.jobs == nil {
@@ -433,28 +433,44 @@ func (h *Handler) serveFantasiJob(w http.ResponseWriter, r *http.Request, cancel
 	job.serve(h, w, r, status, cancel)
 }
 
-func (settings fantasiSettings) serve(h *Handler, w http.ResponseWriter, r *http.Request, status operation.Status, cancel bool) {
+func (settings *fantasiSettings) serve(h *Handler, w http.ResponseWriter, r *http.Request, status operation.Status, cancel bool) {
 	id := status.ID
-	progress := map[string]any{"unit": "steps", "stage": "conditioning", "completed": status.Progress.Completed, "total": settings.steps}
+	// 532d2c15 counts work within each stage. Only sampling has a step
+	// count, and the supported requests use a single pass.
+	progress := map[string]any{"stage": "conditioning", "pass": 0, "unit": nil, "completed": nil, "total": nil}
 	if status.Progress.Total != nil {
-		progress["total"] = *status.Progress.Total
-		progress["stage"] = "sampling"
+		progress["pass"] = 1
 	}
-	answer := map[string]any{"id": id, "kind": settings.mode, "created": settings.created, "status": "generating", "progress": progress}
+	if status.State == operation.StatePublishing || status.State == operation.StateCompleted {
+		progress["stage"] = "encoding"
+		if settings.mode == "img_gen" {
+			progress["detail"], progress["unit"] = "image", "images"
+			progress["completed"], progress["total"] = 1, 1
+		} else {
+			progress["detail"] = "video"
+		}
+	} else if status.Progress.Total != nil {
+		progress["stage"], progress["unit"] = "sampling", "steps"
+		progress["completed"], progress["total"] = status.Progress.Completed, *status.Progress.Total
+	}
 	if cancel && h.operations.Cancel(id) {
-		answer["cancel_requested"] = true
+		settings.cancelRequested.Store(true)
+	}
+	answer := map[string]any{
+		"id": id, "kind": settings.mode, "created": settings.created,
+		"status": "generating", "progress": progress, "cancel_requested": settings.cancelRequested.Load(),
 	}
 	switch status.State {
 	case operation.StateRunning:
-		if settings.preview != nil && !cancel {
-			if frame := settings.preview.Load(); frame != nil {
-				answer["preview"] = frame
-			}
+		// FlowDraw publishes the PNG before reporting its step. A poll can
+		// straddle the two. Use the actual schedule, including init strength.
+		if latest := settings.preview.Load(); !cancel && latest != nil && status.Progress.Total != nil && uint64(latest.Step) <= status.Progress.Completed {
+			frame := *latest
+			frame.Total = *status.Progress.Total
+			answer["preview"] = frame
 		}
 	case operation.StateAdmitted:
 		answer["status"], progress["stage"] = "queued", "queued"
-	case operation.StatePublishing:
-		progress["stage"] = "encoding"
 	case operation.StateBlocked, operation.StateFailed:
 		answer["status"], answer["error"] = "failed", status.Failure
 	case operation.StateCancelled:
@@ -466,14 +482,13 @@ func (settings fantasiSettings) serve(h *Handler, w http.ResponseWriter, r *http
 			return
 		}
 		answer["status"] = "completed"
-		progress["completed"], progress["stage"] = progress["total"], "encoding"
 		answer["result"] = result
 	}
 	writeJSON(w, http.StatusOK, answer)
 }
 
 // Read the final output, skipping prompt sidecars and unfinished pictures.
-func (h *Handler) fantasiResult(ctx context.Context, outputs []artifact.ID, settings fantasiSettings) (any, error) {
+func (h *Handler) fantasiResult(ctx context.Context, outputs []artifact.ID, settings *fantasiSettings) (any, error) {
 	want := media.PNGMediaType
 	if settings.mode == "vid_gen" {
 		want = media.WebMMediaType
@@ -496,10 +511,10 @@ func (h *Handler) fantasiResult(ctx context.Context, outputs []artifact.ID, sett
 			if err != nil || shape != settings.video {
 				return nil, errors.Join(err, errors.New("WebM track differs from requested video"))
 			}
-			return map[string][]byte{"b64_json": data}, nil
+			return map[string]any{"output_format": "webm", "mime_type": want, "frame_count": shape.Frames, "fps": shape.FPS, "b64_json": data}, nil
 		}
 		data, err = fantasiPNG(data, settings.parameters)
-		return map[string]any{"images": []map[string][]byte{{"b64_json": data}}}, err
+		return map[string]any{"output_format": "png", "images": []map[string]any{{"index": 0, "b64_json": data}}}, err
 	}
 	return nil, fmt.Errorf("job returned no %s", want)
 }

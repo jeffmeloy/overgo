@@ -130,10 +130,7 @@ func NewResidentImagePipeline(
 	if err != nil {
 		return nil, err
 	}
-	if err := pipeline.loadText(ctx); err != nil {
-		return nil, err
-	}
-	pipeline.residentBytes = runtime.StaticBytes()
+	// Place fusion weights only for a prompt cache miss, including the first prompt.
 	return pipeline, nil
 }
 
@@ -341,11 +338,8 @@ func (p *ResidentImagePipeline) Condition(
 	if p.conditioning != nil {
 		return nil, errors.New("resident image pipeline: conditioning is already retained")
 	}
-	conditioning, err := p.fuse(ctx, embedRows)
+	conditioning, err := p.recall(ctx, prompt, embedRows)
 	if err != nil {
-		return nil, err
-	}
-	if err := p.keep(ctx, prompt, conditioning); err != nil {
 		return nil, err
 	}
 	if err := p.prepareGeneration(ctx); err != nil {

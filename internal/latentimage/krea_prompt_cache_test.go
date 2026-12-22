@@ -45,3 +45,16 @@ func TestAKreaPromptMetAgainPlacesNoTextEncoder(t *testing.T) {
 		t.Fatal("the prompt met again drew another picture than its first encoding drew")
 	}
 }
+
+// TestKreaStartup checks that opening a session costs no device transfer
+// of the prompt weights. Full first-output timing includes that transfer.
+func TestKreaStartup(t *testing.T) {
+	ctx := t.Context()
+	req := Request{Prompt: "A red cup on the table.", Width: 2048, Height: 2048, Steps: 8, Seed: 42, Preset: "eight-bit-attention"}
+	generator := testcheck.Must(LoadGenerator(ctx, kreaDirOrSkip(t), kreaProfileOrSkip(t), req))(t)
+	defer closeReporting(t, ctx, generator)
+	stats := testcheck.Must(generator.pipeline.runtime.Stats())(t)
+	if n := stats.Execution.HostToDeviceBytes; n != 0 {
+		t.Fatalf("opening a session uploaded %d bytes before the first request", n)
+	}
+}

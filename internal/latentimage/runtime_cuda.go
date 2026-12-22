@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
@@ -411,21 +412,26 @@ func loadGenerator(ctx context.Context, modelDir string, profile Profile, reques
 		return nil, fmt.Errorf("latent image: patch grid: %w", err)
 	}
 	request = request.withPolicy(profile.Sampling, gridH*gridW, spec.Distilled)
+	// The prompt and VAE read independent parts of the same held model.
+	var vae *VAEProgram
+	var decodeErr error
+	var load sync.WaitGroup
+	load.Go(func() {
+		decoder, err := loadVAEDecoder(modelDir, profile.Classes.VAE)
+		if err != nil {
+			decodeErr = err
+			return
+		}
+		vae, decodeErr = CompileVAEProgram(decoder, shape.Height, shape.Width, dtype.F32)
+	})
 	tokenizer, err := hfbpe.Load(filepath.Join(modelDir, "tokenizer"))
-	if err != nil {
-		return nil, err
-	}
 	generator := &Generator{request: request, profile: profile, spec: spec, modelDir: modelDir, tokenizer: tokenizer, shape: shape, qwenImageGrid: catalog.QwenImageGrid}
-	prompt, err := generator.compilePrompt(request, gridH, gridW)
-	if err != nil {
-		return nil, err
+	var prompt promptPrograms
+	if err == nil {
+		prompt, err = generator.compilePrompt(request, gridH, gridW)
 	}
-	decoder, err := loadVAEDecoder(modelDir, profile.Classes.VAE)
-	if err != nil {
-		return nil, err
-	}
-	vae, err := CompileVAEProgram(decoder, shape.Height, shape.Width, dtype.F32)
-	if err != nil {
+	load.Wait()
+	if err = errors.Join(err, decodeErr); err != nil {
 		return nil, err
 	}
 	timestepEncoding := media.SinusoidalProgram{

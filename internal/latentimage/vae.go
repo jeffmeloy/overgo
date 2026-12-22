@@ -106,18 +106,8 @@ func loadVAETensors(vaeDir string, keep func(string) bool) (map[string][]float32
 		return nil, fmt.Errorf("latentimage vae: open weights: %w", err)
 	}
 	defer src.Close()
-	out := make(map[string][]float32, len(src.Tensors))
-	for name, tensor := range src.Tensors {
-		if !keep(name) {
-			continue
-		}
-		values, err := safetensors.ReadF32(tensor)
-		if err != nil {
-			return nil, fmt.Errorf("latentimage vae: tensor %q: %w", name, err)
-		}
-		out[name] = values
-	}
-	return out, nil
+	weights, err := src.MaterializeF32(safetensors.F32Selection{Keep: keep})
+	return weights.Values, err
 }
 
 // build derives the op graph from tensor presence/shapes and binds weights.

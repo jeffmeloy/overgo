@@ -209,7 +209,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.transcriptionParquet, "build-transcription", "", "write the transcription resource manifest of this LibriSpeech parquet file's recordings to -suite-out, its suite beside it: the recordings of the -cases texts -build-speech-round-trip picks by the same -seed, counted as that suite is, for -transcription-resource-manifest to run with the recognizer -model-path names")
 	flags.StringVar(&tools.speechJudge, "judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
 	flags.StringVar(&tools.tifaQuestions, "render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
-	flags.StringVar(&tools.heldoutTIFA, "heldout-tifa", "", "with -render-tifa, prepare prints the disjoint sample identity and coverage without rendering. Pass the resulting selection ID to draw only these source families")
+	flags.StringVar(&tools.heldoutTIFA, "heldout-tifa", "", "with -render-tifa, prepare prints the sample identity and coverage. Pass its selection ID to draw those families. klein-power reports the quality limit for -cases families without selecting or drawing them")
 	flags.StringVar(&tools.weightPanel, "weight-panel", "", "with -render-tifa and -heldout-tifa <selection>, freeze separate depth and retention requests for this assembled weight package without rendering")
 	flags.StringVar(&tools.development, "moss-development", "", "check the pinned TIFA file and write the native development panel to -suite-out. With -model-path, -media-out and -judge, draw the matched pairs and write their question suite instead. With -model-path, -reference-render and -reference-evaluation, verify the answers against the draws and publish the native receipt")
 	flags.StringVar(&tools.vidgenCaptions, "render-vidgen", "", "draw a clip of each of -cases VidGen captions with the video model -model-path names, and write the suite that asks the judge which of four captions each shows to -suite-out, the clips to -media-out: the argument is VidGen's caption file")
@@ -1443,6 +1443,8 @@ func runHeldoutImages(ctx context.Context, given clioptions.Overrides, questions
 	}
 	var valid bool
 	switch {
+	case selection == "klein-power":
+		valid = !renderArgs && !given.Has("weight-panel") && !given.Has("seed") && count > 0
 	case selection == "prepare":
 		valid = !renderArgs && !given.Has("weight-panel")
 	case given.Has("weight-panel"):
@@ -1451,11 +1453,14 @@ func runHeldoutImages(ctx context.Context, given clioptions.Overrides, questions
 		valid = judge != "" && out != "" && (reference != "" && model == "" && directory == "" || reference == "" && model != "" && directory != "")
 	}
 	if !valid || selection == "" || questions == "" || flag.NArg() != 0 || unrelated {
-		return errors.New("usage: evaluate -render-tifa <questions> [-cases N] [-seed N] -heldout-tifa prepare | -heldout-tifa <selection ID> {-weight-panel <package ID> | {-model-path <generator> -media-out <directory> | -reference-render <directory>} -judge <model> -suite-out <suite>}")
+		return errors.New("usage: evaluate -render-tifa <questions> [-cases N] [-seed N] -heldout-tifa prepare | -heldout-tifa klein-power (no seed) | -heldout-tifa <selection ID> {-weight-panel <package ID> | {-model-path <generator> -media-out <directory> | -reference-render <directory>} -judge <model> -suite-out <suite>}")
 	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
+	}
+	if selection == "klein-power" {
+		return kleinPower(roots, questions, count)
 	}
 	return heldoutImages(ctx, roots, questions, selection, count, seed, model, judge, directory, out, weight, reference)
 }

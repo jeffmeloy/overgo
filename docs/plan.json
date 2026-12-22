@@ -82,26 +82,8 @@
           ],
           "rationale": "Note: Match tokens, noise and sigmas at both sizes including 1344×768. Compare hidden states, first velocity and decoder input to a pinned diagnostic capture. Rescore one external image first. Time stock HTTP and native alone on the idle card, one warm-up and one fresh request each. Repeat only uncertain timings. Separate Fantasi overhead, first output and setup. Use the same permuted TIFA suite and judge. Retain images. Report harms, ties, losses and uncertainty. Speed cannot offset a quality loss.",
           "depends_on": [
-            "media-parity/flux2-klein-4b-smoke-bringup",
-            "foundations/mde-and-supply"
+            "media-parity/flux2-klein-4b-smoke-bringup"
           ]
-        }
-      ]
-    },
-    {
-      "id": "foundations",
-      "title": "Establish what the available evidence can resolve before spending audit families.",
-      "steps": [
-        {
-          "id": "mde-and-supply",
-          "title": "Size the Klein comparison from available TIFA families and prior readings.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestAuditPowerMDEAndSupplyInventory$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: On the host, predeclare a quality margin, primary endpoint, error rates and stopping rule. Count independent families, exclude spent or overlapping cases and estimate detectable effects for this comparison alone. Show missing evidence explicitly. Do not spend sealed data on an underpowered audit. Leave first render independent and report inconclusive quality without blocking timings."
         }
       ]
     }

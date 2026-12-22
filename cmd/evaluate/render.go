@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -495,6 +496,45 @@ func writeTIFAImages(ctx context.Context, questions, model, repository, judge, d
 		return err
 	}
 	return renderTIFA(ctx, append(items, composed...), model, repository, judge, directory, out, changes, arm)
+}
+
+// kleinPower sizes one fixed comparison. Each independent family contributes
+// a difference in [-1,1], regardless of how many questions its picture has.
+// Hoeffding gives a one-sided radius sqrt(2 log(1/error)/n). Adding the
+// rejection and power radii gives a sufficient separation from the null
+// boundary, not an estimate of the actual variance of two unseen engines.
+func kleinPower(roots dataroot.Roots, path string, count int) error {
+	const margin, alpha, beta = 0.05, 0.05, 0.20
+	scale := math.Sqrt(2*math.Log(1/alpha)) + math.Sqrt(2*math.Log(1/beta))
+	mde := scale / math.Sqrt(float64(count))
+	needed := int(math.Ceil(scale * scale / (margin * margin)))
+	design := fmt.Sprintf("Klein vs Fantasi: mean native minus reference fraction correct, equal weight per TIFA family, same permuted questions and judge. "+
+		"Planning margin %.1f pp, one-sided alpha %.2f, power %.2f. At %d families the conservative detectable difference from the margin is %.2f pp. "+
+		"At equality the bound requires %d families. One fixed look, no top-ups. Missing pairs are inconclusive.\n",
+		100*margin, alpha, 1-beta, count, 100*mde, needed)
+
+	// Reconstruct the spent prefix, never a fresh selection. The three
+	// generators shared these families. The frozen weight study used the
+	// next five depth and five retention families in the same shuffle.
+	prior, err := pilot.HeldoutTIFA(path, roots, 64, 17)
+	if err != nil {
+		return fmt.Errorf("%ssupply unknown, no audit: %w", design, err)
+	}
+	const weightFamilies = 5 + 5
+	if prior.Selection.String() != "profile:sha256:5842ea86171de7e3943965e6a8c4eba91cd7ae430b0a17a01c95e82192640457" || prior.Eligible <= prior.Cases+weightFamilies {
+		return fmt.Errorf("%ssupply unknown, prior TIFA exposure changed", design)
+	}
+	left := prior.Eligible - prior.Cases - weightFamilies
+	fmt.Print(design)
+	fmt.Printf("%d independent families after control and overlap exclusions, %d spent on %d questions, %d on the weight study. "+
+		"At most %d remain (best conservative bound %.2f pp). Sealed supply and matched Klein variance unknown.\n",
+		prior.Eligible, prior.Cases, prior.Questions, weightFamilies, left, 100*scale/math.Sqrt(float64(left)))
+	if count < needed || count > left {
+		fmt.Println("Inconclusive: proposed panel exceeds supply or cannot certify planned power. Do not spend sealed families. Timing may proceed.")
+	} else {
+		fmt.Println("Confirm sealed membership before any audit. No families spent.")
+	}
+	return nil
 }
 
 func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out, weight, reference string) error {

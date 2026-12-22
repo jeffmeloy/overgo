@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 
 	"encoding/json"
@@ -10,10 +11,12 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -260,6 +263,26 @@ func TestAJudgedRuntimeAnswersOnlyAboutAVerifiedPicture(t *testing.T) {
 	foreign.recipe = testutil.ArtifactID(t, artifact.KindRecipe, "another-recipe")
 	if _, err := foreign.ResolveMedia(t.Context(), evaluation.MediaImage, name); err == nil {
 		t.Error("a picture another recipe drew was answered about")
+	}
+}
+
+// A lost source must leave the design visible, never turn the requested
+// count into available families or start a draw. Quadrupling independent
+// families halves the detectable difference.
+func TestAuditPowerMDEAndSupplyInventory(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	args := []string{"-heldout-tifa", "klein-power", "-render-tifa", filepath.Join(t.TempDir(), "missing.json")}
+	for cases, want := range map[string]string{"64": "53.02 pp", "256": "26.51 pp"} {
+		err := runEvaluationCommand(append(args, "-cases", cases)...)
+		if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "supply unknown") || !strings.Contains(err.Error(), want) {
+			t.Fatalf("missing source for %s families: want unknown supply and %s, got %v", cases, want, err)
+		}
+	}
+	for _, extra := range [][]string{{"-cases", "0"}, {"-seed", "1"}, {"-model-path", "native"}, {"-weight-panel", "pack"}} {
+		if err := runEvaluationCommand(append(args, extra...)...); err == nil || !strings.Contains(err.Error(), "usage:") {
+			t.Fatalf("invalid power request %v reached source or generator: %v", extra, err)
+		}
 	}
 }
 

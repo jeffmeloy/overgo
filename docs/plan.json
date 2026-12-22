@@ -139,7 +139,7 @@
             "internal/server",
             "internal/apimanifest"
           ],
-          "rationale": "Probe a paired HTTPS DNS gateway with a fake schema-1 /local-ai/models.json listing. Stop on failure. Verify defaults, empty LoRAs by default, ready state, four references or init at 0.7, per-step projected previews and PNG metadata, rounded WebM video with first/last frames and structured LoRA, job steps, results and cancel. Keep one recorded operation per submission. Match job result payloads and cancellation."
+          "rationale": "Paired HTTPS discovery passed. Reuse experiments/fantasi-compat/receipt SHA-256 2c08324a0fbb0c9849364c94f941c0e57867150a22ae4b084a76c4c625e00855. Verify defaults, empty LoRAs by default, ready state, four references or init at 0.7, per-step projected previews and PNG metadata, rounded WebM video with first/last frames and structured LoRA, job steps, results and cancel. Keep one recorded operation per submission. Match job result payloads and cancellation."
         }
       ]
     },
@@ -161,7 +161,7 @@
         {
           "id": "conditioning-and-lora",
           "title": "Verify one conditioning and LoRA contract for edits, img2img, first/last-frame video and quantized transformers.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSDCppConditioningAndTurboLoRA$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSDCppConditioningAndTurboLoRA$'",
           "files": [
             "internal/latentimage",
             "internal/latentvideo"

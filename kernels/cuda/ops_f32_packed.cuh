@@ -36,15 +36,30 @@ extern "C" __global__ void packed_feed_f32(
     }
 }
 
-// A warp owns one 128-wide head. Fold lanes 64 apart, then 32 apart,
-// before the shuffle tree, as in block_sum_f32 with 128 zero lanes.
+// A warp owns one head. Fold the upper lanes first as in block_sum_f32.
 extern "C" __global__ void packed_heads_f32(
-        const float * packed, const float * weight, const float * adapter, float * output,
+        const float * packed, const float * weight, const float * adapter, const float * bias, float * output,
         unsigned stride, unsigned step, unsigned heads, float epsilon, unsigned rows, unsigned narrow) {
     const unsigned row = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
     if (row >= rows) return;
     const unsigned lane = threadIdx.x % 32;
     const size_t at = (size_t)(row / heads) * stride + (row % heads) * step + lane;
+    if (bias) {
+        const unsigned col = (row % heads) * step + lane;
+        float a = __fadd_rn(packed[at], bias[col]);
+        float b = __fadd_rn(packed[at + 32], bias[col + 32]);
+        if (epsilon > 0) {
+            float sum = __fadd_rn(__fmul_rn(a, a), __fmul_rn(b, b));
+            for (unsigned offset = 16; offset; offset >>= 1)
+                sum = __fadd_rn(sum, __shfl_down_sync(0xffffffff, sum, offset));
+            const float inverse = rms_inverse(__shfl_sync(0xffffffff, sum, 0), 64.f, epsilon);
+            a = __fmul_rn(a, inverse);
+            b = __fmul_rn(b, inverse);
+        }
+        output[row * 64 + lane] = a;
+        output[row * 64 + lane + 32] = b;
+        return;
+    }
     auto fetch = [&](size_t i) {
         const float v = projection_value(packed, i, narrow);
         return adapter ? __fadd_rn(v, adapter[i]) : v;

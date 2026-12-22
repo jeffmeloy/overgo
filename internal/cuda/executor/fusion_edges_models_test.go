@@ -98,6 +98,19 @@ func modelFusionCases() []fusionEdgeCase {
 			}
 			return chain
 		}},
+		{"biased heads", 3, folding(compiledFusionPackedHeads), func(g *chainGraph, edge bool) fusionChain {
+			heads, stride, tokens := pick(edge, 32, 3), pick(edge, 192, 197), pick(edge, 4, 1)
+			width := heads * stride
+			sum := g.Add(g.input("projection", 1.3, 0.2, width, tokens), g.input("bias", 0.31, -0.2, width))
+			chain := fusionChain{kept: []*tensor.Tensor{sum}, singleLaunch: true}
+			for _, offset := range []uint64{0, 64} {
+				part := g.GroupSlice(sum, offset, 64, heads, stride)
+				chain.kept = append(chain.kept, part)
+				chain.outputs = append(chain.outputs, g.RMSNorm(part, epsilon))
+			}
+			chain.outputs = append(chain.outputs, g.GroupSlice(sum, 128, 64, heads, stride))
+			return chain
+		}},
 		{"summed heads", 3, folding(compiledFusionPackedHeads), func(g *chainGraph, edge bool) fusionChain {
 			heads, step, tokens := pick(edge, 24, 3), pick(edge, 128, 133), pick(edge, 4, 1)
 			width := 3 * heads * step

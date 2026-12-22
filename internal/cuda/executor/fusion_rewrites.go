@@ -303,25 +303,35 @@ func compileGraphRewrites(
 	return context.dependency
 }
 
-// Resolve all three readers after the other rewrites. Only packed RMS
-// heads and plain 128-wide value slices can read an unmaterialized sum.
+// Resolve all three readers after the other rewrites. The denoiser
+// adds an adapter per token and the decoder adds the same bias to each.
 func (context *rewriteContext) foldSummedHeads() {
 	c := context.compiled
 sums:
 	for _, sum := range context.order {
 		if sum.Op != tensor.OpAdd || sum.Type != dtype.F32 || !context.fusableIntermediate(sum, 3) || c.fusions[sum] != nil ||
 			sum.Shape.Dims[0] > math.MaxUint32 || sum.Inputs[0].Type != dtype.F32 || sum.Inputs[1].Type != dtype.F32 ||
-			!sum.Inputs[0].Shape.Equal(sum.Shape) || !sum.Inputs[1].Shape.Equal(sum.Shape) {
+			!sum.Inputs[0].Shape.Equal(sum.Shape) {
 			continue
+		}
+		width := uint64(128)
+		if !sum.Inputs[1].Shape.Equal(sum.Shape) {
+			if sum.Inputs[1].Shape.Rank != 1 || sum.Inputs[1].Shape.Dims[0] != sum.Shape.Dims[0] {
+				continue
+			}
+			width = 64
 		}
 		var heads [3]*tensor.Tensor
 		for i, part := range context.consumers[sum] {
 			layout, ok := part.Attrs.(tensor.GroupSliceAttributes)
-			if !ok || part.Op != tensor.OpGroupSlice || part.Type != dtype.F32 || layout.Width != 128 || layout.Stride > math.MaxUint32 || c.fusions[part] != nil {
+			if !ok || part.Op != tensor.OpGroupSlice || part.Type != dtype.F32 || layout.Width != width || layout.Stride > math.MaxUint32 || c.fusions[part] != nil {
 				continue sums
 			}
 			heads[i] = part
 			if _, skipped := c.skipped[part]; skipped {
+				if width != 128 {
+					continue sums
+				}
 				norms := context.consumers[part]
 				if len(norms) != 1 || len(context.consumers[norms[0]]) != 1 {
 					continue sums
@@ -331,10 +341,20 @@ sums:
 					continue sums
 				}
 				heads[i] = head
+			} else if width == 64 && context.fusableIntermediate(part, 1) {
+				norm := context.consumers[part][0]
+				attr, ok := norm.Attrs.(tensor.RMSNormAttributes)
+				if _, skipped := c.skipped[norm]; !skipped && norm.Op == tensor.OpRMSNorm && ok && attr.Epsilon > 0 &&
+					!attr.Native && !attr.NativeMean && !attr.MMQ && c.fusions[norm] == nil {
+					heads[i] = norm
+				}
 			}
 		}
 		for _, head := range heads {
-			if head.Op == tensor.OpGroupSlice {
+			if head.Op == tensor.OpRMSNorm {
+				skip(c, head.Inputs)
+				c.setFusion(head, &compiledFusion{kind: compiledFusionPackedHeads, operands: sum.Inputs, weightedRMS: weightedRMSFusion{normalization: head}})
+			} else if head.Op == tensor.OpGroupSlice {
 				c.setFusion(head, &compiledFusion{kind: compiledFusionPackedHeads, operands: sum.Inputs})
 			} else {
 				f := c.fusions[head]

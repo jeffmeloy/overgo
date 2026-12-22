@@ -6,17 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "decoder-heads",
-          "title": "Extend packed H3 head reads to the decoder’s biased 64-wide keys, queries and values.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^biased_heads$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels"
-          ],
-          "rationale": "After 6110f3435 the decoder tile still spends 7.16 ms in unweighted RMS and 1.86 ms in 108 head slices plus the broadcast bias. Use the same packed head path, preserving the reduction and shared readers. Compare tile pixels and cost before rechecking the full requests."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

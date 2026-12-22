@@ -420,7 +420,7 @@ func foldPackedFeed(context *rewriteContext, node *tensor.Tensor, fusion *compil
 		return false
 	}
 	product, ok := streamSlices(context, parts, node.Shape, first.Offset, uses)
-	if !ok || product.Shape.Dims[0] > math.MaxUint32 {
+	if !ok || product.Shape.Dims[0] > math.MaxUint32 || product.Type != dtype.F32 && !(product.Type == dtype.F16 && len(parts) == 2) {
 		return false
 	}
 	compiled := context.compiled
@@ -469,7 +469,7 @@ func applyStreamSumRewrite(context *rewriteContext) {
 			continue
 		}
 		source, ok := streamSlices(context, parts, node.Shape, 0, 1)
-		if !ok {
+		if !ok || source.Type != dtype.F32 {
 			continue
 		}
 		fusion := streamSumFusion{values: source, width: node.Shape.Dims[0], streams: uint64(len(parts)), scale: scale}
@@ -618,7 +618,7 @@ func streamSlices(context *rewriteContext, parts []*tensor.Tensor, shape tensor.
 		}
 		source = slice.Inputs[0]
 	}
-	if source == nil || source.Type != dtype.F32 || source.Shape.Rank != tensor.PairedExtent ||
+	if source == nil || source.Shape.Rank != tensor.PairedExtent ||
 		source.Shape.Dims[0] != offset+width*uint64(len(parts)) || source.Shape.Dims[1] != shape.Dims[1] {
 		return nil, false
 	}

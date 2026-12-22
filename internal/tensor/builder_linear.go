@@ -82,7 +82,20 @@ func (b *Builder) MulMatWithCompute(left, right *Tensor, compute MulMatCompute) 
 	return result
 }
 
+// Q8HalfProjection accumulates in F16 and retains its packed output until GroupSlice.
+func (b *Builder) Q8HalfProjection(left, right *Tensor) *Tensor {
+	if left == nil || right == nil || left.Type != dtype.Q8_0 || right.Type != dtype.F32 || len(b.loras[left.Name]) != 0 {
+		b.setError(errors.New("packed half projection requires unadapted Q8_0 and F32 operands"))
+		return nil
+	}
+	return b.projection(left, right, MulMatComputeNativeTensorCore, true)
+}
+
 func (b *Builder) mulMat(left, right *Tensor, compute MulMatCompute) *Tensor {
+	return b.projection(left, right, compute, false)
+}
+
+func (b *Builder) projection(left, right *Tensor, compute MulMatCompute, half bool) *Tensor {
 	if b.err != nil {
 		return nil
 	}
@@ -134,11 +147,14 @@ func (b *Builder) mulMat(left, right *Tensor, compute MulMatCompute) *Tensor {
 		b.setError(err)
 		return nil
 	}
+	if half {
+		outputType = dtype.F16
+	}
 	var attributes Attributes
 	if compute != MulMatComputeExact {
 		attributes = MulMatAttributes{
 			Compute: compute,
-			StageQ8: compute == MulMatComputeNativeTensorCore && left.Type == dtype.Q8_0 && b.groupedQ8Columns != 0 && right.Shape.Dims[1] == b.groupedQ8Columns,
+			StageQ8: half || compute == MulMatComputeNativeTensorCore && left.Type == dtype.Q8_0 && b.groupedQ8Columns != 0 && right.Shape.Dims[1] == b.groupedQ8Columns,
 		}
 	}
 	return b.add("", outputType, shape, OpMulMat, []*Tensor{left, right}, attributes)

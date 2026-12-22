@@ -1459,6 +1459,16 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 				compiled.matmulStagingBytes = max(compiled.matmulStagingBytes, stagingBytes)
 			}
 		}
+		if node.Op == tensor.OpMulMat && node.Type == dtype.F16 {
+			if _, output := outputSet[node]; output || !quantStagedMulMat(node) || node.Inputs[0].Type != dtype.Q8_0 {
+				return nil, errors.New("a packed half product must be an intermediate Q8_0 projection")
+			}
+			for _, part := range consumers[node] {
+				if part.Op != tensor.OpGroupSlice || part.Type != dtype.F32 {
+					return nil, errors.New("a packed half product must be read through F32 group slices")
+				}
+			}
+		}
 		if quantStagedMulMat(node) {
 			// Quantized weights past the column floor prefill through f16
 			// staging and the tensor-core GEMM; the reservation covers one
@@ -2273,12 +2283,13 @@ func launchCompiledFusion(
 		epsilon := norm.Attrs.(tensor.RMSNormAttributes).Epsilon
 		part := norm.Inputs[0]
 		layout := part.Attrs.(tensor.GroupSliceAttributes)
-		input := pointers.input(0) + driver.DevicePtr(layout.Offset*f32ScalarBytes())
+		offset, narrow := packedOffset(part, layout)
+		input := pointers.input(0) + offset
 		weight, result := pointers.input(1), pointers.output()
 		stride, step := uint32(part.Inputs[0].Shape.Dims[0]), uint32(layout.Stride)
 		heads, rows := uint32(layout.Groups), count/uint32(layout.Width)
 		return "packed_heads", launch1DABI(state, functions[kernelPackedHeadsF32], rows*uint32(kernel.WarpThreads()),
-			&input, &weight, &result, &stride, &step, &heads, &epsilon, &rows)
+			&input, &weight, &result, &stride, &step, &heads, &epsilon, &rows, &narrow)
 	case compiledFusionPackedFeed:
 		count, err := elementCount32(node.Shape)
 		if err != nil {
@@ -2290,6 +2301,7 @@ func launchCompiledFusion(
 		if part == nil {
 			part, spans = fusion.activatedGate.gate, 2
 		}
+		narrow := kernelBool(part.Inputs[0].Inputs[0].Type == dtype.F16)
 		stride := uint32(part.Inputs[0].Inputs[0].Shape.Dims[0])
 		width := uint32(part.Shape.Dims[0])
 		prefix := uint32(node.Shape.Dims[0]) - width
@@ -2299,7 +2311,7 @@ func launchCompiledFusion(
 		}
 		return "packed_feed", launch1DABI(state, functions[kernelPackedFeedF32], count,
 			&packed, &attention, &result, &stride, &width, &prefix, &spans,
-			&gelu.cubicCoefficient, &gelu.innerScale, &gelu.halfScale, &count)
+			&gelu.cubicCoefficient, &gelu.innerScale, &gelu.halfScale, &count, &narrow)
 	case compiledFusionGELUTanh:
 		return "gelu_tanh", launchGELUTanh(state, functions, node, fusion.geluTanh, pointers)
 	case compiledFusionLayerNormModulate:
@@ -2702,7 +2714,8 @@ func execute(
 		}
 		// A cache's writes (store, concatenation, append) output the cache, which may hold BF16.
 		cacheWrite := node.Op == tensor.OpCacheAppend || node.Op == tensor.OpCacheStore || node.Op == tensor.OpConcat
-		if node.Type != dtype.F32 && (!cacheWrite || node.Type != dtype.BF16) {
+		halfProjection := node.Type == dtype.F16 && node.Op == tensor.OpMulMat
+		if node.Type != dtype.F32 && !halfProjection && (!cacheWrite || node.Type != dtype.BF16) {
 			return nil, fmt.Errorf("CUDA executor does not support %s for tensor %d", node.Type, node.ID)
 		}
 		if frame.skipped || frame.stagedOnly {
@@ -3547,4 +3560,10 @@ func (e *Executor) closeResources(state *device.State) error {
 		e.resources.functions = functionSet{}
 	}
 	return errors.Join(errs...)
+}
+
+func packedOffset(part *tensor.Tensor, layout tensor.GroupSliceAttributes) (driver.DevicePtr, uint32) {
+	storage := part.Inputs[0].Type
+	width, _ := storage.ScalarBytes()
+	return driver.DevicePtr(layout.Offset * width), kernelBool(storage == dtype.F16)
 }

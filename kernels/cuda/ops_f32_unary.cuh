@@ -275,6 +275,11 @@ extern "C" __global__ void transpose_2d_f32(
     }
 }
 
+// Half projections stay packed until their individual spans are consumed.
+static __device__ __forceinline__ float projection_value(const float * data, size_t i, unsigned narrow) {
+    return narrow ? __half2float(reinterpret_cast<const __half *>(data)[i]) : data[i];
+}
+
 extern "C" __global__ void group_slice_f32(
         const float * input,
         float * output,
@@ -283,15 +288,14 @@ extern "C" __global__ void group_slice_f32(
         unsigned int width,
         unsigned int groups,
         unsigned int stride,
-        unsigned int count) {
+        unsigned int count, unsigned narrow) {
     const unsigned int index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index < count) {
         const unsigned int column = index % width;
         const unsigned int remainder = index / width;
         const unsigned int group = remainder % groups;
         const unsigned int outer = remainder / groups;
-        output[index] = input[
-            outer * input_width + offset + group * stride + column];
+        output[index] = projection_value(input, outer * input_width + offset + group * stride + column, narrow);
     }
 }
 

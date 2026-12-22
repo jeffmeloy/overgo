@@ -85,9 +85,13 @@ func launchLinearLayout(
 			return err
 		}
 		input := pointers.input(0)
+		narrow := kernelBool(node.Inputs[0].Type == dtype.F16 && node.Type == dtype.F32)
+		if narrow != 0 && width == inputWidth && groups == 1 {
+			return launch1DABI(state, functions[kernelF16ToF32], count, &input, &output, &count)
+		}
 		return launch1DABI(
 			state, functions[kernelGroupSliceF32], count,
-			&input, &output, &inputWidth, &offset, &width, &groups, &stride, &count,
+			&input, &output, &inputWidth, &offset, &width, &groups, &stride, &count, &narrow,
 		)
 	case tensor.OpFlatSlice:
 		count := shapeCount32(node.Shape)
@@ -266,7 +270,7 @@ func launchLinearLayout(
 				// quantized weights take; the exact F32 staging below
 				// stays for the exact policy.
 				return launchStagedHalfMatMul(
-					state, functions, blas, right, output, inner, leftRows, rightRows,
+					state, functions, blas, right, output, inner, leftRows, rightRows, false,
 					func(start, rows, _ uint32) error {
 						elementOffset := uint64(start) * uint64(inner)
 						source := left + driver.DevicePtr(elementOffset)
@@ -317,7 +321,7 @@ func launchLinearLayout(
 					return fmt.Errorf("%s staged mul_mat has incompatible inputs", leftNode.Type)
 				}
 				return launchStagedQuantMatMul(
-					state, functions, blas, dequantKernel, left, right, output, inner, leftRows, rightRows,
+					state, functions, blas, dequantKernel, left, right, output, inner, leftRows, rightRows, node.Type == dtype.F16,
 				)
 			}
 			if inputKernel, fast := q8InputKernel(node); fast {
@@ -719,10 +723,10 @@ func launchStagedQuantMatMul(
 	blas *blasState,
 	dequantKernel kernelFunctionID,
 	left, right, output driver.DevicePtr,
-	inner, leftRows, rightRows uint32,
+	inner, leftRows, rightRows uint32, half bool,
 ) error {
 	return launchStagedHalfMatMul(
-		state, functions, blas, right, output, inner, leftRows, rightRows,
+		state, functions, blas, right, output, inner, leftRows, rightRows, half,
 		func(start, _, count uint32) error {
 			return launch1DABI(
 				state, functions[dequantKernel], count,
@@ -741,7 +745,7 @@ func launchStagedHalfMatMul(
 	functions functionSet,
 	blas *blasState,
 	right, output driver.DevicePtr,
-	inner, leftRows, rightRows uint32,
+	inner, leftRows, rightRows uint32, half bool,
 	stage func(start, rows, count uint32) error,
 ) error {
 	if blas == nil || blas.staging == 0 {
@@ -773,6 +777,20 @@ func launchStagedHalfMatMul(
 		}
 		if err := stage(start, rows, uint32(count64)); err != nil {
 			return err
+		}
+		if half {
+			// CUBLAS_COMPUTE_16F reads the first two bytes of alpha and beta
+			// as IEEE binary16. One is 0x3c00, zero is all zero bits.
+			dst := output + driver.DevicePtr(uint64(start)*bf16ScalarBytes())
+			if err := runExternalCall(state, traceTagGEMMEx, func() error {
+				return blas.library.GEMMEx(blas.handle, cublas.OperationTranspose, cublas.OperationNone,
+					int32(rows), int32(rightRows), int32(inner), math.Float32frombits(0x3c00), blas.staging, cublas.DataF16, int32(inner),
+					activation, cublas.DataF16, int32(inner), 0, dst, cublas.DataF16, int32(leftRows), cublas.ComputeF16, cublas.GemmDefault)
+			}, uint64(blas.staging), uint64(activation), uint64(dst), uint64(rows), uint64(rightRows), uint64(inner)); err != nil {
+				return err
+			}
+			start += rows
+			continue
 		}
 		chunkOutput := output + driver.DevicePtr(uint64(start)*f32ScalarBytes())
 		if err := blas.projectF32(state, cublas.DataF16, blas.staging, activation, chunkOutput, rows, rightRows, inner, leftRows); err != nil {
@@ -1107,11 +1125,12 @@ func launchAxisRoPE(
 	base := fusion.frequencyBase
 	if part := fusion.packed; part != nil {
 		layout := part.Attrs.(tensor.GroupSliceAttributes)
-		input += driver.DevicePtr(layout.Offset * f32ScalarBytes())
+		offset, narrow := packedOffset(part, layout)
+		input += offset
 		stride, step := uint32(part.Inputs[0].Shape.Dims[0]), uint32(layout.Stride)
 		weight, eps := pointers.input(1), fusion.normEpsilon
 		return launchNormalizationABI(state, functions[kernelPackedRotaryF32], tokens,
-			&input, &weight, &p0, &p1, &p2, &posPtrs[3], &result, &c0, &c1, &heads, &stride, &step, &base, &eps)
+			&input, &weight, &p0, &p1, &p2, &posPtrs[3], &result, &c0, &c1, &heads, &stride, &step, &base, &eps, &narrow)
 	}
 	if fusion.hasNorm {
 		weight := pointers.input(1)

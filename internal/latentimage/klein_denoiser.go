@@ -150,7 +150,16 @@ func compileKleinDenoiser(width, height int, sage bool, refs ...image.Point) (*k
 		return b.MulMat(bind.InputOf(dtype.BF16, name+".weight", x.Shape.ContiguousExtent(), out), x)
 	}
 	project := func(name string, x *tensor.Tensor, out uint64) *tensor.Tensor {
-		return b.MulMat(bind.Input(name+".weight", x.Shape.ContiguousExtent(), out), x)
+		weight := bind.Input(name+".weight", x.Shape.ContiguousExtent(), out)
+		// In the fast path the Q8_0 product stays half through its packed spans.
+		if !sage {
+			return b.MulMat(weight, x)
+		}
+		packed := b.Q8HalfProjection(weight, x)
+		if out == kleinHidden {
+			return b.Reshape(b.GroupSlice(packed, 0, out, 1, out), out, x.Shape.RowCount())
+		}
+		return packed
 	}
 	t := b.SiLU(dense("time_in.in_layer", p.time, kleinHidden))
 	t = b.SiLU(dense("time_in.out_layer", t, kleinHidden))
@@ -226,6 +235,7 @@ func (p *kleinDenoiserProgram) checkWeights(file *gguf.File) error {
 
 // KleinDenoiser holds a resident velocity graph for one packed image geometry.
 type KleinDenoiser struct {
+	file          *gguf.File
 	files         PackedFiles
 	profile       Profile
 	width, height int
@@ -239,7 +249,7 @@ type KleinDenoiser struct {
 	graph         *kleinDenoiserProgram
 }
 
-// NewKleinDenoiser loads the Klein 4B Q8_0 transformer once for repeated Euler steps.
+// NewKleinDenoiser checks the Klein 4B Q8_0 transformer once for repeated Euler steps.
 func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, width, height int, pictures ...image.Image) (_ *KleinDenoiser, err error) {
 	if profile.Packed == nil || files.TextEncoder == "" || files.VAE == "" {
 		return nil, errors.New("klein: missing packed profile or component")
@@ -264,31 +274,39 @@ func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, w
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, file.Close())
+		}
+	}()
 	if err := p.checkWeights(file); err != nil {
 		return nil, err
 	}
-	session, err := graphruntime.NewResidentSession(0)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, session.Close(ctx))
-		}
-	}()
 	program, err := graphruntime.CompileResidentProgram("Klein denoiser", nil, []*tensor.Tensor{p.velocity})
 	if err != nil {
 		return nil, err
 	}
-	var buf []byte
-	for _, node := range p.weights {
+	return &KleinDenoiser{references: refs, files: files, profile: profile, width: width, height: height, program: program, graph: p, file: file}, nil
+}
+
+// Place the checked weights on the first request alongside prompt encoding.
+func (d *KleinDenoiser) bind(ctx context.Context) error {
+	file := d.file
+	if file == nil {
+		return nil
+	}
+	if d.session == nil {
+		session, err := graphruntime.NewResidentSession(0)
+		if err != nil {
+			return err
+		}
+		d.session = session
+	}
+	var buf weightBuffer
+	for _, node := range d.graph.weights {
 		info, _ := file.Tensor(node.Name)
 		read := func() ([]byte, error) {
-			if uint64(cap(buf)) < info.Size {
-				buf = make([]byte, info.Size)
-			}
-			raw := buf[:info.Size]
+			raw := buf.reserve(info.Size)
 			if err := file.ReadTensorData(info, raw); err != nil {
 				return nil, err
 			}
@@ -297,11 +315,13 @@ func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, w
 			}
 			return raw, nil
 		}
-		if err := session.Bind(ctx, program, ggufPath, node.Name, node, read); err != nil {
-			return nil, fmt.Errorf("klein denoiser: bind %s: %w", node.Name, err)
+		if err := d.session.Bind(ctx, d.program, d.files.Transformer, node.Name, node, read); err != nil {
+			return fmt.Errorf("klein denoiser: bind %s: %w", node.Name, err)
 		}
 	}
-	return &KleinDenoiser{references: refs, files: files, profile: profile, width: width, height: height, session: session, program: program, graph: p}, nil
+
+	d.file = nil
+	return file.Close()
 }
 
 // Velocity predicts a token-major velocity from 512 text rows and packed image rows of 128 features.
@@ -312,6 +332,9 @@ func (d *KleinDenoiser) Velocity(ctx context.Context, text, latent []float32, si
 	p := d.graph
 	if len(text) != kleinContextRows*kleinContextWidth || len(latent) != kleinChannels*int(p.velocity.Shape.RowCount()) {
 		return nil, fmt.Errorf("klein denoiser: %d text and %d latent values, need %v and %v", len(text), len(latent), p.text.Shape.Slice(), p.velocity.Shape.Slice())
+	}
+	if err := d.bind(ctx); err != nil {
+		return nil, err
 	}
 	time := media.SinusoidalProgram{Dimensions: kleinTimeWidth, FrequencyBase: 10000, InputScale: 1000}
 	embedding, err := time.Encode32(float64(sigma))
@@ -335,5 +358,10 @@ func (d *KleinDenoiser) Velocity(ctx context.Context, text, latent []float32, si
 
 // Close releases the compiled graph and its resident transformer weights.
 func (d *KleinDenoiser) Close(ctx context.Context) error {
+	if d.file != nil {
+		file := d.file
+		d.file = nil
+		return errors.Join(file.Close(), d.session.Close(ctx))
+	}
 	return d.session.Close(ctx)
 }

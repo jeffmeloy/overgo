@@ -12,6 +12,13 @@ import (
 // cache's last slot, rows and widths no warp, vector or quantized block divides, a row longer than a kernel holds.
 func modelFusionCases() []fusionEdgeCase {
 	const epsilon = 1e-6
+	// Compare the packed readers with separate F32 slices for both storage types.
+	packedInput := func(g *chainGraph, half bool, width, rows uint64) *tensor.Tensor {
+		if !half {
+			return g.input("projection", 2.3, -0.1, width, rows)
+		}
+		return g.Q8HalfProjection(g.weight("packed", dtype.Q8_0, 32, width), g.input("row", 0.2, 0, 32, rows))
+	}
 	// quantized is a Q8_0 product of a decode step's or a verify span's columns reading x, as a text model's projection
 	// reads its norm or activation, where x's rows hold whole blocks.
 	quantized := func(g *chainGraph, name string, x *tensor.Tensor, rows uint64) []*tensor.Tensor {
@@ -56,7 +63,7 @@ func modelFusionCases() []fusionEdgeCase {
 			return f.weightedRMS.normalization != nil && f.kind != compiledFusionWeightedRMS
 		}, func(g *chainGraph, edge bool) fusionChain {
 			heads, step, tokens := pick(edge, 24, 3), pick(edge, 128, 133), pick(edge, 4, 1)
-			packed := g.input("projection", 2.3, -0.1, 3*heads*step, tokens)
+			packed := packedInput(g, edge, 3*heads*step, tokens)
 			var chain fusionChain
 			for _, offset := range []uint64{0, heads * step} {
 				part := g.GroupSlice(packed, offset, 128, heads, step)
@@ -72,7 +79,7 @@ func modelFusionCases() []fusionEdgeCase {
 			width, tokens := pick(edge, 96, 97), pick(edge, 24, 1)
 			var chain fusionChain
 			for _, offset := range []uint64{0, width} {
-				product := g.input("product", 1.1, -0.2, offset+2*width, tokens)
+				product := packedInput(g, edge, offset+2*width, tokens)
 				part := func(start uint64) *tensor.Tensor {
 					return g.Reshape(g.GroupSlice(product, start, width, 1, width), width, tokens)
 				}
@@ -286,7 +293,7 @@ func modelFusionCases() []fusionEdgeCase {
 			if edge {
 				spans = []uint64{44, 42, 42}
 			}
-			packed := g.input("projection", 1.1, -0.1, 3*heads*step, tokens)
+			packed := packedInput(g, edge, 3*heads*step, tokens)
 			part := g.GroupSlice(packed, heads*step, 128, heads, step)
 			norm := g.RMSNorm(part, epsilon)
 			x := g.Multiply(norm, g.input("scale", 0.5, 1, 128))

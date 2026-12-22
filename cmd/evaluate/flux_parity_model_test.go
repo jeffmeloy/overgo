@@ -100,3 +100,30 @@ func checkFluxPair(t *testing.T, dir, server, variant, subject string, bounds im
 		}
 	}
 }
+
+// TestKleinGenerationParity compares the same four-step requests with
+// 532d2c15c4. Handles differ in the wide pair. Both square pairs retain
+// the right-side handle. All four inspected scenes have a red cup on wood.
+func TestKleinGenerationParity(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b")
+	checkStillFiles(t, base, "half-ready/generation.sha256", "23d89f078f3aab221906019c6034398cc4a3cf32ee6d770cc83e881b7a443116")
+	for _, c := range []struct {
+		size, stock string
+		w, h        int
+	}{
+		{"1344x768", "wide-four-stock", 1344, 768},
+		{"1024x1024", "square-stock", 1024, 1024},
+	} {
+		dir := filepath.Join(base, "half-ready", c.size)
+		bounds := image.Rect(0, 0, c.w, c.h)
+		checkFluxPair(t, dir, filepath.Join(base, c.stock), "klein", "red cup", bounds, 2)
+		for _, sub := range []string{"", "warm"} {
+			got := flowPixelsAt(t, filepath.Join(dir, sub, "output.png"), bounds)
+			at := 4 * ((c.h/2)*c.w + c.w/2)
+			if got[at] <= max(got[at+1], got[at+2]) {
+				t.Error("missing red cup", c.size, sub)
+			}
+		}
+	}
+}

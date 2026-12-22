@@ -99,9 +99,13 @@ func (b *Builder) GroupSlice(
 		b.setError(err)
 		return nil
 	}
+	storage := input.Type
+	if input.Op == OpMulMat && storage == dtype.F16 {
+		storage = dtype.F32
+	}
 	return b.add(
 		"",
-		input.Type,
+		storage,
 		shape,
 		OpGroupSlice,
 		[]*Tensor{input},

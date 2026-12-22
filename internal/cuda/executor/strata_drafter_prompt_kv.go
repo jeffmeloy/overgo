@@ -87,7 +87,7 @@ func (e *Executor) prefillStrataDrafterBatched(state *device.State, d *StrataDra
 	geometry := strataKVGeometry{kvHeads: tensor.QSAKeyValueHeads, headDim: tensor.QSAHeadWidth, pageSize: tensor.QSABlockCells}
 	project := func(weights StrataRoundWeight, input, output driver.DevicePtr, outputs, inputRows int64) error {
 		return launchStagedQuantMatMul(state, functions, blas, kernelDequantRowsQ80F16, weights.Pointer, input, output,
-			uint32(nn), uint32(outputs), uint32(inputRows))
+			uint32(nn), uint32(outputs), uint32(inputRows), false)
 	}
 	// y[count, outputs] = x[count, inner] . w^T for a BF16 matrix w of outputs rows
 	bf16 := func(weights, input, output driver.DevicePtr, count, outputs, inner int64) error {

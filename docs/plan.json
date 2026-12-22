@@ -21,27 +21,6 @@
       "title": "Verify the full native still-image set and match sd-server wherever applicable.",
       "steps": [
         {
-          "id": "klein-generation",
-          "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestKleinPromptHeadroom$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/evaluation",
-            "internal/scorecard",
-            "internal/cuda/executor",
-            "internal/tensor",
-            "internal/cuda/cublas",
-            "kernels/cuda",
-            "internal/cuda/kernel",
-            "kernels/manifest.json",
-            "docs/verification/operation-kinds.txt"
-          ],
-          "rationale": "Note: Pin square and wide 004c5cd45fc1b6f0 at four steps against 532d2c15c4. Overlap first weight placement with Qwen. Check Sage Q8 half projections against unfused reads and both seeds against the server for the red cup task, seed correspondence, cold, first, warm and peak. Report pixel differences including handles. The fixed 5 pp Hoeffding audit is inapplicable. Its 7198 families exceed the 3657 left in TIFA 5842ea86171d. No population claim."
-        },
-        {
           "id": "klein-edits",
           "title": "Match Klein image edits from Fantasi.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinEditParity$'",
@@ -83,7 +62,6 @@
           ],
           "rationale": "Note: SQA-961. Replay the inventory once. TestStillServerSupport pins f5917dd27b eager rejection inventory ab35aa0dbbad for the same six originals unsupported at 532d2c15c4. Record each as sd-server unsupported, never as a match. Accept only verified pinned impossibilities and require native proof for every variant. Fail on missing coverage, stale evidence, unaccepted regressions or unresolved applicable checks. No catalog remeasurement.",
           "depends_on": [
-            "media-parity/klein-generation",
             "media-parity/klein-edits",
             "media-parity/moss-krea"
           ]

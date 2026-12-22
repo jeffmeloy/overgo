@@ -28,8 +28,10 @@ const (
 const (
 	DataF32 DataType = 0
 	// DataF16 is cuBLAS CUDA_R_16F: IEEE half-precision operands.
-	DataF16              DataType      = 2
-	DataBF16             DataType      = 14
+	DataF16  DataType = 2
+	DataBF16 DataType = 14
+	// ComputeF16 is CUBLAS_COMPUTE_16F in cublas_api.h.
+	ComputeF16           ComputeType   = 64
 	ComputeF32           ComputeType   = 68
 	GemmDefault          GemmAlgorithm = -1
 	MathTF32TensorOp     MathMode      = 3

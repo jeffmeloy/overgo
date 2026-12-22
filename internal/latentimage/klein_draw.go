@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"sync"
 
 	"overgo/internal/hostmath"
 	"overgo/internal/processmeasure"
@@ -36,6 +37,11 @@ func (d *KleinDenoiser) Draw(ctx context.Context, r Request) (out FlowDraw, err 
 				return out, err
 			}
 		}
+		var load sync.WaitGroup
+		var bindErr error
+		if d.file != nil {
+			load.Go(func() { bindErr = d.bind(ctx) })
+		}
 		end := processmeasure.Stage(ctx, "encode prompt")
 		tokens, hidden, err := qwen3Conditioning{
 			parts: []weightedSpan{{p.Prompt.Prefix, unweighted}, {r.Prompt, unweighted}, {p.Prompt.Suffix, unweighted}},
@@ -43,7 +49,8 @@ func (d *KleinDenoiser) Draw(ctx context.Context, r Request) (out FlowDraw, err 
 			parseSpecial: p.Packed.ParseSpecial, padID: p.Packed.PadID, rows: kleinContextRows,
 		}.encode(ctx, d.files.TextEncoder)
 		end()
-		if err != nil {
+		load.Wait()
+		if err = errors.Join(err, bindErr); err != nil {
 			return out, err
 		}
 		d.prompt, d.tokens, d.hidden = r.Prompt, tokens, hidden

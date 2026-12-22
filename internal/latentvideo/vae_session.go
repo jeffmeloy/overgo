@@ -35,12 +35,19 @@ type vaeDeviceWeights = media.CodecBindings[driver.DevicePtr]
 // is single precision, or half when the library's convolution keeps it
 // (libraryCachedConv).
 type vaeDeviceCache struct {
+	tail                   []float32
+	elements               int
 	ptr                    driver.DevicePtr
 	frames, slot           int
 	initialized, rep, half bool
 }
 
 type vaeDeviceOpState struct {
+	vaeStripState
+	strips []vaeStripState
+}
+
+type vaeStripState struct {
 	cache0, cache1 vaeDeviceCache
 }
 
@@ -54,6 +61,11 @@ type vaeDeviceBuffer struct {
 type vaeDecoderCUDASession struct {
 	Plan        VAEDecoderPlan
 	WeightBytes uint64
+
+	attention vaeAttention
+	tiles     vaeTiles
+	// A nonzero workspace limit caps this stage within the driver's free bytes.
+	workspaceLimit uint64
 
 	worker  *device.Worker
 	module  driver.Module
@@ -329,13 +341,13 @@ func (s *vaeDecoderCUDASession) updateCache(state *device.State, owner media.Cod
 		&channels, &currentFrames, &priorFrames, &outFrames, &spatialArg, &mode, &count); err != nil {
 		return vaeDeviceCache{}, err
 	}
-	return vaeDeviceCache{ptr: out, frames: nextFrames, slot: slot, initialized: true}, nil
+	return vaeDeviceCache{ptr: out, tail: prior.tail, elements: elements, frames: nextFrames, slot: slot, initialized: true}, nil
 }
 
-// runOp executes one op on one device chunk [cIn][frames][h][w], mutating the
+// runStrip executes one op on one device chunk [cIn][frames][h][w], mutating the
 // op's temporal state exactly as the host runVAEOp does. actName is the
 // ping-pong activation target for this op's output.
-func (s *vaeDecoderCUDASession) runOp(state *device.State, opIndex, chunkIndex int, op media.CodecOperation[pytorchzip.TensorBinding], values vaeDeviceWeights, opState *vaeDeviceOpState, x driver.DevicePtr, activation media.CodecWorkspaceKey, frames, h, w int) (driver.DevicePtr, int, int, int, error) {
+func (s *vaeDecoderCUDASession) runStrip(state *device.State, opIndex, chunkIndex int, op media.CodecOperation[pytorchzip.TensorBinding], values vaeDeviceWeights, opState *vaeStripState, x driver.DevicePtr, activation media.CodecWorkspaceKey, frames, h, w int) (driver.DevicePtr, int, int, int, error) {
 	spatial := h * w
 	c := op.InputChannels
 	// cachedConv convolves input causally and keeps, under role, the frames the
@@ -447,16 +459,14 @@ func (s *vaeDecoderCUDASession) runOp(state *device.State, opIndex, chunkIndex i
 			return 0, 0, 0, 0, err
 		}
 		scale := float32(tensor.SingletonExtent) / float32(math.Sqrt(float64(c)))
-		usedBlas, attnErr := s.librarySpatialAttention(state, qkv, norm, c, frames, spatial, scale)
-		if attnErr != nil {
-			return 0, 0, 0, 0, attnErr
-		}
-		if !usedBlas {
-			// scores (8-aligned) + one double per thread (kernel shared layout).
-			shared, ok := kernel.AttentionSharedMemoryBytes(spatial, kernel.DefaultThreads())
-			if !ok {
-				return 0, 0, 0, 0, fmt.Errorf("vae cuda attention shared-memory geometry overflows")
+		// CUDA allows 48 KiB per block without opting into a larger carveout.
+		const defaultShared = 48 << 10
+		shared, ok := kernel.AttentionSharedMemoryBytes(spatial, kernel.DefaultThreads())
+		if s.route.taken || !ok || shared > defaultShared {
+			if err := s.librarySpatialAttention(state, qkv, norm, c, frames, spatial, scale); err != nil {
+				return 0, 0, 0, 0, err
 			}
+		} else {
 			channels, groups, frame := uint32(c), uint32(frames), uint32(spatial)
 			if err := launchVAEKernel(state, s.kernels[media.CodecKernelAttention],
 				kernel.Grid1D(frames*spatial), kernel.DefaultBlock1D(), shared,
@@ -682,6 +692,9 @@ func (s *vaeDecoderCUDASession) DecodeContext(ctx context.Context, stats VAELate
 	if err := s.routeClip(ctx, geometry.frames*geometry.height*geometry.width); err != nil {
 		return decodeStats, err
 	}
+	if err := s.prepareTiles(ctx, latentFrames, 1, latentH, latentW); err != nil {
+		return decodeStats, err
+	}
 	stream, err := media.NewCodecChunkStream[pytorchzip.TensorBinding, vaeDeviceOpState](plan.CodecProgram)
 	if err != nil {
 		return decodeStats, err
@@ -708,7 +721,7 @@ func (s *vaeDecoderCUDASession) DecodeContext(ctx context.Context, stats VAELate
 				}
 				actIndex = tensor.SingletonExtent - actIndex
 				opStarted := time.Now()
-				next, frames, height, width, stepErr := s.runOp(state, index, chunkIndex, operation, s.weights[index], opState, current.Storage, media.ProgramCodecWorkspace(media.CodecWorkspaceActivation, actIndex), current.Frames, current.Height, current.Width)
+				next, frames, height, width, stepErr := s.runOp(ctx, state, index, chunkIndex, operation, s.weights[index], opState, current.Storage, media.ProgramCodecWorkspace(media.CodecWorkspaceActivation, actIndex), current.Frames, current.Height, current.Width)
 				if s.profile != nil {
 					if syncErr := state.Driver.StreamSynchronize(state.Stream); syncErr != nil {
 						return media.CodecVolume[driver.DevicePtr]{}, syncErr

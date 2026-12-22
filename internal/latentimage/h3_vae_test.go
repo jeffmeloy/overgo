@@ -13,7 +13,7 @@ import (
 )
 
 func TestH3VAETiles(t *testing.T) {
-	if starts := h3TileStarts(47); !slices.Equal(starts, []int{0, 10, 20, 31}) {
+	if starts := h3TileStarts(47, h3VAETile); !slices.Equal(starts, []int{0, 10, 20, 31}) {
 		t.Fatalf("tile starts %v", starts)
 	}
 	for _, encode := range []bool{false, true} {
@@ -23,7 +23,7 @@ func TestH3VAETiles(t *testing.T) {
 		}
 		// Four constant tiles (0, 2 above 6, 8) meet at half of each blend.
 		// The encoder's left input remains 6, the decoder's is (1+6)/2.
-		pixels := testcheck.Must(h3VAETiles(28, 28, encode, func(x, y int) ([]float32, error) {
+		pixels := testcheck.Must(h3VAETiles(28, 28, h3VAETile, encode, func(x, y int) ([]float32, error) {
 			tile := make([]float32, channels*16*16*scale*scale)
 			for i := range tile {
 				tile[i] = float32((x + 3*y) / 6)

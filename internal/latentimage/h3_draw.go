@@ -7,6 +7,7 @@ import (
 	"image"
 	"math"
 
+	"overgo/internal/hostmath"
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
 )
@@ -14,6 +15,11 @@ import (
 // DrawH3 follows MiniMaxH3ImageConditioning and BasicGuider for BookStudio stills.
 // Keep the two encoders and the denoiser resident only during their own stage.
 func DrawH3(ctx context.Context, files PackedFiles, r Request, pictures []image.Image) (out FlowDraw, err error) {
+	return DrawH3WithVAE(ctx, files, r, pictures, H3VAEOptions{Tiled: true})
+}
+
+// DrawH3WithVAE selects the still codec independently of the denoiser.
+func DrawH3WithVAE(ctx context.Context, files PackedFiles, r Request, pictures []image.Image, codec H3VAEOptions) (out FlowDraw, err error) {
 	if r.Width <= 0 || r.Height <= 0 || r.Width > 4096 || r.Height > 4096 || r.Width%32 != 0 || r.Height%32 != 0 || r.Steps != h3Steps || r.Seed < 0 || len(pictures) > 6 {
 		return out, errors.New("H3 expects 20 steps, nonnegative seed, at most six references and canvas sides in multiples of 32 up to 4096")
 	}
@@ -46,7 +52,7 @@ func DrawH3(ctx context.Context, files PackedFiles, r Request, pictures []image.
 			}
 		}
 		end := processmeasure.Stage(ctx, "encode references")
-		z, err := h3Encode(ctx, files.VAE, vae)
+		z, err := h3Encode(ctx, files.VAE, vae, codec)
 		end()
 		if err != nil {
 			return out, fmt.Errorf("H3 reference %d: %w", i, err)
@@ -65,6 +71,10 @@ func DrawH3(ctx context.Context, files PackedFiles, r Request, pictures []image.
 	}
 	out.Tokens = ids
 	defer processmeasure.Stage(ctx, "decode")()
-	out.PNG, err = h3Decode(ctx, files.VAE, out.Latent, r.Width, r.Height)
+	pixels, err := codec.decode(ctx, files.VAE, out.Latent, r.Width, r.Height)
+	if err != nil {
+		return out, err
+	}
+	out.PNG, _, _, err = media.EncodeUnitRGBPNG(hostmath.Transpose2D(pixels, 3, r.Width*r.Height), r.Height, r.Width)
 	return out, err
 }

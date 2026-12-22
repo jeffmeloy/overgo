@@ -54,13 +54,11 @@ const halfBytes = binaryschema.Uint32Bytes / tensor.PairedExtent
 // precision operands, so a convolution's input and filter are handed to it in
 // half precision and its sums are kept in single precision.
 type vaeLibrary struct {
-	library                                                 *cudnn.Library
-	blas                                                    *cublas.Library
-	blasHandle                                              cublas.Handle
-	stage, spatial, tail, widen, pack, fastNorm, softmaxRow driver.Function
-	plans                                                   map[cudnn.Shape]cudnn.Convolution
-	refused                                                 map[cudnn.Shape]bool
-	filters                                                 map[driver.DevicePtr]driver.DevicePtr
+	library                                     *cudnn.Library
+	stage, spatial, tail, widen, pack, fastNorm driver.Function
+	plans                                       map[cudnn.Shape]cudnn.Convolution
+	refused                                     map[cudnn.Shape]bool
+	filters                                     map[driver.DevicePtr]driver.DevicePtr
 }
 
 // libraryClipValues is the fewest values of one channel, frames by rows by
@@ -144,46 +142,62 @@ func (s *vaeDecoderCUDASession) useLibrary(ctx context.Context) error {
 			{libraryWidenKernel, &held.widen},
 			{libraryPackKernel, &held.pack},
 			{libraryFastNormKernel, &held.fastNorm},
-			{librarySoftmaxRowsKernel, &held.softmaxRow},
 		} {
 			if *entry.function, err = state.Driver.ModuleFunction(s.module, entry.name); err != nil {
 				return errors.Join(fmt.Errorf("vae cuda session kernel %s: %w", entry.name, err), library.Close())
 			}
 		}
-		// cuDNN runs on cuBLAS, which a machine that loaded it holds: one that does not open, or gives no handle on the
-		// session's stream, is a failure.
-		blasLib, err := cublas.Open()
-		if err != nil {
-			return errors.Join(fmt.Errorf("vae cuda session cuBLAS: %w", err), library.Close())
+		if err := s.openAttention(state); err != nil {
+			return errors.Join(err, library.Close())
 		}
-		handle, err := blasLib.Create()
-		if err != nil {
-			return errors.Join(fmt.Errorf("vae cuda session cuBLAS handle: %w", err), blasLib.Close(), library.Close())
-		}
-		if err := blasLib.SetStream(handle, state.Stream); err != nil {
-			return errors.Join(fmt.Errorf("vae cuda session cuBLAS stream: %w", err), blasLib.Destroy(handle), blasLib.Close(), library.Close())
-		}
-		held.blas, held.blasHandle = blasLib, handle
 		s.library = held
 		return nil
 	})
 }
 
+// Large pictures need cuBLAS for attention even on the F32 convolution path.
+type vaeAttention struct {
+	blas       *cublas.Library
+	handle     cublas.Handle
+	softmaxRow driver.Function
+}
+
+func (s *vaeDecoderCUDASession) openAttention(state *device.State) error {
+	if s.attention.blas != nil {
+		return nil
+	}
+	softmax, err := state.Driver.ModuleFunction(s.module, librarySoftmaxRowsKernel)
+	if err != nil {
+		return err
+	}
+	blas, err := cublas.Open()
+	if err != nil {
+		return fmt.Errorf("vae cuda session cuBLAS: %w", err)
+	}
+	handle, err := blas.Create()
+	if err != nil {
+		return errors.Join(err, blas.Close())
+	}
+	if err := blas.SetStream(handle, state.Stream); err != nil {
+		return errors.Join(err, blas.Destroy(handle), blas.Close())
+	}
+	s.attention = vaeAttention{blas: blas, handle: handle, softmaxRow: softmax}
+	return nil
+}
+
 // closeLibrary frees the filters' half-precision copies and releases the
 // plans, the context and the library.
 func (s *vaeDecoderCUDASession) closeLibrary(state *device.State) error {
+	var failed error
+	if a := s.attention; a.blas != nil {
+		failed = errors.Join(a.blas.Destroy(a.handle), a.blas.Close())
+		s.attention = vaeAttention{}
+	}
 	held := s.library
 	if held == nil {
-		return nil
+		return failed
 	}
 	s.library = nil
-	var failed error
-	if held.blas != nil {
-		if held.blasHandle != 0 {
-			failed = errors.Join(failed, held.blas.Destroy(held.blasHandle))
-		}
-		failed = errors.Join(failed, held.blas.Close())
-	}
 	for _, filter := range held.filters {
 		failed = errors.Join(failed, state.Driver.MemFree(filter))
 	}
@@ -193,53 +207,59 @@ func (s *vaeDecoderCUDASession) closeLibrary(state *device.State) error {
 	return errors.Join(failed, held.library.Close())
 }
 
-// librarySpatialAttention computes per-frame VAE middle-block spatial attention
-// via cuBLAS SGEMM and block-parallel row softmax, replacing the scalar
-// per-query loop on the library path while preserving exact F32 arithmetic.
-func (s *vaeDecoderCUDASession) librarySpatialAttention(state *device.State, qkv, out driver.DevicePtr, channels, frames, spatial int, scale float32) (bool, error) {
-	if !s.route.taken || s.library == nil || s.library.blas == nil || s.library.blasHandle == 0 {
-		return false, nil
+// This is one global head. Split queries only, so the softmax still sees
+// every key. Under pressure the scores fit in one projection.
+func (s *vaeDecoderCUDASession) librarySpatialAttention(state *device.State, qkv, out driver.DevicePtr, channels, frames, spatial int, scale float32) error {
+	if err := s.openAttention(state); err != nil {
+		return err
 	}
-	scores, err := s.buffer(state, media.ProgramCodecWorkspace(media.CodecWorkspaceScratch, libraryAttentionSlot), spatial*spatial)
+	a := s.attention
+	queries := spatial
+	if s.tiles.strips != nil {
+		queries = min(channels, spatial)
+	}
+	scores, err := s.buffer(state, media.ProgramCodecWorkspace(media.CodecWorkspaceScratch, libraryAttentionSlot), spatial*queries)
 	if err != nil {
-		return true, err
+		return err
 	}
 	ld := int32(frames * spatial)
 	s32, c32 := int32(spatial), int32(channels)
-	kOff := driver.DevicePtr(channels * frames * spatial * binaryschema.Uint32Bytes)
-	vOff := driver.DevicePtr(2 * channels * frames * spatial * binaryschema.Uint32Bytes)
-	widthArg, rowsArg := uint32(spatial), uint32(spatial)
+	section := driver.DevicePtr(channels * frames * spatial * binaryschema.Uint32Bytes)
+	widthArg := uint32(spatial)
 	for g := range frames {
 		gOff := driver.DevicePtr(g * spatial * binaryschema.Uint32Bytes)
-		qPtr := qkv + gOff
-		kPtr := qkv + kOff + gOff
-		vPtr := qkv + vOff + gOff
-		oPtr := out + gOff
-		if err := s.library.blas.GEMMEx(
-			s.library.blasHandle, cublas.OperationNone, cublas.OperationTranspose,
-			s32, s32, c32, 1,
-			kPtr, cublas.DataF32, ld,
-			qPtr, cublas.DataF32, ld,
-			0, scores, cublas.DataF32, s32, cublas.ComputeF32, cublas.GemmDefault,
-		); err != nil {
-			return true, err
-		}
-		if err := launchVAEKernel(state, s.library.softmaxRow,
-			kernel.Grid1D(spatial), kernel.DefaultBlock1D(), kernel.NoSharedMemoryBytes(),
-			&scores, &widthArg, &rowsArg, &scale); err != nil {
-			return true, err
-		}
-		if err := s.library.blas.GEMMEx(
-			s.library.blasHandle, cublas.OperationTranspose, cublas.OperationNone,
-			s32, c32, s32, 1,
-			scores, cublas.DataF32, s32,
-			vPtr, cublas.DataF32, ld,
-			0, oPtr, cublas.DataF32, ld, cublas.ComputeF32, cublas.GemmDefault,
-		); err != nil {
-			return true, err
+		kPtr := qkv + section + gOff
+		vPtr := kPtr + section
+		for start := 0; start < spatial; start += queries {
+			rows := min(queries, spatial-start)
+			rowsArg := uint32(rows)
+			offset := gOff + driver.DevicePtr(start*binaryschema.Uint32Bytes)
+			if err := a.blas.GEMMEx(
+				a.handle, cublas.OperationNone, cublas.OperationTranspose,
+				s32, int32(rows), c32, 1,
+				kPtr, cublas.DataF32, ld,
+				qkv+offset, cublas.DataF32, ld,
+				0, scores, cublas.DataF32, s32, cublas.ComputeF32, cublas.GemmDefault,
+			); err != nil {
+				return err
+			}
+			if err := launchVAEKernel(state, a.softmaxRow,
+				kernel.Grid1D(rows), kernel.DefaultBlock1D(), kernel.NoSharedMemoryBytes(),
+				&scores, &widthArg, &rowsArg, &scale); err != nil {
+				return err
+			}
+			if err := a.blas.GEMMEx(
+				a.handle, cublas.OperationTranspose, cublas.OperationNone,
+				int32(rows), c32, s32, 1,
+				scores, cublas.DataF32, s32,
+				vPtr, cublas.DataF32, ld,
+				0, out+offset, cublas.DataF32, ld, cublas.ComputeF32, cublas.GemmDefault,
+			); err != nil {
+				return err
+			}
 		}
 	}
-	return true, nil
+	return nil
 }
 
 // halves is a buffer of the session's that holds values half-precision

@@ -150,7 +150,7 @@ func h3VAEQKV(rope *rotaryGraph, qkv *tensor.Tensor) (q, k, v *tensor.Tensor) {
 	return rotate(component(0)), rotate(component(1)), component(2)
 }
 
-func h3DecoderGraph(w, h int) (*h3VAEGraph, error) {
+func (codec H3VAEOptions) decoderGraph(w, h int) (*h3VAEGraph, error) {
 	const dim = h3VAEHead * h3VAEHeads
 	b := tensor.NewBuilder()
 	b.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
@@ -174,7 +174,7 @@ func h3DecoderGraph(w, h int) (*h3VAEGraph, error) {
 		y := b.WeightedRMSNorm(x, bind.Input(base+"norm1.weight", dim), h3VAEDecoderEps)
 		qkv := dense(base+"attn.to_qkv", y, 3*dim)
 		q, k, v := h3VAEQKV(&rope, qkv)
-		attn := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: 1.0 / 8})
+		attn := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: 1.0 / 8, NonCausalFlash: codec.FlashAttention})
 		y = dense(base+"attn.to_out", b.Reshape(attn, dim, tokens), dim)
 		x = b.Add(x, b.Multiply(y, bind.Input(base+"scale1", dim)))
 		y = b.WeightedRMSNorm(x, bind.Input(base+"norm2.weight", dim), h3VAEDecoderEps)

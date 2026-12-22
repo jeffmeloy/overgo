@@ -9,8 +9,9 @@ import (
 	"math"
 
 	"overgo/internal/checked"
+	"overgo/internal/cuda/device"
+	"overgo/internal/cuda/executor"
 	"overgo/internal/graphruntime"
-	"overgo/internal/hostmath"
 	"overgo/internal/media"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -24,7 +25,6 @@ const (
 	h3VAEChannels = h3Channels
 	h3VAEStride   = h3Stride
 	h3VAETile     = 256 / h3VAEStride
-	h3VAEOverlap  = 64 / h3VAEStride
 )
 
 var (
@@ -48,7 +48,16 @@ var (
 	}
 )
 
-func h3Decode(ctx context.Context, path string, latent []float32, width, height int) ([]byte, error) {
+// H3VAEOptions selects the codec for a still. BudgetBytes limits device
+// allocations for each direction in addition to the active driver budget.
+// Zero uses the available device memory. Only the decoder has attention.
+type H3VAEOptions struct {
+	Tiled, FlashAttention bool
+	BudgetBytes           uint64
+}
+
+// decode returns planar unit RGB before PNG clipping and quantization.
+func (codec H3VAEOptions) decode(ctx context.Context, path string, latent []float32, width, height int) ([]float32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -60,12 +69,7 @@ func h3Decode(ctx context.Context, path string, latent []float32, width, height 
 	if !fits || checked.Length(latent, h3VAEChannels, h, w) != nil || !checked.AllFinite32(latent) {
 		return nil, fmt.Errorf("H3 VAE: invalid latent of length %d for %dx%d", len(latent), width, height)
 	}
-	tw, th := min(w, h3VAETile), min(h, h3VAETile)
-	p, err := h3DecoderGraph(tw, th)
-	if err != nil {
-		return nil, err
-	}
-	frames, err := p.run(ctx, path, w, h, false, nil, 1, func(dst []float32, _, x, y int) {
+	frames, err := codec.run(ctx, path, w, h, false, nil, 1, func(dst []float32, _, x, y, tw, th int) {
 		for j := range th {
 			for i := range tw {
 				for c := range h3VAEChannels {
@@ -83,12 +87,11 @@ func h3Decode(ctx context.Context, path string, latent []float32, width, height 
 		c := i / (height * width)
 		pixels[i] = v*h3VAEImageStd[c] + h3VAEImageMean[c]
 	}
-	png, _, _, err := media.EncodeUnitRGBPNG(hostmath.Transpose2D(pixels, 3, width*height), height, width)
-	return png, err
+	return pixels, nil
 }
 
-func h3Encode(ctx context.Context, path string, picture image.Image) ([]float32, error) {
-	moments, err := h3Moments(ctx, path, []image.Image{picture}, nil)
+func h3Encode(ctx context.Context, path string, picture image.Image, codec H3VAEOptions) ([]float32, error) {
+	moments, err := codec.moments(ctx, path, []image.Image{picture}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -100,8 +103,8 @@ type h3KeyframeTiler interface {
 	KeyframeTiles(w, h, tile int, run func(x, y int) ([]float32, error)) ([]float32, error)
 }
 
-// h3Moments encodes equal-sized pictures independently on one resident VAE.
-func h3Moments(ctx context.Context, path string, pictures []image.Image, video h3KeyframeTiler) ([][]float32, error) {
+// moments encodes equal-sized pictures independently on one resident VAE.
+func (codec H3VAEOptions) moments(ctx context.Context, path string, pictures []image.Image, video h3KeyframeTiler) ([][]float32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -123,12 +126,8 @@ func h3Moments(ctx context.Context, path string, pictures []image.Image, video h
 	if !fits || min(w, h) < 2 {
 		return nil, fmt.Errorf("H3 VAE: invalid encoder extent %v", bounds)
 	}
-	tw, th := min(w, h3VAETile)*h3VAEStride, min(h, h3VAETile)*h3VAEStride
-	p, err := h3EncoderGraph(tw, th)
-	if err != nil {
-		return nil, err
-	}
-	return p.run(ctx, path, w, h, true, video, len(pictures), func(dst []float32, frame, x, y int) {
+	return codec.run(ctx, path, w, h, true, video, len(pictures), func(dst []float32, frame, x, y, tw, th int) {
+		tw, th = tw*h3VAEStride, th*h3VAEStride
 		picture := pictures[frame]
 		origin := picture.Bounds().Min.Add(image.Pt(x*h3VAEStride, y*h3VAEStride))
 		for j := range th {
@@ -160,18 +159,23 @@ func h3Posterior(moments []float32) ([]float32, error) {
 	return latents, media.NormalizePlanarChannelsInto(latents, latents, h3VAEMean[:], h3VAEStd[:], h3VAEChannels, n/h3VAEChannels)
 }
 
-func (p *h3VAEGraph) run(ctx context.Context, path string, w, h int, encode bool, video h3KeyframeTiler, frames int, fill func([]float32, int, int, int)) (_ [][]float32, err error) {
+func (codec H3VAEOptions) run(ctx context.Context, path string, w, h int, encode bool, video h3KeyframeTiler, frames int, fill func([]float32, int, int, int, int, int)) (_ [][]float32, err error) {
 	source, err := safetensors.OpenFile(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
-	session, err := graphruntime.NewResidentSession(0)
+	worker, err := device.New(0)
 	if err != nil {
 		return nil, err
 	}
+	runtime, err := executor.NewWithWorker(worker)
+	if err != nil {
+		return nil, errors.Join(err, worker.Close())
+	}
+	session := graphruntime.NewResidentSessionOn(worker, runtime)
 	defer func() { err = errors.Join(err, session.Close(ctx)) }()
-	program, err := compileResidentStatic(ctx, session, "H3 VAE", p.static, nil, p.output)
+	p, program, side, err := codec.prepare(ctx, session, runtime, w, h, encode)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +196,7 @@ func (p *h3VAEGraph) run(ctx context.Context, path string, w, h int, encode bool
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			fill(data, frame, x, y)
+			fill(data, frame, x, y, min(w, side), min(h, side))
 			output, err := session.Execute(ctx, program, feeds)
 			if err != nil {
 				return nil, err
@@ -204,12 +208,12 @@ func (p *h3VAEGraph) run(ctx context.Context, path string, w, h int, encode bool
 			if encode {
 				return tile, nil
 			}
-			return media.UnpackPlanar(tile, 3, min(h, h3VAETile), min(w, h3VAETile), h3VAEStride, media.PatchChannelsFirst)
+			return media.UnpackPlanar(tile, 3, min(h, side), min(w, side), h3VAEStride, media.PatchChannelsFirst)
 		}
 		if video != nil {
-			result[frame], err = video.KeyframeTiles(w, h, h3VAETile, run)
+			result[frame], err = video.KeyframeTiles(w, h, side, run)
 		} else {
-			result[frame], err = h3VAETiles(w, h, encode, run)
+			result[frame], err = h3VAETiles(w, h, side, encode, run)
 		}
 		if err != nil {
 			return nil, err
@@ -220,10 +224,11 @@ func (p *h3VAEGraph) run(ctx context.Context, path string, w, h int, encode bool
 
 // h3TileStarts distributes excess overlap in whole latent cells, starting
 // with the first seam, so the final tile ends exactly on the far edge.
-func h3TileStarts(length int) []int {
-	const step = h3VAETile - h3VAEOverlap
+func h3TileStarts(length, side int) []int {
+	// Keep at least a quarter-tile overlap in whole latent cells.
+	step := side * 3 / 4
 	starts := []int{0}
-	remaining := length - h3VAETile
+	remaining := length - side
 	for gaps := (remaining + step - 1) / step; gaps > 0; gaps-- {
 		delta := remaining / gaps
 		starts = append(starts, starts[len(starts)-1]+delta)
@@ -235,16 +240,16 @@ func h3TileStarts(length int) []int {
 // h3VAETiles blends vertically then horizontally. Encoding reads both
 // neighbors' original moments. Decoding reads the blended preceding row
 // and the already blended left tile, including where both seams cross.
-func h3VAETiles(w, h int, encode bool, run func(x, y int) ([]float32, error)) ([]float32, error) {
-	if max(w, h) <= h3VAETile {
+func h3VAETiles(w, h, side int, encode bool, run func(x, y int) ([]float32, error)) ([]float32, error) {
+	if max(w, h) <= side {
 		return run(0, 0)
 	}
 	scale, channels := h3VAEStride, 3
 	if encode {
 		scale, channels = 1, 2*h3VAEChannels
 	}
-	xs, ys := h3TileStarts(w), h3TileStarts(h)
-	tw, th := min(w, h3VAETile)*scale, min(h, h3VAETile)*scale
+	xs, ys := h3TileStarts(w, side), h3TileStarts(h, side)
+	tw, th := min(w, side)*scale, min(h, side)*scale
 	width, height := w*scale, h*scale
 	canvas := make([]float32, channels*width*height)
 	row := make([]float32, channels*width*th)

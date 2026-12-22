@@ -59,6 +59,9 @@ func (s *vaeEncoderCUDASession) Encode(ctx context.Context, plan sourceCodecPlan
 	if err := s.codec.routeClip(ctx, plan.Source.Frames*plan.Source.Height*plan.Source.Width); err != nil {
 		return nil, stats, err
 	}
+	if err := s.codec.prepareTiles(ctx, len(plan.SourceChunks), min(plan.Source.Frames, plan.Profile.Stride[0]), plan.Source.Height, plan.Source.Width); err != nil {
+		return nil, stats, err
+	}
 	stream, err := media.NewCodecChunkStream[pytorchzip.TensorBinding, vaeDeviceOpState](s.Plan.CodecProgram)
 	if err != nil {
 		return nil, stats, err
@@ -96,7 +99,7 @@ func (s *vaeEncoderCUDASession) Encode(ctx context.Context, plan sourceCodecPlan
 				Storage: x, Channels: plan.Source.Channels, Frames: chunkFrames, Height: plan.Source.Height, Width: plan.Source.Width,
 			}, func(index int, operation media.CodecOperation[pytorchzip.TensorBinding], opState *vaeDeviceOpState, current media.CodecVolume[driver.DevicePtr]) (media.CodecVolume[driver.DevicePtr], error) {
 				actIndex = tensor.SingletonExtent - actIndex
-				next, frames, height, width, stepErr := s.codec.runOp(state, index, chunkIndex, operation, s.codec.weights[index], opState, current.Storage, media.ProgramCodecWorkspace(media.CodecWorkspaceActivation, actIndex), current.Frames, current.Height, current.Width)
+				next, frames, height, width, stepErr := s.codec.runOp(ctx, state, index, chunkIndex, operation, s.codec.weights[index], opState, current.Storage, media.ProgramCodecWorkspace(media.CodecWorkspaceActivation, actIndex), current.Frames, current.Height, current.Width)
 				return media.CodecVolume[driver.DevicePtr]{Storage: next, Channels: operation.OutputChannels, Frames: frames, Height: height, Width: width}, stepErr
 			})
 			if runErr != nil {

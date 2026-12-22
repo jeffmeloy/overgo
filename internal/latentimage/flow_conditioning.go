@@ -118,7 +118,7 @@ func BindFlowConditioning(files PackedFiles, r FlowInputs) (FlowConditioning, er
 	}
 	c.LoRA = lora
 	c.Encode = func(ctx context.Context) ([]float32, error) {
-		encoded, err := h3Moments(ctx, files.VAE, c.Pictures, r.Video)
+		encoded, err := (H3VAEOptions{Tiled: true}).moments(ctx, files.VAE, c.Pictures, r.Video)
 		if err != nil {
 			return nil, err
 		}

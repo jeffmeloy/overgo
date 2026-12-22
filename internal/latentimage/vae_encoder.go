@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"overgo/internal/checked"
+	"overgo/internal/hostmath"
 	"overgo/internal/media"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -155,17 +156,18 @@ func compileVAEEncoderProgram(e *VAEEncoder, height, width int) (*VAEEncoderProg
 	return p, nil
 }
 
-// normalizedLatent turns the mean of an encoded picture, [channels, h*w] rows,
-// into the transformer's rows: patched as the pinned pipeline's decode inverts
-// and divided by the batch statistics the decoder multiplies back.
-func (e *VAEEncoder) normalizedLatent(mean []float32, h, w int) ([]float32, int, int, error) {
-	planar := make([]float32, len(mean))
-	for position := range h * w {
-		for channel := range e.ZDim {
-			planar[channel*h*w+position] = mean[position*e.ZDim+channel]
-		}
+// packedMean groups the encoder's interleaved mean pixels into channel-first patches.
+func (e *VAEEncoder) packedMean(mean []float32, h, w int) ([]float32, int, int, error) {
+	if err := checked.Length(mean, h, w, e.ZDim); err != nil {
+		return nil, 0, 0, err
 	}
-	packed, gridHeight, gridWidth, err := media.PackPlanar(planar, e.ZDim, h, w, e.patch, media.PatchChannelsFirst)
+	planar := hostmath.Transpose2D(mean, h*w, e.ZDim)
+	return media.PackPlanar(planar, e.ZDim, h, w, e.patch, media.PatchChannelsFirst)
+}
+
+// normalizedLatent divides packed means by the batch statistics the decoder multiplies back.
+func (e *VAEEncoder) normalizedLatent(mean []float32, h, w int) ([]float32, int, int, error) {
+	packed, gridHeight, gridWidth, err := e.packedMean(mean, h, w)
 	if err != nil {
 		return nil, 0, 0, err
 	}

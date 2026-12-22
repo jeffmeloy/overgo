@@ -46,6 +46,11 @@ func newPictureEncoderIn(ctx context.Context, session *graphruntime.ResidentSess
 	if err != nil {
 		return nil, err
 	}
+	return bindPictureEncoder(ctx, session, encoder, height, width)
+}
+
+// bindPictureEncoder moves a loaded encoder's weights into the caller's session.
+func bindPictureEncoder(ctx context.Context, session *graphruntime.ResidentSession, encoder *VAEEncoder, height, width int) (*PictureEncoder, error) {
 	graph, err := compileVAEEncoderProgram(encoder, height, width)
 	if err != nil {
 		return nil, err

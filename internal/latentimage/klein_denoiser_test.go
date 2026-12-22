@@ -1,6 +1,7 @@
 package latentimage
 
 import (
+	"image"
 	"math"
 	"testing"
 
@@ -35,17 +36,17 @@ func TestKleinDenoiserPackedGraph(t *testing.T) {
 
 // TestKleinRotaryCoordinates checks the adjacent channel pairs against gen_flux_ids and rope at 532d2c15c4.
 func TestKleinRotaryCoordinates(t *testing.T) {
-	const tokens = 512 + 2*3
+	const tokens = 512 + 2*3 + 1 + 2
 	b := tensor.NewBuilder()
 	x := b.Input("head", dtype.F32, tensor.MustShape(128, 1, tokens))
-	y := kleinRotary(b, 2, 3)(x)
+	y := kleinRotary(b, 2, 3, image.Pt(1, 1), image.Pt(1, 2))(x)
 	testcheck.NoError(t, b.Err())
 	data := make([]float32, 128*tokens)
 	for i := 0; i < len(data); i += 2 {
 		data[i] = 1
 	}
 	out := testcheck.Must(reference.Execute([]*tensor.Tensor{y}, map[*tensor.Tensor]reference.Value{x: {Shape: x.Shape, Data: data}}))(t)
-	for token, ids := range map[int][4]float64{3: {0, 0, 0, 3}, 512: {0, 0, 0, 0}, 517: {0, 1, 2, 0}} {
+	for token, ids := range map[int][4]float64{3: {0, 0, 0, 3}, 512: {0, 0, 0, 0}, 517: {0, 1, 2, 0}, 518: {10, 0, 0, 0}, 520: {20, 1, 0, 0}} {
 		for axis, position := range ids {
 			for pair := range 16 {
 				angle := position / math.Pow(2000, float64(pair)/16)

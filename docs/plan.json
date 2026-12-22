@@ -21,20 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "klein-reference",
-          "title": "Restore the shared decoder and render native Klein edits with one to four ordered reference images.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinReferenceRender$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/evaluation",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: A live draw after c72eaefee rejected the duplicated decoder blocks. Use the packed profile once, check the decoder against the existing small FLUX.2 fixture and render real Fantasi edits against the pinned server. Keep quality and performance losses open under klein-edits."
-        },
-        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",

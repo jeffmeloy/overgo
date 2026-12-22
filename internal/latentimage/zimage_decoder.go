@@ -20,7 +20,7 @@ func (d *ZImageDenoiser) decode(ctx context.Context, vaePath string, width, heig
 		return nil, fmt.Errorf("Z-Image decoder: invalid latent of length %d for %dx%d", len(latent), width, height)
 	}
 	if d.decoder == nil {
-		decoder, err := loadFluxDecoder(vaePath, spatialVAEConfig{Latent: zImageVAEChannels})
+		decoder, err := loadFluxDecoder(vaePath, spatialVAEConfig{Latent: zImageVAEChannels, Channels: []int{128, 256, 512, 512}, Activation: "silu", Attention: true, Layers: 2, Output: 3, Groups: 32})
 		if err != nil {
 			return nil, err
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"math"
 	"slices"
 
@@ -39,9 +40,20 @@ type kleinDenoiserProgram struct {
 }
 
 // kleinRotary builds the four independent coordinate axes in text-first order.
-func kleinRotary(b *tensor.Builder, gh, gw int) func(*tensor.Tensor) *tensor.Tensor {
+func kleinRotary(b *tensor.Builder, gh, gw int, refs ...image.Point) func(*tensor.Tensor) *tensor.Tensor {
 	grid := representation.AxisGridPositions(kleinContextRows, gh, gw)
-	textPositions := make([]uint32, kleinContextRows+gh*gw)
+	// FLUX.2 assigns each reference its own time coordinate, starting
+	// at ten, and starts its spatial coordinates over at the origin.
+	for i, ref := range refs {
+		g := representation.AxisGridPositions(0, ref.Y, ref.X)
+		for j := range g[0] {
+			g[0][j] = uint32((i + 1) * 10)
+		}
+		for axis := range grid {
+			grid[axis] = append(grid[axis], g[axis]...)
+		}
+	}
+	textPositions := make([]uint32, len(grid[0]))
 	for i := range kleinContextRows {
 		textPositions[i] = uint32(i)
 	}
@@ -51,13 +63,21 @@ func kleinRotary(b *tensor.Builder, gh, gw int) func(*tensor.Tensor) *tensor.Ten
 	}
 }
 
-func compileKleinDenoiser(width, height int) (*kleinDenoiserProgram, error) {
+func compileKleinDenoiser(width, height int, refs ...image.Point) (*kleinDenoiserProgram, error) {
 	// The widest activation is the joint QKV and gated feed-forward projection.
 	// Its element count must fit the device's uint32 launch geometry.
 	count, ok := checked.MulInt(width/kleinStride, height/kleinStride)
 	if width <= 0 || height <= 0 || width%kleinStride != 0 || height%kleinStride != 0 ||
 		!ok || count > math.MaxUint32/(kleinQKV+2*kleinFeed)-kleinContextRows {
 		return nil, fmt.Errorf("klein denoiser: invalid packed image size %dx%d", width, height)
+	}
+	target := uint64(count)
+	for _, ref := range refs {
+		n, ok := checked.MulInt(ref.X, ref.Y)
+		if !ok || ref.X <= 0 || ref.Y <= 0 || n > math.MaxUint32/(kleinQKV+2*kleinFeed)-kleinContextRows-count {
+			return nil, errors.New("klein denoiser: invalid reference grid")
+		}
+		count += n
 	}
 	imageRows, rows := uint64(count), uint64(kleinContextRows+count)
 	p := &kleinDenoiserProgram{}
@@ -102,7 +122,7 @@ func compileKleinDenoiser(width, height int) (*kleinDenoiserProgram, error) {
 		}
 		return heads{norm(part(0), "query"), norm(part(kleinHidden), "key"), part(2 * kleinHidden)}
 	}
-	rotate := kleinRotary(b, height/kleinStride, width/kleinStride)
+	rotate := kleinRotary(b, height/kleinStride, width/kleinStride, refs...)
 	attend := func(h heads) *tensor.Tensor {
 		options := tensor.AttentionOptions{Scale: float32(1 / math.Sqrt(kleinHeadWidth))}
 		return b.Reshape(b.AttentionWithOptions(rotate(h.q), rotate(h.k), h.v, options), kleinHidden, rows)
@@ -147,7 +167,7 @@ func compileKleinDenoiser(width, height int) (*kleinDenoiserProgram, error) {
 		joined := b.Concat(attn, feed(fused, kleinQKV), 0)
 		x = residual(x, project(name+".linear2", joined, kleinHidden), mod)
 	}
-	output := modulate(imagePart(x), modulation("final_layer.adaLN_modulation.1", 2))
+	output := modulate(b.FlatSlice(x, kleinContextRows*kleinHidden, kleinHidden, target), modulation("final_layer.adaLN_modulation.1", 2))
 	p.velocity = dense("final_layer.linear", output, kleinChannels)
 	return p, b.Err()
 }
@@ -182,6 +202,7 @@ type KleinDenoiser struct {
 	prompt        string
 	tokens        []int32
 	hidden        []float32
+	references    []float32
 	decoder       *residentSpatialDecoder
 	session       *graphruntime.ResidentSession
 	program       *graphruntime.ResidentProgram
@@ -189,7 +210,7 @@ type KleinDenoiser struct {
 }
 
 // NewKleinDenoiser loads the Klein 4B Q8_0 transformer once for repeated Euler steps.
-func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, width, height int) (_ *KleinDenoiser, err error) {
+func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, width, height int, pictures ...image.Image) (_ *KleinDenoiser, err error) {
 	if profile.Packed == nil || files.TextEncoder == "" || files.VAE == "" {
 		return nil, errors.New("klein: missing packed profile or component")
 	}
@@ -197,7 +218,15 @@ func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, w
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	p, err := compileKleinDenoiser(width, height)
+	grids, err := kleinGrids(width, height, pictures)
+	if err != nil {
+		return nil, err
+	}
+	p, err := compileKleinDenoiser(width, height, grids...)
+	if err != nil {
+		return nil, err
+	}
+	refs, err := encodeKleinReferences(ctx, files.VAE, pictures, grids)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +271,7 @@ func NewKleinDenoiser(ctx context.Context, files PackedFiles, profile Profile, w
 			return nil, fmt.Errorf("klein denoiser: bind %s: %w", node.Name, err)
 		}
 	}
-	return &KleinDenoiser{files: files, profile: profile, width: width, height: height, session: session, program: program, graph: p}, nil
+	return &KleinDenoiser{references: refs, files: files, profile: profile, width: width, height: height, session: session, program: program, graph: p}, nil
 }
 
 // Velocity predicts a token-major velocity from 512 text rows and packed image rows of 128 features.
@@ -251,8 +280,8 @@ func (d *KleinDenoiser) Velocity(ctx context.Context, text, latent []float32, si
 		return nil, err
 	}
 	p := d.graph
-	if len(text) != kleinContextRows*kleinContextWidth || len(latent) != kleinChannels*int(p.latent.Shape.RowCount()) {
-		return nil, fmt.Errorf("klein denoiser: %d text and %d latent values, need %v and %v", len(text), len(latent), p.text.Shape.Slice(), p.latent.Shape.Slice())
+	if len(text) != kleinContextRows*kleinContextWidth || len(latent) != kleinChannels*int(p.velocity.Shape.RowCount()) {
+		return nil, fmt.Errorf("klein denoiser: %d text and %d latent values, need %v and %v", len(text), len(latent), p.text.Shape.Slice(), p.velocity.Shape.Slice())
 	}
 	time := media.SinusoidalProgram{Dimensions: kleinTimeWidth, FrequencyBase: 10000, InputScale: 1000}
 	embedding, err := time.Encode32(float64(sigma))
@@ -261,7 +290,7 @@ func (d *KleinDenoiser) Velocity(ctx context.Context, text, latent []float32, si
 	}
 	outputs, err := d.session.Execute(ctx, d.program, map[*tensor.Tensor]reference.Value{
 		p.text:   {Shape: p.text.Shape, Data: text},
-		p.latent: {Shape: p.latent.Shape, Data: latent},
+		p.latent: {Shape: p.latent.Shape, Data: append(latent, d.references...)},
 		p.time:   {Shape: p.time.Shape, Data: embedding},
 	})
 	if err != nil {

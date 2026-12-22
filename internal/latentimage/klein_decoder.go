@@ -115,9 +115,6 @@ func loadFluxDecoder(path string, cfg spatialVAEConfig) (*VAEDecoder, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg.Channels = []int{128, 256, 512, 512}
-	cfg.Activation, cfg.Attention = "silu", true
-	cfg.Layers, cfg.Output, cfg.Groups = 2, media.RGBChannels, 32
 	names := []string{
 		"decoder.post_quant_conv.", "post_quant_conv.",
 		"decoder.mid.block_1.", "decoder.mid_block.resnets.0.",
@@ -131,7 +128,6 @@ func loadFluxDecoder(path string, cfg spatialVAEConfig) (*VAEDecoder, error) {
 		"decoder.norm_out.", "decoder.conv_norm_out.",
 	}
 	for i := range cfg.Channels {
-		cfg.Blocks = append(cfg.Blocks, "UpDecoderBlock2D")
 		from := fmt.Sprintf("decoder.up.%d.", len(cfg.Channels)-1-i)
 		to := fmt.Sprintf("decoder.up_blocks.%d.", i)
 		names = append(names, from+"block.", to+"resnets.", from+"upsample.", to+"upsamplers.0.")

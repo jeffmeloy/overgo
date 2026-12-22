@@ -13,6 +13,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 func decoderFixture(t *testing.T) (*safetensors.Source, spatialVAEConfig, map[string][]float32) {
@@ -160,5 +161,26 @@ func TestMOSSDecoderRejectsInvalidWeights(t *testing.T) {
 				t.Fatal("invalid decoder configuration accepted")
 			}
 		})
+	}
+}
+
+// TestKleinProfileDecoder exercises the standalone loader with a complete
+// FLUX.2 profile, including the ordered upsampling blocks from the file.
+func TestKleinProfileDecoder(t *testing.T) {
+	_, cfg, weights := decoderFixture(t)
+	values := map[string][]float32{}
+	shapes := map[string][]int{}
+	for name, data := range weights {
+		if strings.HasPrefix(name, "post_quant_conv.") {
+			name = "decoder." + name
+		}
+		values[name], shapes[name] = data, []int{len(data)}
+	}
+	file := filepath.Join(t.TempDir(), "vae.safetensors")
+	testcheck.NoError(t, safetensors.Save(file, values, shapes, nil))
+	d := testcheck.Must(loadFluxDecoder(file, cfg))(t)
+	p := testcheck.Must(CompileVAEProgram(d, 2, 3, dtype.F32))(t)
+	if p.OutH != 8 || p.OutW != 12 {
+		t.Fatalf("unexpected decode size %dx%d", p.OutW, p.OutH)
 	}
 }

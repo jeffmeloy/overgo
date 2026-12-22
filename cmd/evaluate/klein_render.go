@@ -7,10 +7,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
 	"image/png"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,7 +34,7 @@ import (
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-render-klein|-render-z-image) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-seed N] [-cases 1|2]"
+	const usage = "evaluate (-render-klein|-render-z-image) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-ref-image PNG ...] [-seed N] [-cases 1|2]"
 	turbo := given.Has("render-z-image")
 	if turbo && given.Has("render-klein") {
 		return errors.New(usage)
@@ -43,7 +45,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	}
 	for name := range given {
 		switch name {
-		case "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "render-set", "seed", "cases":
+		case "ref-image", "reference-render", "model-path", "media-out", "render-klein", "render-z-image", "render-set", "seed", "cases":
 		default:
 			return errors.New(usage)
 		}
@@ -59,7 +61,41 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if err != nil {
 		return err
 	}
+	if len(o.refImages) > 4 || (turbo && len(o.refImages) > 0) {
+		return errors.New(usage)
+	}
+	var pictures []image.Image
+	var refs []artifact.ID
+	var preparation time.Duration
 	w, h := 1024, 1024
+	if len(o.refImages) > 0 {
+		begin := time.Now()
+		for _, path := range o.refImages {
+			raw, err := artifact.ReadContentFile(path)
+			if err != nil {
+				return err
+			}
+			config, err := png.DecodeConfig(bytes.NewReader(raw))
+			if err != nil {
+				return err
+			}
+			if config.Width > 4096 || config.Height > 4096 {
+				return errors.New("klein: expected a prepared reference PNG up to 4096 per side")
+			}
+			pic, err := png.Decode(bytes.NewReader(raw))
+			if err != nil {
+				return err
+			}
+			id, err := artifact.IdentifyBytes(artifact.KindFile, raw)
+			if err != nil {
+				return err
+			}
+			refs = append(refs, id)
+			pictures = append(pictures, pic)
+		}
+		w, h = pictures[0].Bounds().Dx(), pictures[0].Bounds().Dy()
+		preparation = time.Since(begin)
+	}
 	for name, value := range settings {
 		if value != float64(int(value)) {
 			return errors.New(usage)
@@ -76,6 +112,9 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if w <= 0 || h <= 0 || w%16 != 0 || h%16 != 0 || w > 4096 || h > 4096 {
 		return errors.New("image sides must be positive multiples of 16 up to 4096")
 	}
+	if len(pictures) > 0 && pictures[0].Bounds().Size() != image.Pt(w, h) {
+		return errors.New("klein: use first reference dimensions")
+	}
 	if o.referenceRender != "" {
 		if o.modelPath != "" || o.mediaOut != "" {
 			return errors.New(usage)
@@ -89,6 +128,9 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 			var held flowReceipt
 			if err := readFlow(dir, prompt, w, h, o.captionSeed+uint64(i), turbo, &held); err != nil {
 				return err
+			}
+			if !slices.Equal(held.References, refs) {
+				return errors.New("klein: saved reference images differ in content or order")
 			}
 			if i == 0 {
 				first = held
@@ -144,12 +186,12 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if id, ok := program.Definition().PrimaryDependency(recipe.DependencyProfile); !ok || id != profile.ID {
 		return errors.New("image candidate: mismatched image profile")
 	}
-	session, err := latentimage.NewFlowSession(ctx, files, profile, w, h)
+	session, err := latentimage.NewFlowSession(ctx, files, profile, w, h, pictures...)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, session.Close(ctx)) }()
-	loaded := time.Since(started)
+	loaded := preparation + time.Since(started)
 	for i := range count {
 		seed := o.captionSeed + uint64(i)
 		request := latentimage.Request{Prompt: prompt, Width: w, Height: h, Seed: int64(seed), Steps: profile.Sampling.DefaultSteps}
@@ -186,7 +228,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		if err != nil {
 			return err
 		}
-		receipt := map[string]any{"stages": parts, "request": request, "model": source.Inventory.Manifest.ID, "recipe": program.Definition().ID, "profile": profile.ID, "command": os.Args[1:], "binary": binaryID, "base": runrecord.RunningCommit(), "setup_ns": loaded, "render_ns": elapsed, "warm": i != 0, "files": ids}
+		receipt := map[string]any{"references": refs, "stages": parts, "request": request, "model": source.Inventory.Manifest.ID, "recipe": program.Definition().ID, "profile": profile.ID, "command": os.Args[1:], "binary": binaryID, "base": runrecord.RunningCommit(), "setup_ns": loaded, "render_ns": elapsed, "warm": i != 0, "files": ids}
 		if err := jsonfile.Write(filepath.Join(directory, "render.json"), receipt, 0644); err != nil {
 			return err
 		}
@@ -196,6 +238,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 }
 
 type flowReceipt struct {
+	References                     []artifact.ID
 	Request                        latentimage.Request
 	Model, Recipe, Profile, Binary artifact.ID
 	Files                          map[string]artifact.ID

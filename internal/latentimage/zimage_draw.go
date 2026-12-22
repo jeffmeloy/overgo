@@ -3,6 +3,7 @@ package latentimage
 import (
 	"context"
 	"errors"
+	"image"
 	"slices"
 
 	"overgo/internal/processmeasure"
@@ -26,12 +27,15 @@ type turboSession struct {
 }
 
 // NewFlowSession fixes the device geometry before processing prompts.
-func NewFlowSession(ctx context.Context, files PackedFiles, p Profile, width, height int) (FlowSession, error) {
+func NewFlowSession(ctx context.Context, files PackedFiles, p Profile, width, height int, pictures ...image.Image) (FlowSession, error) {
 	if err := p.validateIdentity(); err != nil {
 		return nil, err
 	}
 	if p.Turbo == nil {
-		return NewKleinDenoiser(ctx, files, p, width, height)
+		return NewKleinDenoiser(ctx, files, p, width, height, pictures...)
+	}
+	if len(pictures) != 0 {
+		return nil, errors.New("Z-Image: reference images require Klein")
 	}
 	if width <= 0 || height <= 0 || width%zImageStride != 0 || height%zImageStride != 0 {
 		return nil, errors.New("Z-Image: invalid image size")

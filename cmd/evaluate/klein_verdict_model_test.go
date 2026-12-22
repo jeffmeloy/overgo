@@ -150,14 +150,55 @@ func TestZImageTurboNative(t *testing.T) {
 		got := flowPixels(t, filepath.Join(native, part, "output.png"))
 		var errorSum [2]int64
 		for j, ref := range stock {
-			for k, x := range got {
-				d := int64(x) - int64(ref[k])
-				errorSum[j] += d * d
-			}
+			errorSum[j] = flowSquaredError(got, ref)
 		}
 		t.Logf("seed %d matching and swapped RGB squared errors %v", 42+i, []int64{errorSum[i], errorSum[1-i]})
 		if errorSum[i] >= errorSum[1-i] {
 			t.Fatal("draw is no closer to the matching server seed than to the wrong one")
+		}
+	}
+}
+
+func flowSquaredError(a, b []byte) int64 {
+	var sum int64
+	for k, x := range a {
+		d := int64(x) - int64(b[k])
+		sum += d * d
+	}
+	return sum
+}
+
+// TestKleinReferenceRender compares the requested color change with the
+// pinned server edit and rejects reuse with the references out of order.
+func TestKleinReferenceRender(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b")
+	z := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "z-image-turbo", "stock")
+	images := []string{filepath.Join(base, "stock", "42.png"), filepath.Join(base, "stock", "43.png"), filepath.Join(z, "42.png"), filepath.Join(z, "43.png")}
+	original := flowPixels(t, images[0])
+	for i, digest := range []string{"52714b55e7eb0a5183001ef1f1aeea4b8dab3f071a253040995a1959ec2728cd", "c76fa41356f454025e3f5c56f13eb3061ee53e077da4492d7e3a8e8640924201"} {
+		seed := []string{"42", "43"}[i]
+		dir := filepath.Join(base, "edit-native", seed)
+		args := []string{"-render-klein", "Change the cup in the first picture to blue. Keep the rest unchanged.", "-reference-render", dir, "-seed", seed}
+		for _, file := range images[:1+3*i] {
+			args = append(args, "-ref-image", file)
+		}
+		testcheck.NoError(t, runEvaluationCommand(args...))
+		if i == 1 {
+			last := len(args) - 1
+			args[last], args[last-2] = args[last-2], args[last]
+			if runEvaluationCommand(args...) == nil {
+				t.Fatal("swapped references accepted")
+			}
+		}
+		path := roots.References("flux2-klein-4b", "532d2c15c4", "edits", seed+".png")
+		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t).DigestHex() != digest {
+			t.Fatal("stock edit changed")
+		}
+		stock, got := flowPixels(t, path), flowPixels(t, filepath.Join(dir, "output.png"))
+		delta := flowSquaredError(got, stock)
+		if delta >= flowSquaredError(original, stock) || delta >= flowSquaredError(original, got) {
+			t.Fatalf("seed %s: edit does not distinguish the server output from the input", seed)
 		}
 	}
 }

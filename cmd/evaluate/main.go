@@ -147,6 +147,7 @@ func (o *evaluationOptions) benchmarkFlags(flags *flag.FlagSet) {
 
 // evaluationTools adds the options for preparing data, rendering and offline analysis.
 type evaluationTools struct {
+	refImages []string
 	*evaluationOptions
 	exportPath, probeProjection, repairs, replayRepairs, admitArms string
 	dnaLimit                                                       int
@@ -209,6 +210,10 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.transcriptionParquet, "build-transcription", "", "write the transcription resource manifest of this LibriSpeech parquet file's recordings to -suite-out, its suite beside it: the recordings of the -cases texts -build-speech-round-trip picks by the same -seed, counted as that suite is, for -transcription-resource-manifest to run with the recognizer -model-path names")
 	flags.StringVar(&tools.speechJudge, "judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
 	flags.StringVar(&tools.zImage, "render-z-image", "", "draw this prompt with the native Z-Image Turbo candidate at -model-path into -media-out, or check a saved -reference-render")
+	flags.Func("ref-image", "with -render-klein, supply a prepared Fantasi PNG in order (up to four, first sets output size)", func(path string) error {
+		tools.refImages = append(tools.refImages, path)
+		return nil
+	})
 	flags.StringVar(&tools.klein, "render-klein", "", "draw this prompt with the native Klein candidate at -model-path into -media-out, or check a saved -reference-render without drawing")
 	flags.StringVar(&tools.tifaQuestions, "render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
 	flags.StringVar(&tools.heldoutTIFA, "heldout-tifa", "", "with -render-tifa, prepare prints the sample identity and coverage. Pass its selection ID to draw those families. klein-power reports the quality limit for -cases families without selecting or drawing them")

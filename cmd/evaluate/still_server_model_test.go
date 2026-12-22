@@ -40,16 +40,7 @@ func TestStillServerSupport(t *testing.T) {
 	}
 	// Pin the unmodified executable, source and submodule revisions, component
 	// identities, headers, exact arguments, exit codes and original diagnostics.
-	sums := read("eager/SHA256SUMS")
-	if artifact.SHA256Hex(sums) != "ab35aa0dbbade84603b34c4b9924395cda3a608ebf5cfaea7b8a5f74c3e23666" {
-		t.Fatal("sd-server eager load inventory changed")
-	}
-	for line := range strings.Lines(string(sums)) {
-		digest, name, _ := strings.Cut(strings.TrimSpace(line), "  ")
-		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(base, name)))(t).DigestHex() != digest {
-			t.Fatalf("changed sd-server comparison input %s", name)
-		}
-	}
+	checkStillFiles(t, base, "eager/SHA256SUMS", "ab35aa0dbbade84603b34c4b9924395cda3a608ebf5cfaea7b8a5f74c3e23666")
 
 	t.Logf("%-46s  %-11s  %s", "Checkpoint", "sd-server", "f5917dd27b startup")
 	for _, probe := range []struct{ name, model, reason string }{
@@ -69,5 +60,19 @@ func TestStillServerSupport(t *testing.T) {
 			continue
 		}
 		reportStillCheck(t, probe.model, stillUnsupported, probe.reason)
+	}
+}
+
+func checkStillFiles(t *testing.T, base, inventory, pin string) {
+	t.Helper()
+	sums := testcheck.Must(artifact.ReadContentFile(filepath.Join(base, inventory)))(t)
+	if artifact.SHA256Hex(sums) != pin {
+		t.Fatal("still comparison inventory changed")
+	}
+	for line := range strings.Lines(string(sums)) {
+		digest, name, _ := strings.Cut(strings.TrimSpace(line), "  ")
+		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(base, name)))(t).DigestHex() != digest {
+			t.Fatalf("changed comparison input %s", name)
+		}
 	}
 }

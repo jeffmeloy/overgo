@@ -161,7 +161,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 			if i == 0 {
 				first = held
 			}
-			if count == 2 && (held.Warm != (i != 0) || held.Binary != first.Binary || held.Setup != first.Setup || held.Setup <= 0 || held.Render <= 0) {
+			if count == 2 && (held.Input != first.Input || held.Warm != (i != 0) || held.Binary != first.Binary || held.Setup != first.Setup || held.Setup <= 0 || held.Render <= 0) {
 				return errors.New("image candidate: mismatched cold and warm requests")
 			}
 		}
@@ -222,12 +222,24 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if id, ok := program.Definition().PrimaryDependency(recipe.DependencyProfile); !ok || id != profile.ID {
 		return errors.New("image candidate: mismatched image profile")
 	}
-	session, err := latentimage.NewFlowSession(ctx, files, profile, w, h, pictures...)
+	setup, loading := processmeasure.WithStages(ctx)
+	session, err := latentimage.NewFlowSession(setup, files, profile, w, h, pictures...)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, session.Close(ctx)) }()
 	loaded := preparation + time.Since(started)
+	// sd-server receives the image only after readiness. Keep setup inclusive
+	// and expose its request-specific portion for a like-for-like comparison.
+	parts, err := loading.Parts()
+	if err != nil {
+		return err
+	}
+	for _, part := range parts {
+		if part.Name == "encode references" {
+			preparation += part.Wall
+		}
+	}
 	for i := range count {
 		seed := o.captionSeed + uint64(i)
 		request := latentimage.Request{Denoise: strength, Prompt: prompt, Width: w, Height: h, Seed: int64(seed), Steps: profile.Sampling.DefaultSteps}
@@ -264,7 +276,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		if err != nil {
 			return err
 		}
-		receipt := map[string]any{"references": refs, "stages": parts, "request": request, "model": source.Inventory.Manifest.ID, "recipe": program.Definition().ID, "profile": profile.ID, "command": os.Args[1:], "binary": binaryID, "base": runrecord.RunningCommit(), "setup_ns": loaded, "render_ns": elapsed, "warm": i != 0, "files": ids}
+		receipt := map[string]any{"references": refs, "stages": parts, "request": request, "model": source.Inventory.Manifest.ID, "recipe": program.Definition().ID, "profile": profile.ID, "command": os.Args[1:], "binary": binaryID, "base": runrecord.RunningCommit(), "setup_ns": loaded, "input_ns": preparation, "render_ns": elapsed, "warm": i != 0, "files": ids}
 		if err := jsonfile.Write(filepath.Join(directory, "render.json"), receipt, 0644); err != nil {
 			return err
 		}
@@ -281,6 +293,7 @@ type flowReceipt struct {
 	Files                          map[string]artifact.ID
 	Warm                           bool
 	Setup                          time.Duration `json:"setup_ns"`
+	Input                          time.Duration `json:"input_ns"`
 	Render                         time.Duration `json:"render_ns"`
 	Stages                         []processmeasure.Part
 }
@@ -324,6 +337,9 @@ func readFlow(dir, prompt string, width, height int, seed uint64, variant string
 	if !ok || !worklease.ValidCommit(held.Base) || r.Prompt != prompt || r.Width != width || r.Height != height || r.Steps != expected.steps || r.Seed != int64(seed) || held.Binary.Kind() != artifact.KindFile ||
 		held.Profile.DigestHex() != binding.profile || held.Model.DigestHex() != expected.model || held.Recipe.DigestHex() != binding.recipe {
 		return errors.New("image candidate: saved request or recipe differs")
+	}
+	if held.Input < 0 || held.Input > 0 && (held.Input >= held.Setup || len(held.References) == 0) {
+		return errors.New("image candidate: invalid reference preparation time")
 	}
 	for _, name := range []string{"ids.i32", "hidden.f32", "noise.f32", "sigmas.f32", "velocity.f32", "latent.f32", "output.png"} {
 		id, err := artifact.IdentifyFile(artifact.KindFile, filepath.Join(dir, name))

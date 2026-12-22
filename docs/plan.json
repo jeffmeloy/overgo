@@ -21,20 +21,6 @@
       "title": "Verify the full native still-image set and match sd-server wherever applicable.",
       "steps": [
         {
-          "id": "z-image",
-          "title": "Match Fantasi Z-Image Turbo generation and init-image edits.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboParity$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/evaluation",
-            "internal/scorecard"
-          ],
-          "rationale": "Note: Fantasi Q8_0, Euler/discrete, shift 3, 1344x768 seeds 42/43. Require red text draws and successful blue colorization of the grayscale cup at strength .7 on both engines. Require the requested channel dominant on cup, native RGB RMSE within 5% of full scale vs stock and edit closer to source than swapped scene. Report shared red-to-blue failure separately. Compare model setup, first output including all input work, warm and peak. Repeat text near tie once. No population claim."
-        },
-        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",
@@ -196,7 +182,6 @@
             "media-parity/klein-edits",
             "media-parity/krea",
             "media-parity/moss-krea",
-            "media-parity/z-image",
             "media-parity/bookstudio-turbo",
             "media-parity/flux-dev",
             "media-parity/h3-image",

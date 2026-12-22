@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 79,
+  "abiVersion": 80,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_packed.cuh",
-          "sha256": "4576d2b0321c436db2583bc0cb381dabfb39f01ac61075d996203839bb55830e"
+          "sha256": "6d06f5b54c94ee6c3b282b6c47bee2fbd0bad8da2a61a2f310e34c43da74c07c"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "3d8d554de20bf1720117369fcffa6385667c79b45720417eec5ee72e6cb7ca62",
+      "assetSha256": "92c11dd58342b4df06731e86d2c45aef8ae1ab12e33265ddaff3958d29c650ae",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -1979,7 +1979,9 @@
             ".f32",
             ".f32",
             ".u32",
-            ".u32"
+            ".u32",
+            ".f32",
+            ".f32"
           ],
           "functions": [
             "packed_feed_f32"

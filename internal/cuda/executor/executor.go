@@ -2318,9 +2318,14 @@ func launchCompiledFusion(
 		if prefix != 0 {
 			attention = pointers.input(1)
 		}
+		inputScale, outputScale := float32(1), float32(1)
+		if node.Op == tensor.OpScale {
+			inputScale, _ = scaleFactorFor(part.Inputs[0].Inputs[0])
+			outputScale, _ = scaleFactorFor(node)
+		}
 		return "packed_feed", launch1DABI(state, functions[kernelPackedFeedF32], count,
 			&packed, &attention, &result, &stride, &width, &prefix, &spans,
-			&gelu.cubicCoefficient, &gelu.innerScale, &gelu.halfScale, &count, &narrow)
+			&gelu.cubicCoefficient, &gelu.innerScale, &gelu.halfScale, &count, &narrow, &inputScale, &outputScale)
 	case compiledFusionGELUTanh:
 		return "gelu_tanh", launchGELUTanh(state, functions, node, fusion.geluTanh, pointers)
 	case compiledFusionLayerNormModulate:

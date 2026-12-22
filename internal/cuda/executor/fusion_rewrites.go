@@ -433,8 +433,18 @@ func foldPackedFeed(context *rewriteContext, node *tensor.Tensor, fusion *compil
 	operands := []*tensor.Tensor{product}
 	if context.fusableIntermediate(node, 1) && len(context.consumers[node]) == 1 {
 		join := context.consumers[node][0]
-		attr, ok := join.Attrs.(tensor.ConcatAttributes)
-		if ok && join.Op == tensor.OpConcat && attr.Axis == 0 && join.Inputs[1] == node && join.Inputs[0] != node {
+		// H3 rescales the two packed halves and then the gated result.
+		// Skip both scales only when those halves consume the whole scaled
+		// projection exclusively and nobody else needs the unscaled gate.
+		_, scaledInput := scaleFactorFor(product)
+		_, scaledOutput := scaleFactorFor(join)
+		if len(parts) == 2 && product.Type == dtype.F32 && scaledInput && scaledOutput &&
+			context.fusableIntermediate(product, len(parts)) && compiled.fusions[product] == nil && compiled.fusions[join] == nil {
+			compiled.skipped[product] = struct{}{}
+			compiled.skipped[node] = struct{}{}
+			operands[0] = product.Inputs[0]
+			node = join
+		} else if attr, ok := join.Attrs.(tensor.ConcatAttributes); ok && join.Op == tensor.OpConcat && attr.Axis == 0 && join.Inputs[1] == node && join.Inputs[0] != node {
 			operands = append(operands, join.Inputs[0])
 			compiled.skipped[node] = struct{}{}
 			node = join

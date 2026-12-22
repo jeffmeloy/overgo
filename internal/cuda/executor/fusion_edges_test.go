@@ -31,6 +31,8 @@ func int8WeightBytes(seed, inner, out int) []byte {
 // outputs leaves the chain unfused, launched step by step.
 type fusionChain struct {
 	outputs, kept []*tensor.Tensor
+	// singleLaunch also requires the fusion to write the final output directly.
+	singleLaunch bool
 	// maxRelL2, when nonzero, checks relative L2 agreement instead of exact
 	// bit equality (used only where a vendor library epilogue such as
 	// cuBLASLt GELU+bias replaces separate F32 elementwise ops).

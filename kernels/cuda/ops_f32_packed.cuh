@@ -3,7 +3,8 @@
 extern "C" __global__ void packed_feed_f32(
         const float * packed, const float * attention, float * output,
         unsigned stride, unsigned width, unsigned prefix, unsigned spans,
-        float cubic, float inner, float half_scale, unsigned count, unsigned narrow) {
+        float cubic, float inner, float half_scale, unsigned count, unsigned narrow,
+        float input_scale, float output_scale) {
     const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count) return;
     const unsigned row = i / (width + prefix);
@@ -12,8 +13,14 @@ extern "C" __global__ void packed_feed_f32(
         output[i] = attention[row * prefix + col];
     } else {
         const size_t at = (size_t)row * stride + (stride - spans * width) + (col - prefix);
-        output[i] = spans == 1 ? gelu_tanh_exact_value(packed[at], cubic, inner, half_scale)
-                               : activated_gate_value(projection_value(packed, at, narrow), 1) * projection_value(packed, at + width, narrow);
+        if (spans == 1) {
+            output[i] = gelu_tanh_exact_value(packed[at], cubic, inner, half_scale);
+        } else {
+            // Scale before SiLU and after the gate product, as in the unfused graph.
+            const float gate = __fmul_rn(projection_value(packed, at, narrow), input_scale);
+            const float up = __fmul_rn(projection_value(packed, at + width, narrow), input_scale);
+            output[i] = __fmul_rn(__fmul_rn(activated_gate_value(gate, 1), up), output_scale);
+        }
     }
 }
 

@@ -53,6 +53,16 @@ func TestEachFusionMatchesItsChainWhereTheyCouldPart(t *testing.T) {
 		}
 		testcheck.NoError(t, g.Err())
 		compiled := testcheck.Must(Compile(compiledOutputs...))(t)
+		if chain.singleLaunch && !how.keep && !how.shared {
+			for _, part := range chain.kept {
+				if !compiled.nodes[compiled.orderIndexes[part]].skipped {
+					t.Fatalf("separate launch for %s", part.Op)
+				}
+			}
+			if compiled.nodes[compiled.orderIndexes[outputs[0]]].fusion == nil {
+				t.Fatal("fusion left a separate output pass")
+			}
+		}
 		folded := 0
 		for _, frame := range compiled.nodes {
 			if frame.fusion != nil && fusion.folds(frame.fusion) {

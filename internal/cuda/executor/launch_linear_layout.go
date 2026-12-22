@@ -1091,7 +1091,7 @@ func launchAxisRoPE(
 	output *tensor.Tensor,
 	fusion axisRoPEFusion,
 	pointers launchPointerFrame,
-	posPtrs [3]driver.DevicePtr,
+	posPtrs [4]driver.DevicePtr,
 ) error {
 	count, err := elementCount32(output.Shape)
 	if err != nil {
@@ -1111,7 +1111,7 @@ func launchAxisRoPE(
 		stride, step := uint32(part.Inputs[0].Shape.Dims[0]), uint32(layout.Stride)
 		weight, eps := pointers.input(1), fusion.normEpsilon
 		return launchNormalizationABI(state, functions[kernelPackedRotaryF32], tokens,
-			&input, &weight, &p0, &p1, &p2, &result, &c0, &c1, &heads, &stride, &step, &base, &eps)
+			&input, &weight, &p0, &p1, &p2, &posPtrs[3], &result, &c0, &c1, &heads, &stride, &step, &base, &eps)
 	}
 	if fusion.hasNorm {
 		weight := pointers.input(1)

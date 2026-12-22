@@ -90,7 +90,7 @@ extern "C" __global__ void quantize_int8_convrot_swiglu_columns_f32(
 // channels separately to reproduce packed_heads_f32's reduction order.
 extern "C" __global__ void packed_rotary_f32(
         const float * packed, const float * weight,
-        const unsigned * pos0, const unsigned * pos1, const unsigned * pos2,
+        const unsigned * pos0, const unsigned * pos1, const unsigned * pos2, const unsigned * pos3,
         float * output, unsigned c0, unsigned c1, unsigned heads,
         unsigned stride, unsigned step, float base, float epsilon) {
     const unsigned token = blockIdx.x;
@@ -98,9 +98,10 @@ extern "C" __global__ void packed_rotary_f32(
     if (threadIdx.x < 64) {
         const unsigned pair = threadIdx.x;
         const unsigned p0 = c0 / 2, p1 = (c0 + c1) / 2;
-        const unsigned pos = pair < p0 ? pos0[token] : pair < p1 ? pos1[token] : pos2[token];
-        const unsigned local = pair < p0 ? pair : pair < p1 ? pair - p0 : pair - p1;
-        const unsigned width = pair < p0 ? c0 : pair < p1 ? c1 : 128 - c0 - c1;
+        const unsigned pos = pair < p0 ? pos0[token] : pair < p1 ? pos1[token] :
+                             pos3 && pair >= 48 ? pos3[token] : pos2[token];
+        const unsigned local = pair < p0 ? pair : pair < p1 ? pair - p0 : pos3 ? pair % 16 : pair - p1;
+        const unsigned width = pair < p0 ? c0 : pair < p1 ? c1 : pos3 ? 32 : 128 - c0 - c1;
         const float theta = (float)pos * powf(base, -2.0f * (float)local / (float)width);
         float s, c;
         sincosf(theta, &s, &c);

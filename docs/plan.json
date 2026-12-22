@@ -21,19 +21,6 @@
       "title": "Verify the full native still-image set and match sd-server wherever applicable.",
       "steps": [
         {
-          "id": "klein-axes",
-          "title": "Normalize and rotate Klein packed heads without materializing four axis slices.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^axis_RoPE$'",
-          "card_work": true,
-          "files": [
-            "internal/cuda/executor",
-            "kernels/cuda",
-            "internal/cuda/kernel",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Note: Reuse the Z-Image rotary kernel for the four 32-channel axes. Check unfused results including misaligned views, and compare both decoder-norm latents and PNGs."
-        },
-        {
           "id": "klein-generation",
           "title": "Reach sd-server parity for FLUX.2 Klein 4B Q8_0 generation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestKleinGenerationParity$'",

@@ -63,13 +63,13 @@ type layerNormModulateFusion struct {
 	emitBF16 bool
 }
 
-// axisRoPEFusion collapses three contiguous per-axis normal RoPE partitions
+// axisRoPEFusion collapses contiguous per-axis normal RoPE partitions
 // (GroupSlice -> Reshape -> RoPENormal -> Concat -> Concat) into one pass.
 type axisRoPEFusion struct {
 	packed           *tensor.Tensor
-	channels         [3]uint32
+	channels         [4]uint32
 	frequencyBase    float32
-	attributeIndexes [3]int
+	attributeIndexes [4]int
 	hasNorm          bool
 	hasBias          bool
 	normEpsilon      float32
@@ -1376,8 +1376,7 @@ func applyBF16GeluLinearRewrite(context *rewriteContext) {
 	}
 }
 
-// applyAxisRoPERewrite collapses three contiguous normal-RoPE axis partitions
-// (GroupSlice -> Reshape -> RoPENormal -> Concat -> Concat) into rope_3axis_f32.
+// applyAxisRoPERewrite folds three contiguous axes or four packed Klein axes.
 func applyAxisRoPERewrite(context *rewriteContext) {
 	compiled := context.compiled
 	for _, node := range context.order {
@@ -1399,17 +1398,24 @@ func applyAxisRoPERewrite(context *rewriteContext) {
 		if !ok || innerAttrs.Axis != 0 {
 			continue
 		}
-		ropes := [3]*tensor.Tensor{join01.Inputs[0], join01.Inputs[1], rot2}
+		ropes := []*tensor.Tensor{join01.Inputs[0], join01.Inputs[1], rot2}
+		parts := []*tensor.Tensor{join01}
+		if first := ropes[0]; first.Op == tensor.OpConcat {
+			attrs, ok := first.Attrs.(tensor.ConcatAttributes)
+			if !ok || attrs.Axis != 0 || len(first.Inputs) != 2 || !context.fusableIntermediate(first, 1) {
+				continue
+			}
+			ropes = []*tensor.Tensor{first.Inputs[0], first.Inputs[1], ropes[1], rot2}
+			parts = append(parts, first)
+		}
 		var (
 			source     *tensor.Tensor
-			channels   [3]uint32
-			attrIdx    [3]int
+			channels   [4]uint32
+			attrIdx    [4]int
 			base       float32
-			parts      []*tensor.Tensor
 			offsetWant uint64
 			matched    = true
 		)
-		parts = append(parts, join01)
 		for axis, rope := range ropes {
 			if rope.Op != tensor.OpRoPENormal || len(rope.Inputs) != 1 || !context.fusableIntermediate(rope, 1) {
 				matched = false
@@ -1470,14 +1476,19 @@ func applyAxisRoPERewrite(context *rewriteContext) {
 			attributeIndexes: attrIdx,
 		}
 		operands := []*tensor.Tensor{source}
-		// Z-Image normalizes individual packed heads before slicing the axes.
-		if prior := compiled.fusions[source]; prior != nil && prior.kind == compiledFusionPackedHeads && context.fusableIntermediate(source, 3) {
+		if len(ropes) == 4 && channels != [4]uint32{32, 32, 32, 32} {
+			continue
+		}
+		// Both Z-Image and Klein normalize packed heads before slicing.
+		if prior := compiled.fusions[source]; prior != nil && prior.kind == compiledFusionPackedHeads && context.fusableIntermediate(source, len(ropes)) {
 			norm := prior.weightedRMS.normalization
 			fusion.packed = norm.Inputs[0]
 			fusion.normEpsilon = norm.Attrs.(tensor.RMSNormAttributes).Epsilon
 			operands = prior.operands
 			delete(compiled.fusions, source)
 			parts = append(parts, source)
+		} else if len(ropes) == 4 {
+			continue
 		}
 		// Fold a preceding Reshape(WeightedRMSNorm[+Bias](x, w)) directly into
 		// the 3-axis RoPE pass when the source reshape serves only these 3 slices.

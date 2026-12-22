@@ -2321,10 +2321,11 @@ func launchCompiledFusion(
 		)
 	case compiledFusionAxisRoPE:
 		idx := fusion.axisRoPE.attributeIndexes
-		return "axis_rope", launchAxisRoPE(
-			state, functions, node, fusion.axisRoPE, pointers,
-			[3]driver.DevicePtr{attributePointers[idx[0]], attributePointers[idx[1]], attributePointers[idx[2]]},
-		)
+		positions := [4]driver.DevicePtr{attributePointers[idx[0]], attributePointers[idx[1]], attributePointers[idx[2]]}
+		if fusion.axisRoPE.channels[3] != 0 {
+			positions[3] = attributePointers[idx[3]]
+		}
+		return "axis_rope", launchAxisRoPE(state, functions, node, fusion.axisRoPE, pointers, positions)
 	case compiledFusionGatedRMS:
 		width, rows := rowWords(node.Shape)
 		input, weight, gate := pointers.input(0), pointers.input(1), pointers.input(2)

@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 74,
+  "abiVersion": 75,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_packed.cuh",
-          "sha256": "adf779fd0d83801480fce923c738b6a5432eb8a94f1bfbcf3d335a3b5ce73d71"
+          "sha256": "3b68c4d0c8bd67eeaf5685414d302e49d26ca112ea191b0518c107093ca8b894"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "114ce39d4885930d7f0e9b8f60ca457ecaeccb6a04a237855f3889a7bc538159",
+      "assetSha256": "9d4bd95a4677f2c3f8c95aea98402b0f370c84ddbb3ba8bdd3b644d2778fe9d0",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -1987,6 +1987,7 @@
             ".u64",
             ".u64",
             ".u64",
+            ".u64",
             ".u32",
             ".u32",
             ".u32",
@@ -1996,7 +1997,8 @@
             ".f32"
           ],
           "functions": [
-            "packed_rotary_f32"
+            "packed_rotary_f32",
+            "weighted_rms_norm_bias_rope_3axis_f32"
           ]
         },
         {
@@ -2690,27 +2692,6 @@
           ],
           "functions": [
             "weighted_rms_gate_q8_0_f32"
-          ]
-        },
-        {
-          "parameters": [
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u32",
-            ".u32",
-            ".u32",
-            ".u32",
-            ".u32",
-            ".f32",
-            ".f32"
-          ],
-          "functions": [
-            "weighted_rms_norm_bias_rope_3axis_f32"
           ]
         },
         {

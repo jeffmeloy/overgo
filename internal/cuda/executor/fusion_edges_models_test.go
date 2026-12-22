@@ -275,16 +275,16 @@ func modelFusionCases() []fusionEdgeCase {
 		{"plain axis RoPE", 1, folding(compiledFusionAxisRoPE), func(g *chainGraph, edge bool) fusionChain {
 			heads, tokens := uint64(2), pick(edge, 16, 7)
 			x := g.input("x", 1.1, -0.1, 128, heads, tokens)
-			return g.axisRotation(x, [3]uint64{44, 42, 42}, 10000)
+			return g.axisRotation(x, []uint64{44, 42, 42}, 10000)
 		}},
-		{"axis RoPE", 1, func(f *compiledFusion) bool {
+		{"axis RoPE", 2, func(f *compiledFusion) bool {
 			return f.kind == compiledFusionAxisRoPE && f.operandCount-1 == 2
 		}, func(g *chainGraph, edge bool) fusionChain {
 			// Z-Image's normalized QKV slice, with uneven partitions at the edge.
 			heads, tokens, step := pick(edge, 30, 3), pick(edge, 16, 7), pick(edge, 128, 133)
-			spans := [3]uint64{32, 48, 48}
+			spans := []uint64{32, 48, 48}
 			if edge {
-				spans = [3]uint64{44, 42, 42}
+				spans = []uint64{44, 42, 42}
 			}
 			packed := g.input("projection", 1.1, -0.1, 3*heads*step, tokens)
 			part := g.GroupSlice(packed, heads*step, 128, heads, step)
@@ -292,8 +292,14 @@ func modelFusionCases() []fusionEdgeCase {
 			x := g.Multiply(norm, g.input("scale", 0.5, 1, 128))
 			chain := g.axisRotation(x, spans, 256)
 			chain.kept = append(chain.kept, part, norm, x)
+			keys := g.GroupSlice(packed, 0, 128, heads, step)
+			k := g.RMSNorm(keys, epsilon)
+			weighted := g.Multiply(k, g.input("key scale", 0.5, 1, 128))
+			klein := g.axisRotation(weighted, []uint64{32, 32, 32, 32}, 2000)
+			chain.kept = append(chain.kept, keys, k, weighted)
+			chain.kept = append(chain.kept, klein.kept...)
+			chain.outputs = append(chain.outputs, klein.outputs...)
 			return chain
-
 		}},
 		{"gated RMS", 2, func(f *compiledFusion) bool {
 			return f.weightedRMS.normalization != nil && f.kind != compiledFusionWeightedRMS
@@ -346,7 +352,7 @@ func modelFusionCases() []fusionEdgeCase {
 	}
 }
 
-func (g *chainGraph) axisRotation(x *tensor.Tensor, spans [3]uint64, base float32) fusionChain {
+func (g *chainGraph) axisRotation(x *tensor.Tensor, spans []uint64, base float32) fusionChain {
 	heads, tokens := x.Shape.Dims[1], x.Shape.Dims[2]
 	var kept []*tensor.Tensor
 	var joined *tensor.Tensor

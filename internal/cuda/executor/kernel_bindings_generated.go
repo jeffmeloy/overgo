@@ -303,6 +303,7 @@ const (
 	kernelTopKPairsF32
 	kernelTopKPartialsF32
 	kernelTranspose2dF32
+	kernelTransposeBiasF32
 	kernelVaeCausalConv3dF32
 	kernelVaeCausalStageF16
 	kernelVaeChannelRmsNormF32
@@ -830,6 +831,7 @@ var kernelFunctionNames = [...]string{
 	"top_k_pairs_f32",
 	"top_k_partials_f32",
 	"transpose_2d_f32",
+	"transpose_bias_f32",
 	"vae_causal_conv3d_f32",
 	"vae_causal_stage_f16",
 	"vae_channel_rms_norm_f32",
@@ -1356,6 +1358,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	5,
 	7,
 	5,
+	6,
 	14,
 	9,
 	6,
@@ -1883,6 +1886,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 4, 4, 4},
 	{8, 8, 4, 4, 4, 4, 4},
 	{8, 8, 4, 4, 4},
+	{8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4},
@@ -2117,6 +2121,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
 	0,
 	0,
 	0,

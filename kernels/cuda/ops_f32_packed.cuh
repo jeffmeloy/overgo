@@ -135,3 +135,9 @@ extern "C" __global__ void packed_rotary_f32(
         y[65] = high.y;
     }
 }
+
+// Return cuDNN's planar output to channel-innermost storage in one pass.
+extern "C" __global__ void transpose_bias_f32(
+        const float * input, const float * bias, float * output, unsigned width, unsigned rows, unsigned count) {
+    transpose_2d<true>(input, bias, output, width, rows, count);
+}

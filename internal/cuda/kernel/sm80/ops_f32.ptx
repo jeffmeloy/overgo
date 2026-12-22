@@ -31,7 +31,6 @@
 // _ZZ21group_norm_native_f32E4mean has been demoted
 // _ZZ21group_norm_native_f32E7inverse has been demoted
 // _ZZ11l2_norm_f32E7partial has been demoted
-// _ZZ16transpose_2d_f32E4tile has been demoted
 // _ZZ21gated_delta_chunk_f32E4scan has been demoted
 // _ZZ21gated_delta_chunk_f32E10row_before has been demoted
 // _ZZ33gated_delta_net_rows_backward_f32E10query_sums has been demoted
@@ -112,6 +111,7 @@
 // _ZZ25int8_attention_anchor_f32E18selected_candidate has been demoted
 // _ZZ13gated_rms_f32E7partial has been demoted
 // _ZZ17packed_rotary_f32E8rotation has been demoted
+// _ZZ12transpose_2dILb0EEvPKfS1_PfjjjE4tile has been demoted
 // _ZZ16attention_onlineIfEvPKfPKT_S4_S1_S1_S1_S1_PfjjjjjjjfffjjjjjjE14shared_maximum has been demoted
 // _ZZ16attention_onlineIfEvPKfPKT_S4_S1_S1_S1_S1_PfjjjjjjjfffjjjjjjE10shared_sum has been demoted
 // _ZZ16attention_onlineIfEvPKfPKT_S4_S1_S1_S1_S1_PfjjjjjjjfffjjjjjjE12shared_alpha has been demoted
@@ -128,6 +128,7 @@
 // _ZZN17kitchen_attention12quant_v_int8ILi128EEEvPKfPaPfiiiilllE7warp_mx has been demoted
 // _ZZN17kitchen_attention12quant_v_int8ILi128EEEvPKfPaPfiiiilllE9inv_sc_sh has been demoted
 // _ZZ21int8_quantize_columnsILj3EEvPKfS1_S1_S1_jfPaPfjjE9warp_amax has been demoted
+// _ZZ12transpose_2dILb1EEvPKfS1_PfjjjE4tile has been demoted
 // _ZZ23gated_delta_net_keyheadILj1EEvPKfS1_S1_S1_S1_S1_PfjjjjjE2sq has been demoted
 // _ZZ23gated_delta_net_keyheadILj1EEvPKfS1_S1_S1_S1_S1_PfjjjjjE2sk has been demoted
 // _ZZ23gated_delta_net_keyheadILj1EEvPKfS1_S1_S1_S1_S1_PfjjjjjE2sv has been demoted
@@ -19001,7 +19002,7 @@ $L__BB103_32:
 	.reg .b32 	%r<41>;
 	.reg .b64 	%rd<15>;
 	// demoted variable
-	.shared .align 4 .b8 _ZZ16transpose_2d_f32E4tile[1024];
+	.shared .align 4 .b8 _ZZ12transpose_2dILb0EEvPKfS1_PfjjjE4tile[1024];
 
 	ld.param.u64 	%rd3, [transpose_2d_f32_param_0];
 	ld.param.u64 	%rd4, [transpose_2d_f32_param_1];
@@ -19057,7 +19058,7 @@ $L__BB104_7:
 	ld.global.f32 	%f2, [%rd12];
 	xor.b32  	%r28, %r23, %r24;
 	shl.b32 	%r29, %r24, 6;
-	mov.u32 	%r30, _ZZ16transpose_2d_f32E4tile;
+	mov.u32 	%r30, _ZZ12transpose_2dILb0EEvPKfS1_PfjjjE4tile;
 	add.s32 	%r31, %r30, %r29;
 	shl.b32 	%r32, %r28, 2;
 	add.s32 	%r33, %r31, %r32;
@@ -330572,6 +330573,127 @@ $L__BB324_19:
 	@%p37 bra 	$L__BB324_19;
 
 $L__BB324_20:
+	ret;
+
+}
+	// .globl	transpose_bias_f32
+.visible .entry transpose_bias_f32(
+	.param .u64 transpose_bias_f32_param_0,
+	.param .u64 transpose_bias_f32_param_1,
+	.param .u64 transpose_bias_f32_param_2,
+	.param .u32 transpose_bias_f32_param_3,
+	.param .u32 transpose_bias_f32_param_4,
+	.param .u32 transpose_bias_f32_param_5
+)
+{
+	.reg .pred 	%p<11>;
+	.reg .f32 	%f<8>;
+	.reg .b32 	%r<41>;
+	.reg .b64 	%rd<21>;
+	// demoted variable
+	.shared .align 4 .b8 _ZZ12transpose_2dILb1EEvPKfS1_PfjjjE4tile[1024];
+
+	ld.param.u64 	%rd4, [transpose_bias_f32_param_0];
+	ld.param.u64 	%rd5, [transpose_bias_f32_param_1];
+	ld.param.u64 	%rd6, [transpose_bias_f32_param_2];
+	ld.param.u32 	%r4, [transpose_bias_f32_param_3];
+	ld.param.u32 	%r5, [transpose_bias_f32_param_4];
+	ld.param.u32 	%r6, [transpose_bias_f32_param_5];
+	cvta.to.global.u64 	%rd1, %rd6;
+	cvta.to.global.u64 	%rd2, %rd5;
+	cvta.to.global.u64 	%rd3, %rd4;
+	mov.u32 	%r1, %ntid.x;
+	setp.eq.s32 	%p3, %r1, 256;
+	@%p3 bra 	$L__BB325_2;
+	bra.uni 	$L__BB325_1;
+
+$L__BB325_2:
+	mov.u32 	%r7, %ctaid.x;
+	shr.u32 	%r8, %r6, 8;
+	setp.ge.u32 	%p6, %r7, %r8;
+	or.b32  	%r9, %r5, %r4;
+	and.b32  	%r10, %r9, 15;
+	setp.ne.s32 	%p7, %r10, 0;
+	mov.pred 	%p10, 0;
+	or.pred  	%p8, %p7, %p6;
+	@%p8 bra 	$L__BB325_4;
+
+	cvt.u64.u32 	%rd7, %r6;
+	mul.wide.u32 	%rd8, %r5, %r4;
+	setp.eq.s64 	%p10, %rd8, %rd7;
+	bra.uni 	$L__BB325_4;
+
+$L__BB325_1:
+	mov.pred 	%p10, 0;
+
+$L__BB325_4:
+	mov.u32 	%r2, %ctaid.x;
+	@%p10 bra 	$L__BB325_7;
+	bra.uni 	$L__BB325_5;
+
+$L__BB325_7:
+	shr.u32 	%r16, %r4, 4;
+	div.u32 	%r17, %r2, %r16;
+	shl.b32 	%r18, %r17, 4;
+	mul.lo.s32 	%r19, %r17, %r16;
+	sub.s32 	%r20, %r2, %r19;
+	shl.b32 	%r21, %r20, 4;
+	mov.u32 	%r22, %tid.x;
+	and.b32  	%r23, %r22, 15;
+	shr.u32 	%r24, %r22, 4;
+	add.s32 	%r25, %r18, %r24;
+	bfi.b32 	%r26, %r20, %r23, 4, 28;
+	mad.lo.s32 	%r27, %r25, %r4, %r26;
+	mul.wide.u32 	%rd15, %r27, 4;
+	add.s64 	%rd16, %rd3, %rd15;
+	ld.global.f32 	%f4, [%rd16];
+	xor.b32  	%r28, %r23, %r24;
+	shl.b32 	%r29, %r24, 6;
+	mov.u32 	%r30, _ZZ12transpose_2dILb1EEvPKfS1_PfjjjE4tile;
+	add.s32 	%r31, %r30, %r29;
+	shl.b32 	%r32, %r28, 2;
+	add.s32 	%r33, %r31, %r32;
+	st.shared.f32 	[%r33], %f4;
+	bar.sync 	0;
+	shl.b32 	%r34, %r22, 6;
+	and.b32  	%r35, %r34, 960;
+	add.s32 	%r36, %r30, %r35;
+	add.s32 	%r37, %r36, %r32;
+	bfi.b32 	%r38, %r17, %r23, 4, 28;
+	mul.wide.u32 	%rd17, %r38, 4;
+	add.s64 	%rd18, %rd2, %rd17;
+	ld.global.f32 	%f5, [%rd18];
+	ld.shared.f32 	%f6, [%r37];
+	add.rn.ftz.f32 	%f7, %f6, %f5;
+	add.s32 	%r39, %r21, %r24;
+	mad.lo.s32 	%r40, %r39, %r5, %r38;
+	mul.wide.u32 	%rd19, %r40, 4;
+	add.s64 	%rd20, %rd1, %rd19;
+	st.global.f32 	[%rd20], %f7;
+	bra.uni 	$L__BB325_8;
+
+$L__BB325_5:
+	mov.u32 	%r11, %tid.x;
+	mad.lo.s32 	%r3, %r2, %r1, %r11;
+	setp.ge.u32 	%p9, %r3, %r6;
+	@%p9 bra 	$L__BB325_8;
+
+	div.u32 	%r12, %r3, %r5;
+	mul.lo.s32 	%r13, %r12, %r5;
+	sub.s32 	%r14, %r3, %r13;
+	mad.lo.s32 	%r15, %r14, %r4, %r12;
+	mul.wide.u32 	%rd9, %r15, 4;
+	add.s64 	%rd10, %rd3, %rd9;
+	mul.wide.u32 	%rd11, %r14, 4;
+	add.s64 	%rd12, %rd2, %rd11;
+	ld.global.f32 	%f1, [%rd12];
+	ld.global.f32 	%f2, [%rd10];
+	add.rn.ftz.f32 	%f3, %f2, %f1;
+	mul.wide.u32 	%rd13, %r3, 4;
+	add.s64 	%rd14, %rd1, %rd13;
+	st.global.f32 	[%rd14], %f3;
+
+$L__BB325_8:
 	ret;
 
 }

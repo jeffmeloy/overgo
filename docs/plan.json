@@ -6,17 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "spatial-decode",
-          "title": "Remove the extra convolution bias pass in the shared Klein and Z decoder and compare matched outputs.",
-          "verify": "go test -count=1 ./internal/cuda/executor -run '^TestSpatialConvolutionAddsBiasDuringTranspose$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestSpatialConvolutionBiasBits$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels"
-          ],
-          "rationale": "Klein warm 1.456 vs 1.440 s, Z 2.281 vs 2.225 s. Decode alone about 0.35–0.38 vs 0.29–0.33 s. Add FP32 bias in the required transpose. Require identical output bits for tiled and scalar paths. Compare 42 first and 43–45 warm on each engine with captured controls before claiming any gain. Record the real Fantasi CLI wall separately."
-        },
-        {
           "id": "flux2-klein-4b-ref-and-verdict",
           "title": "Record Klein’s own pinned reference and typed verdict on warm time, first output where available, load, peak VRAM, setup and held-out quality.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BReferenceAndQualityVerdict$'",

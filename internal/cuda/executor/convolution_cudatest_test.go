@@ -44,6 +44,27 @@ func TestSpatialGroupNormalization(t *testing.T) {
 	}
 }
 
+func TestSpatialConvolutionBiasBits(t *testing.T) {
+	cuda := newFixtureExecutor(t)
+	// Exercise the tiled transpose and its scalar fallback for the RGB head.
+	for _, channels := range []uint64{32, 3} {
+		b := tensor.NewBuilder()
+		x := b.Input("image", dtype.F32, tensor.MustShape(16, 24, 16))
+		w := b.Input("filter", dtype.F32, tensor.MustShape(3, 3, 16, channels))
+		bias := b.Input("bias", dtype.F32, tensor.MustShape(channels))
+		separate := b.Add(b.Conv2DWinogradF32(x, w, nil), bias)
+		fused := b.Conv2DWinogradF32(x, w, bias)
+		testcheck.NoError(t, b.Err())
+		feeds := map[*tensor.Tensor]reference.Value{
+			x:    patternedValue(x.Shape, 1, 0.1, 0.3),
+			w:    patternedValue(w.Shape, 2, 0.07, 0),
+			bias: patternedValue(bias.Shape, 3, 0.02, -0.1),
+		}
+		got := testcheck.Must(cuda.Execute(t.Context(), []*tensor.Tensor{separate, fused}, feeds))(t)
+		compareBits(t, got[fused].Data, got[separate].Data)
+	}
+}
+
 func TestSpatialConvolutionResidency(t *testing.T) {
 	worker := newFixtureWorker(t)
 	cuda := newFixtureExecutorWithWorker(t, worker)

@@ -247,8 +247,11 @@ extern "C" __global__ void ssm_scan_f32(
     }
 }
 
-extern "C" __global__ void transpose_2d_f32(
+// A planar convolution has one bias per input row of the transpose.
+template <bool AddBias>
+__device__ __forceinline__ void transpose_2d(
         const float * input,
+        const float * bias,
         float * output,
         unsigned int width,
         unsigned int rows,
@@ -264,15 +267,22 @@ extern "C" __global__ void transpose_2d_f32(
         const unsigned int y = threadIdx.x / 16;
         tile[y][x ^ y] = input[(row + y) * width + column + x];
         __syncthreads();
-        output[(column + y) * rows + row + x] = tile[x][x ^ y];
+        const float value = tile[x][x ^ y];
+        output[(column + y) * rows + row + x] = AddBias ? __fadd_rn(value, bias[row + x]) : value;
         return;
     }
     const unsigned int index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index < count) {
         const unsigned int old_row = index % rows;
         const unsigned int old_column = index / rows;
-        output[index] = input[old_column + width * old_row];
+        const float value = input[old_column + width * old_row];
+        output[index] = AddBias ? __fadd_rn(value, bias[old_row]) : value;
     }
+}
+
+extern "C" __global__ void transpose_2d_f32(
+        const float * input, float * output, unsigned width, unsigned rows, unsigned count) {
+    transpose_2d<false>(input, nullptr, output, width, rows, count);
 }
 
 // Half projections stay packed until their individual spans are consumed.

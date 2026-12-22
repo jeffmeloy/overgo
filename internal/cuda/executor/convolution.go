@@ -109,15 +109,9 @@ func launchSpatialConvolution(state *device.State, functions functionSet, blas *
 	}, uint64(planarInput), uint64(weight), uint64(planarOutput), uint64(workspace), uint64(shape.In), uint64(shape.Out), uint64(shape.Height), uint64(shape.Width)); err != nil {
 		return err
 	}
-	if err := launch1DABI(state, functions[kernelTranspose2dF32], outCount, &planarOutput, &output, &positions, &channelsOut, &outCount); err != nil {
-		return err
-	}
-	if node.Attrs.(tensor.Conv2DAttributes).HasBias {
-		one := uint32(tensor.SingletonExtent)
-		if err := launch1DABI(state, functions[kernelBroadcastAddF32], outCount, &output, &bias, &output, &outCount, &channelsOut, &positions, &one, &one, &channelsOut, &one, &one, &one, &channelsOut, &positions, &one); err != nil {
-			return err
-		}
-	}
 	blas.stagedNode = nil
-	return nil
+	if node.Attrs.(tensor.Conv2DAttributes).HasBias {
+		return launch1DABI(state, functions[kernelTransposeBiasF32], outCount, &planarOutput, &bias, &output, &positions, &channelsOut, &outCount)
+	}
+	return launch1DABI(state, functions[kernelTranspose2dF32], outCount, &planarOutput, &output, &positions, &channelsOut, &outCount)
 }

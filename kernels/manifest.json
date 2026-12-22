@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 77,
+  "abiVersion": 78,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_packed.cuh",
-          "sha256": "977a689b103cda846ffd31b4a5a80046aa67595477d49d56ceab305a681e2958"
+          "sha256": "24c5ffbf63828c632665fec3b8e1cb884a2414661b7ab340a34422b129a9451a"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -152,7 +152,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_unary.cuh",
-          "sha256": "b2ea8d20f47b1fa9273a94a3294bedb9c4194748d03a5e2d5a1eef5ebadb7946"
+          "sha256": "aea5a21949c8f48e6d9b23996b16f7eff16d4518b8907a1f39c03e2c1303d2a4"
         },
         {
           "path": "kernels/cuda/ops_f32_vae.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "1a8178f4c7cd0038f58deb56817e897d70eaafaf52b75c390e1c1fd91b2d48d2",
+      "assetSha256": "afad3b0b11bdafe5692d60d2f305600b96049b691949edd2fca0ee89b5a9ef23",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -470,6 +470,7 @@
         "top_k_pairs_f32",
         "top_k_partials_f32",
         "transpose_2d_f32",
+        "transpose_bias_f32",
         "vae_causal_conv3d_f32",
         "vae_causal_stage_f16",
         "vae_channel_rms_norm_f32",
@@ -521,6 +522,7 @@
         "rms_norm_mean_bf16_round_f32",
         "rms_norm_mean_f32",
         "rms_norm_weight_backward_f32",
+        "transpose_bias_f32",
         "vae_channel_rms_norm_f32",
         "vae_channel_rms_norm_fast_f32",
         "weighted_rms_gate_f32",
@@ -1770,6 +1772,7 @@
             "mul_mat_q8_K_f32",
             "mul_mat_tq1_0_f32",
             "mul_mat_tq2_0_f32",
+            "transpose_bias_f32",
             "vae_channel_rms_norm_f32",
             "vae_channel_rms_norm_fast_f32"
           ]

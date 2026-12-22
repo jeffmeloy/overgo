@@ -7,6 +7,14 @@
 
   function terminal(state) { return state === "completed" || state === "cancelled" || state === "failed"; }
 
+  // The recorded JSON and form can enumerate the same schedule or adapter
+  // fields in different orders. List order affects the run.
+  function sameSetting(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+    return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(key => Object.hasOwn(b, key) && sameSetting(a[key], b[key]));
+  }
+
   function publish(name, value) {
     if (name === "operation") {
       const operations = new Map((latest.get("operation.snapshot") || []).map((item) => [item.id, item]));
@@ -244,33 +252,50 @@
             text: capability.task + " / " + (capability.name || fmt.shortID(capability.recipe)) + overgo.unverified(capability) + (capability.refusal ? " (" + capability.refusal + ")" : ""),
           }));
         }
-        let fields = new Map();
+        if (definition.media) {
+          const models = capabilities.filter(definition.media);
+          const first = models.find(model => model.controls?.some(c => c.role === "prompt" || c.name === "prompt") &&
+            !model.controls.some(c => c.required && c.type === "artifact")) || models[0];
+          if (first) capabilitySelect.value = first.recipe;
+        }
+        let fields = new Map(), rendered;
+        const drafts = new Map();
         function selected() { return capabilities.find((item) => item.recipe === capabilitySelect.value); }
         // The capability's last entries return with it; its presets sit beside the controls.
         function renderControls(restore = true) {
           const capability = selected();
-          fields = overgo.controlInputs(controls, capability ? capability.controls : []);
+          if (definition.media?.(rendered)) drafts.set(rendered.recipe, overgo.rememberedControls.values(fields));
+          rendered = capability;
+          const media = definition.media?.(capability);
+          const expanded = controls.querySelector(".advanced-controls")?.open;
+          controls.oninput = controls.onchange = null;
+          controls.closest(".workflow-columns").classList.toggle("media-workbench", !!media);
+          fields = overgo.controlInputs(controls, capability?.controls, false, media);
           placement.textContent = [capability?.host && "Runs on the host processor: it needs no device memory.", capability?.note].filter(Boolean).join(" ");
           placement.hidden = !placement.textContent;
           if (!capability) return;
-          if (restore) overgo.rememberedControls.apply(fields, overgo.rememberedControls.last(capability.recipe));
+          if (restore) overgo.rememberedControls.apply(fields, drafts.get(capability.recipe) || overgo.rememberedControls.last(capability.recipe));
           // A tab may stand a helper before a capability's controls that fills them (definition.assist): a table a
           // person pastes for a table model, whose request is lists of numbers nobody types.
           const helper = definition.assist && definition.assist(capability, fields, overgo);
           if (helper) controls.prepend(helper);
           if (fields.size) controls.appendChild(overgo.presetControls(capability.recipe, fields));
+          if (media) {
+            controls.querySelector(".advanced-controls").open = !!expanded;
+            overgo.mediaSettings(controls, fields);
+          }
         }
-        capabilitySelect.addEventListener("change", renderControls);
-        renderControls();
+        capabilitySelect.addEventListener("change", () => renderControls());
         const workbench = {
-          capabilities,
+          capabilities, selected, controls, evidence, run, status, submit, restoreDraft, renderOperation,
+          get fields() { return fields; },
           open(recipe, values, focus = "prompt") {
             if (capabilitySelect.value !== recipe) {
               capabilitySelect.value = recipe;
               renderControls();
             }
             // Apply preset first so choice-driven Shows/Settings update before slot values.
-            if (values && values.preset !== undefined && fields.has("preset")) {
+            if (values && values.preset !== undefined && fields.has("preset") && fields.get("preset").input.value !== values.preset) {
               overgo.rememberedControls.apply(fields, { preset: values.preset });
               const pf = fields.get("preset");
               pf.input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -289,9 +314,10 @@
             if (field && !field.hidden) (field.input.querySelector("textarea, input, select") || field.input).focus();
           },
         };
+        renderControls();
+        definition.setup?.(workbench, overgo);
         // Reuse starts from a fresh form. A remembered optional field must not leak into a stored request.
-        if (definition.id === "generation") overgo.listen(panel, "overgo-draft", (event) => {
-          const { recipe, values } = event.detail;
+        function restoreDraft({ recipe, values }) {
           const capability = capabilities.find(item => item.recipe === recipe);
           if (run.disabled || !capability || capability.refusal) {
             status.textContent = run.disabled ? "Wait for the active run before opening a draft." :
@@ -302,11 +328,12 @@
           renderControls(false);
           workbench.open(recipe, values);
           const { input, missing, refusal } = overgo.controlValues(fields);
-          const changed = Object.keys(values).filter(name => !Object.hasOwn(input, name) ||
-            JSON.stringify(input[name]) !== JSON.stringify(values[name]));
+          const changed = Object.keys(values).filter(name => !Object.hasOwn(input, name) || !sameSetting(input[name], values[name]));
           const review = [...new Set([...missing, ...changed])];
           status.textContent = refusal || (review.length ? "The form has changed. Review " + review.join(", ") + "." : "Draft ready for review.");
-        });
+          return !refusal && !review.length;
+        }
+        if (definition.id === "generation") overgo.listen(panel, "overgo-draft", (event) => restoreDraft(event.detail));
         if (definition.preview) definition.preview(previewHost, () => ({ task: selected().task, recipe: selected().recipe, input: overgo.controlValues(fields).input }), overgo);
         // The size is asked of the command route, which sizes what it admits: it shows once every required entry is in, is
         // asked again on each change, and a submission the writer would refuse shows its refusal here, before any run.
@@ -338,8 +365,8 @@
           // The step reached shows as it is reported, and the remainder projects the server's elapsed wall over the steps
           // left, as of the last step, where the server has timed one.
           const elapsed = current.progress && current.progress.elapsed_ms;
-          remaining.textContent = total && completed && !terminal(current.state) ?
-            "step " + completed + " of " + total + (elapsed ? " · about " + fmt.duration((total - completed) * elapsed / completed) + " remaining" : "") : "";
+          remaining.textContent = total && (definition.media?.(current) || completed && !terminal(current.state)) ?
+            "step " + completed + " of " + total + (completed && elapsed && !terminal(current.state) ? " · about " + fmt.duration((total - completed) * elapsed / completed) + " remaining" : "") : "";
           const drawn = (current.series || []).filter((series) => definition.trend && definition.trend(series.name) && series.values.length > 1);
           trends.replaceChildren(...drawn.map((series) => el("section", { class: "evidence-block", "data-trend": series.name },
             overgo.heading("section", series.name + " · " + series.reports + " steps"),
@@ -363,7 +390,10 @@
             if (keptOperation.get(definition.id) === id) keptOperation.set(definition.id, "");
             overgo.runNotice.ended(overgo.title, completed.state);
             // The run's capability, where it is still listed, says how its output is read (a forecast's levels).
-            if (completed && completed.state === "completed" && definition.renderEvidence) await definition.renderEvidence(evidence, completed, overgo, sent, capabilities.find((capability) => capability.recipe === completed.recipe) || null, workbench);
+            if (completed.state === "completed" && definition.renderEvidence) {
+              await definition.renderEvidence(evidence, completed, overgo, sent, capabilities.find((capability) => capability.recipe === completed.recipe) || null, workbench);
+              workbench.refreshHistory?.(completed.run);
+            }
           } catch (err) { status.replaceChildren(overgo.failure(err)); } finally { operation = null; run.disabled = false; cancel.disabled = false; cancel.hidden = true; }
         }
         // submission: the selected capability and its entries, or null after focusing the first missing one.
@@ -375,34 +405,40 @@
           if (refusal) { fields.get(refused).input.focus(); status.textContent = refusal; return null; }
           return { capability, input };
         }
-        controls.addEventListener("input", () => commands.replaceChildren());
+        function request({ capability, input }) {
+          const sources = definition.media?.(capability) && definition.sources(capability.controls, input);
+          return { task: capability.task, recipe: capability.recipe, input, ...(sources?.length ? { sources } : {}) };
+        }
+        for (const event of ["input", "change"]) controls.addEventListener(event, () => commands.replaceChildren());
         capabilitySelect.addEventListener("change", () => commands.replaceChildren());
         command.addEventListener("click", async () => {
           const submitted = submission();
           if (!submitted) return;
           try {
-            const answer = await api.post("/" + definition.scope + "/command", { task: submitted.capability.task, recipe: submitted.capability.recipe, input: submitted.input });
+            const answer = await api.post("/" + definition.scope + "/command", request(submitted));
             // The server quotes for a POSIX shell, which a Windows host reaches through Git Bash or WSL, so the page says so.
             commands.replaceChildren(...answer.commands.map((item) => el("div", { class: "workflow-command" },
               el("span", { class: "tag", text: item.kind === "cli" ? "command line" : "HTTP" }), el("pre", { class: "mono", text: item.text }), overgo.copyButton(item.text))),
               ...(answer.commands.length ? [el("p", { class: "note", text: "Written for a POSIX shell: bash or zsh, or Git Bash or WSL on Windows." })] : []));
           } catch (err) { commands.replaceChildren(overgo.failure(err)); }
         });
-        run.addEventListener("click", async () => {
-          const submitted = submission();
-          if (!submitted) return;
+        run.addEventListener("click", () => submit(submission()));
+        async function submit(submitted) {
+          if (!submitted || run.disabled) return;
           const { capability, input } = submitted;
+          const settings = overgo.rememberedControls.values(fields);
           if (definition.longRun) overgo.runNotice.ask();
           run.disabled = true;
+          workbench.invalidate?.();
           evidence.replaceChildren();
           let accepted;
           try {
-            accepted = await api.submit("/" + definition.scope + "/run", { task: capability.task, recipe: capability.recipe, input });
-            overgo.rememberedControls.remember(capability.recipe, overgo.rememberedControls.values(fields));
+            accepted = await api.submit("/" + definition.scope + "/run", request(submitted));
+            overgo.rememberedControls.remember(capability.recipe, settings);
           } catch (err) { status.replaceChildren(overgo.failure(err)); run.disabled = false; return; }
           keptOperation.set(definition.id, accepted.operation);
           await follow(accepted.operation, input);
-        });
+        }
         // resume: a run still going, followed again after the page was reloaded.
         function resume(live) {
           capabilitySelect.value = live.recipe;

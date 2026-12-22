@@ -413,8 +413,42 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 .panel.active:has(> .workflow-columns) { overflow-x:clip; }
 .workflow-result { overflow-x:auto; }
 .workflow-actions { position:sticky; bottom:0; z-index:2; background:var(--bg0); padding:var(--s2) 0; border-top:1px solid var(--line-soft); }
+/* Simple mode keeps the live form and its result mounted. The drawer also
+   reveals the comparison tools and saved settings of the full workbench. */
+.media-workbench:not(:has(.advanced-controls[open])) .presets,
+.media-workbench:not(:has(.advanced-controls[open])) .workflow-actions > button:last-child,
+.media-workbench:not(:has(.advanced-controls[open])) .workflow-commands,
+.media-workbench:not(:has(.advanced-controls[open])) .media-optional:not(.overridden),
+.media-workbench:not(:has(.advanced-controls[open])) .held-clips,
+.media-workbench:not(:has(.advanced-controls[open])) .prompts-used,
+.media-workbench:not(:has(.advanced-controls[open])) .held-clip-actions,
+.media-workbench:not(:has(.advanced-controls[open])) .control-help { display:none; }
+.media-workbench .workflow-form > .control-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%, 9rem),1fr)); gap:var(--s3); }
+.media-workbench :is([data-setting=width], [data-setting=height], [data-setting=frames], [data-setting=scale]) {
+  grid-template-columns:minmax(0,1fr); gap:var(--s1); }
+.media-workbench .workflow-form > .control-grid > .control input[type=number] { max-width:none; }
+.media-workbench [data-setting=prompt] textarea { font:var(--t-base)/1.5 var(--font); min-height:6rem; }
+.media-workbench .advanced-controls { min-width:0; border-top:1px solid var(--line-soft); padding-top:var(--s2); }
+.media-workbench .advanced-controls[open] > :is(.control,.control-group) { margin-top:var(--s2); }
+.media-workbench .advanced-controls > summary { cursor:pointer; font-size:var(--t-md); }
+.media-workbench .advanced-controls > summary .note { float:right; color:var(--ink); }
+.media-workbench .advanced-controls > .link-button { margin-top:var(--s2); }
+.media-workbench .overridden > :is(span:first-child,legend), .media-workbench .control-reset { color:var(--ink); font-weight:600; }
+.media-workbench .control-reset { justify-self:start; min-height:var(--s5); font-size:var(--t-sm); }
+.media-workbench legend .control-reset { margin-left:var(--s2); }
+.media-workbench .control > .control-reset { grid-column:-2 / -1; }
+.media-workbench .workbench-outputs { justify-content:center; align-items:center; background:var(--bg1); border-radius:var(--radius-m); overflow:hidden; }
+.media-workbench .workbench-outputs :is(.workbench-output,video) { max-width:100%; width:100%; max-height:60dvh; object-fit:contain; }
+.generation-slots:not(:empty), .generation-next:not(:empty) { margin-block:var(--s3); }
+.generation-slots { grid-column:1 / -1; overflow-wrap:anywhere; }
+.generation-history { align-items:center; flex-wrap:nowrap; overflow-x:auto; gap:var(--s2); padding-block:var(--s2); }
+.generation-slots:empty, .generation-history:empty, .workflow-columns:not(.media-workbench) .generation-history { display:none; }
+.generation-history > * { flex:none; }
+.generation-history .intake-thumb[aria-pressed=true] { border-color:var(--ink); background:var(--bg3); }
+.generation-history .intake-thumb:focus-visible { outline-offset:-2px; }
 @media (min-width:1100px) {
   .workflow-columns { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); }
+  .media-workbench:not(:has(.advanced-controls[open])) { grid-template-columns:minmax(18rem, 2fr) minmax(0, 3fr); }
   .workflow-result { position:sticky; top:0; max-height:calc(var(--viewport-height, 100dvh) - var(--s7)); overflow:auto; }
 }
 .metric-grid { max-width:520px; margin-top:var(--s3); }

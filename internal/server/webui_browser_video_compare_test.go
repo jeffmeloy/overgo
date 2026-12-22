@@ -115,10 +115,16 @@ func scrubClipMidpoint(panel string) string {
   const frames = await Promise.all(clips.map(async v => {
     if (!v.paused || v.seeking || v.currentTime < expected || v.currentTime >= expected + 1 / 16)
       throw new Error("wrong midpoint seek: " + v.currentTime + " paused=" + v.paused + " seeking=" + v.seeking);
-    const frame = new VideoFrame(v);
-    const timestamp = frame.timestamp;
-    frame.close();
-    if (timestamp === expected * 1000000) return timestamp;
+    // A completed seek can have no presented frame yet under concurrent decoding.
+    // Use the same presentation check as for an older frame still on screen.
+    try {
+      const frame = new VideoFrame(v);
+      const timestamp = frame.timestamp;
+      frame.close();
+      if (timestamp === expected * 1000000) return timestamp;
+    } catch (err) {
+      if (err.name !== "InvalidStateError") throw err;
+    }
     return new Promise(resolve => v.requestVideoFrameCallback((_, meta) => resolve(meta.mediaTime * 1000000)));
   }));
   if (frames.some(stamp => stamp !== expected * 1000000)) throw new Error(JSON.stringify(frames));

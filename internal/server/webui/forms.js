@@ -46,7 +46,7 @@
   // front page's generation modes render from the same declaration. An
   // object's fields render through it too (nested), with no disclosure or
   // chips of their own.
-  window.overgo.controlInputs = function (host, controls, nested) {
+  window.overgo.controlInputs = function (host, controls, nested, media) {
     const el = window.overgo.el;
     const fields = new Map();
     const advanced = el("details", { class: "advanced-controls" }, el("summary", { text: "Advanced options" }));
@@ -67,14 +67,23 @@
       fields.set(control.name, { control, input });
       const slot = artifactSlot(control, input, fields);
       let target = host;
-      if (!nested && control.advanced && !control.required) target = control.group ? groupOf(control.group) : advanced;
-      target.appendChild(setPartByPart(control) ? input : window.overgo.field(controlLabel(control), input, slot));
+      const primary = control.required || geometryControls.has(control.name) || ["prompt", "class", "source", "section"].includes(control.role || control.name);
+      if (!nested && (media ? !primary : control.advanced && !control.required)) {
+        const group = control.group || (media && ["adapter", "adapters", "adapter_strength"].includes(control.name) && "LoRA");
+        target = group ? groupOf(group) : advanced;
+      }
+      const part = setPartByPart(control) ? input : window.overgo.field(controlLabel(control), input, slot);
+      if (media) {
+        part.dataset.setting = control.name;
+        if (control.role === "section" || slot && !control.required) part.classList.add("media-optional");
+      }
+      target.appendChild(part);
       if (control.help) target.appendChild(el('details', { class: 'control-help' }, el('summary', { text: 'About ' + controlLabel(control) }), el('p', { class: 'note', text: control.help })));
     }
     if (nested) return fields;
     const chips = presetChips(fields);
     if (chips) host.appendChild(chips);
-    if (advanced.children.length > 1) host.appendChild(advanced);
+    if (media || advanced.children.length > 1) host.appendChild(advanced);
     choiceShows(fields, host);
     presetSettings(fields);
     // A canvas of boxes takes the picture's shape, its width and height as set or as declared, as they change.
@@ -87,6 +96,67 @@
       shape();
     }
     return fields;
+  };
+
+  // Simple and advanced share the same live inputs. Closing the drawer changes only what is visible.
+  window.overgo.mediaSettings = function (host, fields) {
+    const drawer = host.querySelector(".advanced-controls"), summary = drawer.querySelector("summary");
+    const { action, el } = window.overgo;
+    const resets = new Map();
+    const valueOf = control => control.bounds?.default ?? control.default;
+    const mode = el("span", { class: "note" });
+    const count = el("span");
+    summary.append(count, mode);
+    const label = () => { mode.textContent = drawer.open ? "Simple mode" : "Open in workbench"; };
+    drawer.addEventListener("toggle", label);
+    label();
+    const reset = (field) => {
+      const { control } = field;
+      const preset = fields.get("preset");
+      const defaulted = geometryControls.has(control.name) || control.required ||
+        Object.hasOwn(preset?.control.settings?.[preset.input.value] || {}, control.name);
+      setPart(field, defaulted ? valueOf(control) : "");
+      field.input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const all = action("quiet", { text: "Reset all", type: "button", onclick: () => {
+      // Release preset-provided values before clearing the individual overrides.
+      if (fields.has("preset")) reset(fields.get("preset"));
+      for (const [name, field] of fields) if (name !== "preset" && resets.has(field)) reset(field);
+    } });
+    summary.after(all);
+    function offer(field) {
+      const { control, input } = field;
+      const part = controlElement(field);
+      if (control.shape) {
+        const { width, height, min_frames, max_frames, step, rate } = control.shape;
+        const length = min_frames ? " · " + min_frames + "–" + max_frames + " frames by " + step + " · " + rate + " fps" : "";
+        part.after(el("span", { class: "note", text: width + " × " + height + length }));
+      }
+      if ((control.role || control.name) === "prompt") return;
+      const value = valueOf(control);
+      if (input.matches("textarea") && value != null) input.placeholder = value;
+      const button = action("quiet", { class: "control-reset", type: "button", text: "Reset", "aria-label": "Reset " + controlLabel(control),
+        onclick: () => reset(field) });
+      (setPartByPart(control) ? part.querySelector("legend") : part).append(button);
+      resets.set(field, button);
+      if (input.parts) for (const child of input.parts.values()) offer(child);
+    }
+    for (const field of fields.values()) offer(field);
+    function changes() {
+      let changedCount = 0;
+      for (const [field, button] of resets) {
+        const text = field.input.value;
+        const changed = !field.hidden && text !== "" && text !== partText(valueOf(field.control));
+        button.hidden = !changed;
+        controlElement(field).classList.toggle("overridden", changed);
+        if (changed && fields.get(field.control.name) === field) changedCount++;
+      }
+      all.disabled = !changedCount;
+      const note = changedCount ? " · " + changedCount + " changed" : "";
+      if (count.textContent !== note) count.textContent = note;
+    }
+    host.oninput = host.onchange = changes;
+    changes();
   };
 
   // controlInput: the one input a control is set by, typed by its declaration.
@@ -149,9 +219,18 @@
   // partsValue gives a group the value a typed input has, so remembered entries and presets set and read it alike: the
   // parts set, as JSON, or empty where none is.
   function partsValue(group, read, write) {
+    // A stored empty list can override the recipe's list. Keep it until a
+    // person changes the entries or clears the control.
+    let empty = false;
+    group.addEventListener("input", event => { if (event.target !== group) empty = false; });
     Object.defineProperty(group, "value", {
-      get() { const value = read(); return value === null ? "" : JSON.stringify(value); },
-      set(text) { let value = null; try { value = text ? JSON.parse(text) : null; } catch (_) { /* a malformed entry sets nothing */ } write(value); },
+      get() { const value = read(); return value === null ? (empty ? "[]" : "") : JSON.stringify(value); },
+      set(text) {
+        let value = null;
+        try { value = text ? JSON.parse(text) : null; } catch (_) { /* a malformed entry sets nothing */ }
+        empty = Array.isArray(value) && !value.length;
+        write(value);
+      },
     });
     return group;
   }
@@ -175,15 +254,18 @@
       const shows = field.control.shows;
       if (!shows) continue;
       const governed = new Set(Object.values(shows).flat());
+      // A setting common to all choices (the negative prompt) keeps its
+      // place when a different input replaces the prompt.
+      const changes = name => Object.values(shows).some(names => !names.includes(name));
       const apply = () => {
-        const shown = shows[field.input.value];
+        const shown = shows[field.input.value || field.control.default || ""];
         for (const name of governed) {
           const other = fields.get(name);
           if (!other) continue;
           other.hidden = !!shown && !shown.includes(name);
           controlElement(other).hidden = other.hidden;
         }
-        if (shown) takePlaces(shown.map((name) => fields.get(name)).filter(Boolean), [...governed].map((name) => fields.get(name)).filter((other) => other && other.hidden));
+        if (shown) takePlaces(shown.filter(changes).map((name) => fields.get(name)).filter(Boolean), [...governed].map((name) => fields.get(name)).filter((other) => other && other.hidden));
         for (const group of host.querySelectorAll(".advanced-group")) {
           group.hidden = ![...group.querySelector(".control-grid").children].some((part) => !part.hidden && !part.matches(".control-help"));
         }
@@ -241,6 +323,7 @@
     const host = el("div", { class: "control-grid" });
     const group = el("fieldset", { class: "control-group", "data-control": control.name }, el("legend", { text: controlLabel(control) }), host);
     const fields = window.overgo.controlInputs(host, control.fields, true);
+    group.parts = fields;
     return partsValue(group, () => { const { input } = window.overgo.controlValues(fields); return Object.keys(input).length ? input : null; },
       (value) => { for (const [name, field] of fields) setPart(field, value ? value[name] : null); });
   }
@@ -414,7 +497,10 @@
     const el = window.overgo.el;
     const bounded = (name) => { const field = fields.get(name); return field && field.control.bounds && field.control.bounds.step ? field : null; };
     const snap = (field, value) => { const { default: base, step } = field.control.bounds; return base + Math.round((value - base) / step) * step; };
-    const chip = (text, apply) => overgo.action("chip", { type: "button", text, onclick: apply });
+    const chip = (text, apply) => overgo.action("chip", { type: "button", text, onclick(event) {
+      apply();
+      event.currentTarget.dispatchEvent(new Event("input", { bubbles: true }));
+    } });
     const width = bounded("width"), height = bounded("height"), frames = bounded("frames");
     const chips = [];
     if (width && height) {
@@ -537,6 +623,7 @@
         input.dispatchEvent(new CustomEvent("intake", { bubbles: true, detail: { id: stored.id, media: control.media, mime: picked.type, name: picked.name } }));
       } catch (err) { note.textContent = friendlyError(err); }
     };
+    input.storePicture = store;
     file.addEventListener("change", () => { store(file.files[0]); file.value = ""; });
     const chooser = el("div", { class: "picture-chooser" }, shown, el("div", { class: "row" }, upload, clear, describe, note), file, intakeStrip(control, input));
     // A click on the thumbnail or around it chooses nothing: the label holding the chooser would pass it to Upload.

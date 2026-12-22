@@ -842,9 +842,24 @@ func validateWorkflowPart(control workflowControl, raw json.RawMessage) error {
 // request that states every defaulted field is passed on as it came.
 func withDefaults(controls []workflowControl, input json.RawMessage) (json.RawMessage, error) {
 	var fields map[string]json.RawMessage
-	filled := false
+	filled, preset := false, false
 	for _, control := range controls {
-		if control.hint || control.Default == nil {
+		value := control.Default
+		if control.hint {
+			// Unconditional sampling defaults belong in the recorded request.
+			// Hints on optional modules (camera, adapter, etc.) would enable them.
+			switch cmp.Or(control.Role, control.Name) {
+			case "steps", "seed", "guidance", "negative prompt", "shift", "timestep_shift", "batch", "num_train_timesteps", "sampler", "schedule", "preset":
+				if control.Bounds != nil {
+					value = control.Bounds.Default
+				} else if _, ok := value.(string); !ok {
+					continue
+				}
+			default:
+				continue
+			}
+		}
+		if value == nil {
 			continue
 		}
 		if fields == nil {
@@ -854,8 +869,17 @@ func withDefaults(controls []workflowControl, input json.RawMessage) (json.RawMe
 			if fields == nil {
 				fields = map[string]json.RawMessage{}
 			}
+			// A named preset can supply sampling settings itself. A choice
+			// with no settings leaves them to the recipe's defaults.
+			preset = !unasked(fields["preset"]) && slices.ContainsFunc(controls, func(c workflowControl) bool {
+				return c.Name == "preset" && len(c.Settings) != 0
+			})
 		}
 		if stated, held := fields[control.Name]; held && string(bytes.TrimSpace(stated)) != "null" {
+			continue
+		}
+		// A schedule alone can imply its own sampler.
+		if control.hint && (preset || control.Name == "sampler" && !unasked(fields["schedule"])) {
 			continue
 		}
 		// A control that applies with another field is given nothing where the request does not ask for that field:
@@ -863,11 +887,11 @@ func withDefaults(controls []workflowControl, input json.RawMessage) (json.RawMe
 		if control.With != "" && unasked(fields[control.With]) {
 			continue
 		}
-		value, err := json.Marshal(control.Default)
+		raw, err := json.Marshal(value)
 		if err != nil {
 			return nil, err
 		}
-		fields[control.Name], filled = value, true
+		fields[control.Name], filled = raw, true
 	}
 	if !filled {
 		return input, nil

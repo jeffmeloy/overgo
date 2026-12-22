@@ -132,16 +132,6 @@
       "title": "Ship simple media generation and the advanced controls using one request path.",
       "steps": [
         {
-          "id": "simple-mode-page",
-          "title": "Deliver prompt, history, progress, cancellation, follow-on actions and an advanced drawer in the same page.",
-          "verify": "go test -count=1 ./internal/server -run '^TestSimpleGenerationJourney$'",
-          "files": [
-            "internal/server",
-            "internal/operation"
-          ],
-          "rationale": "Default to simple mode. Reuse workbench forms, OvergoDB history and arrow recall. Carry model, dimensions, length, defaults and overrides between modes. Show result, counts, edit, animate, repeat with new seed. Bind drops only to supported slots including Wan InP/Control/Camera. Keep lineage. Show applicable sampler, scheduler, steps, guidance, negative, LoRA, seed and strength with per-model reset and differences. Exclude previews from timing and reject costly previews."
-        },
-        {
           "id": "fantasi-surface",
           "title": "Probe Fantasi discovery, then verify optional /sdcpp/v1 compatibility against d68ae03 and 532d2c15.",
           "verify": "go test -count=1 ./internal/server -run '^TestFantasiSDCppCompatibility$'",

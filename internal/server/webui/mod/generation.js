@@ -165,7 +165,7 @@
   // request's prompt, pictures or source clip, seed and preset (video-page/made-from).
   function promptsUsed(host, used, overgo, capability) {
     const { el, contentURL } = overgo;
-    const panel = host.closest(".panel") || document;
+    const panel = host.closest(".panel") || document.getElementById("panel-generation");
     const field = (name) => [...panel.querySelectorAll("label.control")]
       .find((label) => label.querySelector("span")?.textContent === name)?.querySelector("input,select,textarea");
     const set = (input, value) => {
@@ -302,32 +302,215 @@
   function liveEditCapability(workbench) {
     return (workbench && workbench.capabilities || []).find((capability) =>
       capability.task === "video-gen" && !capability.refusal &&
-      (capability.controls || []).some((control) => control.name === "source_artifact"));
+      (capability.controls || []).some((control) => control.name === "source_artifact" && control.type === "artifact" && control.media === "video"));
   }
 
-  function videoTarget(workbench, requiredControl, preferredPreset) {
-    const caps = (workbench && workbench.capabilities || []).filter((c) =>
-      c.task === "video-gen" && !c.refusal && (c.controls || []).some((ctrl) => ctrl.name === requiredControl));
-    if (!caps.length) return null;
-    const presetChoice = (cap) => {
-      const p = (cap.controls || []).find((ctrl) => ctrl.name === "preset");
-      return p && (p.choices || []).includes(preferredPreset) ? preferredPreset : "";
-    };
-    const matched = preferredPreset ? caps.find((cap) => presetChoice(cap) === preferredPreset) : null;
-    const capability = matched || caps[0];
-    return { capability, preset: presetChoice(capability) };
+  const media = (capability) => !capability?.refusal && ["image-gen", "video-gen"].includes(capability?.task);
+
+  // A slot belongs to each preset that exposes it. The preset names, labels and
+  // file kinds come from the active recipe, including slots nested in a group.
+  function mediaSlots(capabilities, kind) {
+    const slots = [];
+    for (const capability of capabilities.filter(media)) {
+      const controls = capability.controls || [];
+      const preset = controls.find(c => c.name === "preset");
+      for (const parent of controls) {
+        const choices = (preset?.choices || []).filter(choice => preset.shows?.[choice]?.includes(parent.name));
+        const governed = Object.values(preset?.shows || {}).some(names => names.includes(parent.name));
+        for (const control of parent.fields || [parent]) {
+          if (control.type !== "artifact" || control.media !== kind) continue;
+          for (const choice of governed ? choices : [""]) {
+            const label = [capability.name, preset?.names?.[choice] || choice, parent !== control && parent.label, control.label || control.name].filter(Boolean).join(" · ");
+            slots.push({ capability, preset: choice, parent, control, label, shows: preset?.shows?.[choice] });
+          }
+        }
+      }
+    }
+    return slots;
+  }
+
+  function videoTarget(workbench, name, companion) {
+    const candidates = workbench.slots[name === "source_clip" ? "video" : "image"]
+      .filter(slot => slot.capability.task === "video-gen" && slot.control.name === name);
+    return candidates.find(slot => slot.shows?.includes(companion)) ||
+      candidates.find(slot => !slot.shows && (!companion || slot.capability.controls.some(c => c.name === companion)));
   }
 
   function inpTarget(workbench) {
-    return videoTarget(workbench, "end_image", "wan-fun-inp") || videoTarget(workbench, "start_image", "wan-fun-inp");
+    return videoTarget(workbench, "start_image", "end_image") || videoTarget(workbench, "start_image");
   }
 
   function cameraTarget(workbench) {
-    return videoTarget(workbench, "camera_move", "wan-fun-camera");
+    return videoTarget(workbench, "start_image", "camera_move");
   }
 
   function controlTarget(workbench) {
-    return videoTarget(workbench, "source_clip", "wan-fun-control");
+    return videoTarget(workbench, "source_clip", "source_clip");
+  }
+
+  function sources(controls, input) {
+    const ids = new Set();
+    function visit(control, value) {
+      if (!value) return;
+      if (control.type === "artifact" && control.media) ids.add(value);
+      for (const child of control.fields || []) visit(child, value[child.name]);
+      if (control.item) for (const item of value) visit(control.item, item);
+    }
+    for (const control of controls || []) visit(control, input[control.name]);
+    return [...ids];
+  }
+
+  function chooseSlot(workbench, slot, id) {
+    frameCaptureSeq++;
+    const { capability, preset, parent, control } = slot;
+    const prompt = workbench.fields.get("prompt")?.input.value;
+    const values = {};
+    if (prompt !== undefined && capability.controls.some(c => c.name === "prompt")) values.prompt = prompt;
+    if (preset) values.preset = preset;
+    const same = workbench.selected() === capability && (!preset || workbench.fields.get("preset").input.value === preset);
+    if (!same) {
+      for (const c of capability.controls) {
+        if (c.type === "artifact" || c.fields?.some(part => part.type === "artifact")) values[c.name] = "";
+      }
+    }
+    workbench.open(capability.recipe, values);
+    const field = workbench.fields.get(parent.name);
+    const input = parent === control ? field.input : field.input.parts.get(control.name).input;
+    const drawer = input.closest(".advanced-controls");
+    if (drawer) drawer.open = true;
+    if (id) {
+      input.value = id;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    return input;
+  }
+
+  function promptDrops(workbench, overgo) {
+    const { controls } = workbench;
+    const choices = overgo.el("div", { class: "row generation-slots", role: "group", "aria-label": "Use dropped file" });
+    const onPrompt = event => event.target === workbench.fields.get("prompt")?.input && media(workbench.selected());
+    controls.addEventListener("dragover", event => { if (onPrompt(event)) event.preventDefault(); });
+    controls.addEventListener("drop", event => {
+      if (!onPrompt(event)) return;
+      const file = event.dataTransfer.files[0];
+      if (!file) return;
+      event.preventDefault();
+      event.target.closest("label").after(choices);
+      const kind = overgo.mediaKind(file.type);
+      const slots = [...(workbench.slots[kind] || [])];
+      if (file.type === "image/gif") slots.push(...workbench.slots.video);
+      choices.replaceChildren(overgo.el("span", { class: "note", text: slots.length ? "Use " + file.name + " as" : "No active model accepts this file." }),
+        ...slots.map(slot => overgo.action("chip", { text: slot.label, "data-preset": slot.preset, onclick: () => {
+          choices.replaceChildren();
+          chooseSlot(workbench, slot).storePicture(file);
+        } })), overgo.action("quiet", { text: "Dismiss", onclick: () => choices.replaceChildren() }));
+    });
+  }
+
+  // Only a retained request may be varied. The current form might now describe
+  // a different model, prompt, preset or input picture.
+  function resultActions(overgo, workbench, capability, kind, id, recorded) {
+    const buttons = [];
+    const slots = workbench.slots[kind];
+    const offer = (text, slot) => {
+      if (slot) buttons.push(overgo.action("secondary", { text, title: slot.label, onclick: () => chooseSlot(workbench, slot, id) }));
+    };
+    const same = slots.filter(slot => slot.capability.task === kind + "-gen");
+    offer("Edit", same.find(slot => slot.control.role === "source") || same[0]);
+    if (kind === "image") offer("Animate", inpTarget(workbench) || slots.find(slot => slot.capability.task === "video-gen"));
+    const seed = capability?.controls?.find(c => c.role === "seed" || c.name === "seed");
+    if (Object.keys(recorded).length && seed && media(capability)) buttons.push(overgo.action("secondary", { text: "Make another", title: "Repeat with a new seed", onclick: () => {
+      const input = { ...recorded };
+      do { input[seed.name] = crypto.getRandomValues(new Uint32Array(1))[0]; }
+      while (input[seed.name] === (recorded[seed.name] ?? seed.bounds?.default ?? seed.default));
+      if (workbench.restoreDraft({ recipe: capability.recipe, values: input })) workbench.submit({ capability, input });
+    } }));
+    return overgo.el("div", { class: "row generation-next" }, ...buttons);
+  }
+
+  // Use the run list's ordering, not artifact creation order. Two runs with
+  // different settings can produce identical bytes.
+  function setup(workbench, overgo) {
+    const { capabilities, evidence, controls, status, run } = workbench;
+    const { el, api, signal, fmt } = overgo;
+    const models = new Map(capabilities.filter(media).map(cap => [cap.recipe, cap]));
+    workbench.slots = { image: mediaSlots(capabilities, "image"), video: mediaSlots(capabilities, "video") };
+    if (!models.size) return;
+    promptDrops(workbench, overgo);
+    const strip = el("div", { class: "intake-strip generation-history", role: "group", "aria-label": "Generation history" });
+    evidence.before(strip);
+    let selection = 0, listing = 0;
+    workbench.invalidate = () => { selection++; };
+    for (const event of ["input", "change"]) controls.closest(".workflow-form").addEventListener(event, workbench.invalidate);
+    function mark(id) {
+      for (const item of strip.querySelectorAll("[data-run]")) item.setAttribute("aria-pressed", String(item.dataset.run === id));
+    }
+    async function recall(detail, button) {
+      if (run.disabled) return;
+      const mine = ++selection;
+      const current = () => mine === selection && !run.disabled && !signal.aborted;
+      mark(detail.id);
+      try {
+        const values = await overgo.recordedRequest(detail.request, signal);
+        if (!current()) return;
+        if (!values) { status.textContent = "The request for this run was not retained."; return; }
+        const capability = models.get(detail.recipe);
+        const result = el("div");
+        const completed = { task: capability.task, run: detail.id, outputs: detail.outputs, detail, recorded: values };
+        await shown(result, completed, overgo, values, capability, workbench);
+        if (!current()) return;
+        const focused = document.activeElement === button;
+        workbench.renderOperation({ state: "completed", run: detail.id });
+        if (workbench.restoreDraft({ recipe: detail.recipe, values })) status.replaceChildren("History / ", overgo.runLink(detail.id));
+        evidence.replaceChildren(...result.childNodes);
+        if (focused) button.focus();
+      } catch (err) { if (current()) status.replaceChildren(overgo.failure(err)); }
+    }
+    async function load(id, cursor) {
+      const mine = ++listing;
+      try {
+        const page = await api.get("/runs?limit=" + overgo.intakeStripLimit + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), { signal });
+        const runs = page.runs.filter(row => row.outcome === "succeeded" && row.outputs && models.has(row.recipe));
+        const details = await Promise.all(runs.map(row => api.get("/runs?id=" + encodeURIComponent(row.id), { signal })));
+        if (signal.aborted || mine !== listing) return;
+        const items = details.filter(detail => detail.request).map(detail => {
+          const cap = models.get(detail.recipe);
+          const name = (cap.name || fmt.shortID(cap.recipe)) + " · " + fmt.shortID(detail.id);
+          const button = overgo.action("plain", { class: "intake-thumb", "data-run": detail.id, title: name,
+            "aria-label": "Restore " + name, onclick: () => recall(detail, button) },
+            cap.task === "image-gen" ? el("img", { src: overgo.contentURL(detail.outputs[0]), alt: "" }) : el("span", { text: "Clip · " + fmt.shortID(detail.id) }));
+          return button;
+        });
+        if (cursor) strip.lastElementChild.remove();
+        else strip.replaceChildren(el("span", { class: "note", text: "History" }));
+        strip.append(...items);
+        if (page.next) strip.append(overgo.action("quiet", { text: "Older runs", onclick: () => load(id, page.next) }));
+        if (strip.children.length === 1) strip.replaceChildren();
+        if (!cursor) mark(id);
+      } catch (err) {
+        if (!signal.aborted && listing === mine) strip.replaceChildren(el("span", { class: "note", text: overgo.friendlyError(err) }));
+      }
+    }
+    function move(event) {
+      if (run.disabled || event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+      const prompt = workbench.fields.get("prompt")?.input;
+      const typing = event.target === prompt;
+      if (typing && (prompt.selectionStart !== prompt.selectionEnd ||
+          (event.key === "ArrowUp" ? prompt.selectionStart !== 0 : event.key !== "ArrowDown" || prompt.selectionEnd !== prompt.value.length))) return;
+      const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
+      if (!step) return;
+      const items = [...strip.querySelectorAll("[data-run]")];
+      const at = items.indexOf(typing ? strip.querySelector('[aria-pressed="true"]') : event.target);
+      const next = items[at + step];
+      if (!next) return;
+      event.preventDefault();
+      if (!typing) next.focus();
+      next.click();
+    }
+    strip.addEventListener("keydown", move);
+    controls.addEventListener("keydown", event => { if (event.target === workbench.fields.get("prompt")?.input) move(event); });
+    workbench.refreshHistory = load;
+    load();
   }
 
   // frameCaptureSeq guards asynchronous paused-frame captures (like depthPreview's madeFrom guard):
@@ -583,13 +766,14 @@
     // A video run's clip plays in the workbench (an MP4 as video, a GIF as a picture) with its size, frames, rate
     // and seconds, and the workbench keeps clips newest first as it keeps pictures (video-page/player).
     if (completed.task === "video-gen") {
-      let runDetail = null;
-      if (completed.run) {
+      let runDetail = completed.detail;
+      if (!runDetail && completed.run) {
         try { runDetail = await overgo.api.get("/runs?id=" + encodeURIComponent(completed.run)); }
         catch (err) { if (err.status !== 404) throw err; }
       }
       const elapsedMS = (runDetail && runDetail.measured_ns ? Number(runDetail.measured_ns) / 1e6 : 0) || (completed.progress && completed.progress.elapsed_ms) || 0;
-      const input = sent || await recordedInput(completed, overgo, runDetail);
+      const recorded = completed.recorded || await recordedInput(completed, overgo, runDetail);
+      const input = sent || recorded;
       const sourceClips = [input.source_artifact, input.source_clip, input.control_clip, input.control_video].filter(Boolean);
       const priorClips = heldByKind("video");
       for (const id of sourceClips) {
@@ -631,6 +815,7 @@
         }
       }
       const last = produced[produced.length - 1];
+      if (last) parts.push(resultActions(overgo, workbench, capability, "video", last.id, recorded));
       const compatible = (item) => {
         if (!last || outputs.includes(item.id)) return false;
         const itemKind = item.mime && item.mime.startsWith("image/") ? "image" : "video";
@@ -666,7 +851,8 @@
     const drawnFrom = fetched.find((output) => output.blob.type.includes("json"));
     const used = drawnFrom ? JSON.parse(await drawnFrom.blob.text()) : null;
     outputs = fetched.filter((output) => output !== drawnFrom).map((output) => output.id);
-    const input = sent || await recordedInput(completed, overgo);
+    const recorded = completed.recorded || await recordedInput(completed, overgo);
+    const input = sent || recorded;
     const started = [input.image, input.control && input.control.picture].filter(Boolean);
     const pictures = heldByKind("image");
     const before = pictures.find((picture) => !outputs.includes(picture.id) && !started.includes(picture.id));
@@ -679,6 +865,7 @@
     const heldPics = heldPicturesSection(overgo, workbench);
     host.replaceChildren(
       el("div", { class: "workbench-outputs" }, ...outputs.map((id) => picture(overgo, id, "Generated picture"))),
+      ...(outputs.length ? [resultActions(overgo, workbench, capability, "image", outputs.at(-1), recorded)] : []),
       ...(used ? [promptsUsed(host, used, overgo)] : []),
       ...(a && outputs.length ? [abCompare(overgo, a, outputs[outputs.length - 1])] : []),
       ...(heldPics ? [heldPics] : []));
@@ -729,5 +916,5 @@
       el("label", { class: "control" }, el("span", { text: "Column to class" }), answer), note);
   }
 
-  window.overgo.workflowWorkspace({ id: "generation", scope: "generation", preview: depthPreview, renderEvidence: shown, assist: tableAssist });
+  window.overgo.workflowWorkspace({ id: "generation", scope: "generation", media, sources, setup, preview: depthPreview, renderEvidence: shown, assist: tableAssist });
 })();

@@ -6,6 +6,16 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
+          "id": "cell-versions",
+          "title": "Keep unchanged measurement reads across the file version migration.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestLegacyCellReadsKeepOnlyUnchangedInputs$'",
+          "files": [
+            "cmd/validate",
+            "internal/plan/data_digest.go"
+          ],
+          "rationale": "SQA-969. All 22 existing cell receipts can lose credit solely because their stamps predate 35ce507c1. Compare old digests under the original data root and require the last change before the recorded cutoff. Cover scorecard, cell and cycle reads. Refuse restored-mtime rewrites. No GPU."
+        },
+        {
           "id": "h3-stream",
           "title": "Stage H3’s quantized projections through the same budgeted block streamer as Z-Image.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFL2VAStreamedVelocity$'",

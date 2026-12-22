@@ -18,7 +18,8 @@ import (
 )
 
 func TestFL2VAVAEGraph(t *testing.T) {
-	p := testcheck.Must(fl2vaDecoderGraph(16, 16))(t)
+	profile := FL2VA(true, true, true)
+	p := testcheck.Must(profile.decoderGraph(16, 16))(t)
 	if len(p.weights) != 441 || p.input.Shape != tensor.MustShape(24, 1792) || p.output.Shape != tensor.MustShape(3072, 1792) {
 		t.Fatalf("graph has %d weights, input %v, output %v", len(p.weights), p.input.Shape, p.output.Shape)
 	}
@@ -38,10 +39,24 @@ func TestFL2VAVAEGraph(t *testing.T) {
 		t.Fatalf("device inputs use %d bytes", got)
 	}
 	// Even the smallest spatial tile must carry the entire decoder.
-	_, _, err := prepareFL2VAVAE(t.Context(), nil, source, 4, 4, 4<<30)
+	_, _, err := profile.prepareFL2VAVAE(t.Context(), nil, source, 4, 4, 4<<30)
 	var capacity *executor.MemoryCapacityError
 	if !errors.As(err, &capacity) || capacity.Required != 4862225920 || capacity.Available != 4<<30 {
 		t.Fatalf("unexpected budget admission: %v", err)
+	}
+	// An untiled 864x480 control must reserve the full spatial plane,
+	// even when a smaller tile would fit.
+	profile.TiledVAE, profile.FlashAttention = false, false
+	full := testcheck.Must(profile.decoderGraph(54, 30))(t)
+	required := testcheck.Must(full.pendingBytes(source))(t)
+	_, _, err = profile.prepareFL2VAVAE(t.Context(), nil, source, 54, 30, 4<<30)
+	if !errors.As(err, &capacity) || capacity.Required != required || required <= 4862794240 {
+		t.Fatalf("untiled admission %v, want %d", err, required)
+	}
+	for _, node := range testcheck.Must(tensor.Topological(full.output))(t) {
+		if node.Op == tensor.OpAttention && node.Attrs.(tensor.AttentionAttributes).NonCausalFlash {
+			t.Fatal("untiled F32 control still uses flash attention")
+		}
 	}
 	source.Tensors["decoder.proj_out.weight"] = safetensors.Tensor{DType: "F16", Shape: []uint64{768, 1024}}
 	if _, err := p.pendingBytes(source); err == nil {

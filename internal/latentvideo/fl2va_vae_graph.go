@@ -85,7 +85,7 @@ func fl2vaVAEQKV(b *tensor.Builder, qkv, sin, cos *tensor.Tensor) (q, k, v *tens
 	return rotate(component(0)), rotate(component(1)), component(2)
 }
 
-func fl2vaDecoderGraph(w, h int) (*fl2vaVAEGraph, error) {
+func (profile FL2VAProfile) decoderGraph(w, h int) (*fl2vaVAEGraph, error) {
 	b := tensor.NewBuilder()
 	b.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 	p := &fl2vaVAEGraph{w: w, h: h}
@@ -109,7 +109,7 @@ func fl2vaDecoderGraph(w, h int) (*fl2vaVAEGraph, error) {
 		base := fmt.Sprintf("decoder.transformer_blocks.%d.", layer)
 		y := b.WeightedRMSNorm(x, bind.Input(base+"norm1.weight", fl2vaDim), fl2vaEpsilon)
 		q, k, v := fl2vaVAEQKV(b, dense(base+"attn.to_qkv", y, 3*fl2vaDim), p.sin, p.cos)
-		attn := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: 1.0 / 8, NonCausalFlash: true})
+		attn := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: 1.0 / 8, NonCausalFlash: profile.FlashAttention})
 		y = dense(base+"attn.to_out", b.Reshape(attn, fl2vaDim, tokens), fl2vaDim)
 		x = b.Add(x, b.Multiply(y, bind.Input(base+"scale1", fl2vaDim)))
 		y = b.WeightedRMSNorm(x, bind.Input(base+"norm2.weight", fl2vaDim), fl2vaEpsilon)
@@ -195,12 +195,15 @@ func (p *fl2vaVAEGraph) bind(ctx context.Context, s *graphruntime.ResidentSessio
 // prepareFL2VAVAE measures the compiled arena and kernel staging before
 // placing the weights. Shrink only the spatial tile, down to the original
 // VAE's four-cell minimum. Every tile sees the same seven temporal tokens.
-func prepareFL2VAVAE(ctx context.Context, s *graphruntime.ResidentSession, source *safetensors.Source, w, h int, budget uint64) (*fl2vaVAEGraph, *graphruntime.ResidentProgram, error) {
+func (profile FL2VAProfile) prepareFL2VAVAE(ctx context.Context, s *graphruntime.ResidentSession, source *safetensors.Source, w, h int, budget uint64) (*fl2vaVAEGraph, *graphruntime.ResidentProgram, error) {
 	var need, available uint64
 	// vae.hpp get_tile_sizes at 532d2c15 clamps the minimum to the latent axis.
-	minimum := min(4, max(w, h))
-	for side := min(256/fl2vaStride, max(w, h)); ; side-- {
-		p, err := fl2vaDecoderGraph(min(w, side), min(h, side))
+	side, minimum := max(w, h), max(w, h)
+	if profile.TiledVAE {
+		side, minimum = min(256/fl2vaStride, side), min(4, minimum)
+	}
+	for ; ; side-- {
+		p, err := profile.decoderGraph(min(w, side), min(h, side))
 		if err != nil {
 			return nil, nil, err
 		}

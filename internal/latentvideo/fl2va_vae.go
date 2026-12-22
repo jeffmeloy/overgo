@@ -225,7 +225,7 @@ func (o FL2VAOutput) decodeVideo(ctx context.Context, clip FL2VAClip, budgetByte
 		return err
 	}
 	defer func() { err = errors.Join(err, s.Close(ctx)) }()
-	p, program, err := prepareFL2VAVAE(ctx, s, source, w, h, budgetBytes)
+	p, program, err := o.profile.prepareFL2VAVAE(ctx, s, source, w, h, budgetBytes)
 	if err != nil {
 		return err
 	}

@@ -6,15 +6,6 @@
       "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
       "steps": [
         {
-          "id": "h3-decoder-controls",
-          "title": "Honor H3’s stored spatial tiling and flash attention settings in the video decoder.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestFL2VAVAEGraph$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "Keep the installed tiled, flash-enabled profile unchanged. Compile full spatial extent on untiled requests and refuse a too-small budget instead of silently shrinking. Keep seven-token temporal windows. Verify both attention paths and memory admission on host before live comparisons."
-        },
-        {
           "id": "cpu-offload",
           "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",

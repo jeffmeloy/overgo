@@ -106,7 +106,10 @@ func LoadFL2VAOutput(ctx context.Context, store artifact.Repository, root string
 	}
 	p := output.profile
 	_, audio := def.Dependency(recipe.DependencyModel, 4)
-	if p != FL2VA(audio, p.Vision, p.Connector) || !clip.generate() && audio != (clip.AudioLatent != nil) {
+	expected := FL2VA(audio, p.Vision, p.Connector)
+	// The profile binds decoder execution choices independently of the frame grid and sampling policy.
+	expected.TiledVAE, expected.FlashAttention = p.TiledVAE, p.FlashAttention
+	if p != expected || !clip.generate() && audio != (clip.AudioLatent != nil) {
 		return output, errors.New("FL2VA: clip and decoder slots differ from profile")
 	}
 	for i, role := range []string{"vae/weights", "audio_vae/weights"} {

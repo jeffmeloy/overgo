@@ -8,7 +8,7 @@
         {
           "id": "still-profiles",
           "title": "Check both installed still recipes against the slotted loader, including Z-Image resident and CPU offload.",
-          "verify": "go test -count=1 ./internal/mediacapability -run '^TestInstalledStillProfiles$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestInstalledStillProfiles$'",
           "files": [
             "internal/mediacapability",
             "internal/latentimage",

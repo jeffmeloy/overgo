@@ -957,6 +957,7 @@ type compiledFusionKind uint8
 const (
 	compiledFusionWeightedRMS compiledFusionKind = iota + 1
 	compiledFusionActivatedGate
+	compiledFusionPackedGate
 	compiledFusionGELUTanh
 	compiledFusionLayerNormModulate
 	compiledFusionWeightedRMSGate
@@ -2261,6 +2262,22 @@ func launchCompiledFusion(
 		return "weighted_rms_norm", launchWeightedRMSNorm(state, functions, q8Input, node, fusion.weightedRMS, fusion.emitQ8, pointers)
 	case compiledFusionActivatedGate:
 		return "activated_gate", launchActivatedGate(state, functions, q8Input, node, fusion.activatedGate, fusion.emitQ8, pointers)
+	case compiledFusionPackedGate:
+		count, err := elementCount32(node.Shape)
+		if err != nil {
+			return "packed_gate", err
+		}
+		packed, result := pointers.input(0), pointers.output()
+		gate := fusion.activatedGate.gate
+		stride := uint32(gate.Inputs[0].Inputs[0].Shape.Dims[0])
+		width := uint32(gate.Shape.Dims[0])
+		prefix := uint32(node.Shape.Dims[0]) - width
+		var attention driver.DevicePtr
+		if prefix != 0 {
+			attention = pointers.input(1)
+		}
+		return "packed_gate", launch1DABI(state, functions[kernelPackedGateF32], count,
+			&packed, &attention, &result, &stride, &width, &prefix, &count)
 	case compiledFusionGELUTanh:
 		return "gelu_tanh", launchGELUTanh(state, functions, node, fusion.geluTanh, pointers)
 	case compiledFusionLayerNormModulate:

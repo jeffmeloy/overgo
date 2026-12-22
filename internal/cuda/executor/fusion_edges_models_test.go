@@ -52,6 +52,27 @@ func modelFusionCases() []fusionEdgeCase {
 			outputs := append([]*tensor.Tensor{swiglu, gated}, quantized(g, "down", swiglu, 64)...)
 			return fusionChain{outputs: outputs, kept: []*tensor.Tensor{silu, sigmoid}}
 		}},
+		{"packed gate", 2, func(f *compiledFusion) bool {
+			return f.activatedGate.gate != nil && f.kind != compiledFusionActivatedGate
+		}, func(g *chainGraph, edge bool) fusionChain {
+			width, tokens := pick(edge, 96, 97), pick(edge, 24, 1)
+			var chain fusionChain
+			for _, offset := range []uint64{0, width} {
+				product := g.input("product", 1.1, -0.2, offset+2*width, tokens)
+				part := func(start uint64) *tensor.Tensor {
+					return g.Reshape(g.GroupSlice(product, start, width, 1, width), width, tokens)
+				}
+				gate, up := part(offset), part(offset+width)
+				out := g.SwiGLU(gate, up)
+				chain.kept = append(chain.kept, gate, up)
+				if offset != 0 {
+					chain.kept = append(chain.kept, out)
+					out = g.Concat(g.input("attention", 0.4, 0.3, width/3, tokens), out, 0)
+				}
+				chain.outputs = append(chain.outputs, out)
+			}
+			return chain
+		}},
 		{"weighted RMS gate", 2, folding(compiledFusionWeightedRMSGate), func(g *chainGraph, edge bool) fusionChain {
 			// A gated delta layer's output norm over its value heads, gated by its z (model block, gatedDelta), the SiLU's
 			// and the separate sigmoid's, reshaped for its Q8_0 output product.

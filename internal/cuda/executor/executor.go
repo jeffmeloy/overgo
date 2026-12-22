@@ -994,6 +994,7 @@ const (
 	compiledFusionGatedBiasAdd
 	compiledFusionGatedRMS
 	compiledFusionBF16GeluLinear
+	compiledFusionPartialRotary
 	// compiledFusionKinds follows the last kind, so every kind lies below it: a kind no edge case folds is refused
 	// without the card (TestEveryFusionKindHasAnEdgeCase).
 	compiledFusionKinds
@@ -2386,6 +2387,15 @@ func launchCompiledFusion(
 		return "q8_pair", nil
 	case compiledFusionQ8GatedAdd:
 		return "q8_gated_add", launchQ8GatedAdd(state, functions, q8Input, node, pointers)
+	case compiledFusionPartialRotary:
+		count, err := elementCount32(node.Shape)
+		if err != nil {
+			return "", err
+		}
+		width, heads := uint32(node.Shape.Dims[0]), uint32(node.Shape.Dims[1])
+		pairs := uint32(node.Inputs[0].Shape.Dims[0] / tensor.PairedExtent)
+		input, cos, sin, out := pointers.input(0), pointers.input(1), pointers.input(2), pointers.output()
+		return "partial_rotary", launch1DABI(state, functions[kernelPartialRotaryF32], count, &input, &cos, &sin, &out, &width, &heads, &pairs, &count)
 	case compiledFusionMOSSRotary:
 		return "moss_rotate", launchMOSSRotary(state, functions, node, pointers)
 	case compiledFusionMOSSNormRotary:

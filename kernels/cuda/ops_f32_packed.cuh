@@ -141,3 +141,23 @@ extern "C" __global__ void transpose_bias_f32(
         const float * input, const float * bias, float * output, unsigned width, unsigned rows, unsigned count) {
     transpose_2d<true>(input, bias, output, width, rows, count);
 }
+
+// A token shares the sine and cosine tables across all heads. Pair
+// the first two spans and leave the trailing channels unchanged. Keep
+// the multiply and add roundings of the separate graph operations.
+extern "C" __global__ void partial_rotary_f32(
+        const float * input, const float * cosine, const float * sine, float * output,
+        unsigned width, unsigned heads, unsigned pairs, unsigned count) {
+    const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    const unsigned channel = i % width;
+    if (channel >= 2 * pairs) {
+        output[i] = input[i];
+        return;
+    }
+    const bool first = channel < pairs;
+    const unsigned pos = (i / width / heads) * pairs + (first ? channel : channel - pairs);
+    const float a = __fmul_rn(input[i], cosine[pos]);
+    const float b = __fmul_rn(input[first ? i + pairs : i - pairs], sine[pos]);
+    output[i] = first ? __fsub_rn(a, b) : __fadd_rn(b, a);
+}

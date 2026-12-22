@@ -3,13 +3,13 @@
 package kernel
 
 const (
-	BundleABIVersion     = 78
+	BundleABIVersion     = 79
 	BundleTarget         = "compute_89"
 	BundleDefaultThreads = 256
 	BundleVAEConvTile    = 96
 	VectorAddSHA256      = "df777779eb6d0248b4eddd7516adb0f38a8a6fb72844909166e29852b48c76ca"
 	TorchCUDARandnSHA256 = "b93eb4bba2a97474ae0e9c96d0ca0ba7de5e754578941d71b339d9bb4cd8cddd"
-	OpsF32SHA256         = "afad3b0b11bdafe5692d60d2f305600b96049b691949edd2fca0ee89b5a9ef23"
+	OpsF32SHA256         = "3d8d554de20bf1720117369fcffa6385667c79b45720417eec5ee72e6cb7ca62"
 	OpsNativeSHA256      = "c1cc4b77c39226920ce568e654ed9b940180defca5a4c006fe65ecae4453e8d7"
 	StrataQsaSHA256      = "9996276de8d52817610fd99ee180a921f5c8bbf22c35e0495cedb1ec2794f448"
 	StrataNativeSHA256   = "8be4ead3f79249d3cd6df2e7d88ec42db3419a2806b0c2b441be17420dedcd66"

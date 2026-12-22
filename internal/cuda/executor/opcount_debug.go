@@ -102,6 +102,8 @@ func dumpOpCounts(compiled *CompiledGraph) {
 				key = "fused:bf16_argmax"
 			case compiledFusionRopeAppend:
 				key = "fused:rope_append"
+			case compiledFusionPartialRotary:
+				key = "fused:partial_rotary"
 			case compiledFusionAxisRoPE:
 				key = "fused:axis_rope"
 			case compiledFusionGatedBiasAdd:

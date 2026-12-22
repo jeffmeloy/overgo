@@ -32,6 +32,21 @@ func modelFusionCases() []fusionEdgeCase {
 		return g.input(name, 0.21, 0.03, width, heads, capacity)
 	}
 	return []fusionEdgeCase{
+		{"partial rotary", 1, folding(compiledFusionPartialRotary), func(g *chainGraph, edge bool) fusionChain {
+			width, pairs := pick(edge, 128, 64), pick(edge, 48, 24)
+			const heads, tokens = 3, 5
+			x := g.input("heads", 0.37, 0.01, width, heads, tokens)
+			cos := g.input("cosine", 0.11, 0.02, pairs, 1, tokens)
+			sin := g.input("sine", 0.09, -0.01, pairs, 1, tokens)
+			part := func(offset, count uint64) *tensor.Tensor {
+				return g.Reshape(g.GroupSlice(x, offset, count, 1, count), count, heads, tokens)
+			}
+			a, b := part(0, pairs), part(pairs, pairs)
+			left := g.Add(g.Multiply(a, cos), g.Scale(g.Multiply(b, sin), -1))
+			right := g.Add(g.Multiply(a, sin), g.Multiply(b, cos))
+			rotated := g.Concat(g.Concat(left, right, 0), part(2*pairs, width-2*pairs), 0)
+			return fusionChain{outputs: []*tensor.Tensor{rotated}, kept: []*tensor.Tensor{a}}
+		}},
 		{"weighted RMS norm", 2, folding(compiledFusionWeightedRMS), func(g *chainGraph, edge bool) fusionChain {
 			// A last layer's output norm of its residual sum, which the norm alone reads (routedlm's decode graph), and its
 			// Q8_0 projection; at the edge, a row longer than the kernel holds in registers, as the hyper draft's.

@@ -81,12 +81,12 @@ func TestRepairWorkerKeepsSourceAndToolsThroughRevision(t *testing.T) {
 		if len(offered) != 4 || !reflect.DeepEqual(offered, tools) {
 			t.Fatalf("turn %d changed the catalog", n)
 		}
-		if n > 1 && (!strings.Contains(history[0].Content, a.Undo[0]) || !strings.Contains(history[0].Content, "\n"+source+"\n") || !strings.Contains(history[0].Content, "Call repair.patch now")) {
+		if !strings.Contains(history[0].Content, a.Undo[0]) || !strings.Contains(history[0].Content, "\n"+source+"\n") || !strings.Contains(history[0].Content, "Call repair.patch now") {
 			t.Fatalf("no copyable edit on turn %d: %q", n, history[0].Content)
 		}
 		name, args := "repair.file", `{"path":"x.go"}`
 		switch n {
-		case 1:
+		case 2:
 			name, args = "repair.check", `{}`
 		case 6:
 			return repairTurn{Result: "malformed tool call"}, nil

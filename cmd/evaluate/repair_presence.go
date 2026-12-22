@@ -97,7 +97,7 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	series, err := artifact.JSONID(artifact.KindProfile, p)
-	if err != nil || series.DigestHex() != "6affee8e2bea2e4f571b858b44e2b90c5ead9be879077ee42641ddc922980d02" {
+	if err != nil || series.DigestHex() != "87b686341bc8b9c0da398454cbcd12136437454a8d8e53d5f8002bfccfc2fbe5" {
 		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed source policy %s", series))
 	}
 	return p, series, nil
@@ -211,7 +211,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	if err := p.verify(protocol); err != nil {
 		return err
 	}
-	path := presencePath(roots, "-source")
+	path := presencePath(roots, "-current")
 	if err := jsonfile.Write(path, presenceExport{id, p}, 0600); err != nil {
 		return err
 	}

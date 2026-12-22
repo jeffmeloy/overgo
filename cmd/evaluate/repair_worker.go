@@ -191,14 +191,11 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 		return err
 	}
 	session := &agentloop.Session{ID: "repair-" + a.Base}
-	q := repairRequest{prompt: protocol.Prompt, paths: j.task.Paths, turns: protocol.Turns}
+	q := repairRequest{prompt: protocol.Prompt, failure: status, paths: j.task.Paths, turns: protocol.Turns}
 	for i := range protocol.Turns {
 		q.turn = i + 1
-		q.instruction = checkInstruction
-		if q.failure != "" {
-			q.pages = q.excerpts(files)
-			q.instruction = patchInstruction
-		}
+		q.pages = q.excerpts(files)
+		q.instruction = patchInstruction
 		if i > 0 && len(q.last) == 0 {
 			q.instruction = "The last response was invalid. Use a single native tool call with no prose. " + q.instruction
 		}
@@ -241,6 +238,12 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			if err != nil && !errors.Is(err, ctx.Err()) {
 				return err
 			}
+			// A later assertion can fail after this one is fixed. Release the
+			// edit location so its page does not outrank the new failure.
+			// Build errors and protected checks reveal no new repair target.
+			if strings.HasPrefix(status, "failed Test") && status != q.failure {
+				q.failure, q.path, q.line = status, "", 0
+			}
 			if status == "verified" {
 				a.Outcome = status
 				return nil
@@ -248,9 +251,6 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 		default:
 			if err := json.Unmarshal(value, &last.Result); err != nil {
 				return err
-			}
-			if call.Function.Name == "repair.check" && q.failure == "" {
-				q.failure = last.Result
 			}
 		}
 		if errors.Is(ctx.Err(), context.Canceled) {

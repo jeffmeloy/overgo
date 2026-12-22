@@ -18,7 +18,6 @@ Assigned paths
 %s
 Turn %d of %d. Call one tool. %s`
 
-const checkInstruction = "Call repair.check to learn the failure."
 const patchInstruction = "Call repair.patch now with a minimal behavior change. Copy old verbatim from current source. Choose the shortest unique expression or statement, without line numbers or surrounding indentation. Put only its replacement in new. Every accepted edit stays applied and is tested. Revise the current code after a failure. A refusal changes nothing. Never repeat a rejected edit."
 
 // Keep the latest call and result together. Older reads can describe code

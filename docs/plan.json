@@ -444,15 +444,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "current-assertion",
-          "title": "Show the current failing assertion and its source context on every repair turn.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairWorkerKeepsSourceAndToolsThroughRevision$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "e9423331 task ef58a8ff changed the failing assertion after an edit but kept the first name and previous location. Start from the measured undo names. Refocus when the named failure changes. Keep hidden diagnostics and neighbor private, preserve earlier receipts and pin this policy before sampling."
-        },
-        {
           "id": "search-baseline",
           "title": "Record the 92-task panel 1 ordinary-search baseline and calibration in OvergoDB or document saturation or the search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",

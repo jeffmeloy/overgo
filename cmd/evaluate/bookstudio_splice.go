@@ -22,11 +22,12 @@ type spliceFormat struct {
 	Space         string `json:"color_space"`
 	Range         string `json:"color_range"`
 	Clock         string `json:"time_base"`
+	Start         int    `json:"start_pts"`
 }
 
 // Check presentation order, not H.264 packet order. Restrict this edit to
 // the 24 fps H3 shot grid. Master timelines can have held frames and offsets.
-func spliceInput(ctx context.Context, file string) (spliceFormat, int, error) {
+func spliceInput(ctx context.Context, file string, replacement bool) (spliceFormat, int, error) {
 	var probe struct {
 		Streams []spliceFormat
 		Packets []struct {
@@ -36,7 +37,7 @@ func spliceInput(ctx context.Context, file string) (spliceFormat, int, error) {
 	}
 	raw, err := processcontrol.Output(ctx, processcontrol.Command{Path: "ffprobe", Args: []string{
 		"-v", "error", "-protocol_whitelist", "file", "-f", "mov", "-select_streams", "v:0", "-show_entries",
-		"stream=width,height,time_base,pix_fmt,color_space,color_range:packet=pts,duration", "-of", "json", "-i", file,
+		"stream=width,height,time_base,start_pts,pix_fmt,color_space,color_range:packet=pts,duration", "-of", "json", "-i", file,
 	}})
 	if err != nil {
 		return spliceFormat{}, 0, err
@@ -53,14 +54,23 @@ func spliceInput(ctx context.Context, file string) (spliceFormat, int, error) {
 		return spliceFormat{}, 0, errors.Join(err, errors.New("invalid shot time base"))
 	}
 	step := ticks / 24
+	// A silent native MP4 starts at the H.264 reorder delay. Only
+	// replacement pictures are addressed relative to their first PTS.
+	if v.Start < 0 || !replacement && v.Start != 0 {
+		return spliceFormat{}, 0, errors.New("expected a zero-based source clock")
+	}
 	seen := make([]bool, len(probe.Packets))
 	for _, p := range probe.Packets {
-		if p.PTS == nil || *p.PTS < 0 || *p.PTS%step != 0 || *p.PTS/step >= len(seen) || seen[*p.PTS/step] || p.Duration != step {
+		if p.PTS == nil || *p.PTS < v.Start || p.Duration != step {
+			return spliceFormat{}, 0, errors.New("invalid shot timestamp")
+		}
+		pts := *p.PTS - v.Start
+		if pts%step != 0 || pts/step >= len(seen) || seen[pts/step] {
 			return spliceFormat{}, 0, errors.New("expected contiguous 24 fps shot frames")
 		}
-		seen[*p.PTS/step] = true
+		seen[pts/step] = true
 	}
-	v.Clock = ""
+	v.Clock, v.Start = "", 0
 	return v, len(seen), nil
 }
 
@@ -78,11 +88,11 @@ func spliceBookStudio(ctx context.Context, source, patch, destination, span stri
 		return errors.New("expected a new output path")
 	}
 	source, patch = dataroot.ReadPath(source), dataroot.ReadPath(patch)
-	base, total, err := spliceInput(ctx, source)
+	base, total, err := spliceInput(ctx, source, false)
 	if err != nil {
 		return err
 	}
-	edit, count, err := spliceInput(ctx, patch)
+	edit, count, err := spliceInput(ctx, patch, true)
 	if err != nil {
 		return err
 	}
@@ -125,7 +135,7 @@ func spliceBookStudio(ctx context.Context, source, patch, destination, span stri
 	if _, err := processcontrol.Output(ctx, processcontrol.Command{Path: tool, Args: args}); err != nil {
 		return err
 	}
-	got, n, err := spliceInput(ctx, tmp)
+	got, n, err := spliceInput(ctx, tmp, false)
 	if err != nil {
 		return err
 	}

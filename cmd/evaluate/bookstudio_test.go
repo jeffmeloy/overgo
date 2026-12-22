@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
@@ -249,7 +250,7 @@ func TestBookStudioRangeSplice(t *testing.T) {
 	}
 	makeTake := func(name, filter string, fps, count int) string {
 		file := filepath.Join(dir, name+".mp4")
-		run("-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=96x64:rate=%d%s", fps, filter), "-f", "lavfi", "-i", "sine=sample_rate=32000:duration=3.75", "-ac", "2", "-c:a", "aac", "-c:v", "libx264", "-threads", "1", "-frames:v", fmt.Sprint(count), file)
+		run("-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=96x64:rate=%d%s", fps, filter), "-f", "lavfi", "-i", "sine=sample_rate=32000:duration=3.75", "-ac", "2", "-c:a", "aac", "-c:v", "libx264", "-threads", "1", "-colorspace", "bt709", "-color_range", "tv", "-frames:v", fmt.Sprint(count), file)
 		return file
 	}
 	source := makeTake("source", "", 24, 90)
@@ -263,16 +264,38 @@ func TestBookStudioRangeSplice(t *testing.T) {
 		return runEvaluationCommand("-splice-bookstudio", span, "-reference-render", source, "-media", patch, "-media-out", out)
 	}
 	const frame = 96 * 64 * 3
-	for _, count := range []int{90, 46} {
-		patch := makeTake(fmt.Sprint(count), ",negate", 24, count)
+	for _, count := range []int{90, 46, 56} {
+		var patch string
+		end := 68
+		if count == 56 {
+			end = 22 + count
+			// Use the same silent MP4 writer as native FL2VA. Its
+			// fragmented stream starts at the H.264 reorder delay.
+			video := testcheck.Must(latentvideo.WriteClip(t.Context(), "mp4", latentvideo.ClipFinish{}, 24, latentvideo.UnitPixels, func(sink latentvideo.VideoFrameSink) error {
+				pixels := make([]float32, frame)
+				for i := range count {
+					for j := range pixels {
+						pixels[j] = float32(i) / float32(count)
+					}
+					if err := sink(i, pixels, 64, 96); err != nil {
+						return err
+					}
+				}
+				return nil
+			}))(t)
+			patch = filepath.Join(dir, "native.mp4")
+			testcheck.NoError(t, os.WriteFile(patch, video.Data, 0600))
+		} else {
+			patch = makeTake(fmt.Sprint(count), ",negate", 24, count)
+		}
 		out := patch + ".edited.mp4"
-		testcheck.NoError(t, splice(patch, "22:68", out))
+		testcheck.NoError(t, splice(patch, fmt.Sprintf("22:%d", end), out))
 		after, edit := decode(out), decode(patch)
 		if count == 90 {
-			edit = edit[22*frame : 68*frame]
+			edit = edit[22*frame : end*frame]
 		}
-		if len(after) != 90*frame || !bytes.Equal(after[:22*frame], before[:22*frame]) || !bytes.Equal(after[68*frame:], before[68*frame:]) ||
-			!bytes.Equal(after[22*frame:68*frame], edit) || bytes.Equal(after, before) || len(sound) == 0 || !bytes.Equal(sound, audio(out)) {
+		if len(after) != 90*frame || !bytes.Equal(after[:22*frame], before[:22*frame]) || !bytes.Equal(after[end*frame:], before[end*frame:]) ||
+			!bytes.Equal(after[22*frame:end*frame], edit) || bytes.Equal(after, before) || len(sound) == 0 || !bytes.Equal(sound, audio(out)) {
 			t.Fatalf("changed retained frames or audio, or misplaced the %d-frame edit", count)
 		}
 		if err := splice(patch, "22:68", source); err == nil {

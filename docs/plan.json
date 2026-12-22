@@ -21,19 +21,6 @@
       "title": "Reach native sd-server parity across the full still-image model set.",
       "steps": [
         {
-          "id": "int8-swiglu",
-          "title": "Quantize the Z-Image feed-forward activation directly from its two projections.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^int8_prologues$'",
-          "card_work": true,
-          "files": [
-            "internal/cuda/executor",
-            "kernels/cuda",
-            "internal/cuda/kernel",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Note: Avoid a 10240-wide write and reread on each feed-forward path. Compare fused and retained outputs, require identical generation and edit draws against gated-rms and measure the remaining warm gap."
-        },
-        {
           "id": "z-image",
           "title": "Match Fantasi Z-Image Turbo generation and init-image edits.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboParity$'",

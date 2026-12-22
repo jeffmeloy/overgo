@@ -233,6 +233,7 @@ const (
 	kernelQuantizeInt8ConvrotNormColumnsF32
 	kernelQuantizeInt8ConvrotRowsStochasticF32
 	kernelQuantizeInt8ConvrotSituColumnsF32
+	kernelQuantizeInt8ConvrotSwigluColumnsF32
 	kernelQuantizeQ80InputF32
 	kernelReduceGqaHeadsF32
 	kernelReluBackwardF32
@@ -758,6 +759,7 @@ var kernelFunctionNames = [...]string{
 	"quantize_int8_convrot_norm_columns_f32",
 	"quantize_int8_convrot_rows_stochastic_f32",
 	"quantize_int8_convrot_situ_columns_f32",
+	"quantize_int8_convrot_swiglu_columns_f32",
 	"quantize_q8_0_input_f32",
 	"reduce_gqa_heads_f32",
 	"relu_backward_f32",
@@ -1282,6 +1284,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	10,
 	7,
 	5,
+	6,
 	3,
 	6,
 	4,
@@ -1807,6 +1810,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 4, 4, 8, 8, 4, 4},
 	{8, 8, 8, 4, 4, 8, 8},
 	{8, 8, 8, 4, 4},
+	{8, 8, 8, 8, 4, 4},
 	{8, 8, 4},
 	{8, 8, 4, 4, 4, 4},
 	{8, 8, 8, 4},
@@ -2109,6 +2113,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
 	0,
 	0,
 	0,

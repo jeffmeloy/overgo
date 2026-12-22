@@ -77,3 +77,10 @@ extern "C" __global__ void gated_rms_f32(
         }
     }
 }
+
+// Z-Image supplies separate gate and up projections to the same ConvRot quantizer.
+extern "C" __global__ void quantize_int8_convrot_swiglu_columns_f32(
+        const float * gate, const float * up, signed char * output, float * scale,
+        unsigned int inner, unsigned int columns) {
+    int8_quantize_columns<INT8_QUANTIZE_SWIGLU>(gate, up, nullptr, nullptr, 0u, 0.0f, output, scale, inner, columns);
+}

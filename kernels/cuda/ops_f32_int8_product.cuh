@@ -423,6 +423,7 @@ static_assert(INT8_QUANTIZE_LANE * CUDA_WARP_WIDTH == INT8_CONVROT_GROUP, "a war
 constexpr unsigned int INT8_QUANTIZE_PLAIN = 0;
 constexpr unsigned int INT8_QUANTIZE_NORM = 1;
 constexpr unsigned int INT8_QUANTIZE_SITU = 2;
+constexpr unsigned int INT8_QUANTIZE_SWIGLU = 3;
 
 // int8_quantize_butterfly is the output at digit of one radix-4 stage of int8_convrot_rotate over the four inputs at
 // digits 0 to 3: half the left-to-right sum of the inputs, the one at digit 3 subtracted for digit 0, at 2 for 1, at 1
@@ -535,6 +536,12 @@ __device__ __forceinline__ void int8_quantize_columns(
                 raw[1] = moss_situ_halves_value(raw[1], gates.y);
                 raw[2] = moss_situ_halves_value(raw[2], gates.z);
                 raw[3] = moss_situ_halves_value(raw[3], gates.w);
+            } else if (ACTIVATION == INT8_QUANTIZE_SWIGLU) {
+                const float4 up = load_f32x4_any(step0 + (size_t) column * inner + index);
+                raw[0] = activated_gate_value(raw[0], 1) * up.x;
+                raw[1] = activated_gate_value(raw[1], 1) * up.y;
+                raw[2] = activated_gate_value(raw[2], 1) * up.z;
+                raw[3] = activated_gate_value(raw[3], 1) * up.w;
             }
 #pragma unroll
             for (unsigned int run = 0; run < INT8_QUANTIZE_RUN; ++run) {

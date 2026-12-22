@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 72,
+  "abiVersion": 73,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -108,7 +108,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_int8_product.cuh",
-          "sha256": "f2b22b649eff098724e182311e956ccac7f0c5da3ef511e08916b58c73af8df9"
+          "sha256": "19a00233ff132f4a3925593a6d3117a31bd2415699cfe7649497cd370ff72e51"
         },
         {
           "path": "kernels/cuda/ops_f32_mmq.cuh",
@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_packed.cuh",
-          "sha256": "7d8523ea48295ff673deb2f0c68d440e632ea31badec057520bbe151e4b16e47"
+          "sha256": "0ebe69d27c81f52009cdb85b1ee049e27eb53411469a94ae18de9637c738e9d2"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "67f7cdb999bba369a75a44f6d8336d867c4c62e3c40a651dde962990089e21d6",
+      "assetSha256": "47f152f2db221fec4747b144f0cbe1458c185d9699e7668eed9e1c27aedc3d6e",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -400,6 +400,7 @@
         "quantize_int8_convrot_norm_columns_f32",
         "quantize_int8_convrot_rows_stochastic_f32",
         "quantize_int8_convrot_situ_columns_f32",
+        "quantize_int8_convrot_swiglu_columns_f32",
         "quantize_q8_0_input_f32",
         "reduce_gqa_heads_f32",
         "relu_backward_f32",
@@ -607,6 +608,7 @@
             "gated_add_bf16_round_f32",
             "moss_row_affine_f32",
             "mul_mat_bf16_add_f32",
+            "quantize_int8_convrot_swiglu_columns_f32",
             "rms_norm_weight_backward_f32",
             "softmax_ce_grad_scaled_rows_f32"
           ]

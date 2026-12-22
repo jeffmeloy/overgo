@@ -9,15 +9,8 @@ import (
 	"overgo/internal/tensor"
 )
 
-// applyInt8PrologueRewrite folds a MOSS norm and its steps (applyMOSSNormRewrite), or a MOSS SiTU of a gate-and-up
-// product's halves as comfy_kitchen computes it (tensor.OpMOSSSituHalves), whose result int8 ConvRot products alone
-// read, into the quantization each product begins with, as comfy_kitchen quantizes an int8 product's activation with
-// its input activation applied: the result is computed in the quantizer and never stored
-// (quantize_int8_convrot_norm_columns_f32, quantize_int8_convrot_situ_columns_f32), each product taking the result's
-// operands beside its weight, and the products that read one result quantize it once, as they read one activation
-// once. The SiTU the quantizer computes is the operation's own (moss_situ_halves_value), so the fold changes no bit;
-// MOSS's rounded chain (applyMOSSSituRewrite) is a BF16 module's and stays apart, as ComfyUI's int8 linear never
-// reads it.
+// applyInt8PrologueRewrite folds MOSS normalization or SiTU and Z-Image SwiGLU into ConvRot quantization.
+// Only int8 products may read the intermediate. Products sharing it also share the quantized columns.
 func applyInt8PrologueRewrite(context *rewriteContext) {
 	compiled := context.compiled
 	for _, head := range context.order {
@@ -25,7 +18,11 @@ func applyInt8PrologueRewrite(context *rewriteContext) {
 		if source == nil && head.Op == tensor.OpMOSSSituHalves && len(head.Inputs) == 1 {
 			source = &compiledFusion{kind: compiledFusionMOSSSituHalves, operands: []*tensor.Tensor{head.Inputs[0]}}
 		}
-		if source == nil || !(source.kind == compiledFusionMOSSNorm || source.kind == compiledFusionMOSSSituHalves) {
+		if source == nil {
+			continue
+		}
+		swiglu := source.kind == compiledFusionActivatedGate && source.activatedGate.kind == activatedGateSiLU
+		if !swiglu && source.kind != compiledFusionMOSSNorm && source.kind != compiledFusionMOSSSituHalves {
 			continue
 		}
 		readers := context.consumers[head]
@@ -86,7 +83,7 @@ func applyInt8GatedAddRewrite(context *rewriteContext) {
 	}
 }
 
-// int8PrologueQuantizer quantizes an int8 ConvRot product's activation as its folded norm or SITU activation computes
+// int8PrologueQuantizer quantizes an int8 ConvRot product's activation as its folded norm or gate computes
 // it from its operands, the frame's inputs from first on, rows token columns of inner values.
 func int8PrologueQuantizer(state *device.State, functions functionSet, source *compiledFusion, pointers launchPointerFrame, first int, inner, rows uint32) (int8ConvRotQuantizer, error) {
 	grid, block := kernel.Grid1D(int(rows)), int8QuantizeBlock(inner)
@@ -102,6 +99,12 @@ func int8PrologueQuantizer(state *device.State, functions functionSet, source *c
 			return launchGridABI(state, functions[kernelQuantizeInt8ConvrotNormColumnsF32], grid, block,
 				&input, &steps[0], &steps[1], &steps[2], &norm.kinds, &norm.epsilon, &activation, &columnScale, &inner, &rows)
 		}, nil
+	case compiledFusionActivatedGate:
+		gate, up := pointers.input(first), pointers.input(first+1)
+		return func(activation, columnScale driver.DevicePtr) error {
+			return launchGridABI(state, functions[kernelQuantizeInt8ConvrotSwigluColumnsF32], grid, block,
+				&gate, &up, &activation, &columnScale, &inner, &rows)
+		}, nil
 	case compiledFusionMOSSSituHalves:
 		product := pointers.input(first)
 		return func(activation, columnScale driver.DevicePtr) error {
@@ -109,11 +112,11 @@ func int8PrologueQuantizer(state *device.State, functions functionSet, source *c
 				&product, &activation, &columnScale, &inner, &rows)
 		}, nil
 	}
-	return nil, errors.New("int8 ConvRot prologue is no fused norm or SiTU of a product's halves")
+	return nil, errors.New("unsupported int8 ConvRot prologue")
 }
 
 // launchInt8Prologue multiplies an int8 ConvRot weight by an activation its quantization computes from the folded
-// norm's or SITU activation's operands (applyInt8PrologueRewrite).
+// norm's or gate's operands (applyInt8PrologueRewrite).
 func launchInt8Prologue(state *device.State, functions functionSet, blas *blasState, node *tensor.Tensor, fusion *compiledFusion, pointers launchPointerFrame) error {
 	leftNode, rightNode := node.Inputs[0], node.Inputs[1]
 	inner, leftRows, rightRows := uint32(leftNode.Shape.Dims[0]), uint32(leftNode.Shape.Dims[1]), uint32(rightNode.Shape.Dims[1])

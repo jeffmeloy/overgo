@@ -197,15 +197,18 @@ func mossFusionCases() []fusionEdgeCase {
 			situ, _ := g.situ(gate, up)
 			return fusionChain{outputs: []*tensor.Tensor{situ}, kept: []*tensor.Tensor{gate, up}}
 		}},
-		{"int8 prologues", 3, folding(compiledFusionInt8Prologue), func(g *chainGraph, edge bool) fusionChain {
+		{"int8 prologues", 4, folding(compiledFusionInt8Prologue), func(g *chainGraph, edge bool) fusionChain {
 			const inner = 256
 			out, tokens := pick(edge, 64, 40), pick(edge, 24, 5)
 			modulated, _ := g.modulated(g.input("stream", 2.3, 0.1, inner, tokens), inner)
 			// The feed-down's SiTU, as an int8 feed-down reads it (latentimage rotaryGraph.feedActivation).
 			situ := g.MOSSSituHalves(g.input("fused", 2.9, -0.2, 2*inner, tokens))
+			width := pick(edge, 256, 10240)
+			swiglu := g.SwiGLU(g.input("gate", 3, -0.3, width, tokens), g.input("up", 2.1, 0.1, width, tokens))
 			return fusionChain{outputs: []*tensor.Tensor{
+				g.MulMat(g.int8("int8_down", width, out), swiglu),
 				g.MulMat(g.int8("int8_a", inner, out), modulated), g.MulMat(g.int8("int8_b", inner, out), modulated), g.MulMat(g.int8("int8_c", inner, out), situ),
-			}, kept: []*tensor.Tensor{modulated, situ}}
+			}, kept: []*tensor.Tensor{modulated, situ, swiglu}}
 		}},
 		{"int8 gated add", 2, folding(compiledFusionInt8GatedAdd), func(g *chainGraph, edge bool) fusionChain {
 			const inner = 256

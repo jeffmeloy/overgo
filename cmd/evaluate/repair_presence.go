@@ -129,8 +129,48 @@ type presenceReading struct {
 }
 
 type presenceExport struct {
-	Receipt artifact.ID
-	Reading presenceReading
+	Receipt     artifact.ID
+	Reading     presenceReading
+	Calibration []repairScore
+}
+
+// Score the immutable attempts on export. Wall includes preparation and
+// judging. A failed build can also report failing tests from another package.
+// Count such a patch once, as incomplete.
+type repairScore struct {
+	Base                                                                            string
+	FailureMatched, SolveMatched                                                    bool
+	WallDelta                                                                       time.Duration
+	Submitted, Tested, BuildOrIncomplete, AssertionFailed, OriginalPassed, Verified int
+}
+
+func (a presenceAttempt) score() repairScore {
+	s := repairScore{
+		Base: a.Base, FailureMatched: a.PredictedFailure == a.Undo[0],
+		SolveMatched: a.PredictedSolve == (a.Outcome == "verified"), WallDelta: a.Wall - a.PredictedWall,
+	}
+	for i, turn := range a.Turns {
+		if calls := turn.Reply.ToolCalls; len(calls) != 1 || calls[0].Function.Name != "repair.patch" {
+			continue
+		}
+		s.Submitted++
+		if len(turn.Streams) == 0 {
+			continue
+		}
+		s.Tested++
+		switch {
+		case turn.Result == "verified" && a.Outcome == "verified" && i == len(a.Turns)-1:
+			s.OriginalPassed++
+			s.Verified++
+		case turn.Result == "protected neighbor failed":
+			s.OriginalPassed++
+		case strings.HasPrefix(turn.Result, "failed Test"):
+			s.AssertionFailed++
+		default:
+			s.BuildOrIncomplete++
+		}
+	}
+	return s
 }
 
 // Feasibility ran the exact successful patches through the repair tools
@@ -276,7 +316,11 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		return err
 	}
 	path := presencePath(roots, "-fresh")
-	if err := jsonfile.Write(path, presenceExport{id, p}, 0600); err != nil {
+	export := presenceExport{Receipt: id, Reading: p}
+	for _, a := range p.Attempts {
+		export.Calibration = append(export.Calibration, a.score())
+	}
+	if err := jsonfile.Write(path, export, 0600); err != nil {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{"receipt": id, "solved": p.Solved, "attempts": len(p.Attempts), "verdict": p.Verdict})

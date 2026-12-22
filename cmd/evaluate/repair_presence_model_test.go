@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ func TestRSIStage1CurrentPresence(t *testing.T) {
 	checkPresence(t, protocol, "-current", "c337303dc1e760ebd9cdf517401ee6def7dd18b74257b513aed688db8fd784be")
 }
 
-func checkPresence(t *testing.T, protocol presenceProtocol, suffix, pin string) {
+func checkPresence(t *testing.T, protocol presenceProtocol, suffix, pin string) presenceExport {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	var held presenceExport
@@ -57,18 +58,8 @@ func checkPresence(t *testing.T, protocol presenceProtocol, suffix, pin string) 
 	}
 	p := held.Reading
 	testcheck.NoError(t, p.verify(protocol))
-	submitted, judged := 0, 0
-	for _, a := range p.Attempts {
-		for _, turn := range a.Turns {
-			if calls := turn.Reply.ToolCalls; len(calls) == 1 && calls[0].Function.Name == "repair.patch" {
-				submitted++
-				if len(turn.Streams) > 0 {
-					judged++
-				}
-			}
-		}
-	}
-	t.Logf("%s %d submissions, %d tested, %d/%d solved, %s", digest, submitted, judged, p.Solved, len(p.Attempts), p.Verdict)
+	t.Logf("%s %d/%d solved, %s", digest, p.Solved, len(p.Attempts), p.Verdict)
+	return held
 }
 
 func TestRSIStage1StatefulPresence(t *testing.T) {
@@ -78,5 +69,37 @@ func TestRSIStage1StatefulPresence(t *testing.T) {
 	protocol.Prompt = sourcePrompt
 	protocol.PositiveControls = true
 	protocol.Search = testcheck.Must(artifact.ParseID("profile:sha256:c46f9a5300c596c3c5c7ac4312cf0c356b81940f943359f36d1303149d188f27"))(t)
-	checkPresence(t, protocol, "-stateful", "d114473bbfbd2bcf0824a626fe3b926bea67c61b8a2c3875dc72489af4e8a7b5")
+	held := checkPresence(t, protocol, "-stateful", "d114473bbfbd2bcf0824a626fe3b926bea67c61b8a2c3875dc72489af4e8a7b5")
+	roots := dataroot.ForBase(t.TempDir())
+	testcheck.NoError(t, os.MkdirAll(roots.RoleRoot(dataroot.RoleExperiments), 0700))
+	testcheck.NoError(t, held.Reading.export(roots, held.Receipt, protocol))
+	var report struct {
+		Calibration []struct {
+			Base                                                                            string
+			FailureMatched, SolveMatched                                                    bool
+			WallDelta                                                                       time.Duration
+			Submitted, Tested, BuildOrIncomplete, AssertionFailed, OriginalPassed, Verified int
+		}
+	}
+	testcheck.NoError(t, jsonfile.Decode(presencePath(roots, "-fresh"), &report))
+	if len(report.Calibration) != 12 {
+		t.Fatalf("scored %d of 12 attempts", len(report.Calibration))
+	}
+	var hits, submitted, tested, incomplete, assertions int
+	for i, score := range report.Calibration {
+		a := held.Reading.Attempts[i]
+		if score.Base != a.Base || !score.SolveMatched || score.WallDelta != a.Wall-a.PredictedWall || score.OriginalPassed != 0 || score.Verified != 0 {
+			t.Fatalf("wrong attempt score %+v", score)
+		}
+		if score.FailureMatched {
+			hits++
+		}
+		submitted += score.Submitted
+		tested += score.Tested
+		incomplete += score.BuildOrIncomplete
+		assertions += score.AssertionFailed
+	}
+	if hits != 10 || submitted != 25 || tested != 19 || incomplete != 7 || assertions != 12 {
+		t.Fatalf("hits %d submitted %d tested %d incomplete %d assertion failures %d", hits, submitted, tested, incomplete, assertions)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"overgo/internal/checked"
+	"overgo/internal/cuda/device"
 	"overgo/internal/gguf"
 	"overgo/internal/graphruntime"
 	"overgo/internal/model"
@@ -15,7 +16,23 @@ import (
 	tokens "overgo/internal/tokenizer"
 )
 
+// One admitted fileset, exclusively leased by a single flow. Retain the
+// tokenizer and GGUF for embedding rows, never a prompt's graph feeds.
+type qwen3Encoder struct {
+	file    *gguf.File
+	vocab   *tokens.Vocab
+	program *graphruntime.ResidentProgram
+}
+
+func (e *qwen3Encoder) close() error {
+	err := e.file.Close()
+	*e = qwen3Encoder{}
+	return err
+}
+
 type qwen3Conditioning struct {
+	encoder      *qwen3Encoder
+	decoder      *residentSpatialDecoder
 	session      *graphruntime.ResidentSession
 	parts        []weightedSpan
 	width        int
@@ -29,11 +46,17 @@ func (c qwen3Conditioning) encode(ctx context.Context, ggufPath string) (tokens 
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	file, err := gguf.Open(ggufPath)
-	if err != nil {
-		return nil, nil, err
+	if c.encoder == nil {
+		c.encoder = &qwen3Encoder{}
+		defer func() { err = errors.Join(err, c.encoder.close()) }()
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
+	if c.encoder.file == nil {
+		c.encoder.file, err = gguf.Open(ggufPath)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	file := c.encoder.file
 	spec, err := model.ReadSpec(file)
 	if err != nil {
 		return nil, nil, err
@@ -79,6 +102,23 @@ func (c qwen3Conditioning) encode(ctx context.Context, ggufPath string) (tokens 
 
 func (c qwen3Conditioning) run(ctx context.Context, path string, ids []int32, scales []float32, p *modelEncoderProgram, read func(*weightBuffer, *tensor.Tensor) ([]byte, error)) (tokens []int32, text []float32, err error) {
 	session := c.session
+	var scratch uint64
+	// Only a completed draw tells us how much room to leave for the
+	// transformer and decoder. Use their allocation ledger for the encoder
+	// too, including when a Z-Image caption changes length.
+	if c.decoder != nil {
+		session = c.decoder.session
+		if err = session.ReleaseStageMemory(ctx); err != nil {
+			return nil, nil, err
+		}
+		if c.encoder.program == nil {
+			stats, err := session.Stats()
+			if err != nil {
+				return nil, nil, err
+			}
+			scratch = stats.Device.PeakBytes - stats.Device.CurrentBytes
+		}
+	}
 	if session == nil {
 		session, err = graphruntime.NewResidentSession(0)
 		if err != nil {
@@ -90,8 +130,13 @@ func (c qwen3Conditioning) run(ctx context.Context, path string, ids []int32, sc
 	if err != nil {
 		return nil, nil, err
 	}
-	if c.session != nil {
-		defer func() { err = errors.Join(err, session.Release(ctx, program), session.ReleaseStageMemory(ctx)) }()
+	if c.session != nil || c.decoder != nil {
+		defer func() {
+			if program != nil {
+				err = errors.Join(err, session.Release(ctx, program))
+			}
+			err = errors.Join(err, session.ReleaseStageMemory(ctx))
+		}()
 	}
 	var buf weightBuffer
 	for _, node := range p.weights {
@@ -115,7 +160,19 @@ func (c qwen3Conditioning) run(ctx context.Context, path string, ids []int32, sc
 	if !checked.AllFinite32(text) {
 		return nil, nil, errors.New("latent image: nonfinite Qwen3 conditioning")
 	}
-	return ids, text, nil
+	// Bind reuses allocations by source, name, type and shape. Keep the
+	// first warm binding alive and drop each later graph after executing.
+	if c.decoder != nil && c.encoder.program == nil {
+		err = session.Do(ctx, func(state *device.State) error {
+			free, _, err := state.Driver.MemInfo()
+			if err == nil && free >= scratch {
+				c.encoder.program = program
+				program = nil
+			}
+			return err
+		})
+	}
+	return ids, text, err
 }
 
 func qwen3EncoderGraph(spec model.Spec, weights model.Weights, embed reference.Value, bias []float32, blocks []int) (*modelEncoderProgram, error) {
@@ -183,11 +240,18 @@ func qwen3Graph(e TextEncoderSpec, eps float32, embed reference.Value, bias []fl
 }
 
 // tokenize runs BPE separately for the wrapper and each prompt span.
-func (c qwen3Conditioning) tokenize(file *gguf.File, limit int) (ids []int32, bias, scales []float32, err error) {
-	vocab, err := tokens.Load(file)
-	if err != nil {
-		return nil, nil, nil, err
+func (c *qwen3Conditioning) tokenize(file *gguf.File, limit int) (ids []int32, bias, scales []float32, err error) {
+	if c.encoder == nil {
+		c.encoder = &qwen3Encoder{file: file}
 	}
+
+	if c.encoder.vocab == nil {
+		c.encoder.vocab, err = tokens.Load(file)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	vocab := c.encoder.vocab
 	if c.rows > 0 {
 		if pad, ok := vocab.ID("<|endoftext|>"); !ok || int(pad) != c.padID {
 			return nil, nil, nil, fmt.Errorf("latent image: expected <|endoftext|> at %d", c.padID)

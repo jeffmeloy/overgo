@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
+	"overgo/internal/tensor/planner"
 )
 
 func spatialConvolutionShape(node *tensor.Tensor) cudnn.Shape {
@@ -49,23 +51,8 @@ func (b *blasState) convolutionStaging(state *device.State, shapes []cudnn.Shape
 			}
 			b.convolutionPlans[shape] = plan
 		}
-		image, ok := checked.Mul64(uint64(shape.Height), uint64(shape.Width))
-		if !ok {
-			return 0, errors.New("convolution image size overflows")
-		}
-		words, ok := checked.Mul64(image, uint64(shape.In)+uint64(shape.Out))
-		if !ok {
-			return 0, errors.New("convolution staging size overflows")
-		}
-		bytes, ok := checked.Mul64(words, f32ScalarBytes())
-		if !ok {
-			return 0, errors.New("convolution staging byte count overflows")
-		}
-		bytes, err := addMemoryBytes(bytes, plan.Workspace)
-		if err != nil {
-			return 0, err
-		}
-		required = max(required, bytes)
+		// Native group norm borrows a pair of affine coefficients per channel.
+		required = max(required, plan.Workspace, uint64(max(shape.In, shape.Out))*2*f32ScalarBytes())
 	}
 	return required, nil
 }
@@ -84,7 +71,8 @@ func (b *blasState) closeConvolutions() error {
 	return err
 }
 
-func launchSpatialConvolution(state *device.State, functions functionSet, blas *blasState, node *tensor.Tensor, input, weight, bias, output driver.DevicePtr) error {
+func (p spatialPlanes) launch(state *device.State, functions functionSet, blas *blasState, _ *q8InputState, node *tensor.Tensor, _ tensor.Attributes, pointers launchPointerFrame) error {
+	input, weight, output := pointers.input(0), pointers.input(1), pointers.output()
 	if blas == nil || blas.convolutionLibrary == nil {
 		return errors.New("winograd convolution was not prepared")
 	}
@@ -96,11 +84,10 @@ func launchSpatialConvolution(state *device.State, functions functionSet, blas *
 	positions := uint32(shape.Height * shape.Width)
 	channels := uint32(shape.In)
 	count := channels * positions
-	planarInput := blas.staging
-	planarOutput := planarInput + driver.DevicePtr(uint64(count)*f32ScalarBytes())
+	planarInput, planarOutput := pointers.arena+p.input, pointers.arena+p.output
 	channelsOut := uint32(shape.Out)
 	outCount := channelsOut * positions
-	workspace := planarOutput + driver.DevicePtr(uint64(outCount)*f32ScalarBytes())
+	workspace := blas.staging
 	if err := launch1DABI(state, functions[kernelTranspose2dF32], count, &input, &planarInput, &channels, &positions, &count); err != nil {
 		return err
 	}
@@ -111,7 +98,105 @@ func launchSpatialConvolution(state *device.State, functions functionSet, blas *
 	}
 	blas.stagedNode = nil
 	if node.Attrs.(tensor.Conv2DAttributes).HasBias {
+		bias := pointers.input(2)
 		return launch1DABI(state, functions[kernelTransposeBiasF32], outCount, &planarOutput, &bias, &output, &positions, &channelsOut, &outCount)
 	}
 	return launch1DABI(state, functions[kernelTranspose2dF32], outCount, &planarOutput, &output, &positions, &channelsOut, &outCount)
+}
+
+// A spatial convolution transposes HWC to CHW, convolves, then transposes
+// back. Its input can die after the first transpose and its result starts
+// only at the last. Pack the two planar images with the graph's activations
+// so cuDNN needs separate staging only for its own workspace.
+type spatialPlanes struct {
+	input, output driver.DevicePtr
+}
+
+func (c *CompiledGraph) packSpatial() error {
+	const (
+		read = iota
+		convolve
+		write
+		phases
+	)
+	type span struct {
+		first, last  int
+		size, offset uint64
+	}
+	roots := make([]span, len(c.order))
+	planes := make(map[int]*[2]span)
+	var spans []*span
+	for i, node := range c.order {
+		if a, ok := c.memory.Allocations[node]; ok && a.First == i {
+			roots[i] = span{first: i * phases, last: a.Last*phases + write, size: a.Size}
+		}
+		if attr, ok := node.Attrs.(tensor.Conv2DAttributes); ok && attr.WinogradF32 {
+			roots[i].first = i*phases + write
+			// A weight or bias sharing the image's storage must survive it.
+			if a, ok := c.memory.Allocations[node.Inputs[0]]; ok && a.Last == i {
+				roots[a.First].last = i*phases + read
+				for _, other := range node.Inputs[1:] {
+					if b, ok := c.memory.Allocations[other]; ok && b.First == a.First {
+						roots[a.First].last = i*phases + write
+					}
+				}
+			}
+			p := &[2]span{
+				{first: i*phases + read, last: i*phases + convolve},
+				{first: i*phases + convolve, last: i*phases + write},
+			}
+			for j, t := range [2]*tensor.Tensor{node.Inputs[0], node} {
+				size, err := t.Shape.Bytes(t.Type)
+				if err != nil {
+					return err
+				}
+				size, ok := checked.Align(size, c.memory.Alignment)
+				if !ok {
+					return errors.New("convolution plane size overflows")
+				}
+				p[j].size = size
+				spans = append(spans, &p[j])
+			}
+			planes[i] = p
+		}
+		if roots[i].size != 0 {
+			spans = append(spans, &roots[i])
+		}
+	}
+	// Place the full-resolution images first. A forward best fit strands
+	// gaps from the smaller levels between them.
+	slices.SortStableFunc(spans, func(a, b *span) int { return cmp.Compare(b.size, a.size) })
+	var placed []*span
+	var peak uint64
+	for _, s := range spans {
+		for _, p := range placed {
+			if p.last < s.first || s.last < p.first {
+				continue
+			}
+			if p.offset >= s.offset && p.offset-s.offset >= s.size {
+				break
+			}
+			s.offset = max(s.offset, p.offset+p.size)
+		}
+		end, err := addMemoryBytes(s.offset, s.size)
+		if err != nil {
+			return err
+		}
+		peak = max(peak, end)
+		at, _ := slices.BinarySearchFunc(placed, s, func(a, b *span) int { return cmp.Compare(a.offset, b.offset) })
+		placed = slices.Insert(placed, at, s)
+	}
+	// Bind one set of plane offsets. The full plan keeps every output live
+	// and thus covers runs that move some outputs to retained storage.
+	for _, plan := range []*planner.Plan{&c.memory, &c.retainedMemory, &c.retainedAliasMemory} {
+		plan.ArenaSize = peak
+		for n, a := range plan.Allocations {
+			a.Offset = roots[a.First].offset
+			plan.Allocations[n] = a
+		}
+	}
+	for i, p := range planes {
+		c.nodes[i].launcher = spatialPlanes{driver.DevicePtr(p[0].offset), driver.DevicePtr(p[1].offset)}.launch
+	}
+	return nil
 }

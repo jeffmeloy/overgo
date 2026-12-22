@@ -1077,6 +1077,7 @@ func prepareAttributePointers(scratch *[]driver.DevicePtr, count int) []driver.D
 
 // launchPointerFrame: precompiled output/input slots.
 type launchPointerFrame struct {
+	arena   driver.DevicePtr
 	ctx     context.Context
 	experts ExpertBanks
 	// doorbell is a captured run's, whose decode groups ring for the CPU's experts (moeDoorbell); nil otherwise.
@@ -1635,7 +1636,6 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 		}
 	}
 	compiled.memory = memory
-	compiled.memoryAt, compiled.retainedAt, compiled.aliasAt = arenaOffsets(order, compiled.memory), arenaOffsets(order, compiled.retainedMemory), arenaOffsets(order, compiled.retainedAliasMemory)
 	compiled.nodes = make([]compiledNode, len(order))
 	for index, node := range order {
 		view, aliases, viewErr := tensor.ResolveStorageView(node)
@@ -1691,6 +1691,12 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 		}
 		compiled.nodes[index] = frame
 	}
+	if len(compiled.convolutions) > 0 {
+		if err := compiled.packSpatial(); err != nil {
+			return nil, err
+		}
+	}
+	compiled.memoryAt, compiled.retainedAt, compiled.aliasAt = arenaOffsets(order, compiled.memory), arenaOffsets(order, compiled.retainedMemory), arenaOffsets(order, compiled.retainedAliasMemory)
 	dumpOpCounts(compiled)
 	compiled.fusions = nil
 	compiled.skipped = nil
@@ -2831,7 +2837,8 @@ func execute(
 			frame := compiled.nodes[nodeIndex]
 			node := compiled.order[nodeIndex]
 			operands := launchPointerFrame{
-				ctx: ctx, experts: experts, doorbell: doorbell,
+				arena: arena,
+				ctx:   ctx, experts: experts, doorbell: doorbell,
 				values:    pointers.values,
 				slots:     compiled.operandSlots[frame.operandOffset : frame.operandOffset+len(node.Inputs)+1],
 				attribute: attributePointers[nodeIndex],

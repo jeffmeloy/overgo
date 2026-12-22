@@ -197,6 +197,11 @@ func (g *vaeGraphBuilder) buildOp(op media.CodecOperation[[]float32], x *tensor.
 			return b.Add(out, x), op.OutputChannels, ch, cw, nil
 		}
 		shortcut := g.pointwise(x, op.Bindings.WeightProjection, op.Bindings.BiasProjection, c, op.OutputChannels, plane)
+		// Traverse the narrower shortcut first so the source dies at group
+		// norm. Its projection stays live through both spatial convolutions.
+		if g.winograd && op.OutputChannels < c {
+			return b.Add(shortcut, out), op.OutputChannels, ch, cw, nil
+		}
 		return b.Add(out, shortcut), op.OutputChannels, ch, cw, nil
 	case media.CodecAttention:
 		gamma, qkvW, qkvB := op.Bindings.NormInput, op.Bindings.WeightInput, op.Bindings.BiasInput

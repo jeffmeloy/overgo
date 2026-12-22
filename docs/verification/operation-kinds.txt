@@ -74,7 +74,7 @@ The preamble's row is the plan's step shape-reading/launch-checks, and TestNoLau
 == switches ==
 family: internal/tensor.Op
 switches: 11
-lines: 1562
+lines: 1559
 functions: 11
 packages: 4
 constants: 77
@@ -108,11 +108,11 @@ row: the entry of each operation, while mul_mat's choice by element type is a de
 table: yes
 
 switch: internal/cuda/executor/launch_math_vision.go#launchMathVision
-lines: 256
+lines: 253
 constants: 28
 clauses: 17
 dispatch-lines: 20
-decides: the device launch of lora_merge, of add, multiply and divide as a same-shape or a broadcast kernel, of scale, clamp, bf16_round, signed_sqrt and xielu, of the unary activations through one launch whose kernel an if chain picks by operation, and of the vision operations (conv_1d_same, conv_2d by cuBLAS over im2col, native F32 cuDNN Winograd or a direct kernel, the window partitions, pixel_shuffle_2d, sam_attention, group_norm with source-selected Welford or established grouped reduction, l2_norm)
+decides: the device launch of lora_merge, of add, multiply and divide as a same-shape or a broadcast kernel, of scale, clamp, bf16_round, signed_sqrt and xielu, of the unary activations through one launch whose kernel an if chain picks by operation, and of the vision operations (conv_1d_same, conv_2d by cuBLAS over im2col or a direct kernel with native F32 cuDNN Winograd bound at graph compilation, the window partitions, pixel_shuffle_2d, sam_attention, group_norm with source-selected Welford or established grouped reduction, l2_norm)
 row: the entry of each operation and, as a column, the kernel each elementwise operation launches, which replaces the if chains
 table: yes
 

@@ -83,7 +83,6 @@ func (d *KleinDenoiser) decode(ctx context.Context, latent []float32) ([]byte, e
 		if err != nil {
 			return nil, err
 		}
-		d.session.Seal()
 	}
 	return d.decoder.decode(ctx, hostmath.Transpose2D(latent, h*w, kleinChannels))
 }

@@ -235,6 +235,7 @@ func (p *kleinDenoiserProgram) checkWeights(file *gguf.File) error {
 
 // KleinDenoiser holds a resident velocity graph for one packed image geometry.
 type KleinDenoiser struct {
+	encoder       qwen3Encoder
 	file          *gguf.File
 	files         PackedFiles
 	profile       Profile
@@ -358,10 +359,7 @@ func (d *KleinDenoiser) Velocity(ctx context.Context, text, latent []float32, si
 
 // Close releases the compiled graph and its resident transformer weights.
 func (d *KleinDenoiser) Close(ctx context.Context) error {
-	if d.file != nil {
-		file := d.file
-		d.file = nil
-		return errors.Join(file.Close(), d.session.Close(ctx))
-	}
-	return d.session.Close(ctx)
+	file := d.file
+	d.file = nil
+	return errors.Join(d.encoder.close(), file.Close(), d.session.Close(ctx))
 }

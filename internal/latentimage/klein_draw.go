@@ -35,13 +35,6 @@ func (d *KleinDenoiser) prepareFlow(ctx context.Context, r Request) (out flowSta
 	}
 	// The session fixes the files and template. Keep just the last prompt.
 	if d.hidden == nil || d.prompt != r.Prompt {
-		// A changed prompt needs its own encoder. Retain bound weights but
-		// give back the denoiser and decoder scratch while it runs.
-		if d.hidden != nil {
-			if err = d.session.ReleaseStageMemory(ctx); err != nil {
-				return out, err
-			}
-		}
 		var load sync.WaitGroup
 		var bindErr error
 		if d.file != nil {
@@ -49,6 +42,7 @@ func (d *KleinDenoiser) prepareFlow(ctx context.Context, r Request) (out flowSta
 		}
 		end := processmeasure.Stage(ctx, "encode prompt")
 		tokens, hidden, err := qwen3Conditioning{
+			encoder: &d.encoder, decoder: d.decoder,
 			parts: []weightedSpan{{p.Prompt.Prefix, unweighted}, {r.Prompt, unweighted}, {p.Prompt.Suffix, unweighted}},
 			width: p.Packed.TextHidden, blocks: p.Packed.ResidualAfterBlocks,
 			parseSpecial: p.Packed.ParseSpecial, padID: p.Packed.PadID, rows: p.Packed.MinTokens,

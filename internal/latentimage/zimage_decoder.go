@@ -66,7 +66,6 @@ func decodeFlux1(ctx context.Context, session *graphruntime.ResidentSession, cac
 		if err != nil {
 			return nil, err
 		}
-		session.Seal()
 	}
 	return (*cached).decode(ctx, zImageDecoderInput(latent))
 }

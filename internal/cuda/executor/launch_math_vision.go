@@ -174,9 +174,6 @@ func launchMathVision(
 		if attributes.HasBias {
 			bias = pointers.input(2)
 		}
-		if attributes.WinogradF32 {
-			return launchSpatialConvolution(state, functions, blas, node, input, weight, bias, output)
-		}
 		channelsIn := uint32(node.Inputs[0].Shape.Dims[0])
 		inputW, inputH := uint32(node.Inputs[0].Shape.Dims[1]), uint32(node.Inputs[0].Shape.Dims[2])
 		kernelW, kernelH := uint32(node.Inputs[1].Shape.Dims[0]), uint32(node.Inputs[1].Shape.Dims[1])

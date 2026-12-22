@@ -21,6 +21,7 @@ type FlowSession interface {
 const ZImageInitStrength = 0.7
 
 type turboSession struct {
+	encoder       qwen3Encoder
 	files         PackedFiles
 	profile       Profile
 	width, height int
@@ -74,7 +75,7 @@ func NewFlowSession(ctx context.Context, files PackedFiles, p Profile, width, he
 // Close releases the resident transformer and decoder.
 func (s *turboSession) Close(ctx context.Context) error {
 	s.hostWeights = nil
-	return s.releasePlacement(ctx)
+	return errors.Join(s.encoder.close(), s.releasePlacement(ctx))
 }
 
 func (s *turboSession) releasePlacement(ctx context.Context) error {
@@ -83,6 +84,7 @@ func (s *turboSession) releasePlacement(ctx context.Context) error {
 	}
 	d := s.denoiser
 	s.denoiser = nil
+	s.encoder.program = nil
 	return d.Close(ctx)
 }
 
@@ -114,7 +116,7 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 	}()
 	if s.hidden == nil || s.prompt != r.Prompt {
 		// Use one worker and one allocation and transfer ledger for all
-		// three stages of a cold draw. A warm resident graph is sealed.
+		// three stages of a cold draw.
 		if s.denoiser == nil {
 			session, err = graphruntime.NewResidentSession(0)
 			if err != nil {
@@ -127,6 +129,10 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 		var tokens []int32
 		var hidden []float32
 		if s.files.Tokenizer == "" {
+			c.encoder = &s.encoder
+			if s.denoiser != nil {
+				c.decoder = s.denoiser.decoder
+			}
 			tokens, hidden, err = c.encode(ctx, s.files.TextEncoder)
 		} else {
 			tokens, hidden, err = c.zImageMixedEncode(ctx, s.files.TextEncoder, s.files.Tokenizer)

@@ -12,7 +12,8 @@
           "files": [
             "internal/server",
             "internal/apimanifest",
-            "internal/mediacapability"
+            "internal/mediacapability",
+            "internal/repoanalysis/source_reader_suites_test.go"
           ],
           "rationale": "Use the paired discovery capture. Map the default empty LoRA list, up to four ordered references, Z-Image init at 0.7, progress, result metadata and cancellation to a single recorded operation. Check live matched rendering separately in comparison and keep previews, structured adapters and WebM in fantasi-surface."
         },

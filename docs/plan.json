@@ -2,6 +2,67 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
+      "id": "runtime",
+      "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
+      "steps": [
+        {
+          "id": "fl2va-tiles",
+          "title": "Use pinned spatial blending for H3 keyframes and opt in to bidirectional flash for the video decoder.",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestFL2VAKeyframeTiles$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestNonCausalFlashRequiresOptIn$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorFlashAttentionMatchesReference$/^noncausal_mha_64$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFL2VAVideoDecoder$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/tensor",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Check the noncausal attention kernel against F32 before using it. Retain exact attention elsewhere, including MMQ encoders. Compare 5-frame H3 decode RMS to the same pinned CPU output and verify seam weights against 532d2c15."
+        },
+        {
+          "id": "fl2va-generation",
+          "title": "Connect the P-H3 text and vision towers, turbo DiT and joint Euler sampler to compiled video generation.",
+          "verify": "go test -count=1 ./internal/mediacapability -run '^TestFL2VAPromptForm$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestFL2VACompiledGeneration$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/sampling"
+          ],
+          "rationale": "Verify a small actual generated clip through the public capability first. Keep tensor replay usable. Reuse the local Qwen vocabulary, verify the adapter and check both clocks. Measure full-size 56 and 124 frame parity separately under minimax-h3-parity.",
+          "depends_on": [
+            "runtime/fl2va-tiles"
+          ]
+        },
+        {
+          "id": "cpu-offload",
+          "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/modelrecipe"
+          ],
+          "rationale": "On the 48 GiB host with strict allocator caps, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs.",
+          "depends_on": [
+            "runtime/fl2va-generation"
+          ]
+        },
+        {
+          "id": "vae-tiling-and-flash-attn",
+          "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSharedVAETilingAndFlashAttention$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/cuda/executor"
+          ],
+          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes.",
+          "depends_on": [
+            "runtime/fl2va-generation"
+          ]
+        }
+      ]
+    },
+    {
       "id": "comparison",
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
@@ -84,34 +145,6 @@
           "depends_on": [
             "comparison/flux2-klein-4b-ref-and-verdict"
           ]
-        }
-      ]
-    },
-    {
-      "id": "runtime",
-      "title": "Share memory, conditioning, decoding and audio paths across the installed models.",
-      "steps": [
-        {
-          "id": "cpu-offload",
-          "title": "Keep recipe CPU offload and prefetch within VRAM budgets and match resident output within declared tolerance.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/modelrecipe"
-          ],
-          "rationale": "On the 48 GiB host with strict allocator caps, stage weights through existing residency and adopted BlockStreamer and DeriveStreamPlan contracts. Derive prefetch from budget for Z-Image’s 7.0 GiB variant, Wan, H3 and whole stacks. Report PCIe traffic and peak RAM separately. Compare to 532d2c15 even when borrowing later designs."
-        },
-        {
-          "id": "vae-tiling-and-flash-attn",
-          "title": "Check bounded spatial and temporal VAE tiles and selectable flash attention against untiled image and video controls.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestSharedVAETilingAndFlashAttention$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/cuda/executor"
-          ],
-          "rationale": "After role binding, derive overlap and tile size from budget and kernel limits. Reuse adopted PlanVAETiles and FeatherWeight1D math and the 532d2c15 header. Replace stub coverage with encode, decode and attention checks within declared float32 tolerance and memory bounds. Include H3 at 864x480, 56 to 124 frames, Wan and high-resolution decodes."
         }
       ]
     },

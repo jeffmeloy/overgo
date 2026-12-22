@@ -32,7 +32,7 @@
             "internal/evaluation",
             "internal/scorecard"
           ],
-          "rationale": "Note: Match Fantasi Q8_0, Euler/discrete and shift 3 with and without a prepared init_image at strength 0.7. Reuse int8-swiglu and stock receipts for seeds 42/43. Warm text 2.199 vs 2.145 s, init edit 1.752 vs 1.976. Text RGB RMSE .03852/.00922, edit .00254/.00266. Check prompt fidelity and scene preservation separately. Transformer load .86/.82 s with parallel reads."
+          "rationale": "Note: Fantasi Q8_0, Euler/discrete, shift 3, 1344x768 seeds 42/43. Require red text draws and successful blue colorization of the grayscale cup at strength .7 on both engines. Require the requested channel dominant on cup, native RGB RMSE within 5% of full scale vs stock and edit closer to source than swapped scene. Report shared red-to-blue failure separately. Compare model setup, first output including all input work, warm and peak. Repeat text near tie once. No population claim."
         },
         {
           "id": "klein-generation",

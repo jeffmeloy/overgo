@@ -132,7 +132,7 @@
             "internal/modelrecipe",
             "internal/mediacapability"
           ],
-          "rationale": "Follow FL2VA and verify the applicable license. Check PRISM_DMAD_PDMD_int8, eight Euler/beta steps, shift 12/3, BasicGuider, SLA 20%, numbered Picture and Audio references and 32 kHz audio. Verify pass-two 3D latent upscale from 960x544 to 1344x768 in four steps at 0.45 denoise. Exclude zero-VAE motion context with upscale because it drops noise_mask. Bind the separate Ref2VA fileset, decoder roles and adapters by digest. Reuse 6c336f0f9 for shared slots.",
+          "rationale": "Follow FL2VA. Verify license and bind Ref2VA files, decoder roles and adapters by digest. Inactive PRISM_DMAD_PDMD_int8 948e1d56 and 3D upscaler 043e5a48. Reuse comfyquant for 208 ConvRot weights (0061c03b) and 6c336f0f9 slots. Check eight Euler/beta steps, BasicGuider, SLA 20%, shift 12/3, numbered Picture and Audio references and 32 kHz audio. Upscale 960x544 to 1344x768 in four steps at 0.45 denoise. Exclude zero-VAE motion context with upscale because it drops noise_mask.",
           "depends_on": [
             "comparison/minimax-h3-parity"
           ]
@@ -174,7 +174,7 @@
             "internal/mediacapability",
             "internal/scorecard"
           ],
-          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. Reuse gridpair56 76127fa3 and tiled124 ee18c11a. Seed42 can vs cup persists. 2ccaea3c refiner alone gives glass, main alone can. VidGen 2c00021d renders 21ee5580 motion e1f71db7. Finish paired caption judge on saved clips. Shared GPU invalidates time comparison. Check longer prompts uncontended. Require held-out quality, audio content and A/V sync, WebM MP4 VP9 Opus vs VP8 PCM. edc32350 39edc03b 8b63e1fd b6359c9c e2edcaf5."
+          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. gridpair56 76127fa3 tiled124 ee18c11a. Seed42 can vs cup 2ccaea3c refiner glass, main can. VidGen 2c00021d renders 21ee5580 motion e1f71db7. Reuse clips for caption judge. Audio 0cef4732 zero lag, up to 3.18 dB vs Opus control 0.014. Trace before mux. Verify held-out quality, content, sync, MP4 WebM VP9 Opus vs VP8 PCM. Retime shared long prompts alone. edc32350 39edc03b 8b63e1fd b6359c9c e2edcaf5."
         },
         {
           "id": "parity-retire",

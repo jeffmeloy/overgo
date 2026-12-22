@@ -14,11 +14,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
+	"time"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/dataroot/readnotes"
+	"overgo/internal/fsatomic"
 	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 )
@@ -26,8 +27,7 @@ import (
 // DataDigest returns a deterministic content-and-metadata fingerprint of the
 // external data root at base (OVERGO_DATA_ROOT) so recorded test passes
 // invalidate whenever a file of the data root's inputs (dataroot.Inputs: its
-// models, datasets, references, checkpoints, libraries and runtimes, by size and
-// time, and its files, by content) is added, removed, resized, or modified
+// models, datasets, references, checkpoints, libraries and runtimes, by file version, and its files, by content) is added, removed, resized, or modified
 // (SQA-315, SQA-631, SQA-734). What runs write there, the store, scratch,
 // scorecards and experiments, is none, so recording a measurement does not
 // invalidate unchanged model test passes; nor is a checkout's administration
@@ -51,7 +51,7 @@ func DataDigest(base string) (string, error) {
 	trees, files := dataroot.Inputs()
 	var entries []string
 	for _, tree := range trees {
-		held, err := treeEntries(base, tree)
+		held, err := treeEntries(base, tree, nil)
 		if err != nil {
 			return "", err
 		}
@@ -74,11 +74,15 @@ func DataDigest(base string) (string, error) {
 }
 
 // TreeDigest is what DataDigest holds the data root at base's input tree by, alone: each file under it, a checkout's
-// administration left out, by its name, size and time, so a file added, removed, resized or modified under it changes
+// administration left out, by its name and file version, so a file added, removed, resized or modified under it changes
 // it and one under another tree does not. A cycle's cell is held by each tree its binding does not judge itself
 // (cmd/validate's cellCredit), where it had been held by the whole data root (SQA-757).
 func TreeDigest(base, tree string) (string, error) {
-	entries, err := treeEntries(base, tree)
+	return treeDigest(base, tree, nil)
+}
+
+func treeDigest(base, tree string, prior *time.Time) (string, error) {
+	entries, err := treeEntries(base, tree, prior)
 	if err != nil {
 		return "", err
 	}
@@ -86,12 +90,12 @@ func TreeDigest(base, tree string) (string, error) {
 }
 
 // treeEntries are the files under the data root at base's tree, its checkout's administration left out
-// (dataroot.IsAdmin), each by its slash-separated name under base, size and time; none where the tree is absent, or
+// (dataroot.IsAdmin), each by its slash-separated name under base and file version; none where the tree is absent, or
 // for a file gone while it is walked. Links are followed (pathidentity.WalkFiles): a linked file is held by the size
 // and time of the file it names, a linked folder by every file under it, named under the link, and a link that names
-// nothing readable by that (linkFailure). A link had been held by its own name's size and time, so the Wan
+// nothing readable by that (linkFailure). A link had been held by its own name's file version, so the Wan
 // reference's link to its model's folder held none of the model's files (SQA-924).
-func treeEntries(base, tree string) ([]string, error) {
+func treeEntries(base, tree string, prior *time.Time) ([]string, error) {
 	root := filepath.Join(base, tree)
 	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -121,7 +125,7 @@ func treeEntries(base, tree string) ([]string, error) {
 			}
 			return err
 		}
-		entries = append(entries, filepath.ToSlash(rel)+"\x00"+strconv.FormatInt(st.Size(), 10)+"\x00"+strconv.FormatInt(st.ModTime().UnixNano(), 10))
+		entries = append(entries, filepath.ToSlash(rel)+"\x00"+inputVersion(st, "\x00", prior))
 		return nil
 	})
 	return entries, err
@@ -175,12 +179,12 @@ func IsDataRead(base, path string) bool {
 	return !slices.ContainsFunc(segments, dataroot.IsAdmin) && (slices.Contains(trees, segments[0]) || slices.Contains(files, strings.Join(segments, "/")))
 }
 
-// DataReadDigest is what a pass that opened path, absolute, holds it by: a file by its size and time, as DataDigest
+// DataReadDigest is what a pass that opened path, absolute, holds it by: a file by its version, as DataDigest
 // holds the whole root, so a check reads none of its content; a folder, which the test listed, by its listing, each
-// entry by its name, size and time, a checkout's administration left out (dataroot.IsAdmin), whose time a fetch changes; "absent" where nothing is there; and the error where the path cannot be read, which
+// entry by its name and file version, a checkout's administration left out (dataroot.IsAdmin), whose time a fetch changes; "absent" where nothing is there; and the error where the path cannot be read, which
 // no kept digest equals. A file's content had been hashed, and each new process hashed again what it read, hundreds of
 // gigabytes of models a run (SQA-718). A path the test only looked at is held by LookedReadDigest.
-func DataReadDigest(path string) string { return readDigest(path, true) }
+func DataReadDigest(path string) string { return readDigest(path, true, nil) }
 
 // LookedDirectory is what a pass holds a folder by that its test only looked at (stat, lstat), never opening or listing
 // it: that it is a folder, whatever it holds, as go test's cache keys a test on a folder's listing only where the test
@@ -190,7 +194,7 @@ const LookedDirectory = "dir"
 
 // LookedReadDigest is what a pass that only looked at path, absolute, holds it by: a folder as one (LookedDirectory),
 // and a file, an absent path or an unreadable one as DataReadDigest holds it.
-func LookedReadDigest(path string) string { return readDigest(path, false) }
+func LookedReadDigest(path string) string { return readDigest(path, false, nil) }
 
 // NotedPath validates a data read supplied by a command or a covered test
 // before its relative name is used to hold a file or a whole directory. A
@@ -240,7 +244,8 @@ const runtimeDigest = "runtime:"
 // and time, so an upgrade of either moves it and one of another program does not. A program no loader binds, a script
 // or one linked whole, is held by itself, and a directory by each file under it. One that cannot be read, or whose
 // libraries the loader will not say, is an error, which holds nothing.
-func RuntimeDigest(path string) (string, error) {
+func RuntimeDigest(path string) (string, error) { return runtimeVersion(path, nil) }
+func runtimeVersion(path string, prior *time.Time) (string, error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return "", err
@@ -250,7 +255,7 @@ func RuntimeDigest(path string) (string, error) {
 		return "", err
 	}
 	if info.IsDir() {
-		digest, err := TreeDigest(filepath.Dir(resolved), filepath.Base(resolved))
+		digest, err := treeDigest(filepath.Dir(resolved), filepath.Base(resolved), prior)
 		return runtimeDigest + digest, err
 	}
 	libraries, err := boundLibraries(resolved)
@@ -261,7 +266,7 @@ func RuntimeDigest(path string) (string, error) {
 	for _, file := range append(libraries, resolved) {
 		held := "absent"
 		if filepath.IsAbs(file) {
-			if held = DataReadDigest(file); strings.HasPrefix(held, "unreadable:") {
+			if held = readDigest(file, true, prior); strings.HasPrefix(held, "unreadable:") {
 				return "", fmt.Errorf("the runtime %s needs %s, which is %s", path, file, held)
 			}
 		}
@@ -316,23 +321,54 @@ func boundLibraries(path string) ([]string, error) {
 // that kept it, distinguishing a stat, a listing, a whole subtree and a
 // program or runtime the test ran.
 func HeldReadDigest(path, held string) string {
-	whole := TreeReadDigest
-	if strings.HasPrefix(held, runtimeDigest) {
-		whole = RuntimeDigest
+	return heldRead(path, held, nil)
+}
+
+// PreviousRead checks pre-version stamps without granting an old observation
+// to a replacement. Its newest change must predate the test that kept it.
+func PreviousRead(path, held string) (string, time.Time) {
+	var latest time.Time
+	digest := heldRead(path, held, &latest)
+	return digest, latest
+}
+
+func inputVersion(info os.FileInfo, sep string, prior *time.Time) string {
+	if prior == nil {
+		return fsatomic.FileVersion(info)
 	}
-	if strings.HasPrefix(held, "sha256:") || strings.HasPrefix(held, runtimeDigest) {
-		digest, err := whole(path)
-		if err != nil {
-			return "unreadable: " + err.Error()
+	changed := fsatomic.ChangedAt(info)
+	if changed.IsZero() {
+		return "unknown"
+	}
+	if changed.After(*prior) {
+		*prior = changed
+	}
+	return fmt.Sprintf("%d%s%d", info.Size(), sep, info.ModTime().UnixNano())
+}
+
+func heldRead(path, held string, prior *time.Time) string {
+	var digest string
+	var err error
+	switch {
+	case strings.HasPrefix(held, runtimeDigest):
+		digest, err = runtimeVersion(path, prior)
+	case strings.HasPrefix(held, "sha256:"):
+		if stamp := readDigest(path, false, prior); stamp != LookedDirectory {
+			return stamp
 		}
-		return digest
+		digest, err = treeDigest(filepath.Dir(path), filepath.Base(path), prior)
+	default:
+		return readDigest(path, held != LookedDirectory, prior)
 	}
-	return readDigest(path, held != LookedDirectory)
+	if err != nil {
+		return "unreadable: " + err.Error()
+	}
+	return digest
 }
 
 // readDigest is what a pass holds path by, a folder by its listing where the test listed it and as a folder where it
 // only looked at it.
-func readDigest(path string, listed bool) string {
+func readDigest(path string, listed bool, prior *time.Time) string {
 	info, present, err := pathidentity.Present(path)
 	if err != nil {
 		return "unreadable: " + err.Error()
@@ -341,7 +377,7 @@ func readDigest(path string, listed bool) string {
 		return "absent"
 	}
 	if !info.IsDir() {
-		return fmt.Sprintf("file:%d:%d", info.Size(), info.ModTime().UnixNano())
+		return "file:" + inputVersion(info, ":", prior)
 	}
 	if !listed {
 		return LookedDirectory
@@ -364,7 +400,7 @@ func readDigest(path string, listed bool) string {
 		if entryInfo, err := stat(); err != nil {
 			fmt.Fprintf(hasher, "%s\x00unreadable: %v\n", entry.Name(), err)
 		} else {
-			fmt.Fprintf(hasher, "%s\x00%d\x00%d\n", entry.Name(), entryInfo.Size(), entryInfo.ModTime().UnixNano())
+			fmt.Fprintf(hasher, "%s\x00%s\n", entry.Name(), inputVersion(entryInfo, "\x00", prior))
 		}
 	}
 	return "listing:" + hex.EncodeToString(hasher.Sum(nil))

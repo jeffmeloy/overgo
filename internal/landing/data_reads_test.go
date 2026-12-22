@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -325,5 +326,27 @@ func TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt(t *testing.T) {
 				t.Errorf("the gate's lane runs %v for the change (%s); want %v", got, reached.by, row.lane)
 			}
 		})
+	}
+}
+
+func TestLegacyReadRequiresAnUnchangedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "model")
+	testcheck.NoError(t, os.WriteFile(path, []byte("old"), 0600))
+	info := testcheck.Must(os.Stat(path))(t)
+	held := fmt.Sprintf("file:%d:%d", info.Size(), info.ModTime().UnixNano())
+	pass := plan.TestResult{Reads: map[string]string{path: held}, Ended: time.Now()}
+	current := matchingData(nil)
+	if !current(pass) {
+		t.Fatal("stamp upgrade lost an unchanged input")
+	}
+	undated := pass
+	undated.Ended = time.Time{}
+	if current(undated) {
+		t.Fatal("a legacy file without an observation date kept credit")
+	}
+	testcheck.NoError(t, os.WriteFile(path, []byte("new"), 0600))
+	testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
+	if matchingData(nil)(pass) {
+		t.Fatal("same-stat edit inherited legacy credit")
 	}
 }

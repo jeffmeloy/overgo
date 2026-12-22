@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+	"time"
 )
 
 // FileVersion binds a stat snapshot to its file and last metadata change.
@@ -21,4 +22,12 @@ func FileVersion(info os.FileInfo) string {
 func SameFileVersion(a, b os.FileInfo) bool {
 	v := FileVersion(a)
 	return v != "" && v == FileVersion(b)
+}
+
+// ChangedAt dates the last inode change, including an overwrite followed by Chtimes.
+func ChangedAt(info os.FileInfo) time.Time {
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		return time.Unix(0, st.Ctim.Nano())
+	}
+	return time.Time{}
 }

@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/fsatomic"
 	"overgo/internal/testcheck"
 )
 
@@ -24,10 +25,15 @@ func TestStagingCreatesNothingUnderTheDataRoot(t *testing.T) {
 	liveModelDir := filepath.Join(liveRoots.Models, "demo-model")
 	testcheck.WriteTextFile(t, liveModelDir, "weights.bin", "demo weights")
 	testcheck.WriteTextFile(t, liveRoots.Checkpoints, "demo.gguf", "demo conversion")
+	weights := filepath.Join(liveModelDir, "weights.bin")
+	prior := testcheck.Must(os.Stat(weights))(t)
 	before := testcheck.Tree(t, liveBase)
 	privateRoots, store := ScratchDataRoot(t, liveBase)
 	stagedDir := StageModel(t, privateRoots, liveModelDir)
 	stagedFile := StageModel(t, privateRoots, filepath.Join(liveRoots.Checkpoints, "demo.gguf"))
+	if !fsatomic.SameFileVersion(prior, testcheck.Must(os.Stat(weights))(t)) {
+		t.Fatal("staging changed the version of the live weights")
+	}
 	if after := testcheck.Tree(t, liveBase); !slices.Equal(after, before) {
 		t.Fatalf("staging made %v under the data root it reads from, which held %v", after, before)
 	}

@@ -51,7 +51,15 @@ func TestDataDigestTracksExternalDataChangesOnly(t *testing.T) {
 		}
 	}
 
-	// Changing an external model file's size or modtime must invalidate the digest.
+	// A writer may restore mtime after replacing bytes in place.
+	before := testcheck.Must(os.Stat(modelFile))(t)
+	file, listing := DataReadDigest(modelFile), DataReadDigest(filepath.Dir(modelFile))
+	testcheck.NoError(t, os.WriteFile(modelFile, []byte("dcba"), 0600))
+	testcheck.NoError(t, os.Chtimes(modelFile, before.ModTime(), before.ModTime()))
+	if file == DataReadDigest(modelFile) || listing == DataReadDigest(filepath.Dir(modelFile)) || testcheck.Must(DataDigest(root))(t) == first {
+		t.Fatal("a restored timestamp concealed new model bytes")
+	}
+
 	testcheck.NoError(t, os.WriteFile(modelFile, []byte("abcdef"), 0o600))
 	later := time.Now().Add(2 * time.Second)
 	testcheck.NoError(t, os.Chtimes(modelFile, later, later))
@@ -226,8 +234,8 @@ func TestReadDigestBelowAFileIsAbsent(t *testing.T) {
 }
 
 // TestARuntimeIsHeldByItsLibraries holds RuntimeDigest to a program's own file and to each library its loader binds it
-// to, however it is reached: a link to it reads as it does, a library replaced beside an unchanged program moves it, and
-// the library as it was gives the digest it had. A script is held by itself, a runtime's directory by the files under
+// to, however it is reached: a link to it reads as it does, a library replaced beside an unchanged program moves it, even
+// after restoring its timestamp. A script is held by itself, a runtime's directory by the files under
 // it, and one that is gone holds nothing. FFmpeg's scaler, which changed what a frame decodes to, is such a library.
 func TestARuntimeIsHeldByItsLibraries(t *testing.T) {
 	program := testcheck.Must(exec.LookPath("git"))(t)
@@ -254,8 +262,8 @@ func TestARuntimeIsHeldByItsLibraries(t *testing.T) {
 		t.Errorf("%s reads as it did once its library %s was replaced", program, copied)
 	}
 	testcheck.NoError(t, os.Chtimes(copied, stamp, stamp))
-	if now := HeldReadDigest(program, held); now != held {
-		t.Errorf("with its library as it was %s reads %s; want %s", program, now, held)
+	if HeldReadDigest(program, held) == held {
+		t.Error("restoring the library timestamp restored credit")
 	}
 	for _, name := range []string{"script", "runtime/library"} {
 		root := t.TempDir()

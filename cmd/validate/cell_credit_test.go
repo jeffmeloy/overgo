@@ -877,8 +877,12 @@ func TestCellCreditTracksIndirectManifestInputs(t *testing.T) {
 		}
 		testcheck.NoError(t, os.WriteFile(path, original, 0600))
 		testcheck.NoError(t, os.Chtimes(path, held.ModTime(), held.ModTime()))
+		if testcheck.Must(credit.holds(reads))(t) {
+			t.Fatalf("restored mtime revived credit for %s", name)
+		}
+		reads = testcheck.Must(credit.reads(credit.noted))(t)
 		if !testcheck.Must(credit.holds(reads))(t) {
-			t.Fatalf("did not recover after restoring %s", name)
+			t.Fatal("fresh observation did not hold", name)
 		}
 	}
 }

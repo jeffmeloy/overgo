@@ -65,9 +65,29 @@ func initDataRoot(t testing.TB, base string) (dataroot.Roots, *overgodb.Store) {
 	return roots, Create(t, roots.Store)
 }
 
-// linkFile places src at dst by a hard link where they share a device, else by
-// a symbolic link, never a copy: a link the store canonicalizes to a file of the
-// data root its root reads from records it there (artifact.EncodeManagedLocation).
+// Hard links change the source inode's ctime twice, at staging and cleanup.
+// A scratch store can already read its declared source by symbolic link.
+func stageLink(dst, src string) error {
+	for dir := filepath.Dir(dst); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if !dataroot.ValidRole(dataroot.Role(filepath.Base(dir))) {
+			continue
+		}
+		base, err := dataroot.ReadSource(filepath.Dir(dir))
+		if err != nil {
+			return err
+		}
+		if base != "" && pathidentity.Within(base, src) {
+			return os.Symlink(src, dst)
+		}
+	}
+	err := os.Link(src, dst)
+	if errors.Is(err, syscall.EXDEV) {
+		return os.Symlink(src, dst)
+	}
+	return err
+}
+
+// linkFile places src at dst without copying its bytes.
 func linkFile(dst, src string) (string, error) {
 	realSrc, err := pathidentity.Canonical(src)
 	if err != nil {
@@ -92,11 +112,7 @@ func linkFile(dst, src string) (string, error) {
 			return "", err
 		}
 	}
-	err = os.Link(realSrc, dst)
-	if errors.Is(err, syscall.EXDEV) {
-		err = os.Symlink(realSrc, dst)
-	}
-	if err != nil {
+	if err := stageLink(dst, realSrc); err != nil {
 		return "", fmt.Errorf("overgodbtest: link %s to %s: %w", realSrc, dst, err)
 	}
 	return dst, nil

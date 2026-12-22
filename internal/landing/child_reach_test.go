@@ -282,6 +282,14 @@ func TestData(t *testing.T) {
 			}
 		}
 	}
+	refresh := func(r plan.TestResult) {
+		for path, held := range r.Reads {
+			r.Reads[path] = plan.HeldReadDigest(path, held)
+		}
+		if !match()(r) {
+			t.Fatal("fresh input stamps did not hold")
+		}
+	}
 	for _, file := range inputs {
 		path := filepath.Join(data, file)
 		info := testcheck.Must(os.Stat(path))(t)
@@ -294,9 +302,11 @@ func TestData(t *testing.T) {
 		}
 		testcheck.NoError(t, os.WriteFile(path, []byte("original"), 0600))
 		testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
-		if !match()(byReads) || !match()(bySource) {
-			t.Fatalf("did not recover after restoring %s", file)
+		if match()(byReads) || match()(bySource) {
+			t.Fatalf("restored timestamp revived credit for %s", file)
 		}
+		refresh(byReads)
+		refresh(bySource)
 	}
 	for _, name := range []string{"indirect.mp4", "photo.png"} {
 		path := filepath.Join(data, "datasets", "clips", name)
@@ -312,9 +322,10 @@ func TestData(t *testing.T) {
 		}
 		testcheck.NoError(t, os.WriteFile(path, original, 0600))
 		testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
-		if !match()(byReads) {
-			t.Fatalf("did not recover after restoring %s", name)
+		if match()(byReads) {
+			t.Fatalf("restored timestamp revived credit for %s", name)
 		}
+		refresh(byReads)
 	}
 	if !match()(bySource) {
 		t.Error("private child charged for an unread clip")

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
@@ -182,7 +183,7 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 			}
 			for file, old := range snapshot {
 				now, err := os.Stat(file)
-				if err != nil || !os.SameFile(old, now) || !old.ModTime().Equal(now.ModTime()) {
+				if err != nil || !fsatomic.SameFileVersion(old, now) {
 					return "", err
 				}
 			}

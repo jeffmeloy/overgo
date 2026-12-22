@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -1647,6 +1648,11 @@ func matchingData(dataDigest func() (string, error)) func(plan.TestResult) bool 
 		path, kind string
 	}
 	digests := map[dataPath]string{}
+	type oldStamp struct {
+		digest  string
+		changed time.Time
+	}
+	older := map[dataPath]oldStamp{}
 	return func(result plan.TestResult) bool {
 		if result.Reads == nil {
 			digest, err := dataDigest()
@@ -1661,7 +1667,14 @@ func matchingData(dataDigest func() (string, error)) func(plan.TestResult) bool 
 				digests[at] = digest
 			}
 			if digest != held {
-				return false
+				old, ok := older[at]
+				if !ok {
+					old.digest, old.changed = plan.PreviousRead(path, held)
+					older[at] = old
+				}
+				if old.digest != held || old.changed.IsZero() || !old.changed.Before(result.Ended.Add(-result.Wall)) {
+					return false
+				}
 			}
 		}
 		return true

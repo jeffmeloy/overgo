@@ -23,16 +23,15 @@
         {
           "id": "qwen3",
           "title": "Align shared Qwen3 conditioning with the pinned encoder.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlowQwen3Conditioning$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestFlowQwen3Conditioning$'",
           "card_work": true,
           "files": [
             "internal/latentimage",
             "internal/cuda/executor",
             "internal/tensor",
-            "internal/cuda/cublas",
             "skill.md"
           ],
-          "rationale": "Note: At 1344x768 the hidden error is 3.36%. Using upstream hidden states drops first velocity error from 4.59% to 1.48% and final latent error from 17.31% to 14.06%. Compare individual residual blocks and prompt versus padding rows, fix the first material divergence and check the saved taps. Cover Klein generation and edits and both Z-Image encoders without redoing four image sweeps."
+          "rationale": "Note: At 1344x768 the hidden error is 3.36%. Using upstream hidden states drops first velocity error from 4.59% to 1.48% and final latent error from 17.31% to 14.06%. Compare individual residual blocks and prompt versus padding rows, fix the first material divergence and check the saved taps. Cover Klein generation and edits and both Z-Image encoders without redoing four image sweeps. On Q8_0 the reference quantizes activation blocks. Keep the separate mixed encoder on its own weight arithmetic."
         },
         {
           "id": "comparators",

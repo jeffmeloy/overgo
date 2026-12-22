@@ -4,10 +4,11 @@ package mediacapability
 
 import (
 	"bytes"
-	"encoding/base64"
+
 	"encoding/json"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
@@ -20,11 +21,14 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func installedFL2VA(t *testing.T) func(latentvideo.FL2VAClip) (any, error) {
+func installedFL2VA(t *testing.T, pictures ...artifact.Content) func(any) (any, error) {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	root := roots.References("minimax-h3", "74f340a66930dc5c")
 	db := overgodbtest.Open(t, t.TempDir())
+	if len(pictures) > 0 {
+		testcheck.Must(db.Commit(t.Context(), artifact.Batch{Key: "test/clip-keyframes", Contents: pictures}))(t)
+	}
 	capability := Catalog()[recipe.TaskVideoGen]
 	source := testcheck.Must(discovery.Identified(t.Context(), db, root, capability.Resolve))(t)
 	// The read-only pin resolves outside the scratch store. Publish the
@@ -42,7 +46,7 @@ func installedFL2VA(t *testing.T) func(latentvideo.FL2VAClip) (any, error) {
 	}
 	program := testcheck.Must(modelrecipe.CompileCapability(def))(t)
 	selection := modelrecipetest.CandidateExecution(t, db, program)
-	return func(clip latentvideo.FL2VAClip) (any, error) {
+	return func(clip any) (any, error) {
 		return capability.Execute(t.Context(), db, root, selection, string(testcheck.Must(json.Marshal(clip))(t)))
 	}
 }
@@ -61,12 +65,13 @@ func TestInstalledFL2VAOutput(t *testing.T) {
 }
 
 func TestFL2VACompiledGeneration(t *testing.T) {
-	run := installedFL2VA(t)
-	clip := latentvideo.FL2VAClip{Prompt: "A red cup on the table.", Seed: 42, Video: latentvideo.SourceVideo{Frames: 5, Channels: 3, Width: 128, Height: 96}, Format: "webm"}
-	keyframe := func(offset int) string {
-		return base64.StdEncoding.EncodeToString(encodePNG(t, 96, 128, func(x, y, c int) uint8 { return uint8(x + y*(c+1) + offset) }))
+	keyframe := func(offset int) artifact.Content {
+		data := encodePNG(t, 96, 128, func(x, y, c int) uint8 { return uint8(x + y*(c+1) + offset) })
+		return testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: media.PNGMediaType, Schema: "test/keyframe"}.OwnedContentBytes(data))(t)
 	}
-	clip.InitImage, clip.EndImage = keyframe(0), keyframe(64)
+	first, last := keyframe(0), keyframe(64)
+	run := installedFL2VA(t, first, last)
+	clip := map[string]any{"prompt": "A red cup on the table.", "seed": 42, "width": 128, "height": 96, "frames": 5, "steps": 4, "start_image": first.Descriptor.ID, "end_image": last.Descriptor.ID, "output_format": "webm"}
 	out := capabilityruntime.Unwrap(testcheck.Must(run(clip))(t)).(latentvideo.EncodedVideo)
 	frames := testcheck.Must(media.DecodeEncodedVideo(t.Context(), out.Data, "", 24, 6))(t)
 	if out.MediaType != media.WebMMediaType || out.FPS != 24 || len(frames) != 5 || frames[0].Bounds().Dx() != 128 || frames[0].Bounds().Dy() != 96 {

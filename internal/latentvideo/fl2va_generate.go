@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"path/filepath"
+	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
@@ -100,6 +102,20 @@ type fl2vaPrepared struct {
 	tags         []int32
 }
 
+// Stored keyframes retain their artifact identities in the run input. Direct
+// draws can still supply the original inline PNG bytes.
+func (o FL2VAOutput) keyframe(ctx context.Context, value, role string) (image.Image, error) {
+	if !strings.Contains(value, ":") {
+		return latentimage.RequestPNG(value, role)
+	}
+	id, err := artifact.ParseID(value)
+	if err != nil {
+		return nil, err
+	}
+	img, _, err := readStoredPicture(ctx, o.store, id)
+	return img, err
+}
+
 func (o FL2VAOutput) prepare(ctx context.Context, c FL2VAClip) (fl2vaPrepared, error) {
 	p := fl2vaPrepared{clip: c}
 	if err := c.Validate(); err != nil {
@@ -111,13 +127,13 @@ func (o FL2VAOutput) prepare(ctx context.Context, c FL2VAClip) (fl2vaPrepared, e
 	r := latentimage.FlowInputs{Video: o.profile, Width: c.Video.Width, Height: c.Video.Height, Frames: c.Video.Frames, FPS: o.profile.FPS, Steps: o.profile.Steps, Seed: c.Seed, LoRA: &o.lora}
 	var err error
 	if c.InitImage != "" {
-		r.InitImage, err = latentimage.RequestPNG(c.InitImage, "init_image")
+		r.InitImage, err = o.keyframe(ctx, c.InitImage, "init_image")
 		if err != nil {
 			return p, err
 		}
 	}
 	if c.EndImage != "" {
-		r.EndImage, err = latentimage.RequestPNG(c.EndImage, "end_image")
+		r.EndImage, err = o.keyframe(ctx, c.EndImage, "end_image")
 		if err != nil {
 			return p, err
 		}

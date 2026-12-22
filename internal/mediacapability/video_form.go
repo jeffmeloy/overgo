@@ -1,13 +1,19 @@
 package mediacapability
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
+	"path/filepath"
+	"reflect"
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/latentvideo"
+	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/strictjson"
 )
 
 // editInput serves a LiveEdit request held as a value, recorded as the
@@ -49,4 +55,73 @@ func resolveEditForm(
 		}
 		return serve(ctx, store, path, selection, resolved, kept)
 	}
+}
+
+// fl2vaForm is the native video page request. The other wire form holds
+// the explicit video geometry and optional replay tensors.
+type fl2vaForm struct {
+	Prompt  string                 `json:"prompt" role:"prompt"`
+	Width   int                    `json:"width,omitempty" role:"width"`
+	Height  int                    `json:"height,omitempty" role:"height"`
+	Frames  int                    `json:"frames,omitempty" role:"frames"`
+	Steps   int                    `json:"steps,omitempty" role:"steps"`
+	Seed    int64                  `json:"seed,omitempty" role:"seed"`
+	First   artifact.ID            `json:"start_image,omitzero" label:"start picture" media:"image"`
+	Last    artifact.ID            `json:"end_image,omitzero" label:"end picture" media:"image"`
+	Format  latentvideo.ClipFormat `json:"output_format,omitempty" role:"format"`
+	Adapter string                 `json:"turbo_adapter,omitempty"`
+}
+
+func fl2vaControls(adapter string) ([]Control, error) {
+	controls, reason := describe(reflect.TypeFor[fl2vaForm]())
+	if reason != "" {
+		return nil, errors.New(reason)
+	}
+	p := latentvideo.FL2VA(true, true, true)
+	applyBounds(controls, map[string]Bounds{
+		"width": {Default: p.Width, Step: p.SizeMultiple}, "height": {Default: p.Height, Step: p.SizeMultiple},
+		"frames": {Default: p.Frames, Step: p.FrameStep, Rate: p.FPS}, "steps": {Default: p.Steps, Step: 1},
+	})
+	for i := range controls {
+		switch c := &controls[i]; c.Name {
+		case "output_format":
+			c.Choices = []string{"mp4", "webm"}
+		case "turbo_adapter":
+			c.Choices = []string{filepath.Base(adapter)}
+			c.initial = c.Choices[0]
+		}
+	}
+	return controls, nil
+}
+
+func packedVideoInput(raw string) (string, error) {
+	var form fl2vaForm
+	if err := strictjson.DecodeBytes([]byte(raw), &form); err != nil {
+		// The scalar executor strictly decodes the original nested form.
+		var legacy struct {
+			Video *struct{} `json:"video"`
+		}
+		if probeErr := json.Unmarshal([]byte(raw), &legacy); probeErr != nil || legacy.Video == nil {
+			return "", errors.Join(err, probeErr)
+		}
+		return raw, nil
+	}
+	p := latentvideo.FL2VA(true, true, true)
+	_, adapter := latentvideo.FL2VAFiles("")
+	if form.Steps != 0 && form.Steps != p.Steps || form.Adapter != "" && form.Adapter != filepath.Base(adapter) {
+		return "", errors.New("FL2VA: expected the installed four-step turbo adapter")
+	}
+	v := latentvideo.SourceVideo{Channels: media.RGBChannels, Width: cmp.Or(form.Width, p.Width), Height: cmp.Or(form.Height, p.Height), Frames: cmp.Or(form.Frames, p.Frames)}
+	clip := latentvideo.FL2VAClip{Prompt: form.Prompt, Seed: form.Seed, Format: form.Format, Video: v}
+	if form.First.Valid() {
+		clip.InitImage = form.First.String()
+	}
+	if form.Last.Valid() {
+		clip.EndImage = form.Last.String()
+	}
+	if err := clip.Validate(); err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(clip)
+	return string(data), err
 }

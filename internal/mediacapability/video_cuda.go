@@ -25,6 +25,10 @@ func latentVideoGeneration() capabilityruntime.Executor {
 		"video-gen", latentvideo.FL2VAClip.Validate, latentvideo.LoadFL2VAOutput, latentvideo.RegisterFL2VAOutput)
 	return func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
 		if _, bound := selection.Program.Definition().Dependency(recipe.DependencyModel, 3); bound {
+			raw, err := packedVideoInput(raw)
+			if err != nil {
+				return nil, err
+			}
 			return packed(ctx, store, path, selection, raw)
 		}
 		return wan(ctx, store, path, selection, raw)

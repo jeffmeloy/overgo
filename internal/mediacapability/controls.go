@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/audioparity"
+	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/diffusionimage"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
@@ -17,6 +18,7 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/oscillatorimage"
+	"overgo/internal/pathidentity"
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -368,6 +370,12 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		return controls, nil
 	},
 	modelrecipe.ModuleLatentVideoPrepare: func(directory string, controls []Control) ([]Control, error) {
+		files, adapter := latentvideo.FL2VAFiles(directory)
+		if _, held, err := pathidentity.Present(readnotes.Path(files.Transformer)); err != nil {
+			return nil, err
+		} else if held {
+			return fl2vaControls(adapter)
+		}
 		declared, err := latentvideo.ControlBounds(directory)
 		if err != nil {
 			return nil, err

@@ -6,16 +6,6 @@
       "title": "Ship simple media generation and the advanced controls using one request path.",
       "steps": [
         {
-          "id": "fl2va-controls",
-          "title": "Serve the installed H3 clip profile through typed video controls with stored keyframes and the bound turbo adapter.",
-          "verify": "go test -count=1 ./internal/mediacapability -run '^TestFL2VAGenerationControls$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability"
-          ],
-          "rationale": "6fc11e773 runs the prompt path and both endpoint frames. Replace inherited Wan controls for this recipe. Validate geometry, adapter and format before GPU use. Preserve stored input identities, decoder replay and Wan requests."
-        },
-        {
           "id": "fantasi-video",
           "title": "Accept authenticated Fantasi video jobs on verified H3 recipes and deliver rounded WebM clips with cancellation.",
           "verify": "go test -count=1 ./internal/server -run '^TestFantasiVideoGeneration$'",
@@ -23,10 +13,7 @@
             "internal/server",
             "internal/apimanifest"
           ],
-          "rationale": "Host wire contract from d68ae03. Match 24 fps, round to 17k+5, bind both keyframes and the one installed turbo adapter to the same native operation. Exercise the real client with the full H3 measurements.",
-          "depends_on": [
-            "generation/fl2va-controls"
-          ]
+          "rationale": "Host wire contract from d68ae03. Match 24 fps, round to 17k+5, bind both keyframes and the one installed turbo adapter to the same native operation. Exercise the real client with the full H3 measurements."
         },
         {
           "id": "fantasi-surface",

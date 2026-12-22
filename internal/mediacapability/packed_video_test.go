@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"overgo/internal/artifact"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/gguf"
 	"overgo/internal/latentvideo"
 	"overgo/internal/modelartifact"
@@ -174,5 +175,39 @@ func TestFL2VAPromptForm(t *testing.T) {
 	clip.AudioLatent = make([]float32, 93*64)
 	if clip.Validate() == nil {
 		t.Fatal("accepted a supplied latent on a prompt request")
+	}
+}
+
+func TestFL2VAGenerationControls(t *testing.T) {
+	root := t.TempDir()
+	files, adapter := latentvideo.FL2VAFiles(root)
+	testcheck.NoError(t, os.WriteFile(files.Transformer, nil, 0600))
+	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, root)
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	fields := map[string]Control{}
+	for _, c := range controls {
+		fields[c.Name] = c
+	}
+	if len(fields) != 10 || !fields["prompt"].Required || fields["seed"].Type != ControlInteger ||
+		!slices.Equal(fields["output_format"].Choices, []string{"mp4", "webm"}) ||
+		!slices.Equal(fields["turbo_adapter"].Choices, []string{filepath.Base(adapter)}) {
+		t.Fatalf("unexpected clip controls %+v", controls)
+	}
+	for _, name := range []string{"start_image", "end_image"} {
+		slot := fields[name]
+		if slot.Type != ControlArtifact || slot.Media != "image" || slot.Required {
+			t.Errorf("bad %s: %+v", name, slot)
+		}
+	}
+	for name, want := range map[string]Bounds{
+		"width": {Default: 1344, Step: 32}, "height": {Default: 768, Step: 32},
+		"frames": {Default: 56, Step: 17, Rate: 24}, "steps": {Default: 4, Step: 1},
+	} {
+		got := fields[name]
+		if got.Type != ControlInteger || got.Bounds == nil || *got.Bounds != want {
+			t.Errorf("%s: %+v, want %+v", name, got.Bounds, want)
+		}
 	}
 }

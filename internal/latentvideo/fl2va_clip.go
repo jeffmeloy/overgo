@@ -81,6 +81,7 @@ func FL2VAAudioPath(root string) string {
 
 // FL2VAOutput binds the final clip to its recipe's decoder slots.
 type FL2VAOutput struct {
+	store     artifact.Reader
 	profile   FL2VAProfile
 	files     latentimage.PackedFiles
 	lora      latentimage.FlowLoRA
@@ -129,6 +130,7 @@ func LoadFL2VAOutput(ctx context.Context, store artifact.Repository, root string
 		}
 	}
 	if clip.generate() {
+		output.store = store
 		if err := output.bindPrompt(ctx, store, root, def); err != nil {
 			return output, err
 		}

@@ -145,7 +145,7 @@
             "internal/latentimage",
             "internal/pilot"
           ],
-          "rationale": "Only after a material encoding cost. Start with local Qwen3-Embedding-0.6B Q8_0, Qwen2.5-0.5B and MiniCPM5-1B. Distinguish retrieval from captioning and keep ACE-Step out. Qwen3.5-2B is an optional reference. Reuse the corrected solve, constant rows and positive/empty crossover. Text-only H3 donors cover T2VA alone unless vision stays connected."
+          "rationale": "803e375ba measures steady Qwen3 at 66.6–66.9 ms Klein and 58.2–60.4 ms Z, above paired spreads of 33.6 and 28.4 ms. First rebind 445/503 ms. Start with Qwen3-Embedding-0.6B Q8_0, Qwen2.5-0.5B and MiniCPM5-1B. Distinguish retrieval from captioning. Exclude ACE-Step. Qwen3.5-2B optional. Use corrected solve, constant rows and positive/empty crossover. Text-only H3 donors cover T2VA alone unless vision stays connected."
         },
         {
           "id": "audit",
@@ -308,6 +308,15 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
+          "id": "panel-controls",
+          "title": "Prove the twelve repair bases fail named assertions and each known repair passes the original tests and neighbors.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairFailureSeparatesMixedBuilds$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestRepairIndependentUndo$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestRepairRequiresBothPackagesForTheSameName$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "The 794adb638 base cannot build validate against the old API. Isolate its real loop assertion for undo only. Require both packages on equal-name tests, retain all 12 pins, run positive controls outside the worker’s view and keep all four previous receipts."
+        },
+        {
           "id": "search-baseline",
           "title": "Record the 92-task panel 1 ordinary-search baseline and calibration in OvergoDB or document saturation or the search ceiling.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",
@@ -317,7 +326,10 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "Keep the four 0/12 trials (latest c337303d, 21/35 patches tested). 960c8c825 caught a blocked base before generation. At 794adb638, validate depends on a changed API while loop fails an assertion. Verify independent red controls and full positive controls on all 12 pins. Keep original tests and neighbors. Require a stronger policy or worker and a real repair before 92. Preserve atypical checks 10,46,59,60. Calibrate failure, time, CPU, GPU and review."
+          "rationale": "Keep the four 0/12 trials (latest c337303d, 21/35 patches tested). 960c8c825 caught a blocked base before generation. At 794adb638, validate depends on a changed API while loop fails an assertion. Verify independent red controls and full positive controls on all 12 pins. Keep original tests and neighbors. Require a stronger policy or worker and a real repair before 92. Preserve atypical checks 10,46,59,60. Calibrate failure, time, CPU, GPU and review.",
+          "depends_on": [
+            "repair-learning/panel-controls"
+          ]
         },
         {
           "id": "distill-and-index",

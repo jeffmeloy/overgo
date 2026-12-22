@@ -117,7 +117,7 @@
             "internal/server",
             "internal/mediacapability"
           ],
-          "rationale": "Extend native image-request and shot-request to actual BookStudio Krea, Kontext, reference cards, guides, overlap, tails, continuation, range patches, face refinement and specific LoRAs. Keep engine, URL, fps, steps, guidance, seed and silence checks. Only with two callers, share a shot panel that opens advanced controls and saves takes, cards and references with lineage. Host only. Keep the clone isolated."
+          "rationale": "Bind real BookStudio image-request and shot-request fields under the declared workflow controls. Verify Krea, Kontext, ordered cards, guide overlap, continuation, tails, range patches, face refinement and exact LoRAs. Preserve engine, URL, fps, steps, guidance, seed and silence checks. Refuse unavailable operations. Host only. Keep the clone isolated."
         }
       ]
     },
@@ -189,7 +189,7 @@
             "cmd/server",
             "cmd/overgodb"
           ],
-          "rationale": "Require Go and browser checks per integration. Serving replacements also need their own parity verdicts. Reuse proven loader, streaming, expert residency and CUDA mechanisms. Keep Python and Colab drivers out of the gate. Retire duplicates only after replacement and rollback pass. Bind to slice commits and the manifest of retired paths.",
+          "rationale": "Require Go and browser checks per integration. Serving replacements also need their own parity verdicts. Reuse proven loader, streaming, expert residency and CUDA mechanisms. Keep Python and Colab drivers out of the gate. Retire duplicates only after replacement and rollback pass. Bind to slice commits and the manifest of retired paths. With two callers share the shot panel for advanced controls and save takes, cards and references with lineage. Exercise real advanced media workflows and registered aliases.",
           "depends_on": [
             "bookstudio/reference",
             "media-ui/media-contract-alignment",
@@ -386,7 +386,7 @@
             "internal/agenttool",
             "internal/pilot"
           ],
-          "rationale": "dd0f62d5, 03f1ac10 and e9423331 all solved zero of 12. Ranked source got 19/28 submissions tested. Run the current-assertion policy on the same 12 before scaling. Verify real repair before 92. Preserve twelve pins and all four atypical checks at ranks 10,46,59,60. Then same policy, no retrieval, full panel once with calibrated failure, budget, CPU, GPU and review. Stop under six unsolved or zero solved."
+          "rationale": "Four 12-task trials, most recently c337303d, solved zero. Current assertion produced 35 patch calls, 21 tested. Replay the pinned receipt, diagnose worker ceiling and demonstrate one independent verified repair before 92. Keep 12 pins and atypical checks at ranks 10,46,59,60. Run the qualifying ordinary policy without retrieval once with calibrated failure, time, CPU, GPU and review. Stop under six unsolved or zero solved."
         },
         {
           "id": "distill-and-index",

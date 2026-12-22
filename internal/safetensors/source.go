@@ -272,7 +272,11 @@ func (s *Source) Shards() []string {
 // FileCheck remembers the last verified single-file checkpoint for a
 // component. Each reader owns its handle. Compare that handle's inode and
 // change time too, since a writer can restore the modification time.
-type FileCheck struct{ last atomic.Pointer[verifiedFile] }
+type FileCheck struct {
+	// Identify, set before first use, may reuse discovery's digest for this file version.
+	Identify func(*os.File, os.FileInfo) ([sha256.Size]byte, error)
+	last     atomic.Pointer[verifiedFile]
+}
 
 type verifiedFile struct {
 	info   os.FileInfo
@@ -285,7 +289,8 @@ func (c *FileCheck) Matches(s *Source, expected [sha256.Size]byte) (bool, error)
 	if s == nil || len(s.files) != 1 {
 		return false, errors.New("safetensors: expected one opened shard")
 	}
-	info, err := s.files[0].Stat()
+	file := s.files[0]
+	info, err := file.Stat()
 	if err != nil {
 		return false, err
 	}
@@ -294,11 +299,23 @@ func (c *FileCheck) Matches(s *Source, expected [sha256.Size]byte) (bool, error)
 			return prev.digest == expected, nil
 		}
 	}
-	shards, err := s.ShardDigests()
-	if err != nil {
-		return false, err
+	var digest [sha256.Size]byte
+	if c != nil && c.Identify != nil {
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return false, err
+		}
+		digest, err = c.Identify(file, info)
+		if err != nil {
+			return false, err
+		}
+	} else {
+		shards, err := s.ShardDigests()
+		if err != nil {
+			return false, err
+		}
+		digest = shards[0].Digest
 	}
-	after, err := s.files[0].Stat()
+	after, err := file.Stat()
 	if err != nil {
 		return false, err
 	}
@@ -306,9 +323,9 @@ func (c *FileCheck) Matches(s *Source, expected [sha256.Size]byte) (bool, error)
 		return false, errors.New("safetensors: opened checkpoint changed during verification")
 	}
 	if c != nil {
-		c.last.Store(&verifiedFile{after, shards[0].Digest})
+		c.last.Store(&verifiedFile{after, digest})
 	}
-	return shards[0].Digest == expected, nil
+	return digest == expected, nil
 }
 
 // ShardDigests hashes the exact open handles tensor readers consume. A caller

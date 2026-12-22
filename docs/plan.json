@@ -6,18 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "checkpoint-reads",
-          "title": "Reuse discovery’s file identities when the H3 decoders and adapter open their checkpoints.",
-          "files": [
-            "internal/heldfile",
-            "internal/safetensors",
-            "internal/latentvideo",
-            "internal/mediacapability"
-          ],
-          "verify": "go test -count=1 ./internal/mediacapability -run '^TestMiniMaxH3RecipeAndFiveSlotBinding$'",
-          "rationale": "Production memo removed 6.89s hashing of the text and transformer slots. The adapter and two decoders still stream 7.77 GB again per process. Query the same memo on the exact open handles, retain version checks and hash on miss. Prove cold reuse, replacement rejection and release through a served request."
-        },
-        {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",

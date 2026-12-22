@@ -4,6 +4,7 @@
 package heldfile
 
 import (
+	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
@@ -48,6 +49,24 @@ func (s *Set) Use(identify func(*os.File, os.FileInfo) (artifact.ID, error)) fun
 	s.identify = identify
 	s.mu.Unlock()
 	return func() { s.Use(previous) }
+}
+
+// DigestReader adapts the current session identifier for readers that own their handles.
+// Without discovery, let the reader hash the file itself.
+func (s *Set) DigestReader() func(*os.File, os.FileInfo) ([sha256.Size]byte, error) {
+	s.mu.Lock()
+	identify := s.identify
+	s.mu.Unlock()
+	if identify == nil {
+		return nil
+	}
+	return func(f *os.File, info os.FileInfo) ([sha256.Size]byte, error) {
+		id, err := identify(f, info)
+		if err == nil && id.Kind() != artifact.KindFile {
+			err = errors.New("heldfile: expected a file identity")
+		}
+		return id.Digest(), err
+	}
 }
 
 // Own holds the files under directory, every file where directory is "", from their next naming until the release it

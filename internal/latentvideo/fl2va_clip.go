@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/heldfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
@@ -97,7 +98,7 @@ type FL2VAOutput struct {
 // FL2VAWeights holds verified checkpoint identities while their component is warm.
 // The director lends it exclusively for binding, never for running a graph.
 type FL2VAWeights struct {
-	video, audio, adapter safetensors.FileCheck
+	video, audio, adapter *safetensors.FileCheck
 	release               func() error
 }
 
@@ -126,7 +127,13 @@ func (w *FL2VAWeights) Load(ctx context.Context, store artifact.Repository, root
 	}
 	err = w.Close(ctx)
 	w.release = release
-	output.videoCheck, output.audioCheck, output.lora.Verified = &w.video, &w.audio, &w.adapter
+	if w.video == nil {
+		identify := heldfile.Session.DigestReader()
+		w.video = &safetensors.FileCheck{Identify: identify}
+		w.audio = &safetensors.FileCheck{Identify: identify}
+		w.adapter = &safetensors.FileCheck{Identify: identify}
+	}
+	output.videoCheck, output.audioCheck, output.lora.Verified = w.video, w.audio, w.adapter
 	return output, err
 }
 

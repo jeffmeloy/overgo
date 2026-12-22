@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -146,6 +147,9 @@ func TestMiniMaxH3RecipeAndFiveSlotBinding(t *testing.T) {
 			if filepath.Dir(f.Name()) == dir {
 				return artifact.ParseID("file:sha256:" + tokenizer[filepath.Base(f.Name())])
 			}
+			if off, err := f.Seek(0, io.SeekCurrent); err != nil || off != 0 {
+				t.Errorf("identify %s at %d: %v", f.Name(), off, err)
+			}
 			hashes[f.Name()]++
 			id, _, err := artifact.Identify(artifact.KindFile, f)
 			return id, err
@@ -166,7 +170,7 @@ func TestMiniMaxH3RecipeAndFiveSlotBinding(t *testing.T) {
 			}
 		}
 		files, _ := latentvideo.FL2VAFiles(root)
-		if hashes[text] != 1 || hashes[files.Transformer] != 1 {
+		if hashes[text] != 1 || hashes[files.Transformer] != 1 || hashes[lora] != 1 {
 			t.Fatalf("two distinct draws hashed weights %v, want once each", hashes)
 		}
 		cancelled, cancel := context.WithCancel(ctx)
@@ -189,8 +193,17 @@ func TestMiniMaxH3RecipeAndFiveSlotBinding(t *testing.T) {
 			testcheck.NoError(t, os.WriteFile(files.Transformer, data, 0600))
 		}
 		release()
-		if err := draw(ctx, 46); err == nil || !strings.Contains(err.Error(), "incomplete turbo adapter") || hashes[text] != 2 {
+		if err := draw(ctx, 46); err == nil || !strings.Contains(err.Error(), "incomplete turbo adapter") || hashes[text] != 2 || hashes[lora] != 2 {
 			t.Fatalf("after idle release: %v, hashes %v", err, hashes)
+		}
+		data := testcheck.Must(os.ReadFile(lora))(t)
+		stamp := testcheck.Must(os.Stat(lora))(t).ModTime()
+		data[len(data)-1]++
+		testcheck.NoError(t, os.WriteFile(lora+".new", data, 0600))
+		testcheck.NoError(t, os.Chtimes(lora+".new", stamp, stamp))
+		testcheck.NoError(t, os.Rename(lora+".new", lora))
+		if err := draw(ctx, 47); err == nil || !strings.Contains(err.Error(), "source bytes changed") {
+			t.Fatalf("replaced adapter: %v", err)
 		}
 	})
 	reject := func(reason string) {

@@ -114,13 +114,26 @@ func inside(scope []string, entries []repoanalysis.DirtyPath) (held []repoanalys
 	return held, left
 }
 
+const (
+	workbenchStylesheet = "internal/server/webui/style.css"
+	workbenchDesign     = "docs/workbench_design.json"
+)
+
 // generated are the files the repository's generators write, which a landing takes only as derive wrote them.
 func (l *landing) generated() ([]string, error) {
+	var outputs []string
 	_, present, err := pathidentity.Present(filepath.Join(l.Repo, "cmd", "api-manifest"))
-	if err != nil || !present {
+	if err != nil {
 		return nil, err
 	}
-	return []string{"docs/api_manifest.json", "docs/COMPATIBILITY.md", "docs/TRAINING_COMPATIBILITY.md"}, nil
+	if present {
+		outputs = []string{"docs/api_manifest.json", "docs/COMPATIBILITY.md", "docs/TRAINING_COMPATIBILITY.md"}
+	}
+	_, present, err = pathidentity.Present(filepath.Join(l.Repo, workbenchStylesheet))
+	if present {
+		outputs = append(outputs, workbenchDesign)
+	}
+	return outputs, err
 }
 
 // widen takes into a worktree's scope every path its change writes that the scope does not list, both sides of a

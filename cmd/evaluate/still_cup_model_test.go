@@ -19,14 +19,14 @@ import (
 // single red cup on a table at each seed. Krea's training RNG and the
 // server's default RNG do not reproduce the same scenes.
 func TestKreaTurboParity(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "packed-server")
 	checkStillFiles(t, base, "krea-shared/SHA256SUMS", "445025fc5990406a4cfa013fefa6d912a7309e56afecfd699b41578d138ebc30")
 	native, server := filepath.Join(base, "krea-shared"), filepath.Join(base, "krea-repeat-stock")
-	checkCupRenders(t, native, server, 2048, 8)
+	checkCupRenders(t, native, server, "1b91dc1020177f2bf14de19d011f9e603e895e67", 2048, 8)
 }
 
-func checkCupRenders(t *testing.T, native, server string, side, steps int) {
+func checkCupRenders(t *testing.T, native, server, base string, side, steps int) {
 	t.Helper()
 	peak, limit := stillPeak(t, filepath.Join(native, "vram")), stillPeak(t, filepath.Join(server, "vram"))
 	if peak > limit {
@@ -47,6 +47,7 @@ func checkCupRenders(t *testing.T, native, server string, side, steps int) {
 						Steps int `json:"sample_steps"`
 					} `json:"sample_params"`
 				}
+				Base   string
 				Output artifact.ID
 			}
 			testcheck.NoError(t, jsonfile.Decode(stem+".json", &receipt))
@@ -54,8 +55,8 @@ func checkCupRenders(t *testing.T, native, server string, side, steps int) {
 			if r.Prompt != "A red cup on the table." || r.Width != side || r.Height != side || r.Seed != seed || [2]int{r.Steps, r.Params.Steps}[i] != steps {
 				t.Fatal("unmatched cup request", stem)
 			}
-			if i == 0 && testcheck.Must(artifact.IdentifyFile(artifact.KindFile, stem+".png"))(t) != receipt.Output {
-				t.Fatal("different native output", stem)
+			if i == 0 && (receipt.Base != base || testcheck.Must(artifact.IdentifyFile(artifact.KindFile, stem+".png"))(t) != receipt.Output) {
+				t.Fatal("different native producer or output", stem)
 			}
 			pixels := flowPixelsAt(t, stem+".png", bounds)
 			pair[i] = pixels
@@ -80,11 +81,11 @@ func checkCupRenders(t *testing.T, native, server string, side, steps int) {
 // TestMOSSImageParity checks the 50-step native outputs against the
 // inspected server renders and the original unpacked computation.
 func TestMOSSImageParity(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "packed-server")
 	checkStillFiles(t, base, "moss-bf16/SHA256SUMS", "529dda5e2e6aade7f60b76a284987ec951de7992216e6dc0679207ffd2377f61")
 	native := filepath.Join(base, "moss-bf16")
-	checkCupRenders(t, native, filepath.Join(base, "moss-repeat-stock"), 1024, 50)
+	checkCupRenders(t, native, filepath.Join(base, "moss-repeat-stock"), "4669ce6e702827e5598f8e7bc3d3ec6384bdaa5f", 1024, 50)
 	for _, name := range []string{"42.png", "43.png"} {
 		original := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(base, "moss-fast", name)))(t)
 		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(native, name)))(t) != original {

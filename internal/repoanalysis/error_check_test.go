@@ -2,21 +2,19 @@ package repoanalysis
 
 import (
 	"go/ast"
-	"go/parser"
-	"go/token"
 	"testing"
 
-	"overgo/internal/testcheck"
+	"overgo/internal/gosyntax"
 	"overgo/internal/testevidence"
 )
 
 // threeLineCheckLines returns the line numbers of checks in a test file that
 // say in three lines what testcheck.NoError says in one (ThreeLineChecks).
-func threeLineCheckLines(fset *token.FileSet, file *ast.File) []int {
+func threeLineCheckLines(source gosyntax.File, file *ast.File) []int {
 	checks := ThreeLineChecks(file)
 	lines := make([]int, 0, len(checks))
 	for _, check := range checks {
-		lines = append(lines, fset.Position(check.Pos()).Line)
+		lines = append(lines, source.Line(check.Pos()))
 	}
 	return lines
 }
@@ -55,9 +53,7 @@ func checked(t *testing.T) {
 	}
 }
 `
-	fset := token.NewFileSet()
-	parsed := testcheck.Must(parser.ParseFile(fset, "p_test.go", fixture, parser.SkipObjectResolution))(t)
-	if got := len(threeLineCheckLines(fset, parsed)); got != 2 {
+	if got := len(scanFixture(t, "p_test.go", fixture, threeLineCheckLines)); got != 2 {
 		t.Fatalf("the fixture holds %d three-line checks, want the bare check and its init form", got)
 	}
 	total, added := scanGoFiles(t, checkoutRoot, readAddedLines(t, checkoutRoot), true, threeLineCheckLines)

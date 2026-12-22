@@ -102,7 +102,7 @@ func Classify(reference, refusal string) Refusal {
 }
 
 // styleKinds are the kinds of the style findings a line of the rules stage lists, each said as a word of its file,
-// its line, its kind and what it names with colons between (internal/p/p.go:57:export-doc:Samples).
+// its line, its kind and what it names with colons between (internal/p/p.go:57:initialism:LoadUrl).
 func styleKinds(said string) []string {
 	var kinds []string
 	for word := range strings.FieldsSeq(said) {
@@ -118,7 +118,7 @@ func styleKinds(said string) []string {
 }
 
 // madeBy names what made a refusal, from every line of its text that a stage opens: of the rules stage each rule it
-// names, a style finding by its kind (style export-doc); of a stage whose run failed tests each of them, as "package:
+// names, a style finding by its kind (style initialism); of a stage whose run failed tests each of them, as "package:
 // test", or the package where more than one of its tests failed (rolledUp); and a stage that names neither by its own
 // name. A dry run that went on past a failure has a line for each stage that failed, and each is read.
 func madeBy(refusal string) []string {

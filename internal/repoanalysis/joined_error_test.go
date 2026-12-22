@@ -2,16 +2,10 @@ package repoanalysis
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"slices"
-	"strconv"
-	"strings"
 	"testing"
-
-	"overgo/internal/testcheck"
-	"overgo/internal/testevidence"
 )
 
 // joinedErrorDrops are the lines of the if statements of a file whose condition joins an error held in a variable to
@@ -19,7 +13,7 @@ import (
 // reads the other reason, or none, where the failure was at hand. An error the branch reads is answered, and one that
 // is the function's own named result reaches the caller. An error asked by calling for it in the condition is a
 // question the code put, and one kept in a field is what a record or a builder says of itself: neither is held here. info is the file's package's types.
-func joinedErrorDrops(fset *token.FileSet, file *ast.File, info *types.Info) []int {
+func joinedErrorDrops(fset *token.FileSet, file *ast.File, info *types.Info, _ []byte) []int {
 	var lines []int
 	var functions []ast.Node
 	ast.Inspect(file, func(node ast.Node) bool {
@@ -141,38 +135,5 @@ func loop() error {
 	return nil
 }
 `
-	fset := token.NewFileSet()
-	parsed := testcheck.Must(parser.ParseFile(fset, "p.go", fixture, parser.SkipObjectResolution))(t)
-	info := &types.Info{Uses: map[*ast.Ident]types.Object{}, Defs: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
-	load := testcheck.Must(liveModule())(t)
-	errorsOnly := importerFunc(func(string) (*types.Package, error) {
-		stated := types.NewPackage("errors", "errors")
-		failure := types.Universe.Lookup("error").Type()
-		text := types.NewVar(token.NoPos, stated, "text", types.Typ[types.String])
-		all := types.NewVar(token.NoPos, stated, "errs", types.NewSlice(failure))
-		result := types.NewTuple(types.NewVar(token.NoPos, stated, "", failure))
-		stated.Scope().Insert(types.NewFunc(token.NoPos, stated, "New", types.NewSignatureType(nil, nil, nil, types.NewTuple(text), result, false)))
-		stated.Scope().Insert(types.NewFunc(token.NoPos, stated, "Join", types.NewSignatureType(nil, nil, nil, types.NewTuple(all), result, true)))
-		stated.MarkComplete()
-		return stated, nil
-	})
-	testcheck.Must((&types.Config{Importer: errorsOnly}).Check("p", fset, []*ast.File{parsed}, info))(t)
-	if got := joinedErrorDrops(fset, parsed, info); !slices.Equal(got, []int{9, 12, 44}) {
-		t.Fatalf("the fixture's dropped errors are on lines %v, want the one beside another reason, the nested one returned as none and the one in the literal: [9 12 44]", got)
-	}
-	var sites []string
-	for _, checked := range load.module {
-		for _, file := range checked.files {
-			if name := load.fset.Position(file.Pos()).Filename; !strings.HasSuffix(name, "_test.go") {
-				for _, line := range joinedErrorDrops(load.fset, file, checked.info) {
-					sites = append(sites, strings.TrimPrefix(name, load.root+"/")+":"+strconv.Itoa(line))
-				}
-			}
-		}
-	}
-	slices.Sort(sites)
-	t.Logf("%sjoined_error_dropped=%d", testevidence.ShapeCountPrefix, len(sites))
-	for _, site := range sites {
-		t.Errorf("%s: a branch taken for an error or another reason returns without the error; return errors.Join(err, ...) (internal/repoanalysis/joined_error_test.go)", site)
-	}
+	checkErrorSites(t, fixture, []int{9, 12, 44}, joinedErrorDrops, "joined_error_dropped", "a branch taken for an error or another reason returns without the error; return errors.Join(err, ...) (internal/repoanalysis/joined_error_test.go)")
 }

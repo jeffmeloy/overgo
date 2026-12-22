@@ -2,11 +2,9 @@ package repoanalysis
 
 import (
 	"go/ast"
-	"go/parser"
-	"go/token"
 	"testing"
 
-	"overgo/internal/testcheck"
+	"overgo/internal/gosyntax"
 	"overgo/internal/testevidence"
 )
 
@@ -14,7 +12,7 @@ import (
 // that say in three lines what overgodbtest says in one: a store and err
 // assigned from overgodb's Open, Create or OpenReadOnly, the err checked by
 // testcheck.NoError, and the store closed by a defer or a cleanup of the test.
-func threeLineStoreLines(fset *token.FileSet, file *ast.File) []int {
+func threeLineStoreLines(source gosyntax.File, file *ast.File) []int {
 	var lines []int
 	ast.Inspect(file, func(node ast.Node) bool {
 		block, isBlock := node.(*ast.BlockStmt)
@@ -47,7 +45,7 @@ func threeLineStoreLines(fset *token.FileSet, file *ast.File) []int {
 				continue
 			}
 			if closesAtTheEnd(block.List[index+2], store.Name) {
-				lines = append(lines, fset.Position(assign.Pos()).Line)
+				lines = append(lines, source.Line(assign.Pos()))
 				index += 2
 			}
 		}
@@ -119,9 +117,7 @@ func opened(t *testing.T) {
 	defer file.Close()
 }
 `
-	fset := token.NewFileSet()
-	parsed := testcheck.Must(parser.ParseFile(fset, "p_test.go", fixture, parser.SkipObjectResolution))(t)
-	if got := len(threeLineStoreLines(fset, parsed)); got != 2 {
+	if got := len(scanFixture(t, "p_test.go", fixture, threeLineStoreLines)); got != 2 {
 		t.Fatalf("the fixture holds %d three-line store openings, want the deferred close's and the cleanup's", got)
 	}
 	total, added := scanGoFiles(t, checkoutRoot, readAddedLines(t, checkoutRoot), true, threeLineStoreLines)

@@ -1841,8 +1841,39 @@ func executedReach(changes func(base string) (codeChanges, error), kept processl
 	return recordedReach(changes, reaches, plan.MachineIdentity()), nil
 }
 
+// stillDraws binds each historical comparison to the test that executes
+// its renderer. The lane refreshes only that test when its execution expires.
+// Replaying a saved draw never refreshes its partner.
+var stillDraws = map[string]struct {
+	functions, replays []string
+}{
+	"overgo/cmd/evaluate TestLiveFlowDraws": {
+		[]string{"internal/latentimage/klein_draw.go KleinDenoiser.Draw", "internal/latentimage/zimage_draw.go turboSession.Draw"},
+		[]string{"TestKleinGenerationParity", "TestFlux2Klein4BFirstRender", "TestFlux2Klein4BMatchedVerdict", "TestKleinResidentDraws", "TestZImageTurboNative", "TestZImageTurboParity"}},
+	"overgo/internal/mediacapability TestServedKleinEdit": {
+		[]string{"internal/latentimage/klein_draw.go KleinDenoiser.prepareFlow", "internal/latentimage/klein_reference.go kleinReferenceLatent"},
+		[]string{"TestKleinEditParity", "TestKleinReferenceRender"}},
+	"overgo/cmd/evaluate TestZImageInitialPicture": {
+		[]string{"internal/latentimage/zimage_draw.go turboSession.Draw", "internal/latentimage/klein_reference.go encodeFluxPictures"}, []string{"TestZImageTurboParity"}},
+	"overgo/cmd/evaluate TestBookStudioZImage": {
+		[]string{"internal/latentimage/zimage_draw.go turboSession.Draw"}, []string{"TestBookStudioTurboNative"}},
+	"overgo/cmd/evaluate TestBookStudioFluxDraws": {
+		[]string{"internal/latentimage/fluxdev_draw.go fluxDevSession.Draw", "internal/latentimage/klein_reference.go encodeFluxPictures"}, []string{"TestFluxDevParity"}},
+	"overgo/cmd/evaluate TestH3LiveDraw": {
+		[]string{"internal/latentimage/h3_draw.go DrawH3", "internal/latentimage/h3_vae.go h3Encode"}, []string{"TestH3StillNative"}},
+	"overgo/internal/mediacapability TestFrozenKreaGeneration": {
+		[]string{"internal/latentimage/runtime_cuda.go Generator.integrate"}, []string{"TestKreaTurboParity"}},
+	"overgo/internal/latentimage TestMOSSGenerationCheckpoint": {
+		[]string{"internal/latentimage/generator_rotary_gpu.go Generator.integrateRotary"}, []string{"TestMOSSImageParity"}},
+	"overgo/internal/sensenovarecipe TestFrozenSenseNovaGeneration": {
+		[]string{"internal/sensenovarecipe/runtime_cuda.go Generator.integrate"}, []string{"TestSenseNovaInfographicNative"}},
+}
+
 // matchingRun rules out a result before any comparison of the candidate source.
-func matchingRun(reach plan.TestReach, recorded bool, machine string, result plan.TestResult) bool {
+func matchingRun(key string, reach plan.TestReach, recorded bool, machine string, result plan.TestResult) bool {
+	if draw, live := stillDraws[key]; live && result.Passed() {
+		return reach.Machine == machine && reachFallback(reach, recorded, result) == "" && reach.Ran(draw.functions...)
+	}
 	if !recorded {
 		return !result.Inapplicable
 	}
@@ -1855,7 +1886,7 @@ func matchingRun(reach plan.TestReach, recorded bool, machine string, result pla
 func recordedReach(changes func(base string) (codeChanges, error), reaches map[string]plan.TestReach, machine string) ReachJudge {
 	return func(pkg, key string, result plan.TestResult) (ReachFallback, bool, []string) {
 		reach, recorded := reaches[key]
-		if !matchingRun(reach, recorded, machine, result) {
+		if !matchingRun(key, reach, recorded, machine, result) {
 			return "", false, nil
 		}
 		if fallback := reachFallback(reach, recorded, result); fallback != "" {
@@ -1943,10 +1974,20 @@ func CurrentPasses(ctx context.Context, root string, kept processlock.Trunk, res
 		return nil, err
 	}
 	module := gomodule.Declared(root) + "/"
-	return func(pkg, test string) bool {
-		key := plan.PassedTest(pkg, test)
+	passed := func(key string) bool {
+		pkg, _, _ := strings.Cut(key, " ")
 		directory, inside := strings.CutPrefix(pkg, module)
 		return inside && results[key].Passed() && current(results[key].Lane, "./"+directory, key)
+	}
+	return func(pkg, test string) bool {
+		if pkg == "overgo/cmd/evaluate" {
+			for live, draw := range stillDraws {
+				if slices.Contains(draw.replays, test) && !passed(live) {
+					return false
+				}
+			}
+		}
+		return passed(plan.PassedTest(pkg, test))
 	}, nil
 }
 

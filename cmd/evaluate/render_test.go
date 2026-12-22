@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -391,5 +394,41 @@ func TestHeldoutQuestionsReuseTheExactDraw(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, drawn.Draws[key].File), []byte("different"), 0o600))
 	if _, err := ask("a cat"); err == nil {
 		t.Fatal("the same question was asked of a replacement picture")
+	}
+}
+
+// TestReplayRejectsStaleRuntimeBase exercises the command with a complete
+// saved draw. Changing only the producer must lose live credit.
+func TestReplayRejectsStaleRuntimeBase(t *testing.T) {
+	dir := t.TempDir()
+	data := []byte("tap")
+	var pixels bytes.Buffer
+	testcheck.NoError(t, png.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 16, 16))))
+	receipt := flowReceipt{Base: runrecord.RunningCommit(), Files: map[string]artifact.ID{}}
+	pin := flowRecipes["klein"]
+	receipt.Request.Prompt, receipt.Request.Width, receipt.Request.Height, receipt.Request.Steps = "cup", 16, 16, pin.steps
+	receipt.Request.Seed = 42
+	receipt.Model = testcheck.Must(artifact.ParseID("model:sha256:" + pin.model))(t)
+	receipt.Recipe = testcheck.Must(artifact.ParseID("recipe:sha256:" + pin.standard.recipe))(t)
+	receipt.Profile = testcheck.Must(artifact.ParseID("file:sha256:" + pin.standard.profile))(t)
+	receipt.Binary = testutil.ArtifactID(t, artifact.KindFile, "binary")
+	for _, name := range []string{"ids.i32", "hidden.f32", "noise.f32", "sigmas.f32", "velocity.f32", "latent.f32", "output.png"} {
+		if name == "output.png" {
+			data = pixels.Bytes()
+		}
+		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, name), data, 0600))
+		receipt.Files[name] = testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, data))(t)
+	}
+	replay := func(base string) error {
+		receipt.Base = base
+		testcheck.NoError(t, jsonfile.Write(filepath.Join(dir, "render.json"), receipt, 0600))
+		return runEvaluationCommand("-render-klein", "cup", "-seed", "42", "-render-set", "width=16,height=16", "-reference-render", dir)
+	}
+	testcheck.NoError(t, replay(receipt.Base))
+	saved := strings.Repeat("a", 40)
+	for _, base := range []string{"", "broken", saved} {
+		if err := replay(base); err == nil {
+			t.Errorf("credited %q as current", base)
+		}
 	}
 }

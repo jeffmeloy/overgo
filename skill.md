@@ -34,7 +34,6 @@ Notation: `A => B` (if A then B), `A <=> B` (A iff B), `A -> B` (A then B), `A =
 ## Writing
 
 - every rule outside Terms and Judgement cites its checks, every Judgement line states `because <reason>`, and no rule uses a semicolon, a date, a commit id or a duplicate line (check: internal/repoanalysis TestEverySkillLineOutsideJudgementCitesItsCheck, internal/repoanalysis TestAJudgementLineSaysWhyNoCodeHoldsIt, internal/repoanalysis TestTheDoctrineHoldsItsOwnForm)
-- doc comment's first line = `Name <verb> ...`, one plain sentence (check: internal/repoanalysis TestGoStyleCensus)
 
 ## Fewer components
 

@@ -51,12 +51,6 @@ const (
 	//   - scope = the class flag-definitions
 	//   - reconsider when package flag gains a method of three or more arguments that defines no flag
 	flagArguments = 3
-
-	// largestShown is how many of the largest groups, chains and families the repository's listing logs.
-	//   - source = the plan's step shape-reading/real-repeats, which names seven groups, and its step kinds-reading, which reads ten switches
-	//   - scope = the log of the repository's listing, which asserts nothing
-	//   - reconsider when a reader of the log needs more than it shows
-	largestShown = 10
 )
 
 // The classes of a statement and of a repeated run.
@@ -115,23 +109,6 @@ func joinPlaces(places []shapePlace) string {
 		written[index] = place.String()
 	}
 	return strings.Join(written, ", ")
-}
-
-// coveredLines counts the lines a set of places covers.
-//   - a line two places share counts once
-func coveredLines(places []shapePlace) int {
-	places = slices.SortedFunc(slices.Values(places), comparePlaces)
-	covered, file, last := 0, "", 0
-	for _, place := range places {
-		if place.file != file {
-			file, last = place.file, 0
-		}
-		if place.to > last {
-			covered += place.to - max(place.from-1, last)
-			last = place.to
-		}
-	}
-	return covered
 }
 
 // unionFind joins indexes into sets, each set named by its root.
@@ -365,11 +342,11 @@ func (g repeatGroup) String() string {
 // windowAt names the window of runLength statements that opens at offset in a list.
 type windowAt struct{ list, offset int }
 
-// repeatedRuns groups the windows of runLength statements whose shape repeats in runFunctions or more functions, and counts the lines the groups cover.
+// repeatedRuns groups the windows of runLength statements whose shape repeats in runFunctions or more functions,.
 //   - a shape's class = the first of runClasses that a statement of any of its windows holds
 //   - a shape's group joins the group of the shape after it <=> both are of one class and every window of the one is followed by a window of the other, so one longer repeat of one class is one group
 //   - a line two groups share counts once in the lines covered
-func repeatedRuns(lists []*statementList) ([]repeatGroup, int) {
+func repeatedRuns(lists []*statementList) []repeatGroup {
 	numbers := map[[runLength]int]int{}
 	var windows [][]windowAt
 	keys := make([][]int, len(lists))
@@ -423,7 +400,6 @@ func repeatedRuns(lists []*statementList) ([]repeatGroup, int) {
 		}
 	}
 	var groups []repeatGroup
-	var every []shapePlace
 	for root, at := range members {
 		slices.SortFunc(at, func(a, b windowAt) int { return cmp.Or(cmp.Compare(a.list, b.list), cmp.Compare(a.offset, b.offset)) })
 		group := repeatGroup{class: classes[root]}
@@ -438,12 +414,11 @@ func repeatedRuns(lists []*statementList) ([]repeatGroup, int) {
 		}
 		slices.SortFunc(group.places, comparePlaces)
 		groups = append(groups, group)
-		every = append(every, group.places...)
 	}
 	slices.SortFunc(groups, func(a, b repeatGroup) int {
 		return cmp.Or(cmp.Compare(b.lines, a.lines), comparePlaces(a.places[0], b.places[0]))
 	})
-	return groups, coveredLines(every)
+	return groups
 }
 
 // callChain is chainPairs or more consecutive call-and-test pairs whose calls share one receiver.
@@ -656,11 +631,9 @@ func shapeFiles(snapshot gosyntax.Snapshot) ([]*reachFile, error) {
 
 // shapeReading is what the shape reading lists of one tree.
 //   - files = the production files it read
-//   - runLines = the lines the repeated runs cover, a line two groups share counted once
 type shapeReading struct {
 	files    int
 	runs     []repeatGroup
-	runLines int
 	chains   []callChain
 	families []switchFamily
 }
@@ -719,8 +692,7 @@ func readShapes(snapshot gosyntax.Snapshot) (shapeReading, error) {
 			})
 		}
 	}
-	runs, covered := repeatedRuns(lists)
-	return shapeReading{len(files), runs, covered, callChains(lists), switchFamilies(switches, constants)}, nil
+	return shapeReading{len(files), repeatedRuns(lists), callChains(lists), switchFamilies(switches, constants)}, nil
 }
 
 // listing writes a reading one finding a line, the runs, then the chains, then the families, each largest first.
@@ -1028,9 +1000,8 @@ func Warm(color Color) bool {
 `,
 }
 
-// TestShapeReadingFindsPlantedFamilies holds the shape reading to the findings shapeFixture plants, and logs the repository's reading.
+// TestShapeReadingFindsPlantedFamilies holds the shape reading to the findings shapeFixture plants.
 //   - fixture listing = each planted run with its class, the chain and the two families, and no near miss
-//   - the repository's listing asserts no figure, because it informs the choice of the next consolidation and pins nothing
 //   - a repository read of no production file is refused, because a reading of nothing earns no pass
 func TestShapeReadingFindsPlantedFamilies(t *testing.T) {
 	t.Parallel()
@@ -1080,37 +1051,6 @@ func TestShapeReadingFindsPlantedFamilies(t *testing.T) {
 	reading = testcheck.Must(readShapes(snapshot))(t)
 	if reading.files == 0 {
 		t.Fatal("the shape reading read no production file of the repository, want the files of cmd and internal")
-	}
-	t.Logf("files=%d", reading.files)
-	t.Logf("repeated runs groups=%d covering lines=%d", len(reading.runs), reading.runLines)
-	for _, class := range runClasses {
-		var groups []string
-		var places []shapePlace
-		for _, group := range reading.runs {
-			if group.class == class {
-				groups = append(groups, group.String())
-				places = append(places, group.places...)
-			}
-		}
-		t.Logf("class %s groups=%d covering lines=%d", class, len(groups), coveredLines(places))
-		for _, line := range groups[:min(largestShown, len(groups))] {
-			t.Log(line)
-		}
-	}
-	chainLines, switches, switchLines := 0, 0, 0
-	for _, chain := range reading.chains {
-		chainLines += chain.place.lines()
-	}
-	for _, family := range reading.families {
-		switches, switchLines = switches+len(family.switches), switchLines+family.lines
-	}
-	t.Logf("call-and-test chains=%d lines=%d", len(reading.chains), chainLines)
-	for _, chain := range reading.chains[:min(largestShown, len(reading.chains))] {
-		t.Log(chain)
-	}
-	t.Logf("switches over named constants=%d lines=%d families=%d", switches, switchLines, len(reading.families))
-	for _, family := range reading.families[:min(largestShown, len(reading.families))] {
-		t.Log(family)
 	}
 	repeats := testcheck.Must(consolidatedRepeats(snapshot, reading, slices.Concat(consolidatedGroups, consolidatedSurfaceGroups)))(t)
 	if len(repeats) > 0 {

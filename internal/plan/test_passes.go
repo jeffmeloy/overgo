@@ -234,6 +234,11 @@ func readTestResults(trunk processlock.Trunk) (testResults, error) {
 		return testResults{}, err
 	}
 	if kept.Tests != nil {
+		for key, entry := range kept.Tests {
+			if err := checkIndices(key, entry.Reads, len(kept.Reads)); err != nil {
+				return testResults{}, err
+			}
+		}
 		return kept, nil
 	}
 	inline := map[string]TestResult{}
@@ -255,9 +260,7 @@ func (kept testResults) result(entry keptResult) TestResult {
 	if entry.Reads != nil {
 		result.Reads = make(map[string]string, len(entry.Reads))
 		for _, index := range entry.Reads {
-			if index >= 0 && index < len(kept.Reads) {
-				result.Reads[kept.Reads[index][0]] = kept.Reads[index][1]
-			}
+			result.Reads[kept.Reads[index][0]] = kept.Reads[index][1]
 		}
 	}
 	return result
@@ -344,14 +347,14 @@ func RecordResults(trunk processlock.Trunk, each map[string]TestResult, owed map
 	if lanes != nil {
 		maps.DeleteFunc(kept.Lanes, func(lane string, _ LaneOwed) bool { return !slices.Contains(lanes, lane) })
 	}
-	kept.Reads, _ = compactTable(kept.Reads, func(entry *keptResult) *[]int { return &entry.Reads }, kept.Tests)
+	kept.Reads, _ = compactTable(kept.Reads, func(entry keptResult) []int { return entry.Reads }, kept.Tests)
 	return jsonfile.WriteCompact(path, kept, runRecordMode)
 }
 
 // sameData says two results of a test were held to the same data: the same digest of the whole data root and the same
-// reads, a result that kept none of either reading none.
+// reads, distinguishing unknown reads from a known empty set.
 func sameData(a, b TestResult) bool {
-	return a.DataDigest == b.DataDigest && maps.Equal(a.Reads, b.Reads)
+	return a.DataDigest == b.DataDigest && (a.Reads == nil) == (b.Reads == nil) && maps.Equal(a.Reads, b.Reads)
 }
 
 // ancestorOf answers whether one commit of the repository at root is a strict ancestor of another, asking git once a

@@ -203,7 +203,7 @@ func consolidatedRepeats(snapshot gosyntax.Snapshot, reading shapeReading, group
 		if len(group.cases) > 0 {
 			lists, missing := caseLists(byPath, declared, group)
 			repeats = append(repeats, missing...)
-			runs, _ = repeatedRuns(lists)
+			runs = repeatedRuns(lists)
 			chains, held = callChains(lists), func(shapePlace) bool { return true }
 		}
 		serves := func(place shapePlace) bool {

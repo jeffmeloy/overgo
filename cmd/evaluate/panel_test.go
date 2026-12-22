@@ -21,12 +21,16 @@ import (
 )
 
 func runEvaluationCommand(arguments ...string) error {
+	return withEvaluationArgs(run, arguments...)
+}
+
+func withEvaluationArgs(execute func() error, arguments ...string) error {
 	flags, args := flag.CommandLine, os.Args
 	defer func() { flag.CommandLine, os.Args = flags, args }()
 	flag.CommandLine = flag.NewFlagSet("evaluate", flag.ContinueOnError)
 	flag.CommandLine.SetOutput(io.Discard)
 	os.Args = append([]string{"evaluate"}, arguments...)
-	return run()
+	return execute()
 }
 
 func panelGraph() map[string]any {

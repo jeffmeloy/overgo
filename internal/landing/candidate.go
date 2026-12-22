@@ -116,13 +116,23 @@ func (l *landing) bindRoots() error {
 // the live checkout before commit (SQA-563).
 func (l *landing) derive(ctx context.Context) error {
 	outputs, err := l.generated()
-	if err != nil || len(outputs) == 0 {
+	if err != nil {
 		return err
 	}
-	if _, err := l.runIn(ctx, l.tree, nil, "go", "run", "./cmd/api-manifest", "-update", "-claims"); err != nil {
-		return err
+	if slices.Contains(outputs, "docs/api_manifest.json") {
+		if _, err := l.runIn(ctx, l.tree, nil, "go", "run", "./cmd/api-manifest", "-update", "-claims"); err != nil {
+			return err
+		}
+	}
+	if slices.Contains(l.paths, workbenchStylesheet) && slices.Contains(outputs, workbenchDesign) {
+		if _, err := l.runIn(ctx, l.tree, nil, "go", "test", "-count=1", "./internal/webuilane", "-run", "^TestDesignDocumentMatchesStylesheet$", "-args", "-update"); err != nil {
+			return err
+		}
 	}
 	for _, name := range outputs {
+		if name == workbenchDesign && !slices.Contains(l.paths, workbenchStylesheet) {
+			continue
+		}
 		derived, err := os.ReadFile(filepath.Join(l.tree, filepath.FromSlash(name)))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue

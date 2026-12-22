@@ -309,7 +309,7 @@ func checkInitializers(name string, file *ast.File, line func(token.Pos) int, ca
 // sourceRules checks the changed packages and supplies their direct imports
 // for resolving definitions and tolerance helpers in the number census.
 func (l *landing) sourceRules(ctx context.Context, candidate, base gosyntax.Snapshot) error {
-	if len(candidate.Files) == 0 {
+	if len(candidate.Files)+len(base.Files) == 0 {
 		return nil
 	}
 	imports := map[string]bool{}
@@ -339,5 +339,5 @@ func (l *landing) sourceRules(ctx context.Context, candidate, base gosyntax.Snap
 	if err != nil {
 		return err
 	}
-	return repoanalysis.ValidateSourceDelta(ctx, l.Repo, l.builtOn(), l.candidate, candidate, base, dependencies)
+	return repoanalysis.ValidateSourceDelta(ctx, l.Repo, l.stageRoot(), l.builtOn(), l.candidate, candidate, base, dependencies)
 }

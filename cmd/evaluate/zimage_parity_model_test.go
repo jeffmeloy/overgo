@@ -22,7 +22,7 @@ import (
 // TestZImageTurboParity compares the fixed Fantasi requests, including one
 // repeated near tie. This is a task check on these images only.
 func TestZImageTurboParity(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "z-image-turbo")
 	checkStillFiles(t, base, "z-check/SHA256SUMS", "52aa726538626e51fe42d71b5fe9b2e5cb5cf9383f30f8b184f7906b5fda169f")
 	var contract struct {
@@ -43,11 +43,15 @@ func TestZImageTurboParity(t *testing.T) {
 	} {
 		dir, reference := filepath.Join(base, pair.native), filepath.Join(base, pair.server)
 		edit := pair.prompt == blue
+		commit := "bf9aee2e0e4189f913e9f79bae4beeec8f585177"
+		if pair.native == "packed-rotary/text" {
+			commit = "0f2b6f4e95369f45b05b04b97f2d5d7da51ac721"
+		}
 		args := []string{"-render-z-image", pair.prompt, "-flow-sage", "-reference-render", dir, "-cases", "2", "-seed", "42", "-render-set", "width=1344,height=768"}
 		if edit {
 			args = append(args, "-init-image", gray)
 		}
-		testcheck.NoError(t, runEvaluationCommand(args...))
+		testcheck.NoError(t, runEvaluationAt(commit, args...))
 		if edit {
 			// Relabeling the entire cold load as request preparation would
 			// make any model look ready instantly. Replay must reject it.
@@ -59,7 +63,7 @@ func TestZImageTurboParity(t *testing.T) {
 			for name := range receipt["files"].(map[string]any) {
 				testcheck.NoError(t, os.Symlink(filepath.Join(dir, name), filepath.Join(bad, name)))
 			}
-			if err := readFlow(bad, blue, 1344, 768, 42, "turbo", true, &flowReceipt{}); err == nil {
+			if err := readFlow(bad, commit, blue, 1344, 768, 42, "turbo", true, &flowReceipt{}); err == nil {
 				t.Fatal("replay accepted zero model setup")
 			}
 		}

@@ -27,7 +27,7 @@ import (
 // The pinned receipts bind the inspected PNGs showing one silver-haired
 // astronomer with round glasses and a brass telescope under an empty dome.
 func TestBookStudioTurboNative(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "z-image-turbo", "bookstudio-client")
 	for _, card := range []struct {
 		name, receipt, subject string
@@ -46,7 +46,7 @@ func TestBookStudioTurboNative(t *testing.T) {
 		if !strings.Contains(request.Request.Prompt, card.subject) || request.Warm || len(request.References) != 0 {
 			t.Fatalf("unexpected %s request", card.name)
 		}
-		testcheck.NoError(t, readFlow(dir, request.Request.Prompt, card.width, card.height, 42, "bookstudio-z", true, &request))
+		testcheck.NoError(t, readFlow(dir, "1768903768fcd23837b7ca5099a55912a22d110d", request.Request.Prompt, card.width, card.height, 42, "bookstudio-z", true, &request))
 		checkSimpleSchedule(t, dir)
 		// A red jacket and a blue-lit floor both occupy the lower center.
 		pixels := flowPixelsAt(t, filepath.Join(dir, "output.png"), image.Rect(0, 0, card.width, card.height))
@@ -92,10 +92,10 @@ func TestBookStudioZImage(t *testing.T) {
 
 // Replay the real first draw, with the same inputs the candidate CLI used.
 func TestFlux2Klein4BFirstRender(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	directory := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b", "native", "1024x1024")
 	replay := func(prompt string) error {
-		return runEvaluationCommand("-render-klein", prompt, "-seed", "42", "-reference-render", directory)
+		return runEvaluationAt(kleinFirstBase, "-render-klein", prompt, "-seed", "42", "-reference-render", directory)
 	}
 	testcheck.NoError(t, replay("A red cup on the table."))
 	if err := replay("A blue cup on the table."); err == nil {
@@ -122,10 +122,10 @@ func TestFlux2Klein4BFirstRender(t *testing.T) {
 
 // TestKleinResidentDraws compares two different seeds with the original per-request loads.
 func TestKleinResidentDraws(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b")
 	dir := filepath.Join(base, "resident", "1344x768")
-	testcheck.NoError(t, runEvaluationCommand("-render-klein", "A red cup on the table.", "-seed", "42", "-render-set", "width=1344,height=768", "-cases", "2", "-reference-render", dir))
+	testcheck.NoError(t, runEvaluationAt("45669c4cb09bcb6ef314ef224d88591da0c57716", "-render-klein", "A red cup on the table.", "-seed", "42", "-render-set", "width=1344,height=768", "-cases", "2", "-reference-render", dir))
 	checkKleinInputs(t, roots, dir, "1344x768")
 	for _, part := range []string{"", "warm"} {
 		type record struct {

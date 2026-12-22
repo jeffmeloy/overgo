@@ -84,3 +84,39 @@ func TestAnInlineRecordReadsAsItWasKept(t *testing.T) {
 		t.Errorf("the record kept after an inline one reads as %+v; want %+v", got, inline)
 	}
 }
+
+// TestUnifiedEvidenceIdentity keeps partial read and function tables from
+// turning missing evidence into a narrower successful run.
+func TestUnifiedEvidenceIdentity(t *testing.T) {
+	t.Parallel()
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
+	test := PassedTest("overgo/internal/p", "TestDraw")
+	if sameData(TestResult{}, TestResult{Reads: map[string]string{}}) {
+		t.Error("an unknown data scope matched a run known to read nothing")
+	}
+	reads := testResults{Reads: [][2]string{{"model", "weights"}}, Tests: map[string]keptResult{test: {Reads: []int{0, 1}}}}
+	testcheck.NoError(t, jsonfile.Write(testcheck.Must(processlock.TestResults.Place(trunk))(t), reads, runRecordMode))
+	if _, err := ReadTestResults(trunk); err == nil {
+		t.Error("pass lost its second input")
+	}
+	path := testcheck.Must(processlock.TestReach.Place(trunk))(t)
+	const draw, edit = "internal/latentimage/h3_draw.go DrawH3", "internal/latentimage/h3_vae.go h3Encode"
+	testcheck.NoError(t, RecordTestReaches(trunk, map[string]ExecutedReach{test: {Commit: "base", Machine: "gpu", Functions: []string{draw, edit}}}))
+	reach := testcheck.Must(ReadTestReach(trunk))(t)[test]
+	if !slices.Equal(slices.Collect(reach.Functions()), []string{draw, edit}) {
+		t.Fatal("coverage changed after replay")
+	}
+	for _, index := range []int{-1, 1} {
+		entry := TestReach{Commit: "base", Machine: "gpu", Build: "draw", Inputs: "recipe", Executed: []int{0, index}}
+		kept := testReaches{Functions: []string{"cmd/evaluate/klein_render.go readFlow"}, Tests: map[string]TestReach{test: entry}}
+		testcheck.NoError(t, jsonfile.Write(path, kept, runRecordMode))
+		if _, err := ReadTestReach(trunk); err == nil {
+			t.Error("replay lost its renderer")
+		}
+		kept.Tests, kept.Cells = nil, map[string]TestReach{"model": entry}
+		testcheck.NoError(t, jsonfile.Write(path, kept, runRecordMode))
+		if _, err := CellReach(trunk); err == nil {
+			t.Error("cell lost its renderer")
+		}
+	}
+}

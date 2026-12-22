@@ -280,24 +280,17 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 	load, linked := linkedPackages(t, checkoutRoot)
 	inside := surfaceDirectories(t)
 	added := readAddedLines(t, checkoutRoot)
-	t.Run("outside the inference surface", func(t *testing.T) {
-		outside := productionBodies(load, linked, func(directory string) bool { return inside[directory] })
-		exact, exactRepeated := bodyRepeatGroups(outside, 0)
-		param, paramRepeated := bodyRepeatGroups(outside, parameterLeast)
-		t.Logf("%soutside_repeat=%d", testevidence.ShapeCountPrefix, exactRepeated)
-		t.Logf("%soutside_param_repeat=%d", testevidence.ShapeCountPrefix, paramRepeated)
-		judgeAddedRepeats(t, "outside the inference surface", "body", exact, added)
-		judgeAddedRepeats(t, "outside the inference surface", "parameterised body", param, added)
-	})
-	t.Run("inside the inference surface", func(t *testing.T) {
-		surface := productionBodies(load, linked, func(directory string) bool { return !inside[directory] })
-		exact, exactRepeated := bodyRepeatGroups(surface, 0)
-		param, paramRepeated := bodyRepeatGroups(surface, parameterLeast)
-		t.Logf("%ssurface_repeat=%d", testevidence.ShapeCountPrefix, exactRepeated)
-		t.Logf("%ssurface_param_repeat=%d", testevidence.ShapeCountPrefix, paramRepeated)
-		judgeAddedRepeats(t, "inside the inference surface", "body", exact, added)
-		judgeAddedRepeats(t, "inside the inference surface", "parameterised body", param, added)
-	})
+	for _, area := range []string{"outside", "surface"} {
+		skeletons := productionBodies(load, linked, func(directory string) bool { return inside[directory] != (area == "surface") })
+		for _, mode := range []struct {
+			values        int
+			metric, label string
+		}{{0, "repeat", "body"}, {parameterLeast, "param_repeat", "parameterised body"}} {
+			found, count := bodyRepeatGroups(skeletons, mode.values)
+			t.Logf("%s%s_%s=%d", testevidence.ShapeCountPrefix, area, mode.metric, count)
+			judgeAddedRepeats(t, area, mode.label, found, added)
+		}
+	}
 	t.Run("local forwarders", func(t *testing.T) {
 		fixture := fixtureModule(t, map[string]string{
 			"cmd/tool/main.go": "package main\n\nimport \"overgo/internal/lib\"\n\nfunc main() { println(lib.Run(), lib.Shared(1)) }\n",
@@ -325,44 +318,28 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 		}
 	})
 	tests := testBodies(t, load)
-	t.Run("test bodies", func(t *testing.T) {
-		groups, _ := bodyRepeats(tests, 0)
-		over := 0
-		for _, group := range groups {
-			if len(group)-1 > testRepeatMost {
-				over++
-				t.Errorf("%s nodes x%d: %s", group[0], len(group)-1, strings.Join(group[1:], " "))
-			}
-		}
-		if over > 0 {
-			t.Errorf("%d test bodies stand more than %d times, so fold each into one body its cases share", over, testRepeatMost)
-		}
-	})
-	t.Run("test bodies of a few values", func(t *testing.T) {
-		groups, _ := bodyRepeats(tests, parameterLeast)
-		over, held := 0, false
+	held := false
+	for _, values := range []int{0, parameterLeast} {
+		groups, _ := bodyRepeats(tests, values)
 		for _, group := range groups {
 			if len(group)-1 <= testRepeatMost {
 				continue
 			}
-			files := make([]string, 0, len(group)-1)
-			for _, site := range group[1:] {
-				file, _, _ := strings.Cut(site, ":")
-				files = append(files, file)
+			if values > 0 {
+				files := testcheck.Map(group[1:], func(site string) string {
+					file, _, _ := strings.Cut(site, ":")
+					return file
+				})
+				slices.Sort(files)
+				if slices.Equal(files, testParameterHeld) {
+					held = true
+					continue
+				}
 			}
-			slices.Sort(files)
-			if slices.Equal(files, testParameterHeld) {
-				held = true
-				continue
-			}
-			over++
-			t.Errorf("%s nodes x%d: %s", group[0], len(group)-1, strings.Join(group[1:], " "))
+			t.Errorf("%s nodes x%d: %s; fold these test bodies into one body its cases share", group[0], len(group)-1, strings.Join(group[1:], " "))
 		}
-		if over > 0 {
-			t.Errorf("%d test bodies of a few values stand more than %d times, so fold each into one body that takes them", over, testRepeatMost)
-		}
-		if !held {
-			t.Errorf("the group testParameterHeld names, %q, no longer stands more than %d times, so drop it", testParameterHeld, testRepeatMost)
-		}
-	})
+	}
+	if !held {
+		t.Errorf("the group testParameterHeld names, %q, no longer stands more than %d times, so drop it", testParameterHeld, testRepeatMost)
+	}
 }

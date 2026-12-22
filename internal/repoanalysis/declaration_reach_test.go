@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
-	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"os"
@@ -46,25 +45,6 @@ type reachNode struct {
 type unreached struct {
 	key   string
 	lines int
-}
-
-// ignoreTag is the build tag of a file no build selects.
-const ignoreTag = "ignore"
-
-// neverBuilt reports whether a file's build constraint needs ignoreTag.
-//   - true <=> the file builds with every tag set and does not build once ignoreTag alone is cleared
-func neverBuilt(syntax *ast.File) bool {
-	for _, group := range syntax.Comments {
-		for _, comment := range group.List {
-			if comment.Pos() > syntax.Package || !constraint.IsGoBuild(comment.Text) {
-				continue
-			}
-			expression, err := constraint.Parse(comment.Text)
-			return err == nil && expression.Eval(func(string) bool { return true }) &&
-				!expression.Eval(func(tag string) bool { return tag != ignoreTag })
-		}
-	}
-	return false
 }
 
 // importName returns the name a file imports a package as when the import gives none.

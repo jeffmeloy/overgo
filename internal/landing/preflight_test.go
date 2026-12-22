@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/plan"
@@ -52,6 +53,36 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 // including repoanalysis, ahead of the whole-tree build in both orders.
 func TestStaticChecksRunOnceBeforeExpensiveStages(t *testing.T) {
 	t.Parallel()
+	f := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n"})
+	f.write("internal/p/load_model_test.go", "//go:build modeltest\n\npackage p\n\nfunc TestLoad(t *testing.T) { open(modeltest.Directory(t, \"m\")) }\n")
+	if err := f.candidate().rules(t.Context()); err == nil || !strings.Contains(err.Error(), "loads real weights") {
+		t.Fatalf("rules missed an unjustified model load: %v", err)
+	}
+	layer := newRowFixture(t, map[string]string{
+		"cmd/tool/main.go":   "package main\n\nimport _ \"overgo/internal/high\"\n",
+		"internal/low/p.go":  "package low\n",
+		"internal/high/p.go": "package high\n\nimport _ \"overgo/internal/low\"\n",
+	})
+	layer.write("internal/low/p_test.go", "package low_test\n\nimport _ \"overgo/internal/high\"\n")
+	if err := layer.candidate().rules(t.Context()); err == nil || !strings.Contains(err.Error(), "above it") {
+		t.Fatalf("rules missed an external test above its layer: %v", err)
+	}
+	const sheet = "internal/server/webui/style.css"
+	const design = "docs/workbench_design.json"
+	web := newRowFixture(t, map[string]string{sheet: "", design: "old", "internal/webuilane/design_test.go": `package webuilane
+import ("flag";"testing";"os")
+var update=flag.Bool("update",false,"write")
+func TestDesignDocumentMatchesStylesheet(t *testing.T) {
+ if *update { if err:=os.WriteFile("../../docs/workbench_design.json",[]byte("derived"),0644);err!=nil {t.Fatal(err)} }
+}
+`})
+	web.write(sheet, "new")
+	l := web.candidate()
+	testcheck.NoError(t, l.checkOut(t.Context()))
+	testcheck.NoError(t, l.derive(t.Context()))
+	if string(l.derived[design]) != "derived" || web.read(design) != "old" {
+		t.Fatal("derive must capture the design from the candidate and leave the checkout alone")
+	}
 	for _, verify := range []string{"go test ./internal/plan", "go test -tags modeltest ./internal/inference"} {
 		var suites []string
 		for _, stage := range (&landing{verifiers: []string{verify}}).checks() {

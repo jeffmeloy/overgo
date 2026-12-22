@@ -91,12 +91,15 @@ func main() {
 }
 
 func run() error {
+	return (&evaluationOptions{}).run()
+}
+
+func (o *evaluationOptions) run() error {
 	// One signal context ends the evaluation as SIGTERM or an interrupt asks, each worker asked to end and waited for
 	// while it keeps what it measured (a run a signal ended asks its children to end, processcontrol.SignalContext), where SIGTERM had ended the parent and its workers
 	// been killed with it (SQA-728).
 	ctx, stop := processcontrol.SignalContext(context.Background())
 	defer stop()
-	var o evaluationOptions
 	o.flags()
 	execute := o.evaluate
 	clioptions.AddModeFlags(flag.CommandLine, os.Args[1:], o.benchmarkFlags, func(flags *flag.FlagSet) {
@@ -110,6 +113,7 @@ func run() error {
 
 // evaluationOptions holds manifest, catalog and speech evaluation inputs.
 type evaluationOptions struct {
+	referenceBase                                                         string // Only offline comparisons supply a historical producer.
 	manifestPath, modelPath, protocol, family, transcriptionManifest      string
 	alignmentManifest, diarizationManifest, transcriptionResourceManifest string
 	cpuProfile, research                                                  string

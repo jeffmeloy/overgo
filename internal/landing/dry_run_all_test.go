@@ -57,7 +57,7 @@ func TestADryRunSaysEveryFailureItFinds(t *testing.T) {
 func TestCheapRefusalsSkipDerivation(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ stage, change, check string }{
-		{"rules", "func Undocumented() {}\n", "true"},
+		{"rules", "func LoadUrl() {}\n", "true"},
 		{"form", "func local() {}\n", "go test ./internal/p -run '^TestMissing$' -count=1"},
 		{"vet", "import \"fmt\"\n\nfunc local() { fmt.Printf(\"%s\", 3) }\n", "true"},
 	} {

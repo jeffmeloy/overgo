@@ -58,6 +58,20 @@ func (reach TestReach) Functions() iter.Seq[string] {
 	}
 }
 
+// Ran reports whether this covered run executed every named function.
+func (reach TestReach) Ran(functions ...string) bool {
+required:
+	for _, name := range functions {
+		for ran := range reach.Functions() {
+			if ran == name {
+				continue required
+			}
+		}
+		return false
+	}
+	return true
+}
+
 // testReaches is the record: the function keys once each, each test's reach by PassedTest, and each cycle cell's last
 // two reaches by its identity (CellReach).
 type testReaches struct {
@@ -75,6 +89,9 @@ func readReaches(trunk processlock.Trunk) (testReaches, error) {
 	}
 	for _, reaches := range []map[string]TestReach{kept.Tests, kept.Cells} {
 		for key, reach := range reaches {
+			if err := checkIndices(key, reach.Executed, len(kept.Functions)); err != nil {
+				return testReaches{}, err
+			}
 			reach.table = kept.Functions
 			reaches[key] = reach
 		}
@@ -179,8 +196,8 @@ func keepReaches(trunk processlock.Trunk, change func(kept *testReaches, functio
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	var kept testReaches
-	if _, err := jsonfile.DecodeKept(path, &kept); err != nil {
+	kept, err := readReaches(trunk)
+	if err != nil {
 		return err
 	}
 	if kept.Tests == nil {
@@ -188,7 +205,7 @@ func keepReaches(trunk processlock.Trunk, change func(kept *testReaches, functio
 	}
 	changed := change(&kept, recordTable(&kept.Functions))
 	pruned := pruneRecords(trunk.Checkout(), nil, kept.Tests)
-	functions, compacted := compactTable(kept.Functions, func(reach *TestReach) *[]int { return &reach.Executed }, kept.Tests, kept.Cells)
+	functions, compacted := compactTable(kept.Functions, func(reach TestReach) []int { return reach.Executed }, kept.Tests, kept.Cells)
 	if kept.Functions = functions; !changed && !pruned && !compacted {
 		return nil
 	}
@@ -205,14 +222,12 @@ func CellReach(trunk processlock.Trunk) (map[string][]TestReach, error) {
 	if err != nil {
 		return nil, err
 	}
-	kept.orderCells(trunk)
+	ancestor := ancestorOf(trunk.Checkout())
 	cells := map[string][]TestReach{}
-	for key, reach := range kept.Cells {
-		cell, earlier := strings.CutSuffix(key, earlierReach)
-		if earlier {
-			cells[cell] = append([]TestReach{reach}, cells[cell]...)
-		} else {
-			cells[cell] = append(cells[cell], reach)
+	for key := range kept.Cells {
+		id := strings.TrimSuffix(key, earlierReach)
+		if cells[id] == nil {
+			cells[id] = kept.cellPair(id, ancestor)
 		}
 	}
 	return cells, nil
@@ -221,17 +236,20 @@ func CellReach(trunk processlock.Trunk) (map[string][]TestReach, error) {
 // earlierReach ends the key the record keeps a cell's earlier reach under (CellReach).
 const earlierReach = " earlier"
 
-// orderCells repairs pairs inverted by a historical checkout. An ancestor's
-// capture cannot replace a descendant's reach on the same machine.
-func (kept testReaches) orderCells(trunk processlock.Trunk) {
-	ancestor := ancestorOf(trunk.Checkout())
-	for key, earlier := range kept.Cells {
-		if id, ok := strings.CutSuffix(key, earlierReach); ok {
-			if newest := kept.Cells[id]; newest.Machine == earlier.Machine && ancestor(newest.Commit, earlier.Commit) {
-				kept.Cells[id], kept.Cells[key] = earlier, newest
-			}
-		}
+// cellPair reads a cell oldest first, repairing inversions from historical
+// checkouts. A new measurement only compares its own cell's captures.
+func (kept testReaches) cellPair(key string, ancestor func(string, string) bool) []TestReach {
+	earlier, old := kept.Cells[key+earlierReach]
+	newest, held := kept.Cells[key]
+	switch {
+	case !old:
+		return []TestReach{newest}
+	case !held:
+		return []TestReach{earlier}
+	case newest.Machine == earlier.Machine && ancestor(newest.Commit, earlier.Commit):
+		return []TestReach{newest, earlier}
 	}
+	return []TestReach{earlier, newest}
 }
 
 // RecordCellReach keeps a cell's two most recent reaches in trunk order.
@@ -240,9 +258,11 @@ func RecordCellReach(trunk processlock.Trunk, identity string, reach ExecutedRea
 		if kept.Cells == nil {
 			kept.Cells = map[string]TestReach{}
 		}
-		kept.orderCells(trunk)
-		if newest, held := kept.Cells[identity]; held {
-			if reach.Machine == newest.Machine && ancestorOf(trunk.Checkout())(reach.Commit, newest.Commit) {
+		if _, held := kept.Cells[identity]; held {
+			ancestor := ancestorOf(trunk.Checkout())
+			pair := kept.cellPair(identity, ancestor)
+			newest := pair[len(pair)-1]
+			if reach.Machine == newest.Machine && ancestor(reach.Commit, newest.Commit) {
 				return false
 			}
 			kept.Cells[identity+earlierReach] = newest

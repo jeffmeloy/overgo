@@ -24,10 +24,16 @@ import (
 	"overgo/internal/testcheck"
 )
 
+const (
+	kleinFirstBase = "54fd8e95a4f4b453aca5c0720e8b7c307469ae90"
+	kleinWideBase  = "8b4ee55c7250e658b9671f1b434acdbbf7d1aa32"
+	kleinHalfBase  = "acad52cfefb42ec0ccaf6d6540711bc3ab28557e"
+)
+
 // TestFlux2Klein4BMatchedVerdict reproduces a fixed comparison, including losses.
 // A replay gives no evidence about a newer generator or an unseen prompt.
 func TestFlux2Klein4BMatchedVerdict(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b")
 	upstream := roots.References("flux2-klein-4b", "532d2c15c4")
 	read := func(path string) []byte { return testcheck.Must(artifact.ReadContentFile(path))(t) }
@@ -52,8 +58,12 @@ func TestFlux2Klein4BMatchedVerdict(t *testing.T) {
 	const prompt = "A red cup on the table."
 	for _, size := range []string{"1024x1024", "1344x768"} {
 		width, height, _ := strings.Cut(size, "x")
+		commit := kleinWideBase
+		if size == "1024x1024" {
+			commit = kleinFirstBase
+		}
 		native, reference := filepath.Join(base, "native", size), filepath.Join(upstream, size)
-		testcheck.NoError(t, runEvaluationCommand("-render-klein", prompt, "-seed", "42", "-render-set", "width="+width+",height="+height, "-reference-render", native))
+		testcheck.NoError(t, runEvaluationAt(commit, "-render-klein", prompt, "-seed", "42", "-render-set", "width="+width+",height="+height, "-reference-render", native))
 		for _, name := range []string{"ids.i32", "sigmas.f32"} {
 			if !bytes.Equal(read(filepath.Join(native, name)), read(filepath.Join(reference, name))) {
 				t.Fatalf("%s %s differs from upstream", size, name)
@@ -66,7 +76,7 @@ func TestFlux2Klein4BMatchedVerdict(t *testing.T) {
 	}
 
 	wide := filepath.Join(base, "native", "1344x768")
-	testcheck.NoError(t, runEvaluationCommand("-render-klein", prompt, "-seed", "43", "-render-set", "width=1344,height=768", "-reference-render", filepath.Join(wide, "warm")))
+	testcheck.NoError(t, runEvaluationAt(kleinWideBase, "-render-klein", prompt, "-seed", "43", "-render-set", "width=1344,height=768", "-reference-render", filepath.Join(wide, "warm")))
 	stock := filepath.Join(base, "stock")
 	if !bytes.Equal(flowPixels(t, filepath.Join(stock, "42.png")), flowPixels(t, filepath.Join(upstream, "1344x768", "output.png"))) {
 		t.Fatal("instrumented output differs from the timed server")
@@ -116,10 +126,10 @@ func flowPixelsAt(t *testing.T, path string, bounds image.Rectangle) []byte {
 // TestZImageTurboNative checks seed correspondence against two independent
 // sd-server PNGs. This smoke does not estimate population quality.
 func TestZImageTurboNative(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	native := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "z-image-turbo", "native", "1344x768")
 	replay := func(flag string) error {
-		return runEvaluationCommand(flag, "A red cup on the table.", "-seed", "42", "-render-set", "width=1344,height=768", "-cases", "2", "-reference-render", native)
+		return runEvaluationAt("0250f34bd7d73f74934d3458d55c300f8ce21553", flag, "A red cup on the table.", "-seed", "42", "-render-set", "width=1344,height=768", "-cases", "2", "-reference-render", native)
 	}
 	testcheck.NoError(t, replay("-render-z-image"))
 	if replay("-render-klein") == nil {
@@ -160,7 +170,7 @@ func flowSquaredError(a, b []byte) int64 {
 // TestKleinReferenceRender compares the requested color change with the
 // pinned server edit and rejects reuse with the references out of order.
 func TestKleinReferenceRender(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b")
 	z := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "z-image-turbo", "stock")
 	images := []string{filepath.Join(base, "stock", "42.png"), filepath.Join(base, "stock", "43.png"), filepath.Join(z, "42.png"), filepath.Join(z, "43.png")}
@@ -172,11 +182,11 @@ func TestKleinReferenceRender(t *testing.T) {
 		for _, file := range images[:1+3*i] {
 			args = append(args, "-ref-image", file)
 		}
-		testcheck.NoError(t, runEvaluationCommand(args...))
+		testcheck.NoError(t, runEvaluationAt("40f0d8d0227fea80e1f61c4a8997ce0ae5792fb9", args...))
 		if i == 1 {
 			last := len(args) - 1
 			args[last], args[last-2] = args[last-2], args[last]
-			if runEvaluationCommand(args...) == nil {
+			if runEvaluationAt("40f0d8d0227fea80e1f61c4a8997ce0ae5792fb9", args...) == nil {
 				t.Fatal("swapped references accepted")
 			}
 		}
@@ -250,7 +260,7 @@ func checkKleinStages(t *testing.T, roots dataroot.Roots, dir, size string) {
 		width, height = 1024, 1024
 	}
 	var previous flowReceipt
-	testcheck.NoError(t, readFlow(baseline, "A red cup on the table.", width, height, 42, "klein", true, &previous))
+	testcheck.NoError(t, readFlow(baseline, kleinHalfBase, "A red cup on the table.", width, height, 42, "klein", true, &previous))
 	var want []float32
 	for _, stage := range []string{"velocity.f32", "latent.f32"} {
 		old, ref := kleinVectors(t, baseline, reference, stage)

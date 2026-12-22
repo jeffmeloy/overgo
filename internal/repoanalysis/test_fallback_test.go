@@ -1,32 +1,11 @@
 package repoanalysis
 
 import (
-	"go/parser"
-	"go/token"
-	"io/fs"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
-	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 )
-
-// readWhole holds every Go file under each area of root as an added one, so a rule refuses every site there and not
-// only one a change adds: an area once read stays read.
-func readWhole(t *testing.T, root string, lines addedLineSet, areas ...string) {
-	t.Helper()
-	for _, area := range areas {
-		testcheck.NoError(t, filepath.WalkDir(filepath.Join(root, filepath.FromSlash(area)), func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") {
-				return err
-			}
-			lines[filepath.ToSlash(testcheck.Must(filepath.Rel(root, path))(t))] = fileAddedLines{all: true}
-			return nil
-		}))
-	}
-}
 
 // TestATestFailsOnTheErrorItAnswers refuses a test's error branch that passes the test on the failure it answers
 // (exact-pins-by-environment/test-fallbacks): one that returns, skips, continues, or names the error only to log or
@@ -109,14 +88,10 @@ func read() (string, error) {
 	return "", nil
 }
 `
-	fset := token.NewFileSet()
-	parsed := testcheck.Must(parser.ParseFile(fset, "p_test.go", fallbacks, parser.SkipObjectResolution))(t)
-	if got := unnamedErrorBranches(fset, parsed); !slices.Equal(got, []int{16, 19, 23, 26, 29, 33, 37, 40}) {
+	if got := scanFixture(t, "p_test.go", fallbacks, unnamedErrorBranches); !slices.Equal(got, []int{16, 19, 23, 26, 29, 33, 37, 40}) {
 		t.Fatalf("the test's silent error branches are on lines %v, want the bare return, the logged return, the skip, the skip by kind, the print, the continued loop, the call's unnamed answer and the exit that succeeds: 16, 19, 23, 26, 29, 33, 37 and 40", got)
 	}
-	lines := addedLineSet{}
-	readWhole(t, checkoutRoot, lines, "cmd", "internal")
-	total, sites := scanGoFiles(t, checkoutRoot, lines, true, unnamedErrorBranches)
+	total, sites := scanGoFiles(t, checkoutRoot, nil, true, unnamedErrorBranches)
 	t.Logf("%ssilent_test_error_branch=%d", testevidence.ShapeCountPrefix, total)
 	for _, site := range sites {
 		t.Errorf("%s:%d: the test answers an error without failing on it, which passes it on the failure it hides; fail the test, hand the error on, or test it (errors.Is)", site.file, site.line)

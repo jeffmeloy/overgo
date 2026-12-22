@@ -2,16 +2,10 @@ package repoanalysis
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"slices"
-	"strconv"
-	"strings"
 	"testing"
-
-	"overgo/internal/testcheck"
-	"overgo/internal/testevidence"
 )
 
 // errorConditionDrops are the lines of the if statements of a file whose condition drops an error of type error: one
@@ -20,7 +14,7 @@ import (
 // accepted). An error the statement's else names, or that its function reads after the statement, is not lost: the
 // else or what follows answers it. A read is a use of the error's variable that does not only assign it, so an error
 // overwritten after the statement is lost as surely as one never read again. info is the file's package's types.
-func errorConditionDrops(fset *token.FileSet, file *ast.File, info *types.Info) []int {
+func errorConditionDrops(fset *token.FileSet, file *ast.File, info *types.Info, _ []byte) []int {
 	var lines []int
 	var functions []ast.Node
 	ast.Inspect(file, func(node ast.Node) bool {
@@ -384,27 +378,5 @@ func joined() (err error) {
 	return err
 }
 `
-	fset := token.NewFileSet()
-	parsed := testcheck.Must(parser.ParseFile(fset, "p.go", fixture, parser.SkipObjectResolution))(t)
-	info := &types.Info{Uses: map[*ast.Ident]types.Object{}, Defs: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
-	testcheck.Must((&types.Config{}).Check("p", fset, []*ast.File{parsed}, info))(t)
-	if got := errorConditionDrops(fset, parsed, info); !slices.Equal(got, []int{11, 26, 30, 45, 53}) {
-		t.Fatalf("the fixture's dropping conditions are on lines %v, want the scoped == nil with no else, the error overwritten after its == nil, the scoped partial read, the == nil of an error set again after it was read, and the deferred partial read that sets its named result, 11, 26, 30, 45 and 53", got)
-	}
-	load := testcheck.Must(liveModule())(t)
-	var sites []string
-	for _, checked := range load.module {
-		for _, file := range checked.files {
-			if name := load.fset.Position(file.Pos()).Filename; !strings.HasSuffix(name, "_test.go") {
-				for _, line := range errorConditionDrops(load.fset, file, checked.info) {
-					sites = append(sites, strings.TrimPrefix(name, load.root+"/")+":"+strconv.Itoa(line))
-				}
-			}
-		}
-	}
-	slices.Sort(sites)
-	t.Logf("%sdropping_error_condition=%d", testevidence.ShapeCountPrefix, len(sites))
-	for _, site := range sites {
-		t.Errorf("%s: an error condition drops its error; name it in the else or after, or ask what it means of it (errors.Is)", site)
-	}
+	checkErrorSites(t, fixture, []int{11, 26, 30, 45, 53}, errorConditionDrops, "dropping_error_condition", "an error condition drops its error; name it in the else or after, or ask what it means of it (errors.Is)")
 }

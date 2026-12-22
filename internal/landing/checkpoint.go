@@ -302,7 +302,7 @@ func (e checkpointEvidence) hasCheckpointResult(key string) bool {
 	result := e.results[key]
 	reach, recorded := e.reaches[key]
 	return !result.Ended.IsZero() && !result.Failed && !result.Yielded && worklease.ValidCommit(result.Commit) &&
-		(result.Reads != nil || result.DataDigest != "") && matchingRun(reach, recorded, e.machine, result) && e.dataHolds(result)
+		(result.Reads != nil || result.DataDigest != "") && matchingRun(key, reach, recorded, e.machine, result) && e.dataHolds(result)
 }
 
 // outstanding rules out a revision only while too few individual results

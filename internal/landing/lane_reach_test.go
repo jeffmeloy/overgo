@@ -235,3 +235,46 @@ func TestInapplicabilityCannotHideUnreadableCoverage(t *testing.T) {
 		t.Errorf("the inapplicability whose coverage was not read is judged %q, holding %v; want its lane's package reach to judge it", fallback, holds)
 	}
 }
+
+// TestAReplayNeedsTheCurrentDraw checks that an archive stays readable
+// through a runtime edit while its claim expires with the live path.
+func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	git := fixtureGit(t, root)
+	git("init", "-q")
+	const pkg, test = "overgo/cmd/evaluate", "TestH3StillNative"
+	const file = "internal/latentimage/h3_draw.go"
+	writeModule(t, root, map[string]string{
+		"go.mod":                           "module overgo\n\ngo 1.26\n",
+		".gitignore":                       "/.overgo-runtime/\n",
+		file:                               "package latentimage\nfunc DrawH3() int {return 1}\n",
+		"cmd/evaluate/still_model_test.go": "package main\nfunc TestH3LiveDraw() {}\nfunc TestH3StillNative() {}\n",
+	})
+	git("add", ".")
+	git("commit", "-qm", "draw")
+	trunk := trunkAt(t, root)
+	head := git("rev-parse", "HEAD")
+	replay, live := plan.PassedTest(pkg, test), plan.PassedTest(pkg, "TestH3LiveDraw")
+	pass := plan.TestResult{Commit: head, Lane: "models", Reads: map[string]string{}}
+	results := map[string]plan.TestResult{replay: pass, live: pass}
+	grant := func(want bool, functions ...string) {
+		t.Helper()
+		run := plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: functions}
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{live: run}))
+		if current := testcheck.Must(CurrentPasses(t.Context(), root, trunk, results))(t); current(pkg, test) != want {
+			t.Fatalf("current with %v, want %t", functions, want)
+		}
+	}
+	grant(false, "cmd/evaluate/h3_render.go evaluationTools.checkH3")
+	grant(false, file+" DrawH3")
+	draw := []string{file + " DrawH3", "internal/latentimage/h3_vae.go h3Encode"}
+	grant(true, draw...)
+	delete(results, live)
+	grant(false, draw...)
+	results[live] = pass
+	testcheck.WriteTextFile(t, root, plan.Path, "{}")
+	grant(true, draw...)
+	testcheck.WriteTextFile(t, root, file, "package latentimage\nfunc DrawH3() int {return 2}\n")
+	grant(false, draw...)
+}

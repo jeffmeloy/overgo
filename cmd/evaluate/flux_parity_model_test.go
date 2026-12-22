@@ -19,17 +19,18 @@ import (
 // TestFluxDevParity replays the inspected BookStudio card and both cup
 // seeds. The two edits take the same server portrait as their input.
 func TestFluxDevParity(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "flux-dev")
 	checkStillFiles(t, base, "cards/SHA256SUMS", "3f16436249735b2d6261d8b1b4890e61f754fc82f83e91f7e52386e858193a26")
+	const cards = "51156b7ffd7f025af2f580f3aa8281fa034e6d00"
 	for _, c := range []struct {
-		dir, server, subject string
-		count                int
+		dir, server, subject, commit string
+		count                        int
 	}{
-		{"krea-packed-3e9addec", "krea-stock", "red cup", 2},
-		{"kontext-setup", "kontext-stock", "cup to blue", 2},
-		{"cards/krea-native", "cards/krea-stock", "red field jacket", 1},
-		{"cards/kontext-native", "cards/kontext-stock", "full-length standing photograph", 1},
+		{"krea-packed-3e9addec", "krea-stock", "red cup", "3e9addec67800c28ceb06b91fa2da6ef37cb744e", 2},
+		{"kontext-setup", "kontext-stock", "cup to blue", cards, 2},
+		{"cards/krea-native", "cards/krea-stock", "red field jacket", cards, 1},
+		{"cards/kontext-native", "cards/kontext-stock", "full-length standing photograph", cards, 1},
 	} {
 		variant := "krea-dev"
 		width := 1024
@@ -37,11 +38,11 @@ func TestFluxDevParity(t *testing.T) {
 			variant = "kontext-dev"
 			width = 768
 		}
-		checkFluxPair(t, filepath.Join(base, c.dir), filepath.Join(base, c.server), variant, c.subject, image.Rect(0, 0, width, 1024), c.count)
+		checkFluxPair(t, filepath.Join(base, c.dir), filepath.Join(base, c.server), variant, c.subject, c.commit, image.Rect(0, 0, width, 1024), c.count)
 	}
 }
 
-func checkFluxPair(t *testing.T, dir, server, variant, subject string, bounds image.Rectangle, count int) {
+func checkFluxPair(t *testing.T, dir, server, variant, subject, commit string, bounds image.Rectangle, count int) {
 	t.Helper()
 	peak, limit := stillPeak(t, dir+".vram"), stillPeak(t, filepath.Join(server, "vram"))
 	if peak > limit {
@@ -50,7 +51,7 @@ func checkFluxPair(t *testing.T, dir, server, variant, subject string, bounds im
 	for i := range count {
 
 		native := filepath.Join(dir, []string{"", "warm"}[i])
-		a, b, refs := readFluxPair(t, native, server, variant, subject, bounds, 42+i, i != 0)
+		a, b, refs := readFluxPair(t, native, server, variant, subject, commit, bounds, 42+i, i != 0)
 		delta := flowSquaredError(a, b)
 		if variant != "klein" && count == 1 {
 			width, height := bounds.Dx(), bounds.Dy()
@@ -77,7 +78,7 @@ func checkFluxPair(t *testing.T, dir, server, variant, subject string, bounds im
 // 532d2c15c4. Handles differ in the wide pair. Both square pairs retain
 // the right-side handle. All four inspected scenes have a red cup on wood.
 func TestKleinGenerationParity(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b")
 	checkStillFiles(t, base, "half-ready/generation.sha256", "23d89f078f3aab221906019c6034398cc4a3cf32ee6d770cc83e881b7a443116")
 	for _, c := range []struct {
@@ -89,7 +90,7 @@ func TestKleinGenerationParity(t *testing.T) {
 	} {
 		dir := filepath.Join(base, "half-ready", c.size)
 		bounds := image.Rect(0, 0, c.w, c.h)
-		checkFluxPair(t, dir, filepath.Join(base, c.stock), "klein", "red cup", bounds, 2)
+		checkFluxPair(t, dir, filepath.Join(base, c.stock), "klein", "red cup", kleinHalfBase, bounds, 2)
 		for _, sub := range []string{"", "warm"} {
 			got := flowPixelsAt(t, filepath.Join(dir, sub, "output.png"), bounds)
 			at := 4 * ((c.h/2)*c.w + c.w/2)
@@ -100,7 +101,7 @@ func TestKleinGenerationParity(t *testing.T) {
 	}
 }
 
-func readFluxPair(t *testing.T, native, server, variant, subject string, bounds image.Rectangle, seedNumber int, warm bool) ([]byte, []byte, int) {
+func readFluxPair(t *testing.T, native, server, variant, subject, commit string, bounds image.Rectangle, seedNumber int, warm bool) ([]byte, []byte, int) {
 	t.Helper()
 	seed := strconv.Itoa(seedNumber)
 	record := filepath.Join(server, seed+".json")
@@ -120,7 +121,7 @@ func readFluxPair(t *testing.T, native, server, variant, subject string, bounds 
 		t.Fatal("unexpected server request", record)
 	}
 	var held flowReceipt
-	testcheck.NoError(t, readFlow(native, r.Prompt, r.Width, r.Height, uint64(r.Seed), variant, true, &held))
+	testcheck.NoError(t, readFlow(native, commit, r.Prompt, r.Width, r.Height, uint64(r.Seed), variant, true, &held))
 	if len(held.References) != len(r.Refs) {
 		t.Fatal("different reference count")
 	}
@@ -141,7 +142,7 @@ func readFluxPair(t *testing.T, native, server, variant, subject string, bounds 
 // TestKleinEditParity scores input preservation separately from agreement.
 // With conflicting examples seed 43 can select picture two on both engines.
 func TestKleinEditParity(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b")
 	checkStillFiles(t, base, "half-ready/edits.sha256", "14e694decf542742e2db1adc23076ca50f55d3691a6aab6a0d466bbf6456f333")
 	checkStillFiles(t, base, "order/SHA256SUMS", "3ad9d47ef044cf2eb102f8fc60fa4c204c9f158d795443caa81eb60712e331a9")
@@ -150,7 +151,7 @@ func TestKleinEditParity(t *testing.T) {
 	for _, r := range []int{1, 2, 3, 4} {
 		n := strconv.Itoa(r)
 		check := func(native, server, subject string, seed int, warm bool) {
-			a, b, refs := readFluxPair(t, native, server, "klein", subject, bounds, seed, warm)
+			a, b, refs := readFluxPair(t, native, server, "klein", subject, kleinHalfBase, bounds, seed, warm)
 			if refs != r || flowSquaredError(a, b) >= min(flowSquaredError(a, first), flowSquaredError(b, first)) {
 				t.Fatal("mismatched sources or edit", native)
 			}

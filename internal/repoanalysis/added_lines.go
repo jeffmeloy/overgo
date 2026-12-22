@@ -84,7 +84,7 @@ func addedLines(ctx context.Context, root string, revisions ...string) (addedLin
 }
 
 // ValidateSourceDelta rejects new error fallbacks, unexplained numbers and duplicate rounding constants.
-func ValidateSourceDelta(ctx context.Context, root, from, to string, candidate, base, imports gosyntax.Snapshot) error {
+func ValidateSourceDelta(ctx context.Context, root, tree, from, to string, candidate, base, imports gosyntax.Snapshot) error {
 	added, err := addedLines(ctx, root, from, to, "--", "*.go")
 	if err != nil {
 		return err
@@ -121,6 +121,17 @@ func ValidateSourceDelta(ctx context.Context, root, from, to string, candidate, 
 			edit = "fail the test, propagate the error or check it with errors.Is"
 		}
 		return fmt.Errorf("%s:%d: unanswered error branch, edit: %s", file.Path, lines[max(at, 0)], edit)
+	}
+	if err := checkTestLayers(tree, base, candidate); err != nil {
+		return err
+	}
+	loads, err := unjustifiedLoads(base, candidate)
+	if err != nil {
+		return err
+	}
+	if len(loads) > 0 {
+		test := loads[0]
+		return fmt.Errorf("%s: %s loads real weights (%s) without a recorded reference, card or integration program, edit: check a recorded reference or use a tiny fixture", test.File, test.Name, strings.Join(test.Loads, ", "))
 	}
 	sites, err := writtenRoundoffs(candidate)
 	if err != nil {

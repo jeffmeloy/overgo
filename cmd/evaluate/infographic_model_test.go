@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/testcheck"
 )
@@ -17,7 +16,7 @@ import (
 // TestSenseNovaInfographicNative reads the 20 native pages from the original
 // drawn-text study. This edition stored OCR text by content-addressed PNG name.
 func TestSenseNovaInfographicNative(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+	roots := replayRoots(t)
 	base := roots.Dataset("drawn-text")
 	read := func(file, pin string, dst any) {
 		data := testcheck.Must(artifact.ReadContentFile(filepath.Join(base, file)))(t)
@@ -27,12 +26,13 @@ func TestSenseNovaInfographicNative(t *testing.T) {
 		testcheck.NoError(t, json.Unmarshal(data, dst))
 	}
 	var pages struct {
+		CodeCommit    string `json:"code_commit"`
 		Model, Recipe string
 		Files         map[string]string
 	}
 	read("sensenova/rendered.json", "7c822e5fa13744507129b3d835344d13778b3cf6a36cea93765689d74955ad3c", &pages)
 	// Same model and dense-head recipe as TestFrozenSenseNovaGeneration.
-	if pages.Model != "model:sha256:03a237541f9d21f2c0fd477e5f29b56fecaf5dfa26a8cadc8da69aa5e3a42476" ||
+	if pages.CodeCommit != "a6fd30147d6bb73e9f5137378c2cef227fe60e35" || pages.Model != "model:sha256:03a237541f9d21f2c0fd477e5f29b56fecaf5dfa26a8cadc8da69aa5e3a42476" ||
 		pages.Recipe != "recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee" {
 		t.Fatal("different native generator")
 	}

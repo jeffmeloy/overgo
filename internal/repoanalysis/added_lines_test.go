@@ -1,17 +1,12 @@
 package repoanalysis
 
 import (
-	"errors"
 	"go/ast"
-	"go/parser"
-	"go/token"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 )
 
@@ -48,39 +43,36 @@ func readAddedLines(t *testing.T, root string) addedLineSet {
 	return added
 }
 
-// scanGoFiles walks the Go files under cmd/ and internal/ in root (excluding testdata), the *_test.go files where tests
-// is set and the others where not, and collects every line reported by scan, returning the whole-tree total and those
-// falling on lines in added.
-func scanGoFiles(t *testing.T, root string, added addedLineSet, tests bool, scan func(*token.FileSet, *ast.File) []int) (total int, addedSites []lineSite) {
+type sourceScan func(gosyntax.File, *ast.File) []int
+
+func scanFixture(t *testing.T, name, text string, scan sourceScan) []int {
 	t.Helper()
-	for _, top := range []string{"cmd", "internal"} {
-		topDir := filepath.Join(root, top)
-		// A tree a test builds of its own may hold one of the two alone.
-		if _, err := os.Stat(topDir); errors.Is(err, fs.ErrNotExist) {
+	source := fixtureSnapshot(t, map[string]string{name: text}).Files[0]
+	return scan(source, testcheck.Must(source.Syntax())(t))
+}
+
+// A nil delta reports every site. The live checks share the checkout's
+// parsed files while each fixture reads its current working tree.
+func scanGoFiles(t *testing.T, root string, added addedLineSet, tests bool, scan sourceScan) (int, []lineSite) {
+	t.Helper()
+	var tree gosyntax.Snapshot
+	if root == checkoutRoot {
+		tree = testcheck.Must(liveTreeCmdFirst())(t)
+	} else {
+		tree = testcheck.Must(gosyntax.DiscoverGo(root, "cmd", "internal"))(t)
+	}
+	total := 0
+	var sites []lineSite
+	for _, source := range tree.Files {
+		if source.Test != tests || strings.Contains(source.Path, "/testdata/") {
 			continue
 		}
-		testcheck.NoError(t, filepath.WalkDir(topDir, func(full string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || !strings.HasSuffix(full, ".go") || strings.HasSuffix(full, "_test.go") != tests || strings.Contains(filepath.ToSlash(full), "/testdata/") {
-				return err
+		for _, line := range scan(source, testcheck.Must(source.Syntax())(t)) {
+			total++
+			if added == nil || added.has(source.Path, line) {
+				sites = append(sites, lineSite{source.Path, line})
 			}
-			source, err := os.ReadFile(full)
-			if err != nil {
-				return err
-			}
-			fset := token.NewFileSet()
-			file, err := parser.ParseFile(fset, full, source, parser.SkipObjectResolution)
-			if err != nil {
-				return err
-			}
-			rel := filepath.ToSlash(testcheck.Must(filepath.Rel(root, full))(t))
-			for _, line := range scan(fset, file) {
-				total++
-				if added.has(rel, line) {
-					addedSites = append(addedSites, lineSite{file: rel, line: line})
-				}
-			}
-			return nil
-		}))
+		}
 	}
-	return total, addedSites
+	return total, sites
 }

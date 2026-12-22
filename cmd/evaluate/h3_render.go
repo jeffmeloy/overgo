@@ -88,8 +88,8 @@ func (o *evaluationTools) checkH3(w, h int, refs []artifact.ID) error {
 		return err
 	}
 	r := saved.Request
-	if !worklease.ValidCommit(saved.Base) || saved.Binary.Kind() != artifact.KindFile || r.Width != w || r.Height != h || r.Steps != 20 || r.Seed != int64(o.captionSeed) || r.Prompt != o.h3Image || !slices.Equal(saved.References, refs) || len(saved.Sigmas) != 21 || saved.Sigmas[0] != 1 || saved.Sigmas[20] != 0 {
-		return errors.New("H3: request, references or schedule differ")
+	if !worklease.ValidCommit(saved.Base) || saved.Base != o.referenceBase || saved.Binary.Kind() != artifact.KindFile || r.Width != w || r.Height != h || r.Steps != 20 || r.Seed != int64(o.captionSeed) || r.Prompt != o.h3Image || !slices.Equal(saved.References, refs) || len(saved.Sigmas) != 21 || saved.Sigmas[0] != 1 || saved.Sigmas[20] != 0 {
+		return errors.New("H3: base, request, references or schedule differ")
 	}
 	for i := 1; i < len(saved.Sigmas); i++ {
 		if !(saved.Sigmas[i] < saved.Sigmas[i-1]) {

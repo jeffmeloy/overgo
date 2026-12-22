@@ -2,18 +2,16 @@ package repoanalysis
 
 import (
 	"go/ast"
-	"go/parser"
-	"go/token"
 	"slices"
-	"strings"
 	"testing"
 
-	"overgo/internal/testcheck"
+	"overgo/internal/gosyntax"
 	"overgo/internal/testevidence"
 )
 
-func unnamedErrorBranches(fset *token.FileSet, file *ast.File) []int {
-	return unansweredErrors(file, strings.HasSuffix(fset.PositionFor(file.Package, false).Filename, "_test.go"), func(p token.Pos) int { return fset.PositionFor(p, false).Line })
+func unnamedErrorBranches(source gosyntax.File, file *ast.File) []int {
+	return unansweredErrors(file, source.Test, source.Line)
+
 }
 
 // TestNoErrorFallsBackToABuiltInValue refuses an error branch of the tree that answers the error without naming it
@@ -61,14 +59,10 @@ func read() (int, error) {
 	return value, nil
 }
 `
-	fset := token.NewFileSet()
-	parsed := testcheck.Must(parser.ParseFile(fset, "p.go", fixture, parser.SkipObjectResolution))(t)
-	if got := unnamedErrorBranches(fset, parsed); !slices.Equal(got, []int{5, 21, 25}) {
+	if got := scanFixture(t, "p.go", fixture, unnamedErrorBranches); !slices.Equal(got, []int{5, 21, 25}) {
 		t.Fatalf("the fixture's unnamed error branches are on lines %v, want the built-in return, the skipped item and the inline call's built-in return, 5, 21 and 25", got)
 	}
-	lines := readAddedLines(t, checkoutRoot)
-	readWhole(t, checkoutRoot, lines, "cmd", "internal")
-	total, added := scanGoFiles(t, checkoutRoot, lines, false, unnamedErrorBranches)
+	total, added := scanGoFiles(t, checkoutRoot, nil, false, unnamedErrorBranches)
 	t.Logf("%sunnamed_error_branch=%d", testevidence.ShapeCountPrefix, total)
 	for _, site := range added {
 		t.Errorf("%s:%d: answers an error without naming it; return, wrap, test (errors.Is) or say it", site.file, site.line)
@@ -152,9 +146,7 @@ func unrelated() error {
 	return nil
 }
 `
-	fset := token.NewFileSet()
-	parsed := testcheck.Must(parser.ParseFile(fset, "p.go", fixture, parser.SkipObjectResolution))(t)
-	if got := unnamedErrorBranches(fset, parsed); !slices.Equal(got, []int{6, 16, 27}) {
+	if got := scanFixture(t, "p.go", fixture, unnamedErrorBranches); !slices.Equal(got, []int{6, 16, 27}) {
 		t.Fatalf("the fixture's unnamed error branches are on lines %v, want the break whose error is returned as nil, the one whose error is overwritten and the visitor's return whose error is never read, 6, 16 and 27; a propagated error, a named absence and a break on no error are none", got)
 	}
 }

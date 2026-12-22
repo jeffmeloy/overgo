@@ -25,7 +25,7 @@ import (
 )
 
 // Sorts values and counts a few.
-func Exported(values []int) int {
+func LoadUrl(values []int) int {
 	sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
 	var once sync.Once
 	once.Do(func() {})

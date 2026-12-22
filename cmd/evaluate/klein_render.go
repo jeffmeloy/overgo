@@ -160,6 +160,9 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		if o.modelPath != "" || o.mediaOut != "" {
 			return errors.New(usage)
 		}
+		if o.referenceBase == "" {
+			o.referenceBase = runrecord.RunningCommit()
+		}
 		if h3 {
 			return o.checkH3(w, h, refs)
 		}
@@ -170,7 +173,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 				dir = filepath.Join(dir, "warm")
 			}
 			var held flowReceipt
-			if err := readFlow(dir, prompt, w, h, o.captionSeed+uint64(i), variant, o.flowSage, &held); err != nil {
+			if err := readFlow(dir, o.referenceBase, prompt, w, h, o.captionSeed+uint64(i), variant, o.flowSage, &held); err != nil {
 				return err
 			}
 			if held.Request.Denoise != strength || !slices.Equal(held.References, refs) {
@@ -345,7 +348,7 @@ var flowRecipes = map[string]struct {
 }
 
 // readFlow checks a saved candidate without loading the model or drawing again.
-func readFlow(dir, prompt string, width, height int, seed uint64, variant string, sage bool, held *flowReceipt) error {
+func readFlow(dir, base, prompt string, width, height int, seed uint64, variant string, sage bool, held *flowReceipt) error {
 	if err := jsonfile.Decode(filepath.Join(dir, "render.json"), held); err != nil {
 		return err
 	}
@@ -355,9 +358,9 @@ func readFlow(dir, prompt string, width, height int, seed uint64, variant string
 	if sage {
 		binding = expected.sage
 	}
-	if !ok || !worklease.ValidCommit(held.Base) || r.Prompt != prompt || r.Width != width || r.Height != height || r.Steps != expected.steps || r.Seed != int64(seed) || held.Binary.Kind() != artifact.KindFile ||
+	if !ok || !worklease.ValidCommit(held.Base) || held.Base != base || r.Prompt != prompt || r.Width != width || r.Height != height || r.Steps != expected.steps || r.Seed != int64(seed) || held.Binary.Kind() != artifact.KindFile ||
 		held.Profile.DigestHex() != binding.profile || held.Model.DigestHex() != expected.model || held.Recipe.DigestHex() != binding.recipe {
-		return errors.New("image candidate: saved request or recipe differs")
+		return errors.New("image candidate: saved base, request or recipe differs")
 	}
 	if held.Input < 0 || held.Input > 0 && (held.Input >= held.Setup || len(held.References) == 0) {
 		return errors.New("image candidate: invalid reference preparation time")

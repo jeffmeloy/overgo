@@ -132,14 +132,18 @@ func literal() error {
 	}()
 }
 `
-	fset := token.NewFileSet()
-	parsed := testcheck.Must(parser.ParseFile(fset, "p.go", fixture, parser.SkipObjectResolution))(t)
-	info := &types.Info{Uses: map[*ast.Ident]types.Object{}, Defs: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
-	testcheck.Must((&types.Config{}).Check("p", fset, []*ast.File{parsed}, info))(t)
-	if got := blankedErrors(fset, parsed, info, []byte(fixture)); !slices.Equal(got, []int{7, 8, 9, 31}) {
-		t.Fatalf("the fixture's blanked errors are on lines %v, want the three dropped unspoken and the one in the literal that returns an error: [7 8 9 31]", got)
-	}
+	checkErrorSites(t, fixture, []int{7, 8, 9, 31}, blankedErrors, "blanked_error", "an error this function could return is dropped; return it joined to the one at hand (errors.Join), or say above it why nothing is owed for it")
+}
+
+func checkErrorSites(t *testing.T, fixture string, want []int, check func(*token.FileSet, *ast.File, *types.Info, []byte) []int, key, edit string) {
+	t.Helper()
 	load := testcheck.Must(liveModule())(t)
+	file := testcheck.Must(parser.ParseFile(load.fset, "p.go", fixture, parser.SkipObjectResolution))(t)
+	_, info, err := load.check(&listedPackage{}, "p", []*ast.File{file}, nil, nil)
+	testcheck.NoError(t, err)
+	if got := check(load.fset, file, info, []byte(fixture)); !slices.Equal(got, want) {
+		t.Fatalf("%s: got lines %v, want %v", key, got, want)
+	}
 	var sites []string
 	for _, checked := range load.module {
 		for _, file := range checked.files {
@@ -147,14 +151,18 @@ func literal() error {
 			if strings.HasSuffix(name, "_test.go") {
 				continue
 			}
-			for _, line := range blankedErrors(load.fset, file, checked.info, testcheck.Must(os.ReadFile(name))(t)) {
+			var source []byte
+			if key == "blanked_error" {
+				source = testcheck.Must(os.ReadFile(name))(t)
+			}
+			for _, line := range check(load.fset, file, checked.info, source) {
 				sites = append(sites, strings.TrimPrefix(name, load.root+"/")+":"+strconv.Itoa(line))
 			}
 		}
 	}
 	slices.Sort(sites)
-	t.Logf("%sblanked_error=%d", testevidence.ShapeCountPrefix, len(sites))
+	t.Logf("%s%s=%d", testevidence.ShapeCountPrefix, key, len(sites))
 	for _, site := range sites {
-		t.Errorf("%s: an error this function could return is dropped; return it joined to the one at hand (errors.Join), or say above it why nothing is owed for it", site)
+		t.Errorf("%s: %s", site, edit)
 	}
 }

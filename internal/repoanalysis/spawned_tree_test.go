@@ -2,19 +2,17 @@ package repoanalysis
 
 import (
 	"go/ast"
-	"go/parser"
-	"go/token"
 	"slices"
 	"testing"
 
-	"overgo/internal/testcheck"
+	"overgo/internal/gosyntax"
 )
 
 // goStartsOutsideProcesscontrol are the lines of a function's calls that start go through os/exec, where go test's cache
 // cannot see what it loads: exec.Command or exec.CommandContext of the program "go", of a program the function's caller
 // names (a parameter of it or of a function literal in it, which a caller may name go), and an exec.Cmd whose Path is
 // "go".
-func goStartsOutsideProcesscontrol(fset *token.FileSet, function *ast.FuncDecl) []int {
+func goStartsOutsideProcesscontrol(source gosyntax.File, function *ast.FuncDecl) []int {
 	parameters := map[string]bool{}
 	ast.Inspect(function, func(node ast.Node) bool {
 		var fields *ast.FieldList
@@ -63,7 +61,7 @@ func goStartsOutsideProcesscontrol(fset *token.FileSet, function *ast.FuncDecl) 
 				program = 1
 			}
 			if program >= 0 && startsGo(typed.Args[program]) {
-				lines = append(lines, fset.Position(typed.Pos()).Line)
+				lines = append(lines, source.Line(typed.Pos()))
 			}
 		case *ast.CompositeLit:
 			selector, isSelector := typed.Type.(*ast.SelectorExpr)
@@ -78,7 +76,7 @@ func goStartsOutsideProcesscontrol(fset *token.FileSet, function *ast.FuncDecl) 
 				key, isKey := field.Key.(*ast.Ident)
 				return isField && isKey && key.Name == "Path" && startsGo(field.Value)
 			}) {
-				lines = append(lines, fset.Position(typed.Pos()).Line)
+				lines = append(lines, source.Line(typed.Pos()))
 			}
 		}
 		return true
@@ -110,36 +108,20 @@ func helper(t *testing.T, name string, arguments ...string) {
 	_ = exec.CommandContext(t.Context(), name, arguments...)
 }
 `
-	fset := token.NewFileSet()
-	parsed := testcheck.Must(parser.ParseFile(fset, "p_test.go", fixture, parser.SkipObjectResolution))(t)
-	var found []int
-	for _, declaration := range parsed.Decls {
-		if function, isFunction := declaration.(*ast.FuncDecl); isFunction && function.Body != nil {
-			found = append(found, goStartsOutsideProcesscontrol(fset, function)...)
-		}
-	}
-	if want := []int{4, 5, 6, 13}; !slices.Equal(found, want) {
-		t.Fatalf("the fixture's go starts outside processcontrol are on lines %v, want %v: go itself, by any arguments, and a program a caller names", found, want)
-	}
-	unkeyed := map[string][]int{}
-	scanGoFiles(t, checkoutRoot, addedLineSet{}, true, func(fset *token.FileSet, file *ast.File) []int {
+	scan := func(source gosyntax.File, file *ast.File) []int {
+		var lines []int
 		for _, declaration := range file.Decls {
-			if function, isFunction := declaration.(*ast.FuncDecl); isFunction && function.Body != nil {
-				if lines := goStartsOutsideProcesscontrol(fset, function); len(lines) > 0 {
-					name := fset.Position(file.Pos()).Filename
-					unkeyed[name] = append(unkeyed[name], lines...)
-				}
+			if function, ok := declaration.(*ast.FuncDecl); ok && function.Body != nil {
+				lines = append(lines, goStartsOutsideProcesscontrol(source, function)...)
 			}
 		}
-		return nil
-	})
-	for _, name := range slices.Sorted(func(yield func(string) bool) {
-		for name := range unkeyed {
-			if !yield(name) {
-				return
-			}
-		}
-	}) {
-		t.Errorf("%s:%v starts go through os/exec, so go test's cache keys the test's pass on nothing the child loads; start it through processcontrol", name, unkeyed[name])
+		return lines
+	}
+	if got := scanFixture(t, "p_test.go", fixture, scan); !slices.Equal(got, []int{4, 5, 6, 13}) {
+		t.Fatalf("go starts outside processcontrol on lines %v, want [4 5 6 13]", got)
+	}
+	_, sites := scanGoFiles(t, checkoutRoot, nil, true, scan)
+	for _, site := range sites {
+		t.Errorf("%s:%d starts go through os/exec; use processcontrol so the cache sees what it loads", site.file, site.line)
 	}
 }

@@ -78,10 +78,20 @@ func checkStillFiles(t *testing.T, base, inventory, pin string) {
 	}
 }
 
-// TestStillModelSetParity checks installed packed profiles and replays pinned
-// draws. The plan checks the two oscillator paths and SimpleDiffusion in
-// their own packages, separately from sd-server startup support.
-func TestStillModelSetParity(t *testing.T) {
+func runEvaluationAt(base string, arguments ...string) error {
+	return withEvaluationArgs((&evaluationOptions{referenceBase: base}).run, arguments...)
+}
+
+// Run archives independently of the live lane's order. CurrentPasses pairs
+// each archive with its covered draw when checking a campaign claim.
+func replayRoots(t *testing.T) dataroot.Roots {
+	t.Helper()
+	t.Log("archived comparison only. Current parity requires the matching live draw")
+	return testcheck.Must(dataroot.Resolve())(t)
+}
+
+// TestInstalledStillProfiles checks the packed recipes independently.
+func TestInstalledStillProfiles(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	packed := map[string]string{
 		"klein":        roots.References("flux2-klein-4b", "004c5cd45fc1b6f0"),
@@ -101,26 +111,5 @@ func TestStillModelSetParity(t *testing.T) {
 		if profile.ID.DigestHex() != pin.sage.profile {
 			t.Fatalf("%s installed profile differs from the draw", name)
 		}
-	}
-
-	for _, check := range []struct {
-		name, scope string
-		verify      func(*testing.T)
-	}{
-		{"Klein generation", "sd-server", TestKleinGenerationParity},
-		{"Klein edits", "sd-server", TestKleinEditParity},
-		{"Fantasi Z-Image Turbo", "sd-server", TestZImageTurboParity},
-		{"FLUX.1 Krea and Kontext", "sd-server", TestFluxDevParity},
-		{"Krea-2-Turbo", "sd-server", TestKreaTurboParity},
-		{"MOSS-Image-SFT", "sd-server", TestMOSSImageParity},
-		{"BookStudio mixed Z-Image", "native only", TestBookStudioTurboNative},
-		{"SenseNova Infographic", "native only", TestSenseNovaInfographicNative},
-		{"MiniMax H3 Image", "native only", TestH3StillNative},
-	} {
-		verdict := stillPass
-		if !t.Run(check.name, check.verify) {
-			verdict = stillFail
-		}
-		reportStillCheck(t, check.name, verdict, check.scope)
 	}
 }

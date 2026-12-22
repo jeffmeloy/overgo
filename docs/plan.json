@@ -2,6 +2,46 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
+      "id": "comparison",
+      "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
+      "steps": [
+        {
+          "id": "planar-silu",
+          "title": "Feed private native GroupNorm and SiLU planes directly into cuDNN for Klein and Z-Image without changing pixels.",
+          "verify": "go test -count=1 ./internal/cuda/executor -run '^TestSpatialSiLUOnlyForPrivatePlanes$'",
+          "files": [
+            "internal/cuda/executor",
+            "internal/cuda/kernel",
+            "kernels"
+          ],
+          "rationale": "Reuse 1344x768 AB/BA exact float decodes and all 8 unchanged HTTP PNGs, packed-http/planar-silu a676ca03. Hold the planar input through cuDNN and fall back for observable intermediates. Warm benefit only. Keep cold comparisons open."
+        },
+        {
+          "id": "minimax-h3-parity",
+          "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/scorecard"
+          ],
+          "rationale": "Licensed FL2VA. Preserve clips56 39edc03b, clips124 8b63e1fd, digest56 b6359c9c / digest124 e2edcaf5. reuse56 f0cda840 same tracks, 18753 MiB, text 28.28/24.50s endpoints 30.24/26.40, 124 prior 57.06/54.35 and 61.13/58.77. Seed42 identical noise and schedule, 0.079% text error, prediction 13.33%, 8.27% upstream text. Check can vs cup, Q4_K MMQ, startup, warm, peak, sync, held-out quality. 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload WebM MP4, VP9 Opus vs VP8 PCM."
+        },
+        {
+          "id": "parity-retire",
+          "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",
+          "files": [
+            "internal/scorecard"
+          ],
+          "rationale": "Match or beat each pinned reference before retiring it, including interactive saves. Warm Klein 1.499 vs 1.416s changing, Qt 1.602 vs 1.560. Z fixed 2.284 vs 2.225s, changing 2.307 vs 2.250, 7 GiB 2.601 vs 2.746 with first 4.513 vs 6.255 (5163f45d). Check Z cold 4.788 vs prior 3.958. Include H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Compare to newest prior measurement. Preserve drift checks. Recheck changed or uncertain inputs only.",
+          "depends_on": [
+            "comparison/minimax-h3-parity"
+          ]
+        }
+      ]
+    },
+    {
       "id": "bookstudio",
       "title": "Verify the native production path and integrate the proven slices.",
       "steps": [
@@ -13,7 +53,7 @@
             "cmd/evaluate",
             "internal/trainingworkflow"
           ],
-          "rationale": "Ch1 candidate 2a72373b, experiments/bookstudio/ch1-2a72373b. Check human acceptance and actual host, editor choices, guides and voice provenance. Resolve PCM overlaps at sc2-sh03 (64) and sc3-sh04 (1024). Reconcile screenplay, stable IDs, pacing, table read, editor and browser with v2 d1a7cddd5. Compare range repair and rerender cost and untouched pixels. Pin engines, seeds, timings, spread, script and assets. Require bounded replay before native work. Keep Ch2 and local versus Colab distinct."
+          "rationale": "Ch1 replay cb32e40d, candidate experiments/bookstudio/ch1-2a72373b. Check human acceptance and actual host, editor choices, guides and voice provenance. Resolve PCM overlaps at sc2-sh03 (64) and sc3-sh04 (1024). Reconcile screenplay, stable IDs, pacing, table read, editor and browser with v2 d1a7cddd5. Compare range repair and rerender cost and untouched pixels. Pin engines, seeds, timings, spread, script and assets. Require bounded replay before native work. Keep Ch2 and local versus Colab distinct."
         },
         {
           "id": "serving-and-parity",
@@ -57,35 +97,6 @@
           "rationale": "Require Go and browser checks per integration. Serving replacements also need their own parity verdicts. Reuse proven loader, streaming, expert residency and CUDA mechanisms. Keep Python and Colab drivers out of the gate. Retire duplicates only after replacement and rollback pass. Bind to slice commits and the manifest of retired paths. With two callers share the shot panel for advanced controls and save takes, cards and references with lineage. Exercise real advanced media workflows and registered aliases.",
           "depends_on": [
             "bookstudio/reference"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "comparison",
-      "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
-      "steps": [
-        {
-          "id": "minimax-h3-parity",
-          "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/scorecard"
-          ],
-          "rationale": "Licensed FL2VA. Preserve clips56 39edc03b, clips124 8b63e1fd, digest56 b6359c9c / digest124 e2edcaf5. reuse56 f0cda840 same tracks, 18753 MiB, text 28.28/24.50s endpoints 30.24/26.40, 124 prior 57.06/54.35 and 61.13/58.77. Seed42 identical noise and schedule, 0.079% text error, prediction 13.33%, 8.27% upstream text. Check can vs cup, Q4_K MMQ, startup, warm, peak, sync, held-out quality. 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload WebM MP4, VP9 Opus vs VP8 PCM."
-        },
-        {
-          "id": "parity-retire",
-          "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",
-          "files": [
-            "internal/scorecard"
-          ],
-          "rationale": "Match or beat each pinned reference before retiring it, including interactive saves. Warm Klein 1.529 vs 1.416s changing, Qt 1.602 vs 1.560. Z fixed 2.284 vs 2.225s, changing paired 2.355 vs 2.250, 7 GiB 2.601 vs 2.746 with first 4.513 vs 6.255 (5163f45d). Include H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Compare to newest prior measurement. Preserve drift checks. Recheck changed or uncertain inputs only.",
-          "depends_on": [
-            "comparison/minimax-h3-parity"
           ]
         }
       ]

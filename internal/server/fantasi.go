@@ -330,7 +330,13 @@ func (body fantasiRequest) input(model fantasiModel) (json.RawMessage, []artifac
 // status, progress, cancellation and outputs. Never retain source pictures or result bytes between polls.
 type fantasiMetadata struct {
 	mu   sync.Mutex
-	jobs map[artifact.ID]fantasiSettings
+	jobs map[artifact.ID]fantasiJob
+}
+
+// Each job binds only its wire settings to its response method. Check the recipe before serving or cancelling it.
+type fantasiJob struct {
+	scope string
+	serve func(*Handler, http.ResponseWriter, *http.Request, operation.Status, bool)
 }
 
 type fantasiPreview struct {
@@ -340,7 +346,6 @@ type fantasiPreview struct {
 
 type fantasiSettings struct {
 	preview    *atomic.Pointer[fantasiPreview]
-	scope      string
 	mode       string
 	video      media.MP4Shape
 	parameters string
@@ -386,13 +391,13 @@ func (h *Handler) submitFantasi(w http.ResponseWriter, r *http.Request, model fa
 		writeGenerationError(w, err)
 		return
 	}
-	settings := fantasiSettings{preview: preview, scope: r.PathValue("recipe"), mode: model.mode, created: time.Now().UnixMilli(), steps: body.steps, video: video}
+	settings := fantasiSettings{preview: preview, mode: model.mode, created: time.Now().UnixMilli(), steps: body.steps, video: video}
 	if body.embed {
 		settings.parameters = fmt.Sprintf("%s\nSteps: %d, Seed: %d, Size: %dx%d", body.Prompt, settings.steps, body.Seed, body.Width, body.Height)
 	}
 	h.fantasi.mu.Lock()
 	if h.fantasi.jobs == nil {
-		h.fantasi.jobs = make(map[artifact.ID]fantasiSettings)
+		h.fantasi.jobs = make(map[artifact.ID]fantasiJob)
 	}
 	if len(h.fantasi.jobs) >= h.config.MaxStoredResponses {
 		for key := range h.fantasi.jobs {
@@ -401,59 +406,70 @@ func (h *Handler) submitFantasi(w http.ResponseWriter, r *http.Request, model fa
 			}
 		}
 	}
-	h.fantasi.jobs[id] = settings
+	h.fantasi.jobs[id] = fantasiJob{scope: r.PathValue("recipe"), serve: settings.serve}
 	h.fantasi.mu.Unlock()
 	poll := strings.TrimSuffix(r.URL.Path, settings.mode) + "jobs/" + id.String()
 	writeJSON(w, http.StatusAccepted, map[string]any{"id": id, "kind": settings.mode, "created": settings.created, "status": "queued", "poll_url": poll})
 }
 
-func fantasiJob(cancel bool) routeHandler {
-	return func(h *Handler, w http.ResponseWriter, r *http.Request) {
-		id, err := artifact.ParseID(r.PathValue("id"))
-		h.fantasi.mu.Lock()
-		settings, found := h.fantasi.jobs[id]
-		h.fantasi.mu.Unlock()
-		status, live := h.operations.Status(id)
-		if err != nil || !found || !live || settings.scope != r.PathValue("recipe") {
-			writeError(w, http.StatusNotFound, "job_not_found", "unknown generation job")
+func (h *Handler) fantasiJob(w http.ResponseWriter, r *http.Request) {
+	h.serveFantasiJob(w, r, false)
+}
+
+func (h *Handler) fantasiCancel(w http.ResponseWriter, r *http.Request) {
+	h.serveFantasiJob(w, r, true)
+}
+
+func (h *Handler) serveFantasiJob(w http.ResponseWriter, r *http.Request, cancel bool) {
+	id, err := artifact.ParseID(r.PathValue("id"))
+	h.fantasi.mu.Lock()
+	job, found := h.fantasi.jobs[id]
+	h.fantasi.mu.Unlock()
+	status, live := h.operations.Status(id)
+	if err != nil || !found || !live || job.scope != r.PathValue("recipe") {
+		writeError(w, http.StatusNotFound, "job_not_found", "unknown generation job")
+		return
+	}
+	job.serve(h, w, r, status, cancel)
+}
+
+func (settings fantasiSettings) serve(h *Handler, w http.ResponseWriter, r *http.Request, status operation.Status, cancel bool) {
+	id := status.ID
+	progress := map[string]any{"unit": "steps", "stage": "conditioning", "completed": status.Progress.Completed, "total": settings.steps}
+	if status.Progress.Total != nil {
+		progress["total"] = *status.Progress.Total
+		progress["stage"] = "sampling"
+	}
+	answer := map[string]any{"id": id, "kind": settings.mode, "created": settings.created, "status": "generating", "progress": progress}
+	if cancel && h.operations.Cancel(id) {
+		answer["cancel_requested"] = true
+	}
+	switch status.State {
+	case operation.StateRunning:
+		if settings.preview != nil && !cancel {
+			if frame := settings.preview.Load(); frame != nil {
+				answer["preview"] = frame
+			}
+		}
+	case operation.StateAdmitted:
+		answer["status"], progress["stage"] = "queued", "queued"
+	case operation.StatePublishing:
+		progress["stage"] = "encoding"
+	case operation.StateBlocked, operation.StateFailed:
+		answer["status"], answer["error"] = "failed", status.Failure
+	case operation.StateCancelled:
+		answer["status"] = "cancelled"
+	case operation.StateCompleted:
+		result, err := h.fantasiResult(r.Context(), status.Outputs, settings)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "invalid_output", err.Error())
 			return
 		}
-		progress := map[string]any{"unit": "steps", "stage": "conditioning", "completed": status.Progress.Completed, "total": settings.steps}
-		if status.Progress.Total != nil {
-			progress["total"] = *status.Progress.Total
-			progress["stage"] = "sampling"
-		}
-		answer := map[string]any{"id": id, "kind": settings.mode, "created": settings.created, "status": "generating", "progress": progress}
-		if cancel && h.operations.Cancel(id) {
-			answer["cancel_requested"] = true
-		}
-		switch status.State {
-		case operation.StateRunning:
-			if settings.preview != nil && !cancel {
-				if frame := settings.preview.Load(); frame != nil {
-					answer["preview"] = frame
-				}
-			}
-		case operation.StateAdmitted:
-			answer["status"], progress["stage"] = "queued", "queued"
-		case operation.StatePublishing:
-			progress["stage"] = "encoding"
-		case operation.StateBlocked, operation.StateFailed:
-			answer["status"], answer["error"] = "failed", status.Failure
-		case operation.StateCancelled:
-			answer["status"] = "cancelled"
-		case operation.StateCompleted:
-			result, err := h.fantasiResult(r.Context(), status.Outputs, settings)
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "invalid_output", err.Error())
-				return
-			}
-			answer["status"] = "completed"
-			progress["completed"], progress["stage"] = progress["total"], "encoding"
-			answer["result"] = result
-		}
-		writeJSON(w, http.StatusOK, answer)
+		answer["status"] = "completed"
+		progress["completed"], progress["stage"] = progress["total"], "encoding"
+		answer["result"] = result
 	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // Read the final output, skipping prompt sidecars and unfinished pictures.

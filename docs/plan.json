@@ -6,17 +6,6 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "repeat-stock",
-          "title": "Rank the repeated production bodies the reader already finds by size saved and collapse from the top.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
-          "files": [
-            "internal/repoanalysis",
-            "cmd",
-            "internal"
-          ],
-          "rationale": "Production is 528,100 lines, none unreached, and no directory holds over 5.7%; cmd/server links 75% of it and no single import edge frees over 8,500 lines. So the excess is repeated logic inside reached code. The repeat reader refuses added repeats and only logs the stock (203 and 1,274 parameterised outside the inference surface, 91 and 992 inside, 942 forwarders), and reads whole bodies only. Read statement runs too, rank groups by nodes beyond one copy, collapse the largest. Each landing is net negative."
-        },
-        {
           "id": "cold-checks",
           "title": "Make a refusal that names its own edit make that edit, and drop checks whose refusals moved no production code.",
           "verify": "go test -count=1 ./internal/landing -run '^TestARefusalThatNamesItsEditMakesIt$'",
@@ -26,6 +15,17 @@
             "docs"
           ],
           "rationale": "30% of commit attempts fail, and most rule refusals say the edit that clears them: export-doc 28 of 28, number-provenance 28 of 28, error-branch 18 of 18, receiver-consistency 13 of 13. Each costs a session round trip to type what the tool knew. Move those edits into the fix stage, as the 11-12 review asked. By the worklist's new counts, a check whose refusals were followed by tests alone or nothing (6 of 7 for the real-weights rule) is deleted or left to the SQA pass. Judged by the failed-attempt share."
+        },
+        {
+          "id": "repeat-stock",
+          "title": "Find sister functions that do one job in different shapes, by the callees and types they share, and fold the largest families.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
+          "files": [
+            "internal/repoanalysis",
+            "cmd",
+            "internal"
+          ],
+          "rationale": "Measured 12-23: production is 446k code lines in 16,619 functions, none unreached. Copy-shaped repeats are small: 0.4% of tokens sit in a repeated 100-token window with names kept, 4.6% with names and literals blanked (tables included), and the body reader's whole stock is about 2,500 nodes. So clones are not the excess. What no reader sees is one job written per model family in different shapes. Rank function pairs across files by shared callees and types, fold the largest families, each net negative."
         },
         {
           "id": "test-stage-reach",

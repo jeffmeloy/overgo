@@ -8,12 +8,12 @@
         {
           "id": "ref2va-decode",
           "title": "Decode a Ref2VA clip latent to an MP4 with the fileset decoders and measure it against ComfyUI's decode.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRef2VADecodeAgainstComfy$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestRef2VADecodeAgainstComfy$'",
           "files": [
             "internal/latentvideo",
             "cmd/evaluate"
           ],
-          "rationale": "-sample-ref2va ends at latents. Add -decode-ref2va: the video latent through the FL2VA video decoder, the audio latent of the same or another clip (BookStudio keeps pass-one audio) through the audio decoder, muxed at 24 fps, both VAE digests bound. The decoders follow stable-diffusion.cpp and BookStudio decodes in ComfyUI, so record ComfyUI VAEDecode and VAEDecodeAudio of the kept golden latents and hold native to a multiple of ComfyUI's own F16/TF32 spread."
+          "rationale": "-sample-ref2va ends at latents. Add -decode-ref2va: the video latent through the FL2VA video decoder, the audio latent of the same or another clip (BookStudio keeps pass-one audio) through the audio decoder with VAEDecodeAudio's loudness rule, muxed at 24 fps, both VAE digests bound. The decoders follow stable-diffusion.cpp and BookStudio decodes in ComfyUI, so record ComfyUI's decode of kept latents and bound native's distance on the frames and waveform before encoding, from measurement."
         },
         {
           "id": "h3-ref2va",

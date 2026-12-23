@@ -2,6 +2,21 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
+      "id": "verification",
+      "title": "Let host work dispatch and land while a run holds the card.",
+      "steps": [
+        {
+          "id": "card-turn",
+          "title": "Give ready host steps first while another process holds the card's turn (SQA-982).",
+          "verify": "go test -count=1 ./internal/plan -run '^TestAHeldCardTurnLetsHostWorkGoFirst$'",
+          "files": [
+            "internal/plan"
+          ],
+          "rationale": "At 2caef81d2 a spent-ladder run held the card's turn for hours and dispatch still named that card step, so a preflight of ready host step comparison/parity-retire was refused (SQA-982). Dispatch reads the card's holder only from a measurement run or a pinned sweep. Read the card's turn too: while another process holds it, order host steps first and admit either the first host step or the first card step, so a share taken for a moment refuses nothing. Test with a turn a child process holds."
+        }
+      ]
+    },
+    {
       "id": "repair-worker",
       "title": "Qualify on isolated checkouts at fixed budgets. Hide answers and later commits. Charge all attempts. Keep diagnostic hints out of scored runs.",
       "steps": [
@@ -26,7 +41,7 @@
             "internal/agenttool",
             "internal/agentloop"
           ],
-          "rationale": "Run under the level the spent ladder's table qualifies: names or output, tested >=9/12 on each spent set with >=1 spent repair. The test-source level is diagnostic only. Freeze 12 fresh IDs from the 68 unseen by a rule fixed before any is read, and run once. Verify a fresh solve by assertion, undo and neighbors. If the table qualifies no level, open no unseen case; then, or if nothing fresh is solved, record a failed-premise stop for the 8 repair-learning steps.",
+          "rationale": "Run under the level the spent ladder's table qualifies: names or output, tested \u003e=9/12 on each spent set with \u003e=1 spent repair. The test-source level is diagnostic only. Freeze 12 fresh IDs from the 68 unseen by a rule fixed before any is read, and run once. Verify a fresh solve by assertion, undo and neighbors. If the table qualifies no level, open no unseen case; then, or if nothing fresh is solved, record a failed-premise stop for the 8 repair-learning steps.",
           "depends_on": [
             "repair-worker/spent-ladder"
           ]

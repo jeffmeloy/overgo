@@ -36,16 +36,18 @@ import (
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-condition-ref2va|-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-from PNG ...|-ref-image PNG ...|-ref-audio WAV ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2]"
+	const usage = "evaluate (-condition-ref2va|-render-ref2va|-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024|width=960,height=544,frames=22,refine_width=1344,refine_height=768] [-flow-sage] [-from PNG ...|-ref-image PNG ...|-ref-audio WAV ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2]"
 	turbo := given.Has("render-z-image")
 	flux := given.Has("render-flux-dev")
-	condition := given.Has("condition-ref2va")
+	// A shot conditions as -condition-ref2va does, once for each of its two canvases.
+	shot := given.Has("render-ref2va")
+	condition := given.Has("condition-ref2va") || shot
 	h3 := given.Has("render-h3") || condition
-	if condition && (given.Has("seed") || given.Has("reference-render")) || !condition && given.Has("ref-audio") {
+	if condition && (given.Has("seed") != shot || given.Has("reference-render")) || !condition && given.Has("ref-audio") {
 		return errors.New(usage)
 	}
 	modes := 0
-	for _, selected := range []bool{condition, given.Has("render-h3"), flux, turbo, given.Has("render-klein")} {
+	for _, selected := range []bool{given.Has("condition-ref2va"), shot, given.Has("render-h3"), flux, turbo, given.Has("render-klein")} {
 		if selected {
 			modes++
 		}
@@ -69,7 +71,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	}
 	for name := range given {
 		switch name {
-		case "condition-ref2va", "from", "init-image", "flow-sage", "ref-image", "ref-audio", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases":
+		case "condition-ref2va", "render-ref2va", "from", "init-image", "flow-sage", "ref-image", "ref-audio", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases":
 		default:
 			return errors.New(usage)
 		}
@@ -110,6 +112,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	var refs []artifact.ID
 	var preparation time.Duration
 	w, h := 1024, 1024
+	var frames, wide, tall int
 	audio := len(o.refAudio)
 	var sounds []media.DecodedAudio
 	for _, path := range o.refAudio {
@@ -186,12 +189,21 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 				return errors.New(usage)
 			}
 			audio = int(value)
+		case "frames":
+			frames = int(value)
+		case "refine_width":
+			wide = int(value)
+		case "refine_height":
+			tall = int(value)
 		default:
 			return errors.New(usage)
 		}
 	}
-	if condition && (w%32 != 0 || h%32 != 0) {
+	if condition && (w%32 != 0 || h%32 != 0 || wide%32 != 0 || tall%32 != 0) {
 		return errors.New("Ref2VA sides must be multiples of 32")
+	}
+	if shot != (frames > 0 && wide > w && tall > h) || !shot && (frames != 0 || wide != 0 || tall != 0) {
+		return errors.New(usage)
 	}
 	if w <= 0 || h <= 0 || w%16 != 0 || h%16 != 0 || w > 4096 || h > 4096 {
 		return errors.New("image sides must be positive multiples of 16 up to 4096")
@@ -244,6 +256,9 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	binaryID, err := artifact.IdentifyFile(artifact.KindFile, executable)
 	if err != nil {
 		return err
+	}
+	if shot {
+		return o.renderRef2VA(ctx, [2]image.Point{{X: w, Y: h}, {X: wide, Y: tall}}, frames, pictures, refs, binaryID, audio, sounds)
 	}
 	if h3 {
 		return o.renderH3(ctx, w, h, pictures, refs, binaryID, condition, audio, sounds)

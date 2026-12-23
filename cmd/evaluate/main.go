@@ -234,6 +234,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.speechJudge, "judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
 	flags.StringVar(&tools.h3Image, "render-h3", "", "draw a MiniMax-H3-Image still at BookStudio settings, with up to six ordered -ref-image PNGs")
 	flags.StringVar(&tools.h3Image, "condition-ref2va", "", "export MiniMax H3 Ref2VA conditioning for -sample-ref2va: 32B prompt states with up to nine ordered -ref-image PNGs and up to three -ref-audio waveforms as the latents the transformer pins, or -render-set width=960,height=544,audio=0 (0-3 audio labels without waveforms)")
+	flags.StringVar(&tools.h3Image, "render-ref2va", "", "draw BookStudio's two-pass MiniMax H3 Ref2VA shot for this prompt from -model-path fileset into -media-out new directory: -condition-ref2va's references, -seed N and -render-set width=960,height=544,frames=22,refine_width=1344,refine_height=768")
 	flags.StringVar(&tools.ref2vaSample, "sample-ref2va", "", "sample one MiniMax H3 Ref2VA pass from this condition file with -model-path transformer.safetensors -render-set width=960,height=544,frames=22,steps=8[,denoise=0.45] -seed N -media-out new.safetensors [-init-image clip.safetensors]")
 	flags.StringVar(&tools.ref2vaDecode, "decode-ref2va", "", "decode an H3 audio/video latent to an MP4 with the two VAEs under -model-path fileset -media-out new.mp4 [-init-image clip.safetensors whose audio is decoded in its place]")
 	flags.StringVar(&tools.ref2vaUpscale, "upscale-ref2va", "", "resize an H3 audio/video latent with -model-path upscaler.safetensors -render-set width=1344,height=768 -media-out new.safetensors")
@@ -464,7 +465,7 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 	if given.Has("heldout-tifa") || given.Has("weight-panel") {
 		return runHeldoutImages(ctx, given, o.tifaQuestions, o.heldoutTIFA, o.captionCases, o.captionSeed, o.modelPath, o.speechJudge, o.mediaOut, o.suiteOut, o.weightPanel, o.referenceRender, o.auditEffect)
 	}
-	if given.Has("condition-ref2va") || given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("ref-audio") || given.Has("from") || given.Has("flow-sage") || given.Has("bookstudio-z") {
+	if given.Has("condition-ref2va") || given.Has("render-ref2va") || given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("ref-audio") || given.Has("from") || given.Has("flow-sage") || given.Has("bookstudio-z") {
 		return o.renderFlow(ctx, given)
 	}
 	if path := strings.TrimSpace(o.admitArms); path != "" {

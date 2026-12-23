@@ -6,17 +6,6 @@
       "title": "Compare pinned BookStudio releases as the studio evolves. Use the candidate for technical comparisons and keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-ref2va",
-          "title": "Run the two-pass MiniMax H3 Ref2VA shot and compare it with BookStudio independently of FL2VA, RefPacks and SAM 3.1.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "Chain the landed stages as one verb: condition at 960x544, pass one (Euler/beta 8, shift 12/3), upscale with 043e5a48 refusing motion masks, condition again at 1344x768, refine the last four of eight beta sigmas (4 steps at 0.45) with seed+777, decode the refined video with pass-one 32 kHz stereo. A 22-frame shot stays dense (SLA 20% is inert under 12288 tokens). Compare frames and audio with a ComfyUI recording of BookStudio's graph at the scale of ComfyUI's own kernel spread. Bind license and digests."
-        },
-        {
           "id": "serving-and-parity",
           "title": "Verify each BookStudio stage on a pinned timeline and select native serving or a justified reference fallback.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",
@@ -165,10 +154,7 @@
             "internal/latentvideo",
             "internal/mediacapability"
           ],
-          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement.",
-          "depends_on": [
-            "bookstudio/h3-ref2va"
-          ]
+          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement."
         },
         {
           "id": "sam31-replacement",
@@ -177,10 +163,7 @@
           "files": [
             "internal/latentvideo"
           ],
-          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict.",
-          "depends_on": [
-            "bookstudio/h3-ref2va"
-          ]
+          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict."
         },
         {
           "id": "reference",

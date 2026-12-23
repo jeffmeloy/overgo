@@ -15,7 +15,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Use cb757d371 and receipt 91681c27. Match tools, context, turns and wall limits. Score the frozen panel's 73 scorable repairs. An identical attempt already scored stands, an interrupted one included, and each rank carries its prior exposure. Show the tests level and the base-assertion terms the worker's source appends, nothing from the known repair. Record verified and credited solves by exposure, cost, saturation and search limits. Log reads, edits, builds, tests, stops, undo and neighbors. Keep panel 2 sealed."
+          "rationale": "Use cb757d371 and receipt 91681c27. Match tools, context, turns and wall limits. Score the frozen panel's 73 scorable repairs. An identical attempt already scored stands, an interrupted one included, and each rank carries its prior exposure. Show the tests level and the base-assertion terms the worker's source appends, nothing from the known repair. Record verified and credited solves by exposure, cost, saturation and search limits. Log reads, edits, builds, tests, stops and undo. Keep panel 2 sealed."
         },
         {
           "id": "panel-two-eligibility",
@@ -132,6 +132,16 @@
       "id": "comparison",
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
+        {
+          "id": "detached-cache-release",
+          "title": "Release what a projection switch and a park detach when their request is cancelled.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestACancelledSwitchOrParkFreesWhatItDetached$'",
+          "card_work": true,
+          "files": [
+            "internal/inference"
+          ],
+          "rationale": "SQA-986: two more holders let go of a cache before releasing it under the caller's context. ServeProjections detaches the prompt caches and drops the ones a cancelled release refused, with the runner still open. ReleaseDevice parks the runner and releases its card state the same way. Release both with a context that cannot be cancelled, as Close and the load do, and hold the card's level across a projection switch and a park that are each cancelled, on the card."
+        },
         {
           "id": "model-set",
           "title": "Reconcile every active and packed image recipe with a native output and a matched verdict or pinned startup rejection.",

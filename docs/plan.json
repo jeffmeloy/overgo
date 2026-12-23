@@ -6,16 +6,6 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "packed-serving",
-          "title": "Redraw the five matched Klein and Z-Image cells at trunk on both sides with one instrument and rewrite their rows.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "The kept rows were stale and drawn by scripts: the Z 7 GiB row read 3370 ms against 2746. matched-cde3d860a holds all five cells from TestMatchedDraw (10 ms pause, store on disk); its 40 PNGs equal the kept ones. Warm ms, native/sd-server: Klein fixed 1307-1337/1397-1421, Z fixed 2173-2185/2228-2250, Z 7 GiB 2588-2598/2748-2772; changing prompts overlap. Point the cells at it, hold its natives equal to the earlier draws, rewrite the rows, and have the scorecard test read owed from the document."
-        },
-        {
           "id": "changing-prompts",
           "title": "Close the changing-prompt gap on Klein and Z-Image: the prompt encoder's cost a draw and the second prompt's one-time bind.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",

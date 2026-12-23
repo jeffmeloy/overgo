@@ -138,9 +138,9 @@ func TestAFrozenReferenceIsKeptButNoLongerOwed(t *testing.T) {
 	if _, err := parse(reference("fixed", driver, matched{Bound: bound(image), Measures: []measure{first}}), reference("fixed", driver, matched{Bound: bound(image), Measures: []measure{first}})); err == nil {
 		t.Error("accepted one request matched twice")
 	}
-	// The declared comparisons are draws both servers made. Klein's first result on a fixed prompt beat the reference's
-	// and is frozen beside its warm time, which overlaps and stays owed. Z-Image under the 7 GiB limit holds its card
-	// memory and still owes its first result.
+	// The declared comparisons are draws both servers made, and they are redrawn as the native path changes, so nothing
+	// here names a reading of theirs: each measure of Klein's fixed prompt and of Z-Image under the 7 GiB limit is filed
+	// as a gap exactly when it owes (Owed), and the notes keep the reference in view.
 	declared := declaredWorkflowReferences()
 	var klein, limited WorkflowReference
 	for _, ref := range declared {
@@ -156,10 +156,17 @@ func TestAFrozenReferenceIsKeptButNoLongerOwed(t *testing.T) {
 	for _, gap := range measured.workflowReferenceGaps(declared) {
 		open[gap.Key] = true
 	}
-	if klein.Driver != driver || open[klein.key(firstResult)] || !open[klein.key("warm")] || !open[limited.key(firstResult)] || open[limited.key("card memory")] {
-		t.Errorf("the declared Klein and Z-Image comparisons owe %v, want Klein's warm time and limited Z-Image's first result beside their frozen measures", open)
+	if klein.Driver != driver || klein.Matched == nil || limited.Matched == nil {
+		t.Fatalf("the declared Klein and limited Z-Image comparisons are not matched under driver %s", driver)
 	}
-	if shown := measured.workflowReferenceNotes(declared); !strings.Contains(shown, "- flux2-klein-4b (fixed-prompt-1024): sd-server") || !strings.Contains(shown, "Still owed: load from a dropped start, warm, host memory.") {
+	for _, ref := range []WorkflowReference{klein, limited} {
+		for _, m := range ref.Matched.Measures {
+			if open[ref.key(m.label())] != (m.Owed() != "") {
+				t.Errorf("%s %s: filed as a gap %t, owed %q", ref.Variant, m.label(), open[ref.key(m.label())], m.Owed())
+			}
+		}
+	}
+	if shown := measured.workflowReferenceNotes(declared); !strings.Contains(shown, "- flux2-klein-4b (fixed-prompt-1024): sd-server") || !strings.Contains(shown, "Still owed: load from a dropped start") {
 		t.Errorf("the notes do not keep the declared Klein reference in view:\n%s", shown)
 	}
 }

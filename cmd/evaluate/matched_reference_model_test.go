@@ -42,12 +42,12 @@ type matchedCell struct {
 
 // The cells are the matched draws the Klein and Z-Image verdicts already hold to their inventories.
 var matchedCells = []matchedCell{
-	{model: "flux2-klein-4b", variant: "fixed-prompt-1024", native: "klein-spatial", server: "klein-reference", steps: 4, heldOut: "klein", pin: kleinHeldOut, dropped: true},
-	{model: "flux2-klein-4b", variant: "changing-prompts-1024", native: "encoder-planes/klein", server: "klein-open-reference", steps: 4, heldOut: "klein", pin: kleinHeldOut,
+	{model: "flux2-klein-4b", variant: "fixed-prompt-1024", native: matchedSide("klein", "native"), server: matchedSide("klein", "reference"), steps: 4, heldOut: "klein", pin: kleinHeldOut, dropped: true},
+	{model: "flux2-klein-4b", variant: "changing-prompts-1024", native: matchedSide("klein-open", "native"), server: matchedSide("klein-open", "reference"), steps: 4, heldOut: "klein", pin: kleinHeldOut,
 		saved: [2]string{"encoder-planes/klein", "klein-reference-qt"}},
-	{model: "z-image-turbo", variant: "fixed-prompt-1024", native: "z-spatial", server: "z-reference", steps: 8, heldOut: "z", pin: zHeldOut, dropped: true},
-	{model: "z-image-turbo", variant: "fixed-prompt-1024-offload", native: zLimited, server: "z-reference-offload", steps: 8, heldOut: "z", pin: zHeldOut, dropped: true},
-	{model: "z-image-turbo", variant: "changing-prompts-1024", native: "encoder-planes/z", server: "z-open-reference", steps: 8, heldOut: "z", pin: zHeldOut},
+	{model: "z-image-turbo", variant: "fixed-prompt-1024", native: matchedSide("z", "native"), server: matchedSide("z", "reference"), steps: 8, heldOut: "z", pin: zHeldOut, dropped: true},
+	{model: "z-image-turbo", variant: "fixed-prompt-1024-offload", native: zLimited, server: matchedSide("z7", "reference"), steps: 8, heldOut: "z", pin: zHeldOut, dropped: true},
+	{model: "z-image-turbo", variant: "changing-prompts-1024", native: matchedSide("z-open", "native"), server: matchedSide("z-open", "reference"), steps: 8, heldOut: "z", pin: zHeldOut},
 }
 
 // holdMatchedReferences builds each of model's matched comparisons from the draws both servers made of the same

@@ -36,6 +36,8 @@ func readHTTPDraws(t *testing.T, dir string, steps int) httpDraws {
 	t.Helper()
 	var out httpDraws
 	var lastPrompt string
+	// A request either keeps its prompt through all four draws or changes it at each: the second draw says which.
+	var changing bool
 	for i := range 4 {
 		var draw struct {
 			Setup   time.Duration `json:"setup_ns"`
@@ -55,7 +57,9 @@ func readHTTPDraws(t *testing.T, dir string, steps int) httpDraws {
 		if r.Width != 1024 || r.Height != 1024 || r.Seed != seed || r.Prompt == "" || r.Params.Steps != steps || draw.Warm != (i > 0) || min(draw.Setup, draw.Render) <= 0 {
 			t.Fatalf("unmatched %s request %+v", dir, draw)
 		}
-		changing := strings.Contains(dir, "encoder-planes") || strings.Contains(dir, "-open-reference")
+		if i == 1 {
+			changing = r.Prompt != lastPrompt
+		}
 		if i > 0 && (r.Prompt != lastPrompt) != changing {
 			t.Fatal("wrong prompt reuse")
 		}
@@ -214,11 +218,11 @@ func packedReport(t *testing.T, base, model, pin string) packedComparison {
 func TestFlux2Klein4BReferenceAndQualityVerdict(t *testing.T) {
 	base := filepath.Join(replayRoots(t).RoleRoot(dataroot.RoleExperiments), "packed-http")
 	quality := kleinReceipts(t, base)
-	got := compareHTTP(t, base, "klein-spatial", "klein-reference", 4, quality)
-	if got != (packedVerdict{overlap, true, true, true}) {
+	got := compareHTTP(t, base, matchedSide("klein", "native"), matchedSide("klein", "reference"), 4, quality)
+	if got != (packedVerdict{faster, true, true, true}) {
 		t.Fatalf("Klein reading changed %+v", got)
 	}
-	changed := compareHTTP(t, base, "encoder-planes/klein", "klein-open-reference", 4, quality)
+	changed := compareHTTP(t, base, matchedSide("klein-open", "native"), matchedSide("klein-open", "reference"), 4, quality)
 	if !changed.Quality || !changed.EarlierFirst || !changed.LowerPeak {
 		t.Fatalf("changing prompts %+v", changed)
 	}
@@ -244,6 +248,10 @@ func kleinReceipts(t *testing.T, base string) bool {
 	checkStillFiles(t, base, "klein-open.sha256", "95c59dba93e920558ae7b9200558ef389152573ab3831d40c489e1fd0f789fd5")
 	checkStillFiles(t, filepath.Join(base, "encoder-planes"), "draws.sha256", encoderPlaneDraws)
 	checkPlacement(t, base, "klein")
+	checkStillFiles(t, base, matchedDraws+".sha256", matchedDrawsInventory)
+	for _, pair := range [][2]string{{"klein-spatial", matchedSide("klein", "native")}, {"encoder-planes/klein", matchedSide("klein-open", "native")}} {
+		sameDraws(t, base, pair[0], pair[1])
+	}
 	return packedQuality(t, base, "klein", kleinHeldOut)
 }
 
@@ -256,7 +264,9 @@ func zReceipts(t *testing.T, base string) bool {
 	checkStillFiles(t, filepath.Join(base, "encoder-planes"), "draws.sha256", encoderPlaneDraws)
 	checkStillFiles(t, filepath.Join(base, "stream-planes"), "z7h.sha256", "31155734dbbde428ca72f6b2bd265510941081b8aa5c819f04e811c72dccc678")
 	checkPlacement(t, base, "z")
-	for _, pair := range [][2]string{{"z-spatial", zLimited}, {"z-reference", "z-reference-offload"}} {
+	checkStillFiles(t, base, matchedDraws+".sha256", matchedDrawsInventory)
+	for _, pair := range [][2]string{{"z-spatial", matchedSide("z", "native")}, {"encoder-planes/z", matchedSide("z-open", "native")},
+		{matchedSide("z", "native"), zLimited}, {matchedSide("z", "reference"), matchedSide("z7", "reference")}} {
 		sameDraws(t, base, pair[0], pair[1])
 	}
 	return packedQuality(t, base, "z", zHeldOut)
@@ -280,11 +290,18 @@ func sameDraws(t *testing.T, base, before, after string) {
 	}
 }
 
+// matchedSide is one side's draw directory of a cell of the matched set: native or reference.
+func matchedSide(cell, side string) string { return filepath.Join(matchedDraws, cell, side) }
+
+// The matched set is TestMatchedDraw's (internal/server) at the commit it is named for: five cells, both sides drawn in
+// one session. Its native pictures are held equal to the earlier draws the placement and held-out receipts stand on.
 const (
-	zLimited          = "stream-planes/z7h"
-	encoderPlaneDraws = "7b45175f17c75a51577839da91aafd0ee2dc0965f806ec038770d06d7eb57499"
-	kleinHeldOut      = "57677444c70fdc8f82e7a1dc29dcd531802739b985a88ec93be47007b625661c"
-	zHeldOut          = "8f8e2ed5298e6a54e8390beef383c741471d13151d3017ec6914f952dfa6ab46"
+	matchedDraws          = "matched-cde3d860a"
+	matchedDrawsInventory = "49c2b782d08d09a31cc3dfece2c21070dc954166942d3a1abb6193569eab510e"
+	zLimited              = matchedDraws + "/z7/native"
+	encoderPlaneDraws     = "7b45175f17c75a51577839da91aafd0ee2dc0965f806ec038770d06d7eb57499"
+	kleinHeldOut          = "57677444c70fdc8f82e7a1dc29dcd531802739b985a88ec93be47007b625661c"
+	zHeldOut              = "8f8e2ed5298e6a54e8390beef383c741471d13151d3017ec6914f952dfa6ab46"
 )
 
 // Replay only the paired requests. The open server panel includes four
@@ -293,7 +310,7 @@ const (
 func TestZImageTurboReferenceParity(t *testing.T) {
 	base := filepath.Join(replayRoots(t).RoleRoot(dataroot.RoleExperiments), "packed-http")
 	quality := zReceipts(t, base)
-	for _, pair := range [][2]string{{"z-spatial", "z-reference"}, {zLimited, "z-reference-offload"}, {"encoder-planes/z", "z-open-reference"}} {
+	for _, pair := range [][2]string{{matchedSide("z", "native"), matchedSide("z", "reference")}, {zLimited, matchedSide("z7", "reference")}, {matchedSide("z-open", "native"), matchedSide("z-open", "reference")}} {
 		got := compareHTTP(t, base, pair[0], pair[1], 8, quality)
 		t.Logf("%s verdict %+v", pair[0], got)
 		if !got.Quality || !got.LowerPeak {

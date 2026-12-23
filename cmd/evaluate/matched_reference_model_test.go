@@ -52,15 +52,16 @@ var matchedCells = []matchedCell{
 
 // holdMatchedReferences builds each of model's matched comparisons from the draws both servers made of the same
 // requests and holds the scorecard's document to them, so no sample there is typed in. With -update-matched it writes
-// them in place of the model's own. The scorecard freezes a measure by these samples alone
-// (scorecard.MatchedComparison). The verdict test of the model's draws calls it, after their inventories hold.
+// them in place of the model's own, each measure keeping the readings it froze on (carried).
+// The scorecard freezes a measure by these samples alone (scorecard.MatchedComparison). The verdict test of the
+// model's draws calls it, after their inventories hold.
 func holdMatchedReferences(t *testing.T, base, model string) {
 	t.Helper()
 	machine := testcheck.Must(runrecord.ThisMachine())(t)
-	var built []json.RawMessage
+	var drawn []scorecard.WorkflowReference
 	for _, cell := range matchedCells {
 		if cell.model == model {
-			built = append(built, testcheck.Must(json.Marshal(cell.reference(t, base, machine)))(t))
+			drawn = append(drawn, cell.reference(t, base, machine))
 		}
 	}
 	path := filepath.Join(testcheck.RepoRoot(t), matchedDocument)
@@ -78,6 +79,16 @@ func holdMatchedReferences(t *testing.T, base, model string) {
 			continue
 		}
 		matched = append(matched, testcheck.Must(json.Marshal(ref))(t))
+		// Newer draws of a request the document already holds keep the readings its measures froze on.
+		for i, newer := range drawn {
+			if newer.Variant == ref.Variant {
+				drawn[i] = carried(newer, ref)
+			}
+		}
+	}
+	var built []json.RawMessage
+	for _, ref := range drawn {
+		built = append(built, testcheck.Must(json.Marshal(ref))(t))
 	}
 	if *updateMatched {
 		document.References = append(kept, built...)

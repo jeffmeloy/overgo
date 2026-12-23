@@ -6,16 +6,6 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "frozen-watch",
-          "title": "Hold each frozen reference measure to the stored reference and to the readings that froze it.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenMeasureIsHeldToItsReferenceAndItself$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-983 on 2b27b30da: no code writes Prior, so a refresh drops the readings that froze a measure, and a frozen measure's newer readings are never ranked against the stored reference. Carry the freezing readings on refresh, moving them only when cleanly beaten. Owe a measure whose newer readings no longer clear the reference, or whose count is worse than any it froze on. Redrawing at current code is packed-serving's card work; the model's rows watch native drift between redraws."
-        },
-        {
           "id": "model-set",
           "title": "Reconcile every active and packed image recipe with a native output and a matched verdict or pinned startup rejection.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImageModelSetCoverage$'",

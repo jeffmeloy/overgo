@@ -15,10 +15,15 @@ import (
 // alone, never by a reading of the record's, which answers another request.
 //
 // A measure is frozen once every reading that proves it is at least as good as every one of the reference's. The
-// reference stays in the document and is shown, and the measure owes it nothing more: its later readings are held to
-// its own readings at the freeze (Prior), with no run of the reference binary. Readings that overlap the reference's
-// prove nothing either way and stay owed, as a loss does. Nothing but samples freezes a measure: a level somebody
-// accepted has no reference samples to rank against.
+// reference stays in the document and is shown, and the measure owes it no further run of the reference binary: its
+// later readings are held to the reference's kept samples by the same test that froze it, and to its own readings at
+// the freeze (Prior). Readings that overlap the reference's prove nothing either way and stay owed, as a loss does.
+// Nothing but samples freezes a measure: a level somebody accepted has no reference samples to rank against.
+//
+// The readings are few, so the tests assume no shape of them. Three timings beside three say at one chance in twenty
+// that the newer are worse only when every one is worse than every one before, and a single timing beside a single
+// one says nothing a count of them could. A count of fixed requests (counted) is not such a sample: one reading of it
+// worse than every reading it froze on is a fall (SQA-983).
 type MatchedComparison struct {
 	Bound MatchedBinding `json:"bound"`
 	// Unsupported is the reference's own refusal to start the request. It ran none of it, so nothing is matched and
@@ -51,7 +56,8 @@ type MatchedMeasure struct {
 	Direction runrecord.Direction `json:"direction"`
 	Native    []float64           `json:"native"`
 	Reference []float64           `json:"reference"`
-	// Prior holds the native readings that froze the measure, once newer ones stand in Native.
+	// Prior holds the native readings the measure is held to, once newer ones stand in Native: the ones that froze
+	// it, or later ones that beat those outright. The refresh that replaces Native writes it.
 	Prior []float64 `json:"prior,omitempty"`
 }
 
@@ -59,6 +65,8 @@ type MatchedMeasure struct {
 var (
 	matchedMeasures = []string{"quality", "load", "first result", "warm", "host memory", "card memory", "failures", "save"}
 	matchedStarts   = []string{"process", string(runrecord.LoadStartDropped)}
+	// counted are the measures that count fixed requests, with no timing noise of their own.
+	counted = []string{"quality", "failures"}
 )
 
 // inFull writes readings as they were measured, a large one in full.
@@ -93,8 +101,9 @@ func ranks(direction runrecord.Direction, samples, bars []float64) (holds, loses
 	return holds, loses
 }
 
-// owed says why the measure still owes its reference, or itself, and nothing when it is frozen and holds.
-func (m MatchedMeasure) owed() string {
+// Owed says why the measure still owes its reference, or itself, and nothing when it is frozen and holds. Whatever
+// refreshes a comparison from newer draws asks it of the entry it replaces, to keep the readings a measure froze on.
+func (m MatchedMeasure) Owed() string {
 	proof := m.Native
 	if len(m.Prior) > 0 {
 		proof = m.Prior
@@ -108,10 +117,20 @@ func (m MatchedMeasure) owed() string {
 	case !holds:
 		return "its readings overlap the reference's"
 	}
-	if len(m.Prior) > 0 {
-		if _, loses := ranks(m.Direction, m.Native, m.Prior); loses {
-			return "every reading is worse than its own when its reference was frozen"
-		}
+	if len(m.Prior) == 0 {
+		return ""
+	}
+	if _, loses := ranks(m.Direction, m.Native, m.Prior); loses {
+		return "every reading is worse than its own when its reference was frozen"
+	}
+	if slices.Contains(counted, m.Name) && slices.ContainsFunc(m.Native, func(reading float64) bool {
+		_, loses := ranks(m.Direction, []float64{reading}, m.Prior)
+		return loses
+	}) {
+		return "a newer count is worse than every one it froze on"
+	}
+	if holds, _ := ranks(m.Direction, m.Native, m.Reference); !holds {
+		return "its newer readings no longer clear the reference's"
 	}
 	return ""
 }
@@ -144,14 +163,15 @@ func (c *MatchedComparison) validate(ref WorkflowReference, server *serverRefere
 	return nil
 }
 
-// matchedGaps files a gap for each measure of the comparison that is not frozen, or that fell below its own frozen
-// readings. A frozen measure files none: its reference is kept and no longer owed.
+// matchedGaps files a gap for each measure of the comparison that is not frozen, or whose newer readings fell below
+// its own frozen ones or back into the reference's. A frozen measure that holds files none: its reference is kept
+// and no longer owed.
 func (ref WorkflowReference) matchedGaps() []Gap {
 	var gaps []Gap
 	for _, m := range ref.Matched.Measures {
 		why := ref.Matched.stale
 		if why == "" {
-			why = m.owed()
+			why = m.Owed()
 		}
 		if why == "" {
 			continue

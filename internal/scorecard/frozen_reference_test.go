@@ -163,3 +163,84 @@ func TestAFrozenReferenceIsKeptButNoLongerOwed(t *testing.T) {
 		t.Errorf("the notes do not keep the declared Klein reference in view:\n%s", shown)
 	}
 }
+
+// TestAFrozenMeasureIsHeldToItsReferenceAndItself holds a frozen measure's newer readings to more than a fall
+// below every reading it froze on (SQA-983). Timings that fell back among the reference's are owed by the test that
+// froze them, though one of the three still beats its own history. A count of fixed requests is owed on one reading
+// worse than any it froze on, where the reference's own count would let it pass. Readings that move about inside
+// their own history, or beat it, owe nothing.
+func TestAFrozenMeasureIsHeldToItsReferenceAndItself(t *testing.T) {
+	t.Parallel()
+	var document struct {
+		References []json.RawMessage          `json:"references"`
+		Server     map[string]json.RawMessage `json:"server"`
+	}
+	testcheck.NoError(t, json.Unmarshal(workflowReferencesJSON, &document))
+	var image, driver string
+	testcheck.NoError(t, json.Unmarshal(document.Server["image"], &image))
+	testcheck.NoError(t, json.Unmarshal(document.Server["driver"], &driver))
+	here := runrecord.Machine{Host: "fixture-host-held", OS: "linux", Arch: "amd64"}
+	type measure struct {
+		Name      string    `json:"name"`
+		Unit      string    `json:"unit"`
+		Direction string    `json:"direction"`
+		Native    []float64 `json:"native"`
+		Reference []float64 `json:"reference"`
+		Prior     []float64 `json:"prior"`
+	}
+	ms := func(name, direction string, native, prior, stock []float64) measure {
+		return measure{Name: name, Unit: "ms", Direction: direction, Native: native, Reference: stock, Prior: prior}
+	}
+	reference := func(variant string, measures ...measure) json.RawMessage {
+		return testcheck.Must(json.Marshal(map[string]any{
+			"model": "fixture-still", "task": "image-gen", "variant": variant, "reference": "sd-server fixture", "machine": here, "driver": driver,
+			"matched": map[string]any{
+				"bound":    map[string]string{"request": "requests", "model": "files", "environment": "pin", "binary": image, "outputs": "draws", "scores": "quality", "proof": "live proof 2"},
+				"measures": measures,
+			},
+		}))(t)
+	}
+	stock := []float64{1436, 1440, 1451}
+	document.References = []json.RawMessage{
+		reference("fell",
+			ms("warm", "minimize", []float64{1350, 1800, 1900}, []float64{1338, 1347, 1352}, stock),
+			ms("failures", "minimize", []float64{0, 1}, []float64{0}, []float64{1}),
+			ms("quality", "maximize", []float64{911, 0}, []float64{911}, []float64{910}),
+			ms("card memory", "minimize", []float64{10800}, []float64{10722}, []float64{11114}),
+			ms("host memory", "minimize", []float64{1430}, []float64{1434}, []float64{2468}),
+			ms("save", "minimize", []float64{1500, 1490, 1512}, []float64{1495, 1505, 1510}, []float64{1560}),
+		),
+		reference("held",
+			ms("warm", "minimize", []float64{1340, 1349, 1351}, []float64{1338, 1347, 1352}, stock),
+			ms("failures", "minimize", []float64{0}, []float64{0}, []float64{0}),
+			ms("quality", "maximize", []float64{911, 911}, []float64{911}, []float64{910}),
+		),
+	}
+	refs := testcheck.Must(parseWorkflowReferences(testcheck.Must(json.Marshal(document))(t)))(t)
+	owed := map[string]string{}
+	for _, gap := range (Record{Machine: here, MachineIdentity: driver}).workflowReferenceGaps(refs) {
+		owed[gap.Key] = gap.Detail
+	}
+	for _, want := range []struct {
+		ref          WorkflowReference
+		measure, why string
+	}{
+		{refs[0], "warm", "no longer clear the reference's"},
+		{refs[0], "failures", "a newer count is worse"},
+		{refs[0], "quality", "a newer count is worse"},
+		{refs[0], "card memory", "worse than its own"},
+		{refs[0], "host memory", ""},
+		{refs[0], "save", ""},
+		{refs[1], "warm", ""},
+		{refs[1], "failures", ""},
+		{refs[1], "quality", ""},
+	} {
+		detail, filed := owed[want.ref.key(want.measure)]
+		if filed != (want.why != "") || !strings.Contains(detail, want.why) {
+			t.Errorf("%s %s: owed %q, want %q", want.ref.Variant, want.measure, detail, want.why)
+		}
+	}
+	if len(owed) != 4 {
+		t.Errorf("%d measures are owed, want the fall among the reference's, the two counts and the fall below its own: %v", len(owed), owed)
+	}
+}

@@ -12,7 +12,8 @@
           "card_work": true,
           "files": [
             "cmd/evaluate",
-            "internal/agenttool"
+            "internal/agenttool",
+            "docs/verification/test-data-origins.json"
           ],
           "rationale": "b8b48d1a tested 9/12 and solved 0 on one spent set; 7 cases saw only a test name (SQA-979, SQA-980). Run d240a8bb as built on both spent sets. Then two wider levels at zero credit: output (the base's and each patch's failing output, test locations hidden) and tests (also the test source, read-only). Keep each run's receipt, tested and solved counts in a table the test binds. Open no unseen case. The table names the scoreable level (names or output) with the most spent repairs, or the ceiling."
         },

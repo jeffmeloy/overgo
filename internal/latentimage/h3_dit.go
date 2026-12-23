@@ -99,16 +99,7 @@ func (s h3Schedule) conditioning(sigma, next float32, refs bool) ([]float32, []f
 	if refs {
 		times = append(times, max(times[0], h3Augment))
 	}
-	embed := make([]float32, len(times)*h3TimeWidth)
-	last := len(s.table)/h3TimeWidth - 1
-	for row, t := range times {
-		pos := t * float32(last)
-		i := min(int(pos), last-1)
-		a := s.table[i*h3TimeWidth:]
-		for j := range h3TimeWidth {
-			embed[row*h3TimeWidth+j] = h3Lerp(a[j], a[h3TimeWidth+j], pos-float32(i))
-		}
-	}
+	embed := h3TimeRows(s.table, times...)
 	nearest := func(x float64) int {
 		best := 0
 		for i, v := range s.Grid {
@@ -126,6 +117,21 @@ func (s h3Schedule) conditioning(sigma, next float32, refs bool) ([]float32, []f
 		weights[i] = (s.Grid[i] - s.Grid[i+1]) / (s.Grid[start] - s.Grid[stop])
 	}
 	return embed, weights
+}
+
+// h3TimeRows interpolates the checkpoint's time curve at each time in [0, 1], one row of h3TimeWidth for each.
+func h3TimeRows(table []float32, times ...float32) []float32 {
+	embed := make([]float32, len(times)*h3TimeWidth)
+	last := len(table)/h3TimeWidth - 1
+	for row, t := range times {
+		pos := t * float32(last)
+		i := min(int(pos), last-1)
+		a := table[i*h3TimeWidth:]
+		for j := range h3TimeWidth {
+			embed[row*h3TimeWidth+j] = h3Lerp(a[j], a[h3TimeWidth+j], pos-float32(i))
+		}
+	}
+	return embed
 }
 
 type h3Layout struct {
@@ -155,15 +161,11 @@ func packH3Layout(tags []int32, refs []h3Reference, width, height int, seed int6
 	if p.text == 0 || p.text > maxRows || len(freq) != 16 {
 		return p, errors.New("H3: invalid text or rotary dimensions")
 	}
-	add := func(mod uint32, t, y, x float32) {
-		p.mod = append(p.mod, mod)
-		p.rope = AppendH3Position(p.rope, (*[16]float32)(freq), t, y, x)
-	}
 	for i, tag := range tags {
 		if tag != 0 && tag != 1 {
 			return p, fmt.Errorf("H3: invalid text tag %d", tag)
 		}
-		add(uint32(tag), float32(i), 0, 0)
+		p.row(freq, uint32(tag), float32(i), 0, 0)
 	}
 	for i := 0; i <= len(refs); i++ {
 		w, h := width, height
@@ -198,18 +200,30 @@ func packH3Layout(tags []int32, refs []h3Reference, width, height int, seed int6
 		} else {
 			p.target = rows
 		}
-		area := math.Sqrt(float64(gw * gh))
-		axis := func(v, n int) float32 {
-			ratio := float64(n) / area
-			return float32((float64(v)*(ratio/float64(n)) + (1-ratio)/2) * 32)
-		}
-		for y := range gh {
-			for x := range gw {
-				add(mod, float32(p.text+i), axis(y, gh), axis(x, gw))
-			}
-		}
+		p.frame(freq, mod, float32(p.text+i), gh, gw)
 	}
 	return p, nil
+}
+
+func (p *h3Layout) row(freq []float32, mod uint32, t, y, x float32) {
+	p.mod = append(p.mod, mod)
+	p.rope = AppendH3Position(p.rope, (*[16]float32)(freq), t, y, x)
+}
+
+// h3Axis places patch v of n along an axis of a frame of area patches: the frame's axes share a span of 32 about its
+// middle in proportion to its sides.
+func h3Axis(v, n, area int) float32 {
+	ratio := float64(n) / math.Sqrt(float64(area))
+	return float32((float64(v)*(ratio/float64(n)) + (1-ratio)/2) * 32)
+}
+
+// frame appends the patch rows of one latent frame at time t.
+func (p *h3Layout) frame(freq []float32, mod uint32, t float32, gh, gw int) {
+	for y := range gh {
+		for x := range gw {
+			p.row(freq, mod, t, h3Axis(y, gh, gw*gh), h3Axis(x, gw, gw*gh))
+		}
+	}
 }
 
 func h3Denoise(ctx context.Context, path string, hidden []float32, tags []int32, refs []h3Reference, width, height int, seed int64) (out FlowDraw, err error) {
@@ -246,11 +260,7 @@ func h3Denoise(ctx context.Context, path string, hidden []float32, tags []int32,
 	}
 	defer func() { err = errors.Join(err, session.Close(ctx)) }()
 	load := func(label string, g *h3Graph, static map[*tensor.Tensor][]float32) (*graphruntime.ResidentProgram, error) {
-		program, err := compileResidentStatic(ctx, session, label, static, nil, g.output)
-		if err != nil {
-			return nil, err
-		}
-		return program, bindResident(ctx, session, program, label, path, source, g.weights, new(weightBuffer).payload)
+		return g.load(ctx, session, label, path, source, static, g.output)
 	}
 	text, err := load("H3 text refiner", refiner, map[*tensor.Tensor][]float32{refiner.text: hidden})
 	if err != nil {
@@ -304,4 +314,13 @@ func h3Denoise(ctx context.Context, path string, hidden []float32, tags []int32,
 		return media.UnpackPlanar(v, h3Channels, layout.height/h3Patch, layout.width/h3Patch, h3Patch, media.PatchChannelsFirst)
 	})
 	return out, err
+}
+
+// load compiles the graph's outputs on session, binds its static inputs and reads its weights from the checkpoint.
+func (g *h3Graph) load(ctx context.Context, session *graphruntime.ResidentSession, label, path string, source *safetensors.Source, static map[*tensor.Tensor][]float32, outputs ...*tensor.Tensor) (*graphruntime.ResidentProgram, error) {
+	program, err := compileResidentStatic(ctx, session, label, static, nil, outputs...)
+	if err != nil {
+		return nil, err
+	}
+	return program, bindResident(ctx, session, program, label, path, source, g.weights, new(weightBuffer).payload)
 }

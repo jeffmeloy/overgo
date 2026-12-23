@@ -1,0 +1,375 @@
+package latentimage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+
+	"overgo/internal/checked"
+	"overgo/internal/graphruntime"
+	"overgo/internal/media"
+	"overgo/internal/safetensors"
+	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
+	"overgo/internal/tensor/reference"
+	"overgo/internal/torchrng"
+)
+
+// The audio-video model is the H3 image stack with an audio stream beside the video one. ComfyUI 892d255e7,
+// comfy/ldm/minimax/model.py and the MiniMaxH3 entry of comfy/supported_models.py: the packed sequence is
+// [text | reference pictures | reference audio | audio | video], an audio tick is 32 channels on each of two stereo
+// rows, the video stream samples at flow shift 12 and the audio stream at 3, a latent frame spans 5/3 of an audio
+// tick for each of its 1, 4, 4, 4, 4 pixel frames, and a reference audio is pinned clean at time 1 where a reference
+// picture is pinned at h3Augment.
+const (
+	h3AudioChannels = 32
+	h3AudioStreams  = 2
+	H3VideoShift    = 12
+	H3AudioShift    = 3
+	h3FrameRescale  = 5.0 / 3
+	h3SoundTime     = 1
+)
+
+// A row's modulation is its clock's row of three modalities: video 0, text 1, audio 2. The clocks are the video
+// stream's, the audio stream's, the pinned pictures' and the pinned audio's, in that order.
+const (
+	h3VideoClock = iota
+	h3AudioClock
+	h3PictureClock
+	h3SoundClock
+	h3AVClocks
+	h3AudioModality = 2
+)
+
+// H3AVReference is one reference picture's latent, planar [24,1,Height,Width] in latent cells.
+type H3AVReference struct {
+	Latent        []float32
+	Width, Height int
+}
+
+// H3AVRequest is what one sampling run of the audio-video transformer is conditioned on and the grid it draws.
+type H3AVRequest struct {
+	// Hidden holds one Qwen3-VL row for each token and Tags its modality: 0 on a picture's rows, 1 on text.
+	Hidden []float32
+	Tags   []int32
+	// Pictures and Sounds are the references in the prompt's order, each sound planar [32,2,ticks].
+	Pictures []H3AVReference
+	Sounds   [][]float32
+	// Width and Height are latent cells, Frames latent frames and Ticks audio ticks of the clip being drawn.
+	Width, Height, Frames, Ticks int
+	// Seed is the sampler's, which restarts the noise mixed into each pinned picture.
+	Seed int64
+}
+
+type h3AVLayout struct {
+	h3Layout
+	sounds       []float32
+	audio, video int
+	gridH, gridW int
+}
+
+func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
+	const maxRows = math.MaxUint32 / (2 * h3Feed)
+	var p h3AVLayout
+	p.text, p.gridH, p.gridW = len(r.Tags), r.Height/h3Patch, r.Width/h3Patch
+	if p.text == 0 || len(r.Hidden) != p.text*h3TextWidth || len(freq) != 16 || r.Seed < 0 || !checked.PositiveInts(r.Width, r.Height, r.Frames, r.Ticks) || r.Width%h3Patch != 0 || r.Height%h3Patch != 0 {
+		return p, errors.New("H3 AV: invalid text, seed, rotary or clip dimensions")
+	}
+	area, ok := checked.MulInt(p.gridH, p.gridW)
+	if !ok || p.text > maxRows || r.Ticks > maxRows/h3AudioStreams || r.Frames > maxRows/area {
+		return p, errors.New("H3 AV: clip exceeds CUDA geometry")
+	}
+	p.audio, p.video = h3AudioStreams*r.Ticks, r.Frames*area
+	for i, tag := range r.Tags {
+		if tag != 0 && tag != 1 {
+			return p, fmt.Errorf("H3 AV: invalid text tag %d", tag)
+		}
+		p.row(freq, uint32(tag), float32(i), 0, 0)
+	}
+	// References take the time axis ahead of the clip: one unit a picture, one a tick of audio.
+	cursor := float64(p.text)
+	for i, pic := range r.Pictures {
+		rows, gh, gw, err := media.PackPlanar(pic.Latent, h3Channels, pic.Height, pic.Width, h3Patch, media.PatchChannelsFirst)
+		if err != nil {
+			return p, fmt.Errorf("H3 AV picture %d: %w", i+1, err)
+		}
+		if gh*gw > maxRows-len(p.mod) {
+			return p, errors.New("H3 AV: packed sequence exceeds CUDA geometry")
+		}
+		// Every reference restarts the generator, after patchification.
+		noise, err := torchrng.CPUNormal(r.Seed, len(rows))
+		if err != nil {
+			return p, err
+		}
+		for j := range rows {
+			rows[j] = h3Augment*rows[j] + (1-h3Augment)*noise[j]
+		}
+		p.refs = append(p.refs, rows...)
+		p.frame(freq, h3PictureClock*3, float32(cursor), gh, gw)
+		cursor++
+	}
+	// Each stereo row runs along time at one edge of the clip's own columns.
+	stereo := func(mod uint32, ticks int) {
+		for _, edge := range [h3AudioStreams]int{0, p.gridW - 1} {
+			for i := range ticks {
+				p.row(freq, mod, float32(cursor+float64(i)), 0, h3Axis(edge, p.gridW, area))
+			}
+		}
+	}
+	for i, sound := range r.Sounds {
+		ticks := len(sound) / (h3AudioChannels * h3AudioStreams)
+		if ticks == 0 || len(sound) != ticks*h3AudioChannels*h3AudioStreams || ticks > (maxRows-len(p.mod))/h3AudioStreams {
+			return p, fmt.Errorf("H3 AV: reference audio %d is not [32,2,ticks] within CUDA geometry", i+1)
+		}
+		p.sounds = append(p.sounds, packH3Audio(sound)...)
+		stereo(h3SoundClock*3+h3AudioModality, ticks)
+		cursor += float64(ticks)
+	}
+	if p.audio+p.video > maxRows-len(p.mod) {
+		return p, errors.New("H3 AV: packed sequence exceeds CUDA geometry")
+	}
+	stereo(h3AudioClock*3+h3AudioModality, r.Ticks)
+	var elapsed float64
+	for i := range r.Frames {
+		p.frame(freq, h3VideoClock*3, float32(cursor+elapsed), p.gridH, p.gridW)
+		span := 4 * h3FrameRescale
+		if i%5 == 0 {
+			span = h3FrameRescale
+		}
+		elapsed += span
+	}
+	return p, nil
+}
+
+// packH3Audio turns planar [32,2,ticks] into one row of 32 channels for each tick of each stereo row.
+func packH3Audio(planar []float32) []float32 {
+	ticks := len(planar) / (h3AudioChannels * h3AudioStreams)
+	rows := make([]float32, len(planar))
+	for c := range h3AudioChannels {
+		for i := range h3AudioStreams * ticks {
+			rows[i*h3AudioChannels+c] = planar[c*h3AudioStreams*ticks+i]
+		}
+	}
+	return rows
+}
+
+// unpackH3Audio is packH3Audio's inverse.
+func unpackH3Audio(rows []float32) []float32 {
+	ticks := len(rows) / (h3AudioChannels * h3AudioStreams)
+	planar := make([]float32, len(rows))
+	for c := range h3AudioChannels {
+		for i := range h3AudioStreams * ticks {
+			planar[c*h3AudioStreams*ticks+i] = rows[i*h3AudioChannels+c]
+		}
+	}
+	return planar
+}
+
+func compileH3AV(p h3AVLayout) (*h3Graph, error) {
+	g := newH3Graph(len(p.mod), dtype.F32)
+	g.convRot, g.measured = true, true
+	b := g.b
+	g.mod = p.mod
+	g.text = b.Input("refined", dtype.F32, tensor.MustShape(h3Hidden, uint64(p.text)))
+	g.latent = b.Input("video", dtype.F32, tensor.MustShape(h3Features, uint64(p.video)))
+	g.audio = b.Input("audio", dtype.F32, tensor.MustShape(h3AudioChannels, uint64(p.audio)))
+	// BaseModel casts the sampler's streams to BF16 and leaves the pinned references in F32.
+	video, audio := g.round(g.latent), g.round(g.audio)
+	pictures, sounds := uint64(len(p.refs)/h3Features), uint64(len(p.sounds)/h3AudioChannels)
+	if pictures > 0 {
+		g.refs = b.Input("pictures", dtype.F32, tensor.MustShape(h3Features, pictures))
+		video = b.Concat(g.refs, video, 1)
+	}
+	if sounds > 0 {
+		g.sounds = b.Input("sounds", dtype.F32, tensor.MustShape(h3AudioChannels, sounds))
+		audio = b.Concat(g.sounds, audio, 1)
+	}
+	g.time = b.Input("time", dtype.F32, tensor.MustShape(h3TimeWidth, h3AVClocks))
+	g.unit = b.Input("unit", dtype.F32, tensor.MustShape(1))
+	g.rope = b.Input("rotation", dtype.F32, tensor.MustShape(96, 1, g.sequence))
+	rotation := g.round(g.rope)
+	g.sine, g.cosine = g.part(rotation, 0, 48), g.part(rotation, 48, 48)
+	dense := g.dense
+	video = g.round(dense("video_patch_proj", video, h3Hidden))
+	audio = g.round(dense("audio_patch_proj", audio, h3Hidden))
+	x := g.text
+	for _, rows := range []*tensor.Tensor{
+		b.FlatSlice(video, 0, h3Hidden, pictures), b.FlatSlice(audio, 0, h3Hidden, sounds),
+		b.FlatSlice(audio, sounds*h3Hidden, h3Hidden, uint64(p.audio)), b.FlatSlice(video, pictures*h3Hidden, h3Hidden, uint64(p.video)),
+	} {
+		if rows.Shape.RowCount() > 0 {
+			x = b.Concat(x, rows, 1)
+		}
+	}
+	for i := range h3Layers {
+		x = g.block(fmt.Sprintf("blocks.%d.", i), x)
+	}
+	// Each target stream takes its own clock's shift and scale and its own head, all in F32.
+	m := dense("final_layer.adaln_proj.linear", g.time, 2*h3Hidden)
+	weight := g.round(g.bind.Input("final_layer.norm.weight", h3Hidden))
+	head := func(name string, start, rows, clock, out uint64) *tensor.Tensor {
+		h := g.weighted(b.FlatSlice(x, start*h3Hidden, h3Hidden, rows), weight)
+		shift, scale := b.FlatSlice(m, clock*2*h3Hidden, h3Hidden), b.FlatSlice(m, (clock*2+1)*h3Hidden, h3Hidden)
+		h = b.Add(b.Multiply(h, b.Add(scale, g.unit)), shift)
+		return b.Scale(g.round(dense("final_layer."+name, h, out)), -1)
+	}
+	start := g.sequence - uint64(p.audio+p.video)
+	g.audioOut = head("audio_out", start, uint64(p.audio), h3AudioClock, h3AudioChannels)
+	g.output = head("video_out", start+uint64(p.audio), uint64(p.video), h3VideoClock, h3Features)
+	return g, b.Err()
+}
+
+// H3AV is the audio-video transformer of an int8 ConvRot checkpoint, resident on the card for one sampling run.
+type H3AV struct {
+	session *graphruntime.ResidentSession
+	program *graphruntime.ResidentProgram
+	graph   *h3Graph
+	layout  h3AVLayout
+	table   []float32
+}
+
+// OpenH3AV refines the request's text once and places the transformer with its references bound.
+func OpenH3AV(ctx context.Context, path string, r H3AVRequest) (d *H3AV, err error) {
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !checked.AllFinite32(r.Hidden) {
+		return nil, errors.New("H3 AV: nonfinite text states")
+	}
+	source, err := safetensors.OpenFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
+	curve := source.Tensors["adaln_t_table"]
+	if curve.DType != "F32" || len(curve.Shape) != 2 || curve.Shape[0] < 2 || curve.Shape[1] != h3TimeWidth || len(source.Tensors["rope.inv_freq"].Shape) != 1 {
+		return nil, errors.New("H3 AV: the checkpoint holds no time curve or rotary frequencies")
+	}
+	table, err := safetensors.ReadF32(curve)
+	if err != nil {
+		return nil, err
+	}
+	freq, err := safetensors.ReadF32(source.Tensors["rope.inv_freq"])
+	if err != nil {
+		return nil, err
+	}
+	layout, err := packH3AV(r, freq)
+	if err != nil {
+		return nil, err
+	}
+	refiner := newH3Graph(layout.text, dtype.F32)
+	refiner.convRot, refiner.measured = true, true
+	if _, err = refiner.refiner(); err != nil {
+		return nil, err
+	}
+	g, err := compileH3AV(layout)
+	if err != nil {
+		return nil, err
+	}
+	session, err := graphruntime.NewResidentSession(0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, session.Close(ctx))
+		}
+	}()
+	text, err := refiner.load(ctx, session, "H3 AV text refiner", path, source, map[*tensor.Tensor][]float32{refiner.text: r.Hidden}, refiner.output)
+	if err != nil {
+		return nil, err
+	}
+	refined, err := session.Execute(ctx, text, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err = session.Release(ctx, text); err != nil {
+		return nil, err
+	}
+	static := map[*tensor.Tensor][]float32{g.text: refined[refiner.output].Data, g.rope: layout.rope, g.unit: {1}}
+	if g.refs != nil {
+		static[g.refs] = layout.refs
+	}
+	if g.sounds != nil {
+		static[g.sounds] = layout.sounds
+	}
+	program, err := g.load(ctx, session, "H3 AV transformer", path, source, static, g.output, g.audioOut)
+	if err != nil {
+		return nil, err
+	}
+	return &H3AV{session: session, program: program, graph: g, layout: layout, table: table}, nil
+}
+
+// Close releases the transformer and its session.
+func (d *H3AV) Close(ctx context.Context) error {
+	return d.session.Close(ctx)
+}
+
+// audioSigma is the audio stream's noise level at the video stream's: the level taken back to the unshifted grid
+// and bent again by the audio shift, each operation rounded to float32 as torch rounds it.
+func audioSigma(sigma float32) float32 {
+	base := sigma / float32(H3VideoShift+float32(sigma*(1-H3VideoShift)))
+	return float32(H3AudioShift*base) / float32(1+float32((H3AudioShift-1)*base))
+}
+
+// Velocity predicts both streams' velocities at the sampler's sigma. video is planar [24,frames,height,width]. audio
+// is planar [32,2,ticks] as the sampler carries it, scaled by H3VideoShift/H3AudioShift onto the video schedule, and
+// its velocity is that carried value's.
+func (d *H3AV) Velocity(ctx context.Context, video, audio []float32, sigma float32) ([]float32, []float32, error) {
+	if !(sigma > 0 && sigma <= 1) || len(audio) != d.layout.audio*h3AudioChannels || !checked.AllFinite32(audio) {
+		return nil, nil, errors.New("H3 AV: invalid audio latent or noise level")
+	}
+	// The model reads sigma back from the sampler's timestep, and undoes the carried scale in BF16.
+	const millis = 1000
+	sv := max(float32(sigma*millis)/millis, 1e-6)
+	sa := audioSigma(sv)
+	carry := dtype.RoundBF16(sa / sv)
+	own := make([]float32, len(audio))
+	for i, v := range audio {
+		own[i] = dtype.RoundBF16(dtype.RoundBF16(v) * carry)
+	}
+	dv, da, err := d.streams(ctx, video, own, sv)
+	if err != nil {
+		return nil, nil, err
+	}
+	// d(carried)/d(sigma) from the stream's own velocity, each product and the sum rounded to BF16.
+	const scale = float32(H3VideoShift) / H3AudioShift
+	gain := dtype.RoundBF16(1 + float32((scale-1)*sa))
+	for i, v := range da {
+		da[i] = dtype.RoundBF16(dtype.RoundBF16((1-scale)*own[i]) + dtype.RoundBF16(gain*v))
+	}
+	return dv, da, nil
+}
+
+// streams is the network itself: each stream's own latent in, its own velocity out, at the video stream's sigma.
+func (d *H3AV) streams(ctx context.Context, video, audio []float32, sigma float32) ([]float32, []float32, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	g, p := d.graph, d.layout
+	if len(video) != p.video*h3Features || len(audio) != p.audio*h3AudioChannels || !checked.AllFinite32(video) {
+		return nil, nil, errors.New("H3 AV: invalid video latent")
+	}
+	// Frames share the height axis: their boundaries fall on whole patches.
+	rows, gh, gw, err := media.PackPlanar(video, h3Channels, p.video/p.gridW*h3Patch, p.gridW*h3Patch, h3Patch, media.PatchChannelsFirst)
+	if err != nil {
+		return nil, nil, err
+	}
+	tv, ta := 1-sigma, 1-audioSigma(sigma)
+	out, err := d.session.Execute(ctx, d.program, map[*tensor.Tensor]reference.Value{
+		g.latent: {Shape: g.latent.Shape, Data: rows},
+		g.audio:  {Shape: g.audio.Shape, Data: packH3Audio(audio)},
+		g.time:   {Shape: g.time.Shape, Data: h3TimeRows(d.table, tv, ta, max(tv, h3Augment), max(ta, h3SoundTime))},
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	dv, da := out[g.output].Data, out[g.audioOut].Data
+	if !checked.AllFinite32(dv) || !checked.AllFinite32(da) {
+		return nil, nil, errors.New("H3 AV: nonfinite velocity")
+	}
+	planar, err := media.UnpackPlanar(slices.Clone(dv), h3Channels, gh, gw, h3Patch, media.PatchChannelsFirst)
+	return planar, unpackH3Audio(da), err
+}

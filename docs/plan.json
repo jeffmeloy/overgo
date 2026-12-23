@@ -6,17 +6,6 @@
       "title": "Compare pinned BookStudio releases as the studio evolves. Use the candidate for technical comparisons and keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "ref2va-sample",
-          "title": "Sample one MiniMax H3 Ref2VA pass from PRISM through the H3 image block and match ComfyUI.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRef2VASampleAgainstComfy$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "cmd/evaluate"
-          ],
-          "rationale": "PRISM 948e1d56 is the H3 image block: 208 int8 ConvRot projections, F16 norms, no head bank. Build on latentimage's block, not the second copy parked in tmp/bookstudio/h3-ref2va-native-denoiser.patch. Add audio rows, pinned picture (0.999) and audio (1) clocks, both heads, the shift 12/3 audio carrier, Euler/beta and an optional start latent. One condition file feeds both sides. Golden: ComfyUI 892d255e7 nodes at 960x544, 22 frames, kept in experiments/h3-video/ref2va-sample."
-        },
-        {
           "id": "ref2va-references",
           "title": "Encode Ref2VA reference pictures and standalone audio into the latents the transformer pins.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRef2VAReferencesAgainstComfy$'",

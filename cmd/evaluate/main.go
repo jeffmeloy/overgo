@@ -160,6 +160,7 @@ type evaluationTools struct {
 	bookStudioZ      bool
 	recordBookStudio bool
 	ref2vaUpscale    string
+	ref2vaSample     string
 	*evaluationOptions
 	workerPresence                                                           bool
 	checkBookStudio, bookStudioRelease, spliceBookStudio, subtitleBookStudio string
@@ -231,12 +232,13 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.speechJudge, "judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
 	flags.StringVar(&tools.h3Image, "render-h3", "", "draw a MiniMax-H3-Image still at BookStudio settings, with up to six ordered -ref-image PNGs")
 	flags.StringVar(&tools.h3Image, "condition-ref2va", "", "export MiniMax H3 Ref2VA 32B prompt conditioning with up to nine ordered -ref-image PNGs and -render-set width=960,height=544,audio=0 (0-3 standalone audio labels)")
+	flags.StringVar(&tools.ref2vaSample, "sample-ref2va", "", "sample one MiniMax H3 Ref2VA pass from this condition file with -model-path transformer.safetensors -render-set width=960,height=544,frames=22,steps=8[,denoise=0.45] -seed N -media-out new.safetensors [-init-image clip.safetensors]")
 	flags.StringVar(&tools.ref2vaUpscale, "upscale-ref2va", "", "resize an H3 audio/video latent with -model-path upscaler.safetensors -render-set width=1344,height=768 -media-out new.safetensors")
 	flags.StringVar(&tools.fluxDev, "render-flux-dev", "", "draw BookStudio Krea-dev (1024x1024) or Kontext-dev with one -ref-image (768x1024)")
 	flags.StringVar(&tools.zImage, "render-z-image", "", "draw this prompt with the native Z-Image Turbo candidate at -model-path into -media-out, or check a saved -reference-render")
 	flags.BoolVar(&tools.bookStudioZ, "bookstudio-z", false, "with -render-z-image, use BookStudio's mixed Qwen3 and Euler/simple schedule, default 1344x768")
 	flags.BoolVar(&tools.flowSage, "flow-sage", false, "use the separate SageAttention candidate for -render-klein, -render-flux-dev or -render-z-image")
-	flags.StringVar(&tools.initImage, "init-image", "", "with -render-z-image, start from one prepared Fantasi PNG at strength 0.7")
+	flags.StringVar(&tools.initImage, "init-image", "", "with -render-z-image, start from one prepared Fantasi PNG at strength 0.7; with -sample-ref2va, refine this audio/video latent")
 	addReference := func(path string) error {
 		tools.refImages = append(tools.refImages, path)
 		return nil
@@ -353,6 +355,33 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 			return errors.New("upscale-ref2va needs integer width and height")
 		}
 		return latentvideo.UpscaleRef2VA(ctx, o.modelPath, o.ref2vaUpscale, o.mediaOut, int(w), int(h))
+	}
+	if given.Has("sample-ref2va") {
+		settings, err := parseSettings(o.renderSet)
+		if err != nil {
+			return err
+		}
+		// ComfyUI's BasicScheduler samples the whole schedule, denoise 1, where none is given.
+		s := latentvideo.Ref2VASample{Condition: o.ref2vaSample, Start: o.initImage, Denoise: 1, Seed: int64(o.captionSeed)}
+		options := len([]string{"sample-ref2va", "model-path", "media-out", "render-set", "seed"})
+		if given.Has("init-image") {
+			options++
+		}
+		for name, into := range map[string]*int{"width": &s.Width, "height": &s.Height, "frames": &s.Frames, "steps": &s.Steps} {
+			*into = int(settings[name])
+			if settings[name] != float64(*into) {
+				return fmt.Errorf("sample-ref2va needs an integer %s", name)
+			}
+			delete(settings, name)
+		}
+		if denoise, ok := settings["denoise"]; ok {
+			s.Denoise = denoise
+			delete(settings, "denoise")
+		}
+		if len(given) != options || flag.NArg() != 0 || len(settings) != 0 || o.ref2vaSample == "" || o.modelPath == "" || o.mediaOut == "" || !given.Has("render-set") || !given.Has("seed") || s.Seed < 0 {
+			return errors.New("usage: evaluate -sample-ref2va condition.safetensors -model-path transformer.safetensors -media-out new.safetensors -render-set width=960,height=544,frames=22,steps=8[,denoise=0.45] -seed N [-init-image clip.safetensors]")
+		}
+		return latentvideo.SampleRef2VA(ctx, o.modelPath, o.mediaOut, s)
 	}
 	if given.Has("subtitle-bookstudio") {
 		if len(given) != 2 || !given.Has("reference-render") || flag.NArg() != 0 {

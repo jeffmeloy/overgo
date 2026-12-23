@@ -12,7 +12,8 @@
           "files": [
             "internal/cuda",
             "kernels/cuda",
-            "kernels/manifest.json"
+            "kernels/manifest.json",
+            "docs/verification/operation-kinds.txt"
           ],
           "rationale": "Klein and Z-Image profiles show repeated V rearrangement per query tile. Check CUDA bit agreement with unfused projection and F64 attention tolerance. Reuse 5cb34dae and 8e3c8ae3 HTTP draws. Preserve unresolved comparisons in parity-retire."
         },

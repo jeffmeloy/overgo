@@ -108,13 +108,14 @@
           "id": "repeat-stock",
           "title": "Fold the per-model projector graph builders and the other sister families a callee-overlap read names.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
+          "card_work": true,
           "files": [
             "internal/projector",
             "internal/latentimage",
             "internal/quant",
             "internal/rae"
           ],
-          "rationale": "Measured 12-23 on 446k production code lines: none unreached; clones are 0.4% of tokens exact and 4.6% structural at a 100-token window; functions sharing at least 70% of their callees are 66 functions and 3,200 lines (140 and 6,100 at 60%). So production's size is breadth, and no consolidation reaches a tenth of it. The clear families are small: encodeGraph across six projector models (460 lines), three MOSS conditioning verifiers (238), two weighted IQ1 quantizers (331). Fold those, each net negative."
+          "rationale": "Measured 12-23 on 530k production lines: clones are 0.4% of tokens exact and 4.6% structural; of 3.19 MB grown since 12-02, 56% is measurement harness, 19% the gate, a quarter product. Read in source, the families a callee-overlap read names (six projector encodeGraph, the MOSS conditioning verifiers, two weighted IQ1 quantizers) share a preamble each and differ in their cores: a fold returns tens of lines and owes its models' lane tests. Fold a family only in a change that already owes those tests."
         },
         {
           "id": "test-stage-reach",
@@ -332,15 +333,15 @@
         },
         {
           "id": "graduate-or-delete",
-          "title": "Share one fit kernel across two fitters, move winning operators to one runtime owner and retire unused pilot wiring, retaining every verdict by digest.",
-          "verify": "go test -count=1 ./internal/pilot -run '^(TestSharedFitKernelParity|TestClosedPilotReceiptsReplayAfterCleanup)$'",
+          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest, and share a fit kernel only if two fitters remain.",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
           "files": [
             "internal/pilot",
             "internal/trainingworkflow",
             "cmd/evaluate",
             "cmd/validate"
           ],
-          "rationale": "Only for closed pilots, with no open step reusing code or captures and no receipt unverified. Share capture, basis, fit, refine and bind with a second concrete forward fit. Leave objectives and checks to each caller. Reject assumed distributions or geometry, growth or receipt drift. Preserve OvergoDB. Require bit-exact replay keyed to kernel, caller and operator digests, lower production and test AST counts, narrower package reach and less gate wall. Track retired receipt SHA-256."
+          "rationale": "internal/pilot is 398 KB of production and 28 test files, the second largest growth since 12-02, and nine open steps still list it: run this when they land. Only for closed pilots, with no open step reusing code or captures and no receipt unverified. Delete each closed pilot's verb, harness and tests in one change and keep its verdict and receipt SHA-256 in one record. Preserve OvergoDB. Judge by lower production and test bytes, narrower package reach and less gate wall, not by new parity tests."
         }
       ]
     }

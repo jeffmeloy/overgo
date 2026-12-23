@@ -23,6 +23,7 @@ import (
 	"overgo/internal/discovery"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
+	"overgo/internal/media"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -35,12 +36,12 @@ import (
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-condition-ref2va|-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-from PNG ...|-ref-image PNG ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2]"
+	const usage = "evaluate (-condition-ref2va|-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024] [-flow-sage] [-from PNG ...|-ref-image PNG ...|-ref-audio WAV ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2]"
 	turbo := given.Has("render-z-image")
 	flux := given.Has("render-flux-dev")
 	condition := given.Has("condition-ref2va")
 	h3 := given.Has("render-h3") || condition
-	if condition && (given.Has("seed") || given.Has("reference-render")) {
+	if condition && (given.Has("seed") || given.Has("reference-render")) || !condition && given.Has("ref-audio") {
 		return errors.New(usage)
 	}
 	modes := 0
@@ -68,7 +69,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	}
 	for name := range given {
 		switch name {
-		case "condition-ref2va", "from", "init-image", "flow-sage", "ref-image", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases":
+		case "condition-ref2va", "from", "init-image", "flow-sage", "ref-image", "ref-audio", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases":
 		default:
 			return errors.New(usage)
 		}
@@ -102,14 +103,31 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	case turbo:
 		limit = 0
 	}
-	if len(o.refImages) > limit {
+	if len(o.refImages) > limit || len(o.refAudio) > latentimage.H3Ref2VASounds {
 		return errors.New(usage)
 	}
 	var pictures []image.Image
 	var refs []artifact.ID
 	var preparation time.Duration
 	w, h := 1024, 1024
-	audio := 0
+	audio := len(o.refAudio)
+	var sounds []media.DecodedAudio
+	for _, path := range o.refAudio {
+		raw, err := artifact.ReadContentFile(path)
+		if err != nil {
+			return err
+		}
+		// A decoded sample takes at least one byte of either container.
+		sound, _, err := media.DecodeAudio(ctx, raw, uint64(len(raw)))
+		if err != nil {
+			return err
+		}
+		id, err := artifact.IdentifyBytes(artifact.KindFile, raw)
+		if err != nil {
+			return err
+		}
+		refs, sounds = append(refs, id), append(sounds, sound)
+	}
 	if condition {
 		w, h = 960, 544
 	} else if o.bookStudioZ || h3 {
@@ -163,7 +181,8 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		case "height":
 			h = int(value)
 		case "audio":
-			if !condition || value < 0 || value > 3 {
+			// Labels alone tokenize a prompt whose waveforms are encoded elsewhere; given waveforms set the count.
+			if !condition || value < 0 || value > latentimage.H3Ref2VASounds || len(sounds) != 0 && int(value) != len(sounds) {
 				return errors.New(usage)
 			}
 			audio = int(value)
@@ -227,7 +246,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		return err
 	}
 	if h3 {
-		return o.renderH3(ctx, w, h, pictures, refs, binaryID, condition, audio)
+		return o.renderH3(ctx, w, h, pictures, refs, binaryID, condition, audio, sounds)
 	}
 	started := time.Now()
 	files, profile, err := latentimage.ResolvePackedFiles(o.modelPath)

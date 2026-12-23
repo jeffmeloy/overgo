@@ -15,6 +15,8 @@ import (
 	"overgo/internal/discovery"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
+	"overgo/internal/latentvideo"
+	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
 	"overgo/internal/runrecord"
@@ -22,7 +24,7 @@ import (
 	"overgo/internal/worklease"
 )
 
-func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []image.Image, refs []artifact.ID, binaryID artifact.ID, condition bool, audio int) error {
+func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []image.Image, refs []artifact.ID, binaryID artifact.ID, condition bool, audio int, sounds []media.DecodedAudio) error {
 	root := o.modelPath
 	files := latentimage.PackedFiles{
 		Transformer: filepath.Join(root, "diffusion_models", "minimax_h3_image_pruned_int8_convrot.safetensors"),
@@ -30,6 +32,8 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		VAE:         filepath.Join(root, "vae", "minimax_h3_image_vae_fp16.safetensors"),
 		Tokenizer:   filepath.Join(root, "tokenizers", "qwen25_tokenizer"),
 	}
+	// The references a Ref2VA draw pins are encoded by the video model's two codecs, not the still's.
+	video, audible := filepath.Join(root, "vae", "minimax_h3_video_vae_fp16.safetensors"), filepath.Join(root, "vae", "minimax_h3_audio_vae_fp32.safetensors")
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -43,6 +47,12 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		paths := []string{files.TextEncoder, filepath.Join(files.Tokenizer, "merges.txt"), filepath.Join(files.Tokenizer, "vocab.json"), filepath.Join(files.Tokenizer, "tokenizer_config.json")}
 		if !condition {
 			paths = append(paths, files.Transformer, files.VAE)
+		}
+		if condition && len(pictures) != 0 {
+			paths = append(paths, video)
+		}
+		if len(sounds) != 0 {
+			paths = append(paths, audible)
 		}
 		for _, p := range paths {
 			id, _, err := m.Identify(ctx, p, artifact.KindFile)
@@ -64,9 +74,29 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		if err != nil {
 			return err
 		}
+		// The file is what -sample-ref2va reads: the states, each token's modality and the numbered reference latents.
+		tensors := map[string][]float32{"conditioning": hidden, "tags": make([]float32, len(tags))}
+		shapes := map[string][]int{"conditioning": {1, len(ids), len(hidden) / len(ids)}, "tags": {len(tags)}}
+		for i, tag := range tags {
+			tensors["tags"][i] = float32(tag)
+		}
+		latents, err := latentimage.H3Ref2VAPictures(ctx, video, req, pictures)
+		if err != nil {
+			return err
+		}
+		for i, latent := range latents {
+			name := fmt.Sprintf("picture.%d", i+1)
+			tensors[name], shapes[name] = latent.Latent, []int{len(latent.Latent) / (latent.Height * latent.Width), 1, latent.Height, latent.Width}
+		}
+		for i, sound := range sounds {
+			name := fmt.Sprintf("audio.%d", i+1)
+			if tensors[name], shapes[name], err = latentvideo.EncodeRef2VAAudio(ctx, audible, sound); err != nil {
+				return err
+			}
+		}
 		elapsed := time.Since(begin)
 		out := filepath.Join(o.mediaOut, "condition.safetensors")
-		if err := safetensors.Save(out, map[string][]float32{"conditioning": hidden}, map[string][]int{"conditioning": {1, len(ids), 5120}}, nil); err != nil {
+		if err := safetensors.Save(out, tensors, shapes, nil); err != nil {
 			return err
 		}
 		id, err := artifact.IdentifyFile(artifact.KindFile, out)

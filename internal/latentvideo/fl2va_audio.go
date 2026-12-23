@@ -28,8 +28,9 @@ func audioTicks(frames, fps int) int {
 	return (frames*(audioRate/audioHop) + fps/2) / fps
 }
 
-// audioDecoder reads one layer at a time for both streams. Its activations
-// are [stream, channel, time] so no padding can mix the two channels.
+// audioDecoder reads one layer at a time for both streams, in either
+// direction of the codec. Its activations are [stream, channel, time] so no
+// padding can mix the two channels.
 type audioDecoder struct {
 	ctx        context.Context
 	source     *safetensors.Source
@@ -253,4 +254,216 @@ func (o FL2VAOutput) decodeAudio(ctx context.Context, latent []float32, frames, 
 		}
 	}
 	return audio, nil
+}
+
+// ComfyUI 892d255e7 comfy/ldm/minimax/audio_vae.py: the DAC encoder widens 64 channels to 2048 over five blocks of
+// three dilated residual units and one strided convolution, and AttnProjection reads its 2048-wide ticks through
+// eight causal heads down to the 32 latent channels.
+const (
+	audioEncoderWidth = 64
+	audioEncoderTaps  = 7
+	audioEncoderLast  = 3 // taps of the convolution after the last block
+	audioLatentWidth  = 2048
+	audioHeads        = 8
+	audioNormEpsilon  = 1e-5 // torch's LayerNorm default
+	audioSnakeEpsilon = 1e-9
+)
+
+var (
+	audioEncoderStrides   = [...]int{2, 4, 4, 5, 5}
+	audioEncoderDilations = [...]int{1, 3, 9}
+)
+
+// snake1 is the encoder's Snake1d, x + sin^2(alpha x) / alpha with one alpha for each channel and no resampling.
+func (d *audioDecoder) snake1(x []float32, name string, channels int) []float32 {
+	alpha := d.read(name+".alpha", 1, uint64(channels), 1)
+	if d.err != nil {
+		return nil
+	}
+	d.activation = slices.Grow(d.activation[:0], len(x))[:len(x)]
+	y := d.activation
+	n := len(x) / (channels * audioStreams)
+	hostmath.ParallelRangeF64(channels*audioStreams, n, func(lo, hi int) {
+		for row := lo; row < hi; row++ {
+			a := alpha[row%channels]
+			inverse := 1 / (a + audioSnakeEpsilon)
+			for i, v := range x[row*n:][:n] {
+				s := float32(math.Sin(float64(v * a)))
+				y[row*n+i] = s*s*inverse + v
+			}
+		}
+	})
+	return y
+}
+
+// down is an encoder block's strided convolution: two strides of taps over zero padding of half a stride, rounded up,
+// on each side, which doubles the channels.
+func (d *audioDecoder) down(x []float32, name string, in, stride int) []float32 {
+	kernel, out, pad := 2*stride, 2*in, (stride+1)/2
+	w := d.read(name+".weight", uint64(out), uint64(in), uint64(kernel))
+	b := d.read(name+".bias", uint64(out))
+	if d.err != nil {
+		return nil
+	}
+	n := len(x) / (audioStreams * in)
+	m := (n+2*pad-kernel)/stride + 1
+	y := make([]float32, audioStreams*out*m)
+	hostmath.ParallelRangeF64(audioStreams*out, m*in*kernel, func(lo, hi int) {
+		for row := lo; row < hi; row++ {
+			signal := x[row/out*in*n:][:in*n]
+			weights := w[row%out*in*kernel:][:in*kernel]
+			for t := range m {
+				first := t*stride - pad
+				sum := float64(b[row%out])
+				for k := max(0, -first); k < min(kernel, n-first); k++ {
+					for c := range in {
+						sum += float64(weights[c*kernel+k]) * float64(signal[c*n+first+k])
+					}
+				}
+				y[row*m+t] = float32(sum)
+			}
+		}
+	})
+	return y
+}
+
+// encoder turns [stream, 1, sample] into [stream, 2048, tick].
+func (d *audioDecoder) encoder(wave []float32) []float32 {
+	channels := audioEncoderWidth
+	x := d.conv(wave, "encoder.block.0", 1, channels, audioEncoderTaps, 1)
+	for i, stride := range audioEncoderStrides {
+		block := fmt.Sprintf("encoder.block.%d.block.", i+1)
+		for j, dilation := range audioEncoderDilations {
+			unit := fmt.Sprintf("%s%d.block.", block, j)
+			r := d.conv(d.snake1(x, unit+"0", channels), unit+"1", channels, channels, audioEncoderTaps, dilation)
+			r = d.conv(d.snake1(r, unit+"2", channels), unit+"3", channels, channels, 1, 1)
+			if d.err != nil {
+				return nil
+			}
+			for k := range r {
+				r[k] += x[k]
+			}
+			x = r
+		}
+		x = d.down(d.snake1(x, fmt.Sprintf("%s%d", block, len(audioEncoderDilations)), channels), fmt.Sprintf("%s%d", block, len(audioEncoderDilations)+1), channels, stride)
+		channels *= 2
+	}
+	last := len(audioEncoderStrides) + 1
+	return d.conv(d.snake1(x, fmt.Sprintf("encoder.block.%d", last), channels), fmt.Sprintf("encoder.block.%d", last+1), channels, channels, audioEncoderLast, 1)
+}
+
+// posterior is AttnProjection and mean_proj over each stream's ticks: [stream, 2048, tick] in, one row of the 32
+// unnormalized latent channels for each stream's tick out. A tick attends to itself and the ticks before it, the
+// heads are averaged and their 256 channels pooled in eights.
+func (d *audioDecoder) posterior(x []float32, ticks int) []float32 {
+	const wide, narrow, head = audioLatentWidth, audioChannels, audioLatentWidth / audioHeads
+	rows := audioStreams * ticks
+	norm := func(x []float32, name string, width int) []float32 {
+		weight, bias := d.read(name+".weight", uint64(width)), d.read(name+".bias", uint64(width))
+		y := make([]float32, len(x))
+		if d.err != nil {
+			return y
+		}
+		hostmath.LayerNormInto(y, x, weight, bias, len(x)/width, width, audioNormEpsilon)
+		return y
+	}
+	linear := func(x []float32, name string, in, out int, shape ...uint64) []float32 {
+		weight, bias := d.read(name+".weight", append([]uint64{uint64(out), uint64(in)}, shape...)...), d.read(name+".bias", uint64(out))
+		if d.err != nil {
+			return make([]float32, len(x)/in*out)
+		}
+		return hostmath.LinearF64New(x, weight, bias, len(x)/in, in, out)
+	}
+	tokens := make([]float32, rows*wide)
+	for stream := range audioStreams {
+		for c := range wide {
+			for t, v := range x[(stream*wide+c)*ticks:][:ticks] {
+				tokens[(stream*ticks+t)*wide+c] = v
+			}
+		}
+	}
+	y := linear(norm(tokens, "pre_block.norm3", wide), "pre_block.proj", wide, narrow)
+	weight := d.read("pre_block.attn.qkv.weight", 3*wide, wide)
+	bias := slices.Concat(d.read("pre_block.attn.q_bias", wide), d.read("pre_block.attn.zero_k_bias", wide), d.read("pre_block.attn.v_bias", wide))
+	if d.err != nil {
+		return nil
+	}
+	qkv := hostmath.LinearF64New(norm(tokens, "pre_block.norm1", wide), weight, bias, rows, wide, 3*wide)
+	q, k, v, mixed := make([]float32, ticks*wide), make([]float32, ticks*wide), make([]float32, ticks*wide), make([]float32, ticks*wide)
+	pooled := make([]float32, rows*narrow)
+	scale := float32(1 / math.Sqrt(head))
+	for stream := range audioStreams {
+		for t := range ticks {
+			row := qkv[(stream*ticks+t)*3*wide:][:3*wide]
+			for i, value := range row[:wide] {
+				q[t*wide+i] = value * scale
+			}
+			copy(k[t*wide:], row[wide:2*wide])
+			copy(v[t*wide:], row[2*wide:])
+		}
+		hostmath.CausalAttention(mixed, q, k, v, ticks, audioHeads, audioHeads, head)
+		for t := range ticks {
+			for i, value := range mixed[t*wide:][:wide] {
+				pooled[(stream*ticks+t)*narrow+i%head*narrow/head] += value / (audioHeads * head / narrow)
+			}
+		}
+	}
+	for i, value := range linear(pooled, "pre_block.attn.proj", narrow, narrow) {
+		y[i] += value
+	}
+	hidden := norm(norm(y, "pre_block.norm2", narrow), "pre_block.mlp.norm", narrow)
+	gate, pass := linear(hidden, "pre_block.mlp.w0", narrow, 2*narrow), linear(hidden, "pre_block.mlp.w1", narrow, 2*narrow)
+	hostmath.GELUTanhInPlace(gate)
+	for i := range gate {
+		gate[i] *= pass[i]
+	}
+	for i, value := range linear(gate, "pre_block.mlp.w2", 2*narrow, narrow) {
+		y[i] += value
+	}
+	return linear(y, "mean_proj", narrow, narrow, 1)
+}
+
+// EncodeRef2VAAudio turns one reference waveform into the latent the Ref2VA transformer pins and its shape, planar
+// [32, stereo, tick], with the audio VAE at path. It follows ComfyUI's audio_vae.encode: a mono reference feeds both streams,
+// channels past the second are dropped, samples short of a whole tick are cut evenly from both ends, and the posterior
+// mean is normalized with nothing drawn. ComfyUI resamples other rates; this refuses them.
+func EncodeRef2VAAudio(ctx context.Context, path string, audio media.DecodedAudio) (_ []float32, _ []int, err error) {
+	channels := int(audio.Format.Channels)
+	if audio.Format.SampleRate != audioRate || channels == 0 || len(audio.Samples)%channels != 0 || !checked.AllFinite32(audio.Samples) {
+		return nil, nil, fmt.Errorf("Ref2VA: expected a finite %d Hz reference waveform", audioRate)
+	}
+	samples := len(audio.Samples) / channels
+	ticks := samples / audioHop
+	if ticks == 0 {
+		return nil, nil, errors.New("Ref2VA: the reference waveform is shorter than one audio tick")
+	}
+	wave := make([]float32, audioStreams*ticks*audioHop)
+	for stream := range audioStreams {
+		for i := range ticks * audioHop {
+			wave[stream*ticks*audioHop+i] = audio.Samples[(samples%audioHop/2+i)*channels+min(stream, channels-1)]
+		}
+	}
+	source, err := safetensors.OpenFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
+	d := audioDecoder{ctx: ctx, source: source}
+	mean, std := d.read("latents_mean", audioChannels), d.read("latents_std", audioChannels)
+	if err := errors.Join(d.err, media.ValidateChannelMoments(mean, std, audioChannels)); err != nil {
+		return nil, nil, err
+	}
+	z := d.posterior(d.encoder(wave), ticks)
+	if d.err != nil {
+		return nil, nil, d.err
+	}
+	latent := make([]float32, audioChannels*audioStreams*ticks)
+	for i, value := range z {
+		c, row := i%audioChannels, i/audioChannels
+		latent[(c*audioStreams+row/ticks)*ticks+row%ticks] = (value - mean[c]) / std[c]
+	}
+	if !checked.AllFinite32(latent) {
+		return nil, nil, errors.New("Ref2VA: nonfinite reference audio latent")
+	}
+	return latent, []int{audioChannels, audioStreams, ticks}, nil
 }

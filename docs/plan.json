@@ -6,17 +6,6 @@
       "title": "Compare pinned BookStudio releases as the studio evolves. Use the candidate for technical comparisons and keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "ref2va-references",
-          "title": "Encode Ref2VA reference pictures and standalone audio into the latents the transformer pins.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRef2VAReferencesAgainstComfy$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "cmd/evaluate"
-          ],
-          "rationale": "-condition-ref2va writes only Qwen states; ref2va-sample reads reference latents ComfyUI encoded. Encode each matched-size picture with the H3 video VAE (latentimage already encodes keyframes) and each 32 kHz stereo reference with a native audio VAE encoder: the decoder exists, the encoder does not. Write both beside the states in the condition file. Golden: ComfyUI vae.encode and audio_vae.encode on the same pictures and waveform."
-        },
-        {
           "id": "h3-ref2va",
           "title": "Run the two-pass MiniMax H3 Ref2VA shot and compare it with BookStudio independently of FL2VA, RefPacks and SAM 3.1.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3Ref2VAParity$'",

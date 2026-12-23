@@ -24,26 +24,66 @@ const (
 	h3QwenLayers = 50
 )
 
+// H3Ref2VASounds is how many standalone audio references a Ref2VA prompt labels, as BookStudio's graph wires them.
+const H3Ref2VASounds = 3
+
 // H3Ref2VACondition encodes BookStudio's ordered pictures followed by
 // standalone audio labels. Only the audio VAE consumes the waveforms.
 func H3Ref2VACondition(ctx context.Context, files PackedFiles, r Request, pictures []image.Image, audio int) ([]int32, []float32, []int32, error) {
-	if r.Width <= 0 || r.Height <= 0 || r.Width > 4096 || r.Height > 4096 || r.Width%32 != 0 || r.Height%32 != 0 || len(pictures) > 9 || audio < 0 || audio > 3 {
+	if audio < 0 || audio > H3Ref2VASounds {
 		return nil, nil, nil, errors.New("H3 Ref2VA: invalid canvas or reference count")
 	}
-	vision := make([]image.Image, len(pictures))
-	for i, pic := range pictures {
-		if pic == nil || pic.Bounds().Empty() {
-			return nil, nil, nil, errors.New("H3 Ref2VA: empty reference")
-		}
-		size := pic.Bounds().Size()
-		w, h := h3MatchSize(size, r.Width, r.Height)
-		resized, err := media.ResizeLikeComfyUI(pic, w, h)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		vision[i] = resized
+	vision, err := h3MatchPictures(r, pictures)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	return h3Condition(ctx, files.TextEncoder, files.Tokenizer, r.Prompt, vision, h3Presentation{ref2va: true, audio: audio})
+}
+
+// H3Ref2VAPictures encodes each reference picture at its matched size with the H3 video VAE at path, the latent the
+// transformer pins: ComfyUI's vae.encode of a still, which tiles as the image VAE does and keeps the normalized
+// posterior mean with nothing drawn.
+func H3Ref2VAPictures(ctx context.Context, path string, r Request, pictures []image.Image) ([]H3AVReference, error) {
+	matched, err := h3MatchPictures(r, pictures)
+	if err != nil {
+		return nil, err
+	}
+	latents := make([]H3AVReference, len(matched))
+	for i, pic := range matched {
+		moments, err := (H3VAEOptions{Tiled: true}).moments(ctx, path, []image.Image{pic}, nil)
+		if err != nil {
+			return nil, err
+		}
+		size := pic.Bounds().Size()
+		w, h := size.X/h3VAEStride, size.Y/h3VAEStride
+		mean := moments[0][:len(moments[0])/2]
+		if err := media.NormalizePlanarChannelsInto(mean, mean, h3VAEMean[:], h3VAEStd[:], h3VAEChannels, w*h); err != nil {
+			return nil, err
+		}
+		latents[i] = H3AVReference{Latent: mean, Width: w, Height: h}
+	}
+	return latents, nil
+}
+
+// h3MatchPictures resizes each Ref2VA reference to the canvas's area at its own aspect, never upward, which both the
+// vision tower and the video VAE read.
+func h3MatchPictures(r Request, pictures []image.Image) ([]image.Image, error) {
+	if r.Width <= 0 || r.Height <= 0 || r.Width > 4096 || r.Height > 4096 || r.Width%32 != 0 || r.Height%32 != 0 || len(pictures) > 9 {
+		return nil, errors.New("H3 Ref2VA: invalid canvas or reference count")
+	}
+	matched := make([]image.Image, len(pictures))
+	for i, pic := range pictures {
+		if pic == nil || pic.Bounds().Empty() {
+			return nil, errors.New("H3 Ref2VA: empty reference")
+		}
+		w, h := h3MatchSize(pic.Bounds().Size(), r.Width, r.Height)
+		resized, err := media.ResizeLikeComfyUI(pic, w, h)
+		if err != nil {
+			return nil, err
+		}
+		matched[i] = resized
+	}
+	return matched, nil
 }
 
 func h3MatchSize(size image.Point, width, height int) (int, int) {

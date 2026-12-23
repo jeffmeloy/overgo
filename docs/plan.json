@@ -14,9 +14,10 @@
             "internal/mediacapability",
             "internal/scorecard",
             "cmd/evaluate",
-            "internal/cuda/executor/launch_linear_layout.go"
+            "internal/cuda/executor/launch_linear_layout.go",
+            "internal/latentimage/h3_qwen_tokens.go"
           ],
-          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. 56/124 76127fa3 ee18c11a vs 39edc03b 8b63e1fd. Seed42 can vs cup 2ccaea3c. VidGen 2c00021d captions ba94cfc4 both 8/8. Audio 0cef4732 zero lag, up to 3.18 dB upstream. Solo e11006b2 slower by 0.9–5.4s. Fix QKV and VP9 cost, verify timing, VRAM, content and sync on changed outputs. MP4 native, pinned 532d2c15 rejects it. WebM VP9 Opus vs VP8 PCM."
+          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. 56/124 76127fa3 ee18c11a vs 39edc03b 8b63e1fd. Seed42 can vs cup 2ccaea3c. VidGen 2c00021d rows fe11c279 captions c0efbd16 both 8/8. Audio identical to 0cef4732 zero lag, up to 3.18 dB upstream. Warm text 19.72/19.91 vs 19.40/19.39 (59e50ff8). Reuse vocabulary and parallelize frame conversion. Check sync, quality, cost. MP4 native e11006b2, 532d2c15 rejects it. WebM VP9 Opus vs VP8 PCM."
         },
         {
           "id": "parity-retire",

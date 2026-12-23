@@ -159,6 +159,7 @@ type evaluationTools struct {
 	flowSage         bool
 	bookStudioZ      bool
 	recordBookStudio bool
+	ref2vaUpscale    string
 	*evaluationOptions
 	workerPresence                                                           bool
 	checkBookStudio, bookStudioRelease, spliceBookStudio, subtitleBookStudio string
@@ -230,6 +231,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.speechJudge, "judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
 	flags.StringVar(&tools.h3Image, "render-h3", "", "draw a MiniMax-H3-Image still at BookStudio settings, with up to six ordered -ref-image PNGs")
 	flags.StringVar(&tools.h3Image, "condition-ref2va", "", "export MiniMax H3 Ref2VA 32B prompt conditioning with up to nine ordered -ref-image PNGs and -render-set width=960,height=544,audio=0 (0-3 standalone audio labels)")
+	flags.StringVar(&tools.ref2vaUpscale, "upscale-ref2va", "", "resize an H3 audio/video latent with -model-path upscaler.safetensors -render-set width=1344,height=768 -media-out new.safetensors")
 	flags.StringVar(&tools.fluxDev, "render-flux-dev", "", "draw BookStudio Krea-dev (1024x1024) or Kontext-dev with one -ref-image (768x1024)")
 	flags.StringVar(&tools.zImage, "render-z-image", "", "draw this prompt with the native Z-Image Turbo candidate at -model-path into -media-out, or check a saved -reference-render")
 	flags.BoolVar(&tools.bookStudioZ, "bookstudio-z", false, "with -render-z-image, use BookStudio's mixed Qwen3 and Euler/simple schedule, default 1344x768")
@@ -338,6 +340,20 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
 	given := clioptions.ExplicitOverrides(flag.CommandLine)
+	if given.Has("upscale-ref2va") {
+		if len(given) != 4 || flag.NArg() != 0 || o.ref2vaUpscale == "" || o.modelPath == "" || o.mediaOut == "" || !given.Has("render-set") {
+			return errors.New("usage: evaluate -upscale-ref2va clip.safetensors -model-path upscaler.safetensors -media-out new.safetensors -render-set width=1344,height=768")
+		}
+		settings, err := parseSettings(o.renderSet)
+		if err != nil {
+			return err
+		}
+		w, h := settings["width"], settings["height"]
+		if len(settings) != 2 || w != float64(int(w)) || h != float64(int(h)) {
+			return errors.New("upscale-ref2va needs integer width and height")
+		}
+		return latentvideo.UpscaleRef2VA(ctx, o.modelPath, o.ref2vaUpscale, o.mediaOut, int(w), int(h))
+	}
 	if given.Has("subtitle-bookstudio") {
 		if len(given) != 2 || !given.Has("reference-render") || flag.NArg() != 0 {
 			return errors.New("usage: evaluate -subtitle-bookstudio <manifest SHA-256> -reference-render <release directory>")

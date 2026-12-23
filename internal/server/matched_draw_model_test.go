@@ -43,6 +43,7 @@ var (
 	matchedLike   = flag.String("matched-like", "klein-reference", "the kept draw whose pin and four requests the draw repeats")
 	matchedEngine = flag.String("matched-engine", "native", "native, or reference for the pin's sd-server container")
 	matchedBudget = flag.Int("matched-budget", 0, "GiB of card the native side is held to; above zero the reference takes its recipe's offload arguments")
+	matchedPause  = flag.Duration("matched-pause", 0, "the client's pause between two askings for a job, as a client that polls keeps one; zero asks again at once")
 )
 
 // TestMatchedDraw serves the four requests of a kept matched draw again, through this tree's handler or through the
@@ -111,7 +112,9 @@ func TestMatchedDraw(t *testing.T) {
 				t.Setenv("OVERGO_DEVICE_BUDGET_GIB", strconv.Itoa(*matchedBudget))
 			}
 			drawNatively(t, roots, model, files, key, like, out)
-			write("ram", residentPeak(t, os.Getpid()))
+			peak := residentPeak(t, os.Getpid())
+			write("ram", peak)
+			t.Logf("%s", peak)
 			continue
 		}
 		args := []string{"run", "-d", "--rm", "--pull=never", "--device", "nvidia.com/gpu=all", "--read-only", "--tmpfs", "/tmp",
@@ -190,8 +193,10 @@ func drawNatively(t *testing.T, roots dataroot.Roots, model, files, key, like, o
 
 // matchedRequests waits for the server at base to say it is ready, then asks it the four requests kept in like, each
 // after the one before it completed, and writes each one's picture, job and record into out. A wall runs from the
-// request's send to the read of its completed job, asked for again as soon as the last answer came: both sides are
-// polled alike and neither wall is rounded up to a pause. Setup runs from started to ready.
+// request's send to the read of its completed job, asked for again after the caller's pause (-matched-pause), alike on
+// both sides. With none the client asks thousands of times a second: no wall is rounded up to a pause, but a server
+// that holds a large heap keeps that much garbage of the askings between collections, so a kept draw names a pause.
+// Setup runs from started to ready.
 func matchedRequests(t *testing.T, base, key, like, out string, started time.Time) {
 	t.Helper()
 	client := http.Client{}
@@ -213,6 +218,10 @@ func matchedRequests(t *testing.T, base, key, like, out string, started time.Tim
 		}
 		return data, err
 	}
+	pause := runtime.Gosched
+	if *matchedPause > 0 {
+		pause = func() { time.Sleep(*matchedPause) }
+	}
 	for {
 		var status struct{ State string }
 		data, err := fetch(http.MethodGet, "/sdcpp/v1/models/status", nil)
@@ -221,7 +230,7 @@ func matchedRequests(t *testing.T, base, key, like, out string, started time.Tim
 			break
 		}
 		testcheck.NoError(t, t.Context().Err())
-		runtime.Gosched()
+		pause()
 	}
 	setup := time.Since(started)
 	for i := range 4 {
@@ -259,7 +268,7 @@ func matchedRequests(t *testing.T, base, key, like, out string, started time.Tim
 			if job.Status == "failed" || job.Status == "cancelled" {
 				t.Fatalf("seed %s: %s", seed, raw)
 			}
-			runtime.Gosched()
+			pause()
 		}
 	}
 }

@@ -6,16 +6,6 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "draw-pause",
-          "title": "Give the matched draw's client the caller's pause between polls: asked without one, a Go server's resident memory reads gigabytes high.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestMatchedDraw$'",
-          "card_work": true,
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "a620e1a14's client polls with no pause. Drawn so, the Z 7 GiB native side read 12.3 GiB resident against 8.6 kept; alternated twice, no pause reads 12.37 and 12.35 GB, a 10 ms pause 8.96 and 8.97 GB, walls 2534-2552 against 2549-2565 ms. Thousands of askings a second leave garbage a 6 GiB heap collects late. Take the pause from the caller (-matched-pause, zero by default) and log the peak; the kept set is redrawn with 10 ms, as the earlier draws polled."
-        },
-        {
           "id": "packed-serving",
           "title": "Close Klein and Z-Image latency gaps on the matched HTTP and Fantasi paths without losing quality or memory savings.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboReferenceParity$'",

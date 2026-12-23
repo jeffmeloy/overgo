@@ -257,6 +257,16 @@
           "rationale": "The test stage is 33% of gate time since 12-21, but the gate is now 110 s a landing, so the most this saves is about 36 s each. It reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit, while lanes hold results by function-level executed reach. Two mechanisms for one question: hold the test stage by the lanes' reach and delete the byte path. Low value at today's gate cost; do it only if the stage grows."
         },
         {
+          "id": "h3-one-arithmetic",
+          "title": "Run the H3 image block on the arithmetic measured from ComfyUI and delete the switch.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3ImageAgainstComfy$'",
+          "files": [
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "ref2va-sample measured ComfyUI 892d255e7 stage by stage on PRISM: its loader holds plain weights and biases in BF16, rms_norm rounds a weighted norm once, the kitchen kernel rounds q/k before rotating. The image graph (h3Graph.measured false) still runs the older order, about 0.25% off at each stage. Record a ComfyUI image draw and its other-kernel sibling as ref2va-sample did, adopt the measured order if the native draw is no further away, then delete the switch."
+        },
+        {
           "id": "dead-roots",
           "title": "Decide with the owner whether commands nothing invokes are deleted, and delete what then goes unreached.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
@@ -356,6 +366,18 @@
             "kernels/manifest.json"
           ],
           "rationale": "Decides no cell: Klein's steady changing draws are 1353-1378 ms against 1395-1453. The encoder is 48 ms of kernels against sd-server's 30 whole, 38-41 in mmq_product_f32 with more blocks than multiprocessors: gate and up 7 each, down 11-13, q and o 4-5. More warps a block was slower (sixteen-row strips 80 ms, pieces everywhere 45): the device's work bounds it, not a warp's wait. sd-server stages a tile's operands in shared memory. Read the launch profile before choosing."
+        },
+        {
+          "id": "matched-owed",
+          "title": "Close or record as accepted the six matched measures the scorecard still owes.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "internal/latentimage",
+            "internal/server"
+          ],
+          "rationale": "efe60b863 closed the comparison item with six measures still owed in workflow_references.json and no open row (SQA-995): load from a dropped start on three fixed cells, warm on both changing-prompt cells, Klein Qt save. The warm pair closes only by holding the prompt encoder from a session's first draw, +3.0 to 3.9 GiB of card memory on every fixed-prompt session: the owner's trade. Measure the other four, fix what a root cause explains, and record the rest as accepted so the card stops owing them."
         },
         {
           "id": "consolidate-route",

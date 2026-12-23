@@ -6,16 +6,6 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "draw-volume",
-          "title": "Stand the matched draw's native store on the data root's volume, where a served store waits on its syncs.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestMatchedDraw$'",
-          "card_work": true,
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "TestMatchedDraw's scratch store follows TMPDIR. Run by hand it stood on /tmp, a tmpfs: run recorded read 6-13 ms where the kept draws, made with TMPDIR on the data root, read 60-90 ms before start-rides. A sync there costs 5.8 ms and none in memory, so the native walls drawn at a7c72b6db are low by the record syncs. The gate already gives its tests a folder on the data root's volume; the test must take one itself however it is run. Redraw the set after."
-        },
-        {
           "id": "packed-serving",
           "title": "Close Klein and Z-Image latency gaps on the matched HTTP and Fantasi paths without losing quality or memory savings.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",

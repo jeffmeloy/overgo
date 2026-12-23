@@ -56,6 +56,9 @@ var (
 func TestMatchedDraw(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "packed-http")
+	// The store the native side records its runs in stands on the data root's volume, as a served store does and as the
+	// kept draws' stood: on a volume in memory a sync costs nothing, and a draw's wall is low by its record syncs.
+	t.Setenv("TMPDIR", base)
 	like, out := filepath.Join(base, *matchedLike), t.TempDir()
 	run := func(path string, args ...string) string {
 		t.Helper()

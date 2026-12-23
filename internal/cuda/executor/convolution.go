@@ -37,7 +37,19 @@ func applySpatialSiLURewrite(context *rewriteContext) {
 			norm.Shape.Dims[0] != view.Shape.Dims[0] || norm.Shape.Dims[1] < uint64(groupReductionThreads) {
 			continue
 		}
-		context.compiled.setFusion(act, &compiledFusion{kind: compiledFusionSpatialSiLU, operands: norm.Inputs})
+		f := &compiledFusion{kind: compiledFusionSpatialSiLU, operands: norm.Inputs}
+		// A private preceding convolution can leave its output in channel
+		// planes. Add its bias when filling the normalization buffer.
+		x := norm.Inputs[0]
+		if x.Op == tensor.OpReshape && context.fusableIntermediate(x, 1) {
+			prev := x.Inputs[0]
+			if a, ok := prev.Attrs.(tensor.Conv2DAttributes); ok && a.WinogradF32 && a.HasBias &&
+				prev.Shape.Dims[0] == x.Shape.Dims[0] && context.fusableIntermediate(prev, 1) {
+				f.peer = prev
+				f.operands = append(slices.Clone(norm.Inputs), prev.Inputs[2])
+			}
+		}
+		context.compiled.setFusion(act, f)
 		skip(context.compiled, []*tensor.Tensor{norm})
 	}
 }
@@ -113,6 +125,9 @@ func (p spatialPlanes) launch(state *device.State, functions functionSet, blas *
 	channels := uint32(shape.In)
 	count := channels * positions
 	planarInput, planarOutput := pointers.arena+p.input, pointers.arena+p.output
+	if p.direct {
+		planarOutput = output
+	}
 	channelsOut := uint32(shape.Out)
 	outCount := channelsOut * positions
 	workspace := blas.staging
@@ -127,6 +142,9 @@ func (p spatialPlanes) launch(state *device.State, functions functionSet, blas *
 		return err
 	}
 	blas.stagedNode = nil
+	if p.direct {
+		return nil
+	}
 	if node.Attrs.(tensor.Conv2DAttributes).HasBias {
 		bias := pointers.input(2)
 		return launch1DABI(state, functions[kernelTransposeBiasF32], outCount, &planarOutput, &bias, &output, &positions, &channelsOut, &outCount)
@@ -139,8 +157,8 @@ func (p spatialPlanes) launch(state *device.State, functions functionSet, blas *
 // Pack the planar images with the graph's activations
 // so cuDNN needs separate staging only for its own workspace.
 type spatialPlanes struct {
-	input, output driver.DevicePtr
-	planar        bool
+	input, output  driver.DevicePtr
+	planar, direct bool
 }
 
 func (c *CompiledGraph) packSpatial() error {
@@ -156,6 +174,12 @@ func (c *CompiledGraph) packSpatial() error {
 	}
 	roots := make([]span, len(c.order))
 	planes := make(map[int]*[2]span)
+	direct := make(map[*tensor.Tensor]bool)
+	for _, f := range c.fusions {
+		if f.kind == compiledFusionSpatialSiLU && f.peer != nil {
+			direct[f.peer] = true
+		}
+	}
 	var spans []*span
 	for i, node := range c.order {
 		if a, ok := c.memory.Allocations[node]; ok && a.First == i {
@@ -163,6 +187,9 @@ func (c *CompiledGraph) packSpatial() error {
 		}
 		if attr, ok := node.Attrs.(tensor.Conv2DAttributes); ok && attr.WinogradF32 {
 			roots[i].first = i*phases + write
+			if direct[node] {
+				roots[i].first = i*phases + convolve
+			}
 			view := node.Inputs[0]
 			planar := view.Op == tensor.OpReshape && c.hasFusion(view.Inputs[0], compiledFusionSpatialSiLU)
 			// A weight or bias sharing the image's storage must survive it.
@@ -182,7 +209,7 @@ func (c *CompiledGraph) packSpatial() error {
 				{first: i*phases + convolve, last: i*phases + write},
 			}
 			for j, t := range [2]*tensor.Tensor{node.Inputs[0], node} {
-				if j == 0 && planar {
+				if j == 0 && planar || j == 1 && direct[node] {
 					continue
 				}
 				size, err := t.Shape.Bytes(t.Type)
@@ -235,7 +262,7 @@ func (c *CompiledGraph) packSpatial() error {
 		}
 	}
 	for i, p := range planes {
-		c.nodes[i].launcher = spatialPlanes{driver.DevicePtr(p[0].offset), driver.DevicePtr(p[1].offset), p[0].size == 0}.launch
+		c.nodes[i].launcher = spatialPlanes{driver.DevicePtr(p[0].offset), driver.DevicePtr(p[1].offset), p[0].size == 0, p[1].size == 0}.launch
 	}
 	return nil
 }

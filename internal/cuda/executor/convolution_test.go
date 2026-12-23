@@ -98,10 +98,12 @@ func TestSpatialConvolutionReusesOnlyDeadImages(t *testing.T) {
 
 func TestSpatialSiLUOnlyForPrivatePlanes(t *testing.T) {
 	b := tensor.NewBuilder()
-	x := b.Input("image", dtype.F32, tensor.MustShape(32, 33*19))
+	img := b.Input("image", dtype.F32, tensor.MustShape(32, 33, 19))
 	w := b.Input("kernel", dtype.F32, tensor.MustShape(3, 3, 32, 32))
 	scale := b.Input("scale", dtype.F32, tensor.MustShape(32))
 	bias := b.Input("bias", dtype.F32, scale.Shape)
+	before := b.Conv2DWinogradF32(img, w, bias)
+	x := b.Reshape(before, 32, 33*19)
 	norm := b.GroupNormNative(x, scale, bias, 8, 1e-6)
 	act := b.SiLUNative(norm)
 	view := b.Reshape(act, 32, 33, 19)
@@ -113,6 +115,21 @@ func TestSpatialSiLUOnlyForPrivatePlanes(t *testing.T) {
 		want := len(outputs) == 1
 		if (f != nil) != want || g.nodes[g.orderIndexes[norm]].skipped != want {
 			t.Fatalf("outputs %v: expected planar fusion %t", outputs, want)
+		}
+	}
+	var functions functionSet
+	for id := range functions {
+		functions[id] = boundKernel{id: kernelFunctionID(id), argumentCount: kernelFunctionArgumentCounts[id]}
+	}
+	blas := &blasState{convolutionLibrary: &cudnn.Library{}, convolutionPlans: map[cudnn.Shape]cudnn.Convolution{spatialConvolutionShape(before): {}}}
+	for _, outputs := range [][]*tensor.Tensor{{conv}, {conv, before}, {conv, x}, {conv, b.Add(view, before)}, {conv, norm}} {
+		g := testcheck.Must(Compile(outputs...))(t)
+		trace := &device.LaunchTrace{Probe: true, Census: map[string]int{}}
+		pointers := launchPointerFrame{values: []driver.DevicePtr{4, 1, 2, 3}, slots: []int{0, 1, 2, 3}}
+		frame := g.nodes[g.orderIndexes[before]]
+		testcheck.NoError(t, frame.launcher(&device.State{Trace: trace}, functions, blas, nil, before, before.Attrs, pointers))
+		if (trace.Census["transpose_bias_f32"] == 0) != (len(outputs) == 1) {
+			t.Fatalf("only private convolution results may skip the transpose: %v, %v", outputs, trace.Census)
 		}
 	}
 }

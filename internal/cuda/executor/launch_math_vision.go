@@ -265,7 +265,7 @@ func launchMathVision(
 		groups := attributes.Groups
 		epsilon := attributes.Epsilon
 		if attributes.Native {
-			return launchNativeGroupNorm(state, functions, blas, node, pointers, false)
+			return launchNativeGroupNorm(state, functions, blas, node, pointers, nil)
 		}
 		// A block a group sums the group's statistics once.
 		if groups > 0 && channels%groups == 0 && uint64(count) == uint64(channels)*uint64(tokens) {
@@ -349,7 +349,7 @@ func launchBlasConv2D(
 }
 
 func launchNativeGroupNorm(state *device.State, functions functionSet, blas *blasState,
-	node *tensor.Tensor, pointers launchPointerFrame, planarSiLU bool) error {
+	node *tensor.Tensor, pointers launchPointerFrame, fusion *compiledFusion) error {
 	attrs := node.Attrs.(tensor.GroupNormAttributes)
 	channels, tokens := rowWords(node.Shape)
 	groups, epsilon, count := attrs.Groups, attrs.Epsilon, shapeCount32(node.Shape)
@@ -365,12 +365,21 @@ func launchNativeGroupNorm(state *device.State, functions functionSet, blas *bla
 	src, dst := input, output
 	if blas != nil && len(blas.convolutionPlans) != 0 && input != output &&
 		tokens >= groupReductionThreads && blas.stagingBytes >= 2*uint64(channels)*f32ScalarBytes() {
-		if err := launch1DABI(state, functions[kernelTranspose2dF32], count, &input, &output, &channels, &tokens, &count); err != nil {
+		if fusion != nil && fusion.peer != nil {
+			convBias, one := pointers.input(3), uint32(1)
+			if err := launch1DABI(state, functions[kernelBroadcastAddF32], count,
+				&input, &convBias, &output, &count,
+				&tokens, &channels, &one, &one,
+				&one, &channels, &one, &one,
+				&tokens, &channels, &one); err != nil {
+				return err
+			}
+		} else if err := launch1DABI(state, functions[kernelTranspose2dF32], count, &input, &output, &channels, &tokens, &count); err != nil {
 			return err
 		}
 		blas.stagedNode = nil
 		src, dst, planar = output, blas.staging, 1
-	} else if planarSiLU {
+	} else if fusion != nil {
 		return errors.New("spatial SiLU requires planar normalization scratch")
 	}
 	err := launchGridABI(
@@ -380,7 +389,7 @@ func launchNativeGroupNorm(state *device.State, functions functionSet, blas *bla
 	if err != nil || planar == 0 {
 		return err
 	}
-	if planarSiLU {
+	if fusion != nil {
 		return launch1DABI(state, functions[kernelSiluNativePlanarF32], count, &output, &dst, &tokens, &count)
 	}
 	return launch1DABI(state, functions[kernelGroupNormApplyF32], count, &input, &dst, &output, &channels, &count)

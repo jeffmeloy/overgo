@@ -34,7 +34,11 @@ func modelFusionCases() []fusionEdgeCase {
 	return []fusionEdgeCase{
 		{"spatial SiLU", 1, folding(compiledFusionSpatialSiLU), func(g *chainGraph, edge bool) fusionChain {
 			width, height := pick(edge, 32, 33), pick(edge, 32, 19)
-			x := g.input("image", 0.1, 0.3, 32, width*height)
+			x := g.input("image", 0.1, 0.3, 32, width, height)
+			if !edge {
+				x = g.Conv2DWinogradF32(x, g.input("first kernel", 0.04, 0, 3, 3, 32, 32), g.input("first bias", 0.03, 0.2, 32))
+			}
+			x = g.Reshape(x, 32, width*height)
 			bias := g.input("bias", 0.02, -0.1, 32)
 			norm := g.GroupNormNative(x, g.input("scale", 0.07, 1, 32), bias, 8, epsilon)
 			act := g.SiLUNative(norm)

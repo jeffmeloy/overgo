@@ -6,15 +6,6 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "decoder-planes",
-          "title": "Keep private cuDNN decoder results in channel planes through the next normalization and activation.",
-          "verify": "go test -count=1 ./internal/cuda/executor -run '^TestSpatialSiLUOnlyForPrivatePlanes$'",
-          "files": [
-            "internal/cuda/executor"
-          ],
-          "rationale": "Klein and Z-Image launch traces under packed-http/record-profile show consecutive bias transpose and reverse transpose before native group norm. Remove both layout moves for a private reshape, keep retained and residual layouts. Compare exact pixels and decoder time on the two saved latents before claiming speed. Keep whole request comparisons open."
-        },
-        {
           "id": "parity-retire",
           "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",

@@ -2488,7 +2488,7 @@ func launchCompiledFusion(
 	case compiledFusionMOSSNormRotary:
 		return "moss_norm_rotate", launchMOSSNormRotary(state, functions, node, fusion.norm, pointers)
 	case compiledFusionSpatialSiLU:
-		return "spatial_silu", launchNativeGroupNorm(state, functions, blas, node.Inputs[0], pointers, true)
+		return "spatial_silu", launchNativeGroupNorm(state, functions, blas, node.Inputs[0], pointers, fusion)
 	case compiledFusionMOSSNorm:
 		return "moss_norm", launchMOSSNorm(state, functions, node, fusion.norm, pointers)
 	case compiledFusionInt8GatedAdd:

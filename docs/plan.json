@@ -2,6 +2,35 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
+      "id": "comparison",
+      "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
+      "steps": [
+        {
+          "id": "decoder-planes",
+          "title": "Keep private cuDNN decoder results in channel planes through the next normalization and activation.",
+          "verify": "go test -count=1 ./internal/cuda/executor -run '^TestSpatialSiLUOnlyForPrivatePlanes$'",
+          "files": [
+            "internal/cuda/executor"
+          ],
+          "rationale": "Klein and Z-Image launch traces under packed-http/record-profile show consecutive bias transpose and reverse transpose before native group norm. Remove both layout moves for a private reshape, keep retained and residual layouts. Compare exact pixels and decoder time on the two saved latents before claiming speed. Keep whole request comparisons open."
+        },
+        {
+          "id": "parity-retire",
+          "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/evaluate",
+            "internal/cuda",
+            "kernels/cuda",
+            "kernels/manifest.json",
+            "internal/latentimage"
+          ],
+          "rationale": "Require matched quality, first, peak, warm and saves. 8e3c8ae3 Klein fixed 1.347 vs 1.440s, changing 1.427 vs 1.416. Qt 1.659 vs 1.560 (prior 1.547), pair near ties. 5cb34dae Z changing 2.265 vs 2.250s, first 4.304 vs prior 3.958. Recheck fixed 2.284 vs 2.225. 7 GiB 2.601 vs 2.746 with first 4.513 vs 6.255. H3 ee700b41e. Include remaining models. Retain identities, numbers and scored images under shared evidence expiry and drift checks. Recheck changed or uncertain inputs only."
+        }
+      ]
+    },
+    {
       "id": "repair-learning",
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
@@ -139,26 +168,6 @@
             "internal/trainingworkflow"
           ],
           "rationale": "Keep candidate ch1-2a72373b replay cb32e40d. Colab L4 13 solo clips, master 1dea099d. Preserve human signoff as outstanding until documented. Never wait for review to advance other work. Reconcile editor choices, guides, voice, screenplay, IDs, pacing, table read, browser and v2. Replay ef7296a0 matches all 11 PCM deltas in 8f62fb8f. Compare range repair cost and untouched frames. Pin stages, seeds, times, spread and assets. Ch2 afed87be replay 2b36a47e, 8 holds and 6 PCM changes. Separate local runs."
-        }
-      ]
-    },
-    {
-      "id": "comparison",
-      "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
-      "steps": [
-        {
-          "id": "parity-retire",
-          "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/evaluate",
-            "internal/cuda",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "internal/latentimage"
-          ],
-          "rationale": "Require matched quality, first, peak, warm and saves. 8e3c8ae3 Klein fixed 1.347 vs 1.440s, changing 1.427 vs 1.416. Qt 1.659 vs 1.560 (prior 1.547), pair near ties. 5cb34dae Z changing 2.265 vs 2.250s, first 4.304 vs prior 3.958. Recheck fixed 2.284 vs 2.225. 7 GiB 2.601 vs 2.746 with first 4.513 vs 6.255. H3 ee700b41e. Include remaining models. Retain identities, numbers and scored images under shared evidence expiry and drift checks. Recheck changed or uncertain inputs only."
         }
       ]
     },

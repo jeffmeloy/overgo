@@ -9,6 +9,7 @@
           "id": "spent-ladder",
           "title": "Attribute the spent-case zero with a zero-credit information ladder",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestSpentLadderReceipts$'",
+          "card_work": true,
           "files": [
             "cmd/evaluate",
             "internal/agenttool"

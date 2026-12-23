@@ -2,6 +2,21 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
+      "id": "gate-cache",
+      "title": "Keep what a preflight passed standing for the landing of the same tree.",
+      "steps": [
+        {
+          "id": "card-flag",
+          "title": "Give the gate's host tests no card flag from the caller's shell, so a preflight and a landing judge alike.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestTheGateWorksOnTheDataRootsFilesystem$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-990: the preflight of comparison/model-set was started from a shell exporting OVERGO_CUDA_TEST=1, and stableTestEnvironment passed it to the host invariants, past their host-only guard. cmd/loop withholds it from a landing, so the two judged under different settings. Every caller that owns the card appends the flag after stableTestEnvironment, so drop it and OVERGO_PROBE_TEST there, where PWD is dropped. The existing environment test holds it."
+        }
+      ]
+    },
+    {
       "id": "comparison",
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
@@ -222,6 +237,17 @@
       "id": "leaner",
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
+        {
+          "id": "unchanged-writes",
+          "title": "Leave an unchanged tree unwritten in derive and in tests, so its whole-tree passes replay.",
+          "verify": "go test -count=1 ./internal/clioptions -run '^TestOutputGeneratedLeavesAnUnchangedFileUnwritten$'",
+          "files": [
+            "internal/clioptions",
+            "cmd/comfy-reference",
+            "cmd/recipe"
+          ],
+          "rationale": "SQA-991: the landing of 618f7585f reran ten whole-tree packages (11 s) twelve seconds after a preflight of the same tree. clioptions.OutputGenerated rewrites docs/COMPATIBILITY.md and docs/TRAINING_COMPATIBILITY.md when nothing changed, where cmd/api-manifest writes only a change, and two tests make their temporary folder inside the candidate's cmd/ (cold_test.go:29, dropped_load_test.go:41), one leaving it behind. Write only a change and use the test's own temporary folder. Worth about 11 s a landing."
+        },
         {
           "id": "repeat-stock",
           "title": "Fold the per-model projector graph builders and the other sister families a callee-overlap read names.",

@@ -7,16 +7,13 @@
       "steps": [
         {
           "id": "model-set",
-          "title": "Reconcile every active and packed image recipe with a native output and a matched verdict or pinned startup rejection.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImageModelSetCoverage$'",
+          "title": "Draw the served Klein edit live at one to four pictures, the one gap in the image set's live proofs.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestServedKleinEdit$'",
+          "card_work": true,
           "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/server"
+            "internal/mediacapability"
           ],
-          "rationale": "Check 82dd57c8c against live catalog and clients. Cover Klein and 1–4 edits at equal residency, Z Turbo and init, Krea 2, MOSS, Krea dev and Kontext. Reuse matched draws. Resolve only missing or noisy comparisons. Keep f5917dd2 unsupported for unchanged mixed Z, H3 Image, SenseNova Infographic, step_799, Un-0 and CIFAR pins. Require independent live native proof. Fail stale, missing or changed bindings. Report task limits, failures and losses by recipe. Keep FL2VA ee700b41e separate from Ref2VA."
+          "rationale": "Survey 12-23 against 82dd57c8c: every packed and BookStudio recipe (Klein and edits, Z Turbo and init, mixed Z, Krea dev, Kontext, H3) and every native one (Krea-2, MOSS, SenseNova, step_799, Un-0, CIFAR) holds a live native test and an sd-server verdict or a pinned f5917dd rejection. One gap: the served edit drew two pictures, the archive compares one to four. Draw all four live. No coverage test: it would check a registry against itself. Matched redraws belong to packed-serving."
         },
         {
           "id": "packed-serving",
@@ -90,7 +87,7 @@
           "files": [
             "cmd/evaluate"
           ],
-          "rationale": "Base-scope run, 41 wave 1 repairs under the check's packages: 11 credited against the search's 18 under the known repair's files; 9 lost, 2 gained (exact sign p=0.065). Where the scope holds the fix, 10 became 8; where it does not, 8 became 3. Coverage binds, not listing size (41 files against 3), and 40 of 73 fixes sit outside the check's packages. Split listed starting paths from tool-reachable files (SQA-987), requalify on wave 1 against 11 of 41, then freeze wave 2's scope."
+          "rationale": "Base-scope run, 41 wave 1 repairs under the check's packages: 11 credited against the search's 18 under the known repair's files; 9 lost, 2 gained (exact sign p=0.065). Where the scope holds the fix, 10 became 8; where it does not, 8 became 3. Coverage binds, not listing size (41 files against 3), and 40 of 73 fixes sit outside the check's packages. Split listed paths from tool-reachable files, requalify on wave 1 against 11 of 41, freeze wave 2's scope. Batch the audit's git reads."
         },
         {
           "id": "retrieval",

@@ -6,25 +6,6 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "changing-prompts",
-          "title": "Spread a short prompt's quantized products over idle multiprocessors and draw a picture's noise on every core.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/server",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/graphruntime",
-            "internal/cuda",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "internal/sampling"
-          ],
-          "rationale": "Profiled at 917a5f4c0: mmq_product_f32 is 40-43 of the encoder's 50 ms, one warp walking a tile's whole inner dimension, so Z's 16 rows wait 176 us a launch on an idle card. The noise fill runs on one core: 16 ms a Klein draw, 8 a Z draw. Both changes keep every PNG byte. Not closed here: the second prompt uploads the encoder's 3.0-3.9 GiB again, once (345-422 ms), the price of fixed-prompt card memory; Klein's 512 rows already fill the card. Redraw all five cells."
-        },
-        {
           "id": "process-start-clock",
           "title": "Time a matched draw's first result from each server's own process start.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",

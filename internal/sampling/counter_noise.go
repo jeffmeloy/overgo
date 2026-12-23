@@ -3,6 +3,8 @@ package sampling
 import (
 	"fmt"
 	"math"
+
+	"overgo/internal/corepool"
 )
 
 const (
@@ -39,13 +41,15 @@ func CompileCounterNoisePlan(seed, offset uint64, elements, multiprocessors, thr
 // The uniforms and radius are rounded to float, but log and sine, and the
 // final product before storage, are evaluated in double precision.
 func FillPlanarNormalNoise(dst []float32, seed uint64) {
-	for i := range dst {
-		x, y, _, _ := philox4x32x10(philoxInit(seed, uint64(i), 0), seed)
-		u := float32(float32(x)*uniformScale) + uniformOffset
-		v := float32(float32(y)*angularScale) + angularOffset
-		radius := float32(math.Sqrt(-2 * math.Log(float64(u))))
-		dst[i] = float32(float64(radius) * math.Sin(float64(v)))
-	}
+	corepool.Cores.Split(len(dst), min(len(dst), corepool.Cores.Size()), func(start, end int) {
+		for i := start; i < end; i++ {
+			x, y, _, _ := philox4x32x10(philoxInit(seed, uint64(i), 0), seed)
+			u := float32(float32(x)*uniformScale) + uniformOffset
+			v := float32(float32(y)*angularScale) + angularOffset
+			radius := float32(math.Sqrt(-2 * math.Log(float64(u))))
+			dst[i] = float32(float64(radius) * math.Sin(float64(v)))
+		}
+	})
 }
 
 // FillCounterNormalNoise fills dst with Philox 4x32-10 / Box-Muller standard

@@ -1,7 +1,7 @@
 // Block-quantized prompt matrix products. Keep the activation multiplier
 // in float and round its reciprocal separately, as in the D4 Q8 layout.
 extern "C" __global__ void mmq_quantize_f32(const float * input, unsigned char * output, unsigned blocks) {
-    const unsigned block = blockIdx.x, lane = threadIdx.x;
+    const unsigned block = blockIdx.x * (blockDim.x / 32) + threadIdx.x / 32, lane = threadIdx.x % 32;
     if (block >= blocks) return;
     float x = input[(size_t)block * 32 + lane];
     float peak = fabsf(x);
@@ -14,20 +14,23 @@ extern "C" __global__ void mmq_quantize_f32(const float * input, unsigned char *
     reinterpret_cast<signed char *>(dst + sizeof(float))[lane] = (signed char)roundf(x * inv);
 }
 
-// Each warp owns a 64x64 quadrant of a 128x128 tile. Preserve the reference
-// stream-K boundaries in groups of 256 values. Sum the partials in reverse
-// order, adding the tail last. A warp can do this without a fixup buffer.
+// A block owns a 64x64 quadrant of a 128x128 tile, and each of its warps one piece of the tile's inner dimension
+// between two of the reference's stream-K boundaries, which fall in groups of 256 values. The pieces run at once and
+// the warps then add them in the reference's order, one warp between two barriers: the partials in reverse and the
+// tail last. A tile cut into more pieces than the block has warps takes them in rounds.
 extern "C" __global__ void mmq_product_f32(
         const unsigned char * left, const unsigned char * right, float * output,
         unsigned inner, unsigned m, unsigned n, unsigned partitions) {
-    const unsigned lane = threadIdx.x, group = lane / 4, col = lane % 4;
+    const unsigned lane = threadIdx.x % 32, warp = threadIdx.x / 32, warps = blockDim.x / 32;
+    const unsigned group = lane / 4, col = lane % 4;
     const unsigned x = blockIdx.x * 64, y = blockIdx.y * 64;
     const unsigned cols = (n + 127) / 128, tiles = cols * ((m + 127) / 128);
     const unsigned tile = x / 128 * cols + y / 128;
     const unsigned count = inner / 32, start = tile * count;
     const unsigned end = ((size_t)(start + count) * partitions + tiles * count - 1) / (tiles * count);
-    unsigned part = end, stop = count;
-    bool first = true;
+    unsigned part = end, stop = count, turn = 0;
+    bool first = true, holds = false, assigns = false;
+    float sum[4][8][4];
     for (;;) {
         unsigned limit = (size_t)(--part) * tiles * count / partitions;
         limit -= limit % count % 8;
@@ -37,60 +40,80 @@ extern "C" __global__ void mmq_product_f32(
             stop = begin;
             continue;
         }
-        float sum[4][8][4] = {};
-        for (unsigned k = begin; k < stop; ++k) {
-            unsigned a[4][4], b[8][2];
-            float da[4][2], db[8][2];
+        if (turn % warps == warp) {
+            holds = true;
+            assigns = first;
 #pragma unroll
             for (int i = 0; i < 4; ++i) {
 #pragma unroll
-                for (int r = 0; r < 2; ++r) {
-                    unsigned index = min(x + 16*i + group + 8*r, m - 1);
-                    const unsigned char * p = left + ((size_t)index * count + k) * 34;
-                    da[i][r] = __half2float(*reinterpret_cast<const __half *>(p));
-                    a[i][r] = load_i32_unaligned(p + 2 + col*4);
-                    a[i][r+2] = load_i32_unaligned(p + 18 + col*4);
+                for (int j = 0; j < 8; ++j) {
+#pragma unroll
+                    for (int r = 0; r < 4; ++r) sum[i][j][r] = 0;
                 }
             }
-#pragma unroll
-            for (int j = 0; j < 8; ++j) {
-                const unsigned char * p = right + ((size_t)min(y + 8*j + group, n-1) * count + k) * Q8_INPUT_BLOCK_BYTES;
-                b[j][0] = *reinterpret_cast<const unsigned *>(p + 4 + 4*col);
-                b[j][1] = *reinterpret_cast<const unsigned *>(p + 20 + 4*col);
-#pragma unroll
-                for (int r = 0; r < 2; ++r) {
-                    unsigned index = min(y + 8*j + 2*col + r, n - 1);
-                    db[j][r] = *reinterpret_cast<const float *>(right + ((size_t)index * count + k) * Q8_INPUT_BLOCK_BYTES);
-                }
-            }
-#pragma unroll
-            for (int j = 0; j < 8; ++j) {
+            for (unsigned k = begin; k < stop; ++k) {
+                unsigned a[4][4], b[8][2];
+                float da[4][2], db[8][2];
 #pragma unroll
                 for (int i = 0; i < 4; ++i) {
-                    int d[4] = {};
-                    asm volatile("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
-                        : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3])
-                        : "r"(a[i][0]), "r"(a[i][1]), "r"(a[i][2]), "r"(a[i][3]), "r"(b[j][0]), "r"(b[j][1]));
 #pragma unroll
-                    for (int r = 0; r < 4; ++r) sum[i][j][r] += d[r] * da[i][r/2] * db[j][r%2];
+                    for (int r = 0; r < 2; ++r) {
+                        unsigned index = min(x + 16*i + group + 8*r, m - 1);
+                        const unsigned char * p = left + ((size_t)index * count + k) * 34;
+                        da[i][r] = __half2float(*reinterpret_cast<const __half *>(p));
+                        a[i][r] = load_i32_unaligned(p + 2 + col*4);
+                        a[i][r+2] = load_i32_unaligned(p + 18 + col*4);
+                    }
                 }
-            }
-        }
 #pragma unroll
-        for (int i = 0; i < 4; ++i) {
+                for (int j = 0; j < 8; ++j) {
+                    const unsigned char * p = right + ((size_t)min(y + 8*j + group, n-1) * count + k) * Q8_INPUT_BLOCK_BYTES;
+                    b[j][0] = *reinterpret_cast<const unsigned *>(p + 4 + 4*col);
+                    b[j][1] = *reinterpret_cast<const unsigned *>(p + 20 + 4*col);
 #pragma unroll
-            for (int j = 0; j < 8; ++j) {
+                    for (int r = 0; r < 2; ++r) {
+                        unsigned index = min(y + 8*j + 2*col + r, n - 1);
+                        db[j][r] = *reinterpret_cast<const float *>(right + ((size_t)index * count + k) * Q8_INPUT_BLOCK_BYTES);
+                    }
+                }
 #pragma unroll
-                for (int r = 0; r < 4; ++r) {
-                    unsigned row = y + 8*j + 2*col + r%2, column = x + 16*i + group + 8*(r/2);
-                    if (row < n && column < m) {
-                        size_t at = (size_t)row * m + column;
-                        output[at] = first ? sum[i][j][r] : output[at] + sum[i][j][r];
+                for (int j = 0; j < 8; ++j) {
+#pragma unroll
+                    for (int i = 0; i < 4; ++i) {
+                        int d[4] = {};
+                        asm volatile("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
+                            : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3])
+                            : "r"(a[i][0]), "r"(a[i][1]), "r"(a[i][2]), "r"(a[i][3]), "r"(b[j][0]), "r"(b[j][1]));
+#pragma unroll
+                        for (int r = 0; r < 4; ++r) sum[i][j][r] += d[r] * da[i][r/2] * db[j][r%2];
                     }
                 }
             }
         }
-        if (stop == count) break;
+        const bool tail = stop == count;
+        if (++turn % warps == 0 || tail) {
+            for (unsigned adds = 0; adds < warps; ++adds) {
+                if (adds == warp && holds) {
+                    holds = false;
+#pragma unroll
+                    for (int i = 0; i < 4; ++i) {
+#pragma unroll
+                        for (int j = 0; j < 8; ++j) {
+#pragma unroll
+                            for (int r = 0; r < 4; ++r) {
+                                unsigned row = y + 8*j + 2*col + r%2, column = x + 16*i + group + 8*(r/2);
+                                if (row < n && column < m) {
+                                    size_t at = (size_t)row * m + column;
+                                    output[at] = assigns ? sum[i][j][r] : output[at] + sum[i][j][r];
+                                }
+                            }
+                        }
+                    }
+                }
+                __syncthreads();
+            }
+        }
+        if (tail) break;
         first = false;
         stop = begin == 0 ? count : begin;
         if (begin == 0) part = end;

@@ -1854,9 +1854,13 @@ func q8InputKernel(node *tensor.Tensor) (kernelFunctionID, bool) {
 	return kernel, ok
 }
 
-// launchMMQ uses 128-square tiles with four independent 64-square warps.
-// The reference spreads the K dimension over the device unless the final
-// wave already uses at least 90 percent of the available multiprocessors.
+// launchMMQ uses 128-square tiles of four 64-square blocks. The reference spreads the K dimension over the device
+// unless the final wave already uses at least 90 percent of the available multiprocessors. A product with no more
+// blocks than multiprocessors takes a warp in each block for each piece that spread can cut its tile into, one more
+// than the boundaries that fall in a tile, up to the bundle's block width, and a tile cut finer takes its pieces in
+// rounds: on a 4090 D a sixteen-row prompt's product waited 176 microseconds on one warp's walk of the whole inner
+// dimension and takes 93 with the pieces at once, while a product of more blocks than multiprocessors, as 512 rows by
+// 2560 make, took a fifth longer with them. The prompt is quantized a bundle's block of warps at a time.
 func launchMMQ(state *device.State, functions functionSet, workspace *q8InputState, left, right, output driver.DevicePtr, inner, m, n uint32) error {
 	const tile = 128
 	tiles := uint64((m-1)/tile+1) * uint64((n-1)/tile+1)
@@ -1879,11 +1883,19 @@ func launchMMQ(state *device.State, functions functionSet, workspace *q8InputSta
 	}
 	// A span product sharing the input uses a different quantizer.
 	workspace.stagedNode = nil
-	if err := launchQ8InputQuantization(state, functions[kernelMmqQuantizeF32], right, workspace.staging, uint32(blocks)); err != nil {
+	warp := uint32(kernel.WarpThreads())
+	wide := uint32(kernel.DefaultThreads()) / warp
+	staged := uint32(blocks)
+	if err := launchGridABI(state, functions[kernelMmqQuantizeF32], kernel.Grid1D(int((staged-1)/wide+1)), kernel.Grid1D(int(wide*warp)),
+		&right, &workspace.staging, &staged); err != nil {
 		return err
 	}
 	grid := driver.Dim3{X: (m-1)/64 + 1, Y: (n-1)/64 + 1, Z: 1}
-	return launchGridABI(state, functions[kernelMmqProductF32], grid, kernel.Grid1D(32),
+	pieces := uint32(1)
+	if uint64(grid.X)*uint64(grid.Y) <= sm {
+		pieces = min((partitions-1)/uint32(tiles)+2, wide)
+	}
+	return launchGridABI(state, functions[kernelMmqProductF32], grid, kernel.Grid1D(int(pieces*warp)),
 		&left, &workspace.staging, &output, &inner, &m, &n, &partitions)
 }
 

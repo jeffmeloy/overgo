@@ -6,6 +6,16 @@
       "title": "Qualify on isolated checkouts at fixed budgets. Hide answers and later commits. Charge all attempts. Keep diagnostic hints out of scored runs.",
       "steps": [
         {
+          "id": "fresh-freeze",
+          "title": "Freeze the 24 fresh repairs by a rank rule, each with a neighbor and its known repair verified, before the worker reads one.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestFreshRepairsAreFrozenByTheirRule$'",
+          "files": [
+            "cmd/evaluate",
+            "docs/verification"
+          ],
+          "rationale": "Rule, fixed before any fresh case is read: wave 1, the 68 ranks in neither spent set in rank order, positions floor((2*i+1)*68/48), i=0..23, even i in stage one. A rank whose known repair does not reproduce and verify in the sandbox gives way to the next unseen rank above. The neighbor is the first test by name beside the repair's own that passes on the known repair. The harness alone runs this, with no model, and the worker source stays 4e839e4e."
+        },
+        {
           "id": "qualification",
           "title": "Qualify the local worker on fresh repairs it has never been run on, reading tests it cannot edit.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestWorkerQualificationReceipts$'",
@@ -15,7 +25,10 @@
             "internal/agenttool",
             "internal/agentloop"
           ],
-          "rationale": "Ladder c09cef593: names 0/24, output 1/24, read-only tests 5/24, and the five match the original repairs. At 1/24 a 12-case run scores zero 60% of the time, so score the read-only test level on worker source 4e839e4e. Freeze 24 of the 68 unseen by a rank rule before any is read, in two stages of 12. A solve counts when verified by assertion, undo and neighbors and it edits a file the original repair edits. A solve in stage one ends it. Only 0/24 is a failed premise, retiring the 8 repair-learning steps"
+          "rationale": "Ladder c09cef593: names 0/24, output 1/24, read-only tests 5/24, and the five match the original repairs. At 1/24 a 12-case run scores zero 60% of the time, so score the read-only test level on worker source 4e839e4e. Freeze 24 of the 68 unseen by a rank rule before any is read, in two stages of 12. A solve counts when verified by assertion, undo and neighbors and it edits a file the original repair edits. A solve in stage one ends it. Only 0/24 is a failed premise, retiring the 8 repair-learning steps",
+          "depends_on": [
+            "repair-worker/fresh-freeze"
+          ]
         }
       ]
     },

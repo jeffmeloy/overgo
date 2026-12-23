@@ -56,6 +56,7 @@ type presenceAttempt struct {
 	Undo             []string
 	UndoStreams      []string
 	Hints            []string `json:",omitempty"`
+	UndoOutput       string   `json:",omitempty"`
 	PositiveStreams  []string `json:",omitempty"`
 	Turns            []repairTurn
 	Outcome          string
@@ -187,7 +188,7 @@ func repairCalls(call modelapi.ChatToolFunction) ([]json.RawMessage, error) {
 	return []json.RawMessage{raw}, nil
 }
 
-func (j repairJudge) grade(ctx context.Context, files, staged map[string]string, streams *[]string) (result string, err error) {
+func (j repairJudge) grade(ctx context.Context, files, staged map[string]string, streams *[]string) (result, said string, err error) {
 	var restore []func() error
 	defer func() {
 		if err == nil && !strings.HasPrefix(result, "failed build ") {
@@ -201,46 +202,52 @@ func (j repairJudge) grade(ctx context.Context, files, staged map[string]string,
 	}()
 	for name, next := range staged {
 		source, ok := files[name]
-		if !ok || !slices.Contains(j.task.Paths, name) {
-			return "", errors.New("out-of-scope repair")
-		}
-		if source == next {
+		if ok && source == next {
 			continue
+		}
+		if !ok || !slices.Contains(j.task.Paths, name) {
+			return "", "", errors.New("out-of-scope repair")
 		}
 		path := filepath.Join(j.tree, name)
 		_, statErr := os.Stat(path)
 		if errors.Is(statErr, os.ErrNotExist) {
 			restore = append(restore, func() error { return os.Remove(path) })
 		} else if statErr != nil {
-			return "", statErr
+			return "", "", statErr
 		} else {
 			restore = append(restore, func() error { return os.WriteFile(path, []byte(source), 0600) })
 		}
 		if err := os.WriteFile(path, []byte(next), 0600); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	return j.verify(ctx, streams)
 }
 
-func (j repairJudge) verify(ctx context.Context, streams *[]string) (string, error) {
+func (j repairJudge) verify(ctx context.Context, streams *[]string) (verdict, said string, err error) {
 	for _, check := range j.task.Checks {
-		failed, err := j.run(ctx, check, nil, streams)
+		failed, said, err := j.run(ctx, check, nil, streams)
 		if err != nil {
-			return "build or test failed", err
+			return "build or test failed", "", err
 		}
 		if failed != "" {
-			return "failed " + failed, nil
+			return "failed " + failed, said, nil
 		}
 	}
-	failed, err := j.run(ctx, j.task.Neighbor, nil, streams)
+	failed, said, err := j.run(ctx, j.task.Neighbor, nil, streams)
 	if strings.HasPrefix(failed, "build ") {
-		return "failed " + failed, err
+		return "failed " + failed, said, err
 	}
 	if err != nil || failed != "" {
-		return "protected neighbor failed", err
+		return "protected neighbor failed", said, err
 	}
-	return "verified", nil
+	return "verified", "", nil
+}
+
+// verdict is the judge's own line of a result. Any output it showed follows on later lines.
+func (t repairTurn) verdict() string {
+	verdict, _, _ := strings.Cut(t.Result, "\n")
+	return verdict
 }
 
 func (a *presenceAttempt) prepare(ctx context.Context, j repairJudge, root string, wall time.Duration) (map[string]string, error) {
@@ -256,14 +263,16 @@ func (a *presenceAttempt) prepare(ctx context.Context, j repairJudge, root strin
 		return nil, err
 	}
 	var assertions []string
+	a.UndoOutput = ""
 	for _, check := range j.task.Checks {
 		check = j.task.undoCheck(check)
 		var assertion string
-		name, err := j.run(ctx, check, &assertion, &a.UndoStreams)
+		name, said, err := j.run(ctx, check, &assertion, &a.UndoStreams)
 		if err != nil || name == "" {
 			return nil, errors.Join(err, fmt.Errorf("missing undo assertion for %s", check))
 		}
 		a.Undo = append(a.Undo, name)
+		a.UndoOutput += said
 		assertions = append(assertions, assertion)
 	}
 	a.Hints = repairHints(strings.Join(assertions, " "), j.task.Paths, files)
@@ -336,11 +345,11 @@ func validRepairCalls(calls []modelapi.ChatToolCall) bool {
 type repairReply func(context.Context, []modelapi.ChatTool, repairRequest) (repairTurn, error)
 
 func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[string]string, store artifact.Repository, id agentloop.Identity, protocol presenceProtocol, tools []modelapi.ChatTool, reply repairReply) error {
-	status := "failed " + strings.Join(a.Undo, ", ")
+	status, shown := "failed "+strings.Join(a.Undo, ", "), a.UndoOutput
 	executor := agenttool.NewExecutor()
 	staged := maps.Clone(files)
 	var pageBytes int
-	if err := agenttool.RegisterRepairBuiltins(executor, staged, func() string { return status }, func() int { return pageBytes }); err != nil {
+	if err := agenttool.RegisterRepairBuiltins(executor, staged, func() string { return status + shown }, func() int { return pageBytes }); err != nil {
 		return err
 	}
 	// One generation may contain many scoped inspections. Their number
@@ -350,7 +359,12 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 		return err
 	}
 	session := &agentloop.Session{ID: "repair-" + a.Base}
-	q := repairRequest{prompt: protocol.Prompt, failure: status, paths: j.task.Paths, turns: protocol.Turns, inputBytes: protocol.inputLimit()}
+	q := repairRequest{prompt: protocol.Prompt, failure: status, output: shown, paths: j.task.Paths, turns: protocol.Turns, inputBytes: protocol.inputLimit()}
+	for _, path := range j.task.tests {
+		if _, readable := files[path]; readable {
+			q.tests = append(q.tests, path)
+		}
+	}
 	if len(a.Hints) > 0 {
 		q.failure += "\nTerms from the base failure also found in assigned source: " + strings.Join(a.Hints, ", ")
 	}
@@ -423,6 +437,8 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			last.Result = ""
 			edits, proposalErr := repairCalls(call.Function)
 			var value json.RawMessage
+			// What the judge showed follows its verdict, after the summary is kept.
+			var said string
 			focus := q
 			for _, raw := range edits {
 				value, proposalErr = loop.Propose(ctx, session, call.Function.Name, raw)
@@ -438,6 +454,10 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 					var edit struct{ Path, Old, New string }
 					if err := json.Unmarshal(value, &edit); err != nil {
 						return err
+					}
+					if slices.Contains(q.tests, edit.Path) {
+						proposalErr = errors.New("tests are read-only, repair the production code")
+						break
 					}
 					staged[edit.Path] = strings.Replace(staged[edit.Path], edit.Old, edit.New, 1)
 				}
@@ -456,9 +476,9 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			case proposalErr != nil:
 				last.Result = "refused: " + proposalErr.Error()
 			case call.Function.Name == "repair.patch":
-				last.Result, err = j.grade(ctx, files, staged, &last.Streams)
+				last.Result, said, err = j.grade(ctx, files, staged, &last.Streams)
 				if !strings.HasSuffix(last.Result, " (rolled back)") {
-					status = last.Result
+					status, shown, q.output = last.Result, said, said
 					clear(seen)
 					q.reads, q.prior = nil, nil
 				}
@@ -507,6 +527,7 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 				summary += fmt.Sprintf(" -> %.100s", last.Result)
 			}
 			q.history = append(q.history, summary)
+			last.Result += said
 			q.last = append(q.last, modelapi.ChatMessage{Role: modelapi.ChatRoleTool, Name: call.Function.Name, ToolCallID: call.ID, Content: last.Result})
 			if len(calls) > 1 {
 				last.Results = append(last.Results, last.Result)

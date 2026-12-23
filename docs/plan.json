@@ -6,18 +6,6 @@
       "title": "Qualify on isolated checkouts at fixed budgets. Hide answers and later commits. Charge all attempts. Keep diagnostic hints out of scored runs.",
       "steps": [
         {
-          "id": "spent-ladder",
-          "title": "Attribute the spent-case zero with a zero-credit information ladder",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestSpentLadderReceipts$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/agenttool",
-            "docs/verification/test-data-origins.json"
-          ],
-          "rationale": "b8b48d1a tested 9/12 and solved 0 on one spent set; 7 cases saw only a test name (SQA-979, SQA-980). Run d240a8bb as built on both spent sets. Then two wider levels at zero credit: output (the base's and each patch's failing output, test locations hidden) and tests (also the test source, read-only). Keep each run's receipt, tested and solved counts in a table the test binds. Open no unseen case. The table names the scoreable level (names or output) with the most spent repairs, or the ceiling."
-        },
-        {
           "id": "qualification",
           "title": "Resolve SQA-979 on spent cases before using any of the 68 unseen repairs. Qualify a local worker on a fresh 12.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestWorkerQualificationReceipts$'",
@@ -27,10 +15,7 @@
             "internal/agenttool",
             "internal/agentloop"
           ],
-          "rationale": "Run under the level the spent ladder's table qualifies: names or output, tested \u003e=9/12 on each spent set with \u003e=1 spent repair. The test-source level is diagnostic only. Freeze 12 fresh IDs from the 68 unseen by a rule fixed before any is read, and run once. Verify a fresh solve by assertion, undo and neighbors. If the table qualifies no level, open no unseen case; then, or if nothing fresh is solved, record a failed-premise stop for the 8 repair-learning steps.",
-          "depends_on": [
-            "repair-worker/spent-ladder"
-          ]
+          "rationale": "Run under the level the spent ladder's table qualifies: names or output, tested \u003e=9/12 on each spent set with \u003e=1 spent repair. The test-source level is diagnostic only. Freeze 12 fresh IDs from the 68 unseen by a rule fixed before any is read, and run once. Verify a fresh solve by assertion, undo and neighbors. If the table qualifies no level, open no unseen case; then, or if nothing fresh is solved, record a failed-premise stop for the 8 repair-learning steps."
         }
       ]
     },

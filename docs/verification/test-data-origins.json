@@ -377,6 +377,10 @@
     {
       "path": "internal/curation/testdata/qualification_slice.json",
       "recorded": "the real qualification slice's declaration, written for bind/real-slice: its sources' digests are the pin's inventory digests and their convention, terms, use and priority golden m1's source table's; its family digests are what GroupRelated gives the admitted conversations, recorded from the test's first freeze and held by it; the MOSS panel names internal/pilot/moss_control_slice.json by its sha256 and the identities it holds; the decisions quote overgo_plans/dataset_upgrade_plan.json's owner_decisions first-release and model-roles, taken as recommended by the lead on 2026-12-13; the roles' identities are pending until the steps they name bind them"
+    },
+    {
+      "path": "cmd/evaluate/testdata/spent_ladder.json",
+      "recorded": "written by cmd/evaluate TestSpentLadderTableIsItsReceipts with -update-ladder from the six worker-presence exports of the spent ladder in the data root's experiments folder: each row is a run's protocol, the series that protocol binds, its receipt and its counts; the model test holds the file to those exports and each receipt to its own protocol"
     }
   ]
 }

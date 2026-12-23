@@ -50,6 +50,7 @@ type presenceProtocol struct {
 	Search                                artifact.ID `json:",omitzero"`
 	PositiveControls                      bool        `json:",omitempty"`
 	Controls                              string      `json:",omitempty"`
+	Information                           string      `json:",omitempty"`
 }
 
 func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presenceProtocol, error) {
@@ -57,7 +58,7 @@ func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presencePro
 	if err != nil {
 		return presenceProtocol{}, err
 	}
-	p := presenceProtocol{presencePanel, presenceRule, presenceSelection, presenceWorker, presenceModel, presenceRecipe, presencePolicy, "plain greedy, thinking off", catalog.ID, repairPrompt, repairTurns, repairContext, repairOutput, wall, artifact.ID{}, false, ""}
+	p := presenceProtocol{presencePanel, presenceRule, presenceSelection, presenceWorker, presenceModel, presenceRecipe, presencePolicy, "plain greedy, thinking off", catalog.ID, repairPrompt, repairTurns, repairContext, repairOutput, wall, artifact.ID{}, false, "", ""}
 	key, err := artifact.JSONID(artifact.KindProfile, p)
 	if err != nil || key.DigestHex() != "7b88a60bafa261336eecdf2e04e8c52d67bb8ec13d0ef99c0de3dcfcd7fcd113" {
 		return presenceProtocol{}, errors.Join(err, errors.New("changed worker protocol or budget"))
@@ -113,8 +114,30 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	series, err := artifact.JSONID(artifact.KindProfile, p)
-	if err != nil || series.DigestHex() != "d240a8bb603d5ae642f241c152425319fb217c599155831ee12b24b54c1b5597" {
+	if err != nil || series.DigestHex() != "5cf272d6ba96ccb380d35125b81974606fd515f7edb4f874b4f46a639ce59528" {
 		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed source policy %s", series))
+	}
+	return p, series, nil
+}
+
+// The ladder's wider levels change what the judge says and the one sentence that
+// tells the worker so. Each binds its own series, so no level's result stands in
+// for another's.
+var presenceInformation = map[string]struct{ says, series string }{
+	showOutput: {"Tests are hidden. The judge reports the failing output of the base and of each tested patch.", "d7b77d6f6245e20c2c67761b916a99bcd510fbc339fd34fe179d0a067ff6e205"},
+	showTests:  {"The tests are listed and can be read, never edited. The judge reports the failing output of the base and of each tested patch.", "b55f68e616de85ae682bfe69005c5c5fe7b487184678a2520b9b05492b2d18e0"},
+}
+
+func (p presenceProtocol) informed(shows string) (presenceProtocol, artifact.ID, error) {
+	level, known := presenceInformation[shows]
+	if !known {
+		return presenceProtocol{}, artifact.ID{}, fmt.Errorf("unknown information level %q", shows)
+	}
+	p.Information = shows
+	p.Prompt = strings.Replace(p.Prompt, "Tests are hidden.", level.says, 1)
+	series, err := artifact.JSONID(artifact.KindProfile, p)
+	if err != nil || series.DigestHex() != level.series {
+		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed information level %s %s", shows, series))
 	}
 	return p, series, nil
 }
@@ -216,7 +239,7 @@ func (a presenceAttempt) score() repairScore {
 		case turn.Result == "verified" && a.Outcome == "verified" && i == len(a.Turns)-1:
 			s.OriginalPassed++
 			s.Verified++
-		case turn.Result == "protected neighbor failed":
+		case turn.verdict() == "protected neighbor failed":
 			s.OriginalPassed++
 		case strings.HasPrefix(turn.Result, "failed Test"):
 			s.AssertionFailed++
@@ -423,6 +446,9 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	suffix := "-fresh"
 	if protocol.PositiveControls && protocol.Prompt != sourcePrompt {
 		suffix = "-calibration-" + protocol.Search.DigestHex()[:12]
+		if protocol.Information != "" {
+			suffix += "-" + protocol.Information
+		}
 		if protocol.Selection == presenceSelection {
 			suffix += "-original"
 		}
@@ -473,7 +499,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 // workerPresence freezes before the first generation and advances a single
 // compare-and-swap binding after each charged attempt. An interrupted panel
 // cannot silently rerun a task or publish a ceiling.
-func workerPresence(ctx context.Context, budget time.Duration, original bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
+func workerPresence(ctx context.Context, budget time.Duration, original bool, shows string, attempt func() (context.Context, context.CancelFunc)) (err error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -483,6 +509,9 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, at
 		return err
 	}
 	protocol, series, err := freezeSourcePresence(manuals, budget)
+	if err == nil && shows != "" {
+		protocol, series, err = protocol.informed(shows)
+	}
 	if err != nil {
 		return err
 	}
@@ -618,7 +647,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, at
 	for i := start; i < len(cases); i++ {
 		c := cases[i]
 		dir := filepath.Join(scratch, c.Base)
-		judges[i] = repairJudge{dir, cache, strings.TrimSpace(string(modules)), c}
+		judges[i] = repairJudge{dir, cache, strings.TrimSpace(string(modules)), c, protocol.Information}
 		fmt.Fprintf(os.Stderr, "checking base %d/%d\n", i+1, len(cases))
 		if err := p.Attempts[i].charge(func() error {
 			var err error

@@ -452,3 +452,79 @@ func TestRepairInspectionReusesPrompt(t *testing.T) {
 		t.Fatal("missing completed calls", len(prior))
 	}
 }
+
+// The ladder's wider levels add what a refused landing prints and the tests it keeps. Names alone add neither,
+// and no level lets a patch reach a test.
+func TestRepairJudgeShowsOnlyWhatItsLevelAllows(t *testing.T) {
+	report := testevidence.GoTestReport{Diagnostics: []string{
+		"a [a.test]:\n./x.go:3:9: undefined: missing\n./x_test.go:9:2: too many arguments", "a:\n" + strings.Repeat("noise\n", repairContext), "a: TestSize:\n    x_test.go:3: size 0, want 1",
+	}}
+	if said := (repairJudge{}).said(report, "TestSize"); said != "" {
+		t.Fatalf("names alone carried output %q", said)
+	}
+	for _, shows := range []string{showOutput, showTests} {
+		said := repairJudge{shows: shows}.said(report, "TestOther, TestSize")
+		if !strings.HasPrefix(said, "\na: TestSize:\n") || !strings.Contains(said, "size 0, want 1") || !strings.Contains(said, "./x.go:3:9: undefined: missing") || !strings.Contains(said, "too many arguments") || len(said) > repairContext+1 {
+			t.Fatalf("level %q lost a diagnostic, its order or its bound in %d bytes", shows, len(said))
+		}
+		if strings.Contains(said, "x_test.go") != (shows == showTests) || strings.Contains(said, "\n    hidden test: size 0, want 1") == (shows == showTests) || strings.Contains(said, "\nhidden test: too many arguments") == (shows == showTests) {
+			t.Fatalf("level %q and the location of a test: %.200q", shows, said)
+		}
+	}
+
+	store, id, protocol, tools := repairWorkerFixture(t)
+	const test = "package x\nfunc TestSize(t *testing.T) { want(t, size, 1) }\n"
+	for _, shows := range []string{"", showOutput, showTests} {
+		judge := repairJudge{tree: t.TempDir(), shows: shows, task: presenceCase{Paths: []string{"x.go"}, tests: []string{"x_test.go", "gone_test.go"}, Checks: []string{"invalid"}}}
+		view := map[string]string{"x.go": "package x\nconst size = 0\n"}
+		a := presenceAttempt{Base: "level " + shows, Undo: []string{"TestSize"}}
+		if shows != "" {
+			a.UndoOutput = "\na: TestSize:\n    size 0, want 1"
+		}
+		if shows == showTests {
+			view["x_test.go"] = test
+		}
+		calls := [][2]string{
+			{"repair.file", `{"path":"x_test.go"}`},
+			{"repair.patch", `{"edits":[{"path":"x_test.go","old":"1","new":"0"}]}`},
+			{"repair.check", `{}`},
+			{"repair.patch", `{"edits":[{"path":"x.go","old":"size = 0","new":"size = 1"}]}`},
+		}
+		var seen []string
+		err := a.solve(t.Context(), judge, view, store, id, protocol, tools, func(_ context.Context, _ []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+			h := q.messages()
+			seen = append(seen, h[0].Content, h[len(h)-1].Content)
+			if q.turn > len(calls) {
+				return repairTurn{}, nil
+			}
+			c := calls[q.turn-1]
+			call := modelapi.ChatToolCall{Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: c[0], Arguments: c[1]}}
+			return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{call}}}, nil
+		})
+		if len(a.Turns) != len(calls) || err == nil || !strings.Contains(err.Error(), "unsupported repair oracle") || len(a.Turns[1].Streams) != 0 || !strings.HasPrefix(a.Turns[1].Result, "refused:") {
+			t.Fatalf("level %q: a test patch reached the judge or the repair did not: %d turns, %v", shows, len(a.Turns), err)
+		}
+		all := strings.Join(seen, "\n")
+		readable := strings.Contains(all, "Read-only tests\nx_test.go") && strings.Contains(a.Turns[0].Result, "func TestSize") && strings.Contains(a.Turns[1].Result, "read-only")
+		if strings.Contains(seen[0], "x_test.go (line 1)\n"+test) != (shows == showTests) {
+			t.Fatalf("level %q: the first prompt and the failing test", shows)
+		}
+		output := strings.Contains(seen[0], "size 0, want 1") && strings.Contains(a.Turns[2].Result, "size 0, want 1")
+		if readable != (shows == showTests) || output != (shows != "") || strings.Contains(all, "gone_test.go") {
+			t.Fatalf("level %q showed tests %v and output %v", shows, readable, output)
+		}
+		if strings.Contains(all, "func TestSize") != (shows == showTests) || shows == "" && strings.Contains(all, "want 1") {
+			t.Fatalf("level %q leaked beyond itself", shows)
+		}
+	}
+	for shows, level := range presenceInformation {
+		wider, series, err := protocol.informed(shows)
+		testcheck.NoError(t, err)
+		if wider.Information != shows || !strings.Contains(wider.Prompt, level.says) || strings.Contains(wider.Prompt, "hidden") != (shows == showOutput) || series.DigestHex() != level.series {
+			t.Fatalf("level %q is not told what it sees", shows)
+		}
+	}
+	if _, _, err := protocol.informed("answers"); err == nil {
+		t.Fatal("admitted an undeclared level")
+	}
+}

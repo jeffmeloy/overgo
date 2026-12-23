@@ -123,6 +123,53 @@ func presenceCases(ctx context.Context, store artifact.Reader, root string, orig
 type repairJudge struct {
 	tree, cache, modules string
 	task                 presenceCase
+	shows                string
+}
+
+// What the judge shows beyond the failing names is one question, asked of spent cases
+// only: whether a zero is the worker's or the channel's. A test name carries a few
+// words, while a refused landing prints its developer the failing output and
+// keeps the tests in the tree.
+const (
+	showOutput = "output"
+	showTests  = "tests"
+)
+
+// hideTests keeps the file and line of a hidden test out of what the judge says. go test and
+// the compiler both open a located line with the file, its line and column, and a colon.
+func hideTests(output string) string {
+	const file = "_test.go:"
+	var said strings.Builder
+	for line := range strings.Lines(output) {
+		for at := strings.Index(line, file); at >= 0; at = strings.Index(line, file) {
+			said.WriteString(line[:strings.LastIndexAny(line[:at], " \t")+1] + "hidden test:")
+			line = strings.TrimLeft(line[at+len(file):], "0123456789:")
+		}
+		said.WriteString(line)
+	}
+	return said.String()
+}
+
+// said is the failing output of one judged command, bounded to a page. The failed tests' own
+// output leads, so the bound falls on what their packages printed around them.
+func (j repairJudge) said(report testevidence.GoTestReport, failed string) string {
+	if j.shows == "" {
+		return ""
+	}
+	var tests, around []string
+	for _, diagnostic := range report.Diagnostics {
+		name, _, _ := strings.Cut(diagnostic, ":\n")
+		if _, test, _ := strings.Cut(name, ": "); test != "" && slices.Contains(strings.Split(failed, ", "), test) {
+			tests = append(tests, diagnostic)
+		} else {
+			around = append(around, diagnostic)
+		}
+	}
+	output := strings.Join(append(tests, around...), "\n")
+	if j.shows == showOutput {
+		output = hideTests(output)
+	}
+	return "\n" + strings.ToValidUTF8(output[:min(len(output), repairContext)], "")
 }
 
 // checkout overlays only the independent tests, including test deletions.
@@ -143,10 +190,11 @@ func (j repairJudge) checkout(ctx context.Context, root string) (map[string]stri
 		}
 		files[path] = string(data)
 	}
-	return files, j.overlay(ctx, root, j.task.tests)
+	return files, j.overlay(ctx, root, j.task.tests, files)
 }
 
-func (j repairJudge) overlay(ctx context.Context, root string, paths []string) error {
+// A test the level makes readable joins the view, and stays out of the paths a patch may change.
+func (j repairJudge) overlay(ctx context.Context, root string, paths []string, view map[string]string) error {
 	for _, path := range paths {
 		data, ok, err := gitauthority.Blob(ctx, root, j.task.solution+":"+path)
 		if err != nil {
@@ -161,6 +209,9 @@ func (j repairJudge) overlay(ctx context.Context, root string, paths []string) e
 		if err != nil {
 			return err
 		}
+		if ok && j.shows == showTests {
+			view[path] = string(data)
+		}
 	}
 	return nil
 }
@@ -168,15 +219,15 @@ func (j repairJudge) overlay(ctx context.Context, root string, paths []string) e
 // run confines even compiled proposals to a read-only snapshot, private
 // process and network namespaces and throwaway scratch. Only the unmodified
 // undo controls may populate this trial's initially empty build cache.
-func (j repairJudge) run(ctx context.Context, command string, assertion *string, streams *[]string) (string, error) {
+func (j repairJudge) run(ctx context.Context, command string, assertion *string, streams *[]string) (failed, said string, err error) {
 	undo := assertion != nil
 	parsed, err := verifycmd.ParseVerify(command)
 	if err != nil || parsed.Composite || len(parsed.GoTests()) != len(parsed.Segments) || parsed.BuildsCardTags() {
-		return "", errors.Join(err, errors.New("unsupported repair oracle"))
+		return "", "", errors.Join(err, errors.New("unsupported repair oracle"))
 	}
 	for _, seg := range parsed.Segments {
 		if seg.Target == nil || len(seg.Target.Names) == 0 {
-			return "", errors.New("missing oracle names")
+			return "", "", errors.New("missing oracle names")
 		}
 		args := []string{"--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/tmp/home", "--dir", "/tmp/data", "--ro-bind", runtime.GOROOT(), "/go", "--ro-bind", j.modules, "/modules", "--ro-bind", j.tree, "/src", "--chdir", "/src"}
 		if !slices.Contains(seg.Packages, "./internal/repoanalysis") && !slices.Contains(seg.Env, "OVERGO_WEBUI_LANE=1") {
@@ -193,22 +244,22 @@ func (j repairJudge) run(ctx context.Context, command string, assertion *string,
 		report, runErr := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: "bwrap", Args: args, Env: append(env, seg.Env...)}, testevidence.GoTestOptions{DiagnosticBytes: processcontrol.DiagnosticTailBytes})
 		*streams = append(*streams, report.StreamDigest)
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return "", "", ctx.Err()
 		}
 		if failure := repairFailure(report, seg.Target.Names, undo); runErr != nil && failure != "" {
 			if undo {
 				*assertion = report.FailedAssertion(failure)
 			}
-			return failure, nil
+			return failure, j.said(report, failure), nil
 		}
 		if err := errors.Join(runErr, repairPass(report, seg)); err != nil {
 			if !undo && len(report.Executions) > 0 {
-				return "build or test", nil
+				return "build or test", j.said(report, ""), nil
 			}
-			return "", fmt.Errorf("%s: %w %s", seg.Source, err, strings.Join(report.Diagnostics, "\n"))
+			return "", "", fmt.Errorf("%s: %w %s", seg.Source, err, strings.Join(report.Diagnostics, "\n"))
 		}
 	}
-	return "", nil
+	return "", "", nil
 }
 
 // Two packages can declare the same test. A pass in one cannot stand in
@@ -230,7 +281,7 @@ func repairPass(report testevidence.GoTestReport, seg verifycmd.VerifySegment) e
 }
 
 // TestCosts orders by elapsed time. Only complete assertion failures
-// establish an undo. Never send package diagnostics to the worker.
+// establish an undo. The names carry no package diagnostics.
 func repairFailure(report testevidence.GoTestReport, declared []string, undo bool) string {
 	var failures []string
 	failedPackages := map[string]bool{}

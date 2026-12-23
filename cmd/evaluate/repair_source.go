@@ -24,8 +24,11 @@ const patchFormat = "call repair.patch with one edits array of {path, old, new} 
 // Explicit reads outrank automatic excerpts and expire on revision.
 type repairRequest struct {
 	prompt, failure, instruction string
+	// output is what the judge said of the current revision. It is shown, and locates nothing.
+	output                       string
 	turn, turns, inputBytes      int
 	paths, pages, reads, history []string
+	tests                        []string
 	last, prior                  []modelapi.ChatMessage
 	path                         string
 	line                         int
@@ -47,7 +50,11 @@ func (q repairRequest) messages() []modelapi.ChatMessage {
 	if len(q.history) > 0 {
 		source += "\nAttempts so far (edits are cumulative, use current source). Do not repeat a read or check that returned this result.\n" + strings.Join(q.history, "\n")
 	}
-	content := fmt.Sprintf(q.prompt, strings.Join(q.paths, "\n"), source, q.failure, q.turn, q.turns, q.instruction)
+	paths := strings.Join(q.paths, "\n")
+	if len(q.tests) > 0 {
+		paths += "\nRead-only tests\n" + strings.Join(q.tests, "\n")
+	}
+	content := fmt.Sprintf(q.prompt, paths, source, q.failure+q.output, q.turn, q.turns, q.instruction)
 	return append([]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: content}}, q.last...)
 }
 
@@ -77,8 +84,8 @@ func (q *repairRequest) focus(call modelapi.ChatToolFunction, files map[string]s
 	return nil
 }
 
-// Expose only terms already present in assigned source. Never forward a
-// diagnostic, a hidden test location, or output written by a candidate.
+// Expose only terms already present in assigned source. The names alone never
+// forward a diagnostic, a hidden test location, or output written by a candidate.
 func repairHints(assertion string, paths []string, files map[string]string) []string {
 	var hints []string
 	for _, word := range strings.FieldsFunc(assertion, func(c rune) bool {
@@ -137,7 +144,8 @@ func (q repairRequest) excerpts(files map[string]string) []string {
 		frequency[word] = 0
 	}
 	delete(frequency, "test")
-	for _, path := range q.paths {
+	// A readable test is ranked beside the source, so the failing one is shown without a turn spent asking.
+	for _, path := range slices.Concat(q.paths, q.tests) {
 		source := files[path]
 		// Reserve space for four excerpts in the input window. Keep a Go
 		// declaration beside its documentation where possible.

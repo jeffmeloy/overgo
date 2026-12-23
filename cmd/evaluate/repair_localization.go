@@ -53,7 +53,7 @@ func (s *repairScore) localize(ctx context.Context, c presenceCase, a presenceAt
 				return fmt.Errorf("replay admitted %s: %w", call.Name, err)
 			}
 			original, marksBefore := text, changed
-			rollback := strings.HasSuffix(turn.Result, " (rolled back)")
+			rollback := strings.HasSuffix(turn.verdict(), " (rolled back)")
 			if rollback {
 				changed = slices.Clone(changed)
 			}

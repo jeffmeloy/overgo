@@ -60,7 +60,7 @@
             "internal/agenttool",
             "internal/agentloop"
           ],
-          "rationale": "Spent ladder c09cef593: names 0/24, output 1/24, read-only tests 5/24, and the five match the original repairs. At 1/24 a 12-case run scores zero 60% of the time, so score the read-only test level on worker source 4e839e4e. Freeze 24 of the 68 unseen by a rank rule before any is read, in two stages of 12. A solve counts when verified by assertion, undo and neighbors and it edits a file the original repair edits. A solve in stage one ends it. Only 0/24 is a failed premise, retiring the 8 repair-learning steps"
+          "rationale": "Ladder c09cef593: names 0/24, output 1/24, read-only tests 5/24, and the five match the original repairs. At 1/24 a 12-case run scores zero 60% of the time, so score the read-only test level on worker source 4e839e4e. Freeze 24 of the 68 unseen by a rank rule before any is read, in two stages of 12. A solve counts when verified by assertion, undo and neighbors and it edits a file the original repair edits. A solve in stage one ends it. Only 0/24 is a failed premise, retiring the 8 repair-learning steps"
         }
       ]
     },

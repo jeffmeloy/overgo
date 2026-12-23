@@ -581,7 +581,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"receipt": id, "solved": p.Solved, "credited": p.Solved - len(export.Stages.Withdrawn), "audit": audited, "attempts": len(p.Attempts), "verdict": export.Interpretation, "cases_tested": export.CasesTested,
+		"receipt": id, "solved": p.Solved, "credited": p.Solved - len(export.Stages.Withdrawn), "audit": audited.String(), "attempts": len(p.Attempts), "verdict": export.Interpretation, "cases_tested": export.CasesTested,
 		"estimated_feasible": export.EstimatedFeasible, "solved_estimated_feasible": export.SolvedEstimatedFeasible,
 		"stages": export.Stages, "exposures": export.Exposures, "reused": len(p.Reused), "kept": kept,
 	})

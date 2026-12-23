@@ -6,16 +6,6 @@
       "title": "Compare independently against pinned BookStudio snapshots as the studio evolves. Keep editorial acceptance separate from technical work.",
       "steps": [
         {
-          "id": "ref2va-conditioning",
-          "title": "Export the BookStudio Ref2VA Qwen3-VL condition for ordered stills and audio labels without loading the video denoiser.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRef2VAConditionRequest$' \u0026\u0026 go test -count=1 ./internal/latentimage -run '^TestH3QwenPictureTokens$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage"
-          ],
-          "rationale": "Use ComfyUI 892d255e7 match sizing, tags and 32B arithmetic. Check distinct still and FL2VA labels and the independent numbering of standalone audio. Keep full A/V and upscaler parity open. The c4444888 calibration reproduced 12/12, tested 5/12 and verified zero (2a443ea0). Run b8b48d1a on spent cases in parallel."
-        },
-        {
           "id": "serving-and-parity",
           "title": "Record which BookStudio stages qualify for native serving and which retain the reference, with separate quality and cost verdicts.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",

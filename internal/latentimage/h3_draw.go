@@ -60,7 +60,7 @@ func DrawH3WithVAE(ctx context.Context, files PackedFiles, r Request, pictures [
 		refs[i] = h3Reference{z, vae.Bounds().Dx(), vae.Bounds().Dy()}
 	}
 	end := processmeasure.Stage(ctx, "encode prompt")
-	ids, hidden, tags, err := h3Condition(ctx, files.TextEncoder, files.Tokenizer, r.Prompt, vision)
+	ids, hidden, tags, err := h3Condition(ctx, files.TextEncoder, files.Tokenizer, r.Prompt, vision, h3Presentation{})
 	end()
 	if err != nil {
 		return out, fmt.Errorf("H3 conditioning: %w", err)

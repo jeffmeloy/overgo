@@ -18,10 +18,11 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
 	"overgo/internal/runrecord"
+	"overgo/internal/safetensors"
 	"overgo/internal/worklease"
 )
 
-func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []image.Image, refs []artifact.ID, binaryID artifact.ID) error {
+func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []image.Image, refs []artifact.ID, binaryID artifact.ID, condition bool, audio int) error {
 	root := o.modelPath
 	files := latentimage.PackedFiles{
 		Transformer: filepath.Join(root, "diffusion_models", "minimax_h3_image_pruned_int8_convrot.safetensors"),
@@ -39,7 +40,11 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 	}
 	inputs := map[string]artifact.ID{}
 	err = discovery.Remembered(ctx, db, func(m *discovery.Memo) error {
-		for _, p := range []string{files.Transformer, files.TextEncoder, files.VAE, filepath.Join(files.Tokenizer, "merges.txt"), filepath.Join(files.Tokenizer, "vocab.json"), filepath.Join(files.Tokenizer, "tokenizer_config.json")} {
+		paths := []string{files.TextEncoder, filepath.Join(files.Tokenizer, "merges.txt"), filepath.Join(files.Tokenizer, "vocab.json"), filepath.Join(files.Tokenizer, "tokenizer_config.json")}
+		if !condition {
+			paths = append(paths, files.Transformer, files.VAE)
+		}
+		for _, p := range paths {
 			id, _, err := m.Identify(ctx, p, artifact.KindFile)
 			if err != nil {
 				return err
@@ -52,6 +57,27 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		return err
 	}
 	req := latentimage.Request{Prompt: o.h3Image, Seed: int64(o.captionSeed), Width: w, Height: h, Steps: 20}
+	if condition {
+		req.Steps, req.Seed = 0, 0
+		begin := time.Now()
+		ids, hidden, tags, err := latentimage.H3Ref2VACondition(ctx, files, req, pictures, audio)
+		if err != nil {
+			return err
+		}
+		elapsed := time.Since(begin)
+		out := filepath.Join(o.mediaOut, "condition.safetensors")
+		if err := safetensors.Save(out, map[string][]float32{"conditioning": hidden}, map[string][]int{"conditioning": {1, len(ids), 5120}}, nil); err != nil {
+			return err
+		}
+		id, err := artifact.IdentifyFile(artifact.KindFile, out)
+		if err != nil {
+			return err
+		}
+		return jsonfile.Write(filepath.Join(o.mediaOut, "condition.json"), map[string]any{
+			"request": req, "inputs": inputs, "references": refs, "audio_labels": audio, "output": id,
+			"binary": binaryID, "base": runrecord.RunningCommit(), "encode_ns": elapsed, "tokens": ids, "minimax_token_tags": tags,
+		}, 0644)
+	}
 	staged, stages := processmeasure.WithStages(ctx)
 	begin := time.Now()
 	draw, err := latentimage.DrawH3(staged, files, req, pictures)

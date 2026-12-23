@@ -20,20 +20,20 @@ func TestH3QwenPictureTokens(t *testing.T) {
 	vocab := testcheck.Must(tokens.Load(&gguf.File{Metadata: []gguf.Metadata{
 		gguf.StringMetadata("tokenizer.ggml.model", "gpt2"),
 		gguf.StringMetadata("tokenizer.ggml.pre", "qwen2"),
-		gguf.ArrayMetadata("tokenizer.ggml.tokens", gguf.ValueTypeString, []string{"P", "i", "c", "t", "u", "r", "e", "Ġ", "1", "2", ":", "a"}),
+		gguf.ArrayMetadata("tokenizer.ggml.tokens", gguf.ValueTypeString, []string{"P", "i", "c", "t", "u", "r", "e", "Ġ", "1", "2", ":", "a", "<", ">", "A", "d", "o"}),
 		gguf.ArrayMetadata("tokenizer.ggml.merges", gguf.ValueTypeString, []string{}),
 	}}))(t)
-	empty := testcheck.Must(h3QwenTokens(vocab, "", nil, false))(t)
+	empty := testcheck.Must(h3QwenTokens(vocab, "", nil, h3Presentation{}))(t)
 	if !slices.Equal(empty.IDs, []int32{151643}) || !slices.Equal(empty.Tags, []int32{1}) {
 		t.Fatal(empty)
 	}
-	plain := testcheck.Must(h3QwenTokens(vocab, "a", nil, false))(t)
+	plain := testcheck.Must(h3QwenTokens(vocab, "a", nil, h3Presentation{}))(t)
 	if !slices.Equal(plain.IDs, []int32{11}) || !slices.Equal(plain.Tags, []int32{1}) {
 		t.Fatal(plain)
 	}
 	p := testcheck.Must(h3QwenTokens(vocab, "a", []image.Image{
 		image.NewRGBA(image.Rect(0, 0, 96, 64)), image.NewRGBA(image.Rect(0, 0, 64, 96)),
-	}, false))(t)
+	}, h3Presentation{}))(t)
 	if !slices.Equal(p.images, []h3QwenSpan{{12, 2, 3}, {31, 3, 2}}) || len(p.IDs) != 39 || p.IDs[8] != 8 || p.IDs[27] != 9 || p.IDs[38] != 11 {
 		t.Fatal(p.IDs, p.images)
 	}
@@ -56,6 +56,31 @@ func TestH3QwenPictureTokens(t *testing.T) {
 			if p.Positions[axis][row] != v {
 				t.Fatalf("axis %d row %d got %d want %d", axis, row, p.Positions[axis][row], v)
 			}
+		}
+	}
+	// Follow MiniMaxH3Tokenizer with the fixture vocabulary. Segments are separate,
+	// so the trailing blank on each label remains a token.
+	pic := image.NewRGBA(image.Rect(0, 0, 96, 64))
+	ref := testcheck.Must(h3QwenTokens(vocab, "a", []image.Image{pic}, h3Presentation{ref2va: true, audio: 2}))(t)
+	want := []int32{12, 0, 1, 2, 3, 4, 5, 6, 7, 8, 13, 10, 7, 151652, 151655, 151655, 151655, 151655, 151655, 151655, 151653,
+		12, 14, 4, 15, 1, 16, 7, 8, 13, 10, 7, 12, 14, 4, 15, 1, 16, 7, 9, 13, 10, 7, 11}
+	if !slices.Equal(ref.IDs, want) || !slices.Equal(ref.Positions[0], ref.Positions[3]) || ref.Positions[0][21] != 18 {
+		t.Fatal(ref)
+	}
+	for i, tag := range ref.Tags {
+		if (tag == 0) != (i >= 13 && i <= 20) {
+			t.Fatalf("Ref2VA row %d tag %d", i, tag)
+		}
+	}
+	key := testcheck.Must(h3QwenTokens(vocab, "a", []image.Image{pic}, h3Presentation{keyframes: true}))(t)
+	if !slices.Equal(key.IDs[:21], ref.IDs[:21]) || key.Positions[3][21] != 0 {
+		t.Fatal(key)
+	}
+	for size, want := range map[image.Point]image.Point{
+		image.Pt(1920, 1080): image.Pt(960, 544), image.Pt(80, 112): image.Pt(64, 128), image.Pt(16, 128): image.Pt(32, 128),
+	} {
+		if w, h := h3MatchSize(size, 960, 544); image.Pt(w, h) != want {
+			t.Fatalf("match %v: %dx%d, want %v", size, w, h, want)
 		}
 	}
 }

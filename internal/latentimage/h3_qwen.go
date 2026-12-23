@@ -12,6 +12,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/graphruntime"
+	"overgo/internal/media"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -23,7 +24,35 @@ const (
 	h3QwenLayers = 50
 )
 
-func h3Condition(ctx context.Context, path, tokenizerPath, prompt string, pictures []image.Image) (tokens []int32, hidden []float32, tags []int32, err error) {
+// H3Ref2VACondition encodes BookStudio's ordered pictures followed by
+// standalone audio labels. Only the audio VAE consumes the waveforms.
+func H3Ref2VACondition(ctx context.Context, files PackedFiles, r Request, pictures []image.Image, audio int) ([]int32, []float32, []int32, error) {
+	if r.Width <= 0 || r.Height <= 0 || r.Width > 4096 || r.Height > 4096 || r.Width%32 != 0 || r.Height%32 != 0 || len(pictures) > 9 || audio < 0 || audio > 3 {
+		return nil, nil, nil, errors.New("H3 Ref2VA: invalid canvas or reference count")
+	}
+	vision := make([]image.Image, len(pictures))
+	for i, pic := range pictures {
+		if pic == nil || pic.Bounds().Empty() {
+			return nil, nil, nil, errors.New("H3 Ref2VA: empty reference")
+		}
+		size := pic.Bounds().Size()
+		w, h := h3MatchSize(size, r.Width, r.Height)
+		resized, err := media.ResizeLikeComfyUI(pic, w, h)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		vision[i] = resized
+	}
+	return h3Condition(ctx, files.TextEncoder, files.Tokenizer, r.Prompt, vision, h3Presentation{ref2va: true, audio: audio})
+}
+
+func h3MatchSize(size image.Point, width, height int) (int, int) {
+	scale := min(1.0, math.Sqrt(float64(width*height)/(float64(size.X)*float64(size.Y))))
+	side := func(n int) int { return max(1, int(math.RoundToEven(float64(n)*scale/32))) * 32 }
+	return side(size.X), side(size.Y)
+}
+
+func h3Condition(ctx context.Context, path, tokenizerPath, prompt string, pictures []image.Image, format h3Presentation) (tokens []int32, hidden []float32, tags []int32, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, nil, err
 	}
@@ -31,7 +60,7 @@ func h3Condition(ctx context.Context, path, tokenizerPath, prompt string, pictur
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	p, err := h3QwenTokens(vocab, prompt, pictures, false)
+	p, err := h3QwenTokens(vocab, prompt, pictures, format)
 	if err != nil {
 		return nil, nil, nil, err
 	}

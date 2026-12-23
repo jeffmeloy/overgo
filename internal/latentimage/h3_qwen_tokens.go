@@ -116,10 +116,17 @@ func (t *H3KeyframeTokenizer) Encode(dir, prompt string, pictures []image.Image)
 		}
 		t.dir, t.vocab = dir, vocab
 	}
-	return h3QwenTokens(t.vocab, prompt, pictures, true)
+	return h3QwenTokens(t.vocab, prompt, pictures, h3Presentation{keyframes: true})
 }
 
-func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, video bool) (*H3QwenPrompt, error) {
+// The GGML keyframe model and ComfyUI Ref2VA both use bracketed
+// picture labels. Only the former uses the GGML vocabulary and positions.
+type h3Presentation struct {
+	keyframes, ref2va bool
+	audio             int
+}
+
+func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, format h3Presentation) (*H3QwenPrompt, error) {
 	if !utf8.ValidString(prompt) {
 		return nil, errors.New("H3: invalid UTF-8 prompt")
 	}
@@ -133,7 +140,7 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, vi
 		p.Positions[2] = append(p.Positions[2], position+uint32(x))
 	}
 	text := func(s string) error {
-		if !video {
+		if !format.keyframes {
 			s = unicodenorm.NFC(s)
 		}
 		ids, err := vocab.Encode(s, tokens.EncodeOptions{ParseSpecial: true})
@@ -147,9 +154,10 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, vi
 		return nil
 	}
 	label := "Picture %d: "
-	if video {
+	if format.keyframes || format.ref2va {
 		label = "<Picture %d>: "
-	} else {
+	}
+	if !format.keyframes {
 		prompt = strings.NewReplacer(`\(`, "(", `\)`, ")").Replace(prompt)
 	}
 	for i, pic := range pictures {
@@ -177,6 +185,11 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, vi
 		appendRow(h3VisionEnd, 0, 0, 0)
 		position++
 	}
+	for i := range format.audio {
+		if err := text(fmt.Sprintf("<Audio %d>: ", i+1)); err != nil {
+			return nil, err
+		}
+	}
 	if err := text(prompt); err != nil {
 		return nil, err
 	}
@@ -185,7 +198,7 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, vi
 	}
 	// GGML's build_position_ids leaves the fourth axis zero.
 	// ComfyUI reuses time when an interleaved spatial section runs out.
-	if video {
+	if format.keyframes {
 		p.Positions[3] = make([]uint32, len(p.IDs))
 	} else {
 		p.Positions[3] = p.Positions[0]

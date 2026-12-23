@@ -13,7 +13,7 @@
             "cmd/evaluate",
             "internal/agenttool"
           ],
-          "rationale": "b8b48d1a tested 9/12 and solved 0 on one spent set; 7 cases saw only a test name (SQA-979). Run d240a8bb as built on both spent sets and read its cache reuse. Then add two zero-credit rungs: the base assertion with sanitized build and assertion feedback, then a read-only view of the hidden tests. Keep each run's receipt, tested and solved counts in a table the test binds. Open no unseen case. The table names the policy qualification runs under, or the ceiling."
+          "rationale": "b8b48d1a tested 9/12 and solved 0 on one spent set; 7 cases saw only a test name (SQA-979, SQA-980). Run d240a8bb as built on both spent sets. Then two wider levels at zero credit: output (the base's and each patch's failing output, test locations hidden) and tests (also the test source, read-only). Keep each run's receipt, tested and solved counts in a table the test binds. Open no unseen case. The table names the scoreable level (names or output) with the most spent repairs, or the ceiling."
         },
         {
           "id": "qualification",
@@ -25,7 +25,7 @@
             "internal/agenttool",
             "internal/agentloop"
           ],
-          "rationale": "Run under the one policy the spent ladder's table shows tested >=9/12 on each spent set. Freeze 12 fresh IDs from the 68 unseen by a rule fixed before any is read, and run once. Keep the diagnostic rungs out of the scored run. Verify a fresh solve by assertion, undo and neighbors. If no policy qualifies or nothing is solved, record a failed-premise stop for the 8 repair-learning steps. Verify KV reuse on the d240a8bb receipts first (616207ad2).",
+          "rationale": "Run under the level the spent ladder's table qualifies: names or output, tested >=9/12 on each spent set with >=1 spent repair. The test-source level is diagnostic only. Freeze 12 fresh IDs from the 68 unseen by a rule fixed before any is read, and run once. Verify a fresh solve by assertion, undo and neighbors. If the table qualifies no level, open no unseen case; then, or if nothing fresh is solved, record a failed-premise stop for the 8 repair-learning steps.",
           "depends_on": [
             "repair-worker/spent-ladder"
           ]

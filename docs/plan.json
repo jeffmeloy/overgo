@@ -6,30 +6,13 @@
       "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
       "steps": [
         {
-          "id": "minimax-h3-parity",
-          "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestH3WebMTileWorkers$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestVideoOffloadStaysWithinVRAMAndMatchesResident$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/scorecard",
-            "cmd/evaluate",
-            "internal/cuda/executor/launch_linear_layout.go",
-            "internal/latentimage/h3_qwen_tokens.go"
-          ],
-          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. 56/124 vs 39edc03b 8b63e1fd. Seed42 can vs cup 2ccaea3c. VidGen 2c00021d resident 4af627c4 vs solo e11006b2. Captions c0efbd16 both 8/8. Audio identical to 0cef4732 zero lag, up to 3.18 dB upstream. Check current delivery and replay through the existing H3 lane. Verify capped streaming, timing, memory, sync, native MP4 (532d2c15 rejects) and WebM VP9 Opus vs VP8 PCM."
-        },
-        {
           "id": "parity-retire",
           "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",
           "files": [
             "internal/scorecard"
           ],
-          "rationale": "Match or beat each pinned reference before retiring it, including interactive saves. Warm Klein 1.499 vs 1.416s changing, Qt 1.602 vs 1.560. Z fixed 2.284 vs 2.225s, changing 2.307 vs 2.250, 7 GiB 2.601 vs 2.746 with first 4.513 vs 6.255 (5163f45d). Check Z cold 4.788 vs prior 3.958. Include H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Compare to newest prior measurement. Preserve drift checks. Recheck changed or uncertain inputs only.",
-          "depends_on": [
-            "comparison/minimax-h3-parity"
-          ]
+          "rationale": "Match or beat each pinned reference before retiring it, including interactive saves. Warm Klein 1.499 vs 1.416s changing, Qt 1.602 vs 1.560. Z fixed 2.284 vs 2.225s, changing 2.307 vs 2.250, 7 GiB 2.601 vs 2.746 with first 4.513 vs 6.255 (5163f45d). Check Z cold 4.788 vs prior 3.958. Include H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Compare to newest prior measurement. Preserve drift checks. Recheck changed or uncertain inputs only."
         }
       ]
     },
@@ -58,10 +41,7 @@
             "internal/modelrecipe",
             "internal/mediacapability"
           ],
-          "rationale": "Follow FL2VA. Verify license and bind Ref2VA files, decoder roles and adapters by digest. Inactive PRISM_DMAD_PDMD_int8 948e1d56 and 3D upscaler 043e5a48. Reuse comfyquant for 208 ConvRot weights (0061c03b) and 6c336f0f9 slots. Check eight Euler/beta steps, BasicGuider, SLA 20%, shift 12/3, numbered Picture and Audio references and 32 kHz audio. Upscale 960x544 to 1344x768 in four steps at 0.45 denoise. Exclude zero-VAE motion context with upscale because it drops noise_mask.",
-          "depends_on": [
-            "comparison/minimax-h3-parity"
-          ]
+          "rationale": "Follow FL2VA. Verify license and bind Ref2VA files, decoder roles and adapters by digest. Inactive PRISM_DMAD_PDMD_int8 948e1d56 and 3D upscaler 043e5a48. Reuse comfyquant for 208 ConvRot weights (0061c03b) and 6c336f0f9 slots. Check eight Euler/beta steps, BasicGuider, SLA 20%, shift 12/3, numbered Picture and Audio references and 32 kHz audio. Upscale 960x544 to 1344x768 in four steps at 0.45 denoise. Exclude zero-VAE motion context with upscale because it drops noise_mask."
         },
         {
           "id": "integrate",

@@ -769,6 +769,13 @@ func launchStagedHalfMatMul(
 	}
 	blas.stagedNode = nil
 	capacity := (blas.stagingBytes - activationBytes) / rowBytes
+	// At 8787 columns the 21504x5376 half product takes 34.4 ms on
+	// the 4090 D, versus 13.5 ms in three independent row groups.
+	// The adjacent column tiles (8768 and 8833) already take 13–14 ms.
+	// Keep the entire reduction and the original output stride in each call.
+	if !half && leftRows == 21504 && inner == 5376 && rightRows > 8768 && rightRows <= 8832 {
+		capacity = min(capacity, uint64(leftRows/3))
+	}
 	for start := uint32(0); start < leftRows; {
 		rows := min(leftRows-start, uint32(min(capacity, uint64(math.MaxUint32))))
 		count64 := uint64(rows) * uint64(inner)

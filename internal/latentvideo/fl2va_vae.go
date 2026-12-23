@@ -201,20 +201,27 @@ func (p *fl2vaVAEGraph) stream(ctx context.Context, latent []float32, width, hei
 		if chunk+1 >= chunks {
 			emit = len(canvas) / size
 		}
+		// The overlap reads only the preceding window. Prepare disjoint
+		// frames in parallel, then deliver them in presentation order.
+		corepool.Cores.Split(emit, min(emit, corepool.Cores.Size()), func(lo, hi int) {
+			for i := lo; i < hi; i++ {
+				frame := canvas[i*size : (i+1)*size]
+				if chunk > 0 && i < fl2vaOverlap {
+					t := float32(i) / fl2vaOverlap
+					for j, v := range frame {
+						frame[j] = previous[i*size+j]*(1-t) + v*t
+					}
+				}
+				for j, v := range frame {
+					frame[j] = 2*min(max(v, 0), 1) - 1
+				}
+			}
+		})
 		for i := range emit {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			frame := canvas[i*size : (i+1)*size : (i+1)*size]
-			if chunk > 0 && i < fl2vaOverlap {
-				t := float32(i) / fl2vaOverlap
-				for j, v := range frame {
-					frame[j] = previous[i*size+j]*(1-t) + v*t
-				}
-			}
-			for j, v := range frame {
-				frame[j] = 2*min(max(v, 0), 1) - 1
-			}
 			if err := sink(chunk*fl2vaKeep+i, frame, height, width); err != nil {
 				return err
 			}

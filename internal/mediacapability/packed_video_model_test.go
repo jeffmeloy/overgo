@@ -50,9 +50,13 @@ func installedFL2VA(t *testing.T, pictures ...artifact.Content) func(any) (any, 
 		return capability.Execute(t.Context(), db, root, selection, string(testcheck.Must(json.Marshal(clip))(t)))
 	}
 }
+func fiveFrameClip(format latentvideo.ClipFormat) latentvideo.FL2VAClip {
+	return latentvideo.FL2VAClip{Video: latentvideo.SourceVideo{Frames: 5, Channels: 3, Width: 32, Height: 32, Pixels: make([]float32, 5*3*32*32)}, Format: format}
+}
+
 func TestInstalledFL2VAOutput(t *testing.T) {
 	run := installedFL2VA(t)
-	clip := latentvideo.FL2VAClip{Video: latentvideo.SourceVideo{Frames: 5, Channels: 3, Width: 32, Height: 32, Pixels: make([]float32, 5*3*32*32)}, Format: "webm"}
+	clip := fiveFrameClip("webm")
 	if _, err := run(clip); err == nil {
 		t.Fatal("audio recipe accepted missing latent")
 	}
@@ -93,4 +97,12 @@ func TestFL2VACompiledGeneration(t *testing.T) {
 		t.Fatal("frozen clip")
 	}
 	t.Logf("generated %d bytes, %d pixels changed between endpoints", len(out.Data), changed)
+	// Exercise the other delivery path with pixels and an audio latent.
+	// The two formats share the sampler, so only run it once.
+	mp4 := fiveFrameClip("mp4")
+	mp4.AudioLatent = make([]float32, 8*64)
+	video := capabilityruntime.Unwrap(testcheck.Must(run(mp4))(t)).(latentvideo.EncodedVideo)
+	if video.MediaType != media.MP4MediaType || video.Frames != 5 || !bytes.Contains(video.Data, []byte("mp4a")) {
+		t.Fatal("missing MP4 video or AAC audio track")
+	}
 }

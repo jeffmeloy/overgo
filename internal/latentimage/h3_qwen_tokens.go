@@ -96,11 +96,27 @@ type H3QwenPrompt struct {
 
 // H3KeyframeTokens wraps the first and last frames as pictures in the video prompt.
 func H3KeyframeTokens(dir, prompt string, pictures []image.Image) (*H3QwenPrompt, error) {
-	vocab, err := h3QwenVocab(dir, true)
-	if err != nil {
-		return nil, err
+	var tokenizer H3KeyframeTokenizer
+	return tokenizer.Encode(dir, prompt, pictures)
+}
+
+// H3KeyframeTokenizer belongs to one component lease. The caller verifies
+// the three vocabulary files before each use. Pictures and positions are
+// rebuilt for every prompt.
+type H3KeyframeTokenizer struct {
+	vocab *tokens.Vocab
+	dir   string
+}
+
+func (t *H3KeyframeTokenizer) Encode(dir, prompt string, pictures []image.Image) (*H3QwenPrompt, error) {
+	if t.vocab == nil || t.dir != dir {
+		vocab, err := h3QwenVocab(dir, true)
+		if err != nil {
+			return nil, err
+		}
+		t.dir, t.vocab = dir, vocab
 	}
-	return h3QwenTokens(vocab, prompt, pictures, true)
+	return h3QwenTokens(t.vocab, prompt, pictures, true)
 }
 
 func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, video bool) (*H3QwenPrompt, error) {

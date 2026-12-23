@@ -156,19 +156,32 @@ func (o FL2VAOutput) prepare(ctx context.Context, c FL2VAClip) (fl2vaPrepared, e
 			return p, err
 		}
 	}
-	if o.weights == nil || o.weights.transformer.session != nil {
+	if o.weights == nil {
 		_, p.hidden, p.tags, err = FL2VAText(ctx, o.files.TextEncoder, o.files.Tokenizer, c.Prompt, p.conditioning.Pictures)
 		return p, err
 	}
-	prompt, err := latentimage.H3KeyframeTokens(o.files.Tokenizer, c.Prompt, p.conditioning.Pictures)
+	prompt, err := o.weights.tokenizer.Encode(o.files.Tokenizer, c.Prompt, p.conditioning.Pictures)
 	if err != nil {
 		return p, err
 	}
 	var load sync.WaitGroup
 	var loadErr error
-	load.Go(func() { loadErr = o.placeFirstDraw(ctx, p.conditioning, c.Video, prompt.Tags) })
-	_, p.hidden, p.tags, err = encodeFL2VAText(ctx, o.files.TextEncoder, prompt, p.conditioning.Pictures)
+	if o.weights.transformer.session == nil {
+		load.Go(func() { loadErr = o.placeFirstDraw(ctx, p.conditioning, c.Video, prompt.Tags) })
+	}
+	_, p.hidden, p.tags, err = encodeFL2VAText(ctx, o.files.TextEncoder, prompt, p.conditioning.Pictures, o.weights)
 	load.Wait()
+	if text := o.weights.text; text != nil && err == nil && loadErr == nil {
+		denoiser := o.weights.transformer.session
+		var fits bool
+		if denoiser != nil {
+			fits, err = fl2vaRoom(ctx, text, denoiser.StaticBytes())
+		}
+		if !fits {
+			err = errors.Join(err, text.Close(ctx))
+			o.weights.text = nil
+		}
+	}
 	if err != nil || loadErr != nil {
 		err = errors.Join(err, o.weights.DropTransformer(ctx))
 	}

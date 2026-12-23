@@ -214,6 +214,13 @@
       "holds": "the picture a served request returns for a seed, a size and a number of steps to the picture the model's upstream sampler, the function sample() of the training script beside its weights, integrates the same starting noise to: at the size and steps of the model's accepted sample, 256 by 256 in 8 steps, over 8-pixel squares, where the upstream sampler's own picture in one step fewer stands 11 dB further off and from another seed's noise 30. The noise is overgo's own, given to the reference: the upstream sampler draws torch's, which a seed of overgo's does not name, so what is held is every step after the noise and the range the picture is written in. The model has no held-out reading; its accepted sample, pale and noisy, is what its upstream sampler draws from that noise, to 54 dB"
     },
     {
+      "model": "minimax-h3",
+      "task": "video-gen",
+      "package": "cmd/evaluate",
+      "test": "TestVideoOffloadStaysWithinVRAMAndMatchesResident",
+      "holds": "MiniMax H3 FL2VA fileset 74f340a66930dc5c against sd-server 532d2c15 on matched 864x480 text and endpoint requests at 24 fps. Replays 56 and 124 frame WebM clocks, wall time and peak device memory, native MP4 clocks, and caption answers on four held-out families. Reports motion and endpoint similarities. A shared seed can yield different objects and audio levels."
+    },
+    {
       "model": "Wan2.1-T2V-1.3B",
       "task": "video-gen",
       "package": "internal/adaptiveparity",

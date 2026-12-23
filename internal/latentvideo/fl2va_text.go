@@ -13,6 +13,7 @@ import (
 	"overgo/internal/comfyquant"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/devicebudget"
 	"overgo/internal/graphruntime"
 	"overgo/internal/latentimage"
 	"overgo/internal/safetensors"
@@ -46,10 +47,10 @@ func FL2VAText(ctx context.Context, encoderPath, tokenizerDir, prompt string, pi
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return encodeFL2VAText(ctx, encoderPath, p, pictures)
+	return encodeFL2VAText(ctx, encoderPath, p, pictures, nil)
 }
 
-func encodeFL2VAText(ctx context.Context, encoderPath string, p *latentimage.H3QwenPrompt, pictures []image.Image) (ids []int32, hidden []float32, tags []int32, err error) {
+func encodeFL2VAText(ctx context.Context, encoderPath string, p *latentimage.H3QwenPrompt, pictures []image.Image, weights *FL2VAWeights) (ids []int32, hidden []float32, tags []int32, err error) {
 	source, err := safetensors.OpenFile(encoderPath)
 	if err != nil {
 		return nil, nil, nil, err
@@ -59,22 +60,48 @@ func encodeFL2VAText(ctx context.Context, encoderPath string, p *latentimage.H3Q
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	session, err := graphruntime.NewResidentSession(0)
+	var session *graphruntime.ResidentSession
+	if weights != nil {
+		session, weights.text = weights.text, nil
+	}
+	if session == nil {
+		session, err = graphruntime.NewResidentSession(0)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	defer func() {
+		if session != nil {
+			err = errors.Join(err, session.Close(ctx))
+		}
+	}()
+	budget, err := devicebudget.Declared()
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	defer func() { err = errors.Join(err, session.Close(ctx)) }()
 	deep, err := p.KeyframeVision(ctx, session, source, encoderPath, pictures, embedding)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	stream := fl2vaTextStream{session: session, source: source, path: encoderPath}
+	stream := fl2vaTextStream{session: session, source: source, path: encoderPath, keep: weights != nil && budget == 0}
+	// Reuse the upload buffer across the exclusive component lease. Each
+	// payload fills its entire slice from the currently verified file.
+	if weights != nil {
+		stream.buf = weights.textScratch
+		defer func() { weights.textScratch = stream.buf[:0] }()
+	}
 	hidden, err = stream.encode(ctx, p, embedding, deep)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	if len(hidden) != len(p.IDs)*fl2vaConnected || !checked.AllFinite32(hidden) {
 		return nil, nil, nil, errors.New("FL2VA: invalid text connector result")
+	}
+	if stream.keep {
+		if err = session.ReleaseStageMemory(ctx); err != nil {
+			return nil, nil, nil, err
+		}
+		weights.text, session = session, nil
 	}
 	return p.IDs, hidden, p.Tags, nil
 }
@@ -183,6 +210,7 @@ type fl2vaTextStream struct {
 	source  *safetensors.Source
 	path    string
 	buf     []byte
+	keep    bool
 }
 
 func (s *fl2vaTextStream) payload(node *tensor.Tensor) ([]byte, error) {
@@ -214,6 +242,9 @@ func (s *fl2vaTextStream) payload(node *tensor.Tensor) ([]byte, error) {
 	if stored.DType != want {
 		return nil, fmt.Errorf("expected %s, got %s", want, stored.DType)
 	}
+	if stored.DType == "F32" {
+		return s.buf, stored.ReadPayload(s.buf, 0)
+	}
 	reader, err := safetensors.F32Reader(stored)
 	if err != nil {
 		return nil, err
@@ -222,21 +253,29 @@ func (s *fl2vaTextStream) payload(node *tensor.Tensor) ([]byte, error) {
 	return s.buf, err
 }
 
-func (s *fl2vaTextStream) bind(ctx context.Context, g *fl2vaTextGraph) (*graphruntime.ResidentProgram, error) {
+func (s *fl2vaTextStream) bind(ctx context.Context, g *fl2vaTextGraph, keep bool) (*graphruntime.ResidentProgram, error) {
 	program, err := s.session.Compile(ctx, "FL2VA text", g.dynamic, g.output)
 	if err != nil {
 		return nil, err
 	}
 	for _, node := range g.weights {
-		if err := s.session.Bind(ctx, program, s.path, node.Name, node, func() ([]byte, error) { return s.payload(node) }); err != nil {
+		payload := func() ([]byte, error) { return s.payload(node) }
+		if s.keep && keep {
+			_, err = s.session.Keep(ctx, s.path, node.Name, node, payload)
+		}
+		if err == nil {
+			err = s.session.Bind(ctx, program, s.path, node.Name, node, payload)
+		}
+		if err != nil {
 			return nil, errors.Join(fmt.Errorf("FL2VA text %s: %w", node.Name, err), s.session.Release(ctx, program))
 		}
 	}
 	return program, nil
 }
 
-// Keep each tap on device for the connector, releasing its weights before
-// loading the next group. Only the preceding tap feeds the next group.
+// Keep only the first (largest) group on an uncapped
+// lease. Release intermediate weights between taps and all prompt outputs
+// after the connector, even when the next draw has the same shape.
 func (s *fl2vaTextStream) encode(ctx context.Context, p *latentimage.H3QwenPrompt, embedding []float32, deep [3][]float32) (_ []float32, err error) {
 	connector, err := fl2vaConnector(uint64(len(p.IDs)), fl2vaHidden, fl2vaConnected)
 	if err != nil {
@@ -256,7 +295,7 @@ func (s *fl2vaTextStream) encode(ctx context.Context, p *latentimage.H3QwenPromp
 		if err != nil {
 			return nil, err
 		}
-		program, err := s.bind(ctx, g)
+		program, err := s.bind(ctx, g, i == 0)
 		if err != nil {
 			return nil, err
 		}
@@ -272,7 +311,7 @@ func (s *fl2vaTextStream) encode(ctx context.Context, p *latentimage.H3QwenPromp
 		pointers = append(pointers, value.Pointer)
 		first = end
 	}
-	program, err := s.bind(ctx, connector)
+	program, err := s.bind(ctx, connector, false)
 	if err != nil {
 		return nil, err
 	}

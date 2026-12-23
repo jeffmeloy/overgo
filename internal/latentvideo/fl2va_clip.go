@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/graphruntime"
 	"overgo/internal/heldfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
@@ -99,6 +100,11 @@ type FL2VAOutput struct {
 // FL2VAWeights holds verified checkpoint identities while their component is warm.
 // One component lease covers binding and execution.
 type FL2VAWeights struct {
+	tokenizer             latentimage.H3KeyframeTokenizer
+	textScratch           []byte
+	text                  *graphruntime.ResidentSession
+	textID                artifact.ID
+	textPath              string
 	transformer           fl2vaResident
 	decoder               fl2vaDecoder
 	identity              artifact.ID
@@ -109,7 +115,8 @@ type FL2VAWeights struct {
 // DropTransformer releases device state on a failed request. Verified
 // host file identities remain usable while the component is leased.
 func (w *FL2VAWeights) DropTransformer(ctx context.Context) error {
-	err := errors.Join(w.transformer.session.Close(ctx), w.decoder.session.Close(ctx))
+	err := errors.Join(w.transformer.session.Close(ctx), w.decoder.session.Close(ctx), w.text.Close(ctx))
+	w.text = nil
 	w.decoder = fl2vaDecoder{}
 	w.transformer = fl2vaResident{}
 	return err
@@ -117,6 +124,8 @@ func (w *FL2VAWeights) DropTransformer(ctx context.Context) error {
 
 // Close releases both device weights and prompt files on eviction.
 func (w *FL2VAWeights) Close(ctx context.Context) error {
+	w.tokenizer = latentimage.H3KeyframeTokenizer{}
+	w.textScratch = nil
 	err := w.DropTransformer(ctx)
 	if w.release != nil {
 		err = errors.Join(err, w.release())
@@ -141,9 +150,10 @@ func (w *FL2VAWeights) Load(ctx context.Context, store artifact.Repository, root
 		return FL2VAOutput{}, errors.Join(err, release())
 	}
 	transformer, _ := program.Definition().Dependency(recipe.DependencyModel, 2)
-	if w.identity != transformer {
+	text, _ := program.Definition().Dependency(recipe.DependencyModel, 1)
+	if w.identity != transformer || w.textID != text || w.textPath != files.TextEncoder {
 		err = w.Close(ctx)
-		w.identity = transformer
+		w.identity, w.textID, w.textPath = transformer, text, files.TextEncoder
 	} else {
 		if w.decoder.graph != nil && w.decoder.key != output.decoderKey(clip.Video) {
 			err = w.decoder.session.Close(ctx)

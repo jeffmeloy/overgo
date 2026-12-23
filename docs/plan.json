@@ -6,16 +6,15 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "process-start-clock",
-          "title": "Time a matched draw's first result from each server's own process start.",
+          "id": "ready-first-result",
+          "title": "Time a matched draw's first result from a ready server on both sides.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
           "card_work": true,
           "files": [
             "cmd/evaluate",
-            "internal/scorecard",
-            "internal/server"
+            "internal/scorecard"
           ],
-          "rationale": "SQA-993: TestMatchedDraw starts the reference's clock before podman run (setup 367-388 ms) and the native one inside a running test process (7-9 ms), so first result from a process start is frozen on the container's start. Serve the native side from cmd/server as a child, read both starts from the kernel's process start time, drop the first-result priors drawn on the old clock, redraw. The child also takes the client out of the native resident memory."
+          "rationale": "SQA-993: first result from a process start adds each side's startup by its own clock: 367-432 ms from before podman run on sd-server's, 7-9 ms inside a running test process on Overgo's. That froze five cells on the container's start. Read the first request's wall from a ready server on both sides, the same client sending the same bytes, name the start ready, and carry no prior from the old clock. No redraw: the kept draws hold both parts. A process start is then unread and unclaimed."
         },
         {
           "id": "klein-prompt-product",

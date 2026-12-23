@@ -6,9 +6,33 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
+          "id": "start-rides",
+          "title": "Leave a run's authority and each stage's start to the next commit's sync, so a request waits on half its record syncs.",
+          "verify": "go test -count=1 ./internal/workflowruntime -run '^TestStageStartsWithBothReceiptsAndNoSyncOfItsOwn$'",
+          "files": [
+            "internal/artifact",
+            "internal/overgodb",
+            "internal/runrecord",
+            "internal/workflowruntime",
+            "docs/api_manifest.json"
+          ],
+          "rationale": "Warm draws at c63637f5a spend 60-66 ms in run recorded: about 11 syncs at 5.8 ms each on the data root (2 KB, 64 KB and 1.2 MB appends all read 5.8 ms). The host replay holds 8 journal syncs per three-stage run: authority, three starts, three completions, timing. Authority or a start lost with the power equals a run never begun: recoverStage reruns any stage not completed. Write them, let the next commit's sync carry them. Completions and blobs stay synced. Time the host replay before and after."
+        },
+        {
+          "id": "matched-draw",
+          "title": "Draw a matched cell from the repository: one tagged test serves its four requests natively or through the pinned sd-server and writes the draw directory.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestMatchedDraw$'",
+          "card_work": true,
+          "files": [
+            "internal/server",
+            "cmd/evaluate"
+          ],
+          "rationale": "Every matched row was drawn by scripts outside the repository: experiments/packed-http holds live_test.go, client.go and ten copies of pair.sh, built through go's -overlay. stream-planes/z7-static shows the cost: its draws came from an uncommitted overlay, yet its commit file names 5b0efba29. Bring the native draw and the pinned-container draw into one modeltest test that refuses a dirty tree and writes the files compareHTTP reads. No production code; delete nothing in the data root."
+        },
+        {
           "id": "packed-serving",
           "title": "Close Klein and Z-Image latency gaps on the matched HTTP and Fantasi paths without losing quality or memory savings.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestMatchedImageServingReceipts$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboReferenceParity$'",
           "card_work": true,
           "files": [
             "cmd/evaluate",
@@ -19,7 +43,7 @@
             "kernels/cuda",
             "kernels/manifest.json"
           ],
-          "rationale": "decoder-planes-0827 kept 10 PNGs. Warm changing Klein 1.427/1.416s, Z 2.284/2.250; fixed Klein 1.347/1.440, Z 2.284/2.225. First check the Z 7 GiB entry (proof d1371c4d4a1d) against ca2b98580's 2.601s reading and rebind it to its build before new card time. Profile second prompt bind (413/478 ms), record writes and Qt save. Pair only uncertain paths at equal residency. Redraw with -update-matched only entries whose paths this step changes (SQA-983); add no reach trigger. Keep measurable losses open."
+          "rationale": "Stage readings at c63637f5a, warm, native/sd-server ms: sampling Klein 897/990, Z 1769/1800; decode 340/290; changing-prompt encode Klein 83/30, Z 70/15; the second prompt binds the encoder once for 420-480; records 60-66. The Z 7 GiB row is stale: z7-static drew 2.601s against 2.746s from an overlay. After start-rides, redraw the five native cells at trunk with matched-draw and rewrite the rows with -update-matched, then take encode and the second-prompt bind. Keep measurable losses open; no reach trigger."
         }
       ]
     },

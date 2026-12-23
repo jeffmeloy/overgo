@@ -2,60 +2,18 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
   "items": [
     {
-      "id": "bookstudio",
-      "title": "Compare independently against pinned BookStudio snapshots as the studio evolves. Keep editorial acceptance separate from technical work.",
-      "steps": [
-        {
-          "id": "serving-and-parity",
-          "title": "Record which BookStudio stages qualify for native serving and which retain the reference, with separate quality and cost verdicts.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",
-          "files": [
-            "cmd/validate",
-            "internal/inference",
-            "internal/latentvideo",
-            "internal/latentimage"
-          ],
-          "rationale": "Ch1 cb32e40d. Splice 8c30f9d5 preserved 146 frames and PCM. L4 v8 913bd75e SRT f9a75780c delivered 1df09ffb matching all 21 cues, 580 ms overlap. Editorial review remains open. Verify director, review, speech, assets, H3, edits, subtitles and mux independently and across timeline. Check untouched pixels, boundaries, audio sync, continuity and fallback. Locate first divergence. Keep reference on input, quantization or resource failure. Pin fixtures, recipes and SQA modes. Isolate experimental models."
-        },
-        {
-          "id": "h3-ref2va",
-          "title": "Qualify MiniMax H3 Ref2VA independently of FL2VA, RefPacks and SAM 3.1.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3Ref2VAParity$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/modelrecipe",
-            "internal/mediacapability"
-          ],
-          "rationale": "Follow FL2VA. Verify license and bind Ref2VA files, decoder roles and adapters by digest. Inactive PRISM_DMAD_PDMD_int8 948e1d56 and 3D upscaler 043e5a48. Reuse comfyquant for 208 ConvRot weights (0061c03b) and 6c336f0f9 slots. Check eight Euler/beta steps, BasicGuider, SLA 20%, shift 12/3, numbered Picture and Audio references and 32 kHz audio. Upscale 960x544 to 1344x768 in four steps at 0.45 denoise. Exclude zero-VAE motion context with upscale because it drops noise_mask."
-        },
-        {
-          "id": "integrate",
-          "title": "Integrate independently verified Go project records, screenplay, editor and adapters in order, recording retained gaps and reduced duplication.",
-          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
-          "files": [
-            "internal/server",
-            "internal/trainingworkflow",
-            "cmd/server",
-            "cmd/overgodb"
-          ],
-          "rationale": "Require Go and browser checks per integration. Serving replacements also need their own parity verdicts. Reuse proven loader, streaming, expert residency and CUDA mechanisms. Keep Python and Colab drivers out of the gate. Retire duplicates only after replacement and rollback pass. Bind to slice commits and the manifest of retired paths. With two callers share the shot panel for advanced controls and save takes, cards and references with lineage. Exercise real advanced media workflows and registered aliases."
-        },
-        {
-          "id": "reference",
-          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Keep candidate ch1-2a72373b replay cb32e40d. Colab L4 13 solo clips, master 1dea099d. Preserve human signoff as outstanding until documented. Never wait for review to advance other work. Reconcile editor choices, guides, voice, screenplay, IDs, pacing, table read, browser and v2. Replay ef7296a0 matches all 11 PCM deltas in 8f62fb8f. Compare range repair cost and untouched frames. Pin stages, seeds, times, spread and assets. Ch2 afed87be replay 2b36a47e, 8 holds and 6 PCM changes. Separate local runs."
-        }
-      ]
-    },
-    {
       "id": "repair-learning",
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
+        {
+          "id": "search-baseline",
+          "title": "Skip exact revisions already judged in this attempt without granting test credit or changing the active checkout.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairWorkerJudgesCoupledEditsTogether$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "b8b48d1a case 1 tested 19 patches. The last 12 each exactly reversed the preceding edit. Compare the complete proposed source after the batch. Keep the frozen trial running, charge attempts and leave all unseen cases untouched."
+        },
         {
           "id": "distill-and-index",
           "title": "Run the 92-task ordinary search baseline after worker qualification, then distill the verified repairs and prove exact index rebuild after withdrawal, expiry and isolation in OvergoDB.",
@@ -66,7 +24,7 @@
             "internal/dataset",
             "cmd/evaluate"
           ],
-          "rationale": "Require ≥9/12 tested patches on each spent set before a fresh 12 of 68. Require a verified repair. Record reproduction, reads, edits, build, assertion, neighbors, undo, stops. Match all 92 search budgets, costs, saturation. Index base_commit, symptom, invariant, minimal_fix, independent_check digests, evidence ID, author and cost. No local credit for hosted. Bound prior exact/lexical citations. Check reverse postings, sealed neighbors, producer, schema, cut, proof. Dense only on recoverable misses."
+          "rationale": "2a443ea0 tested 5/12, solved 0. Require ≥9/12 tested patches on each spent set before a fresh 12 of 68. Require a verified fix. Log repro, reads, edits, build, tests, neighbors, undo, stops. Match 92 budgets, costs and saturation. Index base_commit, symptom, invariant, minimal_fix, independent_check digests, evidence ID, author and cost. No local credit for hosted. Bound prior exact/lexical citations. Check reverse postings, sealed neighbors, producer, schema, cut, proof. Dense only on recoverable misses."
         },
         {
           "id": "retrieval",
@@ -139,6 +97,57 @@
           "depends_on": [
             "repair-learning/freeze-and-compound"
           ]
+        }
+      ]
+    },
+    {
+      "id": "bookstudio",
+      "title": "Compare independently against pinned BookStudio snapshots as the studio evolves. Keep editorial acceptance separate from technical work.",
+      "steps": [
+        {
+          "id": "serving-and-parity",
+          "title": "Record which BookStudio stages qualify for native serving and which retain the reference, with separate quality and cost verdicts.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",
+          "files": [
+            "cmd/validate",
+            "internal/inference",
+            "internal/latentvideo",
+            "internal/latentimage"
+          ],
+          "rationale": "Ch1 cb32e40d. Splice 8c30f9d5 preserved 146 frames and PCM. L4 v8 913bd75e SRT f9a75780c delivered 1df09ffb matching all 21 cues, 580 ms overlap. Editorial review remains open. Verify director, review, speech, assets, H3, edits, subtitles and mux independently and across timeline. Check untouched pixels, boundaries, audio sync, continuity and fallback. Locate first divergence. Keep reference on input, quantization or resource failure. Pin fixtures, recipes and SQA modes. Isolate experimental models."
+        },
+        {
+          "id": "h3-ref2va",
+          "title": "Qualify MiniMax H3 Ref2VA independently of FL2VA, RefPacks and SAM 3.1.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3Ref2VAParity$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/modelrecipe",
+            "internal/mediacapability"
+          ],
+          "rationale": "Follow FL2VA. Verify license and bind Ref2VA files, decoder roles and adapters by digest. Inactive PRISM_DMAD_PDMD_int8 948e1d56 and 3D upscaler 043e5a48. Reuse comfyquant for 208 ConvRot weights (0061c03b) and 6c336f0f9 slots. Check eight Euler/beta steps, BasicGuider, SLA 20%, shift 12/3, numbered Picture and Audio references and 32 kHz audio. Upscale 960x544 to 1344x768 in four steps at 0.45 denoise. Exclude zero-VAE motion context with upscale because it drops noise_mask."
+        },
+        {
+          "id": "integrate",
+          "title": "Integrate independently verified Go project records, screenplay, editor and adapters in order, recording retained gaps and reduced duplication.",
+          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
+          "files": [
+            "internal/server",
+            "internal/trainingworkflow",
+            "cmd/server",
+            "cmd/overgodb"
+          ],
+          "rationale": "Require Go and browser checks per integration. Serving replacements also need their own parity verdicts. Reuse proven loader, streaming, expert residency and CUDA mechanisms. Keep Python and Colab drivers out of the gate. Retire duplicates only after replacement and rollback pass. Bind to slice commits and the manifest of retired paths. With two callers share the shot panel for advanced controls and save takes, cards and references with lineage. Exercise real advanced media workflows and registered aliases."
+        },
+        {
+          "id": "reference",
+          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Keep candidate ch1-2a72373b replay cb32e40d. Colab L4 13 solo clips, master 1dea099d. Preserve human signoff as outstanding until documented. Never wait for review to advance other work. Reconcile editor choices, guides, voice, screenplay, IDs, pacing, table read, browser and v2. Replay ef7296a0 matches all 11 PCM deltas in 8f62fb8f. Compare range repair cost and untouched frames. Pin stages, seeds, times, spread and assets. Ch2 afed87be replay 2b36a47e, 8 holds and 6 PCM changes. Separate local runs."
         }
       ]
     },

@@ -225,8 +225,8 @@ func repairWave(ctx context.Context, store artifact.Reader) ([]repairTask, []rep
 
 // freshCase is the repair at one rank as the worker is given it, its neighbor not yet named: the base, the checks
 // and the production files the known repair changed, which are all a patch may change.
-func freshCase(ctx context.Context, root string, task repairTask, key repairLedger) (presenceCase, error) {
-	if task.Wave != 1 || task.Rows != key.Rows {
+func freshCase(ctx context.Context, root string, task repairTask, key repairLedger, wave int) (presenceCase, error) {
+	if task.Wave != wave || task.Rows != key.Rows {
 		return presenceCase{}, errors.New("changed repair")
 	}
 	if len(key.Checks) == 0 {
@@ -261,7 +261,7 @@ func freshCases(ctx context.Context, store artifact.Reader, root string, frozen 
 	}
 	cases := make([]presenceCase, len(frozen))
 	for i, control := range frozen {
-		c, err := freshCase(ctx, root, tasks[control.Rank], admitted[control.Rank])
+		c, err := freshCase(ctx, root, tasks[control.Rank], admitted[control.Rank], 1)
 		if err != nil {
 			return nil, err
 		}
@@ -461,7 +461,7 @@ func freezeFreshRepairs(ctx context.Context, budget time.Duration) (err error) {
 		}
 		rank := ranks[len(d.Cases)]
 		fmt.Fprintf(os.Stderr, "known repair %d/%d\n", len(d.Cases)+1, freshCount)
-		c, err := freshCase(ctx, root, tasks[rank], admitted[rank])
+		c, err := freshCase(ctx, root, tasks[rank], admitted[rank], 1)
 		var control freshControl
 		if err == nil {
 			control, err = c.control(ctx, root, scratch, cache, modules, budget)

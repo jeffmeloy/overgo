@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 )
@@ -80,8 +81,10 @@ type panelDocument struct {
 	Panel, Rule  string
 	Wave         int
 	Budget       time.Duration `json:",omitzero"`
-	Shows, Hints string
-	Repairs      []panelRepair `json:",omitempty"`
+	Shows, Hints string        `json:",omitempty"`
+	// First is the kept pass a sealed wave carries its ranks from.
+	First   artifact.ID   `json:",omitzero"`
+	Repairs []panelRepair `json:",omitempty"`
 }
 
 // refuse files what a control said of a rank under its class.
@@ -253,7 +256,7 @@ func freezePanel(ctx context.Context, budget time.Duration) (err error) {
 			if wasSpent {
 				r.Exposure = exposureSpent
 			} else {
-				c, refusal = freshCase(ctx, root, task, admitted[rank])
+				c, refusal = freshCase(ctx, root, task, admitted[rank], d.Wave)
 			}
 			if refusal == nil {
 				control, refusal = c.control(ctx, root, scratch, cache, modules, budget)

@@ -1,0 +1,16 @@
+{
+  "Panel": "evidence:sha256:91681c272c39e4315c19baf6ca2b5ee70f1e67f518d80386d80b1b85ad84ea5a",
+  "Rule": "wave 2, every rank in order, each under the fresh freeze's neighbor rule; a rank is scorable where its base fails each check by assertion and its known repair passes the checks and the neighbor in the sandbox inside one budget, and is refused under its class otherwise; a refusal that a run in the sandbox made, and not the repair's own files or check text, is run again and must repeat; the document is kept in the store and the repository keeps its receipt and its counts",
+  "Wave": 2,
+  "Budget": 180000000000,
+  "Document": "evidence:sha256:2f1a5361e3ea677fcd2d895f907445d5cbbf02b66865fc25ee60fbd4664e0be6",
+  "Repeated": 13,
+  "Scorable": 58,
+  "Refused": {
+    "a base that does not fail by assertion": 1,
+    "a check the judge cannot read": 14,
+    "a known repair that fails in the sandbox": 12,
+    "a new directory": 3,
+    "no scope the judge assigns": 4
+  }
+}

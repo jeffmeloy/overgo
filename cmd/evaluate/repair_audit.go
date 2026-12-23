@@ -20,7 +20,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
-	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testevidence"
 	"overgo/internal/verifycmd"
@@ -399,12 +398,7 @@ func (p presenceReading) audited(ctx context.Context, store artifact.Reader, roo
 		return solveAudit{}, artifact.ID{}, err
 	}
 	id := record.Descriptor.ID
-	writer, err := overgodb.OpenContext(ctx, roots.Store)
-	if err != nil {
-		return solveAudit{}, artifact.ID{}, err
-	}
-	_, err = artifact.CommitBatch(ctx, writer, artifact.Batch{Key: "evaluation/solve-audit/" + id.String(), Contents: []artifact.Content{record}, Aliases: []artifact.AliasBinding{artifact.AliasMove(alias, id, previous)}, Lineage: artifact.DependencyLineage(id, reading)})
-	return audit, id, errors.Join(err, writer.Close())
+	return audit, id, keepEvidence(ctx, roots.Store, "evaluation/solve-audit/", record, alias, previous, reading)
 }
 
 // conclude audits a complete reading's verified patches and exports the reading with what the audit found.

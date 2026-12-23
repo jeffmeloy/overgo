@@ -166,7 +166,7 @@ func planSearch(ctx context.Context, store artifact.Reader, root string, protoco
 		if r.Case == nil {
 			continue
 		}
-		c, err := freshCase(ctx, root, tasks[r.Rank], admitted[r.Rank])
+		c, err := freshCase(ctx, root, tasks[r.Rank], admitted[r.Rank], 1)
 		if err != nil {
 			return searchPlan{}, err
 		}

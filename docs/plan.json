@@ -6,6 +6,16 @@
       "title": "Qualify on isolated checkouts at fixed budgets. Hide answers and later commits. Charge all attempts. Keep diagnostic hints out of scored runs.",
       "steps": [
         {
+          "id": "spent-ladder",
+          "title": "Attribute the spent-case zero with a zero-credit information ladder",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestSpentLadderReceipts$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agenttool"
+          ],
+          "rationale": "b8b48d1a tested 9/12 and solved 0 on one spent set; 7 cases saw only a test name (SQA-979). Run d240a8bb as built on both spent sets and read its cache reuse. Then add two zero-credit rungs: the base assertion with sanitized build and assertion feedback, then a read-only view of the hidden tests. Keep each run's receipt, tested and solved counts in a table the test binds. Open no unseen case. The table names the policy qualification runs under, or the ceiling."
+        },
+        {
           "id": "qualification",
           "title": "Resolve SQA-979 on spent cases before using any of the 68 unseen repairs. Qualify a local worker on a fresh 12.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestWorkerQualificationReceipts$'",
@@ -15,7 +25,10 @@
             "internal/agenttool",
             "internal/agentloop"
           ],
-          "rationale": "b8b48d1a tested 9/12, solved 0 (1cccccbc). 7 saw only a test name. 616207ad2 fixed cache paths, check KV reuse by d240a8bb replay. Run a zero-credit spent-case ladder (name, +assertion and compiler text, +read-only test) or a strong blind baseline. Return sanitized judge diagnostics. Require ≥9/12 cases tested per spent set under one policy before freezing 12 fresh IDs. Verify a fresh solve by assertion, undo and neighbors. If a worker ceiling holds, record a failed-premise stop for 8 dependent steps."
+          "rationale": "Run under the one policy the spent ladder's table shows tested >=9/12 on each spent set. Freeze 12 fresh IDs from the 68 unseen by a rule fixed before any is read, and run once. Keep the diagnostic rungs out of the scored run. Verify a fresh solve by assertion, undo and neighbors. If no policy qualifies or nothing is solved, record a failed-premise stop for the 8 repair-learning steps. Verify KV reuse on the d240a8bb receipts first (616207ad2).",
+          "depends_on": [
+            "repair-worker/spent-ladder"
+          ]
         }
       ]
     },

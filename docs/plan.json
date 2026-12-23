@@ -2,24 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "verification",
-      "title": "Remove repeated work from landings in two independent host changes. Keep product work runnable throughout.",
-      "steps": [
-        {
-          "id": "early-checks",
-          "title": "Derive the operation inventory and surface cheap static failures before package tests (SQA-976).",
-          "verify": "go test -count=1 ./internal/landing -run '^TestLandingDerivesOperationsAndRejectsStaticErrorsEarly$'",
-          "files": [
-            "internal/landing",
-            "internal/repoanalysis",
-            "cmd/kernel-manifest",
-            "docs/verification/operation-kinds.txt"
-          ],
-          "rationale": "Three static checks refused late 13 times since 12-16, 23-49s each (SQA-976). derive regenerates operation-kinds.txt's counted lines and keeps its readings; a switch with no reading refuses there. rules holds the import boundaries from the syntax it reads when the import graph changes, replacing four go list tests, and runs the kernel manifest check when kernel files change. Fixture: broken and corrected examples, stable regeneration, no run on unrelated edits. Compare clean landing time."
-        }
-      ]
-    },
-    {
       "id": "repair-worker",
       "title": "Qualify on isolated checkouts at fixed budgets. Hide answers and later commits. Charge all attempts. Keep diagnostic hints out of scored runs.",
       "steps": [

@@ -57,6 +57,8 @@ var stageRules = []struct{ name, phrase string }{
 	{"error-branch", "unanswered error branch"},
 	{"number-provenance", "has no provenance (written at "},
 	{"roundoff", "duplicate roundoff"},
+	{"import-boundary", "drop the first import of the chain"},
+	{"kernel-manifest", "kernel manifest: "},
 }
 
 const (

@@ -1,6 +1,7 @@
 package repoanalysis
 
 import (
+	"flag"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -25,6 +26,72 @@ const (
 	kindsSwitchesPart = "== switches =="
 	kindsEstimatePart = "== estimate =="
 )
+
+// updateKinds has TestShapeReadingFindsPlantedFamilies write the record's counted lines as the tree gives them
+// (kindsRecordFromTree) before it holds the record to the tree, as a landing's derive stage asks.
+var updateKinds = flag.Bool("update", false, "write "+kindsRecord+"'s counted lines as the tree gives them, its readings kept")
+
+// kindsSums are the estimate's keys whose figures are sums of its other figures and of the switches' dispatch lines,
+// which the record's writing states again; every other key of the estimate is the reading's own.
+var kindsSums = []string{"table-dispatch-lines", "table-deleted", "table-added", "table-net"}
+
+// kindsRecordFromTree is the record with its part on the switches as the tree gives it and its estimate's sums as its
+// own figures give them, and every other line as it is written: the text for a person, each estimate and the range.
+//   - switches = the part's lines as the tree gives them, each switch's reading carried
+//   - dispatch = the dispatch lines of the switches the table replaces
+//   - a sum whose figures the estimate does not state as whole numbers stays as written, for the check to refuse
+//   - a record with no part on the switches is returned as it is
+func kindsRecordFromTree(raw string, switches []string, dispatch int) string {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	opens := slices.Index(lines, kindsSwitchesPart)
+	if opens < 0 {
+		return raw
+	}
+	closes := opens + 1
+	for closes < len(lines) && !strings.HasPrefix(lines[closes], "== ") {
+		closes++
+	}
+	rest := slices.Clone(lines[closes:])
+	stated := map[string]int{}
+	for _, line := range rest {
+		if key, value, keyed := kindsField(line); keyed {
+			if figure, err := strconv.Atoi(value); err == nil {
+				stated[key] = figure
+			}
+		}
+	}
+	// figures sums the estimate's own figures, and reports false where it states one of them as no whole number.
+	figures := func(keys ...string) (total int, whole bool) {
+		whole = true
+		for _, key := range keys {
+			figure, held := stated[key]
+			total, whole = total+figure, whole && held
+		}
+		return total, whole
+	}
+	scaffolding, deletes := figures("estimated-scaffolding-deleted")
+	added, adds := figures("estimated-rows-added", "estimated-frames-added", "estimated-machinery-added")
+	sums := map[string]string{"table-dispatch-lines": strconv.Itoa(dispatch)}
+	if deletes {
+		sums["table-deleted"] = strconv.Itoa(dispatch + scaffolding)
+	}
+	if adds {
+		sums["table-added"] = strconv.Itoa(added)
+	}
+	if deletes && adds {
+		sums["table-net"] = strconv.Itoa(dispatch + scaffolding - added)
+	}
+	for at, line := range rest {
+		if key, _, keyed := kindsField(line); keyed && sums[key] != "" {
+			rest[at] = key + ": " + sums[key]
+		}
+	}
+	written := append(slices.Clone(lines[:opens+1]), switches...)
+	if len(rest) > 0 {
+		written = append(written, "")
+	}
+	return strings.Join(append(written, rest...), "\n")
+}
 
 // kindsFamily is the label of the family of switches over the tensor operations, which the record reads.
 const kindsFamily = "internal/tensor.Op"
@@ -289,6 +356,7 @@ const (
 //   - switch entry = one switch of the family, cited as file#function, with its lines and its constants as the listing gives them and its clauses and dispatch lines as switchCounts counts them
 //   - a switch's reading keys are its own, and the test requires each, refusing a table other than yes or no
 //   - a part that differs from the tree is printed as the tree gives it, the readings of the switches it still holds carried, so the fix is to replace the part and read again each switch whose figures moved
+//   - under -update the record is first written as the tree gives it (kindsRecordFromTree), so only what a person must read again is refused: a switch with no reading, printed as its entry, and a net outside its range
 //   - estimate = the sum the switches give, the estimates the reading states, and the arithmetic that joins them, the net inside its range
 //   - the closing row = yes or no and the reason
 func checkKindsReadingRecord(t *testing.T, snapshot gosyntax.Snapshot, reading shapeReading) {
@@ -353,7 +421,7 @@ func checkKindsReadingRecord(t *testing.T, snapshot gosyntax.Snapshot, reading s
 		for _, key := range kindsReadKeys {
 			entry = append(entry, key+": "+readings[place][key])
 			if strings.TrimSpace(readings[place][key]) == "" {
-				t.Errorf("%s gives the switch %s no %s, want the reading of that switch", kindsRecord, place, key)
+				t.Errorf("%s gives the switch %s no %s, want the reading of that switch in its entry of the part %s:\n%s", kindsRecord, place, key, kindsSwitchesPart, strings.Join(entry[:len(entry)-1], "\n"))
 			}
 		}
 		if answer := readings[place]["table"]; !slices.Contains(tableAnswers, answer) {
@@ -383,6 +451,13 @@ func checkKindsReadingRecord(t *testing.T, snapshot gosyntax.Snapshot, reading s
 	}
 	for _, entry := range entries {
 		want = append(append(want, ""), entry...)
+	}
+	if *updateKinds {
+		if written := kindsRecordFromTree(string(raw), want, dispatchReplaced); written != string(raw) {
+			testcheck.NoError(t, os.WriteFile(filepath.Join("..", "..", filepath.FromSlash(kindsRecord)), []byte(written), 0o644))
+			raw = []byte(written)
+			part, _ = kindsPart(written, kindsSwitchesPart)
+		}
 	}
 	if !slices.Equal(part, want) {
 		t.Errorf("%s's part %s differs from the tree, so replace the part with the lines below and read again each switch whose figures moved\n%s\n%s",
@@ -445,5 +520,59 @@ func checkKindsReadingRecord(t *testing.T, snapshot gosyntax.Snapshot, reading s
 	}
 	if answer, reason, reasoned := strings.Cut(fields["table-row"], ", because "); !reasoned || !slices.Contains(tableAnswers, answer) || strings.TrimSpace(reason) == "" {
 		t.Errorf("%s closes with table-row %q, want yes or no and the reason", kindsRecord, fields["table-row"])
+	}
+}
+
+// TestTheKindsRecordIsWrittenFromTheTreeWithItsReadingsKept holds the writing of the record a landing's derive stage
+// asks for (kindsRecordFromTree) to a record whose counts and sums went stale.
+//   - the part on the switches is the tree's, and the sums follow it and the estimate's own figures
+//   - the text for a person, each estimate, the range and the closing row stay as written
+//   - written again from what it wrote, it writes the same bytes
+//   - a sum over a figure that is no whole number stays as written, and a text with no part on the switches whole
+func TestTheKindsRecordIsWrittenFromTheTreeWithItsReadingsKept(t *testing.T) {
+	t.Parallel()
+	const stale = `what the reading is, for a person
+lines: 3 is prose here and stays
+
+== switches ==
+family: internal/tensor.Op
+switches: 1
+
+switch: internal/p/p.go#run
+lines: 9
+dispatch-lines: 4
+decides: the launch
+row: one entry
+table: yes
+
+== estimate ==
+table-dispatch-lines: 4
+estimated-scaffolding-deleted: 10
+table-deleted: 14
+estimated-rows-added: 3
+estimated-frames-added: -1
+estimated-machinery-added: 2
+table-added: 4
+table-net: 10
+table-net-range: -5 20
+table-row: no, because the net is small
+`
+	switches := []string{"family: internal/tensor.Op", "switches: 1", "", "switch: internal/p/p.go#run", "lines: 12", "dispatch-lines: 6", "decides: the launch", "row: one entry", "table: yes"}
+	want := strings.NewReplacer("lines: 9", "lines: 12", "dispatch-lines: 4\ndecides", "dispatch-lines: 6\ndecides", "table-dispatch-lines: 4", "table-dispatch-lines: 6",
+		"table-deleted: 14", "table-deleted: 16", "table-net: 10", "table-net: 12").Replace(stale)
+	written := kindsRecordFromTree(stale, switches, 6)
+	if written != want {
+		t.Fatalf("the stale record is written as\n%s\nwant\n%s", written, want)
+	}
+	if again := kindsRecordFromTree(written, switches, 6); again != written {
+		t.Errorf("written again, the record changes to\n%s", again)
+	}
+	unread := strings.Replace(stale, "estimated-scaffolding-deleted: 10", "estimated-scaffolding-deleted: about ten", 1)
+	kept := strings.NewReplacer("lines: 9", "lines: 12", "dispatch-lines: 4\ndecides", "dispatch-lines: 6\ndecides", "table-dispatch-lines: 4", "table-dispatch-lines: 6").Replace(unread)
+	if written := kindsRecordFromTree(unread, switches, 6); written != kept {
+		t.Errorf("a record whose scaffolding is no whole number is written as\n%s\nwant its deleted lines and its net as written\n%s", written, kept)
+	}
+	if prose := "no part here\n"; kindsRecordFromTree(prose, switches, 6) != prose {
+		t.Error("a text with no part on the switches was rewritten")
 	}
 }

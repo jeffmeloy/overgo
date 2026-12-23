@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -110,7 +109,8 @@ func TestAnAlignedWordLoadsOnce(t *testing.T) {
 // (roundedFunctions) names its rounding, so the driver's compiler, which compiles the PTX when it loads it, has no fusing
 // of its own to choose (kernels/cuda/rounding.cuh): the manifest refuses a rounded function that leaves one to it, as it
 // refused a layer-norm row whose mean the driver fused into each centred value (ocr-determinism), and a rounded name
-// the module does not export. Every normalization row, a function named for a norm or an RMS, is rounded.
+// the module does not export. Every normalization row, a function named for a norm or an RMS, is rounded, and the
+// manifest refuses a module that exports one it does not name so, as it refuses the tree's (TestKernelManifestIsCurrent).
 func TestANormRowNamesItsRounding(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -141,29 +141,8 @@ func TestANormRowNamesItsRounding(t *testing.T) {
 	if err := plant(rounded, "z_norm"); err == nil || !strings.Contains(err.Error(), `"z_norm" rounded and exports no such`) {
 		t.Fatalf("a rounded name the module does not export: %v", err)
 	}
-	var document struct {
-		Modules []struct {
-			Asset            string   `json:"asset"`
-			Functions        []string `json:"functions"`
-			RoundedFunctions []string `json:"roundedFunctions"`
-		} `json:"modules"`
-	}
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(manifestPath))))(t), &document))
-	normalizing := 0
-	for _, item := range document.Modules {
-		for _, name := range item.Functions {
-			words := strings.Split(name, "_")
-			if !slices.Contains(words, "norm") && !slices.Contains(words, "rms") {
-				continue
-			}
-			normalizing++
-			if !slices.Contains(item.RoundedFunctions, name) {
-				t.Errorf("%s's normalization row %s is not rounded", item.Asset, name)
-			}
-		}
-	}
-	if normalizing == 0 {
-		t.Fatal("the manifest exports no normalization row")
+	if err := plant(rounded, "y"); err == nil || !strings.Contains(err.Error(), `exports the normalization row "x_norm" and does not name it rounded`) {
+		t.Fatalf("a normalization row the module does not name rounded: %v", err)
 	}
 }
 

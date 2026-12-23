@@ -300,13 +300,21 @@ func requireToolchain(document manifest, asset string, data []byte) error {
 	return nil
 }
 
-// requireRounded refuses a module that names a function rounded (roundedFunctions) and does not export it, or whose
-// rounded function leaves the rounding of a float step to the driver's compiler (unroundedArithmetic): a later rewrite
-// cannot move a rounded row's numbers unseen.
+// requireRounded refuses a module that names a function rounded (roundedFunctions) and does not export it, that exports
+// a normalization row, a function named for a norm or an RMS, it does not name rounded, or whose rounded function leaves
+// the rounding of a float step to the driver's compiler (unroundedArithmetic): a later rewrite cannot move a rounded
+// row's numbers unseen. The row's rule was a test's reading of the manifest, which three landings from 2026-12-21 met
+// only in the test stage (SQA-976); here the update that follows a kernel build refuses it, and a landing's rules stage.
 func requireRounded(item *module, data []byte) error {
 	for _, name := range item.RoundedFunctions {
 		if !slices.Contains(item.Functions, name) {
 			return fmt.Errorf("kernel manifest: %q names %q rounded and exports no such function", item.Asset, name)
+		}
+	}
+	for _, name := range item.Functions {
+		words := strings.Split(name, "_")
+		if (slices.Contains(words, "norm") || slices.Contains(words, "rms")) && !slices.Contains(item.RoundedFunctions, name) {
+			return fmt.Errorf("kernel manifest: %q exports the normalization row %q and does not name it rounded: name the rounding of each float step it takes (kernels/cuda/rounding.cuh) and add it to roundedFunctions", item.Asset, name)
 		}
 	}
 	if unrounded := unroundedArithmetic(data, item.RoundedFunctions); len(unrounded) != 0 {

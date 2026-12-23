@@ -3,6 +3,7 @@ tool: go test ./internal/repoanalysis -count=1 -v -run '^TestShapeReadingFindsPl
 code: switch inventory read at ea25ebe7a with the attention binding change, using the original scaffolding estimate at 102f4029b
 taken: 2026-12-15, from the source files alone, with no model loaded, no device used and the store not opened
 read by: TestShapeReadingFindsPlantedFamilies (internal/repoanalysis), which reads the family of switches over the tensor operations again from the tree, holds the part on the switches to it line for line, holds the estimate's sum to the switches and its arithmetic to its own figures, and prints the part as the tree gives it when the two differ
+written by: a landing's derive stage, which runs the tool with -args -update where a change touches a package a switch is cited in: the counts of the part on the switches and the sums of the estimate are written as the tree gives them, and every reading, estimate and range stays as a person wrote it
 
 What was asked.
 The plan's row shape-reading, step kinds-reading, asked what each switch over the tensor operations decides, which of it one table of operations could hold, and what such a table would delete and add.

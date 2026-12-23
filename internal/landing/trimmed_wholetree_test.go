@@ -62,7 +62,6 @@ func TestCommitCheckTestsHoldUnderTrimmedBuilds(t *testing.T) {
 
 	root := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
 	for _, trimmed := range [][]string{
-		{"./internal/clioptions", "^TestCLIInferenceDependencyBoundary$"},
 		{"./internal/plan", "^(TestColibriCampaign|TestSinglePlanAuthority|TestDoctrineParagraphsNameWhatTheyGovern)$"},
 	} {
 		if output, err := clioptions.CombinedOutputIn(root, nil, "go", "test", "-trimpath", "-count=1", "-run", trimmed[1], trimmed[0]); err != nil {

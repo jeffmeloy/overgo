@@ -22,8 +22,8 @@ func neverBuilt(syntax *ast.File) bool {
 		!expr.Eval(func(tag string) bool { return tag != ignoreTag })
 }
 
-// A changed edge can put an unchanged external test above its layer.
-// Read the remaining packages' imports only if the local graph changed.
+// A changed edge can put an unchanged external test above its layer, or an unchanged package's closure across a
+// boundary (brokenBoundaries). Read the remaining packages' imports only if the local graph changed.
 func checkTestLayers(root string, base, candidate gosyntax.Snapshot) error {
 	before, err := testLayers(base)
 	if err != nil {
@@ -43,6 +43,9 @@ func checkTestLayers(root string, base, candidate gosyntax.Snapshot) error {
 	}
 	if above := testsAboveTheirLayer(packages); len(above) > 0 {
 		return fmt.Errorf("%s: move the test into the package it exercises", strings.Join(above, "\n"))
+	}
+	if broken := brokenBoundaries(packages); len(broken) > 0 {
+		return fmt.Errorf("%s, edit: drop the first import of the chain that the package can do without, or move what needs it out of the package", strings.Join(broken, "\n"))
 	}
 	return nil
 }

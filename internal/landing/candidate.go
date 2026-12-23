@@ -7,13 +7,16 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processlock"
 )
 
@@ -113,7 +116,8 @@ func (l *landing) bindRoots() error {
 
 // derive runs the generators over the candidate, strictly in the candidate worktree l.tree, and retains any outputs
 // that differ from the base commit in l.derived so capture stages them directly into the candidate without touching
-// the live checkout before commit (SQA-563).
+// the live checkout before commit (SQA-563). A record a person writes beside its counted lines is written last
+// (deriveKinds).
 func (l *landing) derive(ctx context.Context) error {
 	outputs, err := l.generated()
 	if err != nil {
@@ -154,14 +158,85 @@ func (l *landing) derive(ctx context.Context) error {
 		}
 		l.derived[name] = derived
 	}
+	if err := l.deriveKinds(ctx); err != nil {
+		return err
+	}
 	if len(l.derived) != 0 {
 		return l.shipSet(ctx)
 	}
 	return nil
 }
 
+// The record of the reading of the switches over the tensor operations, the package whose test reads it, and that test,
+// which under -update writes the record's counted lines as the tree gives them.
+const (
+	kindsRecord = "docs/verification/operation-kinds.txt"
+	kindsReader = "internal/repoanalysis"
+	kindsTest   = "^TestShapeReadingFindsPlantedFamilies$"
+)
+
+// kindsMoved says whether the change can move the counted lines of kindsRecord: it writes the record, a file of the
+// package that reads it, or a production Go file of a directory the record cites a switch in. A tree that holds no
+// record or no reader has none to move. A switch in a directory the record does not yet cite is met by the reader's
+// test, once, and cited from then on.
+func (l *landing) kindsMoved() (bool, error) {
+	record, err := os.ReadFile(filepath.Join(l.tree, filepath.FromSlash(kindsRecord)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	_, reads, err := pathidentity.Present(filepath.Join(l.tree, filepath.FromSlash(kindsReader)))
+	if err != nil || !reads {
+		return false, err
+	}
+	cited := map[string]bool{}
+	for line := range strings.Lines(string(record)) {
+		if place, switches := strings.CutPrefix(line, "switch: "); switches {
+			file, _, _ := strings.Cut(place, "#")
+			cited[path.Dir(file)] = true
+		}
+	}
+	return slices.ContainsFunc(l.paths, func(name string) bool {
+		production := strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go")
+		return name == kindsRecord || path.Dir(name) == kindsReader || production && cited[path.Dir(name)]
+	}), nil
+}
+
+// deriveKinds writes the counted lines of kindsRecord as the candidate's tree gives them, where the change can move
+// them (kindsMoved), and takes the record into the change where that differs from what the candidate holds. The
+// counts moved with every edit inside a switch, and the reader's test refused the stale record in the test stage, 35
+// seconds in, six times from 2026-12-16 (SQA-976). What a person reads is not written: a switch with no reading, and a
+// net outside its stated range, are refused here by the same test, with the entry to read.
+func (l *landing) deriveKinds(ctx context.Context) error {
+	moved, err := l.kindsMoved()
+	if err != nil || !moved {
+		return err
+	}
+	if _, err := l.runIn(ctx, l.tree, nil, "go", "test", "-count=1", "./"+kindsReader, "-run", kindsTest, "-args", "-update"); err != nil {
+		return err
+	}
+	written, err := os.ReadFile(filepath.Join(l.tree, filepath.FromSlash(kindsRecord)))
+	if err != nil {
+		return err
+	}
+	held, _, err := gitauthority.Blob(ctx, l.Repo, l.candidate+":"+kindsRecord)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(held, written) {
+		if l.derived == nil {
+			l.derived = map[string][]byte{}
+		}
+		l.derived[kindsRecord] = written
+	}
+	return nil
+}
+
 // syncDerived writes each generator output committed in l.derived into the live checkout after HEAD advances, skipping
-// any path whose live copy diverged from l.head so another step's uncommitted edit is preserved (SQA-563).
+// any path whose live copy diverged from l.head and from the change's own first capture, so another step's uncommitted
+// edit is preserved (SQA-563).
 func (l *landing) syncDerived(ctx context.Context) error {
 	var err error
 	for _, name := range slices.Sorted(maps.Keys(l.derived)) {
@@ -173,6 +248,15 @@ func (l *landing) syncDerived(ctx context.Context) error {
 		}
 		base, baseErr := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.head+":"+name)
 		unchanged := (baseErr != nil && errors.Is(heldErr, fs.ErrNotExist)) || (baseErr == nil && heldErr == nil && bytes.Equal(held, base))
+		// A file a person writes and derive writes after (kindsRecord) stands in the checkout as the change held it.
+		if !unchanged && heldErr == nil && l.first != "" {
+			first, captured, firstErr := gitauthority.Blob(ctx, l.Repo, l.first+":"+name)
+			if firstErr != nil {
+				err = errors.Join(err, firstErr)
+				continue
+			}
+			unchanged = captured && bytes.Equal(held, first)
+		}
 		if !unchanged {
 			continue
 		}

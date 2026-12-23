@@ -1,20 +1,7 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "branch": "master",
-  "findings": [
-    {
-      "actual": "Experiment-soundness and Rule 4/Rule 15 gaps remain in plan row repair-worker/qualification after 616207ad2 fixed KV-cache compaction and prompt reuse: the row adds only a thinking or localization control and omits the blind-oracle defect in cmd/evaluate/repair_judge.go and cmd/evaluate/repair_source.go, where 7 of 12 spent cases receive only a Go test function name with zero assertion output and every failed patch returns only 'failed \u003cTestName\u003e' or 'failed build or incomplete test (rolled back)' with zero assertion or compiler diagnostics. In addition, neither repair-worker/qualification nor the 7 dependent repair-learning rows in docs/plan.json defines a recorded failed-premise terminal stop state if a genuine local-worker ceiling holds after harness and information controls pass.",
-      "expected": "Extend repair-worker/qualification before spending any of the 68 unseen Panel 1 cases: (1) run a zero-credit information-sufficiency ladder on the spent cases (test name only -\u003e plus failing assertion and compiler diagnostics -\u003e plus read-only test or spec) or run a strong baseline at the blind rung so Rule 4 confirms the task specification is solvable before attributing 0/12 to worker capability; (2) if compiler and assertion diagnostics are required for solvability, return sanitized compiler errors and failing assertion text from repairJudge.run/repairFailure while keeping tests outside the worker's write scope (preserving undo and protected-neighbor checks); (3) define an explicit recorded-stop terminal state (not entered, pinned receipt, reopening condition) for the 7 dependent repair-learning rows if a true local-worker ceiling is confirmed under a verified-solvable task specification. Prove oracle diagnostic behavior with targeted go test -count=1 ./cmd/evaluate -run '^TestRepair' before repeating GPU calibration; any further zero caused by an under-specified blind oracle reopens the class.",
-      "files": [
-        "cmd/evaluate/repair_judge.go",
-        "cmd/evaluate/repair_source.go",
-        "cmd/evaluate/repair_worker.go",
-        "docs/plan.json"
-      ],
-      "id": "SQA-979",
-      "input": "Completed spent-case calibration b8b48d1a (evidence:sha256:1cccccbcc7987d5b4b61d1e64a8984b6e7fdcbd9b099bbf533c575d5d21826f8), commits 616207ad2 and bea42f414, and git history for the spent cases: 7 of 12 cases (2, 3, 5, 7, 8, 9, 10) had Hints=nil and saw only the test name; 0 of 34 tested patches across 9 cases passed the original assertion (32 returned only 'failed \u003cTestName\u003e', 2 rolled back as 'failed build or incomplete test (rolled back)' with zero compiler diagnostics in cmd/evaluate/repair_judge.go:196-206,254-262); on the smallest 1-file 2-hunk case (e4b10197a..f13d4e3e0, TestAStagedCheckoutKeepsItsProvenance, 441 tokens, 4 failed patches), the hidden test (internal/overgodbtest/overgodbtest_test.go:87) asserts linking .git/** while excluding .git/lfs and .cache, which the test name alone does not specify; on case 1 (13b82f90e..25d95b8de, TestNoTestSkipsOnASetting, 543 tokens), 19 compiled patches each returned only 'failed TestNoTestSkipsOnASetting' without the assertion message; docs/plan.json repair-worker/qualification omits both information-sufficiency controls and a Rule 15 failed-premise stop state for the 7 dependent repair-learning steps."
-    }
-  ],
+  "findings": [],
   "next_finding_number": 980,
   "priority_assessment": "The register is ordered by severity, most severe first, with no labels. Priority is the lead's, and is the order of docs/plan.json.",
   "repository": "/home/ai/Projects/overgo",

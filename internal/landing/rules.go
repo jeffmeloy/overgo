@@ -12,10 +12,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosyntax"
+	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
 	"overgo/internal/repoanalysis"
 	"overgo/internal/textcheck"
@@ -23,7 +25,8 @@ import (
 
 // rules compares the changed files with HEAD: no new style finding, no new
 // legacy form go fix leaves, and no check of a test HEAD holds weakened
-// (weakenedChecks). A CUDA-gated test is no refusal: the cuda lane
+// (weakenedChecks), no import across a boundary of the module's graph (sourceRules) and no kernel file its manifest
+// does not hold (kernelManifest). A CUDA-gated test is no refusal: the cuda lane
 // finds every package that holds one (cudaLanePackages). Each refusal prints
 // the edit that clears it. It reads the candidate (checkOut), and names an
 // ignored document the checkout holds outside its homes (strayDocuments)
@@ -67,6 +70,9 @@ func (l *landing) rules(ctx context.Context) error {
 		return errors.New(strings.Join(findings, "; "))
 	}
 	if err := l.sourceRules(ctx, candidate, base); err != nil {
+		return err
+	}
+	if err := l.kernelManifest(ctx); err != nil {
 		return err
 	}
 	baselineNote := ""
@@ -119,6 +125,28 @@ const (
 	// rootFixtures is the repository's own fixture directory, counted as a package's testdata is.
 	rootFixtures = "fixtures/"
 )
+
+// kernelManifestTool is the command that holds the kernel manifest to the kernel sources, the compiled modules and the
+// host's bindings, and kernelFiles are the places of the files it reads, the tool's own among them.
+const kernelManifestTool = "cmd/kernel-manifest"
+
+var kernelFiles = []string{"kernels", "internal/cuda/kernel", kernelManifestTool}
+
+// kernelManifest asks the kernel manifest's own check of a change to a file it reads (kernelFiles), in the candidate. A
+// stale manifest, and a normalization row it does not name rounded, were met only in the test stage, 23 to 49 seconds
+// in, three times from 2026-12-21 (SQA-976); the tool answers in under a second. A change to none of its files asks
+// nothing, and neither does a tree that holds no such tool.
+func (l *landing) kernelManifest(ctx context.Context) error {
+	if !slices.ContainsFunc(l.paths, func(name string) bool { return plan.Lists(kernelFiles, name) }) {
+		return nil
+	}
+	_, present, err := pathidentity.Present(filepath.Join(l.stageRoot(), filepath.FromSlash(kernelManifestTool)))
+	if err != nil || !present {
+		return err
+	}
+	_, err = l.runIn(ctx, l.stageRoot(), nil, "go", "run", "./"+kernelManifestTool)
+	return err
+}
 
 // outsideGo says what a change adds outside Go source: lines of device kernel
 // source and kernel entry points, and fixture files with their bytes, the

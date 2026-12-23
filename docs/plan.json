@@ -19,7 +19,7 @@
         },
         {
           "id": "distill-and-index",
-          "title": "Distill the 92 verified panel 1 repairs and prove immutable OvergoDB lookup rebuilds exactly after withdrawal, expiry and isolation.",
+          "title": "Run the 92-task ordinary search baseline after worker qualification, then distill the verified repairs and prove exact index rebuild after withdrawal, expiry and isolation in OvergoDB.",
           "verify": "go test -count=1 ./internal/pilot -run '^TestRSIDistillAndRetrievalIsolation$'",
           "files": [
             "internal/pilot",
@@ -27,7 +27,7 @@
             "internal/dataset",
             "cmd/evaluate"
           ],
-          "rationale": "Index only after a verified repair on the fresh 12. Use exactly base_commit, symptom, invariant, minimal_fix and independent_check digests, and evidence ID. Record authorship and producer cost. Hosted text earns no local credit. Return bounded read-only exact-error and lexical citations from earlier panels only. Test reverse postings and sealed-neighbor injection. Add dense search only for proven recoverable misses. Bind schema, producer, cut and index. Check independent proof.",
+          "rationale": "Require a verified repair on a fresh 12 with a stronger worker (35ce14fa, 0/12). Run 92 ordinary searches at matched budgets before indexing. Record costs, calibration, saturation or ceiling. Index base_commit, symptom, invariant, minimal_fix, independent_check digests and evidence ID. Record author and cost, no local credit for hosted text. Bound earlier-panel exact and lexical read-only citations. Check reverse postings, sealed neighbors, producer, schema, cut and proof. Dense only on recoverable misses.",
           "depends_on": [
             "repair-learning/search-baseline"
           ]

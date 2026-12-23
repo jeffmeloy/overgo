@@ -3,14 +3,11 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,7 +78,7 @@ func run() error {
 			return fmt.Errorf("api-manifest: %s is stale (have %s want %s, %d change(s)); regenerate with -update",
 				manifestJSONPath, parsed.ID, manifest.ID, len(changes))
 		}
-	} else if written, err := writeChanged(manifestPath, content.Data); err != nil {
+	} else if written, err := clioptions.WriteChanged(manifestPath, content.Data); err != nil {
 		return err
 	} else if written {
 		fmt.Printf("wrote %s (%s)\n", manifestJSONPath, manifest.ID)
@@ -89,20 +86,6 @@ func run() error {
 	}
 	fmt.Printf("api-manifest: current at %s\n", manifest.ID)
 	return nil
-}
-
-// writeChanged writes data to the file unless the file already holds it,
-// and reports whether it wrote: rewriting the same bytes moves the file's
-// time, and go test reruns every suite that reads it.
-func writeChanged(file string, data []byte) (bool, error) {
-	switch previous, err := os.ReadFile(file); {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return false, err
-	case bytes.Equal(previous, data):
-		return false, nil
-	}
-	return true, clioptions.WriteOutputFile(file, data)
 }
 
 // supportedContexts are the target platforms overgo commands build for,

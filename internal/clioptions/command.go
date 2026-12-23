@@ -276,10 +276,25 @@ func OutputGenerated(data []byte, path string, check, update bool, stale string,
 		return nil
 	}
 	if update {
-		return WriteOutputFile(path, data)
+		_, err := WriteChanged(path, data)
+		return err
 	}
 	_, err := writer.Write(data)
 	return err
+}
+
+// WriteChanged writes data to the file unless the file already holds it, and reports whether it wrote: rewriting the
+// same bytes moves the file's time, and go test reruns every suite that reads it (SQA-991: a landing's derive rewrote
+// both compatibility matrices as they stood, and three whole-tree packages ran again, 9.6 s of each landing).
+func WriteChanged(path string, data []byte) (bool, error) {
+	switch previous, err := os.ReadFile(path); {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return false, err
+	case bytes.Equal(previous, data):
+		return false, nil
+	}
+	return true, WriteOutputFile(path, data)
 }
 
 // WriteOutputFile writes a command-owned public artifact.

@@ -25,8 +25,10 @@ import (
 // wait on files that never leave ends with its caller, saying how much stayed.
 func TestAColdRecordingLoadsEveryModelFromDisk(t *testing.T) {
 	const fileBytes = 1 << 16
-	// The files are kept beside the test, since a tmpfs's pages are its files and no drop puts them out of memory.
-	cold := testcheck.Must(filepath.Abs(testcheck.Must(os.MkdirTemp(".", ".cold-run-"))(t)))(t)
+	// The files are kept in the user's cache folder, on a disk as the build cache is, since a tmpfs's pages are its
+	// files and no drop puts them out of memory, and not in the tree, where a folder made moves its parent's time and
+	// every whole-tree suite ran again after it (SQA-991).
+	cold := testcheck.Must(os.MkdirTemp(testcheck.Must(os.UserCacheDir())(t), ".cold-run-"))(t)
 	t.Cleanup(func() { testcheck.NoError(t, os.RemoveAll(cold)) })
 	for folder, names := range listed {
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(cold, folder), 0o700))

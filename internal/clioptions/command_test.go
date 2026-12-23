@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"overgo/internal/testcheck"
 )
@@ -31,8 +32,18 @@ func TestWriteJSON(t *testing.T) {
 	}
 }
 
+// TestOutputGenerated holds a generated file to its three uses. An update writes only a change: the same bytes leave
+// the file and its time alone, since go test reruns every suite that reads it when the time moves, and new bytes
+// land. A check says a stale file is stale and writes nothing, and neither prints.
 func TestOutputGenerated(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "generated.txt")
+	testcheck.NoError(t, OutputGenerated([]byte("first"), path, false, true, "stale", &bytes.Buffer{}))
+	past := time.Now().Add(-time.Hour)
+	testcheck.NoError(t, os.Chtimes(path, past, past))
+	testcheck.NoError(t, OutputGenerated([]byte("first"), path, false, true, "stale", &bytes.Buffer{}))
+	if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(past) {
+		t.Fatalf("an update of a current file moved its time: %v, %v", info.ModTime(), err)
+	}
 	testcheck.NoError(t, OutputGenerated([]byte("new"), path, false, true, "stale", &bytes.Buffer{}))
 	testcheck.NoError(t, OutputGenerated([]byte("new"), path, true, false, "stale", &bytes.Buffer{}))
 	if err := OutputGenerated([]byte("old"), path, true, false, "stale", &bytes.Buffer{}); err == nil || err.Error() != "stale" {

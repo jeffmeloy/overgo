@@ -1,40 +1,11 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
-	"time"
 
 	"overgo/internal/apimanifest"
 	"overgo/internal/artifact"
-	"overgo/internal/testcheck"
 )
-
-// TestUpdateLeavesACurrentManifestUntouched holds -update to writing only a
-// change: the same bytes leave the file and its time alone, since go test
-// reruns every suite that reads it when the time moves; new bytes land.
-func TestUpdateLeavesACurrentManifestUntouched(t *testing.T) {
-	t.Parallel()
-	file := filepath.Join(t.TempDir(), "api_manifest.json")
-	if written, err := writeChanged(file, []byte("first\n")); err != nil || !written {
-		t.Fatalf("an absent manifest: written %t, %v", written, err)
-	}
-	past := time.Now().Add(-time.Hour)
-	testcheck.NoError(t, os.Chtimes(file, past, past))
-	if written, err := writeChanged(file, []byte("first\n")); err != nil || written {
-		t.Fatalf("a current manifest: written %t, %v", written, err)
-	}
-	if info, err := os.Stat(file); err != nil || !info.ModTime().Equal(past) {
-		t.Fatalf("a current manifest's time moved: %v, %v", info.ModTime(), err)
-	}
-	if written, err := writeChanged(file, []byte("second\n")); err != nil || !written {
-		t.Fatalf("a changed manifest: written %t, %v", written, err)
-	}
-	if data, err := os.ReadFile(file); err != nil || string(data) != "second\n" {
-		t.Fatalf("the changed manifest holds %q, %v", data, err)
-	}
-}
 
 func TestCompileDocumentsPreservesSourceAuthority(t *testing.T) {
 	declaration := apimanifest.DocumentDeclaration{

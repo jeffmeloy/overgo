@@ -105,18 +105,6 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "unchanged-writes",
-          "title": "Leave an unchanged tree unwritten in derive and in tests, so its whole-tree passes replay.",
-          "verify": "go test -count=1 ./internal/clioptions ./cmd/comfy-reference ./cmd/recipe -run '^(TestOutputGenerated|TestAColdRecordingLoadsEveryModelFromDisk|TestAMeasuredLoadStartsFromDroppedFiles)$'",
-          "files": [
-            "internal/clioptions",
-            "cmd/api-manifest",
-            "cmd/comfy-reference",
-            "cmd/recipe"
-          ],
-          "rationale": "SQA-991, measured 12-23 on an untouched tree: derive rewrites both compatibility matrices as they stand and three whole-tree packages run again (9.6 s); two tests make a folder inside cmd/ (cold_test.go:29, dropped_load_test.go:41) and four do (15 s). Three landings of 12-23 paid 10.8 to 11.7 s of invariants seconds after a preflight of the same tree. Write only a change, with the helper cmd/api-manifest already has, and keep the tests' files on a disk outside the tree, since a tmpfs drops no page."
-        },
-        {
           "id": "repeat-stock",
           "title": "Fold the per-model projector graph builders and the other sister families a callee-overlap read names.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",

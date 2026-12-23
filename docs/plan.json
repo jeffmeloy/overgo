@@ -44,7 +44,8 @@
           "files": [
             "internal/plan",
             "internal/processlock",
-            "cmd/loop"
+            "cmd/loop",
+            "skill.md"
           ],
           "rationale": "A spent-ladder run held the card for hours and dispatch still named that card step, so a preflight of ready host step comparison/parity-retire was refused (SQA-982). Dispatch reads the card's holder from a measurement run or a pinned sweep only. Reading raw card turns was dropped once: background lanes take them (SQA-584). Keep a record beside the plan of a card run the lead starts: loop -card-run runs a command and names its process while it lives. Dispatch gives host steps first while it does."
         }

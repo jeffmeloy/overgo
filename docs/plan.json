@@ -6,6 +6,28 @@
       "title": "Compare pinned BookStudio releases as the studio evolves. Use the candidate for technical comparisons and keep editorial acceptance separate.",
       "steps": [
         {
+          "id": "ref2va-sample",
+          "title": "Sample one MiniMax H3 Ref2VA pass from PRISM through the H3 image block and match ComfyUI.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRef2VASampleAgainstComfy$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "rationale": "PRISM 948e1d56 is the H3 image block: 208 int8 ConvRot projections, F16 norms, no head bank. Build on latentimage's block, not the second copy parked in tmp/bookstudio/h3-ref2va-native-denoiser.patch. Add audio rows, pinned picture (0.999) and audio (1) clocks, both heads, the shift 12/3 audio carrier, Euler/beta and an optional start latent. One condition file feeds both sides. Golden: ComfyUI 892d255e7 nodes at 960x544, 22 frames, kept in experiments/h3-video/ref2va-sample."
+        },
+        {
+          "id": "ref2va-references",
+          "title": "Encode Ref2VA reference pictures and standalone audio into the latents the transformer pins.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRef2VAReferencesAgainstComfy$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "rationale": "-condition-ref2va writes only Qwen states; ref2va-sample reads reference latents ComfyUI encoded. Encode each matched-size picture with the H3 video VAE (latentimage already encodes keyframes) and each 32 kHz stereo reference with a native audio VAE encoder: the decoder exists, the encoder does not. Write both beside the states in the condition file. Golden: ComfyUI vae.encode and audio_vae.encode on the same pictures and waveform."
+        },
+        {
           "id": "h3-ref2va",
           "title": "Run the two-pass MiniMax H3 Ref2VA shot and compare it with BookStudio independently of FL2VA, RefPacks and SAM 3.1.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3Ref2VAParity$'",
@@ -16,7 +38,7 @@
             "cmd/evaluate",
             "internal/latentimage"
           ],
-          "rationale": "Review unfinished t3/h3-ref2va-native-denoiser. Bind license, PRISM 948e1d56, decoders and adapters. Reuse 208 ConvRot projections, 6c336f0f9 slots, conditioning 5cfb09d2, both ref2va-shot/golden.log clocks and upscale 8ab507b83. Check numbered Picture/Audio, BasicGuider, SLA 20%, Euler/beta 8, shift 12/3. Refine 960×544 to 1344×768 with 043e5a48, four steps at 0.45, seed+777. Keep pass-one 32 kHz stereo. Reject motion masks on upscale. Verify decoded frames and mux."
+          "rationale": "Pass one at 960x544: Euler/beta 8, shift 12/3, BasicGuider. Upscale with 043e5a48 (8ab507b83), condition again at 1344x768, refine the last four of eight beta sigmas (ComfyUI 4 steps at 0.45, start 0.9234) with seed+777 and keep pass-one 32 kHz stereo. Decode both tracks with the fileset decoders and mux. SLA 20% is inert under 12288 tokens, so a 22-frame shot stays dense. Compare frames and audio with a ComfyUI recording of BookStudio's graph. Bind license and digests. Reject motion masks on upscale."
         },
         {
           "id": "serving-and-parity",

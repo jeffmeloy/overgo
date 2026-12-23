@@ -29,7 +29,7 @@ type bookSubtitles struct {
 // Reconstruct BookStudio e0f7f5d2d cinema cues independently of the SRT.
 // Drive cuts from the audit frame grid. A fade can overlap dialogue even
 // when the subtitle bytes agree, so report that time separately.
-func (r *bookReplay) subtitles(p bookProject, cards bool, reference string, timing subtitleTiming) bookSubtitles {
+func (r *bookReplay) subtitles(p bookProject, cards bool, reference string, timing subtitleTiming) (bookSubtitles, string) {
 	result := bookSubtitles{Cards: cards}
 	names := map[string]string{}
 	for _, c := range p.Characters {
@@ -85,7 +85,7 @@ func (r *bookReplay) subtitles(p bookProject, cards bool, reference string, timi
 	}
 	result.SHA256 = artifact.SHA256Hex([]byte(text.String()))
 	result.Match = result.SHA256 == reference
-	return result
+	return result, text.String()
 }
 
 type bookDialogue struct {

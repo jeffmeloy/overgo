@@ -160,10 +160,10 @@ type evaluationTools struct {
 	bookStudioZ      bool
 	recordBookStudio bool
 	*evaluationOptions
-	workerPresence                                                 bool
-	checkBookStudio, bookStudioRelease, spliceBookStudio           string
-	exportPath, probeProjection, repairs, replayRepairs, admitArms string
-	dnaLimit                                                       int
+	workerPresence                                                           bool
+	checkBookStudio, bookStudioRelease, spliceBookStudio, subtitleBookStudio string
+	exportPath, probeProjection, repairs, replayRepairs, admitArms           string
+	dnaLimit                                                                 int
 
 	shuffleSources, captionClips, captionSource, framesOut, speechParquet      string
 	transcriptionParquet, speechJudge, tifaQuestions, heldoutTIFA, weightPanel string
@@ -211,6 +211,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.checkBookStudio, "check-bookstudio", "", "check a compiled BookStudio screenplay, project file or stored replay evidence ID before rendering")
 	flags.BoolVar(&tools.recordBookStudio, "record-bookstudio", false, "with -replay-bookstudio, archive project lineage and the full timeline audit in OvergoDB without promoting the release")
 	flags.StringVar(&tools.bookStudioRelease, "replay-bookstudio", "", "read a stored replay evidence ID, or decode the release under -reference-render pinned by manifest SHA-256")
+	flags.StringVar(&tools.subtitleBookStudio, "subtitle-bookstudio", "", "write cinema SRT to stdout from the screenplay and cut audit under -reference-render, pinned by manifest SHA-256")
 	flags.StringVar(&tools.spliceBookStudio, "splice-bookstudio", "", "replace frames [in,out) of -reference-render with the full take or window in -media, keeping source audio in a new -media-out MP4")
 	flags.StringVar(&tools.probeProjection, "probe-projection", "", "with -model-path, read a positive text projection for one JSON request and optional edit, printing its tensors and completed PNG")
 	flags.BoolVar(&tools.workerPresence, "worker-presence", false, "measure the pinned twelve-repair local worker trial once and export its OvergoDB receipt")
@@ -336,6 +337,13 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
 	given := clioptions.ExplicitOverrides(flag.CommandLine)
+	if given.Has("subtitle-bookstudio") {
+		if len(given) != 2 || !given.Has("reference-render") || flag.NArg() != 0 {
+			return errors.New("usage: evaluate -subtitle-bookstudio <manifest SHA-256> -reference-render <release directory>")
+		}
+		_, err := readBookStudio(ctx, o.referenceRender, o.subtitleBookStudio, os.Stdout)
+		return err
+	}
 	if given.Has("splice-bookstudio") {
 		if len(given) != 4 || flag.NArg() != 0 || o.referenceRender == "" || o.motionMedia == "" || o.mediaOut == "" {
 			return errors.New("usage: evaluate -splice-bookstudio in:out -reference-render source.mp4 -media patch.mp4 -media-out new.mp4")
@@ -378,7 +386,7 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 		if len(given) != count || !given.Has("replay-bookstudio") || !given.Has("reference-render") || flag.NArg() != 0 {
 			return errors.New("usage: evaluate -replay-bookstudio <evidence ID> or -replay-bookstudio <manifest SHA-256> -reference-render <release directory> [-record-bookstudio]")
 		}
-		report, err := replayBookStudio(ctx, o.referenceRender, o.bookStudioRelease)
+		report, err := readBookStudio(ctx, o.referenceRender, o.bookStudioRelease, nil)
 		if err != nil {
 			return err
 		}

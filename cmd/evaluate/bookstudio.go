@@ -184,7 +184,9 @@ func storedBookStudio(ctx context.Context, ref string) (report *bookReplay, err 
 	return nil, errors.New("missing recorded BookStudio project")
 }
 
-func replayBookStudio(ctx context.Context, directory, pin string) (*bookReplay, error) {
+// When serving subtitles only, read the two source documents and check
+// the output against the pinned digest. Never issue a partial replay.
+func readBookStudio(ctx context.Context, directory, pin string, subtitles io.Writer) (*bookReplay, error) {
 	if directory == "" || !artifact.ValidHexDigest(pin) {
 		return nil, errors.New("expected a BookStudio release directory and manifest SHA-256")
 	}
@@ -235,6 +237,8 @@ func replayBookStudio(ctx context.Context, directory, pin string) (*bookReplay, 
 		var dst io.Writer = io.Discard
 		if f.ID == "screenplay:project" || f.ID == "review:audit_report.json" {
 			dst = &doc
+		} else if subtitles != nil {
+			continue
 		}
 		if err := f.copy(root, dst); err != nil {
 			return nil, err
@@ -264,8 +268,16 @@ func replayBookStudio(ctx context.Context, directory, pin string) (*bookReplay, 
 			return nil, err
 		}
 		for _, cards := range []bool{false, true} {
-			report.Subtitles = append(report.Subtitles, report.subtitles(project, cards, srt.SHA256, timing))
+			layout, text := report.subtitles(project, cards, srt.SHA256, timing)
+			if subtitles != nil && layout.Match {
+				_, err := io.WriteString(subtitles, text)
+				return nil, err
+			}
+			report.Subtitles = append(report.Subtitles, layout)
 		}
+	}
+	if subtitles != nil {
+		return nil, errors.New("no subtitle layout matches the pinned BookStudio SRT")
 	}
 	tool, err := media.FFmpeg()
 	if err != nil {

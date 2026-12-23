@@ -6,15 +6,6 @@
       "title": "Compare independently against pinned BookStudio snapshots as the studio evolves. Keep editorial acceptance separate from technical work.",
       "steps": [
         {
-          "id": "subtitles",
-          "title": "Serve the matching cinema SRT from the pinned screenplay and cut audit without reading any movie or reference SRT.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioSubtitleDelivery$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Advance subtitle serving during worker calibration. Reuse the verified timeline and both title layouts. Check the emitted bytes against release 913bd75e and reject a changed speaker or time. Keep the full stage, cost, timeline and editorial verdicts in serving-and-parity and reference."
-        },
-        {
           "id": "serving-and-parity",
           "title": "Record which BookStudio stages qualify for native serving and which retain the reference, with separate quality and cost verdicts.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",

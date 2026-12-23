@@ -26,20 +26,6 @@ func bookStudioFixture(t *testing.T) (string, func(string, string) string) {
 	t.Helper()
 	dir := t.TempDir()
 	tool := testcheck.Must(media.FFmpeg())(t)
-	var fixtures []string
-	add := func(id, path, extra string) {
-		data := testcheck.Must(os.ReadFile(filepath.Join(dir, path)))(t)
-		stage, _, _ := strings.Cut(id, ":")
-		fixtures = append(fixtures, fmt.Sprintf(`{"id":%q,"stage":%q,"rel_path":%q,"size_bytes":%d,"sha256":%q%s}`, id, stage, path, len(data), artifact.SHA256Hex(data), extra))
-	}
-	testcheck.WriteTextFile(t, dir, "project.json", `{"id":"p","config":{"fps":24,"refine_width":96,"refine_height":64,"video_engine":"h3","video_model":"model"},
- "chapters":[{"id":"ch2","scenes":[{"id":"scene","shots":[
- {"id":"shot","mode":"continue","transition_in":"continuous_latent","selected_attempt_id":"second","nle":{"trim_in_frames":7},
- "attempts":[{"id":"first","seed":1},{"id":"second","seed":2,"engine":"h3","prompt":"move","video_path":"take.mp4","guide_overlap_frames":5}]}
- ]}]}]}`)
-	testcheck.WriteTextFile(t, dir, "audit.json", `{"project_id":"p","clips":[{
- "shot_id":"shot","scene_id":"scene","video_path":"take.mp4","width":96,"height":64,"mode":"continue","transition_in":"continuous_latent",
- "audio_sample_hz":32000,"start_frame":12,"frames":96}]}`)
 	for _, rate := range []string{"32000", "48000"} {
 		name := "take.mp4"
 		if rate == "48000" {
@@ -50,35 +36,16 @@ func bookStudioFixture(t *testing.T) (string, func(string, string) string) {
 			"-f", "lavfi", "-i", "sine=sample_rate=" + rate + ":duration=4", "-ac", "2", "-c:a", "aac", "-c:v", "libx264", "-threads", "1", filepath.Join(dir, name),
 		}}))(t)
 	}
-	add("video:shot", "take.mp4", `,"seed":2,"engine":"h3","model":"model"`)
-	count := len(fixtures)
-	return dir, func(path, clock string) string {
-		fixtures = fixtures[:count]
-		add("screenplay:project", "project.json", "")
-		add("review:audit_report.json", "audit.json", "")
-		if _, err := os.Stat(filepath.Join(dir, "master.srt")); err == nil {
-			add("composite:master_srt", "master.srt", `,"model":"srt"`)
-		}
-		add("composite:master_mp4", path, clock)
-		manifest := fmt.Sprintf(`{"schema":"bookstudio.golden_release.v1","release_id":"r","project_id":"p","provenance":"local","fixtures":[%s]}`, strings.Join(fixtures, ","))
-		testcheck.WriteTextFile(t, dir, "manifest.json", manifest)
-		return artifact.SHA256Hex([]byte(manifest))
-	}
+	return bookStudioDocuments(t, dir)
 }
 
 func TestBookStudioSubtitleReplay(t *testing.T) {
 	dir, master := bookStudioFixture(t)
-	project := string(testcheck.Must(os.ReadFile(filepath.Join(dir, "project.json")))(t))
-	project = strings.Replace(project, `"config":`, `"characters":[{"id":"a","name":"Ann"},{"id":"b","name":"Ben"}],"config":`, 1)
-	project = strings.Replace(project, `"attempts":`, `"dialogue_turns":[{"speaker_id":"a","line":"Go!"},{"speaker_id":"b","line":"Wait for me."}],"attempts":`, 1)
-	testcheck.WriteTextFile(t, dir, "project.json", project)
-	// 84 retained frames. The opening and act cards consume 5.8 seconds.
-	// One and three words divide the three seconds inside the margins.
-	const srt = "1\n00:00:06,050 --> 00:00:06,680\nAnn: Go!\n\n2\n00:00:06,800 --> 00:00:08,930\nBen: Wait for me.\n\n"
+	srt := bookStudioDialogue(t, dir)
 	for _, text := range []string{srt, strings.Replace(srt, "680", "681", 1), strings.Replace(srt, "Ann", "Ben", 1)} {
 		testcheck.WriteTextFile(t, dir, "master.srt", text)
 		pin := master("master.mp4", `,"model":"libx264+aac48k"`)
-		replay := testcheck.Must(replayBookStudio(t.Context(), dir, pin))(t)
+		replay := testcheck.Must(readBookStudio(t.Context(), dir, pin, nil))(t)
 		var report struct {
 			Subtitles []struct {
 				Cards, Match bool
@@ -140,7 +107,7 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 	}}))(t)
 	clock := `,"model":"libx264+aac96k","video_timescale":12288,"video_start_pts":135`
 	pin = master("chapter.mp4", clock)
-	chapter := testcheck.Must(replayBookStudio(t.Context(), dir, pin))(t)
+	chapter := testcheck.Must(readBookStudio(t.Context(), dir, pin, nil))(t)
 	m := chapter.Clips[1]
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(chapter))(t), &report))
 	events := report.Clips[1].PCMDiscontinuities
@@ -156,7 +123,7 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 		t.Fatalf("lost fractional cut or PCM start: %+v", m)
 	}
 	pin = master("chapter.mp4", strings.Replace(clock, "135", "134", 1))
-	if _, err := replayBookStudio(t.Context(), dir, pin); err == nil || !strings.Contains(err.Error(), "non-contiguous video") {
+	if _, err := readBookStudio(t.Context(), dir, pin, nil); err == nil || !strings.Contains(err.Error(), "non-contiguous video") {
 		t.Fatalf("misaligned master accepted: %v", err)
 	}
 	// Check the outgoing cut against a separate incoming cut at the
@@ -167,7 +134,7 @@ func TestBookStudioFullSpanFrameHashes(t *testing.T) {
 		testcheck.WriteTextFile(t, dir, "project.json", strings.Replace(project, `"trim_in_frames":7`, fmt.Sprintf(`"trim_in_frames":%d,"trim_out_frames":%d`, in, out), 1))
 		testcheck.WriteTextFile(t, dir, "audit.json", strings.Replace(audit, `"start_frame":12`, fmt.Sprintf(`"start_frame":%d`, in+5), 1))
 		pin = master("master.mp4", `,"model":"libx264+aac48k"`)
-		return replayBookStudio(t.Context(), dir, pin)
+		return readBookStudio(t.Context(), dir, pin, nil)
 	}
 	trimmed := testcheck.Must(cut(7, 12))(t)
 	incoming := testcheck.Must(cut(78, 0))(t).Clips[0]

@@ -305,6 +305,9 @@ func TestAFailuresAssertionLeadsItsDiagnostic(t *testing.T) {
 		event("output", "--- FAIL: TestPage (0.54s)\n") + event("fail", "") +
 		`{"Action":"fail","Package":"x"}` + "\n"
 	report := testcheck.Must(ReadGoTestJSON(strings.NewReader(stream), GoTestOptions{DiagnosticBytes: 128}))(t)
+	if got := report.FailedAssertion("TestPage"); !strings.HasPrefix(got, "the tab opens: the page is idle") || strings.Contains(got, "\n") || report.FailedAssertion("TestOther") != "" {
+		t.Fatalf("wrong focused assertion %q", got)
+	}
 	if got := Failures(report); !strings.Contains(got, head) || strings.Contains(got, "opened the page") {
 		t.Fatalf("the failure reads %q; want it to carry the failed check's line from its start, not an earlier log", got)
 	}

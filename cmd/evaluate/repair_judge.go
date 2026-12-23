@@ -164,7 +164,8 @@ func (j repairJudge) overlay(ctx context.Context, root string, paths []string) e
 // run confines even compiled proposals to a read-only snapshot, private
 // process and network namespaces and throwaway scratch. Only the unmodified
 // undo controls may populate this trial's initially empty build cache.
-func (j repairJudge) run(ctx context.Context, command string, undo bool, streams *[]string) (string, error) {
+func (j repairJudge) run(ctx context.Context, command string, assertion *string, streams *[]string) (string, error) {
+	undo := assertion != nil
 	parsed, err := verifycmd.ParseVerify(command)
 	if err != nil || parsed.Composite || len(parsed.GoTests()) != len(parsed.Segments) || parsed.BuildsCardTags() {
 		return "", errors.Join(err, errors.New("unsupported repair oracle"))
@@ -191,6 +192,9 @@ func (j repairJudge) run(ctx context.Context, command string, undo bool, streams
 			return "", ctx.Err()
 		}
 		if failure := repairFailure(report, seg.Target.Names, undo); runErr != nil && failure != "" {
+			if undo {
+				*assertion = report.FailedAssertion(failure)
+			}
 			return failure, nil
 		}
 		if err := errors.Join(runErr, repairPass(report, seg)); err != nil {

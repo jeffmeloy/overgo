@@ -262,7 +262,7 @@ func TestFreshSearchStopsUnproductiveCycles(t *testing.T) {
 		call := modelapi.ChatToolCall{Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: name, Arguments: args}}
 		return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{call}}}, nil
 	}))
-	if len(a.Turns) != 5 || a.Outcome != "no progress" {
+	if len(a.Turns) != 6 || a.Outcome != "no progress" {
 		t.Fatalf("three redundant inspections took %d turns and ended with %q", len(a.Turns), a.Outcome)
 	}
 }
@@ -386,5 +386,30 @@ func TestRepairWorkerReadsThroughPatch(t *testing.T) {
 	})
 	if len(a.Turns) != 5 || err == nil || !strings.Contains(err.Error(), "unsupported repair oracle") || !strings.HasSuffix(a.Turns[4].Result, "(rolled back)") {
 		t.Fatalf("expected only the final patch to reach the judge, got %d turns, %v", len(a.Turns), err)
+	}
+}
+
+func TestRepairWorkerCanPatchAfterRepeatedReads(t *testing.T) {
+	store, id, protocol, tools := repairWorkerFixture(t)
+	judge := repairJudge{tree: t.TempDir(), task: presenceCase{Paths: []string{"x.go"}, Checks: []string{"invalid"}}}
+	view := map[string]string{"x.go": "package x\nconst size = 0\n"}
+	a := presenceAttempt{Base: "base", Undo: []string{"TestSize"}}
+	err := a.solve(t.Context(), judge, view, store, id, protocol, tools, func(_ context.Context, offered []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+		name, args := "repair.file", `{"path":"x.go"}`
+		if q.turn <= 4 {
+			if len(offered) != 4 {
+				t.Fatal("lost inspection tools before the third repeat")
+			}
+		} else {
+			if q.turn != 5 || len(offered) != 1 || offered[0].Function.Name != "repair.patch" || !strings.Contains(q.messages()[0].Content, "2 const size") {
+				t.Fatal("missing last patch opportunity or its retained source")
+			}
+			name, args = "repair.patch", `{"edits":[{"path":"x.go","old":"size = 0","new":"size = 1"}]}`
+		}
+		call := modelapi.ChatToolCall{Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: name, Arguments: args}}
+		return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{call}}}, nil
+	})
+	if len(a.Turns) != 5 || err == nil || !strings.Contains(err.Error(), "unsupported repair oracle") || !strings.HasSuffix(a.Turns[4].Result, "(rolled back)") {
+		t.Fatalf("stalled before proposing or bypassed the judge after %d turns: %v", len(a.Turns), err)
 	}
 }

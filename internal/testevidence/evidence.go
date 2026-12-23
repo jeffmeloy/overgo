@@ -321,6 +321,27 @@ func assertionLine(line string) bool {
 	return len(trimmed) < len(line) && said && numbered && err == nil && file != "" && !strings.ContainsAny(file, " \t")
 }
 
+// FailedAssertion returns the last located assertion on a failed test,
+// excluding package output, the source location, and continuation lines.
+func (report GoTestReport) FailedAssertion(test string) string {
+	for _, diagnostic := range report.Diagnostics {
+		name, output, ok := strings.Cut(diagnostic, ":\n")
+		if !ok || !strings.HasSuffix(name, ": "+test) || !slices.Contains(report.Failed, name) {
+			continue
+		}
+		var assertion string
+		for line := range strings.SplitSeq(output, "\n") {
+			if assertionLine(line) {
+				_, assertion, _ = strings.Cut(line, ": ")
+			}
+		}
+		if assertion != "" {
+			return assertion
+		}
+	}
+	return ""
+}
+
 func (tail *diagnosticTail) append(output string, limit int) {
 	tail.tail = boundedDiagnostic(tail.tail+output, limit)
 	for line := range strings.SplitSeq(output, "\n") {

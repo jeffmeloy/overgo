@@ -18,7 +18,8 @@ Assigned paths
 %s
 Turn %d of %d. Call one tool. %s`
 
-const patchInstruction = "Inspect relevant code with repair.file or repair.symbol as needed. When ready, call repair.patch with one edits array of {path, old, new} objects. Group all related changes in one call. They apply in order and are tested together. Copy the shortest unique old text verbatim, without line numbers. Put only its replacement in new. Edits accumulate unless refused or rolled back after an incomplete build or test. Never repeat a rejected edit."
+const patchInstruction = "Inspect relevant code with repair.file or repair.symbol as needed. When ready, " + patchFormat
+const patchFormat = "call repair.patch with one edits array of {path, old, new} objects. Group all related changes in one call. They apply in order and are tested together. Copy the shortest unique old text verbatim, without line numbers. Put only its replacement in new. Edits accumulate unless refused or rolled back after an incomplete build or test. Never repeat a rejected edit."
 
 // Explicit reads outrank automatic excerpts and expire on revision.
 type repairRequest struct {
@@ -69,6 +70,27 @@ func (q *repairRequest) focus(call modelapi.ChatToolFunction, files map[string]s
 		}
 	}
 	return nil
+}
+
+// Expose only terms already present in assigned source. Never forward a
+// diagnostic, a hidden test location, or output written by a candidate.
+func repairHints(assertion string, paths []string, files map[string]string) []string {
+	var hints []string
+	for _, word := range strings.FieldsFunc(assertion, func(c rune) bool {
+		return !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == '-' || c >= '0' && c <= '9')
+	}) {
+		if len(word) < 3 || slices.Contains(hints, word) || !strings.ContainsAny(word, "-_ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+			continue
+		}
+		for _, path := range paths {
+			if strings.Contains(files[path], word) && word != strings.ToUpper(word) {
+				hints = append(hints, word)
+				break
+			}
+		}
+	}
+	slices.Sort(hints)
+	return hints
 }
 
 // Split identifier boundaries in both directions (HTTPServer and readHTTP).

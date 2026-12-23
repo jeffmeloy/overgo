@@ -113,7 +113,7 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	series, err := artifact.JSONID(artifact.KindProfile, p)
-	if err != nil || series.DigestHex() != "c4444888cefd4190946e540ad7fb6a53f6a1be343395473867a36a2a4879cef9" {
+	if err != nil || series.DigestHex() != "43a8892a63b9461851a835a7ffd1697bf83a1399b9018f1a83bcedf022d6e193" {
 		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed source policy %s", series))
 	}
 	return p, series, nil
@@ -339,7 +339,7 @@ func (p presenceReading) checkAttempts(protocol presenceProtocol, done int) erro
 			}
 			solved++
 		case "no progress":
-			if protocol.Prompt == sourcePrompt && !repeatedInspection(a.Turns) || protocol.Prompt != sourcePrompt && !stalled(a.Turns) {
+			if protocol.Prompt == sourcePrompt && !repeatedInspection(a.Turns) || protocol.Prompt != sourcePrompt && !stalled(a.Turns) && !(len(a.Turns) > 1 && len(last.Streams) == 0 && stalled(a.Turns[:len(a.Turns)-1])) {
 				return fmt.Errorf("missing repeated inspection %d", i)
 			}
 		case "turn limit":

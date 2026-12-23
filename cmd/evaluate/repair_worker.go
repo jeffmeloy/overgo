@@ -52,6 +52,7 @@ type presenceAttempt struct {
 	PredictedWall    time.Duration
 	Undo             []string
 	UndoStreams      []string
+	Hints            []string `json:",omitempty"`
 	PositiveStreams  []string `json:",omitempty"`
 	Turns            []repairTurn
 	Outcome          string
@@ -201,7 +202,7 @@ func (j repairJudge) grade(ctx context.Context, files, staged map[string]string,
 
 func (j repairJudge) verify(ctx context.Context, streams *[]string) (string, error) {
 	for _, check := range j.task.Checks {
-		failed, err := j.run(ctx, check, false, streams)
+		failed, err := j.run(ctx, check, nil, streams)
 		if err != nil {
 			return "build or test failed", err
 		}
@@ -209,7 +210,7 @@ func (j repairJudge) verify(ctx context.Context, streams *[]string) (string, err
 			return "failed " + failed, nil
 		}
 	}
-	failed, err := j.run(ctx, j.task.Neighbor, false, streams)
+	failed, err := j.run(ctx, j.task.Neighbor, nil, streams)
 	if strings.HasPrefix(failed, "build ") {
 		return "failed " + failed, err
 	}
@@ -231,14 +232,18 @@ func (a *presenceAttempt) prepare(ctx context.Context, j repairJudge, root strin
 	if err != nil {
 		return nil, err
 	}
+	var assertions []string
 	for _, check := range j.task.Checks {
 		check = j.task.undoCheck(check)
-		name, err := j.run(ctx, check, true, &a.UndoStreams)
+		var assertion string
+		name, err := j.run(ctx, check, &assertion, &a.UndoStreams)
 		if err != nil || name == "" {
 			return nil, errors.Join(err, fmt.Errorf("missing undo assertion for %s", check))
 		}
 		a.Undo = append(a.Undo, name)
+		assertions = append(assertions, assertion)
 	}
+	a.Hints = repairHints(strings.Join(assertions, " "), j.task.Paths, files)
 	return files, nil
 }
 
@@ -323,7 +328,11 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 	}
 	session := &agentloop.Session{ID: "repair-" + a.Base}
 	q := repairRequest{prompt: protocol.Prompt, failure: status, paths: j.task.Paths, turns: protocol.Turns, inputBytes: protocol.Context - protocol.Output}
+	if len(a.Hints) > 0 {
+		q.failure += "\nTerms from the base failure also found in assigned source: " + strings.Join(a.Hints, ", ")
+	}
 	seen := map[modelapi.ChatToolFunction]string{}
+	patchOnly := false
 	for i := range protocol.Turns {
 		q.turn = i + 1
 		q.pages = q.excerpts(files)
@@ -331,7 +340,12 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 		if i > 0 && len(q.last) == 0 {
 			q.instruction = "The last response was invalid. Call only inspection tools together or repair.patch alone. " + q.instruction
 		}
-		turn, err := reply(ctx, tools, q)
+		offered := tools
+		if patchOnly {
+			q.instruction = "Repeated reads have returned no new information. Propose the smallest supported fix now using repair.patch alone, or stop if you have no fix. To propose a fix, " + patchFormat
+			offered = slices.DeleteFunc(slices.Clone(tools), func(t modelapi.ChatTool) bool { return t.Function.Name != "repair.patch" })
+		}
+		turn, err := reply(ctx, offered, q)
 		// Move the previous inspection into source memory even if the
 		// new response is invalid. Keep tool-call IDs paired in the transcript.
 		for i := 1; i < len(q.last); i++ {
@@ -351,6 +365,9 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			return nil
 		case err != nil:
 			return err
+		case patchOnly && (turn.Result != "" || len(turn.Reply.ToolCalls) != 1 || turn.Reply.ToolCalls[0].Function.Name != "repair.patch"):
+			a.Outcome = "no progress"
+			return nil
 		case turn.Result != "" || !validRepairCalls(turn.Reply.ToolCalls):
 			// Charge even invalid generations. Never execute or replay them.
 			if last.Result == "" {
@@ -423,6 +440,13 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 					return err
 				}
 				if prev, ok := seen[call.Function]; ok && prev == last.Result {
+					// A repeated page may have fallen outside the native token
+					// window. Bring its contents back beside the warning.
+					page := call.Function.Name + " " + call.Function.Arguments + "\n" + prev
+					if n := slices.Index(q.reads, page); n > 0 {
+						copy(q.reads[1:n+1], q.reads[:n])
+						q.reads[0] = page
+					}
 					last.Result = repeatNotice
 				} else {
 					seen[call.Function] = last.Result
@@ -448,7 +472,16 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 				last.Results = append(last.Results, last.Result)
 			}
 		}
+		if patchOnly && len(last.Streams) == 0 {
+			a.Outcome = "no progress"
+			return nil
+		}
+		patchOnly = false
 		if stalled(a.Turns) {
+			if q.turn < q.turns && calls[0].Function.Name != "repair.patch" && !slices.ContainsFunc(a.Turns, func(t repairTurn) bool { return len(t.Streams) != 0 }) {
+				patchOnly = true
+				continue
+			}
 			a.Outcome = "no progress"
 			return nil
 		}

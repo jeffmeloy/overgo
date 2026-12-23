@@ -149,12 +149,14 @@ func replayPresenceReport(t *testing.T, held presenceExport) string {
 	return presencePath(roots, "-fresh")
 }
 
-// This is the budgeted, files-named screen. A zero stops the larger search
-// experiment for this worker. It says nothing about a different policy.
+// This historical zero measured the repeat guard. All twelve stopped there.
 func TestRSIStage1SearchBaseline(t *testing.T) {
-	manuals := testcheck.Must(agenttool.RepairManuals())(t)
-	protocol, _, err := freezeSourcePresence(manuals, 3*time.Minute)
-	testcheck.NoError(t, err)
+	var stored presenceExport
+	testcheck.NoError(t, jsonfile.Decode(presencePath(testcheck.Must(dataroot.Resolve())(t), "-fresh"), &stored))
+	protocol := stored.Reading.Protocol
+	if testcheck.Must(artifact.JSONID(artifact.KindProfile, protocol))(t).DigestHex() != "c47104094f1c2d69f987c9c6c9f3dd41a66b112cc9c59ee9415b91f196041125" {
+		t.Fatal("changed historical source policy")
+	}
 	held := checkPresence(t, protocol, "-fresh", "35ce14facbf1e752c136a6f8e5507279923cd076ee17f3cd2cd56f4ef3cc20b5")
 	for _, a := range held.Reading.Attempts {
 		if a.Outcome != "no progress" {
@@ -162,6 +164,8 @@ func TestRSIStage1SearchBaseline(t *testing.T) {
 		}
 	}
 	var report struct {
+		Interpretation                             string
+		CasesTested                                int
 		EstimatedFeasible, SolvedEstimatedFeasible int
 		Stages                                     struct {
 			Reproduced, ReadFile, ReadLine, EditedFile, EditedLine                int
@@ -172,7 +176,7 @@ func TestRSIStage1SearchBaseline(t *testing.T) {
 	}
 	testcheck.NoError(t, jsonfile.Decode(replayPresenceReport(t, held), &report))
 	s := report.Stages
-	if held.Reading.Solved != 0 || report.EstimatedFeasible != 12 || report.SolvedEstimatedFeasible != 0 || len(s.WallLimitRanks) != 0 ||
+	if report.CasesTested != 1 || report.Interpretation != "harness limited: all attempts ended at the repeat guard" || held.Reading.Solved != 0 || report.EstimatedFeasible != 12 || report.SolvedEstimatedFeasible != 0 || len(s.WallLimitRanks) != 0 ||
 		s.Reproduced != 12 || s.UndoAssertions != 14 || s.ReadFile != 12 || s.ReadLine != 10 || s.EditedFile != 1 || s.EditedLine != 1 ||
 		s.Submitted != 2 || s.Tested != 1 || s.BuildOrIncomplete != 0 || s.AssertionFailed != 1 || s.OriginalPassed != 0 || s.NeighborFailed != 0 || s.Verified != 0 {
 		t.Fatalf("changed fresh search report %+v", report)

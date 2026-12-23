@@ -20,12 +20,11 @@ Turn %d of %d. Call one tool. %s`
 
 const patchInstruction = "Inspect relevant code with repair.file or repair.symbol as needed. When ready, call repair.patch with one edits array of {path, old, new} objects. Group all related changes in one call. They apply in order and are tested together. Copy the shortest unique old text verbatim, without line numbers. Put only its replacement in new. Edits accumulate unless refused or rolled back after an incomplete build or test. Never repeat a rejected edit."
 
-// Keep the latest call and result together. Older reads can describe code
-// that a cumulative patch has already replaced.
+// Explicit reads outrank automatic excerpts and expire on revision.
 type repairRequest struct {
 	prompt, failure, instruction string
 	turn, turns, inputBytes      int
-	paths, pages, history        []string
+	paths, pages, reads, history []string
 	last                         []modelapi.ChatMessage
 	path                         string
 	line                         int
@@ -35,6 +34,9 @@ func (q repairRequest) messages() []modelapi.ChatMessage {
 	var source string
 	if len(q.pages) != 0 {
 		source = "Current source excerpts (path and starting line above each excerpt)\n" + strings.Join(q.pages, "\n")
+	}
+	if len(q.reads) > 0 {
+		source += "\nEarlier reads of this revision (newest first, omit line numbers when editing)\n" + strings.Join(q.reads, "\n")
 	}
 	if len(q.history) > 0 {
 		source += "\nAttempts so far (edits are cumulative, use current source). Do not repeat a read or check that returned this result.\n" + strings.Join(q.history, "\n")

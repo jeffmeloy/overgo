@@ -97,7 +97,7 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 	if err != nil {
 		return presenceProtocol{}, artifact.ID{}, err
 	}
-	p.Prompt = sourcePrompt
+	p.Prompt = strings.Replace(sourcePrompt, "Call one tool.", "Batch independent inspections in one turn, or call repair.patch alone.", 1)
 	p.Rule = "panel 1, midpoint sample of 12 from 80 after removing the tuning cases"
 	p.Selection = "evidence:sha256:c7fdd53eca90e48ca42a1699b578de5089d475ad916f5f324d78c8e0b35ad3ec"
 	// The largest one-file control needed 31991 argument tokens. Leave
@@ -108,12 +108,12 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 	p.Turns = 128
 	p.PositiveControls = true
 	p.Controls = "1050b7b2428c53d2905bbf430e83782c481e78d6a6e0409f16a1812b4479f53c"
-	p.Search, err = artifact.JSONID(artifact.KindProfile, []string{sourcePolicy, turnPolicy, judgePolicy})
+	p.Search, err = artifact.JSONID(artifact.KindProfile, []string{sourcePolicy, turnPolicy, judgePolicy, agenttool.RepairPolicy()})
 	if err != nil {
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	series, err := artifact.JSONID(artifact.KindProfile, p)
-	if err != nil || series.DigestHex() != "c47104094f1c2d69f987c9c6c9f3dd41a66b112cc9c59ee9415b91f196041125" {
+	if err != nil || series.DigestHex() != "c4444888cefd4190946e540ad7fb6a53f6a1be343395473867a36a2a4879cef9" {
 		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed source policy %s", series))
 	}
 	return p, series, nil
@@ -139,6 +139,8 @@ type presenceReading struct {
 }
 
 type presenceExport struct {
+	Interpretation                             string `json:",omitempty"`
+	CasesTested                                int    `json:",omitempty"`
 	Receipt                                    artifact.ID
 	Reading                                    presenceReading
 	Calibration                                []repairScore
@@ -337,7 +339,7 @@ func (p presenceReading) checkAttempts(protocol presenceProtocol, done int) erro
 			}
 			solved++
 		case "no progress":
-			if !repeatedInspection(a.Turns) {
+			if protocol.Prompt == sourcePrompt && !repeatedInspection(a.Turns) || protocol.Prompt != sourcePrompt && !stalled(a.Turns) {
 				return fmt.Errorf("missing repeated inspection %d", i)
 			}
 		case "turn limit":
@@ -363,10 +365,17 @@ func (p presenceReading) checkAttempts(protocol presenceProtocol, done int) erro
 	if done < len(p.Attempts) && solved == p.Solved {
 		return nil
 	}
-	if solved != p.Solved || solved == 0 && p.Verdict != "worker ceiling" || solved > 0 && p.Verdict != "presence only" {
+	if solved != p.Solved || solved == 0 && p.Verdict != protocol.zeroVerdict() || solved > 0 && p.Verdict != "presence only" {
 		return errors.New("wrong worker presence count")
 	}
 	return nil
+}
+
+func (p presenceProtocol) zeroVerdict() string {
+	if p.PositiveControls && p.Prompt != sourcePrompt {
+		return "no verified repair"
+	}
+	return "worker ceiling" // Preserve historical receipts.
 }
 
 var presenceEvidence = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/repair-presence/v1"}
@@ -407,10 +416,17 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	if err := p.verify(protocol); err != nil {
 		return err
 	}
-	path := presencePath(roots, "-fresh")
+	suffix := "-fresh"
+	if protocol.PositiveControls && protocol.Prompt != sourcePrompt {
+		suffix = "-calibration-" + protocol.Search.DigestHex()[:12]
+	}
+	path := presencePath(roots, suffix)
 	export := presenceExport{Receipt: id, Reading: p, Stages: repairStages{WallLimitRanks: []int{}}}
 	for i, a := range p.Attempts {
 		score := a.score()
+		if score.Tested > 0 {
+			export.CasesTested++
+		}
 		if len(p.Controls) > 0 {
 			// A single known patch at 80 tokens/s plus the measured judge.
 			// Excludes thinking, reading and retries. A shorter fix can exist.
@@ -433,11 +449,15 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		export.Stages.add(a, score, rank)
 		export.Calibration = append(export.Calibration, score)
 	}
+	export.Interpretation = p.Verdict
+	if id.DigestHex() == "35ce14facbf1e752c136a6f8e5507279923cd076ee17f3cd2cd56f4ef3cc20b5" {
+		export.Interpretation = "harness limited: all attempts ended at the repeat guard"
+	}
 	if err := jsonfile.Write(path, export, 0600); err != nil {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"receipt": id, "solved": p.Solved, "attempts": len(p.Attempts), "verdict": p.Verdict,
+		"receipt": id, "solved": p.Solved, "attempts": len(p.Attempts), "verdict": export.Interpretation, "cases_tested": export.CasesTested,
 		"estimated_feasible": export.EstimatedFeasible, "solved_estimated_feasible": export.SolvedEstimatedFeasible,
 		"stages": export.Stages,
 	})
@@ -636,7 +656,7 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 			p.Verdict = "checkpoint"
 		}
 		if i+1 == len(cases) && runErr == nil {
-			p.Verdict = "worker ceiling"
+			p.Verdict = protocol.zeroVerdict()
 			if p.Solved > 0 {
 				p.Verdict = "presence only"
 			}

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/modelapi"
 )
 
 // Score only explicit tool reads and materialized patches. Assigned paths
@@ -18,6 +19,16 @@ import (
 func (s *repairScore) localize(ctx context.Context, c presenceCase, a presenceAttempt) error {
 	if !gitauthority.ValidObjectID(c.solution) {
 		return errors.New("missing independent repair commit")
+	}
+	var actions []repairTurn
+	for _, turn := range a.Turns {
+		if len(turn.Reply.ToolCalls) == 1 {
+			actions = append(actions, turn)
+		} else if len(turn.Results) == len(turn.Reply.ToolCalls) && validRepairCalls(turn.Reply.ToolCalls) {
+			for i, call := range turn.Reply.ToolCalls {
+				actions = append(actions, repairTurn{Reply: modelapi.ChatMessage{ToolCalls: []modelapi.ChatToolCall{call}}, Result: turn.Results[i]})
+			}
+		}
 	}
 	for _, path := range c.Paths {
 		source, _, err := gitauthority.Blob(ctx, ".", c.Base+":"+path)
@@ -29,8 +40,8 @@ func (s *repairScore) localize(ctx context.Context, c presenceCase, a presenceAt
 		if err != nil {
 			return err
 		}
-		for _, turn := range a.Turns {
-			if len(turn.Reply.ToolCalls) != 1 || strings.HasPrefix(turn.Result, "refused:") {
+		for _, turn := range actions {
+			if strings.HasPrefix(turn.Result, "refused:") {
 				continue
 			}
 			call := turn.Reply.ToolCalls[0].Function

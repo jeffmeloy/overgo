@@ -138,12 +138,8 @@ func TestRepairWorkerRanksCurrentCodeAndOffersAnExactEdit(t *testing.T) {
 	if len(pages) == 0 || !strings.HasSuffix(pages[0], "\n"+target) || strings.Contains(strings.Join(pages, ""), "forbidden") {
 		t.Fatal("lost late matching code or exposed unassigned contents")
 	}
-	// Check admission through the real tool, without invoking the judge.
-	executor := agenttool.NewExecutor()
-	testcheck.NoError(t, agenttool.RegisterRepairBuiltins(executor, files, func() string { return q.failure }))
-	loop := testcheck.Must(agentloop.New(store, executor, id, protocol.Turns))(t)
+	// Admission is exercised through solve in TestRepairWorkerReadsThroughPatch.
 	call := modelapi.ChatToolFunction{Name: "repair.patch", Arguments: `{"path":"last.go","old":"now > deadline","new":"now >= deadline"}`}
-	testcheck.Must(loop.Propose(t.Context(), &agentloop.Session{ID: "fixture"}, call.Name, json.RawMessage(call.Arguments)))(t)
 	testcheck.NoError(t, q.focus(call, files))
 	files["last.go"] = strings.Replace(files["last.go"], old, "now >= deadline", 1)
 	q.failure = "failed TestRequests"
@@ -266,8 +262,8 @@ func TestFreshSearchStopsUnproductiveCycles(t *testing.T) {
 		call := modelapi.ChatToolCall{Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: name, Arguments: args}}
 		return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{call}}}, nil
 	}))
-	if len(a.Turns) != 4 || a.Outcome != "no progress" {
-		t.Fatalf("two identical inspection cycles took %d turns and ended with %q", len(a.Turns), a.Outcome)
+	if len(a.Turns) != 5 || a.Outcome != "no progress" {
+		t.Fatalf("three redundant inspections took %d turns and ended with %q", len(a.Turns), a.Outcome)
 	}
 }
 
@@ -339,5 +335,56 @@ func TestRepairWorkerJudgesCoupledEditsTogether(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(judge.tree, "y.go")); !os.IsNotExist(err) || string(testcheck.Must(os.ReadFile(x))(t)) != "old" || view["x.go"] != "old" || view["y.go"] != "" {
 		t.Fatal("incomplete revision changed the next turn")
+	}
+}
+
+// Exercise the same calls and prompt as the scripted panel reader. Stop at
+// the oracle boundary here so the fast check needs no private build cache.
+func TestRepairWorkerReadsThroughPatch(t *testing.T) {
+	store, id, protocol, tools := repairWorkerFixture(t)
+	view := map[string]string{
+		"a.go": "package a\n" + strings.Repeat("// context\n", 250) + "func count() int { return 0 }\n",
+		"b.go": "package a\nconst one = 1\n",
+	}
+	judge := repairJudge{tree: t.TempDir(), task: presenceCase{Paths: []string{"a.go", "b.go"}, Checks: []string{"invalid"}}}
+	a := presenceAttempt{Base: "reader", Undo: []string{"TestCount"}}
+	call := func(id, name, args string) modelapi.ChatToolCall {
+		return modelapi.ChatToolCall{ID: id, Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: "repair." + name, Arguments: args}}
+	}
+	read := call("a", "file", `{"path":"a.go"}`)
+	fix := call("fix", "patch", `{"edits":[{"path":"a.go","old":"return 0","new":"return one"}]}`)
+	err := a.solve(t.Context(), judge, view, store, id, protocol, tools, func(_ context.Context, _ []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+		var calls []modelapi.ChatToolCall
+		h := q.messages()
+		switch q.turn {
+		case 1:
+			calls = []modelapi.ChatToolCall{read, call("b", "file", `{"path":"b.go"}`)}
+		case 2:
+			if len(h) != 4 || h[2].ToolCallID != "a" || !strings.Contains(h[2].Content, "252 func count") || h[3].ToolCallID != "b" || !strings.Contains(h[3].Content, "2 const one") {
+				t.Fatal("lost a batched read or truncated the page at the historical limit")
+			}
+			calls = []modelapi.ChatToolCall{read}
+		case 3:
+			if !strings.Contains(h[len(h)-1].Content, "Already read, unchanged") {
+				t.Fatal("no repeat warning")
+			}
+			calls = []modelapi.ChatToolCall{call("miss", "symbol", `{"path":"b.go","symbol":"missing"}`)}
+		case 4:
+			if !strings.Contains(h[len(h)-1].Content, "No matching lines") {
+				t.Fatal("silent search miss")
+			}
+			calls = []modelapi.ChatToolCall{read, fix}
+		case 5:
+			if len(h) != 1 || !strings.Contains(h[0].Content, "252 func count") || !strings.Contains(h[0].Content, "2 const one") {
+				t.Fatal("mixed call executed or earlier numbered pages disappeared")
+			}
+			calls = []modelapi.ChatToolCall{fix}
+		default:
+			t.Fatal("patch never reached the judge")
+		}
+		return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: calls}}, nil
+	})
+	if len(a.Turns) != 5 || err == nil || !strings.Contains(err.Error(), "unsupported repair oracle") || !strings.HasSuffix(a.Turns[4].Result, "(rolled back)") {
+		t.Fatalf("expected only the final patch to reach the judge, got %d turns, %v", len(a.Turns), err)
 	}
 }

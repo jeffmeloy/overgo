@@ -43,6 +43,7 @@ type repairTurn struct {
 	Reply                      modelapi.ChatMessage
 	Result                     string
 	Streams                    []string
+	Results                    []string `json:",omitempty"`
 }
 type presenceAttempt struct {
 	Base             string
@@ -102,10 +103,19 @@ func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi
 			return turn, err
 		}
 		if len(ids)+protocol.Output > protocol.Context {
-			if len(q.pages) == 0 {
+			switch {
+			case len(q.pages) > 0:
+				q.pages = q.pages[:len(q.pages)-1]
+			case len(q.reads) > 0:
+				q.reads = q.reads[:len(q.reads)-1]
+			case len(q.history) > 1:
+				q.history = q.history[len(q.history)/2:]
+			case len(q.last) > 0:
+				// An oversized refused patch can itself fill the input.
+				q.last = nil
+			default:
 				return turn, errors.New("repair input exceeds context")
 			}
-			q.pages = q.pages[:len(q.pages)-1]
 			continue
 		}
 		turn.PromptTokens = len(ids)
@@ -232,8 +242,7 @@ func (a *presenceAttempt) prepare(ctx context.Context, j repairJudge, root strin
 	return files, nil
 }
 
-// Stop on two identical cycles of tool calls and answers without an
-// intervening revision. Tool IDs and durations change on every request.
+// Historical receipts used two identical cycles as a stop condition.
 func repeatedInspection(turns []repairTurn) bool {
 	same := func(a, b repairTurn) bool {
 		return len(a.Streams) == 0 && len(b.Streams) == 0 &&
@@ -249,13 +258,61 @@ func repeatedInspection(turns []repairTurn) bool {
 	return false
 }
 
+const repeatNotice = "Already read, unchanged. Use the retained result, inspect different code or submit a patch."
+
+func (t repairTurn) resultAt(i int) string {
+	if len(t.Results) == len(t.Reply.ToolCalls) {
+		return t.Results[i]
+	}
+	return t.Result
+}
+
+func stalled(turns []repairTurn) bool {
+	last := turns[len(turns)-1]
+	if len(last.Reply.ToolCalls) == 1 && last.Reply.ToolCalls[0].Function.Name == "repair.patch" {
+		return repeatedInspection(turns)
+	}
+	// A new read, a mixed batch containing new information, or a revision
+	// breaks the streak. Give the reader two chances to heed the warning.
+	const repeats = 3
+	if len(turns) < repeats {
+		return false
+	}
+	for _, t := range turns[len(turns)-repeats:] {
+		if len(t.Reply.ToolCalls) == 0 {
+			return false
+		}
+		for i := range t.Reply.ToolCalls {
+			if t.resultAt(i) != repeatNotice {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validRepairCalls(calls []modelapi.ChatToolCall) bool {
+	if len(calls) <= 1 {
+		return len(calls) == 1
+	}
+	for _, c := range calls {
+		switch c.Function.Name {
+		case "repair.file", "repair.symbol", "repair.check":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 type repairReply func(context.Context, []modelapi.ChatTool, repairRequest) (repairTurn, error)
 
 func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[string]string, store artifact.Repository, id agentloop.Identity, protocol presenceProtocol, tools []modelapi.ChatTool, reply repairReply) error {
 	status := "failed " + strings.Join(a.Undo, ", ")
 	executor := agenttool.NewExecutor()
 	staged := maps.Clone(files)
-	if err := agenttool.RegisterRepairBuiltins(executor, staged, func() string { return status }); err != nil {
+	var pageBytes int
+	if err := agenttool.RegisterRepairBuiltins(executor, staged, func() string { return status }, func() int { return pageBytes }); err != nil {
 		return err
 	}
 	// One generation may contain many scoped inspections. Their number
@@ -266,14 +323,24 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 	}
 	session := &agentloop.Session{ID: "repair-" + a.Base}
 	q := repairRequest{prompt: protocol.Prompt, failure: status, paths: j.task.Paths, turns: protocol.Turns, inputBytes: protocol.Context - protocol.Output}
+	seen := map[modelapi.ChatToolFunction]string{}
 	for i := range protocol.Turns {
 		q.turn = i + 1
 		q.pages = q.excerpts(files)
 		q.instruction = patchInstruction
 		if i > 0 && len(q.last) == 0 {
-			q.instruction = "The last response was invalid. Use a single native tool call with no prose. " + q.instruction
+			q.instruction = "The last response was invalid. Call only inspection tools together or repair.patch alone. " + q.instruction
 		}
 		turn, err := reply(ctx, tools, q)
+		// Move the previous inspection into source memory even if the
+		// new response is invalid. Keep tool-call IDs paired in the transcript.
+		for i := 1; i < len(q.last); i++ {
+			msg := q.last[i]
+			if (msg.Name == "repair.file" || msg.Name == "repair.symbol") && msg.Content != repeatNotice && !strings.HasPrefix(msg.Content, "refused:") {
+				header := q.last[0].ToolCalls[i-1].Function
+				q.reads = append([]string{header.Name + " " + header.Arguments + "\n" + msg.Content}, q.reads...)
+			}
+		}
 		a.Turns = append(a.Turns, turn)
 		last := &a.Turns[len(a.Turns)-1]
 		switch {
@@ -284,7 +351,7 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			return nil
 		case err != nil:
 			return err
-		case turn.Result != "" || len(turn.Reply.ToolCalls) != 1:
+		case turn.Result != "" || !validRepairCalls(turn.Reply.ToolCalls):
 			// Charge even invalid generations. Never execute or replay them.
 			if last.Result == "" {
 				last.Result = "no single tool call"
@@ -296,80 +363,95 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			q.last = nil
 			continue
 		}
-		call := turn.Reply.ToolCalls[0]
+		calls := turn.Reply.ToolCalls
+		q.last = []modelapi.ChatMessage{turn.Reply}
+		// Divide half the input window across this batch. The tokenizer
+		// trims lower-ranked excerpts before evicting explicit reads.
+		pageBytes = q.inputBytes / (2 * len(calls))
 		maps.Copy(staged, files)
-		edits, proposalErr := repairCalls(call.Function)
-		var value json.RawMessage
-		focus := q
-		for _, raw := range edits {
-			value, proposalErr = loop.Propose(ctx, session, call.Function.Name, raw)
-			if proposalErr != nil {
-				break
-			}
-			part := call.Function
-			part.Arguments = string(raw)
-			if err := focus.focus(part, staged); err != nil {
-				return err
-			}
-			if part.Name == "repair.patch" {
-				var edit struct{ Path, Old, New string }
-				if err := json.Unmarshal(value, &edit); err != nil {
+		for _, call := range calls {
+			last.Result = ""
+			edits, proposalErr := repairCalls(call.Function)
+			var value json.RawMessage
+			focus := q
+			for _, raw := range edits {
+				value, proposalErr = loop.Propose(ctx, session, call.Function.Name, raw)
+				if proposalErr != nil {
+					break
+				}
+				part := call.Function
+				part.Arguments = string(raw)
+				if err := focus.focus(part, staged); err != nil {
 					return err
 				}
-				staged[edit.Path] = strings.Replace(staged[edit.Path], edit.Old, edit.New, 1)
+				if part.Name == "repair.patch" {
+					var edit struct{ Path, Old, New string }
+					if err := json.Unmarshal(value, &edit); err != nil {
+						return err
+					}
+					staged[edit.Path] = strings.Replace(staged[edit.Path], edit.Old, edit.New, 1)
+				}
 			}
-		}
-		if proposalErr == nil {
-			q = focus
-		}
-		switch {
-		case proposalErr != nil:
-			last.Result = "refused: " + proposalErr.Error()
-		case call.Function.Name == "repair.patch":
-			last.Result, err = j.grade(ctx, files, staged, &last.Streams)
-			if !strings.HasSuffix(last.Result, " (rolled back)") {
-				status = last.Result
+			if proposalErr == nil {
+				q = focus
 			}
-			if err != nil && !errors.Is(err, ctx.Err()) {
-				return err
+			switch {
+			case proposalErr != nil:
+				last.Result = "refused: " + proposalErr.Error()
+			case call.Function.Name == "repair.patch":
+				last.Result, err = j.grade(ctx, files, staged, &last.Streams)
+				if !strings.HasSuffix(last.Result, " (rolled back)") {
+					status = last.Result
+					clear(seen)
+					q.reads = nil
+				}
+				if err != nil && !errors.Is(err, ctx.Err()) {
+					return err
+				}
+				// A later assertion can fail after this one is fixed. Release the
+				// edit location so its page does not outrank the new failure.
+				// Build errors and protected checks reveal no new repair target.
+				if strings.HasPrefix(status, "failed Test") && status != q.failure {
+					q.failure, q.path, q.line = status, "", 0
+				}
+				if status == "verified" {
+					a.Outcome = status
+					return nil
+				}
+			default:
+				if err := json.Unmarshal(value, &last.Result); err != nil {
+					return err
+				}
+				if prev, ok := seen[call.Function]; ok && prev == last.Result {
+					last.Result = repeatNotice
+				} else {
+					seen[call.Function] = last.Result
+				}
 			}
-			// A later assertion can fail after this one is fixed. Release the
-			// edit location so its page does not outrank the new failure.
-			// Build errors and protected checks reveal no new repair target.
-			if strings.HasPrefix(status, "failed Test") && status != q.failure {
-				q.failure, q.path, q.line = status, "", 0
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return ctx.Err()
 			}
-			if status == "verified" {
-				a.Outcome = status
+			if ctx.Err() != nil {
+				a.Outcome = "wall limit"
 				return nil
 			}
-		default:
-			if err := json.Unmarshal(value, &last.Result); err != nil {
-				return err
+			summary := call.Function.Name
+			if summary != "repair.check" {
+				summary += fmt.Sprintf(" %.120s", call.Function.Arguments)
+			}
+			if call.Function.Name == "repair.patch" || strings.HasPrefix(last.Result, "refused:") {
+				summary += fmt.Sprintf(" -> %.100s", last.Result)
+			}
+			q.history = append(q.history, summary)
+			q.last = append(q.last, modelapi.ChatMessage{Role: modelapi.ChatRoleTool, Name: call.Function.Name, ToolCallID: call.ID, Content: last.Result})
+			if len(calls) > 1 {
+				last.Results = append(last.Results, last.Result)
 			}
 		}
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return ctx.Err()
-		}
-		if ctx.Err() != nil {
-			a.Outcome = "wall limit"
-			return nil
-		}
-		if repeatedInspection(a.Turns) {
+		if stalled(a.Turns) {
 			a.Outcome = "no progress"
 			return nil
 		}
-		// Keep only the latest tool output verbatim. A short action log
-		// survives invalid turns and cannot reintroduce old source pages.
-		summary := call.Function.Name
-		if summary != "repair.check" {
-			summary += fmt.Sprintf(" %.120s", call.Function.Arguments)
-		}
-		if call.Function.Name == "repair.patch" || strings.HasPrefix(last.Result, "refused:") {
-			summary += fmt.Sprintf(" -> %.100s", last.Result)
-		}
-		q.history = append(q.history, summary)
-		q.last = []modelapi.ChatMessage{turn.Reply, {Role: modelapi.ChatRoleTool, Name: call.Function.Name, ToolCallID: call.ID, Content: last.Result}}
 	}
 	a.Outcome = "turn limit"
 	return nil

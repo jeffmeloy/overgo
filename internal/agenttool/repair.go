@@ -2,6 +2,7 @@ package agenttool
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,9 +38,16 @@ func RepairManuals() ([]Manual, error) {
 	return manuals, nil
 }
 
+// Bind the actual reader implementation alongside the tool schemas.
+//
+//go:embed repair.go
+var repairPolicy string
+
+func RepairPolicy() string { return repairPolicy }
+
 // RegisterRepairBuiltins binds inspection to the judge's in-memory source
 // view. No argument is interpreted as a filesystem path or a command.
-func RegisterRepairBuiltins(e *Executor, files map[string]string, result func() string) error {
+func RegisterRepairBuiltins(e *Executor, files map[string]string, result func() string, pageBytes func() int) error {
 	manuals, err := RepairManuals()
 	if err != nil {
 		return err
@@ -74,20 +82,30 @@ func RegisterRepairBuiltins(e *Executor, files map[string]string, result func() 
 				return json.Marshal(struct{ Path, Old, New string }{q.Path, q.Old, q.New})
 			}
 			var page strings.Builder
-			// Keep a page under half the 4096-token context even on byte tokens.
-			const pageBytes = 2048
+			limit := pageBytes()
 			n := 0
 			for line := range strings.Lines(source) {
 				n++
 				if n < q.Line || !strings.Contains(line, q.Symbol) {
 					continue
 				}
-				fmt.Fprintf(&page, "%d %s", n, line)
-				if page.Len() >= pageBytes {
+				row := fmt.Sprintf("%d %s", n, line)
+				if page.Len()+len(row) > limit {
+					if page.Len() == 0 {
+						return json.Marshal(fmt.Sprintf("Line %d exceeds this page. Request this file separately or narrow the search.", n))
+					}
+					fmt.Fprintf(&page, "\nContinue with repair.file at line %d.", n)
 					break
 				}
+				page.WriteString(row)
 			}
-			return json.Marshal(page.String()[:min(pageBytes, page.Len())])
+			if page.Len() == 0 {
+				if q.Symbol != "" {
+					return json.Marshal("No matching lines. Try a shorter identifier or read the file.")
+				}
+				return json.Marshal("End of file.")
+			}
+			return json.Marshal(page.String())
 		}); err != nil {
 			return err
 		}

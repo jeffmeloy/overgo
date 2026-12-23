@@ -964,6 +964,10 @@ func TestLegacyCellReadsKeepOnlyUnchangedInputs(t *testing.T) {
 	testcheck.NoError(t, credit.record(cell, false))
 	key := cellIdentity(cell)
 	end := credit.Cells[key]
+	// The cell ended well after its file was written, as a cell kept before a read named its file's version did: a
+	// change's date lags the clock, and one within that lag of the cell's end is taken for one made after it.
+	end.Ended = end.Ended.Add(time.Hour)
+	credit.Cells[key] = end
 	end.Reads[name] = "file:3:" + stamp
 	end.Reads[dir] = "sha256:" + artifact.SHA256Hex([]byte(name+"\x003\x00"+stamp+"\n"))
 	if !creditedTo(t, credit, cell) {

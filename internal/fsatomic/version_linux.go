@@ -3,8 +3,10 @@ package fsatomic
 import (
 	"fmt"
 	"os"
+	"sync"
 	"syscall"
 	"time"
+	"unsafe"
 )
 
 // FileVersion binds a stat snapshot to its file and last metadata change.
@@ -30,4 +32,31 @@ func ChangedAt(info os.FileInfo) time.Time {
 		return time.Unix(0, st.Ctim.Nano())
 	}
 	return time.Time{}
+}
+
+// lagTicks is how many ticks of the kernel's coarse clock a change's date is taken to lag the clock a program reads.
+// The kernel dates a change by its coarse realtime clock wherever that clock has moved since the file's last stamp. On
+// the development machine, whose kernel states a 1 ms tick, that clock read 0.6 to 1.6 ms behind the fine one in 1.2
+// million readings under a landing's test load, and 2.4 ms at most: its tick's phase, the part of a tick it has not
+// yet counted, and now and then a tick taken late. Eight ticks is three times the most it was seen to lag.
+const lagTicks = 8
+
+// coarseRealtime is the kernel's coarse realtime clock, CLOCK_REALTIME_COARSE of linux/time.h.
+const coarseRealtime = 5
+
+// changeLag is how far before a clock reading a change made after it may be dated: lagTicks of the tick the kernel
+// states for the clock it dates a change by, read once.
+var changeLag = sync.OnceValue(func() time.Duration {
+	var tick syscall.Timespec
+	if _, _, errno := syscall.Syscall(syscall.SYS_CLOCK_GETRES, coarseRealtime, uintptr(unsafe.Pointer(&tick)), 0); errno != 0 {
+		panic(fmt.Errorf("fsatomic: the kernel states no tick for the clock it dates a change by: %w", errno))
+	}
+	return lagTicks * time.Duration(tick.Nano())
+})
+
+// ChangedBefore says a change dated changed (ChangedAt) was made before the clock read observed: its date is known
+// and more than the lag a change is dated with before it (changeLag), so no change made after the reading is taken for
+// one made before it. Compared bare, a file rewritten after a test ended kept the test's pass (2026-12-22).
+func ChangedBefore(changed, observed time.Time) bool {
+	return !changed.IsZero() && changed.Add(changeLag()).Before(observed)
 }

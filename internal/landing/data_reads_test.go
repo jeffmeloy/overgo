@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/dataroot/readnotes"
+	"overgo/internal/fsatomic"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
@@ -329,12 +330,20 @@ func TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt(t *testing.T) {
 	}
 }
 
+// TestLegacyReadRequiresAnUnchangedFile holds the credit of a read kept by its size and modification time, as passes
+// kept before a read named its file's version are, to a file that has not changed since the test that read it began.
+//   - a file that stood well before the test ended keeps its credit, and a pass that says no time it ended has none
+//   - a file rewritten to the same size and modification time after the test ended loses it, though the kernel dates
+//     the rewrite by its coarse clock, behind the clock the test's end was read from: compared bare, the rewrite read as
+//     made before the test ended, and this test refused a landing whenever a tick fell between its first two lines
+//     (2026-12-22). The coarse clock is waited past the file's own change first, so the rewrite is dated by it.
 func TestLegacyReadRequiresAnUnchangedFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "model")
+	directory := t.TempDir()
+	path := filepath.Join(directory, "model")
 	testcheck.NoError(t, os.WriteFile(path, []byte("old"), 0600))
 	info := testcheck.Must(os.Stat(path))(t)
 	held := fmt.Sprintf("file:%d:%d", info.Size(), info.ModTime().UnixNano())
-	pass := plan.TestResult{Reads: map[string]string{path: held}, Ended: time.Now()}
+	pass := plan.TestResult{Reads: map[string]string{path: held}, Ended: time.Now().Add(time.Hour)}
 	current := matchingData(nil)
 	if !current(pass) {
 		t.Fatal("stamp upgrade lost an unchanged input")
@@ -344,6 +353,15 @@ func TestLegacyReadRequiresAnUnchangedFile(t *testing.T) {
 	if current(undated) {
 		t.Fatal("a legacy file without an observation date kept credit")
 	}
+	// A file made anew is dated by the coarse clock alone, where one read since its last change may be dated finely.
+	for beside := filepath.Join(directory, "beside"); ; {
+		testcheck.NoError(t, os.WriteFile(beside, nil, 0600))
+		if fsatomic.ChangedAt(testcheck.Must(os.Stat(beside))(t)).After(fsatomic.ChangedAt(info)) {
+			break
+		}
+		testcheck.NoError(t, os.Remove(beside))
+	}
+	pass.Ended = time.Now()
 	testcheck.NoError(t, os.WriteFile(path, []byte("new"), 0600))
 	testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
 	if matchingData(nil)(pass) {

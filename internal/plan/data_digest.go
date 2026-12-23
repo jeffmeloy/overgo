@@ -325,7 +325,8 @@ func HeldReadDigest(path, held string) string {
 }
 
 // PreviousRead checks pre-version stamps without granting an old observation
-// to a replacement. Its newest change must predate the test that kept it.
+// to a replacement. Its newest change must predate the test that kept it, by
+// more than the lag a change is dated with (fsatomic.ChangedBefore).
 func PreviousRead(path, held string) (string, time.Time) {
 	var latest time.Time
 	digest := heldRead(path, held, &latest)
@@ -358,7 +359,7 @@ func PreviousInputMatches(base, name, held string, before time.Time) (bool, erro
 	} else {
 		digest, latest = PreviousRead(path, held)
 	}
-	return digest == held && !latest.IsZero() && latest.Before(before), nil
+	return digest == held && fsatomic.ChangedBefore(latest, before), nil
 }
 
 func inputVersion(info os.FileInfo, sep string, prior *time.Time) string {

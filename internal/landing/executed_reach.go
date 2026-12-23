@@ -28,6 +28,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
@@ -1781,7 +1782,7 @@ func matchingData(dataDigest func() (string, error)) func(plan.TestResult) bool 
 					old.digest, old.changed = plan.PreviousRead(path, held)
 					older[at] = old
 				}
-				if old.digest != held || old.changed.IsZero() || !old.changed.Before(result.Ended.Add(-result.Wall)) {
+				if old.digest != held || !fsatomic.ChangedBefore(old.changed, result.Ended.Add(-result.Wall)) {
 					return false
 				}
 			}

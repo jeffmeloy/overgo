@@ -6,15 +6,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "search-baseline",
-          "title": "Reuse the worker’s stable prompt across inspections and give long batches room under the existing per-case limits.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairInspectionReusesPrompt$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-979 c4444888 reached 4/8 tested so 9/12 is out of reach. In 65,536 tokens leave space for the 12,629-token maximum observed patch, record actual prompt reuse, protect tool pairings and invalidate stale source. Keep 32,768 generation cap and three-minute bound. Script the spent controls before the next trial. Run no unseen cases."
-        },
-        {
           "id": "distill-and-index",
           "title": "Run the 92-task ordinary search baseline after worker qualification, then distill the verified repairs and prove exact index rebuild after withdrawal, expiry and isolation in OvergoDB.",
           "verify": "go test -count=1 ./internal/pilot -run '^TestRSIDistillAndRetrievalIsolation$'",
@@ -24,10 +15,7 @@
             "internal/dataset",
             "cmd/evaluate"
           ],
-          "rationale": "Require ≥9/12 tested patches on each spent set before a fresh 12 of 68. Require a verified repair. Record reproduction, reads, edits, build, assertion, neighbors, undo, stops. Match all 92 search budgets, costs, saturation. Index base_commit, symptom, invariant, minimal_fix, independent_check digests, evidence ID, author and cost. No local credit for hosted. Bound prior exact/lexical citations. Check reverse postings, sealed neighbors, producer, schema, cut, proof. Dense only on recoverable misses.",
-          "depends_on": [
-            "repair-learning/search-baseline"
-          ]
+          "rationale": "Require ≥9/12 tested patches on each spent set before a fresh 12 of 68. Require a verified repair. Record reproduction, reads, edits, build, assertion, neighbors, undo, stops. Match all 92 search budgets, costs, saturation. Index base_commit, symptom, invariant, minimal_fix, independent_check digests, evidence ID, author and cost. No local credit for hosted. Bound prior exact/lexical citations. Check reverse postings, sealed neighbors, producer, schema, cut, proof. Dense only on recoverable misses."
         },
         {
           "id": "retrieval",

@@ -214,7 +214,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.subtitleBookStudio, "subtitle-bookstudio", "", "write cinema SRT to stdout from the screenplay and cut audit under -reference-render, pinned by manifest SHA-256")
 	flags.StringVar(&tools.spliceBookStudio, "splice-bookstudio", "", "replace frames [in,out) of -reference-render with the full take or window in -media, keeping source audio in a new -media-out MP4")
 	flags.StringVar(&tools.probeProjection, "probe-projection", "", "with -model-path, read a positive text projection for one JSON request and optional edit, printing its tensors and completed PNG")
-	flags.BoolVar(&tools.workerPresence, "worker-presence", false, "measure the pinned twelve-repair local worker trial once and export its OvergoDB receipt")
+	flags.BoolVar(&tools.workerPresence, "worker-presence", false, "calibrate on twelve spent repairs once and export the receipt (append original for the first spent set)")
 	flags.StringVar(&tools.repairs, "repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
 	flags.StringVar(&tools.replayRepairs, "replay-repairs", "", "reconstruct a frozen repair panel from its evidence ID and immutable history")
 	flags.StringVar(&tools.admitArms, "admit-research", "", "screen the research arms a declaration file names against the store on the host, recording each as admitted, pending or denied; it runs no model")
@@ -466,10 +466,11 @@ func (o *evaluationTools) admit(ctx context.Context, path string) error {
 // repair checks a repair panel request.
 func (o *evaluationTools) repair(ctx context.Context) error {
 	if o.workerPresence {
-		if flag.NFlag() != 2 || flag.NArg() != 0 || o.budget <= 0 {
-			return errors.New("usage: evaluate -worker-presence -budget 3m (per task)")
+		original := flag.NArg() == 1 && flag.Arg(0) == "original"
+		if flag.NFlag() != 2 || flag.NArg() != 0 && !original || o.budget <= 0 {
+			return errors.New("usage: evaluate -worker-presence -budget 3m [original] (per task)")
 		}
-		return workerPresence(ctx, o.budget, func() (context.Context, context.CancelFunc) {
+		return workerPresence(ctx, o.budget, original, func() (context.Context, context.CancelFunc) {
 			return clioptions.Limited(ctx, o.budget, errors.New("worker attempt exhausted its budget"))
 		})
 	}

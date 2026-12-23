@@ -413,3 +413,41 @@ func TestRepairWorkerCanPatchAfterRepeatedReads(t *testing.T) {
 		t.Fatalf("stalled before proposing or bypassed the judge after %d turns: %v", len(a.Turns), err)
 	}
 }
+
+func TestRepairInspectionReusesPrompt(t *testing.T) {
+	store, id, protocol, tools := repairWorkerFixture(t)
+	var judge repairJudge
+	view := map[string]string{}
+	var calls []modelapi.ChatToolCall
+	for _, letter := range "abcdefghijklmno" {
+		path := string(letter) + ".go"
+		judge.task.Paths = append(judge.task.Paths, path)
+		view[path] = "package x\n" + strings.Repeat("// helper\n", 250) + "// tail of " + path + "\n"
+		calls = append(calls, modelapi.ChatToolCall{ID: path, Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: "repair.file", Arguments: `{"path":"` + path + `"}`}})
+	}
+	a := presenceAttempt{Base: "prefix", Undo: []string{"TestHelpers"}}
+	protocol.Turns = 3
+	var prior []modelapi.ChatMessage
+	testcheck.NoError(t, a.solve(t.Context(), judge, view, store, id, protocol, tools, func(_ context.Context, _ []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+		h := q.messages()
+		if q.turn > 1 && (len(h) <= len(prior) || !reflect.DeepEqual(h[:len(prior)], prior)) {
+			t.Fatal("reformatted a completed inspection prefix")
+		}
+		prior = h
+		if q.turn == 2 {
+			for i, c := range calls {
+				if h[i+2].ToolCallID != c.ID || !strings.Contains(h[i+2].Content, "tail of "+c.ID) {
+					t.Fatal("narrow batch lost end of", c.ID)
+				}
+			}
+		}
+		next := calls
+		if q.turn != 1 {
+			next = []modelapi.ChatToolCall{{ID: "check", Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: "repair.check", Arguments: "{}"}}}
+		}
+		return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: next}}, nil
+	}))
+	if len(prior) != 19 {
+		t.Fatal("missing completed calls", len(prior))
+	}
+}

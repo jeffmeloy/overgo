@@ -97,7 +97,7 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 	if err != nil {
 		return presenceProtocol{}, artifact.ID{}, err
 	}
-	p.Prompt = strings.Replace(sourcePrompt, "Call one tool.", "Batch independent inspections in one turn, or call repair.patch alone.", 1)
+	p.Prompt = strings.Replace(sourcePrompt, "Turn %d of %d. Call one tool.", "Source snapshot at turn %d of %d. Batch independent inspections in one turn, or call repair.patch alone.", 1)
 	p.Rule = "panel 1, midpoint sample of 12 from 80 after removing the tuning cases"
 	p.Selection = "evidence:sha256:c7fdd53eca90e48ca42a1699b578de5089d475ad916f5f324d78c8e0b35ad3ec"
 	// The largest one-file control needed 31991 argument tokens. Leave
@@ -113,7 +113,7 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 		return presenceProtocol{}, artifact.ID{}, err
 	}
 	series, err := artifact.JSONID(artifact.KindProfile, p)
-	if err != nil || series.DigestHex() != "43a8892a63b9461851a835a7ffd1697bf83a1399b9018f1a83bcedf022d6e193" {
+	if err != nil || series.DigestHex() != "b8b48d1a4ff36142cf4e4d7c02fe30553eecee49a48977ed3c7c6776b42b1322" {
 		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed source policy %s", series))
 	}
 	return p, series, nil
@@ -254,15 +254,19 @@ func (p *presenceReading) loadControls(roots dataroot.Roots) error {
 	return p.checkControls()
 }
 
-func (p presenceReading) checkControls() error {
-	if p.Protocol.Controls == "" {
-		return nil // Earlier tuning trials ran their own controls.
-	}
+func (p presenceReading) controlID() (artifact.ID, error) {
 	rows := make([][]string, len(p.Attempts))
 	for i, a := range p.Attempts {
 		rows[i] = append([]string{a.Base}, a.PositiveStreams...)
 	}
-	id, err := artifact.JSONID(artifact.KindEvidence, []any{rows, p.Controls})
+	return artifact.JSONID(artifact.KindEvidence, []any{rows, p.Controls})
+}
+
+func (p presenceReading) checkControls() error {
+	if p.Protocol.Controls == "" {
+		return nil // Earlier tuning trials ran their own controls.
+	}
+	id, err := p.controlID()
 	if err != nil || id.DigestHex() != p.Protocol.Controls {
 		return errors.Join(err, errors.New("expired repair positive controls"))
 	}
@@ -419,6 +423,9 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	suffix := "-fresh"
 	if protocol.PositiveControls && protocol.Prompt != sourcePrompt {
 		suffix = "-calibration-" + protocol.Search.DigestHex()[:12]
+		if protocol.Selection == presenceSelection {
+			suffix += "-original"
+		}
 	}
 	path := presencePath(roots, suffix)
 	export := presenceExport{Receipt: id, Reading: p, Stages: repairStages{WallLimitRanks: []int{}}}
@@ -466,7 +473,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 // workerPresence freezes before the first generation and advances a single
 // compare-and-swap binding after each charged attempt. An interrupted panel
 // cannot silently rerun a task or publish a ceiling.
-func workerPresence(ctx context.Context, budget time.Duration, attempt func() (context.Context, context.CancelFunc)) (err error) {
+func workerPresence(ctx context.Context, budget time.Duration, original bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -478,6 +485,27 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 	protocol, series, err := freezeSourcePresence(manuals, budget)
 	if err != nil {
 		return err
+	}
+	var prior presenceReading
+	if original {
+		var held presenceExport
+		if err := jsonfile.DecodeStrict(presencePath(roots, "-stateful"), &held); err != nil {
+			return err
+		}
+		prior = held.Reading
+		id, err := artifact.JSONID(artifact.KindEvidence, prior)
+		if err != nil || id.DigestHex() != "d114473bbfbd2bcf0824a626fe3b926bea67c61b8a2c3875dc72489af4e8a7b5" {
+			return errors.Join(err, errors.New("changed original calibration controls"))
+		}
+		controls, err := prior.controlID()
+		if err != nil {
+			return err
+		}
+		protocol.Selection, protocol.Rule, protocol.Controls = presenceSelection, presenceRule, controls.DigestHex()
+		series, err = artifact.JSONID(artifact.KindProfile, protocol)
+		if err != nil {
+			return err
+		}
 	}
 	alias := "evaluation.worker-presence." + series.String()
 	db, err := overgodb.OpenReadOnly(roots.Store)
@@ -502,7 +530,7 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 	if err != nil {
 		return err
 	}
-	cases, err := presenceCases(ctx, db, root)
+	cases, err := presenceCases(ctx, db, root, prior.Cases)
 	if err != nil {
 		return err
 	}
@@ -568,7 +596,14 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 	}
 	if !resuming {
 		p = presenceReading{Protocol: protocol, Cases: cases, Started: time.Now().UTC(), Attempts: make([]presenceAttempt, len(cases))}
-		if err := p.loadControls(roots); err != nil {
+		if original {
+			for i, a := range prior.Attempts {
+				p.Attempts[i].Base, p.Attempts[i].PositiveStreams = a.Base, a.PositiveStreams
+			}
+			if err := p.checkControls(); err != nil {
+				return err
+			}
+		} else if err := p.loadControls(roots); err != nil {
 			return err
 		}
 	}
@@ -616,7 +651,7 @@ func workerPresence(ctx context.Context, budget time.Duration, attempt func() (c
 	}
 	defer func() { err = errors.Join(err, release()) }()
 	heldSince := time.Now()
-	runner, err := modelcli.OpenRunner(ctx, roots.Store, path, inference.OpenOptions{DeviceOrdinal: ordinal})
+	runner, err := modelcli.OpenRunner(ctx, roots.Store, path, inference.OpenOptions{DeviceOrdinal: ordinal, PromptCacheEntries: 1})
 	if err != nil {
 		return err
 	}

@@ -61,7 +61,7 @@ func (c presenceCase) undoCheck(check string) string {
 	return check
 }
 
-func presenceCases(ctx context.Context, store artifact.Reader, root string) ([]presenceCase, error) {
+func presenceCases(ctx context.Context, store artifact.Reader, root string, original []presenceCase) ([]presenceCase, error) {
 	id, err := artifact.ParseID(presencePanel)
 	if err != nil {
 		return nil, err
@@ -84,8 +84,12 @@ func presenceCases(ctx context.Context, store artifact.Reader, root string) ([]p
 		return nil, errors.New("unpaired repair ledger")
 	}
 	var cases []presenceCase
-	for _, pin := range presencePins {
+	for i, pin := range presencePins {
 		rank := pin.Rank
+		if original != nil {
+			rank = (2*i + 1) * 92 / 24
+			pin.Neighbor = strings.TrimPrefix(original[i].Neighbor, "OVERGO_WEBUI_LANE=1 ")
+		}
 		task, key := panel.Tasks[rank], admitted[rank]
 		if task.Wave != 1 || task.Rows != key.Rows || len(key.Checks) == 0 {
 			return nil, fmt.Errorf("changed repair at rank %d", rank)

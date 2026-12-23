@@ -26,12 +26,17 @@ type repairRequest struct {
 	prompt, failure, instruction string
 	turn, turns, inputBytes      int
 	paths, pages, reads, history []string
-	last                         []modelapi.ChatMessage
+	last, prior                  []modelapi.ChatMessage
 	path                         string
 	line                         int
 }
 
 func (q repairRequest) messages() []modelapi.ChatMessage {
+	// Keep every completed tool exchange byte-stable until a revision
+	// or a full window forces a new source snapshot.
+	if len(q.prior) != 0 {
+		return append(slices.Clone(q.prior), q.last...)
+	}
 	var source string
 	if len(q.pages) != 0 {
 		source = "Current source excerpts (path and starting line above each excerpt)\n" + strings.Join(q.pages, "\n")

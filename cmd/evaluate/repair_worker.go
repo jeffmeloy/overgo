@@ -40,6 +40,9 @@ Turn %d of %d. Submit a fix by turn 7. On turns 7 and 8 call only repair.patch, 
 type repairTurn struct {
 	PromptTokens, OutputTokens int
 	Generation                 time.Duration
+	CachedTokens               int           `json:",omitempty"`
+	Prefill                    time.Duration `json:",omitempty"`
+	window                     []modelapi.ChatMessage
 	Reply                      modelapi.ChatMessage
 	Result                     string
 	Streams                    []string
@@ -91,11 +94,18 @@ func repairTools(manuals []agenttool.Manual) ([]modelapi.ChatTool, error) {
 	return tools, nil
 }
 
+// The longest verified coupled edit took 12,629 tokens. The next
+// power of two leaves room for tool framing and a longer solution.
+func (p presenceProtocol) inputLimit() int {
+	return p.Context - min(p.Output, 1<<14)
+}
+
 // nativeRepairTurn uses the same plain greedy chat and stream decoder as
 // the qualifying tool comparison. Trim whole excerpts in reverse rank.
 func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi.ChatTool, q repairRequest, protocol presenceProtocol) (turn repairTurn, err error) {
 	for {
-		prompt, err := r.FormatChatWithOptions(q.messages(), modelapi.ChatFormatOptions{Tools: tools, AddGenerationPrompt: true})
+		messages := q.messages()
+		prompt, err := r.FormatChatWithOptions(messages, modelapi.ChatFormatOptions{Tools: tools, AddGenerationPrompt: true})
 		if err != nil {
 			return turn, err
 		}
@@ -103,8 +113,10 @@ func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi
 		if err != nil {
 			return turn, err
 		}
-		if len(ids)+protocol.Output > protocol.Context {
+		if len(ids) > protocol.inputLimit() {
 			switch {
+			case len(q.prior) != 0:
+				q.prior = nil
 			case len(q.pages) > 0:
 				q.pages = q.pages[:len(q.pages)-1]
 			case len(q.reads) > 0:
@@ -120,11 +132,15 @@ func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi
 			continue
 		}
 		turn.PromptTokens = len(ids)
+		turn.window = messages
 		stream, err := r.NewChatOutputStreamForPrompt(prompt, ids, tools)
 		if err != nil {
 			return turn, err
 		}
-		opts := modelapi.GenerateOptions{PromptTokenIDs: ids, MaxNewTokens: protocol.Output, DeviceGreedy: true, PlainDecode: true, TokenEventDecoder: stream.(modelapi.ChatOutputTokenDecoder).TokenEventDecoder()}
+		opts := modelapi.GenerateOptions{PromptTokenIDs: ids, MaxNewTokens: min(protocol.Output, protocol.Context-len(ids)), CachePrompt: true, DeviceGreedy: true, PlainDecode: true, TokenEventDecoder: stream.(modelapi.ChatOutputTokenDecoder).TokenEventDecoder()}
+		opts.OnPromptEvaluated = func(e modelapi.PromptEvaluation) {
+			turn.CachedTokens, turn.Prefill = e.Cached, e.Duration
+		}
 		var malformed error
 		opts.OnToken = func(e modelapi.TokenEvent) error { _, malformed = stream.Accept(e.Piece); return malformed }
 		started := time.Now()
@@ -327,7 +343,7 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 		return err
 	}
 	session := &agentloop.Session{ID: "repair-" + a.Base}
-	q := repairRequest{prompt: protocol.Prompt, failure: status, paths: j.task.Paths, turns: protocol.Turns, inputBytes: protocol.Context - protocol.Output}
+	q := repairRequest{prompt: protocol.Prompt, failure: status, paths: j.task.Paths, turns: protocol.Turns, inputBytes: protocol.inputLimit()}
 	if len(a.Hints) > 0 {
 		q.failure += "\nTerms from the base failure also found in assigned source: " + strings.Join(a.Hints, ", ")
 	}
@@ -342,10 +358,17 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 		}
 		offered := tools
 		if patchOnly {
+			q.prior = nil
 			q.instruction = "Repeated reads have returned no new information. Propose the smallest supported fix now using repair.patch alone, or stop if you have no fix. To propose a fix, " + patchFormat
 			offered = slices.DeleteFunc(slices.Clone(tools), func(t modelapi.ChatTool) bool { return t.Function.Name != "repair.patch" })
 		}
 		turn, err := reply(ctx, offered, q)
+		// Retain the actual fitted window only for the next turn, never in
+		// the receipt. Scripted readers consume the untrimmed messages.
+		if turn.window == nil {
+			turn.window = q.messages()
+		}
+		q.prior, turn.window = turn.window, nil
 		// Move the previous inspection into source memory even if the
 		// new response is invalid. Keep tool-call IDs paired in the transcript.
 		for i := 1; i < len(q.last); i++ {
@@ -377,14 +400,17 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 				a.Outcome = last.Result
 				return nil
 			}
-			q.last = nil
+			q.last, q.prior = nil, nil
 			continue
 		}
 		calls := turn.Reply.ToolCalls
+		if calls[0].Function.Name == "repair.patch" {
+			q.prior = nil
+		}
 		q.last = []modelapi.ChatMessage{turn.Reply}
 		// Divide half the input window across this batch. The tokenizer
 		// trims lower-ranked excerpts before evicting explicit reads.
-		pageBytes = q.inputBytes / (2 * len(calls))
+		pageBytes = max(min(repairContext, q.inputBytes), q.inputBytes/(2*len(calls)))
 		maps.Copy(staged, files)
 		for _, call := range calls {
 			last.Result = ""

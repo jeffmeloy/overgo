@@ -98,6 +98,8 @@ var (
 	StopLock = StateEntry{name: "stop.lock"}
 	// MeasurementRun is the record a measurement run keeps of itself (internal/plan).
 	MeasurementRun = TrunkEntry{name: "measurement_run.json"}
+	// CardRun is the process a session named as a card step's run in flight (internal/plan).
+	CardRun = TrunkEntry{name: "card_run.json"}
 	// TestResults is each test's last result (internal/plan).
 	TestResults = TrunkEntry{name: "test_passes.json"}
 	// TestReach is what each test's last run executed (internal/plan).
@@ -165,6 +167,7 @@ var keptTrunkEntries = []TrunkEntry{
 	PlanAside,
 	TestOutput,
 	MeasurementRun,
+	CardRun,
 	TestResults,
 	TestReach,
 	LoopConfig,

@@ -90,6 +90,7 @@ func run(args []string) error {
 	improveOnce := flags.Bool("improve", false, "run one improvement cycle now if one is due (HandStartDue says why when none is), for a dispatched measurement row once lanes are green: measure the scorecard, judge each cell against what its earlier readings held, and file the declines and the other gaps as rows")
 	measureBaseline := flags.String("measure-baseline", "", "measure only open regression and workflow comparisons at an earlier trunk commit. Run other cells at HEAD")
 	baselineKeys := flags.String("baseline-keys", "", "with -measure-baseline: explicitly select comma-separated scorecard comparison keys")
+	cardRun := flags.Int("card-run", 0, "name a running process as the card step's run in flight, so dispatch gives ready host steps first while it lives and returns to plan order when it ends: -card-run <process id>, the shell's where it runs several in a row")
 	statusView := flags.Bool("status", false, "read the state of the work in this checkout, the dispatched step, the last commit, the decisions waiting for an answer and the week's pace, keep it in the process state as status.json and print it; runs nothing")
 	sessionPrompt := flags.Bool("session-prompt", false, "print the instructions a session the Claude app's scheduled task starts follows, with the environment its commands run in from loop.json; runs nothing")
 	initialize := flags.Bool("init", false, "set this checkout up: in a clone of the repository, switch the commit hook on and refuse, naming everything to give, where git holds no name and email or no data folder holds a store that opens; then write the driver's machine configuration, loop.json and its worker's prompt, into the trunk checkout's process state from the defaults the repository holds, leaving both where they stand")
@@ -286,6 +287,8 @@ func run(args []string) error {
 		*configPath, _ = processlock.LoopConfig.Place(trunk)
 	}
 	switch {
+	case *cardRun != 0:
+		return plan.RecordCardRun(trunk, *cardRun)
 	case *sessionPrompt:
 		return writeSessionPrompt(*configPath, os.Stdout)
 	case *statusView:

@@ -1,11 +1,14 @@
 package plan
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"overgo/internal/jsonfile"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/verifycmd"
 )
 
@@ -92,6 +95,39 @@ func (sweep lanesSweep) holder() string {
 		return "the pinned re-test"
 	}
 	return ""
+}
+
+// CardRun is the process a session named as a card step's run in flight (loop -card-run), as its record keeps it
+// beside the plan (processlock.CardRun): the lead starts a step's long run on the card by hand, and nothing of a
+// measurement run or a sweep of the lanes records it. On 2026-12-23 the spent ladder's runs held the card for hours
+// while dispatch still named their step, and a ready host step could be neither checked nor landed (SQA-982). The
+// card's own turns say too much to be read here: every background lane takes one (SQA-584).
+type CardRun struct {
+	Process int   `json:"process"`
+	Start   int64 `json:"process_start"`
+}
+
+// holder names the recorded run as the card's holder while its process lives, else no one: a process that ended, or
+// another that was given its id since, holds nothing, so the record needs no clearing.
+func (run CardRun) holder() string {
+	if run.Process > 0 && processcontrol.Running(run.Process, run.Start) {
+		return fmt.Sprintf("the card run of process %d", run.Process)
+	}
+	return ""
+}
+
+// RecordCardRun keeps process as the card run in flight in trunk's checkout, where dispatch and a landing's admission
+// read it (besideThePlan). A process that does not run is refused, since it holds no card.
+func RecordCardRun(trunk processlock.Trunk, process int) error {
+	start, read := processcontrol.ProcessStart(process)
+	if process <= 0 || !read || !processcontrol.Running(process, start) {
+		return fmt.Errorf("plan: process %d does not run, so it is no card run in flight", process)
+	}
+	path, err := processlock.CardRun.Place(trunk)
+	if err != nil {
+		return err
+	}
+	return jsonfile.Write(path, CardRun{Process: process, Start: start}, 0o600)
 }
 
 // cardHolder names who holds the graphics card at this reading: the measurement

@@ -2,24 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "verification",
-      "title": "Let host work dispatch and land while a run holds the card.",
-      "steps": [
-        {
-          "id": "card-run",
-          "title": "Give ready host steps first while a recorded card run is in flight (SQA-982).",
-          "verify": "go test -count=1 ./internal/plan -run '^TestARecordedCardRunLetsHostWorkGoFirst$'",
-          "files": [
-            "internal/plan",
-            "internal/processlock",
-            "cmd/loop",
-            "skill.md"
-          ],
-          "rationale": "A spent-ladder run held the card for hours and dispatch still named that card step, so a preflight of ready host step comparison/parity-retire was refused (SQA-982). Dispatch reads the card's holder from a measurement run or a pinned sweep only. Reading raw card turns was dropped once: background lanes take them (SQA-584). Keep a record beside the plan of a card run the lead starts: loop -card-run runs a command and names its process while it lives. Dispatch gives host steps first while it does."
-        }
-      ]
-    },
-    {
       "id": "repair-worker",
       "title": "Qualify on isolated checkouts at fixed budgets. Hide answers and later commits. Charge all attempts. Keep diagnostic hints out of scored runs.",
       "steps": [

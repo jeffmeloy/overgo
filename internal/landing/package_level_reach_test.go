@@ -51,6 +51,68 @@ const (
 // toolchain's, owes every test whose binary links the package, and so does a file a build compiles beside its Go
 // (assembly), as its lane's package reach decides.
 func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
+	fixture := newLevelFixture(t)
+	root, base, key := fixture.root, fixture.base, fixture.key
+	for _, row := range levelRows() {
+		t.Run(row.name, func(t *testing.T) {
+			fixture.change(t, row)
+			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
+			if row.name == "local assembly" {
+				reaches := testcheck.Must(plan.ReadTestReach(trunkAt(t, root)))(t)
+				judge := ExecutionHolds(t.Context(), root)
+				for _, name := range []string{"TestLoad", "TestVersion"} {
+					holds, built, err := judge("", base, reaches[key("internal/kernel", name)])
+					if err != nil || len(built) != 0 || holds != (name == "TestVersion") {
+						t.Errorf("%s cell holds %v, built %v, error %v", name, holds, built, err)
+					}
+				}
+			}
+			if owed := fixture.owed(current); !slices.Equal(owed, row.owed) {
+				t.Errorf("the change makes %v owed; want %v", owed, row.owed)
+			}
+			if row.lane != nil {
+				cuda := lane{name: "cuda", tags: cudaTag, packages: []string{"./internal/kernel", "./internal/server", "./internal/table"}}
+				reached := testcheck.Must(discover(root, nil, cuda))(t)(cuda, slices.Concat(slices.Collect(maps.Keys(row.edits)), row.deleted))
+				if got := reached.packages; !slices.Equal(got, row.lane) && len(got)+len(row.lane) > 0 {
+					t.Errorf("the gate's lane runs %v for the change (%s); want %v", got, reached.by, row.lane)
+				}
+			}
+		})
+	}
+}
+
+// levelFixture is the fixture the package-level rows change (levelRows), its tests' passes and what each executed kept
+// at base: its checkout, its git, the commit the passes were kept at, and the tests by package directory, each with
+// the function its pass executed.
+type levelFixture struct {
+	root     string
+	git      func(arguments ...string) string
+	base     string
+	executed map[string]map[string]string
+}
+
+// levelRow is one change over the fixture: the files it writes, adds and deletes, the tests the one rule owes for it,
+// and the packages the gate's cuda lane runs for it (discover), where the row holds the gate to the rule the re-test
+// reads.
+type levelRow struct {
+	name           string
+	edits          map[string]string
+	added, deleted []string
+	owed           []string
+	lane           []string
+	// cell are the tests a cycle cell holding the test's reach alone would run again (ExecutionHolds), and built the
+	// changed paths that judgment leaves to the closure of the cell's build.
+	cell, built []string
+}
+
+// key is the key a test of the fixture's package directory is kept under.
+func (levelFixture) key(directory, test string) string {
+	return plan.PassedTest("fixture/"+directory, test)
+}
+
+// newLevelFixture commits the fixture and keeps each of its tests' passes, and what each executed, at that commit.
+func newLevelFixture(t *testing.T) levelFixture {
+	t.Helper()
 	// Serial: the data root is set to one of the test's own.
 	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
 	root := t.TempDir()
@@ -86,7 +148,8 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 		"internal/kernel": {"TestLoad": levelKernel + " Load", "TestVersion": levelKernel + " Version"},
 		"internal/table":  {"TestRows": "internal/table/table.go Rows", "TestWalk": "internal/table/table.go Rows"},
 	}
-	key := func(directory, test string) string { return plan.PassedTest("fixture/"+directory, test) }
+	fixture := levelFixture{root: root, git: git, base: base, executed: executed}
+	key := fixture.key
 	for directory, tests := range executed {
 		for test, function := range tests {
 			testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), map[string]plan.TestResult{key(directory, test): plan.TestResult{Commit: base, Lane: "cuda", DataDigest: digest, Ended: time.Now()}}))
@@ -94,25 +157,56 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 				key(directory, test): {Functions: []string{function}, Commit: base, Machine: machine}}))
 		}
 	}
+	return fixture
+}
+
+// change makes row's change in the fixture's folder, which is as its HEAD holds it again as the test ends.
+func (f levelFixture) change(t *testing.T, row levelRow) {
+	t.Helper()
+	root, git := f.root, f.git
+	t.Cleanup(func() {
+		git("reset", "-q")
+		git("checkout", "-q", "--", ".")
+		git("clean", "-fdq")
+	})
+	for _, path := range slices.Sorted(maps.Keys(row.edits)) {
+		testcheck.WriteTextFile(t, root, path, row.edits[path])
+	}
+	for _, path := range row.added {
+		git("add", "-N", path)
+	}
+	for _, path := range row.deleted {
+		testcheck.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(path))))
+	}
+}
+
+// owed are the fixture's tests current calls owed, sorted.
+func (f levelFixture) owed(current func(lane, pkg, key string) bool) []string {
+	var owed []string
+	for directory, tests := range f.executed {
+		for test := range tests {
+			if !current("cuda", "./"+directory, f.key(directory, test)) {
+				owed = append(owed, test)
+			}
+		}
+	}
+	slices.Sort(owed)
+	return owed
+}
+
+// levelRows are the changes over the fixture, each with what it owes.
+func levelRows() []levelRow {
 	// every are the tests whose binary links kernel.
 	every := []string{"TestLoad", "TestManifest", "TestModules", "TestServe", "TestVersion"}
 	withImport := func(spec, load string) string {
 		return strings.Replace(strings.Replace(levelCode, "\n\n\t\"fixture/internal/hashing\"", "\n\n\t\"fixture/internal/hashing\"\n\t"+spec, 1), levelLoad, load, 1)
 	}
-	for _, row := range []struct {
-		name           string
-		edits          map[string]string
-		added, deleted []string
-		owed           []string
-		// lane are the packages the gate's cuda lane runs for the change (discover), where the row holds the gate to the
-		// rule the re-test reads.
-		lane []string
-	}{
+	return []levelRow{
 		{name: "nothing"},
-		{name: "a file a //go:embed fills an exported variable with", edits: map[string]string{"internal/kernel/ops.ptx": "ops 2\n"},
+		{name: "a file a //go:embed fills an exported variable with", cell: []string{"TestLoad", "TestModules"}, edits: map[string]string{"internal/kernel/ops.ptx": "ops 2\n"},
 			owed: []string{"TestLoad", "TestManifest", "TestModules"}},
-		{name: "an embedded file in a directory of no Go", edits: map[string]string{"internal/kernel/sm80/ops_sm80.ptx": "ops sm80 2\n"}, owed: []string{"TestLoad"}},
-		{name: "a data file of the package no Go embeds that its test may read by a name it computes", edits: map[string]string{"internal/kernel/notes.json": "{\"kept\": true}\n"},
+		{name: "an embedded file in a directory of no Go", cell: []string{"TestLoad"}, edits: map[string]string{"internal/kernel/sm80/ops_sm80.ptx": "ops sm80 2\n"}, owed: []string{"TestLoad"}},
+		{name: "a data file of the package no Go embeds that its test may read by a name it computes", cell: []string{"TestLoad", "TestVersion"}, edits: map[string]string{"internal/kernel/notes.json": "{\"kept\": true}\n"},
 			owed: []string{"TestLoad", "TestVersion"}},
 		// A fixture whose readers the census proves owes the tests that read it alone, never the tests of the packages
 		// that import the one it lies beneath (fixture-reach: the old rule owed every test linking table), nor the other
@@ -137,73 +231,27 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 			lane: []string{"./internal/table"}},
 		{name: "an added fixture nothing reads", edits: map[string]string{"internal/table/testdata/stray.json": "{}\n"},
 			added: []string{"internal/table/testdata/stray.json"}, lane: []string{}},
-		{name: "a //go:embed line", edits: map[string]string{levelKernel: strings.Replace(levelCode, "//go:embed ops.ptx", "//go:embed ops_v2.ptx", 1),
+		{name: "a //go:embed line", cell: []string{"TestLoad", "TestModules"}, edits: map[string]string{levelKernel: strings.Replace(levelCode, "//go:embed ops.ptx", "//go:embed ops_v2.ptx", 1),
 			"internal/kernel/ops_v2.ptx": "ops 2\n"}, added: []string{"internal/kernel/ops_v2.ptx"}, owed: []string{"TestLoad", "TestModules"}},
-		{name: "an import of a module package that runs nothing as it initializes",
+		{name: "an import of a module package that runs nothing as it initializes", cell: []string{"TestLoad"},
 			edits: map[string]string{levelKernel: withImport(`"fixture/internal/pure"`, "return pure.Twice(len(OpsPTX)) + len(opsSM80) + hashing.Size()")},
 			owed:  []string{"TestLoad"}},
-		{name: "an import of a standard package that registers, linked already",
+		{name: "an import of a standard package that registers, linked already", cell: []string{"TestLoad"},
 			edits: map[string]string{levelKernel: withImport(`"crypto/sha256"`, "return len(OpsPTX) + len(opsSM80) + hashing.Size() + sha256.BlockSize")},
 			owed:  []string{"TestLoad"}},
-		{name: "an import of a new package whose imports the package links already", edits: map[string]string{
+		{name: "an import of a new package whose imports the package links already", cell: []string{"TestLoad"}, edits: map[string]string{
 			levelKernel:               withImport(`"fixture/internal/fresh"`, "return len(OpsPTX) + len(opsSM80) + hashing.Size() + fresh.Block()"),
 			"internal/fresh/fresh.go": "package fresh\n\nimport \"crypto/sha256\"\n\n// Block is a digest's block.\nfunc Block() int { return sha256.BlockSize }\n"},
 			added: []string{"internal/fresh/fresh.go"}, owed: []string{"TestLoad"}},
-		{name: "an import of a module package that registers", edits: map[string]string{levelKernel: withImport(`_ "fixture/internal/reg"`, levelLoad)}, owed: every},
-		{name: "an import of a standard package that registers", edits: map[string]string{levelKernel: withImport(`_ "image/png"`, levelLoad)}, owed: every},
-		{name: "local assembly", edits: map[string]string{"internal/kernel/leaf.s": "#include \"textflag.h\"\nTEXT ·leaf(SB),NOSPLIT,$0-0\n NOP\n RET\n"}, owed: []string{"TestLoad"}},
-		{name: "unmatched symbol", edits: map[string]string{"internal/kernel/leaf.s": "TEXT ·other(SB),0,$0-0\n RET\n"}, owed: every},
-		{name: "assembly data", edits: map[string]string{"internal/kernel/leaf.s": "TEXT ·leaf(SB),0,$0-0\n RET\nGLOBL ·word(SB), $8\n"}, owed: every},
-		{name: "assembly stub", edits: map[string]string{levelKernel: strings.Replace(levelCode, "func leaf()", "//go:noescape\nfunc leaf()", 1)}, owed: []string{"TestLoad"}},
-		{name: "function directive", edits: map[string]string{levelKernel: strings.Replace(levelCode, "func Version", "//go:noinline\nfunc Version", 1)}, owed: []string{"TestVersion"}},
+		{name: "an import of a module package that registers", cell: []string{"TestLoad", "TestVersion"}, built: []string{"internal/kernel/kernel.go"}, edits: map[string]string{levelKernel: withImport(`_ "fixture/internal/reg"`, levelLoad)}, owed: every},
+		{name: "an import of a standard package that registers", cell: []string{"TestLoad", "TestVersion"}, built: []string{"internal/kernel/kernel.go"}, edits: map[string]string{levelKernel: withImport(`_ "image/png"`, levelLoad)}, owed: every},
+		{name: "local assembly", cell: []string{"TestLoad"}, edits: map[string]string{"internal/kernel/leaf.s": "#include \"textflag.h\"\nTEXT ·leaf(SB),NOSPLIT,$0-0\n NOP\n RET\n"}, owed: []string{"TestLoad"}},
+		{name: "unmatched symbol", cell: []string{"TestLoad", "TestVersion"}, built: []string{"internal/kernel/leaf.s"}, edits: map[string]string{"internal/kernel/leaf.s": "TEXT ·other(SB),0,$0-0\n RET\n"}, owed: every},
+		{name: "assembly data", cell: []string{"TestLoad", "TestVersion"}, built: []string{"internal/kernel/leaf.s"}, edits: map[string]string{"internal/kernel/leaf.s": "TEXT ·leaf(SB),0,$0-0\n RET\nGLOBL ·word(SB), $8\n"}, owed: every},
+		{name: "assembly stub", cell: []string{"TestLoad"}, edits: map[string]string{levelKernel: strings.Replace(levelCode, "func leaf()", "//go:noescape\nfunc leaf()", 1)}, owed: []string{"TestLoad"}},
+		{name: "function directive", cell: []string{"TestVersion"}, edits: map[string]string{levelKernel: strings.Replace(levelCode, "func Version", "//go:noinline\nfunc Version", 1)}, owed: []string{"TestVersion"}},
 		{name: "generator directive", edits: map[string]string{levelKernel: levelCode + "\n//go:generate echo source\n"}},
-		{name: "an assembly file", edits: map[string]string{"internal/kernel/ops.s": "// The kernels' assembly.\n"}, added: []string{"internal/kernel/ops.s"}, owed: every},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			t.Cleanup(func() {
-				git("reset", "-q")
-				git("checkout", "-q", "--", ".")
-				git("clean", "-fdq")
-			})
-			for _, path := range slices.Sorted(maps.Keys(row.edits)) {
-				testcheck.WriteTextFile(t, root, path, row.edits[path])
-			}
-			for _, path := range row.added {
-				git("add", "-N", path)
-			}
-			for _, path := range row.deleted {
-				testcheck.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(path))))
-			}
-			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
-			if row.name == "local assembly" {
-				reaches := testcheck.Must(plan.ReadTestReach(trunkAt(t, root)))(t)
-				judge := ExecutionHolds(t.Context(), root)
-				for _, name := range []string{"TestLoad", "TestVersion"} {
-					holds, built, err := judge("", base, reaches[key("internal/kernel", name)])
-					if err != nil || len(built) != 0 || holds != (name == "TestVersion") {
-						t.Errorf("%s cell holds %v, built %v, error %v", name, holds, built, err)
-					}
-				}
-			}
-			var owed []string
-			for directory, tests := range executed {
-				for test := range tests {
-					if !current("cuda", "./"+directory, key(directory, test)) {
-						owed = append(owed, test)
-					}
-				}
-			}
-			if slices.Sort(owed); !slices.Equal(owed, row.owed) {
-				t.Errorf("the change makes %v owed; want %v", owed, row.owed)
-			}
-			if row.lane != nil {
-				cuda := lane{name: "cuda", tags: cudaTag, packages: []string{"./internal/kernel", "./internal/server", "./internal/table"}}
-				reached := testcheck.Must(discover(root, nil, cuda))(t)(cuda, slices.Concat(slices.Collect(maps.Keys(row.edits)), row.deleted))
-				if got := reached.packages; !slices.Equal(got, row.lane) && len(got)+len(row.lane) > 0 {
-					t.Errorf("the gate's lane runs %v for the change (%s); want %v", got, reached.by, row.lane)
-				}
-			}
-		})
+		{name: "an assembly file", cell: []string{"TestLoad", "TestVersion"}, built: []string{"internal/kernel/ops.s"}, edits: map[string]string{"internal/kernel/ops.s": "// The kernels' assembly.\n"}, added: []string{"internal/kernel/ops.s"}, owed: every},
 	}
 }
 

@@ -210,6 +210,11 @@ type landing struct {
 		resolved []resolvedLane
 		skipped  []string
 		err      error
+		// stood are the kept results the one rule found still holding in the candidate, and judged the candidate's tree
+		// where the folder judged held exactly it (judgedTree), which the landed commit keeps as their evidence
+		// (keepStood).
+		stood  map[string]plan.TestResult
+		judged string
 	}
 	censusOnce sync.Once
 	documents  census
@@ -511,6 +516,9 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		if kept := l.recordReaches(landed); kept != nil {
 			fmt.Fprintf(options.Log, "land: what %s's lane tests executed is not kept: %v\n", l.Ref, kept)
 		}
+		if kept := l.keepStood(); kept != nil {
+			fmt.Fprintf(options.Log, "land: where %s's kept passes stood is not kept: %v\n", l.Ref, kept)
+		}
 	}
 	return landed, err
 }
@@ -557,6 +565,31 @@ func (l *landing) recordPasses(ctx context.Context, landed string) error {
 		each[key] = pass
 	}
 	return plan.RecordEachTestResult(l.home, each, RetestLaneNames(ctx)...)
+}
+
+// keepStood keeps, on each kept result the lanes' resolution found still holding, the tree it was judged in
+// (plan.KeepStood), so the next landing reads the changes since that tree alone (judgedFrom). It keeps none where the
+// folder judged held no tree exactly (judgedTree). The commit the candidate lands as holds the plan's advance besides,
+// which no stage judged, so the evidence names the candidate's tree and never the commit's.
+func (l *landing) keepStood() error {
+	return plan.KeepStood(l.home, l.resolution.stood, plan.StoodAt{Tree: l.resolution.judged, Judge: judgedBy()})
+}
+
+// judgedTree is the candidate's tree where the folder the stages read holds exactly it as the one rule reads the
+// folder: no path git follows differs from the candidate's, and git follows every file of the folder that it does not
+// ignore. A judgment of such a folder is a judgment of that tree; one of any other is evidence of no tree, and names
+// none.
+func (l *landing) judgedTree(ctx context.Context) string {
+	if l.candidate == "" {
+		return ""
+	}
+	for _, arguments := range [][]string{{"diff", "--name-only", l.candidate}, {"ls-files", "--others", "--exclude-standard"}} {
+		listed, err := gitauthority.Query(ctx, l.stageRoot(), arguments...)
+		if err != nil || len(bytes.TrimSpace(listed)) != 0 {
+			return ""
+		}
+	}
+	return l.candidate
 }
 
 // keepPassed keeps the tests a run built with tags passed (passed).

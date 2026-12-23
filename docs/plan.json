@@ -6,16 +6,6 @@
       "title": "Remove repeated work from landings in two independent host changes. Keep product work runnable throughout.",
       "steps": [
         {
-          "id": "reuse-reach",
-          "title": "Reuse unchanged dependency evidence when skipping lanes and checking retained passes (SQA-975).",
-          "verify": "go test -count=1 ./internal/landing -run '^TestRetainedAndExecutedReachAgree$'",
-          "files": [
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "8ab507b83 spent 12.97s skipping webui vs 0.20s for 616207ad2. Old diffs dominate the 182-pass replay. Keep where each current result last stood, by tree and judging program, and judge from there. Reuse the landing's discovered lane reach. Extend existing fixtures into one table of safe and breaking edits per dependency kind through CurrentTestsAt and ExecutionHolds. Reject stale or unknown evidence. Keep a by-hand replay comparing both judgments, both skip paths and walls with 24.07s, no browser tests."
-        },
-        {
           "id": "early-checks",
           "title": "Derive the operation inventory and surface cheap static failures before package tests (SQA-976).",
           "verify": "go test -count=1 ./internal/landing -run '^TestLandingDerivesOperationsAndRejectsStaticErrorsEarly$'",
@@ -379,24 +369,6 @@
           "rationale": "Only for closed pilots, with no open step reusing code or captures and no receipt unverified. Share capture, basis, fit, refine and bind with a second concrete forward fit. Leave objectives and checks to each caller. Reject assumed distributions or geometry, growth or receipt drift. Preserve OvergoDB. Require bit-exact replay keyed to kernel, caller and operator digests, lower production and test AST counts, narrower package reach and less gate wall. Track retired receipt SHA-256."
         }
       ]
-    }
-  ],
-  "retired": [
-    {
-      "row": "targeted-studies/refpacks",
-      "reason": "Moved beside the H3 Ref2VA work it follows, unchanged."
-    },
-    {
-      "row": "targeted-studies/sam31-replacement",
-      "reason": "Moved beside the H3 Ref2VA work it follows, unchanged."
-    },
-    {
-      "row": "targeted-studies/prefix-feedback-text",
-      "reason": "Moved beside the repair panel whose traces it reads, unchanged."
-    },
-    {
-      "row": "targeted-studies/shared-fit-kernel",
-      "reason": "Merged with the pilot cleanup it shares a package and an end state with; both checks are kept."
     }
   ]
 }

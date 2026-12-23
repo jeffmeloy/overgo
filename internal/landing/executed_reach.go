@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -1735,13 +1737,17 @@ func lanesIndexed(ctx context.Context, root string, readers census, all []lane) 
 			named[candidate.name] = candidate
 		}
 		reaches, err := discover(root, readers, all...)
-		var tags []string
-		for _, candidate := range all {
-			tags = append(tags, strings.Split(candidate.tags, ",")...)
-		}
-		tags = slices.Compact(slices.Sorted(slices.Values(slices.DeleteFunc(tags, func(tag string) bool { return tag == "" }))))
-		return laneIndex{lanes: named, reaches: reaches, tags: strings.Join(tags, ",")}, err
+		return laneIndex{lanes: named, reaches: reaches, tags: everyTag(all)}, err
 	})
+}
+
+// everyTag is every build tag of the lanes of table, as an index keeps them (laneIndex).
+func everyTag(table []lane) string {
+	var tags []string
+	for _, candidate := range table {
+		tags = append(tags, strings.Split(candidate.tags, ",")...)
+	}
+	return strings.Join(slices.Compact(slices.Sorted(slices.Values(slices.DeleteFunc(tags, func(tag string) bool { return tag == "" })))), ",")
 }
 
 // matchingData checks the same input snapshot for every result in a query.
@@ -1869,11 +1875,13 @@ func holdsOver(index func() (laneIndex, error), root string, results map[string]
 				if !holds || len(elsewhere) == 0 {
 					return holds, ""
 				}
-				reached := reachedBy(result.Commit, lane, "elsewhere", func() ([]string, error) { return elsewhere, nil })
+				base, _, _ := sinceStood(diff, result)
+				reached := reachedBy(base, lane, "elsewhere", func() ([]string, error) { return elsewhere, nil })
 				return !reached.decided(pkg), reached.unread
 			}
 		}
-		reached := reachedBy(result.Commit, lane, "all", func() ([]string, error) { return diff(result.Commit) })
+		base, _, _ := sinceStood(diff, result)
+		reached := reachedBy(base, lane, "all", func() ([]string, error) { return diff(base) })
 		return !reached.decided(pkg), cmp.Or(fallback, reached.unread)
 	}
 }
@@ -2044,10 +2052,56 @@ func recordedReach(changes func(base string) (codeChanges, error), reaches map[s
 			return fallback, false, nil
 		}
 		// A pass whose changes since cannot be read holds nothing.
-		changed, err := changes(result.Commit)
+		_, changed, err := sinceStood(changes, result)
 		holds, elsewhere := holdsAcross(reach, pkg, changed)
 		return "", err == nil && holds, elsewhere
 	}
+}
+
+// judgedBy names the program that judges: the digest of its executable, which every change to the rule it runs, or to
+// anything linked beside it, changes. A program go run builds carries no stamp of its commit, so it is the same program
+// until such a change. It names none where the executable cannot be read, saying so once, and then no judgment is
+// taken as evidence or kept as any.
+var judgedBy = sync.OnceValue(func() string {
+	digest, err := programDigest()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "land: this program cannot be read to name what judged, so no kept evidence is read or kept: %v\n", err)
+		return ""
+	}
+	return digest
+})
+
+// programDigest is the SHA-256 of the running program's executable.
+func programDigest() (string, error) {
+	name, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	program, err := os.ReadFile(name)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(program)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+// judgedFrom is the tree a kept result's changes are read from: the one this program last found it still holding at
+// (plan.StoodAt), else the commit it ran at. A result that held from its commit to that tree, and holds from that tree
+// to this one, is one nothing it executed or reads changed for across both, so each judgment reads the changes since
+// the last alone. Evidence another program kept is none: a rule corrected since judges from the result's own commit.
+func judgedFrom(result plan.TestResult) string { return result.JudgedFrom(judgedBy()) }
+
+// sinceStood reads, by read, the changes a kept result is judged across, and names the base they are read since: the
+// tree it stood at (judgedFrom), and its own commit where that tree's changes cannot be read, as those of a tree git
+// has pruned cannot. Evidence that cannot be read is none, and no reason to run the test: a candidate's tree is held
+// by no commit, the commit it landed as holding the plan's advance besides.
+func sinceStood[T any](read func(base string) (T, error), result plan.TestResult) (base string, changed T, err error) {
+	base = judgedFrom(result)
+	if changed, err = read(base); err != nil && base != result.Commit {
+		base = result.Commit
+		changed, err = read(base)
+	}
+	return base, changed, err
 }
 
 // holdsAcross is the one judgment of a run's reach across changes, a lane test's of the package directory pkg
@@ -2149,7 +2203,7 @@ func CurrentPasses(ctx context.Context, root string, kept processlock.Trunk, res
 // (SQA-679: a copy of part of the rule for failures read every changed path outside a package, the plan among them, as
 // one that reached them, and an edit to the failing test itself as none).
 func holdingAt(ctx context.Context, root, at string, kept processlock.Trunk, results map[string]plan.TestResult, readers census, failed bool) (func(lane, pkg, key string) bool, error) {
-	holds, err := resultsHolding(ctx, root, at, kept, results, readers)
+	holds, err := resultsHolding(ctx, root, at, kept, results, readers, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2161,8 +2215,10 @@ func holdingAt(ctx context.Context, root, at string, kept processlock.Trunk, res
 
 // resultsHolding is the one rule whatever a result says (holdingAt): whether the result kept under key, a pass or a
 // failure, still says what the test does at the commit at of the checkout at root, and why its lane's package reach
-// judged it where what its run executed did not (ReachFallback).
-func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk, results map[string]plan.TestResult, readers census) (func(lane, pkg, key string) (bool, ReachFallback), error) {
+// judged it where what its run executed did not (ReachFallback). The lanes' reach is index's, nil discovering every
+// lane's (lanesIndexed): a landing hands the reach it discovered to choose its lanes, which holds each lane it asks of
+// (SQA-975: the rule discovered every lane again, 1.3 s of a 1.9 s skip, to answer for the one lane just discovered).
+func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk, results map[string]plan.TestResult, readers census, index func() (laneIndex, error)) (func(lane, pkg, key string) (bool, ReachFallback), error) {
 	tree := newTreeAt(ctx, root, at)
 	if readers != nil {
 		tree.readers = readers
@@ -2173,8 +2229,11 @@ func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk
 		return nil, err
 	}
 	// The whole data root is walked once, and only where a result asks for it: one that kept no reads (StillHolds).
-	holds := StillHolds(tree.ctx, tree.root, results, sync.OnceValues(plan.CurrentDataDigest), changedPaths(changes), judge, tree.readers)
-	return ownFunctionHolds(holds, changes, results), nil
+	dataDigest := sync.OnceValues(plan.CurrentDataDigest)
+	if index == nil {
+		return ownFunctionHolds(StillHolds(tree.ctx, tree.root, results, dataDigest, changedPaths(changes), judge, tree.readers), changes, results), nil
+	}
+	return ownFunctionHolds(holdsOver(index, tree.root, results, matchingData(dataDigest), changedPaths(changes), judge, tree.readers), changes, results), nil
 }
 
 // changedPaths are the paths changes read as changed since each base, as StillHolds asks for them.
@@ -2193,7 +2252,7 @@ func ownFunctionHolds(holds func(lane, pkg, key string) (bool, ReachFallback), c
 		if !held {
 			return false, fallback
 		}
-		changed, err := changes(results[key].Commit)
+		_, changed, err := sinceStood(changes, results[key])
 		_, test, _ := strings.Cut(key, " ")
 		return err == nil && !changed.testEntries[strings.TrimPrefix(pkg, "./")+" "+test], fallback
 	}
@@ -2266,7 +2325,7 @@ type Standing struct {
 // its package reach judged it, where it did (Standing). A pass that holds is current (CurrentTestsAt), and a failure that
 // holds fails again at the inputs it failed at, so the re-test runs neither (no-rerun-at-same-inputs).
 func StandingResults(ctx context.Context, root string, kept processlock.Trunk, results map[string]plan.TestResult) (func(lane, pkg, key string) Standing, error) {
-	holds, err := resultsHolding(ctx, root, "", kept, results, nil)
+	holds, err := resultsHolding(ctx, root, "", kept, results, nil, nil)
 	if err != nil {
 		return nil, err
 	}

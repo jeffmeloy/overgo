@@ -46,6 +46,27 @@ type TestResult struct {
 	// RecordEachTestResult carries it, so a lane's last pass outlives the yields after it (LastPassed). Writing a lane's
 	// yield had erased it, and status said the cuda and model-journey lanes had passed nothing (SQA-763).
 	LastPass Pass `json:"last_pass,omitzero"`
+	// Stood is where the one rule over records last found this result still holding (KeepStood).
+	Stood StoodAt `json:"stood,omitzero"`
+}
+
+// StoodAt is the evidence a judgment of a kept result leaves for the next: the tree the result still held at, and the
+// program that judged it. A later judgment by the same program reads the changes since that tree alone, where it had
+// read every change since the result's commit again at each landing (SQA-975: six commits' changes, 21 s, to find 182
+// browser passes current). Another program's judgment is no evidence to this one, so a corrected rule judges every
+// result from its own commit again, and a result kept anew holds none.
+type StoodAt struct {
+	Tree  string `json:"tree"`
+	Judge string `json:"judge"`
+}
+
+// JudgedFrom is the tree the program judge reads a result's changes from: the one it last found the result holding at,
+// else the commit the result ran at.
+func (result TestResult) JudgedFrom(judge string) string {
+	if judge != "" && result.Stood.Judge == judge && result.Stood.Tree != "" {
+		return result.Stood.Tree
+	}
+	return result.Commit
 }
 
 // Pass is a test's pass as a result keeps it: the commit it ran at and when it ended.
@@ -348,6 +369,42 @@ func RecordResults(trunk processlock.Trunk, each map[string]TestResult, owed map
 		maps.DeleteFunc(kept.Lanes, func(lane string, _ LaneOwed) bool { return !slices.Contains(lanes, lane) })
 	}
 	kept.Reads, _ = compactTable(kept.Reads, func(entry keptResult) []int { return entry.Reads }, kept.Tests)
+	return jsonfile.WriteCompact(path, kept, runRecordMode)
+}
+
+// KeepStood keeps stood on each result of judged the trunk's record still holds as it was judged: the same run,
+// by its commit, its end and what it said. A result kept anew since, or one the record no longer holds, keeps nothing:
+// the judgment was of another run.
+func KeepStood(trunk processlock.Trunk, judged map[string]TestResult, stood StoodAt) (err error) {
+	if len(judged) == 0 || stood.Tree == "" || stood.Judge == "" {
+		return nil
+	}
+	path, err := processlock.TestResults.Place(trunk)
+	if err != nil {
+		return err
+	}
+	lock, err := authoritylock.AcquireContext(context.Background(), trunk.Checkout())
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
+	kept, err := readTestResults(trunk)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for test, was := range judged {
+		entry, held := kept.Tests[test]
+		if !held || entry.Commit != was.Commit || !entry.Ended.Equal(was.Ended) || entry.Failed != was.Failed || entry.Yielded != was.Yielded ||
+			entry.Inapplicable != was.Inapplicable || entry.Stood == stood {
+			continue
+		}
+		entry.Stood = stood
+		kept.Tests[test], changed = entry, true
+	}
+	if !changed {
+		return nil
+	}
 	return jsonfile.WriteCompact(path, kept, runRecordMode)
 }
 

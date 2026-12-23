@@ -252,6 +252,9 @@ func TestReachInvariants(t *testing.T) {
 	if *selectionReplay > 0 {
 		replaySelection(t, repo, readers, everyLane, reaches)
 	}
+	if *retainedReplay > 0 {
+		replayRetained(t, repo)
+	}
 }
 
 // provenReadersComplete holds every document whose readers the census proves (census.proven), the ones a change

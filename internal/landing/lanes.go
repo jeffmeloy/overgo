@@ -723,12 +723,29 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 	if err != nil {
 		return nil, nil, err
 	}
+	// The rule over records is asked of these lanes alone, so it reads the reach discovered here, not every lane's again.
+	index := laneIndex{lanes: map[string]lane{}, reaches: reaches, tags: everyTag(table)}
+	for _, candidate := range candidates {
+		index.lanes[candidate.name] = candidate
+	}
 	current := sync.OnceValues(func() (func(lane, pkg, key string) bool, error) {
 		results, err := plan.ReadTestResults(l.home)
 		if err != nil {
 			return nil, err
 		}
-		return holdingAt(ctx, l.stageRoot(), "", l.home, results, l.census(), false)
+		holds, err := resultsHolding(ctx, l.stageRoot(), "", l.home, results, l.census(), func() (laneIndex, error) { return index, nil })
+		if err != nil {
+			return nil, err
+		}
+		// What holds in the folder as it is judged is evidence of the candidate's tree where the folder holds exactly it.
+		l.resolution.judged, l.resolution.stood = l.judgedTree(ctx), map[string]plan.TestResult{}
+		return func(lane, pkg, key string) bool {
+			held, _ := holds(lane, pkg, key)
+			if held {
+				l.resolution.stood[key] = results[key]
+			}
+			return held && !results[key].Failed
+		}, nil
 	})
 	paths, err := l.reachingPaths(ctx)
 	if err != nil {

@@ -215,7 +215,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.subtitleBookStudio, "subtitle-bookstudio", "", "write cinema SRT to stdout from the screenplay and cut audit under -reference-render, pinned by manifest SHA-256")
 	flags.StringVar(&tools.spliceBookStudio, "splice-bookstudio", "", "replace frames [in,out) of -reference-render with the full take or window in -media, keeping source audio in a new -media-out MP4")
 	flags.StringVar(&tools.probeProjection, "probe-projection", "", "with -model-path, read a positive text projection for one JSON request and optional edit, printing its tensors and completed PNG")
-	flags.BoolVar(&tools.workerPresence, "worker-presence", false, "calibrate on twelve spent repairs once and export the receipt (append original for the first spent set, and output or tests to widen what the judge shows the worker)")
+	flags.BoolVar(&tools.workerPresence, "worker-presence", false, "calibrate on twelve spent repairs once and export the receipt (append original for the first spent set, and output or tests to widen what the judge shows the worker); fresh freezes the 24 fresh repairs and prints them, fresh1 or fresh2 with tests scores a frozen stage")
 	flags.StringVar(&tools.repairs, "repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
 	flags.StringVar(&tools.replayRepairs, "replay-repairs", "", "reconstruct a frozen repair panel from its evidence ID and immutable history")
 	flags.StringVar(&tools.admitArms, "admit-research", "", "screen the research arms a declaration file names against the store on the host, recording each as admitted, pending or denied; it runs no model")
@@ -485,11 +485,17 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 	if o.workerPresence {
 		// The first spent set and an information level are each named at most once.
 		original, shows, misused := false, "", flag.NFlag() != 2 || o.budget <= 0
+		if !misused && slices.Equal(flag.Args(), []string{"fresh"}) {
+			return freezeFreshRepairs(ctx, o.budget)
+		}
+		fresh := 0
 		for _, arg := range flag.Args() {
 			_, level := presenceInformation[arg]
 			switch {
 			case arg == "original" && !original:
 				original = true
+			case (arg == "fresh1" || arg == "fresh2") && fresh == 0:
+				fresh = int(arg[len(arg)-1] - '0')
 			case level && shows == "":
 				shows = arg
 			default:
@@ -497,9 +503,9 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 			}
 		}
 		if misused {
-			return errors.New("usage: evaluate -worker-presence -budget 3m [original] [output|tests] (per task)")
+			return errors.New("usage: evaluate -worker-presence -budget 3m [original] [output|tests] | fresh | fresh1 tests | fresh2 tests (per task)")
 		}
-		return workerPresence(ctx, o.budget, original, shows, func() (context.Context, context.CancelFunc) {
+		return workerPresence(ctx, o.budget, original, fresh, shows, func() (context.Context, context.CancelFunc) {
 			return clioptions.Limited(ctx, o.budget, errors.New("worker attempt exhausted its budget"))
 		})
 	}

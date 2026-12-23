@@ -453,6 +453,13 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 			suffix += "-original"
 		}
 	}
+	stage, ranks, err := freshStageOf(protocol)
+	if err != nil {
+		return err
+	}
+	if stage != 0 {
+		suffix = fmt.Sprintf("-qualification-%s-stage%d", protocol.Search.DigestHex()[:12], stage)
+	}
 	path := presencePath(roots, suffix)
 	export := presenceExport{Receipt: id, Reading: p, Stages: repairStages{WallLimitRanks: []int{}}}
 	for i, a := range p.Attempts {
@@ -479,6 +486,9 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		if len(p.Controls) > 0 {
 			rank = presencePins[i].Rank
 		}
+		if stage != 0 {
+			rank = ranks[i]
+		}
 		export.Stages.add(a, score, rank)
 		export.Calibration = append(export.Calibration, score)
 	}
@@ -499,7 +509,9 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 // workerPresence freezes before the first generation and advances a single
 // compare-and-swap binding after each charged attempt. An interrupted panel
 // cannot silently rerun a task or publish a ceiling.
-func workerPresence(ctx context.Context, budget time.Duration, original bool, shows string, attempt func() (context.Context, context.CancelFunc)) (err error) {
+//
+// A fresh stage scores the worker the ladder measured, at the level it measured, on repairs frozen before it ran.
+func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, shows string, attempt func() (context.Context, context.CancelFunc)) (err error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -536,6 +548,26 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, sh
 			return err
 		}
 	}
+	var frozen []freshControl
+	if fresh != 0 {
+		held, err := frozenRepairs()
+		if err != nil {
+			return err
+		}
+		frozen = held.stage(fresh)
+		if len(frozen) != len(presencePins) || original || shows != showTests || budget != held.Budget || protocol.Search.DigestHex() != freshWorker {
+			return fmt.Errorf("a fresh stage scores twelve frozen repairs at the tests level and %v a task on worker %s", held.Budget, freshWorker[:12])
+		}
+		selection, controls, err := freshBinding(frozen)
+		if err != nil {
+			return err
+		}
+		protocol.Selection, protocol.Rule, protocol.Controls = selection.String(), fmt.Sprintf("%s; stage %d of 2", freshRule, fresh), controls.DigestHex()
+		series, err = artifact.JSONID(artifact.KindProfile, protocol)
+		if err != nil {
+			return err
+		}
+	}
 	alias := "evaluation.worker-presence." + series.String()
 	db, err := overgodb.OpenReadOnly(roots.Store)
 	if err != nil {
@@ -560,6 +592,9 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, sh
 		return err
 	}
 	cases, err := presenceCases(ctx, db, root, prior.Cases)
+	if fresh != 0 {
+		cases, err = freshCases(ctx, db, root, frozen)
+	}
 	if err != nil {
 		return err
 	}
@@ -628,6 +663,13 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, sh
 		if original {
 			for i, a := range prior.Attempts {
 				p.Attempts[i].Base, p.Attempts[i].PositiveStreams = a.Base, a.PositiveStreams
+			}
+			if err := p.checkControls(); err != nil {
+				return err
+			}
+		} else if fresh != 0 {
+			for i, control := range frozen {
+				p.Attempts[i].Base, p.Attempts[i].PositiveStreams = control.Case.Base, control.Streams
 			}
 			if err := p.checkControls(); err != nil {
 				return err

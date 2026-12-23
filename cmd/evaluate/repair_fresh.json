@@ -1,0 +1,865 @@
+{
+  "Panel": "evidence:sha256:91681c272c39e4315c19baf6ca2b5ee70f1e67f518d80386d80b1b85ad84ea5a",
+  "Rule": "wave 1, the 68 ranks in neither spent set in rank order, positions floor((2*i+1)*68/48), i=0..23, even i in stage one; a rank whose known repair does not reproduce and verify in the sandbox gives way to the next unseen rank above that the rule places nowhere; the neighbor is the first test by name beside the repair's own tests, then of its package, that passes on the known repair",
+  "Budget": 180000000000,
+  "Cases": [
+    {
+      "Rank": 2,
+      "Stage": 1,
+      "Case": {
+        "Base": "3c29cf2eb0f61dc6f2985dbd9e167bcc37a461bb",
+        "Neighbor": "go test -count=1 ./internal/landing -run ^TestACachedCUDAPassIsKeyedOnItsDriver$",
+        "Checks": [
+          "go test ./internal/landing ./cmd/validate -count=1 -run '^(TestEveryDeferredLaneRunsInItsRetest|TestARunYieldsBetweenTests)$'"
+        ],
+        "Paths": [
+          "cmd/validate/run.go",
+          "internal/landing/deferred_lanes.go"
+        ]
+      },
+      "Undo": [
+        "TestARunYieldsBetweenTests"
+      ],
+      "Streams": [
+        "1394047abc74ece3c3ba9e0652c2945224f2b6467e0119089c675192dcbd9da3",
+        "7e362882c253879c7b7e3ab352b6a96a744ca7539b3b02a38f7223021ce67e71"
+      ],
+      "Judge": 3196041100
+    },
+    {
+      "Rank": 6,
+      "Stage": 2,
+      "Case": {
+        "Base": "bec0ef78f6f2cc9ee302a924a04fc68ff32cf949",
+        "Neighbor": "go test -count=1 ./cmd/loop -run ^TestAChangeLandsBeforeItsReachedGPUTests$",
+        "Checks": [
+          "go test ./cmd/loop ./internal/plan -count=1 -run '^(TestEveryLandingMovesAnUnfinishedDueToItsCommit|TestAnOlderCommitNeverOverwritesANewerRecord)$'"
+        ],
+        "Paths": [
+          "cmd/loop/lanes_on_close.go",
+          "internal/plan/test_passes.go",
+          "internal/plan/test_reach.go"
+        ]
+      },
+      "Undo": [
+        "TestAnOlderCommitNeverOverwritesANewerRecord"
+      ],
+      "Streams": [
+        "0c11343a5c413cc47cf59b39b8e2c9fa8cd1111a9d522d8a6fe37706aed97415",
+        "4399ac649bb6bff2771dd6fea2270748918ef5d997ec608b70dc509626025275"
+      ],
+      "Judge": 2571439715
+    },
+    {
+      "Rank": 14,
+      "Stage": 1,
+      "Case": {
+        "Base": "8de0fd2fb9bdf045e3be18f6eab2aa5aaba65145",
+        "Neighbor": "go test -count=1 ./internal/landing -run ^TestACachedCUDAPassIsKeyedOnItsDriver$",
+        "Checks": [
+          "go test ./internal/landing -count=1 -run '^TestAValueMadeAtItsFirstUseActsOnNothingAsItsPackageInitializes$'"
+        ],
+        "Paths": [
+          "internal/landing/executed_reach.go"
+        ]
+      },
+      "Undo": [
+        "TestAValueMadeAtItsFirstUseActsOnNothingAsItsPackageInitializes"
+      ],
+      "Streams": [
+        "7f8cafb39183199c54879e4101c3d86b8bf4088ff27eff3f870feb8351bce16c",
+        "190f08c5410fee0a4a5a404113850cadcca56a06b4a4e1b4e50fc62aa9ab9a09"
+      ],
+      "Judge": 2022258876
+    },
+    {
+      "Rank": 13,
+      "Stage": 2,
+      "Case": {
+        "Base": "47d9f0a8e90f216e2b42f383f34c5d41d1ac2a08",
+        "Neighbor": "go test -count=1 ./internal/landing -run ^TestACachedCUDAPassIsKeyedOnItsDriver$",
+        "Checks": [
+          "go test ./internal/landing -count=1 -run '^TestOneDeclarationNotifiesOnlyItsUsers$'"
+        ],
+        "Paths": [
+          "internal/landing/executed_reach.go",
+          "internal/processlock/entries.go"
+        ]
+      },
+      "Undo": [
+        "TestOneDeclarationNotifiesOnlyItsUsers"
+      ],
+      "Streams": [
+        "36136f1545038ec10eecd40ce82824a6cc9e317db990c9f6781ec476f6b6effc",
+        "d0080815438e3cd0d60d4ad7ac397cdbf6aa01da2b4a5049e20634a7b7264aae"
+      ],
+      "Judge": 4046177056
+    },
+    {
+      "Rank": 16,
+      "Stage": 1,
+      "Case": {
+        "Base": "37fbe9ed4b3994ba1dc34375c6333ce55d21facd",
+        "Neighbor": "go test -count=1 ./internal/repoanalysis -run ^TestArchitectureRatchetClassifiesCapabilityInvocationBoundaries$",
+        "Checks": [
+          "go test ./internal/repoanalysis -count=1 -run '^TestTheCompilerHoldsWhatTheRulesHeld$'"
+        ],
+        "Paths": [
+          "internal/agenttool/candidate.go",
+          "internal/agenttool/catalog.go"
+        ]
+      },
+      "Undo": [
+        "TestTheCompilerHoldsWhatTheRulesHeld"
+      ],
+      "Streams": [
+        "2548fab837273ab0995cfacaa58d9c7c842cf9951615a081dd10f5bf063e7339",
+        "c02ee9ef1e633ad6b47e12f454da1f1dd6b59622f3a2443b6aad88fbdf83e0c4"
+      ],
+      "Judge": 1195656880
+    },
+    {
+      "Rank": 21,
+      "Stage": 2,
+      "Case": {
+        "Base": "94b6c4513007e5f9abd1a04d077112f59205ccd5",
+        "Neighbor": "go test -count=1 ./internal/scorecard -run ^TestACarriedReadingOutsideTheSelectionIsNoGap$",
+        "Checks": [
+          "go test ./internal/scorecard -count=1 -run '^TestTwoJudgesAgreementIsACell$'"
+        ],
+        "Paths": [
+          "cmd/validate/judge_calibration.go",
+          "cmd/validate/main.go",
+          "internal/evaluation/evidence_index.go",
+          "internal/evaluation/output_versions.go",
+          "internal/scorecard/judge_agreement.go",
+          "internal/scorecard/model_uses.go",
+          "internal/scorecard/record.go",
+          "internal/scorecard/scorecard.go",
+          "internal/tensorstats/rank_agreement.go"
+        ]
+      },
+      "Undo": [
+        "TestTwoJudgesAgreementIsACell"
+      ],
+      "Streams": [
+        "9c347e2b1960394faa44eb7c1e3143124d7aa7bfd62a97edd980340223865ba4",
+        "2326a1ecf372b6aaf5512d9272c2bcceb216ac21defd16f265d3ea02a050e54b"
+      ],
+      "Judge": 8197651175
+    },
+    {
+      "Rank": 28,
+      "Stage": 1,
+      "Case": {
+        "Base": "b062c310a8d576cd6cc24a47fbf705e3db393385",
+        "Neighbor": "go test -count=1 ./cmd/validate -run ^TestAProtocolTheModelCannotServeMeasuresNothing$",
+        "Checks": [
+          "go test ./cmd/validate ./cmd/loop -count=1 -run '^TestEachToolIsBuiltOncePerRun$'"
+        ],
+        "Paths": [
+          "cmd/loop/improve.go",
+          "cmd/validate/main.go",
+          "cmd/validate/run.go",
+          "cmd/validate/trained.go",
+          "internal/gosource/binaries.go"
+        ]
+      },
+      "Undo": [
+        "TestEachToolIsBuiltOncePerRun"
+      ],
+      "Streams": [
+        "2958ca21a1922235151f0e85774615e81b9745e69fc3c5b1d403f49519f9197c",
+        "996b429040365c9ff006322de61019a6270e1cc24f402763b12ae8fc73c2fe31"
+      ],
+      "Judge": 8120648843
+    },
+    {
+      "Rank": 30,
+      "Stage": 2,
+      "Case": {
+        "Base": "eeb2c641fb8002dd0ab3ca20e5e194f3f9d825ba",
+        "Neighbor": "go test -count=1 ./internal/landing -run ^TestACachedCUDAPassIsKeyedOnItsDriver$",
+        "Checks": [
+          "go test -tags wholetree ./internal/landing -count=1 -run '^TestAnEditToAPackagesStateOwesOnlyItsReaders$'"
+        ],
+        "Paths": [
+          "cmd/api-manifest/main.go",
+          "cmd/evaluate/capability.go",
+          "cmd/evaluate/composition.go",
+          "cmd/evaluate/embedding.go",
+          "cmd/evaluate/judged.go",
+          "cmd/evaluate/reconstruction.go",
+          "cmd/evaluate/render.go",
+          "cmd/evaluate/session.go",
+          "cmd/evaluate/speech.go",
+          "cmd/evaluate/vqa.go",
+          "cmd/overgodb/precheck.go",
+          "cmd/recipe/main.go",
+          "cmd/sbom/main.go",
+          "cmd/seam-align/publish.go",
+          "cmd/server/main.go",
+          "cmd/server/remote.go",
+          "cmd/swap/main.go",
+          "cmd/validate/parity_vqa.go",
+          "cmd/validate/parity_vqa_device.go",
+          "internal/agenttool/argv_policy.go",
+          "internal/agenttool/candidate.go",
+          "internal/agenttool/catalog.go",
+          "internal/agenttool/manual.go",
+          "internal/agenttool/search.go",
+          "internal/agenttool/stream.go",
+          "internal/apimanifest/contracts.go",
+          "internal/apimanifest/document.go",
+          "internal/artifact/document_codec.go",
+          "internal/audioparity/election.go",
+          "internal/audioparity/transducer_capture.go",
+          "internal/benchmarkrecord/comparison.go",
+          "internal/bridgetrain/dataset.go",
+          "internal/commanddoc/commanddoc.go",
+          "internal/composition/authority.go",
+          "internal/composition/composed.go",
+          "internal/composition/execution_plan.go",
+          "internal/composition/external_cross_attention.go",
+          "internal/composition/proposal.go",
+          "internal/composition/proposal_ranking.go",
+          "internal/composition/representation_bridge_promotion.go",
+          "internal/cuda/driver/driver_cuda.go",
+          "internal/cuda/driver/identity.go",
+          "internal/cuda/executor/convolution.go",
+          "internal/cuda/executor/executor.go",
+          "internal/cuda/executor/fusion_rewrites.go",
+          "internal/cuda/executor/gated_delta_chunk.go",
+          "internal/cuda/executor/launch_attention_layout.go",
+          "internal/cuda/executor/launch_bf16_linear.go",
+          "internal/cuda/executor/launch_linear_layout.go",
+          "internal/cuda/executor/launch_moe.go",
+          "internal/cuda/executor/launch_q8_pair.go",
+          "internal/cuda/executor/launch_qsa_attention.go",
+          "internal/cuda/executor/launch_recurrent_selection.go",
+          "internal/cuda/executor/launch_strata_kv_stream.go",
+          "internal/cuda/executor/moe_doorbell.go",
+          "internal/cuda/executor/moe_host.go",
+          "internal/cuda/executor/moe_matrix.go",
+          "internal/cuda/executor/native_attention.go",
+          "internal/cuda/executor/read_back.go",
+          "internal/cuda/executor/strata_drafter_prompt_kv.go",
+          "internal/dataset/audio_admission.go",
+          "internal/dataset/audio_inspect.go",
+          "internal/dataset/benchmark.go",
+          "internal/dataset/document.go",
+          "internal/dataset/inventory.go",
+          "internal/dataset/normalize.go",
+          "internal/dataset/register.go",
+          "internal/dataset/repository.go",
+          "internal/dataset/split.go",
+          "internal/devicemath/causal_tail_resident_cuda.go",
+          "internal/devicemath/stack_resident_cuda.go",
+          "internal/discovery/memo_evidence.go",
+          "internal/evaluation/acceptance.go",
+          "internal/evaluation/catalog.go",
+          "internal/evaluation/evaluator.go",
+          "internal/evaluation/evidence.go",
+          "internal/evaluation/heldout_verdict.go",
+          "internal/evaluation/media_target.go",
+          "internal/evaluation/normalize.go",
+          "internal/evaluation/numeric_target.go",
+          "internal/evaluation/observation.go",
+          "internal/evaluation/preference_target.go",
+          "internal/evaluation/prompt_template.go",
+          "internal/evaluation/reference_score.go",
+          "internal/evaluation/replay.go",
+          "internal/evaluation/sft_view.go",
+          "internal/evaluation/store_suites.go",
+          "internal/evaluation/text_target.go",
+          "internal/evaluation/transcription_resources.go",
+          "internal/evaluation/unpaired_target.go",
+          "internal/finding/document.go",
+          "internal/hfgguf/deepseekocr.go",
+          "internal/hostexpert/formats.go",
+          "internal/hostexpert/hostexpert.go",
+          "internal/hostexpert/rows.go",
+          "internal/hostexpert/rows_amd64.go",
+          "internal/hostexpert/rows_other.go",
+          "internal/inferencesurface/identity.go",
+          "internal/invocation/effect.go",
+          "internal/latentvideo/production.go",
+          "internal/latentvideo/production_cuda.go",
+          "internal/latentvideo/wan_student.go",
+          "internal/libraryintake/intake.go",
+          "internal/media/clip_runtimes.go",
+          "internal/media/comfy_scale.go",
+          "internal/mediacapability/capabilities.go",
+          "internal/mediacapability/image_cuda.go",
+          "internal/mediacapability/image_source.go",
+          "internal/mediacapability/video_source.go",
+          "internal/modelartifact/decomposition.go",
+          "internal/modelartifact/domains.go",
+          "internal/modelartifact/model_config.go",
+          "internal/modelartifact/normalize.go",
+          "internal/modelartifact/tensor_measurement.go",
+          "internal/modelcli/draft_verdict.go",
+          "internal/modelintake/import.go",
+          "internal/operatoraction/approval.go",
+          "internal/oscillatorimage/runtime.go",
+          "internal/processmeasure/peak_other.go",
+          "internal/projector/audio_profile.go",
+          "internal/projector/preprocess_profile.go",
+          "internal/projector/prompt.go",
+          "internal/quant/dequantize.go",
+          "internal/remoteprovider/declare.go",
+          "internal/remoteprovider/provider.go",
+          "internal/remoteprovider/variables.go",
+          "internal/repoanalysis/tracked_documents.go",
+          "internal/representation/contract.go",
+          "internal/routedlm/flow_profile.go",
+          "internal/runrecord/advisory.go",
+          "internal/runrecord/agent.go",
+          "internal/runrecord/attempt.go",
+          "internal/runrecord/attempt_stimulus.go",
+          "internal/runrecord/attempt_verification.go",
+          "internal/runrecord/authority.go",
+          "internal/runrecord/budget.go",
+          "internal/runrecord/capability_identity.go",
+          "internal/runrecord/code_revision.go",
+          "internal/runrecord/environment.go",
+          "internal/runrecord/experiment.go",
+          "internal/runrecord/gate.go",
+          "internal/runrecord/generation.go",
+          "internal/runrecord/human_decision.go",
+          "internal/runrecord/interaction.go",
+          "internal/runrecord/interaction_trace.go",
+          "internal/runrecord/lifecycle.go",
+          "internal/runrecord/model_verification.go",
+          "internal/runrecord/moe_router_coverage.go",
+          "internal/runrecord/moe_router_observation.go",
+          "internal/runrecord/normalize.go",
+          "internal/runrecord/observation_chunk.go",
+          "internal/runrecord/observation_stream.go",
+          "internal/runrecord/record.go",
+          "internal/runrecord/resource_fitness_comparison.go",
+          "internal/runrecord/serving_observation.go",
+          "internal/runrecord/stage_receipt.go",
+          "internal/runrecord/training_decision.go",
+          "internal/runrecord/training_trace.go",
+          "internal/runrecord/verification.go",
+          "internal/scorecard/contended.go",
+          "internal/scorecard/record.go",
+          "internal/scorecard/scorecard.go",
+          "internal/scorecard/training_targets.go",
+          "internal/scorecard/workflow_references.go",
+          "internal/scratchmodel/derivation_profile.go",
+          "internal/seq2seq/runtime.go",
+          "internal/seriesforecast/runtime.go",
+          "internal/server/routes.go",
+          "internal/server/run_ledger.go",
+          "internal/server/webui_static.go",
+          "internal/server/workspace_conversations.go",
+          "internal/speechactivity/execution.go",
+          "internal/speechactivity/offline_detector.go",
+          "internal/speechactivity/profile.go",
+          "internal/speechrecognition/alignment.go",
+          "internal/speechrecognition/alignment_profile.go",
+          "internal/speechrecognition/profile.go",
+          "internal/speechrecognition/runtime.go",
+          "internal/speechrecognition/speaker.go",
+          "internal/speechrecognition/speaker_profile.go",
+          "internal/speechrecognition/stream_execution.go",
+          "internal/speechrecognition/transcriber.go",
+          "internal/speechrecognition/transcription_decode.go",
+          "internal/speechsynth/runtime.go",
+          "internal/speechsynth/voice_prepare.go",
+          "internal/tabularicl/runtime.go",
+          "internal/tensorcatalog/dense_names.go",
+          "internal/thoughtbank/runtime.go",
+          "internal/trainingdata/text_transform.go",
+          "internal/trainingworkflow/bracket.go",
+          "internal/trainingworkflow/samples.go",
+          "internal/vitencoder/runtime.go",
+          "internal/vqaserve/execute.go",
+          "internal/vqaserve/pipeline.go",
+          "internal/vqaserve/prefill.go",
+          "internal/vqaserve/request.go",
+          "internal/vqaserve/serve.go",
+          "internal/workflowruntime/audio_stream.go"
+        ]
+      },
+      "Undo": [
+        "TestAnEditToAPackagesStateOwesOnlyItsReaders"
+      ],
+      "Streams": [
+        "245c816ed7fbd11c49b0fe662af325da65d919fc837043d69b375cdcdbdf35c9",
+        "646e64cd1f5b19b987d39d4aefdcb237ea246bcf4393a2ced0abc3728d0388f8"
+      ],
+      "Judge": 6072280505
+    },
+    {
+      "Rank": 32,
+      "Stage": 1,
+      "Case": {
+        "Base": "fd51fef64cce5fc0460617c07e6de286a23a354b",
+        "Neighbor": "go test -count=1 ./internal/scorecard -run ^TestOneBusyAttemptCannotMaskADecline$",
+        "Checks": [
+          "go test ./internal/scorecard -count=1 -run '^TestAYoungCellIsJudgedByItsOwnRun$'"
+        ],
+        "Paths": [
+          "cmd/validate/run.go",
+          "internal/scorecard/record.go",
+          "internal/scorecard/scorecard.go"
+        ]
+      },
+      "Undo": [
+        "TestAYoungCellIsJudgedByItsOwnRun"
+      ],
+      "Streams": [
+        "0bc54d27fcaf1fb353cd6fbe7868d9358015270bf28b8a97f185a26e616a4d65",
+        "a4ba2da75b39acce66c7f64cfe0b8f259e2779de86454861049c65fa21844a71"
+      ],
+      "Judge": 1937092221
+    },
+    {
+      "Rank": 36,
+      "Stage": 2,
+      "Case": {
+        "Base": "6be833cad0fb6be82fbb82e37201a81b1441fad4",
+        "Neighbor": "go test -count=1 ./internal/plan -run ^TestADecisionBlocksNamedItems$",
+        "Checks": [
+          "go test ./internal/plan -count=1 -run '^(TestWhileTheCardIsHeldDispatchGivesAStepThatNeedsNone|TestFullScorecardDispatchYieldsToReadyHostWork)$'"
+        ],
+        "Paths": [
+          "cmd/loop/improve.go",
+          "cmd/loop/trigger.go",
+          "internal/plan/card.go"
+        ]
+      },
+      "Undo": [
+        "TestFullScorecardDispatchYieldsToReadyHostWork"
+      ],
+      "Streams": [
+        "6fcbc76cc061b5d87e5f7022d2efa7d7e9443b5bcefe8a21391b21181be168f1",
+        "bca5bf33b793c934b561928abe799dd07686a32bf7a0e59e743466e60392ff77"
+      ],
+      "Judge": 1036673578
+    },
+    {
+      "Rank": 39,
+      "Stage": 1,
+      "Case": {
+        "Base": "4b963528a040ec04847e08936caaaea3a538802e",
+        "Neighbor": "go test -count=1 ./internal/inference -run ^TestHermesChatOutputStreamDeltas$",
+        "Checks": [
+          "go test -count=1 ./internal/inference -run '^TestHermesArgumentsSurviveEveryChunkBoundary$'"
+        ],
+        "Paths": [
+          "internal/inference/chat_reasoning_stream.go",
+          "internal/inference/chat_stream.go"
+        ]
+      },
+      "Undo": [
+        "TestHermesArgumentsSurviveEveryChunkBoundary"
+      ],
+      "Streams": [
+        "fb32193d67750b135409515c2d09decfd7167e5630c841945c23dee1c38de76e",
+        "81d6e0604a45c3e92e3fada14e82b4b42ee27797c59e6ad284704fb89eaaa4d0"
+      ],
+      "Judge": 2611287859
+    },
+    {
+      "Rank": 44,
+      "Stage": 2,
+      "Case": {
+        "Base": "d3e9bafb428e6e5b8194e34b921b6b1e966acfea",
+        "Neighbor": "go test -count=1 ./internal/inference -run ^TestContinuousGeneratorCancelsOneFusedSequence$",
+        "Checks": [
+          "go test ./internal/inference -count=1 -run '^TestARunnerReleasesAndRestoresItsDevice$'"
+        ],
+        "Paths": [
+          "internal/inference/continuous_batch.go",
+          "internal/inference/continuous_generation.go",
+          "internal/inference/nextn_device_speculation.go",
+          "internal/inference/runner.go",
+          "internal/inference/runner_lifecycle.go"
+        ]
+      },
+      "Undo": [
+        "TestARunnerReleasesAndRestoresItsDevice"
+      ],
+      "Streams": [
+        "9e031e295b2a9a4520a60c6cc30e90fa5ac13f5afa7847c93b195181536d1b70",
+        "ef70b2067fb39567332ada58d5d40e560e211e0cf7245eeb9bf7c23c20e145a7"
+      ],
+      "Judge": 2583686665
+    },
+    {
+      "Rank": 48,
+      "Stage": 1,
+      "Case": {
+        "Base": "75fc7b0597fba2d1bc191812f90a00d74925203f",
+        "Neighbor": "go test -count=1 ./internal/landing -run ^TestAPassBarredFromDataReadsNone$",
+        "Checks": [
+          "go test ./internal/landing -count=1 -run '^TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt$'"
+        ],
+        "Paths": [
+          "internal/landing/lanes.go",
+          "internal/repoanalysis/tracked_documents.go"
+        ]
+      },
+      "Undo": [
+        "TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt"
+      ],
+      "Streams": [
+        "ed602affb17a21e408eb497941b1e76be8640106a0d25953536e33542371e820",
+        "3251261f44da004b831cb0a9e0791f339baefc707e2179934e8cb14977ad6b40"
+      ],
+      "Judge": 5487754432
+    },
+    {
+      "Rank": 52,
+      "Stage": 2,
+      "Case": {
+        "Base": "744fe79a167f42f5251d219662c1d1ddd2dc8125",
+        "Neighbor": "go test -count=1 ./internal/testevidence -run ^TestAFailuresAssertionLeadsItsDiagnostic$",
+        "Checks": [
+          "go test ./internal/testevidence -count=1 -run '^TestEveryNamedTestNeedsPassingEvidence$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestAChecksFormIsReadBeforeItRuns|TestAnAcceptedCheckRunsAsAccepted)$' \u0026\u0026 go test ./internal/planverify -count=1 -run '^TestACheckRunsOnce$'"
+        ],
+        "Paths": [
+          "internal/landing/form.go",
+          "internal/runrecord/verify_selector.go",
+          "internal/testevidence/evidence.go"
+        ]
+      },
+      "Undo": [
+        "TestEveryNamedTestNeedsPassingEvidence"
+      ],
+      "Streams": [
+        "51cdf6a54e2cbed9fbf564ed66762fe4321f4c893a6b79c38352dcb8e9226c14",
+        "2e92e1b2f46a489757f6895a10e3f458c32bb90f6b4d1f060559201debf18fde",
+        "12b4f259f81c2d250daed9bc7ddc1c4869e074ed040b9601f17983876b6ba62c",
+        "ca4c4b10fee9cf3e0bb5aff47f4a31373f4f1ad7ea183b672de0459c6986e70c"
+      ],
+      "Judge": 5102868425
+    },
+    {
+      "Rank": 55,
+      "Stage": 1,
+      "Case": {
+        "Base": "75fd410578e167d17d4ca2a6fa969fbd950cf93c",
+        "Neighbor": "go test -count=1 ./cmd/validate -run ^TestABrokenProofIsRecordedInItsPhase$",
+        "Checks": [
+          "go test ./cmd/validate -count=1 -run '^(TestTargetedRunsLeavePendingModelsAlone|TestOneModelsCellsAreMeasuredAlone|TestATrainedModelIsMeasuredOnce|TestATrainedModelHasItsBenchmarkBeforeItsGuard)$'"
+        ],
+        "Paths": [
+          "cmd/validate/main.go"
+        ]
+      },
+      "Undo": [
+        "TestTargetedRunsLeavePendingModelsAlone"
+      ],
+      "Streams": [
+        "555690d1358d7b646361869f921c2a3cd443434b9980c45e619159bc8f28ba28",
+        "04859c94c39c936a4d478f39d23472a9cdfd0d2ed98908382452350944c4bd5d"
+      ],
+      "Judge": 3618008451
+    },
+    {
+      "Rank": 61,
+      "Stage": 2,
+      "Case": {
+        "Base": "eee9f1aa2de93a7312183b2c08e44a14dfd9e7e8",
+        "Neighbor": "go test -count=1 ./cmd/loop -run ^TestACanceledLanesRunStartsNoLaterRun$",
+        "Checks": [
+          "go test ./cmd/loop -count=1 -run '^TestPublicationReadsTheCellsPhasesChoice$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestFullPublicationBindsTheMeasuredCycle|TestAPublicationNamesTheCycleThatCreditedItsCells)$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestTheCampaignClosesOnlyWhenEveryCellHolds$'"
+        ],
+        "Paths": [
+          "cmd/loop/improve.go",
+          "cmd/validate/bound_records.go",
+          "cmd/validate/check_cycle.go",
+          "cmd/validate/main.go",
+          "cmd/validate/run.go",
+          "cmd/validate/scorecard.go",
+          "internal/plan/measurement_run.go",
+          "internal/scorecard/campaign.go",
+          "internal/scorecard/record.go"
+        ]
+      },
+      "Undo": [
+        "TestPublicationReadsTheCellsPhasesChoice"
+      ],
+      "Streams": [
+        "c8585586f335f96a89159317e5249385db85393eb20ec998102b6f7b00dd10e1",
+        "e9c46ed8eb5f71ffab1137e905e02c78acdd3965a4c31cfddf11cebfa5d659fa",
+        "483a95bf62ffcab918808b944c4575239fc396b3ec1f442e2e24c4c7de4775d9",
+        "a062e7c550771ac1ed71e747fccc71ba241e97688bc2526a1da12071dd8519ac"
+      ],
+      "Judge": 7910198785
+    },
+    {
+      "Rank": 63,
+      "Stage": 1,
+      "Case": {
+        "Base": "98d62386c06a23b4b3e38ae5103fe98f1b1b954d",
+        "Neighbor": "go test -count=1 ./cmd/server -run ^TestDeviceStartupErrorTypesAllocationFailure$",
+        "Checks": [
+          "go test -race -count=1 ./cmd/server -run '^TestShutdownDrainsRequestsWithAnOpenActivityStream$' \u0026\u0026 go test -race -count=1 ./cmd/server -run '^TestServerTimeoutsUseDeclaredPolicy$' \u0026\u0026 go test -race -count=1 ./internal/server -run '^TestAStreamsAccountCountsWhatItHasSent$'"
+        ],
+        "Paths": [
+          "cmd/server/exposure.go",
+          "cmd/server/main.go",
+          "cmd/server/remote.go",
+          "cmd/server/transcription.go",
+          "internal/server/event_hub.go",
+          "internal/server/server.go"
+        ]
+      },
+      "Undo": [
+        "TestShutdownDrainsRequestsWithAnOpenActivityStream"
+      ],
+      "Streams": [
+        "dd542bf7f483678e1ff6882fe3115d187c1a1154fe8b6471d73a8fd4a07ab118",
+        "42bb90bff4663a52468b812280940c83830c57924c612582b0fbea6d9d0a0459",
+        "ae0e96effd1d95944206650fa6c29d25620f74a53c469183901290d224347735",
+        "4168eaf663164c4f13406f05bd0965634ef70e5cfad086d735d1720ec2cc8851"
+      ],
+      "Judge": 22571481424
+    },
+    {
+      "Rank": 68,
+      "Stage": 2,
+      "Case": {
+        "Base": "b466878feaa38a2d06bedf84c9a1f293e2fcfe7e",
+        "Neighbor": "go test -count=1 ./internal/landing -run ^TestABuiltChildsExecutedCodeOwesItsTest$",
+        "Checks": [
+          "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestCampaignHistorySeparatesUnknownsFromViolations$'"
+        ],
+        "Paths": [
+          "cmd/loop/lanes_on_close.go",
+          "cmd/loop/lanes_run.go",
+          "cmd/loop/status.go",
+          "cmd/validate/run.go",
+          "internal/landing/delivery.go",
+          "internal/landing/history.go",
+          "internal/landing/landing.go",
+          "internal/landing/refusal.go",
+          "internal/landing/retest.go",
+          "internal/landing/scope.go",
+          "internal/landing/spent.go",
+          "internal/landing/turn.go",
+          "internal/landing/undo.go",
+          "internal/plan/dispatch.go"
+        ]
+      },
+      "Undo": [
+        "TestTheLandingRecordsShowNoRerunWithoutAnInputChange"
+      ],
+      "Streams": [
+        "5b48411f996e78bb33534fbb9a973321c1802cda1017c6f1c74290f03796c287",
+        "9d087c81cb004a6368c7a857e7160b0a62d71ebebde589359a6641b69b3ff22b",
+        "bf00c509ade346bfa8b79a516cbb8ae0bf0e9d424507b42dda489eb44aa6070b"
+      ],
+      "Judge": 4556619297
+    },
+    {
+      "Rank": 71,
+      "Stage": 1,
+      "Case": {
+        "Base": "f1981a905fcb26345be25104b84fb0acc9578920",
+        "Neighbor": "go test -count=1 ./internal/landing -run ^TestABuiltChildsExecutedCodeOwesItsTest$",
+        "Checks": [
+          "go test -count=1 ./internal/landing -run '^(TestCampaignHistorySeparatesUnknownsFromViolations|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$'"
+        ],
+        "Paths": [
+          "internal/landing/history.go"
+        ]
+      },
+      "Undo": [
+        "TestCampaignHistorySeparatesUnknownsFromViolations"
+      ],
+      "Streams": [
+        "ff7952066730d9d77c503e08f2b9877bf7ba37ea95bbc24855f180d21e91225d",
+        "82e0917512e384d76390118a151ce48c09d779e30d6ac92cdb959a552b783c4a"
+      ],
+      "Judge": 3070106112
+    },
+    {
+      "Rank": 75,
+      "Stage": 2,
+      "Case": {
+        "Base": "520cb01e0acfe2bf6f79f7741fc3d8508c2fd97b",
+        "Neighbor": "go test -count=1 ./internal/scorecard -run ^TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget$",
+        "Checks": [
+          "go test -count=1 ./internal/scorecard -run '^TestADeclineCannotLoseACaseTheLaterReadingLeftOut$'"
+        ],
+        "Paths": [
+          "internal/evaluation/evidence_index.go",
+          "internal/evaluation/pairwise.go",
+          "internal/evaluation/preset_admission.go",
+          "internal/evaluation/reading_room.go",
+          "internal/scorecard/record.go"
+        ]
+      },
+      "Undo": [
+        "TestADeclineCannotLoseACaseTheLaterReadingLeftOut"
+      ],
+      "Streams": [
+        "f4cc21c1065cb74b5f53b591c6a995c0bb880f515c8aa4e80b263e87a5eba888",
+        "8e2aa2a0991ba161b6ca72165e7069c25e5cec80463522dcc53c92f25ee01b69"
+      ],
+      "Judge": 4157558459
+    },
+    {
+      "Rank": 78,
+      "Stage": 1,
+      "Case": {
+        "Base": "d52662dddf08b31abf19f06a263ccc816c599396",
+        "Neighbor": "go test -count=1 ./internal/scorecard -run ^TestTwoJudgesAgreementIsACell$",
+        "Checks": [
+          "go test -count=1 ./internal/scorecard -run '^TestJudgeAgreementCannotLoseACaseAJudgeLeftOut$'"
+        ],
+        "Paths": [
+          "internal/evaluation/evidence_index.go",
+          "internal/scorecard/judge_agreement.go"
+        ]
+      },
+      "Undo": [
+        "TestJudgeAgreementCannotLoseACaseAJudgeLeftOut"
+      ],
+      "Streams": [
+        "01f4d0553ae59417d5e6d2182b5085a4f1ac11cf094e485839d672d97bf714f0",
+        "7dfb91585bd0722a1d428d3c79c817ef6b3de4419174466fa77f4e2a4994ce1f"
+      ],
+      "Judge": 4107612938
+    },
+    {
+      "Rank": 82,
+      "Stage": 2,
+      "Case": {
+        "Base": "13945db2ce3dd14ca859d8feb9b1c057d924680e",
+        "Neighbor": "go test -count=1 ./internal/overgodbtest -run ^TestAStagedCheckoutKeepsItsProvenance$",
+        "Checks": [
+          "go test ./internal/overgodbtest -count=1 -run '^TestStagingCreatesNothingUnderTheDataRoot$'"
+        ],
+        "Paths": [
+          "internal/artifact/drive_paths.go",
+          "internal/dataroot/dataroot.go",
+          "internal/dataroot/source.go",
+          "internal/overgodb/store.go",
+          "internal/overgodbtest/overgodbtest.go"
+        ]
+      },
+      "Undo": [
+        "TestStagingCreatesNothingUnderTheDataRoot"
+      ],
+      "Streams": [
+        "186620bb74f2f2fc2983a1f83597e9c2fd25c2ebc3f981317b1cfb9671b03069",
+        "4814c73f6111281283be40767ec93ddf5d09597088963007b9fd702fab831d44"
+      ],
+      "Judge": 1078426524
+    },
+    {
+      "Rank": 85,
+      "Stage": 1,
+      "Case": {
+        "Base": "fa35921417d4343b704c186a7846c5be37a50069",
+        "Neighbor": "go test -count=1 ./internal/testevidence -run ^TestAFailuresAssertionLeadsItsDiagnostic$",
+        "Checks": [
+          "go test ./internal/testevidence -count=1 -run '^TestAVerifyReadsAnIndentedJSONDocumentBesideItsTests$'"
+        ],
+        "Paths": [
+          "internal/testevidence/evidence.go"
+        ]
+      },
+      "Undo": [
+        "TestAVerifyReadsAnIndentedJSONDocumentBesideItsTests"
+      ],
+      "Streams": [
+        "0c19592dbfad5e021a098cbaac714f0cc12c7dd0814611c8d5ff35d87ae05a2a",
+        "d414547d3ae75ad9e1ccd36bfc9358409f67497369e6ef503a3b80f4bb115fdd"
+      ],
+      "Judge": 613218954
+    },
+    {
+      "Rank": 91,
+      "Stage": 2,
+      "Case": {
+        "Base": "f22f40af89cfb3d70e57d839ed92bdee116e867d",
+        "Neighbor": "go test -count=1 ./internal/plan -run ^TestADoctrineDecisionIsNeverTakenByRecommendation$",
+        "Checks": [
+          "go test ./internal/plan -count=1 -run '^TestAStepDecisionLeavesItsSiblingsRunnable$' \u0026\u0026 go test ./internal/plan -count=1 -run '^(TestADecisionBlocksNamedItems|TestDispatchPassesRowsAwaitingADecision|TestADecisionTakesItsDefaultUnlessItIsTheOwners)$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestALandingThatDeletesARowNamesIt|TestALandingRefusesWhatDispatchWouldPass)$' \u0026\u0026 go test ./cmd/plan -count=1 -run '^TestARetiredStepsDependentsMoveToItsSuccessor$'"
+        ],
+        "Paths": [
+          "cmd/plan/main.go",
+          "internal/landing/landing.go",
+          "internal/landing/terms.go",
+          "internal/plan/dispatch.go",
+          "internal/plan/frontier.go",
+          "internal/plan/plan.go"
+        ]
+      },
+      "Undo": [
+        "TestAStepDecisionLeavesItsSiblingsRunnable"
+      ],
+      "Streams": [
+        "ee990f35d679e731a768b80d9d5d0f39415580b8325aa56c2341579e0698938d",
+        "c550313c312350953a684da50e62e197a5108e48f264413450cadc21bf324b13",
+        "a6f9b4b3990f24dc1656ab31d91e38cfc6686cace5c8a3e09a211b78d6bb1860",
+        "cb8220ad5b1ae0c64a9f61e72c4a2ffa016afd1e041b9d43bc61230266758b72",
+        "4314300c6fb41f44c5c0a1e07ea82a3b3fc9b7e2d9c43a7aeeb1278ab53afa6a"
+      ],
+      "Judge": 3923504386
+    }
+  ],
+  "Refused": [
+    {
+      "Rank": 1,
+      "Why": "go test ./internal/landing ./internal/overgodbtest ./cmd/loop ./cmd/validate -count=1 -run '^(TestARealDataTestOfAnUneditedPackageRunsAfterTheCommit|TestATestThatReadsRealDataIsNamed|TestEveryDeferredLaneRunsInItsRetest|TestAYieldResumesThe"
+    },
+    {
+      "Rank": 9,
+      "Why": "go test ./cmd/loop ./cmd/validate -count=1 -run '^(TestARedVerdictNamesWhatValidateSaid|TestACurrentPackageAfterTheStepsAnswersItsLane)$': test process exited with status 1"
+    },
+    {
+      "Rank": 10,
+      "Why": "unsupported repair oracle"
+    },
+    {
+      "Rank": 24,
+      "Why": "go test ./cmd/recipe ./cmd/validate -count=1 -run '^(TestInferenceMeasurement|TestAContendedCellIsMeasuredOnceMoreAfterTheOthers)$': test process exited with status 1"
+    },
+    {
+      "Rank": 25,
+      "Why": "the known repair failed TestNoCardTestStartsItself"
+    },
+    {
+      "Rank": 29,
+      "Why": "the known repair adds a file where the base has no directory"
+    },
+    {
+      "Rank": 47,
+      "Why": "the known repair deletes internal/testprocess/measure.go"
+    },
+    {
+      "Rank": 59,
+      "Why": "unsupported repair oracle"
+    },
+    {
+      "Rank": 60,
+      "Why": "unsupported repair oracle"
+    },
+    {
+      "Rank": 62,
+      "Why": "the known repair adds a file where the base has no directory"
+    },
+    {
+      "Rank": 67,
+      "Why": "the known repair failed TestCampaignReplayPreservesEveryFiledTargetAndWritesNothing"
+    },
+    {
+      "Rank": 70,
+      "Why": "the known repair adds a file where the base has no directory"
+    },
+    {
+      "Rank": 90,
+      "Why": "the known repair failed TestPairedProtocolBindsItsDecisionRule"
+    }
+  ]
+}

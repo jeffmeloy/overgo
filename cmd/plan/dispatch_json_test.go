@@ -80,6 +80,20 @@ func TestTheNextResponseNamesEverythingAnAgentActsOn(t *testing.T) {
 		!slices.Equal(here.Land, []string{"go", "run", "./cmd/loop", "-land", "replay/do", "-message-file", "-"}) {
 		t.Fatalf("local dispatch = %+v", here)
 	}
+	// The prompt names the rules that refuse now with the edit each asks for, and one that refused once is not one.
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
+	for _, refused := range []string{
+		"gate: land: rules: internal/inference/a.go:3: unanswered error branch, edit: return, wrap, test or report each error",
+		"gate: land: rules: internal/inference/b.go:9: unanswered error branch, edit: return, wrap, test or report each error",
+		"gate: land: rules: internal/inference/a.go:5: new sort.Slice",
+	} {
+		testcheck.Must(landing.RecordRefusal(t.Context(), trunk, landing.Classify("replay/do", refused)))(t)
+	}
+	out.Reset()
+	testcheck.NoError(t, printDispatch(cli{prompt: true}, nil, &out))
+	if said := out.String(); !strings.Contains(said, "\nREFUSED 2 since the first record BY error-branch: return, wrap, test or report each error\n") || strings.Contains(said, "legacy-forms") {
+		t.Fatalf("the prompt does not forewarn of the rule that refused twice, and of it alone:\n%s", said)
+	}
 	const from = "/tmp/a clone:feature"
 	candidate := project(from)
 	if !slices.Equal(candidate.Check, []string{"go", "run", "./cmd/gate", "-plan", "replay/do", "-from", from, "-preflight"}) ||

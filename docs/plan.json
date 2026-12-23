@@ -6,16 +6,6 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "forewarn",
-          "title": "Tell a session in its dispatch prompt the rules that refuse most now, with the edit each asks for.",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesEverythingAnAgentActsOn$'",
-          "files": [
-            "internal/landing",
-            "cmd/plan"
-          ],
-          "rationale": "30% of commit attempts fail. Since the 12-21 measurement run two rules, number-provenance (23) and error-branch (14), made 37 of 114 refusals; neither the prompt nor skill.md names them, so each session learns them by being refused. The deterministic test rewrites moved into the fix stage on 11-28 and these two cannot be written by a program. Print in the prompt each rule that refused more than once since the newest measurement run, with its edit, from the ledger. No new check or test."
-        },
-        {
           "id": "repeat-stock",
           "title": "Find sister functions that do one job in different shapes, by the callees and types they share, and fold the largest families.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",

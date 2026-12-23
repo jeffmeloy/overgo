@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/landing"
@@ -236,6 +237,27 @@ func printDispatch(c cli, args []string, output io.Writer) error {
 		fmt.Fprintln(output, dispatch.Stop.String())
 	}
 	printPromptStep(it, st, dispatch.Decided, output)
+	trunk, err := processlock.TrunkOf(context.Background(), commandWorktree)
+	if err != nil {
+		return err
+	}
+	refusing, since, err := landing.RulesRefusingNow(trunk)
+	if err != nil {
+		return err
+	}
+	began := "the first record"
+	if !since.IsZero() {
+		began = since.Format(time.DateOnly)
+	}
+	for _, rule := range refusing {
+		if rule.Refusals == 1 {
+			continue
+		}
+		// A refusal's cause leads with the edit that clears it and names the place it was refused at after.
+		edit, _, _ := strings.Cut(strings.TrimPrefix(rule.Latest, "edit: "), "; rules:")
+		edit, _, _ = strings.Cut(edit, "), ")
+		fmt.Fprintf(output, "REFUSED %d since %s BY %s: %s\n", rule.Refusals, began, rule.By, edit)
+	}
 	return nil
 }
 

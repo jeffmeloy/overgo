@@ -448,6 +448,38 @@ func Worklist(trunk processlock.Trunk) ([]WorkItem, error) {
 	if err != nil {
 		return nil, err
 	}
+	return worklistOf(refusals), nil
+}
+
+// RulesRefusingNow are the worklist's entries a rule of the rules stage made, counted over the refusals since the newest
+// measurement run began, most first, and when that was: what a session about to write a change can be told before the
+// gate tells it. Since the run of 2026-12-21 two rules, number-provenance and error-branch, made 37 of 114 refusals,
+// and neither the dispatch nor skill.md named them, so each session met them as a refusal.
+func RulesRefusingNow(trunk processlock.Trunk) ([]WorkItem, time.Time, error) {
+	refusals, err := ReadRefusals(trunk)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	run, _, err := plan.ReadMeasurementRun(trunk)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	refusals = slices.DeleteFunc(refusals, func(refusal Refusal) bool { return len(refusal.Rules) == 0 || refusal.RunStarted.Before(run.Started) })
+	ruled := map[string]bool{}
+	for _, refusal := range refusals {
+		for _, rule := range refusal.Rules {
+			ruled[rule] = true
+		}
+	}
+	list := slices.DeleteFunc(worklistOf(refusals), func(item WorkItem) bool {
+		rule, _, _ := strings.Cut(item.By, " ")
+		return !ruled[rule]
+	})
+	return list, run.Started, nil
+}
+
+// worklistOf lists refusals by what made each, most first (Worklist).
+func worklistOf(refusals []Refusal) []WorkItem {
 	var list []WorkItem
 	listed := map[string]int{}
 	for _, refusal := range refusals {
@@ -471,7 +503,7 @@ func Worklist(trunk processlock.Trunk) ([]WorkItem, error) {
 		}
 	}
 	slices.SortStableFunc(list, func(left, right WorkItem) int { return right.Refusals - left.Refusals })
-	return list, nil
+	return list
 }
 
 // refusedBy names what made a refusal: what its record says made it, else its rules, else each test it names failed,

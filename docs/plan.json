@@ -7,13 +7,91 @@
       "steps": [
         {
           "id": "base-scope",
-          "title": "Scope the worker from the base alone and measure what that costs on the spent repairs, before wave 2 is spent.",
+          "title": "Scope the worker from the base alone and measure what that costs on wave 1, before wave 2 is spent.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestTheWorkersScopeIsReadFromTheBase$'",
           "card_work": true,
           "files": [
             "cmd/evaluate"
           ],
-          "rationale": "SQA-987: every wave 1 attempt was assigned the known repair's production files, a median 6% of its packages' files and 40 of 73 outside the check's packages. Label wave 1 as scoped by the known repair and drop the 'nothing from the known repair' wording. Read a scope from the base alone: the check packages' in-module import closure with its embedded trees. Count offline how many known fixes it holds, then run the frozen worker under it on the 24 spent repairs. The known diff stays offline, for scoring."
+          "rationale": "SQA-987: every wave 1 attempt was assigned the known repair's production files, a median 3 against 41 in its checks' packages. Label wave 1 as scoped by its answers. Read five scopes from the base alone and count offline how many known fixes each holds: the check's packages hold 33 of 73, every import scope 51. Then run the frozen worker once under the check's packages on the 33 it holds and the 8 more the search credited, paired with the search by rank. The known diff stays offline, for scoring."
+        }
+      ]
+    },
+    {
+      "id": "leaner",
+      "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
+      "steps": [
+        {
+          "id": "check-prices",
+          "title": "Price each gate stage and check from the wait and refusal ledgers on the status line.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestStagePricesAreReadFromTheLedgers$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop"
+          ],
+          "rationale": "120 gate hours over 1,447 landings since 11-29: lanes 50%, test 25%, invariants 10%, verify 7%. Nothing says which checks earn it. Extend cmd/loop -status, which already reads both ledgers: seconds per landing by stage and lane, the share of lane runs that fell back to package reach, and per refusing check whether the tree that then landed changed production code (a catch) or only tests, rules or text (a toll). No new command, no new refusal. The table orders the steps below."
+        },
+        {
+          "id": "dead-roots",
+          "title": "Root the reach walk at commands something invokes, and delete what then goes unreached.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
+          "files": [
+            "internal/repoanalysis",
+            "cmd",
+            "internal",
+            "docs"
+          ],
+          "rationale": "Every cmd main roots the reach rule, so a command nothing runs keeps its closure alive. Eight of 36 commands (comfy-reference, generate, benchmark-report, build-kernels, agent-tool, diffusion, depth, expert-profile; 4,540 lines of mains) have no caller in the plan, skill.md, scripts, CI or Go. Root the walk at invoked commands; the existing rule then names the dead closure. Delete it to zero. Ask before deleting a command a person may run by hand. No new test: the existing rule fails on undo."
+        },
+        {
+          "id": "test-stage-reach",
+          "title": "Hold the gate's test stage by executed reach, as the lanes already are.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestTheTestStageRunsWhatTheChangeReaches$'",
+          "files": [
+            "internal/landing",
+            "internal/processcontrol",
+            "cmd/validate"
+          ],
+          "rationale": "The test stage, 25% of gate time, reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit. Lanes already hold results by function-level executed reach and ignore comment-only edits. That is two mechanisms for one question. Hold the test stage by the lanes' reach and delete the byte path; a whole-tree rule that judges only added lines reads the diff. Judged by test seconds per landing in check-prices.",
+          "depends_on": [
+            "leaner/check-prices"
+          ]
+        },
+        {
+          "id": "cold-checks",
+          "title": "Take checks that never caught anything off the per-landing path, or delete them.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestALandingRunsOnlyChecksThatHaveCaught$'",
+          "files": [
+            "internal/landing",
+            "internal/repoanalysis",
+            "docs"
+          ],
+          "rationale": "internal/repoanalysis and internal/landing hold 215 test files and 32,891 test lines, most run on every landing. From check-prices: a check with no catch since 11-29 leaves the landing path. Delete it where the compiler, vet or another check holds the same rule; otherwise the two-hourly SQA pass runs it. A check comes back only with the event that earns it. Judged by rules, invariants and test seconds per landing, and by test lines deleted.",
+          "depends_on": [
+            "leaner/check-prices"
+          ]
+        },
+        {
+          "id": "repeat-stock",
+          "title": "Rank the repeated production bodies the reader already finds by size saved and collapse from the top.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
+          "files": [
+            "internal/repoanalysis",
+            "cmd",
+            "internal"
+          ],
+          "rationale": "Production is 528,100 lines over 255 directories, none above 5.7%, so no hotspot survey finds the excess. The repeat reader refuses added repeats and only logs the stock: at 9c17165bb 203 and 1,274 parameterised outside the inference surface, 91 and 992 inside, 942 local forwarders. It reads whole bodies, so one pipeline with a different middle is invisible. Read statement runs too, print groups ranked by nodes beyond one copy, collapse the largest. Each landing is net negative in production nodes."
+        },
+        {
+          "id": "size-budget",
+          "title": "Hold a campaign to its starting size in production nodes at landing, with deletions banked.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestACampaignLandsWithinItsSizeBalance$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/loop"
+          ],
+          "rationale": "Since 12-02 (SQA-595) size is printed as pressure and never refuses; tracked production Go went from 17.2 MB to 20.4 MB in the three weeks after. The rule it replaced charged only rows labeled consolidation, which invited relabeling. Proposed: one campaign-wide balance in written production nodes from MeasureCampaignSize, no labels; a deletion adds credit and a landing that would overdraw waits for one. This reverses a recorded decision and the allowance is the owner's number: do not start without it."
         }
       ]
     },
@@ -99,6 +177,16 @@
           "rationale": "Use the verified panel 1 commits from 91681c27. Keep six fields (base_commit, symptom, invariant, minimal_fix digest, independent_check digest, evidence ID). Track authors and production costs separately. Hosted text earns no local credit. Return bounded, read-only exact or lexical citations from earlier panels only. Verify reverse postings, producer, schema, cut, proof, expiry and byte-identical rebuild. A sealed neighbor cannot change rankings. Dense lookup only for recoverable misses."
         },
         {
+          "id": "reachable-scope",
+          "title": "Let the worker reach beyond the files it is listed and requalify it on wave 1, so wave 2 is spent under a scope a live cycle has.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestTheWorkerReachesBeyondItsListing$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Base-scope run, 41 wave 1 repairs under the check's packages: 11 credited against the search's 18 under the known repair's files; 9 lost, 2 gained (exact sign p=0.065). Where the scope holds the fix, 10 became 8; where it does not, 8 became 3. Coverage binds, not listing size (41 files against 3), and 40 of 73 fixes sit outside the check's packages. Split listed starting paths from tool-reachable files (SQA-987), requalify on wave 1 against 11 of 41, then freeze wave 2's scope."
+        },
+        {
           "id": "retrieval",
           "title": "Judge cited retrieval against both ordinary search and an unrelated, length-matched panel 1 placebo on panel 2's scorable repairs.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1Retrieval$'",
@@ -110,7 +198,7 @@
           "rationale": "Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves and failures plus full cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6–0 or 8–1). Break ties only by paired sign test of cost on joint solves without net loss. Estimate sampled timing noise with repeated search. Pin worker, snapshot and cut. Greedy decoding uses the paired test alone.",
           "depends_on": [
             "repair-memory/distill-and-index",
-            "repair-learning/base-scope"
+            "repair-memory/reachable-scope"
           ]
         },
         {

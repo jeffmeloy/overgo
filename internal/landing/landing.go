@@ -1398,9 +1398,12 @@ func stableTestEnvironment(held GateTemp, base []string) ([]string, error) {
 	environment := withSettings(held.Environment(worklease.WithoutSession(base)), [][2]string{{"PATH", path}})
 	// The folder the caller's shell stood in is no input of a test, and go test keys a pass on PWD wherever a test asks
 	// for its folder: a landing from the trunk reran what a preflight from a linked worktree had just passed (SQA-989).
+	// Nor is the caller's opting into the card or a probe the gate's: a lane that owns the card adds its own, after
+	// this, and a preflight from a shell that exported one ran the host's tests under it (SQA-990).
+	card, _, _ := strings.Cut(cudaTestEnvironment, "=")
 	return slices.DeleteFunc(environment, func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
-		return strings.EqualFold(name, "PWD") || strings.EqualFold(name, "OLDPWD")
+		return slices.ContainsFunc([]string{"PWD", "OLDPWD", card, "OVERGO_PROBE_TEST"}, func(held string) bool { return strings.EqualFold(held, name) })
 	}), nil
 }
 

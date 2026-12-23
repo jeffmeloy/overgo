@@ -16,7 +16,7 @@ import (
 func TestTheGateWorksOnTheDataRootsFilesystem(t *testing.T) {
 	t.Parallel()
 	root, session := t.TempDir(), t.TempDir()
-	base := []string{dataroot.Env + "=" + root, "TMPDIR=" + session, "GOTMPDIR=" + session, "TEMP=" + session, "TMP=" + session, "PWD=" + session, "OLDPWD=" + session, "PATH=" + os.Getenv("PATH")}
+	base := []string{dataroot.Env + "=" + root, "TMPDIR=" + session, "GOTMPDIR=" + session, "TEMP=" + session, "TMP=" + session, "PWD=" + session, "OLDPWD=" + session, "OVERGO_CUDA_TEST=" + session, "OVERGO_PROBE_TEST=" + session, "PATH=" + os.Getenv("PATH")}
 	for _, name := range sessionEnvironment {
 		base = append(base, name+"=the-calling-session")
 	}

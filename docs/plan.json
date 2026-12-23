@@ -10,7 +10,8 @@
           "title": "Read a scope from each wave 1 base that adds the files its failing tests name to the check's packages, and count the fixes it holds.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestTheWorkersScopeNamesFilesBeyondItsPackages$'",
           "files": [
-            "cmd/evaluate"
+            "cmd/evaluate",
+            "internal/curation"
           ],
           "rationale": "Measured before building (sketch, 73 repairs): the check's packages hold 33 fixes at 1.2 KB of listing, every import 51 at 39 KB, more than fits beside source in the 32 KB window. Adding the module's files ranked by the failing tests' words, for as many listing bytes again, holds 45 at 2.3 KB and 14 of the 18 the search credited, with the qualified worker's bytes unchanged. Tools that reach unlisted files need new manuals, so a new worker. Host only: keep the table, reuse curation's BM25."
         },

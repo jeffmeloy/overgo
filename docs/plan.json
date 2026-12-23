@@ -2,26 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "comparison",
-      "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
-      "steps": [
-        {
-          "id": "klein-prompt-product",
-          "title": "Bring Klein's 512-row prompt encoder to sd-server's 30 ms.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/cuda",
-            "kernels/cuda",
-            "kernels/manifest.json"
-          ],
-          "rationale": "After the spread Klein's encoder is 48 ms of kernels, 38-41 in mmq_product_f32 with more blocks than multiprocessors: gate and up 7 ms each, down 11-13, q and o 4-5. More warps a block was slower (sixteen-row strips 80 ms, pieces everywhere 45): the device's work bounds it, not a warp's wait. sd-server stages a tile's operands in shared memory. Read the launch profile (processmeasure.Stages.Launches) before choosing."
-        }
-      ]
-    },
-    {
       "id": "bookstudio",
       "title": "Compare pinned BookStudio releases as the studio evolves. Use the candidate for technical comparisons and keep editorial acceptance separate.",
       "steps": [
@@ -340,6 +320,20 @@
             "internal/pilot"
           ],
           "rationale": "Require new unaided donor wins over cited receiver, compatible frozen table and reader, and cost recovery. Test native embeddings before projection or additive correction with zero injection. Freeze hashed rows and bind spans, roles, models, tokenizer, tap, mask, numerics and snapshot. Reject lookup, cited, shuffled or placebo ties, retention loss or excess cost. Test stale, revoked, collision, paraphrase, reload and rollback."
+        },
+        {
+          "id": "klein-prompt-product",
+          "title": "Bring Klein's 512-row prompt encoder to sd-server's 30 ms.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "internal/cuda",
+            "kernels/cuda",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Decides no cell: Klein's steady changing draws are 1353-1378 ms against 1395-1453. The encoder is 48 ms of kernels against sd-server's 30 whole, 38-41 in mmq_product_f32 with more blocks than multiprocessors: gate and up 7 each, down 11-13, q and o 4-5. More warps a block was slower (sixteen-row strips 80 ms, pieces everywhere 45): the device's work bounds it, not a warp's wait. sd-server stages a tile's operands in shared memory. Read the launch profile before choosing."
         },
         {
           "id": "consolidate-route",

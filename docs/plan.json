@@ -1,13 +1,103 @@
 {
-  "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone.",
+  "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
+      "id": "verification",
+      "title": "Remove repeated work from landings in two independent host changes. Keep product work runnable throughout.",
+      "steps": [
+        {
+          "id": "reuse-reach",
+          "title": "Reuse unchanged dependency evidence when skipping lanes and checking retained passes (SQA-975).",
+          "verify": "go test -count=1 ./internal/landing -run '^TestRetainedAndExecutedReachAgree$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "8ab507b83 spent 12.97s skipping webui vs 0.20s for 616207ad2. Reuse observed execution and file reads. Share historical declaration and document reads by version. Extend existing fixtures into one table of safe and breaking edits for each dependency kind through CurrentTestsAt and ExecutionHolds. Preserve valid passes and reject stale or unknown inputs. Compare both skip paths and the 182-pass replay against 24.07s without running browser tests. Remove redundant scans and special cases."
+        },
+        {
+          "id": "early-checks",
+          "title": "Derive the operation inventory and surface cheap static failures before package tests (SQA-976).",
+          "verify": "go test -count=1 ./internal/landing -run '^TestLandingDerivesOperationsAndRejectsStaticErrorsEarly$'",
+          "files": [
+            "internal/landing",
+            "internal/repoanalysis",
+            "cmd/kernel-manifest",
+            "docs/verification/operation-kinds.txt"
+          ],
+          "rationale": "Three late refusals cost 107s. Derive operation-kinds.txt while retaining human annotations. Move the CUDA test closure and norm rounding checks to rules. Reuse the preflight fixture with broken and corrected examples. Require repair or refusal before test, stable regeneration and no duplicate checks. Compare clean landing time too. Avoid unconditional whole-tree scans on unrelated edits."
+        }
+      ]
+    },
+    {
+      "id": "comparison",
+      "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
+      "steps": [
+        {
+          "id": "packed-serving",
+          "title": "Close Klein and Z-Image latency gaps on the matched HTTP and Fantasi paths without losing quality or memory savings.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestMatchedImageServingReceipts$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/server",
+            "internal/cuda",
+            "kernels/cuda",
+            "kernels/manifest.json"
+          ],
+          "rationale": "decoder-planes-0827 preserved 10 PNGs. Warm changing Klein 1.427/1.416s and Z 2.284/2.250. Profile second prompt bind (413/478 ms), record writes and Qt save (1.619/1.560). Z fixed 2.284/2.225. Keep first, Klein fixed (1.347/1.440s) and 7 GiB wins. Pair only uncertain paths at equal residency, log clocks and power. Reuse bba920a15 where outputs and live bindings hold. If pixels change, recheck only the affected quality bound. Keep measurable losses open.",
+          "card_work": true
+        },
+        {
+          "id": "model-set",
+          "title": "Reconcile every active and packed image recipe with a native output and a matched verdict or pinned startup rejection.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImageModelSetCoverage$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/server"
+          ],
+          "rationale": "Check 82dd57c8c against live catalog and clients. Cover Klein and 1–4 edits at equal residency, Z Turbo and init, Krea 2, MOSS, Krea dev and Kontext. Reuse matched draws. Resolve only missing or noisy comparisons. Keep f5917dd2 unsupported for unchanged mixed Z, H3 Image, SenseNova Infographic, step_799, Un-0 and CIFAR pins. Require independent live native proof. Fail stale, missing or changed bindings. Report task limits, failures and losses by recipe. Keep FL2VA ee700b41e separate from Ref2VA."
+        },
+        {
+          "id": "parity-retire",
+          "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/evaluate"
+          ],
+          "rationale": "Freeze each proven cell independently. Bind the exact request, model, environment, reference binary, outputs, scored artifacts and live proof. Check quality, cold load, first result, warm latency, RAM, VRAM, failures and applicable saves. Distinguish process start from dropped files. Keep the reference visible, remove only its qualified gap and retain self-comparison, expiry and drift checks. Test a real win beside a loss, unsupported and stale evidence. Never award parity for accepted values."
+        }
+      ]
+    },
+    {
+      "id": "repair-worker",
+      "title": "Qualify on isolated checkouts at fixed budgets. Hide answers and later commits. Charge all attempts. Keep diagnostic hints out of scored runs.",
+      "steps": [
+        {
+          "id": "qualification",
+          "title": "Resolve SQA-979 on spent cases before using any of the 68 unseen repairs. Qualify a local worker on a fresh 12.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestWorkerQualificationReceipts$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agenttool",
+            "internal/agentloop"
+          ],
+          "rationale": "b8b48d1a tested 9/12, solved 0 (1cccccbc). Original partial at case 2. 616207ad2 fixed cache paths. Reuse d240a8bb host replay. Check KV reuse after overflow, refusal and rollback vs 126 misses costing 673s. Run a zero-credit thinking or localization control on spent tasks first. Require ≥9/12 distinct cases tested on each spent set under one policy before freezing 12 fresh IDs. Verify a fresh solve by original assertion, undo and neighbors. Separate harness failure from worker limits.",
+          "card_work": true
+        }
+      ]
+    },
+    {
       "id": "bookstudio",
-      "title": "Compare independently against pinned BookStudio snapshots as the studio evolves. Keep editorial acceptance separate from technical work.",
+      "title": "Compare pinned BookStudio releases as the studio evolves. Use the candidate for technical comparisons and keep editorial acceptance separate.",
       "steps": [
         {
           "id": "serving-and-parity",
-          "title": "Record which BookStudio stages qualify for native serving and which retain the reference, with separate quality and cost verdicts.",
+          "title": "Verify each BookStudio stage on a pinned timeline and select native serving or a justified reference fallback.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",
           "files": [
             "cmd/validate",
@@ -15,11 +105,11 @@
             "internal/latentvideo",
             "internal/latentimage"
           ],
-          "rationale": "Ch1 cb32e40d. Splice 8c30f9d5 preserved 146 frames and PCM. L4 v8 913bd75e SRT f9a75780c delivered 1df09ffb matching all 21 cues, 580 ms overlap. Editorial review remains open. Verify director, review, speech, assets, H3, edits, subtitles and mux independently and across timeline. Check untouched pixels, boundaries, audio sync, continuity and fallback. Locate first divergence. Keep reference on input, quantization or resource failure. Pin fixtures, recipes and SQA modes. Isolate experimental models."
+          "rationale": "Review the unmerged t3/bookstudio-serving-parity-stages changes. Use Ch1 cb32e40d, splice 8c30f9d5, L4 v8 913bd75e and SRT 1df09ffb (21 cues, 580 ms overlap). Verify director, review, speech, assets, H3, edits, subtitles and mux. Check untouched frames, cuts, sync, continuity and fallback. Isolate first divergence. Bind recipes, inputs and SQA modes. Separate quality from cost. Prove native eligibility and fallback on missing data, quantization or resource failure. Isolate experiments."
         },
         {
           "id": "h3-ref2va",
-          "title": "Qualify MiniMax H3 Ref2VA independently of FL2VA, RefPacks and SAM 3.1.",
+          "title": "Run the two-pass MiniMax H3 Ref2VA shot and compare it with BookStudio independently of FL2VA, RefPacks and SAM 3.1.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3Ref2VAParity$'",
           "files": [
             "internal/latentvideo",
@@ -28,7 +118,7 @@
             "cmd/evaluate",
             "internal/latentimage"
           ],
-          "rationale": "Condition 5cfb09d2 and upscale 8ab507b83 verified separately. Bind license, inactive PRISM 948e1d56, decoders and adapters by digest. Reuse 208 ConvRot weights and 6c336f0f9 slots. Reuse ref2va-shot/golden.log for both sampler clocks. Check BasicGuider, SLA 20%, Euler/beta 8, shift 12/3, numbered Picture/Audio. Refine 960x544 to 1344x768 with 043e5a48, 4 steps at 0.45 and seed+777. Keep pass-one 32 kHz stereo. Exclude motion noise masks on upscale. Match the complete shot."
+          "rationale": "Review unfinished t3/h3-ref2va-native-denoiser. Bind license, PRISM 948e1d56, decoders and adapters. Reuse 208 ConvRot projections, 6c336f0f9 slots, conditioning 5cfb09d2, both ref2va-shot/golden.log clocks and upscale 8ab507b83. Check numbered Picture/Audio, BasicGuider, SLA 20%, Euler/beta 8, shift 12/3. Refine 960×544 to 1344×768 with 043e5a48, four steps at 0.45, seed+777. Keep pass-one 32 kHz stereo. Reject motion masks on upscale. Verify decoded frames and mux."
         },
         {
           "id": "integrate",
@@ -40,7 +130,7 @@
             "cmd/server",
             "cmd/overgodb"
           ],
-          "rationale": "Require Go and browser checks per integration. Serving replacements also need their own parity verdicts. Reuse proven loader, streaming, expert residency and CUDA mechanisms. Keep Python and Colab drivers out of the gate. Retire duplicates only after replacement and rollback pass. Bind to slice commits and the manifest of retired paths. With two callers share the shot panel for advanced controls and save takes, cards and references with lineage. Exercise real advanced media workflows and registered aliases."
+          "rationale": "Check each Go slice and its affected browser journey. Integrate independent editor work while retaining reference serving for stages without parity. Reuse loader, streaming, expert residency and CUDA. Keep Python and Colab drivers out of the gate. Retire duplicates only after rollback and replacement pass. Pin slice commits and retired paths. Verify real advanced workflows, aliases and two callers sharing the shot panel. Save takes, cards and references with lineage."
         },
         {
           "id": "reference",
@@ -50,37 +140,32 @@
             "cmd/evaluate",
             "internal/trainingworkflow"
           ],
-          "rationale": "Keep candidate ch1-2a72373b replay cb32e40d. Colab L4 13 solo clips, master 1dea099d. Preserve human signoff as outstanding until documented. Never wait for review to advance other work. Reconcile editor choices, guides, voice, screenplay, IDs, pacing, table read, browser and v2. Replay ef7296a0 matches all 11 PCM deltas in 8f62fb8f. Compare range repair cost and untouched frames. Pin stages, seeds, times, spread and assets. Ch2 afed87be replay 2b36a47e, 8 holds and 6 PCM changes. Separate local runs."
-        }
-      ]
-    },
-    {
-      "id": "comparison",
-      "title": "Measure native outputs on matched requests and reuse the same runs for resource and stage breakdowns.",
-      "steps": [
-        {
-          "id": "parity-retire",
-          "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/evaluate",
-            "internal/cuda",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "internal/latentimage"
-          ],
-          "rationale": "Require matched quality, first, peak, warm and saves. decoder-planes-0827 matched all 10 PNGs. Klein changing 1.427 vs 1.416s, fixed 1.347 vs 1.440, Qt 1.619 vs 1.560. Z changing 2.284 vs 2.250s, first 3.749 vs 4.486. Fixed 2.284 vs 2.225. 7 GiB 2.601 vs 2.746. H3 ee700b41e. Include remaining models. Keep numbers, scored images, identity, expiry and drift. Recheck changed or uncertain inputs only."
+          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
         }
       ]
     },
     {
       "id": "repair-learning",
-      "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
+      "title": "Measure local repair learning with isolated checkouts and frozen budgets. Hide answers, later commits and plan text. Judge the original failure, undo assertion and protected neighbors. Charge wall, CPU, GPU and review costs for every attempt, failure, withdrawal and index build.",
       "steps": [
         {
+          "id": "ordinary-search",
+          "title": "Run the 92-task panel 1 search baseline without retrieval under the qualified worker policy.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestOrdinarySearchPanel$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/pilot"
+          ],
+          "rationale": "Use cb757d371 and receipt 91681c27. Match tools, selection, context, turns and wall limits. Reuse only identical ordinary attempts, label prior exposure and exclude diagnostic hints. Never repeat an interrupted generation under the same identity. Score predicted failure, outcome and cost against actuals. Log reproduction, reads, edits, builds, tests, stops, undo and neighbors. Record verified solves, saturation and search limits. Keep panel 2 sealed.",
+          "card_work": true,
+          "depends_on": [
+            "repair-worker/qualification"
+          ]
+        },
+        {
           "id": "distill-and-index",
-          "title": "Run the 92-task ordinary search baseline after worker qualification, then distill the verified repairs and prove exact index rebuild after withdrawal, expiry and isolation in OvergoDB.",
+          "title": "Distill the 92 independently checked historical fixes and prove clean rebuild, withdrawal, expiry and isolation in OvergoDB.",
           "verify": "go test -count=1 ./internal/pilot -run '^TestRSIDistillAndRetrievalIsolation$'",
           "files": [
             "internal/pilot",
@@ -88,7 +173,10 @@
             "internal/dataset",
             "cmd/evaluate"
           ],
-          "rationale": "1cccccbc tested 9/12, solved 0. Original stopped at case 2. Diagnose d240a8bb on spent cases. Require ≥9/12 tested on both sets before 12 of 68 and a verified fix before 92. Log repro, reads, edits, build, tests, neighbors, undo, stops and costs. Index base_commit, symptom, invariant, minimal_fix, independent_check digests, evidence ID, author and cost. No hosted credit. Bound exact/lexical citations. Check reverse postings, sealed neighbors, producer, schema, cut, proof. Dense only on recoverable misses."
+          "rationale": "Use the verified panel 1 commits from 91681c27. Keep six fields (base_commit, symptom, invariant, minimal_fix digest, independent_check digest, evidence ID). Track authors and production costs separately. Hosted text earns no local credit. Return bounded, read-only exact or lexical citations from earlier panels only. Verify reverse postings, producer, schema, cut, proof, expiry and byte-identical rebuild. A sealed neighbor cannot change rankings. Dense lookup only for recoverable misses.",
+          "depends_on": [
+            "repair-worker/qualification"
+          ]
         },
         {
           "id": "retrieval",
@@ -101,6 +189,7 @@
           ],
           "rationale": "Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves and failures plus full cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6–0 or 8–1). Break ties only by paired sign test of cost on joint solves without net loss. Estimate sampled timing noise with repeated search. Pin worker, snapshot and cut. Greedy decoding uses the paired test alone.",
           "depends_on": [
+            "repair-learning/ordinary-search",
             "repair-learning/distill-and-index"
           ]
         },
@@ -166,39 +255,32 @@
     },
     {
       "id": "targeted-studies",
-      "title": "Measure focused runtime, learning and reuse improvements against controls.",
+      "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [
         {
-          "id": "graduate-or-delete",
-          "title": "Move winning operators to one runtime owner and retire unused pilot wiring while retaining every verdict by digest.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
-          "files": [
-            "internal/pilot",
-            "cmd/evaluate",
-            "cmd/validate"
-          ],
-          "rationale": "Only for future closed pilots after checking no open step reuses code or captures and no receipt remains unverified. Preserve OvergoDB and verify recorded builds. Require identical replay, lower production and test AST counts, narrower package reach and less gate wall time in loop status. Track operator digest and retired receipt SHA-256."
-        },
-        {
-          "id": "shared-fit-kernel",
-          "title": "Share capture, basis, fit, refine and bind across two fitters with bit-exact replay and fewer AST nodes.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestSharedFitKernelParity$'",
-          "files": [
-            "internal/pilot",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Wait for a second concrete forward fit such as quantized projection or behavior steering. Share storage, fit error and binding. Leave objectives and checks to each caller. Reject assumed distributions or geometry, growth or receipt drift. Key replay to kernel and caller receipt digests."
-        },
-        {
-          "id": "post-ref-wan-attention",
-          "title": "Verify an Ada Wan speedup on paired whole clips within quality and memory bounds or keep the restored kernel.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanPostRefAttentionPairedClips$'",
+          "id": "refpacks",
+          "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
           "files": [
             "internal/latentvideo",
-            "internal/cuda",
-            "cmd/validate"
+            "internal/mediacapability"
           ],
-          "rationale": "Quantify the accepted 5–14% gap. Optimize when fresh Ada profiling justifies attention or FFN work. Isolate packing and text KV reuse, split queries and overlapped loads, Sage2++ FP16 P/V partial accumulation, and empirical centering and scales. Combine only individual wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
+          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement.",
+          "depends_on": [
+            "bookstudio/h3-ref2va"
+          ]
+        },
+        {
+          "id": "sam31-replacement",
+          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
+          "files": [
+            "internal/latentvideo"
+          ],
+          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict.",
+          "depends_on": [
+            "bookstudio/h3-ref2va"
+          ]
         },
         {
           "id": "corpus-draft",
@@ -212,37 +294,15 @@
           "rationale": "Host screen 751 histories, 95,590 local misses, 9.04% first match and 1.43% over three tokens. Keep incumbent pending paired end-to-end suffix/MTP check. Require greedy and sampled parity, KV/recurrent/ngram rollback, boundaries, cancel, limited memory. Use exact-token same-role OvergoDB fallback only on measured decode bottleneck. Charge misses, lookup, prefetch and rejections. Key tokenizer, snapshot and verifier. Interleave cold/warm code and general prompts."
         },
         {
-          "id": "offline-donor-reader",
-          "title": "Test offline donor values on full generations for benefit beyond cited retrieval or lower total cost at live-donor quality.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestOfflineDonorReaderPresenceAndControls$'",
+          "id": "post-ref-wan-attention",
+          "title": "Verify an Ada Wan speedup on paired whole clips within quality and memory bounds or keep the restored kernel.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanPostRefAttentionPairedClips$'",
           "files": [
-            "cmd/evaluate",
-            "internal/inference",
-            "internal/pilot"
+            "internal/latentvideo",
+            "internal/cuda",
+            "cmd/validate"
           ],
-          "rationale": "Require new unaided donor wins over cited receiver, compatible frozen table and reader, and cost recovery. Test native embeddings before projection or additive correction with zero injection. Freeze hashed rows and bind spans, roles, models, tokenizer, tap, mask, numerics and snapshot. Reject lookup, cited, shuffled or placebo ties, retention loss or excess cost. Test stale, revoked, collision, paraphrase, reload and rollback."
-        },
-        {
-          "id": "consolidate-route",
-          "title": "Qualify the smallest recurring route or edit fold with actual net savings and intact retention after quantized reload.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestConsolidatedRecipeBreakEvenAndReload$'",
-          "files": [
-            "cmd/validate",
-            "internal/trainingworkflow",
-            "internal/inference"
-          ],
-          "rationale": "Only for a measured recurring route, qualified reader, repair, smaller parent or compatible specialist with positive savings after build, verification and invalidation. Measure break-even calls. Index changing facts. Compare simple and covariance folds, components, explicit route, combination, ablations and zero change. Require full gate, retention, packed reload and break-even at observed volume. Bind parents, artifact, format and expiry."
-        },
-        {
-          "id": "prefix-feedback-text",
-          "title": "Localize recoverable repair errors on original response prefixes and validate suppression on disjoint free rollouts.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPrefixFeedbackLocalizationAndControls$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/pilot",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol."
+          "rationale": "Quantify the accepted 5–14% gap. Optimize when fresh Ada profiling justifies attention or FFN work. Isolate packing and text KV reuse, split queries and overlapped loads, Sage2++ FP16 P/V partial accumulation, and empirical centering and scales. Combine only individual wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
         },
         {
           "id": "matched-target-image",
@@ -270,29 +330,61 @@
           ]
         },
         {
-          "id": "refpacks",
-          "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
+          "id": "prefix-feedback-text",
+          "title": "Localize recoverable repair errors on original response prefixes and validate suppression on disjoint free rollouts.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPrefixFeedbackLocalizationAndControls$'",
           "files": [
-            "internal/latentvideo",
-            "internal/mediacapability"
+            "cmd/evaluate",
+            "internal/pilot",
+            "internal/trainingworkflow"
           ],
-          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement.",
+          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol.",
           "depends_on": [
-            "bookstudio/h3-ref2va"
+            "repair-learning/ordinary-search"
           ]
         },
         {
-          "id": "sam31-replacement",
-          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
+          "id": "offline-donor-reader",
+          "title": "Test offline donor values on full generations for benefit beyond cited retrieval or lower total cost at live-donor quality.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestOfflineDonorReaderPresenceAndControls$'",
           "files": [
-            "internal/latentvideo"
+            "cmd/evaluate",
+            "internal/inference",
+            "internal/pilot"
           ],
-          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict.",
-          "depends_on": [
-            "bookstudio/h3-ref2va"
-          ]
+          "rationale": "Require new unaided donor wins over cited receiver, compatible frozen table and reader, and cost recovery. Test native embeddings before projection or additive correction with zero injection. Freeze hashed rows and bind spans, roles, models, tokenizer, tap, mask, numerics and snapshot. Reject lookup, cited, shuffled or placebo ties, retention loss or excess cost. Test stale, revoked, collision, paraphrase, reload and rollback."
+        },
+        {
+          "id": "consolidate-route",
+          "title": "Qualify the smallest recurring route or edit fold with actual net savings and intact retention after quantized reload.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestConsolidatedRecipeBreakEvenAndReload$'",
+          "files": [
+            "cmd/validate",
+            "internal/trainingworkflow",
+            "internal/inference"
+          ],
+          "rationale": "Only for a measured recurring route, qualified reader, repair, smaller parent or compatible specialist with positive savings after build, verification and invalidation. Measure break-even calls. Index changing facts. Compare simple and covariance folds, components, explicit route, combination, ablations and zero change. Require full gate, retention, packed reload and break-even at observed volume. Bind parents, artifact, format and expiry."
+        },
+        {
+          "id": "shared-fit-kernel",
+          "title": "Share capture, basis, fit, refine and bind across two fitters with bit-exact replay and fewer AST nodes.",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestSharedFitKernelParity$'",
+          "files": [
+            "internal/pilot",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Use a second concrete forward fit such as quantized projection or behavior steering. Share storage, fit error and binding. Leave objectives and checks to each caller. Reject assumed distributions or geometry, growth or receipt drift. Key replay to kernel and caller receipt digests."
+        },
+        {
+          "id": "graduate-or-delete",
+          "title": "Move winning operators to one runtime owner and retire unused pilot wiring while retaining every verdict by digest.",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
+          "files": [
+            "internal/pilot",
+            "cmd/evaluate",
+            "cmd/validate"
+          ],
+          "rationale": "Only for future closed pilots after checking no open step reuses code or captures and no receipt remains unverified. Preserve OvergoDB and verify recorded builds. Require identical replay, lower production and test AST counts, narrower package reach and less gate wall time in loop status. Track operator digest and retired receipt SHA-256."
         }
       ]
     }

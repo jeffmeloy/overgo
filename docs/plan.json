@@ -10,9 +10,10 @@
           "title": "Reuse unchanged dependency evidence when skipping lanes and checking retained passes (SQA-975).",
           "verify": "go test -count=1 ./internal/landing -run '^TestRetainedAndExecutedReachAgree$'",
           "files": [
-            "internal/landing"
+            "internal/landing",
+            "internal/plan"
           ],
-          "rationale": "8ab507b83 spent 12.97s skipping webui vs 0.20s for 616207ad2. Reuse observed execution and file reads. Share historical declaration and document reads by version. Extend existing fixtures into one table of safe and breaking edits for each dependency kind through CurrentTestsAt and ExecutionHolds. Preserve valid passes and reject stale or unknown inputs. Compare both skip paths and the 182-pass replay against 24.07s without running browser tests. Remove redundant scans and special cases."
+          "rationale": "8ab507b83 spent 12.97s skipping webui vs 0.20s for 616207ad2. Old diffs dominate the 182-pass replay. Keep where each current result last stood, by tree and judging program, and judge from there. Reuse the landing's discovered lane reach. Extend existing fixtures into one table of safe and breaking edits per dependency kind through CurrentTestsAt and ExecutionHolds. Reject stale or unknown evidence. Keep a by-hand replay comparing both judgments, both skip paths and walls with 24.07s, no browser tests."
         },
         {
           "id": "early-checks",
@@ -29,24 +30,36 @@
       ]
     },
     {
+      "id": "repair-worker",
+      "title": "Qualify on isolated checkouts at fixed budgets. Hide answers and later commits. Charge all attempts. Keep diagnostic hints out of scored runs.",
+      "steps": [
+        {
+          "id": "qualification",
+          "title": "Resolve SQA-979 on spent cases before using any of the 68 unseen repairs. Qualify a local worker on a fresh 12.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestWorkerQualificationReceipts$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/agenttool",
+            "internal/agentloop"
+          ],
+          "rationale": "b8b48d1a tested 9/12, solved 0 (1cccccbc). 7 saw only a test name. 616207ad2 fixed cache paths, check KV reuse by d240a8bb replay. Run a zero-credit spent-case ladder (name, +assertion and compiler text, +read-only test) or a strong blind baseline. Return sanitized judge diagnostics. Require ≥9/12 cases tested per spent set under one policy before freezing 12 fresh IDs. Verify a fresh solve by assertion, undo and neighbors. If a worker ceiling holds, record a failed-premise stop for 7 dependent steps."
+        }
+      ]
+    },
+    {
       "id": "comparison",
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "packed-serving",
-          "title": "Close Klein and Z-Image latency gaps on the matched HTTP and Fantasi paths without losing quality or memory savings.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestMatchedImageServingReceipts$'",
+          "id": "parity-retire",
+          "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",
           "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/server",
-            "internal/cuda",
-            "kernels/cuda",
-            "kernels/manifest.json"
+            "internal/scorecard",
+            "cmd/evaluate"
           ],
-          "rationale": "decoder-planes-0827 preserved 10 PNGs. Warm changing Klein 1.427/1.416s and Z 2.284/2.250. Profile second prompt bind (413/478 ms), record writes and Qt save (1.619/1.560). Z fixed 2.284/2.225. Keep first, Klein fixed (1.347/1.440s) and 7 GiB wins. Pair only uncertain paths at equal residency, log clocks and power. Reuse bba920a15 where outputs and live bindings hold. If pixels change, recheck only the affected quality bound. Keep measurable losses open.",
-          "card_work": true
+          "rationale": "Freeze each proven cell independently. Bind the exact request, model, environment, reference binary, outputs, scored artifacts and live proof. Check quality, cold load, first result, warm latency, RAM, VRAM, failures and applicable saves. Distinguish process start from dropped files. Keep the reference visible, remove only its qualified gap and retain self-comparison, expiry and drift checks. Test a real win beside a loss, unsupported and stale evidence. Never award parity for accepted values."
         },
         {
           "id": "model-set",
@@ -62,32 +75,20 @@
           "rationale": "Check 82dd57c8c against live catalog and clients. Cover Klein and 1–4 edits at equal residency, Z Turbo and init, Krea 2, MOSS, Krea dev and Kontext. Reuse matched draws. Resolve only missing or noisy comparisons. Keep f5917dd2 unsupported for unchanged mixed Z, H3 Image, SenseNova Infographic, step_799, Un-0 and CIFAR pins. Require independent live native proof. Fail stale, missing or changed bindings. Report task limits, failures and losses by recipe. Keep FL2VA ee700b41e separate from Ref2VA."
         },
         {
-          "id": "parity-retire",
-          "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/evaluate"
-          ],
-          "rationale": "Freeze each proven cell independently. Bind the exact request, model, environment, reference binary, outputs, scored artifacts and live proof. Check quality, cold load, first result, warm latency, RAM, VRAM, failures and applicable saves. Distinguish process start from dropped files. Keep the reference visible, remove only its qualified gap and retain self-comparison, expiry and drift checks. Test a real win beside a loss, unsupported and stale evidence. Never award parity for accepted values."
-        }
-      ]
-    },
-    {
-      "id": "repair-worker",
-      "title": "Qualify on isolated checkouts at fixed budgets. Hide answers and later commits. Charge all attempts. Keep diagnostic hints out of scored runs.",
-      "steps": [
-        {
-          "id": "qualification",
-          "title": "Resolve SQA-979 on spent cases before using any of the 68 unseen repairs. Qualify a local worker on a fresh 12.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestWorkerQualificationReceipts$'",
+          "id": "packed-serving",
+          "title": "Close Klein and Z-Image latency gaps on the matched HTTP and Fantasi paths without losing quality or memory savings.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestMatchedImageServingReceipts$'",
+          "card_work": true,
           "files": [
             "cmd/evaluate",
-            "internal/agenttool",
-            "internal/agentloop"
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/server",
+            "internal/cuda",
+            "kernels/cuda",
+            "kernels/manifest.json"
           ],
-          "rationale": "b8b48d1a tested 9/12, solved 0 (1cccccbc). Original partial at case 2. 616207ad2 fixed cache paths. Reuse d240a8bb host replay. Check KV reuse after overflow, refusal and rollback vs 126 misses costing 673s. Run a zero-credit thinking or localization control on spent tasks first. Require ≥9/12 distinct cases tested on each spent set under one policy before freezing 12 fresh IDs. Verify a fresh solve by original assertion, undo and neighbors. Separate harness failure from worker limits.",
-          "card_work": true
+          "rationale": "decoder-planes-0827 preserved 10 PNGs. Warm changing Klein 1.427/1.416s and Z 2.284/2.250. Profile second prompt bind (413/478 ms), record writes and Qt save (1.619/1.560). Z fixed 2.284/2.225. Keep first, Klein fixed (1.347/1.440s) and 7 GiB wins. Pair only uncertain paths at equal residency, log clocks and power. Reuse bba920a15 where outputs and live bindings hold. If pixels change, recheck only the affected quality bound. Keep measurable losses open."
         }
       ]
     },
@@ -95,18 +96,6 @@
       "id": "bookstudio",
       "title": "Compare pinned BookStudio releases as the studio evolves. Use the candidate for technical comparisons and keep editorial acceptance separate.",
       "steps": [
-        {
-          "id": "serving-and-parity",
-          "title": "Verify each BookStudio stage on a pinned timeline and select native serving or a justified reference fallback.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",
-          "files": [
-            "cmd/validate",
-            "internal/inference",
-            "internal/latentvideo",
-            "internal/latentimage"
-          ],
-          "rationale": "Review the unmerged t3/bookstudio-serving-parity-stages changes. Use Ch1 cb32e40d, splice 8c30f9d5, L4 v8 913bd75e and SRT 1df09ffb (21 cues, 580 ms overlap). Verify director, review, speech, assets, H3, edits, subtitles and mux. Check untouched frames, cuts, sync, continuity and fallback. Isolate first divergence. Bind recipes, inputs and SQA modes. Separate quality from cost. Prove native eligibility and fallback on missing data, quantization or resource failure. Isolate experiments."
-        },
         {
           "id": "h3-ref2va",
           "title": "Run the two-pass MiniMax H3 Ref2VA shot and compare it with BookStudio independently of FL2VA, RefPacks and SAM 3.1.",
@@ -121,6 +110,18 @@
           "rationale": "Review unfinished t3/h3-ref2va-native-denoiser. Bind license, PRISM 948e1d56, decoders and adapters. Reuse 208 ConvRot projections, 6c336f0f9 slots, conditioning 5cfb09d2, both ref2va-shot/golden.log clocks and upscale 8ab507b83. Check numbered Picture/Audio, BasicGuider, SLA 20%, Euler/beta 8, shift 12/3. Refine 960×544 to 1344×768 with 043e5a48, four steps at 0.45, seed+777. Keep pass-one 32 kHz stereo. Reject motion masks on upscale. Verify decoded frames and mux."
         },
         {
+          "id": "serving-and-parity",
+          "title": "Verify each BookStudio stage on a pinned timeline and select native serving or a justified reference fallback.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",
+          "files": [
+            "cmd/validate",
+            "internal/inference",
+            "internal/latentvideo",
+            "internal/latentimage"
+          ],
+          "rationale": "Review the unmerged t3/bookstudio-serving-parity-stages changes. Use Ch1 cb32e40d, splice 8c30f9d5, L4 v8 913bd75e and SRT 1df09ffb (21 cues, 580 ms overlap). Verify director, review, speech, assets, H3, edits, subtitles and mux. Check untouched frames, cuts, sync, continuity and fallback. Isolate first divergence. Bind recipes, inputs and SQA modes. Separate quality from cost. Prove native eligibility and fallback on missing data, quantization or resource failure. Isolate experiments."
+        },
+        {
           "id": "integrate",
           "title": "Integrate independently verified Go project records, screenplay, editor and adapters in order, recording retained gaps and reduced duplication.",
           "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
@@ -131,6 +132,31 @@
             "cmd/overgodb"
           ],
           "rationale": "Check each Go slice and its affected browser journey. Integrate independent editor work while retaining reference serving for stages without parity. Reuse loader, streaming, expert residency and CUDA. Keep Python and Colab drivers out of the gate. Retire duplicates only after rollback and replacement pass. Pin slice commits and retired paths. Verify real advanced workflows, aliases and two callers sharing the shot panel. Save takes, cards and references with lineage."
+        },
+        {
+          "id": "refpacks",
+          "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability"
+          ],
+          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement.",
+          "depends_on": [
+            "bookstudio/h3-ref2va"
+          ]
+        },
+        {
+          "id": "sam31-replacement",
+          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
+          "files": [
+            "internal/latentvideo"
+          ],
+          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict.",
+          "depends_on": [
+            "bookstudio/h3-ref2va"
+          ]
         },
         {
           "id": "reference",
@@ -152,13 +178,13 @@
           "id": "ordinary-search",
           "title": "Run the 92-task panel 1 search baseline without retrieval under the qualified worker policy.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestOrdinarySearchPanel$'",
+          "card_work": true,
           "files": [
             "cmd/evaluate",
             "internal/agentloop",
             "internal/pilot"
           ],
           "rationale": "Use cb757d371 and receipt 91681c27. Match tools, selection, context, turns and wall limits. Reuse only identical ordinary attempts, label prior exposure and exclude diagnostic hints. Never repeat an interrupted generation under the same identity. Score predicted failure, outcome and cost against actuals. Log reproduction, reads, edits, builds, tests, stops, undo and neighbors. Record verified solves, saturation and search limits. Keep panel 2 sealed.",
-          "card_work": true,
           "depends_on": [
             "repair-worker/qualification"
           ]
@@ -191,6 +217,20 @@
           "depends_on": [
             "repair-learning/ordinary-search",
             "repair-learning/distill-and-index"
+          ]
+        },
+        {
+          "id": "prefix-feedback-text",
+          "title": "Localize recoverable repair errors on original response prefixes and validate suppression on disjoint free rollouts.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPrefixFeedbackLocalizationAndControls$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/pilot",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol.",
+          "depends_on": [
+            "repair-learning/ordinary-search"
           ]
         },
         {
@@ -258,29 +298,15 @@
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [
         {
-          "id": "refpacks",
-          "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
+          "id": "post-ref-wan-attention",
+          "title": "Verify an Ada Wan speedup on paired whole clips within quality and memory bounds or keep the restored kernel.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanPostRefAttentionPairedClips$'",
           "files": [
             "internal/latentvideo",
-            "internal/mediacapability"
+            "internal/cuda",
+            "cmd/validate"
           ],
-          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement.",
-          "depends_on": [
-            "bookstudio/h3-ref2va"
-          ]
-        },
-        {
-          "id": "sam31-replacement",
-          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict.",
-          "depends_on": [
-            "bookstudio/h3-ref2va"
-          ]
+          "rationale": "Quantify the accepted 5–14% gap. Optimize when fresh Ada profiling justifies attention or FFN work. Isolate packing and text KV reuse, split queries and overlapped loads, Sage2++ FP16 P/V partial accumulation, and empirical centering and scales. Combine only individual wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
         },
         {
           "id": "corpus-draft",
@@ -292,17 +318,6 @@
             "cmd/validate"
           ],
           "rationale": "Host screen 751 histories, 95,590 local misses, 9.04% first match and 1.43% over three tokens. Keep incumbent pending paired end-to-end suffix/MTP check. Require greedy and sampled parity, KV/recurrent/ngram rollback, boundaries, cancel, limited memory. Use exact-token same-role OvergoDB fallback only on measured decode bottleneck. Charge misses, lookup, prefetch and rejections. Key tokenizer, snapshot and verifier. Interleave cold/warm code and general prompts."
-        },
-        {
-          "id": "post-ref-wan-attention",
-          "title": "Verify an Ada Wan speedup on paired whole clips within quality and memory bounds or keep the restored kernel.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanPostRefAttentionPairedClips$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/cuda",
-            "cmd/validate"
-          ],
-          "rationale": "Quantify the accepted 5–14% gap. Optimize when fresh Ada profiling justifies attention or FFN work. Isolate packing and text KV reuse, split queries and overlapped loads, Sage2++ FP16 P/V partial accumulation, and empirical centering and scales. Combine only individual wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
         },
         {
           "id": "matched-target-image",
@@ -330,20 +345,6 @@
           ]
         },
         {
-          "id": "prefix-feedback-text",
-          "title": "Localize recoverable repair errors on original response prefixes and validate suppression on disjoint free rollouts.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPrefixFeedbackLocalizationAndControls$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/pilot",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol.",
-          "depends_on": [
-            "repair-learning/ordinary-search"
-          ]
-        },
-        {
           "id": "offline-donor-reader",
           "title": "Test offline donor values on full generations for benefit beyond cited retrieval or lower total cost at live-donor quality.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestOfflineDonorReaderPresenceAndControls$'",
@@ -366,27 +367,36 @@
           "rationale": "Only for a measured recurring route, qualified reader, repair, smaller parent or compatible specialist with positive savings after build, verification and invalidation. Measure break-even calls. Index changing facts. Compare simple and covariance folds, components, explicit route, combination, ablations and zero change. Require full gate, retention, packed reload and break-even at observed volume. Bind parents, artifact, format and expiry."
         },
         {
-          "id": "shared-fit-kernel",
-          "title": "Share capture, basis, fit, refine and bind across two fitters with bit-exact replay and fewer AST nodes.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestSharedFitKernelParity$'",
-          "files": [
-            "internal/pilot",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Use a second concrete forward fit such as quantized projection or behavior steering. Share storage, fit error and binding. Leave objectives and checks to each caller. Reject assumed distributions or geometry, growth or receipt drift. Key replay to kernel and caller receipt digests."
-        },
-        {
           "id": "graduate-or-delete",
-          "title": "Move winning operators to one runtime owner and retire unused pilot wiring while retaining every verdict by digest.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
+          "title": "Share one fit kernel across two fitters, move winning operators to one runtime owner and retire unused pilot wiring, retaining every verdict by digest.",
+          "verify": "go test -count=1 ./internal/pilot -run '^(TestSharedFitKernelParity|TestClosedPilotReceiptsReplayAfterCleanup)$'",
           "files": [
             "internal/pilot",
+            "internal/trainingworkflow",
             "cmd/evaluate",
             "cmd/validate"
           ],
-          "rationale": "Only for future closed pilots after checking no open step reuses code or captures and no receipt remains unverified. Preserve OvergoDB and verify recorded builds. Require identical replay, lower production and test AST counts, narrower package reach and less gate wall time in loop status. Track operator digest and retired receipt SHA-256."
+          "rationale": "Only for closed pilots, with no open step reusing code or captures and no receipt unverified. Share capture, basis, fit, refine and bind with a second concrete forward fit. Leave objectives and checks to each caller. Reject assumed distributions or geometry, growth or receipt drift. Preserve OvergoDB. Require bit-exact replay keyed to kernel, caller and operator digests, lower production and test AST counts, narrower package reach and less gate wall. Track retired receipt SHA-256."
         }
       ]
+    }
+  ],
+  "retired": [
+    {
+      "row": "targeted-studies/refpacks",
+      "reason": "Moved beside the H3 Ref2VA work it follows, unchanged."
+    },
+    {
+      "row": "targeted-studies/sam31-replacement",
+      "reason": "Moved beside the H3 Ref2VA work it follows, unchanged."
+    },
+    {
+      "row": "targeted-studies/prefix-feedback-text",
+      "reason": "Moved beside the repair panel whose traces it reads, unchanged."
+    },
+    {
+      "row": "targeted-studies/shared-fit-kernel",
+      "reason": "Merged with the pilot cleanup it shares a package and an end state with; both checks are kept."
     }
   ]
 }

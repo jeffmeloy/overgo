@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -156,6 +157,32 @@ func (c matchedCell) reference(t *testing.T, base string, machine runrecord.Mach
 	}
 	digest := func(data []byte) string { return "sha256:" + artifact.SHA256Hex(data) }
 	x, y := readHTTPDraws(t, filepath.Join(base, c.native), c.steps), readHTTPDraws(t, filepath.Join(base, c.server), c.steps)
+	// A session yields one first result and one peak of each memory, and one reading beside one says nothing of a
+	// change (SQA-994). The native side's further sessions of the same commit, kept beside the first as native-2 and
+	// on, drew the same pictures: each adds its readings to the first's.
+	sessions := []httpDraws{x}
+	repeats := testcheck.Must(filepath.Glob(filepath.Join(base, c.native) + "-*"))(t)
+	slices.Sort(repeats)
+	for _, dir := range repeats {
+		again := testcheck.Must(filepath.Rel(base, dir))(t)
+		sameDraws(t, base, c.native, again)
+		if string(read(again, "commit")) != string(read(c.native, "commit")) || !bytes.Equal(read(again, "pin.json"), pinned) {
+			t.Fatalf("%s is not another session of %s", again, c.native)
+		}
+		session := readHTTPDraws(t, dir, c.steps)
+		if c.native == zLimited && session.CardMiB > 7<<10 {
+			t.Fatalf("%s exceeded 7 GiB", again)
+		}
+		sessions = append(sessions, session)
+	}
+	var firsts, warms []time.Duration
+	var host, card []float64
+	for _, session := range sessions {
+		firsts = append(firsts, session.First)
+		warms = append(warms, session.Warm[:]...)
+		host, card = append(host, float64(session.HostKiB)), append(card, float64(session.CardMiB))
+	}
+	slices.Sort(warms)
 	ms := func(times ...time.Duration) []float64 {
 		var out []float64
 		for _, d := range times {
@@ -176,7 +203,7 @@ func (c matchedCell) reference(t *testing.T, base string, machine runrecord.Mach
 	report := packedReport(t, base, c.heldOut, c.pin)
 	quality := measure("quality", "held-out answers correct", []float64{float64(report.NativeCorrect)}, []float64{float64(report.ReferenceCorrect)})
 	quality.Direction = runrecord.DirectionMaximize
-	first := measure("first result", "ms", ms(x.First), ms(y.First))
+	first := measure("first result", "ms", ms(firsts...), ms(y.First))
 	first.Start = "ready"
 	measures := []scorecard.MatchedMeasure{quality}
 	if c.dropped {
@@ -185,9 +212,9 @@ func (c matchedCell) reference(t *testing.T, base string, machine runrecord.Mach
 		measures = append(measures, load)
 	}
 	measures = append(measures, first,
-		measure("warm", "ms", ms(x.Warm[:]...), ms(y.Warm[:]...)),
-		measure("host memory", "KiB", counted(x.HostKiB), counted(y.HostKiB)),
-		measure("card memory", "MiB", counted(x.CardMiB), counted(y.CardMiB)),
+		measure("warm", "ms", ms(warms...), ms(y.Warm[:]...)),
+		measure("host memory", "KiB", host, counted(y.HostKiB)),
+		measure("card memory", "MiB", card, counted(y.CardMiB)),
 		measure("failures", "failed requests", []float64{failed[c.native]}, []float64{failed[c.server]}),
 	)
 	if c.saved != [2]string{} {

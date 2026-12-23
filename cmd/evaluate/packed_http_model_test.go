@@ -298,8 +298,8 @@ func matchedSide(cell, side string) string { return filepath.Join(matchedDraws, 
 // The matched set is TestMatchedDraw's (internal/server) at the commit it is named for: five cells, both sides drawn in
 // one session. Its native pictures are held equal to the earlier draws the placement and held-out receipts stand on.
 const (
-	matchedDraws          = "matched-960100c40"
-	matchedDrawsInventory = "8e4d892637d2db252939f4a989269157423fd439ec8092e182f191425bd1c948"
+	matchedDraws          = "matched-ea4967506"
+	matchedDrawsInventory = "817293c2babb4a5f7109157f12e90d62dc9327a7cf23ead899ddddd4391be47a"
 	zLimited              = matchedDraws + "/z7/native"
 	encoderPlaneDraws     = "7b45175f17c75a51577839da91aafd0ee2dc0965f806ec038770d06d7eb57499"
 	kleinHeldOut          = "57677444c70fdc8f82e7a1dc29dcd531802739b985a88ec93be47007b625661c"

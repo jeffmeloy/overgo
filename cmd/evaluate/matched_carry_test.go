@@ -12,7 +12,8 @@ import (
 // document's entry for the same request before the refresh. Readings that changed leave the ones the measure was
 // frozen on as Prior, and Prior moves up only to readings that beat it outright, so a slow fall cannot walk away
 // from the freeze one refresh at a time. A measure that was owed keeps the Prior it had, and none where it never
-// froze. The refresh of the scorecard's document passes every entry through it (holdMatchedReferences).
+// froze or where its readings are now counted differently, as when one session's became several sessions' (SQA-994).
+// The refresh of the scorecard's document passes every entry through it (holdMatchedReferences).
 func carried(newer, earlier scorecard.WorkflowReference) scorecard.WorkflowReference {
 	if newer.Matched == nil || earlier.Matched == nil {
 		return newer
@@ -21,7 +22,8 @@ func carried(newer, earlier scorecard.WorkflowReference) scorecard.WorkflowRefer
 	comparison.Measures = slices.Clone(comparison.Measures)
 	for i, m := range comparison.Measures {
 		for _, before := range earlier.Matched.Measures {
-			if before.Name != m.Name || before.Start != m.Start {
+			// Readings of another count were taken another way, one session against several, and rank differently.
+			if before.Name != m.Name || before.Start != m.Start || len(before.Native) != len(m.Native) {
 				continue
 			}
 			m.Prior = before.Prior

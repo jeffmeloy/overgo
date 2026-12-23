@@ -127,7 +127,7 @@
           "binary": "ghcr.io/omacom/omarchy-local-ai/sdcpp-cuda-x86@sha256:58bc4a16ece15372689a97b8d0be9b48e43f4c0a2f120b364bcfbc90572cb6ee",
           "outputs": "sha256:057bdd73dabecbabcaef6b7ca947ae0b07f6590f4e50e5eca3c51cb6afb3f5d3",
           "scores": "heldout/paired/klein.json sha256:57677444c70fdc8f82e7a1dc29dcd531802739b985a88ec93be47007b625661c",
-          "proof": "native commit 960100c40af9 jobs sha256:96c6829f0ba8881384a9472a9db8219f286713077938ea3fc216181aa9ea7928"
+          "proof": "native commit ea4967506457 jobs sha256:832d00726243eb5e8f20e924854d1a978a1e406a06c7bda893681f7a78c14acf"
         },
         "measures": [
           {
@@ -155,10 +155,13 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              2510.946
+              2523.322,
+              2563.697,
+              2566.874,
+              2554.75
             ],
             "reference": [
-              2790.014
+              2736.475
             ]
           },
           {
@@ -166,19 +169,23 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              1294.787,
-              1297.749,
-              1302.859
+              1294.858,
+              1313.274,
+              1313.745,
+              1324.232,
+              1325.19,
+              1327.553,
+              1335.348,
+              1336.292,
+              1336.808,
+              1336.963,
+              1337.89,
+              1345.144
             ],
             "reference": [
-              1396.568,
-              1400.651,
-              1419.383
-            ],
-            "prior": [
-              1307.107,
-              1314.054,
-              1336.635
+              1400.723,
+              1418.524,
+              1450.699
             ]
           },
           {
@@ -186,13 +193,13 @@
             "unit": "KiB",
             "direction": "minimize",
             "native": [
-              1690112
+              1605532,
+              1619992,
+              1686668,
+              1609248
             ],
             "reference": [
-              2589324
-            ],
-            "prior": [
-              1723360
+              2610528
             ]
           },
           {
@@ -200,13 +207,13 @@
             "unit": "MiB",
             "direction": "minimize",
             "native": [
-              7723
+              7723,
+              7851,
+              7662,
+              7664
             ],
             "reference": [
               11114
-            ],
-            "prior": [
-              7681
             ]
           },
           {
@@ -242,7 +249,7 @@
           "binary": "ghcr.io/omacom/omarchy-local-ai/sdcpp-cuda-x86@sha256:58bc4a16ece15372689a97b8d0be9b48e43f4c0a2f120b364bcfbc90572cb6ee",
           "outputs": "sha256:968f86a745386f96041f0c583c505ff69cd214f219344b984698e6fe57e696f5",
           "scores": "heldout/paired/klein.json sha256:57677444c70fdc8f82e7a1dc29dcd531802739b985a88ec93be47007b625661c",
-          "proof": "native commit 960100c40af9 jobs sha256:2b3324eaadb67a961c68a102522bf86c32d11ea70ac234c45ed5f9260af5a110"
+          "proof": "native commit ea4967506457 jobs sha256:a1fbd520016cb1c6cfe487b20f81edb3c16b1d1ad23f013576a712f7ae80a5c9"
         },
         "measures": [
           {
@@ -262,10 +269,13 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              2530.2
+              2536.322,
+              2584.841,
+              2532.193,
+              2552.062
             ],
             "reference": [
-              2746.774
+              2792.077
             ]
           },
           {
@@ -273,14 +283,23 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              1353.38,
-              1377.674,
-              1726.814
+              1354.434,
+              1372.554,
+              1382.947,
+              1386.185,
+              1386.525,
+              1398.162,
+              1409.347,
+              1409.796,
+              1739.251,
+              1750.087,
+              1752.085,
+              1759.674
             ],
             "reference": [
-              1394.572,
-              1419.188,
-              1453.403
+              1395.564,
+              1450.842,
+              1472.477
             ]
           },
           {
@@ -288,13 +307,13 @@
             "unit": "KiB",
             "direction": "minimize",
             "native": [
-              1748400
+              1721492,
+              1597180,
+              1710852,
+              1709148
             ],
             "reference": [
-              2553972
-            ],
-            "prior": [
-              1643724
+              2564772
             ]
           },
           {
@@ -302,13 +321,13 @@
             "unit": "MiB",
             "direction": "minimize",
             "native": [
-              10480
+              10476,
+              10480,
+              10476,
+              10474
             ],
             "reference": [
               11114
-            ],
-            "prior": [
-              10478
             ]
           },
           {
@@ -355,7 +374,7 @@
           "binary": "ghcr.io/omacom/omarchy-local-ai/sdcpp-cuda-x86@sha256:58bc4a16ece15372689a97b8d0be9b48e43f4c0a2f120b364bcfbc90572cb6ee",
           "outputs": "sha256:96ce26390ad11ed615577622761735bd2a3034e71c5d5b13f132362376968a9f",
           "scores": "heldout/paired/z.json sha256:8f8e2ed5298e6a54e8390beef383c741471d13151d3017ec6914f952dfa6ab46",
-          "proof": "native commit 960100c40af9 jobs sha256:be3acaddc108ce0235f4c096e3698132f05fee48857f482a75ea597cc4f7a382"
+          "proof": "native commit ea4967506457 jobs sha256:f40a1417acd68d8374df318800a8acb9e66334c803fde95e0ebc2098ad3b92ee"
         },
         "measures": [
           {
@@ -383,10 +402,13 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              3768.38
+              3690.748,
+              3750.18,
+              3772.596,
+              3679.508
             ],
             "reference": [
-              4141.713
+              3929.016
             ]
           },
           {
@@ -394,19 +416,23 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              2153.149,
-              2164.95,
-              2166.699
+              2162.968,
+              2163.174,
+              2165.807,
+              2171.462,
+              2171.947,
+              2172.358,
+              2172.421,
+              2174.194,
+              2175.663,
+              2176.128,
+              2177.771,
+              2184.344
             ],
             "reference": [
-              2197.477,
-              2199.144,
-              2233.132
-            ],
-            "prior": [
-              2172.647,
-              2175.293,
-              2185.342
+              2232.986,
+              2245.485,
+              2251.315
             ]
           },
           {
@@ -414,13 +440,13 @@
             "unit": "KiB",
             "direction": "minimize",
             "native": [
-              1369084
+              1359244,
+              1505784,
+              1291016,
+              1235804
             ],
             "reference": [
-              1777648
-            ],
-            "prior": [
-              1226396
+              1765020
             ]
           },
           {
@@ -428,13 +454,13 @@
             "unit": "MiB",
             "direction": "minimize",
             "native": [
+              9372,
+              9372,
+              9372,
               9372
             ],
             "reference": [
               13744
-            ],
-            "prior": [
-              9374
             ]
           },
           {
@@ -470,7 +496,7 @@
           "binary": "ghcr.io/omacom/omarchy-local-ai/sdcpp-cuda-x86@sha256:58bc4a16ece15372689a97b8d0be9b48e43f4c0a2f120b364bcfbc90572cb6ee",
           "outputs": "sha256:96ce26390ad11ed615577622761735bd2a3034e71c5d5b13f132362376968a9f",
           "scores": "heldout/paired/z.json sha256:8f8e2ed5298e6a54e8390beef383c741471d13151d3017ec6914f952dfa6ab46",
-          "proof": "native commit 960100c40af9 jobs sha256:f9dd26f66cf1d4a5850d5086f3892d76b5374e550b2157d48cd0a3740bc65e8a"
+          "proof": "native commit ea4967506457 jobs sha256:e9202bb5f74273ba2feda5a94710c2ae4e12fa7350c0284982dd2da0b516d406"
         },
         "measures": [
           {
@@ -498,10 +524,13 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              3976.007
+              4017.172,
+              3964.09,
+              4028.174,
+              4040.314
             ],
             "reference": [
-              5722.462
+              5267.911
             ]
           },
           {
@@ -509,19 +538,23 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              2591.875,
-              2599.095,
-              2601.718
+              2587.692,
+              2588.152,
+              2591.075,
+              2595.424,
+              2597.651,
+              2598.023,
+              2598.041,
+              2598.124,
+              2598.206,
+              2598.824,
+              2604.524,
+              2606.355
             ],
             "reference": [
-              2744.98,
-              2747.578,
-              2765.408
-            ],
-            "prior": [
-              2588.499,
-              2595.879,
-              2598.305
+              2749.728,
+              2751.568,
+              2766.42
             ]
           },
           {
@@ -529,13 +562,13 @@
             "unit": "KiB",
             "direction": "minimize",
             "native": [
-              8958420
+              8955944,
+              8758292,
+              8957024,
+              8962688
             ],
             "reference": [
-              11293596
-            ],
-            "prior": [
-              8958696
+              11285268
             ]
           },
           {
@@ -543,13 +576,13 @@
             "unit": "MiB",
             "direction": "minimize",
             "native": [
+              6596,
+              6598,
+              6598,
               6598
             ],
             "reference": [
               7364
-            ],
-            "prior": [
-              6596
             ]
           },
           {
@@ -585,7 +618,7 @@
           "binary": "ghcr.io/omacom/omarchy-local-ai/sdcpp-cuda-x86@sha256:58bc4a16ece15372689a97b8d0be9b48e43f4c0a2f120b364bcfbc90572cb6ee",
           "outputs": "sha256:d59b1616ed4cda8afcb195b7608c3eac276191dc8d547d0ddae6abd511cd22b5",
           "scores": "heldout/paired/z.json sha256:8f8e2ed5298e6a54e8390beef383c741471d13151d3017ec6914f952dfa6ab46",
-          "proof": "native commit 960100c40af9 jobs sha256:d3890453b5fce3e2c76ee585d453c18793aa0cde98683ce6da3c13bea6781177"
+          "proof": "native commit ea4967506457 jobs sha256:e7fe636aa8b114490b4af8501412fc4703aa8017a1894de1fb83a6c95b86a5ea"
         },
         "measures": [
           {
@@ -605,10 +638,13 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              3712.098
+              3764.907,
+              3681.54,
+              3689.657,
+              3772.244
             ],
             "reference": [
-              3925.741
+              3927.183
             ]
           },
           {
@@ -616,14 +652,23 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              2215.032,
-              2226.818,
-              2639.441
+              2211.366,
+              2212.038,
+              2213.758,
+              2217.318,
+              2237.639,
+              2239.951,
+              2240.125,
+              2248.039,
+              2648.806,
+              2660.441,
+              2663.323,
+              2672.794
             ],
             "reference": [
-              2248.132,
-              2249.888,
-              2283.844
+              2247.767,
+              2252.302,
+              2283.787
             ]
           },
           {
@@ -631,13 +676,13 @@
             "unit": "KiB",
             "direction": "minimize",
             "native": [
-              1365484
+              1505112,
+              1439460,
+              1380284,
+              1358944
             ],
             "reference": [
-              1721732
-            ],
-            "prior": [
-              1287232
+              1770540
             ]
           },
           {
@@ -645,13 +690,13 @@
             "unit": "MiB",
             "direction": "minimize",
             "native": [
-              13200
+              13202,
+              13202,
+              13202,
+              13202
             ],
             "reference": [
               13744
-            ],
-            "prior": [
-              13202
             ]
           },
           {

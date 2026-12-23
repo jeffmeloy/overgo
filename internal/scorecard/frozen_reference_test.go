@@ -174,9 +174,10 @@ func TestAFrozenReferenceIsKeptButNoLongerOwed(t *testing.T) {
 // TestAFrozenMeasureIsHeldToItsReferenceAndItself holds a frozen measure's newer readings to more than a fall
 // below every reading it froze on (SQA-983). Timings that fell back among the reference's are owed by the test that
 // froze them, though one of the three still beats its own history. A count of fixed requests is owed on one reading
-// worse than any it froze on, where the reference's own count would let it pass. A size read once is owed where it
-// gave back most of its margin over the reference, and not for the few units one reading stands behind another.
-// Readings that move about inside their own history, or beat it, owe nothing.
+// worse than any it froze on, where the reference's own count would let it pass. A size read in four sessions is owed
+// where every session stands behind every one it froze on, a tenth of the way to the reference, and not where the
+// sessions move about inside their own history. A reading taken once has no history to move about in, and is owed
+// for standing behind the one it froze on however far ahead of the reference it stays (SQA-994).
 func TestAFrozenMeasureIsHeldToItsReferenceAndItself(t *testing.T) {
 	t.Parallel()
 	var document struct {
@@ -214,9 +215,9 @@ func TestAFrozenMeasureIsHeldToItsReferenceAndItself(t *testing.T) {
 			ms("warm", "minimize", []float64{1350, 1800, 1900}, []float64{1338, 1347, 1352}, stock),
 			ms("failures", "minimize", []float64{0, 1}, []float64{0}, []float64{1}),
 			ms("quality", "maximize", []float64{911, 0}, []float64{911}, []float64{910}),
-			ms("card memory", "minimize", []float64{11000}, []float64{10722}, []float64{11114}),
-			ms("host memory", "minimize", []float64{1440}, []float64{1434}, []float64{2468}),
-			ms("save", "minimize", []float64{1500, 1490, 1512}, []float64{1495, 1505, 1510}, []float64{1560}),
+			ms("card memory", "minimize", []float64{9880, 9874, 9893, 9870}, []float64{9374, 9372, 9380, 9376}, []float64{13744}),
+			ms("host memory", "minimize", []float64{1440, 1431, 1437, 1433}, []float64{1434, 1429, 1436, 1432}, []float64{2468}),
+			ms("save", "minimize", []float64{1500}, []float64{1495}, []float64{1560}),
 		),
 		reference("held",
 			ms("warm", "minimize", []float64{1340, 1349, 1351}, []float64{1338, 1347, 1352}, stock),
@@ -238,7 +239,7 @@ func TestAFrozenMeasureIsHeldToItsReferenceAndItself(t *testing.T) {
 		{refs[0], "quality", "a newer count is worse"},
 		{refs[0], "card memory", "worse than its own"},
 		{refs[0], "host memory", ""},
-		{refs[0], "save", ""},
+		{refs[0], "save", "worse than its own"},
 		{refs[1], "warm", ""},
 		{refs[1], "failures", ""},
 		{refs[1], "quality", ""},
@@ -248,7 +249,7 @@ func TestAFrozenMeasureIsHeldToItsReferenceAndItself(t *testing.T) {
 			t.Errorf("%s %s: owed %q, want %q", want.ref.Variant, want.measure, detail, want.why)
 		}
 	}
-	if len(owed) != 4 {
-		t.Errorf("%d measures are owed, want the fall among the reference's, the two counts and the fall below its own: %v", len(owed), owed)
+	if len(owed) != 5 {
+		t.Errorf("%d measures are owed, want the fall among the reference's, the two counts and the two falls below their own: %v", len(owed), owed)
 	}
 }

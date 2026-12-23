@@ -83,8 +83,9 @@ func servedPixels(t *testing.T, data []byte) []byte {
 	return dst.Pix
 }
 
-// TestServedKleinEdit compares an actual two-picture capability request
-// with the matching 532d2c15 edit and the untouched first input.
+// TestServedKleinEdit compares an actual capability request of one, two, three and four pictures with the matching
+// 532d2c15 edit and the untouched first input. The served path had drawn the two-picture edit alone, while the archived
+// comparison (TestKleinEditParity) stands on all four counts.
 func TestServedKleinEdit(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	_, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
@@ -99,36 +100,50 @@ func TestServedKleinEdit(t *testing.T) {
 	if len(slots) != 4 || slots[0] != "reference_1" || slots[3] != "reference_4" {
 		t.Fatalf("edit controls %v %s", slots, why)
 	}
-	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b", "first-2-stock", "42")
-	data := testcheck.Must(artifact.ReadContentFile(base + ".json"))(t)
-	result := testcheck.Must(artifact.ReadContentFile(base + ".png"))(t)
-	if artifact.SHA256Hex(data) != "6404a37b6e4be4eafe0a0f1826325efef58cf96d272699c4ce61d79162088a28" || artifact.SHA256Hex(result) != "1ffffb063d3ec4fd8447c93fc3dc7c06b4b87e9e0abcc94197c738e354711555" {
-		t.Fatal("changed edit control")
-	}
-	var captured struct {
-		Request struct {
-			Prompt        string
-			Width, Height int
-			Seed          int64
-			References    []string `json:"ref_images"`
-		}
-	}
-	testcheck.NoError(t, json.Unmarshal(data, &captured))
-	q := captured.Request
-	req := map[string]any{"prompt": q.Prompt, "width": q.Width, "height": q.Height, "seed": q.Seed, "reference_1": q.References[0], "reference_2": q.References[1]}
-	raw := testcheck.Must(json.Marshal(req))(t)
 	serve := pictureExecutor(pictureService(t), nil, heldfile.Session, enhancerOpener)
-	m := testcheck.Must(serve(capabilityruntime.FreshRun(t.Context()), pictures.store, pictures.directory, pictures.execution, string(raw)))(t).(capabilityruntime.Measured)
-	got := servedPixels(t, m.Output.(latentimage.EncodedImage).Data)
-	target := servedPixels(t, result)
-	src := servedPixels(t, testcheck.Must(base64.StdEncoding.DecodeString(q.References[0]))(t))
-	var edited, untouched int64
-	for i, x := range target {
-		d, e := int64(x)-int64(got[i]), int64(x)-int64(src[i])
-		edited += d * d
-		untouched += e * e
-	}
-	if !m.Run.Valid() || edited >= untouched {
-		t.Fatalf("served edit %v error %d vs original %d", m.Run, edited, untouched)
+	for count, edit := range []struct{ stock, request, picture string }{
+		{"paired-1-stock", "3232b267df29876e4cc5c3a38f9fa2a44af40e67bb0cdb9f64aaa018814de20a", "52714b55e7eb0a5183001ef1f1aeea4b8dab3f071a253040995a1959ec2728cd"},
+		{"first-2-stock", "6404a37b6e4be4eafe0a0f1826325efef58cf96d272699c4ce61d79162088a28", "1ffffb063d3ec4fd8447c93fc3dc7c06b4b87e9e0abcc94197c738e354711555"},
+		{"first-3-stock", "a8ebefe0bff648494a6f7f58d209b3df1e074e1b1cac7ae497443a4a2724f12d", "c52ed09ad5e46e46d1992a3439b977eb3664f381ead367acadf67125cd1911e8"},
+		{"paired-4-stock", "73f972a8a29a370412b88278865fd4dcb0c558f2299382735a1a5e1f4dccab9a", "a779a539650c4cdea2c3c45271fbbb2355bec7c8fed13722152c6c54534b7d51"},
+	} {
+		base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "klein-4b", edit.stock, "42")
+		data := testcheck.Must(artifact.ReadContentFile(base + ".json"))(t)
+		result := testcheck.Must(artifact.ReadContentFile(base + ".png"))(t)
+		if artifact.SHA256Hex(data) != edit.request || artifact.SHA256Hex(result) != edit.picture {
+			t.Fatal("changed edit control", edit.stock)
+		}
+		var captured struct {
+			Request struct {
+				Prompt        string
+				Width, Height int
+				Seed          int64
+				References    []string `json:"ref_images"`
+			}
+		}
+		testcheck.NoError(t, json.Unmarshal(data, &captured))
+		q := captured.Request
+		if len(q.References) != count+1 {
+			t.Fatalf("%s holds %d pictures", edit.stock, len(q.References))
+		}
+		req := map[string]any{"prompt": q.Prompt, "width": q.Width, "height": q.Height, "seed": q.Seed}
+		for i, reference := range q.References {
+			req[slots[i]] = reference
+		}
+		raw := testcheck.Must(json.Marshal(req))(t)
+		m := testcheck.Must(serve(capabilityruntime.FreshRun(t.Context()), pictures.store, pictures.directory, pictures.execution, string(raw)))(t).(capabilityruntime.Measured)
+		got := servedPixels(t, m.Output.(latentimage.EncodedImage).Data)
+		target := servedPixels(t, result)
+		src := servedPixels(t, testcheck.Must(base64.StdEncoding.DecodeString(q.References[0]))(t))
+		var edited, untouched int64
+		for i, x := range target {
+			d, e := int64(x)-int64(got[i]), int64(x)-int64(src[i])
+			edited += d * d
+			untouched += e * e
+		}
+		t.Logf("%d pictures: load %v stages %v peak %d, error %d to the server's edit and %d from it to the first picture", count+1, m.Load, m.Phases, m.PeakDeviceBytes, edited, untouched)
+		if !m.Run.Valid() || edited >= untouched {
+			t.Fatalf("served edit of %d pictures %v error %d vs original %d", count+1, m.Run, edited, untouched)
+		}
 	}
 }

@@ -6,16 +6,6 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "model-set",
-          "title": "Draw the served Klein edit live at one to four pictures, the one gap in the image set's live proofs.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestServedKleinEdit$'",
-          "card_work": true,
-          "files": [
-            "internal/mediacapability"
-          ],
-          "rationale": "Survey 12-23 against 82dd57c8c: every packed and BookStudio recipe (Klein and edits, Z Turbo and init, mixed Z, Krea dev, Kontext, H3) and every native one (Krea-2, MOSS, SenseNova, step_799, Un-0, CIFAR) holds a live native test and an sd-server verdict or a pinned f5917dd rejection. One gap: the served edit drew two pictures, the archive compares one to four. Draw all four live. No coverage test: it would check a registry against itself. Matched redraws belong to packed-serving."
-        },
-        {
           "id": "packed-serving",
           "title": "Close Klein and Z-Image latency gaps on the matched HTTP and Fantasi paths without losing quality or memory savings.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestMatchedImageServingReceipts$'",

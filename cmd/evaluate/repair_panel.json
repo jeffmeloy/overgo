@@ -4,7 +4,7 @@
   "Wave": 1,
   "Budget": 180000000000,
   "Shows": "tests",
-  "Hints": "the terms of the base's failing assertion found in the assigned source, as the qualified worker's source appends them; nothing from the known repair",
+  "Hints": "the terms of the base's failing assertion found in the assigned source, as the qualified worker's source appends them; the assigned source is the production files the known repair changes, so the wave is scoped by its answers",
   "Repairs": [
     {
       "Rank": 0,

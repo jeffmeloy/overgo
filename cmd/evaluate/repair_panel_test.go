@@ -39,7 +39,7 @@ func TestThePanelsScorableRepairsAreFrozen(t *testing.T) {
 	}
 	testcheck.NoError(t, jsonfile.DecodeStrict("repair_panel.json", &panel))
 	fresh := testcheck.Must(frozenRepairs())(t)
-	if panel.Panel != presencePanel || panel.Rule != rule || panel.Wave != 1 || panel.Budget != fresh.Budget || panel.Shows != "tests" || !strings.Contains(panel.Hints, "nothing from the known repair") {
+	if panel.Panel != presencePanel || panel.Rule != rule || panel.Wave != 1 || panel.Budget != fresh.Budget || panel.Shows != "tests" || !strings.Contains(panel.Hints, "scoped by its answers") {
 		t.Fatalf("the panel was frozen under another rule, budget or level: wave %d at %v, showing %q", panel.Wave, panel.Budget, panel.Shows)
 	}
 	if len(panel.Repairs) != 92 {

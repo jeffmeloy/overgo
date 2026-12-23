@@ -253,10 +253,28 @@ func (c presenceCase) audit(ctx context.Context, root, scratch, cache, modules, 
 		solve.Packages = append(solve.Packages, "./"+path.Dir(review.Path))
 		solve.Reviews = append(solve.Reviews, review.Tests...)
 	}
-	// The tree moves between three states of the assigned paths: the base, the known repair and the patch.
+	// A run that assigns a scope read from the base can leave a file of the known repair out of it. The audit still
+	// stands the whole repair beside the patch, and such a file is under the patch as the base has it.
+	names := slices.Clone(c.Paths)
+	known, err := gitauthority.Query(ctx, root, "diff", "--name-only", "--no-renames", c.Base, c.solution, "--", "cmd", "internal")
+	if err != nil {
+		return auditedSolve{}, err
+	}
+	for name := range strings.FieldsSeq(string(known)) {
+		if strings.HasSuffix(name, "_test.go") || slices.Contains(names, name) {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(judge.tree, name))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return auditedSolve{}, err
+		}
+		files[name], patch[name] = string(data), string(data)
+		names = append(names, name)
+	}
+	// The tree moves between three states of those paths: the base, the known repair and the patch.
 	base, repair, edited := map[string]string{}, map[string]string{}, map[string]string{}
 	based, kept, written := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, name := range c.Paths {
+	for _, name := range names {
 		_, err := os.Stat(filepath.Join(judge.tree, name))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return auditedSolve{}, err

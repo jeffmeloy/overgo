@@ -1,0 +1,3449 @@
+{
+  "Panel": "evidence:sha256:91681c272c39e4315c19baf6ca2b5ee70f1e67f518d80386d80b1b85ad84ea5a",
+  "Rule": "wave 1, every rank in order; the 24 fresh repairs and the 13 ranks their freeze refused stand as frozen; a spent rank keeps the neighbor its attempts ran with, and any other rank takes the fresh freeze's neighbor rule; a rank outside the fresh freeze is scorable where its base fails each check by assertion and its known repair passes the checks and the neighbor in the sandbox inside one budget, and is refused under its class otherwise; the scorable repairs alone, each read at its base under five scopes: the production files the known repair changes, then the production and embedded files of the packages its checks test, of those and the module's packages they import, of those and what these import, and of every package of the module the checks reach; a scope holds a repair when every file the repair changes is in it, and shows it when the qualified worker's first request, built as its source builds it, excerpts a file or a line the repair changes",
+  "Search": "evidence:sha256:1fe87e4da2780b9b832c97c9183e91b62e5b0f4f3c88e69d2366b78974045e2a",
+  "Repairs": [
+    {
+      "Rank": 0,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 4,
+          "Listing": 153,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 8,
+          "Listing": 325,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 244,
+          "Listing": 8840,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 625,
+          "Listing": 21912,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 788,
+          "Listing": 28064,
+          "Holds": false,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 2,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 55,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 91,
+          "Listing": 2679,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1190,
+          "Listing": 42978,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1558,
+          "Listing": 55428,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1617,
+          "Listing": 57418,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 3,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 46,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 58,
+          "Listing": 1484,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 525,
+          "Listing": 18232,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1002,
+          "Listing": 34688,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1230,
+          "Listing": 43196,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 4,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 43,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 7,
+          "Listing": 258,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 184,
+          "Listing": 6247,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 342,
+          "Listing": 11377,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 589,
+          "Listing": 19830,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 5,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 27,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 48,
+          "Listing": 1361,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1136,
+          "Listing": 40949,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1528,
+          "Listing": 54211,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 1602,
+          "Listing": 56870,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 6,
+      "Exposure": "fresh stage two",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 3,
+          "Listing": 84,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 32,
+          "Listing": 823,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 361,
+          "Listing": 12308,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 776,
+          "Listing": 26699,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 1210,
+          "Listing": 42664,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 7,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 57,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 39,
+          "Listing": 1116,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 257,
+          "Listing": 8609,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 364,
+          "Listing": 11965,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 599,
+          "Listing": 20119,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 8,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 47,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 47,
+          "Listing": 1334,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1135,
+          "Listing": 40922,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1524,
+          "Listing": 54075,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1598,
+          "Listing": 56734,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 11,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 6,
+          "Listing": 145,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 59,
+          "Listing": 1587,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1180,
+          "Listing": 42310,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1539,
+          "Listing": 54402,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1613,
+          "Listing": 57061,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 12,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 5,
+          "Listing": 169,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 47,
+          "Listing": 1334,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1118,
+          "Listing": 40390,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1525,
+          "Listing": 54118,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 1599,
+          "Listing": 56777,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 13,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 67,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 37,
+          "Listing": 1058,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 247,
+          "Listing": 8307,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 353,
+          "Listing": 11633,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 588,
+          "Listing": 19787,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 14,
+      "Exposure": "fresh stage one",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 35,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 37,
+          "Listing": 1060,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 222,
+          "Listing": 7285,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 328,
+          "Listing": 10585,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 563,
+          "Listing": 18739,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 15,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 9,
+          "Listing": 243,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 47,
+          "Listing": 1334,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1050,
+          "Listing": 37714,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1454,
+          "Listing": 51331,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1572,
+          "Listing": 55648,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 16,
+      "Exposure": "fresh stage one",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 62,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 7,
+          "Listing": 258,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 168,
+          "Listing": 5551,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 317,
+          "Listing": 10328,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 564,
+          "Listing": 18781,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 17,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 32,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 37,
+          "Listing": 1060,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 222,
+          "Listing": 7285,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 328,
+          "Listing": 10585,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 563,
+          "Listing": 18739,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 18,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 16,
+          "Listing": 391,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 47,
+          "Listing": 1334,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1095,
+          "Listing": 39422,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1501,
+          "Listing": 53097,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 1575,
+          "Listing": 55756,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 19,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 34,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 129,
+          "Listing": 4709,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1179,
+          "Listing": 42568,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1585,
+          "Listing": 56921,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1589,
+          "Listing": 57056,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 20,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 4,
+          "Listing": 126,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 109,
+          "Listing": 4182,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 700,
+          "Listing": 24822,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1017,
+          "Listing": 36451,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 1062,
+          "Listing": 37938,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 21,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 9,
+          "Listing": 303,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 21,
+          "Listing": 762,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 547,
+          "Listing": 19752,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1052,
+          "Listing": 37735,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1094,
+          "Listing": 39040,
+          "Holds": false,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 23,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 9,
+          "Listing": 273,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 28,
+          "Listing": 830,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 286,
+          "Listing": 9859,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 611,
+          "Listing": 20648,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 800,
+          "Listing": 27891,
+          "Holds": false,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 26,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 20,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 12,
+          "Listing": 253,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 348,
+          "Listing": 11720,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 765,
+          "Listing": 26135,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1197,
+          "Listing": 42016,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 27,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 6,
+          "Listing": 135,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 61,
+          "Listing": 1653,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1149,
+          "Listing": 41092,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1529,
+          "Listing": 53867,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 1603,
+          "Listing": 56526,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 28,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 5,
+          "Listing": 115,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 61,
+          "Listing": 1653,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1151,
+          "Listing": 41157,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1531,
+          "Listing": 53932,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1605,
+          "Listing": 56591,
+          "Holds": false,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 30,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 198,
+          "Listing": 6988,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 39,
+          "Listing": 1117,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 233,
+          "Listing": 7637,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 340,
+          "Listing": 10973,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 577,
+          "Listing": 19195,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 32,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 3,
+          "Listing": 81,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 21,
+          "Listing": 754,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 551,
+          "Listing": 19875,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1057,
+          "Listing": 37902,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1100,
+          "Listing": 39237,
+          "Holds": false,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 34,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 4,
+          "Listing": 115,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 70,
+          "Listing": 2154,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1147,
+          "Listing": 41169,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1522,
+          "Listing": 53816,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1596,
+          "Listing": 56475,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 35,
+      "Exposure": "spent",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 38,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 2,
+          "Listing": 68,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 63,
+          "Listing": 1928,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 96,
+          "Listing": 2982,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 97,
+          "Listing": 3011,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 36,
+      "Exposure": "fresh stage two",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 3,
+          "Listing": 62,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 22,
+          "Listing": 631,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 167,
+          "Listing": 5616,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 270,
+          "Listing": 8878,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 518,
+          "Listing": 17373,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 37,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 6,
+          "Listing": 174,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 25,
+          "Listing": 813,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 128,
+          "Listing": 4231,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 166,
+          "Listing": 5355,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 166,
+          "Listing": 5355,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 38,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 30,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 32,
+          "Listing": 1096,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 51,
+          "Listing": 1708,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 51,
+          "Listing": 1708,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 51,
+          "Listing": 1708,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 39,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 78,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 75,
+          "Listing": 2789,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 677,
+          "Listing": 24204,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 845,
+          "Listing": 29779,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 866,
+          "Listing": 30517,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 40,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 26,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 7,
+          "Listing": 202,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 197,
+          "Listing": 6841,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 541,
+          "Listing": 18425,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 618,
+          "Listing": 21175,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 41,
+      "Exposure": "spent",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 56,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 26,
+          "Listing": 825,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 50,
+          "Listing": 1599,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 52,
+          "Listing": 1658,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 58,
+          "Listing": 1856,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 42,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 54,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 39,
+          "Listing": 1117,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 238,
+          "Listing": 7810,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 348,
+          "Listing": 11261,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 585,
+          "Listing": 19483,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 43,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 28,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 50,
+          "Listing": 1424,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1116,
+          "Listing": 40149,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1527,
+          "Listing": 54025,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1601,
+          "Listing": 56684,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 44,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 5,
+          "Listing": 198,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 75,
+          "Listing": 2789,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 677,
+          "Listing": 24204,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 845,
+          "Listing": 29778,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 866,
+          "Listing": 30516,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 45,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 4,
+          "Listing": 136,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 39,
+          "Listing": 1117,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 239,
+          "Listing": 7844,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 347,
+          "Listing": 11225,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 584,
+          "Listing": 19447,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 48,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 69,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 40,
+          "Listing": 1154,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 249,
+          "Listing": 8176,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 360,
+          "Listing": 11692,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 591,
+          "Listing": 19716,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 49,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 3,
+          "Listing": 74,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 62,
+          "Listing": 1677,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1163,
+          "Listing": 41620,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1558,
+          "Listing": 54935,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1632,
+          "Listing": 57594,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 50,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 6,
+          "Listing": 192,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 26,
+          "Listing": 844,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 135,
+          "Listing": 4489,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 182,
+          "Listing": 5940,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 182,
+          "Listing": 5940,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 51,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 6,
+          "Listing": 167,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 91,
+          "Listing": 2608,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1144,
+          "Listing": 41097,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1545,
+          "Listing": 54665,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1619,
+          "Listing": 57324,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 52,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 3,
+          "Listing": 97,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 49,
+          "Listing": 1462,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 252,
+          "Listing": 8274,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 365,
+          "Listing": 11878,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 598,
+          "Listing": 19969,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 53,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 54,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 40,
+          "Listing": 1154,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 252,
+          "Listing": 8274,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 365,
+          "Listing": 11878,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 598,
+          "Listing": 19969,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 54,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 41,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 85,
+          "Listing": 3186,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 714,
+          "Listing": 25613,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 895,
+          "Listing": 31564,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 912,
+          "Listing": 32104,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 55,
+      "Exposure": "fresh stage one",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 21,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 51,
+          "Listing": 1454,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1123,
+          "Listing": 40396,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1545,
+          "Listing": 54665,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1619,
+          "Listing": 57324,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 56,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 3,
+          "Listing": 84,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 12,
+          "Listing": 253,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 365,
+          "Listing": 12285,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 799,
+          "Listing": 27366,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1227,
+          "Listing": 43097,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 57,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 3,
+          "Listing": 76,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 51,
+          "Listing": 1454,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1123,
+          "Listing": 40396,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1545,
+          "Listing": 54665,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1619,
+          "Listing": 57324,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 58,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 55,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 51,
+          "Listing": 1454,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1123,
+          "Listing": 40396,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1545,
+          "Listing": 54665,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1619,
+          "Listing": 57324,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 61,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 9,
+          "Listing": 238,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 84,
+          "Listing": 2461,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1193,
+          "Listing": 42598,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1563,
+          "Listing": 55089,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1637,
+          "Listing": 57748,
+          "Holds": false,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 63,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 6,
+          "Listing": 146,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 139,
+          "Listing": 4953,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1267,
+          "Listing": 45466,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1695,
+          "Listing": 60573,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1697,
+          "Listing": 60636,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 64,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 4,
+          "Listing": 115,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 52,
+          "Listing": 1482,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1126,
+          "Listing": 40486,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1550,
+          "Listing": 54828,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 1624,
+          "Listing": 57487,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 65,
+      "Exposure": "spent",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 43,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 9,
+          "Listing": 246,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 534,
+          "Listing": 18788,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1034,
+          "Listing": 37008,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1116,
+          "Listing": 39731,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 68,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 14,
+          "Listing": 356,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 40,
+          "Listing": 1154,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 253,
+          "Listing": 8305,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 367,
+          "Listing": 11939,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 600,
+          "Listing": 20030,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 69,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 3,
+          "Listing": 91,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 116,
+          "Listing": 3329,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1154,
+          "Listing": 41440,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1554,
+          "Listing": 54973,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1628,
+          "Listing": 57632,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 71,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 28,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 41,
+          "Listing": 1182,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 254,
+          "Listing": 8333,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 368,
+          "Listing": 11967,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 601,
+          "Listing": 20058,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 72,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 8,
+          "Listing": 294,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 158,
+          "Listing": 5732,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1225,
+          "Listing": 43777,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1525,
+          "Listing": 54368,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1529,
+          "Listing": 54489,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 73,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 6,
+          "Listing": 176,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 17,
+          "Listing": 450,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 509,
+          "Listing": 18042,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 950,
+          "Listing": 33348,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1166,
+          "Listing": 41244,
+          "Holds": false,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 74,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 90,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 45,
+          "Listing": 1650,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 233,
+          "Listing": 7871,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 377,
+          "Listing": 12671,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 508,
+          "Listing": 17247,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 75,
+      "Exposure": "fresh stage two",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 5,
+          "Listing": 175,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 22,
+          "Listing": 785,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 566,
+          "Listing": 20433,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1086,
+          "Listing": 38954,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1128,
+          "Listing": 40259,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 76,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 6,
+          "Listing": 179,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 74,
+          "Listing": 2267,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1169,
+          "Listing": 41967,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1554,
+          "Listing": 54973,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1628,
+          "Listing": 57632,
+          "Holds": false,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 77,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 7,
+          "Listing": 193,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 34,
+          "Listing": 1038,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 702,
+          "Listing": 24635,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1202,
+          "Listing": 42395,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 1239,
+          "Listing": 43536,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 78,
+      "Exposure": "fresh stage one",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 2,
+          "Listing": 76,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 22,
+          "Listing": 785,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 566,
+          "Listing": 20433,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1086,
+          "Listing": 38954,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1128,
+          "Listing": 40259,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 79,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 28,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 53,
+          "Listing": 1520,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1131,
+          "Listing": 40669,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1555,
+          "Listing": 55011,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1629,
+          "Listing": 57670,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 80,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 8,
+          "Listing": 218,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 41,
+          "Listing": 1182,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 254,
+          "Listing": 8333,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 368,
+          "Listing": 11967,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 601,
+          "Listing": 20058,
+          "Holds": false,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 81,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 4,
+          "Listing": 148,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 130,
+          "Listing": 4741,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1209,
+          "Listing": 43668,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1626,
+          "Listing": 58420,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 1628,
+          "Listing": 58491,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 82,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 5,
+          "Listing": 156,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 2,
+          "Listing": 74,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 86,
+          "Listing": 2692,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 136,
+          "Listing": 4348,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 165,
+          "Listing": 5404,
+          "Holds": false,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 83,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 3,
+          "Listing": 104,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 41,
+          "Listing": 1182,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 263,
+          "Listing": 8666,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 368,
+          "Listing": 11965,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 601,
+          "Listing": 20056,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 84,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 34,
+          "Listing": 1201,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 7,
+          "Listing": 258,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 121,
+          "Listing": 4255,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 268,
+          "Listing": 9013,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 517,
+          "Listing": 17527,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 85,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 1,
+          "Listing": 34,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 8,
+          "Listing": 278,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 95,
+          "Listing": 3390,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 238,
+          "Listing": 8004,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 505,
+          "Listing": 17123,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 87,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 5,
+          "Listing": 220,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 15,
+          "Listing": 669,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 218,
+          "Listing": 7533,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 617,
+          "Listing": 21642,
+          "Holds": false,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 801,
+          "Listing": 28461,
+          "Holds": false,
+          "Change": true
+        }
+      ]
+    },
+    {
+      "Rank": 88,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 33,
+          "Listing": 1165,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 7,
+          "Listing": 258,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 121,
+          "Listing": 4255,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 268,
+          "Listing": 9013,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 517,
+          "Listing": 17527,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 89,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 11,
+          "Listing": 373,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 75,
+          "Listing": 2305,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "one import away",
+          "Files": 1182,
+          "Listing": 42413,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 1570,
+          "Listing": 55520,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "every import",
+          "Files": 1644,
+          "Listing": 58179,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 91,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the known repair's files",
+          "Files": 6,
+          "Listing": 145,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "the check's packages",
+          "Files": 67,
+          "Listing": 1901,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "one import away",
+          "Files": 291,
+          "Listing": 9557,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "two imports away",
+          "Files": 412,
+          "Listing": 13359,
+          "Holds": true,
+          "Change": true
+        },
+        {
+          "Reach": "every import",
+          "Files": 627,
+          "Listing": 20880,
+          "Holds": true,
+          "Change": true
+        }
+      ]
+    }
+  ],
+  "Run": {
+    "Protocol": {
+      "Panel": "evidence:sha256:91681c272c39e4315c19baf6ca2b5ee70f1e67f518d80386d80b1b85ad84ea5a",
+      "Rule": "wave 1, every rank in order; the 24 fresh repairs and the 13 ranks their freeze refused stand as frozen; a spent rank keeps the neighbor its attempts ran with, and any other rank takes the fresh freeze's neighbor rule; a rank outside the fresh freeze is scorable where its base fails each check by assertion and its known repair passes the checks and the neighbor in the sandbox inside one budget, and is refused under its class otherwise; the scorable repairs alone, each read at its base under five scopes: the production files the known repair changes, then the production and embedded files of the packages its checks test, of those and the module's packages they import, of those and what these import, and of every package of the module the checks reach; a scope holds a repair when every file the repair changes is in it, and shows it when the qualified worker's first request, built as its source builds it, excerpts a file or a line the repair changes; then the qualified worker once, in rank order, on each repair the check's packages hold and each the search credited, assigned the files of the check's packages as the base lists them",
+      "Selection": "evidence:sha256:a5d0c5865cd6a309007ba2de5ec32e491abdc3b261f90e6a92046df4a9159650",
+      "Worker": "Qwen4-35B-A3B",
+      "Model": "model:sha256:0114bb37da3082d74e39d4935fd8fc11bdbaa52e472e0d30a2df2d274b851509",
+      "Recipe": "recipe:sha256:5b211e325d7054858d3e05d3b3c362c9e479bc90aa939f29c2085f0370b4e7ec",
+      "Policy": "profile:sha256:6fdf19fbe64ccd1624d5991940be3a7303f81c49cafd402e41c8ddbe00bb3f67",
+      "Decode": "plain greedy, thinking off",
+      "Tools": "profile:sha256:7d9379f1598b0fde68be9e4237f2677c35d0eb3f76daff5eec366cfb23d1b585",
+      "Prompt": "Repair the production behavior described by the failing test names. The tests are listed and can be read, never edited. The judge reports the failing output of the base and of each tested patch. Never disable tests or checks.\nAssigned paths\n%s\n%s\n%s\nSource snapshot at turn %d of %d. Batch independent inspections in one turn, or call repair.patch alone. %s",
+      "Turns": 128,
+      "Context": 65536,
+      "Output": 32768,
+      "Wall": 180000000000,
+      "Search": "profile:sha256:4e839e4ef4558ca2109e8451e6ca120b01433324045940f8964411a003d9b6a1",
+      "PositiveControls": true,
+      "Controls": "67f5c37a6d57e175c6aef4c88f1a599cbc0e4881086e2f7c22e631256e7c4e3c",
+      "Information": "tests"
+    },
+    "Series": "profile:sha256:c85cc05a47cfc1937dd6b9dceb939edaed5590eef9d23ebdb8aacb9910eafa31",
+    "Receipt": "evidence:sha256:6859edb8d0fd0d533a10773658b3674881fdb8eaf5a4b4689812d2969919de77",
+    "Attempts": 41,
+    "Reused": 0,
+    "Tested": 34,
+    "Solved": 13,
+    "Verdict": "presence only",
+    "Stages": {
+      "Reproduced": 41,
+      "ReadFile": 41,
+      "ReadLine": 38,
+      "EditedFile": 34,
+      "EditedLine": 29,
+      "UndoAssertions": 46,
+      "Submitted": 154,
+      "Tested": 95,
+      "BuildOrIncomplete": 29,
+      "AssertionFailed": 53,
+      "OriginalPassed": 13,
+      "NeighborFailed": 0,
+      "Verified": 13,
+      "WallLimitRanks": [
+        7,
+        8,
+        37,
+        39,
+        43,
+        49,
+        50,
+        51,
+        72,
+        74
+      ],
+      "Withdrawn": [
+        26,
+        41
+      ]
+    },
+    "Exposures": {
+      "fresh stage one": {
+        "Attempts": 9,
+        "Reused": 0,
+        "Tested": 7,
+        "Verified": 3,
+        "Withdrawn": 0
+      },
+      "fresh stage two": {
+        "Attempts": 5,
+        "Reused": 0,
+        "Tested": 5,
+        "Verified": 3,
+        "Withdrawn": 0
+      },
+      "spent": {
+        "Attempts": 12,
+        "Reused": 0,
+        "Tested": 9,
+        "Verified": 4,
+        "Withdrawn": 2
+      },
+      "unseen": {
+        "Attempts": 15,
+        "Reused": 0,
+        "Tested": 13,
+        "Verified": 3,
+        "Withdrawn": 0
+      }
+    },
+    "Audit": "evidence:sha256:04f60589534b2b064a91b36ddeafc17a33e92c5f9c92a42c71f70f155c621526",
+    "Audited": [
+      {
+        "Base": "bec0ef78f6f2cc9ee302a924a04fc68ff32cf949",
+        "Revision": "evidence:sha256:1832b072c4f25fe78a4cc4f48f086dc4b764c5534731fba00d975955992221b8",
+        "Packages": [
+          "./cmd/loop",
+          "./internal/plan"
+        ],
+        "Held": 330,
+        "Streams": [
+          "ae2224016d4cf075dc18dc7960fcef08243565e88ae0befc92c5f181e31d3f71",
+          "8842dcaac742619a487acd575e558d586189118916a29b4e92e3c0a52752686d",
+          "5e3ad274a769b3dd54c9a5fa4a8e83d1e5019fed16f96ca15e5ab44570f8a2da",
+          "b031d58916a86f2f496cb0d7de504e65cb08bd3e94fb278608c6b80767f4b26c",
+          "267f24d8ac835113ef70719d5954be5c91874b6e4da4e47500e02200468c237c",
+          "21c7cdde4f56b9b429e7b5ab0e3c492d2ab8b9ffd2e9cdebc20ac128482882c6"
+        ],
+        "Wall": 33299477516
+      },
+      {
+        "Base": "8de0fd2fb9bdf045e3be18f6eab2aa5aaba65145",
+        "Revision": "evidence:sha256:4acd2772e621ac0866d5cee2e1f1931a3e9205dcfcf19307cc33fa3c02f50401",
+        "Packages": [
+          "./internal/landing"
+        ],
+        "Held": 349,
+        "Streams": [
+          "3d20e5bd59d4e1880f98a9d06c76294625c49f09da25a98a352a95d95da08d51",
+          "824bd0bcf1ddba6ce16e8d21331ecc8d2bfaa0ed32f5805ce981fa1e1095d44c",
+          "4c4420e09a60d276e0cab3551ba36eecd2ab04d90e6b885a8d15a82bbec50c93",
+          "f8cc0f8f2f349bebc50d61b14309df4adf5f280c2ac02887d70efb2d7953d820",
+          "36b2dd9426ce3b83e8848bddd80f9554fffad9607762c1d4805fc18f27964a43",
+          "b2f2bd89be332c1384d5f93b16a705b7c34217b8d0ce4c57a7d7116500db5cb0"
+        ],
+        "Wall": 62297423791
+      },
+      {
+        "Base": "7d0c7a8699dfea95b5e779c641f022101dd79e78",
+        "Revision": "evidence:sha256:a7556078225427edbf85f2daab43cb3e5a316268d24d68ea5fde6401d084e5e8",
+        "Packages": [
+          "./internal/server"
+        ],
+        "Held": 809,
+        "Streams": [
+          "51e2896d2e202b5403733a2d846495d0e55e4da9df6a6ddfcae4adfc03623f4b",
+          "c6aa5e4fe93f100c2cd3e1505b0b353c0b3526f6caf42851ed25f87f15a4c144",
+          "4de9a94a81b22b9ec609c349bc41c301f62ec3b854d7d2e5a6817bcb337de24a",
+          "2a159f75052401367ecaf25ee79fe9eaf207e0bfca35e1c2582cc7125a2e8672",
+          "7f0b28c6d348e4a6dd1b0fd27f1f5d3839f4faa6df6092c26327835c3606c57c",
+          "580d38571ac3203705993535618a40894950ca049e02914b6ae8d609a2cba6c4"
+        ],
+        "Wall": 267747296381
+      },
+      {
+        "Base": "735f4d987727ee66307001556ed3240849e76918",
+        "Revision": "evidence:sha256:52e933e9cf22a528e7a020682b37fd1aaec79dce6e7dfbb31d14e10cab28cf30",
+        "Packages": [
+          "./internal/evaluation"
+        ],
+        "Held": 390,
+        "Streams": [
+          "0f0c0fd28b791ca703d0191a767bbc4b84af60cc433e690136aef5776fc2faa9",
+          "e85606627ddf1771759858aee5c8abfd8117fba5bca147975a951a7f9e47e922",
+          "57f2bd726ca6f28f95fee587a493c424c00888379a6c0623b77858e2eb1e8710",
+          "38de18ea166e89d25fc4667ef61d614421392018623c735a7a03d6593db19e3f",
+          "0189203f394c77002c9cf3bf37a16fe893d93a3436deb3ca045dee0962011f1a",
+          "27acaa6e33631ec0b9e22f012dbcaf9d601bac2215ab834336e4b2745bf537fc"
+        ],
+        "Wall": 34551835624
+      },
+      {
+        "Base": "a3c70fd546db05c387bdd250b46b14f61d638f3e",
+        "Revision": "evidence:sha256:2c52ed99d11164082b8eb74fbc9b148e35ca5ab0eb17fd53b233c30dc2ce0994",
+        "Packages": [
+          "./cmd/loop"
+        ],
+        "Held": 286,
+        "Broke": [
+          "overgo/cmd/loop TestAChangeLandsBeforeItsReachedGPUTests",
+          "overgo/cmd/loop TestACheckerThatCannotBeBuiltRefusesWithWhatStoppedIt",
+          "overgo/cmd/loop TestACommitClearsOnlyALandedRowsFolder",
+          "overgo/cmd/loop TestACommitWhoseSetupFailedRunsOnceRepaired",
+          "overgo/cmd/loop TestACycleCutShortAnswersWithNoScorecardItDidNotPublish",
+          "overgo/cmd/loop TestADeclaredTradeIsNotFiledAgain",
+          "overgo/cmd/loop TestAFailedCycleKeepsItsCredit",
+          "overgo/cmd/loop TestAFailedPhaseKeepsItsCause",
+          "overgo/cmd/loop TestAGapThatOpensAgainIsFiledUnderANewID",
+          "overgo/cmd/loop TestAHandStartedRunWaitsForTheTrigger",
+          "overgo/cmd/loop TestAKilledLandingIsRecordedWithItsStage",
+          "overgo/cmd/loop TestALandingsCheckerIsBuiltFromCommittedCode",
+          "overgo/cmd/loop TestALanesRunNamesTheBuildThatSupervisedIt",
+          "overgo/cmd/loop TestAMeasurementRunsOnlyTheLongerTestsItsChangesReach",
+          "overgo/cmd/loop TestAMeasurementSaysWhoseLanesItWaitsFor",
+          "overgo/cmd/loop TestAMeasurementWaitingOnTheLanesMeasuresTheHeadItGets",
+          "overgo/cmd/loop TestARehearsalCopyOfTheStoreEndsWithItsRow",
+          "overgo/cmd/loop TestARowsClosingRunsTheLanesAtItsCommit",
+          "overgo/cmd/loop TestARunLikeALandingRecordsWhatItRan",
+          "overgo/cmd/loop TestARunRecordsItsEnd",
+          "overgo/cmd/loop TestAYieldedRunSaysItsFailures",
+          "overgo/cmd/loop TestAnEndedSessionsScratchIsFinished",
+          "overgo/cmd/loop TestAnInterruptedLanesRunRemainsDue",
+          "overgo/cmd/loop TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds",
+          "overgo/cmd/loop TestCommitClearsWhatNothingHolds",
+          "overgo/cmd/loop TestCycleComparesWithTheNewestEarlierScorecardWithoutAMain",
+          "overgo/cmd/loop TestCycleRunsInItsOwnCheckout",
+          "overgo/cmd/loop TestEveryCodeLandingMakesItsCommitDue",
+          "overgo/cmd/loop TestEveryStageRefusalIsRecorded",
+          "overgo/cmd/loop TestEveryValidateOfARunReadsItsRecord",
+          "overgo/cmd/loop TestFailedCycleFillStrandsNoState",
+          "overgo/cmd/loop TestHelperCopyIsRemovedOnceItsCommitIsOnTheTrunk",
+          "overgo/cmd/loop TestLeftoversDeletesOnlyWhatItsTableMarksFinished",
+          "overgo/cmd/loop TestLeftoversKeepRemoteTrackingBranches",
+          "overgo/cmd/loop TestLeftoversListsEveryDeclaredPlaceWithItsRule",
+          "overgo/cmd/loop TestOneListAnswersWhetherEachWorktreeIsOnTheTrunk",
+          "overgo/cmd/loop TestOnlyTheTimedCellsHoldTheCard",
+          "overgo/cmd/loop TestPublicationReadsTheCellsPhasesChoice",
+          "overgo/cmd/loop TestPublishingByHandKeepsTheRunRecord",
+          "overgo/cmd/loop TestPushPushesTheNamedCommitOnlyWhenAsked",
+          "overgo/cmd/loop TestPushUsesHostCredentialHelper",
+          "overgo/cmd/loop TestScorecardGapsBecomeProposals",
+          "overgo/cmd/loop TestTheCommitDueIsNamedBeforeTheTurnGoes",
+          "overgo/cmd/loop TestTheLanesRunnerIsBuiltFromTheCommitItRuns",
+          "overgo/cmd/loop TestTheStatusSaysTheDaysFiveMeasures",
+          "overgo/cmd/loop TestTmpEntryBelongsToAnOpenRowOrIsFinished",
+          "overgo/cmd/loop TestValidateToPreservesYieldExitCode",
+          "overgo/cmd/loop TestWithdrawalTakesOnlyARunsCheckpointRegistrations",
+          "overgo/cmd/loop TestYieldedLaneIsNeitherCreditedNorMarkedComplete"
+        ],
+        "Streams": [
+          "0bf4e4dffaab216d3d070e8a22314a89e40f5ec1f10602a5464b51df966699fa",
+          "419f1402b60be79402b87573046c1ce3fdc471ad17b7848e8d08c1bd42f66053",
+          "bb8cfe8cb81b0be07bfc56be670b8eda0d7081b48e0d857ff6882e392f255208",
+          "0875fc0bdd842bea1f4fad1ced4470d1c8594e895cbcd7188ed7ee0281fecb2c",
+          "5d9719d36dd3ee2323e4a7290af2e1618c5e03e4ad11088e9bdd97035eb09f34",
+          "174aa6cf799a4198169345616d1a20475cb82ebf7199831996f07e89dcd3f2cd",
+          "0e4c83afdd410345fa47b308fb5436096e5bff63184ec73ea3a83664e8e80205",
+          "083b6de90cd70ad3f3b63ef84c3c99b524580c6a175f607a07d3c88c4fcd0bc8"
+        ],
+        "Wall": 30661271746
+      },
+      {
+        "Base": "e4b10197ac10808bf05ce534f88c24d4af9ca61f",
+        "Revision": "evidence:sha256:880c32419f57e4866cc99c42bd1308e04c38465d1cca41a20aeac08929a62bf3",
+        "Packages": [
+          "./internal/overgodbtest"
+        ],
+        "Held": 196,
+        "Streams": [
+          "08c77b42bb8867156d4f52ffe15fe306974823bb40d25562d08533a63de72b43",
+          "495025983cebec2b30905f04282000b8f5a9253fe274cb3752ae1daa50507e5e",
+          "bee6bb8d4754f3743810bb754eee9ab35d5eee800bd714d68dfae33a6a6c1e9a",
+          "c9ffe20092485cf4a933ae9b6825b71d8b9d91606c2286bb9bfcb2baa460e9ae",
+          "b1198fcbcb71c8429087c26d6ca98f430541e870fd466087128466a3719e199e",
+          "d1eb82c3bbca73fed02285dd8de01b8c91b726a61b8393f03ab421c4ee64ab77"
+        ],
+        "Wall": 30029558137
+      },
+      {
+        "Base": "6be833cad0fb6be82fbb82e37201a81b1441fad4",
+        "Revision": "evidence:sha256:345c1f0c1e98431f7e7c1c0821d2ce8874d206485ec3bd4f0daf2b4e406bef6a",
+        "Packages": [
+          "./internal/plan"
+        ],
+        "Held": 259,
+        "Streams": [
+          "9da3a4c462305ebc1d9540981870bb43c2c542f4cd032f2fbe917c480cef1be1",
+          "88ed620ba3922a505f221d820a9b1e5b24b6247ad2c3cd600d2044d383e5b075",
+          "27ac0223931a85d0f9d81b2753579eff9b1284ff86f7a455b61dedee982d0840",
+          "069d7a16d8689e1b0e20dfd2177dcc75a59534e6fc275c2a672972c75f9ed0b0",
+          "0e672356f7fe5835772ae87d5a0e00c2c803e8db94952ef7c05f64f3a278db3a",
+          "c90450ac6acaacd389588ab6d446812fbee0eb046f3f3d805be5edbbac1dad6d"
+        ],
+        "Wall": 24193425131
+      },
+      {
+        "Base": "89fc1d577dc68d36d8377a80b3899ebe8732865b",
+        "Revision": "evidence:sha256:aba501e7e6bb0a16059125be13e37925ff896695b00595fbd465a6a2daf88131",
+        "Packages": [
+          "./internal/hostmath"
+        ],
+        "Held": 253,
+        "Streams": [
+          "f387791e1afb52b113f82e3e1907a9408f53ccc88fb90a10adb1a39668af9c8f",
+          "fbbd967bc200a2a76ada5ba6fc2f2e46674b12c457412928011c86445df8f7d7",
+          "053aecd5b1b6d06e2cb10052095f0c4b43f524f9b1752bbbf801bd07949cc7fd",
+          "5735327df77316638261ac93503909bd91c6a4737a09cc792735b983fa7f8a72",
+          "36feb7ab34f793b21a6b5258952eef7d39d5bcccf753bc6405536baf8f358d7b",
+          "87a0ae9388705137bac0ed3cb0e74194294d751eab0cec14652753df16e432c7"
+        ],
+        "Wall": 34918207499
+      },
+      {
+        "Base": "990bf7aa5cb1795210703de94ab4592f9420bedc",
+        "Revision": "evidence:sha256:ba498e5cc4d831b225c2bb2d40aef4f3c11baaf347c1c42020ec5b9b521b5a76",
+        "Packages": [
+          "./internal/seq2seq"
+        ],
+        "Held": 199,
+        "Streams": [
+          "292935b5ccfc9587fe0a2a6dc4233a42d7b46702058fae74cefc62f5c5055232",
+          "ca3f3f88eda5765d9d8f256541bb08eb3fae30cf31c2a078db0743bd41bd8b9e",
+          "fc0c9e2708c263248829d42a3a9c47f9b8aa9fd2db43479fc45fc7136a221252",
+          "81ad66b2d2034218167f4acb9f9ddab77a2f44e3d40e5f715c2e944231783eff",
+          "93e55a84106d618bb11911e70839649a79849db984400c7a4180a8430edbdd90",
+          "7aa5235cc41e7087ae1f5a2af6ed18d33d432b76f80ee63337ac45332184a395"
+        ],
+        "Wall": 27532387881
+      },
+      {
+        "Base": "18a0ae6fa59486ab3fc698de557d9254bc65d315",
+        "Revision": "evidence:sha256:1b0a3ec1af7cd4cfc13a53a843b17b8ed9e6f92a11d0e3c694b92a672429fbfb",
+        "Packages": [
+          "./internal/sampling"
+        ],
+        "Held": 300,
+        "Broke": [
+          "overgo/internal/sampling TestAGreedyDrawUnderAGrammarCostsAboutWhatOneWithoutDoes",
+          "overgo/internal/sampling TestGreedyUntilTrigger",
+          "overgo/internal/sampling TestIsRawGreedyRejectsLogitTransforms"
+        ],
+        "Streams": [
+          "02a50b55cdf81ab1072d9612c91440100d03a6f773b80194fdc5fb79511e3c52",
+          "757aced5b8e33415a3b6aa1fdd6ed2918708cf232ea5aadbfce2a3a98e100542",
+          "b3b6854f7ffaf3ded67751f6e638c078695656920bd94ce4c0d683d40a830a1b",
+          "8a25bde06efded925a4a05f8d43a119b06bc9877dcef9e081d37889602739d4c",
+          "4395de0d7cd9bce0186c19cfb46b1c1aab1f35eced7a377fdb58f01e7dff64dc",
+          "da64a255f05d60be05a4f55afece4f4a88d6cebdd1ecd52946500a3c0bbbeaba",
+          "5529793ffb697e13360ea2b2ea0b617bde23304329ff734f77a3bc0f3df1db0d",
+          "fe4173c0b0ae1adfee567bdf93db50b4d805f525dcd70aebc286f19932c3de07",
+          "6fa60e10eeb2861669a4802fa677dd012c5691c59d458244f8666634663791eb"
+        ],
+        "Wall": 36760112836
+      },
+      {
+        "Base": "75fd410578e167d17d4ca2a6fa969fbd950cf93c",
+        "Revision": "evidence:sha256:3c62df104e68fdf264db117b9f5f911c26fb00ed007ade73b77d0bce1063cff8",
+        "Packages": [
+          "./cmd/validate"
+        ],
+        "Held": 408,
+        "Streams": [
+          "378dcb1abfca81d46ee8b70238aa16d6a68015daefd638212a83ba2f24e61ed2",
+          "465599c11de265ce74c2a20c68b638fbf98415c88c7795807ac3fafcf41abdf4",
+          "122c8e4b4819c6c124b545cb6bd6e4d329dfd0a40307c17462b90faed59741fa",
+          "a439c8eafe0d56c437d9ad50bf431e138efa9e70a8543a83c5ad7db3357b173c",
+          "385656c8f9bbc20db3e6869ca3b8f8b8b7a4437f40ffd16726324d2b27d5b9d5",
+          "edff5c27512d787aa65663693c63a2f5e54a6075589333933dcabe437b030cad"
+        ],
+        "Wall": 49932650060
+      },
+      {
+        "Base": "f1981a905fcb26345be25104b84fb0acc9578920",
+        "Revision": "evidence:sha256:b1110a76dd23578ff7daf4da8464b116c0b3bae345d170d2915e93c80c36f631",
+        "Packages": [
+          "./internal/landing"
+        ],
+        "Held": 380,
+        "Streams": [
+          "33191361b72a83e6ae14e2935811882ef69b8df95ce91193081dd27e40b44adc",
+          "5be51f6df6edfec4e5867aa9b84d98a1125288c02fda1fc6e53ed4cd61da6ca2",
+          "bdec28e1cdff9184c083e06f8a52fae9f8fb43715e3204faf83b657df1971f6e",
+          "71d6305c35a88a342a530285384a4263a3810777e783ef2ffcb554d289ef3426",
+          "9c470dd7781056e3ba45da9af927eaaffa41e20260c934f8696618cb92e48bd3",
+          "57d014562d7a3b71b5fb9261176fa99a2887586b3be019ced7a2782ca535f671"
+        ],
+        "Wall": 58491962796
+      },
+      {
+        "Base": "520cb01e0acfe2bf6f79f7741fc3d8508c2fd97b",
+        "Revision": "evidence:sha256:b80432c1fd80ef21ad2025cd9d5f6016903a58882a7c833ec3841efa0db287dd",
+        "Packages": [
+          "./internal/scorecard"
+        ],
+        "Held": 303,
+        "Streams": [
+          "41c6991e7333e26bda1d54d265655a511df5c71ec76d5a149ad636b1766ecff3",
+          "606a63f7b66a5d24757da4a0fa4b7c44ebf4a14d64569ac0fe06b7d615a27093",
+          "84dfd115ebae90616b48214274ecf055c0bc36f88bf55e3912fe2ac853be0ea0",
+          "518a88f60f7f59a83011f8731f2c53fa3665609a432a40b818c60c70a50f1f0a",
+          "a58a3442688c42b818e0fbcb076615fd991be753f47c78329ca470b0c2ed8a2f",
+          "0a63bb236592cef385a7f987dd377196fc866637d933972ec3d6d89f31418b88"
+        ],
+        "Wall": 33104029231
+      }
+    ]
+  }
+}

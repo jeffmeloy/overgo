@@ -494,7 +494,10 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 		if !misused && slices.Equal(flag.Args(), []string{"panel2"}) {
 			return sealPanel(ctx, o.budget)
 		}
-		fresh, forfeit, search := 0, false, false
+		if !misused && slices.Equal(flag.Args(), []string{"scope"}) {
+			return readScopes(ctx)
+		}
+		fresh, forfeit, search, scoped := 0, false, false, false
 		for _, arg := range flag.Args() {
 			_, level := presenceInformation[arg]
 			switch {
@@ -506,6 +509,8 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 				forfeit = true
 			case arg == "search" && !search:
 				search = true
+			case arg == "scoped" && !scoped:
+				scoped = true
 			case level && shows == "":
 				shows = arg
 			default:
@@ -513,9 +518,9 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 			}
 		}
 		if misused {
-			return errors.New("usage: evaluate -worker-presence -budget 3m [original] [output|tests] | fresh | panel | panel2 | fresh1 tests | fresh2 tests | search tests (per task); forfeit charges a dead run's attempt as interrupted")
+			return errors.New("usage: evaluate -worker-presence -budget 3m [original] [output|tests] | fresh | panel | panel2 | scope | fresh1 tests | fresh2 tests | search tests | scoped tests (per task); forfeit charges a dead run's attempt as interrupted")
 		}
-		return workerPresence(ctx, o.budget, original, fresh, search, shows, forfeit, func() (context.Context, context.CancelFunc) {
+		return workerPresence(ctx, o.budget, original, fresh, search, scoped, shows, forfeit, func() (context.Context, context.CancelFunc) {
 			return clioptions.Limited(ctx, o.budget, errors.New("worker attempt exhausted its budget"))
 		})
 	}

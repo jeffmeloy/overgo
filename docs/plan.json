@@ -2,22 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "repair-learning",
-      "title": "Measure local repair learning with isolated checkouts and frozen budgets. Hide answers, later commits and plan text. Judge the original failure, undo assertion and protected neighbors. Charge wall, CPU, GPU and review costs for every attempt, failure, withdrawal and index build.",
-      "steps": [
-        {
-          "id": "base-scope",
-          "title": "Scope the worker from the base alone and measure what that costs on wave 1, before wave 2 is spent.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestTheWorkersScopeIsReadFromTheBase$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-987: every wave 1 attempt was assigned the known repair's production files, a median 3 against 41 in its checks' packages. Label wave 1 as scoped by its answers. Read five scopes from the base alone and count offline how many known fixes each holds: the check's packages hold 33 of 73, every import scope 51. Then run the frozen worker once under the check's packages on the 33 it holds and the 8 more the search credited, paired with the search by rank. The known diff stays offline, for scoring."
-        }
-      ]
-    },
-    {
       "id": "leaner",
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [

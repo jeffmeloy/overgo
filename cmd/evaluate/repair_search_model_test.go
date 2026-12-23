@@ -14,31 +14,38 @@ import (
 	"overgo/internal/testcheck"
 )
 
-var updateSearch = flag.Bool("update-search", false, "rewrite the search's table from the receipt the data root holds")
+var updateSearch = flag.Bool("update-search", false, "rewrite a panel run's table from the receipt the data root holds")
 
-// TestOrdinarySearchTableIsItsReceipt reads the search from its export, checks the receipt against its own protocol
-// and its audit against its own receipt, and holds the kept table to them. With -update-search it writes the table.
-func TestOrdinarySearchTableIsItsReceipt(t *testing.T) {
+// panelBaseline reads a run over the panel from its export, checks the receipt against its own protocol and its audit
+// against its own receipt, and returns the run as a table keeps it.
+func panelBaseline(t *testing.T, name string) *searchBaseline {
+	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	var held presenceExport
-	testcheck.NoError(t, jsonfile.DecodeStrict(presencePath(roots, fmt.Sprintf("-search-%s-wave1", freshWorker[:12])), &held))
+	testcheck.NoError(t, jsonfile.DecodeStrict(presencePath(roots, fmt.Sprintf("-%s-%s-wave1", name, freshWorker[:12])), &held))
 	p := held.Reading
 	if digest := testcheck.Must(artifact.JSONID(artifact.KindEvidence, p))(t); digest != held.Receipt {
-		t.Fatalf("the search is not the receipt %s", digest)
+		t.Fatalf("the %s run is not the receipt %s", name, digest)
 	}
 	testcheck.NoError(t, p.verify(p.Protocol))
 	if held.Audit == nil || held.Audit.Rule != auditRule || held.Audit.Reading != held.Receipt {
-		t.Fatal("the search is exported without the audit of its verified patches")
+		t.Fatalf("the %s run is exported without the audit of its verified patches", name)
 	}
 	if audit := testcheck.Must(artifact.JSONContent(auditEvidence, *held.Audit))(t); audit.Descriptor.ID != held.AuditReceipt {
-		t.Fatalf("the search's audit is not the receipt %s", held.AuditReceipt)
+		t.Fatalf("the %s run's audit is not the receipt %s", name, held.AuditReceipt)
 	}
-	table := searchTable{Rule: searchRule, Run: &searchBaseline{
+	t.Logf("%s: %d attempts, %d reused, %d tested, %d solved, %d withdrawn, by exposure %v", name, len(p.Attempts), len(p.Reused), held.CasesTested, p.Solved, len(held.Stages.Withdrawn), held.Exposures)
+	return &searchBaseline{
 		Protocol: p.Protocol, Series: testcheck.Must(artifact.JSONID(artifact.KindProfile, p.Protocol))(t), Receipt: held.Receipt,
 		Attempts: len(p.Attempts), Reused: len(p.Reused), Tested: held.CasesTested, Solved: p.Solved, Verdict: p.Verdict, Stages: held.Stages,
 		Exposures: held.Exposures, Audit: held.AuditReceipt, Audited: held.Audit.Solves,
-	}}
-	t.Logf("%d attempts, %d reused, %d tested, %d solved, %d withdrawn, by exposure %v", len(p.Attempts), len(p.Reused), held.CasesTested, p.Solved, len(held.Stages.Withdrawn), held.Exposures)
+	}
+}
+
+// TestOrdinarySearchTableIsItsReceipt holds the kept table of the search to its export. With -update-search it
+// writes the table.
+func TestOrdinarySearchTableIsItsReceipt(t *testing.T) {
+	table := searchTable{Rule: searchRule, Run: panelBaseline(t, "search")}
 	const kept = "repair_search.json"
 	if *updateSearch {
 		testcheck.NoError(t, jsonfile.Write(kept, table, 0644))
@@ -46,6 +53,22 @@ func TestOrdinarySearchTableIsItsReceipt(t *testing.T) {
 	var stands searchTable
 	testcheck.NoError(t, jsonfile.DecodeStrict(kept, &stands))
 	if !reflect.DeepEqual(stands, table) {
-		t.Fatalf("the kept table is not what the receipt holds: %d solved of %d", p.Solved, len(p.Attempts))
+		t.Fatalf("the kept table is not what the receipt holds: %d solved of %d", table.Run.Solved, table.Run.Attempts)
+	}
+}
+
+// TestScopedRunTableIsItsReceipt holds the run the scope table keeps to its export. With -update-search it writes
+// the run into the table beside the scopes it was read under.
+func TestScopedRunTableIsItsReceipt(t *testing.T) {
+	run := panelBaseline(t, "scoped")
+	const kept = "repair_scope.json"
+	var stands scopeDocument
+	testcheck.NoError(t, jsonfile.DecodeStrict(kept, &stands))
+	if *updateSearch {
+		stands.Run = run
+		testcheck.NoError(t, jsonfile.Write(kept, stands, 0644))
+	}
+	if !reflect.DeepEqual(stands.Run, run) {
+		t.Fatalf("the kept run is not what the receipt holds: %d solved of %d", run.Solved, run.Attempts)
 	}
 }

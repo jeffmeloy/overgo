@@ -349,7 +349,7 @@ func (p presenceReading) checkpoint(protocol presenceProtocol) (int, error) {
 func (p presenceReading) checkAttempts(protocol presenceProtocol, done int) error {
 	selection, err := artifact.JSONID(artifact.KindEvidence, p.Cases)
 	if err != nil || selection.String() != protocol.Selection || len(p.Cases) != len(p.Attempts) || p.Protocol != protocol || p.Started.IsZero() || p.CardWall <= 0 ||
-		len(p.Attempts) != len(presencePins) && protocol.Rule != searchRule || len(p.Reused) > done {
+		len(p.Attempts) != len(presencePins) && !panelRun(protocol.Rule) || len(p.Reused) > done {
 		return errors.Join(err, errors.New("incomplete or expired worker presence"))
 	}
 	if err := p.checkControls(); err != nil {
@@ -503,7 +503,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	}
 	var exposures []string
 	kept := false
-	if protocol.Rule == searchRule {
+	if panelRun(protocol.Rule) {
 		panel, err := frozenPanel()
 		if err != nil {
 			return err
@@ -512,11 +512,19 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		if err != nil {
 			return err
 		}
-		suffix, kept = fmt.Sprintf("-search-%s-wave%d", protocol.Search.DigestHex()[:12], panel.Wave), table.Run != nil && table.Run.Receipt == id
+		stands, name := table.Run, "search"
+		if protocol.Rule == scopedRule {
+			scopes, err := heldScopes()
+			if err != nil {
+				return err
+			}
+			stands, name = scopes.Run, "scoped"
+		}
+		suffix, kept = fmt.Sprintf("-%s-%s-wave%d", name, protocol.Search.DigestHex()[:12], panel.Wave), stands != nil && stands.Receipt == id
 		for _, c := range p.Cases {
 			at := slices.IndexFunc(panel.Repairs, func(r panelRepair) bool { return r.Case != nil && r.Case.Base == c.Base })
 			if at < 0 {
-				return errors.New("the search read a repair the panel does not hold")
+				return errors.New("the run read a repair the panel does not hold")
 			}
 			ranks, exposures = append(ranks, panel.Repairs[at].Rank), append(exposures, panel.Repairs[at].Exposure)
 		}
@@ -597,7 +605,7 @@ func originalReading(roots dataroot.Roots) (presenceReading, error) {
 // cannot silently rerun a task or publish a ceiling.
 //
 // A fresh stage scores the worker the ladder measured, at the level it measured, on repairs frozen before it ran.
-func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, search bool, shows string, forfeit bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
+func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, search, scoped bool, shows string, forfeit bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -658,14 +666,22 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		return err
 	}
 	var plan searchPlan
-	if search {
-		if original || fresh != 0 {
-			return errors.New("the search scores the panel, not a spent set or a fresh stage")
+	paneled := search || scoped
+	if paneled {
+		if original || fresh != 0 || search && scoped {
+			return errors.New("a run over the panel scores the panel once, not a spent set or a fresh stage")
 		}
-		if plan, err = planSearch(ctx, db, root, protocol); err != nil {
+		rule := searchRule
+		if scoped {
+			rule = scopedRule
+			plan, err = planScoped(ctx, db, root, protocol)
+		} else {
+			plan, err = planSearch(ctx, db, root, protocol)
+		}
+		if err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "search: %d scorable repairs, %d of them standing as attempts already scored\n", len(plan.cases), len(plan.reused))
+		fmt.Fprintf(os.Stderr, "panel run: %d repairs, %d of them standing as attempts already scored\n", len(plan.cases), len(plan.reused))
 		selection, err := artifact.JSONID(artifact.KindEvidence, plan.cases)
 		if err != nil {
 			return err
@@ -674,7 +690,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		if err != nil {
 			return err
 		}
-		protocol.Selection, protocol.Rule, protocol.Controls = selection.String(), searchRule, controls.DigestHex()
+		protocol.Selection, protocol.Rule, protocol.Controls = selection.String(), rule, controls.DigestHex()
 		if series, err = artifact.JSONID(artifact.KindProfile, protocol); err != nil {
 			return err
 		}
@@ -706,7 +722,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 	if err != nil {
 		return err
 	}
-	if search {
+	if paneled {
 		cases = plan.cases
 	}
 	var p presenceReading
@@ -798,8 +814,8 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 			if err := p.checkControls(); err != nil {
 				return err
 			}
-		} else if search {
-			// The attempts that already stand lead, and the search generates from the first repair with none.
+		} else if paneled {
+			// The attempts that already stand lead, and the run generates from the first repair with none.
 			copy(p.Attempts, plan.attempts())
 			p.Reused, start = plan.sources, len(plan.reused)
 			for _, a := range plan.reused {

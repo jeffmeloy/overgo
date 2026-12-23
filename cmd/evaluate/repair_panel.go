@@ -29,8 +29,10 @@ const (
 	panelRule = "wave 1, every rank in order; the 24 fresh repairs and the 13 ranks their freeze refused stand as frozen; a spent rank keeps the neighbor its attempts ran with, and any other rank takes the fresh freeze's neighbor rule; a rank outside the fresh freeze is scorable where its base fails each check by assertion and its known repair passes the checks and the neighbor in the sandbox inside one budget, and is refused under its class otherwise"
 	// panelHints is what a worker is shown beyond the task. The qualified worker's source appends the terms of the
 	// base's failing assertion that its assigned source also holds (repairHints), and an attempt that left them out
-	// would be another worker's. Nothing is read from the known repair.
-	panelHints = "the terms of the base's failing assertion found in the assigned source, as the qualified worker's source appends them; nothing from the known repair"
+	// would be another worker's. The terms read nothing from the known repair. The source they are found in does: an
+	// attempt is assigned the production files its known repair changes, so the wave measures fixing inside a given
+	// file set and not finding it (SQA-987).
+	panelHints = "the terms of the base's failing assertion found in the assigned source, as the qualified worker's source appends them; the assigned source is the production files the known repair changes, so the wave is scoped by its answers"
 
 	exposureSpent    = "spent"
 	exposureStageOne = "fresh stage one"

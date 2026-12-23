@@ -1,0 +1,509 @@
+{
+  "Rule": "wave 1, every rank in order; the 24 fresh repairs and the 13 ranks their freeze refused stand as frozen; a spent rank keeps the neighbor its attempts ran with, and any other rank takes the fresh freeze's neighbor rule; a rank outside the fresh freeze is scorable where its base fails each check by assertion and its known repair passes the checks and the neighbor in the sandbox inside one budget, and is refused under its class otherwise; the scorable repairs alone, those an identical attempt has already scored first, each standing as that attempt, then the rest, both in rank order",
+  "Run": {
+    "Protocol": {
+      "Panel": "evidence:sha256:91681c272c39e4315c19baf6ca2b5ee70f1e67f518d80386d80b1b85ad84ea5a",
+      "Rule": "wave 1, every rank in order; the 24 fresh repairs and the 13 ranks their freeze refused stand as frozen; a spent rank keeps the neighbor its attempts ran with, and any other rank takes the fresh freeze's neighbor rule; a rank outside the fresh freeze is scorable where its base fails each check by assertion and its known repair passes the checks and the neighbor in the sandbox inside one budget, and is refused under its class otherwise; the scorable repairs alone, those an identical attempt has already scored first, each standing as that attempt, then the rest, both in rank order",
+      "Selection": "evidence:sha256:47d22e3893a3bd54c06ed0f9019019675e9432ea254aeaaccc4ed7bcdda21801",
+      "Worker": "Qwen4-35B-A3B",
+      "Model": "model:sha256:0114bb37da3082d74e39d4935fd8fc11bdbaa52e472e0d30a2df2d274b851509",
+      "Recipe": "recipe:sha256:5b211e325d7054858d3e05d3b3c362c9e479bc90aa939f29c2085f0370b4e7ec",
+      "Policy": "profile:sha256:6fdf19fbe64ccd1624d5991940be3a7303f81c49cafd402e41c8ddbe00bb3f67",
+      "Decode": "plain greedy, thinking off",
+      "Tools": "profile:sha256:7d9379f1598b0fde68be9e4237f2677c35d0eb3f76daff5eec366cfb23d1b585",
+      "Prompt": "Repair the production behavior described by the failing test names. The tests are listed and can be read, never edited. The judge reports the failing output of the base and of each tested patch. Never disable tests or checks.\nAssigned paths\n%s\n%s\n%s\nSource snapshot at turn %d of %d. Batch independent inspections in one turn, or call repair.patch alone. %s",
+      "Turns": 128,
+      "Context": 65536,
+      "Output": 32768,
+      "Wall": 180000000000,
+      "Search": "profile:sha256:4e839e4ef4558ca2109e8451e6ca120b01433324045940f8964411a003d9b6a1",
+      "PositiveControls": true,
+      "Controls": "2ee9dec0a04ef27d29ab110cdb84b57827e594e1e3e3daeafb52dc179517cc0b",
+      "Information": "tests"
+    },
+    "Series": "profile:sha256:2f94c565b1ffcdeeca22aa1650fe36fb52f2cf6d13fdd8f13a6e60785a80ad60",
+    "Receipt": "evidence:sha256:1fe87e4da2780b9b832c97c9183e91b62e5b0f4f3c88e69d2366b78974045e2a",
+    "Attempts": 73,
+    "Reused": 36,
+    "Tested": 56,
+    "Solved": 21,
+    "Verdict": "presence only",
+    "Stages": {
+      "Reproduced": 73,
+      "ReadFile": 71,
+      "ReadLine": 71,
+      "EditedFile": 56,
+      "EditedLine": 50,
+      "UndoAssertions": 79,
+      "Submitted": 198,
+      "Tested": 144,
+      "BuildOrIncomplete": 41,
+      "AssertionFailed": 82,
+      "OriginalPassed": 21,
+      "NeighborFailed": 0,
+      "Verified": 21,
+      "WallLimitRanks": [
+        2,
+        11,
+        19,
+        39,
+        49,
+        50,
+        63,
+        72,
+        85,
+        87,
+        88,
+        13,
+        30,
+        37,
+        44,
+        45,
+        54,
+        69,
+        83,
+        84,
+        91
+      ],
+      "InterruptedRanks": [
+        71
+      ],
+      "Withdrawn": [
+        4,
+        18,
+        48
+      ]
+    },
+    "Exposures": {
+      "fresh stage one": {
+        "Attempts": 12,
+        "Reused": 12,
+        "Tested": 7,
+        "Verified": 5,
+        "Withdrawn": 1
+      },
+      "fresh stage two": {
+        "Attempts": 12,
+        "Reused": 0,
+        "Tested": 11,
+        "Verified": 3,
+        "Withdrawn": 0
+      },
+      "spent": {
+        "Attempts": 24,
+        "Reused": 24,
+        "Tested": 19,
+        "Verified": 5,
+        "Withdrawn": 2
+      },
+      "unseen": {
+        "Attempts": 25,
+        "Reused": 0,
+        "Tested": 19,
+        "Verified": 8,
+        "Withdrawn": 0
+      }
+    },
+    "Audit": "evidence:sha256:439cb5fc68165b7fdbc5b85cd2e81fb7df0050f6d726b0318db354b94c516405",
+    "Audited": [
+      {
+        "Base": "13b82f90e764972cd96bd02ae84e46c52d8cc932",
+        "Revision": "evidence:sha256:05bed74edca8a4f5cd2ba50a32d8a2b7bd69c09ae79dabbca1e25465c426e22e",
+        "Packages": [
+          "./cmd/validate",
+          "./internal/repoanalysis"
+        ],
+        "Held": 431,
+        "Broke": [
+          "overgo/cmd/validate TestCIRequiredEvidenceCommand"
+        ],
+        "Streams": [
+          "a80f2573fb43f49898c1d0fd3e452b3810f016a7b2ea0d69a64ea9424033ffd8",
+          "027ba27110d34866b827789e5a7dc4162214c57586835bc6d9a42ff28f28fdd0",
+          "8f369e2b709d0e41c3d6dd752b80e41f77868c8ee35eb782fe63ae4a3f9565b5",
+          "2c5831e69551660941d21e9ccea26a35180d2b19a055bc3b7ec6332d67e41475",
+          "2bd51f343645c10c4794aab2492f31a5007b835c54d9822014e73d44ae41ec6d",
+          "dadc61c001bdaa868011af7d6915457d8ec21f995fe0db31324efd19fdb30518",
+          "a39bde60697e99fad81adcbd13a583bd1e058001616a87554e53035c8e971abb",
+          "d91ce9e85250d6a4b8dfc7bfc75b0f42013162f50b0626a8c872e32089c36d2a"
+        ],
+        "Wall": 60344883949
+      },
+      {
+        "Base": "8de0fd2fb9bdf045e3be18f6eab2aa5aaba65145",
+        "Revision": "evidence:sha256:8a3f73f2db824783fcba674808a64b1aab6513762aca4059e6f76c44c8a7fd2d",
+        "Packages": [
+          "./internal/landing"
+        ],
+        "Held": 349,
+        "Streams": [
+          "ae0161f8e867ab5a4efdbbba0a633b55bbc0effacf6157592d476db84ca46daf",
+          "4b0504196f98f890314e8dc9a5b28568d59998ec902bb8c43c1a23bd2d88aff2",
+          "c50f4c7ed672a6feb93ef9917370346c8a4a87e8fd8a3ea78828177bfd525091",
+          "cfa1c3c77157883901bc0d350cd3c5bb90976231d17897b5654365c1458964b4",
+          "e8b9597bfbc6e7e8e8bd35b8b0d1e5de7270de1ea38dc19771001ac5d82cf654",
+          "f416ae431500335ec425a707431da6ff3540cd4c146454fff9baee060f2a2a00"
+        ],
+        "Wall": 61031038780
+      },
+      {
+        "Base": "37fbe9ed4b3994ba1dc34375c6333ce55d21facd",
+        "Revision": "evidence:sha256:de359ec63fd80ceed26393c5b95f805184b29373069386101e215efb9fd8eac2",
+        "Packages": [
+          "./internal/agenttool",
+          "./internal/repoanalysis"
+        ],
+        "Held": 313,
+        "Streams": [
+          "80fd05a784d26672d1f44b2e8602f287759085a8a8c17b5e8a645e58013d35a9",
+          "28269c3301c0187a436a4e8b0377e627c5eb5088132ba60bdafd675bceb4bb4d",
+          "664690486fe02b8314c81c75e59b0f2d2930995aaf4fae4710460887b8606a01",
+          "c294e5b66103a9f6bb0107a0a43f6c5b0cfd2449c3751db195665a932f5599f2",
+          "15e2bb523afbaa77531641af456d2b070dd5d3bff7a381d4ae9daf5b67bcc5e4",
+          "102c6d45ead885b4df0e6f923e7e2b8f9624cf406f5de29c42aafb0a323e9631"
+        ],
+        "Wall": 39815130291
+      },
+      {
+        "Base": "a1e01f64fdca073b9810d120c4b181dddd949fa2",
+        "Revision": "evidence:sha256:8e1cdaee12677eec0114a9be6bce79f6aba7cca9f831d81a99e2f8572df5a67f",
+        "Packages": [
+          "./cmd/validate"
+        ],
+        "Held": 375,
+        "Broke": [
+          "overgo/cmd/loop",
+          "overgo/internal/clioptions",
+          "overgo/internal/processcontrol"
+        ],
+        "Streams": [
+          "1a2a37ce341f70ade973a4c0cf4fb5648ff3d89f1b4d5da12335fa1bbcc418b6",
+          "4b426590892a717f0a1bbf5634730edd294b64b533e681a8719b70b39cf280ca",
+          "efe70d60a4538ca7b375c99646c00677fbb72b766eb3fb31dd571395b42a2184",
+          "b40e374a7310b889752497fbbb0d4fe7f2df84beb7e9b54d0644611c9f61f814",
+          "640d4222a9b405e324eee7997c964abf415fd396dfebd1dcff680f59369f966b",
+          "aab238f919945e6ab2a8d67697e8a1e84bf4b9c1c70e81025e89a8a3f501d8f0",
+          "04e2d2ae92d0288a02d2e871f966d12761b5552702995b250144c4c411661768",
+          "98945faf23fc14ae4e2d45e28274caff82bab52ca5c2d225ef7db0868a3afac4"
+        ],
+        "Wall": 65698034725
+      },
+      {
+        "Base": "e4b10197ac10808bf05ce534f88c24d4af9ca61f",
+        "Revision": "evidence:sha256:4c554fecf304962e2db3200e886974175352ab555a1e13f15ca50a6e263afc8b",
+        "Packages": [
+          "./internal/overgodbtest"
+        ],
+        "Held": 196,
+        "Streams": [
+          "bf4459ae08afd1aa8fd29e3474989fa97d85f659186f3586bf1356318d7b4cc2",
+          "d8ff3f45403282ccbbc688179ba91ffaf88c1cdeb85f01a733f66f5e04f244e6",
+          "6c8e6b85d543b20678741552859af205cb752e209f1dcbda8ff4bb58ba16aea6",
+          "e3e68eb1ee57ed04a5bb20bb7786aa39d4ad9d16359097b4e2c05ca0f38aaa65",
+          "15e8b4dff9175d9d862bb223d1a3f668c561f5d68c9ba2eee20c4f9b7aa80135",
+          "98922a7965059f680793e9a5e93185351219983331d3f81818057811aa785c82"
+        ],
+        "Wall": 30510881647
+      },
+      {
+        "Base": "18a0ae6fa59486ab3fc698de557d9254bc65d315",
+        "Revision": "evidence:sha256:ae4ad5d9db3c18dc16cfe3e5016bdcc868d0290b906c90e4c2bdf71176526a49",
+        "Packages": [
+          "./internal/sampling"
+        ],
+        "Held": 300,
+        "Streams": [
+          "88809f0cfdb5edbec459745ad8d5f59802c7c4e9506bf9a55b92ba7102ab6035",
+          "be8e48ba9b23f397919d36d4a9db58279fbfae3abc172877c8e9ea13b7f52780",
+          "80b7a6070127f0778622339a5e979834b2daae9e1c1221a6df7eb2df6d45b0bc",
+          "e8ac48f5ebaa2a449610e45a02d8352f5ee9b5d84bca82a4a0784f4407dc4334",
+          "4b32d34668f4df03de0065e92df2eb0b55948d94a7b273553d97214e489cce7a",
+          "f48eea32111374b941e08ab599f1f375f3570f88452ccef7760d47a0642f4a56",
+          "bb49c47e6dfe045b77de0b2c1429ff5c26b79b5a4067a82fbac79ba0af919f97"
+        ],
+        "Wall": 38070177812
+      },
+      {
+        "Base": "75fc7b0597fba2d1bc191812f90a00d74925203f",
+        "Revision": "evidence:sha256:2567d94e31eb3857b9ec1edf42274ef22acf39ee1b7f8402fe1765ef63e2f201",
+        "Packages": [
+          "./internal/landing",
+          "./internal/repoanalysis"
+        ],
+        "Tags": [
+          "wholetree"
+        ],
+        "Reviews": [
+          "TestAnUnprovenDataFileInAPackagesOwnDirectoryOwesThatPackage"
+        ],
+        "Held": 754,
+        "Broke": [
+          "overgo/internal/landing TestAnUnprovenDataFileInAPackagesOwnDirectoryOwesThatPackage",
+          "overgo/internal/landing TestAnUnprovenDataFileInAPackagesOwnDirectoryOwesThatPackage wholetree"
+        ],
+        "Streams": [
+          "d563f405d4c44583ba698071c0d9688c9e37da615a576200c598aea963b7a8eb",
+          "2de7c7724106d6ffda357fb56a5339d2069db612b196388e897b75008196281d",
+          "41d5da9387051fbbe00499c1e8e372d24dc9e486b32082dc88c2d8497d485c0d",
+          "7f70c4211ee9ebfcfcb93004e598c6b5442c01785ea4df36923939544514dc32",
+          "cf6ce7597c6c8e5e6addac59166288d3802e39f0a3f5cd4ea85837568e1a25bf",
+          "1badeb4be6bb1284ab6a4fa3f05261b5979130f8270f3173410e322c393e841d",
+          "1a6a2aed9719fec79a69efd1b09c8c5f309df817ef7310c3c997bf6e9954180e",
+          "00470396b07cabded303ce312de3cc733954282eda5ef03727afef4d3959870c",
+          "19e72257a2213463a57579e787d485275a1da4333e6b2af69912069c5fcbd263",
+          "66fddbd030114167f25f0a582c4dce65abe027975c47b872bff7066eba1f8eb4",
+          "b61a7e28e9ad03e95349d3ae82e634d1bac84208583683b8ff63162981a6cc11",
+          "b28e5ff38acf9d3945518b6996618d9706860aed3eb29ce0b34ae79cc0e7d287"
+        ],
+        "Wall": 117156879612
+      },
+      {
+        "Base": "75fd410578e167d17d4ca2a6fa969fbd950cf93c",
+        "Revision": "evidence:sha256:ff739a8a3ee63d2dac346983ae51ef581d6d8c95572e0c897e8e8f79a69d1fa7",
+        "Packages": [
+          "./cmd/validate"
+        ],
+        "Held": 408,
+        "Streams": [
+          "9982cfc00c34d7131f225e4cf2b7ce4451fd510277bec0167bde354e3f996fe7",
+          "17e0bf3b1ef1531fec201d4afdc619c120e4f3ab7f758fd14348ce6c554a97fe",
+          "8c477c0a1e2cff3a3d053a92d839605f5a2d4153ffa469250033f4ee653cea3d",
+          "0bcd1b0715ac9b5245dae5191231b02be8dad6bb60f5af65ac4b45455a55db92",
+          "7df54c34f23cc95fbf81027f8b88fafc08a649bb6546ffb966721a44a7f7a9fd",
+          "cf7dd7b0d822d3b740ee5820b411938eec1331e4e05b1ff803a90a2906c018f2"
+        ],
+        "Wall": 46799805154
+      },
+      {
+        "Base": "ea90e51dc7dffc06a51ef1ccb9d6976ad726cb84",
+        "Revision": "evidence:sha256:9372879c6b4830098e8c31af3bb9b0188e5bcb4c681445152917a577bdfdbb82",
+        "Packages": [
+          "./cmd/benchmark",
+          "./internal/benchmarkrecord"
+        ],
+        "Held": 212,
+        "Streams": [
+          "0ad2cde3e58c750971c5edb5060839d2b315b7e2cefa656849e2f9768e9af131",
+          "1df4bec9dbd19406284e610a47d5a8e38395f8d9c8cae5c51cf15b5eb7927eac",
+          "b08091d12c13328027194e408a6fd452a5bf3aa7d6a6bbde5d7a9c872ddad086",
+          "a70883615231ead97b4452da0bb7baec9ef0d4db4747f5778f95c73aeb1685e0",
+          "de9126047fec773244117f0c5f39c40c0a20f8c6231fd70fefe445fef1e81cfb",
+          "bf033e7214b95d3ad32fe09aaeb5a19639ef13acb58b9c1a713c10a3309daa0d",
+          "fc1ccb9072cc8d0ed66887ed570f0f1ec764747cb58d4c47371d42d5f51ef282"
+        ],
+        "Wall": 35648499590
+      },
+      {
+        "Base": "d52662dddf08b31abf19f06a263ccc816c599396",
+        "Revision": "evidence:sha256:606a58006a1f9200fe28504213c787e80c7c36a30e352536fdce6256ccb62c06",
+        "Packages": [
+          "./internal/scorecard"
+        ],
+        "Held": 306,
+        "Streams": [
+          "52d78c4338acb8f7349f3d83c113aa3a1f5ffdba70ba77780463bd2c6f0588f9",
+          "da612f796cdb089c09e31a6199fe203eed096159bdb57b058eb8303e55d4ca64",
+          "f39e9b5d6e446f67226d46deee3f1829e5ffe5cdc1877a5bb847a52273d2b321",
+          "962175a921082378c576459510b9d442fef9b6d8429b2b6761a7bdf2f0beb71e",
+          "30ab83ccd5b0be4de037cbf0b4aae47cb6133f8c990c4172be219a5e19df7de9",
+          "db5dfd25925d00ca7317276f13c8edd38d4b8b1d76cde0a744c4d705f5556b0f"
+        ],
+        "Wall": 35994984792
+      },
+      {
+        "Base": "20eb9751b068dd8f94de1662a4b0b1c05dcae242",
+        "Revision": "evidence:sha256:f266dfb4a8cddbb2f11218ece6a802067b00157df5bab314c35161a7c040f289",
+        "Packages": [
+          "./cmd/validate"
+        ],
+        "Held": 354,
+        "Streams": [
+          "06cb1d8f560ac9cb40cb085b148aa3af4716be3467780e95649e1ba507b42e45",
+          "0833b0a02ff833d8251031310b68a4e38fd9cfafb9cd9e8b373337b069cc5783",
+          "ae2b0feff93d44ef038d65cb30e3231605bbaab7437166330c3d56e9858441a1",
+          "84dedaaef6f20487ece111bf792fe784fe84c9ecbd5677d2b1d0acf6189d59fb",
+          "da405d3eb79b828fc2c3d4bd338eed5b01afd4d39bb1c530182ad571d47ffa49",
+          "d701a96cb8088277de73971f59cb2b56cac9806c3ec622d5115ccacda151bba1"
+        ],
+        "Wall": 29171901760
+      },
+      {
+        "Base": "bec0ef78f6f2cc9ee302a924a04fc68ff32cf949",
+        "Revision": "evidence:sha256:817db349ca50a129ae3fcb3af8102cd3b35b68131e04cc7fb12b137bfbddb2ad",
+        "Packages": [
+          "./cmd/loop",
+          "./internal/plan"
+        ],
+        "Held": 330,
+        "Streams": [
+          "870a188b438effac25cf7fc0d08fbf0c4b22d1a7f984a962c44bb01c8f86ed24",
+          "121285d2a24289138c916f8c1958c7f158342d248e18af0e9176a5b6696e2cb2",
+          "8eae76b0eab8bc0bf746bcce2065cac370ebc7ea67f48d4d3144860bff6acd92",
+          "a1494681a422650ee2c554efbb70098d88d138ae39629e27588a61d6c5b6591e",
+          "f9f896cc2814141c06411a0946d29334fd6e662217940c47b1bd87a37a4b91a8",
+          "5b5ed4921c029ef56e7e853f52bea91949b5276eaffb04fc338b34502cfa477b"
+        ],
+        "Wall": 19808564534
+      },
+      {
+        "Base": "88faa53184f25b3574041b4667e95c64e938f158",
+        "Revision": "evidence:sha256:74fc793f74176388c42b57794b7944d71d99574945ed65d5afe41ac56ee226df",
+        "Packages": [
+          "./internal/landing"
+        ],
+        "Held": 304,
+        "Streams": [
+          "72b1c70eb5bd817a34a1abfba6ef1468322efc6660f9600ade85ce03baa8d638",
+          "4d7ec004737f42bc6dc35cc876d47b54edeaa21f7e8c791c21d87cc87dcac92c",
+          "b2c21240a699bb3c0204bc207644bb266f8e82b718f38e0eb6b0f0d86d2b3039",
+          "b8dce2b8a84eed39ce6ef6d2af800dffdb5d884a4dea641725c9f6b6f9e340ae",
+          "196f5ab4a8e2005f8651711566a8dd27733c1c3d952c8f8e57fabbafc2162ae8",
+          "812fd164479dbea861d0dad8400c1de5ecbc8767ea25bd637f73fe470dc2b1a3"
+        ],
+        "Wall": 35016124490
+      },
+      {
+        "Base": "759dedb6049a70bfa171ac16be00af354f32b0a5",
+        "Revision": "evidence:sha256:d7e4b48a4aa6c29e8edc9ddfe9ebb221b51875e75f2c96afe6a23d86eff90516",
+        "Packages": [
+          "./internal/landing"
+        ],
+        "Held": 352,
+        "Streams": [
+          "47f656b7d57f121c24dd2cd66a7f4059177512009520192f3ed802b475126b1f",
+          "5bffb72f00ee53dc8a10dc1fcec94c0fe052d59fdabbbe39193d2adeec902bbd",
+          "18190fc712c2d66831d01cbfa8cede6758f5e6ce442adb1e0a9d11b44c9f8205",
+          "fc89efb41dace86b3b7e521429b291b0fa0f5a52da95b061812d2df7a7b428ad",
+          "5699c29d34d0a483f9d5ef2a4e67924702dc17f9ce194f73acccad347c87592f",
+          "00880e6a206e0a1d399cfc4fd7b7f6b87724fb6c8b87668e7799b7dee536765a"
+        ],
+        "Wall": 50327355939
+      },
+      {
+        "Base": "735f4d987727ee66307001556ed3240849e76918",
+        "Revision": "evidence:sha256:00499333b300feec69144da51a083d2ad63423853af99639e1be512b617164a2",
+        "Packages": [
+          "./internal/evaluation"
+        ],
+        "Held": 390,
+        "Streams": [
+          "dacb64521ce3f225de5d7e485cbbea99b3d3c205cd3a0c9dc66114ec1af246b4",
+          "dc11aa3ad0c18f70fe5fff64c1013151a9bc8bbf0faac9620c90284d540921de",
+          "21e99186a9b6054baf8d98d47c96410a7ebae2d9a571398a388cac13b4cf0cd7",
+          "c8e20acd3e641208c9ea2f48c63ba96e8519d11c53c5bbab9b72219b1210e328",
+          "32cd57d142b321c500d7c76661a4f4b671ccbeebf30da00c2e816b95a096a16a",
+          "8185fca8c87d89309a57b0cf3feb069996528e3d53257d6ce9ccbef08120e1c8"
+        ],
+        "Wall": 46632808686
+      },
+      {
+        "Base": "6be833cad0fb6be82fbb82e37201a81b1441fad4",
+        "Revision": "evidence:sha256:4de441ff555a6c1d756d21cb1ae206eb6d935c268798fd8624d0024fba63e1e6",
+        "Packages": [
+          "./internal/plan"
+        ],
+        "Held": 259,
+        "Streams": [
+          "09ca879622841a64c4a6a62d47dc156ff092826e69850958eaa06b952cecaca0",
+          "717227d81528fb66a97c773f695c0e663fcf28eee80aa4fa44643634a4002355",
+          "069c4f55e9981ed4f341485ca097a5509deb9945de940438dc427315b299a25a",
+          "fd43c850dc291b80ce0905cca2c7becb08b737dcb9ce60c6ec4cda5171bd599b",
+          "419862b84d5577da744f19331f9b6291879f3349c39f5e76d56d5c5a9fd4ac2e",
+          "dc03217f14890f877984d99a26c994741e0a4d07b94b8fd6b89cb0b6c2f7cf0e"
+        ],
+        "Wall": 23556278980
+      },
+      {
+        "Base": "89fc1d577dc68d36d8377a80b3899ebe8732865b",
+        "Revision": "evidence:sha256:aea552fd253293985203e7f5f11eeab57f7a23cda3f891cac2ff0671709bb81f",
+        "Packages": [
+          "./internal/hostmath"
+        ],
+        "Held": 253,
+        "Streams": [
+          "6cff8bee288db5d93bbedd03ab87327dde4125005051fedfbcc8e2227eee2199",
+          "102c75917ff97750ac36e377042f393f85623684381a213b5858b5c5305bf6fe",
+          "0f4f9767e613d15513ef6784bd5c5f261dabf3658ceba367b1c7fd34b44ddf4f",
+          "b9b032022653c2259247354140907dc0f702d99c168d04b7a218a6d707010f2b",
+          "4e50d737fad1c6465cebb0716e3f9ca2041f8adb43d197283fe022917769e931",
+          "630a406282159ed0634095aa1f509df8e0ef7025f97b69ba456ad77823bf2eab"
+        ],
+        "Wall": 34117812565
+      },
+      {
+        "Base": "990bf7aa5cb1795210703de94ab4592f9420bedc",
+        "Revision": "evidence:sha256:c4d0ba9fa34a94e4d77b2c667535321dbf992bee55037d55e7d6c6cedd857cf1",
+        "Packages": [
+          "./internal/seq2seq"
+        ],
+        "Held": 199,
+        "Streams": [
+          "324825478fcdda83487d97c244c15aef82c3c9e4c02e254672a60941c593804a",
+          "f5aee91997853247ad8e4cb38fb746c3ad0a3922c8de0be67c8455e788c23315",
+          "9caa7aa9f798f1e5d284016372dcbf834d266f979a69a01fd6be6e0254c93534",
+          "1ea0c90109031389ef0a0347ea632690bb4069e2f188710016db3451668fe747",
+          "c92600fb3a7e8636755c0f05a01aa0c2e4b3e3bfa48becee25ad1acdc545acb9",
+          "c7ebcd20e180d6a37829649b8b073d12cabea953b3e7d31f130988f78d9b8c45"
+        ],
+        "Wall": 21148412033
+      },
+      {
+        "Base": "66ac3a00dc77d342339a8ab7a82ac8505287b09e",
+        "Revision": "evidence:sha256:91c8797683dc5098f63bff796fcac52df500eedc73f3f9ffd0afbed2e1dc53de",
+        "Packages": [
+          "./cmd/validate",
+          "./internal/plan"
+        ],
+        "Tags": [
+          "wholetree"
+        ],
+        "Held": 743,
+        "Streams": [
+          "9e35ca2fbf0214f217401a4b53f97b902e99b4717908f0ea29ce2fe939153d0f",
+          "70a34c7aed46cc22885820d53fd3860f4b5dcd280a176f613355cde2da04f98a",
+          "b385bb7e2e01e413bb5f4f182bf762a0ed8b06daf13e060aea9431e0ed0af04f",
+          "494bc8b2550fef2c28fbf78737cff3b1df3b8ad281cc91ebac10e1f924f84864",
+          "cc2f6bf702b380be4aa26b9083e024ac7c31aa56f086c19c9f382f3a28fd9977",
+          "6d4ccd0a3b76109bda2afc8f00ded7bdf07d15c69e4010dd9f4f0b45b65a68fe",
+          "d1ca314831eca81640f1f23154d4b8514618dea7efde07a56aaafe064bbe7b2b",
+          "6ab7eae62f40cb93720b2039fd6c87ba5a6668afe99c559725a1abdcb405aec5"
+        ],
+        "Wall": 68184303555
+      },
+      {
+        "Base": "520cb01e0acfe2bf6f79f7741fc3d8508c2fd97b",
+        "Revision": "evidence:sha256:347cb58206cdd5882c81482c6d1d58974caabf51d3e2b0581983b22099313f1f",
+        "Packages": [
+          "./internal/scorecard"
+        ],
+        "Held": 303,
+        "Streams": [
+          "6f5c3f993c8236d2062d344ae27a5d86ace43a84dbf487928eeeb5d068afd006",
+          "f8ec5b42369b10891fba35f25fedcddb8ced4fe702f82b48f4a03a8355a8627e",
+          "f15dfcfd587885b832f59c65029d686899d9e6dc1a863ed760ce506a07dbc140",
+          "7ef13ebac0a7bd0c8624cf8027c4f5e41ba21cabbdc7d7dd90d25eb48ec67758",
+          "56f5d592184fd4033418c6f5251d66be302a1110bba13ae96d46dc5ea3a9e97e",
+          "a2cea85c1bfcf75c5d73f809c0c347cec61ac5ffe14409a68845eb30f4f0989e"
+        ],
+        "Wall": 28042328821
+      },
+      {
+        "Base": "def324d7eff7adf22104ea6ffdebae13e7f08478",
+        "Revision": "evidence:sha256:ae1baf0b70b6f5bae3707a827057c8879ef873f3298562bbaca0426dd6d678d6",
+        "Packages": [
+          "./cmd/validate"
+        ],
+        "Held": 416,
+        "Streams": [
+          "89a404eac579084e726108c88391596c54b36f3021989a6301e493aaf2ea9daf",
+          "e37a7c40034636f758928ce28d6a8c03fd39430569525088015aea27c3e11f7a",
+          "369379bfea7cedf465461d4d964c7b7c5e42077c4a2200c3421affcda0294e0d",
+          "bef67bd65aa731cc454fd24b35b7ccfd607382147b433a8c519fda8bb8427123",
+          "1665fa52c2cc17f01e4423957bf80e11a401e3c48d54d302930befe250571a77",
+          "f50bd8eb7a4eeb80138380132227453e0f774005dcd75800ad2227735eb85651"
+        ],
+        "Wall": 36778636719
+      }
+    ]
+  }
+}

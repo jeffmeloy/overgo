@@ -160,6 +160,8 @@ type presenceReading struct {
 	Attempts []presenceAttempt
 	Solved   int
 	Verdict  string
+	// Reused names, for each leading attempt the search did not generate, the receipt it stands in.
+	Reused []artifact.ID `json:",omitempty"`
 }
 
 type presenceExport struct {
@@ -173,6 +175,8 @@ type presenceExport struct {
 	// The audit of the reading's verified patches, and the receipt it is stored under.
 	Audit        *solveAudit `json:",omitempty"`
 	AuditReceipt artifact.ID `json:",omitzero"`
+	// Exposures tallies a search by what each of its repairs had been shown before.
+	Exposures map[string]searchCount `json:",omitempty"`
 }
 
 // Reproduction and localization count cases. A case may have several
@@ -344,7 +348,8 @@ func (p presenceReading) checkpoint(protocol presenceProtocol) (int, error) {
 
 func (p presenceReading) checkAttempts(protocol presenceProtocol, done int) error {
 	selection, err := artifact.JSONID(artifact.KindEvidence, p.Cases)
-	if err != nil || selection.String() != protocol.Selection || len(p.Cases) != len(p.Attempts) || p.Protocol != protocol || p.Started.IsZero() || p.CardWall <= 0 || len(p.Attempts) != len(presencePins) {
+	if err != nil || selection.String() != protocol.Selection || len(p.Cases) != len(p.Attempts) || p.Protocol != protocol || p.Started.IsZero() || p.CardWall <= 0 ||
+		len(p.Attempts) != len(presencePins) && protocol.Rule != searchRule || len(p.Reused) > done {
 		return errors.Join(err, errors.New("incomplete or expired worker presence"))
 	}
 	if err := p.checkControls(); err != nil {
@@ -496,6 +501,26 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	if stage != 0 {
 		suffix = fmt.Sprintf("-qualification-%s-stage%d", protocol.Search.DigestHex()[:12], stage)
 	}
+	var exposures []string
+	kept := false
+	if protocol.Rule == searchRule {
+		panel, err := frozenPanel()
+		if err != nil {
+			return err
+		}
+		table, err := heldSearch()
+		if err != nil {
+			return err
+		}
+		suffix, kept = fmt.Sprintf("-search-%s-wave%d", protocol.Search.DigestHex()[:12], panel.Wave), table.Run != nil && table.Run.Receipt == id
+		for _, c := range p.Cases {
+			at := slices.IndexFunc(panel.Repairs, func(r panelRepair) bool { return r.Case != nil && r.Case.Base == c.Base })
+			if at < 0 {
+				return errors.New("the search read a repair the panel does not hold")
+			}
+			ranks, exposures = append(ranks, panel.Repairs[at].Rank), append(exposures, panel.Repairs[at].Exposure)
+		}
+	}
 	path := presencePath(roots, suffix)
 	export := presenceExport{Receipt: id, Reading: p, Stages: repairStages{WallLimitRanks: []int{}}, Audit: audit, AuditReceipt: audited}
 	for i, a := range p.Attempts {
@@ -522,12 +547,21 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		if len(p.Controls) > 0 {
 			rank = presencePins[i].Rank
 		}
-		if stage != 0 {
+		if len(ranks) > 0 {
 			rank = ranks[i]
 		}
 		export.Stages.add(a, score, rank)
-		if a.Outcome == "verified" && audit.withdrawn(a.Base) {
+		withdrawn := a.Outcome == "verified" && audit.withdrawn(a.Base)
+		if withdrawn {
 			export.Stages.Withdrawn = append(export.Stages.Withdrawn, rank)
+		}
+		if len(exposures) > 0 {
+			if export.Exposures == nil {
+				export.Exposures = map[string]searchCount{}
+			}
+			count := export.Exposures[exposures[i]]
+			count.add(i < len(p.Reused), score.Tested > 0, a.Outcome == "verified", withdrawn)
+			export.Exposures[exposures[i]] = count
 		}
 		export.Calibration = append(export.Calibration, score)
 	}
@@ -541,7 +575,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
 		"receipt": id, "solved": p.Solved, "credited": p.Solved - len(export.Stages.Withdrawn), "audit": audited, "attempts": len(p.Attempts), "verdict": export.Interpretation, "cases_tested": export.CasesTested,
 		"estimated_feasible": export.EstimatedFeasible, "solved_estimated_feasible": export.SolvedEstimatedFeasible,
-		"stages": export.Stages,
+		"stages": export.Stages, "exposures": export.Exposures, "reused": len(p.Reused), "kept": kept,
 	})
 }
 
@@ -563,7 +597,7 @@ func originalReading(roots dataroot.Roots) (presenceReading, error) {
 // cannot silently rerun a task or publish a ceiling.
 //
 // A fresh stage scores the worker the ladder measured, at the level it measured, on repairs frozen before it ran.
-func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, shows string, forfeit bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
+func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, search bool, shows string, forfeit bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -614,12 +648,38 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 			return err
 		}
 	}
-	alias := "evaluation.worker-presence." + series.String()
 	db, err := overgodb.OpenReadOnly(roots.Store)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
+	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	var plan searchPlan
+	if search {
+		if original || fresh != 0 {
+			return errors.New("the search scores the panel, not a spent set or a fresh stage")
+		}
+		if plan, err = planSearch(ctx, db, root, protocol); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "search: %d scorable repairs, %d of them standing as attempts already scored\n", len(plan.cases), len(plan.reused))
+		selection, err := artifact.JSONID(artifact.KindEvidence, plan.cases)
+		if err != nil {
+			return err
+		}
+		controls, err := presenceReading{Attempts: plan.attempts()}.controlID()
+		if err != nil {
+			return err
+		}
+		protocol.Selection, protocol.Rule, protocol.Controls = selection.String(), searchRule, controls.DigestHex()
+		if series, err = artifact.JSONID(artifact.KindProfile, protocol); err != nil {
+			return err
+		}
+	}
+	alias := "evaluation.worker-presence." + series.String()
 	pin, err := model.OpenPinnedRecipe(presenceWorker, roots.ResolveModelPath(presenceWorker))
 	if err != nil {
 		return err
@@ -639,16 +699,15 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 			return err
 		}
 	}
-	root, err := os.Getwd()
-	if err != nil {
-		return err
-	}
 	cases, err := presenceCases(ctx, db, root, prior.Cases)
 	if fresh != 0 {
 		cases, err = freshCases(ctx, db, root, frozen)
 	}
 	if err != nil {
 		return err
+	}
+	if search {
+		cases = plan.cases
 	}
 	var p presenceReading
 	start := 0
@@ -735,6 +794,18 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		} else if fresh != 0 {
 			for i, control := range frozen {
 				p.Attempts[i].Base, p.Attempts[i].PositiveStreams = control.Case.Base, control.Streams
+			}
+			if err := p.checkControls(); err != nil {
+				return err
+			}
+		} else if search {
+			// The attempts that already stand lead, and the search generates from the first repair with none.
+			copy(p.Attempts, plan.attempts())
+			p.Reused, start = plan.sources, len(plan.reused)
+			for _, a := range plan.reused {
+				if a.Outcome == "verified" {
+					p.Solved++
+				}
 			}
 			if err := p.checkControls(); err != nil {
 				return err

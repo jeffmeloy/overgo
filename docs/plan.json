@@ -6,18 +6,6 @@
       "title": "Measure local repair learning with isolated checkouts and frozen budgets. Hide answers, later commits and plan text. Judge the original failure, undo assertion and protected neighbors. Charge wall, CPU, GPU and review costs for every attempt, failure, withdrawal and index build.",
       "steps": [
         {
-          "id": "ordinary-search",
-          "title": "Run the panel 1 search baseline on its 73 scorable repairs without retrieval under the qualified worker policy.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestOrdinarySearchPanel$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/pilot"
-          ],
-          "rationale": "Use cb757d371 and receipt 91681c27. Match tools, context, turns and wall limits. Score the frozen panel's 73 scorable repairs. An identical attempt already scored stands, an interrupted one included, and each rank carries its prior exposure. Show the tests level and the base-assertion terms the worker's source appends, nothing from the known repair. Record verified and credited solves by exposure, cost, saturation and search limits. Log reads, edits, builds, tests, stops and undo. Keep panel 2 sealed."
-        },
-        {
           "id": "panel-two-eligibility",
           "title": "Freeze which wave 2 repairs the judge can score, host only, before retrieval spends card arms on them.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestPanelTwosScorableRepairsAreFrozenUnread$'",
@@ -49,7 +37,6 @@
           ],
           "rationale": "Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves and failures plus full cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6–0 or 8–1). Break ties only by paired sign test of cost on joint solves without net loss. Estimate sampled timing noise with repeated search. Pin worker, snapshot and cut. Greedy decoding uses the paired test alone.",
           "depends_on": [
-            "repair-learning/ordinary-search",
             "repair-learning/distill-and-index",
             "repair-learning/panel-two-eligibility"
           ]
@@ -63,10 +50,7 @@
             "internal/pilot",
             "internal/trainingworkflow"
           ],
-          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol.",
-          "depends_on": [
-            "repair-learning/ordinary-search"
-          ]
+          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol."
         },
         {
           "id": "single-arm-screens",

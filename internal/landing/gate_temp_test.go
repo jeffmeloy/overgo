@@ -11,12 +11,12 @@ import (
 )
 
 // TestTheGateWorksOnTheDataRootsFilesystem verifies that the gate's tests are given one temporary folder in the data
-// root's scratch, at the same path on every call whatever folder the session had, and that a session naming no data
-// root stops the gate rather than falling back to another folder.
+// root's scratch, at the same path on every call whatever folder the session had or its shell stood in, and that a
+// session naming no data root stops the gate rather than falling back to another folder.
 func TestTheGateWorksOnTheDataRootsFilesystem(t *testing.T) {
 	t.Parallel()
 	root, session := t.TempDir(), t.TempDir()
-	base := []string{dataroot.Env + "=" + root, "TMPDIR=" + session, "GOTMPDIR=" + session, "TEMP=" + session, "TMP=" + session, "PATH=" + os.Getenv("PATH")}
+	base := []string{dataroot.Env + "=" + root, "TMPDIR=" + session, "GOTMPDIR=" + session, "TEMP=" + session, "TMP=" + session, "PWD=" + session, "OLDPWD=" + session, "PATH=" + os.Getenv("PATH")}
 	for _, name := range sessionEnvironment {
 		base = append(base, name+"=the-calling-session")
 	}

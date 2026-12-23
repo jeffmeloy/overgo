@@ -1385,7 +1385,7 @@ func (l *landing) treeIdentity(ctx context.Context) (string, error) {
 
 // stableTestEnvironment builds an environment for gate go test runs, in the held gate's folder, whose PATH and temp
 // directories come from the host rather than the invoking session, so unchanged packages replay from Go's test cache
-// across sessions (SQA-613), and without the session's lane role, worker and mode: a test that dispatches or lands in a
+// across sessions (SQA-613), without the folder the caller's shell stood in, and without the session's lane role, worker and mode: a test that dispatches or lands in a
 // fixture took them for its own, and go test kept each package's pass under their values (SQA-923).
 func stableTestEnvironment(held GateTemp, base []string) ([]string, error) {
 	if base == nil {
@@ -1395,7 +1395,13 @@ func stableTestEnvironment(held GateTemp, base []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withSettings(held.Environment(worklease.WithoutSession(base)), [][2]string{{"PATH", path}}), nil
+	environment := withSettings(held.Environment(worklease.WithoutSession(base)), [][2]string{{"PATH", path}})
+	// The folder the caller's shell stood in is no input of a test, and go test keys a pass on PWD wherever a test asks
+	// for its folder: a landing from the trunk reran what a preflight from a linked worktree had just passed (SQA-989).
+	return slices.DeleteFunc(environment, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return strings.EqualFold(name, "PWD") || strings.EqualFold(name, "OLDPWD")
+	}), nil
 }
 
 // withSettings returns base without any entry naming one of settings, in any case, followed by settings in order.

@@ -12,7 +12,7 @@
           "files": [
             "cmd/evaluate"
           ],
-          "rationale": "SQA-984: the fifth qualification solve (rank 48, base 75fc7b059) passes its check and its one neighbor by replacing readers.proven with readers.known, which the original repair keeps, and breaks unproven files directly in a package. One neighbor chosen by name cannot see that. After an attempt, outside its wall, run each verified patch against every test of the check's package that passes on the known repair, and withdraw the credit of one that fails. Replay rank 48's patch as the regression."
+          "rationale": "SQA-984: stage one's rank 48 (base 75fc7b059) passes its check and neighbor by swapping readers.proven for readers.known, which the known repair keeps. Measured: it also passes all 753 builds and tests the tree held, so a suite alone cannot see it. Once a reading completes, outside the wall, hold each verified patch to the tree's build and its packages' suites on the known repair, and to reviewer tests kept for the repair. Withdraw credit on a difference that repeats. Rank 48 is the regression."
         },
         {
           "id": "panel-eligibility",

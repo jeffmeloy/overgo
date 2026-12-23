@@ -8,14 +8,11 @@
         {
           "id": "serving-and-parity",
           "title": "Verify each BookStudio stage on a pinned timeline and select native serving or a justified reference fallback.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
           "files": [
-            "cmd/validate",
-            "internal/inference",
-            "internal/latentvideo",
-            "internal/latentimage"
+            "cmd/evaluate"
           ],
-          "rationale": "Review the unmerged t3/bookstudio-serving-parity-stages changes. Use Ch1 cb32e40d, splice 8c30f9d5, L4 v8 913bd75e and SRT 1df09ffb (21 cues, 580 ms overlap). Verify director, review, speech, assets, H3, edits, subtitles and mux. Check untouched frames, cuts, sync, continuity and fallback. Isolate first divergence. Bind recipes, inputs and SQA modes. Separate quality from cost. Prove native eligibility and fallback on missing data, quantization or resource failure. Isolate experiments."
+          "rationale": "Measured at 81b495cd0 on Ch1 2a72373b and L4 v8 913bd75e: subtitles rebuild exactly, both replays hold, the host splice is byte-identical, and director, review and cards already call Overgo. All 27 pinned H3 shots are 192-362 frames. Native dense takes 8.4 min for a 294-frame first pass, the card refuses its 88k-row refinement, and 9 shots anchor guides, so H3 and generated edits stay on the reference. Land that selection with the saved clip's content held to ComfyUI's pooled kernel spread (SQA-996)."
         }
       ]
     },

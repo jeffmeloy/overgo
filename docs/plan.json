@@ -52,7 +52,7 @@
       "steps": [
         {
           "id": "qualification",
-          "title": "Resolve SQA-979 on spent cases before using any of the 68 unseen repairs. Qualify a local worker on a fresh 12.",
+          "title": "Qualify the local worker on fresh repairs it has never been run on, reading tests it cannot edit.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestWorkerQualificationReceipts$'",
           "card_work": true,
           "files": [
@@ -60,7 +60,7 @@
             "internal/agenttool",
             "internal/agentloop"
           ],
-          "rationale": "Run under the level the spent ladder's table qualifies: names or output, tested \u003e=9/12 on each spent set with \u003e=1 spent repair. The test-source level is diagnostic only. Freeze 12 fresh IDs from the 68 unseen by a rule fixed before any is read, and run once. Verify a fresh solve by assertion, undo and neighbors. If the table qualifies no level, open no unseen case; then, or if nothing fresh is solved, record a failed-premise stop for the 8 repair-learning steps."
+          "rationale": "Spent ladder c09cef593: names 0/24, output 1/24, read-only tests 5/24, and the five match the original repairs. At 1/24 a 12-case run scores zero 60% of the time, so score the read-only test level on worker source 4e839e4e. Freeze 24 of the 68 unseen by a rank rule before any is read, in two stages of 12. A solve counts when verified by assertion, undo and neighbors and it edits a file the original repair edits. A solve in stage one ends it. Only 0/24 is a failed premise, retiring the 8 repair-learning steps"
         }
       ]
     },

@@ -6,15 +6,6 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "own-reading-margin",
-          "title": "Owe a frozen single reading again only when it gave back more than it keeps over the reference.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenMeasureIsHeldToItsReferenceAndItself$'",
-          "files": [
-            "internal/scorecard"
-          ],
-          "rationale": "Redrawn at 960100c40 with nothing of theirs changed, Klein fixed card memory read 7723 against the 7681 MiB it froze on, Z fixed first result 3776 against 3771 ms and Z 7 GiB card memory 6598 against 6596: each would be owed as worse than its own. One reading against one falls behind by turns on unchanged code, and a refresh that moves Prior to the best makes it surer. A rise that gives back most of the margin, as 3.8 GiB on Z fixed would, still owes."
-        },
-        {
           "id": "changing-prompts",
           "title": "Spread a short prompt's quantized products over idle multiprocessors and draw a picture's noise on every core.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",

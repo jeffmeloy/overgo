@@ -174,8 +174,9 @@ func TestAFrozenReferenceIsKeptButNoLongerOwed(t *testing.T) {
 // TestAFrozenMeasureIsHeldToItsReferenceAndItself holds a frozen measure's newer readings to more than a fall
 // below every reading it froze on (SQA-983). Timings that fell back among the reference's are owed by the test that
 // froze them, though one of the three still beats its own history. A count of fixed requests is owed on one reading
-// worse than any it froze on, where the reference's own count would let it pass. Readings that move about inside
-// their own history, or beat it, owe nothing.
+// worse than any it froze on, where the reference's own count would let it pass. A size read once is owed where it
+// gave back most of its margin over the reference, and not for the few units one reading stands behind another.
+// Readings that move about inside their own history, or beat it, owe nothing.
 func TestAFrozenMeasureIsHeldToItsReferenceAndItself(t *testing.T) {
 	t.Parallel()
 	var document struct {
@@ -213,8 +214,8 @@ func TestAFrozenMeasureIsHeldToItsReferenceAndItself(t *testing.T) {
 			ms("warm", "minimize", []float64{1350, 1800, 1900}, []float64{1338, 1347, 1352}, stock),
 			ms("failures", "minimize", []float64{0, 1}, []float64{0}, []float64{1}),
 			ms("quality", "maximize", []float64{911, 0}, []float64{911}, []float64{910}),
-			ms("card memory", "minimize", []float64{10800}, []float64{10722}, []float64{11114}),
-			ms("host memory", "minimize", []float64{1430}, []float64{1434}, []float64{2468}),
+			ms("card memory", "minimize", []float64{11000}, []float64{10722}, []float64{11114}),
+			ms("host memory", "minimize", []float64{1440}, []float64{1434}, []float64{2468}),
 			ms("save", "minimize", []float64{1500, 1490, 1512}, []float64{1495, 1505, 1510}, []float64{1560}),
 		),
 		reference("held",

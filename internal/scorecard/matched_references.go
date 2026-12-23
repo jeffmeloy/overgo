@@ -120,7 +120,7 @@ func (m MatchedMeasure) Owed() string {
 	if len(m.Prior) == 0 {
 		return ""
 	}
-	if _, loses := ranks(m.Direction, m.Native, m.Prior); loses {
+	if _, loses := ranks(m.Direction, m.Native, m.Prior); loses && !m.keepsItsMargin() {
 		return "every reading is worse than its own when its reference was frozen"
 	}
 	if slices.Contains(counted, m.Name) && slices.ContainsFunc(m.Native, func(reading float64) bool {
@@ -133,6 +133,23 @@ func (m MatchedMeasure) Owed() string {
 		return "its newer readings no longer clear the reference's"
 	}
 	return ""
+}
+
+// keepsItsMargin says a timing or a size read once, against the one reading it froze on, still stands nearer that
+// reading than any of the reference's: it gave back less than it keeps. One reading against one falls behind by turns
+// with nothing changed, and nothing in two readings says how far that goes: the same commit's Klein drew 7681 and then
+// 7723 MiB of card, and the Z-Image it holds to 7 GiB 6596 and then 6598. So a fall is owed where it is most of the way
+// back to the reference, as the 3828 MiB a resident prompt encoder would add to Z-Image's 9374 against 13744 is, and
+// until then the reference's own readings hold the measure. A count has no such noise and is held to every reading.
+func (m MatchedMeasure) keepsItsMargin() bool {
+	if len(m.Native) != 1 || len(m.Prior) != 1 || slices.Contains(counted, m.Name) {
+		return false
+	}
+	back, _ := m.Direction.Advantage(m.Prior[0], m.Native[0])
+	return !slices.ContainsFunc(m.Reference, func(reference float64) bool {
+		keeps, _ := m.Direction.Advantage(m.Native[0], reference)
+		return keeps <= back
+	})
 }
 
 // validate holds a matched comparison to a whole binding and to measures the scorecard knows, each once, and says

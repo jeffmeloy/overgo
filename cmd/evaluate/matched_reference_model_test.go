@@ -1,0 +1,201 @@
+//go:build modeltest
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/jsonfile"
+	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
+	"overgo/internal/scorecard"
+	"overgo/internal/testcheck"
+)
+
+var updateMatched = flag.Bool("update-matched", false, "rewrite the scorecard's matched comparisons from the draws the data root holds")
+
+// matchedDocument is the scorecard's reference document the matched comparisons are kept in.
+const matchedDocument = "internal/scorecard/workflow_references.json"
+
+// matchedCell is one request both servers drew: the native draws, the reference binary's, and what else the request
+// was measured by.
+type matchedCell struct {
+	model, variant, native, server string
+	steps                          int
+	// heldOut and pin name the held-out comparison its quality is read from.
+	heldOut, pin string
+	// saved names the two client runs that timed a save of the request, where any did.
+	saved [2]string
+	// dropped says no load from dropped files was timed at this residency on either side. It stays owed.
+	dropped bool
+}
+
+// The cells are the matched draws the Klein and Z-Image verdicts already hold to their inventories.
+var matchedCells = []matchedCell{
+	{model: "flux2-klein-4b", variant: "fixed-prompt-1024", native: "klein-spatial", server: "klein-reference", steps: 4, heldOut: "klein", pin: kleinHeldOut, dropped: true},
+	{model: "flux2-klein-4b", variant: "changing-prompts-1024", native: "encoder-planes/klein", server: "klein-open-reference", steps: 4, heldOut: "klein", pin: kleinHeldOut,
+		saved: [2]string{"encoder-planes/klein", "klein-reference-qt"}},
+	{model: "z-image-turbo", variant: "fixed-prompt-1024", native: "z-spatial", server: "z-reference", steps: 8, heldOut: "z", pin: zHeldOut, dropped: true},
+	{model: "z-image-turbo", variant: "fixed-prompt-1024-offload", native: zLimited, server: "z-reference-offload", steps: 8, heldOut: "z", pin: zHeldOut, dropped: true},
+	{model: "z-image-turbo", variant: "changing-prompts-1024", native: "encoder-planes/z", server: "z-open-reference", steps: 8, heldOut: "z", pin: zHeldOut},
+}
+
+// holdMatchedReferences builds each of model's matched comparisons from the draws both servers made of the same
+// requests and holds the scorecard's document to them, so no sample there is typed in. With -update-matched it writes
+// them in place of the model's own. The scorecard freezes a measure by these samples alone
+// (scorecard.MatchedComparison). The verdict test of the model's draws calls it, after their inventories hold.
+func holdMatchedReferences(t *testing.T, base, model string) {
+	t.Helper()
+	machine := testcheck.Must(runrecord.ThisMachine())(t)
+	var built []json.RawMessage
+	for _, cell := range matchedCells {
+		if cell.model == model {
+			built = append(built, testcheck.Must(json.Marshal(cell.reference(t, base, machine)))(t))
+		}
+	}
+	path := filepath.Join(testcheck.RepoRoot(t), matchedDocument)
+	var document struct {
+		References []json.RawMessage `json:"references"`
+		Server     json.RawMessage   `json:"server"`
+	}
+	testcheck.NoError(t, jsonfile.Decode(path, &document))
+	var kept, matched []json.RawMessage
+	for _, raw := range document.References {
+		var ref scorecard.WorkflowReference
+		testcheck.NoError(t, json.Unmarshal(raw, &ref))
+		if ref.Matched == nil || ref.Model != model {
+			kept = append(kept, raw)
+			continue
+		}
+		matched = append(matched, testcheck.Must(json.Marshal(ref))(t))
+	}
+	if *updateMatched {
+		document.References = append(kept, built...)
+		data := testcheck.Must(json.MarshalIndent(document, "", "  "))(t)
+		testcheck.NoError(t, os.WriteFile(path, append(data, '\n'), 0o644))
+		return
+	}
+	if len(matched) != len(built) {
+		t.Fatalf("the document holds %d matched comparisons of %s, the draws make %d", len(matched), model, len(built))
+	}
+	for i := range built {
+		if !bytes.Equal(matched[i], built[i]) {
+			t.Fatalf("matched comparison %d of %s is not its draws:\n%s\n%s", i, model, matched[i], built[i])
+		}
+	}
+}
+
+// reference is the cell's matched comparison as the scorecard keeps it.
+func (c matchedCell) reference(t *testing.T, base string, machine runrecord.Machine) scorecard.WorkflowReference {
+	t.Helper()
+	// The pins and the four requests are the same bytes on both sides, or compareHTTP fails.
+	if !compareHTTP(t, base, c.native, c.server, c.steps, packedQuality(t, base, c.heldOut, c.pin)).Quality {
+		t.Fatalf("the held-out verdict no longer supports %s's quality reading", c.native)
+	}
+	read := func(dir, name string) []byte {
+		return testcheck.Must(artifact.ReadContentFile(filepath.Join(base, dir, name)))(t)
+	}
+	var pin struct {
+		Image   string
+		Commit  string `json:"sdcpp_commit"`
+		Driver  string
+		Recipes map[string]struct{ Fileset string }
+	}
+	pinned := read(c.native, "pin.json")
+	testcheck.NoError(t, json.Unmarshal(pinned, &pin))
+	if len(pin.Recipes) != 1 {
+		t.Fatalf("%s pins %d recipes", c.native, len(pin.Recipes))
+	}
+	var files string
+	for name, served := range pin.Recipes {
+		files = name + " fileset " + served.Fileset
+	}
+	var requests, outputs, jobs bytes.Buffer
+	failed := map[string]float64{}
+	for _, dir := range []string{c.native, c.server} {
+		for i := range 4 {
+			seed := strconv.Itoa(42 + i)
+			var draw struct{ Request json.RawMessage }
+			var job struct {
+				ID, Status string
+				Error      json.RawMessage
+			}
+			testcheck.NoError(t, json.Unmarshal(read(dir, seed+".json"), &draw))
+			testcheck.NoError(t, json.Unmarshal(read(dir, seed+".job.json"), &job))
+			if job.Status != "completed" || len(job.Error) > 0 && string(job.Error) != "null" {
+				failed[dir]++
+			}
+			output := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(base, dir, seed+".png")))(t)
+			outputs.WriteString(output.DigestHex())
+			if dir == c.native {
+				requests.Write(draw.Request)
+				jobs.WriteString(job.ID)
+			}
+		}
+	}
+	digest := func(data []byte) string { return "sha256:" + artifact.SHA256Hex(data) }
+	x, y := readHTTPDraws(t, filepath.Join(base, c.native), c.steps), readHTTPDraws(t, filepath.Join(base, c.server), c.steps)
+	ms := func(times ...time.Duration) []float64 {
+		var out []float64
+		for _, d := range times {
+			out = append(out, float64(d.Microseconds())/float64(time.Millisecond/time.Microsecond))
+		}
+		return out
+	}
+	measure := func(name, unit string, native, stock []float64) scorecard.MatchedMeasure {
+		return scorecard.MatchedMeasure{Name: name, Unit: unit, Direction: runrecord.DirectionMinimize, Native: native, Reference: stock}
+	}
+	// A count of zero is a reading: no host memory was sampled for the earliest reference run, which leaves it owed.
+	counted := func(n int) []float64 {
+		if n == 0 {
+			return nil
+		}
+		return []float64{float64(n)}
+	}
+	report := packedReport(t, base, c.heldOut, c.pin)
+	quality := measure("quality", "held-out answers correct", []float64{float64(report.NativeCorrect)}, []float64{float64(report.ReferenceCorrect)})
+	quality.Direction = runrecord.DirectionMaximize
+	first := measure("first result", "ms", ms(x.First), ms(y.First))
+	first.Start = "process"
+	measures := []scorecard.MatchedMeasure{quality}
+	if c.dropped {
+		load := measure("load", "ms", nil, nil)
+		load.Start = string(runrecord.LoadStartDropped)
+		measures = append(measures, load)
+	}
+	measures = append(measures, first,
+		measure("warm", "ms", ms(x.Warm[:]...), ms(y.Warm[:]...)),
+		measure("host memory", "KiB", counted(x.HostKiB), counted(y.HostKiB)),
+		measure("card memory", "MiB", counted(x.CardMiB), counted(y.CardMiB)),
+		measure("failures", "failed requests", []float64{failed[c.native]}, []float64{failed[c.server]}),
+	)
+	if c.saved != [2]string{} {
+		wall := func(dir string) []float64 {
+			seconds := strings.TrimSpace(string(read(dir, filepath.Join("qt", "47.wall"))))
+			return ms(testcheck.Must(time.ParseDuration(seconds + "s"))(t))
+		}
+		measures = append(measures, measure("save", "ms", wall(c.saved[0]), wall(c.saved[1])))
+	}
+	return scorecard.WorkflowReference{
+		Model: c.model, Task: recipe.TaskImageGen, Variant: c.variant, Reference: fmt.Sprintf("sd-server %.12s", pin.Commit),
+		Machine: machine, Driver: pin.Driver,
+		Matched: &scorecard.MatchedComparison{
+			Bound: scorecard.MatchedBinding{
+				Request: digest(requests.Bytes()), Model: files, Environment: digest(pinned), Binary: pin.Image, Outputs: digest(outputs.Bytes()),
+				Scores: "heldout/paired/" + c.heldOut + ".json sha256:" + c.pin,
+				Proof:  fmt.Sprintf("native commit %.12s jobs %s", strings.TrimSpace(string(read(c.native, "commit"))), digest(jobs.Bytes())),
+			},
+			Measures: measures,
+		},
+	}
+}

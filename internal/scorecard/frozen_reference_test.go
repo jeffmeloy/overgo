@@ -1,0 +1,165 @@
+package scorecard
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
+)
+
+// TestAFrozenReferenceIsKeptButNoLongerOwed holds a reference binary's comparison on matched requests to its own
+// samples, each measure by itself. A measure whose every reading is at least as good as every one of the reference's is
+// frozen: the reference stays in the document and in the scorecard's notes, and files no gap, even where the same
+// request loses another measure, which stays owed beside it. Overlapping readings prove neither and stay owed. A
+// frozen measure is then held to its own readings at the freeze, and a fall below every one of them is filed. Evidence
+// taken on another reference binary or driver than the one pinned freezes nothing, a request the reference refused
+// matches nothing, and a level with no reading of the reference beside it is never read as parity.
+func TestAFrozenReferenceIsKeptButNoLongerOwed(t *testing.T) {
+	t.Parallel()
+	var document struct {
+		References []json.RawMessage          `json:"references"`
+		Server     map[string]json.RawMessage `json:"server"`
+	}
+	testcheck.NoError(t, json.Unmarshal(workflowReferencesJSON, &document))
+	var image, driver string
+	testcheck.NoError(t, json.Unmarshal(document.Server["image"], &image))
+	testcheck.NoError(t, json.Unmarshal(document.Server["driver"], &driver))
+	here := runrecord.Machine{Host: "fixture-host-matched", OS: "linux", Arch: "amd64"}
+	type measure struct {
+		Name      string    `json:"name"`
+		Start     string    `json:"start,omitempty"`
+		Unit      string    `json:"unit"`
+		Direction string    `json:"direction"`
+		Native    []float64 `json:"native"`
+		Reference []float64 `json:"reference"`
+		Prior     []float64 `json:"prior,omitempty"`
+	}
+	type matched struct {
+		Bound       map[string]string `json:"bound"`
+		Unsupported string            `json:"unsupported,omitempty"`
+		Measures    []measure         `json:"measures,omitempty"`
+	}
+	bound := func(binary string) map[string]string {
+		return map[string]string{"request": "requests", "model": "files", "environment": "pin", "binary": binary, "outputs": "draws", "scores": "quality", "proof": "live proof 1"}
+	}
+	reference := func(variant, driver string, comparison matched) json.RawMessage {
+		return testcheck.Must(json.Marshal(map[string]any{
+			"model": "fixture-still", "task": "image-gen", "variant": variant, "reference": "sd-server fixture",
+			"machine": here, "driver": driver, "matched": comparison,
+		}))(t)
+	}
+	ms := func(name string, native, stock []float64) measure {
+		return measure{Name: name, Unit: "ms", Direction: "minimize", Native: native, Reference: stock}
+	}
+	first := ms("first result", []float64{2764}, []float64{3592})
+	first.Start = "process"
+	regressed := ms("card memory", []float64{11200}, []float64{11114})
+	regressed.Unit, regressed.Prior = "MiB", []float64{10722}
+	held := ms("host memory", []float64{1430}, []float64{2468})
+	held.Unit, held.Prior = "MiB", []float64{1434}
+	parse := func(references ...json.RawMessage) ([]WorkflowReference, error) {
+		document.References = references
+		return parseWorkflowReferences(testcheck.Must(json.Marshal(document))(t))
+	}
+	refs := testcheck.Must(parse(
+		reference("fixed", driver, matched{Bound: bound(image), Measures: []measure{
+			ms("warm", []float64{1338, 1347, 1352}, []float64{1436, 1440, 1451}), first, held, regressed,
+			ms("save", []float64{1659}, []float64{1560}),
+		}}),
+		reference("changing", driver, matched{Bound: bound(image), Measures: []measure{
+			ms("warm", []float64{1409, 1427, 1433}, []float64{1411, 1416, 1420}),
+			ms("failures", []float64{0}, []float64{0}),
+			ms("quality", []float64{100}, nil),
+		}}),
+		reference("stale", driver, matched{Bound: bound("another image"), Measures: []measure{ms("warm", []float64{1}, []float64{2})}}),
+		reference("refused", driver, matched{Bound: bound(image), Unsupported: "unsupported weight format"}),
+	))(t)
+	const firstResult = "first result from a process start"
+	record := Record{Machine: here, MachineIdentity: driver}
+	owed := map[string]string{}
+	for _, gap := range record.workflowReferenceGaps(refs) {
+		if !KnownGapKey(gap.Key) || !WorkflowKey(gap.Key) || owed[gap.Key] != "" {
+			t.Fatalf("gap %q has no key of its own the scorecard knows", gap.Title)
+		}
+		owed[gap.Key] = gap.Detail
+	}
+	for _, want := range []struct {
+		ref     WorkflowReference
+		measure string
+		why     string
+	}{
+		{refs[0], "warm", ""},
+		{refs[0], firstResult, ""},
+		{refs[0], "host memory", ""},
+		{refs[0], "card memory", "worse than its own"},
+		{refs[0], "save", "worse than the reference's"},
+		{refs[1], "warm", "overlap"},
+		{refs[1], "failures", ""},
+		{refs[1], "quality", "no reading of the reference"},
+		{refs[2], "warm", "another reference binary"},
+	} {
+		detail, filed := owed[want.ref.key(want.measure)]
+		if filed != (want.why != "") || !strings.Contains(detail, want.why) {
+			t.Errorf("%s %s: owed %q, want %q", want.ref.Variant, want.measure, detail, want.why)
+		}
+	}
+	if len(owed) != 5 {
+		t.Errorf("%d measures are owed, want the loss, the overlap, the fall, the unmatched level and the stale evidence: %v", len(owed), owed)
+	}
+	notes := record.workflowReferenceNotes(refs)
+	for _, kept := range []string{
+		"fixture-still (fixed): sd-server fixture is kept as measured (proof live proof 1).",
+		"warm ([1338 1347 1352] against [1436 1440 1451] ms)",
+		"Still owed: card memory, save.",
+		"Still owed: warm, quality.",
+		"refused the request (unsupported weight format)",
+	} {
+		if !strings.Contains(notes, kept) {
+			t.Errorf("the notes lack %q:\n%s", kept, notes)
+		}
+	}
+	// Under another driver the comparison stands on nothing here: no measure is owed or frozen from it.
+	if gaps := (Record{Machine: here, MachineIdentity: "another driver"}).workflowReferenceGaps(refs); len(gaps) != 0 {
+		t.Errorf("a record under another driver was filed %d gaps", len(gaps))
+	}
+	for name, broken := range map[string]json.RawMessage{
+		"a binding with no proof":            reference("fixed", driver, matched{Bound: map[string]string{"request": "r", "model": "m", "environment": "e", "binary": image, "outputs": "o", "scores": "s"}, Measures: []measure{first}}),
+		"a first result that names no start": reference("fixed", driver, matched{Bound: bound(image), Measures: []measure{ms("first result", []float64{1}, []float64{2})}}),
+		"an unknown measure":                 reference("fixed", driver, matched{Bound: bound(image), Measures: []measure{ms("accepted", []float64{1}, []float64{2})}}),
+		"a refusal with measures":            reference("fixed", driver, matched{Bound: bound(image), Unsupported: "refused", Measures: []measure{first}}),
+		"a comparison of nothing":            reference("fixed", driver, matched{Bound: bound(image)}),
+	} {
+		if _, err := parse(broken); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	if _, err := parse(reference("fixed", driver, matched{Bound: bound(image), Measures: []measure{first}}), reference("fixed", driver, matched{Bound: bound(image), Measures: []measure{first}})); err == nil {
+		t.Error("accepted one request matched twice")
+	}
+	// The declared comparisons are draws both servers made. Klein's first result on a fixed prompt beat the reference's
+	// and is frozen beside its warm time, which overlaps and stays owed. Z-Image under the 7 GiB limit holds its card
+	// memory and still owes its first result.
+	declared := declaredWorkflowReferences()
+	var klein, limited WorkflowReference
+	for _, ref := range declared {
+		switch ref.Model + " " + ref.Variant {
+		case "flux2-klein-4b fixed-prompt-1024":
+			klein = ref
+		case "z-image-turbo fixed-prompt-1024-offload":
+			limited = ref
+		}
+	}
+	measured := Record{Machine: klein.Machine, MachineIdentity: klein.Driver}
+	open := map[string]bool{}
+	for _, gap := range measured.workflowReferenceGaps(declared) {
+		open[gap.Key] = true
+	}
+	if klein.Driver != driver || open[klein.key(firstResult)] || !open[klein.key("warm")] || !open[limited.key(firstResult)] || open[limited.key("card memory")] {
+		t.Errorf("the declared Klein and Z-Image comparisons owe %v, want Klein's warm time and limited Z-Image's first result beside their frozen measures", open)
+	}
+	if shown := measured.workflowReferenceNotes(declared); !strings.Contains(shown, "- flux2-klein-4b (fixed-prompt-1024): sd-server") || !strings.Contains(shown, "Still owed: load from a dropped start, warm, host memory.") {
+		t.Errorf("the notes do not keep the declared Klein reference in view:\n%s", shown)
+	}
+}

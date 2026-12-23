@@ -29,17 +29,24 @@ func TestAReferenceFromAnotherMachineIsComparedWithNothing(t *testing.T) {
 			Model   string            `json:"model"`
 			Variant string            `json:"variant"`
 			Machine runrecord.Machine `json:"machine"`
+			WarmMs  float64           `json:"warm_ms"`
 		} `json:"references"`
 	}
 	testcheck.NoError(t, json.Unmarshal(workflowReferencesJSON, &written))
 	if len(written.References) != len(declaredWorkflowReferences()) {
 		t.Fatalf("workflow_references.json lists %d references, and the scorecard declares %d", len(written.References), len(declaredWorkflowReferences()))
 	}
+	// A reference measured on its own matched requests holds no bar for a record's readings, and is not read here.
+	barred := written.References[:0]
 	for _, ref := range written.References {
 		if ref.Machine.Host == "" || ref.Machine.OS == "" || ref.Machine.Arch == "" {
 			t.Errorf("the reference of %s (%s) names the machine %+v, want the one it was measured on", ref.Model, ref.Variant, ref.Machine)
 		}
+		if ref.WarmMs != 0 {
+			barred = append(barred, ref)
+		}
 	}
+	written.References = barred
 
 	elsewhere := runrecord.Machine{Host: "fixture-host-elsewhere", OS: "linux", Arch: "amd64"}
 	source := testutil.ArtifactID(t, artifact.KindEvaluation, "references-by-machine")
@@ -67,7 +74,7 @@ func TestAReferenceFromAnotherMachineIsComparedWithNothing(t *testing.T) {
 		return keys
 	}
 	compared := fmt.Sprintf("(%.2fx)", float64(shortfall))
-	for index, ref := range declaredWorkflowReferences() {
+	for index, ref := range barredReferences() {
 		measuredOn := written.References[index].Machine
 		if measuredOn == elsewhere {
 			t.Fatalf("the reference of %s (%s) was measured on %s, the machine this test reads as another", ref.Model, ref.Variant, elsewhere)

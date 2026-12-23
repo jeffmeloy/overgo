@@ -49,10 +49,13 @@ type WorkflowReference struct {
 	// Driver is judged with Machine where it is named: a time under another driver is no bar for this one's, as a served
 	// cell's is not (unjudgeable). The four Linux references of 2026-12-15 ran under 615.78.08.
 	Driver string  `json:"driver,omitzero"`
-	WarmMs float64 `json:"warm_ms"`
+	WarmMs float64 `json:"warm_ms,omitzero"`
 	// ColdMs is the bar of a reading whose load started from dropped files (timeBar).
 	ColdMs        float64 `json:"cold_ms,omitzero"`
-	PeakCardBytes uint64  `json:"peak_card_bytes"`
+	PeakCardBytes uint64  `json:"peak_card_bytes,omitzero"`
+	// Matched is the reference's comparison on matched requests, in place of a warm time and a peak the record's own
+	// readings are held to (MatchedComparison).
+	Matched *MatchedComparison `json:"matched,omitzero"`
 }
 
 // timeBar is the reference's time a reading of cell's load start is judged against, zero where none is: a reading from
@@ -186,14 +189,23 @@ func parseWorkflowReferences(data []byte) ([]WorkflowReference, error) {
 		task    recipe.Task
 		machine runrecord.Machine
 		driver  string
+		// request tells a model's matched comparisons apart: each is of its own request.
+		request string
 	}
 	blank := func(text string) bool { return strings.TrimSpace(text) == "" }
 	seen := map[slot]bool{}
 	for _, ref := range document.References {
-		at := slot{ref.Model, ref.Task, ref.Machine, ref.Driver}
+		at := slot{ref.Model, ref.Task, ref.Machine, ref.Driver, ""}
 		partial := ref.Machine != (runrecord.Machine{}) && (blank(ref.Machine.Host) || blank(ref.Machine.OS) || blank(ref.Machine.Arch))
-		if blank(ref.Model) || !ref.Task.Valid() || blank(ref.Variant) || blank(ref.Reference) || partial ||
-			!(ref.WarmMs > 0) || math.IsInf(ref.WarmMs, 0) || !(ref.ColdMs >= 0) || math.IsInf(ref.ColdMs, 0) || ref.PeakCardBytes == 0 || seen[at] {
+		unbarred := !(ref.WarmMs > 0) || math.IsInf(ref.WarmMs, 0) || !(ref.ColdMs >= 0) || math.IsInf(ref.ColdMs, 0) || ref.PeakCardBytes == 0
+		if ref.Matched != nil {
+			// A matched comparison brings its own samples and no bar for the record's readings.
+			at.request, unbarred = ref.Variant, ref.WarmMs != 0 || ref.ColdMs != 0 || ref.PeakCardBytes != 0 || ref.Machine == (runrecord.Machine{})
+			if err := ref.Matched.validate(ref, document.Server); err != nil {
+				return nil, err
+			}
+		}
+		if blank(ref.Model) || !ref.Task.Valid() || blank(ref.Variant) || blank(ref.Reference) || partial || unbarred || seen[at] {
 			return nil, fmt.Errorf("scorecard: workflow reference for %q %s is repeated or incomplete", ref.Model, ref.Task)
 		}
 		seen[at] = true
@@ -217,6 +229,10 @@ func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap
 	var gaps []Gap
 	for _, ref := range references {
 		if !ref.standsOn(record) {
+			continue
+		}
+		if ref.Matched != nil {
+			gaps = append(gaps, ref.matchedGaps()...)
 			continue
 		}
 		for _, row := range record.Rows {
@@ -259,7 +275,9 @@ func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap
 }
 
 // WorkflowReferenceNotes is the scorecard's note of each declared workflow reference none of the record's readings is
-// compared with (workflowReferenceNotes), empty when each model and task with a reference has one on its machine.
+// compared with (workflowReferenceNotes), empty when each model and task with a reference has one on its machine. A
+// reference measured on its own matched requests is noted where it stands, with what is frozen against it and what is
+// still owed (matchedNote).
 func (record Record) WorkflowReferenceNotes() string {
 	return record.workflowReferenceNotes(declaredWorkflowReferences())
 }
@@ -283,6 +301,12 @@ func (record Record) workflowReferenceNotes(references []WorkflowReference) stri
 			ref.Model, ref.Task, here, ref.Reference, ref.Variant, ref.measuredOn())
 	}
 	for _, ref := range references {
+		if ref.Matched != nil {
+			if ref.standsOn(record) {
+				lines.WriteString(ref.matchedNote())
+			}
+			continue
+		}
 		if ref.Driver != "" && ref.standsOn(record) && record.readAtUserSize(ref) && !slices.ContainsFunc(slices.Collect(record.workflowReadings(ref)), Cell.AtUserSize) {
 			fmt.Fprintf(&lines, "- %s %s: none of its readings was taken under driver %s, so none is compared with %s's (%s).\n",
 				ref.Model, ref.Task, ref.Driver, ref.Reference, ref.Variant)
@@ -417,6 +441,16 @@ func (record Record) JudgesReference(key string) error {
 	}
 	var keyed []WorkflowReference
 	for _, ref := range declaredWorkflowReferences() {
+		if ref.Matched != nil {
+			// A matched comparison is judged by its own samples wherever it stands.
+			if slices.ContainsFunc(ref.Matched.Measures, func(m MatchedMeasure) bool { return ref.key(m.label()) == key }) {
+				if ref.standsOn(record) {
+					return nil
+				}
+				keyed = append(keyed, ref)
+			}
+			continue
+		}
 		var name string
 		switch key {
 		case ref.key(userSizeTimeMetric):
@@ -449,7 +483,9 @@ func (record Record) JudgesReference(key string) error {
 // (workflowReferenceNotes).
 func (record Record) WorkflowParityTable() string {
 	var lines strings.Builder
-	for _, ref := range declaredWorkflowReferences() {
+	// A matched comparison has no bar for the record's readings. The scorecard's notes show it (WorkflowReferenceNotes).
+	barred := slices.DeleteFunc(slices.Clone(declaredWorkflowReferences()), func(ref WorkflowReference) bool { return ref.Matched != nil })
+	for _, ref := range barred {
 		warmTime, warmMem, measuredOn := unreadSpeed, unreadSpeed, unreadSpeed
 		if ref.Machine != (runrecord.Machine{}) {
 			measuredOn = strings.TrimPrefix(ref.measuredOn(), "was measured on ")
@@ -480,5 +516,5 @@ func (record Record) WorkflowParityTable() string {
 		return ""
 	}
 	return "| Model | Workflow | Reference | Measured on | Overgo time | Reference warm time | Overgo peak memory | Reference peak memory |\n" +
-		"| --- | --- | --- | --- | --- | --- | --- | --- |\n" + lines.String() + record.workflowReferenceNotes(declaredWorkflowReferences())
+		"| --- | --- | --- | --- | --- | --- | --- | --- |\n" + lines.String() + record.workflowReferenceNotes(barred)
 }

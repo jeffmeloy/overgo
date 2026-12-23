@@ -191,6 +191,13 @@ func compareHTTP(t *testing.T, base, native, server string, steps int, quality b
 // The quality look belongs to the held-out candidate only. Placement
 // inherits the reading only after the corresponding output equality test.
 func packedQuality(t *testing.T, base, model, pin string) bool {
+	report := packedReport(t, base, model, pin)
+	return report.MeetsMargin && report.LogProduct >= math.Log(40)
+}
+
+// packedReport is the pinned held-out comparison of one model.
+func packedReport(t *testing.T, base, model, pin string) packedComparison {
+	t.Helper()
 	var reports []packedComparison
 	path := filepath.Join(base, "heldout", "paired", model+".json")
 	data := testcheck.Must(artifact.ReadContentFile(path))(t)
@@ -201,21 +208,16 @@ func packedQuality(t *testing.T, base, model, pin string) bool {
 	if len(reports) != 1 || reports[0].Model != model {
 		t.Fatal("wrong quality report")
 	}
-	return reports[0].MeetsMargin && reports[0].LogProduct >= math.Log(40)
+	return reports[0]
 }
 
 func TestFlux2Klein4BReferenceAndQualityVerdict(t *testing.T) {
 	base := filepath.Join(replayRoots(t).RoleRoot(dataroot.RoleExperiments), "packed-http")
-	checkStillFiles(t, base, "klein-http.sha256", "a5aaee5dc6466e2c2e3cb6ad0eace083c48afbcb223e2279591267bb4e411d5b")
-	checkStillFiles(t, base, "spatial.sha256", "f5a7c6e7e8dafd4cd7a37890f14a82ef1b5372fd60b2d39a470c2538acb358ea")
-	checkStillFiles(t, base, "klein-open.sha256", "95c59dba93e920558ae7b9200558ef389152573ab3831d40c489e1fd0f789fd5")
-	checkStillFiles(t, filepath.Join(base, "encoder-planes"), "draws.sha256", "7b45175f17c75a51577839da91aafd0ee2dc0965f806ec038770d06d7eb57499")
-	quality := packedQuality(t, base, "klein", "57677444c70fdc8f82e7a1dc29dcd531802739b985a88ec93be47007b625661c")
+	quality := kleinReceipts(t, base)
 	got := compareHTTP(t, base, "klein-spatial", "klein-reference", 4, quality)
 	if got != (packedVerdict{overlap, true, true, true}) {
 		t.Fatalf("Klein reading changed %+v", got)
 	}
-	checkPlacement(t, base, "klein")
 	changed := compareHTTP(t, base, "encoder-planes/klein", "klein-open-reference", 4, quality)
 	if !changed.Quality || !changed.EarlierFirst || !changed.LowerPeak {
 		t.Fatalf("changing prompts %+v", changed)
@@ -231,6 +233,33 @@ func TestFlux2Klein4BReferenceAndQualityVerdict(t *testing.T) {
 	if min(native, stock) <= 0 {
 		t.Fatal("missing client timing")
 	}
+	holdMatchedReferences(t, base, "flux2-klein-4b")
+}
+
+// kleinReceipts holds the Klein draws to their pinned inventories and placement, and reads their held-out verdict.
+func kleinReceipts(t *testing.T, base string) bool {
+	t.Helper()
+	checkStillFiles(t, base, "klein-http.sha256", "a5aaee5dc6466e2c2e3cb6ad0eace083c48afbcb223e2279591267bb4e411d5b")
+	checkStillFiles(t, base, "spatial.sha256", "f5a7c6e7e8dafd4cd7a37890f14a82ef1b5372fd60b2d39a470c2538acb358ea")
+	checkStillFiles(t, base, "klein-open.sha256", "95c59dba93e920558ae7b9200558ef389152573ab3831d40c489e1fd0f789fd5")
+	checkStillFiles(t, filepath.Join(base, "encoder-planes"), "draws.sha256", encoderPlaneDraws)
+	checkPlacement(t, base, "klein")
+	return packedQuality(t, base, "klein", kleinHeldOut)
+}
+
+// zReceipts does the same for Z-Image, whose 7 GiB draws must equal the unlimited ones on both sides.
+func zReceipts(t *testing.T, base string) bool {
+	t.Helper()
+	checkStillFiles(t, base, "z-http.sha256", "316afae29db3cf0b96cb6108e52f5557ce8c3deb36b4bfb866a3c8cebf18de20")
+	checkStillFiles(t, base, "spatial.sha256", "f5a7c6e7e8dafd4cd7a37890f14a82ef1b5372fd60b2d39a470c2538acb358ea")
+	checkStillFiles(t, base, "z-open.sha256", "9ea5c2a529cc736321e0c516529135dda60faa4947b21e754d5f2f7546f454a9")
+	checkStillFiles(t, filepath.Join(base, "encoder-planes"), "draws.sha256", encoderPlaneDraws)
+	checkStillFiles(t, filepath.Join(base, "stream-planes"), "z7h.sha256", "31155734dbbde428ca72f6b2bd265510941081b8aa5c819f04e811c72dccc678")
+	checkPlacement(t, base, "z")
+	for _, pair := range [][2]string{{"z-spatial", zLimited}, {"z-reference", "z-reference-offload"}} {
+		sameDraws(t, base, pair[0], pair[1])
+	}
+	return packedQuality(t, base, "z", zHeldOut)
 }
 
 func checkPlacement(t *testing.T, base, model string) {
@@ -251,23 +280,19 @@ func sameDraws(t *testing.T, base, before, after string) {
 	}
 }
 
-const zLimited = "stream-planes/z7h"
+const (
+	zLimited          = "stream-planes/z7h"
+	encoderPlaneDraws = "7b45175f17c75a51577839da91aafd0ee2dc0965f806ec038770d06d7eb57499"
+	kleinHeldOut      = "57677444c70fdc8f82e7a1dc29dcd531802739b985a88ec93be47007b625661c"
+	zHeldOut          = "8f8e2ed5298e6a54e8390beef383c741471d13151d3017ec6914f952dfa6ab46"
+)
 
 // Replay only the paired requests. The open server panel includes four
 // additional captions without a matching warm encoder draw. Cost losses
 // remain open even when placement and the held-out quality check pass.
 func TestZImageTurboReferenceParity(t *testing.T) {
 	base := filepath.Join(replayRoots(t).RoleRoot(dataroot.RoleExperiments), "packed-http")
-	checkStillFiles(t, base, "z-http.sha256", "316afae29db3cf0b96cb6108e52f5557ce8c3deb36b4bfb866a3c8cebf18de20")
-	checkStillFiles(t, base, "spatial.sha256", "f5a7c6e7e8dafd4cd7a37890f14a82ef1b5372fd60b2d39a470c2538acb358ea")
-	checkStillFiles(t, base, "z-open.sha256", "9ea5c2a529cc736321e0c516529135dda60faa4947b21e754d5f2f7546f454a9")
-	checkStillFiles(t, filepath.Join(base, "encoder-planes"), "draws.sha256", "7b45175f17c75a51577839da91aafd0ee2dc0965f806ec038770d06d7eb57499")
-	checkStillFiles(t, filepath.Join(base, "stream-planes"), "z7h.sha256", "31155734dbbde428ca72f6b2bd265510941081b8aa5c819f04e811c72dccc678")
-	checkPlacement(t, base, "z")
-	for _, pair := range [][2]string{{"z-spatial", zLimited}, {"z-reference", "z-reference-offload"}} {
-		sameDraws(t, base, pair[0], pair[1])
-	}
-	quality := packedQuality(t, base, "z", "8f8e2ed5298e6a54e8390beef383c741471d13151d3017ec6914f952dfa6ab46")
+	quality := zReceipts(t, base)
 	for _, pair := range [][2]string{{"z-spatial", "z-reference"}, {zLimited, "z-reference-offload"}, {"encoder-planes/z", "z-open-reference"}} {
 		got := compareHTTP(t, base, pair[0], pair[1], 8, quality)
 		t.Logf("%s verdict %+v", pair[0], got)
@@ -275,4 +300,5 @@ func TestZImageTurboReferenceParity(t *testing.T) {
 			t.Fatalf("%s lost quality or peak advantage", pair[0])
 		}
 	}
+	holdMatchedReferences(t, base, "z-image-turbo")
 }

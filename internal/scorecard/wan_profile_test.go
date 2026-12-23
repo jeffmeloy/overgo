@@ -65,7 +65,7 @@ func TestWanProfileBindsFourLinuxReferencesAndExecutedAttention(t *testing.T) {
 	cases := wanCases()
 	machine := runrecord.Machine{Host: "linux", OS: "linux", Arch: "amd64"}
 	refs := map[string]WorkflowReference{}
-	for _, ref := range declaredWorkflowReferences() {
+	for _, ref := range barredReferences() {
 		if ref.Machine == machine {
 			if _, ok := refs[ref.Variant]; ok {
 				t.Fatalf("duplicate Linux workflow %q", ref.Variant)

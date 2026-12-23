@@ -6,16 +6,6 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "parity-retire",
-          "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/evaluate"
-          ],
-          "rationale": "Freeze each proven cell independently. Bind the exact request, model, environment, reference binary, outputs, scored artifacts and live proof. Check quality, cold load, first result, warm latency, RAM, VRAM, failures and applicable saves. Distinguish process start from dropped files. Keep the reference visible, remove only its qualified gap and retain self-comparison, expiry and drift checks. Test a real win beside a loss, unsupported and stale evidence. Never award parity for accepted values."
-        },
-        {
           "id": "model-set",
           "title": "Reconcile every active and packed image recipe with a native output and a matched verdict or pinned startup rejection.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImageModelSetCoverage$'",

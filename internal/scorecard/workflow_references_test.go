@@ -279,7 +279,7 @@ func TestTheScorecardSaysNoReferenceStandsOnItsMachine(t *testing.T) {
 		t.Errorf("the notes of a record whose every model has a reference on its machine = %q, want none", notes)
 	}
 
-	for _, ref := range declaredWorkflowReferences() {
+	for _, ref := range barredReferences() {
 		key := ref.key(userSizeTimeMetric)
 		if err := (Record{Machine: here}).JudgesReference(key); err == nil || !strings.Contains(err.Error(), "is not judged here") || !strings.Contains(err.Error(), ref.Machine.String()) {
 			t.Errorf("a record of %s judges the key %s of %s's reference measured on %s: %v", here, key, ref.Model, ref.Machine, err)
@@ -295,6 +295,12 @@ func TestTheScorecardSaysNoReferenceStandsOnItsMachine(t *testing.T) {
 
 // TestInstalledServerFilesets checks the installed runtime against the
 // package lock. None of the identity records supplies a timing.
+// barredReferences are the declared references that hold a warm time for a record's readings. One measured on its own
+// matched requests holds none, and is judged by its own samples (TestAFrozenReferenceIsKeptButNoLongerOwed).
+func barredReferences() []WorkflowReference {
+	return slices.DeleteFunc(slices.Clone(declaredWorkflowReferences()), func(ref WorkflowReference) bool { return ref.WarmMs == 0 })
+}
+
 func TestInstalledServerFilesets(t *testing.T) {
 	t.Parallel()
 	var doc struct {
@@ -306,8 +312,9 @@ func TestInstalledServerFilesets(t *testing.T) {
 		t.Fatal("missing installed stable-diffusion.cpp revision")
 	}
 	got := testcheck.Must(parseWorkflowReferences(workflowReferencesJSON))(t)
-	if !slices.Equal(got, doc.References) || len(got) != 8 {
-		t.Fatal("only the eight recorded Wan workflows have measurements")
+	wan := barredReferences()
+	if len(got) != len(doc.References) || len(wan) != 8 || slices.ContainsFunc(wan, func(ref WorkflowReference) bool { return !slices.Contains(doc.References, ref) }) {
+		t.Fatal("only the eight recorded Wan workflows have a bar for the record's readings")
 	}
 	for _, field := range []string{"image", "sdcpp_commit", "image_cuda", "host_cuda", "driver", "kernel", "recipes"} {
 		saved := doc.Server[field]

@@ -74,6 +74,21 @@
             "kernels/manifest.json"
           ],
           "rationale": "decoder-planes-0827 preserved 10 PNGs. Warm changing Klein 1.427/1.416s and Z 2.284/2.250. Profile second prompt bind (413/478 ms), record writes and Qt save (1.619/1.560). Z fixed 2.284/2.225. Keep first, Klein fixed (1.347/1.440s) and 7 GiB wins. Pair only uncertain paths at equal residency, log clocks and power. Reuse bba920a15 where outputs and live bindings hold. If pixels change, recheck only the affected quality bound. Keep measurable losses open."
+        },
+        {
+          "id": "matched-redraw",
+          "title": "Redraw the matched requests natively on current code and mark an entry due when code its draw ran changes.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestMatchedDrawsHoldAcrossTheCodeTheyRan$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "internal/landing"
+          ],
+          "rationale": "SQA-983: the frozen comparisons hold readings from their proof commits. Draw the matched requests natively on current code after packed-serving, refresh with -update-matched so each measure meets the readings it froze on, and record the draw's executed reach. An entry is due again when landing.ExecutionHolds says code its draw ran has changed, and only then. The reference binary is not rerun.",
+          "depends_on": [
+            "comparison/packed-serving"
+          ]
         }
       ]
     },

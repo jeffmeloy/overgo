@@ -72,29 +72,7 @@ func TestRSIStage1StatefulPresence(t *testing.T) {
 	protocol.PositiveControls = true
 	protocol.Search = testcheck.Must(artifact.ParseID("profile:sha256:c46f9a5300c596c3c5c7ac4312cf0c356b81940f943359f36d1303149d188f27"))(t)
 	held := checkPresence(t, protocol, "-stateful", "d114473bbfbd2bcf0824a626fe3b926bea67c61b8a2c3875dc72489af4e8a7b5")
-	// Match each tuning case back to the independent first-parent ledger.
-	data := testcheck.Must(dataroot.Resolve())(t)
-	var archive repairArchive
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(data.RoleRoot(dataroot.RoleExperiments), "repair-panel", "b5b1d60943dd", "feasibility", "panel.json"), &archive))
-	if testcheck.Must(artifact.JSONID(artifact.KindEvidence, archive))(t).String() != presencePanel {
-		t.Fatal("wrong repair archive")
-	}
-	index := 0
-	for _, row := range archive.Ledger {
-		if row.Excluded != "" {
-			continue
-		}
-		for i, c := range held.Reading.Cases {
-			if c.Base == archive.Tasks[index].Base {
-				held.Reading.Cases[i].solution = row.Commit
-			}
-		}
-		index++
-	}
-	t.Chdir("../..")
-	roots := dataroot.ForBase(t.TempDir())
-	testcheck.NoError(t, os.MkdirAll(roots.RoleRoot(dataroot.RoleExperiments), 0700))
-	testcheck.NoError(t, held.Reading.export(roots, held.Receipt, protocol))
+	reportPath := replayPresenceReport(t, held)
 	var report struct {
 		Calibration []struct {
 			Base                                                                            string
@@ -104,7 +82,7 @@ func TestRSIStage1StatefulPresence(t *testing.T) {
 			Submitted, Tested, BuildOrIncomplete, AssertionFailed, OriginalPassed, Verified int
 		}
 	}
-	testcheck.NoError(t, jsonfile.Decode(presencePath(roots, "-fresh"), &report))
+	testcheck.NoError(t, jsonfile.Decode(reportPath, &report))
 	if len(report.Calibration) != 12 {
 		t.Fatalf("scored %d of 12 attempts", len(report.Calibration))
 	}
@@ -140,5 +118,63 @@ func TestRSIStage1StatefulPresence(t *testing.T) {
 	}
 	if hits != 10 || submitted != 25 || tested != 19 || incomplete != 7 || assertions != 12 {
 		t.Fatalf("hits %d submitted %d tested %d incomplete %d assertion failures %d", hits, submitted, tested, incomplete, assertions)
+	}
+}
+
+func replayPresenceReport(t *testing.T, held presenceExport) string {
+	t.Helper()
+	// Match each tuning case back to the independent first-parent ledger.
+	data := testcheck.Must(dataroot.Resolve())(t)
+	var archive repairArchive
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(data.RoleRoot(dataroot.RoleExperiments), "repair-panel", "b5b1d60943dd", "feasibility", "panel.json"), &archive))
+	if testcheck.Must(artifact.JSONID(artifact.KindEvidence, archive))(t).String() != presencePanel {
+		t.Fatal("wrong repair archive")
+	}
+	index := 0
+	for _, row := range archive.Ledger {
+		if row.Excluded != "" {
+			continue
+		}
+		for i, c := range held.Reading.Cases {
+			if c.Base == archive.Tasks[index].Base {
+				held.Reading.Cases[i].solution = row.Commit
+			}
+		}
+		index++
+	}
+	t.Chdir("../..")
+	roots := dataroot.ForBase(t.TempDir())
+	testcheck.NoError(t, os.MkdirAll(roots.RoleRoot(dataroot.RoleExperiments), 0700))
+	testcheck.NoError(t, held.Reading.export(roots, held.Receipt, held.Reading.Protocol))
+	return presencePath(roots, "-fresh")
+}
+
+// This is the budgeted, files-named screen. A zero stops the larger search
+// experiment for this worker. It says nothing about a different policy.
+func TestRSIStage1SearchBaseline(t *testing.T) {
+	manuals := testcheck.Must(agenttool.RepairManuals())(t)
+	protocol, _, err := freezeSourcePresence(manuals, 3*time.Minute)
+	testcheck.NoError(t, err)
+	held := checkPresence(t, protocol, "-fresh", "35ce14facbf1e752c136a6f8e5507279923cd076ee17f3cd2cd56f4ef3cc20b5")
+	for _, a := range held.Reading.Attempts {
+		if a.Outcome != "no progress" {
+			t.Fatalf("%s ended with %s, expected a repeated inspection", a.Base, a.Outcome)
+		}
+	}
+	var report struct {
+		EstimatedFeasible, SolvedEstimatedFeasible int
+		Stages                                     struct {
+			Reproduced, ReadFile, ReadLine, EditedFile, EditedLine                int
+			UndoAssertions, Submitted, Tested, BuildOrIncomplete, AssertionFailed int
+			OriginalPassed, NeighborFailed, Verified                              int
+			WallLimitRanks                                                        []int
+		}
+	}
+	testcheck.NoError(t, jsonfile.Decode(replayPresenceReport(t, held), &report))
+	s := report.Stages
+	if held.Reading.Solved != 0 || report.EstimatedFeasible != 12 || report.SolvedEstimatedFeasible != 0 || len(s.WallLimitRanks) != 0 ||
+		s.Reproduced != 12 || s.UndoAssertions != 14 || s.ReadFile != 12 || s.ReadLine != 10 || s.EditedFile != 1 || s.EditedLine != 1 ||
+		s.Submitted != 2 || s.Tested != 1 || s.BuildOrIncomplete != 0 || s.AssertionFailed != 1 || s.OriginalPassed != 0 || s.NeighborFailed != 0 || s.Verified != 0 {
+		t.Fatalf("changed fresh search report %+v", report)
 	}
 }

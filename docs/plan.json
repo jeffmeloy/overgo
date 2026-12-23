@@ -6,18 +6,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "search-baseline",
-          "title": "Calibrate ordinary search, then record the 92-task panel 1 baseline in OvergoDB or document saturation or the measured search ceiling.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1SearchBaseline$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/agenttool",
-            "internal/pilot"
-          ],
-          "rationale": "Five 0/12 trials for tuning only. d114473b read 7 and edited 4 target cases. Fresh 508e8d6c, 12/80. CPU controls 1050b7b2 verified all 12 in one batch each. At 80 tok/s plus judge, median 49 s, rank 87 takes 159 s before search. Run c4710409 once at 3m each. Report solved/12 and solved/estimated feasible, reproduction, file and line reads and edits, build, assertion, neighbors and undo. Keep checks 10,46,59,60. Require a verified worker repair before 92 or indexing."
-        },
-        {
           "id": "distill-and-index",
           "title": "Run the 92-task ordinary search baseline after worker qualification, then distill the verified repairs and prove exact index rebuild after withdrawal, expiry and isolation in OvergoDB.",
           "verify": "go test -count=1 ./internal/pilot -run '^TestRSIDistillAndRetrievalIsolation$'",
@@ -27,10 +15,7 @@
             "internal/dataset",
             "cmd/evaluate"
           ],
-          "rationale": "Require a verified repair on a fresh 12 with a stronger worker (35ce14fa, 0/12). Run 92 ordinary searches at matched budgets before indexing. Record costs, calibration, saturation or ceiling. Index base_commit, symptom, invariant, minimal_fix, independent_check digests and evidence ID. Record author and cost, no local credit for hosted text. Bound earlier-panel exact and lexical read-only citations. Check reverse postings, sealed neighbors, producer, schema, cut and proof. Dense only on recoverable misses.",
-          "depends_on": [
-            "repair-learning/search-baseline"
-          ]
+          "rationale": "Require a verified repair on a fresh 12 with a stronger worker (35ce14fa, 0/12). Run 92 ordinary searches at matched budgets before indexing. Record costs, calibration, saturation or ceiling. Index base_commit, symptom, invariant, minimal_fix, independent_check digests and evidence ID. Record author and cost, no local credit for hosted text. Bound earlier-panel exact and lexical read-only citations. Check reverse postings, sealed neighbors, producer, schema, cut and proof. Dense only on recoverable misses."
         },
         {
           "id": "retrieval",
@@ -43,8 +28,7 @@
           ],
           "rationale": "Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves and failures plus full cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6–0 or 8–1). Break ties only by paired sign test of cost on joint solves without net loss. Estimate sampled timing noise with repeated search. Pin worker, snapshot and cut. Greedy decoding uses the paired test alone.",
           "depends_on": [
-            "repair-learning/distill-and-index",
-            "repair-learning/search-baseline"
+            "repair-learning/distill-and-index"
           ]
         },
         {
@@ -268,10 +252,7 @@
             "internal/pilot",
             "internal/trainingworkflow"
           ],
-          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol.",
-          "depends_on": [
-            "repair-learning/search-baseline"
-          ]
+          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol."
         },
         {
           "id": "matched-target-image",

@@ -143,6 +143,45 @@ type presenceExport struct {
 	Reading                                    presenceReading
 	Calibration                                []repairScore
 	EstimatedFeasible, SolvedEstimatedFeasible int
+	Stages                                     repairStages
+}
+
+// Reproduction and localization count cases. A case may have several
+// independent undo assertions and submit several revisions to the judge.
+type repairStages struct {
+	Reproduced, ReadFile, ReadLine, EditedFile, EditedLine                int
+	UndoAssertions, Submitted, Tested, BuildOrIncomplete, AssertionFailed int
+	OriginalPassed, NeighborFailed, Verified                              int
+	WallLimitRanks                                                        []int
+}
+
+func (s *repairStages) add(a presenceAttempt, score repairScore, rank int) {
+	if score.Reproduced {
+		s.Reproduced++
+		s.UndoAssertions += len(a.Undo)
+	}
+	if score.ReadFile {
+		s.ReadFile++
+	}
+	if score.ReadLine {
+		s.ReadLine++
+	}
+	if score.EditedFile {
+		s.EditedFile++
+	}
+	if score.EditedLine {
+		s.EditedLine++
+	}
+	s.Submitted += score.Submitted
+	s.Tested += score.Tested
+	s.BuildOrIncomplete += score.BuildOrIncomplete
+	s.AssertionFailed += score.AssertionFailed
+	s.OriginalPassed += score.OriginalPassed
+	s.NeighborFailed += score.OriginalPassed - score.Verified
+	s.Verified += score.Verified
+	if a.Outcome == "wall limit" {
+		s.WallLimitRanks = append(s.WallLimitRanks, rank)
+	}
 }
 
 // Score the immutable attempts on export. Wall includes preparation and
@@ -369,7 +408,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		return err
 	}
 	path := presencePath(roots, "-fresh")
-	export := presenceExport{Receipt: id, Reading: p}
+	export := presenceExport{Receipt: id, Reading: p, Stages: repairStages{WallLimitRanks: []int{}}}
 	for i, a := range p.Attempts {
 		score := a.score()
 		if len(p.Controls) > 0 {
@@ -387,12 +426,21 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		if err := score.localize(context.Background(), p.Cases[i], a); err != nil {
 			return err
 		}
+		rank := (2*i + 1) * 92 / 24
+		if len(p.Controls) > 0 {
+			rank = presencePins[i].Rank
+		}
+		export.Stages.add(a, score, rank)
 		export.Calibration = append(export.Calibration, score)
 	}
 	if err := jsonfile.Write(path, export, 0600); err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"receipt": id, "solved": p.Solved, "attempts": len(p.Attempts), "verdict": p.Verdict, "estimated_feasible": export.EstimatedFeasible, "solved_estimated_feasible": export.SolvedEstimatedFeasible})
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"receipt": id, "solved": p.Solved, "attempts": len(p.Attempts), "verdict": p.Verdict,
+		"estimated_feasible": export.EstimatedFeasible, "solved_estimated_feasible": export.SolvedEstimatedFeasible,
+		"stages": export.Stages,
+	})
 }
 
 // workerPresence freezes before the first generation and advances a single

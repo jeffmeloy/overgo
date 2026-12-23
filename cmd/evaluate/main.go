@@ -162,6 +162,7 @@ type evaluationTools struct {
 	recordBookStudio bool
 	ref2vaUpscale    string
 	ref2vaSample     string
+	ref2vaDecode     string
 	*evaluationOptions
 	workerPresence                                                           bool
 	checkBookStudio, bookStudioRelease, spliceBookStudio, subtitleBookStudio string
@@ -234,12 +235,13 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.h3Image, "render-h3", "", "draw a MiniMax-H3-Image still at BookStudio settings, with up to six ordered -ref-image PNGs")
 	flags.StringVar(&tools.h3Image, "condition-ref2va", "", "export MiniMax H3 Ref2VA conditioning for -sample-ref2va: 32B prompt states with up to nine ordered -ref-image PNGs and up to three -ref-audio waveforms as the latents the transformer pins, or -render-set width=960,height=544,audio=0 (0-3 audio labels without waveforms)")
 	flags.StringVar(&tools.ref2vaSample, "sample-ref2va", "", "sample one MiniMax H3 Ref2VA pass from this condition file with -model-path transformer.safetensors -render-set width=960,height=544,frames=22,steps=8[,denoise=0.45] -seed N -media-out new.safetensors [-init-image clip.safetensors]")
+	flags.StringVar(&tools.ref2vaDecode, "decode-ref2va", "", "decode an H3 audio/video latent to an MP4 with the two VAEs under -model-path fileset -media-out new.mp4 [-init-image clip.safetensors whose audio is decoded in its place]")
 	flags.StringVar(&tools.ref2vaUpscale, "upscale-ref2va", "", "resize an H3 audio/video latent with -model-path upscaler.safetensors -render-set width=1344,height=768 -media-out new.safetensors")
 	flags.StringVar(&tools.fluxDev, "render-flux-dev", "", "draw BookStudio Krea-dev (1024x1024) or Kontext-dev with one -ref-image (768x1024)")
 	flags.StringVar(&tools.zImage, "render-z-image", "", "draw this prompt with the native Z-Image Turbo candidate at -model-path into -media-out, or check a saved -reference-render")
 	flags.BoolVar(&tools.bookStudioZ, "bookstudio-z", false, "with -render-z-image, use BookStudio's mixed Qwen3 and Euler/simple schedule, default 1344x768")
 	flags.BoolVar(&tools.flowSage, "flow-sage", false, "use the separate SageAttention candidate for -render-klein, -render-flux-dev or -render-z-image")
-	flags.StringVar(&tools.initImage, "init-image", "", "with -render-z-image, start from one prepared Fantasi PNG at strength 0.7; with -sample-ref2va, refine this audio/video latent")
+	flags.StringVar(&tools.initImage, "init-image", "", "with -render-z-image, start from one prepared Fantasi PNG at strength 0.7; with -sample-ref2va, refine this audio/video latent; with -decode-ref2va, decode this latent's audio")
 	addReference := func(path string) error {
 		tools.refImages = append(tools.refImages, path)
 		return nil
@@ -387,6 +389,16 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 			return errors.New("usage: evaluate -sample-ref2va condition.safetensors -model-path transformer.safetensors -media-out new.safetensors -render-set width=960,height=544,frames=22,steps=8[,denoise=0.45] -seed N [-init-image clip.safetensors]")
 		}
 		return latentvideo.SampleRef2VA(ctx, o.modelPath, o.mediaOut, s)
+	}
+	if given.Has("decode-ref2va") {
+		options := len([]string{"decode-ref2va", "model-path", "media-out"})
+		if given.Has("init-image") {
+			options++
+		}
+		if len(given) != options || flag.NArg() != 0 || o.ref2vaDecode == "" || o.modelPath == "" || o.mediaOut == "" {
+			return errors.New("usage: evaluate -decode-ref2va clip.safetensors -model-path fileset -media-out new.mp4 [-init-image clip.safetensors]")
+		}
+		return latentvideo.DecodeRef2VA(ctx, o.modelPath, o.ref2vaDecode, o.initImage, o.mediaOut)
 	}
 	if given.Has("subtitle-bookstudio") {
 		if len(given) != 2 || !given.Has("reference-render") || flag.NArg() != 0 {

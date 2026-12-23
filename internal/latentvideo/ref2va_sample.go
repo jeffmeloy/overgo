@@ -172,35 +172,44 @@ func readRef2VACondition(path string, r *latentimage.H3AVRequest) (err error) {
 }
 
 // readRef2VAClip reads the clip a refinement starts from into the sampler's carrier, video then audio.
-func readRef2VAClip(path string, r latentimage.H3AVRequest, carrier []float32) (err error) {
-	clip, err := safetensors.OpenFile(path)
+func readRef2VAClip(path string, r latentimage.H3AVRequest, carrier []float32) error {
+	video, audio, grid, err := readRef2VALatents(path)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, clip.Close()) }()
-	if _, ok := clip.Tensors["noise_mask"]; ok {
-		return errors.New("Ref2VA sampling would discard the motion noise_mask")
-	}
-	v, a := clip.Tensors["video"], clip.Tensors["audio"]
-	if len(clip.Tensors) != 2 || v.DType != "F32" || a.DType != "F32" ||
-		!slices.Equal(v.Shape, []uint64{1, fl2vaChannels, uint64(r.Frames), uint64(r.Height), uint64(r.Width)}) ||
-		!slices.Equal(a.Shape, []uint64{1, audioChannels, audioStreams, uint64(r.Ticks)}) {
+	if grid != [4]int{r.Frames, r.Height, r.Width, r.Ticks} {
 		return errors.New("Ref2VA: the starting clip is not this canvas's F32 video [1,24,T,H,W] and audio [1,32,2,t]")
-	}
-	video, err := safetensors.ReadF32(v)
-	if err != nil {
-		return err
-	}
-	audio, err := safetensors.ReadF32(a)
-	if err != nil {
-		return err
-	}
-	if !checked.AllFinite32(video) || !checked.AllFinite32(audio) {
-		return errors.New("Ref2VA: nonfinite starting clip")
 	}
 	copy(carrier, video)
 	for i, x := range audio {
 		carrier[len(video)+i] = x * refCarry
 	}
 	return nil
+}
+
+// readRef2VALatents reads a sampled clip, its video [1,24,T,H,W] and audio [1,32,2,t], and their grid T, H, W and t.
+func readRef2VALatents(path string) (video, audio []float32, grid [4]int, err error) {
+	clip, err := safetensors.OpenFile(path)
+	if err != nil {
+		return nil, nil, grid, err
+	}
+	defer func() { err = errors.Join(err, clip.Close()) }()
+	if _, ok := clip.Tensors["noise_mask"]; ok {
+		return nil, nil, grid, errors.New("Ref2VA sampling would discard the motion noise_mask")
+	}
+	v, a := clip.Tensors["video"], clip.Tensors["audio"]
+	if len(clip.Tensors) != 2 || v.DType != "F32" || a.DType != "F32" || len(v.Shape) != 5 || len(a.Shape) != 4 ||
+		!slices.Equal(v.Shape[:2], []uint64{1, fl2vaChannels}) || !slices.Equal(a.Shape[:3], []uint64{1, audioChannels, audioStreams}) {
+		return nil, nil, grid, errors.New("Ref2VA: the clip is not an F32 video [1,24,T,H,W] and audio [1,32,2,t]")
+	}
+	if video, err = safetensors.ReadF32(v); err != nil {
+		return nil, nil, grid, err
+	}
+	if audio, err = safetensors.ReadF32(a); err != nil {
+		return nil, nil, grid, err
+	}
+	if !checked.AllFinite32(video) || !checked.AllFinite32(audio) {
+		return nil, nil, grid, errors.New("Ref2VA: nonfinite clip")
+	}
+	return video, audio, [4]int{int(v.Shape[2]), int(v.Shape[3]), int(v.Shape[4]), int(a.Shape[3])}, nil
 }

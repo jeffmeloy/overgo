@@ -1,0 +1,1540 @@
+{
+  "Panel": "evidence:sha256:91681c272c39e4315c19baf6ca2b5ee70f1e67f518d80386d80b1b85ad84ea5a",
+  "Rule": "wave 1, every rank in order; the 24 fresh repairs and the 13 ranks their freeze refused stand as frozen; a spent rank keeps the neighbor its attempts ran with, and any other rank takes the fresh freeze's neighbor rule; a rank outside the fresh freeze is scorable where its base fails each check by assertion and its known repair passes the checks and the neighbor in the sandbox inside one budget, and is refused under its class otherwise; the scorable repairs alone, each read at its base under two scopes: the production and embedded files of the packages its checks test, then those and the production files of cmd and internal that the source of its failing tests names most, ranked by the BM25 of that source's words over each file's and taken in rank order until one more would give them more listing bytes than the packages' own; a scope holds a repair when every file the repair changes is in it",
+  "Search": "evidence:sha256:1fe87e4da2780b9b832c97c9183e91b62e5b0f4f3c88e69d2366b78974045e2a",
+  "Repairs": [
+    {
+      "Rank": 0,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 8,
+          "Listing": 325,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 16,
+          "Listing": 642,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 2,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 91,
+          "Listing": 2679,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 181,
+          "Listing": 5353,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 3,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 58,
+          "Listing": 1484,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 109,
+          "Listing": 2958,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 4,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 7,
+          "Listing": 258,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 17,
+          "Listing": 512,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 5,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 48,
+          "Listing": 1361,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 90,
+          "Listing": 2695,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 6,
+      "Exposure": "fresh stage two",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 32,
+          "Listing": 823,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 61,
+          "Listing": 1638,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 7,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 39,
+          "Listing": 1116,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 78,
+          "Listing": 2209,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 8,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 47,
+          "Listing": 1334,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 92,
+          "Listing": 2639,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 11,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 59,
+          "Listing": 1587,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 112,
+          "Listing": 3157,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 12,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 47,
+          "Listing": 1334,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 89,
+          "Listing": 2663,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 13,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 37,
+          "Listing": 1058,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 70,
+          "Listing": 2104,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 14,
+      "Exposure": "fresh stage one",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 37,
+          "Listing": 1060,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 69,
+          "Listing": 2105,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 15,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 47,
+          "Listing": 1334,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 86,
+          "Listing": 2650,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 16,
+      "Exposure": "fresh stage one",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 7,
+          "Listing": 258,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 15,
+          "Listing": 507,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 17,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 37,
+          "Listing": 1060,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 74,
+          "Listing": 2107,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 18,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 47,
+          "Listing": 1334,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 92,
+          "Listing": 2648,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 19,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 129,
+          "Listing": 4709,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 277,
+          "Listing": 9416,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 20,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 109,
+          "Listing": 4182,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 238,
+          "Listing": 8356,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 21,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 21,
+          "Listing": 762,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 48,
+          "Listing": 1508,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 23,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 28,
+          "Listing": 830,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 59,
+          "Listing": 1647,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 26,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 12,
+          "Listing": 253,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 21,
+          "Listing": 485,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 27,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 61,
+          "Listing": 1653,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 116,
+          "Listing": 3286,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 28,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 61,
+          "Listing": 1653,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 116,
+          "Listing": 3305,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 30,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 39,
+          "Listing": 1117,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 76,
+          "Listing": 2225,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 32,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 21,
+          "Listing": 754,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 44,
+          "Listing": 1492,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 34,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 70,
+          "Listing": 2154,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 137,
+          "Listing": 4286,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 35,
+      "Exposure": "spent",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 2,
+          "Listing": 68,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 4,
+          "Listing": 124,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 36,
+      "Exposure": "fresh stage two",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 22,
+          "Listing": 631,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 46,
+          "Listing": 1256,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 37,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 25,
+          "Listing": 813,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 51,
+          "Listing": 1618,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 38,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 32,
+          "Listing": 1096,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 66,
+          "Listing": 2191,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 39,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 75,
+          "Listing": 2789,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 149,
+          "Listing": 5561,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 40,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 7,
+          "Listing": 202,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 13,
+          "Listing": 386,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 41,
+      "Exposure": "spent",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 26,
+          "Listing": 825,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 49,
+          "Listing": 1635,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 42,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 39,
+          "Listing": 1117,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 79,
+          "Listing": 2208,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 43,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 50,
+          "Listing": 1424,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 97,
+          "Listing": 2841,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 44,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 75,
+          "Listing": 2789,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 158,
+          "Listing": 5551,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 45,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 39,
+          "Listing": 1117,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 77,
+          "Listing": 2233,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 48,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 40,
+          "Listing": 1154,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 82,
+          "Listing": 2300,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 49,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 62,
+          "Listing": 1677,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 117,
+          "Listing": 3326,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 50,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 26,
+          "Listing": 844,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 54,
+          "Listing": 1675,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 51,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 91,
+          "Listing": 2608,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 177,
+          "Listing": 5204,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 52,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 49,
+          "Listing": 1462,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 98,
+          "Listing": 2907,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 53,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 40,
+          "Listing": 1154,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 80,
+          "Listing": 2282,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 54,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 85,
+          "Listing": 3186,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 178,
+          "Listing": 6335,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 55,
+      "Exposure": "fresh stage one",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 51,
+          "Listing": 1454,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 101,
+          "Listing": 2890,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 56,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 12,
+          "Listing": 253,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 22,
+          "Listing": 504,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 57,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 51,
+          "Listing": 1454,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 101,
+          "Listing": 2901,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 58,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 51,
+          "Listing": 1454,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 100,
+          "Listing": 2902,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 61,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 84,
+          "Listing": 2461,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 161,
+          "Listing": 4898,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 63,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 139,
+          "Listing": 4953,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 293,
+          "Listing": 9893,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 64,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 52,
+          "Listing": 1482,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 103,
+          "Listing": 2960,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 65,
+      "Exposure": "spent",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 9,
+          "Listing": 246,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 16,
+          "Listing": 473,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 68,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 40,
+          "Listing": 1154,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 83,
+          "Listing": 2303,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 69,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 116,
+          "Listing": 3329,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 220,
+          "Listing": 6649,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 71,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 41,
+          "Listing": 1182,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 83,
+          "Listing": 2331,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 72,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 158,
+          "Listing": 5732,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 332,
+          "Listing": 11426,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 73,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 17,
+          "Listing": 450,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 34,
+          "Listing": 895,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 74,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 45,
+          "Listing": 1650,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 98,
+          "Listing": 3293,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 75,
+      "Exposure": "fresh stage two",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 22,
+          "Listing": 785,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 48,
+          "Listing": 1567,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 76,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 74,
+          "Listing": 2267,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 147,
+          "Listing": 4531,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 77,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 34,
+          "Listing": 1038,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 71,
+          "Listing": 2046,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 78,
+      "Exposure": "fresh stage one",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 22,
+          "Listing": 785,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 47,
+          "Listing": 1548,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 79,
+      "Exposure": "unseen",
+      "Credited": true,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 53,
+          "Listing": 1520,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 105,
+          "Listing": 3038,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 80,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 41,
+          "Listing": 1182,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 84,
+          "Listing": 2360,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 81,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 130,
+          "Listing": 4741,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 278,
+          "Listing": 9470,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 82,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 2,
+          "Listing": 74,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 4,
+          "Listing": 124,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 83,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 41,
+          "Listing": 1182,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 83,
+          "Listing": 2351,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 84,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 7,
+          "Listing": 258,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 14,
+          "Listing": 483,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 85,
+      "Exposure": "fresh stage one",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 8,
+          "Listing": 278,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 18,
+          "Listing": 544,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 87,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 15,
+          "Listing": 669,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 38,
+          "Listing": 1335,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 88,
+      "Exposure": "spent",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 7,
+          "Listing": 258,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 14,
+          "Listing": 483,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 89,
+      "Exposure": "unseen",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 75,
+          "Listing": 2305,
+          "Holds": false,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 144,
+          "Listing": 4581,
+          "Holds": false,
+          "Change": false
+        }
+      ]
+    },
+    {
+      "Rank": 91,
+      "Exposure": "fresh stage two",
+      "Credited": false,
+      "Scopes": [
+        {
+          "Reach": "the check's packages",
+          "Files": 67,
+          "Listing": 1901,
+          "Holds": true,
+          "Change": false
+        },
+        {
+          "Reach": "the check's packages and the files its failing tests name",
+          "Files": 128,
+          "Listing": 3773,
+          "Holds": true,
+          "Change": false
+        }
+      ]
+    }
+  ]
+}

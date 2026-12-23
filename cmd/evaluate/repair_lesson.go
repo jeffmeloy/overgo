@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -177,26 +176,22 @@ type citation struct {
 }
 
 // cite ranks the admitted lessons for a task and cites the first few: those that failed a test the task fails, then
-// by the BM25 of the task's failing names and output over each lesson's symptom and invariant, ties in the panel's
-// order. The scores are fitted on the admitted lessons alone, so a lesson that is not admitted, a sealed wave's or a
-// withdrawn or expired one, cannot move a ranking by standing in the document.
+// by the BM25 of the task's failing names and output over each lesson's symptom and invariant, ties by base. The
+// scores are fitted on the admitted lessons alone, so a lesson that is not admitted, a sealed wave's or a withdrawn
+// or expired one, cannot move a ranking by standing in the document.
 func cite(admitted []repairLesson, task lessonTask, limit int) []citation {
-	documents := map[string][]string{}
+	documents, tests := map[string][]string{}, map[string][]string{}
 	for _, l := range admitted {
-		documents[l.Base] = repairWords(l.Symptom + " " + l.Invariant)
+		documents[l.Base], tests[l.Base] = repairWords(l.Symptom+" "+l.Invariant), strings.Fields(l.Invariant)
 	}
-	scores := curation.LexicalScores(documents, repairWords(task.Output+" "+strings.Join(task.Tests, " ")))
 	var exact, cited []citation
-	for _, l := range admitted {
-		if slices.ContainsFunc(strings.Fields(l.Invariant), func(name string) bool { return slices.Contains(task.Tests, name) }) {
-			exact = append(exact, citation{l.Base, true, scores[l.Base]})
-		} else if scores[l.Base] > 0 {
-			cited = append(cited, citation{Base: l.Base, Score: scores[l.Base]})
+	for _, hit := range curation.LexicalRanking(documents, repairWords(task.Output+" "+strings.Join(task.Tests, " "))) {
+		if slices.ContainsFunc(tests[hit.Name], func(name string) bool { return slices.Contains(task.Tests, name) }) {
+			exact = append(exact, citation{hit.Name, true, hit.Score})
+		} else {
+			cited = append(cited, citation{Base: hit.Name, Score: hit.Score})
 		}
 	}
-	byScore := func(a, b citation) int { return cmp.Compare(b.Score, a.Score) }
-	slices.SortStableFunc(exact, byScore)
-	slices.SortStableFunc(cited, byScore)
 	cited = append(exact, cited...)
 	return cited[:min(limit, len(cited))]
 }

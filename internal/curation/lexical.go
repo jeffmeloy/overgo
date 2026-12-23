@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"overgo/internal/dataset"
+	"overgo/internal/embedding"
 )
 
 // The reference's lexical stage (combine_sharegpt lexical/df.py TermDf, lexical/bm25.py Index and the lexical half of
@@ -126,15 +127,33 @@ func (index *lexicalIndex) hold(id, cleanHash string, tokens []string) {
 	index.writes[id] += len(document.terms)
 }
 
-// LexicalScores are the BM25 scores, at the reference's k1 and b, of a query's terms over documents given as their
-// terms by name. The corpus statistics are those documents' alone, so a document left out moves no score: a caller
-// with its own tokens ranks an admitted set here and keeps no second index.
-func LexicalScores(documents map[string][]string, query []string) map[string]float64 {
+// LexicalHit is a document a query ranked, with its score.
+type LexicalHit struct {
+	Name  string
+	Score float64
+}
+
+// LexicalRanking ranks documents given as their terms by name against a query's terms: every document that holds a
+// query term, by BM25 at the reference's k1 and b, best first and ties by name. The corpus statistics are those
+// documents' alone, so a document left out moves no score: a caller with its own tokens ranks an admitted set here
+// and keeps no second index.
+func LexicalRanking(documents map[string][]string, query []string) []LexicalHit {
 	index := newLexicalIndex()
 	for name, terms := range documents {
 		index.hold(name, "", terms)
 	}
-	return index.scores(query, referenceCandidates.lexical)
+	scores := index.scores(query, referenceCandidates.lexical)
+	names := slices.Sorted(maps.Keys(scores))
+	ranked := make([]embedding.Neighbour, len(names))
+	for position, name := range names {
+		ranked[position] = embedding.Neighbour{Position: position, Score: scores[name]}
+	}
+	slices.SortFunc(ranked, embedding.RankNeighbours)
+	hits := make([]LexicalHit, len(ranked))
+	for at, neighbour := range ranked {
+		hits[at] = LexicalHit{names[neighbour.Position], neighbour.Score}
+	}
+	return hits
 }
 
 // retract removes a document's postings (store.py remove_lexical_document); a term no other document holds goes.

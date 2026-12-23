@@ -1,7 +1,10 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -75,5 +78,88 @@ func TestTheWorkersScopeIsReadFromTheBase(t *testing.T) {
 	}
 	if run.Attempts != due || run.Reused != 0 || run.Receipt == (artifact.ID{}) || len(run.Audited) != run.Solved {
 		t.Fatalf("the run counts %d attempts of %d due, and %d of its %d solves are audited", run.Attempts, due, len(run.Audited), run.Solved)
+	}
+}
+
+// TestTheWorkersScopeNamesFilesBeyondItsPackages holds the named scope to its rule on a small tree, and the kept table
+// to the frozen panel and to the scope table before it. The files the failing test's own source names are added to a
+// listing in rank order while they fit in as many listing bytes again: a test that did not fail lends no word, a file
+// already listed is not listed or charged again, a test file is never listed, and a tree without the failing test is
+// refused. In the table every scorable repair is read under the check's packages, exactly as the scope table read it,
+// and then under the named scope, which lists no more than twice the bytes and holds every repair the packages hold.
+// The counts are what the scope buys before any worker runs.
+func TestTheWorkersScopeNamesFilesBeyondItsPackages(t *testing.T) {
+	tree := t.TempDir()
+	for name, text := range map[string]string{
+		"internal/lane/lane.go":        "package lane\n\n// Run runs a lane until a newer commit yields it.\nfunc Run() {}\n",
+		"internal/lane/longer_name.go": "package lane\n\nfunc Stop() {}\n",
+		"internal/lane/lane_test.go":   "package lane\n\nfunc TestALaneYieldsToANewerCommit(t *testing.T) {\n\tif !scheduler.Yield(newerCommit) {\n\t\tt.Fatal(\"the lane ran on\")\n\t}\n}\n\nfunc TestABalanceIsKept(t *testing.T) { ledger.Balance() }\n",
+		"internal/scheduler/yield.go":  "package scheduler\n\n// Yield stops a lane when a newer commit is due.\nfunc Yield(commit string) bool { return commit != \"\" }\n",
+		"internal/scheduler/commit.go": "package scheduler\n\n// newer orders one commit after another.\nfunc newer(commit string) bool { return true }\n",
+		"internal/scheduler/x_test.go": "package scheduler\n\nfunc TestYield(t *testing.T) { Yield(\"a newer commit\") }\n",
+		"internal/ledger/b.go":         "package ledger\n\nfunc Balance() {}\n",
+		"cmd/tool/notes.txt":           "a lane yields to a newer commit",
+	} {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(tree, filepath.Dir(name)), 0o700))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(tree, name), []byte(text), 0o600))
+	}
+	listed := []string{"internal/lane/lane.go", "internal/lane/longer_name.go"}
+	reach := testcheck.Must(namedReach(tree, listed, []string{"TestALaneYieldsToANewerCommit"}))(t)
+	if want := append(slices.Clone(listed), "internal/scheduler/yield.go"); !slices.Equal(reach, want) {
+		t.Fatalf("the named scope lists %v; want %v, the one named file that fits", reach, want)
+	}
+	if other := testcheck.Must(namedReach(tree, listed, []string{"TestABalanceIsKept"}))(t); !slices.Equal(other, append(slices.Clone(listed), "internal/ledger/b.go")) {
+		t.Fatalf("another failing test names %v", other)
+	}
+	if _, err := namedReach(tree, listed, []string{"TestNoSuchTest"}); err == nil {
+		t.Fatal("a tree without the failing test was given a scope")
+	}
+
+	type reading struct {
+		Reach          string
+		Files, Listing int
+		Holds, Change  bool
+	}
+	type table struct {
+		Panel, Rule string
+		Search      artifact.ID
+		Repairs     []struct {
+			Rank     int
+			Exposure string
+			Credited bool
+			Scopes   []reading
+		}
+		Run *searchBaseline
+	}
+	var named, before table
+	testcheck.NoError(t, jsonfile.DecodeStrict("repair_reach.json", &named))
+	testcheck.NoError(t, jsonfile.DecodeStrict("repair_scope.json", &before))
+	if named.Panel != presencePanel || !strings.HasPrefix(named.Rule, testcheck.Must(frozenPanel())(t).Rule+"; the scorable repairs alone, each read at its base under two scopes") || named.Search != before.Search || len(named.Repairs) != len(before.Repairs) {
+		t.Fatalf("the named scope was not read of the panel the scope table read: %d repairs under %q", len(named.Repairs), named.Rule)
+	}
+	holds, credited, unspent := 0, 0, 0
+	for i, r := range named.Repairs {
+		was := before.Repairs[i]
+		// The named table runs no sandbox, so it reads no first excerpt.
+		was.Scopes[1].Change = false
+		if r.Rank != was.Rank || r.Exposure != was.Exposure || r.Credited != was.Credited || len(r.Scopes) != 2 || r.Scopes[0] != was.Scopes[1] {
+			t.Fatalf("rank %d is not read under the check's packages as the scope table read rank %d", r.Rank, was.Rank)
+		}
+		packages, scope := r.Scopes[0], r.Scopes[1]
+		if scope.Reach != "the check's packages and the files its failing tests name" || scope.Files < packages.Files || scope.Listing > 2*packages.Listing || packages.Holds && !scope.Holds {
+			t.Fatalf("rank %d under the named scope lists %d files in %d bytes and holds its repair: %t", r.Rank, scope.Files, scope.Listing, scope.Holds)
+		}
+		if scope.Holds {
+			holds++
+			if r.Credited {
+				credited++
+			}
+			if r.Exposure != "spent" {
+				unspent++
+			}
+		}
+	}
+	if holds != 47 || credited != 14 || unspent != 31 {
+		t.Fatalf("the named scope holds %d repairs, %d of those the search credited and %d of the unspent", holds, credited, unspent)
 	}
 }

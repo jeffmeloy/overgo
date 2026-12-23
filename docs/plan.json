@@ -6,17 +6,6 @@
       "title": "Judge whether verified repairs compound into later ones. Distill lessons, judge cited retrieval and feedback against search on the sealed wave, then screen, compound and run live cycles. Keep repair-learning's frozen budgets, hidden answers and charged costs.",
       "steps": [
         {
-          "id": "word-scope",
-          "title": "Read a scope from each wave 1 base that adds the files its failing tests name to the check's packages, and count the fixes it holds.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestTheWorkersScopeNamesFilesBeyondItsPackages$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/curation",
-            "internal/embedding"
-          ],
-          "rationale": "Measured before building (sketch, 73 repairs): the check's packages hold 33 fixes at 1.2 KB of listing, every import 51 at 39 KB, more than fits beside source in the 32 KB window. Adding the module's files ranked by the failing tests' words, for as many listing bytes again, holds 45 at 2.3 KB and 14 of the 18 the search credited, with the qualified worker's bytes unchanged. Tools that reach unlisted files need new manuals, so a new worker. Host only: keep the table, reuse curation's BM25."
-        },
-        {
           "id": "reachable-scope",
           "title": "Requalify the worker on wave 1 under the scope its failing tests name, so wave 2 is spent under a scope a live cycle has.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestTheWorkerRequalifiesUnderTheNamedScope$'",

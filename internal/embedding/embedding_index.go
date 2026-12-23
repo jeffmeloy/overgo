@@ -208,7 +208,7 @@ func (x *EmbeddingIndex) keptLists(inputs []string) [][]Neighbour {
 		for other := range inputs {
 			if joined[other] && other != position {
 				candidate := Neighbour{Position: other, Score: x.cosine(inputs[position], inputs[other])}
-				if outranked = rankNeighbours(candidate, kept[len(kept)-1]) < 0; outranked {
+				if outranked = RankNeighbours(candidate, kept[len(kept)-1]) < 0; outranked {
 					break
 				}
 			}
@@ -220,8 +220,8 @@ func (x *EmbeddingIndex) keptLists(inputs []string) [][]Neighbour {
 	return lists
 }
 
-// rankNeighbours orders the nearer first, and of equal scores the earlier position.
-func rankNeighbours(a, b Neighbour) int {
+// RankNeighbours orders the nearer first, and of equal scores the earlier position.
+func RankNeighbours(a, b Neighbour) int {
 	return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.Position, b.Position))
 }
 
@@ -251,7 +251,7 @@ func (x *EmbeddingIndex) Nearest(position int) ([]Neighbour, error) {
 				candidates = append(candidates, Neighbour{Position: other, Score: x.cosine(x.members[position], input)})
 			}
 		}
-		slices.SortFunc(candidates, rankNeighbours)
+		slices.SortFunc(candidates, RankNeighbours)
 		x.lists[position] = candidates[:min(x.neighbours, len(candidates))]
 	}
 	return slices.Clone(x.lists[position]), nil

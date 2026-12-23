@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/curation"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
@@ -79,7 +81,7 @@ func panelRun(rule string) bool { return rule == searchRule || rule == scopedRul
 // planScoped reads the repairs the scoped run scores off the kept scope table and assigns each the files of its
 // check's packages, listed again at its base and held to the table's count.
 func planScoped(ctx context.Context, store artifact.Reader, root string, protocol presenceProtocol) (plan searchPlan, err error) {
-	table, err := heldScopes()
+	table, err := scopeTable(scopeHeld, scopeRule)
 	if err != nil {
 		return searchPlan{}, err
 	}
@@ -130,18 +132,174 @@ func planScoped(ctx context.Context, store artifact.Reader, root string, protoco
 	return plan, nil
 }
 
-// heldScopes reads the kept scope table.
-func heldScopes() (scopeDocument, error) {
+// scopeTable reads a kept table of scopes and holds it to its rule.
+func scopeTable(held []byte, rule string) (scopeDocument, error) {
 	var d scopeDocument
-	decoder := json.NewDecoder(bytes.NewReader(scopeHeld))
+	decoder := json.NewDecoder(bytes.NewReader(held))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&d); err != nil {
 		return d, err
 	}
-	if d.Panel != presencePanel || d.Rule != scopeRule {
+	if d.Panel != presencePanel || d.Rule != rule {
 		return d, errors.New("the scopes were read under another panel or rule")
 	}
 	return d, nil
+}
+
+// The import scopes hold 51 of the wave's 73 fixes only by listing a median 39 KB of paths, more than fits beside
+// source in the worker's input window, and the check's packages hold 33. The worker's tools each take a path, so it
+// reaches no file it is not listed. reachNamed is a scope read from the base that stays small: the check's packages,
+// and the module's files the failing tests' own source names most, for as many listing bytes again.
+const reachNamed = "the check's packages and the files its failing tests name"
+
+const reachRule = panelRule + "; the scorable repairs alone, each read at its base under two scopes: the production and embedded files of the packages its checks test, then those and the production files of cmd and internal that the source of its failing tests names most, ranked by the BM25 of that source's words over each file's and taken in rank order until one more would give them more listing bytes than the packages' own; a scope holds a repair when every file the repair changes is in it"
+
+//go:embed repair_reach.json
+var reachHeld []byte
+
+// namedReach widens a listing read from a base's tree, whose tests are the repair's own, by the files the failing
+// tests name: every production file of cmd and internal is a document of its words, as the worker's source splits
+// them, the query is the words of the failing test functions, and the files are taken in rank order, ties by path,
+// while they fit in as many listing bytes as the listing already takes.
+func namedReach(tree string, listed, failing []string) ([]string, error) {
+	documents := map[string][]string{}
+	var query []string
+	for _, top := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(tree, top), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			name, err := filepath.Rel(tree, path)
+			if err != nil {
+				return err
+			}
+			name = filepath.ToSlash(name)
+			test := strings.HasSuffix(name, "_test.go")
+			if !test && !strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, ".js") && !strings.HasSuffix(name, ".json") {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if !test {
+				documents[name] = repairWords(string(data))
+				return nil
+			}
+			for _, test := range failing {
+				if _, body, found := strings.Cut(string(data), "\nfunc "+test+"("); found {
+					body, _, _ = strings.Cut(body, "\nfunc ")
+					query = append(query, repairWords(test+" "+body)...)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(query) == 0 {
+		return nil, errors.New("the tree declares none of the failing tests")
+	}
+	room := 0
+	for _, path := range listed {
+		room += len(path) + 1
+	}
+	reach := slices.Clone(listed)
+	for _, hit := range curation.LexicalRanking(documents, query) {
+		if slices.Contains(listed, hit.Name) {
+			continue
+		}
+		if room -= len(hit.Name) + 1; room < 0 {
+			break
+		}
+		reach = append(reach, hit.Name)
+	}
+	slices.Sort(reach)
+	return reach, nil
+}
+
+// readReach reads every scorable repair of the frozen panel under the check's packages and under the named scope,
+// host only and without a sandbox run, so no reading says what a first excerpt shows, and prints the table the
+// repository keeps. It refuses once the table is kept.
+func readReach(ctx context.Context) (err error) {
+	d, err := scopeTable(reachHeld, reachRule)
+	if err != nil {
+		return err
+	}
+	if len(d.Repairs) > 0 {
+		return errors.New("the named scope is read once, of the panel as the search scored it")
+	}
+	panel, err := frozenPanel()
+	if err != nil {
+		return err
+	}
+	search, err := heldSearch()
+	if err != nil {
+		return err
+	}
+	if search.Run == nil {
+		return errors.New("no search of the panel is kept")
+	}
+	d.Search = search.Run.Receipt
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	db, err := overgodb.OpenReadOnly(roots.Store)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	tasks, admitted, err := repairWave(ctx, db)
+	if err != nil {
+		return err
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	scratch, _, modules, err := repairBench(ctx, root, "reach-")
+	defer os.RemoveAll(scratch)
+	if err != nil {
+		return err
+	}
+	for _, r := range panel.Repairs {
+		if r.Case == nil {
+			continue
+		}
+		c, err := freshCase(ctx, root, tasks[r.Rank], admitted[r.Rank], panel.Wave)
+		if err != nil {
+			return err
+		}
+		judge := repairJudge{tree: filepath.Join(scratch, c.Base), task: c}
+		if _, err := judge.checkout(ctx, root); err != nil {
+			return err
+		}
+		reaches, err := importReaches(ctx, judge.tree, modules, c.Checks)
+		if err == nil {
+			reaches[reachNamed], err = namedReach(judge.tree, reaches[reachChecks], r.Undo)
+		}
+		if err := errors.Join(err, os.RemoveAll(judge.tree)); err != nil {
+			return fmt.Errorf("rank %d: %w", r.Rank, err)
+		}
+		row := scopedRepair{Rank: r.Rank, Exposure: r.Exposure, Credited: slices.ContainsFunc(search.Run.Audited, func(s auditedSolve) bool { return s.Base == c.Base && len(s.Broke) == 0 })}
+		for _, reach := range []string{reachChecks, reachNamed} {
+			reading := scopeReading{Reach: reach, Files: len(reaches[reach]), Holds: true}
+			for _, path := range reaches[reach] {
+				reading.Listing += len(path) + 1
+			}
+			for _, path := range c.Paths {
+				reading.Holds = reading.Holds && slices.Contains(reaches[reach], path)
+			}
+			row.Scopes = append(row.Scopes, reading)
+		}
+		fmt.Fprintf(os.Stderr, "rank %d: %d files named beyond %d (holds %t)\n", r.Rank, row.Scopes[1].Files-row.Scopes[0].Files, row.Scopes[0].Files, row.Scopes[1].Holds)
+		d.Repairs = append(d.Repairs, row)
+	}
+	encoder := json.NewEncoder(os.Stdout)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(d)
 }
 
 // importReaches lists, at a base's tree, the files a patch may change under each scope read from the base: the
@@ -314,7 +472,7 @@ func (c presenceCase) scopes(ctx context.Context, root, scratch, cache, modules 
 // readScopes reads every scorable repair of the frozen panel under each scope, host only, and prints the table the
 // repository keeps. It refuses once the table is kept.
 func readScopes(ctx context.Context) (err error) {
-	d, err := heldScopes()
+	d, err := scopeTable(scopeHeld, scopeRule)
 	if err != nil {
 		return err
 	}

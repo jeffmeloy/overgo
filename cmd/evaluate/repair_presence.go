@@ -514,7 +514,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		}
 		stands, name := table.Run, "search"
 		if protocol.Rule == scopedRule {
-			scopes, err := heldScopes()
+			scopes, err := scopeTable(scopeHeld, scopeRule)
 			if err != nil {
 				return err
 			}

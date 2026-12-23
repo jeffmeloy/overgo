@@ -6,6 +6,17 @@
       "title": "Remove repeated work from landings in two independent host changes. Keep product work runnable throughout.",
       "steps": [
         {
+          "id": "change-clock",
+          "title": "Credit a legacy read only where its file changed a margin before its test began",
+          "verify": "go test -count=1 ./internal/landing -run '^TestLegacyReadRequiresAnUnchangedFile$'",
+          "files": [
+            "internal/fsatomic",
+            "internal/plan",
+            "internal/landing"
+          ],
+          "rationale": "early-checks was refused at test by TestLegacyReadRequiresAnUnchangedFile, which its change does not touch. The legacy-read rule compares a file's change time with its test's start, and the kernel stamps a change from its coarse clock: measured here, a rewrite reads up to 1.84ms before a clock reading taken ahead of it, in 3000 of 3000 once a tick has passed. 463 kept results hold legacy stamps, so keep the credit and require a margin. Make the test wait the margin out, so it fails without it."
+        },
+        {
           "id": "early-checks",
           "title": "Derive the operation inventory and surface cheap static failures before package tests (SQA-976).",
           "verify": "go test -count=1 ./internal/landing -run '^TestLandingDerivesOperationsAndRejectsStaticErrorsEarly$'",
@@ -15,7 +26,7 @@
             "cmd/kernel-manifest",
             "docs/verification/operation-kinds.txt"
           ],
-          "rationale": "Three late refusals cost 107s. Derive operation-kinds.txt while retaining human annotations. Move the CUDA test closure and norm rounding checks to rules. Reuse the preflight fixture with broken and corrected examples. Require repair or refusal before test, stable regeneration and no duplicate checks. Compare clean landing time too. Avoid unconditional whole-tree scans on unrelated edits."
+          "rationale": "Three static checks refused late 13 times since 12-16, 23-49s each (SQA-976). derive regenerates operation-kinds.txt's counted lines and keeps its readings; a switch with no reading refuses there. rules holds the import boundaries from the syntax it reads when the import graph changes, replacing four go list tests, and runs the kernel manifest check when kernel files change. Fixture: broken and corrected examples, stable regeneration, no run on unrelated edits. Compare clean landing time."
         }
       ]
     },
@@ -33,7 +44,7 @@
             "internal/agenttool",
             "internal/agentloop"
           ],
-          "rationale": "b8b48d1a tested 9/12, solved 0 (1cccccbc). 7 saw only a test name. 616207ad2 fixed cache paths, check KV reuse by d240a8bb replay. Run a zero-credit spent-case ladder (name, +assertion and compiler text, +read-only test) or a strong blind baseline. Return sanitized judge diagnostics. Require ≥9/12 cases tested per spent set under one policy before freezing 12 fresh IDs. Verify a fresh solve by assertion, undo and neighbors. If a worker ceiling holds, record a failed-premise stop for 7 dependent steps."
+          "rationale": "b8b48d1a tested 9/12, solved 0 (1cccccbc). 7 saw only a test name. 616207ad2 fixed cache paths, check KV reuse by d240a8bb replay. Run a zero-credit spent-case ladder (name, +assertion and compiler text, +read-only test) or a strong blind baseline. Return sanitized judge diagnostics. Require ≥9/12 cases tested per spent set under one policy before freezing 12 fresh IDs. Verify a fresh solve by assertion, undo and neighbors. If a worker ceiling holds, record a failed-premise stop for 8 dependent steps."
         }
       ]
     },

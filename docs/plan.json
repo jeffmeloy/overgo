@@ -8,13 +8,15 @@
         {
           "id": "minimax-h3-parity",
           "title": "Verify H3 text and first/last-frame generation with synchronized audio against its own pinned FL2VA row.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3ReferenceParity$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestH3WebMTileWorkers$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3ReferenceParity$'",
           "files": [
             "internal/latentvideo",
             "internal/mediacapability",
-            "internal/scorecard"
+            "internal/scorecard",
+            "cmd/evaluate",
+            "internal/cuda/executor/launch_linear_layout.go"
           ],
-          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. gridpair56 76127fa3 tiled124 ee18c11a. Seed42 can vs cup 2ccaea3c refiner glass, main can. VidGen 2c00021d renders 21ee5580 motion e1f71db7. Reuse clips for caption judge. Audio 0cef4732 zero lag, up to 3.18 dB vs Opus control 0.014. Trace before mux. Verify held-out quality, content, sync, MP4 WebM VP9 Opus vs VP8 PCM. Retime shared long prompts alone. edc32350 39edc03b 8b63e1fd b6359c9c e2edcaf5."
+          "rationale": "Licensed FL2VA 864x480 24fps 17k+5 min5 CFG1 4 steps flash tiles offload. 56/124 76127fa3 ee18c11a vs 39edc03b 8b63e1fd. Seed42 can vs cup 2ccaea3c. VidGen 2c00021d captions ba94cfc4 both 8/8. Audio 0cef4732 zero lag, up to 3.18 dB upstream. Solo e11006b2 slower by 0.9–5.4s. Fix QKV and VP9 cost, verify timing, VRAM, content and sync on changed outputs. MP4 native, pinned 532d2c15 rejects it. WebM VP9 Opus vs VP8 PCM."
         },
         {
           "id": "parity-retire",

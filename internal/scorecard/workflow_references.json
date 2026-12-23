@@ -151,17 +151,14 @@
           },
           {
             "name": "first result",
-            "start": "process",
+            "start": "ready",
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              2517.99
+              2510.946
             ],
             "reference": [
-              3220.698
-            ],
-            "prior": [
-              2588.055
+              2790.014
             ]
           },
           {
@@ -261,17 +258,14 @@
           },
           {
             "name": "first result",
-            "start": "process",
+            "start": "ready",
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              2537.425
+              2530.2
             ],
             "reference": [
-              3123.651
-            ],
-            "prior": [
-              2592.361
+              2746.774
             ]
           },
           {
@@ -385,17 +379,14 @@
           },
           {
             "name": "first result",
-            "start": "process",
+            "start": "ready",
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              3775.801
+              3768.38
             ],
             "reference": [
-              4509.835
-            ],
-            "prior": [
-              3771.437
+              4141.713
             ]
           },
           {
@@ -503,17 +494,14 @@
           },
           {
             "name": "first result",
-            "start": "process",
+            "start": "ready",
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              3984.22
+              3976.007
             ],
             "reference": [
-              6154.278
-            ],
-            "prior": [
-              3988.734
+              5722.462
             ]
           },
           {
@@ -613,17 +601,14 @@
           },
           {
             "name": "first result",
-            "start": "process",
+            "start": "ready",
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              3720.118
+              3712.098
             ],
             "reference": [
-              4329.724
-            ],
-            "prior": [
-              3835.845
+              3925.741
             ]
           },
           {

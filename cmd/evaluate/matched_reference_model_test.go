@@ -177,7 +177,7 @@ func (c matchedCell) reference(t *testing.T, base string, machine runrecord.Mach
 	quality := measure("quality", "held-out answers correct", []float64{float64(report.NativeCorrect)}, []float64{float64(report.ReferenceCorrect)})
 	quality.Direction = runrecord.DirectionMaximize
 	first := measure("first result", "ms", ms(x.First), ms(y.First))
-	first.Start = "process"
+	first.Start = "ready"
 	measures := []scorecard.MatchedMeasure{quality}
 	if c.dropped {
 		load := measure("load", "ms", nil, nil)

@@ -48,7 +48,8 @@ type MatchedBinding struct {
 }
 
 // MatchedMeasure is one measure's samples on both sides. Start says what a load or a first result started from: a
-// started process whose files the page cache still held is no load from dropped files.
+// started process whose files the page cache still held is no load from dropped files, and a ready server asked its
+// first request is no process start, whose startup both sides would have to read by one clock.
 type MatchedMeasure struct {
 	Name      string              `json:"name"`
 	Start     string              `json:"start,omitzero"`
@@ -64,7 +65,7 @@ type MatchedMeasure struct {
 // The measures a matched comparison may hold, and the starts a load or first result names.
 var (
 	matchedMeasures = []string{"quality", "load", "first result", "warm", "host memory", "card memory", "failures", "save"}
-	matchedStarts   = []string{"process", string(runrecord.LoadStartDropped)}
+	matchedStarts   = []string{"process", "ready", string(runrecord.LoadStartDropped)}
 	// counted are the measures that count fixed requests, with no timing noise of their own.
 	counted = []string{"quality", "failures"}
 )

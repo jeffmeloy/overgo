@@ -20,9 +20,11 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// The HTTP clock runs from POST to decoded PNG bytes. Startup ends at
-// readiness. Model loading is lazy and included in the first request.
-// No files were evicted so these are process starts, not cold file loads.
+// The HTTP clock runs from POST to decoded PNG bytes. Model loading is lazy and included in the first request, and
+// no files were evicted, so a first result is from a ready server whose files the page cache held, not a cold file
+// load. Startup ends at readiness and each side reads it by a clock of its own, from before the container's start on
+// sd-server's and inside a running test process on Overgo's (367 to 432 ms against 7 to 9): it is kept beside the
+// draws as Ready and enters no comparison (SQA-993).
 type httpDraws struct {
 	Ready, First            time.Duration
 	Warm                    [3]time.Duration
@@ -69,7 +71,7 @@ func readHTTPDraws(t *testing.T, dir string, steps int) httpDraws {
 		}
 		if i == 0 {
 			out.Ready = draw.Setup
-			out.First = draw.Render + out.Ready
+			out.First = draw.Render
 		} else {
 			out.Warm[i-1] = draw.Render
 		}

@@ -1053,7 +1053,7 @@ const (
 )
 
 type compiledFusion struct {
-	// BF16 edges between private rounded activations and their projections.
+	// Private rounded activations feeding their projections.
 	packedInput, packedOutput bool
 	kind                      compiledFusionKind
 	operandOffset             int
@@ -2380,6 +2380,15 @@ func launchCompiledFusion(
 			part, spans = fusion.activatedGate.gate, 2
 		}
 		narrow := kernelBool(part.Inputs[0].Inputs[0].Type == dtype.F16)
+		if fusion.packedOutput {
+			size := uint64(count) * bf16ScalarBytes()
+			if blas == nil || blas.staging == 0 || size > blas.stagingBytes {
+				return "packed_feed", errors.New("packed feed staging is unavailable")
+			}
+			result = blas.staging + driver.DevicePtr(blas.stagingBytes-size)
+			blas.stagedNode, blas.stagedType, blas.stagedPtr = node, dtype.F16, result
+			narrow = 2 // Both the projection input and the feed output are half.
+		}
 		stride := uint32(part.Inputs[0].Inputs[0].Shape.Dims[0])
 		width := uint32(part.Shape.Dims[0])
 		prefix := uint32(node.Shape.Dims[0]) - width

@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_packed.cuh",
-          "sha256": "82aa5aeadb5345fc9ae63e42f7dcca91e71a50a912a012e17283e54db5a1f9fb"
+          "sha256": "8c4d9a3642e693f37c73640feb1399e733b45990e92c4e6feb0a7e46220edebd"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -140,7 +140,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_sage_attention.cuh",
-          "sha256": "64ce7053a72be6a16ec047792a1f5f3d74a4bc8e605dc990640078ac9e077dec"
+          "sha256": "7b38e1433fcc0cbec4ceabe18fd1fa159343b2c6ad8711734c7b4b93e6a9ec5d"
         },
         {
           "path": "kernels/cuda/ops_f32_selection.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "6213a40628254d683b3d5b2dbbb406e73887dd6ac0c1ec9685e64bc820185aa8",
+      "assetSha256": "9edd831136e5336a4b24ce1c749edbb690d56d01da160b22a89ba067ddc25560",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",

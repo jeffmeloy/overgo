@@ -298,9 +298,38 @@ func compileGraphRewrites(
 		rewrite.apply(context)
 	}
 	context.packRoundedEdges()
+	context.stagePackedFeeds()
 	context.foldSummedHeads()
 	context.compileDependencies()
 	return context.dependency
+}
+
+// A private SwiGLU followed immediately by a half projection can write
+// its rounded result straight into the activation end of GEMM staging.
+// A shared or retained feed still exposes the original F32 result.
+func (context *rewriteContext) stagePackedFeeds() {
+	c := context.compiled
+	var previous *tensor.Tensor
+	for _, node := range context.order {
+		if _, skipped := c.skipped[node]; skipped || node.Op == tensor.OpInput {
+			continue
+		}
+		feed := previous
+		previous = node
+		if node.Type != dtype.F16 || !quantStagedMulMat(node) || node.Inputs[1] != feed ||
+			c.fusions[node] != nil || !context.fusableIntermediate(feed, 1) {
+			continue
+		}
+		f := c.fusions[feed]
+		if f == nil || f.kind != compiledFusionPackedFeed || f.operands[0].Type != dtype.F16 || f.activatedGate.gate == nil {
+			continue
+		}
+		f.packedOutput = true
+		if c.stagedOnly == nil {
+			c.stagedOnly = make(map[*tensor.Tensor]struct{})
+		}
+		c.stagedOnly[feed] = struct{}{}
+	}
 }
 
 // Resolve all three readers after the other rewrites. The denoiser

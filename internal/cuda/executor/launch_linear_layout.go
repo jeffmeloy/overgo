@@ -320,6 +320,12 @@ func launchLinearLayout(
 				if rightNode.Type != dtype.F32 {
 					return fmt.Errorf("%s staged mul_mat has incompatible inputs", leftNode.Type)
 				}
+				if right == 0 {
+					if blas == nil || blas.stagedNode != rightNode || blas.stagedType != dtype.F16 {
+						return errors.New("missing staged half projection input")
+					}
+					right = blas.stagedPtr
+				}
 				return launchStagedQuantMatMul(
 					state, functions, blas, dequantKernel, left, right, output, inner, leftRows, rightRows, node.Type == dtype.F16,
 				)
@@ -762,10 +768,12 @@ func launchStagedHalfMatMul(
 	}
 	activation := blas.staging + driver.DevicePtr(blas.stagingBytes-activationBytes)
 	activationCount := uint32(activationElements)
-	if err := launch1DABI(
-		state, functions[kernelF32ToF16], activationCount, &right, &activation, &activationCount,
-	); err != nil {
-		return err
+	if right != activation {
+		if err := launch1DABI(
+			state, functions[kernelF32ToF16], activationCount, &right, &activation, &activationCount,
+		); err != nil {
+			return err
+		}
 	}
 	blas.stagedNode = nil
 	capacity := (blas.stagingBytes - activationBytes) / rowBytes

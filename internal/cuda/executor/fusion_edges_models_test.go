@@ -146,6 +146,20 @@ func modelFusionCases() []fusionEdgeCase {
 			}
 			return chain
 		}},
+		{"private half feed", 1, func(f *compiledFusion) bool {
+			return f.kind == compiledFusionPackedFeed && f.packedOutput
+		}, func(g *chainGraph, edge bool) fusionChain {
+			tokens := pick(edge, 64, 33)
+			product := packedInput(g, true, 192, tokens)
+			part := func(offset uint64) *tensor.Tensor {
+				return g.Reshape(g.GroupSlice(product, offset, 96, 1, 96), 96, tokens)
+			}
+			gate, up := part(0), part(96)
+			feed := g.SwiGLU(gate, up)
+			joined := g.Concat(g.input("attention", 0.4, 0.3, 32, tokens), feed, 0)
+			result := g.Q8HalfProjection(g.weight("down", dtype.Q8_0, 128, 32), joined)
+			return fusionChain{outputs: []*tensor.Tensor{g.GroupSlice(result, 0, 32, 1, 32)}, kept: []*tensor.Tensor{gate, up, feed, joined}}
+		}},
 		{"native biased gate", 1, folding(compiledFusionPackedFeed), func(g *chainGraph, edge bool) fusionChain {
 			width, tokens := pick(edge, 96, 97), pick(edge, 24, 1)
 			projection := g.Add(g.input("projection", 2.3, -0.4, 2*width, tokens), g.input("bias", 0.8, 0.1, 2*width))

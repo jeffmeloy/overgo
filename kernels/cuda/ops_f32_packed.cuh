@@ -9,12 +9,13 @@ extern "C" __global__ void packed_feed_f32(
     if (i >= count) return;
     const unsigned row = i / (width + prefix);
     const unsigned col = i - row * (width + prefix);
+    float result;
     if (col < prefix) {
-        output[i] = attention[row * prefix + col];
+        result = attention[row * prefix + col];
     } else {
         const size_t at = (size_t)row * stride + (stride - spans * width) + (col - prefix);
         if (spans == 1) {
-            output[i] = gelu_tanh_exact_value(packed[at], cubic, inner, half_scale);
+            result = gelu_tanh_exact_value(packed[at], cubic, inner, half_scale);
         } else {
             // Scale before SiLU and after the gate product, as in the unfused graph.
             float gate = projection_value(packed, at, narrow);
@@ -31,9 +32,12 @@ extern "C" __global__ void packed_feed_f32(
             }
             gate = __fmul_rn(gate, input_scale);
             up = __fmul_rn(up, input_scale);
-            output[i] = __fmul_rn(__fmul_rn(activated_gate_value(gate, 1), up), output_scale);
+            result = __fmul_rn(__fmul_rn(activated_gate_value(gate, 1), up), output_scale);
         }
     }
+    // Mode 2 includes the following projection's activation conversion.
+    if (narrow == 2) reinterpret_cast<__half *>(output)[i] = __float2half_rn(result);
+    else output[i] = result;
 }
 
 // A warp owns one head. Fold the upper lanes first as in block_sum_f32.

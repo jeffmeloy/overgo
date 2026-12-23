@@ -2,21 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "bookstudio",
-      "title": "Compare pinned BookStudio releases as the studio evolves. Use the candidate for technical comparisons and keep editorial acceptance separate.",
-      "steps": [
-        {
-          "id": "serving-and-parity",
-          "title": "Verify each BookStudio stage on a pinned timeline and select native serving or a justified reference fallback.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Measured at 81b495cd0 on Ch1 2a72373b and L4 v8 913bd75e: subtitles rebuild exactly, both replays hold, the host splice is byte-identical, and director, review and cards already call Overgo. All 27 pinned H3 shots are 192-362 frames. Native dense takes 8.4 min for a 294-frame first pass, the card refuses its 88k-row refinement, and 9 shots anchor guides, so H3 and generated edits stay on the reference. Land that selection with the saved clip's content held to ComfyUI's pooled kernel spread (SQA-996)."
-        }
-      ]
-    },
-    {
       "id": "repair-memory",
       "title": "Judge whether verified repairs compound into later ones. Distill lessons, judge cited retrieval and feedback against search on the sealed wave, then screen, compound and run live cycles. Keep repair-learning's frozen budgets, hidden answers and charged costs.",
       "steps": [

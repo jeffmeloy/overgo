@@ -22,16 +22,20 @@ import (
 // 819, and the refined video saved with the first pass's audio. The int8 projections quantize what they read, so a
 // difference below one BF16 rounding grows through the fifty blocks and ComfyUI's own draw moves when torch attends
 // with its memory-efficient kernel in place of its flash kernel: that sibling draw is the scale a native value is
-// held to. What a draw keeps from one kernel to the other is the energy of its neighbouring differences, so that is
-// what the refinement and the saved frames are held to; the frames' own values tell nothing apart at this scale.
+// held to. What a draw keeps from one kernel to the other is the energy of its neighbouring differences and its
+// colours averaged over blocks of 32 pixels, so the refinement is held to the first and the saved frames to both;
+// the frames' own pixels tell nothing apart at this scale.
 // Measured when this was written, as multiples of the sibling's distance: both passes' latents at up to 1.6, a
 // reference picture on the video clock at 9.7, an audio stream at the video shift at 18, a refinement from the first
 // pass's seed at 9.7, the saved waveform at 1.3 and the refined clip's own audio saved in its place at 2.9. The
 // refined latent's energy sat 0.4% from ComfyUI's, the sibling's 0.3%, three refinement steps 6.5% and no refinement
-// 34%; the saved frames' 3.3%, 1.0% and, unrefined, 40%, and against their values unrefined frames sat at 1.1
-// siblings and frames one late at 1.1, beside the native clip's 0.9.
+// 34%; the saved frames' 3.3%, 1.0% and, unrefined, 40%, and against their pixels unrefined frames sat at 1.1
+// siblings and frames one late at 1.1, beside the native clip's 0.9. Averaged over blocks the sibling sits 2.5% from
+// the recording (SQA-996): the native clip at 0.9 of that, red and blue exchanged at 9.9, a clip upside down at 22,
+// mirrored at 5.3, played backwards at 4.1 and 30 levels brighter at 8.1, while an unrefined clip (1.3) and one a
+// frame late (1.2) stay inside it, which the energy and the decoder's own test hold.
 func TestMiniMaxH3Ref2VAParity(t *testing.T) {
-	const drawReach, soundReach, latentDetail, frameDetail = 4, 2, 0.03, 0.15
+	const drawReach, soundReach, frameReach, latentDetail, frameDetail = 4, 2, 3, 0.03, 0.15
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	experiments := roots.RoleRoot(dataroot.RoleExperiments)
 	sample, recorded := filepath.Join(experiments, "h3-video", "ref2va-sample"), filepath.Join(experiments, "h3-video", "ref2va-two-pass")
@@ -127,16 +131,30 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 		arguments := append([]string{"-nostdin", "-v", "error", "-threads", "1", "-i", path}, stream...)
 		return testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: tool, Args: append(arguments, "pipe:1")}))(t)
 	}
-	const width, height, frames, colours = 1344, 768, 22, 3
-	var energies [2]float64
-	for i, path := range []string{filepath.Join(out, "clip.mp4"), filepath.Join(recorded, "recording.mp4")} {
+	const width, height, frames, colours, block = 1344, 768, 22, 3, 32
+	video := func(path string) []byte {
 		pixels := decode(path, "-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "rgb24")
 		if len(pixels) != frames*height*width*colours {
 			t.Fatalf("%s decodes to %d bytes, not %d frames of %dx%d", path, len(pixels), frames, width, height)
 		}
-		energies[i] = detail(func(i int) float64 { return float64(pixels[i]) }, len(pixels), height, width*colours, colours)
+		return pixels
 	}
-	detailed("saved frames", energies[0], energies[1], frameDetail)
+	energy := func(pixels []byte) float64 {
+		return detail(func(i int) float64 { return float64(pixels[i]) }, len(pixels), height, width*colours, colours)
+	}
+	// pooled sums each colour over the blocks of every frame.
+	pooled := func(pixels []byte) []float32 {
+		sums := make([]float32, frames*(height/block)*(width/block)*colours)
+		for i, level := range pixels {
+			pixel := i / colours
+			x, y, frame := pixel%width, pixel/width%height, pixel/(width*height)
+			sums[((frame*(height/block)+y/block)*(width/block)+x/block)*colours+i%colours] += float32(level)
+		}
+		return sums
+	}
+	native, comfy := video(filepath.Join(out, "clip.mp4")), video(filepath.Join(recorded, "recording.mp4"))
+	detailed("saved frames", energy(native), energy(comfy), frameDetail)
+	apart("saved frames", pooled(native), pooled(comfy), pooled(video(filepath.Join(recorded, "sibling.mp4"))), frameReach)
 	sound := func(path string) []float32 {
 		return testcheck.Must(media.DecodeFloat32LE(decode(path, "-map", "0:a:0", "-ac", "2", "-ar", "32000", "-f", "f32le")))(t)
 	}

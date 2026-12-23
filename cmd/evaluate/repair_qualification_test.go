@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -13,7 +14,8 @@ import (
 // the rule, by its own reading of both. Each stage's protocol must bind the cases and controls frozen for that
 // stage, the worker and the level the spent ladder measured, and the frozen budget, and digest to the series its
 // receipt was published under. Stage two stands only behind a stage one that verified none, and the verdict is the
-// rule's: qualified on a verified repair, a failed premise on none in both stages. A table still pending is no result.
+// rule's: qualified on a verified repair that kept its credit through the audit, a failed premise on none in both
+// stages. A table still pending is no result.
 func TestWorkerQualificationReceipts(t *testing.T) {
 	const rule = "The worker qualifies on the first verified repair of a frozen fresh stage, at the read-only tests level, one budget a task and zero credit. Stage two runs only after stage one verified none. With none verified in both stages the premise has failed, and the steps that build on a qualified worker are retired."
 	var table struct {
@@ -24,7 +26,9 @@ func TestWorkerQualificationReceipts(t *testing.T) {
 			Series, Receipt          artifact.ID
 			Attempts, Tested, Solved int
 			Verdict                  string
-			Stages                   repairStages
+			Stages                   json.RawMessage
+			Audit                    artifact.ID
+			Audited                  []json.RawMessage
 		}
 		Verdict string
 	}
@@ -49,10 +53,18 @@ func TestWorkerQualificationReceipts(t *testing.T) {
 		if series := testcheck.Must(artifact.JSONID(artifact.KindProfile, p))(t); series != run.Series || run.Receipt == (artifact.ID{}) {
 			t.Fatalf("stage %d is not the series %s its protocol binds", run.Stage, series)
 		}
-		if run.Attempts != len(cases) || run.Tested > run.Attempts || run.Solved > run.Tested || run.Solved != run.Stages.Verified || (run.Solved == 0) != (run.Verdict == p.zeroVerdict()) {
+		// The audit takes back the credit of a verified patch that broke something else (Withdrawn), and the rule's
+		// verified repair is one that kept it.
+		var stages struct {
+			Verified  int
+			Withdrawn []int
+		}
+		testcheck.NoError(t, json.Unmarshal(run.Stages, &stages))
+		if run.Attempts != len(cases) || run.Tested > run.Attempts || run.Solved > run.Tested || run.Solved != stages.Verified || (run.Solved == 0) != (run.Verdict == p.zeroVerdict()) ||
+			len(stages.Withdrawn) > run.Solved {
 			t.Fatalf("stage %d counts %d solved of %d tested with verdict %q", run.Stage, run.Solved, run.Tested, run.Verdict)
 		}
-		solved += run.Solved
+		solved += run.Solved - len(stages.Withdrawn)
 	}
 	want := "failed premise"
 	switch {

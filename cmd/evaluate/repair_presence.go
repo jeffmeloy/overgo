@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"overgo/internal/agentloop"
@@ -169,6 +170,9 @@ type presenceExport struct {
 	Calibration                                []repairScore
 	EstimatedFeasible, SolvedEstimatedFeasible int
 	Stages                                     repairStages
+	// The audit of the reading's verified patches, and the receipt it is stored under.
+	Audit        *solveAudit `json:",omitempty"`
+	AuditReceipt artifact.ID `json:",omitzero"`
 }
 
 // Reproduction and localization count cases. A case may have several
@@ -179,6 +183,8 @@ type repairStages struct {
 	OriginalPassed, NeighborFailed, Verified                              int
 	WallLimitRanks                                                        []int
 	InterruptedRanks                                                      []int `json:",omitempty"`
+	// Withdrawn ranks are verified patches whose credit the audit took back.
+	Withdrawn []int `json:",omitempty"`
 }
 
 func (s *repairStages) add(a presenceAttempt, score repairScore, rank int) {
@@ -469,7 +475,7 @@ func presencePath(roots dataroot.Roots, suffix string) string {
 	return filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "worker-presence"+suffix+".json")
 }
 
-func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol presenceProtocol) error {
+func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol presenceProtocol, audit *solveAudit, audited artifact.ID) error {
 	if err := p.verify(protocol); err != nil {
 		return err
 	}
@@ -491,7 +497,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		suffix = fmt.Sprintf("-qualification-%s-stage%d", protocol.Search.DigestHex()[:12], stage)
 	}
 	path := presencePath(roots, suffix)
-	export := presenceExport{Receipt: id, Reading: p, Stages: repairStages{WallLimitRanks: []int{}}}
+	export := presenceExport{Receipt: id, Reading: p, Stages: repairStages{WallLimitRanks: []int{}}, Audit: audit, AuditReceipt: audited}
 	for i, a := range p.Attempts {
 		score := a.score()
 		if score.Tested > 0 {
@@ -520,6 +526,9 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 			rank = ranks[i]
 		}
 		export.Stages.add(a, score, rank)
+		if a.Outcome == "verified" && audit.withdrawn(a.Base) {
+			export.Stages.Withdrawn = append(export.Stages.Withdrawn, rank)
+		}
 		export.Calibration = append(export.Calibration, score)
 	}
 	export.Interpretation = p.Verdict
@@ -530,7 +539,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"receipt": id, "solved": p.Solved, "attempts": len(p.Attempts), "verdict": export.Interpretation, "cases_tested": export.CasesTested,
+		"receipt": id, "solved": p.Solved, "credited": p.Solved - len(export.Stages.Withdrawn), "audit": audited, "attempts": len(p.Attempts), "verdict": export.Interpretation, "cases_tested": export.CasesTested,
 		"estimated_feasible": export.EstimatedFeasible, "solved_estimated_feasible": export.SolvedEstimatedFeasible,
 		"stages": export.Stages,
 	})
@@ -584,9 +593,6 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		if err != nil {
 			return err
 		}
-		if err := freshStageDue(fresh); err != nil {
-			return err
-		}
 		frozen = held.stage(fresh)
 		if len(frozen) != len(presencePins) || original || shows != showTests || budget != held.Budget || protocol.Search.DigestHex() != freshWorker {
 			return fmt.Errorf("a fresh stage scores twelve frozen repairs at the tests level and %v a task on worker %s", held.Budget, freshWorker[:12])
@@ -619,6 +625,12 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 	previous, resuming, err := db.ResolveAlias(ctx, alias)
 	if err != nil {
 		return err
+	}
+	// A stage that has begun is resumed, and one that is complete is audited and exported again. The rule gates a start.
+	if fresh != 0 && !resuming {
+		if err := freshStageDue(fresh); err != nil {
+			return err
+		}
 	}
 	root, err := os.Getwd()
 	if err != nil {
@@ -661,7 +673,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 				return err
 			}
 			if start == len(cases) {
-				return p.export(roots, previous, protocol)
+				return p.conclude(ctx, db, roots, cases, previous, protocol, alias, root)
 			}
 		case "checkpoint":
 			start, err = p.checkpoint(protocol)
@@ -669,7 +681,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 				return err
 			}
 		default:
-			return p.export(roots, previous, protocol)
+			return p.conclude(ctx, db, roots, cases, previous, protocol, alias, root)
 		}
 	}
 	selection, err := artifact.JSONID(artifact.KindEvidence, cases)
@@ -762,17 +774,20 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 	if err != nil {
 		return err
 	}
-	release, err := processcontrol.TakeCard(card, 0, processcontrol.CommandPurpose(), os.Stderr)
+	taken, err := processcontrol.TakeCard(card, 0, processcontrol.CommandPurpose(), os.Stderr)
 	if err != nil {
 		return err
 	}
+	// The audit that follows the last attempt needs no card, so the card is given back once, here or on the way out.
+	release := sync.OnceValue(taken)
 	defer func() { err = errors.Join(err, release()) }()
 	heldSince := time.Now()
 	runner, err := modelcli.OpenRunner(ctx, roots.Store, path, inference.OpenOptions{DeviceOrdinal: ordinal, PromptCacheEntries: 1})
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, runner.Close()) }()
+	closed := sync.OnceValue(runner.Close)
+	defer func() { err = errors.Join(err, closed()) }()
 	if int(runner.ModelProperties().ContextLength) < protocol.Context {
 		return errors.New("worker context below search protocol")
 	}
@@ -819,5 +834,8 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		}
 		fmt.Fprintf(os.Stderr, "worker %d/%d %s in %v\n", i+1, len(cases), a.Outcome, a.Wall)
 	}
-	return p.export(roots, previous, protocol)
+	if err := errors.Join(closed(), release()); err != nil {
+		return err
+	}
+	return p.conclude(ctx, db, roots, cases, previous, protocol, alias, root)
 }

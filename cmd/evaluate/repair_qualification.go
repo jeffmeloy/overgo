@@ -29,6 +29,15 @@ type qualificationRun struct {
 	Attempts, Tested, Solved int
 	Verdict                  string
 	Stages                   repairStages
+	// Audit is the receipt of the audit of the stage's verified patches, and Audited what it read of each.
+	Audit   artifact.ID    `json:",omitzero"`
+	Audited []auditedSolve `json:",omitempty"`
+}
+
+// credited counts the stage's verified patches that kept their credit through the audit. The rule's verified repair
+// is one of these: a patch the audit withdrew repaired its check and broke something else.
+func (r qualificationRun) credited() int {
+	return r.Solved - len(r.Stages.Withdrawn)
 }
 
 type workerQualification struct {
@@ -40,7 +49,7 @@ type workerQualification struct {
 // verdict reads the rule off the stages run so far.
 func (q workerQualification) verdict() string {
 	for _, run := range q.Runs {
-		if run.Solved > 0 {
+		if run.credited() > 0 {
 			return qualificationPassed
 		}
 	}
@@ -61,6 +70,15 @@ func heldQualification() (workerQualification, error) {
 	for i, run := range q.Runs {
 		if run.Stage != i+1 {
 			return q, errors.New("the qualification's stages are out of order")
+		}
+		broken := 0
+		for _, solve := range run.Audited {
+			if len(solve.Broke) > 0 {
+				broken++
+			}
+		}
+		if len(run.Audited) != run.Solved || broken != len(run.Stages.Withdrawn) || run.Solved > 0 && run.Audit == (artifact.ID{}) {
+			return q, errors.New("a stage's verified patches count once its audit has read each of them")
 		}
 	}
 	if q.Rule != qualificationRule || q.Verdict != q.verdict() {

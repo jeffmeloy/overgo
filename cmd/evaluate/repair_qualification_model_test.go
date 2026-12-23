@@ -35,11 +35,20 @@ func TestWorkerQualificationTableIsItsReceipts(t *testing.T) {
 			t.Fatalf("stage %d is not the receipt %s", stage, digest)
 		}
 		testcheck.NoError(t, p.verify(p.Protocol))
+		// A complete stage is exported with its audit. Running the stage's command again audits one exported without.
+		if held.Audit == nil || held.Audit.Rule != auditRule || held.Audit.Reading != held.Receipt {
+			t.Fatalf("stage %d is exported without the audit of its verified patches", stage)
+		}
+		contract := testcheck.Must(artifact.JSONContent(auditEvidence, *held.Audit))(t)
+		if contract.Descriptor.ID != held.AuditReceipt {
+			t.Fatalf("stage %d's audit is not the receipt %s", stage, held.AuditReceipt)
+		}
 		table.Runs = append(table.Runs, qualificationRun{
 			Stage: stage, Protocol: p.Protocol, Series: testcheck.Must(artifact.JSONID(artifact.KindProfile, p.Protocol))(t), Receipt: held.Receipt,
 			Attempts: len(p.Attempts), Tested: held.CasesTested, Solved: p.Solved, Verdict: p.Verdict, Stages: held.Stages,
+			Audit: held.AuditReceipt, Audited: held.Audit.Solves,
 		})
-		t.Logf("stage %d: %d tested, %d solved of %d, %s", stage, held.CasesTested, p.Solved, len(p.Attempts), held.Receipt)
+		t.Logf("stage %d: %d tested, %d solved and %d credited of %d, %s", stage, held.CasesTested, p.Solved, p.Solved-len(held.Stages.Withdrawn), len(p.Attempts), held.Receipt)
 	}
 	table.Verdict = table.verdict()
 	const kept = "repair_qualification.json"

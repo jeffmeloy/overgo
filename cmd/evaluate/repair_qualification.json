@@ -1,0 +1,59 @@
+{
+  "Rule": "The worker qualifies on the first verified repair of a frozen fresh stage, at the read-only tests level, one budget a task and zero credit. Stage two runs only after stage one verified none. With none verified in both stages the premise has failed, and the steps that build on a qualified worker are retired.",
+  "Runs": [
+    {
+      "Stage": 1,
+      "Protocol": {
+        "Panel": "evidence:sha256:91681c272c39e4315c19baf6ca2b5ee70f1e67f518d80386d80b1b85ad84ea5a",
+        "Rule": "wave 1, the 68 ranks in neither spent set in rank order, positions floor((2*i+1)*68/48), i=0..23, even i in stage one; a rank whose known repair does not reproduce and verify in the sandbox gives way to the next unseen rank above that the rule places nowhere; the neighbor is the first test by name beside the repair's own tests, then of its package, that passes on the known repair; stage 1 of 2",
+        "Selection": "evidence:sha256:4ad403d5cd48e48f56446dc628989f6986901f08f08071f54d39ddec7e49490d",
+        "Worker": "Qwen4-35B-A3B",
+        "Model": "model:sha256:0114bb37da3082d74e39d4935fd8fc11bdbaa52e472e0d30a2df2d274b851509",
+        "Recipe": "recipe:sha256:5b211e325d7054858d3e05d3b3c362c9e479bc90aa939f29c2085f0370b4e7ec",
+        "Policy": "profile:sha256:6fdf19fbe64ccd1624d5991940be3a7303f81c49cafd402e41c8ddbe00bb3f67",
+        "Decode": "plain greedy, thinking off",
+        "Tools": "profile:sha256:7d9379f1598b0fde68be9e4237f2677c35d0eb3f76daff5eec366cfb23d1b585",
+        "Prompt": "Repair the production behavior described by the failing test names. The tests are listed and can be read, never edited. The judge reports the failing output of the base and of each tested patch. Never disable tests or checks.\nAssigned paths\n%s\n%s\n%s\nSource snapshot at turn %d of %d. Batch independent inspections in one turn, or call repair.patch alone. %s",
+        "Turns": 128,
+        "Context": 65536,
+        "Output": 32768,
+        "Wall": 180000000000,
+        "Search": "profile:sha256:4e839e4ef4558ca2109e8451e6ca120b01433324045940f8964411a003d9b6a1",
+        "PositiveControls": true,
+        "Controls": "70303e396e75d80abd1739472aa7eb09188ca626f04c6047efef4a9af2ba492d",
+        "Information": "tests"
+      },
+      "Series": "profile:sha256:9f2b81d1a89c47da7b067f1c61002623cb8cdf8b5d70cc5cfea9134eb7f8dfb9",
+      "Receipt": "evidence:sha256:f43d72a1b5cc3f9bdd9b218c02dad0ddd0715438891ef184749e5d4f1dc523e0",
+      "Attempts": 12,
+      "Tested": 7,
+      "Solved": 5,
+      "Verdict": "presence only",
+      "Stages": {
+        "Reproduced": 12,
+        "ReadFile": 11,
+        "ReadLine": 11,
+        "EditedFile": 7,
+        "EditedLine": 7,
+        "UndoAssertions": 12,
+        "Submitted": 16,
+        "Tested": 8,
+        "BuildOrIncomplete": 1,
+        "AssertionFailed": 2,
+        "OriginalPassed": 5,
+        "NeighborFailed": 0,
+        "Verified": 5,
+        "WallLimitRanks": [
+          2,
+          39,
+          63,
+          85
+        ],
+        "InterruptedRanks": [
+          71
+        ]
+      }
+    }
+  ],
+  "Verdict": "qualified"
+}

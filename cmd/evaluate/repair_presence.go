@@ -178,6 +178,7 @@ type repairStages struct {
 	UndoAssertions, Submitted, Tested, BuildOrIncomplete, AssertionFailed int
 	OriginalPassed, NeighborFailed, Verified                              int
 	WallLimitRanks                                                        []int
+	InterruptedRanks                                                      []int `json:",omitempty"`
 }
 
 func (s *repairStages) add(a presenceAttempt, score repairScore, rank int) {
@@ -206,6 +207,9 @@ func (s *repairStages) add(a presenceAttempt, score repairScore, rank int) {
 	s.Verified += score.Verified
 	if a.Outcome == "wall limit" {
 		s.WallLimitRanks = append(s.WallLimitRanks, rank)
+	}
+	if a.Outcome == interrupted {
+		s.InterruptedRanks = append(s.InterruptedRanks, rank)
 	}
 }
 
@@ -300,6 +304,28 @@ func (p presenceReading) verify(protocol presenceProtocol) error {
 	return p.checkAttempts(protocol, len(p.Attempts))
 }
 
+// interrupted is the outcome of an attempt its run died in. It is charged as it stands and never verified.
+const interrupted = "interrupted"
+
+// forfeit charges the attempt a dead run left in flight as interrupted, with the turns it had recorded, and returns
+// the next attempt's place. The problem gets no second generation, and the rest of the panel is not lost to it. The
+// caller says the run is dead: a living one loses its next publication to this one's.
+func (p *presenceReading) forfeit(protocol presenceProtocol) (int, error) {
+	next := slices.IndexFunc(p.Attempts, func(a presenceAttempt) bool { return a.Outcome == "" })
+	if p.Verdict != "in flight" || next < 0 {
+		return 0, errors.New("no worker attempt is in flight")
+	}
+	p.Attempts[next].Outcome = interrupted
+	p.Verdict = "checkpoint"
+	if next+1 == len(p.Attempts) {
+		p.Verdict = protocol.zeroVerdict()
+		if p.Solved > 0 {
+			p.Verdict = "presence only"
+		}
+	}
+	return next + 1, p.checkAttempts(protocol, next+1)
+}
+
 // Only a checkpoint between attempts may advance. A crash during generation
 // leaves an explicit claim, never a second chance at the same problem.
 func (p presenceReading) checkpoint(protocol presenceProtocol) (int, error) {
@@ -348,6 +374,10 @@ func (p presenceReading) checkAttempts(protocol presenceProtocol, done int) erro
 			if a.Outcome != "" || len(a.Turns) != 0 {
 				return fmt.Errorf("attempt %d after a gap", i)
 			}
+			continue
+		}
+		if a.Outcome == interrupted {
+			// A dead run's attempt is charged with whatever it had recorded, and that may be nothing.
 			continue
 		}
 		if len(a.Turns) == 0 {
@@ -511,7 +541,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 // cannot silently rerun a task or publish a ceiling.
 //
 // A fresh stage scores the worker the ladder measured, at the level it measured, on repairs frozen before it ran.
-func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, shows string, attempt func() (context.Context, context.CancelFunc)) (err error) {
+func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, shows string, forfeit bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -552,6 +582,9 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 	if fresh != 0 {
 		held, err := frozenRepairs()
 		if err != nil {
+			return err
+		}
+		if err := freshStageDue(fresh); err != nil {
 			return err
 		}
 		frozen = held.stage(fresh)
@@ -616,7 +649,20 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		}
 		switch p.Verdict {
 		case "in flight":
-			return fmt.Errorf("worker attempt interrupted or active at %s, refusing a duplicate generation", previous)
+			if !forfeit {
+				return fmt.Errorf("worker attempt interrupted or active at %s, refusing a duplicate generation (append forfeit to charge it as interrupted once its run is dead)", previous)
+			}
+			start, err = p.forfeit(protocol)
+			if err != nil {
+				return err
+			}
+			previous, err = p.publish(ctx, roots.Store, alias, previous)
+			if err != nil {
+				return err
+			}
+			if start == len(cases) {
+				return p.export(roots, previous, protocol)
+			}
 		case "checkpoint":
 			start, err = p.checkpoint(protocol)
 			if err != nil {

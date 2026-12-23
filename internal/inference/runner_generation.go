@@ -353,7 +353,7 @@ func (r heldRunner) generateHeld(
 		previous := deviceCache
 		deviceCache, deviceGreedy, start = next, false, len(ids)-promptTokens
 		if !r.ownsDevicePromptCache(previous) {
-			if err := previous.Release(ctx); err != nil {
+			if err := previous.Release(context.WithoutCancel(ctx)); err != nil {
 				return ids, "", err
 			}
 		}
@@ -387,7 +387,7 @@ func (r heldRunner) generateHeld(
 		previous := deviceCache
 		deviceCache, deviceGreedy, start = next, false, len(ids)-promptTokens
 		if !r.ownsDevicePromptCache(previous) {
-			if err := previous.Release(ctx); err != nil {
+			if err := previous.Release(context.WithoutCancel(ctx)); err != nil {
 				return ids, "", err
 			}
 		}
@@ -401,7 +401,7 @@ func (r heldRunner) generateHeld(
 			return ids, "", liveErr
 		}
 		if live != deviceCache && !r.ownsDevicePromptCache(deviceCache) {
-			if err := deviceCache.Release(ctx); err != nil {
+			if err := deviceCache.Release(context.WithoutCancel(ctx)); err != nil {
 				return ids, "", errors.Join(err, live.Release(context.Background()))
 			}
 		}
@@ -430,7 +430,7 @@ func (r heldRunner) generateHeld(
 					oldDeviceCache := deviceCache
 					deviceCache = shiftedDeviceCache
 					if !r.ownsDevicePromptCache(oldDeviceCache) {
-						if releaseErr := oldDeviceCache.Release(ctx); releaseErr != nil {
+						if releaseErr := oldDeviceCache.Release(context.WithoutCancel(ctx)); releaseErr != nil {
 							loopErr = releaseErr
 							break
 						}
@@ -458,7 +458,7 @@ func (r heldRunner) generateHeld(
 				oldDeviceCache := deviceCache
 				deviceCache = nextDeviceCache
 				if !r.ownsDevicePromptCache(oldDeviceCache) {
-					err = oldDeviceCache.Release(ctx)
+					err = oldDeviceCache.Release(context.WithoutCancel(ctx))
 				}
 			} else if nextDeviceCache != nil {
 				err = errors.Join(err, nextDeviceCache.Release(context.Background()))

@@ -6,19 +6,6 @@
       "title": "Measure local repair learning with isolated checkouts and frozen budgets. Hide answers, later commits and plan text. Judge the original failure, undo assertion and protected neighbors. Charge wall, CPU, GPU and review costs for every attempt, failure, withdrawal and index build.",
       "steps": [
         {
-          "id": "runner-memory",
-          "title": "Keep the worker's card memory level across the attempts of a panel run.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestWorkerCardMemoryHoldsAcrossAttempts$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/inference",
-            "internal/modelcli",
-            "internal/cuda"
-          ],
-          "rationale": "Qualification stage one (receipt f43d72a1) lost attempt 10 to a 3 GiB card admission with 2.8 GiB free, on a 16k-token first turn after nine attempts whose prompts reached 49k. A fresh process then ran 40k prompts. So card memory builds across attempts in one runner. Measure it per attempt, find what is kept, and release it, or reopen the runner between attempts in harness code outside the worker's source. A 92-task panel cannot run until it holds."
-        },
-        {
           "id": "solve-audit",
           "title": "Audit every verified patch against the whole package its check runs in, outside the attempt's wall.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestAVerifiedPatchThatBreaksItsPackageLosesItsCredit$'",
@@ -51,7 +38,6 @@
           ],
           "rationale": "Use cb757d371 and receipt 91681c27. Match tools, selection, context, turns and wall limits. Reuse only identical ordinary attempts, label prior exposure and exclude diagnostic hints. Never repeat an interrupted generation under the same identity. Score predicted failure, outcome and cost against actuals. Log reproduction, reads, edits, builds, tests, stops, undo and neighbors. Record verified solves, saturation and search limits. Keep panel 2 sealed.",
           "depends_on": [
-            "repair-learning/runner-memory",
             "repair-learning/solve-audit",
             "repair-learning/panel-eligibility"
           ]

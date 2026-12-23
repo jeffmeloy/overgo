@@ -251,6 +251,12 @@ type deviceKVPage struct {
 	Values []executor.DeviceValue
 }
 
+// Release drops the cache's hold on its owner and storage. Under a cancelled context it refuses and changes nothing,
+// so a holder that keeps the cache can release it later. A holder that has already replaced the cache keeps nothing
+// to release later, and passes a context that cannot be cancelled: a request cancelled between a decode step's
+// forward and the release of the cache that step superseded stranded the cache's storage for the runner's life, about
+// 3 GiB of the repair worker's 64k-token context at every wall limit (the qualification's tenth attempt, receipt
+// f43d72a1).
 func (c *deviceKVCache) Release(ctx context.Context) error {
 	if c == nil {
 		return nil

@@ -187,7 +187,7 @@ func (r heldRunner) generateStrataRound(
 		return ids, nil, false, err
 	}
 	if live != past && !r.ownsDevicePromptCache(past) {
-		if err := past.Release(ctx); err != nil {
+		if err := past.Release(context.WithoutCancel(ctx)); err != nil {
 			return ids, nil, false, errors.Join(err, live.Release(context.Background()))
 		}
 	}
@@ -441,7 +441,7 @@ func (r heldRunner) generateStrataRound(
 	}
 	next, endErr := r.endStrataRound(ctx, round, live, fed, ids[len(ids)-1])
 	if endErr == nil && !r.ownsDevicePromptCache(live) {
-		endErr = live.Release(ctx)
+		endErr = live.Release(context.WithoutCancel(ctx))
 	}
 	return ids, next, triggered, errors.Join(loopErr, endErr)
 }

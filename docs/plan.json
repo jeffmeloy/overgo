@@ -7,13 +7,13 @@
       "steps": [
         {
           "id": "check-prices",
-          "title": "Price each gate stage and check from the wait and refusal ledgers on the status line.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestStagePricesAreReadFromTheLedgers$'",
+          "title": "Say on the worklist what each check's refusals were followed by: a production change, tests alone, or neither.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestChecksAreRankedByWhatTheyRefused$'",
           "files": [
             "internal/landing",
             "cmd/loop"
           ],
-          "rationale": "120 gate hours over 1,447 landings since 11-29: lanes 50%, test 25%, invariants 10%, verify 7%. Nothing says which checks earn it. Extend cmd/loop -status, which already reads both ledgers: seconds per landing by stage and lane, the share of lane runs that fell back to package reach, and per refusing check whether the tree that then landed changed production code (a catch) or only tests, rules or text (a toll). No new command, no new refusal. The table orders the steps below."
+          "rationale": "Status already prices stages: since the 12-21 measurement run 195 landings took 5.95 gate hours, test 33%, verify 13%, lanes 12%, invariants 12% (lanes were 50% over the whole record). The worklist asks of each check what its refusals prevented, and nothing answers. Pair each refused run that kept its tree with its row's next landed tree and count the changed paths: production Go, tests alone, neither. It extends the existing worklist and its existing test: no new command, test or refusal."
         },
         {
           "id": "dead-roots",

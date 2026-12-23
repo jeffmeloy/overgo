@@ -1,0 +1,12 @@
+{
+  "Panel": "evidence:sha256:91681c272c39e4315c19baf6ca2b5ee70f1e67f518d80386d80b1b85ad84ea5a",
+  "Rule": "a lesson for every scorable repair of wave 1, in rank order: the base, the failing output of the base's checks as the search's reading holds it, the names of the tests that failed, the digests of the known repair's production diff and of its checks, and the reading as evidence; beside them the known repair with its files, its author, its gate cost and the audited revision of the local worker's own verified patch where one stood; a lookup admits the lessons before a task in the panel's order that are not withdrawn and of which the task's base still declares a failing test, and fits its statistics on those alone",
+  "Document": "evidence:sha256:df67ce33c598a3ca94a5d243edb5afb9b2c0c9bec10b32d0c88411bb883ec29e",
+  "Lessons": 73,
+  "Local": 18,
+  "Asked": 72,
+  "Related": 50,
+  "First": 32,
+  "Recent": 11,
+  "Missed": 11
+}

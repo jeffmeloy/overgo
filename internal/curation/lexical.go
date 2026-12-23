@@ -100,24 +100,41 @@ func (index *lexicalIndex) pass(units []lexicalUnit, complete bool) lexicalPass 
 
 // apply indexes a unit (df.py process and apply): its prose tokens counted over its texts, its length their total.
 func (index *lexicalIndex) apply(unit lexicalUnit) {
-	counts := map[string]int{}
-	document := lexicalDocument{cleanHash: unit.cleanHash}
+	var tokens []string
 	for _, text := range unit.texts {
-		for _, token := range proseTokens(text) {
-			counts[token]++
-			document.length++
-		}
+		tokens = append(tokens, proseTokens(text)...)
 	}
+	index.hold(unit.id, unit.cleanHash, tokens)
+}
+
+// hold indexes a document given as its tokens.
+func (index *lexicalIndex) hold(id, cleanHash string, tokens []string) {
+	counts := map[string]int{}
+	for _, token := range tokens {
+		counts[token]++
+	}
+	document := lexicalDocument{cleanHash: cleanHash, length: len(tokens)}
 	for _, term := range slices.Sorted(maps.Keys(counts)) {
 		document.terms = append(document.terms, lexicalTerm{term, counts[term]})
 		if index.postings[term] == nil {
 			index.postings[term] = map[string]int{}
 		}
-		index.postings[term][unit.id] = counts[term]
+		index.postings[term][id] = counts[term]
 	}
-	index.documents[unit.id] = document
+	index.documents[id] = document
 	index.totalLength += document.length
-	index.writes[unit.id] += len(document.terms)
+	index.writes[id] += len(document.terms)
+}
+
+// LexicalScores are the BM25 scores, at the reference's k1 and b, of a query's terms over documents given as their
+// terms by name. The corpus statistics are those documents' alone, so a document left out moves no score: a caller
+// with its own tokens ranks an admitted set here and keeps no second index.
+func LexicalScores(documents map[string][]string, query []string) map[string]float64 {
+	index := newLexicalIndex()
+	for name, terms := range documents {
+		index.hold(name, "", terms)
+	}
+	return index.scores(query, referenceCandidates.lexical)
 }
 
 // retract removes a document's postings (store.py remove_lexical_document); a term no other document holds goes.

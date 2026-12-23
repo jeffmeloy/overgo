@@ -7,7 +7,7 @@
       "steps": [
         {
           "id": "changing-prompts",
-          "title": "Close the changing-prompt gap on Klein and Z-Image: the prompt encoder's cost a draw and the second prompt's one-time bind.",
+          "title": "Spread a short prompt's quantized products over idle multiprocessors and draw a picture's noise on every core.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
           "card_work": true,
           "files": [
@@ -19,9 +19,36 @@
             "internal/graphruntime",
             "internal/cuda",
             "kernels/cuda",
+            "kernels/manifest.json",
+            "internal/sampling"
+          ],
+          "rationale": "Profiled at 917a5f4c0: mmq_product_f32 is 40-43 of the encoder's 50 ms, one warp walking a tile's whole inner dimension, so Z's 16 rows wait 176 us a launch on an idle card. The noise fill runs on one core: 16 ms a Klein draw, 8 a Z draw. Both changes keep every PNG byte. Not closed here: the second prompt uploads the encoder's 3.0-3.9 GiB again, once (345-422 ms), the price of fixed-prompt card memory; Klein's 512 rows already fill the card. Redraw all five cells."
+        },
+        {
+          "id": "process-start-clock",
+          "title": "Time a matched draw's first result from each server's own process start.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "internal/server"
+          ],
+          "rationale": "SQA-993: TestMatchedDraw starts the reference's clock before podman run (setup 367-388 ms) and the native one inside a running test process (7-9 ms), so first result from a process start is frozen on the container's start. Serve the native side from cmd/server as a child, read both starts from the kernel's process start time, drop the first-result priors drawn on the old clock, redraw. The child also takes the client out of the native resident memory."
+        },
+        {
+          "id": "klein-prompt-product",
+          "title": "Bring Klein's 512-row prompt encoder to sd-server's 30 ms.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "internal/cuda",
+            "kernels/cuda",
             "kernels/manifest.json"
           ],
-          "rationale": "At cde3d860a both changing cells overlap sd-server: Klein 1373-1751 against 1395-1469 ms, Z 2242-2685 against 2248-2283. Native parts: encode prompt 57-68 ms a draw against 10-30, and 413-492 ms once on the second prompt. Also open, smaller: decode 310-325 plus PNG 25 against 290; record syncs 30-35 ms; Qt save 1602/1560; host memory above its prior on Klein changing (+47 MB) and Z fixed (+136 MB); first result counts sd-server's container start, not Overgo's process start. Redraw only changed cells."
+          "rationale": "After the spread Klein's encoder is 48 ms of kernels, 38-41 in mmq_product_f32 with more blocks than multiprocessors: gate and up 7 ms each, down 11-13, q and o 4-5. More warps a block was slower (sixteen-row strips 80 ms, pieces everywhere 45): the device's work bounds it, not a warp's wait. sd-server stages a tile's operands in shared memory. Read the launch profile (processmeasure.Stages.Launches) before choosing."
         }
       ]
     },

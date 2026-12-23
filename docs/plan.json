@@ -233,7 +233,7 @@
             "internal/dataset",
             "cmd/evaluate"
           ],
-          "rationale": "Require a verified repair on a fresh 12 with a stronger worker (35ce14fa, 0/12). Run 92 ordinary searches at matched budgets before indexing. Record costs, calibration, saturation or ceiling. Index base_commit, symptom, invariant, minimal_fix, independent_check digests and evidence ID. Record author and cost, no local credit for hosted text. Bound earlier-panel exact and lexical read-only citations. Check reverse postings, sealed neighbors, producer, schema, cut and proof. Dense only on recoverable misses."
+          "rationale": "35ce14fa 0/12 12 repeat stops (SQA-979). Retain pages, handle repeated, empty and batched reads. Script through patch. Calibrate on spent 24 then verify a fix on fresh 12. Match all 92 search budgets, costs, saturation. Index base_commit, symptom, invariant, minimal_fix, independent_check digests, evidence ID, author and cost. No local credit for hosted. Bound prior exact/lexical citations. Check reverse postings, sealed neighbors, producer, schema, cut, proof. Dense only on recoverable misses."
         },
         {
           "id": "retrieval",

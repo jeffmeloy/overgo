@@ -15,20 +15,39 @@
           "rationale": "SQA-985: retrieval spends three card arms on 92 wave 2 repairs, and wave 1 lost a third of its ranks to the judge's limits before any model ran. Run the known-repair control over every wave 2 rank, host only, under the rule that froze wave 1, and freeze the scorable set, each neighbor and the exclusions by class. No worker and no tuning reads a wave 2 repair, test or count beyond the scorable total. Retrieval's denominators and its sign-test power are then set before its first arm."
         },
         {
-          "id": "distill-and-index",
-          "title": "Distill the 92 independently checked historical fixes and prove clean rebuild, withdrawal, expiry and isolation in OvergoDB.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestRSIDistillAndRetrievalIsolation$'",
+          "id": "cancelled-cache-release",
+          "title": "Free a cache whose release is asked under a cancelled context, at the release itself.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestACancelledSwitchOrParkFreesWhatItDetached$'",
+          "card_work": true,
           "files": [
-            "internal/pilot",
-            "internal/agenttool",
-            "internal/dataset",
+            "internal/inference"
+          ],
+          "rationale": "SQA-986, SQA-988: three more callers release a detached cache under the caller's context (ServeProjections, ReleaseDevice, SetLoRAScales), after eleven were patched one by one. The cause is in device_cache.go: the cache, owner and storage releases refuse a cancelled context, though every card free under them ignores it. Drop the three refusals so a release always frees, take the callers' uncancellable contexts back out, and hold the card's level across a cancelled switch and park."
+        },
+        {
+          "id": "base-scope",
+          "title": "Scope the worker from the base alone and measure what that costs on the spent repairs, before wave 2 is spent.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestTheWorkersScopeIsReadFromTheBase$'",
+          "card_work": true,
+          "files": [
             "cmd/evaluate"
+          ],
+          "rationale": "SQA-987: every wave 1 attempt was assigned the known repair's production files, a median 6% of its packages' files and 40 of 73 outside the check's packages. Label wave 1 as scoped by the known repair and drop the 'nothing from the known repair' wording. Read a scope from the base alone: the check packages' in-module import closure with its embedded trees. Count offline how many known fixes it holds, then run the frozen worker under it on the 24 spent repairs. The known diff stays offline, for scoring."
+        },
+        {
+          "id": "distill-and-index",
+          "title": "Distill the 73 scorable, independently checked panel 1 fixes and prove clean rebuild, withdrawal, expiry and isolation in OvergoDB.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRSIDistillAndRetrievalIsolation$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agenttool",
+            "internal/dataset"
           ],
           "rationale": "Use the verified panel 1 commits from 91681c27. Keep six fields (base_commit, symptom, invariant, minimal_fix digest, independent_check digest, evidence ID). Track authors and production costs separately. Hosted text earns no local credit. Return bounded, read-only exact or lexical citations from earlier panels only. Verify reverse postings, producer, schema, cut, proof, expiry and byte-identical rebuild. A sealed neighbor cannot change rankings. Dense lookup only for recoverable misses."
         },
         {
           "id": "retrieval",
-          "title": "Judge cited retrieval against both ordinary search and an unrelated, length-matched panel 1 placebo on 92 unseen panel 2 repairs.",
+          "title": "Judge cited retrieval against both ordinary search and an unrelated, length-matched panel 1 placebo on panel 2's scorable repairs.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1Retrieval$'",
           "files": [
             "cmd/evaluate",
@@ -38,7 +57,8 @@
           "rationale": "Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves and failures plus full cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6–0 or 8–1). Break ties only by paired sign test of cost on joint solves without net loss. Estimate sampled timing noise with repeated search. Pin worker, snapshot and cut. Greedy decoding uses the paired test alone.",
           "depends_on": [
             "repair-learning/distill-and-index",
-            "repair-learning/panel-two-eligibility"
+            "repair-learning/panel-two-eligibility",
+            "repair-learning/base-scope"
           ]
         },
         {
@@ -116,16 +136,6 @@
       "id": "comparison",
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
-        {
-          "id": "detached-cache-release",
-          "title": "Release what a projection switch and a park detach when their request is cancelled.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestACancelledSwitchOrParkFreesWhatItDetached$'",
-          "card_work": true,
-          "files": [
-            "internal/inference"
-          ],
-          "rationale": "SQA-986: two more holders let go of a cache before releasing it under the caller's context. ServeProjections detaches the prompt caches and drops the ones a cancelled release refused, with the runner still open. ReleaseDevice parks the runner and releases its card state the same way. Release both with a context that cannot be cancelled, as Close and the load do, and hold the card's level across a projection switch and a park that are each cancelled, on the card."
-        },
         {
           "id": "model-set",
           "title": "Reconcile every active and packed image recipe with a native output and a matched verdict or pinned startup rejection.",

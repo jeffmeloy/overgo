@@ -322,6 +322,7 @@ func TestRepairWorkerJudgesCoupledEditsTogether(t *testing.T) {
 	const first = `{"edits":[{"path":"x.go","old":"old","new":"next"},`
 	calls := []string{
 		first + `{"path":"hidden.go","old":"","new":"leak"}]}`,
+		first + `{"path":"x.go","old":"next","new":"old"}]}`,
 		first + `{"path":"x.go","old":"next","new":"done"},{"path":"y.go","old":"","new":"new"}]}`,
 	}
 	protocol.Turns = len(calls)
@@ -330,7 +331,7 @@ func TestRepairWorkerJudgesCoupledEditsTogether(t *testing.T) {
 		call := modelapi.ChatToolCall{Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: "repair.patch", Arguments: calls[q.turn-1]}}
 		return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{call}}}, nil
 	})
-	if len(a.Turns) != 2 || !strings.HasPrefix(a.Turns[0].Result, "refused:") || err == nil || !strings.Contains(err.Error(), "unsupported repair oracle") || !strings.HasSuffix(a.Turns[1].Result, "(rolled back)") {
+	if len(a.Turns) != 3 || !strings.HasPrefix(a.Turns[0].Result, "refused:") || !strings.Contains(a.Turns[1].Result, "already tested") || len(a.Turns[1].Streams) != 0 || err == nil || !strings.Contains(err.Error(), "unsupported repair oracle") || !strings.HasSuffix(a.Turns[2].Result, "(rolled back)") {
 		t.Fatalf("only the complete scoped batch should reach the unavailable judge: %+v, %v", a.Turns, err)
 	}
 	if _, err := os.Stat(filepath.Join(judge.tree, "y.go")); !os.IsNotExist(err) || string(testcheck.Must(os.ReadFile(x))(t)) != "old" || view["x.go"] != "old" || view["y.go"] != "" {

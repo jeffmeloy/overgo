@@ -348,6 +348,9 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 		q.failure += "\nTerms from the base failure also found in assigned source: " + strings.Join(a.Hints, ", ")
 	}
 	seen := map[modelapi.ChatToolFunction]string{}
+	// The undo check already judged the starting tree. Compare the whole
+	// proposed revision, since an edit may work after a companion change.
+	tested := []map[string]string{maps.Clone(files)}
 	patchOnly := false
 	for i := range protocol.Turns {
 		q.turn = i + 1
@@ -433,6 +436,13 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 						return err
 					}
 					staged[edit.Path] = strings.Replace(staged[edit.Path], edit.Old, edit.New, 1)
+				}
+			}
+			if proposalErr == nil && call.Function.Name == "repair.patch" {
+				if slices.ContainsFunc(tested, func(prev map[string]string) bool { return maps.Equal(prev, staged) }) {
+					proposalErr = errors.New("already tested this revision and it failed. Source unchanged. Try a different fix")
+				} else {
+					tested = append(tested, maps.Clone(staged))
 				}
 			}
 			if proposalErr == nil {

@@ -6,15 +6,6 @@
       "title": "Test local repair learning in isolated checkouts at fixed budgets. Hide answers, later commits and plan text. Grade by original failure, undo assertion and protected neighbors. Record predicted and actual effects and charge wall, CPU, GPU and review time for every attempt, failure, withdrawal, distillation and index build.",
       "steps": [
         {
-          "id": "search-baseline",
-          "title": "Skip exact revisions already judged in this attempt without granting test credit or changing the active checkout.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairWorkerJudgesCoupledEditsTogether$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "b8b48d1a case 1 tested 19 patches. The last 12 each exactly reversed the preceding edit. Compare the complete proposed source after the batch. Keep the frozen trial running, charge attempts and leave all unseen cases untouched."
-        },
-        {
           "id": "distill-and-index",
           "title": "Run the 92-task ordinary search baseline after worker qualification, then distill the verified repairs and prove exact index rebuild after withdrawal, expiry and isolation in OvergoDB.",
           "verify": "go test -count=1 ./internal/pilot -run '^TestRSIDistillAndRetrievalIsolation$'",

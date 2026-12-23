@@ -6,15 +6,6 @@
       "title": "Measure local repair learning with isolated checkouts and frozen budgets. Hide answers, later commits and plan text. Judge the original failure, undo assertion and protected neighbors. Charge wall, CPU, GPU and review costs for every attempt, failure, withdrawal and index build.",
       "steps": [
         {
-          "id": "panel-eligibility",
-          "title": "Freeze which wave 1 repairs the judge can score, with their neighbors and counted exclusions, before the panel search.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestThePanelsScorableRepairsAreFrozen$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-985: the fresh freeze refused 13 of 37 ranks before any model ran, so a 92-task panel holds about 60 scorable tasks. Run the known-repair control over every wave 1 rank, host only, and freeze the eligible set, each neighbor and the exclusions by class before the search spends card hours. Report spent, fresh and unseen ranks apart. Keep the judge's bytes: its two file limits cost 4 of 37 ranks, and changing them ends reuse of the 36 attempts measured at this level. State which hints the search shows."
-        },
-        {
           "id": "measured-pass-release",
           "title": "Release the cache a measured pass replaces when its measurement is cancelled.",
           "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestAMeasuredPassCancelledMidDecodeFreesItsCaches$'",
@@ -34,10 +25,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Use cb757d371 and receipt 91681c27. Match tools, selection, context, turns and wall limits. Reuse only identical ordinary attempts, label prior exposure and exclude diagnostic hints. Never repeat an interrupted generation under the same identity. Score predicted failure, outcome and cost against actuals. Log reproduction, reads, edits, builds, tests, stops, undo and neighbors. Record verified solves, saturation and search limits. Keep panel 2 sealed.",
-          "depends_on": [
-            "repair-learning/panel-eligibility"
-          ]
+          "rationale": "Use cb757d371 and receipt 91681c27. Match tools, selection, context, turns and wall limits. Reuse only identical ordinary attempts, label prior exposure and exclude diagnostic hints. Never repeat an interrupted generation under the same identity. Score predicted failure, outcome and cost against actuals. Log reproduction, reads, edits, builds, tests, stops, undo and neighbors. Record verified solves, saturation and search limits. Keep panel 2 sealed."
         },
         {
           "id": "panel-two-eligibility",
@@ -46,10 +34,7 @@
           "files": [
             "cmd/evaluate"
           ],
-          "rationale": "SQA-985: retrieval spends three card arms on 92 wave 2 repairs, and wave 1 lost a third of its ranks to the judge's limits before any model ran. Run the known-repair control over every wave 2 rank, host only, under the rule that froze wave 1, and freeze the scorable set, each neighbor and the exclusions by class. No worker and no tuning reads a wave 2 repair, test or count beyond the scorable total. Retrieval's denominators and its sign-test power are then set before its first arm.",
-          "depends_on": [
-            "repair-learning/panel-eligibility"
-          ]
+          "rationale": "SQA-985: retrieval spends three card arms on 92 wave 2 repairs, and wave 1 lost a third of its ranks to the judge's limits before any model ran. Run the known-repair control over every wave 2 rank, host only, under the rule that froze wave 1, and freeze the scorable set, each neighbor and the exclusions by class. No worker and no tuning reads a wave 2 repair, test or count beyond the scorable total. Retrieval's denominators and its sign-test power are then set before its first arm."
         },
         {
           "id": "distill-and-index",

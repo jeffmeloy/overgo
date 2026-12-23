@@ -378,27 +378,16 @@ func (p presenceReading) audited(ctx context.Context, store artifact.Reader, roo
 		}
 	}
 	audit := solveAudit{Rule: auditRule, Reading: reading, Reviews: reviews}
-	scratch := filepath.Join(root, "tmp", "rsi-repair")
-	if err := os.MkdirAll(scratch, 0700); err != nil {
-		return solveAudit{}, artifact.ID{}, err
-	}
-	if scratch, err = os.MkdirTemp(scratch, "audit-"); err != nil {
-		return solveAudit{}, artifact.ID{}, err
-	}
+	scratch, cache, modules, err := repairBench(ctx, root, "audit-")
 	defer os.RemoveAll(scratch)
-	modules, err := processcontrol.Output(ctx, processcontrol.Command{Path: "go", Args: []string{"env", "GOMODCACHE"}})
 	if err != nil {
-		return solveAudit{}, artifact.ID{}, err
-	}
-	cache := filepath.Join(scratch, "cache")
-	if err := os.Mkdir(cache, 0700); err != nil {
 		return solveAudit{}, artifact.ID{}, err
 	}
 	for i, a := range p.Attempts {
 		if a.Outcome != "verified" {
 			continue
 		}
-		solve, err := cases[i].audit(ctx, root, scratch, cache, strings.TrimSpace(string(modules)), p.Protocol.Information, a)
+		solve, err := cases[i].audit(ctx, root, scratch, cache, modules, p.Protocol.Information, a)
 		if err != nil {
 			return solveAudit{}, artifact.ID{}, err
 		}

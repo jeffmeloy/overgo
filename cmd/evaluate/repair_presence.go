@@ -545,6 +545,19 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	})
 }
 
+// originalReading is the reading whose cases and controls the first spent set runs with, held to its digest.
+func originalReading(roots dataroot.Roots) (presenceReading, error) {
+	var held presenceExport
+	if err := jsonfile.DecodeStrict(presencePath(roots, "-stateful"), &held); err != nil {
+		return presenceReading{}, err
+	}
+	id, err := artifact.JSONID(artifact.KindEvidence, held.Reading)
+	if err != nil || id.DigestHex() != "d114473bbfbd2bcf0824a626fe3b926bea67c61b8a2c3875dc72489af4e8a7b5" {
+		return presenceReading{}, errors.Join(err, errors.New("changed original calibration controls"))
+	}
+	return held.Reading, nil
+}
+
 // workerPresence freezes before the first generation and advances a single
 // compare-and-swap binding after each charged attempt. An interrupted panel
 // cannot silently rerun a task or publish a ceiling.
@@ -568,14 +581,8 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 	}
 	var prior presenceReading
 	if original {
-		var held presenceExport
-		if err := jsonfile.DecodeStrict(presencePath(roots, "-stateful"), &held); err != nil {
+		if prior, err = originalReading(roots); err != nil {
 			return err
-		}
-		prior = held.Reading
-		id, err := artifact.JSONID(artifact.KindEvidence, prior)
-		if err != nil || id.DigestHex() != "d114473bbfbd2bcf0824a626fe3b926bea67c61b8a2c3875dc72489af4e8a7b5" {
-			return errors.Join(err, errors.New("changed original calibration controls"))
 		}
 		controls, err := prior.controlID()
 		if err != nil {

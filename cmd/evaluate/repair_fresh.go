@@ -373,8 +373,16 @@ func (c presenceCase) control(ctx context.Context, root, scratch, cache, modules
 	if strings.HasPrefix(c.Checks[0], "OVERGO_WEBUI_LANE=1 ") {
 		lane = "OVERGO_WEBUI_LANE=1 "
 	}
+	var neighbors []string
 	for _, name := range names[:min(len(names), freshNeighborTries)] {
-		judge.task.Neighbor = lane + "go test -count=1 " + pkg + " -run ^" + name + "$"
+		neighbors = append(neighbors, lane+"go test -count=1 "+pkg+" -run ^"+name+"$")
+	}
+	// A repair that already has attempts keeps the neighbor they ran with.
+	if c.Neighbor != "" {
+		neighbors = []string{c.Neighbor}
+	}
+	for _, neighbor := range neighbors {
+		judge.task.Neighbor = neighbor
 		var streams []string
 		started := time.Now()
 		result, _, err := judge.grade(ctx, files, staged, &streams)
@@ -392,6 +400,24 @@ func (c presenceCase) control(ctx context.Context, root, scratch, cache, modules
 		return freshControl{Case: judge.task, Undo: a.Undo, Streams: streams, Judge: took}, nil
 	}
 	return freshControl{}, errors.New("no neighbor passes on the known repair")
+}
+
+// repairBench makes the scratch a host-only pass over repairs works in: a directory of its own under the checkout's
+// tmp, an empty build cache inside it, and the module cache the sandbox reads. The caller removes the scratch.
+func repairBench(ctx context.Context, root, prefix string) (scratch, cache, modules string, err error) {
+	scratch = filepath.Join(root, "tmp", "rsi-repair")
+	if err = os.MkdirAll(scratch, 0700); err != nil {
+		return "", "", "", err
+	}
+	if scratch, err = os.MkdirTemp(scratch, prefix); err != nil {
+		return "", "", "", err
+	}
+	cache = filepath.Join(scratch, "cache")
+	if err = os.Mkdir(cache, 0700); err != nil {
+		return scratch, "", "", err
+	}
+	listed, err := processcontrol.Output(ctx, processcontrol.Command{Path: "go", Args: []string{"env", "GOMODCACHE"}})
+	return scratch, cache, strings.TrimSpace(string(listed)), err
 }
 
 // freezeFreshRepairs replays the rule over the unseen ranks and prints the frozen document. It refuses once the
@@ -422,20 +448,8 @@ func freezeFreshRepairs(ctx context.Context, budget time.Duration) (err error) {
 	if err != nil {
 		return err
 	}
-	scratch := filepath.Join(root, "tmp", "rsi-repair")
-	if err = os.MkdirAll(scratch, 0700); err != nil {
-		return err
-	}
-	scratch, err = os.MkdirTemp(scratch, "fresh-")
-	if err != nil {
-		return err
-	}
+	scratch, cache, modules, err := repairBench(ctx, root, "fresh-")
 	defer os.RemoveAll(scratch)
-	cache := filepath.Join(scratch, "cache")
-	if err := os.Mkdir(cache, 0700); err != nil {
-		return err
-	}
-	modules, err := processcontrol.Output(ctx, processcontrol.Command{Path: "go", Args: []string{"env", "GOMODCACHE"}})
 	if err != nil {
 		return err
 	}
@@ -450,7 +464,7 @@ func freezeFreshRepairs(ctx context.Context, budget time.Duration) (err error) {
 		c, err := freshCase(ctx, root, tasks[rank], admitted[rank])
 		var control freshControl
 		if err == nil {
-			control, err = c.control(ctx, root, scratch, cache, strings.TrimSpace(string(modules)), budget)
+			control, err = c.control(ctx, root, scratch, cache, modules, budget)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()

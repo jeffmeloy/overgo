@@ -101,75 +101,6 @@
       ]
     },
     {
-      "id": "bookstudio-integration",
-      "title": "Integrate the verified BookStudio slices and measure the H3 follow-ons once Ref2VA and stage parity hold. Keep editorial acceptance separate.",
-      "steps": [
-        {
-          "id": "integrate",
-          "title": "Integrate independently verified Go project records, screenplay, editor and adapters in order, recording retained gaps and reduced duplication.",
-          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
-          "files": [
-            "internal/server",
-            "internal/trainingworkflow",
-            "cmd/server",
-            "cmd/overgodb"
-          ],
-          "rationale": "Check each Go slice and its affected browser journey. Keep reference serving for stages without parity, read from one kept record of the stage selection at b4dc805b2 (SQA-997). Reuse loader, streaming, expert residency and CUDA. Keep Python and Colab drivers out of the gate. Retire duplicates only after rollback and replacement pass. Pin slice commits and retired paths. Verify real advanced workflows, aliases and two callers sharing the shot panel. Save takes, cards and references with lineage."
-        },
-        {
-          "id": "h3-sparse-attention",
-          "title": "Attend sparsely in the H3 transformer above 12,288 rows as BookStudio's graph does, so a pinned long shot finishes on the card.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VALongShot$'",
-          "card_work": true,
-          "files": [
-            "internal/latentvideo",
-            "cmd/evaluate"
-          ],
-          "rationale": "Restores what bookstudio/h3-ref2va dropped when it was scoped to a 22-frame dense shot (SQA-997). All 27 pinned shots run 192 to 362 frames: dense, 294 frames sample at 36.5 GiB and refinement is refused at 44.9. BookStudio keeps 20% of key blocks (selection sla, 256 extra tokens, exact conditioning rows) from 0.2 of the schedule. Take the concept, copy no code. Judge one pinned shot by ComfyUI's own kernel spread on latents, detail and pooled frames. Dense shots must not change."
-        },
-        {
-          "id": "h3-guide-anchor",
-          "title": "Anchor guide pictures, clips and audio in the H3 shot as MiniMaxH3AddGuide does, on a pinned shot that uses them.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3GuidedShot$'",
-          "card_work": true,
-          "files": [
-            "internal/latentvideo",
-            "cmd/evaluate"
-          ],
-          "rationale": "9 of 27 pinned shots anchor a guide (3 in Ch1, 6 in v8), so none of them is native without it (SQA-997). BookStudio v13 uses a 22-frame guide, a rolling 8 s reference and three refine steps: make the refine steps a setting here. Hook ComfyUI's conditioning (minimax_keyframes), compare stage by stage, then the chain by the invariant measures. After sparse attention, since guided shots are long. Until both hold, H3 stays the reference for every pinned shot."
-        },
-        {
-          "id": "refpacks",
-          "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability"
-          ],
-          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement."
-        },
-        {
-          "id": "sam31-replacement",
-          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict."
-        },
-        {
-          "id": "reference",
-          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
-        }
-      ]
-    },
-    {
       "id": "leaner",
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
@@ -239,6 +170,75 @@
             "cmd/loop"
           ],
           "rationale": "Since 12-02 (SQA-595) size is printed as pressure and never refuses; tracked production Go went from 17.2 MB to 20.4 MB in the three weeks after. The rule it replaced charged only rows labeled consolidation, which invited relabeling. Proposed: one campaign-wide balance in written production nodes from MeasureCampaignSize, no labels; a deletion adds credit and a landing that would overdraw waits for one. This reverses a recorded decision and the allowance is the owner's number: do not start without it."
+        }
+      ]
+    },
+    {
+      "id": "bookstudio-integration",
+      "title": "Integrate the verified BookStudio slices and measure the H3 follow-ons once Ref2VA and stage parity hold. Keep editorial acceptance separate.",
+      "steps": [
+        {
+          "id": "integrate",
+          "title": "Integrate independently verified Go project records, screenplay, editor and adapters in order, recording retained gaps and reduced duplication.",
+          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
+          "files": [
+            "internal/server",
+            "internal/trainingworkflow",
+            "cmd/server",
+            "cmd/overgodb"
+          ],
+          "rationale": "Check each Go slice and its affected browser journey. Keep reference serving for stages without parity, read from one kept record of the stage selection at b4dc805b2 (SQA-997). Reuse loader, streaming, expert residency and CUDA. Keep Python and Colab drivers out of the gate. Retire duplicates only after rollback and replacement pass. Pin slice commits and retired paths. Verify real advanced workflows, aliases and two callers sharing the shot panel. Save takes, cards and references with lineage."
+        },
+        {
+          "id": "h3-sparse-attention",
+          "title": "Attend sparsely in the H3 transformer above 12,288 rows as BookStudio's graph does, so a pinned long shot finishes on the card.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VALongShot$'",
+          "card_work": true,
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "rationale": "Restores what bookstudio/h3-ref2va dropped when it was scoped to a 22-frame dense shot (SQA-997). All 27 pinned shots run 192 to 362 frames: dense, 294 frames sample at 36.5 GiB and refinement is refused at 44.9. BookStudio keeps 20% of key blocks (selection sla, 256 extra tokens, exact conditioning rows) from 0.2 of the schedule. Take the concept, copy no code. Judge one pinned shot by ComfyUI's own kernel spread on latents, detail and pooled frames. Dense shots must not change."
+        },
+        {
+          "id": "h3-guide-anchor",
+          "title": "Anchor guide pictures, clips and audio in the H3 shot as MiniMaxH3AddGuide does, on a pinned shot that uses them.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3GuidedShot$'",
+          "card_work": true,
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "rationale": "9 of 27 pinned shots anchor a guide (3 in Ch1, 6 in v8), so none of them is native without it (SQA-997). BookStudio v13 uses a 22-frame guide, a rolling 8 s reference and three refine steps: make the refine steps a setting here. Hook ComfyUI's conditioning (minimax_keyframes), compare stage by stage, then the chain by the invariant measures. After sparse attention, since guided shots are long. Until both hold, H3 stays the reference for every pinned shot."
+        },
+        {
+          "id": "refpacks",
+          "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability"
+          ],
+          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement."
+        },
+        {
+          "id": "sam31-replacement",
+          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
+          "files": [
+            "internal/latentvideo"
+          ],
+          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict."
+        },
+        {
+          "id": "reference",
+          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
         }
       ]
     },

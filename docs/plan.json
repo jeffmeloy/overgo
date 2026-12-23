@@ -6,17 +6,6 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "matched-draw",
-          "title": "Draw a matched cell from the repository: one tagged test serves its four requests natively or through the pinned sd-server and writes the draw directory.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestMatchedDraw$'",
-          "card_work": true,
-          "files": [
-            "internal/server",
-            "cmd/evaluate"
-          ],
-          "rationale": "Every matched row was drawn by scripts outside the repository: experiments/packed-http holds live_test.go, client.go and ten copies of pair.sh, built through go's -overlay. stream-planes/z7-static shows the cost: its draws came from an uncommitted overlay, yet its commit file names 5b0efba29. Bring the native draw and the pinned-container draw into one modeltest test that refuses a dirty tree and writes the files compareHTTP reads. No production code; delete nothing in the data root."
-        },
-        {
           "id": "packed-serving",
           "title": "Close Klein and Z-Image latency gaps on the matched HTTP and Fantasi paths without losing quality or memory savings.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestZImageTurboReferenceParity$'",

@@ -103,6 +103,7 @@ func (p presenceProtocol) inputLimit() int {
 // nativeRepairTurn uses the same plain greedy chat and stream decoder as
 // the qualifying tool comparison. Trim whole excerpts in reverse rank.
 func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi.ChatTool, q repairRequest, protocol presenceProtocol) (turn repairTurn, err error) {
+	limit := protocol.inputLimit()
 	for {
 		messages := q.messages()
 		prompt, err := r.FormatChatWithOptions(messages, modelapi.ChatFormatOptions{Tools: tools, AddGenerationPrompt: true})
@@ -113,7 +114,11 @@ func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi
 		if err != nil {
 			return turn, err
 		}
-		if len(ids) > protocol.inputLimit() {
+		if len(ids) > limit {
+			// On overflow reserve another edit-sized exchange. Filling the
+			// new snapshot to the brim discards its prefix on the next read.
+			// Always keep the latest exchange if it fits the hard limit.
+			limit = max(protocol.inputLimit()/2, protocol.inputLimit()-(protocol.Context-protocol.inputLimit()))
 			switch {
 			case len(q.prior) != 0:
 				q.prior = nil
@@ -123,6 +128,8 @@ func nativeRepairTurn(ctx context.Context, r *inference.Runner, tools []modelapi
 				q.reads = q.reads[:len(q.reads)-1]
 			case len(q.history) > 1:
 				q.history = q.history[len(q.history)/2:]
+			case len(ids) <= protocol.inputLimit():
+				limit = protocol.inputLimit()
 			case len(q.last) > 0:
 				// An oversized refused patch can itself fill the input.
 				q.last = nil
@@ -407,9 +414,6 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			continue
 		}
 		calls := turn.Reply.ToolCalls
-		if calls[0].Function.Name == "repair.patch" {
-			q.prior = nil
-		}
 		q.last = []modelapi.ChatMessage{turn.Reply}
 		// Divide half the input window across this batch. The tokenizer
 		// trims lower-ranked excerpts before evicting explicit reads.
@@ -456,7 +460,7 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 				if !strings.HasSuffix(last.Result, " (rolled back)") {
 					status = last.Result
 					clear(seen)
-					q.reads = nil
+					q.reads, q.prior = nil, nil
 				}
 				if err != nil && !errors.Is(err, ctx.Err()) {
 					return err

@@ -444,7 +444,7 @@ func TestRepairInspectionReusesPrompt(t *testing.T) {
 		}
 		next := calls
 		if q.turn != 1 {
-			next = []modelapi.ChatToolCall{{ID: "check", Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: "repair.check", Arguments: "{}"}}}
+			next = []modelapi.ChatToolCall{{ID: "stale", Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: "repair.patch", Arguments: `{"path":"a.go","old":"absent","new":"changed"}`}}}
 		}
 		return repairTurn{Reply: modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: next}}, nil
 	}))

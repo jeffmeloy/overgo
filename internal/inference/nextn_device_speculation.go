@@ -412,7 +412,7 @@ func (r heldRunner) generateDeviceSpeculative(
 			return ids, boundary, false, "", err
 		}
 		if live != boundary && !r.ownsDevicePromptCache(boundary) {
-			if err := boundary.Release(context.WithoutCancel(ctx)); err != nil {
+			if err := boundary.Release(ctx); err != nil {
 				return ids, boundary, false, "", errors.Join(err, live.Release(context.Background()))
 			}
 		}
@@ -624,13 +624,13 @@ func (r heldRunner) generateDeviceSpeculative(
 			boundary = span
 			// A boundary the prompt cache holds stays its entry.
 			if !r.ownsDevicePromptCache(previous) {
-				if err := previous.Release(context.WithoutCancel(ctx)); err != nil {
+				if err := previous.Release(ctx); err != nil {
 					return ids, boundary, false, "", err
 				}
 			}
 			pending = []tokenizer.TokenID{correction}
 		} else {
-			if err := span.Release(context.WithoutCancel(ctx)); err != nil {
+			if err := span.Release(ctx); err != nil {
 				return ids, boundary, false, "", err
 			}
 			pending = append(append(pending, drafts[:accepted]...), correction)

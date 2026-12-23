@@ -382,7 +382,9 @@ func (r *Runner) ReleaseDevice(ctx context.Context) (restore func(context.Contex
 	}
 	defer r.mu.Unlock()
 	r.parked = true
-	return r.restoreDevice, held.releaseCardLocked(ctx)
+	// A parked runner keeps nothing of its card state to release later, so a cancelled park must still free it, as a
+	// failed load and a close do.
+	return r.restoreDevice, held.releaseCardLocked(context.WithoutCancel(ctx))
 }
 
 // restoreDevice loads the card state of a parked runner back through the open's load (loadCard), from the model the

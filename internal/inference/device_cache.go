@@ -153,10 +153,6 @@ func (s *deviceCacheStorage) release(ctx context.Context) error {
 		s.mu.Unlock()
 		return nil
 	}
-	if err := ctx.Err(); err != nil {
-		s.mu.Unlock()
-		return err
-	}
 	buffer, keys, values, states, qsa, cells := s.buffer, s.keys, s.values, s.states, s.qsa, s.cells
 	s.refs = 0
 	s.releasing = true
@@ -219,10 +215,6 @@ func (o *deviceCacheOwner) release(ctx context.Context) error {
 		o.mu.Unlock()
 		return nil
 	}
-	if err := ctx.Err(); err != nil {
-		o.mu.Unlock()
-		return err
-	}
 	o.refs--
 	if o.refs > 0 || o.outputs == nil {
 		o.mu.Unlock()
@@ -251,18 +243,15 @@ type deviceKVPage struct {
 	Values []executor.DeviceValue
 }
 
-// Release drops the cache's hold on its owner and storage. Under a cancelled context it refuses and changes nothing,
-// so a holder that keeps the cache can release it later. A holder that has already replaced the cache keeps nothing
-// to release later, and passes a context that cannot be cancelled: a request cancelled between a decode step's
-// forward and the release of the cache that step superseded stranded the cache's storage for the runner's life, about
-// 3 GiB of the repair worker's 64k-token context at every wall limit (the qualification's tenth attempt, receipt
-// f43d72a1).
+// Release drops the cache's hold on its owner and storage, whatever has become of its caller's context. Nothing under
+// it waits on the context: every card free it reaches runs as the worker's cleanup. It used to refuse a cancelled
+// context and change nothing, which left freeing to each caller's choice of context, and a caller that had already
+// let go of the cache then stranded it for the runner's life: about 3 GiB of the repair worker's 64k-token context
+// at every wall limit (the qualification's tenth attempt, receipt f43d72a1), and after that a measured pass, a
+// projection switch, a park and an adapter rescale, found one at a time.
 func (c *deviceKVCache) Release(ctx context.Context) error {
 	if c == nil {
 		return nil
-	}
-	if err := ctx.Err(); err != nil {
-		return err
 	}
 	if err := c.owner.release(ctx); err != nil {
 		return err

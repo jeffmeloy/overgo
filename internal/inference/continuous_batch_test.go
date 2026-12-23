@@ -130,29 +130,19 @@ func TestContinuousBatchCloseRetriesDeferredDeviceCleanup(t *testing.T) {
 	}
 }
 
-func TestDeviceCacheReleaseCancellationIsAtomic(t *testing.T) {
-	owner := newDeviceCacheOwner(&executor.RetainedOutputs{}, 1)
-	cache := &deviceKVCache{owner: owner}
+// A release is how a holder frees what it has let go of, and a holder that has let go cannot ask again. So a
+// cancelled context releases as a live one does: the cache drops its hold on its owner, and storage its last reference.
+func TestACancelledContextStillReleasesACache(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := cache.Release(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled release error = %v", err)
-	}
-	if cache.owner != owner || owner.refs != 1 {
-		t.Fatalf("canceled release mutated ownership: cache=%+v refs=%d", cache.owner, owner.refs)
-	}
-	cache.owner = nil
-}
-
-func TestDeviceCacheStorageReleaseCancellationIsAtomic(t *testing.T) {
+	owner := newDeviceCacheOwner(&executor.RetainedOutputs{}, 2)
 	storage := &deviceCacheStorage{refs: 1}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := storage.release(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled release error = %v", err)
+	cache := &deviceKVCache{owner: owner, storage: storage}
+	if err := cache.Release(ctx); err != nil {
+		t.Fatalf("a release under a cancelled context refused: %v", err)
 	}
-	if storage.refs != 1 || storage.releasing {
-		t.Fatalf("canceled release mutated storage: refs=%d releasing=%t", storage.refs, storage.releasing)
+	if cache.owner != nil || owner.refs != 1 || cache.storage != nil || storage.refs != 0 || storage.releasing {
+		t.Fatalf("a release under a cancelled context kept its hold: owner %v at %d references, storage %v at %d", cache.owner, owner.refs, cache.storage, storage.refs)
 	}
 }
 

@@ -8,7 +8,7 @@
         {
           "id": "subtitles",
           "title": "Serve the matching cinema SRT from the pinned screenplay and cut audit without reading any movie or reference SRT.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioSubtitleReplay$'",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioSubtitleDelivery$'",
           "files": [
             "cmd/evaluate"
           ],

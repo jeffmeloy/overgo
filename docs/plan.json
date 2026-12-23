@@ -13,7 +13,7 @@
           "files": [
             "cmd/evaluate"
           ],
-          "rationale": "Base-scope run, 41 wave 1 repairs under the check's packages: 11 credited against the search's 18 under the known repair's files. Where the scope holds the fix, 10 became 8; where it does not, 8 became 3: coverage binds. Run the qualified worker, bytes unchanged, on each repair the named scope holds and each the search credited. Judge it against the base scope on the 29 unspent repairs of the 41 (9 credited), the 12 spent (2) apart (SQA-998). Freeze the rule as wave 2's scope. Batch the audit's git reads."
+          "rationale": "Base scope: 41 wave 1 repairs under the check's packages, 11 credited (9 of 29 unspent, 2 of 12 spent, SQA-998). Run the qualified worker, bytes unchanged, on the 51 repairs the named scope holds or the search credited. Read paired flips against that run, unspent and spent apart. Bar, set before the run: wave 2 takes the named scope if gained \u003e= lost on the 29 unspent and on the repairs both scopes hold, else the check's packages. Report wall limits, withdrawals, the 10 unpaired. Batch the audit's reads."
         },
         {
           "id": "retrieval",

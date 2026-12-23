@@ -2,57 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "leaner",
-      "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
-      "steps": [
-        {
-          "id": "repeat-stock",
-          "title": "Find sister functions that do one job in different shapes, by the callees and types they share, and fold the largest families.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
-          "files": [
-            "internal/repoanalysis",
-            "cmd",
-            "internal"
-          ],
-          "rationale": "Measured 12-23: production is 446k code lines in 16,619 functions, none unreached. Copy-shaped repeats are small: 0.4% of tokens sit in a repeated 100-token window with names kept, 4.6% with names and literals blanked (tables included), and the body reader's whole stock is about 2,500 nodes. So clones are not the excess. What no reader sees is one job written per model family in different shapes. Rank function pairs across files by shared callees and types, fold the largest families, each net negative."
-        },
-        {
-          "id": "test-stage-reach",
-          "title": "Hold the gate's test stage by executed reach, as the lanes already are.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestTheTestStageRunsWhatTheChangeReaches$'",
-          "files": [
-            "internal/landing",
-            "internal/processcontrol",
-            "cmd/validate"
-          ],
-          "rationale": "The test stage is 33% of gate time since 12-21, but the gate is now 110 s a landing, so the most this saves is about 36 s each. It reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit, while lanes hold results by function-level executed reach. Two mechanisms for one question: hold the test stage by the lanes' reach and delete the byte path. Low value at today's gate cost; do it only if the stage grows."
-        },
-        {
-          "id": "dead-roots",
-          "title": "Decide with the owner whether commands nothing invokes are deleted, and delete what then goes unreached.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
-          "files": [
-            "internal/repoanalysis",
-            "cmd",
-            "internal",
-            "docs"
-          ],
-          "rationale": "Measured 12-23: removing the eight commands nothing invokes (comfy-reference, generate, benchmark-report, build-kernels, agent-tool, diffusion, depth, expert-profile) frees 4,540 lines of mains and 55 declarations the reach rule then names, about 1% of production. commanddoc records a 2026-09-24 directive that an unreferenced command is declared, not deleted, so this reverses a recorded decision for a small gain. Do not start without the owner's list of commands to drop."
-        },
-        {
-          "id": "size-budget",
-          "title": "Hold a campaign to its starting size in production nodes at landing, with deletions banked.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestACampaignLandsWithinItsSizeBalance$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/loop"
-          ],
-          "rationale": "Since 12-02 (SQA-595) size is printed as pressure and never refuses; tracked production Go went from 17.2 MB to 20.4 MB in the three weeks after. The rule it replaced charged only rows labeled consolidation, which invited relabeling. Proposed: one campaign-wide balance in written production nodes from MeasureCampaignSize, no labels; a deletion adds credit and a landing that would overdraw waits for one. This reverses a recorded decision and the allowance is the owner's number: do not start without it."
-        }
-      ]
-    },
-    {
       "id": "comparison",
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
@@ -279,6 +228,58 @@
             "internal/trainingworkflow"
           ],
           "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
+        }
+      ]
+    },
+    {
+      "id": "leaner",
+      "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
+      "steps": [
+        {
+          "id": "repeat-stock",
+          "title": "Fold the per-model projector graph builders and the other sister families a callee-overlap read names.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
+          "files": [
+            "internal/projector",
+            "internal/latentimage",
+            "internal/quant",
+            "internal/rae"
+          ],
+          "rationale": "Measured 12-23 on 446k production code lines: none unreached; clones are 0.4% of tokens exact and 4.6% structural at a 100-token window; functions sharing at least 70% of their callees are 66 functions and 3,200 lines (140 and 6,100 at 60%). So production's size is breadth, and no consolidation reaches a tenth of it. The clear families are small: encodeGraph across six projector models (460 lines), three MOSS conditioning verifiers (238), two weighted IQ1 quantizers (331). Fold those, each net negative."
+        },
+        {
+          "id": "test-stage-reach",
+          "title": "Hold the gate's test stage by executed reach, as the lanes already are.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestTheTestStageRunsWhatTheChangeReaches$'",
+          "files": [
+            "internal/landing",
+            "internal/processcontrol",
+            "cmd/validate"
+          ],
+          "rationale": "The test stage is 33% of gate time since 12-21, but the gate is now 110 s a landing, so the most this saves is about 36 s each. It reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit, while lanes hold results by function-level executed reach. Two mechanisms for one question: hold the test stage by the lanes' reach and delete the byte path. Low value at today's gate cost; do it only if the stage grows."
+        },
+        {
+          "id": "dead-roots",
+          "title": "Decide with the owner whether commands nothing invokes are deleted, and delete what then goes unreached.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
+          "files": [
+            "internal/repoanalysis",
+            "cmd",
+            "internal",
+            "docs"
+          ],
+          "rationale": "Measured 12-23: removing the eight commands nothing invokes (comfy-reference, generate, benchmark-report, build-kernels, agent-tool, diffusion, depth, expert-profile) frees 4,540 lines of mains and 55 declarations the reach rule then names, about 1% of production. commanddoc records a 2026-09-24 directive that an unreferenced command is declared, not deleted, so this reverses a recorded decision for a small gain. Do not start without the owner's list of commands to drop."
+        },
+        {
+          "id": "size-budget",
+          "title": "Hold a campaign to its starting size in production nodes at landing, with deletions banked.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestACampaignLandsWithinItsSizeBalance$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/loop"
+          ],
+          "rationale": "Since 12-02 (SQA-595) size is printed as pressure and never refuses; tracked production Go went from 17.2 MB to 20.4 MB in the three weeks after. The rule it replaced charged only rows labeled consolidation, which invited relabeling. Proposed: one campaign-wide balance in written production nodes from MeasureCampaignSize, no labels; a deletion adds credit and a landing that would overdraw waits for one. This reverses a recorded decision and the allowance is the owner's number: do not start without it."
         }
       ]
     },

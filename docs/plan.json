@@ -6,16 +6,6 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "check-prices",
-          "title": "Say on the worklist what each check's refusals were followed by: a production change, tests alone, or neither.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestChecksAreRankedByWhatTheyRefused$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Status already prices stages: since the 12-21 measurement run 195 landings took 5.95 gate hours, test 33%, verify 13%, lanes 12%, invariants 12% (lanes were 50% over the whole record). The worklist asks of each check what its refusals prevented, and nothing answers. Pair each refused run that kept its tree with its row's next landed tree and count the changed paths: production Go, tests alone, neither. It extends the existing worklist and its existing test: no new command, test or refusal."
-        },
-        {
           "id": "dead-roots",
           "title": "Root the reach walk at commands something invokes, and delete what then goes unreached.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
@@ -36,10 +26,7 @@
             "internal/processcontrol",
             "cmd/validate"
           ],
-          "rationale": "The test stage, 25% of gate time, reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit. Lanes already hold results by function-level executed reach and ignore comment-only edits. That is two mechanisms for one question. Hold the test stage by the lanes' reach and delete the byte path; a whole-tree rule that judges only added lines reads the diff. Judged by test seconds per landing in check-prices.",
-          "depends_on": [
-            "leaner/check-prices"
-          ]
+          "rationale": "The test stage, 25% of gate time, reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit. Lanes already hold results by function-level executed reach and ignore comment-only edits. That is two mechanisms for one question. Hold the test stage by the lanes' reach and delete the byte path; a whole-tree rule that judges only added lines reads the diff. Judged by test seconds per landing in check-prices."
         },
         {
           "id": "cold-checks",
@@ -50,10 +37,7 @@
             "internal/repoanalysis",
             "docs"
           ],
-          "rationale": "internal/repoanalysis and internal/landing hold 215 test files and 32,891 test lines, most run on every landing. From check-prices: a check with no catch since 11-29 leaves the landing path. Delete it where the compiler, vet or another check holds the same rule; otherwise the two-hourly SQA pass runs it. A check comes back only with the event that earns it. Judged by rules, invariants and test seconds per landing, and by test lines deleted.",
-          "depends_on": [
-            "leaner/check-prices"
-          ]
+          "rationale": "internal/repoanalysis and internal/landing hold 215 test files and 32,891 test lines, most run on every landing. From check-prices: a check with no catch since 11-29 leaves the landing path. Delete it where the compiler, vet or another check holds the same rule; otherwise the two-hourly SQA pass runs it. A check comes back only with the event that earns it. Judged by rules, invariants and test seconds per landing, and by test lines deleted."
         },
         {
           "id": "repeat-stock",

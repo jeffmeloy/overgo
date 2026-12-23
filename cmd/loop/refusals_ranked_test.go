@@ -1,10 +1,14 @@
 package main
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"overgo/internal/clioptions"
+	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
@@ -18,7 +22,10 @@ import (
 // one line's length had ended inside the names. Status says each entry more than one refusal made, a package whose
 // many tests two refusals failed as one, and counts the rest, which its record lists (SQA-743: a line an entry had
 // printed 784, 564 of them one refusal's failing tests of one package). The loop command also refuses an argument no
-// flag reads: rows given to it with spaces between them were read as the first and the rest dropped unsaid.
+// flag reads: rows given to it with spaces between them were read as the first and the rest dropped unsaid. Each
+// entry also says what its refusals were followed by, read from the trees the gate's runs kept: of 282 refusals whose
+// row then landed, 71 were followed by a change to tests alone and 23 by none to Go at all (2026-12-23), and nothing
+// said which checks those were.
 func TestChecksAreRankedByWhatTheyRefused(t *testing.T) {
 	// Serial: status reads the plan of the folder it runs in.
 	root, commitPlan := closingFixture(t, "")
@@ -28,8 +35,33 @@ func TestChecksAreRankedByWhatTheyRefused(t *testing.T) {
 		"land: invariants: failed tests/packages: overgo/internal/webuilane: TestWebUIReviewRatchet, overgo/internal/repoanalysis: TestATestChecksAnErrorInOneCall, overgo/internal/webuilane\n"+
 		"    review_test.go:141: silent fallbacks = 1, ceiling 0")
 	dry.DryRun = true
+	// The fixture's trees: the plan alone, then a test beside it, then production code beside both.
+	trees := []string{gitFixture(t, root, "rev-parse", "HEAD^{tree}")}
+	for _, file := range []string{"p_test.go", "p.go"} {
+		testcheck.WriteTextFile(t, root, file, "package p\n")
+		gitFixture(t, root, "add", file)
+		gitFixture(t, root, "commit", "-q", "-m", file)
+		trees = append(trees, gitFixture(t, root, "rev-parse", "HEAD^{tree}"))
+	}
+	began := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	var runs []map[string]any
+	ran := func(reference, outcome string, tree int) time.Time {
+		started := began.Add(time.Duration(len(runs)) * time.Minute)
+		runs = append(runs, map[string]any{"reference": reference, "started": started, "ended": started.Add(time.Second), "outcome": outcome, "tree": trees[tree]})
+		return started
+	}
+	// The row's dry run is refused before its production code is written and its commit attempt at the tree that then
+	// lands; the other row is refused twice at the plan alone and lands with a test and nothing else.
+	dry.RunStarted = ran("row/do", "rules", 1)
+	attempted := ran("row/do", "test", 2)
+	ran("row/do", "landed", 2)
+	others := []time.Time{ran("other/do", "test", 0), ran("other/do", "test", 0)}
+	ran("other/do", "landed", 1)
 	testcheck.Must(landing.RecordRefusal(t.Context(), trunkAt(t, root), dry))(t)
-	attempt := testcheck.Must(landing.RecordRefusal(t.Context(), trunkAt(t, root), landing.Classify("row/do", "gate: land: test: failed tests/packages: overgo/internal/webuilane: TestWebUIReviewRatchet, overgo/internal/webuilane")))(t)
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, processlock.LandingWaits.Name()), runs, clioptions.PrivateFileMode))
+	second := landing.Classify("row/do", "gate: land: test: failed tests/packages: overgo/internal/webuilane: TestWebUIReviewRatchet, overgo/internal/webuilane")
+	second.RunStarted = attempted
+	attempt := testcheck.Must(landing.RecordRefusal(t.Context(), trunkAt(t, root), second))(t)
 	if attempt.Recurrences != 0 {
 		t.Fatalf("a commit attempt's first refusal counts %d before it, and the dry run's is none of them", attempt.Recurrences)
 	}
@@ -47,16 +79,18 @@ func TestChecksAreRankedByWhatTheyRefused(t *testing.T) {
 		t.Fatalf("the worklist is %v, want %v", got, want)
 	}
 	blowup := "gate: land: test: failed tests/packages: overgo/internal/cuda/executor: TestAdd, overgo/internal/cuda/executor: TestScale, overgo/internal/cuda/executor"
-	for range 2 {
-		testcheck.Must(landing.RecordRefusal(t.Context(), trunkAt(t, root), landing.Classify("other/do", blowup)))(t)
+	for _, started := range others {
+		other := landing.Classify("other/do", blowup)
+		other.RunStarted = started
+		testcheck.Must(landing.RecordRefusal(t.Context(), trunkAt(t, root), other))(t)
 	}
 	var said strings.Builder
 	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
 	lines := strings.Split(said.String(), "\n")
 	at := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "refused ") })
 	if at < 0 || !slices.Equal(lines[at:], []string{
-		"refused by overgo/internal/webuilane: TestWebUIReviewRatchet: 2 (1 in dry runs, 1 said its edit); latest: " + attempt.Cause,
-		"refused by overgo/internal/cuda/executor: 2 (0 in dry runs, 0 said its edit); latest: test: failed tests/packages: overgo/internal/cuda/executor: TestAdd, overgo/internal/cuda/executor: TestScale, overgo/internal/cuda/executor",
+		"refused by overgo/internal/webuilane: TestWebUIReviewRatchet: 2 (1 in dry runs, 1 said its edit; before landing 1 changed production, 0 tests alone, 1 neither); latest: " + attempt.Cause,
+		"refused by overgo/internal/cuda/executor: 2 (0 in dry runs, 0 said its edit; before landing 0 changed production, 2 tests alone, 0 neither); latest: test: failed tests/packages: overgo/internal/cuda/executor: TestAdd, overgo/internal/cuda/executor: TestScale, overgo/internal/cuda/executor",
 		"refused once: 2 more, listed in " + testcheck.Must(processlock.Status.Place(trunkAt(t, root)))(t),
 		"",
 	}) {

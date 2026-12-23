@@ -264,6 +264,9 @@ func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said
 	if status.Worklist, err = landing.Worklist(trunk); err != nil {
 		return err
 	}
+	if err := landing.Repaired(ctx, trunk, status.Worklist); err != nil {
+		return err
+	}
 	if status.Lanes, err = laneStandings(ctx, trunk); err != nil {
 		return err
 	}
@@ -371,7 +374,8 @@ func sayWorklist(said io.Writer, list []landing.WorkItem, kept string) error {
 			once++
 			continue
 		}
-		if _, err := fmt.Fprintf(said, "refused by %s: %d (%d in dry runs, %d said its edit); latest: %s\n", item.By, item.Refusals, item.DryRuns, item.Edits, item.Latest); err != nil {
+		if _, err := fmt.Fprintf(said, "refused by %s: %d (%d in dry runs, %d said its edit; before landing %d changed production, %d tests alone, %d neither); latest: %s\n",
+			item.By, item.Refusals, item.DryRuns, item.Edits, item.Production, item.Tests, item.Other, item.Latest); err != nil {
 			return err
 		}
 	}

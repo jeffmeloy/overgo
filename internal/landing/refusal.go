@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
+	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testevidence"
@@ -353,6 +355,87 @@ type WorkItem struct {
 	DryRuns int    `json:"dry_runs,omitzero"`
 	Edits   int    `json:"edits,omitzero"`
 	Latest  string `json:"latest"`
+	// Production, Tests and Other count those of the refusals whose row then landed, by what the landed tree changed
+	// from the refused one: production Go, else test Go and no production, else neither (Repaired). A
+	// refusal that no production change followed found no defect in production code.
+	Production int `json:"then_production,omitzero"`
+	Tests      int `json:"then_tests,omitzero"`
+	Other      int `json:"then_other,omitzero"`
+}
+
+// Repaired counts for each entry of list what followed its refusals (WorkItem.Production): a refused run that kept its
+// tree is paired with the next landed run of a row it shares, and the two trees' changed paths say which kind of file
+// the refusal moved. A refusal whose run kept no tree, whose row has not landed, or whose tree the repository no longer
+// holds, read by the plan each tree carries, is counted in none of the three.
+func Repaired(ctx context.Context, trunk processlock.Trunk, list []WorkItem) error {
+	refusals, err := ReadRefusals(trunk)
+	if err != nil {
+		return err
+	}
+	_, recorded, err := stateRecords[spent](trunk, processlock.LandingWaits)
+	if err != nil {
+		return err
+	}
+	runs := settled(recorded)
+	slices.SortStableFunc(runs, func(a, b spent) int { return a.Started.Compare(b.Started) })
+	followed, refused, trees := map[string][2]string{}, map[string][]spent{}, []string{}
+	for _, run := range runs {
+		for _, row := range referenceRows(run.Reference) {
+			switch run.Outcome {
+			case outcomePreflight:
+			case outcomeLanded:
+				for _, earlier := range refused[row] {
+					if earlier.Tree != "" && run.Tree != "" {
+						followed[runKey(earlier.Reference, earlier.Started)] = [2]string{earlier.Tree, run.Tree}
+						trees = append(trees, earlier.Tree+":"+plan.Path, run.Tree+":"+plan.Path)
+					}
+				}
+				delete(refused, row)
+			default:
+				refused[row] = append(refused[row], run)
+			}
+		}
+	}
+	held, err := gitauthority.Objects(ctx, trunk.Checkout(), trees)
+	if err != nil {
+		return err
+	}
+	at := map[string]int{}
+	for i, item := range list {
+		at[item.By] = i
+	}
+	moved := map[[2]string]int{}
+	for _, refusal := range refusals {
+		pair, paired := followed[runKey(refusal.Reference, refusal.RunStarted)]
+		_, first := held[pair[0]+":"+plan.Path]
+		_, last := held[pair[1]+":"+plan.Path]
+		if !paired || !first || !last || refusal.Cause == "" {
+			continue
+		}
+		kind, read := moved[pair]
+		if !read {
+			paths, err := gitauthority.Query(ctx, trunk.Checkout(), "diff", "--name-only", pair[0], pair[1])
+			if err != nil {
+				return err
+			}
+			for path := range strings.Lines(string(paths)) {
+				switch path = strings.TrimSpace(path); {
+				case !strings.HasSuffix(path, ".go"):
+				case !strings.HasSuffix(path, "_test.go"):
+					kind = 2
+				default:
+					kind = max(kind, 1)
+				}
+			}
+			moved[pair] = kind
+		}
+		for _, by := range refusedBy(refusal) {
+			if i, listed := at[by]; listed {
+				*[]*int{&list[i].Other, &list[i].Tests, &list[i].Production}[kind]++
+			}
+		}
+	}
+	return nil
 }
 
 // Worklist lists the refusals the trunk's record keeps a cause for by what made each, most first: a refusal of the

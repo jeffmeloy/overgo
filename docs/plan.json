@@ -6,16 +6,26 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "dead-roots",
-          "title": "Root the reach walk at commands something invokes, and delete what then goes unreached.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
+          "id": "repeat-stock",
+          "title": "Rank the repeated production bodies the reader already finds by size saved and collapse from the top.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
           "files": [
             "internal/repoanalysis",
             "cmd",
-            "internal",
+            "internal"
+          ],
+          "rationale": "Production is 528,100 lines, none unreached, and no directory holds over 5.7%; cmd/server links 75% of it and no single import edge frees over 8,500 lines. So the excess is repeated logic inside reached code. The repeat reader refuses added repeats and only logs the stock (203 and 1,274 parameterised outside the inference surface, 91 and 992 inside, 942 forwarders), and reads whole bodies only. Read statement runs too, rank groups by nodes beyond one copy, collapse the largest. Each landing is net negative."
+        },
+        {
+          "id": "cold-checks",
+          "title": "Make a refusal that names its own edit make that edit, and drop checks whose refusals moved no production code.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestARefusalThatNamesItsEditMakesIt$'",
+          "files": [
+            "internal/landing",
+            "internal/repoanalysis",
             "docs"
           ],
-          "rationale": "Every cmd main roots the reach rule, so a command nothing runs keeps its closure alive. Eight of 36 commands (comfy-reference, generate, benchmark-report, build-kernels, agent-tool, diffusion, depth, expert-profile; 4,540 lines of mains) have no caller in the plan, skill.md, scripts, CI or Go. Root the walk at invoked commands; the existing rule then names the dead closure. Delete it to zero. Ask before deleting a command a person may run by hand. No new test: the existing rule fails on undo."
+          "rationale": "30% of commit attempts fail, and most rule refusals say the edit that clears them: export-doc 28 of 28, number-provenance 28 of 28, error-branch 18 of 18, receiver-consistency 13 of 13. Each costs a session round trip to type what the tool knew. Move those edits into the fix stage, as the 11-12 review asked. By the worklist's new counts, a check whose refusals were followed by tests alone or nothing (6 of 7 for the real-weights rule) is deleted or left to the SQA pass. Judged by the failed-attempt share."
         },
         {
           "id": "test-stage-reach",
@@ -26,29 +36,19 @@
             "internal/processcontrol",
             "cmd/validate"
           ],
-          "rationale": "The test stage, 25% of gate time, reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit. Lanes already hold results by function-level executed reach and ignore comment-only edits. That is two mechanisms for one question. Hold the test stage by the lanes' reach and delete the byte path; a whole-tree rule that judges only added lines reads the diff. Judged by test seconds per landing in check-prices."
+          "rationale": "The test stage is 33% of gate time since 12-21, but the gate is now 110 s a landing, so the most this saves is about 36 s each. It reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit, while lanes hold results by function-level executed reach. Two mechanisms for one question: hold the test stage by the lanes' reach and delete the byte path. Low value at today's gate cost; do it only if the stage grows."
         },
         {
-          "id": "cold-checks",
-          "title": "Take checks that never caught anything off the per-landing path, or delete them.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestALandingRunsOnlyChecksThatHaveCaught$'",
-          "files": [
-            "internal/landing",
-            "internal/repoanalysis",
-            "docs"
-          ],
-          "rationale": "internal/repoanalysis and internal/landing hold 215 test files and 32,891 test lines, most run on every landing. From check-prices: a check with no catch since 11-29 leaves the landing path. Delete it where the compiler, vet or another check holds the same rule; otherwise the two-hourly SQA pass runs it. A check comes back only with the event that earns it. Judged by rules, invariants and test seconds per landing, and by test lines deleted."
-        },
-        {
-          "id": "repeat-stock",
-          "title": "Rank the repeated production bodies the reader already finds by size saved and collapse from the top.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
+          "id": "dead-roots",
+          "title": "Decide with the owner whether commands nothing invokes are deleted, and delete what then goes unreached.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
           "files": [
             "internal/repoanalysis",
             "cmd",
-            "internal"
+            "internal",
+            "docs"
           ],
-          "rationale": "Production is 528,100 lines over 255 directories, none above 5.7%, so no hotspot survey finds the excess. The repeat reader refuses added repeats and only logs the stock: at 9c17165bb 203 and 1,274 parameterised outside the inference surface, 91 and 992 inside, 942 local forwarders. It reads whole bodies, so one pipeline with a different middle is invisible. Read statement runs too, print groups ranked by nodes beyond one copy, collapse the largest. Each landing is net negative in production nodes."
+          "rationale": "Measured 12-23: removing the eight commands nothing invokes (comfy-reference, generate, benchmark-report, build-kernels, agent-tool, diffusion, depth, expert-profile) frees 4,540 lines of mains and 55 declarations the reach rule then names, about 1% of production. commanddoc records a 2026-09-24 directive that an unreferenced command is declared, not deleted, so this reverses a recorded decision for a small gain. Do not start without the owner's list of commands to drop."
         },
         {
           "id": "size-budget",

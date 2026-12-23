@@ -618,6 +618,8 @@ func (r *Runtime) publishExecutionAuthority(ctx context.Context, definition reci
 			hex.EncodeToString(missingKey.Sum(nil)),
 		Artifacts: missing,
 		Contents:  []artifact.Content{content},
+		// The authority of a run no stage of which completed is restated by the run that follows it.
+		Rides: true,
 	}
 	_, err = r.store.Commit(ctx, batch)
 	if errors.Is(err, artifact.ErrNoChange) {

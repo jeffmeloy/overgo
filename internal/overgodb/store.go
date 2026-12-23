@@ -700,7 +700,7 @@ func (s *Store) CommitAs(ctx context.Context, producer Producer, batch artifact.
 	normalized.Producer = producer.name
 	var id artifact.CommitID
 	err = s.writeTransaction(ctx, func() error {
-		coordinator := commitCoordinator{state: &s.state, log: s.log, blobs: s.blobs, transplant: producer.transplant}
+		coordinator := commitCoordinator{state: &s.state, log: s.log, blobs: s.blobs, transplant: producer.transplant, rides: batch.Rides}
 		advance, replayed, err := coordinator.commit(normalized, payloadHash, s.head, s.sequence)
 		if err != nil {
 			if fault, ok := errors.AsType[appendFault](err); ok {

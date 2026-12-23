@@ -744,6 +744,19 @@ func encodeFrame(sequence uint64, previous artifact.CommitID, payload []byte) (a
 }
 
 func (l *recordLog) append(sequence uint64, previous artifact.CommitID, payload []byte) (artifact.CommitID, int64, int64, error) {
+	id, payloadOffset, end, err := l.write(sequence, previous, payload)
+	if err != nil {
+		return id, payloadOffset, end, err
+	}
+	if err := l.file.Sync(); err != nil {
+		return id, payloadOffset, end, fmt.Errorf("overgodb: sync commit: %w", err)
+	}
+	return id, payloadOffset, end, nil
+}
+
+// write appends a frame and waits on no sync: the frame is whole in the file, where this handle and every other read
+// it, and reaches the disk with the next frame append syncs, since one sync of the file carries every byte before it.
+func (l *recordLog) write(sequence uint64, previous artifact.CommitID, payload []byte) (artifact.CommitID, int64, int64, error) {
 	if l == nil || l.file == nil || l.readOnly {
 		return artifact.CommitID{}, 0, 0, errors.New("overgodb: log is not writable")
 	}
@@ -761,9 +774,6 @@ func (l *recordLog) append(sequence uint64, previous artifact.CommitID, payload 
 		if err := writeAll(l.file, part); err != nil {
 			return id, payloadOffset, end, fmt.Errorf("overgodb: append commit: %w", err)
 		}
-	}
-	if err := l.file.Sync(); err != nil {
-		return id, payloadOffset, end, fmt.Errorf("overgodb: sync commit: %w", err)
 	}
 	return id, payloadOffset, end, nil
 }

@@ -1,8 +1,11 @@
 package workflowruntime
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -11,8 +14,8 @@ import (
 )
 
 // commitWatch is a repository that shows a test each batch once the store
-// under it has accepted it. A stage's receipt becomes durable in Commit and
-// nowhere else, so a test that must act when a receipt is durable waits here
+// under it has accepted it. A stage's receipt is written in Commit and
+// nowhere else, so a test that must act when a receipt is written waits here
 // and not on anything the runtime says about itself.
 type commitWatch struct {
 	artifact.Repository
@@ -97,10 +100,10 @@ func TestRuntimeHasNoStageObserver(t *testing.T) {
 	}
 }
 
-// At the first durable admission a restarted reader must already see
-// running, with admission as its predecessor. An interrupted retry starts
-// from that running receipt, never from a partially published attempt.
-func TestStageStartsWithBothReceiptsDurable(t *testing.T) {
+// At the first admission a reader must already see running, with admission as its predecessor. An interrupted retry
+// starts from that running receipt, never from a partially published attempt. The run's authority and each start ride
+// the next commit's sync, since either lost with the power is a run never begun; a completion waits on its own.
+func TestStageStartsWithBothReceiptsAndNoSyncOfItsOwn(t *testing.T) {
 	store, program := runtimeFixture(t)
 	defer store.Close()
 	ctx := t.Context()
@@ -109,7 +112,13 @@ func TestStageStartsWithBothReceiptsDurable(t *testing.T) {
 	stage := program.ReadySets()[0][0]
 	var last artifact.ID
 	var starts uint32
+	var rode, waited []string
 	watched := &commitWatch{Repository: store, committed: func(batch artifact.Batch) {
+		if bytes.Contains(testcheck.Must(json.Marshal(batch))(t), []byte(`"rides":true`)) {
+			rode = append(rode, batch.Key)
+		} else {
+			waited = append(waited, batch.Key)
+		}
 		for _, c := range batch.Contents {
 			if c.Descriptor.Schema != runrecord.StageReceiptSchema {
 				continue
@@ -129,10 +138,15 @@ func TestStageStartsWithBothReceiptsDurable(t *testing.T) {
 	}}
 	r := testcheck.Must(NewForProgram(watched, program))(t)
 	testcheck.NoError(t, r.publishExecutionAuthority(ctx, def, op))
+	var base runrecord.StageReceipt
 	for range 2 {
-		testcheck.Must(r.beginStage(ctx, def, stage, op, StepRequest{}))(t)
+		base = testcheck.Must(r.beginStage(ctx, def, stage, op, StepRequest{}))(t)
 	}
 	if starts != 2 {
 		t.Fatalf("observed %d starts", starts)
+	}
+	testcheck.NoError(t, r.finishStage(ctx, base, nil, nil))
+	if len(rode) != 3 || !strings.HasPrefix(rode[0], "workflow/authority/") || len(waited) != 1 {
+		t.Fatalf("the authority and both starts must ride the completion's sync, and the completion alone wait on one: rode %q, waited %q", rode, waited)
 	}
 }

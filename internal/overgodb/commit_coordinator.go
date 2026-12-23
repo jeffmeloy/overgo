@@ -20,6 +20,8 @@ type commitCoordinator struct {
 	blobs blobStore
 	// transplant lifts producer admission for Rebuild's re-batched history.
 	transplant bool
+	// rides is the batch's own word that its frame may wait for the next commit's sync (artifact.Batch.Rides).
+	rides bool
 }
 
 // commitAdvance is the head movement a successful commit produces.
@@ -101,7 +103,11 @@ func (c commitCoordinator) commit(
 			return commitAdvance{}, false, err
 		}
 	}
-	id, payloadOffset, replayEnd, err := c.log.append(next, head, payload)
+	frame := c.log.append
+	if c.rides {
+		frame = c.log.write
+	}
+	id, payloadOffset, replayEnd, err := frame(next, head, payload)
 	if err != nil {
 		return commitAdvance{id: id}, false, appendFault{cause: err}
 	}

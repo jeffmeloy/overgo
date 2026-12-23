@@ -215,6 +215,10 @@ type Batch struct {
 	// writes it at its commit door -- empty through Commit, the capability's
 	// name through CommitAs -- so a caller's own value never reaches a frame.
 	Producer string `json:"producer,omitzero"`
+	// Rides leaves the batch to the next commit's sync. Its committer says by it that the batch lost with the power is
+	// the batch never written: a stage's start, whose work the same loss ends. The store writes the batch where every
+	// reader sees it and waits on no sync of its own; the mark is no part of a frame.
+	Rides bool `json:"rides,omitzero"`
 }
 
 // Empty reports whether the batch carries no catalog mutation.

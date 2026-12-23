@@ -6,19 +6,6 @@
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
         {
-          "id": "start-rides",
-          "title": "Leave a run's authority and each stage's start to the next commit's sync, so a request waits on half its record syncs.",
-          "verify": "go test -count=1 ./internal/workflowruntime -run '^TestStageStartsWithBothReceiptsAndNoSyncOfItsOwn$'",
-          "files": [
-            "internal/artifact",
-            "internal/overgodb",
-            "internal/runrecord",
-            "internal/workflowruntime",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "Warm draws at c63637f5a spend 60-66 ms in run recorded: about 11 syncs at 5.8 ms each on the data root (2 KB, 64 KB and 1.2 MB appends all read 5.8 ms). The host replay holds 8 journal syncs per three-stage run: authority, three starts, three completions, timing. Authority or a start lost with the power equals a run never begun: recoverStage reruns any stage not completed. Write them, let the next commit's sync carry them. Completions and blobs stay synced. Time the host replay before and after."
-        },
-        {
           "id": "matched-draw",
           "title": "Draw a matched cell from the repository: one tagged test serves its four requests natively or through the pinned sd-server and writes the draw directory.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestMatchedDraw$'",

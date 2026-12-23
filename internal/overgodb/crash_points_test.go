@@ -34,6 +34,7 @@ const (
 	crashFirstRun       = 6
 	crashSecondRun      = 9
 	crashNextCommit     = 1000
+	crashRidingCommit   = 12
 	crashPackBlobs      = 4
 	crashWorkers        = 8
 	crashBlobBytes      = 2 * inlineContentLimit
@@ -90,6 +91,8 @@ func crashBatch(t testing.TB, index int) artifact.Batch {
 	case index == 7:
 		batch.Contents = append(batch.Contents, crashContent(t, artifact.KindOutput, []byte("an inline output nothing reaches")))
 	}
+	// One commit rides, the one two snapshots follow before the next sync of the journal.
+	batch.Rides = index == crashRidingCommit
 	return batch
 }
 
@@ -103,6 +106,8 @@ type crashDriver struct {
 	store    *Store
 	// swallowed names public operations that returned success although an injected failure fell inside them.
 	swallowed []string
+	// riding counts the commits that ride and that no later commit has yet synced.
+	riding int
 }
 
 func (d *crashDriver) guard(stage string, do func() error) error {
@@ -156,6 +161,14 @@ func (d *crashDriver) commit(index int) {
 		d.ledger.commits = append(d.ledger.commits, crashCommit{key: batch.Key, batch: batch, id: id, sequence: sequence})
 		d.ledger.heads[sequence] = head
 		d.ledger.mu.Unlock()
+		// A commit that rides is the workload's with the next that syncs: until then a power loss may take it.
+		if batch.Rides {
+			d.riding++
+			return nil
+		}
+		for ; d.riding > 0; d.riding-- {
+			d.recorder.ack()
+		}
 		d.recorder.ack()
 		return nil
 	})

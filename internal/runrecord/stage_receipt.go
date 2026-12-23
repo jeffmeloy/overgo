@@ -212,6 +212,8 @@ func prepareStage(ctx context.Context, reader artifact.Reader, value StageReceip
 		return StageReceipt{}, artifact.Batch{}, err
 	}
 	batch.Artifacts = append(batch.Artifacts, descriptors...)
+	// A start lost with the power is a stage never begun, and the same loss ended its work: its completion syncs both.
+	batch.Rides = start
 	return value, batch, nil
 }
 

@@ -6,15 +6,14 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "cold-checks",
-          "title": "Make a refusal that names its own edit make that edit, and drop checks whose refusals moved no production code.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestARefusalThatNamesItsEditMakesIt$'",
+          "id": "forewarn",
+          "title": "Tell a session in its dispatch prompt the rules that refuse most now, with the edit each asks for.",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesEverythingAnAgentActsOn$'",
           "files": [
             "internal/landing",
-            "internal/repoanalysis",
-            "docs"
+            "cmd/plan"
           ],
-          "rationale": "30% of commit attempts fail, and most rule refusals say the edit that clears them: export-doc 28 of 28, number-provenance 28 of 28, error-branch 18 of 18, receiver-consistency 13 of 13. Each costs a session round trip to type what the tool knew. Move those edits into the fix stage, as the 11-12 review asked. By the worklist's new counts, a check whose refusals were followed by tests alone or nothing (6 of 7 for the real-weights rule) is deleted or left to the SQA pass. Judged by the failed-attempt share."
+          "rationale": "30% of commit attempts fail. Since the 12-21 measurement run two rules, number-provenance (23) and error-branch (14), made 37 of 114 refusals; neither the prompt nor skill.md names them, so each session learns them by being refused. The deterministic test rewrites moved into the fix stage on 11-28 and these two cannot be written by a program. Print in the prompt each rule that refused more than once since the newest measurement run, with its edit, from the ledger. No new check or test."
         },
         {
           "id": "repeat-stock",

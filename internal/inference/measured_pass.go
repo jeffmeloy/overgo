@@ -119,7 +119,8 @@ func (r heldRunner) measurePassLocked(ctx context.Context, plan deviceOutputPlan
 			}
 			previous := past
 			past = next
-			if err := previous.Release(ctx); err != nil {
+			// The pass has let go of the cache it replaced, so a cancelled measurement must still free it.
+			if err := previous.Release(context.WithoutCancel(ctx)); err != nil {
 				return err
 			}
 			pass.Selected = append(pass.Selected, past.Selected)

@@ -2,134 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "comparison",
-      "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
-      "steps": [
-        {
-          "id": "model-set",
-          "title": "Reconcile every active and packed image recipe with a native output and a matched verdict or pinned startup rejection.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImageModelSetCoverage$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/server"
-          ],
-          "rationale": "Check 82dd57c8c against live catalog and clients. Cover Klein and 1–4 edits at equal residency, Z Turbo and init, Krea 2, MOSS, Krea dev and Kontext. Reuse matched draws. Resolve only missing or noisy comparisons. Keep f5917dd2 unsupported for unchanged mixed Z, H3 Image, SenseNova Infographic, step_799, Un-0 and CIFAR pins. Require independent live native proof. Fail stale, missing or changed bindings. Report task limits, failures and losses by recipe. Keep FL2VA ee700b41e separate from Ref2VA."
-        },
-        {
-          "id": "packed-serving",
-          "title": "Close Klein and Z-Image latency gaps on the matched HTTP and Fantasi paths without losing quality or memory savings.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestMatchedImageServingReceipts$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/mediacapability",
-            "internal/server",
-            "internal/cuda",
-            "kernels/cuda",
-            "kernels/manifest.json"
-          ],
-          "rationale": "decoder-planes-0827 preserved 10 PNGs. Warm changing Klein 1.427/1.416s and Z 2.284/2.250. Profile second prompt bind (413/478 ms), record writes and Qt save (1.619/1.560). Z fixed 2.284/2.225. Keep first, Klein fixed (1.347/1.440s) and 7 GiB wins. Pair only uncertain paths at equal residency, log clocks and power. Reuse bba920a15 where outputs and live bindings hold. If pixels change, recheck only the affected quality bound. Keep measurable losses open."
-        },
-        {
-          "id": "matched-redraw",
-          "title": "Redraw the matched requests natively on current code and mark an entry due when code its draw ran changes.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestMatchedDrawsHoldAcrossTheCodeTheyRan$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/landing"
-          ],
-          "rationale": "SQA-983: the frozen comparisons hold readings from their proof commits. Draw the matched requests natively on current code after packed-serving, refresh with -update-matched so each measure meets the readings it froze on, and record the draw's executed reach. An entry is due again when landing.ExecutionHolds says code its draw ran has changed, and only then. The reference binary is not rerun.",
-          "depends_on": [
-            "comparison/packed-serving"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "bookstudio",
-      "title": "Compare pinned BookStudio releases as the studio evolves. Use the candidate for technical comparisons and keep editorial acceptance separate.",
-      "steps": [
-        {
-          "id": "h3-ref2va",
-          "title": "Run the two-pass MiniMax H3 Ref2VA shot and compare it with BookStudio independently of FL2VA, RefPacks and SAM 3.1.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3Ref2VAParity$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/modelrecipe",
-            "internal/mediacapability",
-            "cmd/evaluate",
-            "internal/latentimage"
-          ],
-          "rationale": "Review unfinished t3/h3-ref2va-native-denoiser. Bind license, PRISM 948e1d56, decoders and adapters. Reuse 208 ConvRot projections, 6c336f0f9 slots, conditioning 5cfb09d2, both ref2va-shot/golden.log clocks and upscale 8ab507b83. Check numbered Picture/Audio, BasicGuider, SLA 20%, Euler/beta 8, shift 12/3. Refine 960×544 to 1344×768 with 043e5a48, four steps at 0.45, seed+777. Keep pass-one 32 kHz stereo. Reject motion masks on upscale. Verify decoded frames and mux."
-        },
-        {
-          "id": "serving-and-parity",
-          "title": "Verify each BookStudio stage on a pinned timeline and select native serving or a justified reference fallback.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",
-          "files": [
-            "cmd/validate",
-            "internal/inference",
-            "internal/latentvideo",
-            "internal/latentimage"
-          ],
-          "rationale": "Review the unmerged t3/bookstudio-serving-parity-stages changes. Use Ch1 cb32e40d, splice 8c30f9d5, L4 v8 913bd75e and SRT 1df09ffb (21 cues, 580 ms overlap). Verify director, review, speech, assets, H3, edits, subtitles and mux. Check untouched frames, cuts, sync, continuity and fallback. Isolate first divergence. Bind recipes, inputs and SQA modes. Separate quality from cost. Prove native eligibility and fallback on missing data, quantization or resource failure. Isolate experiments."
-        },
-        {
-          "id": "integrate",
-          "title": "Integrate independently verified Go project records, screenplay, editor and adapters in order, recording retained gaps and reduced duplication.",
-          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
-          "files": [
-            "internal/server",
-            "internal/trainingworkflow",
-            "cmd/server",
-            "cmd/overgodb"
-          ],
-          "rationale": "Check each Go slice and its affected browser journey. Integrate independent editor work while retaining reference serving for stages without parity. Reuse loader, streaming, expert residency and CUDA. Keep Python and Colab drivers out of the gate. Retire duplicates only after rollback and replacement pass. Pin slice commits and retired paths. Verify real advanced workflows, aliases and two callers sharing the shot panel. Save takes, cards and references with lineage."
-        },
-        {
-          "id": "refpacks",
-          "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability"
-          ],
-          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement.",
-          "depends_on": [
-            "bookstudio/h3-ref2va"
-          ]
-        },
-        {
-          "id": "sam31-replacement",
-          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict.",
-          "depends_on": [
-            "bookstudio/h3-ref2va"
-          ]
-        },
-        {
-          "id": "reference",
-          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
-        }
-      ]
-    },
-    {
       "id": "repair-learning",
       "title": "Measure local repair learning with isolated checkouts and frozen budgets. Hide answers, later commits and plan text. Judge the original failure, undo assertion and protected neighbors. Charge wall, CPU, GPU and review costs for every attempt, failure, withdrawal and index build.",
       "steps": [
@@ -259,6 +131,134 @@
           "depends_on": [
             "repair-learning/freeze-and-compound"
           ]
+        }
+      ]
+    },
+    {
+      "id": "comparison",
+      "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
+      "steps": [
+        {
+          "id": "model-set",
+          "title": "Reconcile every active and packed image recipe with a native output and a matched verdict or pinned startup rejection.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImageModelSetCoverage$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/server"
+          ],
+          "rationale": "Check 82dd57c8c against live catalog and clients. Cover Klein and 1–4 edits at equal residency, Z Turbo and init, Krea 2, MOSS, Krea dev and Kontext. Reuse matched draws. Resolve only missing or noisy comparisons. Keep f5917dd2 unsupported for unchanged mixed Z, H3 Image, SenseNova Infographic, step_799, Un-0 and CIFAR pins. Require independent live native proof. Fail stale, missing or changed bindings. Report task limits, failures and losses by recipe. Keep FL2VA ee700b41e separate from Ref2VA."
+        },
+        {
+          "id": "packed-serving",
+          "title": "Close Klein and Z-Image latency gaps on the matched HTTP and Fantasi paths without losing quality or memory savings.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestMatchedImageServingReceipts$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/server",
+            "internal/cuda",
+            "kernels/cuda",
+            "kernels/manifest.json"
+          ],
+          "rationale": "decoder-planes-0827 preserved 10 PNGs. Warm changing Klein 1.427/1.416s and Z 2.284/2.250. Profile second prompt bind (413/478 ms), record writes and Qt save (1.619/1.560). Z fixed 2.284/2.225. Keep first, Klein fixed (1.347/1.440s) and 7 GiB wins. Pair only uncertain paths at equal residency, log clocks and power. Reuse bba920a15 where outputs and live bindings hold. If pixels change, recheck only the affected quality bound. Keep measurable losses open."
+        },
+        {
+          "id": "matched-redraw",
+          "title": "Redraw the matched requests natively on current code and mark an entry due when code its draw ran changes.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestMatchedDrawsHoldAcrossTheCodeTheyRan$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "internal/landing"
+          ],
+          "rationale": "SQA-983: the frozen comparisons hold readings from their proof commits. Draw the matched requests natively on current code after packed-serving, refresh with -update-matched so each measure meets the readings it froze on, and record the draw's executed reach. An entry is due again when landing.ExecutionHolds says code its draw ran has changed, and only then. The reference binary is not rerun.",
+          "depends_on": [
+            "comparison/packed-serving"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bookstudio",
+      "title": "Compare pinned BookStudio releases as the studio evolves. Use the candidate for technical comparisons and keep editorial acceptance separate.",
+      "steps": [
+        {
+          "id": "h3-ref2va",
+          "title": "Run the two-pass MiniMax H3 Ref2VA shot and compare it with BookStudio independently of FL2VA, RefPacks and SAM 3.1.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3Ref2VAParity$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/modelrecipe",
+            "internal/mediacapability",
+            "cmd/evaluate",
+            "internal/latentimage"
+          ],
+          "rationale": "Review unfinished t3/h3-ref2va-native-denoiser. Bind license, PRISM 948e1d56, decoders and adapters. Reuse 208 ConvRot projections, 6c336f0f9 slots, conditioning 5cfb09d2, both ref2va-shot/golden.log clocks and upscale 8ab507b83. Check numbered Picture/Audio, BasicGuider, SLA 20%, Euler/beta 8, shift 12/3. Refine 960×544 to 1344×768 with 043e5a48, four steps at 0.45, seed+777. Keep pass-one 32 kHz stereo. Reject motion masks on upscale. Verify decoded frames and mux."
+        },
+        {
+          "id": "serving-and-parity",
+          "title": "Verify each BookStudio stage on a pinned timeline and select native serving or a justified reference fallback.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestBookStudioStageParity$'",
+          "files": [
+            "cmd/validate",
+            "internal/inference",
+            "internal/latentvideo",
+            "internal/latentimage"
+          ],
+          "rationale": "Review the unmerged t3/bookstudio-serving-parity-stages changes. Use Ch1 cb32e40d, splice 8c30f9d5, L4 v8 913bd75e and SRT 1df09ffb (21 cues, 580 ms overlap). Verify director, review, speech, assets, H3, edits, subtitles and mux. Check untouched frames, cuts, sync, continuity and fallback. Isolate first divergence. Bind recipes, inputs and SQA modes. Separate quality from cost. Prove native eligibility and fallback on missing data, quantization or resource failure. Isolate experiments."
+        },
+        {
+          "id": "integrate",
+          "title": "Integrate independently verified Go project records, screenplay, editor and adapters in order, recording retained gaps and reduced duplication.",
+          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
+          "files": [
+            "internal/server",
+            "internal/trainingworkflow",
+            "cmd/server",
+            "cmd/overgodb"
+          ],
+          "rationale": "Check each Go slice and its affected browser journey. Integrate independent editor work while retaining reference serving for stages without parity. Reuse loader, streaming, expert residency and CUDA. Keep Python and Colab drivers out of the gate. Retire duplicates only after rollback and replacement pass. Pin slice commits and retired paths. Verify real advanced workflows, aliases and two callers sharing the shot panel. Save takes, cards and references with lineage."
+        },
+        {
+          "id": "refpacks",
+          "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability"
+          ],
+          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement.",
+          "depends_on": [
+            "bookstudio/h3-ref2va"
+          ]
+        },
+        {
+          "id": "sam31-replacement",
+          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
+          "files": [
+            "internal/latentvideo"
+          ],
+          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict.",
+          "depends_on": [
+            "bookstudio/h3-ref2va"
+          ]
+        },
+        {
+          "id": "reference",
+          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
         }
       ]
     },

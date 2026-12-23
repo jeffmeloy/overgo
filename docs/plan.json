@@ -15,6 +15,16 @@
           "rationale": "SQA-985: the fresh freeze refused 13 of 37 ranks before any model ran, so a 92-task panel holds about 60 scorable tasks. Run the known-repair control over every wave 1 rank, host only, and freeze the eligible set, each neighbor and the exclusions by class before the search spends card hours. Report spent, fresh and unseen ranks apart. Keep the judge's bytes: its two file limits cost 4 of 37 ranks, and changing them ends reuse of the 36 attempts measured at this level. State which hints the search shows."
         },
         {
+          "id": "measured-pass-release",
+          "title": "Release the cache a measured pass replaces when its measurement is cancelled.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestAMeasuredPassCancelledMidDecodeFreesItsCaches$'",
+          "card_work": true,
+          "files": [
+            "internal/inference"
+          ],
+          "rationale": "SQA-986: measurePassLocked replaces its cache each forced token and releases the old one with the caller's context (measured_pass.go:122). A measurement cancelled between the forward and that release leaves the old cache with no holder, the class 5e09a9af9 closed at ten sites and missed here. Release it with an uncancellable context, and hold the card's memory level across measured passes cancelled mid-decode, as the worker's test does across attempts."
+        },
+        {
           "id": "ordinary-search",
           "title": "Run the 92-task panel 1 search baseline without retrieval under the qualified worker policy.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestOrdinarySearchPanel$'",
@@ -147,16 +157,6 @@
       "id": "comparison",
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
-        {
-          "id": "measured-pass-release",
-          "title": "Release the cache a measured pass replaces when its measurement is cancelled.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestAMeasuredPassCancelledMidDecodeFreesItsCaches$'",
-          "card_work": true,
-          "files": [
-            "internal/inference"
-          ],
-          "rationale": "SQA-986: measurePassLocked replaces its cache each forced token and releases the old one with the caller's context (measured_pass.go:122). A measurement cancelled between the forward and that release leaves the old cache with no holder, the class 5e09a9af9 closed at ten sites and missed here. Release it with an uncancellable context, and hold the card's memory level across measured passes cancelled mid-decode, as the worker's test does across attempts."
-        },
         {
           "id": "model-set",
           "title": "Reconcile every active and packed image recipe with a native output and a matched verdict or pinned startup rejection.",

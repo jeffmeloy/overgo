@@ -10,9 +10,14 @@
           "title": "Freeze qualified reference records and compare each qualifying cell with its own newest prior measurement.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenReferenceIsKeptButNoLongerOwed$'",
           "files": [
-            "internal/scorecard"
+            "internal/scorecard",
+            "cmd/evaluate",
+            "internal/cuda",
+            "kernels/cuda",
+            "kernels/manifest.json",
+            "internal/latentimage"
           ],
-          "rationale": "Match or beat each pinned reference before retiring it, including interactive saves. Warm Klein 1.499 vs 1.416s changing, Qt 1.602 vs 1.560. Z fixed 2.284 vs 2.225s, changing 2.307 vs 2.250, 7 GiB 2.601 vs 2.746 with first 4.513 vs 6.255 (5163f45d). Check Z cold 4.788 vs prior 3.958. Include H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Compare to newest prior measurement. Preserve drift checks. Recheck changed or uncertain inputs only."
+          "rationale": "Match each reference including saves before retirement. Target Sage packing, projection and decoding. Warm Klein 1.499 vs 1.416s changing, Qt 1.602 vs 1.560. Z fixed 2.284 vs 2.225s, changing 2.307 vs 2.250, 7 GiB 2.601 vs 2.746 with first 4.513 vs 6.255 (5163f45d). Check Z cold 4.788 vs prior 3.958. Include H3 and each remaining model. Retain numbers, identity and scored images under shared evidence expiry. Preserve drift checks. Recheck changed or uncertain inputs only."
         }
       ]
     },

@@ -2,24 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "repair-worker",
-      "title": "Qualify on isolated checkouts at fixed budgets. Hide answers and later commits. Charge all attempts. Keep diagnostic hints out of scored runs.",
-      "steps": [
-        {
-          "id": "qualification",
-          "title": "Resolve SQA-979 on spent cases before using any of the 68 unseen repairs. Qualify a local worker on a fresh 12.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestWorkerQualificationReceipts$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/agenttool",
-            "internal/agentloop"
-          ],
-          "rationale": "Run under the level the spent ladder's table qualifies: names or output, tested \u003e=9/12 on each spent set with \u003e=1 spent repair. The test-source level is diagnostic only. Freeze 12 fresh IDs from the 68 unseen by a rule fixed before any is read, and run once. Verify a fresh solve by assertion, undo and neighbors. If the table qualifies no level, open no unseen case; then, or if nothing fresh is solved, record a failed-premise stop for the 8 repair-learning steps."
-        }
-      ]
-    },
-    {
       "id": "comparison",
       "title": "Finish matched sd-server comparisons across Overgo, Fantasi and BookStudio. Judge each request separately and keep the winning native path.",
       "steps": [
@@ -61,6 +43,24 @@
             "kernels/manifest.json"
           ],
           "rationale": "decoder-planes-0827 preserved 10 PNGs. Warm changing Klein 1.427/1.416s and Z 2.284/2.250. Profile second prompt bind (413/478 ms), record writes and Qt save (1.619/1.560). Z fixed 2.284/2.225. Keep first, Klein fixed (1.347/1.440s) and 7 GiB wins. Pair only uncertain paths at equal residency, log clocks and power. Reuse bba920a15 where outputs and live bindings hold. If pixels change, recheck only the affected quality bound. Keep measurable losses open."
+        }
+      ]
+    },
+    {
+      "id": "repair-worker",
+      "title": "Qualify on isolated checkouts at fixed budgets. Hide answers and later commits. Charge all attempts. Keep diagnostic hints out of scored runs.",
+      "steps": [
+        {
+          "id": "qualification",
+          "title": "Resolve SQA-979 on spent cases before using any of the 68 unseen repairs. Qualify a local worker on a fresh 12.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestWorkerQualificationReceipts$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/agenttool",
+            "internal/agentloop"
+          ],
+          "rationale": "Run under the level the spent ladder's table qualifies: names or output, tested \u003e=9/12 on each spent set with \u003e=1 spent repair. The test-source level is diagnostic only. Freeze 12 fresh IDs from the 68 unseen by a rule fixed before any is read, and run once. Verify a fresh solve by assertion, undo and neighbors. If the table qualifies no level, open no unseen case; then, or if nothing fresh is solved, record a failed-premise stop for the 8 repair-learning steps."
         }
       ]
     },

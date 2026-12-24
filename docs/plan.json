@@ -6,20 +6,6 @@
       "title": "Fix first what the scorecard shows wrong: Z-Image's cold start behind sd-server, then the matched measures still owed.",
       "steps": [
         {
-          "id": "cold-read-block",
-          "title": "Read a first draw's weight files ahead in small blocks from its start, for Klein as for Z-Image.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestTuningValuesNameTheirCost$'",
-          "card_work": true,
-          "files": [
-            "internal/modeldevice",
-            "internal/latentimage",
-            "internal/repoanalysis",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Quiet draws at c10393222 leave Z-Image 0.14-0.35 s behind sd-server from dropped files. Probes (12-24): the read-ahead starts 0.15 s late behind session setup and its 16 MiB blocks slow the load beside it. Started first and read in 256 KiB blocks, Z-Image's cold picture goes 4.75 to 4.47 s and Klein's, which has none, 3.37 to 3.19 s; a kernel read-ahead request gained nothing. Redraw the cold set quiet, name its commit in the proof, and drop the prior readings drawn under load (SQA-1016)."
-        },
-        {
           "id": "matched-owed",
           "title": "Close or record as accepted the matched measures the scorecard still owes.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestNoMatchedMeasureIsOwed$'",
@@ -30,10 +16,7 @@
             "internal/latentimage",
             "internal/server"
           ],
-          "rationale": "Owed in workflow_references.json (SQA-995): warm on both changing-prompt cells, Klein Qt save, and what cold-read-ahead leaves of the cold starts. The encoder is already held once a session's prompt changes; what overlaps is the one draw that uploads it again and an encode 15-50 ms slower than sd-server's. Holding it from the first draw costs +3.0 to 3.9 GiB on fixed-prompt sessions. Fix what a root cause explains, accept the rest on record. SQA-1006: the check fails while a measure trails unaccepted.",
-          "depends_on": [
-            "load-and-parity/cold-read-block"
-          ]
+          "rationale": "Owed in workflow_references.json (SQA-995): warm on both changing-prompt cells, Klein Qt save, and what cold-read-ahead leaves of the cold starts. The encoder is already held once a session's prompt changes; what overlaps is the one draw that uploads it again and an encode 15-50 ms slower than sd-server's. Holding it from the first draw costs +3.0 to 3.9 GiB on fixed-prompt sessions. Fix what a root cause explains, accept the rest on record. SQA-1006: the check fails while a measure trails unaccepted."
         }
       ]
     },
@@ -71,7 +54,7 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "The owner put this in the v14 chain (12-24). v14's preset h3_v14_sgun_zerovae_pk4b_q8gguf encodes with Qwen3.5-4B Q8_0 GGUF (4.3 GB), its mmproj vision tower for <Picture> cards, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Overgo already checks PlatoKeys for Qwen3.5-2B: reuse that path. Hold the conditioning to the 32B encoder's, then one shot."
+          "rationale": "The owner put this in the v14 chain (12-24). v14's preset h3_v14_sgun_zerovae_pk4b_q8gguf encodes with Qwen3.5-4B Q8_0 GGUF (4.3 GB), its mmproj vision tower for \u003cPicture\u003e cards, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Overgo already checks PlatoKeys for Qwen3.5-2B: reuse that path. Hold the conditioning to the 32B encoder's, then one shot."
         },
         {
           "id": "h3-native-shot",
@@ -331,7 +314,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p<0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
+          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p\u003c0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
           "depends_on": [
             "repair-memory/retrieval-wave1"
           ]
@@ -357,7 +340,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -371,7 +354,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]

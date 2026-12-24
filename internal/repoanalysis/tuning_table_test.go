@@ -159,4 +159,7 @@ var tuningTable = []tuningValue{
 	{file: tuningDevice + "expert_residency.go", name: "expertOpenStagingCommitBytes",
 		trades: "page file grown for an open's reservation and given back after it against pins after the load meeting the commit limit",
 		basis:  "measured here: Flash-Next's round, drafter and doorbell pinned 3.8 GiB at its full context, twice reserved"},
+	{file: tuningDevice + "read_ahead.go", name: "readAheadBlock",
+		trades: "the reads a read-ahead issues against the load reading beside it being slowed by its blocks",
+		basis:  "measured here: Z-Image's first picture from dropped files at 64 KiB to 16 MiB, 4.50 s at 256 KiB against 4.68 s"},
 }

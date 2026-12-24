@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"overgo/internal/hostmath"
+	"overgo/internal/modeldevice"
 	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
 )
@@ -38,6 +39,11 @@ func (d *KleinDenoiser) prepareFlow(ctx context.Context, r Request) (out flowSta
 		var load sync.WaitGroup
 		var bindErr error
 		if d.file != nil {
+			// A first draw reads the encoder while the transformer binds beside it, each in one stream; both files are
+			// read ahead of them (modeldevice.ReadAhead): 0.2 s of a first picture from dropped files (2026-12-24).
+			reading, loaded := context.WithCancel(ctx)
+			ahead := modeldevice.ReadAhead(reading, d.files.TextEncoder, d.files.Transformer)
+			defer func() { loaded(); err = errors.Join(err, ahead()) }()
 			load.Go(func() { bindErr = d.bind(ctx) })
 		}
 		end := processmeasure.Stage(ctx, "encode prompt")

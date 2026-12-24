@@ -136,14 +136,16 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 		// Use one worker and one allocation and transfer ledger for all
 		// three stages of a cold draw.
 		if s.denoiser == nil {
+			// A first draw reads the encoder and then the transformer, each in one stream: from dropped files the disk
+			// gives that half of what it gives four readers, so both are read ahead of it (modeldevice.ReadAhead),
+			// from before the session is set up, which is 0.15 s the disk would wait.
+			reading, loaded := context.WithCancel(ctx)
+			ahead := modeldevice.ReadAhead(reading, s.files.TextEncoder, s.files.Transformer)
+			defer func() { loaded(); err = errors.Join(err, ahead()) }()
 			session, err = graphruntime.NewResidentSession(0)
 			if err != nil {
 				return out, err
 			}
-			// A first draw reads the encoder and then the transformer, each in one stream: from dropped files the disk
-			// gives that half of what it gives four readers, so both are read ahead of it (modeldevice.ReadAhead).
-			ahead := modeldevice.ReadAhead(ctx, s.files.TextEncoder, s.files.Transformer)
-			defer func() { err = errors.Join(err, ahead()) }()
 		}
 		c := zImageConditioning(r.Prompt)
 		c.session = session

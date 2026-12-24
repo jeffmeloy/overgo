@@ -206,10 +206,12 @@ func (c matchedCell) reference(t *testing.T, base string, machine runrecord.Mach
 	first := measure("first result", "ms", ms(firsts...), ms(y.First))
 	first.Start = "ready"
 	measures := []scorecard.MatchedMeasure{quality}
+	proof := fmt.Sprintf("native commit %.12s jobs %s", strings.TrimSpace(string(read(c.native, "commit"))), digest(jobs.Bytes()))
 	if c.dropped {
 		// A first picture from dropped files (TestMatchedDraw -matched-dropped): neither server reads its weights before
 		// its first request, so both walls run on the one client's clock from a ready server. Each session drew the
 		// pictures its side keeps, on the cell's pin, and none of its files stayed resident.
+		var drawn []byte
 		cold := func(side, kept string) []float64 {
 			dirs := testcheck.Must(filepath.Glob(filepath.Join(base, droppedDraws, filepath.Base(filepath.Dir(c.native)), side+"*")))(t)
 			slices.Sort(dirs)
@@ -219,8 +221,11 @@ func (c matchedCell) reference(t *testing.T, base string, machine runrecord.Mach
 				sameDraws(t, base, kept, session)
 				var cache runrecord.LoadCache
 				testcheck.NoError(t, json.Unmarshal(read(session, "dropped.json"), &cache))
-				if cache.Start() != runrecord.LoadStartDropped || !bytes.Equal(read(session, "pin.json"), pinned) {
-					t.Fatalf("%s is not a session of %s from dropped files", session, kept)
+				if drawn == nil {
+					drawn = read(session, "commit")
+				}
+				if cache.Start() != runrecord.LoadStartDropped || !bytes.Equal(read(session, "pin.json"), pinned) || !bytes.Equal(read(session, "commit"), drawn) {
+					t.Fatalf("%s is not a session of %s from dropped files at the commit the others were drawn at", session, kept)
 				}
 				walls = append(walls, readHTTPDraws(t, dir, c.steps).First)
 			}
@@ -229,6 +234,7 @@ func (c matchedCell) reference(t *testing.T, base string, machine runrecord.Mach
 		load := measure("first result", "ms", cold("native", c.native), cold("reference", c.server))
 		load.Start = string(runrecord.LoadStartDropped)
 		measures = append(measures, load)
+		proof += fmt.Sprintf(", from dropped files commit %.12s", strings.TrimSpace(string(drawn)))
 	}
 	measures = append(measures, first,
 		measure("warm", "ms", ms(warms...), ms(y.Warm[:]...)),
@@ -250,7 +256,7 @@ func (c matchedCell) reference(t *testing.T, base string, machine runrecord.Mach
 			Bound: scorecard.MatchedBinding{
 				Request: digest(requests.Bytes()), Model: files, Environment: digest(pinned), Binary: pin.Image, Outputs: digest(outputs.Bytes()),
 				Scores: "heldout/paired/" + c.heldOut + ".json sha256:" + c.pin,
-				Proof:  fmt.Sprintf("native commit %.12s jobs %s", strings.TrimSpace(string(read(c.native, "commit"))), digest(jobs.Bytes())),
+				Proof:  proof,
 			},
 			Measures: measures,
 		},

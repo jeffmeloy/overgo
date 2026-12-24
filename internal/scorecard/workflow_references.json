@@ -127,7 +127,7 @@
           "binary": "ghcr.io/omacom/omarchy-local-ai/sdcpp-cuda-x86@sha256:58bc4a16ece15372689a97b8d0be9b48e43f4c0a2f120b364bcfbc90572cb6ee",
           "outputs": "sha256:057bdd73dabecbabcaef6b7ca947ae0b07f6590f4e50e5eca3c51cb6afb3f5d3",
           "scores": "heldout/paired/klein.json sha256:57677444c70fdc8f82e7a1dc29dcd531802739b985a88ec93be47007b625661c",
-          "proof": "native commit ea4967506457 jobs sha256:832d00726243eb5e8f20e924854d1a978a1e406a06c7bda893681f7a78c14acf"
+          "proof": "native commit ea4967506457 jobs sha256:832d00726243eb5e8f20e924854d1a978a1e406a06c7bda893681f7a78c14acf, from dropped files commit ca85230aef41"
         },
         "measures": [
           {
@@ -147,16 +147,16 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              3369.841,
-              3583.667,
-              3504.537,
-              3770.912
+              3146.504,
+              3211.296,
+              3307.798,
+              3322.344
             ],
             "reference": [
-              3180.864,
-              3643.184,
-              3591.694,
-              3655.335
+              3209.376,
+              3226.17,
+              3218.799,
+              3183.743
             ]
           },
           {
@@ -384,7 +384,7 @@
           "binary": "ghcr.io/omacom/omarchy-local-ai/sdcpp-cuda-x86@sha256:58bc4a16ece15372689a97b8d0be9b48e43f4c0a2f120b364bcfbc90572cb6ee",
           "outputs": "sha256:96ce26390ad11ed615577622761735bd2a3034e71c5d5b13f132362376968a9f",
           "scores": "heldout/paired/z.json sha256:8f8e2ed5298e6a54e8390beef383c741471d13151d3017ec6914f952dfa6ab46",
-          "proof": "native commit ea4967506457 jobs sha256:f40a1417acd68d8374df318800a8acb9e66334c803fde95e0ebc2098ad3b92ee"
+          "proof": "native commit ea4967506457 jobs sha256:f40a1417acd68d8374df318800a8acb9e66334c803fde95e0ebc2098ad3b92ee, from dropped files commit ca85230aef41"
         },
         "measures": [
           {
@@ -404,16 +404,16 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              4705.776,
-              5456.902,
-              4897.585,
-              5342.321
+              4632.454,
+              4475.01,
+              4501.446,
+              4473.024
             ],
             "reference": [
-              4530.333,
-              4960.403,
-              4538.405,
-              4991.8
+              4539.026,
+              4525.741,
+              4519.025,
+              4533.543
             ]
           },
           {
@@ -516,7 +516,7 @@
           "binary": "ghcr.io/omacom/omarchy-local-ai/sdcpp-cuda-x86@sha256:58bc4a16ece15372689a97b8d0be9b48e43f4c0a2f120b364bcfbc90572cb6ee",
           "outputs": "sha256:96ce26390ad11ed615577622761735bd2a3034e71c5d5b13f132362376968a9f",
           "scores": "heldout/paired/z.json sha256:8f8e2ed5298e6a54e8390beef383c741471d13151d3017ec6914f952dfa6ab46",
-          "proof": "native commit ea4967506457 jobs sha256:e9202bb5f74273ba2feda5a94710c2ae4e12fa7350c0284982dd2da0b516d406"
+          "proof": "native commit ea4967506457 jobs sha256:e9202bb5f74273ba2feda5a94710c2ae4e12fa7350c0284982dd2da0b516d406, from dropped files commit ca85230aef41"
         },
         "measures": [
           {
@@ -536,16 +536,16 @@
             "unit": "ms",
             "direction": "minimize",
             "native": [
-              5031.443,
-              5542.217,
-              4991.724,
-              5531.955
+              4671.075,
+              4855.566,
+              4747.994,
+              4710.866
             ],
             "reference": [
-              6361.88,
-              6743.616,
-              6339.513,
-              6508.137
+              6081.309,
+              6140.665,
+              6132.176,
+              6128.768
             ]
           },
           {

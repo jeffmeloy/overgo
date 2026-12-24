@@ -6,17 +6,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "h3-parity-one-step",
-          "title": "Hold the 294-frame H3 refinement by its one-step check again, and take the whole draw out of the test.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/latentvideo",
-            "internal/repoanalysis"
-          ],
-          "rationale": "SQA-1018. 902928025 replaced the one-step check of the 92,840-row refinement with a whole 294-frame draw held at 2.5 times the distance between two ComfyUI draws. Damaging the kept recordings shows that limit passes a clip frozen for its last 68 frames, shifted 32 pixels or mirrored, where the one-step check refused each at 5 to 15 times its limit. The test takes 785 s where it took 260 s. The draw's evidence is kept in the data root, and the check's inputs are still there."
-        },
-        {
           "id": "card-test-redraws",
           "title": "Cut the redraws and second opens confirmed by reading in the other card packages.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo ./internal/mediacapability ./internal/inference ./internal/sensenovarecipe -run '^(TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels|TestAServedRequestRedrawsAClipByItsDepth|TestHeldResidentReplay|TestFlashNextDecodeRoundIsStratas|TestFrozenSenseNovaGeneration)$'",

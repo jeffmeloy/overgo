@@ -3,7 +3,6 @@
 package main
 
 import (
-	"fmt"
 	"math"
 	"path/filepath"
 	"slices"
@@ -36,7 +35,9 @@ import (
 // four 9% over and no refinement 26% under; the saved frames' 3.8%, the sibling's 1.6%, two steps 22% and, unrefined,
 // 37%. Averaged over blocks the sibling sits 2.5% from the recording: the native clip at 0.6 of that, red and blue
 // exchanged at 9.9, a clip upside down at 22, mirrored at 6.6, played backwards at 3.7 and 30 levels brighter at
-// 7.7, while a clip one frame late (0.6) stays inside it, which the decoder's own test holds.
+// 7.7, while a clip one frame late (0.6) stays inside it, which the decoder's own test holds. The recording's own
+// sound a tick late sits at 3.4 of its sibling's distance and with its channels exchanged at 2.5, past the sound's 2.
+// The shot's receipt names what each of its six parts took in time and card memory, and the test reads it back.
 // A shot this short stays under the 12,288 rows the transformer routes its attention from, so the routed steps are
 // held on a 90-frame clip of 16,242: the pass's last three steps from ComfyUI's own clip noised to 0.9234 as a
 // refinement's is, where the clip pins the answer and ComfyUI's two dense kernels sit 0.06 apart. comfy_kitchen's
@@ -47,40 +48,28 @@ import (
 // 1.41, and the sampler's noise from another seed at 1.62 and 2.27. A threshold of 1.0 (0.94, 0.78) and ER-SDE at
 // its first order (0.67, 0.69) stay inside it: the kernel's and the solver's own tests hold those
 // (TestExecutorFlashAttentionMatchesReference, TestERSDEDrawsNoiseAsTorchDoes).
-// A pinned shot is 294 frames: 47,522 rows in its first pass, 92,840 in its refinement, 17 windows of the video
-// decoder and 490 ticks of sound. It is drawn whole from its prompt as the short shot is and held to ComfyUI's
-// recording of that length (ref2va-long's golden.py and shot.py), loosely: over that many rows a draw's own spread,
-// not its kernel, sets how far it lands. One evaluation there (evals.py) puts the native answer 0.089 from
-// comfy_kitchen's at the first level, where torch's sits 0.096, and at the last 0.019 from its routing without the
-// extra tokens where the routing with them sits 0.034 (the audio, 0.013 against 0.012, tells nothing apart); no
-// single step is held over the refinement's rows, whose routing the tail's 16,242 hold. Whole first passes at seeds
-// 42, 43 and 44 (seeds.py) land, from ComfyUI's v14 draw: its sibling's audio at 0.38, 0.34 and 0.48 and a native
-// one's from the same condition at 0.48, 0.36 and 0.36; video at 0.22, 0.16, 0.21 and 0.27, 0.12, 0.27; the decoded
-// sound's levels at 0.28, 0.40, 0.90 and 0.55, 0.51, 0.44. So the pinned seed's sibling is the nearest of the three
-// in its sound, and the native sound, a third quieter than ComfyUI's three at seed 42, is as loud as theirs at the
-// other two.
-// Measured when this was written, as multiples of the pinned sibling's distance: the native latents at 1.2 and 1.3
-// in the first pass and 1.2 and 1.3 refined, the frames' blocks at 1.3 and the sound's levels at 2.0; a first pass
-// from another seed at 2.0 and 3.1 and its sound at 4.9, the native refinement's audio saved in the first pass's
-// place at 3.1, the sound half as loud at 2.6 and backwards at 3.2, red and blue exchanged at 3.4, a clip upside
-// down at 7.9, backwards at 3.2 and 30 levels brighter at 2.9. The long shot's reach is 2.5 of that distance, inside
-// what ComfyUI's own sibling takes from seed to seed (3.2 for the sound) and under those faults. It admits a
-// mirrored clip (1.7), one a frame late (1.3, its sound 2.3), a sound one tick late or its channels exchanged (2.2),
-// another seed's video and an unrefined latent (1.6 and 1.8). The short shot refuses the mirror (6.6) and, of its
-// recording so changed, the late tick (3.4) and the exchange (2.5); the decoder's own test refuses the late frame,
-// the other seed's audio that seed, and the refined latent's detail the last: unrefined it is 32% under the
-// recording's, where the native holds 2% more and ComfyUI's sibling, the bar here, 6% more. The native decoders
-// alone, given ComfyUI's latents of this length, put the frames' blocks at 0.06 of the sibling's distance and the
-// sound's levels at 0.15.
-// The receipt names what each part of a shot took: the long one's two samples 475 s of its 619 s, the card holding
-// 43.4 GiB at most in the refinement, where ComfyUI's two passes take 121 s at 28.5 GiB. The host's peak moves with
-// the collector's pace: 6.0, 7.1, 7.3 and 10.6 GiB over four runs of the one shot.
+// A pinned shot is 294 frames, and its refinement canvas at 1344x768 is 92,840 rows, which the card refused before a
+// block's feed-forward half took its rows in runs. It is held the same way, by the pass's last step from ComfyUI's
+// refined clip (ref2va-long's step.py): its video alone, at 0.58 of that distance, since the shot keeps the first
+// pass's audio and one step's audio moves less with the extra tokens (0.011) than the two kernels differ. A run reading
+// another run's rows puts the 90-frame tail, two runs long, at 6.9. The long step's distance is 0.030 of its clip, and
+// comfy_kitchen's own step damaged beyond the 27 latent frames the tail reaches lies far outside it (ref2va-long's
+// reach.py): its last 20 of 87 latent frames frozen at 7.6, the last 9 repeating the 9 before at 5.3, the last 6 empty
+// at 8.9, and all after the 30th shifted 32 pixels at 14.2 or mirrored at 15.5, where the clip left as it was before
+// the step sits at 3.0. A whole 294-frame draw from the prompt, held to ComfyUI's recording of that length, refuses
+// none of those five: over 47,522 and 92,840 rows a draw's own spread, not its kernel, sets how far it lands. At a
+// reach of 2.5 times the distance between ComfyUI's two draws, 0.62 of the refined latent, the native refinement (1.2)
+// passes with each of them (1.4, 1.3, 1.6, 1.8 and 1.8), and its saved frames (1.3) with the last 68 frozen (1.5),
+// mirrored from frame 100 (1.6) or shifted (1.8). So that draw is not repeated here, and this test draws no first pass
+// and decodes no clip of that length: what one draw measured is kept in the data root under
+// experiments/h3-video/ref2va-long/native (shot/shot.json's receipt and measured.log), and the host's peak moved with
+// the collector's pace, 6.0, 7.1, 7.3 and 10.6 GiB over four runs of the one shot.
 func TestMiniMaxH3Ref2VAParity(t *testing.T) {
-	const drawReach, soundReach, frameReach, latentDetail, frameDetail, longReach = 4, 2, 3, 0.03, 0.15, 2.5
+	const drawReach, soundReach, frameReach, latentDetail, frameDetail = 4, 2, 3, 0.03, 0.15
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	experiments := roots.RoleRoot(dataroot.RoleExperiments)
 	sample, recorded := filepath.Join(experiments, "h3-video", "ref2va-sample"), filepath.Join(experiments, "h3-video", "ref2va-v14")
-	long := filepath.Join(experiments, "h3-video", "ref2va-long")
+	long, wide := filepath.Join(experiments, "h3-video", "ref2va-long"), filepath.Join(experiments, "h3-video", "ref2va-two-pass", "wide.safetensors")
 	pictures := []string{filepath.Join(experiments, "h3-still", "red", "output.png"), filepath.Join(experiments, "h3-still", "separate-seed", "output.png")}
 	for path, digest := range map[string]string{
 		pictures[0]:                       "fa55ce4ab82386be44557f42dec440596f28dcc4a047cda81e0b32305d82e684",
@@ -96,12 +85,10 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 		filepath.Join(recorded, "long-routed.safetensors"):       "2324a6c97a410670bed9938e0bfe82ac28ea51785cc8dea5a7529a74d558292c",
 		filepath.Join(recorded, "tail-routed.safetensors"):       "af290a33d305964e6656715baa95a079ef7d2ff5c156fd2cd263ed12619b654c",
 		filepath.Join(recorded, "tail-routed-plain.safetensors"): "905927620168b1ff4ae3bd620b014879e859dc0cc00214e6d3bd9bffc86bb76f",
-		filepath.Join(long, "first.safetensors"):                 "afd9e38bb3eba55c659bb807f42946476ef2e89b2e51aa1ddfa4aae540585081",
-		filepath.Join(long, "sibling.safetensors"):               "5aad540e2837e10fedba0a342c3e70ffbf60c912ddbd7507fe2bd0f54a1d89fb",
-		filepath.Join(long, "refined.safetensors"):               "2cc36522d46885e21edc6ab37370890d8830e37a1b7d7c1370cba6a117cc0f9b",
-		filepath.Join(long, "sibling-refined.safetensors"):       "583bde1984d7479f78b0a52f81313d446885309b57de4482944e272fcd5a235e",
-		filepath.Join(long, "recording.mp4"):                     "5c00654dd3361e7acc440e684cc17708c17a3d48dbf3a5ad6767b634443ee656",
-		filepath.Join(long, "sibling.mp4"):                       "949a3fb16bf89363bd649ae3533c4a26baaed074ffd819420698e95be54055db",
+		wide: "bd9c66916713018f5424328460c7516a7b30cbafcdb2368480aa3438f126b8d0",
+		filepath.Join(long, "refined.safetensors"):           "2cc36522d46885e21edc6ab37370890d8830e37a1b7d7c1370cba6a117cc0f9b",
+		filepath.Join(long, "step-routed.safetensors"):       "3951684115039f1fbb36108496a28c16ef422e3fa3caef58e2ce9adb3840bd1d",
+		filepath.Join(long, "step-routed-plain.safetensors"): "88039c043beddab883330b891f8db509a26d46b293d1dcfc4d407ff8914fa6ea",
 	} {
 		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t).DigestHex() != digest {
 			t.Fatalf("unexpected fixture %s", path)
@@ -163,10 +150,17 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 		arguments := append([]string{"-nostdin", "-v", "error", "-threads", "1", "-i", path}, stream...)
 		return testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: tool, Args: append(arguments, "pipe:1")}))(t)
 	}
-	const width, height, colours, block, tick = 1344, 768, 3, 32, 800
+	const width, height, frames, colours, block, tick = 1344, 768, 22, 3, 32, 800
+	video := func(path string) []byte {
+		pixels := decode(path, "-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "rgb24")
+		if len(pixels) != frames*height*width*colours {
+			t.Fatalf("%s decodes to %d bytes, not %d frames of %dx%d", path, len(pixels), frames, width, height)
+		}
+		return pixels
+	}
 	// pooled sums each colour over the blocks of every frame.
 	pooled := func(pixels []byte) []float32 {
-		sums := make([]float32, len(pixels)/(height*width*colours)*(height/block)*(width/block)*colours)
+		sums := make([]float32, frames*(height/block)*(width/block)*colours)
 		for i, level := range pixels {
 			pixel := i / colours
 			x, y, frame := pixel%width, pixel/width%height, pixel/(width*height)
@@ -189,99 +183,82 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 		}
 		return levels
 	}
-	// The routed steps, from a 90-frame clip of ComfyUI's own noised again as a refinement's is: the pass's last three.
-	// They come first, so a routing fault does not wait on the shots.
-	routed := filepath.Join(t.TempDir(), "routed.safetensors")
+	// The routed steps, each from a clip of ComfyUI's own noised again as a refinement's is: the pass's last three over
+	// 90 frames, and its last over a pinned shot's refinement canvas, whose audio the shot does not keep. They come
+	// first, so a routing fault does not wait on the shot.
 	profile := latentvideo.Ref2VA()
-	sigmas := profile.Sigmas[2:]
-	testcheck.NoError(t, latentvideo.SampleRef2VA(t.Context(), filepath.Join(roots.References("bookstudio"), "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors"), routed, latentvideo.Ref2VASample{
-		Condition: filepath.Join(sample, "condition.safetensors"), Start: filepath.Join(recorded, "long-routed.safetensors"), Width: 960, Height: 544, Frames: 90,
-		Steps: len(sigmas) - 1, Denoise: 1, Seed: 42 + profile.RefineSeed, Sigmas: sigmas}))
-	gotVideo, gotAudio := read(routed, 27, 34, 60, 150)
-	plainVideo, plainAudio := read(filepath.Join(recorded, "tail-routed-plain.safetensors"), 27, 34, 60, 150)
-	extraVideo, extraAudio := read(filepath.Join(recorded, "tail-routed.safetensors"), 27, 34, 60, 150)
-	for _, stream := range []struct {
-		name               string
-		got, plain, tokens []float32
-	}{{"routed tail video", gotVideo, plainVideo, extraVideo}, {"routed tail audio", gotAudio, plainAudio, extraAudio}} {
-		if native, comfy := distances(stream.name, stream.got, stream.plain, stream.tokens); !(native <= comfy) {
-			t.Fatalf("%s sits further from comfy_kitchen's routing than its routing with extra tokens does", stream.name)
-		}
-	}
-
-	// Each shot is drawn from its prompt and held to ComfyUI's recording of its length: the short one by its own
-	// reaches and its detail, the long one by its reach and its refined latent's detail within the sibling's.
-	for _, shot := range []struct {
-		name, recorded, first, refined    string
-		frames                            int
-		latents, ticks                    uint64
-		drawReach, frameReach, soundReach float64
-		detailed                          bool
+	for _, clip := range []struct {
+		name, condition, start, plain, tokens string
+		width, height, frames                 int
+		sigmas                                []float32
+		shape                                 [4]uint64
+		// kept counts the streams the shot keeps from this canvas: the video, and the first canvas's audio.
+		kept int
 	}{
-		{"", recorded, "golden.safetensors", "golden-refined.safetensors", 22, 7, 37, drawReach, frameReach, soundReach, true},
-		{"long ", long, "first.safetensors", "refined.safetensors", 294, 87, 490, longReach, longReach, longReach, false},
+		{"routed tail", filepath.Join(sample, "condition.safetensors"), filepath.Join(recorded, "long-routed.safetensors"),
+			filepath.Join(recorded, "tail-routed-plain.safetensors"), filepath.Join(recorded, "tail-routed.safetensors"), 960, 544, 90, profile.Sigmas[2:], [4]uint64{27, 34, 60, 150}, 2},
+		{"long step", wide, filepath.Join(long, "refined.safetensors"),
+			filepath.Join(long, "step-routed-plain.safetensors"), filepath.Join(long, "step-routed.safetensors"), 1344, 768, 294, profile.Sigmas[4:], [4]uint64{87, 48, 84, 490}, 1},
 	} {
-		out := filepath.Join(t.TempDir(), "shot")
-		testcheck.NoError(t, runEvaluationCommand("-render-ref2va", "The teapot in <Picture 1> slowly turns blue like the one in <Picture 2>. A bell rings as in <Audio 1>.",
-			"-model-path", roots.References("bookstudio"), "-media-out", out, "-ref-image", pictures[0], "-ref-image", pictures[1], "-ref-audio", filepath.Join(sample, "bell.wav"),
-			"-seed", "42", "-render-set", fmt.Sprintf("width=960,height=544,frames=%d,refine_width=1344,refine_height=768", shot.frames)))
-		var receipt struct {
-			Stages   []processmeasure.Part `json:"stages"`
-			Resident uint64                `json:"peak_resident_bytes"`
-		}
-		testcheck.NoError(t, jsonfile.Decode(filepath.Join(out, "shot.json"), &receipt))
-		var parts []string
-		for _, part := range receipt.Stages {
-			parts = append(parts, part.Name)
-			t.Logf("%s%s: %.1f s, %.2f GiB of the card at most", shot.name, part.Name, part.Wall.Seconds(), float64(part.PeakDeviceBytes)/(1<<30))
-		}
-		t.Logf("%sshot: %.2f GiB of host memory at most", shot.name, float64(receipt.Resident)/(1<<30))
-		if !slices.Equal(parts, []string{"pass-one condition", "pass-one sample", "upscale", "refine condition", "refine sample", "decode"}) || receipt.Resident == 0 ||
-			slices.ContainsFunc(receipt.Stages, func(part processmeasure.Part) bool { return part.Wall <= 0 || part.PeakDeviceBytes == 0 }) {
-			t.Fatalf("%sshot's receipt does not name what each of its parts took", shot.name)
-		}
-		for _, pass := range []struct {
-			name, native, comfy, sibling string
-			height, width                uint64
-		}{
-			{"first pass", filepath.Join(out, "pass-one", "clip.safetensors"), filepath.Join(shot.recorded, shot.first), filepath.Join(shot.recorded, "sibling.safetensors"), 34, 60},
-			{"refinement", filepath.Join(out, "refine", "clip.safetensors"), filepath.Join(shot.recorded, shot.refined), filepath.Join(shot.recorded, "sibling-refined.safetensors"), 48, 84},
-		} {
-			video, audio := read(pass.native, shot.latents, pass.height, pass.width, shot.ticks)
-			wantVideo, wantAudio := read(pass.comfy, shot.latents, pass.height, pass.width, shot.ticks)
-			ownVideo, ownAudio := read(pass.sibling, shot.latents, pass.height, pass.width, shot.ticks)
-			apart(shot.name+pass.name+" video", video, wantVideo, ownVideo, shot.drawReach)
-			apart(shot.name+pass.name+" audio", audio, wantAudio, ownAudio, shot.drawReach)
-			if pass.height == 48 {
-				energy := func(clip []float32) float64 {
-					return detail(func(i int) float64 { return float64(clip[i]) }, len(clip), int(pass.height), int(pass.width), 1)
-				}
-				reach := latentDetail
-				if !shot.detailed {
-					reach = math.Abs(energy(ownVideo)/energy(wantVideo) - 1)
-				}
-				detailed(shot.name+"refined latent", energy(video), energy(wantVideo), reach)
+		routed := filepath.Join(t.TempDir(), "routed.safetensors")
+		testcheck.NoError(t, latentvideo.SampleRef2VA(t.Context(), filepath.Join(roots.References("bookstudio"), "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors"), routed, latentvideo.Ref2VASample{
+			Condition: clip.condition, Start: clip.start, Width: clip.width, Height: clip.height, Frames: clip.frames,
+			Steps: len(clip.sigmas) - 1, Denoise: 1, Seed: 42 + profile.RefineSeed, Sigmas: clip.sigmas}))
+		gotVideo, gotAudio := read(routed, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
+		plainVideo, plainAudio := read(clip.plain, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
+		extraVideo, extraAudio := read(clip.tokens, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
+		streams := []struct {
+			name               string
+			got, plain, tokens []float32
+		}{{clip.name + " video", gotVideo, plainVideo, extraVideo}, {clip.name + " audio", gotAudio, plainAudio, extraAudio}}
+		for _, stream := range streams[:clip.kept] {
+			if native, comfy := distances(stream.name, stream.got, stream.plain, stream.tokens); !(native <= comfy) {
+				t.Fatalf("%s sits further from comfy_kitchen's routing than its routing with extra tokens does", stream.name)
 			}
 		}
-		// frames are a clip's pooled blocks and, for a shot held by it, its detail: one clip's pixels are held at a time.
-		frames := func(path string) (sums []float32, detail float64) {
-			pixels := decode(path, "-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "rgb24")
-			if len(pixels) != shot.frames*height*width*colours {
-				t.Fatalf("%s decodes to %d bytes, not %d frames of %dx%d", path, len(pixels), shot.frames, width, height)
-			}
-			if shot.detailed {
-				detail = energy(pixels)
-			}
-			return pooled(pixels), detail
-		}
-		native, nativeDetail := frames(filepath.Join(out, "clip.mp4"))
-		comfy, comfyDetail := frames(filepath.Join(shot.recorded, "recording.mp4"))
-		own, _ := frames(filepath.Join(shot.recorded, "sibling.mp4"))
-		if shot.detailed {
-			detailed("saved frames", nativeDetail, comfyDetail, frameDetail)
-		}
-		apart(shot.name+"saved frames", native, comfy, own, shot.frameReach)
-		apart(shot.name+"saved sound", level(filepath.Join(out, "clip.mp4")), level(filepath.Join(shot.recorded, "recording.mp4")), level(filepath.Join(shot.recorded, "sibling.mp4")), shot.soundReach)
 	}
 
+	// The shot is drawn from its prompt and held to ComfyUI's recording of its length.
+	out := filepath.Join(t.TempDir(), "shot")
+	testcheck.NoError(t, runEvaluationCommand("-render-ref2va", "The teapot in <Picture 1> slowly turns blue like the one in <Picture 2>. A bell rings as in <Audio 1>.",
+		"-model-path", roots.References("bookstudio"), "-media-out", out, "-ref-image", pictures[0], "-ref-image", pictures[1], "-ref-audio", filepath.Join(sample, "bell.wav"),
+		"-seed", "42", "-render-set", "width=960,height=544,frames=22,refine_width=1344,refine_height=768"))
+	var receipt struct {
+		Stages   []processmeasure.Part `json:"stages"`
+		Resident uint64                `json:"peak_resident_bytes"`
+	}
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(out, "shot.json"), &receipt))
+	var parts []string
+	for _, part := range receipt.Stages {
+		parts = append(parts, part.Name)
+		t.Logf("%s: %.1f s, %.2f GiB of the card at most", part.Name, part.Wall.Seconds(), float64(part.PeakDeviceBytes)/(1<<30))
+	}
+	t.Logf("shot: %.2f GiB of host memory at most", float64(receipt.Resident)/(1<<30))
+	if !slices.Equal(parts, []string{"pass-one condition", "pass-one sample", "upscale", "refine condition", "refine sample", "decode"}) || receipt.Resident == 0 ||
+		slices.ContainsFunc(receipt.Stages, func(part processmeasure.Part) bool { return part.Wall <= 0 || part.PeakDeviceBytes == 0 }) {
+		t.Fatal("shot's receipt does not name what each of its parts took")
+	}
+	for _, pass := range []struct {
+		name, native, comfy, sibling string
+		height, width                uint64
+	}{
+		{"first pass", filepath.Join(out, "pass-one", "clip.safetensors"), filepath.Join(recorded, "golden.safetensors"), filepath.Join(recorded, "sibling.safetensors"), 34, 60},
+		{"refinement", filepath.Join(out, "refine", "clip.safetensors"), filepath.Join(recorded, "golden-refined.safetensors"), filepath.Join(recorded, "sibling-refined.safetensors"), 48, 84},
+	} {
+		video, audio := read(pass.native, 7, pass.height, pass.width, 37)
+		wantVideo, wantAudio := read(pass.comfy, 7, pass.height, pass.width, 37)
+		ownVideo, ownAudio := read(pass.sibling, 7, pass.height, pass.width, 37)
+		apart(pass.name+" video", video, wantVideo, ownVideo, drawReach)
+		apart(pass.name+" audio", audio, wantAudio, ownAudio, drawReach)
+		if pass.height == 48 {
+			energy := func(clip []float32) float64 {
+				return detail(func(i int) float64 { return float64(clip[i]) }, len(clip), int(pass.height), int(pass.width), 1)
+			}
+			detailed("refined latent", energy(video), energy(wantVideo), latentDetail)
+		}
+	}
+	native, comfy := video(filepath.Join(out, "clip.mp4")), video(filepath.Join(recorded, "recording.mp4"))
+	detailed("saved frames", energy(native), energy(comfy), frameDetail)
+	apart("saved frames", pooled(native), pooled(comfy), pooled(video(filepath.Join(recorded, "sibling.mp4"))), frameReach)
+	apart("saved sound", level(filepath.Join(out, "clip.mp4")), level(filepath.Join(recorded, "recording.mp4")), level(filepath.Join(recorded, "sibling.mp4")), soundReach)
 }

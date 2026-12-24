@@ -2,6 +2,7 @@ package repoanalysis
 
 import (
 	"fmt"
+	"go/parser"
 	"slices"
 	"strings"
 	"sync"
@@ -459,6 +460,26 @@ func TestEveryDecidingNumberSaysWhereItComesFrom(t *testing.T) {
 	loosened[cap].value = "4"
 	if refused := testcheck.Must(refusedNumbers(found, append(loosened, loosened[cap]), added, gosyntax.Snapshot{}))(t); len(refused) != len(wantRefused) {
 		t.Errorf("a cap of a value the file did not hold is refused %q, want it refused beside the readings of patience", refused)
+	}
+
+	// The value a moved number keeps is its expression: another spelling or a renamed variable is the same number,
+	// another unit, operand order or sign is not (SQA-1003).
+	for _, pair := range []struct {
+		before, after string
+		same          bool
+	}{
+		{"2e-3", "0.002", true},
+		{"0.03 * max(analytic, finite)", "0.03 * max(a, (b))", true},
+		{"2 * time.Millisecond", "2 * time.Hour", false},
+		{"time.Millisecond", "time.Hour", false},
+		{"1.0 / 1000.0", "1000.0 / 1.0", false},
+		{"limit - 2", "limit + 2", false},
+		{"2", "-2", false},
+	} {
+		before, after := writtenValue(testcheck.Must(parser.ParseExpr(pair.before))(t)), writtenValue(testcheck.Must(parser.ParseExpr(pair.after))(t))
+		if (before == after) != pair.same {
+			t.Errorf("%s reads as %q and %s as %q, want the same value %t", pair.before, before, pair.after, after, pair.same)
+		}
 	}
 
 	live := testcheck.Must(liveDecidingNumbers())(t)

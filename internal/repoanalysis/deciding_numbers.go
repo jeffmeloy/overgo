@@ -86,8 +86,8 @@ type decidingNumber struct {
 	flag     flagDefault
 	// written are where its numbers without provenance are written: the place itself, or a constant's declaration.
 	written []lineSite
-	// value is the numbers the place's own expression writes, each in its exact form and sorted, so that 2e-3 and
-	// 0.002 are one value: what a change must keep for the number to be one it moved (refusedNumbers).
+	// value is the shape of the place's own expression (writtenValue), in which 2e-3 and 0.002 are one value: what a
+	// change must keep for the number to be one it moved (refusedNumbers).
 	value string
 }
 
@@ -870,16 +870,33 @@ func (walk *censusWalk) duration(expression ast.Expr) {
 	}
 }
 
-// writtenValue is the number literals expression writes, each in its exact form, sorted.
+// writtenValue is expression's shape: its operators, calls and selected names in the order they stand, each number in
+// its exact form, and a blank for every other name. A renamed variable or another spelling of a number keeps it; a unit,
+// an operand order or a sign does not.
 func writtenValue(expression ast.Expr) string {
-	var values []string
+	var shape []string
 	for node := range ast.Preorder(expression) {
-		if literal, ok := node.(*ast.BasicLit); ok && (literal.Kind == token.INT || literal.Kind == token.FLOAT) {
-			values = append(values, constant.MakeFromLiteral(literal.Value, literal.Kind, 0).ExactString())
+		switch node := node.(type) {
+		case *ast.ParenExpr:
+		case *ast.Ident:
+			shape = append(shape, "_")
+		case *ast.SelectorExpr:
+			shape = append(shape, "."+node.Sel.Name)
+		case *ast.BinaryExpr:
+			shape = append(shape, node.Op.String())
+		case *ast.UnaryExpr:
+			shape = append(shape, "unary"+node.Op.String())
+		case *ast.BasicLit:
+			if node.Kind == token.INT || node.Kind == token.FLOAT {
+				shape = append(shape, constant.MakeFromLiteral(node.Value, node.Kind, 0).ExactString())
+			} else {
+				shape = append(shape, node.Value)
+			}
+		default:
+			shape = append(shape, fmt.Sprintf("%T", node))
 		}
 	}
-	slices.Sort(values)
-	return strings.Join(values, " ")
+	return strings.Join(shape, " ")
 }
 
 // place records the number a place takes when it has no provenance, and marks it taken.

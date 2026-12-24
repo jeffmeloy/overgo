@@ -14,7 +14,7 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "The owner's first production-length native shot (12-24). Each piece is held at its own stage; no row has drawn a whole 294-frame shot: both passes, the upscale, the 1344x768 decode, the first pass's audio and the MP4, read against ComfyUI's ref2va-long recording with wall time and peak memory on record. One hop on the installed 32B encoder: the 4B encoder and the chained hop swap in under their own rows. It becomes the parity test's own shot, in place of its 22-frame shot and one-step long case."
+          "rationale": "The owner's first production-length native shot (12-24). Each piece is held at its own stage; no row has drawn a whole 294-frame shot: both passes, the upscale, the 1344x768 decode, the first pass's audio and the MP4, read against ComfyUI's ref2va-long recording with wall time and peak memory on record. One hop on the installed 32B encoder: the 4B encoder and the chained hop swap in under their own rows. It joins the parity test beside the 22-frame shot, in place of the one-step long case."
         },
         {
           "id": "h3-served-shot",
@@ -241,7 +241,7 @@
             "internal/latentvideo",
             "cmd/evaluate"
           ],
-          "rationale": "The owner put this in the v14 chain (12-24). BookStudio's v14 run encodes with Qwen/Qwen3.5-4B at bf16, its vision tower, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory; no GGUF encoder has rendered a shot. Qwen3.5-4B is installed, the adapter is not: decision stage-platos-key. Reuse the PlatoKeys path checked for Qwen3.5-2B. Hold the conditioning to the 32B encoder's, then one shot. Nothing waits on it."
+          "rationale": "The owner put this in the v14 chain (12-24). BookStudio's v14 run encodes with Qwen/Qwen3.5-4B at bf16, its vision tower, the pk_lora_vision adapter and its map from six of the model's layers to the 32B encoder's 5120 states, reported to match it at 17 GB less host memory. Qwen3.5-4B is installed and the adapter staged on the owner's go-ahead: Alissonerdx/TE-PK-Minimax-H3 at 509844eb, Apache-2.0. Reuse the PlatoKeys path checked for Qwen3.5-2B. Hold the conditioning to the 32B encoder's, then one shot."
         },
         {
           "id": "drama3-speech",
@@ -546,20 +546,6 @@
         "bookstudio-integration/h3-guide-anchor"
       ],
       "asked": "2026-12-24"
-    },
-    {
-      "id": "stage-platos-key",
-      "question": "h3-platos-key-encoder needs the adapter minimax_h3_32b_pk_lora_vision_qwen3.5_4b.safetensors, which is not staged. The reviewer read its source from Hugging Face's API: Alissonerdx/TE-PK-Minimax-H3 at 509844ebb934bb29d7b6dd6cad93d13e705df533, under qwen3.5, 412,700,188 bytes, SHA-256 87b74623938878cdeb1f8dfbc47fa1daf6b803e101eb7627f81a9a3ec771670e, Apache-2.0. BookStudio's v14 run loaded Qwen/Qwen3.5-4B at bf16 with it, and Qwen3.5-4B is installed under the data root's models; no GGUF file is needed. The node pack that applies the adapter is GPL-3.0: read for the concept, copy nothing. Download and stage the adapter, or stay on the installed 32B encoder at 17 GB more host memory?",
-      "options": [
-        "download and stage the adapter",
-        "stay on the installed 32B encoder"
-      ],
-      "recommendation": "download and stage the adapter",
-      "blocks": [
-        "bookstudio-integration/h3-platos-key-encoder"
-      ],
-      "asked": "2026-12-24",
-      "owners_act": "download"
     },
     {
       "id": "stage-drama3",

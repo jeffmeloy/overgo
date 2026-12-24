@@ -9,7 +9,6 @@
           "id": "reachable-scope",
           "title": "Requalify the worker on wave 1 under the scope its failing tests name, so wave 2 is spent under a scope a live cycle has.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestTheWorkerRequalifiesUnderTheNamedScope$'",
-          "card_work": true,
           "files": [
             "cmd/evaluate"
           ],

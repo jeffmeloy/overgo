@@ -443,7 +443,7 @@ func (record Record) JudgesReference(key string) error {
 	for _, ref := range declaredWorkflowReferences() {
 		if ref.Matched != nil {
 			// A matched comparison is judged by its own samples wherever it stands.
-			if slices.ContainsFunc(ref.Matched.Measures, func(m MatchedMeasure) bool { return ref.key(m.label()) == key }) {
+			if slices.ContainsFunc(ref.Matched.Measures, func(m MatchedMeasure) bool { return ref.key(m.Label()) == key }) {
 				if ref.standsOn(record) {
 					return nil
 				}

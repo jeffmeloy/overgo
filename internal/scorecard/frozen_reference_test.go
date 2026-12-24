@@ -161,8 +161,8 @@ func TestAFrozenReferenceIsKeptButNoLongerOwed(t *testing.T) {
 	}
 	for _, ref := range []WorkflowReference{klein, limited} {
 		for _, m := range ref.Matched.Measures {
-			if open[ref.key(m.label())] != (m.Owed() != "") {
-				t.Errorf("%s %s: filed as a gap %t, owed %q", ref.Variant, m.label(), open[ref.key(m.label())], m.Owed())
+			if open[ref.key(m.Label())] != (m.Owed() != "") {
+				t.Errorf("%s %s: filed as a gap %t, owed %q", ref.Variant, m.Label(), open[ref.key(m.Label())], m.Owed())
 			}
 		}
 	}
@@ -185,18 +185,6 @@ func TestAFrozenMeasureIsHeldToItsReferenceAndItself(t *testing.T) {
 		Server     map[string]json.RawMessage `json:"server"`
 	}
 	testcheck.NoError(t, json.Unmarshal(workflowReferencesJSON, &document))
-	// Every matched measure the document keeps was read on both sides (cold-start): three first pictures from dropped
-	// files stood there owed with no reading on either, as no draw had ever started from dropped files.
-	for _, ref := range testcheck.Must(parseWorkflowReferences(workflowReferencesJSON))(t) {
-		if ref.Matched == nil {
-			continue
-		}
-		for _, m := range ref.Matched.Measures {
-			if len(m.Native) == 0 || len(m.Reference) == 0 {
-				t.Errorf("%s (%s) keeps %s with no reading on a side", ref.Model, ref.Variant, m.label())
-			}
-		}
-	}
 	var image, driver string
 	testcheck.NoError(t, json.Unmarshal(document.Server["image"], &image))
 	testcheck.NoError(t, json.Unmarshal(document.Server["driver"], &driver))
@@ -263,5 +251,46 @@ func TestAFrozenMeasureIsHeldToItsReferenceAndItself(t *testing.T) {
 	}
 	if len(owed) != 5 {
 		t.Errorf("%d measures are owed, want the fall among the reference's, the two counts and the two falls below their own: %v", len(owed), owed)
+	}
+}
+
+// TestNoMatchedMeasureIsOwed holds every matched measure the document keeps to its reference or to a reason on record
+// (SQA-1006: the row that closes the owed measures had a check that passed with all of them open). A measure is
+// frozen, or it names the debt it keeps and why. The reason answers that debt only: an overlap that becomes a loss,
+// a frozen measure still carrying one, and a side with no reading (three first pictures from dropped files once stood
+// in the document with none) all answer for themselves again.
+func TestNoMatchedMeasureIsOwed(t *testing.T) {
+	t.Parallel()
+	level := MatchedMeasure{Name: "warm", Unit: "ms", Direction: runrecord.DirectionMinimize, Native: []float64{1380, 1750}, Reference: []float64{1396, 1472}}
+	behind, ahead, unread := level, level, level
+	behind.Native, ahead.Native, unread.Reference = []float64{1739, 1750}, []float64{1354, 1386}, nil
+	reason := &Acceptance{Owed: level.Owed(), Why: "the first changed prompt uploads the encoder again"}
+	for name, c := range map[string]struct {
+		measure MatchedMeasure
+		reason  *Acceptance
+		want    string
+	}{
+		"level with no reason":           {level, nil, "its readings overlap the reference's"},
+		"level with its reason":          {level, reason, ""},
+		"level with an empty reason":     {level, &Acceptance{Owed: level.Owed()}, "its readings overlap the reference's"},
+		"behind with the level's reason": {behind, reason, "every reading is worse than the reference's"},
+		"ahead with a reason left on":    {ahead, reason, "it carries a reason for a debt it no longer has: its readings overlap the reference's"},
+		"ahead":                          {ahead, nil, ""},
+		"unread with a reason":           {unread, &Acceptance{Owed: unread.Owed(), Why: "never drawn"}, "no reading of the reference stands beside it"},
+	} {
+		c.measure.Accepted = c.reason
+		if got := c.measure.Unanswered(); got != c.want {
+			t.Errorf("%s: unanswered %q, want %q", name, got, c.want)
+		}
+	}
+	for _, ref := range testcheck.Must(parseWorkflowReferences(workflowReferencesJSON))(t) {
+		if ref.Matched == nil {
+			continue
+		}
+		for _, m := range ref.Matched.Measures {
+			if open := m.Unanswered(); open != "" {
+				t.Errorf("%s (%s) %s: %s, with no reason on record for it", ref.Model, ref.Variant, m.Label(), open)
+			}
+		}
 	}
 }

@@ -39,16 +39,36 @@ type matchedCell struct {
 	saved [2]string
 	// dropped says the cell's first picture is also read from dropped files, in droppedDraws.
 	dropped bool
+	// accepted answers for a debt a measure of the cell keeps, by the measure's label: the debt as the scorecard
+	// words it, typed here and not read from the draws, so readings that come to owe something else are not answered
+	// for by a refresh (scorecard.MatchedMeasure.Unanswered).
+	accepted map[string]scorecard.Acceptance
 }
+
+// The reasons the cells' open debts stand on record with. The loads are bound by what carries them: the disk gives a
+// first read 6 to 7 GB/s, and the card's link trained to 8 of its 16 lanes uploads 12.4 GB/s (measured 2026-12-24;
+// reading the weights ahead in small blocks was the last gain, 7c8df2d08, and reading one weight ahead of the upload
+// from pinned memory gained 0.06 s of a resident load).
+var (
+	levelFromDropped = map[string]scorecard.Acceptance{"first result from a dropped start": {Owed: "its readings overlap the reference's",
+		Why: "level with sd-server; the load is bound by the disk's first read and the card's 8-lane link"}}
+	firstChangedPrompt = scorecard.Acceptance{Owed: "its readings overlap the reference's",
+		Why: "a session's first changed prompt uploads the encoder again, once, at the link's rate, and every later draw holds it and is level or ahead; holding it from the first draw costs each fixed-prompt session 3 to 4 GiB of card"}
+	oneSave = scorecard.Acceptance{Owed: "every reading is worse than the reference's",
+		Why: "one reading a side through Fantasi's client (2026-12-22, native 933d1f6a3), which says nothing either way; the server's draws of the request are its warm measure"}
+)
 
 // The cells are the matched draws the Klein and Z-Image verdicts already hold to their inventories.
 var matchedCells = []matchedCell{
-	{model: "flux2-klein-4b", variant: "fixed-prompt-1024", native: matchedSide("klein", "native"), server: matchedSide("klein", "reference"), steps: 4, heldOut: "klein", pin: kleinHeldOut, dropped: true},
+	{model: "flux2-klein-4b", variant: "fixed-prompt-1024", native: matchedSide("klein", "native"), server: matchedSide("klein", "reference"), steps: 4, heldOut: "klein", pin: kleinHeldOut, dropped: true,
+		accepted: levelFromDropped},
 	{model: "flux2-klein-4b", variant: "changing-prompts-1024", native: matchedSide("klein-open", "native"), server: matchedSide("klein-open", "reference"), steps: 4, heldOut: "klein", pin: kleinHeldOut,
-		saved: [2]string{"encoder-planes/klein", "klein-reference-qt"}},
-	{model: "z-image-turbo", variant: "fixed-prompt-1024", native: matchedSide("z", "native"), server: matchedSide("z", "reference"), steps: 8, heldOut: "z", pin: zHeldOut, dropped: true},
+		saved: [2]string{"encoder-planes/klein", "klein-reference-qt"}, accepted: map[string]scorecard.Acceptance{"warm": firstChangedPrompt, "save": oneSave}},
+	{model: "z-image-turbo", variant: "fixed-prompt-1024", native: matchedSide("z", "native"), server: matchedSide("z", "reference"), steps: 8, heldOut: "z", pin: zHeldOut, dropped: true,
+		accepted: levelFromDropped},
 	{model: "z-image-turbo", variant: "fixed-prompt-1024-offload", native: zLimited, server: matchedSide("z7", "reference"), steps: 8, heldOut: "z", pin: zHeldOut, dropped: true},
-	{model: "z-image-turbo", variant: "changing-prompts-1024", native: matchedSide("z-open", "native"), server: matchedSide("z-open", "reference"), steps: 8, heldOut: "z", pin: zHeldOut},
+	{model: "z-image-turbo", variant: "changing-prompts-1024", native: matchedSide("z-open", "native"), server: matchedSide("z-open", "reference"), steps: 8, heldOut: "z", pin: zHeldOut,
+		accepted: map[string]scorecard.Acceptance{"warm": firstChangedPrompt}},
 }
 
 // holdMatchedReferences builds each of model's matched comparisons from the draws both servers made of the same
@@ -248,6 +268,11 @@ func (c matchedCell) reference(t *testing.T, base string, machine runrecord.Mach
 			return ms(testcheck.Must(time.ParseDuration(seconds + "s"))(t))
 		}
 		measures = append(measures, measure("save", "ms", wall(c.saved[0]), wall(c.saved[1])))
+	}
+	for i, m := range measures {
+		if reason, ok := c.accepted[m.Label()]; ok {
+			measures[i].Accepted = &reason
+		}
 	}
 	return scorecard.WorkflowReference{
 		Model: c.model, Task: recipe.TaskImageGen, Variant: c.variant, Reference: fmt.Sprintf("sd-server %.12s", pin.Commit),

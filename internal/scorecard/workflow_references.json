@@ -157,7 +157,11 @@
               3226.17,
               3218.799,
               3183.743
-            ]
+            ],
+            "accepted": {
+              "owed": "its readings overlap the reference's",
+              "why": "level with sd-server; the load is bound by the disk's first read and the card's 8-lane link"
+            }
           },
           {
             "name": "first result",
@@ -310,7 +314,11 @@
               1395.564,
               1450.842,
               1472.477
-            ]
+            ],
+            "accepted": {
+              "owed": "its readings overlap the reference's",
+              "why": "a session's first changed prompt uploads the encoder again, once, at the link's rate, and every later draw holds it and is level or ahead; holding it from the first draw costs each fixed-prompt session 3 to 4 GiB of card"
+            }
           },
           {
             "name": "host memory",
@@ -360,7 +368,11 @@
             ],
             "reference": [
               1560
-            ]
+            ],
+            "accepted": {
+              "owed": "every reading is worse than the reference's",
+              "why": "one reading a side through Fantasi's client (2026-12-22, native 933d1f6a3), which says nothing either way; the server's draws of the request are its warm measure"
+            }
           }
         ]
       }
@@ -414,7 +426,11 @@
               4525.741,
               4519.025,
               4533.543
-            ]
+            ],
+            "accepted": {
+              "owed": "its readings overlap the reference's",
+              "why": "level with sd-server; the load is bound by the disk's first read and the card's 8-lane link"
+            }
           },
           {
             "name": "first result",
@@ -699,7 +715,11 @@
               2247.767,
               2252.302,
               2283.787
-            ]
+            ],
+            "accepted": {
+              "owed": "its readings overlap the reference's",
+              "why": "a session's first changed prompt uploads the encoder again, once, at the link's rate, and every later draw holds it and is level or ahead; holding it from the first draw costs each fixed-prompt session 3 to 4 GiB of card"
+            }
           },
           {
             "name": "host memory",

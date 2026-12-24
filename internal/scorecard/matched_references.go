@@ -62,6 +62,15 @@ type MatchedMeasure struct {
 	// Prior holds the native readings the measure is held to, once newer ones stand in Native: the ones that froze
 	// it, or later ones that beat those outright. The refresh that replaces Native writes it.
 	Prior []float64 `json:"prior,omitempty"`
+	// Accepted is the reason on record for a debt the measure keeps (Unanswered). It freezes nothing.
+	Accepted *Acceptance `json:"accepted,omitempty"`
+}
+
+// Acceptance answers for one debt of a matched measure: the debt as Owed words it, and why it is left standing, what
+// closing it would cost or what it was traded for. The measure stays owed and is shown owed, with the reason beside it.
+type Acceptance struct {
+	Owed string `json:"owed"`
+	Why  string `json:"why"`
 }
 
 // The measures a matched comparison may hold, and the starts a load or first result names.
@@ -81,7 +90,8 @@ func inFull(readings []float64) string {
 	return "[" + strings.Join(written, " ") + "]"
 }
 
-func (m MatchedMeasure) label() string {
+// Label names the measure with the start a load or first result was taken from.
+func (m MatchedMeasure) Label() string {
 	if m.Start != "" {
 		return m.Name + " from a " + m.Start + " start"
 	}
@@ -138,6 +148,21 @@ func (m MatchedMeasure) Owed() string {
 	return ""
 }
 
+// Unanswered says what the measure owes that no reason on record answers, and nothing for a measure that is frozen
+// and holds. A reason answers the one debt it names: a measure that came to owe something else, an overlap that
+// became a loss, answers for itself again, and so does a frozen one still carrying a reason. No reason answers for a
+// side with no reading.
+func (m MatchedMeasure) Unanswered() string {
+	owed, reason := m.Owed(), m.Accepted
+	switch {
+	case owed == "" && reason != nil:
+		return "it carries a reason for a debt it no longer has: " + reason.Owed
+	case owed == "" || len(m.Native) > 0 && len(m.Reference) > 0 && reason != nil && reason.Owed == owed && strings.TrimSpace(reason.Why) != "":
+		return ""
+	}
+	return owed
+}
+
 // validate holds a matched comparison to a whole binding and to measures the scorecard knows, each once, and says
 // whether its evidence stands on the reference binary and driver the document pins.
 func (c *MatchedComparison) validate(ref WorkflowReference, server *serverReference) error {
@@ -153,12 +178,12 @@ func (c *MatchedComparison) validate(ref WorkflowReference, server *serverRefere
 	var seen []string
 	for _, m := range c.Measures {
 		started := m.Name == "load" || m.Name == "first result"
-		if !slices.Contains(matchedMeasures, m.Name) || slices.Contains(seen, m.label()) || strings.TrimSpace(m.Unit) == "" ||
+		if !slices.Contains(matchedMeasures, m.Name) || slices.Contains(seen, m.Label()) || strings.TrimSpace(m.Unit) == "" ||
 			m.Direction != runrecord.DirectionMinimize && m.Direction != runrecord.DirectionMaximize ||
 			started != slices.Contains(matchedStarts, m.Start) || !started && m.Start != "" {
-			return fmt.Errorf("scorecard: matched measure %q for %q %s is unknown, repeated or incomplete", m.label(), ref.Model, ref.Variant)
+			return fmt.Errorf("scorecard: matched measure %q for %q %s is unknown, repeated or incomplete", m.Label(), ref.Model, ref.Variant)
 		}
-		seen = append(seen, m.label())
+		seen = append(seen, m.Label())
 	}
 	if server == nil || b.Binary != server.Image || ref.Driver != server.Driver {
 		c.stale = "its evidence was taken on another reference binary or driver than the one pinned"
@@ -187,14 +212,22 @@ func (ref WorkflowReference) matchedGaps() []Gap {
 			}
 		}
 		gaps = append(gaps, Gap{
-			Key:    ref.key(m.label()),
+			Key:    ref.key(m.Label()),
 			Kind:   metric.Reference,
 			Target: target,
-			Title:  fmt.Sprintf("Match %s %s on %s (%s)", ref.Reference, m.label(), ref.Model, ref.Variant),
-			Detail: fmt.Sprintf("- %s %s (%s): %s against %s's %s %s: %s\n", ref.Model, m.label(), ref.Variant, inFull(m.Native), ref.Reference, inFull(m.Reference), m.Unit, why),
+			Title:  fmt.Sprintf("Match %s %s on %s (%s)", ref.Reference, m.Label(), ref.Model, ref.Variant),
+			Detail: fmt.Sprintf("- %s %s (%s): %s against %s's %s %s: %s%s\n", ref.Model, m.Label(), ref.Variant, inFull(m.Native), ref.Reference, inFull(m.Reference), m.Unit, why, m.onRecord()),
 		})
 	}
 	return gaps
+}
+
+// onRecord is the reason an owed measure is shown with, where one answers its debt.
+func (m MatchedMeasure) onRecord() string {
+	if m.Accepted == nil || m.Unanswered() != "" {
+		return ""
+	}
+	return " (on record: " + m.Accepted.Why + ")"
 }
 
 // matchedNote is the scorecard's line of a matched comparison: the reference it keeps, the measures frozen against
@@ -209,10 +242,10 @@ func (ref WorkflowReference) matchedNote() string {
 	}
 	var frozen, open []string
 	for _, m := range ref.Matched.Measures {
-		if owed[ref.key(m.label())] {
-			open = append(open, m.label())
+		if owed[ref.key(m.Label())] {
+			open = append(open, m.Label()+m.onRecord())
 		} else {
-			frozen = append(frozen, fmt.Sprintf("%s (%s against %s %s)", m.label(), inFull(m.Native), inFull(m.Reference), m.Unit))
+			frozen = append(frozen, fmt.Sprintf("%s (%s against %s %s)", m.Label(), inFull(m.Native), inFull(m.Reference), m.Unit))
 		}
 	}
 	line := fmt.Sprintf("- %s (%s): %s is kept as measured (proof %s).", ref.Model, ref.Variant, ref.Reference, ref.Matched.Bound.Proof)

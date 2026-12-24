@@ -2,25 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "load-and-parity",
-      "title": "Fix first what the scorecard shows wrong: Z-Image's cold start behind sd-server, then the matched measures still owed.",
-      "steps": [
-        {
-          "id": "matched-owed",
-          "title": "Close or record as accepted the matched measures the scorecard still owes.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestNoMatchedMeasureIsOwed$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/latentimage",
-            "internal/server"
-          ],
-          "rationale": "Owed in workflow_references.json (SQA-995): warm on both changing-prompt cells, Klein Qt save, and what cold-read-ahead leaves of the cold starts. The encoder is already held once a session's prompt changes; what overlaps is the one draw that uploads it again and an encode 15-50 ms slower than sd-server's. Holding it from the first draw costs +3.0 to 3.9 GiB on fixed-prompt sessions. Fix what a root cause explains, accept the rest on record. SQA-1006: the check fails while a measure trails unaccepted."
-        }
-      ]
-    },
-    {
       "id": "bookstudio-integration",
       "title": "Integrate the verified BookStudio slices and measure the H3 follow-ons once Ref2VA and stage parity hold. Keep editorial acceptance separate.",
       "steps": [
@@ -100,10 +81,7 @@
             "internal/scorecard",
             "cmd/loop"
           ],
-          "rationale": "README.md still reads scorecard-20261206T210651Z at 948e194a4082, eighteen days and many parity landings old, and origin trails trunk. Once the load and matched rows have moved the numbers: draw one scorecard, rebuild the README's speed, generation and served tables from that record, and push master. The push is the owner's request (12-24). Add no gate: one check that the README names the latest kept record, and only if none holds it already.",
-          "depends_on": [
-            "load-and-parity/matched-owed"
-          ]
+          "rationale": "README.md still reads scorecard-20261206T210651Z at 948e194a4082, eighteen days and many parity landings old, and origin trails trunk. Once the load and matched rows have moved the numbers: draw one scorecard, rebuild the README's speed, generation and served tables from that record, and push master. The push is the owner's request (12-24). Add no gate: one check that the README names the latest kept record, and only if none holds it already."
         }
       ]
     },

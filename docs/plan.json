@@ -6,13 +6,22 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
+          "id": "fold-op-counts",
+          "title": "Count a block graph's operations through one check in the model tests.",
+          "verify": "go test -count=1 ./internal/model",
+          "files": [
+            "internal/model"
+          ],
+          "rationale": "One operation copied: 144 places in internal/model's tests sort a built block's graph, count a few operation kinds in a loop of their own and compare each count, fifteen lines a time. It is the families' shared check written per family. One helper takes the output and the counts wanted; a mechanical rewrite moves every loop that only counts and compares for equality, and leaves any that does more. Prove it by the same test names, the same covered statements, and each rewritten test failing on a wrong count."
+        },
+        {
           "id": "fold-family-checks",
           "title": "Check every model family's weight reading through one table of what each family adds.",
           "verify": "go test -count=1 ./internal/model",
           "files": [
             "internal/model"
           ],
-          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted. 137 weight-reading tests (200 KB) each write a toy spec, a tensor list, one read and one nil check; 73 repeat the dense block's tensors. Twelve-way and seven-way repeats put 35% of the package's test tokens in copies. One table: a base spec and tensor list, each family naming what it adds and what must be present or absent. Keep every family's assertion; prove fixtures and covered statements unchanged."
+          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted. 137 weight-reading tests (200 KB) each write a toy spec, a tensor list, one read and one nil check; 73 repeat the dense block's tensors. Most of that is each family's own data, so expect the boilerplate around it, about 35 KB, and a shared dense base. One table: each family names what it adds and what must be present or absent. Keep every family's assertion; prove fixtures and covered statements unchanged."
         },
         {
           "id": "h3-one-arithmetic",

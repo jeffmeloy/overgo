@@ -6,15 +6,6 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "standing-pins",
-          "title": "Let an exact pin stand while its output has its bits and holds its reference, whatever inputs it was recorded from.",
-          "verify": "go test -count=1 ./internal/mediatest -run '^TestExactPinVerificationNeverWrites$'",
-          "files": [
-            "internal/mediatest"
-          ],
-          "rationale": "The lanes stopped at 432621cdc: all 16 Q1 pins fail as recorded from other numerical inputs. Each output hashes as its pin and holds its float64 reference; kernel landings on 12-22 and 12-23 moved the module hash a pin keys on. So every kernel change fails the lanes until someone re-records, and a pin of the other cuBLASLt cannot be re-recorded here. Unchanged bits that hold their reference are no drift: let the pin stand; a recording run still refreshes its inputs. Moved bits are judged as before."
-        },
-        {
           "id": "cache-folder",
           "title": "Make the cache folder two tests keep their droppable files in when it is absent.",
           "verify": "go test -count=1 ./cmd/comfy-reference ./cmd/recipe -run '^(TestAColdRecordingLoadsEveryModelFromDisk|TestAMeasuredLoadStartsFromDroppedFiles)$'",

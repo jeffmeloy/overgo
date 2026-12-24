@@ -43,9 +43,9 @@ type ExactPin struct {
 // NumericalInputs are what an exact output is computed from besides its numeric environment and the device libraries
 // HoldExactPin reads: the SHA-256 of the kernel code it ran, its numeric policy (the node and the arithmetic it was
 // built under), and the SHA-256 of its reference's values and of its input. A pin is reused while all of them and the
-// libraries are the ones it was recorded with; a change to any invalidates it: a run fails until a run that records
-// writes the output again, where its parity with its reference holds. None named (the zero value), or any left empty, is unknown provenance,
-// and the output is held to its reference at every run as well as to its pin.
+// libraries are the ones it was recorded with; after a change to any the output is held to its reference, and one whose
+// bits moved fails until a run that records writes it again, where that parity holds. None named (the zero value), or
+// any left empty, is unknown provenance, and the output is held to its reference at every run as well as to its pin.
 type NumericalInputs struct {
 	Kernels, Policy, Reference, Input string
 }
@@ -159,6 +159,9 @@ func recordingCommand(run string) string {
 //   - a pin recorded from other inputs, and an output with no pin, are held to the reference (parity): where that
 //     parity holds a run that may record writes the output with its inputs, replacing the pin, and any other run
 //     fails saying so (errUnrecorded), the record left as it was; where the parity does not hold nothing is recorded
+//   - but an output that still hashes as a pin recorded from other inputs has not moved: where its parity holds the
+//     pin stands in a run that records nothing, since a change to a kernel module moves the inputs of every output
+//     that launches it and the bits of few (at 432621cdc the lanes stopped on 16 outputs, each with its pin's bits)
 //   - a pin or an output of unknown inputs is held to the reference and to the pin both, and a pin of unknown inputs
 //     takes the output's where both hold and the run may record
 func CheckExactPin(file string, libraries devicelibraries.Libraries, name, digest string, inputs NumericalInputs, run string, record bool, parity func() Parity) (bool, error) {
@@ -195,6 +198,8 @@ func CheckExactPin(file string, libraries devicelibraries.Libraries, name, diges
 		return false, fmt.Errorf("%s has no exact pin on %s from its numerical inputs, and its parity with %s does not hold: %s; nothing is recorded (its output hashes %s)",
 			name, key, measured.Reference, measured.Gap, digest)
 	case found && identity == "":
+		return false, nil
+	case !record && known && pin.SHA256 == digest:
 		return false, nil
 	case !record:
 		held := "holds no pin"

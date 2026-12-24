@@ -94,9 +94,11 @@ func TestAMissingPinIsRecordedOnlyWhereParityHolds(t *testing.T) {
 
 // TestExactPinVerificationNeverWrites holds CheckExactPin in a run that records nothing, as every check is (SQA-798: a
 // pin a check wrote in a checkout that is thrown away passed the check and was lost), on a record of its own:
-//   - an output with no pin on its environment, and one whose pin was recorded from other numerical inputs, fail though
-//     their parity with the reference holds, naming that parity, the output's digest and what the record holds, the
-//     record's bytes left as they were; the same call in a run that may record writes the pin
+//   - an output with no pin on its environment, and one whose bits moved from a pin recorded from other numerical
+//     inputs, fail though their parity with the reference holds, naming that parity, the output's digest and what the
+//     record holds, the record's bytes left as they were; the same call in a run that may record writes the pin
+//   - an output that hashes as a pin recorded from other inputs passes where its parity with the reference holds, and
+//     fails where it does not; a run that may record writes its inputs
 //   - an output that hashes as its pin, from the inputs the pin was recorded with, passes, its reference not consulted
 //   - an output that hashes otherwise than its pin from the same inputs is drift: refused whichever the run, the pin
 //     never replaced
@@ -131,8 +133,9 @@ func TestExactPinVerificationNeverWrites(t *testing.T) {
 		{"an output that hashes as its pin", pinned, digest, inputs, parts, true, false, nil},
 		{"an output with no pin, its parity holding", unpinned, moved, inputs, holds, false, true,
 			[]string{"holds no pin", moved, "max abs 0.002, within 0.01", "records nothing", environment.Key()}},
-		{"a pin recorded from other inputs, the output unchanged", pinned, digest, changedKernels, holds, false, true,
-			[]string{"recorded from other numerical inputs", digest, "max abs 0.002, within 0.01", "records nothing"}},
+		{"a pin recorded from other inputs, the output unchanged", pinned, digest, changedKernels, holds, true, true, nil},
+		{"a pin recorded from other inputs, the output unchanged, its parity parted", pinned, digest, changedKernels, parts, false, false,
+			[]string{"does not hold", "max abs 0.4, outside 0.01"}},
 		{"a pin recorded from other inputs, the output moved", pinned, moved, changedKernels, holds, false, true,
 			[]string{"recorded from other numerical inputs", moved, "records nothing"}},
 		{"drift from the same inputs, its parity holding", pinned, moved, inputs, holds, false, false, []string{moved, digest, "changed"}},
@@ -145,8 +148,8 @@ func TestExactPinVerificationNeverWrites(t *testing.T) {
 		if wrote || (err == nil) != row.passes {
 			t.Errorf("%s, in a run that records nothing: wrote %v and failed with %v; want it to pass %v and write nothing", row.rule, wrote, err, row.passes)
 		}
-		if row.passes && asked {
-			t.Errorf("%s: its reference was consulted; want its pin reused", row.rule)
+		if changed := row.inputs != inputs; row.passes && asked != changed {
+			t.Errorf("%s: its reference was consulted %v; want that only for a pin recorded from other inputs", row.rule, asked)
 		}
 		for _, named := range row.names {
 			if err != nil && !strings.Contains(err.Error(), named) {

@@ -6,6 +6,15 @@
       "title": "Judge whether verified repairs compound into later ones. Distill lessons, judge cited retrieval and feedback against search on the sealed wave, then screen, compound and run live cycles. Keep repair-learning's frozen budgets, hidden answers and charged costs.",
       "steps": [
         {
+          "id": "retrieval-wave1",
+          "title": "Price a cited lesson on wave 1's scoped run before the sealed wave is spent on it.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestACitedLessonIsPricedOnWaveOne$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Wave 1's scoped run edits the known repair's line in 29 of 41 attempts and verifies 13: the loss comes after the place is found, where only a lesson's fix can pay. 58 sealed repairs can show only a gain near six with no loss. Run the cited arm on the same 41 first, and the length-matched placebo only if cited gains four credits more than it loses against the kept run. Short of that, keep the null and leave wave 2 sealed."
+        },
+        {
           "id": "retrieval",
           "title": "Judge cited retrieval against both ordinary search and an unrelated, length-matched panel 1 placebo on panel 2's scorable repairs.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1Retrieval$'",
@@ -14,7 +23,10 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Three arms on the 58 sealed repairs under the check's packages: search, cited, and a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Unsaturated baseline (wave 1: 21 of 73), frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p\u003c0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut."
+          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p<0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
+          "depends_on": [
+            "repair-memory/retrieval-wave1"
+          ]
         },
         {
           "id": "prefix-feedback-text",
@@ -37,7 +49,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -51,7 +63,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]
@@ -121,7 +133,7 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Queued from SQA's relay of BookStudio v14 (12-24): confirm the scope with the owner before starting. v14's preset h3_v14_sgun_zerovae_pk4b_q8gguf encodes with Qwen3.5-4B Q8_0 GGUF (4.3 GB), its mmproj vision tower for \u003cPicture\u003e cards, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Overgo already checks PlatoKeys for Qwen3.5-2B: reuse that path. Hold the conditioning to the 32B encoder's, then one shot."
+          "rationale": "Queued from SQA's relay of BookStudio v14 (12-24): confirm the scope with the owner before starting. v14's preset h3_v14_sgun_zerovae_pk4b_q8gguf encodes with Qwen3.5-4B Q8_0 GGUF (4.3 GB), its mmproj vision tower for <Picture> cards, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Overgo already checks PlatoKeys for Qwen3.5-2B: reuse that path. Hold the conditioning to the 32B encoder's, then one shot."
         },
         {
           "id": "integrate",

@@ -14,7 +14,7 @@ import (
 // TestQwen4PanelFreezesOpenControls checks the original matched judgments
 // before rendering and exercises the stop rule on counterfactual answers.
 func TestQwen4PanelFreezesOpenControls(t *testing.T) {
-	// Serial: recordedDevelopment changes directory to read the kernel manifest.
+	t.Parallel()
 	_, slice := recordedDevelopment(t)
 	q := QualifiedRelease{slice: slice}
 	report := studyReading[TemplateResult](t, "matched-donors/result", "matched-donors/result-replay")

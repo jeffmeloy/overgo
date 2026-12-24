@@ -55,7 +55,7 @@ func studyReading[T any](t *testing.T, name string, replays ...string) T {
 
 // TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies replays the six-arm pass and the six fresh families.
 func TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies(t *testing.T) {
-	// Serial: recordedDevelopment changes directory to read the kernel manifest.
+	t.Parallel()
 	judged := studyReading[PilotJudgments](t, "judgments", "judgments-replay")
 	comparison := studyReading[ComparisonResult](t, "comparison-result", "comparison-replay", "comparison-host")
 	type recordedJudge interface {
@@ -227,10 +227,14 @@ func TestTwoSiteMOSSProbesLinkLocalChangesToServedImages(t *testing.T) {
 // recordedDevelopment reconstructs the original open cases and their paired families.
 func recordedDevelopment(t *testing.T) (MOSSDevelopment, ControlSlice) {
 	t.Helper()
-	t.Chdir(testcheck.RepoRoot(t))
-	dev := testcheck.Must(nativeDevelopment(testcheck.Must(dataroot.Resolve())(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	// A replay makes no draw, so it reads the control as it was frozen, as HeldoutTIFA does. The kernels a live freeze
+	// binds (loadMOSSDevelopment) have changed since, at 8840a1aa8 to 74d221b8c, and are no input of what was recorded.
+	in, rows, err := approvedTIFA(roots.Dataset("tifa_v1.0", "tifa_v1.0_question_answers.json"), roots)
+	testcheck.NoError(t, err)
+	dev := testcheck.Must(pairMOSSDevelopment(in, rows))(t)
 	// The prior native assessment retained only the joint objective.
-	in := dev.inputs
+	in = dev.inputs
 	in.Protocol.Progression = in.Protocol.Progression[2:]
 	slice := testcheck.Must(FreezeControlSlice(in))(t)
 	if len(slice.Cases(composition.FitView)) != 20 || len(dev.Draws) != 10 || len(dev.comparison) != 12 || slice.Declaration.AuditReader != AuditReaderRefused {
@@ -243,7 +247,7 @@ func recordedDevelopment(t *testing.T) (MOSSDevelopment, ControlSlice) {
 // comparisons and charges from the frozen search and every development
 // answer, including failures. The audit stays sealed.
 func TestMOSSCalibrationKeepsControlsAndRenderedRowsPaired(t *testing.T) {
-	// Serial: recordedDevelopment changes directory to read the kernel manifest.
+	t.Parallel()
 	_, slice := recordedDevelopment(t)
 	search := studyReading[PilotSearch](t, "search", "search-replay")
 	const prefix = "platokeys-0749065b/"
@@ -677,8 +681,7 @@ func TestMemoryReadoutPairsCorrectionWithIrrelevantEdits(t *testing.T) {
 // TestFrozenWeightAuditReplaysWithoutCardOrNewDraws reconstructs the
 // sealed pairs, charges and verdict from the independent host replay.
 func TestFrozenWeightAuditReplaysWithoutCardOrNewDraws(t *testing.T) {
-	// Serial: HeldoutTIFA checks the manifest relative to the repository.
-	t.Chdir(testcheck.RepoRoot(t))
+	t.Parallel()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	const dir = "weight-1c4c6dda/"
 	a := studyReading[WeightAudit](t, dir+"result", dir+"result-replay")
@@ -755,7 +758,7 @@ func TestFrozenWeightAuditReplaysWithoutCardOrNewDraws(t *testing.T) {
 // TestMatchedDonorScreenReplaysAllThreeArms reconstructs the development
 // verdict from the original requests and three newly judged projections.
 func TestMatchedDonorScreenReplaysAllThreeArms(t *testing.T) {
-	// Serial: recordedDevelopment changes directory to read the kernel manifest.
+	t.Parallel()
 	panel, slice := recordedDevelopment(t)
 	const prefix = "matched-donors/"
 	parent := studyReading[TemplateCalibration](t, "platokeys-0749065b/prepared")
@@ -1016,7 +1019,7 @@ func TestMemorySourceRequiresUnaidedAdvantage(t *testing.T) {
 // share a question and choice order. Swapping the images therefore tests
 // a wrong relation without new draws or asking the judge again.
 func TestDevelopmentJudgeDistinguishesReversedRelations(t *testing.T) {
-	// Serial: recordedDevelopment changes directory to read the kernel manifest.
+	t.Parallel()
 	panel, _ := recordedDevelopment(t)
 	const prefix = "matched-donors/"
 	prior := studyReading[TemplateResult](t, prefix+"result", prefix+"result-replay")
@@ -1068,7 +1071,7 @@ func TestDevelopmentJudgeDistinguishesReversedRelations(t *testing.T) {
 // requests, independent judge letters and charges, including the fresh
 // native draws. Earlier judgments are controls only.
 func TestQwen4BridgeReplaysDrawsAndDecision(t *testing.T) {
-	// Serial: recordedDevelopment changes directory to read the kernel manifest.
+	t.Parallel()
 	panel, slice := recordedDevelopment(t)
 	const prefix = "qwen4/"
 	prep := studyReading[TemplateCalibration](t, prefix+"prepared", prefix+"prepared-replay")
@@ -1115,7 +1118,7 @@ func TestQwen4BridgeReplaysDrawsAndDecision(t *testing.T) {
 // TestMatchedKeyCrossoverPreservesInputsAndRemainingBudget checks every
 // positive and empty matrix against the actual matched endpoints.
 func TestMatchedKeyCrossoverPreservesInputsAndRemainingBudget(t *testing.T) {
-	// Serial: recordedDevelopment changes the working directory.
+	t.Parallel()
 	panel, slice := recordedDevelopment(t)
 	if len(panel.Draws) != 10 || len(slice.Cases(composition.DevelopmentView)) != len(panel.Draws) {
 		t.Fatal("changed development panel")

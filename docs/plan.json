@@ -6,6 +6,16 @@
       "title": "Stop paying again for confidence already earned: re-tests of commits a landing has superseded, whole packages owed by one test variable, a README that waits on a full remeasurement, a card kept from the run that waits. Each row is counted from the records and deletes more than it adds.",
       "steps": [
         {
+          "id": "readme-from-record",
+          "title": "Write the README from the newest record whatever trunk holds, each part naming its record and commit, and delete the coverage refusal.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestTheReadmeTableIsWrittenFromTheScorecard$'",
+          "files": [
+            "cmd/validate",
+            "internal/scorecard"
+          ],
+          "rationale": "validate -readme refuses all five parts unless every closing reading covers trunk. 221 commits touched the measured closure in the 79 h after the 12-21 record, one each 21 min, so that holds only under a landing freeze: 0 of 22 cells are covered now. Each reading already keeps its commit. Name record and commit in each part; delete checkCovered and the surface count only it calls, about 400 lines. -check still holds the text to the record. Its level-error cells stop reading as PSNR."
+        },
+        {
           "id": "retest-unpinned",
           "title": "Run every re-test oldest pass first, yielding before a test a newer landing reaches, and delete the pin.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestARunAfterAYieldYieldsAgain$'",
@@ -34,16 +44,6 @@
             "internal/trainingworkflow"
           ],
           "rationale": "A test variable whose initializer calls a function makes any change it names owe its whole test package. Replayed over the 60 landings to 6845ee222, 11 owed a whole package, 898 tests and 243 min: cmd/evaluate ten times (60 tests, 21 min), by a new matched-set name reaching matchedCells through matchedSide, or by a flag.Bool. Of 50 such variables 31 call only flag, filepath, strings, slices or go/constant. Sweeps batch landings, so the log shows less: 177 re-runs and 23 min in ten days owed this way alone."
-        },
-        {
-          "id": "readme-from-record",
-          "title": "Write the README from the newest record whatever trunk holds, each part naming its record and commit, and delete the coverage refusal.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestTheReadmeTableIsWrittenFromTheScorecard$'",
-          "files": [
-            "cmd/validate",
-            "internal/scorecard"
-          ],
-          "rationale": "validate -readme refuses all five parts unless every closing reading covers trunk. 136 commits touched the measured closure in the 79 h after the 12-21 record, one each 35 min, so that holds only under a landing freeze: 0 of 22 cells are covered now, and a cycle is 37 min of cells behind every lane owed. Each reading already keeps its commit. Name record and commit in each part; delete checkCovered and the surface count only it calls, about 400 lines. -check still holds the text to the record."
         },
         {
           "id": "readme",

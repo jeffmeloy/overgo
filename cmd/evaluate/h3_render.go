@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/atomicfile"
+	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/jsonfile"
@@ -185,7 +186,13 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		{Steps: len(ref2vaSigmas) - 1, Denoise: 1, Seed: seed, Sigmas: ref2vaSigmas},
 		{Steps: ref2vaRefineSteps, Denoise: ref2vaRefineDenoise, Seed: seed + ref2vaRefineSeed},
 	}
-	stages, files := map[string]time.Duration{}, map[string]artifact.ID{}
+	// Each part of the shot is timed, and the device memory it held read, on one ledger.
+	staged, ledger := processmeasure.WithDeviceStages(ctx, driver.StagePeakBytes, driver.ResetStagePeakBytes)
+	timed := func(name string, part func() error) error {
+		defer processmeasure.Stage(staged, name)()
+		return part()
+	}
+	files := map[string]artifact.ID{}
 	var clips [2]string
 	for i, name := range [2]string{"pass-one", "refine"} {
 		stage := *o
@@ -193,34 +200,38 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		if err := os.Mkdir(stage.mediaOut, 0755); err != nil {
 			return err
 		}
-		begin := time.Now()
-		if err := stage.renderH3(ctx, canvases[i].X, canvases[i].Y, pictures, refs, binaryID, true, audio, sounds); err != nil {
+		if err := timed(name+" condition", func() error {
+			return stage.renderH3(ctx, canvases[i].X, canvases[i].Y, pictures, refs, binaryID, true, audio, sounds)
+		}); err != nil {
 			return err
 		}
-		stages[name+" condition"] = time.Since(begin)
 		pass := passes[i]
 		pass.Condition, pass.Width, pass.Height, pass.Frames = filepath.Join(stage.mediaOut, "condition.safetensors"), canvases[i].X, canvases[i].Y, frames
 		clips[i] = filepath.Join(stage.mediaOut, "clip.safetensors")
-		begin = time.Now()
-		if err := latentvideo.SampleRef2VA(ctx, transformer, clips[i], pass); err != nil {
+		if err := timed(name+" sample", func() error { return latentvideo.SampleRef2VA(ctx, transformer, clips[i], pass) }); err != nil {
 			return err
 		}
-		stages[name+" sample"] = time.Since(begin)
 		if i == 0 {
 			passes[1].Start = filepath.Join(o.mediaOut, "upscaled.safetensors")
-			begin = time.Now()
-			if err := latentvideo.UpscaleRef2VA(ctx, upscaler, clips[0], passes[1].Start, canvases[1].X, canvases[1].Y); err != nil {
+			if err := timed("upscale", func() error {
+				return latentvideo.UpscaleRef2VA(ctx, upscaler, clips[0], passes[1].Start, canvases[1].X, canvases[1].Y)
+			}); err != nil {
 				return err
 			}
-			stages["upscale"] = time.Since(begin)
 		}
 	}
 	out := filepath.Join(o.mediaOut, "clip.mp4")
-	begin := time.Now()
-	if err := latentvideo.DecodeRef2VA(ctx, o.modelPath, clips[1], clips[0], out); err != nil {
+	if err := timed("decode", func() error { return latentvideo.DecodeRef2VA(ctx, o.modelPath, clips[1], clips[0], out) }); err != nil {
 		return err
 	}
-	stages["decode"] = time.Since(begin)
+	stages, err := ledger.Parts()
+	if err != nil {
+		return err
+	}
+	resident, err := processmeasure.SelfPeakWorkingSet()
+	if err != nil {
+		return err
+	}
 	for _, p := range []string{clips[0], passes[1].Start, clips[1], out} {
 		id, err := artifact.IdentifyFile(artifact.KindFile, p)
 		if err != nil {
@@ -232,7 +243,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		}
 		files[name] = id
 	}
-	receipt := map[string]any{"prompt": o.h3Image, "seed": seed, "canvases": canvases, "frames": frames, "steps": [2]int{passes[0].Steps, passes[1].Steps}, "refine_denoise": passes[1].Denoise, "refine_seed": passes[1].Seed, "inputs": inputs, "references": refs, "files": files, "binary": binaryID, "base": runrecord.RunningCommit(), "stages_ns": stages}
+	receipt := map[string]any{"prompt": o.h3Image, "seed": seed, "canvases": canvases, "frames": frames, "steps": [2]int{passes[0].Steps, passes[1].Steps}, "refine_denoise": passes[1].Denoise, "refine_seed": passes[1].Seed, "inputs": inputs, "references": refs, "files": files, "binary": binaryID, "base": runrecord.RunningCommit(), "stages": stages, "peak_resident_bytes": resident}
 	if err := jsonfile.Write(filepath.Join(o.mediaOut, "shot.json"), receipt, 0644); err != nil {
 		return err
 	}

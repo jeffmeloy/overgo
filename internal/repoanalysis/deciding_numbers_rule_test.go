@@ -431,7 +431,7 @@ func TestEveryDecidingNumberSaysWhereItComesFrom(t *testing.T) {
 	added := addedLineSet{"internal/probe/places.go": {lines: map[int]bool{
 		lineOf("const patience = 2 * time.Second"): true, lineOf("if calls > 40"): true,
 	}}}
-	refused := testcheck.Must(refusedNumbers(found, found, added, gosyntax.Snapshot{}))(t)
+	refused := testcheck.Must(refusedNumbers(found, nil, added, gosyntax.Snapshot{}))(t)
 	wantRefused := []string{
 		fmt.Sprintf("internal/probe/places.go:%d: the elapsed number in elapsedPlaces", lineOf("time.Since(start) > patience ")),
 		fmt.Sprintf("internal/probe/places.go:%d: the elapsed number in elapsedPlaces", lineOf("waited >= patience")),
@@ -447,12 +447,18 @@ func TestEveryDecidingNumberSaysWhereItComesFrom(t *testing.T) {
 		}
 	}
 
-	// A fold: the file held one more cap before, so the cap on the added line is one the change moved.
-	folded := append(slices.Clone(found), found[slices.IndexFunc(found, func(number decidingNumber) bool {
+	// A fold moves a number. Where the file held the added cap's value before, the change wrote none; where it held
+	// two caps of another value, the added cap is new, however many the file lost.
+	if refused := testcheck.Must(refusedNumbers(found, found, added, gosyntax.Snapshot{}))(t); len(refused) != len(wantRefused)-1 {
+		t.Errorf("a cap the file held at that value before is refused %q, want the readings of patience alone", refused)
+	}
+	loosened := slices.Clone(found)
+	cap := slices.IndexFunc(loosened, func(number decidingNumber) bool {
 		return number.file == "internal/probe/places.go" && number.line == lineOf("if calls > 40")
-	})])
-	if refused := testcheck.Must(refusedNumbers(found, folded, added, gosyntax.Snapshot{}))(t); len(refused) != len(wantRefused)-1 {
-		t.Errorf("with one cap fewer in the file than before, the change is refused %q, want the readings of patience alone", refused)
+	})
+	loosened[cap].value = "4"
+	if refused := testcheck.Must(refusedNumbers(found, append(loosened, loosened[cap]), added, gosyntax.Snapshot{}))(t); len(refused) != len(wantRefused) {
+		t.Errorf("a cap of a value the file did not hold is refused %q, want it refused beside the readings of patience", refused)
 	}
 
 	live := testcheck.Must(liveDecidingNumbers())(t)

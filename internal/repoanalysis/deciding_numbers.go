@@ -86,6 +86,9 @@ type decidingNumber struct {
 	flag     flagDefault
 	// written are where its numbers without provenance are written: the place itself, or a constant's declaration.
 	written []lineSite
+	// value is the numbers the place's own expression writes, each in its exact form and sorted, so that 2e-3 and
+	// 0.002 are one value: what a change must keep for the number to be one it moved (refusedNumbers).
+	value string
 }
 
 // numberReading is what the census reads of an expression a place takes: whether an input reaches it (a parameter, a
@@ -867,6 +870,18 @@ func (walk *censusWalk) duration(expression ast.Expr) {
 	}
 }
 
+// writtenValue is the number literals expression writes, each in its exact form, sorted.
+func writtenValue(expression ast.Expr) string {
+	var values []string
+	for node := range ast.Preorder(expression) {
+		if literal, ok := node.(*ast.BasicLit); ok && (literal.Kind == token.INT || literal.Kind == token.FLOAT) {
+			values = append(values, constant.MakeFromLiteral(literal.Value, literal.Kind, 0).ExactString())
+		}
+	}
+	slices.Sort(values)
+	return strings.Join(values, " ")
+}
+
 // place records the number a place takes when it has no provenance, and marks it taken.
 func (walk *censusWalk) place(class string, expression ast.Expr) *decidingNumber {
 	if walk.taken[expression] {
@@ -881,6 +896,7 @@ func (walk *censusWalk) place(class string, expression ast.Expr) *decidingNumber
 		written = slices.Compact(written)
 		walk.found = append(walk.found, decidingNumber{
 			class: class, file: walk.file.path, line: walk.file.file.Line(expression.Pos()), function: walk.function, written: written,
+			value: writtenValue(expression),
 		})
 		// The number is placed once: no place within it takes it again.
 		ast.Inspect(expression, func(node ast.Node) bool {
@@ -1256,17 +1272,17 @@ func (census *numberCensus) calleeKey(file *censusFile, call *ast.CallExpr) stri
 
 // refusedNumbers checks new uses and edited definitions. A moved flag keeps
 // its default once. A change to a constant it reads still counts. A fold moves
-// a number onto a line the diff calls added while its file holds fewer of the
-// class than before held there: a change that takes more of a class out of a
-// file than it writes at its places has written none.
+// a number onto a line the diff calls added: a number written at its own place
+// is one the change moved, not wrote, while its file holds no more places of
+// that class writing that value than before held there. A changed value is new.
 func refusedNumbers(found, before []decidingNumber, added addedLineSet, base gosyntax.Snapshot) ([]string, error) {
-	type held struct{ file, class string }
-	fewer := map[held]int{}
+	type held struct{ file, class, value string }
+	spare := map[held]int{}
 	for _, number := range before {
-		fewer[held{number.file, number.class}]++
+		spare[held{number.file, number.class, number.value}]++
 	}
 	for _, number := range found {
-		fewer[held{number.file, number.class}]--
+		spare[held{number.file, number.class, number.value}]--
 	}
 	previous := map[flagDefault]int{}
 	touched := map[string]bool{}
@@ -1299,7 +1315,7 @@ func refusedNumbers(found, before []decidingNumber, added addedLineSet, base gos
 	var refused []string
 	for _, number := range found {
 		here := lineSite{number.file, number.line}
-		if number.class != numberFlag && fewer[held{number.file, number.class}] > 0 && !slices.ContainsFunc(number.written, func(site lineSite) bool { return site != here }) {
+		if number.class != numberFlag && spare[held{number.file, number.class, number.value}] >= 0 && !slices.ContainsFunc(number.written, func(site lineSite) bool { return site != here }) {
 			continue
 		}
 		kept := number.class == numberFlag && previous[number.flag] >= 0

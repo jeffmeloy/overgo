@@ -69,7 +69,7 @@ var toleranceAllowance = map[string]int{
 	"internal/scratchmodel":     11,
 	"internal/scratchtrain":     1,
 	"internal/sensenovarecipe":  7,
-	"internal/seq2seq":          8,
+	"internal/seq2seq":          5,
 	"internal/seriesforecast":   35,
 	"internal/server":           11,
 	"internal/speechsynth":      32,

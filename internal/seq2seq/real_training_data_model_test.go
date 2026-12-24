@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,139 +140,12 @@ func TestNeedleRealGSM8KHeldOutEvaluation(t *testing.T) {
 	t.Logf("real GSM8K train %.6f -> %.6f; held-out %.6f -> %.6f", trainBefore, trainAfter, heldOutBefore, heldOutAfter)
 }
 
-func TestNeedleRealGSM8KFinalCrossAttentionTraining(t *testing.T) {
-	generator, pair, _ := realGSM8KTrainingPair(t, 0)
-	block := &generator.model.decoderCross[len(generator.model.decoderCross)-1]
-	rawBefore, foldedBefore := block.rawGate, block.gate
-	trainer := testcheck.Must(newConstantTrainer(generator.model, 3, 0.001, 0.9))(t)
-	defer trainer.Close()
-	parameters := trainer.Program().Parameters()
-	if len(parameters) < 33 || parameters[1].Name != "decoder.final_cross.raw_gate" ||
-		parameters[2].Name != "decoder.final_cross.output" || parameters[32].Name != "decoder.layer6.self.v" {
-		t.Fatalf("compiled parameters = %+v", parameters)
-	}
-	probe := trainingStep{pair: pair}
-	testcheck.NoError(t, trainer.forward(&probe))
-	testcheck.NoError(t, trainer.backward(&probe))
-	const epsilon = float32(1e-3)
-	block.rawGate, block.gate = rawBefore+epsilon, sigmoid(rawBefore+epsilon)
-	plus := testcheck.Must(generator.model.Loss(pair))(t)
-	block.rawGate, block.gate = rawBefore-epsilon, sigmoid(rawBefore-epsilon)
-	minus := testcheck.Must(generator.model.Loss(pair))(t)
-	block.rawGate, block.gate = rawBefore, foldedBefore
-	finiteDifference := (plus - minus) / (2 * float64(epsilon))
-	analytic := float64(probe.gradient[generator.model.Dims.DModel])
-	if delta := math.Abs(analytic - finiteDifference); delta > 2e-3 {
-		t.Fatalf("final cross gate gradient analytic=%g finite_difference=%g delta=%g", analytic, finiteDifference, delta)
-	}
-	trajectory := make([]float64, 3)
-	for step := range trajectory {
-		trajectory[step] = testcheck.Must(trainer.Step(pair))(t)
-	}
-	if block.rawGate == rawBefore || block.gate == foldedBefore {
-		t.Fatalf("final cross gate did not update: raw=%g folded=%g", block.rawGate, block.gate)
-	}
-	after := testcheck.Must(generator.model.Loss(pair))(t)
-	if !(trajectory[1] < trajectory[0] && trajectory[2] < trajectory[1] && after < trajectory[2]) {
-		t.Fatalf("final cross training did not descend: %v -> %g", trajectory, after)
-	}
-	t.Logf("real GSM8K final-cross Muon: %v -> %.6f; raw gate %.6f -> %.6f", trajectory, after, rawBefore, block.rawGate)
-}
-
-func TestNeedleRealGSM8KFinalCrossOutputGradient(t *testing.T) {
+// TestNeedleRealGSM8KDecoderBlockGradients takes one backward pass of the real model and checks each attention block
+// of the two decoder layers nearest the output: the gradient reaching its attention is finite and not zero, and the
+// analytic gradient of its gate, its projections and its norms matches a finite difference of the loss.
+func TestNeedleRealGSM8KDecoderBlockGradients(t *testing.T) {
 	generator, pair, _ := realGSM8KTrainingPair(t, 0)
 	trainer := testcheck.Must(newConstantTrainer(generator.model, 1, 0.001, 0.9))(t)
-	defer trainer.Close()
-	probe := trainingStep{pair: pair}
-	testcheck.NoError(t, trainer.forward(&probe))
-	testcheck.NoError(t, trainer.backward(&probe))
-	block := &generator.model.decoderCross[len(generator.model.decoderCross)-1]
-	index := -1
-	for candidate, gradient := range probe.decoder[len(probe.decoder)-1].cross.output {
-		word := block.o[candidate]
-		if word > 1 && word < 0x7f00 && (word&0x8000) == 0 &&
-			(index < 0 || math.Abs(float64(gradient)) > math.Abs(float64(probe.decoder[len(probe.decoder)-1].cross.output[index]))) {
-			index = candidate
-		}
-	}
-	if index < 0 {
-		t.Fatal("positive final cross output weight absent")
-	}
-	original := block.o[index]
-	block.o[index] = original + 1
-	plus := testcheck.Must(generator.model.Loss(pair))(t)
-	block.o[index] = original - 1
-	minus := testcheck.Must(generator.model.Loss(pair))(t)
-	block.o[index] = original
-	plusWeight := float64(math.Float32frombits(uint32(original+1) << 16))
-	minusWeight := float64(math.Float32frombits(uint32(original-1) << 16))
-	finiteDifference := (plus - minus) / (plusWeight - minusWeight)
-	analytic := float64(probe.decoder[len(probe.decoder)-1].cross.output[index])
-	delta := math.Abs(analytic - finiteDifference)
-	limit := 0.03 * max(math.Abs(analytic), math.Abs(finiteDifference))
-	if delta > limit {
-		t.Fatalf("final cross output gradient[%d] analytic=%g finite_difference=%g delta=%g limit=%g", index, analytic, finiteDifference, delta, limit)
-	}
-	t.Logf("real GSM8K final cross output gradient[%d]: analytic=%g finite_difference=%g", index, analytic, finiteDifference)
-}
-
-func TestNeedleRealGSM8KFinalCrossOutputMuon(t *testing.T) {
-	generator, pair, _ := realGSM8KTrainingPair(t, 0)
-	block := &generator.model.decoderCross[len(generator.model.decoderCross)-1]
-	original := append([]uint16(nil), block.o...)
-	trainer := testcheck.Must(newConstantTrainer(generator.model, 3, 0.001, 0.9))(t)
-	defer trainer.Close()
-	trajectory := make([]float64, 3)
-	for step := range trajectory {
-		trajectory[step] = testcheck.Must(trainer.Step(pair))(t)
-	}
-	changed := 0
-	for index, word := range block.o {
-		if word != original[index] {
-			changed++
-		}
-	}
-	after := testcheck.Must(generator.model.Loss(pair))(t)
-	if changed == 0 || !(trajectory[1] < trajectory[0] && trajectory[2] < trajectory[1] && after < trajectory[2]) {
-		t.Fatalf("output projection did not train: changed=%d trajectory=%v after=%g", changed, trajectory, after)
-	}
-	t.Logf("real GSM8K device Muon: %v -> %.6f; output BF16 words changed=%d/%d", trajectory, after, changed, len(block.o))
-}
-
-func TestNeedleRealGSM8KFinalCrossAttentionCoreGradient(t *testing.T) {
-	generator, pair, _ := realGSM8KTrainingPair(t, 0)
-	trainer := testcheck.Must(newConstantTrainer(generator.model, 1, 0.001, 0.9))(t)
-	defer trainer.Close()
-	probe := trainingStep{pair: pair}
-	testcheck.NoError(t, trainer.forward(&probe))
-	testcheck.NoError(t, trainer.backward(&probe))
-	norm := func(values []float32) float64 {
-		var sum float64
-		for _, value := range values {
-			if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-				t.Fatal("non-finite cross-attention gradient")
-			}
-			sum += float64(value) * float64(value)
-		}
-		return math.Sqrt(sum)
-	}
-	qNorm, kNorm, vNorm := norm(probe.decoder[len(probe.decoder)-1].cross.q), norm(probe.decoder[len(probe.decoder)-1].cross.k), norm(probe.decoder[len(probe.decoder)-1].cross.v)
-	if qNorm == 0 || kNorm == 0 || vNorm == 0 {
-		t.Fatalf("real cross-attention gradient norms q=%g k=%g v=%g", qNorm, kNorm, vNorm)
-	}
-	t.Logf("real GSM8K final cross-attention gradient norms: q=%g k=%g v=%g", qNorm, kNorm, vNorm)
-}
-
-func TestNeedleRealGSM8KFinalCrossQKVMuon(t *testing.T) {
-	generator, trainPair, _ := realGSM8KTrainingPair(t, 0)
-	_, heldOutPair, _ := realGSM8KTrainingPair(t, 1)
-	block := &generator.model.decoderCross[len(generator.model.decoderCross)-1]
-	qBefore := append([]uint16(nil), block.q...)
-	kBefore := append([]uint16(nil), block.k...)
-	vBefore := append([]uint16(nil), block.v...)
-	trainBefore := testcheck.Must(generator.model.Loss(trainPair))(t)
-	heldOutBefore := testcheck.Must(generator.model.Loss(heldOutPair))(t)
-	trainer := testcheck.Must(newConstantTrainer(generator.model, 3, 0.001, 0.9))(t)
 	defer trainer.Close()
 	wantParameters := []string{
 		"decoder.final_norm", "decoder.final_cross.raw_gate", "decoder.final_cross.output",
@@ -296,56 +170,110 @@ func TestNeedleRealGSM8KFinalCrossQKVMuon(t *testing.T) {
 			t.Fatalf("compiled parameter[%d]=%+v want trainable %q", index, parameters[index], name)
 		}
 	}
-	probe := trainingStep{pair: trainPair}
+	probe := trainingStep{pair: pair}
 	testcheck.NoError(t, trainer.forward(&probe))
 	testcheck.NoError(t, trainer.backward(&probe))
-	for name, gradient := range map[string][]float32{
-		"q": trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.q.of(probe.gradient), "k": trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.k.of(probe.gradient), "v": trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.v.of(probe.gradient),
+	final := generator.model.Dims.DecoderLayers - 1
+	for _, block := range []struct {
+		name  string
+		layer int
+		cross bool
+		// radius is how many BF16 words either side of a projection weight its finite difference steps.
+		radius uint16
+		// norms and output say which further gradients the block's finite differences cover.
+		norms, output bool
+	}{
+		{name: "final cross", layer: final, cross: true, radius: 1, norms: true, output: true},
+		{name: "final self", layer: final, radius: 1},
+		{name: "penultimate cross", layer: final - 1, cross: true, radius: 4, norms: true},
+		{name: "penultimate self", layer: final - 1, radius: 4, norms: true},
 	} {
-		if gradientL2(gradient) == 0 {
-			t.Fatalf("final cross %s projection gradient is zero", name)
-		}
+		t.Run(block.name, func(t *testing.T) {
+			weights, layout, core := &generator.model.decoderSelf[block.layer], trainer.layout.decoder[block.layer].self, probe.decoder[block.layer].self
+			if block.cross {
+				weights, layout, core = &generator.model.decoderCross[block.layer], trainer.layout.decoder[block.layer].cross, probe.decoder[block.layer].cross
+			}
+			qNorm, kNorm, vNorm := gradientL2(core.q), gradientL2(core.k), gradientL2(core.v)
+			for _, norm := range []float64{qNorm, kNorm, vNorm} {
+				if norm == 0 || math.IsNaN(norm) || math.IsInf(norm, 0) {
+					t.Fatalf("attention gradient norms q=%g k=%g v=%g", qNorm, kNorm, vNorm)
+				}
+			}
+			originalRaw, originalGate := weights.rawGate, weights.gate
+			const epsilon = float32(1e-3)
+			weights.rawGate, weights.gate = originalRaw+epsilon, sigmoid(originalRaw+epsilon)
+			plus := testcheck.Must(generator.model.Loss(pair))(t)
+			weights.rawGate, weights.gate = originalRaw-epsilon, sigmoid(originalRaw-epsilon)
+			minus := testcheck.Must(generator.model.Loss(pair))(t)
+			weights.rawGate, weights.gate = originalRaw, originalGate
+			finite := (plus - minus) / (2 * float64(epsilon))
+			analytic := float64(layout.rawGate.of(probe.gradient)[0])
+			if delta := math.Abs(analytic - finite); delta > 2e-3 {
+				t.Fatalf("%s gate gradient analytic=%g finite_difference=%g delta=%g", block.name, analytic, finite, delta)
+			}
+			qAnalytic, qFinite := verifyBF16GradientRadius(t, generator.model, pair, weights.q, layout.q.of(probe.gradient), block.radius)
+			kAnalytic, kFinite := verifyBF16GradientRadius(t, generator.model, pair, weights.k, layout.k.of(probe.gradient), block.radius)
+			vAnalytic, vFinite := verifyBF16GradientRadius(t, generator.model, pair, weights.v, layout.v.of(probe.gradient), block.radius)
+			t.Logf("attention gradient norms q=%g k=%g v=%g; raw gate %g/%g; finite differences q=%g/%g k=%g/%g v=%g/%g",
+				qNorm, kNorm, vNorm, analytic, finite, qAnalytic, qFinite, kAnalytic, kFinite, vAnalytic, vFinite)
+			if block.norms {
+				inAnalytic, inFinite := verifyFloat32Gradient(t, generator.model, pair, weights.inNorm, layout.inputNorm.of(probe.gradient))
+				qNormAnalytic, qNormFinite := verifyFloat32Gradient(t, generator.model, pair, weights.qNorm, layout.qNorm.of(probe.gradient))
+				kNormAnalytic, kNormFinite := verifyFloat32Gradient(t, generator.model, pair, weights.kNorm, layout.kNorm.of(probe.gradient))
+				t.Logf("norm finite differences: input_norm=%g/%g q_norm=%g/%g k_norm=%g/%g",
+					inAnalytic, inFinite, qNormAnalytic, qNormFinite, kNormAnalytic, kNormFinite)
+			}
+			if !block.output {
+				return
+			}
+			// The output projection is held closer than the others: its strongest gradient on a positive weight,
+			// one BF16 word either side.
+			gradient := layout.output.of(probe.gradient)
+			index := -1
+			for candidate, value := range gradient {
+				word := weights.o[candidate]
+				if word > 1 && word < 0x7f00 && (word&0x8000) == 0 &&
+					(index < 0 || math.Abs(float64(value)) > math.Abs(float64(gradient[index]))) {
+					index = candidate
+				}
+			}
+			if index < 0 {
+				t.Fatal("positive output weight absent")
+			}
+			original := weights.o[index]
+			weights.o[index] = original + 1
+			plus = testcheck.Must(generator.model.Loss(pair))(t)
+			weights.o[index] = original - 1
+			minus = testcheck.Must(generator.model.Loss(pair))(t)
+			weights.o[index] = original
+			plusWeight := float64(math.Float32frombits(uint32(original+1) << 16))
+			minusWeight := float64(math.Float32frombits(uint32(original-1) << 16))
+			finite = (plus - minus) / (plusWeight - minusWeight)
+			analytic = float64(gradient[index])
+			delta := math.Abs(analytic - finite)
+			if limit := 0.03 * max(math.Abs(analytic), math.Abs(finite)); delta > limit {
+				t.Fatalf("output gradient[%d] analytic=%g finite_difference=%g delta=%g limit=%g", index, analytic, finite, delta, limit)
+			}
+			t.Logf("output gradient[%d]: analytic=%g finite_difference=%g", index, analytic, finite)
+		})
 	}
-	qAnalytic, qFinite := verifyBF16Gradient(t, generator.model, trainPair, block.q, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.q.of(probe.gradient))
-	kAnalytic, kFinite := verifyBF16Gradient(t, generator.model, trainPair, block.k, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.k.of(probe.gradient))
-	vAnalytic, vFinite := verifyBF16Gradient(t, generator.model, trainPair, block.v, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.v.of(probe.gradient))
-	inAnalytic, inFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.inNorm, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.inputNorm.of(probe.gradient))
-	qNormAnalytic, qNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.qNorm, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.qNorm.of(probe.gradient))
-	kNormAnalytic, kNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.kNorm, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.kNorm.of(probe.gradient))
-	trajectory := make([]float64, 3)
-	for step := range trajectory {
-		trajectory[step] = testcheck.Must(trainer.Step(trainPair))(t)
-	}
-	trainAfter := testcheck.Must(generator.model.Loss(trainPair))(t)
-	heldOutAfter := testcheck.Must(generator.model.Loss(heldOutPair))(t)
-	qChanged := changedBF16(qBefore, block.q)
-	kChanged := changedBF16(kBefore, block.k)
-	vChanged := changedBF16(vBefore, block.v)
-	if qChanged == 0 || kChanged == 0 || vChanged == 0 ||
-		!(trajectory[1] < trajectory[0] && trajectory[2] < trajectory[1] && trainAfter < trajectory[2]) ||
-		math.IsNaN(heldOutAfter) || math.IsInf(heldOutAfter, 0) {
-		t.Fatalf("final cross Q/K/V did not train: changed=%d/%d/%d train %.6f -> %v -> %.6f held-out %.6f -> %.6f",
-			qChanged, kChanged, vChanged, trainBefore, trajectory, trainAfter, heldOutBefore, heldOutAfter)
-	}
-	t.Logf("real GSM8K final cross Q/K/V Muon: train %.6f -> %.6f via %v; held-out %.6f -> %.6f; BF16 changed q=%d/%d k=%d/%d v=%d/%d",
-		trainBefore, trainAfter, trajectory, heldOutBefore, heldOutAfter,
-		qChanged, len(block.q), kChanged, len(block.k), vChanged, len(block.v))
-	t.Logf("real GSM8K final cross finite differences: q=%g/%g k=%g/%g v=%g/%g input_norm=%g/%g q_norm=%g/%g k_norm=%g/%g",
-		qAnalytic, qFinite, kAnalytic, kFinite, vAnalytic, vFinite,
-		inAnalytic, inFinite, qNormAnalytic, qNormFinite, kNormAnalytic, kNormFinite)
 }
 
 func TestNeedleRealGSM8KFullDecoderMuon(t *testing.T) {
 	generator, trainPair, _ := realGSM8KTrainingPair(t, 0)
 	_, heldOutPair, _ := realGSM8KTrainingPair(t, 1)
-	type projectionSnapshot struct{ q, k, v []uint16 }
-	selfBefore := make([]projectionSnapshot, generator.model.Dims.DecoderLayers)
-	crossBefore := make([]projectionSnapshot, generator.model.Dims.DecoderLayers)
+	type blockSnapshot struct {
+		q, k, v, o    []uint16
+		rawGate, gate float32
+	}
+	snapshot := func(block *attnBlock) blockSnapshot {
+		return blockSnapshot{slices.Clone(block.q), slices.Clone(block.k), slices.Clone(block.v), slices.Clone(block.o), block.rawGate, block.gate}
+	}
+	selfBefore := make([]blockSnapshot, generator.model.Dims.DecoderLayers)
+	crossBefore := make([]blockSnapshot, generator.model.Dims.DecoderLayers)
 	for layer := range generator.model.Dims.DecoderLayers {
-		self := &generator.model.decoderSelf[layer]
-		cross := &generator.model.decoderCross[layer]
-		selfBefore[layer] = projectionSnapshot{append([]uint16(nil), self.q...), append([]uint16(nil), self.k...), append([]uint16(nil), self.v...)}
-		crossBefore[layer] = projectionSnapshot{append([]uint16(nil), cross.q...), append([]uint16(nil), cross.k...), append([]uint16(nil), cross.v...)}
+		selfBefore[layer] = snapshot(&generator.model.decoderSelf[layer])
+		crossBefore[layer] = snapshot(&generator.model.decoderCross[layer])
 	}
 	trainBefore := testcheck.Must(generator.model.Loss(trainPair))(t)
 	heldOutBefore := testcheck.Must(generator.model.Loss(heldOutPair))(t)
@@ -401,9 +329,15 @@ func TestNeedleRealGSM8KFullDecoderMuon(t *testing.T) {
 	for layer := range generator.model.Dims.DecoderLayers {
 		self := &generator.model.decoderSelf[layer]
 		cross := &generator.model.decoderCross[layer]
+		if self.rawGate == selfBefore[layer].rawGate || self.gate == selfBefore[layer].gate ||
+			cross.rawGate == crossBefore[layer].rawGate || cross.gate == crossBefore[layer].gate {
+			t.Fatalf("decoder layer %d gates did not update: self raw=%g folded=%g cross raw=%g folded=%g", layer, self.rawGate, self.gate, cross.rawGate, cross.gate)
+		}
 		for name, count := range map[string]int{
 			"self.q": changedBF16(selfBefore[layer].q, self.q), "self.k": changedBF16(selfBefore[layer].k, self.k), "self.v": changedBF16(selfBefore[layer].v, self.v),
+			"self.o":  changedBF16(selfBefore[layer].o, self.o),
 			"cross.q": changedBF16(crossBefore[layer].q, cross.q), "cross.k": changedBF16(crossBefore[layer].k, cross.k), "cross.v": changedBF16(crossBefore[layer].v, cross.v),
+			"cross.o": changedBF16(crossBefore[layer].o, cross.o),
 		} {
 			if count == 0 {
 				t.Fatalf("decoder layer %d %s did not update", layer, name)
@@ -586,245 +520,6 @@ func TestNeedleRealGSM8KCorpusTraining(t *testing.T) {
 	t.Logf("real GSM8K fixed split: train_records=%d held_out_records=%d epochs=%d train %.6f -> %.6f held-out %.6f -> %.6f trajectory=%v", trainRecords, heldOutRecords, epochs, trainBefore, trainAfter, heldOutBefore, heldOutAfter, trajectory)
 }
 
-func TestNeedleRealGSM8KFinalSelfAttentionGradient(t *testing.T) {
-	generator, pair, _ := realGSM8KTrainingPair(t, 0)
-	trainer := testcheck.Must(newConstantTrainer(generator.model, 1, 0.001, 0.9))(t)
-	defer trainer.Close()
-	probe := trainingStep{pair: pair}
-	testcheck.NoError(t, trainer.forward(&probe))
-	testcheck.NoError(t, trainer.backward(&probe))
-	qNorm := gradientL2(probe.decoder[len(probe.decoder)-1].self.q)
-	kNorm := gradientL2(probe.decoder[len(probe.decoder)-1].self.k)
-	vNorm := gradientL2(probe.decoder[len(probe.decoder)-1].self.v)
-	if qNorm == 0 || kNorm == 0 || vNorm == 0 {
-		t.Fatalf("real final self-attention gradient norms q=%g k=%g v=%g", qNorm, kNorm, vNorm)
-	}
-	block := &generator.model.decoderSelf[len(generator.model.decoderSelf)-1]
-	originalRaw, originalGate := block.rawGate, block.gate
-	const epsilon = float32(1e-3)
-	block.rawGate, block.gate = originalRaw+epsilon, sigmoid(originalRaw+epsilon)
-	plus := testcheck.Must(generator.model.Loss(pair))(t)
-	block.rawGate, block.gate = originalRaw-epsilon, sigmoid(originalRaw-epsilon)
-	minus := testcheck.Must(generator.model.Loss(pair))(t)
-	block.rawGate, block.gate = originalRaw, originalGate
-	finite := (plus - minus) / (2 * float64(epsilon))
-	analytic := float64(probe.decoder[len(probe.decoder)-1].self.rawGate)
-	if delta := math.Abs(analytic - finite); delta > 2e-3 {
-		t.Fatalf("final self gate gradient analytic=%g finite_difference=%g delta=%g", analytic, finite, delta)
-	}
-	t.Logf("real GSM8K final self-attention gradients: q=%g k=%g v=%g; raw gate analytic=%g finite_difference=%g",
-		qNorm, kNorm, vNorm, analytic, finite)
-}
-
-func TestNeedleRealGSM8KPenultimateCrossAttentionGradient(t *testing.T) {
-	generator, pair, _ := realGSM8KTrainingPair(t, 0)
-	trainer := testcheck.Must(newConstantTrainer(generator.model, 1, 0.001, 0.9))(t)
-	defer trainer.Close()
-	probe := trainingStep{pair: pair}
-	testcheck.NoError(t, trainer.forward(&probe))
-	testcheck.NoError(t, trainer.backward(&probe))
-	qNorm, kNorm, vNorm := gradientL2(probe.decoder[len(probe.decoder)-2].cross.q), gradientL2(probe.decoder[len(probe.decoder)-2].cross.k), gradientL2(probe.decoder[len(probe.decoder)-2].cross.v)
-	if qNorm == 0 || kNorm == 0 || vNorm == 0 {
-		t.Fatalf("penultimate cross-attention gradient norms q=%g k=%g v=%g", qNorm, kNorm, vNorm)
-	}
-	layer := generator.model.Dims.DecoderLayers - 2
-	block := &generator.model.decoderCross[layer]
-	originalRaw, originalGate := block.rawGate, block.gate
-	const epsilon = float32(1e-3)
-	block.rawGate, block.gate = originalRaw+epsilon, sigmoid(originalRaw+epsilon)
-	plus := testcheck.Must(generator.model.Loss(pair))(t)
-	block.rawGate, block.gate = originalRaw-epsilon, sigmoid(originalRaw-epsilon)
-	minus := testcheck.Must(generator.model.Loss(pair))(t)
-	block.rawGate, block.gate = originalRaw, originalGate
-	finite := (plus - minus) / (2 * float64(epsilon))
-	analytic := float64(probe.decoder[len(probe.decoder)-2].cross.rawGate)
-	if delta := math.Abs(analytic - finite); delta > 2e-3 {
-		t.Fatalf("penultimate cross gate gradient analytic=%g finite_difference=%g delta=%g", analytic, finite, delta)
-	}
-	t.Logf("real GSM8K decoder layer %d cross gradients: q=%g k=%g v=%g; raw gate analytic=%g finite_difference=%g",
-		layer, qNorm, kNorm, vNorm, analytic, finite)
-}
-
-func TestNeedleRealGSM8KPenultimateSelfAttentionGradient(t *testing.T) {
-	generator, pair, _ := realGSM8KTrainingPair(t, 0)
-	trainer := testcheck.Must(newConstantTrainer(generator.model, 1, 0.001, 0.9))(t)
-	defer trainer.Close()
-	probe := trainingStep{pair: pair}
-	testcheck.NoError(t, trainer.forward(&probe))
-	testcheck.NoError(t, trainer.backward(&probe))
-	qNorm, kNorm, vNorm := gradientL2(probe.decoder[len(probe.decoder)-2].self.q), gradientL2(probe.decoder[len(probe.decoder)-2].self.k), gradientL2(probe.decoder[len(probe.decoder)-2].self.v)
-	if qNorm == 0 || kNorm == 0 || vNorm == 0 {
-		t.Fatalf("penultimate self-attention gradient norms q=%g k=%g v=%g", qNorm, kNorm, vNorm)
-	}
-	layer := generator.model.Dims.DecoderLayers - 2
-	block := &generator.model.decoderSelf[layer]
-	originalRaw, originalGate := block.rawGate, block.gate
-	const epsilon = float32(1e-3)
-	block.rawGate, block.gate = originalRaw+epsilon, sigmoid(originalRaw+epsilon)
-	plus := testcheck.Must(generator.model.Loss(pair))(t)
-	block.rawGate, block.gate = originalRaw-epsilon, sigmoid(originalRaw-epsilon)
-	minus := testcheck.Must(generator.model.Loss(pair))(t)
-	block.rawGate, block.gate = originalRaw, originalGate
-	finite := (plus - minus) / (2 * float64(epsilon))
-	analytic := float64(probe.decoder[len(probe.decoder)-2].self.rawGate)
-	if delta := math.Abs(analytic - finite); delta > 2e-3 {
-		t.Fatalf("penultimate self gate gradient analytic=%g finite_difference=%g delta=%g", analytic, finite, delta)
-	}
-	t.Logf("real GSM8K decoder layer %d self gradients: q=%g k=%g v=%g; raw gate analytic=%g finite_difference=%g",
-		layer, qNorm, kNorm, vNorm, analytic, finite)
-}
-
-func TestNeedleRealGSM8KPenultimateSelfAttentionMuon(t *testing.T) {
-	generator, trainPair, _ := realGSM8KTrainingPair(t, 0)
-	_, heldOutPair, _ := realGSM8KTrainingPair(t, 1)
-	layer := generator.model.Dims.DecoderLayers - 2
-	block := &generator.model.decoderSelf[layer]
-	qBefore := append([]uint16(nil), block.q...)
-	kBefore := append([]uint16(nil), block.k...)
-	vBefore := append([]uint16(nil), block.v...)
-	trainBefore := testcheck.Must(generator.model.Loss(trainPair))(t)
-	heldOutBefore := testcheck.Must(generator.model.Loss(heldOutPair))(t)
-	trainer := testcheck.Must(newConstantTrainer(generator.model, 3, 0.001, 0.9))(t)
-	defer trainer.Close()
-	probe := trainingStep{pair: trainPair}
-	testcheck.NoError(t, trainer.forward(&probe))
-	testcheck.NoError(t, trainer.backward(&probe))
-	qAnalytic, qFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.q, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.q.of(probe.gradient), 4)
-	kAnalytic, kFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.k, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.k.of(probe.gradient), 4)
-	vAnalytic, vFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.v, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.v.of(probe.gradient), 4)
-	inAnalytic, inFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.inNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.inputNorm.of(probe.gradient))
-	qNormAnalytic, qNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.qNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.qNorm.of(probe.gradient))
-	kNormAnalytic, kNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.kNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.kNorm.of(probe.gradient))
-	trajectory := make([]float64, 3)
-	for step := range trajectory {
-		trajectory[step] = testcheck.Must(trainer.Step(trainPair))(t)
-	}
-	trainAfter := testcheck.Must(generator.model.Loss(trainPair))(t)
-	heldOutAfter := testcheck.Must(generator.model.Loss(heldOutPair))(t)
-	qChanged, kChanged, vChanged := changedBF16(qBefore, block.q), changedBF16(kBefore, block.k), changedBF16(vBefore, block.v)
-	if qChanged == 0 || kChanged == 0 || vChanged == 0 ||
-		!(trajectory[1] < trajectory[0] && trajectory[2] < trajectory[1] && trainAfter < trajectory[2]) ||
-		math.IsNaN(heldOutAfter) || math.IsInf(heldOutAfter, 0) {
-		t.Fatalf("layer %d self attention did not train: changed=%d/%d/%d train %.6f -> %v -> %.6f held-out %.6f -> %.6f",
-			layer, qChanged, kChanged, vChanged, trainBefore, trajectory, trainAfter, heldOutBefore, heldOutAfter)
-	}
-	t.Logf("real GSM8K decoder layer %d self Muon: train %.6f -> %.6f via %v; held-out %.6f -> %.6f; BF16 changed q=%d/%d k=%d/%d v=%d/%d",
-		layer, trainBefore, trainAfter, trajectory, heldOutBefore, heldOutAfter,
-		qChanged, len(block.q), kChanged, len(block.k), vChanged, len(block.v))
-	t.Logf("real GSM8K decoder layer %d self finite differences: q=%g/%g k=%g/%g v=%g/%g input_norm=%g/%g q_norm=%g/%g k_norm=%g/%g",
-		layer, qAnalytic, qFinite, kAnalytic, kFinite, vAnalytic, vFinite,
-		inAnalytic, inFinite, qNormAnalytic, qNormFinite, kNormAnalytic, kNormFinite)
-}
-
-func TestNeedleRealGSM8KPenultimateCrossAttentionMuon(t *testing.T) {
-	generator, trainPair, _ := realGSM8KTrainingPair(t, 0)
-	_, heldOutPair, _ := realGSM8KTrainingPair(t, 1)
-	layer := generator.model.Dims.DecoderLayers - 2
-	block := &generator.model.decoderCross[layer]
-	outputBefore := append([]uint16(nil), block.o...)
-	gateBefore := block.rawGate
-	trainBefore := testcheck.Must(generator.model.Loss(trainPair))(t)
-	heldOutBefore := testcheck.Must(generator.model.Loss(heldOutPair))(t)
-	trainer := testcheck.Must(newConstantTrainer(generator.model, 3, 0.001, 0.9))(t)
-	defer trainer.Close()
-	trajectory := make([]float64, 3)
-	for step := range trajectory {
-		trajectory[step] = testcheck.Must(trainer.Step(trainPair))(t)
-	}
-	trainAfter := testcheck.Must(generator.model.Loss(trainPair))(t)
-	heldOutAfter := testcheck.Must(generator.model.Loss(heldOutPair))(t)
-	changed := changedBF16(outputBefore, block.o)
-	if changed == 0 || block.rawGate == gateBefore ||
-		!(trajectory[1] < trajectory[0] && trajectory[2] < trajectory[1] && trainAfter < trajectory[2]) ||
-		math.IsNaN(heldOutAfter) || math.IsInf(heldOutAfter, 0) {
-		t.Fatalf("layer %d cross boundary did not train: output_changed=%d gate=%g/%g train %.6f -> %v -> %.6f held-out %.6f -> %.6f",
-			layer, changed, gateBefore, block.rawGate, trainBefore, trajectory, trainAfter, heldOutBefore, heldOutAfter)
-	}
-	t.Logf("real GSM8K decoder layer %d cross gate/output Muon: train %.6f -> %.6f via %v; held-out %.6f -> %.6f; output BF16 changed=%d/%d",
-		layer, trainBefore, trainAfter, trajectory, heldOutBefore, heldOutAfter, changed, len(block.o))
-}
-
-func TestNeedleRealGSM8KPenultimateCrossQKVMuon(t *testing.T) {
-	generator, trainPair, _ := realGSM8KTrainingPair(t, 0)
-	_, heldOutPair, _ := realGSM8KTrainingPair(t, 1)
-	layer := generator.model.Dims.DecoderLayers - 2
-	block := &generator.model.decoderCross[layer]
-	qBefore := append([]uint16(nil), block.q...)
-	kBefore := append([]uint16(nil), block.k...)
-	vBefore := append([]uint16(nil), block.v...)
-	trainBefore := testcheck.Must(generator.model.Loss(trainPair))(t)
-	heldOutBefore := testcheck.Must(generator.model.Loss(heldOutPair))(t)
-	trainer := testcheck.Must(newConstantTrainer(generator.model, 3, 0.001, 0.9))(t)
-	defer trainer.Close()
-	probe := trainingStep{pair: trainPair}
-	testcheck.NoError(t, trainer.forward(&probe))
-	testcheck.NoError(t, trainer.backward(&probe))
-	qAnalytic, qFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.q, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.q.of(probe.gradient), 4)
-	kAnalytic, kFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.k, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.k.of(probe.gradient), 4)
-	vAnalytic, vFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.v, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.v.of(probe.gradient), 4)
-	inAnalytic, inFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.inNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.inputNorm.of(probe.gradient))
-	qNormAnalytic, qNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.qNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.qNorm.of(probe.gradient))
-	kNormAnalytic, kNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.kNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.kNorm.of(probe.gradient))
-	trajectory := make([]float64, 3)
-	for step := range trajectory {
-		trajectory[step] = testcheck.Must(trainer.Step(trainPair))(t)
-	}
-	trainAfter := testcheck.Must(generator.model.Loss(trainPair))(t)
-	heldOutAfter := testcheck.Must(generator.model.Loss(heldOutPair))(t)
-	qChanged, kChanged, vChanged := changedBF16(qBefore, block.q), changedBF16(kBefore, block.k), changedBF16(vBefore, block.v)
-	if qChanged == 0 || kChanged == 0 || vChanged == 0 ||
-		!(trajectory[1] < trajectory[0] && trajectory[2] < trajectory[1] && trainAfter < trajectory[2]) ||
-		math.IsNaN(heldOutAfter) || math.IsInf(heldOutAfter, 0) {
-		t.Fatalf("layer %d cross Q/K/V did not train: changed=%d/%d/%d train %.6f -> %v -> %.6f held-out %.6f -> %.6f",
-			layer, qChanged, kChanged, vChanged, trainBefore, trajectory, trainAfter, heldOutBefore, heldOutAfter)
-	}
-	t.Logf("real GSM8K decoder layer %d cross Q/K/V Muon: train %.6f -> %.6f via %v; held-out %.6f -> %.6f; BF16 changed q=%d/%d k=%d/%d v=%d/%d",
-		layer, trainBefore, trainAfter, trajectory, heldOutBefore, heldOutAfter,
-		qChanged, len(block.q), kChanged, len(block.k), vChanged, len(block.v))
-	t.Logf("real GSM8K decoder layer %d finite differences: q=%g/%g k=%g/%g v=%g/%g input_norm=%g/%g q_norm=%g/%g k_norm=%g/%g",
-		layer, qAnalytic, qFinite, kAnalytic, kFinite, vAnalytic, vFinite,
-		inAnalytic, inFinite, qNormAnalytic, qNormFinite, kNormAnalytic, kNormFinite)
-}
-
-func TestNeedleRealGSM8KFinalSelfAttentionMuon(t *testing.T) {
-	generator, trainPair, _ := realGSM8KTrainingPair(t, 0)
-	_, heldOutPair, _ := realGSM8KTrainingPair(t, 1)
-	block := &generator.model.decoderSelf[len(generator.model.decoderSelf)-1]
-	qBefore := append([]uint16(nil), block.q...)
-	kBefore := append([]uint16(nil), block.k...)
-	vBefore := append([]uint16(nil), block.v...)
-	trainBefore := testcheck.Must(generator.model.Loss(trainPair))(t)
-	heldOutBefore := testcheck.Must(generator.model.Loss(heldOutPair))(t)
-	trainer := testcheck.Must(newConstantTrainer(generator.model, 3, 0.001, 0.9))(t)
-	defer trainer.Close()
-	probe := trainingStep{pair: trainPair}
-	testcheck.NoError(t, trainer.forward(&probe))
-	testcheck.NoError(t, trainer.backward(&probe))
-	qAnalytic, qFinite := verifyBF16Gradient(t, generator.model, trainPair, block.q, trainer.layout.decoder[len(trainer.layout.decoder)-1].self.q.of(probe.gradient))
-	kAnalytic, kFinite := verifyBF16Gradient(t, generator.model, trainPair, block.k, trainer.layout.decoder[len(trainer.layout.decoder)-1].self.k.of(probe.gradient))
-	vAnalytic, vFinite := verifyBF16Gradient(t, generator.model, trainPair, block.v, trainer.layout.decoder[len(trainer.layout.decoder)-1].self.v.of(probe.gradient))
-	trajectory := make([]float64, 3)
-	for step := range trajectory {
-		trajectory[step] = testcheck.Must(trainer.Step(trainPair))(t)
-	}
-	trainAfter := testcheck.Must(generator.model.Loss(trainPair))(t)
-	heldOutAfter := testcheck.Must(generator.model.Loss(heldOutPair))(t)
-	qChanged := changedBF16(qBefore, block.q)
-	kChanged := changedBF16(kBefore, block.k)
-	vChanged := changedBF16(vBefore, block.v)
-	if qChanged == 0 || kChanged == 0 || vChanged == 0 ||
-		!(trajectory[1] < trajectory[0] && trajectory[2] < trajectory[1] && trainAfter < trajectory[2]) ||
-		math.IsNaN(heldOutAfter) || math.IsInf(heldOutAfter, 0) {
-		t.Fatalf("final self Q/K/V did not train: changed=%d/%d/%d train %.6f -> %v -> %.6f held-out %.6f -> %.6f",
-			qChanged, kChanged, vChanged, trainBefore, trajectory, trainAfter, heldOutBefore, heldOutAfter)
-	}
-	t.Logf("real GSM8K final self Muon: train %.6f -> %.6f via %v; held-out %.6f -> %.6f; BF16 changed q=%d/%d k=%d/%d v=%d/%d",
-		trainBefore, trainAfter, trajectory, heldOutBefore, heldOutAfter,
-		qChanged, len(block.q), kChanged, len(block.k), vChanged, len(block.v))
-	t.Logf("real GSM8K final self finite differences: q=%g/%g k=%g/%g v=%g/%g",
-		qAnalytic, qFinite, kAnalytic, kFinite, vAnalytic, vFinite)
-}
-
 func gradientL2(values []float32) float64 {
 	var sum float64
 	for _, value := range values {
@@ -841,10 +536,6 @@ func changedBF16(before, after []uint16) int {
 		}
 	}
 	return changed
-}
-
-func verifyBF16Gradient(t *testing.T, model *Model, pair TrainingPair, weights []uint16, gradient []float32) (float64, float64) {
-	return verifyBF16GradientRadius(t, model, pair, weights, gradient, 1)
 }
 
 func verifyBF16GradientRadius(t *testing.T, model *Model, pair TrainingPair, weights []uint16, gradient []float32, radius uint16) (float64, float64) {

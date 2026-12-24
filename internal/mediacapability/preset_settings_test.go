@@ -122,19 +122,7 @@ func TestTheOfficialWanPresetCarriesItsSettings(t *testing.T) {
 			}
 		}
 	}
-	var official struct {
-		Frames     int     `json:"frames"`
-		Width      int     `json:"width"`
-		Height     int     `json:"height"`
-		Steps      int     `json:"steps"`
-		Shift      float64 `json:"shift"`
-		GuideScale float64 `json:"guide_scale"`
-		Sampler    string  `json:"sampler"`
-		Schedule   string  `json:"schedule"`
-	}
-	testcheck.NoError(t, json.Unmarshal(preset.Settings["comfy-official"], &official))
-	if official.Frames != 33 || official.Width != 832 || official.Height != 480 || official.Steps != 30 ||
-		official.Shift != 8 || official.GuideScale != 6 || official.Sampler != "uni_pc" || official.Schedule != "simple" {
+	if official := presetWorkflow(t, preset, "comfy-official"); official != (wanWorkflow{33, 832, 480, 30, 8, 6, "uni_pc", "simple"}) {
 		t.Fatalf("comfy-official carries %s, want official workflow settings", preset.Settings["comfy-official"])
 	}
 	samplerAt := slices.IndexFunc(controls, func(c Control) bool { return c.Name == "sampler" })
@@ -158,46 +146,7 @@ func TestTheOfficialWanPresetCarriesItsSettings(t *testing.T) {
 // the official workflow settings.
 func TestOfficialWanInPControlsExposePictureSlotsAndPreset(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	for _, sub := range []string{"diffusion_models", "text_encoders", "vae", "clip_vision"} {
-		testcheck.NoError(t, os.MkdirAll(filepath.Join(dir, sub), 0o755))
-	}
-	testcheck.NoError(t, safetensors.Save(
-		filepath.Join(dir, "diffusion_models", "wan2.1_fun_inp_1.3B_bf16.safetensors"),
-		map[string][]float32{
-			"patch_embedding.weight":           make([]float32, 128*36*1*2*2),
-			"head.head.weight":                 make([]float32, 64*128),
-			"blocks.0.modulation":              make([]float32, 6*128),
-			"blocks.0.ffn.0.weight":            make([]float32, 256*128),
-			"blocks.0.self_attn.q.weight":      make([]float32, 128*128),
-			"blocks.0.cross_attn.k_img.weight": make([]float32, 128*128),
-			"text_embedding.0.weight":          make([]float32, 128*16),
-			"time_embedding.0.weight":          make([]float32, 128*16),
-		},
-		map[string][]int{
-			"patch_embedding.weight":           {128, 36, 1, 2, 2},
-			"head.head.weight":                 {64, 128},
-			"blocks.0.modulation":              {1, 6, 128},
-			"blocks.0.ffn.0.weight":            {256, 128},
-			"blocks.0.self_attn.q.weight":      {128, 128},
-			"blocks.0.cross_attn.k_img.weight": {128, 128},
-			"text_embedding.0.weight":          {128, 16},
-			"time_embedding.0.weight":          {128, 16},
-		},
-		nil,
-	))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"), []byte("umt5"), 0o600))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "vae", "wan_2.1_vae.safetensors"), []byte("vae"), 0o600))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "clip_vision", "clip_vision_h.safetensors"), []byte("clipv"), 0o600))
-
-	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, dir)
-	if refusal != "" {
-		t.Fatal(refusal)
-	}
-	byName := map[string]Control{}
-	for _, c := range controls {
-		byName[c.Name] = c
-	}
+	byName := officialWanControls(t, t.TempDir(), "wan2.1_fun_inp_1.3B_bf16.safetensors", 36, nil)
 	for _, want := range []struct {
 		name, label string
 	}{{"start_image", "start picture"}, {"end_image", "end picture"}} {
@@ -206,27 +155,8 @@ func TestOfficialWanInPControlsExposePictureSlotsAndPreset(t *testing.T) {
 			t.Fatalf("slot %s = %+v, want image artifact labelled %q with only the starting picture required", want.name, c, want.label)
 		}
 	}
-	preset, ok := byName[presetControl]
-	if !ok || !slices.Contains(preset.Choices, latentvideo.OfficialPresetInP) {
-		t.Fatalf("preset control = %+v, want %q among choices", preset, latentvideo.OfficialPresetInP)
-	}
-	if !slices.Equal(preset.Shows[latentvideo.OfficialPresetInP], []string{"start_image", "end_image"}) {
-		t.Fatalf("preset shows[%s] = %v, want [start_image end_image]", latentvideo.OfficialPresetInP, preset.Shows[latentvideo.OfficialPresetInP])
-	}
-	var inp struct {
-		Frames     int     `json:"frames"`
-		Width      int     `json:"width"`
-		Height     int     `json:"height"`
-		Steps      int     `json:"steps"`
-		Shift      float64 `json:"shift"`
-		GuideScale float64 `json:"guide_scale"`
-		Sampler    string  `json:"sampler"`
-		Schedule   string  `json:"schedule"`
-	}
-	testcheck.NoError(t, json.Unmarshal(preset.Settings[latentvideo.OfficialPresetInP], &inp))
-	if inp.Frames != 81 || inp.Width != 480 || inp.Height != 768 || inp.Steps != 20 ||
-		inp.Shift != 5 || inp.GuideScale != 6 || inp.Sampler != "uni_pc" || inp.Schedule != "simple" {
-		t.Fatalf("wan-fun-inp settings = %s, want official InP workflow settings", preset.Settings[latentvideo.OfficialPresetInP])
+	if inp := officialPreset(t, byName, latentvideo.OfficialPresetInP, "start_image", "end_image"); inp != (wanWorkflow{81, 480, 768, 20, 5, 6, "uni_pc", "simple"}) {
+		t.Fatalf("wan-fun-inp settings = %+v, want official InP workflow settings", inp)
 	}
 }
 
@@ -239,48 +169,10 @@ func TestOfficialWanControlControlsAndBesideDepth(t *testing.T) {
 	modelsRoot := t.TempDir()
 	dir := filepath.Join(modelsRoot, "wan-official")
 	depthDir := filepath.Join(modelsRoot, "depth-anything-v2-small")
-	for _, sub := range []string{"diffusion_models", "text_encoders", "vae", "clip_vision"} {
-		testcheck.NoError(t, os.MkdirAll(filepath.Join(dir, sub), 0o755))
-	}
 	testcheck.NoError(t, os.MkdirAll(depthDir, 0o755))
-	testcheck.NoError(t, safetensors.Save(
-		filepath.Join(dir, "diffusion_models", "wan2.1_fun_control_1.3B_bf16.safetensors"),
-		map[string][]float32{
-			"patch_embedding.weight":           make([]float32, 128*48*1*2*2),
-			"head.head.weight":                 make([]float32, 64*128),
-			"blocks.0.modulation":              make([]float32, 6*128),
-			"blocks.0.ffn.0.weight":            make([]float32, 256*128),
-			"blocks.0.self_attn.q.weight":      make([]float32, 128*128),
-			"blocks.0.cross_attn.k_img.weight": make([]float32, 128*128),
-			"text_embedding.0.weight":          make([]float32, 128*16),
-			"time_embedding.0.weight":          make([]float32, 128*16),
-		},
-		map[string][]int{
-			"patch_embedding.weight":           {128, 48, 1, 2, 2},
-			"head.head.weight":                 {64, 128},
-			"blocks.0.modulation":              {1, 6, 128},
-			"blocks.0.ffn.0.weight":            {256, 128},
-			"blocks.0.self_attn.q.weight":      {128, 128},
-			"blocks.0.cross_attn.k_img.weight": {128, 128},
-			"text_embedding.0.weight":          {128, 16},
-			"time_embedding.0.weight":          {128, 16},
-		},
-		nil,
-	))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"), []byte("umt5"), 0o600))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "vae", "wan_2.1_vae.safetensors"), []byte("vae"), 0o600))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "clip_vision", "clip_vision_h.safetensors"), []byte("clipv"), 0o600))
 	depthFile := filepath.Join(depthDir, "depth_anything_v2_vits.pth")
 	testcheck.NoError(t, os.WriteFile(depthFile, []byte("depth-v1"), 0o600))
-
-	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, dir)
-	if refusal != "" {
-		t.Fatal(refusal)
-	}
-	byName := map[string]Control{}
-	for _, c := range controls {
-		byName[c.Name] = c
-	}
+	byName := officialWanControls(t, dir, "wan2.1_fun_control_1.3B_bf16.safetensors", 48, nil)
 	for _, want := range []struct {
 		name, media, label string
 	}{
@@ -296,27 +188,8 @@ func TestOfficialWanControlControlsAndBesideDepth(t *testing.T) {
 	if _, hasEnd := byName["end_image"]; hasEnd {
 		t.Fatal("control-only official Wan directory unexpectedly exposes end_image")
 	}
-	preset, ok := byName[presetControl]
-	if !ok || !slices.Contains(preset.Choices, latentvideo.OfficialPresetControl) {
-		t.Fatalf("preset control = %+v, want %q among choices", preset, latentvideo.OfficialPresetControl)
-	}
-	if !slices.Equal(preset.Shows[latentvideo.OfficialPresetControl], []string{"source_clip", "control_clip", "start_image"}) {
-		t.Fatalf("preset shows[%s] = %v, want [source_clip control_clip start_image]", latentvideo.OfficialPresetControl, preset.Shows[latentvideo.OfficialPresetControl])
-	}
-	var ctrl struct {
-		Frames     int     `json:"frames"`
-		Width      int     `json:"width"`
-		Height     int     `json:"height"`
-		Steps      int     `json:"steps"`
-		Shift      float64 `json:"shift"`
-		GuideScale float64 `json:"guide_scale"`
-		Sampler    string  `json:"sampler"`
-		Schedule   string  `json:"schedule"`
-	}
-	testcheck.NoError(t, json.Unmarshal(preset.Settings[latentvideo.OfficialPresetControl], &ctrl))
-	if ctrl.Frames != 77 || ctrl.Width != 960 || ctrl.Height != 544 || ctrl.Steps != 20 ||
-		ctrl.Shift != 5 || ctrl.GuideScale != 6 || ctrl.Sampler != "uni_pc" || ctrl.Schedule != "simple" {
-		t.Fatalf("wan-fun-control settings = %s, want official Control workflow settings", preset.Settings[latentvideo.OfficialPresetControl])
+	if ctrl := officialPreset(t, byName, latentvideo.OfficialPresetControl, "source_clip", "control_clip", "start_image"); ctrl != (wanWorkflow{77, 960, 544, 20, 5, 6, "uni_pc", "simple"}) {
+		t.Fatalf("wan-fun-control settings = %+v, want official Control workflow settings", ctrl)
 	}
 
 	clipID := testutil.ArtifactID(t, artifact.KindFile, "control-source-clip")
@@ -350,48 +223,8 @@ func TestOfficialWanControlControlsAndBesideDepth(t *testing.T) {
 // wan-fun-camera preset, and that an unlisted move is refused at validation time.
 func TestOfficialWanCameraControlsAndUnlistedMoveRefusal(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	for _, sub := range []string{"diffusion_models", "text_encoders", "vae", "clip_vision"} {
-		testcheck.NoError(t, os.MkdirAll(filepath.Join(dir, sub), 0o755))
-	}
-	testcheck.NoError(t, safetensors.Save(
-		filepath.Join(dir, "diffusion_models", "wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors"),
-		map[string][]float32{
-			"patch_embedding.weight":           make([]float32, 128*32*1*2*2),
-			"head.head.weight":                 make([]float32, 64*128),
-			"blocks.0.modulation":              make([]float32, 6*128),
-			"blocks.0.ffn.0.weight":            make([]float32, 256*128),
-			"blocks.0.self_attn.q.weight":      make([]float32, 128*128),
-			"blocks.0.cross_attn.k_img.weight": make([]float32, 128*128),
-			"text_embedding.0.weight":          make([]float32, 128*16),
-			"time_embedding.0.weight":          make([]float32, 128*16),
-			"control_adapter.conv.weight":      make([]float32, 128*128*2*2),
-		},
-		map[string][]int{
-			"patch_embedding.weight":           {128, 32, 1, 2, 2},
-			"head.head.weight":                 {64, 128},
-			"blocks.0.modulation":              {1, 6, 128},
-			"blocks.0.ffn.0.weight":            {256, 128},
-			"blocks.0.self_attn.q.weight":      {128, 128},
-			"blocks.0.cross_attn.k_img.weight": {128, 128},
-			"text_embedding.0.weight":          {128, 16},
-			"time_embedding.0.weight":          {128, 16},
-			"control_adapter.conv.weight":      {128, 128, 2, 2},
-		},
-		nil,
-	))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"), []byte("umt5"), 0o600))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "vae", "wan_2.1_vae.safetensors"), []byte("vae"), 0o600))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "clip_vision", "clip_vision_h.safetensors"), []byte("clipv"), 0o600))
-
-	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, dir)
-	if refusal != "" {
-		t.Fatal(refusal)
-	}
-	byName := map[string]Control{}
-	for _, c := range controls {
-		byName[c.Name] = c
-	}
+	byName := officialWanControls(t, t.TempDir(), "wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors", 32,
+		map[string][]int{"control_adapter.conv.weight": {128, 128, 2, 2}})
 	if start, ok := byName["start_image"]; !ok || start.Type != ControlArtifact || start.Media != "image" || start.Label != "start picture" {
 		t.Fatalf("start_image control = %+v, want image artifact labelled start picture", start)
 	}
@@ -402,27 +235,8 @@ func TestOfficialWanCameraControlsAndUnlistedMoveRefusal(t *testing.T) {
 	if speedCtrl, ok := byName["camera_speed"]; !ok || speedCtrl.Type != ControlNumber {
 		t.Fatalf("camera_speed control = %+v, want number control", speedCtrl)
 	}
-	preset, ok := byName[presetControl]
-	if !ok || !slices.Contains(preset.Choices, latentvideo.OfficialPresetCamera) {
-		t.Fatalf("preset control = %+v, want %q among choices", preset, latentvideo.OfficialPresetCamera)
-	}
-	if !slices.Equal(preset.Shows[latentvideo.OfficialPresetCamera], []string{"start_image", "camera_move", "camera_speed"}) {
-		t.Fatalf("preset shows[%s] = %v, want [start_image camera_move camera_speed]", latentvideo.OfficialPresetCamera, preset.Shows[latentvideo.OfficialPresetCamera])
-	}
-	var cam struct {
-		Frames     int     `json:"frames"`
-		Width      int     `json:"width"`
-		Height     int     `json:"height"`
-		Steps      int     `json:"steps"`
-		Shift      float64 `json:"shift"`
-		GuideScale float64 `json:"guide_scale"`
-		Sampler    string  `json:"sampler"`
-		Schedule   string  `json:"schedule"`
-	}
-	testcheck.NoError(t, json.Unmarshal(preset.Settings[latentvideo.OfficialPresetCamera], &cam))
-	if cam.Frames != 81 || cam.Width != 832 || cam.Height != 480 || cam.Steps != 20 ||
-		cam.Shift != 8 || cam.GuideScale != 6 || cam.Sampler != "uni_pc" || cam.Schedule != "simple" {
-		t.Fatalf("wan-fun-camera settings = %s, want official Camera workflow settings", preset.Settings[latentvideo.OfficialPresetCamera])
+	if cam := officialPreset(t, byName, latentvideo.OfficialPresetCamera, "start_image", "camera_move", "camera_speed"); cam != (wanWorkflow{81, 832, 480, 20, 8, 6, "uni_pc", "simple"}) {
+		t.Fatalf("wan-fun-camera settings = %+v, want official Camera workflow settings", cam)
 	}
 	if err := latentvideo.ValidateWanRequestForm(latentvideo.WanRequest{
 		Prompt:     "alpine barn",
@@ -432,4 +246,81 @@ func TestOfficialWanCameraControlsAndUnlistedMoveRefusal(t *testing.T) {
 	}); err == nil {
 		t.Fatal("unlisted camera move was accepted by ValidateWanRequestForm")
 	}
+}
+
+// wanWorkflow is what a Wan preset's settings carry of its official workflow.
+type wanWorkflow struct {
+	Frames     int     `json:"frames"`
+	Width      int     `json:"width"`
+	Height     int     `json:"height"`
+	Steps      int     `json:"steps"`
+	Shift      float64 `json:"shift"`
+	GuideScale float64 `json:"guide_scale"`
+	Sampler    string  `json:"sampler"`
+	Schedule   string  `json:"schedule"`
+}
+
+func presetWorkflow(t *testing.T, preset Control, name string) wanWorkflow {
+	t.Helper()
+	var workflow wanWorkflow
+	testcheck.NoError(t, json.Unmarshal(preset.Settings[name], &workflow))
+	return workflow
+}
+
+// officialWanControls writes an official Wan directory at dir holding one Fun model file, whose patch embedding reads
+// inChannels and which holds the tensors of more besides, and returns by name the controls its page offers.
+func officialWanControls(t *testing.T, dir, file string, inChannels int, more map[string][]int) map[string]Control {
+	t.Helper()
+	shapes := map[string][]int{
+		"patch_embedding.weight":           {128, inChannels, 1, 2, 2},
+		"head.head.weight":                 {64, 128},
+		"blocks.0.modulation":              {1, 6, 128},
+		"blocks.0.ffn.0.weight":            {256, 128},
+		"blocks.0.self_attn.q.weight":      {128, 128},
+		"blocks.0.cross_attn.k_img.weight": {128, 128},
+		"text_embedding.0.weight":          {128, 16},
+		"time_embedding.0.weight":          {128, 16},
+	}
+	maps.Copy(shapes, more)
+	values := map[string][]float32{}
+	for name, shape := range shapes {
+		count := 1
+		for _, extent := range shape {
+			count *= extent
+		}
+		values[name] = make([]float32, count)
+	}
+	for sub, held := range map[string]string{
+		"diffusion_models": "", "text_encoders": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+		"vae": "wan_2.1_vae.safetensors", "clip_vision": "clip_vision_h.safetensors",
+	} {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(dir, sub), 0o755))
+		if held != "" {
+			testcheck.NoError(t, os.WriteFile(filepath.Join(dir, sub, held), []byte(sub), 0o600))
+		}
+	}
+	testcheck.NoError(t, safetensors.Save(filepath.Join(dir, "diffusion_models", file), values, shapes, nil))
+	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, dir)
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	byName := map[string]Control{}
+	for _, c := range controls {
+		byName[c.Name] = c
+	}
+	return byName
+}
+
+// officialPreset holds that the page's preset control offers the named official preset and shows its slots, and
+// returns the workflow settings the preset carries.
+func officialPreset(t *testing.T, byName map[string]Control, name string, shows ...string) wanWorkflow {
+	t.Helper()
+	preset, ok := byName[presetControl]
+	if !ok || !slices.Contains(preset.Choices, name) {
+		t.Fatalf("preset control = %+v, want %q among choices", preset, name)
+	}
+	if !slices.Equal(preset.Shows[name], shows) {
+		t.Fatalf("preset shows[%s] = %v, want %v", name, preset.Shows[name], shows)
+	}
+	return presetWorkflow(t, preset, name)
 }

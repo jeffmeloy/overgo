@@ -6,18 +6,6 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "fold-card-scenarios",
-          "title": "Fold the model tests that run one scenario several times: seq2seq's real-data training and the served WAN legs.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/seq2seq ./internal/mediacapability -run '^(TestNeedleRealGSM8K.*|TestAServedRequest.*|TestOfficialWan.*|TestTheOfficialWanPresetCarriesItsSettings)$'",
-          "card_work": true,
-          "files": [
-            "internal/seq2seq",
-            "internal/mediacapability",
-            "internal/repoanalysis"
-          ],
-          "rationale": "Prepared on the host 12-23. seq2seq: twelve real-data tests that each probed one decoder block become one probe and a four-row table, each block's checks kept (47.2k to 28.8k bytes, 19 tests to 8; tolerance allowance 8 to 5). mediacapability: the three served WAN tests share one session bench and the official preset tests one directory fixture (48.3k to 30.8k, test names kept for the scorecard). Model tests: verify on the card. Judge by test bytes down and every kept assertion passing."
-        },
-        {
           "id": "fold-executor-tests",
           "title": "Fold the CUDA executor's model tests onto shared fixtures, weight construction, tensor feeds and reference comparisons.",
           "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor ./internal/cuda/driver",

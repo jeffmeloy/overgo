@@ -57,18 +57,19 @@ func TestOrdinarySearchTableIsItsReceipt(t *testing.T) {
 	}
 }
 
-// TestScopedRunTableIsItsReceipt holds the run the scope table keeps to its export. With -update-search it writes
+// TestScopedRunTableIsItsReceipt holds the run each scope table keeps to its export. With -update-search it writes
 // the run into the table beside the scopes it was read under.
 func TestScopedRunTableIsItsReceipt(t *testing.T) {
-	run := panelBaseline(t, "scoped")
-	const kept = "repair_scope.json"
-	var stands scopeDocument
-	testcheck.NoError(t, jsonfile.DecodeStrict(kept, &stands))
-	if *updateSearch {
-		stands.Run = run
-		testcheck.NoError(t, jsonfile.Write(kept, stands, 0644))
-	}
-	if !reflect.DeepEqual(stands.Run, run) {
-		t.Fatalf("the kept run is not what the receipt holds: %d solved of %d", run.Solved, run.Attempts)
+	for name, kept := range map[string]string{"scoped": "repair_scope.json", "named": "repair_reach.json"} {
+		run := panelBaseline(t, name)
+		var stands scopeDocument
+		testcheck.NoError(t, jsonfile.DecodeStrict(kept, &stands))
+		if *updateSearch {
+			stands.Run = run
+			testcheck.NoError(t, jsonfile.Write(kept, stands, 0644))
+		}
+		if !reflect.DeepEqual(stands.Run, run) {
+			t.Fatalf("the kept %s run is not what the receipt holds: %d solved of %d", name, run.Solved, run.Attempts)
+		}
 	}
 }

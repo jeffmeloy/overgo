@@ -75,13 +75,39 @@ type scopeDocument struct {
 // known repair's own files.
 const scopedRule = scopeRule + "; then the qualified worker once, in rank order, on each repair the check's packages hold and each the search credited, assigned the files of the check's packages as the base lists them"
 
-// panelRun says whether a rule is a run over the frozen panel's repairs, whose size is its plan's.
-func panelRun(rule string) bool { return rule == searchRule || rule == scopedRule }
+// namedRule is the run that prices the named scope, taken the same way: each repair that scope holds, and each the
+// search credited, so every repair the scoped run scored is scored again under the wider listing.
+const namedRule = reachRule + "; then the qualified worker once, in rank order, on each repair the named scope holds and each the search credited, assigned the files of that scope as the base lists them"
 
-// planScoped reads the repairs the scoped run scores off the kept scope table and assigns each the files of its
-// check's packages, listed again at its base and held to the table's count.
-func planScoped(ctx context.Context, store artifact.Reader, root string, protocol presenceProtocol) (plan searchPlan, err error) {
-	table, err := scopeTable(scopeHeld, scopeRule)
+// scopedRun is a run of the qualified worker under a scope read from the base: the name its command and its export
+// carry, the kept table whose repairs it scores, that table's rule and its own, and the scope it assigns.
+type scopedRun struct {
+	name               string
+	held               []byte
+	table, rule, reach string
+}
+
+var scopedRuns = []scopedRun{{"scoped", scopeHeld, scopeRule, scopedRule, reachChecks}, {"named", reachHeld, reachRule, namedRule, reachNamed}}
+
+// scopedRunOf finds a run under a scope by its name or by its rule.
+func scopedRunOf(key string) (scopedRun, bool) {
+	at := slices.IndexFunc(scopedRuns, func(r scopedRun) bool { return r.name == key || r.rule == key })
+	if at < 0 {
+		return scopedRun{}, false
+	}
+	return scopedRuns[at], true
+}
+
+// panelRun says whether a rule is a run over the frozen panel's repairs, whose size is its plan's.
+func panelRun(rule string) bool {
+	_, scoped := scopedRunOf(rule)
+	return scoped || rule == searchRule
+}
+
+// planScoped reads the repairs a run under a scope scores off its kept table and assigns each the files of that
+// scope, listed again at its base and held to the table's count.
+func planScoped(ctx context.Context, store artifact.Reader, root string, protocol presenceProtocol, run scopedRun) (plan searchPlan, err error) {
+	table, err := scopeTable(run.held, run.table)
 	if err != nil {
 		return searchPlan{}, err
 	}
@@ -90,7 +116,7 @@ func planScoped(ctx context.Context, store artifact.Reader, root string, protoco
 		return searchPlan{}, err
 	}
 	if len(table.Repairs) == 0 || protocol.Wall != panel.Budget || protocol.Information != panel.Shows || protocol.Search.DigestHex() != freshWorker {
-		return searchPlan{}, fmt.Errorf("the scoped run scores the kept scope table at the %s level and %v a task on worker %s", panel.Shows, panel.Budget, freshWorker[:12])
+		return searchPlan{}, fmt.Errorf("the %s run scores its kept table at the %s level and %v a task on worker %s", run.name, panel.Shows, panel.Budget, freshWorker[:12])
 	}
 	tasks, admitted, err := repairWave(ctx, store)
 	if err != nil {
@@ -102,7 +128,7 @@ func planScoped(ctx context.Context, store artifact.Reader, root string, protoco
 		return searchPlan{}, err
 	}
 	for _, row := range table.Repairs {
-		at := slices.IndexFunc(row.Scopes, func(r scopeReading) bool { return r.Reach == reachChecks })
+		at := slices.IndexFunc(row.Scopes, func(r scopeReading) bool { return r.Reach == run.reach })
 		if at < 0 || row.Rank >= len(panel.Repairs) || panel.Repairs[row.Rank].Case == nil {
 			return searchPlan{}, fmt.Errorf("the scope table reads rank %d as the panel does not", row.Rank)
 		}
@@ -120,11 +146,14 @@ func planScoped(ctx context.Context, store artifact.Reader, root string, protoco
 			return searchPlan{}, err
 		}
 		reaches, err := importReaches(ctx, judge.tree, modules, c.Checks)
+		if err == nil && run.reach == reachNamed {
+			reaches[reachNamed], err = namedReach(judge.tree, reaches[reachChecks], r.Undo)
+		}
 		if err := errors.Join(err, os.RemoveAll(judge.tree)); err != nil {
 			return searchPlan{}, err
 		}
-		if c.Paths = reaches[reachChecks]; len(c.Paths) != row.Scopes[at].Files {
-			return searchPlan{}, fmt.Errorf("rank %d lists %d files in its check's packages, and the table %d", r.Rank, len(c.Paths), row.Scopes[at].Files)
+		if c.Paths = reaches[run.reach]; len(c.Paths) != row.Scopes[at].Files {
+			return searchPlan{}, fmt.Errorf("rank %d lists %d files under %s, and the table %d", r.Rank, len(c.Paths), run.reach, row.Scopes[at].Files)
 		}
 		plan.cases, plan.ranks = append(plan.cases, c), append(plan.ranks, r.Rank)
 		plan.exposures, plan.streams = append(plan.exposures, r.Exposure), append(plan.streams, r.Streams)

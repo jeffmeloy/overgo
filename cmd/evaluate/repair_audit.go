@@ -274,17 +274,23 @@ func (c presenceCase) audit(ctx context.Context, root, scratch, cache, modules, 
 	// The tree moves between three states of those paths: the base, the known repair and the patch.
 	base, repair, edited := map[string]string{}, map[string]string{}, map[string]string{}
 	based, kept, written := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, name := range names {
+	// A scope read from the base lists hundreds of paths, so the known repair's side of them is read in one process.
+	blobs := make([]string, len(names))
+	for at, name := range names {
+		blobs[at] = c.solution + ":" + name
+	}
+	solution, err := gitauthority.Objects(ctx, root, blobs)
+	if err != nil {
+		return auditedSolve{}, err
+	}
+	for at, name := range names {
 		_, err := os.Stat(filepath.Join(judge.tree, name))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return auditedSolve{}, err
 		}
 		base[name], based[name] = files[name], err == nil
 		edited[name], written[name] = patch[name], err == nil || patch[name] != ""
-		data, held, err := gitauthority.Blob(ctx, root, c.solution+":"+name)
-		if err != nil {
-			return auditedSolve{}, err
-		}
+		data, held := solution[blobs[at]]
 		repair[name], kept[name] = string(data), held
 		if patch[name] != files[name] && strings.HasSuffix(name, ".go") {
 			solve.Packages = append(solve.Packages, "./"+path.Dir(name))

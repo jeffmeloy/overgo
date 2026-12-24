@@ -513,12 +513,12 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 			return err
 		}
 		stands, name := table.Run, "search"
-		if protocol.Rule == scopedRule {
-			scopes, err := scopeTable(scopeHeld, scopeRule)
+		if run, scoped := scopedRunOf(protocol.Rule); scoped {
+			scopes, err := scopeTable(run.held, run.table)
 			if err != nil {
 				return err
 			}
-			stands, name = scopes.Run, "scoped"
+			stands, name = scopes.Run, run.name
 		}
 		suffix, kept = fmt.Sprintf("-%s-%s-wave%d", name, protocol.Search.DigestHex()[:12], panel.Wave), stands != nil && stands.Receipt == id
 		for _, c := range p.Cases {
@@ -605,7 +605,7 @@ func originalReading(roots dataroot.Roots) (presenceReading, error) {
 // cannot silently rerun a task or publish a ceiling.
 //
 // A fresh stage scores the worker the ladder measured, at the level it measured, on repairs frozen before it ran.
-func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, search, scoped bool, shows string, forfeit bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
+func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, search bool, scoped string, shows string, forfeit bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -666,15 +666,15 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		return err
 	}
 	var plan searchPlan
-	paneled := search || scoped
-	if paneled {
-		if original || fresh != 0 || search && scoped {
+	under, paneled := scopedRunOf(scoped)
+	if paneled = paneled || search; paneled {
+		if original || fresh != 0 || search && scoped != "" {
 			return errors.New("a run over the panel scores the panel once, not a spent set or a fresh stage")
 		}
 		rule := searchRule
-		if scoped {
-			rule = scopedRule
-			plan, err = planScoped(ctx, db, root, protocol)
+		if scoped != "" {
+			rule = under.rule
+			plan, err = planScoped(ctx, db, root, protocol, under)
 		} else {
 			plan, err = planSearch(ctx, db, root, protocol)
 		}

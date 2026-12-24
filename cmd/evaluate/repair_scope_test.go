@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -161,5 +162,113 @@ func TestTheWorkersScopeNamesFilesBeyondItsPackages(t *testing.T) {
 	}
 	if holds != 47 || credited != 14 || unspent != 31 {
 		t.Fatalf("the named scope holds %d repairs, %d of those the search credited and %d of the unspent", holds, credited, unspent)
+	}
+}
+
+// TestTheWorkerRequalifiesUnderTheNamedScope holds the run the named table keeps to the frozen panel and reads it
+// against the run under the check's packages, repair by repair. Both are the qualified worker's, alike in everything
+// but the files each task lists, so a repair both runs scored is a pair, and the pairs that differ say what the wider
+// listing bought and what it cost: two unpaired counts on 29 repairs differ by two or three solves by chance alone.
+// The pairs are read apart by what the scopes hold (both, the named scope alone, neither) and by whether the worker
+// had been shown the repair, and the repairs only the named run scored are counted beside them. The bar was set
+// before the run: the second wave takes the named scope when the unspent pairs gain at least what they lose, over
+// all of them and over those both scopes hold. It did not meet it. Where both scopes hold the fix the wider listing
+// lost three credits of six and gained none, the fixes it newly holds gained two, and none of the ten repairs it
+// alone scores was credited: the second wave is spent under the check's packages.
+func TestTheWorkerRequalifiesUnderTheNamedScope(t *testing.T) {
+	const ran = "; then the qualified worker once, in rank order, on each repair the named scope holds and each the search credited, assigned the files of that scope as the base lists them"
+	var named, before scopeDocument
+	testcheck.NoError(t, jsonfile.DecodeStrict("repair_reach.json", &named))
+	testcheck.NoError(t, jsonfile.DecodeStrict("repair_scope.json", &before))
+	run, was := named.Run, before.Run
+	if run == nil || was == nil {
+		t.Fatal("no run under the named scope is kept beside the run under the check's packages")
+	}
+	if p := run.Protocol; p.Rule != named.Rule+ran || !was.Protocol.identical(p) || p.Search.DigestHex() != freshWorker || run.Reused != 0 || len(run.Audited) != run.Solved {
+		t.Fatalf("the run is not the qualified worker's own, alike in everything but its cases: worker %s under %q, %d of %d solves audited", p.Search, p.Rule, len(run.Audited), run.Solved)
+	}
+	rank := map[string]int{}
+	for _, r := range testcheck.Must(frozenPanel())(t).Repairs {
+		if r.Case != nil {
+			rank[r.Case.Base] = r.Rank
+		}
+	}
+	// A run credits a rank where its audit left the solve standing.
+	credited := func(run *searchBaseline) map[int]bool {
+		ranks := map[int]bool{}
+		for _, solve := range run.Audited {
+			ranks[rank[solve.Base]] = len(solve.Broke) == 0
+		}
+		return ranks
+	}
+	now, then := credited(run), credited(was)
+	type flips struct{ Pairs, Gained, Lost, Both int }
+	read := map[string]flips{}
+	due, alone, aloneCredited := 0, 0, 0
+	var paired []int
+	for i, r := range named.Repairs {
+		held, widened := before.Repairs[i].Scopes[1].Holds, r.Scopes[1].Holds
+		if !widened && !r.Credited {
+			continue
+		}
+		due++
+		if !held && !r.Credited {
+			alone++
+			if now[r.Rank] {
+				aloneCredited++
+			}
+			continue
+		}
+		paired = append(paired, r.Rank)
+		holds, shown := "neither scope holds", "unspent"
+		if held {
+			holds = "both scopes hold"
+		} else if widened {
+			holds = "the named scope alone holds"
+		}
+		if r.Exposure == "spent" {
+			shown = "spent"
+		}
+		for _, key := range []string{shown, shown + ", " + holds} {
+			f := read[key]
+			f.Pairs++
+			switch {
+			case now[r.Rank] && then[r.Rank]:
+				f.Both++
+			case now[r.Rank]:
+				f.Gained++
+			case then[r.Rank]:
+				f.Lost++
+			}
+			read[key] = f
+		}
+	}
+	if run.Attempts != due || was.Attempts != len(paired) {
+		t.Fatalf("the named run scored %d repairs of %d due, and %d of them pair with the %d the packages run scored", run.Attempts, due, len(paired), was.Attempts)
+	}
+	limited := func(run *searchBaseline) (count int) {
+		for _, rank := range run.Stages.WallLimitRanks {
+			if slices.Contains(paired, rank) {
+				count++
+			}
+		}
+		return count
+	}
+	want := map[string]flips{
+		"unspent":                              {Pairs: 29, Gained: 1, Lost: 4, Both: 5},
+		"unspent, both scopes hold":            {Pairs: 22, Gained: 0, Lost: 3, Both: 3},
+		"unspent, the named scope alone holds": {Pairs: 3, Gained: 1, Lost: 0, Both: 1},
+		"unspent, neither scope holds":         {Pairs: 4, Gained: 0, Lost: 1, Both: 1},
+		"spent":                                {Pairs: 12, Gained: 1, Lost: 2, Both: 0},
+		"spent, both scopes hold":              {Pairs: 11, Gained: 0, Lost: 2, Both: 0},
+		"spent, the named scope alone holds":   {Pairs: 1, Gained: 1, Lost: 0, Both: 0},
+	}
+	if !reflect.DeepEqual(read, want) || alone != 10 || aloneCredited != 0 || limited(was) != 10 || limited(run) != 12 {
+		t.Fatalf("the pairs read %+v, the named run alone scored %d repairs and was credited %d, and the pairs met the wall limit %d times then and %d now; want %+v, 10 and none, 10 and 12",
+			read, alone, aloneCredited, limited(was), limited(run), want)
+	}
+	all, both := read["unspent"], read["unspent, both scopes hold"]
+	if takes := all.Gained >= all.Lost && both.Gained >= both.Lost; takes {
+		t.Fatalf("the named scope meets its bar on the unspent pairs, %+v over all and %+v where both scopes hold, and the second wave is planned under the check's packages", all, both)
 	}
 }

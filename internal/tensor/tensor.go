@@ -286,6 +286,27 @@ type AttentionAttributes struct {
 	// INT8 tensor cores, and the output rounded to BF16. ComfyUI's arithmetic, held to comfy_kitchen's bit for bit
 	// (moss-attention-pass).
 	Int8 bool
+	// Routed attends through routed key blocks where its Tau is set (RoutedAttention).
+	Routed RoutedAttention
+}
+
+// RoutedAttentionBlock is the rows of a query block and of a key block of a routed attention.
+const RoutedAttentionBlock = 64
+
+// RoutedAttention is a self-attention over F32 heads of 128 channels that reads only some keys exactly, as ComfyUI's
+// BlockSparseAttention does in its sol-attn mode (comfy_kitchen 0.2.42's sol_attn, arXiv 2607.24027; the concept, from
+// its eager reference and its documentation, and none of its code). Rows are taken in blocks of RoutedAttentionBlock.
+// A query block's centroid, the mean of its queries, scores every key block by that block's mean key less the mean of
+// all block means. Every row of the query block reads a key block's keys exactly where that score clears Tau spreads
+// of the scores, the spread estimated a channel at a time from the centroid and the variance of the block means; where
+// the key block is its own or a neighbour; and where it is one of the first SinkKeyBlocks. A query block from
+// SinkQueryBlocks[0] up to SinkQueryBlocks[1] reads every key exactly. Each key block left over stays in the softmax as
+// one term every row of the query block shares: the centroid's score of its mean key, weighing its summed values and
+// counting its rows. The zero value is no routing.
+type RoutedAttention struct {
+	Tau             float32
+	SinkKeyBlocks   uint32
+	SinkQueryBlocks [2]uint32
 }
 
 type Conv1DAttributes struct {

@@ -6,19 +6,6 @@
       "title": "Run BookStudio's v14 pipeline natively, ffmpeg the only outside binary: the H3 engine rows and the served shot, its Go packages in four slices, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-routed-attention",
-          "title": "Attend through routed key blocks on the card as comfy_kitchen's sol-attn defines them, held to its reference.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorFlashAttentionMatchesReference$'",
-          "card_work": true,
-          "files": [
-            "internal/tensor",
-            "internal/cuda",
-            "kernels",
-            "fixtures/comfy/sol-attention"
-          ],
-          "rationale": "First piece of v14's sparse attention (SQA-997): the tensor-core flash kernel reading only the key tiles a query block routes, plus one pooled term a block. Its definition is held to comfy_kitchen 0.2.42's eager reference inside that reference's own float32 spread; the kernel to the definition. The concept, none of its code. No extra tokens yet: the eager reference does not model them, so they wait for a card capture of what they move. Dense attention keeps its arithmetic."
-        },
-        {
           "id": "h3-sparse-steps",
           "title": "Sample an H3 shot on BookStudio v14's five er_sde steps, its attention routed above 12,288 rows from 0.2 of the schedule.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
@@ -30,10 +17,7 @@
             "internal/samplingcuda",
             "cmd/evaluate"
           ],
-          "rationale": "v14 (recipe.go, 2109cd5ac) samples er_sde on sigmas 1, 0.9825, 0.9234, 0.7207, 0.3604, 0; sol-attn at 1.3 routes above 12,288 rows from 0.2 of the schedule, the rows before the video exact for every query, the audio rows reading every key. v14 replaces v13 in the shot: one recipe. A whole draw is chaotic (ComfyUI's int8 and torch kernels sit 0.18 apart), so routing is held on three steps from a recorded 90-frame clip, where it moves the answer 2.3 times the kernels' distance.",
-          "depends_on": [
-            "bookstudio-integration/h3-routed-attention"
-          ]
+          "rationale": "v14 (recipe.go, 2109cd5ac) samples er_sde on sigmas 1, 0.9825, 0.9234, 0.7207, 0.3604, 0; sol-attn at 1.3 routes above 12,288 rows from 0.2 of the schedule, the rows before the video exact for every query, the audio rows reading every key. v14 replaces v13 in the shot: one recipe. A whole draw is chaotic (ComfyUI's int8 and torch kernels sit 0.18 apart), so routing is held on three steps from a recorded 90-frame clip, where it moves the answer 2.3 times the kernels' distance."
         },
         {
           "id": "h3-long-shot",
@@ -57,7 +41,7 @@
           "files": [
             "internal/bookstudio"
           ],
-          "rationale": "Slice 1 of 4 from book-studio at 2109cd5ac (the owner's checklist, 12-24). director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, <Picture>/<Subject>/<Audio> binding, SilentShot on voice-over shots, the 0.917 s hold and 1.5 s non-speech tail, style skills, blocking across hops. Copied as they are they build and pass, and the rule suite refuses 24 sites: 18 numbers without provenance, 4 dropped errors, 2 unreached declarations. Run it on the copy first."
+          "rationale": "Slice 1 of 4 from book-studio at 2109cd5ac (the owner's checklist, 12-24). director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, \u003cPicture\u003e/\u003cSubject\u003e/\u003cAudio\u003e binding, SilentShot on voice-over shots, the 0.917 s hold and 1.5 s non-speech tail, style skills, blocking across hops. Copied as they are they build and pass, and the rule suite refuses 24 sites: 18 numbers without provenance, 4 dropped errors, 2 unreached declarations. Run it on the copy first."
         },
         {
           "id": "integrate-screenplay",
@@ -507,7 +491,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p<0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
+          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p\u003c0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
           "depends_on": [
             "repair-memory/retrieval-wave1"
           ]
@@ -533,7 +517,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -547,7 +531,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]

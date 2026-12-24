@@ -88,7 +88,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_attention_tensor.cuh",
-          "sha256": "a754344ccc25a495436155e655eba3b06c4e3031de9fb3c6391f858d434d60ae"
+          "sha256": "1b0b9cbcf0486d445878668f60266bebb9facd17f4969ccc566853c30d6d557d"
         },
         {
           "path": "kernels/cuda/ops_f32_common.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "cf57424360f0e0da35a63257dd53fa6c549313bc3d18e9af814a6ad6d2725506",
+      "assetSha256": "e8d2949e4398c0793add602a9d52b0bf051ed5bd90d3ad5bd6693278cde67ea6",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -424,6 +424,9 @@
         "rope_multi_f32",
         "rope_neox_f32",
         "rope_normal_f32",
+        "routed_attention_blocks_f32",
+        "routed_attention_center_f32",
+        "routed_attention_f32",
         "rwkv6_f32",
         "rwkv7_f32",
         "sage_block_stats_f32",
@@ -614,6 +617,7 @@
             "mul_mat_bf16_add_f32",
             "quantize_int8_convrot_swiglu_columns_f32",
             "rms_norm_weight_backward_f32",
+            "routed_attention_blocks_f32",
             "softmax_ce_grad_scaled_rows_f32"
           ]
         },
@@ -2219,6 +2223,34 @@
           "functions": [
             "rope_neox_f32",
             "rope_normal_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u32"
+          ],
+          "functions": [
+            "routed_attention_center_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".f32",
+            ".f32",
+            ".u32",
+            ".u32",
+            ".u32"
+          ],
+          "functions": [
+            "routed_attention_f32"
           ]
         },
         {

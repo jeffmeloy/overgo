@@ -38,7 +38,12 @@ const prefillAttentionTolerance = 5e-5
 // context, a causal window, a softcap, a logical key count below the cache's capacity, a key bias and two sequences.
 // The graph reserves no score staging, and a replay reproduces every bit. The f32 path's rows hold the strided-batched
 // SGEMM prefill to it as well, at head widths the tensor-core kernel does not take, every row at or above the SGEMM
-// query floor and its graph requesting BLAS. Bidirectional heads read every key on tensor cores only by opt-in.
+// query floor and its graph requesting BLAS. Bidirectional heads read every key on tensor cores only by opt-in. The
+// routed rows hold the routed attention (tensor.RoutedAttention), the same kernel reading the key tiles a query block
+// routes and a term a pooled key block, to its definition: with and without sinks, whole blocks and a ragged last one,
+// and over heads the graph rounds to BF16 first, which a dense attention would take fused and a routed one must not.
+// On these inputs the definition moves by 1e-2 or more for a threshold 0.3 spreads either way, a sink dropped or every
+// key read, a thousand tolerances.
 func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 	cases := []struct {
 		name                    string
@@ -50,7 +55,10 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 		softcap                 float32
 		causal, keyBias         bool
 		// f32 runs the row on the f32 path, not tensor cores.
-		f32 bool
+		f32    bool
+		routed tensor.RoutedAttention
+		// rounded rounds the heads to BF16 in the graph.
+		rounded bool
 	}{
 		{name: "noncausal_mha_64", width: 64, queryHeads: 4, keyValHeads: 4, queryTokens: 69},
 		{name: "causal_mha_64", width: 64, queryHeads: 4, keyValHeads: 4, queryTokens: 96, causal: true},
@@ -65,6 +73,9 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 		{name: "causal_window_capacity_64", width: 64, queryHeads: 8, keyValHeads: 2, queryTokens: 48, pastTokens: 100, capacity: 256, window: 64, softcap: 30, causal: true},
 		{name: "key_bias_128", width: 128, queryHeads: 12, keyValHeads: 12, queryTokens: 64, pastTokens: 448, keyBias: true, causal: true},
 		{name: "sequences_128", width: 128, queryHeads: 4, keyValHeads: 2, queryTokens: 40, pastTokens: 30, sequences: 2, causal: true},
+		{name: "routed_sinks_ragged_128", width: 128, queryHeads: 2, keyValHeads: 2, queryTokens: 1288,
+			routed: tensor.RoutedAttention{Tau: 1.3, SinkKeyBlocks: 1, SinkQueryBlocks: [2]uint32{1, 2}}},
+		{name: "routed_rounded_128", width: 128, queryHeads: 3, keyValHeads: 3, queryTokens: 1024, routed: tensor.RoutedAttention{Tau: 1}, rounded: true},
 		{name: "f32_causal_mha_96", width: 96, queryHeads: 4, keyValHeads: 4, queryTokens: 96, causal: true, f32: true},
 		{name: "f32_causal_gqa_96", width: 96, queryHeads: 4, keyValHeads: 2, queryTokens: 100, causal: true, f32: true},
 		{name: "f32_causal_past_80", width: 80, queryHeads: 6, keyValHeads: 3, queryTokens: 64, pastTokens: 40, causal: true, f32: true},
@@ -109,13 +120,14 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 				feeds[pastValue] = patternedValue(pastValue.Shape, 3, 0.07, 0)
 				feeds[newValue] = patternedValue(newValue.Shape, 5, 0.07, 0)
 			}
-			options := tensor.AttentionOptions{Scale: 0.0883883, Causal: testCase.causal, Window: testCase.window, Softcap: testCase.softcap}
+			options := tensor.AttentionOptions{Scale: 0.0883883, Causal: testCase.causal, Window: testCase.window, Softcap: testCase.softcap, Routed: testCase.routed}
+			routed := testCase.routed != (tensor.RoutedAttention{})
 			if testCase.causal {
 				options.QueryStart = uint32(testCase.pastTokens)
 				options.TensorCores = !testCase.f32
 			} else {
 				options.Scale = 0.125
-				options.NonCausalFlash = !testCase.f32
+				options.NonCausalFlash = !testCase.f32 && !routed
 			}
 			if testCase.keyBias {
 				options.KeyBias = floatInput(builder, "key_bias", logical)
@@ -125,14 +137,17 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 				}
 				feeds[options.KeyBias] = reference.Value{Shape: options.KeyBias.Shape, Data: bias}
 			}
+			if testCase.rounded {
+				query, key, value = builder.BF16RoundNative(query), builder.BF16RoundNative(key), builder.BF16RoundNative(value)
+			}
 			attention := builder.AttentionWithOptions(query, key, value, options)
 			testcheck.NoError(t, builder.Err())
 			compiled := testcheck.Must(Compile(attention))(t)
 			if testCase.f32 && !compiled.needBlas {
 				t.Fatal("causal prefill attention did not request BLAS")
 			}
-			if !testCase.f32 && compiled.attentionScoreBytes != 0 {
-				t.Fatalf("prompt attention on tensor cores reserved %d bytes of score staging", compiled.attentionScoreBytes)
+			if !testCase.f32 && (compiled.attentionScoreBytes != 0) != routed {
+				t.Fatalf("attention on tensor cores reserved %d bytes of score staging; only a routed one keeps its key blocks there", compiled.attentionScoreBytes)
 			}
 			want := testcheck.Must(reference.Execute([]*tensor.Tensor{attention}, feeds))(t)
 			got := testcheck.Must(cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil))(t)

@@ -257,6 +257,9 @@ const (
 	kernelRopeMultiF32
 	kernelRopeNeoxF32
 	kernelRopeNormalF32
+	kernelRoutedAttentionBlocksF32
+	kernelRoutedAttentionCenterF32
+	kernelRoutedAttentionF32
 	kernelRwkv6F32
 	kernelRwkv7F32
 	kernelSageBlockStatsF32
@@ -787,6 +790,9 @@ var kernelFunctionNames = [...]string{
 	"rope_multi_f32",
 	"rope_neox_f32",
 	"rope_normal_f32",
+	"routed_attention_blocks_f32",
+	"routed_attention_center_f32",
+	"routed_attention_f32",
 	"rwkv6_f32",
 	"rwkv7_f32",
 	"sage_block_stats_f32",
@@ -1316,6 +1322,9 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	17,
 	16,
 	16,
+	6,
+	2,
+	12,
 	11,
 	12,
 	7,
@@ -1846,6 +1855,9 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
+	{8, 8, 8, 8, 4, 4},
+	{8, 4},
+	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4},
@@ -2129,6 +2141,9 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
+	0,
+	0,
 	0,
 	0,
 	0,

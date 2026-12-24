@@ -488,6 +488,8 @@ func bindDenseAttention(node *tensor.Tensor, a tensor.AttentionAttributes) atten
 	q, k, v := node.Inputs[0].Shape, node.Inputs[1].Shape, node.Inputs[2].Shape
 	g := headsGeometry(q, k)
 	switch {
+	case a.Routed != (tensor.RoutedAttention{}):
+		binding.scores = g.routedStagingBytes()
 	case a.Int8:
 		binding.scores = g.int8StagingBytes()
 	case decodeCandidate(node, a):
@@ -803,6 +805,10 @@ func (binding attentionBinding) launch(state *device.State, functions functionSe
 			return launchEightBitAttentionKernels(state, functions, pointers.input(0), pointers.input(1), pointers.input(2),
 				keyBias, output, blas.scores, eightBitGeometryOf(node), attributes.Scale)
 		}
+	}
+	if attributes.Routed != (tensor.RoutedAttention{}) {
+		return launchRoutedAttention(state, functions, blas, pointers.input(0), pointers.input(1), pointers.input(2), output,
+			eightBitGeometryOf(node), attributes.Scale, attributes.Routed)
 	}
 	if attributes.Int8 {
 		if !int8AttentionNode(node, attributes) {

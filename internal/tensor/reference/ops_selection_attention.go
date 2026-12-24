@@ -329,6 +329,9 @@ func attention(
 	bias, sinks, blockIDs, keyBias *Value,
 	attributes tensor.AttentionAttributes,
 ) (Value, error) {
+	if attributes.Routed != (tensor.RoutedAttention{}) {
+		return routedAttention(shape, query, key, value, attributes)
+	}
 	keyWidth := int(query.Shape.Dims[0])
 	valueWidth := int(value.Shape.Dims[0])
 	queryHeads := int(query.Shape.Dims[1])

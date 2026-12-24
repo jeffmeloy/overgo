@@ -1324,7 +1324,7 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 		}
 		attributes, ok := node.Attrs.(tensor.AttentionAttributes)
 		if !ok || attributes.NativeMath || attributes.NonCausalFlash || attributes.EightBit || attributes.Causal || attributes.HasSinks || attributes.HasBlockMask ||
-			attributes.SymmetricWindow || attributes.ChunkedWindow ||
+			attributes.SymmetricWindow || attributes.ChunkedWindow || attributes.Routed != (tensor.RoutedAttention{}) ||
 			attributes.Softcap != 0 || attributes.MaxALiBiBias != 0 ||
 			attributes.QueryStart != 0 || attributes.KeyValueTokens != 0 ||
 			attributes.Window != 0 || attributes.RelativeBuckets != 0 {

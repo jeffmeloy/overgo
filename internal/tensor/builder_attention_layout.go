@@ -310,6 +310,7 @@ type attentionOptions struct {
 	eightBit              bool
 	scoresInRegisters     bool
 	int8                  bool
+	routed                RoutedAttention
 	queryStart, window    uint32
 }
 
@@ -345,6 +346,8 @@ type AttentionOptions struct {
 	ScoresInRegisters bool
 	// Int8 computes the attention as comfy_kitchen's int8_attention does (AttentionAttributes.Int8).
 	Int8 bool
+	// Routed attends through routed key blocks (AttentionAttributes.Routed).
+	Routed RoutedAttention
 }
 
 // NativeAttentionSoftmaxWidth bounds the native F32 reductions validated through the source prompt limit.
@@ -375,6 +378,7 @@ func (b *Builder) AttentionWithOptions(
 		eightBit:          options.EightBit,
 		scoresInRegisters: options.ScoresInRegisters,
 		int8:              options.Int8,
+		routed:            options.Routed,
 	})
 }
 
@@ -568,6 +572,21 @@ func (b *Builder) buildAttention(
 		b.setError(fmt.Errorf("int8 attention requires F32 heads of %d channels over every key, with no mask", EightBitAttentionWidth))
 		return nil
 	}
+	if routed := options.routed; routed != (RoutedAttention{}) {
+		blocks := (query.Shape.Dims[2] + RoutedAttentionBlock - 1) / RoutedAttentionBlock
+		if !(routed.Tau > 0) ||
+			uint64(routed.SinkKeyBlocks) > blocks || routed.SinkQueryBlocks[0] > routed.SinkQueryBlocks[1] || uint64(routed.SinkQueryBlocks[1]) > blocks ||
+			query.Type != dtype.F32 || key.Type != dtype.F32 || value.Type != dtype.F32 || query.Shape.Rank != 3 ||
+			query.Shape != key.Shape || query.Shape != value.Shape || query.Shape.Dims[0] != EightBitAttentionWidth ||
+			options.int8 || options.eightBit || options.scoresInRegisters ||
+			options.causal || options.symmetricWindow || options.chunkedWindow || options.queryStart != 0 || options.window != 0 ||
+			options.softcap != 0 || options.maxALiBiBias != 0 || options.bias != nil || options.sinks != nil ||
+			options.blockIDs != nil || options.keyBias != nil || options.naiveF32 || options.memoryEfficientF32 ||
+			options.nativeMath || key.Op == OpCacheAppend {
+			b.setError(fmt.Errorf("routed attention is an unmasked self-attention over F32 heads of %d channels, its sinks within its blocks", EightBitAttentionWidth))
+			return nil
+		}
+	}
 	var keyValueTokens uint32
 	if key.Op == OpCacheAppend {
 		appendAttributes, ok := key.Attrs.(CacheAppendAttributes)
@@ -611,6 +630,7 @@ func (b *Builder) buildAttention(
 			EightBit:              options.eightBit,
 			ScoresInRegisters:     options.scoresInRegisters,
 			Int8:                  options.int8,
+			Routed:                options.routed,
 		},
 	)
 }

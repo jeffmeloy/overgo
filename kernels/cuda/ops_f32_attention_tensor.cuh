@@ -1063,7 +1063,19 @@ __device__ __forceinline__ void attention_flash_stage(
     }
 }
 
-template <unsigned int WIDTH, unsigned int KEYS, bool MMQ = false, typename KV>
+// A routed attention (ROUTED, tensor.RoutedAttention) is this kernel reading only the key tiles its query block routes,
+// with one more term a pooled key block after them. route holds a head's ROUTED_ATTENTION_PARTS rows of WIDTH floats a
+// key block, the block's mean key less the mean of those means, its summed values and its mean query, then the mean of
+// the means and the means' variance (routed_attention_blocks_f32, routed_attention_center_f32). A block scores every
+// key block by its own mean query into shared memory, minus infinity where its rows read the block's keys, and the
+// rest's terms sum once for all its rows. A row's exact scores keep the mean key in them, so the pooled terms take the
+// row's score of that mean instead: the two differ by a constant of the row, which its softmax does not see.
+#define ROUTED_ATTENTION_BLOCK 64u
+#define ROUTED_ATTENTION_PARTS 3u
+// The reference adds 1e-6 to the squared spread of scores it holds in bits; this holds them in nats, 1e-6 / log2(e)^2.
+#define ROUTED_ATTENTION_FLOOR 4.804530139182014e-7f
+
+template <unsigned int WIDTH, unsigned int KEYS, bool MMQ = false, bool ROUTED = false, typename KV>
 __device__ __forceinline__ void attention_flash(
         const float * query,
         const KV * key,
@@ -1079,12 +1091,21 @@ __device__ __forceinline__ void attention_flash(
         unsigned int query_start,
         unsigned int causal,
         unsigned int window,
-        float softcap) {
+        float softcap,
+        const float * route = nullptr,
+        float tau = 0.0f,
+        unsigned int sink_keys = 0u,
+        unsigned int sink_query_first = 0u,
+        unsigned int sink_query_end = 0u) {
     constexpr unsigned int KEY_STRIDE = WIDTH + ATTENTION_FLASH_KEY_PAD;
     constexpr unsigned int VALUE_STRIDE = WIDTH + ATTENTION_FLASH_VALUE_PAD;
     extern __shared__ float attention_flash_shared[];
     float * key_tile = attention_flash_shared;
     float * value_tile = key_tile + KEYS * KEY_STRIDE;
+    // A routed block's key block scores, then its pooled terms' summed values.
+    float * routed = value_tile + KEYS * VALUE_STRIDE;
+    const unsigned int key_blocks = (key_value_tokens + ROUTED_ATTENTION_BLOCK - 1u) / ROUTED_ATTENTION_BLOCK;
+    float * pooled_values = routed + key_blocks;
     const unsigned int key_value_head = blockIdx.y;
     const unsigned int sequence = blockIdx.z;
     const unsigned int group = query_heads / key_value_heads;
@@ -1122,6 +1143,10 @@ __device__ __forceinline__ void attention_flash(
     for (unsigned int half = 0; half < 2u; ++half) {
         query_row[half] = query + (((size_t) sequence * query_tokens + row_token[half]) * query_heads + row_head[half]) * WIDTH;
     }
+    // A routed row's score of the mean key, summed over its quad below.
+    const float * head_route = route + (size_t) key_value_head * (ROUTED_ATTENTION_PARTS * key_blocks + 2u) * WIDTH;
+    const float * center = head_route + (size_t) ROUTED_ATTENTION_PARTS * key_blocks * WIDTH;
+    float mean_score[2] = {0.0f, 0.0f};
 #pragma unroll
     for (unsigned int step = 0; step < WIDTH / 16u; ++step) {
         const unsigned int channel = step * 16u + 2u * t;
@@ -1142,6 +1167,11 @@ __device__ __forceinline__ void attention_flash(
         queries_lo[step][1] = half2_remainder(high.x, high.y, queries[step][1]);
         queries_lo[step][2] = half2_remainder(low_far.x, low_far.y, queries[step][2]);
         queries_lo[step][3] = half2_remainder(high_far.x, high_far.y, queries[step][3]);
+        if (ROUTED) {
+            const float * mean = center + channel;
+            mean_score[0] += low.x * mean[0] + low.y * mean[1] + low_far.x * mean[8] + low_far.y * mean[9];
+            mean_score[1] += high.x * mean[0] + high.y * mean[1] + high_far.x * mean[8] + high_far.y * mean[9];
+        }
         if (MMQ) {
 #pragma unroll
             for (int i = 0; i < 4; ++i) {
@@ -1169,11 +1199,85 @@ __device__ __forceinline__ void attention_flash(
     float maximum[2] = {-INFINITY, -INFINITY};
     float sum[2] = {0.0f, 0.0f};
 
-    if (key_begin < key_end) {
-        attention_flash_stage<WIDTH, KEYS, KEY_STRIDE>(key_cache, key_tile, key_begin, key_end, token_stride);
+    float pooled_maximum = -INFINITY;
+    float pooled_sum = 0.0f;
+    if (ROUTED) {
+#pragma unroll
+        for (unsigned int half = 0; half < 2u; ++half) {
+            mean_score[half] += __shfl_xor_sync(0xffffffffu, mean_score[half], 1);
+            mean_score[half] += __shfl_xor_sync(0xffffffffu, mean_score[half], 2);
+            mean_score[half] *= scale;
+        }
+        const unsigned int query_block = blockIdx.x;
+        const float * means = head_route;
+        const float * sums = means + (size_t) key_blocks * WIDTH;
+        const float * centroid = sums + (size_t) key_blocks * WIDTH + (size_t) query_block * WIDTH;
+        const float * spread = center + WIDTH;
+        float variance = 0.0f;
+        for (unsigned int channel = 0; channel < WIDTH; ++channel) {
+            variance += centroid[channel] * centroid[channel] * spread[channel];
+        }
+        const float threshold = tau * sqrtf(variance * scale * scale + ROUTED_ATTENTION_FLOOR);
+        const bool reads_all = query_block >= sink_query_first && query_block < sink_query_end;
+        for (unsigned int key_block = threadIdx.x; key_block < key_blocks; key_block += ATTENTION_FLASH_THREADS) {
+            const float * mean = means + (size_t) key_block * WIDTH;
+            float score = 0.0f;
+            for (unsigned int channel = 0; channel < WIDTH; ++channel) {
+                score += centroid[channel] * mean[channel];
+            }
+            score *= scale;
+            const bool exact = reads_all || score > threshold || key_block < sink_keys ||
+                (key_block + 1u >= query_block && key_block <= query_block + 1u);
+            routed[key_block] = exact ? -INFINITY : score;
+        }
+        __syncthreads();
+        for (unsigned int key_block = 0; key_block < key_blocks; ++key_block) {
+            pooled_maximum = fmaxf(pooled_maximum, routed[key_block]);
+        }
+        float values[WIDTH / ATTENTION_FLASH_THREADS + 1u];
+#pragma unroll
+        for (unsigned int index = 0; index < WIDTH / ATTENTION_FLASH_THREADS + 1u; ++index) {
+            values[index] = 0.0f;
+        }
+        for (unsigned int key_block = 0; key_block < key_blocks; ++key_block) {
+            const float score = routed[key_block];
+            if (score == -INFINITY) {
+                continue;
+            }
+            const float probability = expf(score - pooled_maximum);
+            // A pooled block counts its rows in the sum, its values being their sum.
+            pooled_sum += probability * (float) (min(key_value_tokens, (key_block + 1u) * ROUTED_ATTENTION_BLOCK) - key_block * ROUTED_ATTENTION_BLOCK);
+#pragma unroll
+            for (unsigned int index = 0; index < WIDTH / ATTENTION_FLASH_THREADS + 1u; ++index) {
+                const unsigned int channel = threadIdx.x + index * ATTENTION_FLASH_THREADS;
+                if (channel < WIDTH) {
+                    values[index] += probability * sums[(size_t) key_block * WIDTH + channel];
+                }
+            }
+        }
+#pragma unroll
+        for (unsigned int index = 0; index < WIDTH / ATTENTION_FLASH_THREADS + 1u; ++index) {
+            const unsigned int channel = threadIdx.x + index * ATTENTION_FLASH_THREADS;
+            if (channel < WIDTH) {
+                pooled_values[channel] = values[index];
+            }
+        }
+    }
+    // The next tile at or after base that the block reads: every tile, or a routed block's exact ones.
+    const auto reads_from = [&](unsigned int base) {
+        while (ROUTED && base < key_end && routed[base / ROUTED_ATTENTION_BLOCK] != -INFINITY) {
+            base += KEYS;
+        }
+        return base;
+    };
+
+    unsigned int base = reads_from(key_begin);
+    if (base < key_end) {
+        attention_flash_stage<WIDTH, KEYS, KEY_STRIDE>(key_cache, key_tile, base, key_end, token_stride);
         __pipeline_commit();
     }
-    for (unsigned int base = key_begin; base < key_end; base += KEYS) {
+    while (base < key_end) {
+        const unsigned int following = reads_from(base + KEYS);
         // The key tile is in, and every warp finished the last value product, so the value tile is free.
         __pipeline_wait_prior(0);
         __syncthreads();
@@ -1252,8 +1356,8 @@ __device__ __forceinline__ void attention_flash(
         // The value tile is in, and every warp finished its scores, so the next key tile may load during the product.
         __pipeline_wait_prior(0);
         __syncthreads();
-        if (base + KEYS < key_end) {
-            attention_flash_stage<WIDTH, KEYS, KEY_STRIDE>(key_cache, key_tile, base + KEYS, key_end, token_stride);
+        if (following < key_end) {
+            attention_flash_stage<WIDTH, KEYS, KEY_STRIDE>(key_cache, key_tile, following, key_end, token_stride);
             __pipeline_commit();
         }
 #pragma unroll
@@ -1294,12 +1398,31 @@ __device__ __forceinline__ void attention_flash(
                 }
             }
         }
+        base = following;
     }
 
 #pragma unroll
     for (unsigned int half = 0; half < 2u; ++half) {
         sum[half] += __shfl_xor_sync(0xffffffffu, sum[half], MMQ ? 2 : 1);
         sum[half] += __shfl_xor_sync(0xffffffffu, sum[half], MMQ ? 1 : 2);
+    }
+    if (ROUTED && pooled_maximum != -INFINITY) {
+        // The pooled terms, the row's last tile: their scores are of keys less the mean key, the row's exact ones not.
+        __syncthreads();
+#pragma unroll
+        for (unsigned int half = 0; half < 2u; ++half) {
+            const float level = pooled_maximum + mean_score[half];
+            const float next = fmaxf(maximum[half], level);
+            const float kept = maximum[half] == -INFINITY ? 0.0f : expf(maximum[half] - next);
+            const float pooled = expf(level - next);
+            sum[half] = sum[half] * kept + pooled * pooled_sum;
+#pragma unroll
+            for (unsigned int tile = 0; tile < WIDTH / 8u; ++tile) {
+                const float * tail = pooled_values + tile * 8u + 2u * t;
+                weighted[tile][2u * half] = weighted[tile][2u * half] * kept + pooled * tail[0];
+                weighted[tile][2u * half + 1u] = weighted[tile][2u * half + 1u] * kept + pooled * tail[1];
+            }
+        }
     }
 #pragma unroll
     for (unsigned int half = 0; half < 2u; ++half) {
@@ -1343,6 +1466,61 @@ extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) mmq_attent
 
 extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) attention_flash_256_f32(ATTENTION_FLASH_ARGUMENTS(float)) {
     attention_flash<256u, 16u>(ATTENTION_FLASH_FORWARD);
+}
+
+// routed_attention_f32 is a routed attention (tensor.RoutedAttention) over heads of 128 channels, a block a query block
+// of one head: the grid is the query blocks by the heads, and shared memory holds the tiles, a float a key block and a
+// float a channel.
+extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) routed_attention_f32(
+        const float * query, const float * key, const float * value, const float * route, float * output,
+        unsigned int heads, unsigned int tokens, float scale, float tau,
+        unsigned int sink_keys, unsigned int sink_query_first, unsigned int sink_query_end) {
+    attention_flash<128u, 32u, false, true>(query, key, value, nullptr, output, heads, heads, tokens, tokens, tokens, scale,
+        0u, 0u, 0u, 0.0f, route, tau, sink_keys, sink_query_first, sink_query_end);
+}
+
+// routed_attention_blocks_f32 writes a head's key blocks into route for routed_attention_f32, a block a key block of
+// one head and a thread a channel: the block's mean key, its summed values and its mean query.
+extern "C" __global__ void __launch_bounds__(128) routed_attention_blocks_f32(
+        const float * query, const float * key, const float * value, float * route, unsigned int heads, unsigned int tokens) {
+    constexpr unsigned int WIDTH = 128u;
+    const unsigned int blocks = (tokens + ROUTED_ATTENTION_BLOCK - 1u) / ROUTED_ATTENTION_BLOCK;
+    const unsigned int block = blockIdx.x, head = blockIdx.y, channel = threadIdx.x;
+    const unsigned int first = block * ROUTED_ATTENTION_BLOCK, end = min(tokens, first + ROUTED_ATTENTION_BLOCK);
+    float mean_query = 0.0f, mean_key = 0.0f, values = 0.0f;
+    for (unsigned int token = first; token < end; ++token) {
+        const size_t at = ((size_t) token * heads + head) * WIDTH + channel;
+        mean_query += query[at];
+        mean_key += key[at];
+        values += value[at];
+    }
+    const float rows = (float) (end - first);
+    float * head_route = route + (size_t) head * (ROUTED_ATTENTION_PARTS * blocks + 2u) * WIDTH;
+    head_route[(size_t) block * WIDTH + channel] = mean_key / rows;
+    head_route[((size_t) blocks + block) * WIDTH + channel] = values;
+    head_route[((size_t) 2u * blocks + block) * WIDTH + channel] = mean_query / rows;
+}
+
+// routed_attention_center_f32 takes the mean of a head's mean keys out of them, and writes that mean and the variance
+// the means are left with after the head's blocks: a block a head, a thread a channel.
+extern "C" __global__ void __launch_bounds__(128) routed_attention_center_f32(float * route, unsigned int tokens) {
+    constexpr unsigned int WIDTH = 128u;
+    const unsigned int blocks = (tokens + ROUTED_ATTENTION_BLOCK - 1u) / ROUTED_ATTENTION_BLOCK;
+    const unsigned int channel = threadIdx.x;
+    float * means = route + (size_t) blockIdx.x * (ROUTED_ATTENTION_PARTS * blocks + 2u) * WIDTH;
+    float center = 0.0f;
+    for (unsigned int block = 0; block < blocks; ++block) {
+        center += means[(size_t) block * WIDTH + channel];
+    }
+    center /= (float) blocks;
+    float variance = 0.0f;
+    for (unsigned int block = 0; block < blocks; ++block) {
+        const float centred = means[(size_t) block * WIDTH + channel] - center;
+        means[(size_t) block * WIDTH + channel] = centred;
+        variance += centred * centred;
+    }
+    means[(size_t) ROUTED_ATTENTION_PARTS * blocks * WIDTH + channel] = center;
+    means[((size_t) ROUTED_ATTENTION_PARTS * blocks + 1u) * WIDTH + channel] = variance / (float) blocks;
 }
 
 extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) attention_flash_64_bf16_cache_f32(

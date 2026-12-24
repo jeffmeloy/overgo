@@ -47,7 +47,8 @@ func TestOnlyANumericCheckLoadsRealWeights(t *testing.T) {
 }
 
 // TestARequalifiedNameLeavesARealWeightTestUntouched distinguishes edits to
-// setup from a new load, a changed model or loss of the reference check.
+// setup, and one test that replaces two, from a new load, a changed model or
+// loss of the reference check.
 func TestARequalifiedNameLeavesARealWeightTestUntouched(t *testing.T) {
 	t.Parallel()
 	snapshot := func(body string) gosyntax.Snapshot {
@@ -56,8 +57,10 @@ func TestARequalifiedNameLeavesARealWeightTestUntouched(t *testing.T) {
 	base := snapshot(`
 func TestMoves(t *testing.T) { open(modeltest.GGUF(t, "a"), old.Options{}) }
 func TestReuse(t *testing.T) { identify(modeltest.Directory(t, "m"), nil) }
-func TestEdits(t *testing.T) { open(modeltest.GGUF(t, "a")) }
+func TestEdits(t *testing.T) { open(modeltest.GGUF(t, "c")) }
 func TestTwice(t *testing.T) { open(modeltest.GGUF(t, "a")) }
+func TestOneBlock(t *testing.T) { open(modeltest.GGUF(t, "g")) }
+func TestOtherBlock(t *testing.T) { open(modeltest.GGUF(t, "g")) }
 func TestLost(t *testing.T) { load(t); compare(testcheck.FixturePath(t, "fixtures/m.json")) }
 func load(t *testing.T) { open(modeltest.GGUF(t, "m")) }
 `)
@@ -66,6 +69,7 @@ func TestMoves(t *testing.T) { open(modeltest.GGUF(t, "a"), moved.Options{}) }
 func TestReuse(t *testing.T) { identify(modeltest.Directory(t, "m"), memo.Identify) }
 func TestEdits(t *testing.T) { open(modeltest.GGUF(t, "b")) }
 func TestTwice(t *testing.T) { open(modeltest.GGUF(t, "a")); open(modeltest.GGUF(t, "a")) }
+func TestEveryBlock(t *testing.T) { open(modeltest.GGUF(t, "g")) }
 func TestLost(t *testing.T) { load(t) }
 func TestNew(t *testing.T) { load(t) }
 func load(t *testing.T) { open(modeltest.GGUF(t, "m")) }

@@ -2,8 +2,309 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
+      "id": "load-and-parity",
+      "title": "Fix first what the scorecard shows wrong: cold loads that read nine times slower than the disk, then the six matched measures still owed.",
+      "steps": [
+        {
+          "id": "slow-model-load",
+          "title": "Find and fix what makes a cold model load read at 0.3 GB/s instead of 2.7.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/scorecard -run '^TestAColdLoadReadsAtTheDisksPace$'",
+          "files": [
+            "internal/scorecard",
+            "internal/model",
+            "internal/processmeasure",
+            "cmd/evaluate"
+          ],
+          "rationale": "Records of 12-21 at 2c807fd8b (repeat_sources, scorecard-20261221T125924Z): one file loads at 2.6-2.7 GB/s or at 0.12-0.43, and a slow load holds 0.4 cores against 1.8, so it waits. Slow files sit in 128 KB extents, as btrfs compression stores them; GGUF is in both groups; some compressed files stayed fast. First alternate a compressed and a plain copy of one file in shuffled order through the loader's own read. Then fix the read or the store, whichever the cause is."
+        },
+        {
+          "id": "matched-owed",
+          "title": "Close or record as accepted the six matched measures the scorecard still owes.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestNoMatchedMeasureIsOwed$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "internal/latentimage",
+            "internal/server"
+          ],
+          "rationale": "Six measures are owed in workflow_references.json (SQA-995): load from a dropped start on three fixed cells, warm on both changing-prompt cells, Klein Qt save. Read the three loads again after slow-model-load. For the warm pair, hold the prompt encoder only once a session's prompt changes, before accepting +3.0 to 3.9 GiB on every fixed-prompt session. Fix what a root cause explains, accept the rest on record. SQA-1006: the check fails while a measure lacks a reading or trails unaccepted.",
+          "depends_on": [
+            "load-and-parity/slow-model-load"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bookstudio-integration",
+      "title": "Integrate the verified BookStudio slices and measure the H3 follow-ons once Ref2VA and stage parity hold. Keep editorial acceptance separate.",
+      "steps": [
+        {
+          "id": "h3-sparse-attention",
+          "title": "Attend sparsely in the H3 transformer above 12,288 rows as BookStudio's graph does, so a pinned long shot finishes on the card.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VALongShot$'",
+          "card_work": true,
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "rationale": "Restores what bookstudio/h3-ref2va dropped when it was scoped to a 22-frame dense shot (SQA-997). Pinned shots run 192 to 362 frames: dense, 294 frames sample at 36.5 GiB and refinement is refused at 44.9. Target BookStudio v14 (recipe.go, c5635f0b9), not v13's sla 20%: sol-attn at 1.3 score sigmas from 0.2 of the schedule, 256 extra tokens, exact conditioning rows, on its five-step er_sde sigmas. Take the concept, copy no code. Judge one shot by ComfyUI's own kernel spread. Dense shots must not change."
+        },
+        {
+          "id": "h3-guide-anchor",
+          "title": "Continue an H3 shot from the previous hop's first-pass latent tail and drift numbers, as BookStudio v14 chains hops.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3GuidedShot$'",
+          "card_work": true,
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "rationale": "9 of 27 pinned shots anchor a guide, so none is native without it (SQA-997). BookStudio v14 (recipe.go, c5635f0b9) no longer adds an MP4 guide and a rolling 8 s reference at every hop: it feeds the first pass's 22-frame audio-video latent tail and 48 drift numbers (24 channel means, 24 deviations) into the next hop, with the 8 s reference optional on a chain's first hop. Hook ComfyUI's conditioning, compare stage by stage, then the chain by the invariant measures. After sparse attention."
+        },
+        {
+          "id": "h3-platos-key-encoder",
+          "title": "Encode H3 prompts with the Qwen3.5-4B Plato's Key encoder BookStudio v14 uses, held to the 32B encoder's conditioning.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
+          "files": [
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "The owner put this in the v14 chain (12-24). v14's preset h3_v14_sgun_zerovae_pk4b_q8gguf encodes with Qwen3.5-4B Q8_0 GGUF (4.3 GB), its mmproj vision tower for <Picture> cards, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Overgo already checks PlatoKeys for Qwen3.5-2B: reuse that path. Hold the conditioning to the 32B encoder's, then one shot."
+        },
+        {
+          "id": "h3-native-shot",
+          "title": "Draw one pinned production-length BookStudio shot natively with v14's sparse attention, chained hops and 4B encoder together.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3NativeProductionShot$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "card_work": true,
+          "depends_on": [
+            "bookstudio-integration/h3-sparse-attention",
+            "bookstudio-integration/h3-guide-anchor",
+            "bookstudio-integration/h3-platos-key-encoder"
+          ],
+          "rationale": "The three rows before it each check one piece at its own stage. This draws one of the 27 pinned shots, 192 to 362 frames, end to end with all three, and reads it against BookStudio's kept v14 take by the invariant measures, with wall time and peak memory on record. It adds no mechanism: a piece that fails here is fixed under its own row. integrate's native stage selection waits for it."
+        },
+        {
+          "id": "integrate",
+          "title": "Integrate independently verified Go project records, screenplay, editor and adapters in order, recording retained gaps and reduced duplication.",
+          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
+          "files": [
+            "internal/server",
+            "internal/trainingworkflow",
+            "cmd/server",
+            "cmd/overgodb"
+          ],
+          "rationale": "Check each Go slice and its affected browser journey. Keep reference serving for stages without parity, read from one kept record of the stage selection at b4dc805b2 (SQA-997). Reuse loader, streaming, expert residency and CUDA. Keep Python and Colab drivers out of the gate. Retire duplicates only after rollback and replacement pass. Pin slice commits and retired paths. Verify real advanced workflows, aliases and two callers sharing the shot panel. Save takes, cards and references with lineage."
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
+      "steps": [
+        {
+          "id": "scorecard-readme-origin",
+          "title": "Draw a fresh scorecard, rebuild the README's tables from it and push master to origin.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestTheReadmeReadsTheLatestRecord$'",
+          "files": [
+            "README.md",
+            "internal/scorecard",
+            "cmd/loop"
+          ],
+          "rationale": "README.md still reads scorecard-20261206T210651Z at 948e194a4082, eighteen days and many parity landings old, and origin trails trunk. Once the load and matched rows have moved the numbers: draw one scorecard, rebuild the README's speed, generation and served tables from that record, and push master. The push is the owner's request (12-24). Add no gate: one check that the README names the latest kept record, and only if none holds it already."
+        }
+      ]
+    },
+    {
+      "id": "targeted-studies",
+      "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
+      "steps": [
+        {
+          "id": "klein-prompt-product",
+          "title": "Bring Klein's 512-row prompt encoder to sd-server's 30 ms.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "internal/cuda",
+            "kernels/cuda",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Decides no cell: Klein's steady changing draws are 1353-1378 ms against 1395-1453. The encoder is 48 ms of kernels against sd-server's 30 whole, 38-41 in mmq_product_f32 with more blocks than multiprocessors: gate and up 7 each, down 11-13, q and o 4-5. More warps a block was slower (sixteen-row strips 80 ms, pieces everywhere 45): the device's work bounds it, not a warp's wait. sd-server stages a tile's operands in shared memory. Read the launch profile before choosing."
+        },
+        {
+          "id": "post-ref-wan-attention",
+          "title": "Verify an Ada Wan speedup on paired whole clips within quality and memory bounds or keep the restored kernel.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanPostRefAttentionPairedClips$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/cuda",
+            "cmd/validate"
+          ],
+          "rationale": "Quantify the accepted 5–14% gap. Optimize when fresh Ada profiling justifies attention or FFN work. Isolate packing and text KV reuse, split queries and overlapped loads, Sage2++ FP16 P/V partial accumulation, and empirical centering and scales. Combine only individual wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
+        },
+        {
+          "id": "fold-family-checks",
+          "title": "Check every model family's weight reading through one table of what each family adds.",
+          "verify": "go test -count=1 ./internal/model",
+          "files": [
+            "internal/model"
+          ],
+          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted. Read 12-24: the package's 35% structural repeats are mostly each family's own fixture data and assertion under one skeleton. Of 144 graph walks only 5 merely count operations; the rest check attributes, shapes or identity. What is copied is the frame around 137 weight-reading tests, about 35 KB of 845 KB. One table: each family names what it adds and what must be present or absent."
+        },
+        {
+          "id": "graduate-or-delete",
+          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest, and share a fit kernel only if two fitters remain.",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
+          "files": [
+            "internal/pilot",
+            "internal/trainingworkflow",
+            "cmd/evaluate",
+            "cmd/validate"
+          ],
+          "rationale": "internal/pilot is 398 KB of production and 28 test files, the second largest growth since 12-02, and nine open steps still list it: run this when they land. Only for closed pilots, with no open step reusing code or captures and no receipt unverified. Delete each closed pilot's verb, harness and tests in one change and keep its verdict and receipt SHA-256 in one record. Preserve OvergoDB. Judge by lower production and test bytes, narrower package reach and less gate wall, not by new parity tests."
+        },
+        {
+          "id": "dead-roots",
+          "title": "Decide with the owner whether commands and verifier stages nothing invokes are deleted, and delete what then goes unreached.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
+          "files": [
+            "internal/repoanalysis",
+            "cmd",
+            "internal",
+            "docs"
+          ],
+          "rationale": "Measured 12-23: the eight commands nothing invokes (comfy-reference, generate, benchmark-report, build-kernels, agent-tool, diffusion, depth, expert-profile) hold 4,540 lines of mains and 55 declarations, about 1% of production. Six MOSS conditioning verifiers (26 KB) are reached only by a hand-run validate stage; run them once before asking. commanddoc records a 2026-09-24 directive that an unreferenced command is declared, not deleted. Do not start without the owner's list."
+        },
+        {
+          "id": "size-budget",
+          "title": "Print a campaign's size balance at landing, and refuse nothing.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestALandingPrintsItsCampaignSizeBalance$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/loop"
+          ],
+          "rationale": "The owner made this informative (12-24): no landing waits on size. Since 12-02 (SQA-595) size is printed as pressure and never refuses, and tracked production Go went from 17.2 MB to 20.4 MB in the three weeks after. What the line lacks is a balance: production nodes written since the campaign began less those deleted, from MeasureCampaignSize, no labels. Print it where the pressure is printed. No allowance, no refusal, and nothing if the line already says it."
+        },
+        {
+          "id": "corpus-draft",
+          "title": "Judge exact-token corpus suffix drafting on local misses and retain the incumbent unless end-to-end serving improves.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestCorpusSuffixDraftEquivalenceAndSpeed$'",
+          "files": [
+            "internal/inference",
+            "internal/pilot",
+            "cmd/validate"
+          ],
+          "rationale": "Host screen 751 histories, 95,590 local misses, 9.04% first match and 1.43% over three tokens. Keep incumbent pending paired end-to-end suffix/MTP check. Require greedy and sampled parity, KV/recurrent/ngram rollback, boundaries, cancel, limited memory. Use exact-token same-role OvergoDB fallback only on measured decode bottleneck. Charge misses, lookup, prefetch and rejections. Key tokenizer, snapshot and verifier. Interleave cold/warm code and general prompts."
+        },
+        {
+          "id": "matched-target-image",
+          "title": "Judge a one-draw MOSS placement intervention on unseen real families against native and best-of-k at matched cost.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetImageIntervention$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/pilot"
+          ],
+          "rationale": "Require latent inspection, image and bridge verdicts, reliable non-floor judge and MDE sizing. Pin MOSS, judge and VidGen split by video. Audit fresh families only. Fix noise and schedule. Test passthrough, VAE, zero, signed and unrelated edits. Beat both controls. Separate spatial, photo, protected regions, diversity, failures, latency and cost. Test low-rank velocity, adapter and paired supervision."
+        },
+        {
+          "id": "matched-target-motion",
+          "title": "Test one Wan motion or event-order intervention on independent unseen complete clips and seeds.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetWanMotion$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/latentvideo",
+            "internal/pilot"
+          ],
+          "rationale": "Require a sound image method and independent complementary VidGen scenes sized by MDE. Verify visible actions. Separate phase from timestep. Pair seed, noise, conditioning, camera and timing. Contrast correct, changed and omitted instructions and reversible edits against native and selection. Require clip gains with worst-frame, order, identity, motion and continuity intact. Key model, family split and judge.",
+          "depends_on": [
+            "targeted-studies/matched-target-image"
+          ]
+        },
+        {
+          "id": "offline-donor-reader",
+          "title": "Test offline donor values on full generations for benefit beyond cited retrieval or lower total cost at live-donor quality.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestOfflineDonorReaderPresenceAndControls$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/inference",
+            "internal/pilot"
+          ],
+          "rationale": "Require new unaided donor wins over cited receiver, compatible frozen table and reader, and cost recovery. Test native embeddings before projection or additive correction with zero injection. Freeze hashed rows and bind spans, roles, models, tokenizer, tap, mask, numerics and snapshot. Reject lookup, cited, shuffled or placebo ties, retention loss or excess cost. Test stale, revoked, collision, paraphrase, reload and rollback."
+        },
+        {
+          "id": "consolidate-route",
+          "title": "Qualify the smallest recurring route or edit fold with actual net savings and intact retention after quantized reload.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestConsolidatedRecipeBreakEvenAndReload$'",
+          "files": [
+            "cmd/validate",
+            "internal/trainingworkflow",
+            "internal/inference"
+          ],
+          "rationale": "Only for a measured recurring route, qualified reader, repair, smaller parent or compatible specialist with positive savings after build, verification and invalidation. Measure break-even calls. Index changing facts. Compare simple and covariance folds, components, explicit route, combination, ablations and zero change. Require full gate, retention, packed reload and break-even at observed volume. Bind parents, artifact, format and expiry."
+        },
+        {
+          "id": "test-stage-reach",
+          "title": "Hold the gate's test stage by executed reach, as the lanes already are.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestTheTestStageRunsWhatTheChangeReaches$'",
+          "files": [
+            "internal/landing",
+            "internal/processcontrol",
+            "cmd/validate"
+          ],
+          "rationale": "The test stage is 33% of gate time since 12-21, but the gate is now 110 s a landing, so the most this saves is about 36 s each. It reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit, while lanes hold results by function-level executed reach. Two mechanisms for one question: hold the test stage by the lanes' reach and delete the byte path. Low value at today's gate cost; do it only if the stage grows."
+        },
+        {
+          "id": "sweep-yields-to-lanes",
+          "title": "Let a pinned lane sweep yield only to a change in code the lanes run.",
+          "verify": "go test -count=1 ./internal/lanerunner",
+          "files": [
+            "internal/lanerunner",
+            "internal/landing",
+            "internal/repoanalysis",
+            "internal/cuda/driver"
+          ],
+          "rationale": "SQA-1004: 2ca844313, a commit-rule edit, ended a pinned sweep 37 minutes in. Measured 12-23: validate built at both commits has the same .text, .rodata and data, so the edit reached nothing the lanes run. But the lanes run internal/landing itself, which holds the gate and its rules in one 643 KB package, and validate holds every other mode, so neither the import graph nor the binary can tell them apart cheaply. Do this when landing splits into gate and lanes; until then land rule edits before a sweep."
+        },
+        {
+          "id": "refpacks",
+          "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability"
+          ],
+          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement."
+        },
+        {
+          "id": "sam31-replacement",
+          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
+          "files": [
+            "internal/latentvideo"
+          ],
+          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict."
+        },
+        {
+          "id": "reference",
+          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
+        }
+      ]
+    },
+    {
       "id": "repair-memory",
-      "title": "Judge whether verified repairs compound into later ones. Distill lessons, judge cited retrieval and feedback against search on the sealed wave, then screen, compound and run live cycles. Keep repair-learning's frozen budgets, hidden answers and charged costs.",
+      "title": "Parked last by the owner (12-24): no card time here until the rows above are done. Judge whether verified repairs compound into later ones. Distill lessons, judge cited retrieval and feedback against search on the sealed wave, then screen, compound and run live cycles. Keep repair-learning's frozen budgets, hidden answers and charged costs.",
       "steps": [
         {
           "id": "retrieval-wave1",
@@ -12,7 +313,7 @@
           "files": [
             "cmd/evaluate"
           ],
-          "rationale": "Wave 1's scoped run edits the known repair's line in 29 of 41 attempts and verifies 13: the loss comes after the place is found, where only a lesson's fix can pay. 58 sealed repairs can show only a gain near six with no loss. Run the cited arm on the same 41 first, and the length-matched placebo only if cited gains four credits more than it loses against the kept run. Short of that, keep the null and leave wave 2 sealed."
+          "rationale": "Wave 1's scoped run edits the known repair's line in 29 of 41 attempts and verifies 13: the loss comes after the place is found, where only a lesson's fix can pay. 58 sealed repairs can show only a gain near six with no loss. Run the cited arm on the same 41 first, and the length-matched placebo only if cited gains four credits more than it loses against the kept run. Short of that, keep the null and leave wave 2 sealed. Draft arms: overgo_plans/parked/retrieval-wave1-arms.patch."
         },
         {
           "id": "retrieval",
@@ -96,253 +397,6 @@
           "depends_on": [
             "repair-memory/freeze-and-compound"
           ]
-        }
-      ]
-    },
-    {
-      "id": "bookstudio-integration",
-      "title": "Integrate the verified BookStudio slices and measure the H3 follow-ons once Ref2VA and stage parity hold. Keep editorial acceptance separate.",
-      "steps": [
-        {
-          "id": "h3-sparse-attention",
-          "title": "Attend sparsely in the H3 transformer above 12,288 rows as BookStudio's graph does, so a pinned long shot finishes on the card.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VALongShot$'",
-          "card_work": true,
-          "files": [
-            "internal/latentvideo",
-            "cmd/evaluate"
-          ],
-          "rationale": "Restores what bookstudio/h3-ref2va dropped when it was scoped to a 22-frame dense shot (SQA-997). Pinned shots run 192 to 362 frames: dense, 294 frames sample at 36.5 GiB and refinement is refused at 44.9. Target BookStudio v14 (recipe.go, c5635f0b9), not v13's sla 20%: sol-attn at 1.3 score sigmas from 0.2 of the schedule, 256 extra tokens, exact conditioning rows, on its five-step er_sde sigmas. Take the concept, copy no code. Judge one shot by ComfyUI's own kernel spread. Dense shots must not change."
-        },
-        {
-          "id": "h3-guide-anchor",
-          "title": "Continue an H3 shot from the previous hop's first-pass latent tail and drift numbers, as BookStudio v14 chains hops.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3GuidedShot$'",
-          "card_work": true,
-          "files": [
-            "internal/latentvideo",
-            "cmd/evaluate"
-          ],
-          "rationale": "9 of 27 pinned shots anchor a guide, so none is native without it (SQA-997). BookStudio v14 (recipe.go, c5635f0b9) no longer adds an MP4 guide and a rolling 8 s reference at every hop: it feeds the first pass's 22-frame audio-video latent tail and 48 drift numbers (24 channel means, 24 deviations) into the next hop, with the 8 s reference optional on a chain's first hop. Hook ComfyUI's conditioning, compare stage by stage, then the chain by the invariant measures. After sparse attention."
-        },
-        {
-          "id": "h3-platos-key-encoder",
-          "title": "Encode H3 prompts with the Qwen3.5-4B Plato's Key encoder BookStudio v14 uses, held to the 32B encoder's conditioning.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
-          "files": [
-            "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "Queued from SQA's relay of BookStudio v14 (12-24): confirm the scope with the owner before starting. v14's preset h3_v14_sgun_zerovae_pk4b_q8gguf encodes with Qwen3.5-4B Q8_0 GGUF (4.3 GB), its mmproj vision tower for <Picture> cards, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Overgo already checks PlatoKeys for Qwen3.5-2B: reuse that path. Hold the conditioning to the 32B encoder's, then one shot."
-        },
-        {
-          "id": "integrate",
-          "title": "Integrate independently verified Go project records, screenplay, editor and adapters in order, recording retained gaps and reduced duplication.",
-          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
-          "files": [
-            "internal/server",
-            "internal/trainingworkflow",
-            "cmd/server",
-            "cmd/overgodb"
-          ],
-          "rationale": "Check each Go slice and its affected browser journey. Keep reference serving for stages without parity, read from one kept record of the stage selection at b4dc805b2 (SQA-997). Reuse loader, streaming, expert residency and CUDA. Keep Python and Colab drivers out of the gate. Retire duplicates only after rollback and replacement pass. Pin slice commits and retired paths. Verify real advanced workflows, aliases and two callers sharing the shot panel. Save takes, cards and references with lineage."
-        },
-        {
-          "id": "reference",
-          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
-        },
-        {
-          "id": "refpacks",
-          "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability"
-          ],
-          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement."
-        },
-        {
-          "id": "sam31-replacement",
-          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict."
-        }
-      ]
-    },
-    {
-      "id": "targeted-studies",
-      "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
-      "steps": [
-        {
-          "id": "post-ref-wan-attention",
-          "title": "Verify an Ada Wan speedup on paired whole clips within quality and memory bounds or keep the restored kernel.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanPostRefAttentionPairedClips$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/cuda",
-            "cmd/validate"
-          ],
-          "rationale": "Quantify the accepted 5–14% gap. Optimize when fresh Ada profiling justifies attention or FFN work. Isolate packing and text KV reuse, split queries and overlapped loads, Sage2++ FP16 P/V partial accumulation, and empirical centering and scales. Combine only individual wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
-        },
-        {
-          "id": "corpus-draft",
-          "title": "Judge exact-token corpus suffix drafting on local misses and retain the incumbent unless end-to-end serving improves.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestCorpusSuffixDraftEquivalenceAndSpeed$'",
-          "files": [
-            "internal/inference",
-            "internal/pilot",
-            "cmd/validate"
-          ],
-          "rationale": "Host screen 751 histories, 95,590 local misses, 9.04% first match and 1.43% over three tokens. Keep incumbent pending paired end-to-end suffix/MTP check. Require greedy and sampled parity, KV/recurrent/ngram rollback, boundaries, cancel, limited memory. Use exact-token same-role OvergoDB fallback only on measured decode bottleneck. Charge misses, lookup, prefetch and rejections. Key tokenizer, snapshot and verifier. Interleave cold/warm code and general prompts."
-        },
-        {
-          "id": "matched-target-image",
-          "title": "Judge a one-draw MOSS placement intervention on unseen real families against native and best-of-k at matched cost.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetImageIntervention$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/pilot"
-          ],
-          "rationale": "Require latent inspection, image and bridge verdicts, reliable non-floor judge and MDE sizing. Pin MOSS, judge and VidGen split by video. Audit fresh families only. Fix noise and schedule. Test passthrough, VAE, zero, signed and unrelated edits. Beat both controls. Separate spatial, photo, protected regions, diversity, failures, latency and cost. Test low-rank velocity, adapter and paired supervision."
-        },
-        {
-          "id": "matched-target-motion",
-          "title": "Test one Wan motion or event-order intervention on independent unseen complete clips and seeds.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetWanMotion$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/latentvideo",
-            "internal/pilot"
-          ],
-          "rationale": "Require a sound image method and independent complementary VidGen scenes sized by MDE. Verify visible actions. Separate phase from timestep. Pair seed, noise, conditioning, camera and timing. Contrast correct, changed and omitted instructions and reversible edits against native and selection. Require clip gains with worst-frame, order, identity, motion and continuity intact. Key model, family split and judge.",
-          "depends_on": [
-            "targeted-studies/matched-target-image"
-          ]
-        },
-        {
-          "id": "offline-donor-reader",
-          "title": "Test offline donor values on full generations for benefit beyond cited retrieval or lower total cost at live-donor quality.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestOfflineDonorReaderPresenceAndControls$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/inference",
-            "internal/pilot"
-          ],
-          "rationale": "Require new unaided donor wins over cited receiver, compatible frozen table and reader, and cost recovery. Test native embeddings before projection or additive correction with zero injection. Freeze hashed rows and bind spans, roles, models, tokenizer, tap, mask, numerics and snapshot. Reject lookup, cited, shuffled or placebo ties, retention loss or excess cost. Test stale, revoked, collision, paraphrase, reload and rollback."
-        },
-        {
-          "id": "klein-prompt-product",
-          "title": "Bring Klein's 512-row prompt encoder to sd-server's 30 ms.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/cuda",
-            "kernels/cuda",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Decides no cell: Klein's steady changing draws are 1353-1378 ms against 1395-1453. The encoder is 48 ms of kernels against sd-server's 30 whole, 38-41 in mmq_product_f32 with more blocks than multiprocessors: gate and up 7 each, down 11-13, q and o 4-5. More warps a block was slower (sixteen-row strips 80 ms, pieces everywhere 45): the device's work bounds it, not a warp's wait. sd-server stages a tile's operands in shared memory. Read the launch profile before choosing."
-        },
-        {
-          "id": "matched-owed",
-          "title": "Close or record as accepted the six matched measures the scorecard still owes.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestNoMatchedMeasureIsOwed$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/latentimage",
-            "internal/server"
-          ],
-          "rationale": "efe60b863 closed the comparison item with six measures owed in workflow_references.json (SQA-995): load from a dropped start on three fixed cells, warm on both changing-prompt cells, Klein Qt save. The warm pair closes only by holding the prompt encoder from a session's first draw, +3.0 to 3.9 GiB on every fixed-prompt session: the owner's trade. Measure the rest, fix what a root cause explains, accept the others on record. SQA-1006: the check fails while a measure lacks a reading or trails unaccepted."
-        },
-        {
-          "id": "fold-family-checks",
-          "title": "Check every model family's weight reading through one table of what each family adds.",
-          "verify": "go test -count=1 ./internal/model",
-          "files": [
-            "internal/model"
-          ],
-          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted. Read 12-24: the package's 35% structural repeats are mostly each family's own fixture data and assertion under one skeleton. Of 144 graph walks only 5 merely count operations; the rest check attributes, shapes or identity. What is copied is the frame around 137 weight-reading tests, about 35 KB of 845 KB. One table: each family names what it adds and what must be present or absent."
-        },
-        {
-          "id": "consolidate-route",
-          "title": "Qualify the smallest recurring route or edit fold with actual net savings and intact retention after quantized reload.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestConsolidatedRecipeBreakEvenAndReload$'",
-          "files": [
-            "cmd/validate",
-            "internal/trainingworkflow",
-            "internal/inference"
-          ],
-          "rationale": "Only for a measured recurring route, qualified reader, repair, smaller parent or compatible specialist with positive savings after build, verification and invalidation. Measure break-even calls. Index changing facts. Compare simple and covariance folds, components, explicit route, combination, ablations and zero change. Require full gate, retention, packed reload and break-even at observed volume. Bind parents, artifact, format and expiry."
-        },
-        {
-          "id": "graduate-or-delete",
-          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest, and share a fit kernel only if two fitters remain.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
-          "files": [
-            "internal/pilot",
-            "internal/trainingworkflow",
-            "cmd/evaluate",
-            "cmd/validate"
-          ],
-          "rationale": "internal/pilot is 398 KB of production and 28 test files, the second largest growth since 12-02, and nine open steps still list it: run this when they land. Only for closed pilots, with no open step reusing code or captures and no receipt unverified. Delete each closed pilot's verb, harness and tests in one change and keep its verdict and receipt SHA-256 in one record. Preserve OvergoDB. Judge by lower production and test bytes, narrower package reach and less gate wall, not by new parity tests."
-        },
-        {
-          "id": "test-stage-reach",
-          "title": "Hold the gate's test stage by executed reach, as the lanes already are.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestTheTestStageRunsWhatTheChangeReaches$'",
-          "files": [
-            "internal/landing",
-            "internal/processcontrol",
-            "cmd/validate"
-          ],
-          "rationale": "The test stage is 33% of gate time since 12-21, but the gate is now 110 s a landing, so the most this saves is about 36 s each. It reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit, while lanes hold results by function-level executed reach. Two mechanisms for one question: hold the test stage by the lanes' reach and delete the byte path. Low value at today's gate cost; do it only if the stage grows."
-        },
-        {
-          "id": "dead-roots",
-          "title": "Decide with the owner whether commands and verifier stages nothing invokes are deleted, and delete what then goes unreached.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
-          "files": [
-            "internal/repoanalysis",
-            "cmd",
-            "internal",
-            "docs"
-          ],
-          "rationale": "Measured 12-23: the eight commands nothing invokes (comfy-reference, generate, benchmark-report, build-kernels, agent-tool, diffusion, depth, expert-profile) hold 4,540 lines of mains and 55 declarations, about 1% of production. Six MOSS conditioning verifiers (26 KB) are reached only by a hand-run validate stage; run them once before asking. commanddoc records a 2026-09-24 directive that an unreferenced command is declared, not deleted. Do not start without the owner's list."
-        },
-        {
-          "id": "size-budget",
-          "title": "Hold a campaign to its starting size in production nodes at landing, with deletions banked.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestACampaignLandsWithinItsSizeBalance$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/loop"
-          ],
-          "rationale": "Since 12-02 (SQA-595) size is printed as pressure and never refuses; tracked production Go went from 17.2 MB to 20.4 MB in the three weeks after. The rule it replaced charged only rows labeled consolidation, which invited relabeling. Proposed: one campaign-wide balance in written production nodes from MeasureCampaignSize, no labels; a deletion adds credit and a landing that would overdraw waits for one. This reverses a recorded decision and the allowance is the owner's number: do not start without it."
-        },
-        {
-          "id": "sweep-yields-to-lanes",
-          "title": "Let a pinned lane sweep yield only to a change in code the lanes run.",
-          "verify": "go test -count=1 ./internal/lanerunner",
-          "files": [
-            "internal/lanerunner",
-            "internal/landing",
-            "internal/repoanalysis",
-            "internal/cuda/driver"
-          ],
-          "rationale": "SQA-1004: 2ca844313, a commit-rule edit, ended a pinned sweep 37 minutes in. Measured 12-23: validate built at both commits has the same .text, .rodata and data, so the edit reached nothing the lanes run. But the lanes run internal/landing itself, which holds the gate and its rules in one 643 KB package, and validate holds every other mode, so neither the import graph nor the binary can tell them apart cheaply. Do this when landing splits into gate and lanes; until then land rule edits before a sweep."
         }
       ]
     }

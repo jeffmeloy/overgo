@@ -80,7 +80,9 @@ func timeSNRShift(shift, t float64) float64 {
 	return shift * t / (1 + (shift-1)*t)
 }
 
-func percentToFlowSigma(shift, percent float64) float64 {
+// PercentToFlowSigma is ComfyUI's ModelSamplingDiscreteFlow.percent_to_sigma: 1 at the start of a flow's schedule, 0 at
+// its end, and between them time_snr_shift(shift, 1 - percent).
+func PercentToFlowSigma(shift, percent float64) float64 {
 	if percent <= 0 {
 		return 1
 	}
@@ -99,8 +101,8 @@ func (s SkipLayerGuidance) sigmaBand() NoiseInterval {
 		shift = 1
 	}
 	return NoiseInterval{
-		Low:  percentToFlowSigma(shift, s.EndPercent),
-		High: percentToFlowSigma(shift, s.StartPercent),
+		Low:  PercentToFlowSigma(shift, s.EndPercent),
+		High: PercentToFlowSigma(shift, s.StartPercent),
 	}
 }
 

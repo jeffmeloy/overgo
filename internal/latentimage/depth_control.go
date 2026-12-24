@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"overgo/internal/checked"
+	"overgo/internal/sampling"
 )
 
 // DepthControl is a depth map a rotary request samples by (moss-ultra-sections/depth-control), as the MOSS Ultra
@@ -73,21 +74,5 @@ func (c DepthControl) end() float64 {
 // window is the sigmas the control runs between, as ComfyUI's flow sampling turns its shares into sigmas
 // (percent_to_sigma at the profile's shift): the sigma at End, low, and at Start, high.
 func (c DepthControl) window(shift float64) (low, high float64) {
-	return percentToSigma(c.end(), shift), percentToSigma(c.Start, shift)
-}
-
-// percentToSigma is ComfyUI's ModelSamplingDiscreteFlow.percent_to_sigma: 1 at the start, 0 at the end, and between
-// them time_snr_shift(shift, 1 - percent).
-func percentToSigma(percent, shift float64) float64 {
-	switch {
-	case percent <= 0:
-		return 1
-	case percent >= 1:
-		return 0
-	}
-	t := 1 - percent
-	if shift == 1 {
-		return t
-	}
-	return shift * t / (1 + (shift-1)*t)
+	return sampling.PercentToFlowSigma(shift, c.end()), sampling.PercentToFlowSigma(shift, c.Start)
 }

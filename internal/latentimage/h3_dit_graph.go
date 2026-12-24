@@ -32,6 +32,8 @@ type h3Graph struct {
 	// convRot multiplies a block's four projections in int8 as the checkpoint holds them, and attend8 attends in int8
 	// where the checkpoint declares comfy_kitchen's attention.
 	convRot, attend8 bool
+	// routed attends through routed key blocks where its Tau is set (compileH3AV).
+	routed tensor.RoutedAttention
 }
 
 func newH3Graph(rows int, matrix dtype.Type) *h3Graph {
@@ -164,7 +166,7 @@ func (g *h3Graph) block(prefix string, x *tensor.Tensor) *tensor.Tensor {
 		// Three rounded heads fuse into the BF16 attention kernel, the nearest to torch's flash kernel.
 		v = g.round(v)
 	}
-	attn := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: float32(1 / math.Sqrt(h3HeadWidth)), Int8: g.attend8})
+	attn := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: float32(1 / math.Sqrt(h3HeadWidth)), Int8: g.attend8, Routed: g.routed})
 	h := b.Reshape(g.round(attn), h3Inner, g.sequence)
 	x = after(project("attn.out_proj", h, h3Inner, h3Hidden), jointAttentionGate)
 	ff := project("mlp.fc1", before("norm2", jointFeedShift), h3Hidden, 2*h3Feed)

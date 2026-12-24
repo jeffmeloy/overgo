@@ -6,19 +6,6 @@
       "title": "Run BookStudio's v14 pipeline natively, ffmpeg the only outside binary: the H3 engine rows and the served shot, its Go packages in four slices, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-sparse-steps",
-          "title": "Sample an H3 shot on BookStudio v14's five er_sde steps, its attention routed above 12,288 rows from 0.2 of the schedule.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/sampling",
-            "internal/samplingcuda",
-            "cmd/evaluate"
-          ],
-          "rationale": "v14 (recipe.go, 2109cd5ac) samples er_sde on sigmas 1, 0.9825, 0.9234, 0.7207, 0.3604, 0; sol-attn at 1.3 routes above 12,288 rows from 0.2 of the schedule, the rows before the video exact for every query, the audio rows reading every key. v14 replaces v13 in the shot: one recipe. A whole draw is chaotic (ComfyUI's int8 and torch kernels sit 0.18 apart), so routing is held on three steps from a recorded 90-frame clip, where it moves the answer 2.3 times the kernels' distance."
-        },
-        {
           "id": "h3-long-shot",
           "title": "Fit a pinned shot's 294-frame refinement on the card: a block's feed-forward half takes its rows in runs.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
@@ -27,10 +14,7 @@
             "internal/cuda/executor",
             "cmd/evaluate"
           ],
-          "rationale": "Pinned shots run 192 to 362 frames. ComfyUI draws 294 frames' 92,840-row refinement in 65 s at 28.5 GiB; native refused it, a 31.2 GB arena beside 19 of weights. fc1's product holds 115 KB a row, so the feed-forward half goes 12,288 rows at a time, exact since an int8 product scales each row alone: 23.2 GB, and it runs. qkv's 86 KB cut nothing in runs, its heads being read by three subtrees. OVERGO_MEMORY_PLAN=1 now lists what the arena holds at its top.",
-          "depends_on": [
-            "bookstudio-integration/h3-sparse-steps"
-          ]
+          "rationale": "Pinned shots run 192 to 362 frames. ComfyUI draws 294 frames' 92,840-row refinement in 65 s at 28.5 GiB; native refused it, a 31.2 GB arena beside 19 of weights. fc1's product holds 115 KB a row, so the feed-forward half goes 12,288 rows at a time, exact since an int8 product scales each row alone: 23.2 GB, and it runs. qkv's 86 KB cut nothing in runs, its heads being read by three subtrees. OVERGO_MEMORY_PLAN=1 now lists what the arena holds at its top."
         },
         {
           "id": "integrate-director",

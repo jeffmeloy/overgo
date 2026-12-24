@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"overgo/internal/checked"
+	"overgo/internal/cuda/device"
 	"overgo/internal/latentimage"
 	"overgo/internal/safetensors"
 	"overgo/internal/sampling"
@@ -39,18 +40,27 @@ type Ref2VASample struct {
 	Steps   int
 	Denoise float64
 	Seed    int64
+	// Sigmas, where given, are the levels the pass steps through in place of the beta schedule's, Steps of them and a
+	// last (ComfyUI's ManualSigmas).
+	Sigmas []float32
 }
 
-// SampleRef2VA draws one Euler pass over the beta schedule from the int8 ConvRot transformer at path and writes the
-// video [1,24,T,H,W] and audio [1,32,2,t] latents to output. No file it reads is modified.
+// refFirstOffset is how far along the model's schedule ComfyUI 892d255e7's er_sde moves a first level of 1, where a
+// flow's signal vanishes and its ratio to the noise is unbounded (offset_first_sigma_for_snr's percent_offset).
+const refFirstOffset = 1e-4
+
+// SampleRef2VA draws one pass from the int8 ConvRot transformer at path, by ER-SDE over the beta schedule or the
+// sample's own levels, and writes the video [1,24,T,H,W] and audio [1,32,2,t] latents to output. No file it reads
+// is modified.
 func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err error) {
 	if _, err := os.Lstat(output); err == nil {
 		return fmt.Errorf("%s: %w", output, os.ErrExist)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if !checked.PositiveInts(s.Width, s.Height, s.Frames, s.Steps) || s.Width%fl2vaStride != 0 || s.Height%fl2vaStride != 0 || s.Frames%fl2vaKeep != fl2vaOverlap || !(s.Denoise > 0 && s.Denoise <= 1) || s.Seed < 0 {
-		return errors.New("Ref2VA: invalid canvas, frames, steps, denoise or seed")
+	if !checked.PositiveInts(s.Width, s.Height, s.Frames, s.Steps) || s.Width%fl2vaStride != 0 || s.Height%fl2vaStride != 0 || s.Frames%fl2vaKeep != fl2vaOverlap || !(s.Denoise > 0 && s.Denoise <= 1) || s.Seed < 0 ||
+		s.Sigmas != nil && len(s.Sigmas) != s.Steps+1 {
+		return errors.New("Ref2VA: invalid canvas, frames, steps, denoise, seed or levels")
 	}
 	r := latentimage.H3AVRequest{Width: s.Width / fl2vaStride, Height: s.Height / fl2vaStride, Frames: fl2vaLatentFrames(s.Frames), Ticks: audioTicks(s.Frames, refFPS), Seed: s.Seed}
 	if err := readRef2VACondition(s.Condition, &r); err != nil {
@@ -60,17 +70,22 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 	if err != nil {
 		return err
 	}
-	sigmas, err := sampling.BetaSchedule(table, int(float64(s.Steps)/s.Denoise), refBeta, refBeta)
-	if err != nil {
+	sigmas := s.Sigmas
+	if sigmas == nil {
+		if sigmas, err = sampling.BetaSchedule(table, int(float64(s.Steps)/s.Denoise), refBeta, refBeta); err != nil {
+			return err
+		}
+		if len(sigmas) <= s.Steps {
+			return errors.New("Ref2VA: the schedule holds fewer levels than the steps asked for")
+		}
+	} else if err := sampling.ValidateFlowSigmas(sigmas); err != nil {
 		return err
 	}
-	if len(sigmas) <= s.Steps {
-		return errors.New("Ref2VA: the schedule holds fewer levels than the steps asked for")
-	}
-	draw := latentimage.FlowDraw{Sigmas: sigmas[len(sigmas)-1-s.Steps:]}
+	levels := slices.Clone(sigmas[len(sigmas)-1-s.Steps:])
 	video, audio := r.Frames*r.Height*r.Width*fl2vaChannels, r.Ticks*audioStreams*audioChannels
 	// torch draws the video's noise and then the audio's from one generator.
-	if draw.Latent, err = torchrng.CPUNormal(s.Seed, video+audio); err != nil {
+	latent, err := torchrng.CPUNormal(s.Seed, video+audio)
+	if err != nil {
 		return err
 	}
 	start := make([]float32, video+audio)
@@ -80,23 +95,19 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 		}
 	}
 	// The sampler carries the audio stream scaled onto the video schedule, and starts from noise blended with the clip.
-	for i, noise := range draw.Latent {
-		draw.Latent[i] = draw.Sigmas[0]*noise + (1-draw.Sigmas[0])*start[i]
+	for i, noise := range latent {
+		latent[i] = levels[0]*noise + (1-levels[0])*start[i]
 	}
 	model, err := latentimage.OpenH3AV(ctx, path, r)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, model.Close(context.WithoutCancel(ctx))) }()
-	err = draw.Integrate(ctx, func(ctx context.Context, _, latent []float32, sigma float32) ([]float32, error) {
-		dv, da, err := model.Velocity(ctx, latent[:video], latent[video:], sigma)
-		return append(dv, da...), err
-	})
-	if err != nil {
+	if latent, err = ref2vaERSDE(ctx, model, levels, latent, video, s.Seed); err != nil {
 		return err
 	}
-	for i := video; i < len(draw.Latent); i++ {
-		draw.Latent[i] /= refCarry
+	for i := video; i < len(latent); i++ {
+		latent[i] /= refCarry
 	}
 	dir, err := os.MkdirTemp(filepath.Dir(output), ".sample-")
 	if err != nil {
@@ -105,10 +116,50 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 	defer os.RemoveAll(dir)
 	tmp := filepath.Join(dir, "clip.safetensors")
 	shapes := map[string][]int{"video": {1, fl2vaChannels, r.Frames, r.Height, r.Width}, "audio": {1, audioChannels, audioStreams, r.Ticks}}
-	if err := safetensors.Save(tmp, map[string][]float32{"video": draw.Latent[:video], "audio": draw.Latent[video:]}, shapes, nil); err != nil {
+	if err := safetensors.Save(tmp, map[string][]float32{"video": latent[:video], "audio": latent[video:]}, shapes, nil); err != nil {
 		return err
 	}
 	return os.Link(tmp, output)
+}
+
+// ref2vaERSDE steps the packed latent, its first video values the video stream's, down levels with ER-SDE as ComfyUI
+// 892d255e7's sample_er_sde does: a first level of 1 moves refFirstOffset along the video stream's schedule, each
+// step's data prediction is the latent less its level times the velocity, rounded as torch rounds them, and each step
+// but the last draws fresh noise over the whole pack from torch's CUDA generator seeded with the pass's seed.
+func ref2vaERSDE(ctx context.Context, model *latentimage.H3AV, levels, latent []float32, video int, seed int64) (_ []float32, err error) {
+	if levels[0] >= 1 {
+		levels[0] = float32(sampling.PercentToFlowSigma(latentimage.H3VideoShift, refFirstOffset))
+	}
+	solver, err := sampling.NewHostERSDE(levels, sampling.ERSDEStages)
+	if err != nil {
+		return nil, err
+	}
+	noise := torchrng.NewStream(seed)
+	defer func() { err = errors.Join(err, model.Do(context.WithoutCancel(ctx), noise.Close)) }()
+	for step := range solver.Steps() {
+		dv, da, err := model.Velocity(ctx, latent[:video], latent[video:], levels[step])
+		if err != nil {
+			return nil, err
+		}
+		predicted := append(dv, da...)
+		if len(predicted) != len(latent) {
+			return nil, errors.New("Ref2VA: velocity and latent lengths differ")
+		}
+		for i, x := range latent {
+			predicted[i] = x - float32(levels[step]*predicted[i])
+		}
+		var fresh []float32
+		if solver.Draws(step) {
+			fresh = make([]float32, len(latent))
+			if err := model.Do(ctx, func(state *device.State) error { return noise.FillHost(state, fresh) }); err != nil {
+				return nil, err
+			}
+		}
+		if latent, err = solver.Step(latent, predicted, fresh); err != nil {
+			return nil, err
+		}
+	}
+	return latent, nil
 }
 
 func readRef2VACondition(path string, r *latentimage.H3AVRequest) (err error) {

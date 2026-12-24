@@ -1,20 +1,13 @@
-// Package samplingtest holds the samplers' host references, which the tests of sampling and of the card's samplers
-// (samplingcuda) hold their steps to: built on sampling's exported solvers, so a card's test holds its steps to them
-// without importing a package above its own into sampling's tests (SQA-765).
-package samplingtest
+package sampling
 
-import (
-	"fmt"
-	"slices"
+import "fmt"
 
-	"overgo/internal/sampling"
-)
-
-// HostERSDE steps a sampling.ERSDE on the host, applying each Plan as samplingcuda.ERSDEDevice applies it on the card:
-// the reference both are held to, ComfyUI's er_sde by sampling's TestERSDEDrawsNoiseAsTorchDoes and the card by
-// samplingcuda's TestERSDEStepsOnTheCardAsOnTheHost.
+// HostERSDE steps an ERSDE on the host, applying each Plan as samplingcuda.ERSDEDevice applies it on the card: what a
+// sampler whose latent lives on the host steps with (latentvideo's H3 passes), and the reference the card's stepper is
+// held to, itself held to ComfyUI's er_sde by TestERSDEDrawsNoiseAsTorchDoes and the card to it by samplingcuda's
+// TestERSDEStepsOnTheCardAsOnTheHost.
 type HostERSDE struct {
-	*sampling.ERSDE
+	*ERSDE
 	// sigmas are the schedule the solver steps over, and taken the steps it has taken or skipped.
 	sigmas []float32
 	taken  int
@@ -22,13 +15,13 @@ type HostERSDE struct {
 	previous, difference []float32
 }
 
-// NewHostERSDE is a host stepper over a flow schedule's sigmas (sampling.NewERSDE).
+// NewHostERSDE is a host stepper over a flow schedule's sigmas (NewERSDE).
 func NewHostERSDE(sigmas []float32, stages int) (*HostERSDE, error) {
-	solver, err := sampling.NewERSDE(sigmas, stages)
+	solver, err := NewERSDE(sigmas, stages)
 	if err != nil {
 		return nil, err
 	}
-	return &HostERSDE{ERSDE: solver, sigmas: slices.Clone(sigmas)}, nil
+	return &HostERSDE{ERSDE: solver, sigmas: append([]float32(nil), sigmas...)}, nil
 }
 
 // Draws is whether step draws fresh noise: every step but one to σ = 0.
@@ -36,7 +29,7 @@ func (s *HostERSDE) Draws(step int) bool {
 	return step >= 0 && step < s.Steps() && s.sigmas[step+1] > 0
 }
 
-// Skip passes over the next step (sampling.ERSDE.Skip), its earlier predictions let go.
+// Skip passes over the next step (ERSDE.Skip), its earlier predictions let go.
 func (s *HostERSDE) Skip() error {
 	s.previous, s.difference = nil, nil
 	if err := s.ERSDE.Skip(); err != nil {

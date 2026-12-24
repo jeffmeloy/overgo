@@ -132,18 +132,21 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 	return nil
 }
 
-// BookStudio's two-pass Ref2VA shot (overgo-bookstudio 01492e6dc, internal/bookstudio/h3/comfy_worker.go): a pass at
-// full strength, MiniMaxH3LatentUpscaleWithModel to the refine canvas, and a refinement from noise seeded 777 past
-// the shot's. Eight steps are the distilled transformer's; four refinement steps are the ones its ShotSpec documents
-// and 0.45 the strength its graph falls back to. The transformer is OliviaRossi/Minimax-h3_Singularity-x-10Eros-Max_PRISM
-// at f35f94f7, whose card names its licence "other" and ships no licence text, so its bytes are what is bound.
+// BookStudio's two-pass Ref2VA shot (overgo-bookstudio 2109cd5ac, internal/bookstudio/h3/recipe.go's v14 and
+// comfy_worker.go): a pass at full strength through SGUN's five levels, MiniMaxH3LatentUpscaleWithModel to the refine
+// canvas, and a refinement of three steps at 0.45 from noise seeded 777 past the shot's, each stepped by ER-SDE and
+// attending through routed key blocks where the clip is long enough. The transformer is
+// OliviaRossi/Minimax-h3_Singularity-x-10Eros-Max_PRISM at f35f94f7, whose card names its licence "other" and ships
+// no licence text, so its bytes are what is bound.
 const (
-	ref2vaSteps         = 8
-	ref2vaRefineSteps   = 4
+	ref2vaRefineSteps   = 3
 	ref2vaRefineDenoise = 0.45
 	ref2vaRefineSeed    = 777
 	ref2vaTransformer   = "948e1d56621f5e76677d515939c716ebf85de8131e4e498013c87ec9e4edba46"
 )
+
+// ref2vaSigmas are the first pass's levels (recipe.go's SGUN5StepSigmas).
+var ref2vaSigmas = []float32{1, 0.9825, 0.9234, 0.7207, 0.3604, 0}
 
 // renderRef2VA draws the shot under -media-out: each pass's condition and clip latent in its own directory, the
 // first pass resized to the second canvas between them, and clip.mp4, the refined video with the first pass's audio,
@@ -179,7 +182,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 	}
 	seed := int64(o.captionSeed)
 	passes := [2]latentvideo.Ref2VASample{
-		{Steps: ref2vaSteps, Denoise: 1, Seed: seed},
+		{Steps: len(ref2vaSigmas) - 1, Denoise: 1, Seed: seed, Sigmas: ref2vaSigmas},
 		{Steps: ref2vaRefineSteps, Denoise: ref2vaRefineDenoise, Seed: seed + ref2vaRefineSeed},
 	}
 	stages, files := map[string]time.Duration{}, map[string]artifact.ID{}

@@ -8,9 +8,11 @@ import (
 	"slices"
 
 	"overgo/internal/checked"
+	"overgo/internal/cuda/device"
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
 	"overgo/internal/safetensors"
+	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -30,6 +32,19 @@ const (
 	H3AudioShift    = 3
 	h3FrameRescale  = 5.0 / 3
 	h3SoundTime     = 1
+)
+
+// BookStudio v14's sparse attention, ComfyUI 892d255e7's BlockSparseAttention node as its recipe sets it
+// (overgo-bookstudio 2109cd5ac, internal/bookstudio/h3/recipe.go): where the packed sequence holds h3RoutedRows rows
+// or more, the transformer attends through routed key blocks (tensor.RoutedAttention) at h3RoutedTau spreads once
+// the sampler has passed h3RoutedFrom of the model's schedule, every row ahead of the clip's video read exactly by
+// every query and the clip's audio rows reading every key. The node's 256 extra tokens are not taken: over the routed
+// steps of a 90-frame clip they bring ComfyUI's draw from 0.164 of the dense one to 0.155 and make it differ from
+// itself by 0.052 from one run to the next, where its routing without them repeats exactly (ref2va-v14's golden.log).
+const (
+	h3RoutedRows = 12288
+	h3RoutedTau  = 1.3
+	h3RoutedFrom = 0.2
 )
 
 // A row's modulation is its clock's row of three modalities: video 0, text 1, audio 2. The clocks are the video
@@ -167,9 +182,17 @@ func unpackH3Audio(rows []float32) []float32 {
 	return planar
 }
 
-func compileH3AV(p h3AVLayout) (*h3Graph, error) {
+// compileH3AV builds the audio-video transformer over a packed layout, its attention routed where routed says so: the
+// key blocks ahead of the clip's video are sinks, and the query blocks from the clip's audio up to them read every key.
+func compileH3AV(p h3AVLayout, routed bool) (*h3Graph, error) {
 	g := newH3Graph(len(p.mod), dtype.F32)
 	g.convRot = true
+	if routed {
+		ahead := len(p.mod) - p.video
+		sinks := uint32((ahead + tensor.RoutedAttentionBlock - 1) / tensor.RoutedAttentionBlock)
+		g.routed = tensor.RoutedAttention{Tau: h3RoutedTau, SinkKeyBlocks: sinks,
+			SinkQueryBlocks: [2]uint32{uint32((ahead - p.audio) / tensor.RoutedAttentionBlock), sinks}}
+	}
 	b := g.b
 	g.mod = p.mod
 	g.text = b.Input("refined", dtype.F32, tensor.MustShape(h3Hidden, uint64(p.text)))
@@ -224,10 +247,17 @@ func compileH3AV(p h3AVLayout) (*h3Graph, error) {
 // H3AV is the audio-video transformer of an int8 ConvRot checkpoint, resident on the card for one sampling run.
 type H3AV struct {
 	session *graphruntime.ResidentSession
+	// dense attends to every key; routed, where the request asks for it and the clip is long enough, is the same
+	// transformer over the same weights attending through routed key blocks.
+	dense, routed h3AVProgram
+	layout        h3AVLayout
+	table         []float32
+}
+
+// h3AVProgram is one compiled form of the audio-video transformer.
+type h3AVProgram struct {
 	program *graphruntime.ResidentProgram
 	graph   *h3Graph
-	layout  h3AVLayout
-	table   []float32
 }
 
 // OpenH3AV refines the request's text once and places the transformer with its references bound.
@@ -264,9 +294,14 @@ func OpenH3AV(ctx context.Context, path string, r H3AVRequest) (d *H3AV, err err
 	if _, err = refiner.refiner(); err != nil {
 		return nil, err
 	}
-	g, err := compileH3AV(layout)
-	if err != nil {
-		return nil, err
+	forms := []*h3Graph{nil}
+	if len(layout.mod) >= h3RoutedRows {
+		forms = append(forms, nil)
+	}
+	for i := range forms {
+		if forms[i], err = compileH3AV(layout, i > 0); err != nil {
+			return nil, err
+		}
 	}
 	session, err := graphruntime.NewResidentSession(0)
 	if err != nil {
@@ -288,23 +323,37 @@ func OpenH3AV(ctx context.Context, path string, r H3AVRequest) (d *H3AV, err err
 	if err = session.Release(ctx, text); err != nil {
 		return nil, err
 	}
-	static := map[*tensor.Tensor][]float32{g.text: refined[refiner.output].Data, g.rope: layout.rope, g.unit: {1}}
-	if g.refs != nil {
-		static[g.refs] = layout.refs
+	d = &H3AV{session: session, layout: layout, table: table}
+	// The forms load under one label from one file, so the session holds their weights and references once.
+	for i, g := range forms {
+		static := map[*tensor.Tensor][]float32{g.text: refined[refiner.output].Data, g.rope: layout.rope, g.unit: {1}}
+		if g.refs != nil {
+			static[g.refs] = layout.refs
+		}
+		if g.sounds != nil {
+			static[g.sounds] = layout.sounds
+		}
+		program, err := g.load(ctx, session, "H3 AV transformer", path, source, static, g.output, g.audioOut)
+		if err != nil {
+			return nil, err
+		}
+		if form := (h3AVProgram{program: program, graph: g}); i == 0 {
+			d.dense = form
+		} else {
+			d.routed = form
+		}
 	}
-	if g.sounds != nil {
-		static[g.sounds] = layout.sounds
-	}
-	program, err := g.load(ctx, session, "H3 AV transformer", path, source, static, g.output, g.audioOut)
-	if err != nil {
-		return nil, err
-	}
-	return &H3AV{session: session, program: program, graph: g, layout: layout, table: table}, nil
+	return d, nil
 }
 
 // Close releases the transformer and its session.
 func (d *H3AV) Close(ctx context.Context) error {
 	return d.session.Close(ctx)
+}
+
+// Do runs operation on the transformer's card, between its velocities: a sampler draws its noise there.
+func (d *H3AV) Do(ctx context.Context, operation func(*device.State) error) error {
+	return d.session.Do(ctx, operation)
 }
 
 // audioSigma is the audio stream's noise level at the video stream's: the level taken back to the unshifted grid
@@ -348,7 +397,12 @@ func (d *H3AV) streams(ctx context.Context, video, audio []float32, sigma float3
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	g, p := d.graph, d.layout
+	form, p := d.dense, d.layout
+	// The node attends densely above its start's noise level on the video stream's schedule.
+	if d.routed.program != nil && float64(sigma) <= sampling.PercentToFlowSigma(H3VideoShift, h3RoutedFrom) {
+		form = d.routed
+	}
+	g := form.graph
 	if len(video) != p.video*h3Features || len(audio) != p.audio*h3AudioChannels || !checked.AllFinite32(video) {
 		return nil, nil, errors.New("H3 AV: invalid video latent")
 	}
@@ -358,7 +412,7 @@ func (d *H3AV) streams(ctx context.Context, video, audio []float32, sigma float3
 		return nil, nil, err
 	}
 	tv, ta := 1-sigma, 1-audioSigma(sigma)
-	out, err := d.session.Execute(ctx, d.program, map[*tensor.Tensor]reference.Value{
+	out, err := d.session.Execute(ctx, form.program, map[*tensor.Tensor]reference.Value{
 		g.latent: {Shape: g.latent.Shape, Data: rows},
 		g.audio:  {Shape: g.audio.Shape, Data: packH3Audio(audio)},
 		g.time:   {Shape: g.time.Shape, Data: h3TimeRows(d.table, tv, ta, max(tv, h3Augment), max(ta, h3SoundTime))},

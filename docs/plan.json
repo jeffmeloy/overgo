@@ -8,13 +8,13 @@
         {
           "id": "h3-native-shot",
           "title": "Draw one pinned 294-frame shot natively from its prompt to an MP4, on the installed encoder and one hop.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3NativeProductionShot$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
           "files": [
             "internal/latentvideo",
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "The owner's first production-length native shot (12-24). Each piece is held at its own stage; no row has drawn a whole 294-frame shot: both passes, the upscale, the 1344x768 decode, the first pass's audio and the MP4, read against ComfyUI's ref2va-long recording with wall time and peak memory on record. One hop on the installed 32B encoder, so it waits on no file (SQA-1010): the 4B encoder and the chained hop swap in under their own rows. Prefer a case of the parity test to a second kept shot test."
+          "rationale": "The owner's first production-length native shot (12-24). Each piece is held at its own stage; no row has drawn a whole 294-frame shot: both passes, the upscale, the 1344x768 decode, the first pass's audio and the MP4, read against ComfyUI's ref2va-long recording with wall time and peak memory on record. One hop on the installed 32B encoder: the 4B encoder and the chained hop swap in under their own rows. It becomes the parity test's own shot, in place of its 22-frame shot and one-step long case."
         },
         {
           "id": "h3-served-shot",
@@ -135,7 +135,7 @@
     },
     {
       "id": "bookstudio-integration",
-      "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices once BookStudio names a commit with the SQA-1017 faults fixed, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
+      "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio named with the SQA-1017 faults fixed, 49a284cfd, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
           "id": "h3-int8-dense",
@@ -173,7 +173,7 @@
           "files": [
             "internal/bookstudio"
           ],
-          "rationale": "Slice 1 of 4 (the owner's checklist, 12-24). Waits for the commit BookStudio names once SQA-1017's faults are fixed in its branch. director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, <Picture>/<Subject>/<Audio> binding, SilentShot on voice-over shots, style skills, blocking across hops. At 2109cd5ac they build and pass as copied, and the rule suite refuses 24 sites: 18 numbers, 4 dropped errors, 2 unreached declarations. Recount on the named commit."
+          "rationale": "Slice 1 of 4 (the owner's checklist, 12-24). Copies book-studio at 49a284cfd, which BookStudio named with SQA-1017's faults fixed. director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, <Picture>/<Subject>/<Audio> binding, SilentShot on voice-over shots, style skills, blocking across hops. At 2109cd5ac they build and pass as copied, and the rule suite refuses 24 sites: 18 numbers, 4 dropped errors, 2 unreached declarations. Recount there."
         },
         {
           "id": "integrate-screenplay",
@@ -182,7 +182,7 @@
           "files": [
             "internal/bookstudio"
           ],
-          "rationale": "Slice 2 of 4. Waits for the commit BookStudio names once SQA-1017's faults are fixed in its branch; one book's names, wording and passages stay out of code and fixtures. prose_ast, prose2screenplay, phase2_planner, clip_compiler, pacing, screen_scaffold, script_assets, title_cards, interchange, prompt_assist: 341 KB at 2109cd5ac, pure Go, its LLM calls going to /v1/chat/completions. The whole port was refused at about 625 sites, 408 of them dropped or defaulted errors: count this slice's first.",
+          "rationale": "Slice 2 of 4, from 49a284cfd; one book's names, wording and passages stay out of code and fixtures. prose_ast, prose2screenplay, phase2_planner, clip_compiler, pacing, screen_scaffold, script_assets, title_cards, interchange, prompt_assist: 341 KB at 2109cd5ac, pure Go, its LLM calls going to /v1/chat/completions. The whole port was refused at about 625 sites, 408 of them dropped or defaulted errors: count this slice's first.",
           "depends_on": [
             "bookstudio-integration/integrate-director"
           ]
@@ -196,7 +196,7 @@
             "internal/workflowruntime",
             "internal/server"
           ],
-          "rationale": "Slice 3 of 4. Waits for the commit BookStudio names once SQA-1017's faults are fixed in its branch: most are here (an overlap trimmed twice, failed reviews scored as passes, an edit lost to a run's save). pipeline, seam_qc, compositor, offscreen_stems, range_edit, take_quality, reference_library, schema, store, records_overgodb; ffmpeg stays external. backends.go, h3/recipe.go and tail_state.go are rewired onto Overgo's routes. Not ported: lowvram, cudastream, colab, the bridge node, h3/comfy_worker.go.",
+          "rationale": "Slice 3 of 4, from 49a284cfd, which fixes SQA-1017's faults here under tests the slice keeps (an overlap trimmed twice, failed reviews scored as passes, an edit lost to a run's save). pipeline, seam_qc, compositor, offscreen_stems, range_edit, take_quality, reference_library, schema, store, records_overgodb; ffmpeg stays external. backends.go, h3/recipe.go and tail_state.go are rewired onto Overgo's routes. Not ported: lowvram, cudastream, colab, the bridge node, h3/comfy_worker.go.",
           "depends_on": [
             "bookstudio-integration/integrate-screenplay",
             "h3-shot/h3-served-shot"
@@ -212,7 +212,7 @@
             "cmd/bookstudio",
             "cmd/server"
           ],
-          "rationale": "Slice 4 of 4. Waits for the commit BookStudio names once SQA-1017's faults are fixed in its branch, the origin check among them. workbench_routes, server and server_extras join internal/server's routes; bookstudio.js joins the WebUI's mods: story bible, cast cards, shot timeline, seam viewer, one-hop retry by seed, master export. mcp_server and cmd/bookstudio run it headless. Verify the browser journey and two callers sharing the shot panel. Stages without parity keep reference serving (SQA-997).",
+          "rationale": "Slice 4 of 4, from 49a284cfd with its origin check and its refusal of edits during a run. workbench_routes, server and server_extras join internal/server's routes; bookstudio.js joins the WebUI's mods: story bible, cast cards, shot timeline, seam viewer, one-hop retry by seed, master export. mcp_server and cmd/bookstudio run it headless. Verify the browser journey and two callers sharing the shot panel. Stages without parity keep reference serving (SQA-997).",
           "depends_on": [
             "bookstudio-integration/integrate-pipeline"
           ]
@@ -227,7 +227,7 @@
             "internal/mediacapability",
             "cmd/evaluate"
           ],
-          "rationale": "9 of 27 pinned shots anchor a guide (SQA-997). v14 chains hops with no VAE round trip: the 22-frame tail of the 960x544 pass's latent, video and end-aligned audio with its overhang, is taken before the upscale and set at frame 0 of the next hop, and 48 numbers (24 channel means, 24 deviations) pull each hop to hop 1's. Audio stays the first pass's. Served as continuation_latent_id, overlap_frames, drift_stats, save_tail. The nodes defining tail and drift are not here: decision stage-h3-continuation.",
+          "rationale": "9 of 27 pinned shots anchor a guide (SQA-997). v14 chains hops with no VAE round trip: the 22-frame tail of the 960x544 pass's latent, video and end-aligned audio with its overhang, is taken before the upscale and set at frame 0 of the next hop, and 48 numbers (24 channel means, 24 deviations) pull each hop to hop 1's. Audio stays the first pass's. Served as continuation_latent_id, overlap_frames, drift_stats, save_tail. Tail sources are here, drift numbers not: decision stage-h3-continuation.",
           "depends_on": [
             "h3-shot/h3-served-shot"
           ]
@@ -241,7 +241,7 @@
             "internal/latentvideo",
             "cmd/evaluate"
           ],
-          "rationale": "The owner put this in the v14 chain (12-24). v14 encodes with Qwen3.5-4B Q8_0 GGUF, its mmproj vision tower, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Reuse the PlatoKeys path checked for Qwen3.5-2B. Hold the conditioning to the 32B encoder's, then one shot. Nothing waits on it: the native shot runs on the 32B encoder. Its files are not staged (SQA-1010): decision stage-platos-key."
+          "rationale": "The owner put this in the v14 chain (12-24). BookStudio's v14 run encodes with Qwen/Qwen3.5-4B at bf16, its vision tower, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory; no GGUF encoder has rendered a shot. Qwen3.5-4B is installed, the adapter is not: decision stage-platos-key. Reuse the PlatoKeys path checked for Qwen3.5-2B. Hold the conditioning to the 32B encoder's, then one shot. Nothing waits on it."
         },
         {
           "id": "drama3-speech",
@@ -536,12 +536,12 @@
   "decisions": [
     {
       "id": "stage-h3-continuation",
-      "question": "h3-guide-anchor is held to v14's tail and drift, which the ComfyUI-H3-Latent-Guide-SGUN node pack and the OvergoH3SaveTailAndDrift and OvergoH3LoadLatentPath bridge nodes define. They are on the Colab machine only. Stage their sources and one saved tail and drift pair under references/bookstudio, or define tail and drift natively with no ComfyUI reference?",
+      "question": "h3-guide-anchor is held to v14's tail and drift, which the ComfyUI-H3-Latent-Guide-SGUN node pack and BookStudio's OvergoH3SaveTailAndDrift and OvergoH3LoadLatentPath bridge nodes define. Since 12-24 the pack (b4330fd, no licence file: read for the concept, copy nothing), the bridge nodes (the book-studio branch's colab/nodes) and four saved tails (the data root's bookstudio/dcc_v14_painterly) are on this machine. No saved drift numbers are: BookStudio now writes them for the take that starts a chain, beside it as <take>_drift.json, named by each tail record's drift_stats_path, and its first Colab session is to keep some. Start from the saved tails and hold drift when its numbers arrive, or wait for them?",
       "options": [
-        "stage the node sources and one saved pair",
-        "define them natively, with no ComfyUI reference"
+        "start from the saved tails, and hold drift when its numbers arrive",
+        "wait for saved drift numbers"
       ],
-      "recommendation": "stage the node sources and one saved pair",
+      "recommendation": "start from the saved tails, and hold drift when its numbers arrive",
       "blocks": [
         "bookstudio-integration/h3-guide-anchor"
       ],
@@ -549,16 +549,17 @@
     },
     {
       "id": "stage-platos-key",
-      "question": "h3-platos-key-encoder needs minimax_h3_32b_pk_lora_vision_qwen3.5_4b.safetensors and Qwen3.5-4B-Q8_0.gguf with its f16 mmproj (SQA-1010). None is staged, and a download needs the owner's go-ahead with its source, digest and licence recorded. Stage them, or stay on the installed 32B encoder at 17 GB more host memory?",
+      "question": "h3-platos-key-encoder needs the adapter minimax_h3_32b_pk_lora_vision_qwen3.5_4b.safetensors, which is not staged. The reviewer read its source from Hugging Face's API: Alissonerdx/TE-PK-Minimax-H3 at 509844ebb934bb29d7b6dd6cad93d13e705df533, under qwen3.5, 412,700,188 bytes, SHA-256 87b74623938878cdeb1f8dfbc47fa1daf6b803e101eb7627f81a9a3ec771670e, Apache-2.0. BookStudio's v14 run loaded Qwen/Qwen3.5-4B at bf16 with it, and Qwen3.5-4B is installed under the data root's models; no GGUF file is needed. The node pack that applies the adapter is GPL-3.0: read for the concept, copy nothing. Download and stage the adapter, or stay on the installed 32B encoder at 17 GB more host memory?",
       "options": [
-        "stage the adapter, the Q8_0 GGUF and its mmproj",
+        "download and stage the adapter",
         "stay on the installed 32B encoder"
       ],
-      "recommendation": "stage the adapter, the Q8_0 GGUF and its mmproj",
+      "recommendation": "download and stage the adapter",
       "blocks": [
         "bookstudio-integration/h3-platos-key-encoder"
       ],
-      "asked": "2026-12-24"
+      "asked": "2026-12-24",
+      "owners_act": "download"
     },
     {
       "id": "stage-drama3",
@@ -570,22 +571,6 @@
       "recommendation": "stage the Drama 3 pair and llama-tts",
       "blocks": [
         "bookstudio-integration/drama3-speech"
-      ],
-      "asked": "2026-12-24"
-    },
-    {
-      "id": "bookstudio-source-commit",
-      "question": "The four integrate slices copy the book-studio branch, and at 2109cd5ac it carries the faults SQA-1017 reproduced (frames lost at joins, speech left out, failed reviews scored as passes, user edits lost) under tests that pass on them. The owner holds the slices (12-24) until BookStudio fixes those faults in its branch and names a commit to copy. Which commit do they copy?",
-      "options": [
-        "the commit BookStudio names once the SQA-1017 faults are fixed",
-        "2109cd5ac as it stands"
-      ],
-      "recommendation": "the commit BookStudio names once the SQA-1017 faults are fixed",
-      "blocks": [
-        "bookstudio-integration/integrate-director",
-        "bookstudio-integration/integrate-screenplay",
-        "bookstudio-integration/integrate-pipeline",
-        "bookstudio-integration/integrate-server"
       ],
       "asked": "2026-12-24"
     }

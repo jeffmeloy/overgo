@@ -6,24 +6,6 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "fold-op-counts",
-          "title": "Count a block graph's operations through one check in the model tests.",
-          "verify": "go test -count=1 ./internal/model",
-          "files": [
-            "internal/model"
-          ],
-          "rationale": "One operation copied: 144 places in internal/model's tests sort a built block's graph, count a few operation kinds in a loop of their own and compare each count, fifteen lines a time. It is the families' shared check written per family. One helper takes the output and the counts wanted; a mechanical rewrite moves every loop that only counts and compares for equality, and leaves any that does more. Prove it by the same test names, the same covered statements, and each rewritten test failing on a wrong count."
-        },
-        {
-          "id": "fold-family-checks",
-          "title": "Check every model family's weight reading through one table of what each family adds.",
-          "verify": "go test -count=1 ./internal/model",
-          "files": [
-            "internal/model"
-          ],
-          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted. 137 weight-reading tests (200 KB) each write a toy spec, a tensor list, one read and one nil check; 73 repeat the dense block's tensors. Most of that is each family's own data, so expect the boilerplate around it, about 35 KB, and a shared dense base. One table: each family names what it adds and what must be present or absent. Keep every family's assertion; prove fixtures and covered statements unchanged."
-        },
-        {
           "id": "h3-one-arithmetic",
           "title": "Run the H3 image block on the arithmetic measured from ComfyUI and delete the switch.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3ImageAgainstComfy$'",
@@ -32,6 +14,15 @@
             "cmd/evaluate"
           ],
           "rationale": "ref2va-sample measured ComfyUI 892d255e7 stage by stage on PRISM: its loader holds plain weights and biases in BF16, rms_norm rounds a weighted norm once, the kitchen kernel rounds q/k before rotating. The image graph (h3Graph.measured false) still runs the older order, about 0.25% off at each stage. Record a ComfyUI image draw and its other-kernel sibling as ref2va-sample did, adopt the measured order if the native draw is no further away, then delete the switch."
+        },
+        {
+          "id": "fold-family-checks",
+          "title": "Check every model family's weight reading through one table of what each family adds.",
+          "verify": "go test -count=1 ./internal/model",
+          "files": [
+            "internal/model"
+          ],
+          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted. Read 12-24: the package's 35% structural repeats are mostly each family's own fixture data and assertion under one skeleton. Of 144 graph walks only 5 merely count operations; the rest check attributes, shapes or identity. What is copied is the frame around 137 weight-reading tests, about 35 KB of 845 KB. One table: each family names what it adds and what must be present or absent."
         }
       ]
     },

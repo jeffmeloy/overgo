@@ -8,11 +8,12 @@
         {
           "id": "cold-read-block",
           "title": "Read a first draw's weight files ahead in small blocks from its start, for Klein as for Z-Image.",
-          "verify": "go test -count=1 ./internal/modeldevice -run '^TestAFileReadAheadIsResident$'",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestTuningValuesNameTheirCost$'",
           "card_work": true,
           "files": [
             "internal/modeldevice",
             "internal/latentimage",
+            "internal/repoanalysis",
             "cmd/evaluate",
             "internal/scorecard"
           ],

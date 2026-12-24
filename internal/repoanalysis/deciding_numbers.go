@@ -1255,8 +1255,19 @@ func (census *numberCensus) calleeKey(file *censusFile, call *ast.CallExpr) stri
 }
 
 // refusedNumbers checks new uses and edited definitions. A moved flag keeps
-// its default once. A change to a constant it reads still counts.
-func refusedNumbers(found []decidingNumber, added addedLineSet, base gosyntax.Snapshot) ([]string, error) {
+// its default once. A change to a constant it reads still counts. A fold moves
+// a number onto a line the diff calls added while its file holds fewer of the
+// class than before held there: a change that takes more of a class out of a
+// file than it writes at its places has written none.
+func refusedNumbers(found, before []decidingNumber, added addedLineSet, base gosyntax.Snapshot) ([]string, error) {
+	type held struct{ file, class string }
+	fewer := map[held]int{}
+	for _, number := range before {
+		fewer[held{number.file, number.class}]++
+	}
+	for _, number := range found {
+		fewer[held{number.file, number.class}]--
+	}
 	previous := map[flagDefault]int{}
 	touched := map[string]bool{}
 	for _, number := range found {
@@ -1287,6 +1298,10 @@ func refusedNumbers(found []decidingNumber, added addedLineSet, base gosyntax.Sn
 	}
 	var refused []string
 	for _, number := range found {
+		here := lineSite{number.file, number.line}
+		if number.class != numberFlag && fewer[held{number.file, number.class}] > 0 && !slices.ContainsFunc(number.written, func(site lineSite) bool { return site != here }) {
+			continue
+		}
 		kept := number.class == numberFlag && previous[number.flag] >= 0
 		if !kept && added.has(number.file, number.line) || slices.ContainsFunc(number.written, func(site lineSite) bool {
 			return (!kept || site.file != number.file || site.line != number.line) && added.has(site.file, site.line)

@@ -6,15 +6,6 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "fold-keeps-numbers",
-          "title": "Read a number a fold moves as kept, not newly written.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryDecidingNumberSaysWhereItComesFrom$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "The number rule refuses any tolerance on a line the diff calls added. Folding four copies of one seq2seq check into one (12-23) moved its 2e-3 to a new line and was refused, though the file went from eight such numbers to five: the rule taxes the consolidation the queue is doing, and the way past it would be a made-up derivation. A change that takes more of a class out of a file than it writes at its places has written none. One case in the rule's own fixture test; an edited constant is still refused."
-        },
-        {
           "id": "fold-seq2seq-layers",
           "title": "Make the seq2seq trainer one decoder layer loop and one attention block in each direction.",
           "verify": "go test -count=1 -tags=modeltest ./internal/seq2seq",
@@ -86,7 +77,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Cite no lesson sharing only words every lesson holds (SQA-999). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p<0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut."
+          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Cite no lesson sharing only words every lesson holds (SQA-999). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut."
         },
         {
           "id": "prefix-feedback-text",
@@ -109,7 +100,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -123,7 +114,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]

@@ -146,7 +146,11 @@ func ValidateSourceDelta(ctx context.Context, root, tree, from, to string, candi
 	if err != nil {
 		return err
 	}
-	refused, err := refusedNumbers(numbers, added, base)
+	before, err := decidingNumbers(base, "overgo", imports.Files...)
+	if err != nil {
+		return err
+	}
+	refused, err := refusedNumbers(numbers, before, added, base)
 	if err != nil {
 		return err
 	}

@@ -431,7 +431,7 @@ func TestEveryDecidingNumberSaysWhereItComesFrom(t *testing.T) {
 	added := addedLineSet{"internal/probe/places.go": {lines: map[int]bool{
 		lineOf("const patience = 2 * time.Second"): true, lineOf("if calls > 40"): true,
 	}}}
-	refused := testcheck.Must(refusedNumbers(found, added, gosyntax.Snapshot{}))(t)
+	refused := testcheck.Must(refusedNumbers(found, found, added, gosyntax.Snapshot{}))(t)
 	wantRefused := []string{
 		fmt.Sprintf("internal/probe/places.go:%d: the elapsed number in elapsedPlaces", lineOf("time.Since(start) > patience ")),
 		fmt.Sprintf("internal/probe/places.go:%d: the elapsed number in elapsedPlaces", lineOf("waited >= patience")),
@@ -447,6 +447,14 @@ func TestEveryDecidingNumberSaysWhereItComesFrom(t *testing.T) {
 		}
 	}
 
+	// A fold: the file held one more cap before, so the cap on the added line is one the change moved.
+	folded := append(slices.Clone(found), found[slices.IndexFunc(found, func(number decidingNumber) bool {
+		return number.file == "internal/probe/places.go" && number.line == lineOf("if calls > 40")
+	})])
+	if refused := testcheck.Must(refusedNumbers(found, folded, added, gosyntax.Snapshot{}))(t); len(refused) != len(wantRefused)-1 {
+		t.Errorf("with one cap fewer in the file than before, the change is refused %q, want the readings of patience alone", refused)
+	}
+
 	live := testcheck.Must(liveDecidingNumbers())(t)
 	for _, class := range numberClasses {
 		count := 0
@@ -460,16 +468,17 @@ func TestEveryDecidingNumberSaysWhereItComesFrom(t *testing.T) {
 	added = readAddedLines(t, checkoutRoot)
 	var paths []string
 	for _, number := range live {
-		if number.class == numberFlag && added.has(number.file, number.line) {
+		if added.has(number.file, number.line) && !added[number.file].all {
 			paths = append(paths, "HEAD:"+number.file)
 		}
 	}
+	slices.Sort(paths)
 	before := map[string][]byte{}
 	for name, data := range testcheck.Must(gitauthority.Objects(t.Context(), checkoutRoot, slices.Compact(paths)))(t) {
 		before[strings.TrimPrefix(name, "HEAD:")] = data
 	}
 	base := testcheck.Must(gosyntax.Snapshot{}.Overlay(before))(t)
-	for _, refusal := range testcheck.Must(refusedNumbers(live, added, base))(t) {
+	for _, refusal := range testcheck.Must(refusedNumbers(live, testcheck.Must(decidingNumbers(base, "overgo"))(t), added, base))(t) {
 		t.Error(refusal)
 	}
 }

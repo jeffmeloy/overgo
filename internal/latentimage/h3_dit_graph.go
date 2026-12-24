@@ -32,11 +32,6 @@ type h3Graph struct {
 	// convRot multiplies a block's four projections in int8 as the checkpoint holds them, and attend8 attends in int8
 	// where the checkpoint declares comfy_kitchen's attention.
 	convRot, attend8 bool
-	// measured takes the arithmetic recorded stage by stage from ComfyUI 892d255e7 running PRISM (ref2va-sample): its
-	// mixed-precision loader holds every plain projection's weight and bias in BF16 whatever the file holds, torch's
-	// rms_norm rounds a weighted norm once, and comfy_kitchen's fused kernel rounds a head's weighted norm before it
-	// rotates it. The image graph keeps the arithmetic its kept draw was made with.
-	measured bool
 }
 
 func newH3Graph(rows int, matrix dtype.Type) *h3Graph {
@@ -54,12 +49,7 @@ func compileH3Refiner(rows int) (*h3Graph, error) {
 
 func (g *h3Graph) refiner() (*h3Graph, error) {
 	g.text = g.b.Input("hidden", dtype.F32, tensor.MustShape(h3TextWidth, g.sequence))
-	var x *tensor.Tensor
-	if g.measured {
-		x = g.round(g.dense("condition_proj", g.round(g.text), h3Hidden))
-	} else {
-		x = g.linear("condition_proj", g.round(g.text), h3TextWidth, h3Hidden, true)
-	}
+	x := g.round(g.dense("condition_proj", g.round(g.text), h3Hidden))
 	for i := range 2 {
 		x = g.block(fmt.Sprintf("token_refiner.blocks.%d.", i), x)
 	}
@@ -90,8 +80,7 @@ func compileH3DiT(p h3Layout) (*h3Graph, error) {
 	g.rope = b.Input("rotation", dtype.F32, tensor.MustShape(96, 1, g.sequence))
 	rotation := g.round(g.rope)
 	g.sine, g.cosine = g.part(rotation, 0, 48), g.part(rotation, 48, 48)
-	dense := flowDense(g.bind)
-	x := b.Concat(g.text, g.round(dense("video_patch_proj", images, h3Hidden)), 1)
+	x := b.Concat(g.text, g.round(g.dense("video_patch_proj", images, h3Hidden)), 1)
 	for i := range h3Layers {
 		x = g.block(fmt.Sprintf("blocks.%d.", i), x)
 	}
@@ -99,7 +88,7 @@ func compileH3DiT(p h3Layout) (*h3Graph, error) {
 	// shift and head projections operate in F32.
 	x = b.FlatSlice(x, (g.sequence-target)*h3Hidden, h3Hidden, target)
 	x = g.norm("final_layer.norm", x, h3Hidden)
-	m := dense("final_layer.adaln_proj.linear", b.FlatSlice(g.time, 0, h3TimeWidth, 1), 2*h3Hidden)
+	m := g.dense("final_layer.adaln_proj.linear", b.FlatSlice(g.time, 0, h3TimeWidth, 1), 2*h3Hidden)
 	shift, scale := b.FlatSlice(m, 0, h3Hidden), b.FlatSlice(m, h3Hidden, h3Hidden)
 	x = b.Add(b.Multiply(x, b.Add(scale, g.unit)), shift)
 	weight := g.bind.Input("final_layer.video_out.weight", h3Hidden, h3Features*h3Bank)
@@ -168,15 +157,10 @@ func (g *h3Graph) block(prefix string, x *tensor.Tensor) *tensor.Tensor {
 		if g.rope == nil {
 			return g.norm(prefix+name, h, h3HeadWidth)
 		}
-		if g.measured {
-			return g.rotateHead(g.norm(prefix+name, h, h3HeadWidth))
-		}
-		// The fused split-half kernel retains F32 normalized values until rotation.
-		weight := g.bind.Input(prefix+name+".weight", h3HeadWidth)
-		return g.rotateHead(b.Multiply(b.RMSNormNativeMean(h, g.epsilon), weight))
+		return g.rotateHead(g.norm(prefix+name, h, h3HeadWidth))
 	}
 	q, k, v := qk("attn.q_norm", heads(0)), qk("attn.k_norm", heads(h3Inner)), heads(2*h3Inner)
-	if g.measured && !g.attend8 {
+	if !g.attend8 {
 		// Three rounded heads fuse into the BF16 attention kernel, the nearest to torch's flash kernel.
 		v = g.round(v)
 	}
@@ -189,24 +173,23 @@ func (g *h3Graph) block(prefix string, x *tensor.Tensor) *tensor.Tensor {
 	return after(project("mlp.fc2", h, h3Feed, h3Hidden), jointFeedGate)
 }
 
-// dense is a plain projection and its bias over the graph's matrices.
+// dense is a plain projection and its bias as ComfyUI 892d255e7's mixed-precision loader holds them: in BF16 whatever
+// the file holds, as a BF16 matrix already is.
 func (g *h3Graph) dense(name string, x *tensor.Tensor, out uint64) *tensor.Tensor {
-	if !g.measured {
-		return flowDense(g.bind)(name, x, out)
+	weight := g.bind.Input(name+".weight", x.Shape.ContiguousExtent(), out)
+	if weight.Type != dtype.BF16 {
+		weight = g.round(weight)
 	}
-	weight := g.round(g.bind.Input(name+".weight", x.Shape.ContiguousExtent(), out))
 	return g.b.Add(g.b.MulMat(weight, x), g.round(g.bind.Input(name+".bias", out)))
 }
 
-// norm is the rotary graph's weighted RMS norm.
+// norm is a weighted RMS norm as torch's rms_norm rounds it, once, which is also how comfy_kitchen's fused kernel
+// holds a head before it rotates it.
 func (g *h3Graph) norm(name string, x *tensor.Tensor, channels uint64) *tensor.Tensor {
-	if !g.measured {
-		return g.rotaryGraph.norm(name, x, channels)
-	}
 	return g.weighted(x, g.round(g.bind.Input(name+".weight", channels)))
 }
 
-// weighted is the measured RMS norm of x times weight.
+// weighted is the RMS norm of x times weight, rounded once.
 func (g *h3Graph) weighted(x, weight *tensor.Tensor) *tensor.Tensor {
 	return g.round(g.b.Multiply(g.b.RMSNormNativeMean(x, g.epsilon), weight))
 }

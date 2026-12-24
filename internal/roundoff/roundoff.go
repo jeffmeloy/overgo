@@ -15,4 +15,8 @@ const (
 	F32Epsilon = 2 * F32
 	// F64Epsilon is float64's machine epsilon, the gap between one and the next float64.
 	F64Epsilon = 2 * F64
+	// BF16 is bfloat16's unit roundoff, 2^-8 (a float32's upper sixteen bits keep 7 fraction bits).
+	BF16 = 0x1p-8
+	// BF16Epsilon is bfloat16's machine epsilon, the gap between one and the next bfloat16.
+	BF16Epsilon = 2 * BF16
 )

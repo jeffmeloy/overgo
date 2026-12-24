@@ -169,7 +169,7 @@ func unpackH3Audio(rows []float32) []float32 {
 
 func compileH3AV(p h3AVLayout) (*h3Graph, error) {
 	g := newH3Graph(len(p.mod), dtype.F32)
-	g.convRot, g.measured = true, true
+	g.convRot = true
 	b := g.b
 	g.mod = p.mod
 	g.text = b.Input("refined", dtype.F32, tensor.MustShape(h3Hidden, uint64(p.text)))
@@ -260,7 +260,7 @@ func OpenH3AV(ctx context.Context, path string, r H3AVRequest) (d *H3AV, err err
 		return nil, err
 	}
 	refiner := newH3Graph(layout.text, dtype.F32)
-	refiner.convRot, refiner.measured = true, true
+	refiner.convRot = true
 	if _, err = refiner.refiner(); err != nil {
 		return nil, err
 	}

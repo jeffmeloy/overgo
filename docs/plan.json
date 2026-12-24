@@ -2,30 +2,9 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "bookstudio-integration",
-      "title": "Run BookStudio's v14 pipeline natively, ffmpeg the only outside binary: the H3 engine rows and the served shot, its Go packages in four slices, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
+      "id": "h3-shot",
+      "title": "Draw one production-length H3 shot natively from its prompt to an MP4, and serve it.",
       "steps": [
-        {
-          "id": "integrate-director",
-          "title": "Port BookStudio's director and 3D blocking as they stand: prompt composition, bindings, timing and style skills.",
-          "verify": "go test -count=1 ./internal/bookstudio/...",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "Slice 1 of 4 from book-studio at 2109cd5ac (the owner's checklist, 12-24). director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, \u003cPicture\u003e/\u003cSubject\u003e/\u003cAudio\u003e binding, SilentShot on voice-over shots, the 0.917 s hold and 1.5 s non-speech tail, style skills, blocking across hops. Copied as they are they build and pass, and the rule suite refuses 24 sites: 18 numbers without provenance, 4 dropped errors, 2 unreached declarations. Run it on the copy first."
-        },
-        {
-          "id": "integrate-screenplay",
-          "title": "Port BookStudio's book-to-screenplay compiler and its validators onto Overgo's own LLM serving.",
-          "verify": "go test -count=1 ./internal/bookstudio/...",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "Slice 2 of 4. prose_ast, prose2screenplay, phase2_planner, clip_compiler, pacing, screen_scaffold, script_assets, title_cards, interchange and prompt_assist: ten files, 341 KB, pure Go. Four passes from prose to cast, wardrobe, locations, beats and continuity; the alignment gates; v14's scene-first packing. Its LLM calls go to /v1/chat/completions with structured output. The whole port is refused at about 625 sites, 408 of them dropped or defaulted errors: count this slice's on the copy before editing.",
-          "depends_on": [
-            "bookstudio-integration/integrate-director"
-          ]
-        },
         {
           "id": "h3-native-shot",
           "title": "Draw one pinned 294-frame shot natively from its prompt to an MP4, on the installed encoder and one hop.",
@@ -49,9 +28,115 @@
           ],
           "rationale": "The route's engine switch names minimax-h3-ref2va, but no recipe assigns it: the two-pass shot is reached only from cmd/evaluate, and the route draws Wan and H3 FL2VA. Serve the shot the native-shot row drew with the owner's fields (12-24) that one hop takes: silent_shot, ref_images[], ref_audios[]. The handler already reads silent_shot and reference_images: extend those, add no second contract. A chained hop's fields land with h3-guide-anchor. integrate-pipeline's video backend waits for this.",
           "depends_on": [
-            "bookstudio-integration/h3-native-shot"
+            "h3-shot/h3-native-shot"
           ]
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
+      "steps": [
+        {
+          "id": "scorecard-readme-origin",
+          "title": "Draw a fresh scorecard, rebuild the README's tables from it and push master to origin.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestTheReadmeReadsTheLatestRecord$'",
+          "card_work": true,
+          "files": [
+            "README.md",
+            "internal/scorecard",
+            "cmd/loop"
+          ],
+          "rationale": "README.md still reads scorecard-20261206T210651Z at 948e194a4082, eighteen days and many parity landings old, and origin trails trunk. Once the load and matched rows have moved the numbers: draw one scorecard, rebuild the README's speed, generation and served tables from that record, and push master. The push is the owner's request (12-24). Add no gate: one check that the README names the latest kept record, and only if none holds it already."
+        }
+      ]
+    },
+    {
+      "id": "pace",
+      "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
+      "steps": [
+        {
+          "id": "card-test-overlap",
+          "title": "Cut a whole lane sweep's hours where they are: its 130 tests of over a minute.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/inference",
+            "internal/sensenovarecipe",
+            "internal/mediacapability",
+            "cmd/evaluate",
+            "cmd/train"
+          ],
+          "rationale": "lanes.log, 12-24: of 1,049 card tests the 130 over a minute carry about 357 min of a seven-hour sweep: internal/latentimage 20 tests 69 min, inference 15 and 39, latentvideo 14 and 38, sensenovarecipe 9 and 35; the top 20 carry 134. The owner's test audit at 442a5f84b names 223 card tests that run no function of their own, most of them fast executor tests: start from the minutes. Read why a test is slow before merging, keep each distinct assertion, narrow the check to what merged, time a sweep either side."
         },
+        {
+          "id": "one-sampling-report",
+          "title": "Report sampling settings on /props and /slots from the definition the sampler runs.",
+          "verify": "go test -count=1 ./internal/server -run '^TestPropsAndSlotsReportTheSamplersSettings$'",
+          "files": [
+            "internal/server",
+            "internal/sampling",
+            "internal/modelrecipe"
+          ],
+          "rationale": "SQA-1012: sampling settings are hand-copied into four definitions (sampling.Policy, sampling.Config, propertiesSamplingParams, slotStatusParams), and the copies disagree on live routes: /props answers an empty dry_sequence_breakers where the runtime policy applies four and omits the adaptive and n-gram settings; /slots omits breakers, grammar and n-gram. Derive both reports from the one definition the sampler executes, so a new setting is written once. A defect fix: the reports change, sampling does not."
+        },
+        {
+          "id": "release-without-context",
+          "title": "Drop the context a release ignores, and give the caller's to the loads and encodes that outlive it.",
+          "verify": "go test -count=1 ./internal/modelartifact -run '^TestALoadStopsWhenItsCallerDoes$'",
+          "files": [
+            "internal/cuda",
+            "internal/graphruntime",
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/thoughtbank",
+            "internal/modelartifact",
+            "internal/server",
+            "cmd/evaluate",
+            "cmd/train"
+          ],
+          "rationale": "SQA-1014: twelve Close or Release methods take a context they ignore (cuda device and executor, graphruntime, latentvideo, mediacapability, thoughtbank), and 273 context.WithoutCancel sites stand around them; modelartifact.FromGGUFPath and latentvideo.EncodeSourceVideo take none, so no caller can stop them; three video sessions keep a request's context on the struct. One wave: executor.go re-owes every card test, so land it beside card-test-overlap and pay one sweep. Count the wrappers before and after."
+        },
+        {
+          "id": "fold-family-checks",
+          "title": "Check every model family's weight reading through one table of what each family adds.",
+          "verify": "go test -count=1 ./internal/model",
+          "files": [
+            "internal/model"
+          ],
+          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted: one table for the frame around 137 weight-reading tests, each family naming what it adds and what must be present or absent. The owner's test audit at 442a5f84b (outside the repo): 234 of the package's tests (308 KB), 78 of them TestReadWeights, caught no injected error alone, and nothing caught 17: the table asserts those. 35 tests elsewhere were sole catchers: merge, drop no assertion."
+        },
+        {
+          "id": "fold-served-and-stored-checks",
+          "title": "Merge internal/server's and internal/overgodb's tests that caught nothing alone, by the fixture they share.",
+          "verify": "go test -count=1 ./internal/server ./internal/overgodb",
+          "files": [
+            "internal/server",
+            "internal/overgodb"
+          ],
+          "rationale": "The owner's test audit at 442a5f84b (outside the repo): 105 tests of internal/server (138 KB) and 55 of internal/overgodb (97 KB) each ran five or more injected errors and caught none alone, while nothing caught 14 and 10. Running the same code is not asserting the same thing: read the copies, merge where one fixture and one behaviour are written twice, and sharpen a merged check on the uncaught errors. Helpers stay package-local. Retire the row with its count if it folds under 20 KB."
+        },
+        {
+          "id": "graduate-or-delete",
+          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest, and share a fit kernel only if two fitters remain.",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
+          "files": [
+            "internal/pilot",
+            "internal/trainingworkflow",
+            "cmd/evaluate",
+            "cmd/validate",
+            "cmd/gate",
+            "docs"
+          ],
+          "rationale": "internal/pilot is 398 KB of production and 28 test files, and open steps still list it: run this when they land. Only closed pilots, with no open step reusing code or captures and no receipt unverified: delete each one's verb, harness and tests in one change, keeping its verdict and receipt SHA-256 in one record. Preserve OvergoDB. The audit adds cmd/gate/machinery_gone_test.go's 11 Test*Gone tombstones: retire those whose machinery cannot return, and skill.md's mention of TestClosureLedgerGone with it."
+        }
+      ]
+    },
+    {
+      "id": "bookstudio-integration",
+      "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices once BookStudio names a commit with the SQA-1017 faults fixed, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
+      "steps": [
         {
           "id": "h3-int8-dense",
           "title": "Attend in int8 in the H3 video transformer's dense steps, held to an attention captured from ComfyUI's v14 graph.",
@@ -82,6 +167,27 @@
           ]
         },
         {
+          "id": "integrate-director",
+          "title": "Port BookStudio's director and 3D blocking as they stand: prompt composition, bindings, timing and style skills.",
+          "verify": "go test -count=1 ./internal/bookstudio/...",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Slice 1 of 4 (the owner's checklist, 12-24). Waits for the commit BookStudio names once SQA-1017's faults are fixed in its branch. director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, <Picture>/<Subject>/<Audio> binding, SilentShot on voice-over shots, style skills, blocking across hops. At 2109cd5ac they build and pass as copied, and the rule suite refuses 24 sites: 18 numbers, 4 dropped errors, 2 unreached declarations. Recount on the named commit."
+        },
+        {
+          "id": "integrate-screenplay",
+          "title": "Port BookStudio's book-to-screenplay compiler and its validators onto Overgo's own LLM serving.",
+          "verify": "go test -count=1 ./internal/bookstudio/...",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Slice 2 of 4. Waits for the commit BookStudio names once SQA-1017's faults are fixed in its branch; one book's names, wording and passages stay out of code and fixtures. prose_ast, prose2screenplay, phase2_planner, clip_compiler, pacing, screen_scaffold, script_assets, title_cards, interchange, prompt_assist: 341 KB at 2109cd5ac, pure Go, its LLM calls going to /v1/chat/completions. The whole port was refused at about 625 sites, 408 of them dropped or defaulted errors: count this slice's first.",
+          "depends_on": [
+            "bookstudio-integration/integrate-director"
+          ]
+        },
+        {
           "id": "integrate-pipeline",
           "title": "Port BookStudio's pipeline, seam checks and compositor, its backends rewired onto Overgo's native services.",
           "verify": "go test -count=1 ./internal/bookstudio/...",
@@ -90,10 +196,10 @@
             "internal/workflowruntime",
             "internal/server"
           ],
-          "rationale": "Slice 3 of 4. pipeline, seam_qc, compositor, offscreen_stems, range_edit, take_quality, reference_library, schema, store, records_overgodb: 317 KB; ffmpeg stays external. backends.go (134 KB), h3/recipe.go and tail_state.go are rewired, not carried: chat, images with shared character seeds, videos and speech go to Overgo's routes or in process. Not ported: lowvram and cudastream (trunk manages the card), colab, the ZeroVAE bridge node, h3/comfy_worker.go. Judge by bytes added less bytes dropped.",
+          "rationale": "Slice 3 of 4. Waits for the commit BookStudio names once SQA-1017's faults are fixed in its branch: most are here (an overlap trimmed twice, failed reviews scored as passes, an edit lost to a run's save). pipeline, seam_qc, compositor, offscreen_stems, range_edit, take_quality, reference_library, schema, store, records_overgodb; ffmpeg stays external. backends.go, h3/recipe.go and tail_state.go are rewired onto Overgo's routes. Not ported: lowvram, cudastream, colab, the bridge node, h3/comfy_worker.go.",
           "depends_on": [
             "bookstudio-integration/integrate-screenplay",
-            "bookstudio-integration/h3-served-shot"
+            "h3-shot/h3-served-shot"
           ]
         },
         {
@@ -106,7 +212,7 @@
             "cmd/bookstudio",
             "cmd/server"
           ],
-          "rationale": "Slice 4 of 4. workbench_routes, server and server_extras (71 KB) join internal/server's routes; bookstudio.js (21 KB) joins the WebUI's 24 mods: story bible, cast and wardrobe cards, shot timeline, seam viewer, one-hop retry by seed, rolling preview, master export. mcp_server and cmd/bookstudio (31 KB) run it headless. Verify the real browser journey and two callers sharing the shot panel; save takes, cards and references with lineage. Stages without parity keep reference serving (b4dc805b2, SQA-997).",
+          "rationale": "Slice 4 of 4. Waits for the commit BookStudio names once SQA-1017's faults are fixed in its branch, the origin check among them. workbench_routes, server and server_extras join internal/server's routes; bookstudio.js joins the WebUI's mods: story bible, cast cards, shot timeline, seam viewer, one-hop retry by seed, master export. mcp_server and cmd/bookstudio run it headless. Verify the browser journey and two callers sharing the shot panel. Stages without parity keep reference serving (SQA-997).",
           "depends_on": [
             "bookstudio-integration/integrate-pipeline"
           ]
@@ -123,7 +229,7 @@
           ],
           "rationale": "9 of 27 pinned shots anchor a guide (SQA-997). v14 chains hops with no VAE round trip: the 22-frame tail of the 960x544 pass's latent, video and end-aligned audio with its overhang, is taken before the upscale and set at frame 0 of the next hop, and 48 numbers (24 channel means, 24 deviations) pull each hop to hop 1's. Audio stays the first pass's. Served as continuation_latent_id, overlap_frames, drift_stats, save_tail. The nodes defining tail and drift are not here: decision stage-h3-continuation.",
           "depends_on": [
-            "bookstudio-integration/h3-served-shot"
+            "h3-shot/h3-served-shot"
           ]
         },
         {
@@ -162,106 +268,6 @@
           "depends_on": [
             "bookstudio-integration/h3-guide-anchor"
           ]
-        }
-      ]
-    },
-    {
-      "id": "publish",
-      "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
-      "steps": [
-        {
-          "id": "scorecard-readme-origin",
-          "title": "Draw a fresh scorecard, rebuild the README's tables from it and push master to origin.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestTheReadmeReadsTheLatestRecord$'",
-          "card_work": true,
-          "files": [
-            "README.md",
-            "internal/scorecard",
-            "cmd/loop"
-          ],
-          "rationale": "README.md still reads scorecard-20261206T210651Z at 948e194a4082, eighteen days and many parity landings old, and origin trails trunk. Once the load and matched rows have moved the numbers: draw one scorecard, rebuild the README's speed, generation and served tables from that record, and push master. The push is the owner's request (12-24). Add no gate: one check that the README names the latest kept record, and only if none holds it already."
-        }
-      ]
-    },
-    {
-      "id": "pace",
-      "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
-      "steps": [
-        {
-          "id": "one-sampling-report",
-          "title": "Report sampling settings on /props and /slots from the definition the sampler runs.",
-          "verify": "go test -count=1 ./internal/server -run '^TestPropsAndSlotsReportTheSamplersSettings$'",
-          "files": [
-            "internal/server",
-            "internal/sampling",
-            "internal/modelrecipe"
-          ],
-          "rationale": "SQA-1012: sampling settings are hand-copied into four definitions (sampling.Policy, sampling.Config, propertiesSamplingParams, slotStatusParams), and the copies disagree on live routes: /props answers an empty dry_sequence_breakers where the runtime policy applies four and omits the adaptive and n-gram settings; /slots omits breakers, grammar and n-gram. Derive both reports from the one definition the sampler executes, so a new setting is written once. A defect fix: the reports change, sampling does not."
-        },
-        {
-          "id": "release-without-context",
-          "title": "Drop the context a release ignores, and give the caller's to the loads and encodes that outlive it.",
-          "verify": "go test -count=1 ./internal/modelartifact -run '^TestALoadStopsWhenItsCallerDoes$'",
-          "files": [
-            "internal/cuda",
-            "internal/graphruntime",
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/thoughtbank",
-            "internal/modelartifact",
-            "internal/server",
-            "cmd/evaluate",
-            "cmd/train"
-          ],
-          "rationale": "SQA-1014: twelve Close or Release methods take a context they ignore (cuda device and executor, graphruntime, latentvideo, mediacapability, thoughtbank), and 273 context.WithoutCancel sites stand around them; modelartifact.FromGGUFPath and latentvideo.EncodeSourceVideo take none, so no caller can stop them; three video sessions keep a request's context on the struct. One wave: executor.go re-owes every card test, so land it beside card-test-overlap and pay one sweep. Count the wrappers before and after."
-        },
-        {
-          "id": "card-test-overlap",
-          "title": "Cut a whole lane sweep's hours where they are: its 130 tests of over a minute.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/inference",
-            "internal/sensenovarecipe",
-            "internal/mediacapability",
-            "cmd/evaluate",
-            "cmd/train"
-          ],
-          "rationale": "lanes.log, 12-24: of 1,049 card tests the 130 over a minute carry about 357 min of a seven-hour sweep: internal/latentimage 20 tests 69 min, inference 15 and 39, latentvideo 14 and 38, sensenovarecipe 9 and 35; the top 20 carry 134. The owner's test audit at 442a5f84b names 223 card tests that run no function of their own, most of them fast executor tests: start from the minutes. Read why a test is slow before merging, keep each distinct assertion, narrow the check to what merged, time a sweep either side."
-        },
-        {
-          "id": "fold-family-checks",
-          "title": "Check every model family's weight reading through one table of what each family adds.",
-          "verify": "go test -count=1 ./internal/model",
-          "files": [
-            "internal/model"
-          ],
-          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted: one table for the frame around 137 weight-reading tests, each family naming what it adds and what must be present or absent. The owner's test audit at 442a5f84b (outside the repo): 234 of the package's tests (308 KB), 78 of them TestReadWeights, caught no injected error alone, and nothing caught 17: the table asserts those. 35 tests elsewhere were sole catchers: merge, drop no assertion."
-        },
-        {
-          "id": "fold-served-and-stored-checks",
-          "title": "Merge internal/server's and internal/overgodb's tests that caught nothing alone, by the fixture they share.",
-          "verify": "go test -count=1 ./internal/server ./internal/overgodb",
-          "files": [
-            "internal/server",
-            "internal/overgodb"
-          ],
-          "rationale": "The owner's test audit at 442a5f84b (outside the repo): 105 tests of internal/server (138 KB) and 55 of internal/overgodb (97 KB) each ran five or more injected errors and caught none alone, while nothing caught 14 and 10. Running the same code is not asserting the same thing: read the copies, merge where one fixture and one behaviour are written twice, and sharpen a merged check on the uncaught errors. Helpers stay package-local. Retire the row with its count if it folds under 20 KB."
-        },
-        {
-          "id": "graduate-or-delete",
-          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest, and share a fit kernel only if two fitters remain.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
-          "files": [
-            "internal/pilot",
-            "internal/trainingworkflow",
-            "cmd/evaluate",
-            "cmd/validate",
-            "cmd/gate",
-            "docs"
-          ],
-          "rationale": "internal/pilot is 398 KB of production and 28 test files, and open steps still list it: run this when they land. Only closed pilots, with no open step reusing code or captures and no receipt unverified: delete each one's verb, harness and tests in one change, keeping its verdict and receipt SHA-256 in one record. Preserve OvergoDB. The audit adds cmd/gate/machinery_gone_test.go's 11 Test*Gone tombstones: retire those whose machinery cannot return, and skill.md's mention of TestClosureLedgerGone with it."
         }
       ]
     },
@@ -450,7 +456,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p\u003c0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
+          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p<0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
           "depends_on": [
             "repair-memory/retrieval-wave1"
           ]
@@ -476,7 +482,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -490,7 +496,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]
@@ -564,6 +570,22 @@
       "recommendation": "stage the Drama 3 pair and llama-tts",
       "blocks": [
         "bookstudio-integration/drama3-speech"
+      ],
+      "asked": "2026-12-24"
+    },
+    {
+      "id": "bookstudio-source-commit",
+      "question": "The four integrate slices copy the book-studio branch, and at 2109cd5ac it carries the faults SQA-1017 reproduced (frames lost at joins, speech left out, failed reviews scored as passes, user edits lost) under tests that pass on them. The owner holds the slices (12-24) until BookStudio fixes those faults in its branch and names a commit to copy. Which commit do they copy?",
+      "options": [
+        "the commit BookStudio names once the SQA-1017 faults are fixed",
+        "2109cd5ac as it stands"
+      ],
+      "recommendation": "the commit BookStudio names once the SQA-1017 faults are fixed",
+      "blocks": [
+        "bookstudio-integration/integrate-director",
+        "bookstudio-integration/integrate-screenplay",
+        "bookstudio-integration/integrate-pipeline",
+        "bookstudio-integration/integrate-server"
       ],
       "asked": "2026-12-24"
     }

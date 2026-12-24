@@ -6,16 +6,6 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "cache-folder",
-          "title": "Make the cache folder two tests keep their droppable files in when it is absent.",
-          "verify": "go test -count=1 ./cmd/comfy-reference ./cmd/recipe -run '^(TestAColdRecordingLoadsEveryModelFromDisk|TestAMeasuredLoadStartsFromDroppedFiles)$'",
-          "files": [
-            "cmd/comfy-reference",
-            "cmd/recipe"
-          ],
-          "rationale": "SQA-1000: 432621cdc moved both tests' files under os.UserCacheDir() and makes a folder there without making the cache folder itself, so a fresh HOME or a sandbox whose home has no .cache fails with ENOENT before the test starts. Make it first. A defect of that landing, two lines."
-        },
-        {
           "id": "fold-model-tests",
           "title": "Fold internal/model's per-architecture spec, weight and block tests into tables that keep each distinct assertion.",
           "verify": "go test -count=1 ./internal/model",

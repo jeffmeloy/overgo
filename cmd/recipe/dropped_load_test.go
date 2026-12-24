@@ -39,7 +39,10 @@ func TestAMeasuredLoadStartsFromDroppedFiles(t *testing.T) {
 		// A tmpfs's pages are its files, which no drop puts out of memory, so the data root is kept in the user's cache
 		// folder, on a disk as the build cache is, and not in the tree: a folder made there moves its parent's time,
 		// and every whole-tree suite ran again after it (SQA-991).
-		kept := testcheck.Must(os.MkdirTemp(testcheck.Must(os.UserCacheDir())(t), ".dropped-load-"))(t)
+		// A fresh home has no cache folder yet (SQA-1000).
+		cache := testcheck.Must(os.UserCacheDir())(t)
+		testcheck.NoError(t, os.MkdirAll(cache, 0o700))
+		kept := testcheck.Must(os.MkdirTemp(cache, ".dropped-load-"))(t)
 		t.Cleanup(func() { testcheck.NoError(t, os.RemoveAll(kept)) })
 		roots := dataroot.ForBase(testcheck.Must(filepath.Abs(kept))(t))
 		testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))

@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/graphruntime"
+	"overgo/internal/modeldevice"
 	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
 )
@@ -139,6 +140,10 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 			if err != nil {
 				return out, err
 			}
+			// A first draw reads the encoder and then the transformer, each in one stream: from dropped files the disk
+			// gives that half of what it gives four readers, so both are read ahead of it (modeldevice.ReadAhead).
+			ahead := modeldevice.ReadAhead(ctx, s.files.TextEncoder, s.files.Transformer)
+			defer func() { err = errors.Join(err, ahead()) }()
 		}
 		c := zImageConditioning(r.Prompt)
 		c.session = session

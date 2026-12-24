@@ -409,7 +409,7 @@ func testBookStudioShots(t *testing.T) {
 	ref := func(role string, id artifact.ID) string {
 		return `{"role":"` + role + `","label":"card","path":"/client/local","sha256":"` + id.DigestHex() + `"}`
 	}
-	const common = `{"model":"minimax-h3-fl2va","engine":"minimax-h3-fl2va","prompt":"Parlour","width":1344,"height":768,"fps":24,"seed":102,"format":"mp4",`
+	common := `{"model":"minimax-h3-fl2va","engine":"minimax-h3-fl2va","prompt":"Parlour","width":1344,"height":768,"fps":24,"seed":102,"format":"mp4",`
 	const route = "/v1/videos/generations"
 	send := func(body string, status int) map[string]any {
 		t.Helper()
@@ -442,8 +442,9 @@ func testBookStudioShots(t *testing.T) {
 	source := `"source_video":` + ref("guide_video", clip)
 	patch := `"mode":"range_patch","frames":56,"range_patch":{` + source + `,"source_latent":"video/sh00.safetensors","in_frame":17,"out_frame":39,"exit_mode":"keep_ending","fix_frame":` + ref("fix_frame", pic) + "}"
 	face := `"mode":"face_refine","frames":0,"face_refine":{` + source + `,"character_name":"Herbert","face_image":` + ref("identity_ref", pic) + `,"strength":0.4,"use_plus":true}`
+	sounds := `"mode":"t2v","frames":56,"reference_audios":[` + ref("reference_audio", audio) + "]"
 	// The installed endpoint recipe must refuse every unsupported operation.
-	for _, body := range []string{continuation, patch, face} {
+	for _, body := range []string{continuation, patch, face, sounds} {
 		send(body, 400)
 	}
 	// Exercise the same host route when a workspace explicitly offers these
@@ -490,6 +491,33 @@ func testBookStudioShots(t *testing.T) {
 		strings.Replace(face, "face_refine", "range_patch", 1),
 		strings.Replace(face, "0.4", "1.1", 1),
 		strings.Replace(face, clip.DigestHex(), pic.DigestHex(), 1),
+	} {
+		send(bad, 400)
+	}
+
+	// The two-pass reference shot's own recipe: a list of sounds fills its numbered slots as the pictures fill
+	// theirs, its passes take only the steps they were measured at, and a silent shot takes no reference sound
+	// under either spelling.
+	shot := t.TempDir()
+	testcheck.NoError(t, os.Mkdir(filepath.Join(shot, "diffusion_models"), 0700))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(shot, "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors"), nil, 0600))
+	c.Controls, c.Refusal = catalog.Controls(modelrecipe.ModuleLatentVideoPrepare, shot)
+	common = strings.NewReplacer("fl2va", "ref2va", "1344", "960", "768", "544").Replace(common)
+	sounds = `"mode":"t2v","frames":22,"steps":5,"refine_steps":3,"refine_denoise":0.45,"reference_images":[` + ref("character", pic) + "," + ref("prop", prop) + `],"reference_audios":[` + ref("reference_audio", audio) + "]"
+	if input := send(sounds, 200); input["reference_1"] != pic.String() || input["reference_2"] != prop.String() || input["reference_audio_1"] != audio.String() {
+		t.Fatal(input)
+	}
+	slotted := `"mode":"t2v","frames":22,"reference_audio_1":"` + audio.String() + `"`
+	if input := send(`"mode":"t2v","frames":22,"silent_shot":true`, 200); input["silent_shot"] != true || send(slotted, 200)["reference_audio_1"] != audio.String() {
+		t.Fatal(input)
+	}
+	for _, bad := range []string{
+		sounds + `,"silent_shot":true`, slotted + `,"silent_shot":true`,
+		strings.Replace(sounds, `"steps":5`, `"steps":6`, 1),
+		strings.Replace(sounds, `"refine_steps":3`, `"refine_steps":4`, 1),
+		strings.Replace(sounds, "0.45", "0.5", 1),
+		strings.Replace(sounds, `"role":"reference_audio"`, `"role":"guide_audio"`, 1),
+		strings.Replace(sounds, audio.DigestHex(), pic.DigestHex(), 1),
 	} {
 		send(bad, 400)
 	}

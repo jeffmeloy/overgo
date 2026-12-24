@@ -78,6 +78,20 @@ func openRef2VADecode(ctx context.Context, root, clip, sound string) (o FL2VAOut
 	return o, tracks, nil
 }
 
+// decodeRef2VA decodes the clip a Ref2VA sampling left in latents to an MP4 at 24 frames a second with 32 kHz stereo,
+// as the decode part of a shot (ref2vaPart).
+func decodeRef2VA(ctx context.Context, root, clip, sound string) (encoded EncodedVideo, err error) {
+	err = ref2vaPart(ctx, "decode", func(ctx context.Context) error {
+		o, tracks, err := openRef2VADecode(ctx, root, clip, sound)
+		if err != nil {
+			return err
+		}
+		encoded, err = o.mux(ctx, tracks)
+		return err
+	})
+	return encoded, err
+}
+
 // DecodeRef2VA writes the clip a Ref2VA sampling left in latents as an MP4 at 24 frames a second with 32 kHz stereo:
 // the video latent of clip through the H3 video decoder and the audio latent of sound through the audio decoder, the
 // fileset's two under root's vae directory, each refused where its bytes are not the bound ones. BookStudio decodes a
@@ -89,11 +103,7 @@ func DecodeRef2VA(ctx context.Context, root, clip, sound, output string) (err er
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	o, tracks, err := openRef2VADecode(ctx, root, clip, sound)
-	if err != nil {
-		return err
-	}
-	encoded, err := o.mux(ctx, tracks)
+	encoded, err := decodeRef2VA(ctx, root, clip, sound)
 	if err != nil {
 		return err
 	}

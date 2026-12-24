@@ -73,7 +73,8 @@ import (
 // alone, given ComfyUI's latents of this length, put the frames' blocks at 0.06 of the sibling's distance and the
 // sound's levels at 0.15.
 // The receipt names what each part of a shot took: the long one's two samples 475 s of its 619 s, the card holding
-// 43.4 GiB at most in the refinement and the host 6.0 GiB, where ComfyUI's two passes take 121 s at 28.5 GiB.
+// 43.4 GiB at most in the refinement, where ComfyUI's two passes take 121 s at 28.5 GiB. The host's peak moves with
+// the collector's pace: 6.0, 7.1, 7.3 and 10.6 GiB over four runs of the one shot.
 func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 	const drawReach, soundReach, frameReach, latentDetail, frameDetail, longReach = 4, 2, 3, 0.03, 0.15, 2.5
 	roots := testcheck.Must(dataroot.Resolve())(t)
@@ -191,10 +192,11 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 	// The routed steps, from a 90-frame clip of ComfyUI's own noised again as a refinement's is: the pass's last three.
 	// They come first, so a routing fault does not wait on the shots.
 	routed := filepath.Join(t.TempDir(), "routed.safetensors")
-	sigmas := ref2vaSigmas[2:]
+	profile := latentvideo.Ref2VA()
+	sigmas := profile.Sigmas[2:]
 	testcheck.NoError(t, latentvideo.SampleRef2VA(t.Context(), filepath.Join(roots.References("bookstudio"), "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors"), routed, latentvideo.Ref2VASample{
 		Condition: filepath.Join(sample, "condition.safetensors"), Start: filepath.Join(recorded, "long-routed.safetensors"), Width: 960, Height: 544, Frames: 90,
-		Steps: len(sigmas) - 1, Denoise: 1, Seed: 42 + ref2vaRefineSeed, Sigmas: sigmas}))
+		Steps: len(sigmas) - 1, Denoise: 1, Seed: 42 + profile.RefineSeed, Sigmas: sigmas}))
 	gotVideo, gotAudio := read(routed, 27, 34, 60, 150)
 	plainVideo, plainAudio := read(filepath.Join(recorded, "tail-routed-plain.safetensors"), 27, 34, 60, 150)
 	extraVideo, extraAudio := read(filepath.Join(recorded, "tail-routed.safetensors"), 27, 34, 60, 150)

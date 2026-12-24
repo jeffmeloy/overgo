@@ -1,0 +1,430 @@
+package latentvideo
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"overgo/internal/artifact"
+	"overgo/internal/dataroot/readnotes"
+	"overgo/internal/heldfile"
+	"overgo/internal/latentimage"
+	"overgo/internal/media"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/processmeasure"
+	"overgo/internal/recipe"
+	"overgo/internal/safetensors"
+	"overgo/internal/workflowruntime"
+)
+
+// Ref2VAProfile describes BookStudio's two-pass reference shot: the canvases and frame grid a shot is asked on, the
+// first pass's levels, the refinement and the transformer whose bytes it is bound to.
+type Ref2VAProfile struct {
+	SizeMultiple, MaxSide, FrameOffset, FrameStep, FPS int
+	Width, Height, RefineWidth, RefineHeight           int
+	Frames                                             int
+	Sigmas                                             []float32
+	RefineSteps                                        int
+	RefineDenoise                                      float64
+	RefineSeed                                         int64
+	Transformer                                        string
+}
+
+// Ref2VA is BookStudio's two-pass Ref2VA shot (overgo-bookstudio 2109cd5ac, internal/bookstudio/h3/recipe.go's v14
+// and comfy_worker.go): a pass at full strength through SGUN's five levels (recipe.go's SGUN5StepSigmas),
+// MiniMaxH3LatentUpscaleWithModel to the refine canvas, and a refinement of three steps at 0.45 from noise seeded 777
+// past the shot's, each stepped by ER-SDE and attending through routed key blocks where the clip is long enough. A
+// shot's canvases are multiples of 32 no wider than the 4096 its encoder and upscaler take, and its frames lie on the
+// decoder's grid; one of 294 frames is a pinned shot's length. The transformer is
+// OliviaRossi/Minimax-h3_Singularity-x-10Eros-Max_PRISM at f35f94f7, whose card names its licence "other" and ships
+// no licence text, so its bytes are what is bound.
+func Ref2VA() Ref2VAProfile {
+	return Ref2VAProfile{
+		SizeMultiple: 32, MaxSide: 4096, FrameOffset: fl2vaOverlap, FrameStep: fl2vaKeep, FPS: refFPS,
+		Width: 960, Height: 544, RefineWidth: 1344, RefineHeight: 768, Frames: 294,
+		Sigmas:      []float32{1, 0.9825, 0.9234, 0.7207, 0.3604, 0},
+		RefineSteps: 3, RefineDenoise: 0.45, RefineSeed: 777,
+		Transformer: "948e1d56621f5e76677d515939c716ebf85de8131e4e498013c87ec9e4edba46",
+	}
+}
+
+// checkClip refuses canvases off the size grid or past its widest side, a refinement no larger than its first pass
+// and frames off the decoder's grid. A clip of more rows than the transformer or the card takes is refused where it
+// is drawn.
+func (p Ref2VAProfile) checkClip(canvases [2]image.Point, frames int) error {
+	for _, side := range []int{canvases[0].X, canvases[0].Y, canvases[1].X, canvases[1].Y} {
+		if side <= 0 || side > p.MaxSide || side%p.SizeMultiple != 0 {
+			return fmt.Errorf("Ref2VA: sides must be positive multiples of %d up to %d", p.SizeMultiple, p.MaxSide)
+		}
+	}
+	if canvases[1].X <= canvases[0].X || canvases[1].Y <= canvases[0].Y || frames < p.FrameOffset || (frames-p.FrameOffset)%p.FrameStep != 0 {
+		return errors.New("Ref2VA: expected a refinement canvas larger than the first pass's and frames on the model's grid")
+	}
+	return nil
+}
+
+// Content names the profile independently of the weights it runs.
+func (p Ref2VAProfile) Content() (artifact.Content, error) {
+	if err := p.checkClip([2]image.Point{{X: p.Width, Y: p.Height}, {X: p.RefineWidth, Y: p.RefineHeight}}, p.Frames); err != nil {
+		return artifact.Content{}, err
+	}
+	return artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo.ref2va-profile.v1"), p)
+}
+
+// Ref2VAFiles names what a shot reads under its fileset's root beside the two decoders (FL2VAVideoPath,
+// FL2VAAudioPath): the PRISM transformer, the 32B encoder with its tokenizer, the video VAE that encodes reference
+// pictures, and the latent upscaler.
+func Ref2VAFiles(root string) (latentimage.PackedFiles, string) {
+	return latentimage.PackedFiles{
+		Transformer: filepath.Join(root, "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors"),
+		TextEncoder: filepath.Join(root, "text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
+		VAE:         FL2VAVideoPath(root),
+		Tokenizer:   filepath.Join(root, "tokenizers", "qwen25_tokenizer"),
+	}, filepath.Join(root, "latent_upscale_models", "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors")
+}
+
+// IsRef2VA recognizes a Ref2VA fileset by its transformer.
+func IsRef2VA(root string) bool {
+	files, _ := Ref2VAFiles(root)
+	info, err := os.Stat(readnotes.Path(files.Transformer))
+	return err == nil && !info.IsDir()
+}
+
+// Ref2VAPrompt is what a shot is conditioned on at each of its canvases: its words, up to nine pictures in the
+// order the words number them, and its reference sounds. Labels is how many sounds the words are tokenized with,
+// which a condition exported without waveforms states alone.
+type Ref2VAPrompt struct {
+	Prompt   string
+	Pictures []image.Image
+	Labels   int
+	Sounds   []media.DecodedAudio
+}
+
+// ref2vaSound is one reference waveform as the transformer pins it.
+type ref2vaSound struct {
+	latent []float32
+	shape  []int
+}
+
+// encodeSounds encodes each reference waveform with the fileset's audio VAE.
+func (p Ref2VAPrompt) encodeSounds(ctx context.Context, root string) ([]ref2vaSound, error) {
+	sounds := make([]ref2vaSound, len(p.Sounds))
+	for i, sound := range p.Sounds {
+		var err error
+		if sounds[i].latent, sounds[i].shape, err = EncodeRef2VAAudio(ctx, FL2VAAudioPath(root), sound); err != nil {
+			return nil, err
+		}
+	}
+	return sounds, nil
+}
+
+// write conditions the prompt on one canvas and saves the file a sampling pass reads: the states, each token's
+// modality and the numbered reference latents.
+func (p Ref2VAPrompt) write(ctx context.Context, files latentimage.PackedFiles, output string, canvas image.Point, sounds []ref2vaSound) (tokens, tags []int32, err error) {
+	request := latentimage.Request{Prompt: p.Prompt, Width: canvas.X, Height: canvas.Y}
+	tokens, hidden, tags, err := latentimage.H3Ref2VACondition(ctx, files, request, p.Pictures, p.Labels)
+	if err != nil {
+		return nil, nil, err
+	}
+	tensors := map[string][]float32{"conditioning": hidden, "tags": make([]float32, len(tags))}
+	shapes := map[string][]int{"conditioning": {1, len(tokens), len(hidden) / len(tokens)}, "tags": {len(tags)}}
+	for i, tag := range tags {
+		tensors["tags"][i] = float32(tag)
+	}
+	latents, err := latentimage.H3Ref2VAPictures(ctx, files.VAE, request, p.Pictures)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, latent := range latents {
+		name := fmt.Sprintf("picture.%d", i+1)
+		tensors[name], shapes[name] = latent.Latent, []int{len(latent.Latent) / (latent.Height * latent.Width), 1, latent.Height, latent.Width}
+	}
+	for i, sound := range sounds {
+		name := fmt.Sprintf("audio.%d", i+1)
+		tensors[name], shapes[name] = sound.latent, sound.shape
+	}
+	return tokens, tags, safetensors.Save(output, tensors, shapes, nil)
+}
+
+// WriteRef2VACondition conditions a prompt on one canvas with the fileset under root and writes the file
+// SampleRef2VA reads to output. It returns the prompt's tokens and each one's modality.
+func WriteRef2VACondition(ctx context.Context, root, output string, canvas image.Point, prompt Ref2VAPrompt) (tokens, tags []int32, err error) {
+	sounds, err := prompt.encodeSounds(ctx, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	files, _ := Ref2VAFiles(root)
+	return prompt.write(ctx, files, output, canvas, sounds)
+}
+
+// Ref2VADraw is one two-pass shot: its prompt, seed, the first pass's canvas and the refinement's, and its frames.
+type Ref2VADraw struct {
+	Ref2VAPrompt
+	Seed     int64
+	Canvases [2]image.Point
+	Frames   int
+}
+
+// DecodeRef2VASound decodes one reference sound, a WAV or a FLAC, and refuses any not at the audio VAE's rate, which
+// ComfyUI would resample. What it decodes is bounded at four samples for each byte of the file, the projector's bound
+// for the speech it reads; a FLAC that is mostly digital silence exceeds it and is refused.
+func DecodeRef2VASound(ctx context.Context, raw []byte) (media.DecodedAudio, error) {
+	sound, _, err := media.DecodeAudio(ctx, raw, 4*uint64(len(raw)))
+	if err == nil && sound.Format.SampleRate != audioRate {
+		err = fmt.Errorf("Ref2VA: a reference sound is at %d Hz, not %d", sound.Format.SampleRate, audioRate)
+	}
+	return sound, err
+}
+
+// ref2vaPart times one named part of a shot on the ledger the context carries, where it carries one. The part runs
+// under a ledger nothing reads, so what it begins inside itself (a graph compiled, a frame taken) stays its own time
+// and a shot's ledger names the shot's six parts alone; a section that records device launches still receives them.
+func ref2vaPart(ctx context.Context, name string, part func(context.Context) error) error {
+	defer processmeasure.Stage(ctx, name)()
+	inner, own := processmeasure.WithStages(ctx)
+	own.Launches = processmeasure.Recorder(ctx)
+	return part(inner)
+}
+
+// SampleRef2VAShot draws a shot's latents with the fileset under root into dir, an existing directory: each pass's
+// condition and clip in a directory of its own (pass-one, refine) and the first pass resized to the second canvas
+// between them. It returns the first pass's clip, its upscale and the refined clip. BookStudio's graph decodes the
+// refined video with the first pass's audio (LTXVSeparateAVLatent), which DecodeRef2VA takes as its sound. The
+// reference sounds are encoded once for both passes, and the upscaler refuses bytes other than its bound ones where
+// it is opened.
+func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (latents [3]string, err error) {
+	p := Ref2VA()
+	if err := p.checkClip(shot.Canvases, shot.Frames); err != nil {
+		return latents, err
+	}
+	if shot.Seed < 0 || shot.Seed > math.MaxInt64-p.RefineSeed {
+		return latents, errors.New("Ref2VA: a shot's seed and its refinement's must be nonnegative")
+	}
+	files, upscaler := Ref2VAFiles(root)
+	passes := [2]Ref2VASample{
+		{Steps: len(p.Sigmas) - 1, Denoise: 1, Seed: shot.Seed, Sigmas: p.Sigmas},
+		{Steps: p.RefineSteps, Denoise: p.RefineDenoise, Seed: shot.Seed + p.RefineSeed},
+	}
+	var sounds []ref2vaSound
+	for i, name := range [2]string{"pass-one", "refine"} {
+		own := filepath.Join(dir, name)
+		if err := os.Mkdir(own, 0755); err != nil {
+			return latents, err
+		}
+		pass, canvas := passes[i], shot.Canvases[i]
+		pass.Condition, pass.Start, pass.Width, pass.Height, pass.Frames = filepath.Join(own, "condition.safetensors"), latents[1], canvas.X, canvas.Y, shot.Frames
+		if err := ref2vaPart(ctx, name+" condition", func(ctx context.Context) (err error) {
+			if i == 0 {
+				if sounds, err = shot.encodeSounds(ctx, root); err != nil {
+					return err
+				}
+			}
+			_, _, err = shot.write(ctx, files, pass.Condition, canvas, sounds)
+			return err
+		}); err != nil {
+			return latents, err
+		}
+		clip := filepath.Join(own, "clip.safetensors")
+		if err := ref2vaPart(ctx, name+" sample", func(ctx context.Context) error { return SampleRef2VA(ctx, files.Transformer, clip, pass) }); err != nil {
+			return latents, err
+		}
+		latents[2*i] = clip
+		if i == 0 {
+			latents[1] = filepath.Join(dir, "upscaled.safetensors")
+			if err := ref2vaPart(ctx, "upscale", func(ctx context.Context) error {
+				return UpscaleRef2VA(ctx, upscaler, clip, latents[1], shot.Canvases[1].X, shot.Canvases[1].Y)
+			}); err != nil {
+				return latents, err
+			}
+		}
+	}
+	return latents, nil
+}
+
+// Ref2VAShot is the page request of a two-pass reference shot. Its reference slots are filled in order: the words
+// number the pictures (<Picture 1>) and the sounds (<Audio 1>) as the slots do. The step counts and the refinement's
+// strength are the recipe's own, which a request may state and may not change. A silent shot is one that takes no
+// reference sound, as BookStudio's graph wires none for it: its clip keeps the audio track the model draws, as that
+// graph decodes one for every shot.
+type Ref2VAShot struct {
+	Prompt        string      `json:"prompt" role:"prompt"`
+	Width         int         `json:"width,omitempty" role:"width"`
+	Height        int         `json:"height,omitempty" role:"height"`
+	Frames        int         `json:"frames,omitempty" role:"frames"`
+	Steps         int         `json:"steps,omitempty" role:"steps"`
+	Seed          int64       `json:"seed,omitempty" role:"seed"`
+	RefineWidth   int         `json:"refine_width,omitempty"`
+	RefineHeight  int         `json:"refine_height,omitempty"`
+	RefineSteps   int         `json:"refine_steps,omitempty"`
+	RefineDenoise float64     `json:"refine_denoise,omitempty"`
+	Format        ClipFormat  `json:"output_format,omitempty" role:"format"`
+	Silent        bool        `json:"silent_shot,omitempty"`
+	Picture1      artifact.ID `json:"reference_1,omitzero" label:"reference picture 1" media:"image"`
+	Picture2      artifact.ID `json:"reference_2,omitzero" label:"reference picture 2" media:"image"`
+	Picture3      artifact.ID `json:"reference_3,omitzero" label:"reference picture 3" media:"image"`
+	Picture4      artifact.ID `json:"reference_4,omitzero" label:"reference picture 4" media:"image"`
+	Picture5      artifact.ID `json:"reference_5,omitzero" label:"reference picture 5" media:"image"`
+	Picture6      artifact.ID `json:"reference_6,omitzero" label:"reference picture 6" media:"image"`
+	Picture7      artifact.ID `json:"reference_7,omitzero" label:"reference picture 7" media:"image"`
+	Picture8      artifact.ID `json:"reference_8,omitzero" label:"reference picture 8" media:"image"`
+	Picture9      artifact.ID `json:"reference_9,omitzero" label:"reference picture 9" media:"image"`
+	Sound1        artifact.ID `json:"reference_audio_1,omitzero" label:"reference sound 1" media:"audio"`
+	Sound2        artifact.ID `json:"reference_audio_2,omitzero" label:"reference sound 2" media:"audio"`
+	Sound3        artifact.ID `json:"reference_audio_3,omitzero" label:"reference sound 3" media:"audio"`
+}
+
+// references are a shot's pictures and sounds, each list its leading filled slots; ordered is false where a slot is
+// filled after an empty one.
+func (shot Ref2VAShot) references() (pictures, sounds []artifact.ID, ordered bool) {
+	ordered = true
+	leading := func(slots ...artifact.ID) []artifact.ID {
+		filled := 0
+		for filled < len(slots) && slots[filled].Valid() {
+			filled++
+		}
+		for _, slot := range slots[filled:] {
+			ordered = ordered && !slot.Valid()
+		}
+		return slots[:filled]
+	}
+	pictures = leading(shot.Picture1, shot.Picture2, shot.Picture3, shot.Picture4, shot.Picture5, shot.Picture6, shot.Picture7, shot.Picture8, shot.Picture9)
+	audio := [latentimage.H3Ref2VASounds]artifact.ID{shot.Sound1, shot.Sound2, shot.Sound3}
+	return pictures, leading(audio[:]...), ordered
+}
+
+// canvases are the shot's two canvases, each side the profile's where the request names none.
+func (shot Ref2VAShot) canvases(p Ref2VAProfile) [2]image.Point {
+	return [2]image.Point{
+		{X: cmp.Or(shot.Width, p.Width), Y: cmp.Or(shot.Height, p.Height)},
+		{X: cmp.Or(shot.RefineWidth, p.RefineWidth), Y: cmp.Or(shot.RefineHeight, p.RefineHeight)},
+	}
+}
+
+// Validate checks a shot before any weight is opened: its words, its canvases and frames on the profile's grid, a
+// seed whose refinement's is one too, the recipe's own steps and strength where stated, an MP4, references in slot
+// order, and no reference sound for a silent shot.
+func (shot Ref2VAShot) Validate() error {
+	p := Ref2VA()
+	if strings.TrimSpace(shot.Prompt) == "" || shot.Seed < 0 || shot.Seed > math.MaxInt64-p.RefineSeed {
+		return errors.New("Ref2VA: expected a prompt and a nonnegative seed")
+	}
+	if err := p.checkClip(shot.canvases(p), cmp.Or(shot.Frames, p.Frames)); err != nil {
+		return err
+	}
+	if cmp.Or(shot.Steps, len(p.Sigmas)-1) != len(p.Sigmas)-1 || cmp.Or(shot.RefineSteps, p.RefineSteps) != p.RefineSteps || cmp.Or(shot.RefineDenoise, p.RefineDenoise) != p.RefineDenoise {
+		return fmt.Errorf("Ref2VA: the recipe draws %d steps and refines by %d at %g", len(p.Sigmas)-1, p.RefineSteps, p.RefineDenoise)
+	}
+	if shot.Format != "" && shot.Format != mp4Clip {
+		return errors.New("Ref2VA: output_format must be mp4")
+	}
+	_, sounds, ordered := shot.references()
+	if !ordered {
+		return errors.New("Ref2VA: reference slots are filled in order")
+	}
+	if shot.Silent && len(sounds) != 0 {
+		return errors.New("Ref2VA: a silent shot takes no reference sound")
+	}
+	return nil
+}
+
+// Ref2VARuntime serves shots from one fileset. It keeps nothing on the card: each part of a shot opens what it reads
+// and closes it, passing its latents to the next through a directory of the request's own.
+type Ref2VARuntime struct {
+	root  string
+	store artifact.Reader
+	dir   string
+}
+
+// LoadRef2VAShot binds a shot to the fileset under root: the recipe's profile is the one this code draws, and the
+// transformer's bytes are the bound ones.
+func LoadRef2VAShot(store artifact.Repository, root string, program recipe.Program) (*Ref2VARuntime, error) {
+	p := Ref2VA()
+	profile, err := p.Content()
+	if err != nil {
+		return nil, err
+	}
+	if bound, _ := program.Definition().PrimaryDependency(recipe.DependencyProfile); bound != profile.Descriptor.ID {
+		return nil, errors.New("Ref2VA: the recipe's profile differs from the shot this code draws")
+	}
+	files, _ := Ref2VAFiles(root)
+	transformer, err := heldfile.Session.Identity(files.Transformer)
+	if err != nil {
+		return nil, err
+	}
+	if transformer.DigestHex() != p.Transformer {
+		return nil, errors.New("Ref2VA: expected the PRISM DMAD/PDMD int8 transformer")
+	}
+	return &Ref2VARuntime{root: root, store: store}, nil
+}
+
+// Close removes the request's directory, on a shot that ended in a fault or was cancelled as on one that was drawn.
+func (r *Ref2VARuntime) Close(context.Context) error {
+	if r.dir == "" {
+		return nil
+	}
+	dir := r.dir
+	r.dir = ""
+	return os.RemoveAll(dir)
+}
+
+// ref2vaDrawn is a shot's two clips in latents: the refined one its video is decoded from and the first pass's, whose
+// audio it keeps.
+type ref2vaDrawn struct{ refined, first string }
+
+// prepare reads the shot's stored references, refusing a sound the audio VAE does not read before anything is opened
+// on the card, and makes the request's directory.
+func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADraw, error) {
+	p := Ref2VA()
+	draw := Ref2VADraw{Seed: shot.Seed, Canvases: shot.canvases(p), Frames: cmp.Or(shot.Frames, p.Frames)}
+	draw.Prompt = shot.Prompt
+	pictures, sounds, _ := shot.references()
+	for _, id := range pictures {
+		picture, _, err := readStoredPicture(ctx, r.store, id)
+		if err != nil {
+			return draw, err
+		}
+		draw.Pictures = append(draw.Pictures, picture)
+	}
+	for _, id := range sounds {
+		raw, err := readStoredBytes(ctx, r.store, id, "reference sound")
+		if err != nil {
+			return draw, err
+		}
+		sound, err := DecodeRef2VASound(ctx, raw)
+		if err != nil {
+			return draw, fmt.Errorf("reference sound %s: %w", id, err)
+		}
+		draw.Sounds = append(draw.Sounds, sound)
+	}
+	draw.Labels = len(sounds)
+	var err error
+	r.dir, err = os.MkdirTemp("", "overgo-ref2va-*")
+	return draw, err
+}
+
+func (r *Ref2VARuntime) integrate(ctx context.Context, draw Ref2VADraw) (ref2vaDrawn, error) {
+	latents, err := SampleRef2VAShot(ctx, r.root, r.dir, draw)
+	return ref2vaDrawn{refined: latents[2], first: latents[0]}, err
+}
+
+func (r *Ref2VARuntime) decode(ctx context.Context, drawn ref2vaDrawn) (EncodedVideo, error) {
+	return decodeRef2VA(ctx, r.root, drawn.refined, drawn.first)
+}
+
+// RegisterRef2VAShot registers a shot's reading of its references, its two passes and its decode on the latent video
+// pipeline, for a runtime LoadRef2VAShot bound to a fileset.
+func RegisterRef2VAShot(runtime *workflowruntime.Runtime, modelID artifact.ID, r *Ref2VARuntime) error {
+	if r == nil || r.root == "" {
+		return errors.New("Ref2VA: incomplete shot runtime binding")
+	}
+	return workflowruntime.RegisterContextPipeline(runtime, modelID,
+		modelrecipe.ModuleLatentVideoPrepare, r.prepare,
+		modelrecipe.ModuleLatentVideoIntegrate, r.integrate,
+		modelrecipe.ModuleLatentVideoDecode, r.decode, VideoContent)
+}

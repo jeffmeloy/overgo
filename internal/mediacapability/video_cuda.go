@@ -19,11 +19,16 @@ import (
 	"overgo/internal/strictjson"
 )
 
-// latentVideoGeneration selects packed output before opening a Wan text pipeline.
+// latentVideoGeneration selects a reference shot's fileset or packed output before opening a Wan text pipeline. A
+// shot's recipe binds no component, as a Wan recipe binds none, so its fileset tells it apart.
 func latentVideoGeneration() capabilityruntime.Executor {
 	wan := wanVideoExecutor(generationExecutor(lazyExecutor(wanExecutor), lazyExecutor(studentExecutor)), heldfile.Session)
 	packed := lazyExecutor(packedVideoExecutor)
+	shot := lazyExecutor(ref2vaShotExecutor)
 	return func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
+		if latentvideo.IsRef2VA(path) {
+			return shot(ctx, store, path, selection, raw)
+		}
 		if _, bound := selection.Program.Definition().Dependency(recipe.DependencyModel, 3); bound {
 			raw, err := packedVideoInput(raw)
 			if err != nil {
@@ -68,6 +73,41 @@ func packedVideoExecutor() capabilityruntime.Executor {
 			err = errors.Join(err, active.Release())
 		}
 		return output, err
+	}
+}
+
+// ref2vaShotExecutor serves two-pass reference shots. A shot opens each model it reads on the card in turn and keeps
+// none there, and its refinement fills the card, so shots take turns and each first has every other model's idle
+// sessions give the card back. The turn is taken where a shot loads: a request that is refused, or that the store
+// already answers, waits on no shot being drawn, and a queued shot's load time counts its wait.
+func ref2vaShotExecutor() capabilityruntime.Executor {
+	turn := make(chan struct{}, imageSessionCapacity)
+	return func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
+		held := false
+		execute := capabilityruntime.JSONScalar[latentvideo.Ref2VAShot, *latentvideo.Ref2VARuntime, latentvideo.EncodedVideo](
+			"video-gen", latentvideo.Ref2VAShot.Validate,
+			func(ctx context.Context, store artifact.Repository, path string, program recipe.Program, _ latentvideo.Ref2VAShot) (*latentvideo.Ref2VARuntime, error) {
+				select {
+				case turn <- struct{}{}:
+					held = true
+				case <-ctx.Done():
+					return nil, context.Cause(ctx)
+				}
+				// A request given up while it waited takes nothing from the models that are idle.
+				if err := context.Cause(ctx); err != nil {
+					return nil, err
+				}
+				if _, err := capabilityruntime.ReleaseIdleSessions(ctx); err != nil {
+					return nil, err
+				}
+				return latentvideo.LoadRef2VAShot(store, path, program)
+			}, latentvideo.RegisterRef2VAShot)
+		defer func() {
+			if held {
+				<-turn
+			}
+		}()
+		return execute(ctx, store, path, selection, raw)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -22,7 +21,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
 	"overgo/internal/runrecord"
-	"overgo/internal/safetensors"
 	"overgo/internal/worklease"
 )
 
@@ -72,35 +70,13 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 	if condition {
 		req.Steps, req.Seed = 0, 0
 		begin := time.Now()
-		ids, hidden, tags, err := latentimage.H3Ref2VACondition(ctx, files, req, pictures, audio)
-		if err != nil {
-			return err
-		}
 		// The file is what -sample-ref2va reads: the states, each token's modality and the numbered reference latents.
-		tensors := map[string][]float32{"conditioning": hidden, "tags": make([]float32, len(tags))}
-		shapes := map[string][]int{"conditioning": {1, len(ids), len(hidden) / len(ids)}, "tags": {len(tags)}}
-		for i, tag := range tags {
-			tensors["tags"][i] = float32(tag)
-		}
-		latents, err := latentimage.H3Ref2VAPictures(ctx, video, req, pictures)
+		out := filepath.Join(o.mediaOut, "condition.safetensors")
+		ids, tags, err := latentvideo.WriteRef2VACondition(ctx, root, out, image.Pt(w, h), latentvideo.Ref2VAPrompt{Prompt: req.Prompt, Pictures: pictures, Labels: audio, Sounds: sounds})
 		if err != nil {
 			return err
-		}
-		for i, latent := range latents {
-			name := fmt.Sprintf("picture.%d", i+1)
-			tensors[name], shapes[name] = latent.Latent, []int{len(latent.Latent) / (latent.Height * latent.Width), 1, latent.Height, latent.Width}
-		}
-		for i, sound := range sounds {
-			name := fmt.Sprintf("audio.%d", i+1)
-			if tensors[name], shapes[name], err = latentvideo.EncodeRef2VAAudio(ctx, audible, sound); err != nil {
-				return err
-			}
 		}
 		elapsed := time.Since(begin)
-		out := filepath.Join(o.mediaOut, "condition.safetensors")
-		if err := safetensors.Save(out, tensors, shapes, nil); err != nil {
-			return err
-		}
 		id, err := artifact.IdentifyFile(artifact.KindFile, out)
 		if err != nil {
 			return err
@@ -133,29 +109,12 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 	return nil
 }
 
-// BookStudio's two-pass Ref2VA shot (overgo-bookstudio 2109cd5ac, internal/bookstudio/h3/recipe.go's v14 and
-// comfy_worker.go): a pass at full strength through SGUN's five levels, MiniMaxH3LatentUpscaleWithModel to the refine
-// canvas, and a refinement of three steps at 0.45 from noise seeded 777 past the shot's, each stepped by ER-SDE and
-// attending through routed key blocks where the clip is long enough. The transformer is
-// OliviaRossi/Minimax-h3_Singularity-x-10Eros-Max_PRISM at f35f94f7, whose card names its licence "other" and ships
-// no licence text, so its bytes are what is bound.
-const (
-	ref2vaRefineSteps   = 3
-	ref2vaRefineDenoise = 0.45
-	ref2vaRefineSeed    = 777
-	ref2vaTransformer   = "948e1d56621f5e76677d515939c716ebf85de8131e4e498013c87ec9e4edba46"
-)
-
-// ref2vaSigmas are the first pass's levels (recipe.go's SGUN5StepSigmas).
-var ref2vaSigmas = []float32{1, 0.9825, 0.9234, 0.7207, 0.3604, 0}
-
-// renderRef2VA draws the shot under -media-out: each pass's condition and clip latent in its own directory, the
-// first pass resized to the second canvas between them, and clip.mp4, the refined video with the first pass's audio,
-// as BookStudio's graph pairs them (LTXVSeparateAVLatent). The upscaler and the two decoders refuse bytes other than
-// their bound ones where they are opened.
+// renderRef2VA draws BookStudio's two-pass shot (latentvideo.Ref2VA) under -media-out: each pass's condition and clip
+// latent in its own directory, the first pass resized to the second canvas between them, and clip.mp4, the refined
+// video with the first pass's audio. Each part of the shot is timed, and the device memory it held read, on one
+// ledger.
 func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Point, frames int, pictures []image.Image, refs []artifact.ID, binaryID artifact.ID, audio int, sounds []media.DecodedAudio) error {
-	transformer := filepath.Join(o.modelPath, "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors")
-	upscaler := filepath.Join(o.modelPath, "latent_upscale_models", "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors")
+	packed, upscaler := latentvideo.Ref2VAFiles(o.modelPath)
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -166,7 +125,8 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 	}
 	inputs := map[string]artifact.ID{}
 	err = discovery.Remembered(ctx, db, func(m *discovery.Memo) error {
-		for _, p := range []string{transformer, upscaler} {
+		tokenizer := []string{filepath.Join(packed.Tokenizer, "merges.txt"), filepath.Join(packed.Tokenizer, "vocab.json"), filepath.Join(packed.Tokenizer, "tokenizer_config.json")}
+		for _, p := range append(tokenizer, packed.TextEncoder, packed.Transformer, packed.VAE, latentvideo.FL2VAAudioPath(o.modelPath), upscaler) {
 			id, _, err := m.Identify(ctx, p, artifact.KindFile)
 			if err != nil {
 				return err
@@ -178,50 +138,21 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 	if err = errors.Join(err, db.Close()); err != nil {
 		return err
 	}
-	if inputs[filepath.Base(transformer)].DigestHex() != ref2vaTransformer {
+	profile := latentvideo.Ref2VA()
+	if inputs[filepath.Base(packed.Transformer)].DigestHex() != profile.Transformer {
 		return errors.New("Ref2VA: expected the PRISM DMAD/PDMD int8 transformer")
 	}
 	seed := int64(o.captionSeed)
-	passes := [2]latentvideo.Ref2VASample{
-		{Steps: len(ref2vaSigmas) - 1, Denoise: 1, Seed: seed, Sigmas: ref2vaSigmas},
-		{Steps: ref2vaRefineSteps, Denoise: ref2vaRefineDenoise, Seed: seed + ref2vaRefineSeed},
-	}
-	// Each part of the shot is timed, and the device memory it held read, on one ledger.
 	staged, ledger := processmeasure.WithDeviceStages(ctx, driver.StagePeakBytes, driver.ResetStagePeakBytes)
-	timed := func(name string, part func() error) error {
-		defer processmeasure.Stage(staged, name)()
-		return part()
-	}
-	files := map[string]artifact.ID{}
-	var clips [2]string
-	for i, name := range [2]string{"pass-one", "refine"} {
-		stage := *o
-		stage.mediaOut = filepath.Join(o.mediaOut, name)
-		if err := os.Mkdir(stage.mediaOut, 0755); err != nil {
-			return err
-		}
-		if err := timed(name+" condition", func() error {
-			return stage.renderH3(ctx, canvases[i].X, canvases[i].Y, pictures, refs, binaryID, true, audio, sounds)
-		}); err != nil {
-			return err
-		}
-		pass := passes[i]
-		pass.Condition, pass.Width, pass.Height, pass.Frames = filepath.Join(stage.mediaOut, "condition.safetensors"), canvases[i].X, canvases[i].Y, frames
-		clips[i] = filepath.Join(stage.mediaOut, "clip.safetensors")
-		if err := timed(name+" sample", func() error { return latentvideo.SampleRef2VA(ctx, transformer, clips[i], pass) }); err != nil {
-			return err
-		}
-		if i == 0 {
-			passes[1].Start = filepath.Join(o.mediaOut, "upscaled.safetensors")
-			if err := timed("upscale", func() error {
-				return latentvideo.UpscaleRef2VA(ctx, upscaler, clips[0], passes[1].Start, canvases[1].X, canvases[1].Y)
-			}); err != nil {
-				return err
-			}
-		}
+	latents, err := latentvideo.SampleRef2VAShot(staged, o.modelPath, o.mediaOut, latentvideo.Ref2VADraw{
+		Ref2VAPrompt: latentvideo.Ref2VAPrompt{Prompt: o.h3Image, Pictures: pictures, Labels: audio, Sounds: sounds},
+		Seed:         seed, Canvases: canvases, Frames: frames,
+	})
+	if err != nil {
+		return err
 	}
 	out := filepath.Join(o.mediaOut, "clip.mp4")
-	if err := timed("decode", func() error { return latentvideo.DecodeRef2VA(ctx, o.modelPath, clips[1], clips[0], out) }); err != nil {
+	if err := latentvideo.DecodeRef2VA(staged, o.modelPath, latents[2], latents[0], out); err != nil {
 		return err
 	}
 	stages, err := ledger.Parts()
@@ -232,7 +163,8 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 	if err != nil {
 		return err
 	}
-	for _, p := range []string{clips[0], passes[1].Start, clips[1], out} {
+	files := map[string]artifact.ID{}
+	for _, p := range append(latents[:], out) {
 		id, err := artifact.IdentifyFile(artifact.KindFile, p)
 		if err != nil {
 			return err
@@ -243,7 +175,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		}
 		files[name] = id
 	}
-	receipt := map[string]any{"prompt": o.h3Image, "seed": seed, "canvases": canvases, "frames": frames, "steps": [2]int{passes[0].Steps, passes[1].Steps}, "refine_denoise": passes[1].Denoise, "refine_seed": passes[1].Seed, "inputs": inputs, "references": refs, "files": files, "binary": binaryID, "base": runrecord.RunningCommit(), "stages": stages, "peak_resident_bytes": resident}
+	receipt := map[string]any{"prompt": o.h3Image, "seed": seed, "canvases": canvases, "frames": frames, "steps": [2]int{len(profile.Sigmas) - 1, profile.RefineSteps}, "refine_denoise": profile.RefineDenoise, "refine_seed": seed + profile.RefineSeed, "inputs": inputs, "references": refs, "files": files, "binary": binaryID, "base": runrecord.RunningCommit(), "stages": stages, "peak_resident_bytes": resident}
 	if err := jsonfile.Write(filepath.Join(o.mediaOut, "shot.json"), receipt, 0644); err != nil {
 		return err
 	}

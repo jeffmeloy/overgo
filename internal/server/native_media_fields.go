@@ -111,25 +111,41 @@ func (r *nativeReferences) visualFields(task recipe.Task, controls []workflowCon
 			}
 		}
 	}
-	raw, ok := fields["reference_images"]
-	if !ok {
-		return nil
-	}
-	delete(fields, "reference_images")
-	var refs []json.RawMessage
-	if err := strictjson.DecodeBytes(raw, &refs); err != nil {
-		return err
-	}
 	roles := []string{"identity_ref"}
 	if task == recipe.TaskVideoGen {
 		roles = append(roles, "character", "location", "prop")
 	}
+	if err := r.list(fields, controls, "reference_images", "reference_", "image", roles...); err != nil {
+		return err
+	}
+	if err := r.list(fields, controls, "reference_audios", "reference_audio_", "audio", "reference_audio"); err != nil {
+		return err
+	}
+	if string(fields["silent_shot"]) == "true" && strictjson.HasValue(fields["reference_audio_1"]) {
+		return errors.New("silent shot cannot take reference audio")
+	}
+	return nil
+}
+
+// list binds each element of a list of references to the recipe's numbered slot of its place (reference_1,
+// reference_audio_1): BookStudio sends its pictures as a list, reference_audios is the same list for the sounds its
+// graph wires, and a recipe declares the slots it takes.
+func (r *nativeReferences) list(fields map[string]json.RawMessage, controls []workflowControl, field, slot, kind string, roles ...string) error {
+	raw, ok := fields[field]
+	if !ok {
+		return nil
+	}
+	delete(fields, field)
+	var refs []json.RawMessage
+	if err := strictjson.DecodeBytes(raw, &refs); err != nil {
+		return err
+	}
 	for i, ref := range refs {
-		name := fmt.Sprintf("reference_%d", i+1)
+		name := slot + strconv.Itoa(i+1)
 		if _, ok := fields[name]; ok {
-			return fmt.Errorf("reference_images conflicts with %s", name)
+			return fmt.Errorf("%s conflicts with %s", field, name)
 		}
-		if err := r.bind(fields, nativeControl(controls, name), ref, "image", roles...); err != nil {
+		if err := r.bind(fields, nativeControl(controls, name), ref, kind, roles...); err != nil {
 			return err
 		}
 	}

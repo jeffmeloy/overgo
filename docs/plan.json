@@ -2,24 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "h3-shot",
-      "title": "Draw one production-length H3 shot natively from its prompt to an MP4, and serve it.",
-      "steps": [
-        {
-          "id": "h3-served-shot",
-          "title": "Serve the native two-pass H3 Ref2VA shot on /v1/videos/generations.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedH3Ref2VAShot$'",
-          "files": [
-            "internal/server",
-            "internal/mediacapability",
-            "internal/latentvideo",
-            "cmd/evaluate"
-          ],
-          "rationale": "The route's engine switch names minimax-h3-ref2va, but no recipe assigns it: the two-pass shot is reached only from cmd/evaluate. Serve it with the fields one hop takes: silent_shot, reference_images (the owner's ref_images[]) and, beside it, reference_audios (ref_audios[]); no second contract. The shot moves to one home in internal/latentvideo that the verb and the route both call. A chained hop's fields land with h3-guide-anchor. integrate-pipeline's video backend waits for this."
-        }
-      ]
-    },
-    {
       "id": "publish",
       "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
       "steps": [
@@ -184,8 +166,7 @@
           ],
           "rationale": "Slice 3 of 4, from 487f66794, which fixes SQA-1017's faults here under tests the slice keeps (an overlap trimmed twice, failed reviews scored as passes, an edit lost to a run's save). pipeline, seam_qc, compositor, offscreen_stems, range_edit, take_quality, reference_library, schema, store, records_overgodb; ffmpeg stays external. backends.go, h3/recipe.go and tail_state.go are rewired onto Overgo's routes. Not ported: lowvram, cudastream, colab, the bridge node, h3/comfy_worker.go.",
           "depends_on": [
-            "bookstudio-integration/integrate-screenplay",
-            "h3-shot/h3-served-shot"
+            "bookstudio-integration/integrate-screenplay"
           ]
         },
         {
@@ -213,10 +194,7 @@
             "internal/mediacapability",
             "cmd/evaluate"
           ],
-          "rationale": "9 of 27 pinned shots anchor a guide (SQA-997). v14 chains hops with no VAE round trip: the 22-frame tail of the 960x544 pass's latent, video and end-aligned audio with its overhang, is taken before the upscale and set at frame 0 of the next hop, and 48 numbers (24 channel means, 24 deviations) pull each hop to hop 1's. Audio stays the first pass's. Served as continuation_latent_id, overlap_frames, drift_stats, save_tail. Tail sources are here, drift numbers not: decision stage-h3-continuation.",
-          "depends_on": [
-            "h3-shot/h3-served-shot"
-          ]
+          "rationale": "9 of 27 pinned shots anchor a guide (SQA-997). v14 chains hops with no VAE round trip: the 22-frame tail of the 960x544 pass's latent, video and end-aligned audio with its overhang, is taken before the upscale and set at frame 0 of the next hop, and 48 numbers (24 channel means, 24 deviations) pull each hop to hop 1's. Audio stays the first pass's. Served as continuation_latent_id, overlap_frames, drift_stats, save_tail. Tail sources are here, drift numbers not: decision stage-h3-continuation."
         },
         {
           "id": "h3-platos-key-encoder",

@@ -99,6 +99,38 @@ func fl2vaControls(adapter string) ([]Control, error) {
 	return controls, nil
 }
 
+// ref2vaControls are the two-pass reference shot's page controls: the request's own fields on the profile's grid, its
+// step counts and refinement strength shown and fixed at the recipe's, and an MP4 the one form its clip is written in.
+func ref2vaControls() ([]Control, error) {
+	controls, reason := describe(reflect.TypeFor[latentvideo.Ref2VAShot]())
+	if reason != "" {
+		return nil, errors.New(reason)
+	}
+	p := latentvideo.Ref2VA()
+	steps := len(p.Sigmas) - 1
+	applyBounds(controls, map[string]Bounds{
+		"width": {Default: p.Width, Step: p.SizeMultiple}, "height": {Default: p.Height, Step: p.SizeMultiple},
+		"refine_width": {Default: p.RefineWidth, Step: p.SizeMultiple}, "refine_height": {Default: p.RefineHeight, Step: p.SizeMultiple},
+		"frames": {Default: p.Frames, Step: p.FrameStep, Rate: p.FPS},
+		"steps":  {Default: steps, Step: 1}, "refine_steps": {Default: p.RefineSteps, Step: 1},
+	})
+	for i := range controls {
+		switch c := &controls[i]; c.Name {
+		case "frames":
+			c.nativeModel = "minimax-h3-ref2va"
+		case "steps":
+			c.fixed = float64(steps)
+		case "refine_steps":
+			c.fixed = float64(p.RefineSteps)
+		case "refine_denoise":
+			c.fixed, c.initial = p.RefineDenoise, p.RefineDenoise
+		case "output_format":
+			c.Choices = []string{"mp4"}
+		}
+	}
+	return controls, nil
+}
+
 func packedVideoInput(raw string) (string, error) {
 	var form fl2vaForm
 	if err := strictjson.DecodeBytes([]byte(raw), &form); err != nil {

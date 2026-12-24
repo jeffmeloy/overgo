@@ -25,6 +25,9 @@ import (
 )
 
 func resolveDeclaredVideoSource(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
+	if latentvideo.IsRef2VA(path) {
+		return ref2vaSource(ctx, path, identify)
+	}
 	packed, loraPath := latentvideo.FL2VAFiles(path)
 	if _, held, err := pathidentity.Present(readnotes.Path(packed.Transformer)); err != nil {
 		return Source{}, err
@@ -46,6 +49,38 @@ func resolveDeclaredVideoSource(ctx context.Context, path string, identify model
 	return Source{Inventory: inventory, Define: func(modelID artifact.ID) (recipe.Definition, []artifact.Content, error) {
 		definition, err := modelrecipe.GenerationDefinition(source.Prepare, modelID, artifact.ID{})
 		return definition, nil, err
+	}}, nil
+}
+
+// ref2vaSource reads the MiniMax H3 Ref2VA fileset a two-pass shot draws from: the 32B encoder, the PRISM
+// transformer, the two decoders and the latent upscaler. The tokenizer is a link out of the root, read where it lies
+// and held by no inventory. The transformer's card ships no licence text, so a file of other bytes is refused and the
+// recipe is defined by the shot's profile alone, with no component of its own bound to a stage.
+func ref2vaSource(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
+	files, upscaler := latentvideo.Ref2VAFiles(path)
+	inventory, err := modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{
+		{Path: files.TextEncoder, Name: "text_encoder/weights", Role: artifact.ComponentWeights},
+		{Path: files.Transformer, Name: "transformer/weights", Role: artifact.ComponentWeights},
+		{Path: files.VAE, Name: "vae/weights", Role: artifact.ComponentWeights},
+		{Path: latentvideo.FL2VAAudioPath(path), Name: "audio_vae/weights", Role: artifact.ComponentWeights},
+		{Path: upscaler, Name: "latent_upscaler/weights", Role: artifact.ComponentWeights},
+	}, identify)
+	if err != nil {
+		return Source{}, err
+	}
+	p := latentvideo.Ref2VA()
+	if !slices.ContainsFunc(inventory.Manifest.Components, func(c artifact.Component) bool {
+		return c.Name == "transformer/weights" && c.Artifact.DigestHex() == p.Transformer
+	}) {
+		return Source{}, errors.New("video-gen: Ref2VA expects the PRISM DMAD/PDMD int8 transformer")
+	}
+	profile, err := p.Content()
+	if err != nil {
+		return Source{}, err
+	}
+	return Source{Inventory: inventory, Define: func(modelID artifact.ID) (recipe.Definition, []artifact.Content, error) {
+		definition, err := modelrecipe.GenerationDefinition(modelrecipe.ModuleLatentVideoPrepare, modelID, profile.Descriptor.ID)
+		return definition, []artifact.Content{profile}, err
 	}}, nil
 }
 

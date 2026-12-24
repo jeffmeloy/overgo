@@ -376,6 +376,9 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		return controls, nil
 	},
 	modelrecipe.ModuleLatentVideoPrepare: func(directory string, controls []Control) ([]Control, error) {
+		if latentvideo.IsRef2VA(directory) {
+			return ref2vaControls()
+		}
 		files, adapter := latentvideo.FL2VAFiles(directory)
 		if _, held, err := pathidentity.Present(readnotes.Path(files.Transformer)); err != nil {
 			return nil, err

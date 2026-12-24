@@ -23,6 +23,7 @@ import (
 	"overgo/internal/discovery"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
+	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
@@ -120,8 +121,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		if err != nil {
 			return err
 		}
-		// A decoded sample takes at least one byte of either container.
-		sound, _, err := media.DecodeAudio(ctx, raw, uint64(len(raw)))
+		sound, err := latentvideo.DecodeRef2VASound(ctx, raw)
 		if err != nil {
 			return err
 		}

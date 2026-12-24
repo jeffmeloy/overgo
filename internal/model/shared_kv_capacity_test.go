@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -92,17 +91,17 @@ func buildSharedKVPair(
 	}
 	bound := bindFixtureSpec(spec)
 	positions := []uint32{active}
-	pastKey := builder.Input("past_key", dtype.F32, tensor.MustShape(2, 1, uint64(page)))
-	pastValue := builder.Input("past_value", dtype.F32, tensor.MustShape(2, 1, uint64(page)))
+	pastKey := floatInput(builder, "past_key", 2, 1, uint64(page))
+	pastValue := floatInput(builder, "past_value", 2, 1, uint64(page))
 	layerWeights := func(hasKV bool) LayerGraphWeights {
 		weights := gemma4BlockInputs(builder, spec, hasKV, false)
-		weights.PerLayerInput = builder.Input("per_layer_input", dtype.F32, tensor.MustShape(1, 1))
+		weights.PerLayerInput = floatInput(builder, "per_layer_input", 1, 1)
 		return weights
 	}
 	ownerPlan := bound.PlanLayer(owner, false)
 	ownerResult, err := executeCompiledLayer(blockDispatchOptions{
 		Context: CachedBlockContext{
-			Builder: builder, Input: builder.Input("owner_input", dtype.F32, tensor.MustShape(4, 1)),
+			Builder: builder, Input: floatInput(builder, "owner_input", 4, 1),
 			Positions: positions, PastKey: pastKey, PastValue: pastValue,
 			Layer: owner, CacheWrite: write,
 		},
@@ -117,7 +116,7 @@ func buildSharedKVPair(
 	}
 	sharedResult, err := executeCompiledLayer(blockDispatchOptions{
 		Context: CachedBlockContext{
-			Builder: builder, Input: builder.Input("shared_input", dtype.F32, tensor.MustShape(4, 1)),
+			Builder: builder, Input: floatInput(builder, "shared_input", 4, 1),
 			Positions: positions, PastKey: ownerResult.Key, PastValue: ownerResult.Value,
 			Layer: shared, CacheWrite: write,
 		},

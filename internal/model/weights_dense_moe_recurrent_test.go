@@ -18,29 +18,29 @@ func TestReadWeightsGLM4NextNBlock(t *testing.T) {
 		HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
 		RopeDimensionCount: 4, RopeFrequencyBase: 10000},
 	}
-	tensors := []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32),
-	}
+	tensors := tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output.weight", 8, 32,
+	)
 	for block := range 2 {
 		prefix := fmt.Sprintf("blk.%d.", block)
-		tensors = append(tensors,
-			tensorInfo(prefix+"attn_norm.weight", 8),
-			tensorInfo(prefix+"attn_qkv.weight", 8, 16),
-			tensorInfo(prefix+"attn_output.weight", 8, 8),
-			tensorInfo(prefix+"post_attention_norm.weight", 8),
-			tensorInfo(prefix+"ffn_norm.weight", 8),
-			tensorInfo(prefix+"ffn_up.weight", 8, 24),
-			tensorInfo(prefix+"ffn_down.weight", 12, 8),
-			tensorInfo(prefix+"post_ffw_norm.weight", 8),
-		)
+		tensors = append(tensors, tensorInfos(
+			prefix+"attn_norm.weight", 8,
+			prefix+"attn_qkv.weight", 8, 16,
+			prefix+"attn_output.weight", 8, 8,
+			prefix+"post_attention_norm.weight", 8,
+			prefix+"ffn_norm.weight", 8,
+			prefix+"ffn_up.weight", 8, 24,
+			prefix+"ffn_down.weight", 12, 8,
+			prefix+"post_ffw_norm.weight", 8,
+		)...)
 	}
-	tensors = append(tensors,
-		tensorInfo("blk.1.nextn.eh_proj.weight", 16, 8),
-		tensorInfo("blk.1.nextn.enorm.weight", 8),
-		tensorInfo("blk.1.nextn.hnorm.weight", 8),
-		tensorInfo("blk.1.nextn.shared_head_norm.weight", 8),
-	)
+	tensors = append(tensors, tensorInfos(
+		"blk.1.nextn.eh_proj.weight", 16, 8,
+		"blk.1.nextn.enorm.weight", 8,
+		"blk.1.nextn.hnorm.weight", 8,
+		"blk.1.nextn.shared_head_norm.weight", 8,
+	)...)
 	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
 	if len(weights.Layers) != 1 || len(weights.AppendedSingleDraft) != 1 ||
 		weights.AppendedSingleDraft[0].Layer.AttentionQKV == nil ||
@@ -66,25 +66,25 @@ func TestReadWeightsGraniteDense(t *testing.T) {
 		RopeDimensionCount: 4,
 		RopeScalingType:    "longrope"},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.attn_output.bias", 8),
-		tensorInfo("blk.0.rope_factors_long.weight", 2),
-		tensorInfo("blk.0.rope_factors_short.weight", 2),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-		tensorInfo("blk.0.ffn_gate.bias", 16),
-		tensorInfo("blk.0.ffn_up.bias", 16),
-		tensorInfo("blk.0.ffn_down.bias", 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.attn_output.bias", 8,
+		"blk.0.rope_factors_long.weight", 2,
+		"blk.0.rope_factors_short.weight", 2,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_gate.weight", 8, 16,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+		"blk.0.ffn_gate.bias", 16,
+		"blk.0.ffn_up.bias", 16,
+		"blk.0.ffn_down.bias", 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	if weights.Output != nil ||
 		weights.Layers[0].AttentionOutputBias == nil ||
@@ -106,21 +106,21 @@ func TestReadWeightsMaincoder(t *testing.T) {
 		KeyLength:   4,
 		ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.attn_q_norm.weight", 4),
-		tensorInfo("blk.0.attn_k_norm.weight", 4),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.attn_q_norm.weight", 4,
+		"blk.0.attn_k_norm.weight", 4,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_gate.weight", 8, 16,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	if weights.Output != nil ||
 		weights.Layers[0].AttentionQNorm == nil ||
@@ -154,20 +154,20 @@ func TestReadWeightsMistral3MoE(t *testing.T) {
 		KeyLength: 4, ValueLength: 4}, MoESpec: MoESpec{ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 16,
 		ExpertWeightsScale: 1, ExpertWeightsNorm: true},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate_inp.weight", 8, 4),
-		tensorInfo("blk.0.ffn_gate_exps.weight", 8, 16, 4),
-		tensorInfo("blk.0.ffn_up_exps.weight", 8, 16, 4),
-		tensorInfo("blk.0.ffn_down_exps.weight", 16, 8, 4),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_gate_inp.weight", 8, 4,
+		"blk.0.ffn_gate_exps.weight", 8, 16, 4,
+		"blk.0.ffn_up_exps.weight", 8, 16, 4,
+		"blk.0.ffn_down_exps.weight", 16, 8, 4,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if layer.FeedForwardRouter == nil || layer.FeedForwardGateExperts == nil ||
@@ -190,23 +190,23 @@ func TestReadWeightsOrion(t *testing.T) {
 		KeyLength:   4,
 		ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("output_norm.bias", 8),
-		tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.bias", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_norm.bias", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"output_norm.bias", 8,
+		"output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_norm.bias", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_norm.bias", 8,
+		"blk.0.ffn_gate.weight", 8, 16,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output == nil ||
@@ -229,24 +229,24 @@ func TestReadWeightsStarCoder2(t *testing.T) {
 		KeyLength:   4,
 		ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("output_norm.bias", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.bias", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.attn_output.bias", 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_norm.bias", 8),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.bias", 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-		tensorInfo("blk.0.ffn_down.bias", 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"output_norm.bias", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_norm.bias", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.attn_output.bias", 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_norm.bias", 8,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_up.bias", 16,
+		"blk.0.ffn_down.weight", 16, 8,
+		"blk.0.ffn_down.bias", 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output != nil ||
@@ -271,24 +271,24 @@ func TestReadWeightsCodeShellFallsBackToOutputEmbedding(t *testing.T) {
 		KeyLength:   4,
 		ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("output.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("output_norm.bias", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.bias", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.attn_output.bias", 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_norm.bias", 8),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.bias", 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-		tensorInfo("blk.0.ffn_down.bias", 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"output.weight", 8, 32,
+		"output_norm.weight", 8,
+		"output_norm.bias", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_norm.bias", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.attn_output.bias", 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_norm.bias", 8,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_up.bias", 16,
+		"blk.0.ffn_down.weight", 16, 8,
+		"blk.0.ffn_down.bias", 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	if weights.TokenEmbedding.Name != "output.weight" ||
 		weights.Output == nil ||
@@ -310,20 +310,20 @@ func TestReadWeightsBaichuan7B(t *testing.T) {
 		KeyLength:   4,
 		ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 8),
-		tensorInfo("blk.0.attn_v.weight", 8, 8),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 8,
+		"blk.0.attn_v.weight", 8, 8,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_gate.weight", 8, 16,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	if weights.Output == nil ||
 		weights.Output.Name != "output.weight" ||
@@ -344,18 +344,18 @@ func TestReadWeightsArcee(t *testing.T) {
 		KeyLength:   4,
 		ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	if weights.Output != nil ||
 		weights.Layers[0].FeedForwardGate != nil ||
@@ -376,25 +376,25 @@ func TestReadWeightsNemotron(t *testing.T) {
 		KeyLength:   4,
 		ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("output_norm.bias", 8),
-		tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.bias", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.attn_output.bias", 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_norm.bias", 8),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.bias", 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-		tensorInfo("blk.0.ffn_down.bias", 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"output_norm.bias", 8,
+		"output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_norm.bias", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.attn_output.bias", 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_norm.bias", 8,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_up.bias", 16,
+		"blk.0.ffn_down.weight", 16, 8,
+		"blk.0.ffn_down.bias", 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output == nil ||
@@ -413,18 +413,18 @@ func TestReadWeightsJais2(t *testing.T) {
 		VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
 		KeyLength: 4, ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8), tensorInfo("output_norm.bias", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8), tensorInfo("blk.0.attn_norm.bias", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8), tensorInfo("blk.0.attn_q.bias", 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 8), tensorInfo("blk.0.attn_k.bias", 8),
-		tensorInfo("blk.0.attn_v.weight", 8, 8), tensorInfo("blk.0.attn_v.bias", 8),
-		tensorInfo("blk.0.attn_output.weight", 8, 8), tensorInfo("blk.0.attn_output.bias", 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8), tensorInfo("blk.0.ffn_norm.bias", 8),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16), tensorInfo("blk.0.ffn_up.bias", 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8), tensorInfo("blk.0.ffn_down.bias", 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8, "output_norm.bias", 8,
+		"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+		"blk.0.attn_q.weight", 8, 8, "blk.0.attn_q.bias", 8,
+		"blk.0.attn_k.weight", 8, 8, "blk.0.attn_k.bias", 8,
+		"blk.0.attn_v.weight", 8, 8, "blk.0.attn_v.bias", 8,
+		"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
+		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_norm.bias", 8,
+		"blk.0.ffn_up.weight", 8, 16, "blk.0.ffn_up.bias", 16,
+		"blk.0.ffn_down.weight", 16, 8, "blk.0.ffn_down.bias", 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output != nil || layer.FeedForwardGate != nil ||
@@ -441,18 +441,18 @@ func TestReadWeightsJais(t *testing.T) {
 		VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
 		KeyLength: 4, ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8), tensorInfo("output_norm.bias", 8),
-		tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8), tensorInfo("blk.0.attn_norm.bias", 8),
-		tensorInfo("blk.0.attn_qkv.weight", 8, 24), tensorInfo("blk.0.attn_qkv.bias", 24),
-		tensorInfo("blk.0.attn_output.weight", 8, 8), tensorInfo("blk.0.attn_output.bias", 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8), tensorInfo("blk.0.ffn_norm.bias", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 12), tensorInfo("blk.0.ffn_gate.bias", 12),
-		tensorInfo("blk.0.ffn_up.weight", 8, 12), tensorInfo("blk.0.ffn_up.bias", 12),
-		tensorInfo("blk.0.ffn_down.weight", 12, 8), tensorInfo("blk.0.ffn_down.bias", 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8, "output_norm.bias", 8,
+		"output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+		"blk.0.attn_qkv.weight", 8, 24, "blk.0.attn_qkv.bias", 24,
+		"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
+		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_norm.bias", 8,
+		"blk.0.ffn_gate.weight", 8, 12, "blk.0.ffn_gate.bias", 12,
+		"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_up.bias", 12,
+		"blk.0.ffn_down.weight", 12, 8, "blk.0.ffn_down.bias", 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output == nil || weights.OutputNormBias == nil || layer.AttentionQKV == nil ||
@@ -470,16 +470,16 @@ func TestReadWeightsOLMoWithoutNormTensors(t *testing.T) {
 		VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
 		KeyLength: 4, ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_gate.weight", 8, 16,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	if weights.OutputNorm.Name != "" || weights.Output != nil ||
 		weights.Layers[0].AttentionNorm != nil ||
@@ -494,18 +494,18 @@ func TestReadWeightsSeedOSSMapsPostAttentionNorm(t *testing.T) {
 		VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
 		KeyLength: 4, ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.post_attention_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.post_attention_norm.weight", 8,
+		"blk.0.ffn_gate.weight", 8, 16,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	if weights.Output != nil ||
 		weights.Layers[0].FeedForwardNorm.Name != "blk.0.post_attention_norm.weight" ||
@@ -521,19 +521,19 @@ func TestReadWeightsCohere2UsesOneNormPerBlock(t *testing.T) {
 		VocabularySize: 32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
 		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.rope_freqs.weight", 1),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.rope_freqs.weight", 1,
+		"blk.0.ffn_gate.weight", 8, 16,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	if weights.Output != nil ||
 		weights.Layers[0].AttentionNorm.Name != "blk.0.attn_norm.weight" ||
@@ -552,27 +552,27 @@ func TestReadWeightsCohere2MoEDensePrefixAndFusedExperts(t *testing.T) {
 		ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
 		SharedExpertCount: 1, SharedExpertFF: 6},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_qkv.weight", 8, 16),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 12),
-		tensorInfo("blk.0.ffn_up.weight", 8, 12),
-		tensorInfo("blk.0.ffn_down.weight", 12, 8),
-		tensorInfo("blk.1.attn_norm.weight", 8),
-		tensorInfo("blk.1.attn_q.weight", 8, 8),
-		tensorInfo("blk.1.attn_k.weight", 8, 4),
-		tensorInfo("blk.1.attn_v.weight", 8, 4),
-		tensorInfo("blk.1.attn_output.weight", 8, 8),
-		tensorInfo("blk.1.ffn_gate_inp.weight", 8, 4),
-		tensorInfo("blk.1.ffn_gate_up_exps.weight", 8, 12, 4),
-		tensorInfo("blk.1.ffn_down_exps.weight", 6, 8, 4),
-		tensorInfo("blk.1.ffn_gate_shexp.weight", 8, 6),
-		tensorInfo("blk.1.ffn_up_shexp.weight", 8, 6),
-		tensorInfo("blk.1.ffn_down_shexp.weight", 6, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_qkv.weight", 8, 16,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_gate.weight", 8, 12,
+		"blk.0.ffn_up.weight", 8, 12,
+		"blk.0.ffn_down.weight", 12, 8,
+		"blk.1.attn_norm.weight", 8,
+		"blk.1.attn_q.weight", 8, 8,
+		"blk.1.attn_k.weight", 8, 4,
+		"blk.1.attn_v.weight", 8, 4,
+		"blk.1.attn_output.weight", 8, 8,
+		"blk.1.ffn_gate_inp.weight", 8, 4,
+		"blk.1.ffn_gate_up_exps.weight", 8, 12, 4,
+		"blk.1.ffn_down_exps.weight", 6, 8, 4,
+		"blk.1.ffn_gate_shexp.weight", 8, 6,
+		"blk.1.ffn_up_shexp.weight", 8, 6,
+		"blk.1.ffn_down_shexp.weight", 6, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	dense, moe := weights.Layers[0], weights.Layers[1]
 	if weights.Output == nil || dense.AttentionQKV == nil || dense.FeedForwardGate == nil ||
@@ -592,27 +592,27 @@ func TestReadWeightsCohere2MoEMTP(t *testing.T) {
 		ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
 		SharedExpertCount: 1, SharedExpertFF: 6},
 	}
-	common := []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32),
-	}
-	trunk := []gguf.TensorInfo{
-		tensorInfo("blk.0.attn_norm.weight", 8), tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4), tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8), tensorInfo("blk.0.ffn_gate.weight", 8, 12),
-		tensorInfo("blk.0.ffn_up.weight", 8, 12), tensorInfo("blk.0.ffn_down.weight", 12, 8),
-	}
-	mtp := []gguf.TensorInfo{
-		tensorInfo("blk.1.attn_norm.weight", 8), tensorInfo("blk.1.attn_q.weight", 8, 8),
-		tensorInfo("blk.1.attn_k.weight", 8, 4), tensorInfo("blk.1.attn_v.weight", 8, 4),
-		tensorInfo("blk.1.attn_output.weight", 8, 8), tensorInfo("blk.1.ffn_gate_inp.weight", 8, 4),
-		tensorInfo("blk.1.ffn_gate_up_exps.weight", 8, 12, 4), tensorInfo("blk.1.ffn_down_exps.weight", 6, 8, 4),
-		tensorInfo("blk.1.ffn_gate_shexp.weight", 8, 6), tensorInfo("blk.1.ffn_up_shexp.weight", 8, 6),
-		tensorInfo("blk.1.ffn_down_shexp.weight", 6, 8), tensorInfo("blk.1.nextn.eh_proj.weight", 16, 8),
-		tensorInfo("blk.1.nextn.enorm.weight", 8), tensorInfo("blk.1.nextn.hnorm.weight", 8),
-		tensorInfo("blk.1.nextn.shared_head_norm.weight", 8),
-		tensorInfo("blk.1.nextn.shared_head_head.weight", 8, 32),
-	}
+	common := tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output.weight", 8, 32,
+	)
+	trunk := tensorInfos(
+		"blk.0.attn_norm.weight", 8, "blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4, "blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8, "blk.0.ffn_gate.weight", 8, 12,
+		"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_down.weight", 12, 8,
+	)
+	mtp := tensorInfos(
+		"blk.1.attn_norm.weight", 8, "blk.1.attn_q.weight", 8, 8,
+		"blk.1.attn_k.weight", 8, 4, "blk.1.attn_v.weight", 8, 4,
+		"blk.1.attn_output.weight", 8, 8, "blk.1.ffn_gate_inp.weight", 8, 4,
+		"blk.1.ffn_gate_up_exps.weight", 8, 12, 4, "blk.1.ffn_down_exps.weight", 6, 8, 4,
+		"blk.1.ffn_gate_shexp.weight", 8, 6, "blk.1.ffn_up_shexp.weight", 8, 6,
+		"blk.1.ffn_down_shexp.weight", 6, 8, "blk.1.nextn.eh_proj.weight", 16, 8,
+		"blk.1.nextn.enorm.weight", 8, "blk.1.nextn.hnorm.weight", 8,
+		"blk.1.nextn.shared_head_norm.weight", 8,
+		"blk.1.nextn.shared_head_head.weight", 8, 32,
+	)
 	combined := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: append(append(common, trunk...), mtp...)}, spec))(t)
 	if len(combined.Layers) != 1 || combined.OptionalCatalogDraft == nil || combined.OptionalCatalogDraft.MTPOnly ||
 		combined.OptionalCatalogDraft.Layer.FeedForwardGateUpExperts == nil ||
@@ -633,32 +633,32 @@ func TestReadWeightsHYV3DetectsDenseAndFusedMoELayers(t *testing.T) {
 		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4}, MoESpec: MoESpec{ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
 		SharedExpertFF: 6, ExpertGatingFunc: expertGatingSigmoid},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_qkv.weight", 8, 16),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.attn_q_norm.weight", 4), tensorInfo("blk.0.attn_k_norm.weight", 4),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 12),
-		tensorInfo("blk.0.ffn_up.weight", 8, 12),
-		tensorInfo("blk.0.ffn_down.weight", 12, 8),
-		tensorInfo("blk.1.attn_norm.weight", 8),
-		tensorInfo("blk.1.attn_q.weight", 8, 8),
-		tensorInfo("blk.1.attn_k.weight", 8, 4),
-		tensorInfo("blk.1.attn_v.weight", 8, 4),
-		tensorInfo("blk.1.attn_output.weight", 8, 8),
-		tensorInfo("blk.1.attn_q_norm.weight", 4), tensorInfo("blk.1.attn_k_norm.weight", 4),
-		tensorInfo("blk.1.ffn_norm.weight", 8),
-		tensorInfo("blk.1.ffn_gate_inp.weight", 8, 4),
-		tensorInfo("blk.1.exp_probs_b", 4),
-		tensorInfo("blk.1.ffn_gate_up_exps.weight", 8, 12, 4),
-		tensorInfo("blk.1.ffn_down_exps.weight", 6, 8, 4),
-		tensorInfo("blk.1.ffn_gate_shexp.weight", 8, 6),
-		tensorInfo("blk.1.ffn_up_shexp.weight", 8, 6),
-		tensorInfo("blk.1.ffn_down_shexp.weight", 6, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_qkv.weight", 8, 16,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.attn_q_norm.weight", 4, "blk.0.attn_k_norm.weight", 4,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_gate.weight", 8, 12,
+		"blk.0.ffn_up.weight", 8, 12,
+		"blk.0.ffn_down.weight", 12, 8,
+		"blk.1.attn_norm.weight", 8,
+		"blk.1.attn_q.weight", 8, 8,
+		"blk.1.attn_k.weight", 8, 4,
+		"blk.1.attn_v.weight", 8, 4,
+		"blk.1.attn_output.weight", 8, 8,
+		"blk.1.attn_q_norm.weight", 4, "blk.1.attn_k_norm.weight", 4,
+		"blk.1.ffn_norm.weight", 8,
+		"blk.1.ffn_gate_inp.weight", 8, 4,
+		"blk.1.exp_probs_b", 4,
+		"blk.1.ffn_gate_up_exps.weight", 8, 12, 4,
+		"blk.1.ffn_down_exps.weight", 6, 8, 4,
+		"blk.1.ffn_gate_shexp.weight", 8, 6,
+		"blk.1.ffn_up_shexp.weight", 8, 6,
+		"blk.1.ffn_down_shexp.weight", 6, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	dense, moe := weights.Layers[0], weights.Layers[1]
 	if dense.AttentionQKV == nil || dense.AttentionQNorm == nil || dense.AttentionKNorm == nil ||
@@ -677,32 +677,32 @@ func TestReadWeightsHYV3MTPHeads(t *testing.T) {
 		EmbeddingLength: 8, FeedForwardLength: 12, VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
 		RopeDimensionCount: 4},
 	}
-	tensors := []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32),
-	}
+	tensors := tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output.weight", 8, 32,
+	)
 	for block := range 2 {
 		prefix := fmt.Sprintf("blk.%d.", block)
-		tensors = append(tensors,
-			tensorInfo(prefix+"attn_norm.weight", 8),
-			tensorInfo(prefix+"attn_q.weight", 8, 8),
-			tensorInfo(prefix+"attn_k.weight", 8, 4),
-			tensorInfo(prefix+"attn_v.weight", 8, 4),
-			tensorInfo(prefix+"attn_output.weight", 8, 8),
-			tensorInfo(prefix+"attn_q_norm.weight", 4),
-			tensorInfo(prefix+"attn_k_norm.weight", 4),
-			tensorInfo(prefix+"ffn_norm.weight", 8),
-			tensorInfo(prefix+"ffn_gate.weight", 8, 12),
-			tensorInfo(prefix+"ffn_up.weight", 8, 12),
-			tensorInfo(prefix+"ffn_down.weight", 12, 8),
-		)
+		tensors = append(tensors, tensorInfos(
+			prefix+"attn_norm.weight", 8,
+			prefix+"attn_q.weight", 8, 8,
+			prefix+"attn_k.weight", 8, 4,
+			prefix+"attn_v.weight", 8, 4,
+			prefix+"attn_output.weight", 8, 8,
+			prefix+"attn_q_norm.weight", 4,
+			prefix+"attn_k_norm.weight", 4,
+			prefix+"ffn_norm.weight", 8,
+			prefix+"ffn_gate.weight", 8, 12,
+			prefix+"ffn_up.weight", 8, 12,
+			prefix+"ffn_down.weight", 12, 8,
+		)...)
 	}
-	tensors = append(tensors,
-		tensorInfo("blk.1.nextn.eh_proj.weight", 16, 8),
-		tensorInfo("blk.1.nextn.enorm.weight", 8),
-		tensorInfo("blk.1.nextn.hnorm.weight", 8),
-		tensorInfo("blk.1.nextn.shared_head_norm.weight", 8),
-	)
+	tensors = append(tensors, tensorInfos(
+		"blk.1.nextn.eh_proj.weight", 16, 8,
+		"blk.1.nextn.enorm.weight", 8,
+		"blk.1.nextn.hnorm.weight", 8,
+		"blk.1.nextn.shared_head_norm.weight", 8,
+	)...)
 	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
 	if len(weights.Layers) != 1 || len(weights.AppendedMultiDraft) != 1 ||
 		weights.AppendedMultiDraft[0].Layer.AttentionQNorm == nil ||
@@ -720,32 +720,32 @@ func TestReadWeightsDeepSeek2OCRDensePrefixAndFusedExperts(t *testing.T) {
 		ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
 		SharedExpertCount: 2, SharedExpertFF: 12, ExpertGatingFunc: expertGatingSoftmax},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 8),
-		tensorInfo("blk.0.attn_v.weight", 8, 8),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 12),
-		tensorInfo("blk.0.ffn_up.weight", 8, 12),
-		tensorInfo("blk.0.ffn_down.weight", 12, 8),
-		tensorInfo("blk.1.attn_norm.weight", 8),
-		tensorInfo("blk.1.attn_q.weight", 8, 8),
-		tensorInfo("blk.1.attn_k.weight", 8, 8),
-		tensorInfo("blk.1.attn_v.weight", 8, 8),
-		tensorInfo("blk.1.attn_output.weight", 8, 8),
-		tensorInfo("blk.1.ffn_norm.weight", 8),
-		tensorInfo("blk.1.ffn_gate_inp.weight", 8, 4),
-		tensorInfo("blk.1.exp_probs_b.bias", 4),
-		tensorInfo("blk.1.ffn_gate_up_exps.weight", 8, 12, 4),
-		tensorInfo("blk.1.ffn_down_exps.weight", 6, 8, 4),
-		tensorInfo("blk.1.ffn_gate_shexp.weight", 8, 12),
-		tensorInfo("blk.1.ffn_up_shexp.weight", 8, 12),
-		tensorInfo("blk.1.ffn_down_shexp.weight", 12, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 8,
+		"blk.0.attn_v.weight", 8, 8,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_gate.weight", 8, 12,
+		"blk.0.ffn_up.weight", 8, 12,
+		"blk.0.ffn_down.weight", 12, 8,
+		"blk.1.attn_norm.weight", 8,
+		"blk.1.attn_q.weight", 8, 8,
+		"blk.1.attn_k.weight", 8, 8,
+		"blk.1.attn_v.weight", 8, 8,
+		"blk.1.attn_output.weight", 8, 8,
+		"blk.1.ffn_norm.weight", 8,
+		"blk.1.ffn_gate_inp.weight", 8, 4,
+		"blk.1.exp_probs_b.bias", 4,
+		"blk.1.ffn_gate_up_exps.weight", 8, 12, 4,
+		"blk.1.ffn_down_exps.weight", 6, 8, 4,
+		"blk.1.ffn_gate_shexp.weight", 8, 12,
+		"blk.1.ffn_up_shexp.weight", 8, 12,
+		"blk.1.ffn_down_shexp.weight", 12, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	dense, moe := weights.Layers[0], weights.Layers[1]
 	if dense.AttentionQ == nil || dense.AttentionK == nil || dense.AttentionV == nil ||
@@ -765,24 +765,24 @@ func TestReadWeightsCommandR64UsesPerHeadQKNorms(t *testing.T) {
 		VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
 		KeyLength: 4, ValueLength: 4},
 	}
-	tensors := []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32),
-	}
+	tensors := tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output.weight", 8, 32,
+	)
 	for block := range uint32(64) {
 		prefix := fmt.Sprintf("blk.%d.", block)
-		tensors = append(tensors,
-			tensorInfo(prefix+"attn_norm.weight", 8),
-			tensorInfo(prefix+"attn_q.weight", 8, 8),
-			tensorInfo(prefix+"attn_k.weight", 8, 4),
-			tensorInfo(prefix+"attn_v.weight", 8, 4),
-			tensorInfo(prefix+"attn_output.weight", 8, 8),
-			tensorInfo(prefix+"attn_q_norm.weight", 4, 2),
-			tensorInfo(prefix+"attn_k_norm.weight", 4, 1),
-			tensorInfo(prefix+"ffn_gate.weight", 8, 16),
-			tensorInfo(prefix+"ffn_up.weight", 8, 16),
-			tensorInfo(prefix+"ffn_down.weight", 16, 8),
-		)
+		tensors = append(tensors, tensorInfos(
+			prefix+"attn_norm.weight", 8,
+			prefix+"attn_q.weight", 8, 8,
+			prefix+"attn_k.weight", 8, 4,
+			prefix+"attn_v.weight", 8, 4,
+			prefix+"attn_output.weight", 8, 8,
+			prefix+"attn_q_norm.weight", 4, 2,
+			prefix+"attn_k_norm.weight", 4, 1,
+			prefix+"ffn_gate.weight", 8, 16,
+			prefix+"ffn_up.weight", 8, 16,
+			prefix+"ffn_down.weight", 16, 8,
+		)...)
 	}
 	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
 	if weights.Output != nil || weights.Layers[0].FeedForwardNorm != nil ||
@@ -799,14 +799,14 @@ func TestReadWeightsPLaMoUsesOneNormPerBlock(t *testing.T) {
 		VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
 		KeyLength: 4, ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32), tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8), tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4), tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16), tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output.weight", 8, 32, "blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8, "blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4, "blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_gate.weight", 8, 16, "blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	if weights.Output == nil || weights.Layers[0].FeedForwardNorm != nil {
 		t.Fatalf("unexpected PLaMo weights: %+v", weights)
@@ -820,26 +820,26 @@ func TestReadWeightsPLaMo3PerLayerWidths(t *testing.T) {
 		KeyLength: 2, ValueLength: 2,
 		LayerHeadCounts: []uint32{2, 4}, LayerKVHeadCounts: []uint32{1, 2}}, MoESpec: MoESpec{LayerFeedForward: []uint32{12, 16}},
 	}
-	tensors := []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-	}
+	tensors := tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+	)
 	for block := range uint32(2) {
 		prefix := fmt.Sprintf("blk.%d.", block)
 		heads := uint64(spec.LayerHeadCount(block))
 		kvHeads := uint64(spec.LayerKVHeadCount(block))
 		ff := uint64(spec.LayerFeedForwardLength(block))
-		tensors = append(tensors,
-			tensorInfo(prefix+"attn_norm.weight", 8),
-			tensorInfo(prefix+"attn_qkv.weight", 8, 2*heads+4*kvHeads),
-			tensorInfo(prefix+"attn_q_norm.weight", 2),
-			tensorInfo(prefix+"attn_k_norm.weight", 2),
-			tensorInfo(prefix+"attn_output.weight", 2*heads, 8),
-			tensorInfo(prefix+"post_attention_norm.weight", 8),
-			tensorInfo(prefix+"ffn_norm.weight", 8),
-			tensorInfo(prefix+"ffn_up.weight", 8, 2*ff),
-			tensorInfo(prefix+"ffn_down.weight", ff, 8),
-			tensorInfo(prefix+"post_ffw_norm.weight", 8),
-		)
+		tensors = append(tensors, tensorInfos(
+			prefix+"attn_norm.weight", 8,
+			prefix+"attn_qkv.weight", 8, 2*heads+4*kvHeads,
+			prefix+"attn_q_norm.weight", 2,
+			prefix+"attn_k_norm.weight", 2,
+			prefix+"attn_output.weight", 2*heads, 8,
+			prefix+"post_attention_norm.weight", 8,
+			prefix+"ffn_norm.weight", 8,
+			prefix+"ffn_up.weight", 8, 2*ff,
+			prefix+"ffn_down.weight", ff, 8,
+			prefix+"post_ffw_norm.weight", 8,
+		)...)
 	}
 	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
 	for block, layer := range weights.Layers {
@@ -861,25 +861,25 @@ func TestReadWeightsStableLMOptionalNormLayouts(t *testing.T) {
 			VocabularySize: 32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
 			KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
 		}
-		tensors := []gguf.TensorInfo{
-			tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-			tensorInfo("output_norm.bias", 8), tensorInfo("output.weight", 8, 32),
-			tensorInfo("blk.0.attn_norm.weight", 8), tensorInfo("blk.0.attn_norm.bias", 8),
-			tensorInfo("blk.0.attn_q.weight", 8, 8), tensorInfo("blk.0.attn_k.weight", 8, 4),
-			tensorInfo("blk.0.attn_v.weight", 8, 4), tensorInfo("blk.0.attn_output.weight", 8, 8),
-			tensorInfo("blk.0.ffn_gate.weight", 8, 16), tensorInfo("blk.0.ffn_up.weight", 8, 16),
-			tensorInfo("blk.0.ffn_down.weight", 16, 8),
-		}
+		tensors := tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"output_norm.bias", 8, "output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+			"blk.0.attn_q.weight", 8, 8, "blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4, "blk.0.attn_output.weight", 8, 8,
+			"blk.0.ffn_gate.weight", 8, 16, "blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		)
 		if sequential {
-			tensors = append(tensors,
-				tensorInfo("blk.0.ffn_norm.weight", 8),
-				tensorInfo("blk.0.ffn_norm.bias", 8),
-			)
+			tensors = append(tensors, tensorInfos(
+				"blk.0.ffn_norm.weight", 8,
+				"blk.0.ffn_norm.bias", 8,
+			)...)
 		} else {
-			tensors = append(tensors,
-				tensorInfo("blk.0.attn_q_norm.weight", 4, 2),
-				tensorInfo("blk.0.attn_k_norm.weight", 4, 1),
-			)
+			tensors = append(tensors, tensorInfos(
+				"blk.0.attn_q_norm.weight", 4, 2,
+				"blk.0.attn_k_norm.weight", 4, 1,
+			)...)
 		}
 		weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
 		layer := weights.Layers[0]
@@ -897,16 +897,16 @@ func TestReadWeightsPhi2FusedQKV(t *testing.T) {
 		VocabularySize: 32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
 		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8), tensorInfo("output_norm.bias", 8),
-		tensorInfo("output.weight", 8, 32), tensorInfo("output.bias", 32),
-		tensorInfo("blk.0.attn_norm.weight", 8), tensorInfo("blk.0.attn_norm.bias", 8),
-		tensorInfo("blk.0.attn_qkv.weight", 8, 24), tensorInfo("blk.0.attn_qkv.bias", 24),
-		tensorInfo("blk.0.attn_output.weight", 8, 8), tensorInfo("blk.0.attn_output.bias", 8),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16), tensorInfo("blk.0.ffn_up.bias", 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8), tensorInfo("blk.0.ffn_down.bias", 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8, "output_norm.bias", 8,
+		"output.weight", 8, 32, "output.bias", 32,
+		"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+		"blk.0.attn_qkv.weight", 8, 24, "blk.0.attn_qkv.bias", 24,
+		"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
+		"blk.0.ffn_up.weight", 8, 16, "blk.0.ffn_up.bias", 16,
+		"blk.0.ffn_down.weight", 16, 8, "blk.0.ffn_down.bias", 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output == nil || weights.OutputBias == nil ||
@@ -928,17 +928,17 @@ func TestReadWeightsPhi3LongRoPEAndFusedFFN(t *testing.T) {
 		RopeDimensionCount: 4, RopeScalingType: "longrope",
 		RopeAttentionFactor: 1.1},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_qkv.weight", 8, 24), tensorInfo("blk.0.attn_qkv.bias", 24),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_up.weight", 8, 32),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-		tensorInfo("blk.0.rope_factors_long.weight", 2),
-		tensorInfo("blk.0.rope_factors_short.weight", 2),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_qkv.weight", 8, 24, "blk.0.attn_qkv.bias", 24,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_up.weight", 8, 32,
+		"blk.0.ffn_down.weight", 16, 8,
+		"blk.0.rope_factors_long.weight", 2,
+		"blk.0.rope_factors_short.weight", 2,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output != nil || layer.AttentionQKV == nil || layer.AttentionQKVBias == nil ||
@@ -963,17 +963,17 @@ func TestReadWeightsApertus(t *testing.T) {
 		RopeDimensionCount: 4, RopeScalingType: "longrope",
 		RopeAttentionFactor: 1.1},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32), tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_qkv.weight", 8, 16), tensorInfo("blk.0.attn_qkv.bias", 16),
-		tensorInfo("blk.0.attn_q_norm.weight", 4), tensorInfo("blk.0.attn_k_norm.weight", 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8), tensorInfo("blk.0.attn_output.bias", 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8), tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-		tensorInfo("blk.0.rope_factors_long.weight", 2),
-		tensorInfo("blk.0.rope_factors_short.weight", 2),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output.weight", 8, 32, "blk.0.attn_norm.weight", 8,
+		"blk.0.attn_qkv.weight", 8, 16, "blk.0.attn_qkv.bias", 16,
+		"blk.0.attn_q_norm.weight", 4, "blk.0.attn_k_norm.weight", 4,
+		"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
+		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+		"blk.0.rope_factors_long.weight", 2,
+		"blk.0.rope_factors_short.weight", 2,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output == nil || layer.AttentionQKV == nil || layer.AttentionQKVBias == nil ||
@@ -991,17 +991,17 @@ func TestReadWeightsGPTNeoX(t *testing.T) {
 		VocabularySize: 32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
 		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8), tensorInfo("output_norm.bias", 8),
-		tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8), tensorInfo("blk.0.attn_norm.bias", 8),
-		tensorInfo("blk.0.attn_qkv.weight", 8, 24), tensorInfo("blk.0.attn_qkv.bias", 24),
-		tensorInfo("blk.0.attn_output.weight", 8, 8), tensorInfo("blk.0.attn_output.bias", 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8), tensorInfo("blk.0.ffn_norm.bias", 8),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16), tensorInfo("blk.0.ffn_up.bias", 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8), tensorInfo("blk.0.ffn_down.bias", 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8, "output_norm.bias", 8,
+		"output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+		"blk.0.attn_qkv.weight", 8, 24, "blk.0.attn_qkv.bias", 24,
+		"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
+		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_norm.bias", 8,
+		"blk.0.ffn_up.weight", 8, 16, "blk.0.ffn_up.bias", 16,
+		"blk.0.ffn_down.weight", 16, 8, "blk.0.ffn_down.bias", 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output == nil || layer.AttentionQKV == nil || layer.AttentionQKVBias == nil ||
@@ -1020,16 +1020,16 @@ func TestReadWeightsGLM4(t *testing.T) {
 		VocabularySize: 32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
 		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_qkv.weight", 8, 16), tensorInfo("blk.0.attn_qkv.bias", 16),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.post_attention_norm.weight", 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8), tensorInfo("blk.0.ffn_up.weight", 8, 24),
-		tensorInfo("blk.0.ffn_down.weight", 12, 8), tensorInfo("blk.0.post_ffw_norm.weight", 8),
-		tensorInfo("blk.0.rope_freqs.weight", 2),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_qkv.weight", 8, 16, "blk.0.attn_qkv.bias", 16,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.post_attention_norm.weight", 8,
+		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_up.weight", 8, 24,
+		"blk.0.ffn_down.weight", 12, 8, "blk.0.post_ffw_norm.weight", 8,
+		"blk.0.rope_freqs.weight", 2,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output != nil || layer.AttentionQKV == nil || layer.AttentionQKVBias == nil ||
@@ -1047,16 +1047,16 @@ func TestReadWeightsEXAONE4(t *testing.T) {
 		VocabularySize: 32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
 		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_qkv.weight", 8, 16), tensorInfo("blk.0.attn_qkv.bias", 16),
-		tensorInfo("blk.0.attn_q_norm.weight", 4), tensorInfo("blk.0.attn_k_norm.weight", 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.post_attention_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 12), tensorInfo("blk.0.ffn_up.weight", 8, 12),
-		tensorInfo("blk.0.ffn_down.weight", 12, 8), tensorInfo("blk.0.post_ffw_norm.weight", 8),
-		tensorInfo("blk.0.rope_freqs.weight", 2),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"blk.0.attn_qkv.weight", 8, 16, "blk.0.attn_qkv.bias", 16,
+		"blk.0.attn_q_norm.weight", 4, "blk.0.attn_k_norm.weight", 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.post_attention_norm.weight", 8,
+		"blk.0.ffn_gate.weight", 8, 12, "blk.0.ffn_up.weight", 8, 12,
+		"blk.0.ffn_down.weight", 12, 8, "blk.0.post_ffw_norm.weight", 8,
+		"blk.0.rope_freqs.weight", 2,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output != nil || layer.AttentionNorm != nil ||
@@ -1075,16 +1075,16 @@ func TestReadWeightsFalcon40B(t *testing.T) {
 		VocabularySize: 32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
 		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8), tensorInfo("output_norm.bias", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8), tensorInfo("blk.0.attn_norm.bias", 8),
-		tensorInfo("blk.0.attn_norm_2.weight", 8), tensorInfo("blk.0.attn_norm_2.bias", 8),
-		tensorInfo("blk.0.attn_qkv.weight", 8, 16),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8, "output_norm.bias", 8,
+		"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+		"blk.0.attn_norm_2.weight", 8, "blk.0.attn_norm_2.bias", 8,
+		"blk.0.attn_qkv.weight", 8, 16,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if weights.Output != nil || layer.AttentionQKV == nil || layer.AttentionQKVBias != nil ||
@@ -1102,15 +1102,15 @@ func TestReadWeightsBitNetSubNormsAndScales(t *testing.T) {
 		VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
 		KeyLength: 4, ValueLength: 4},
 	}
-	tensors := []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8), tensorInfo("blk.0.attn_sub_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8), tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4), tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8), tensorInfo("blk.0.ffn_sub_norm.weight", 16),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16), tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}
+	tensors := tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8, "blk.0.attn_sub_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8, "blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4, "blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_sub_norm.weight", 16,
+		"blk.0.ffn_gate.weight", 8, 16, "blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)
 	for _, name := range []string{
 		"attn_q.scale", "attn_k.scale", "attn_v.scale", "attn_output.scale",
 		"ffn_gate.scale", "ffn_up.scale", "ffn_down.scale",
@@ -1139,21 +1139,21 @@ func TestReadWeightsGemma2(t *testing.T) {
 		KeyLength:   4,
 		ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.post_attention_norm.weight", 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-		tensorInfo("blk.0.post_ffw_norm.weight", 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.post_attention_norm.weight", 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_gate.weight", 8, 16,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+		"blk.0.post_ffw_norm.weight", 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if layer.AttentionQNorm != nil ||
@@ -1175,19 +1175,19 @@ func TestReadWeightsGemma(t *testing.T) {
 		KeyLength:   4,
 		ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_gate.weight", 8, 16,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)}
 	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
 	layer := weights.Layers[0]
 	if layer.AttentionQNorm != nil ||
@@ -1209,20 +1209,20 @@ func TestReadWeightsRejectsRoPEFactorShape(t *testing.T) {
 		KeyLength:   4,
 		ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.rope_freqs.weight", 3),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.rope_freqs.weight", 3,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_gate.weight", 8, 16,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)}
 	_, err := readFixtureWeights(file, spec)
 	if err == nil || !strings.Contains(err.Error(), "shape") {
 		t.Fatalf("error = %v, want RoPE shape rejection", err)
@@ -1231,9 +1231,9 @@ func TestReadWeightsRejectsRoPEFactorShape(t *testing.T) {
 
 func TestReadWeightsRejectsShape(t *testing.T) {
 	spec := Spec{CommonSpec: CommonSpec{Architecture: "llama", EmbeddingLength: 8, VocabularySize: 32}}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 7, 32),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 7, 32,
+	)}
 	_, err := readFixtureWeights(file, spec)
 	if err == nil || !strings.Contains(err.Error(), "shape") {
 		t.Fatalf("error = %v", err)
@@ -1256,40 +1256,40 @@ func TestReadWeightsQwen35Hybrid(t *testing.T) {
 		SSMGroupCount:         2,
 		FullAttentionInterval: 4},
 	}
-	tensors := []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-	}
+	tensors := tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+	)
 	for block := range uint32(4) {
 		prefix := fmt.Sprintf("blk.%d.", block)
-		tensors = append(tensors,
-			tensorInfo(prefix+"attn_norm.weight", 8),
-			tensorInfo(prefix+"post_attention_norm.weight", 8),
-			tensorInfo(prefix+"ffn_gate.weight", 8, 16),
-			tensorInfo(prefix+"ffn_up.weight", 8, 16),
-			tensorInfo(prefix+"ffn_down.weight", 16, 8),
-		)
+		tensors = append(tensors, tensorInfos(
+			prefix+"attn_norm.weight", 8,
+			prefix+"post_attention_norm.weight", 8,
+			prefix+"ffn_gate.weight", 8, 16,
+			prefix+"ffn_up.weight", 8, 16,
+			prefix+"ffn_down.weight", 16, 8,
+		)...)
 		if block == 3 {
-			tensors = append(tensors,
-				tensorInfo(prefix+"attn_q.weight", 8, 16),
-				tensorInfo(prefix+"attn_k.weight", 8, 4),
-				tensorInfo(prefix+"attn_v.weight", 8, 4),
-				tensorInfo(prefix+"attn_output.weight", 8, 8),
-				tensorInfo(prefix+"attn_q_norm.weight", 4),
-				tensorInfo(prefix+"attn_k_norm.weight", 4),
-			)
+			tensors = append(tensors, tensorInfos(
+				prefix+"attn_q.weight", 8, 16,
+				prefix+"attn_k.weight", 8, 4,
+				prefix+"attn_v.weight", 8, 4,
+				prefix+"attn_output.weight", 8, 8,
+				prefix+"attn_q_norm.weight", 4,
+				prefix+"attn_k_norm.weight", 4,
+			)...)
 		} else {
-			tensors = append(tensors,
-				tensorInfo(prefix+"attn_qkv.weight", 8, 16),
-				tensorInfo(prefix+"attn_gate.weight", 8, 8),
-				tensorInfo(prefix+"ssm_conv1d.weight", 3, 16),
-				tensorInfo(prefix+"ssm_dt.bias", 4),
-				tensorInfo(prefix+"ssm_a", 4),
-				tensorInfo(prefix+"ssm_beta.weight", 8, 4),
-				tensorInfo(prefix+"ssm_alpha.weight", 8, 4),
-				tensorInfo(prefix+"ssm_norm.weight", 2),
-				tensorInfo(prefix+"ssm_out.weight", 8, 8),
-			)
+			tensors = append(tensors, tensorInfos(
+				prefix+"attn_qkv.weight", 8, 16,
+				prefix+"attn_gate.weight", 8, 8,
+				prefix+"ssm_conv1d.weight", 3, 16,
+				prefix+"ssm_dt.bias", 4,
+				prefix+"ssm_a", 4,
+				prefix+"ssm_beta.weight", 8, 4,
+				prefix+"ssm_alpha.weight", 8, 4,
+				prefix+"ssm_norm.weight", 2,
+				prefix+"ssm_out.weight", 8, 8,
+			)...)
 		}
 	}
 	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
@@ -1306,33 +1306,33 @@ func TestReadWeightsQwen35MTP(t *testing.T) {
 		KeyLength: 4, ValueLength: 4}, RecurrentSpec: RecurrentSpec{SSMConvKernel: 3, SSMInnerSize: 8, SSMStateSize: 2,
 		SSMTimeStepRank: 4, SSMGroupCount: 2, FullAttentionInterval: 1},
 	}
-	tensors := []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-	}
+	tensors := tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+	)
 	for block := range uint32(2) {
 		prefix := fmt.Sprintf("blk.%d.", block)
-		tensors = append(tensors,
-			tensorInfo(prefix+"attn_norm.weight", 8),
-			tensorInfo(prefix+"post_attention_norm.weight", 8),
-			tensorInfo(prefix+"attn_q.weight", 8, 16),
-			tensorInfo(prefix+"attn_k.weight", 8, 4),
-			tensorInfo(prefix+"attn_v.weight", 8, 4),
-			tensorInfo(prefix+"attn_output.weight", 8, 8),
-			tensorInfo(prefix+"attn_q_norm.weight", 4),
-			tensorInfo(prefix+"attn_k_norm.weight", 4),
-			tensorInfo(prefix+"ffn_gate.weight", 8, 16),
-			tensorInfo(prefix+"ffn_up.weight", 8, 16),
-			tensorInfo(prefix+"ffn_down.weight", 16, 8),
-		)
+		tensors = append(tensors, tensorInfos(
+			prefix+"attn_norm.weight", 8,
+			prefix+"post_attention_norm.weight", 8,
+			prefix+"attn_q.weight", 8, 16,
+			prefix+"attn_k.weight", 8, 4,
+			prefix+"attn_v.weight", 8, 4,
+			prefix+"attn_output.weight", 8, 8,
+			prefix+"attn_q_norm.weight", 4,
+			prefix+"attn_k_norm.weight", 4,
+			prefix+"ffn_gate.weight", 8, 16,
+			prefix+"ffn_up.weight", 8, 16,
+			prefix+"ffn_down.weight", 16, 8,
+		)...)
 	}
-	tensors = append(tensors,
-		tensorInfo("blk.1.nextn.eh_proj.weight", 16, 8),
-		tensorInfo("blk.1.nextn.enorm.weight", 8),
-		tensorInfo("blk.1.nextn.hnorm.weight", 8),
-		tensorInfo("blk.1.nextn.embed_tokens.weight", 8, 32),
-		tensorInfo("blk.1.nextn.shared_head_norm.weight", 8),
-		tensorInfo("blk.1.nextn.shared_head_head.weight", 8, 32),
-	)
+	tensors = append(tensors, tensorInfos(
+		"blk.1.nextn.eh_proj.weight", 16, 8,
+		"blk.1.nextn.enorm.weight", 8,
+		"blk.1.nextn.hnorm.weight", 8,
+		"blk.1.nextn.embed_tokens.weight", 8, 32,
+		"blk.1.nextn.shared_head_norm.weight", 8,
+		"blk.1.nextn.shared_head_head.weight", 8, 32,
+	)...)
 	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
 	mtp := weights.SingleCatalogDraft
 	if len(weights.Layers) != 1 || mtp == nil || mtp.Layer.Recurrent ||
@@ -1363,30 +1363,30 @@ func TestReadWeightsKimiLinearHybrid(t *testing.T) {
 
 		RecurrentLayers: []bool{true, false}},
 	}
-	tensors := []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8), tensorInfo("blk.0.attn_q.weight", 8, 4),
-		tensorInfo("blk.0.attn_k.weight", 8, 4), tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 4, 8),
-		tensorInfo("blk.0.ssm_conv1d_q.weight", 3, 1, 4, 1),
-		tensorInfo("blk.0.ssm_conv1d_k.weight", 3, 1, 4),
-		tensorInfo("blk.0.ssm_conv1d_v.weight", 3, 1, 4, 1),
-		tensorInfo("blk.0.ssm_f_a.weight", 8, 2), tensorInfo("blk.0.ssm_f_b.weight", 2, 4),
-		tensorInfo("blk.0.ssm_beta.weight", 8, 2), tensorInfo("blk.0.ssm_a", 1, 2, 1, 1),
-		tensorInfo("blk.0.ssm_dt.bias", 4), tensorInfo("blk.0.ssm_g_a.weight", 8, 2),
-		tensorInfo("blk.0.ssm_g_b.weight", 2, 4), tensorInfo("blk.0.ssm_norm.weight", 2),
-		tensorInfo("blk.0.ffn_norm.weight", 8), tensorInfo("blk.0.ffn_gate.weight", 8, 12),
-		tensorInfo("blk.0.ffn_up.weight", 8, 12), tensorInfo("blk.0.ffn_down.weight", 12, 8),
-		tensorInfo("blk.1.attn_norm.weight", 8), tensorInfo("blk.1.attn_q.weight", 8, 8),
-		tensorInfo("blk.1.attn_kv_a_mqa.weight", 8, 5), tensorInfo("blk.1.attn_kv_a_norm.weight", 3),
-		tensorInfo("blk.1.attn_k_b.weight", 2, 3, 2), tensorInfo("blk.1.attn_v_b.weight", 3, 2, 2),
-		tensorInfo("blk.1.attn_output.weight", 4, 8), tensorInfo("blk.1.ffn_norm.weight", 8),
-		tensorInfo("blk.1.ffn_gate_inp.weight", 8, 4), tensorInfo("blk.1.ffn_gate_exps.weight", 8, 6, 4),
-		tensorInfo("blk.1.ffn_up_exps.weight", 8, 6, 4), tensorInfo("blk.1.ffn_down_exps.weight", 6, 8, 4),
-		tensorInfo("blk.1.exp_probs_b.bias", 4), tensorInfo("blk.1.ffn_gate_shexp.weight", 8, 6),
-		tensorInfo("blk.1.ffn_up_shexp.weight", 8, 6), tensorInfo("blk.1.ffn_down_shexp.weight", 6, 8),
-	}
+	tensors := tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8, "blk.0.attn_q.weight", 8, 4,
+		"blk.0.attn_k.weight", 8, 4, "blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 4, 8,
+		"blk.0.ssm_conv1d_q.weight", 3, 1, 4, 1,
+		"blk.0.ssm_conv1d_k.weight", 3, 1, 4,
+		"blk.0.ssm_conv1d_v.weight", 3, 1, 4, 1,
+		"blk.0.ssm_f_a.weight", 8, 2, "blk.0.ssm_f_b.weight", 2, 4,
+		"blk.0.ssm_beta.weight", 8, 2, "blk.0.ssm_a", 1, 2, 1, 1,
+		"blk.0.ssm_dt.bias", 4, "blk.0.ssm_g_a.weight", 8, 2,
+		"blk.0.ssm_g_b.weight", 2, 4, "blk.0.ssm_norm.weight", 2,
+		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_gate.weight", 8, 12,
+		"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_down.weight", 12, 8,
+		"blk.1.attn_norm.weight", 8, "blk.1.attn_q.weight", 8, 8,
+		"blk.1.attn_kv_a_mqa.weight", 8, 5, "blk.1.attn_kv_a_norm.weight", 3,
+		"blk.1.attn_k_b.weight", 2, 3, 2, "blk.1.attn_v_b.weight", 3, 2, 2,
+		"blk.1.attn_output.weight", 4, 8, "blk.1.ffn_norm.weight", 8,
+		"blk.1.ffn_gate_inp.weight", 8, 4, "blk.1.ffn_gate_exps.weight", 8, 6, 4,
+		"blk.1.ffn_up_exps.weight", 8, 6, 4, "blk.1.ffn_down_exps.weight", 6, 8, 4,
+		"blk.1.exp_probs_b.bias", 4, "blk.1.ffn_gate_shexp.weight", 8, 6,
+		"blk.1.ffn_up_shexp.weight", 8, 6, "blk.1.ffn_down_shexp.weight", 6, 8,
+	)
 	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
 	if !weights.Layers[0].Recurrent || weights.Layers[1].Recurrent ||
 		weights.Layers[0].SSMQueryConv == nil || weights.Layers[0].SSMOutputGateB == nil ||
@@ -1401,28 +1401,28 @@ func TestReadWeightsRWKV6Qwen2(t *testing.T) {
 
 		VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1}, RecurrentSpec: RecurrentSpec{WKVHeadSize: 4, TimeMixExtraDim: 3, TimeDecayExtraDim: 2},
 	}
-	tensors := []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output_norm.bias", 8), tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.time_mix_w1.weight", 8, 15),
-		tensorInfo("blk.0.time_mix_w2.weight", 3, 8, 5),
-		tensorInfo("blk.0.time_mix_lerp_x.weight", 8, 1, 1),
-		tensorInfo("blk.0.time_mix_lerp_fused.weight", 8, 1, 1, 5),
-		tensorInfo("blk.0.time_mix_decay.weight", 8),
-		tensorInfo("blk.0.time_mix_decay_w1.weight", 8, 2),
-		tensorInfo("blk.0.time_mix_decay_w2.weight", 2, 8),
-		tensorInfo("blk.0.time_mix_key.weight", 8, 4),
-		tensorInfo("blk.0.time_mix_value.weight", 8, 4),
-		tensorInfo("blk.0.time_mix_receptance.weight", 8, 8),
-		tensorInfo("blk.0.time_mix_gate.weight", 8, 8),
-		tensorInfo("blk.0.time_mix_output.weight", 8, 8),
-		tensorInfo("blk.0.time_mix_key.bias", 4),
-		tensorInfo("blk.0.time_mix_value.bias", 4),
-		tensorInfo("blk.0.time_mix_receptance.bias", 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8), tensorInfo("blk.0.ffn_gate.weight", 8, 12),
-		tensorInfo("blk.0.ffn_up.weight", 8, 12), tensorInfo("blk.0.ffn_down.weight", 12, 8),
-	}
+	tensors := tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output_norm.bias", 8, "output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.time_mix_w1.weight", 8, 15,
+		"blk.0.time_mix_w2.weight", 3, 8, 5,
+		"blk.0.time_mix_lerp_x.weight", 8, 1, 1,
+		"blk.0.time_mix_lerp_fused.weight", 8, 1, 1, 5,
+		"blk.0.time_mix_decay.weight", 8,
+		"blk.0.time_mix_decay_w1.weight", 8, 2,
+		"blk.0.time_mix_decay_w2.weight", 2, 8,
+		"blk.0.time_mix_key.weight", 8, 4,
+		"blk.0.time_mix_value.weight", 8, 4,
+		"blk.0.time_mix_receptance.weight", 8, 8,
+		"blk.0.time_mix_gate.weight", 8, 8,
+		"blk.0.time_mix_output.weight", 8, 8,
+		"blk.0.time_mix_key.bias", 4,
+		"blk.0.time_mix_value.bias", 4,
+		"blk.0.time_mix_receptance.bias", 8,
+		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_gate.weight", 8, 12,
+		"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_down.weight", 12, 8,
+	)
 	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
 	layer := weights.Layers[0]
 	if !layer.Recurrent || layer.TimeMixW1 == nil || layer.TimeMixOutput == nil ||
@@ -1438,23 +1438,23 @@ func TestReadWeightsRWKV6(t *testing.T) {
 
 		VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2}, RecurrentSpec: RecurrentSpec{WKVHeadSize: 4, TimeMixExtraDim: 3, TimeDecayExtraDim: 2},
 	}
-	tensors := []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32), tensorInfo("token_embd_norm.weight", 8),
-		tensorInfo("token_embd_norm.bias", 8), tensorInfo("output_norm.weight", 8),
-		tensorInfo("output_norm.bias", 8), tensorInfo("output.weight", 8, 32),
-		tensorInfo("blk.0.attn_norm.weight", 8), tensorInfo("blk.0.attn_norm.bias", 8),
-		tensorInfo("blk.0.attn_norm_2.weight", 8), tensorInfo("blk.0.attn_norm_2.bias", 8),
-		tensorInfo("blk.0.time_mix_w1.weight", 8, 15), tensorInfo("blk.0.time_mix_w2.weight", 3, 8, 5),
-		tensorInfo("blk.0.time_mix_lerp_x.weight", 8, 1, 1), tensorInfo("blk.0.time_mix_lerp_fused.weight", 8, 1, 1, 5),
-		tensorInfo("blk.0.time_mix_first.weight", 4, 2), tensorInfo("blk.0.time_mix_decay.weight", 8),
-		tensorInfo("blk.0.time_mix_decay_w1.weight", 8, 2), tensorInfo("blk.0.time_mix_decay_w2.weight", 2, 8),
-		tensorInfo("blk.0.time_mix_key.weight", 8, 8), tensorInfo("blk.0.time_mix_value.weight", 8, 8),
-		tensorInfo("blk.0.time_mix_receptance.weight", 8, 8), tensorInfo("blk.0.time_mix_gate.weight", 8, 8),
-		tensorInfo("blk.0.time_mix_ln.weight", 8), tensorInfo("blk.0.time_mix_ln.bias", 8),
-		tensorInfo("blk.0.time_mix_output.weight", 8, 8), tensorInfo("blk.0.channel_mix_lerp_k.weight", 8, 1, 1),
-		tensorInfo("blk.0.channel_mix_lerp_r.weight", 8, 1, 1), tensorInfo("blk.0.channel_mix_key.weight", 8, 12),
-		tensorInfo("blk.0.channel_mix_value.weight", 12, 8), tensorInfo("blk.0.channel_mix_receptance.weight", 8, 8),
-	}
+	tensors := tensorInfos(
+		"token_embd.weight", 8, 32, "token_embd_norm.weight", 8,
+		"token_embd_norm.bias", 8, "output_norm.weight", 8,
+		"output_norm.bias", 8, "output.weight", 8, 32,
+		"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+		"blk.0.attn_norm_2.weight", 8, "blk.0.attn_norm_2.bias", 8,
+		"blk.0.time_mix_w1.weight", 8, 15, "blk.0.time_mix_w2.weight", 3, 8, 5,
+		"blk.0.time_mix_lerp_x.weight", 8, 1, 1, "blk.0.time_mix_lerp_fused.weight", 8, 1, 1, 5,
+		"blk.0.time_mix_first.weight", 4, 2, "blk.0.time_mix_decay.weight", 8,
+		"blk.0.time_mix_decay_w1.weight", 8, 2, "blk.0.time_mix_decay_w2.weight", 2, 8,
+		"blk.0.time_mix_key.weight", 8, 8, "blk.0.time_mix_value.weight", 8, 8,
+		"blk.0.time_mix_receptance.weight", 8, 8, "blk.0.time_mix_gate.weight", 8, 8,
+		"blk.0.time_mix_ln.weight", 8, "blk.0.time_mix_ln.bias", 8,
+		"blk.0.time_mix_output.weight", 8, 8, "blk.0.channel_mix_lerp_k.weight", 8, 1, 1,
+		"blk.0.channel_mix_lerp_r.weight", 8, 1, 1, "blk.0.channel_mix_key.weight", 8, 12,
+		"blk.0.channel_mix_value.weight", 12, 8, "blk.0.channel_mix_receptance.weight", 8, 8,
+	)
 	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
 	layer := weights.Layers[0]
 	if !layer.Recurrent || layer.TimeMixFirst == nil || layer.TimeMixLN == nil ||
@@ -1490,22 +1490,22 @@ func denseBiasedWeightFixture(architecture string) (Spec, *gguf.File) {
 		KeyLength:   4,
 		ValueLength: 4},
 	}
-	file := &gguf.File{Tensors: []gguf.TensorInfo{
-		tensorInfo("token_embd.weight", 8, 32),
-		tensorInfo("output_norm.weight", 8),
-		tensorInfo("blk.0.attn_norm.weight", 8),
-		tensorInfo("blk.0.attn_q.weight", 8, 8),
-		tensorInfo("blk.0.attn_k.weight", 8, 4),
-		tensorInfo("blk.0.attn_v.weight", 8, 4),
-		tensorInfo("blk.0.attn_output.weight", 8, 8),
-		tensorInfo("blk.0.attn_output.bias", 8),
-		tensorInfo("blk.0.ffn_norm.weight", 8),
-		tensorInfo("blk.0.ffn_gate.weight", 8, 16),
-		tensorInfo("blk.0.ffn_up.weight", 8, 16),
-		tensorInfo("blk.0.ffn_down.weight", 16, 8),
-		tensorInfo("blk.0.ffn_gate.bias", 16),
-		tensorInfo("blk.0.ffn_up.bias", 16),
-		tensorInfo("blk.0.ffn_down.bias", 8),
-	}}
+	file := &gguf.File{Tensors: tensorInfos(
+		"token_embd.weight", 8, 32,
+		"output_norm.weight", 8,
+		"blk.0.attn_norm.weight", 8,
+		"blk.0.attn_q.weight", 8, 8,
+		"blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4,
+		"blk.0.attn_output.weight", 8, 8,
+		"blk.0.attn_output.bias", 8,
+		"blk.0.ffn_norm.weight", 8,
+		"blk.0.ffn_gate.weight", 8, 16,
+		"blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+		"blk.0.ffn_gate.bias", 16,
+		"blk.0.ffn_up.bias", 16,
+		"blk.0.ffn_down.bias", 8,
+	)}
 	return spec, file
 }

@@ -15,9 +15,6 @@ func ropeDefaultFixture(t *testing.T, extra ...gguf.Metadata) *gguf.File {
 	scalar := func(key string, kind gguf.ValueType, data any) gguf.Metadata {
 		return gguftest.Metadata(key, kind, data)
 	}
-	array := func(key string, kind gguf.ValueType, data any) gguf.Metadata {
-		return gguf.Metadata{Key: key, Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: kind, Data: data}}
-	}
 	metadata := []gguf.Metadata{
 		scalar("general.architecture", gguf.ValueTypeString, "clip"),
 		scalar(visionEncoderEnabledKey, gguf.ValueTypeBool, true),
@@ -30,8 +27,8 @@ func ropeDefaultFixture(t *testing.T, extra ...gguf.Metadata) *gguf.File {
 		scalar(visionLayerCountKey, gguf.ValueTypeUint32, uint32(27)),
 		scalar(visionHeadCountKey, gguf.ValueTypeUint32, uint32(16)),
 		scalar(visionNormEpsilonKey, gguf.ValueTypeFloat32, float32(1e-6)),
-		array(visionImageMeanKey, gguf.ValueTypeFloat32, []float32{0.5, 0.5, 0.5}),
-		array(visionImageStandardKey, gguf.ValueTypeFloat32, []float32{0.5, 0.5, 0.5}),
+		gguftest.Array(visionImageMeanKey, gguf.ValueTypeFloat32, []float32{0.5, 0.5, 0.5}),
+		gguftest.Array(visionImageStandardKey, gguf.ValueTypeFloat32, []float32{0.5, 0.5, 0.5}),
 	}
 	path := filepath.Join(t.TempDir(), "mmproj.gguf")
 	tensors := []gguf.TensorData{testutil.GGUFTensorF32("v.patch_embd.weight", []uint64{4, 4}, 1)}

@@ -20,25 +20,25 @@ func TestBuildKimiLinearKDAAndMLABlocks(t *testing.T) {
 	}
 	t.Run("kda", func(t *testing.T) {
 		builder := tensor.NewBuilder()
-		input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+		input := floatInput(builder, "input", 8, 2)
 		weights := kimiLinearCommonInputs(builder, spec, false)
-		weights.AttentionQ = builder.Input("q", dtype.F32, tensor.MustShape(8, 4))
-		weights.AttentionK = builder.Input("k", dtype.F32, tensor.MustShape(8, 4))
-		weights.AttentionV = builder.Input("v", dtype.F32, tensor.MustShape(8, 4))
-		weights.AttentionOutput = builder.Input("o", dtype.F32, tensor.MustShape(4, 8))
-		weights.SSMQueryConv = builder.Input("cq", dtype.F32, tensor.MustShape(3, 1, 4, 1))
-		weights.SSMKeyConv = builder.Input("ck", dtype.F32, tensor.MustShape(3, 1, 4, 1))
-		weights.SSMValueConv = builder.Input("cv", dtype.F32, tensor.MustShape(3, 1, 4, 1))
-		weights.SSMForgetA = builder.Input("fa", dtype.F32, tensor.MustShape(8, 2))
-		weights.SSMForgetB = builder.Input("fb", dtype.F32, tensor.MustShape(2, 4))
-		weights.SSMBeta = builder.Input("beta", dtype.F32, tensor.MustShape(8, 2))
-		weights.SSMA = builder.Input("a", dtype.F32, tensor.MustShape(1, 2, 1, 1))
-		weights.SSMTimeStep = builder.Input("dt", dtype.F32, tensor.MustShape(4))
-		weights.SSMOutputGateA = builder.Input("ga", dtype.F32, tensor.MustShape(8, 2))
-		weights.SSMOutputGateB = builder.Input("gb", dtype.F32, tensor.MustShape(2, 4))
-		weights.SSMNorm = builder.Input("ssm_norm", dtype.F32, tensor.MustShape(2))
-		conv := builder.Input("conv", dtype.F32, tensor.MustShape(2, 12))
-		state := builder.Input("state", dtype.F32, tensor.MustShape(2, 2, 2, 1))
+		weights.AttentionQ = floatInput(builder, "q", 8, 4)
+		weights.AttentionK = floatInput(builder, "k", 8, 4)
+		weights.AttentionV = floatInput(builder, "v", 8, 4)
+		weights.AttentionOutput = floatInput(builder, "o", 4, 8)
+		weights.SSMQueryConv = floatInput(builder, "cq", 3, 1, 4, 1)
+		weights.SSMKeyConv = floatInput(builder, "ck", 3, 1, 4, 1)
+		weights.SSMValueConv = floatInput(builder, "cv", 3, 1, 4, 1)
+		weights.SSMForgetA = floatInput(builder, "fa", 8, 2)
+		weights.SSMForgetB = floatInput(builder, "fb", 2, 4)
+		weights.SSMBeta = floatInput(builder, "beta", 8, 2)
+		weights.SSMA = floatInput(builder, "a", 1, 2, 1, 1)
+		weights.SSMTimeStep = floatInput(builder, "dt", 4)
+		weights.SSMOutputGateA = floatInput(builder, "ga", 8, 2)
+		weights.SSMOutputGateB = floatInput(builder, "gb", 2, 4)
+		weights.SSMNorm = floatInput(builder, "ssm_norm", 2)
+		conv := floatInput(builder, "conv", 2, 12)
+		state := floatInput(builder, "state", 2, 2, 2, 1)
 		result := testcheck.Must(buildFixtureLayerWithPlan(
 			builder, input, spec, weights, []uint32{0, 1}, conv, state,
 			bindFixtureSpec(spec).PlanLayer(0, true),
@@ -65,14 +65,14 @@ func TestBuildKimiLinearKDAAndMLABlocks(t *testing.T) {
 	})
 	t.Run("mla", func(t *testing.T) {
 		builder := tensor.NewBuilder()
-		input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+		input := floatInput(builder, "input", 8, 2)
 		weights := kimiLinearCommonInputs(builder, spec, true)
-		weights.AttentionQ = builder.Input("q", dtype.F32, tensor.MustShape(8, 8))
-		weights.AttentionKVAMQA = builder.Input("kva", dtype.F32, tensor.MustShape(8, 5))
-		weights.AttentionKVANorm = builder.Input("kva_norm", dtype.F32, tensor.MustShape(3))
-		weights.AttentionKB = builder.Input("kb", dtype.F32, tensor.MustShape(2, 3, 2))
-		weights.AttentionVB = builder.Input("vb", dtype.F32, tensor.MustShape(3, 2, 2))
-		weights.AttentionOutput = builder.Input("o", dtype.F32, tensor.MustShape(4, 8))
+		weights.AttentionQ = floatInput(builder, "q", 8, 8)
+		weights.AttentionKVAMQA = floatInput(builder, "kva", 8, 5)
+		weights.AttentionKVANorm = floatInput(builder, "kva_norm", 3)
+		weights.AttentionKB = floatInput(builder, "kb", 2, 3, 2)
+		weights.AttentionVB = floatInput(builder, "vb", 3, 2, 2)
+		weights.AttentionOutput = floatInput(builder, "o", 4, 8)
 		result := testcheck.Must(buildFixtureLayerWithPlan(
 			builder, input, spec, weights, []uint32{0, 1}, nil, nil,
 			bindFixtureSpec(spec).PlanLayer(1, false),
@@ -103,28 +103,28 @@ func TestBuildRWKV6Qwen2Block(t *testing.T) {
 		RMSNormEpsilon: 1e-6}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1}, RecurrentSpec: RecurrentSpec{WKVHeadSize: 4, TimeMixExtraDim: 3,
 		TimeDecayExtraDim: 2, RescaleEvery: 1},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := LayerGraphWeights{
-		AttentionNorm:     builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		TimeMixW1:         builder.Input("mix_w1", dtype.F32, tensor.MustShape(8, 15)),
-		TimeMixW2:         builder.Input("mix_w2", dtype.F32, tensor.MustShape(3, 8, 5)),
-		TimeMixLerpX:      builder.Input("lerp_x", dtype.F32, tensor.MustShape(8, 1, 1)),
-		TimeMixLerpFused:  builder.Input("lerp", dtype.F32, tensor.MustShape(8, 1, 1, 5)),
-		TimeMixDecay:      builder.Input("decay", dtype.F32, tensor.MustShape(8)),
-		TimeMixDecayW1:    builder.Input("decay_w1", dtype.F32, tensor.MustShape(8, 2)),
-		TimeMixDecayW2:    builder.Input("decay_w2", dtype.F32, tensor.MustShape(2, 8)),
-		TimeMixKey:        builder.Input("key", dtype.F32, tensor.MustShape(8, 4)),
-		TimeMixValue:      builder.Input("value", dtype.F32, tensor.MustShape(8, 4)),
-		TimeMixReceptance: builder.Input("receptance", dtype.F32, tensor.MustShape(8, 8)),
-		TimeMixGate:       builder.Input("gate", dtype.F32, tensor.MustShape(8, 8)),
-		TimeMixOutput:     builder.Input("output", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardNorm:   builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate:   builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:     builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown:   builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
+		AttentionNorm:     floatInput(builder, "attn_norm", 8),
+		TimeMixW1:         floatInput(builder, "mix_w1", 8, 15),
+		TimeMixW2:         floatInput(builder, "mix_w2", 3, 8, 5),
+		TimeMixLerpX:      floatInput(builder, "lerp_x", 8, 1, 1),
+		TimeMixLerpFused:  floatInput(builder, "lerp", 8, 1, 1, 5),
+		TimeMixDecay:      floatInput(builder, "decay", 8),
+		TimeMixDecayW1:    floatInput(builder, "decay_w1", 8, 2),
+		TimeMixDecayW2:    floatInput(builder, "decay_w2", 2, 8),
+		TimeMixKey:        floatInput(builder, "key", 8, 4),
+		TimeMixValue:      floatInput(builder, "value", 8, 4),
+		TimeMixReceptance: floatInput(builder, "receptance", 8, 8),
+		TimeMixGate:       floatInput(builder, "gate", 8, 8),
+		TimeMixOutput:     floatInput(builder, "output", 8, 8),
+		FeedForwardNorm:   floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate:   floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:     floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown:   floatInput(builder, "ffn_down", 12, 8),
 	}
-	shift := builder.Input("shift", dtype.F32, tensor.MustShape(8))
-	state := builder.Input("state", dtype.F32, tensor.MustShape(4, 4, 2, 1))
+	shift := floatInput(builder, "shift", 8)
+	state := floatInput(builder, "state", 4, 4, 2, 1)
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, nil, shift, state, 0))(t)
 	if !result.Output.Shape.Equal(input.Shape) || !result.Key.Shape.Equal(shift.Shape) || !result.Value.Shape.Equal(state.Shape) {
 		t.Fatalf("unexpected WKV6-Qwen2 result: %+v", result)
@@ -153,35 +153,35 @@ func TestBuildRWKV6Block(t *testing.T) {
 		LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2}, RecurrentSpec: RecurrentSpec{WKVHeadSize: 4, TimeMixExtraDim: 3,
 		TimeDecayExtraDim: 2, RescaleEvery: 1},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := LayerGraphWeights{
-		AttentionNorm:        builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionNormBias:    builder.Input("attn_norm_bias", dtype.F32, tensor.MustShape(8)),
-		AttentionNorm2:       builder.Input("attn_norm_2", dtype.F32, tensor.MustShape(8)),
-		AttentionNorm2Bias:   builder.Input("attn_norm_2_bias", dtype.F32, tensor.MustShape(8)),
-		TimeMixW1:            builder.Input("mix_w1", dtype.F32, tensor.MustShape(8, 15)),
-		TimeMixW2:            builder.Input("mix_w2", dtype.F32, tensor.MustShape(3, 8, 5)),
-		TimeMixLerpX:         builder.Input("lerp_x", dtype.F32, tensor.MustShape(8, 1, 1)),
-		TimeMixLerpFused:     builder.Input("lerp", dtype.F32, tensor.MustShape(8, 1, 1, 5)),
-		TimeMixFirst:         builder.Input("first", dtype.F32, tensor.MustShape(4, 2)),
-		TimeMixDecay:         builder.Input("decay", dtype.F32, tensor.MustShape(8)),
-		TimeMixDecayW1:       builder.Input("decay_w1", dtype.F32, tensor.MustShape(8, 2)),
-		TimeMixDecayW2:       builder.Input("decay_w2", dtype.F32, tensor.MustShape(2, 8)),
-		TimeMixKey:           builder.Input("key", dtype.F32, tensor.MustShape(8, 8)),
-		TimeMixValue:         builder.Input("value", dtype.F32, tensor.MustShape(8, 8)),
-		TimeMixReceptance:    builder.Input("receptance", dtype.F32, tensor.MustShape(8, 8)),
-		TimeMixGate:          builder.Input("gate", dtype.F32, tensor.MustShape(8, 8)),
-		TimeMixLN:            builder.Input("mix_ln", dtype.F32, tensor.MustShape(8)),
-		TimeMixLNBias:        builder.Input("mix_ln_bias", dtype.F32, tensor.MustShape(8)),
-		TimeMixOutput:        builder.Input("output", dtype.F32, tensor.MustShape(8, 8)),
-		ChannelMixLerpK:      builder.Input("channel_lerp_k", dtype.F32, tensor.MustShape(8, 1, 1)),
-		ChannelMixLerpR:      builder.Input("channel_lerp_r", dtype.F32, tensor.MustShape(8, 1, 1)),
-		ChannelMixKey:        builder.Input("channel_key", dtype.F32, tensor.MustShape(8, 12)),
-		ChannelMixValue:      builder.Input("channel_value", dtype.F32, tensor.MustShape(12, 8)),
-		ChannelMixReceptance: builder.Input("channel_receptance", dtype.F32, tensor.MustShape(8, 8)),
+		AttentionNorm:        floatInput(builder, "attn_norm", 8),
+		AttentionNormBias:    floatInput(builder, "attn_norm_bias", 8),
+		AttentionNorm2:       floatInput(builder, "attn_norm_2", 8),
+		AttentionNorm2Bias:   floatInput(builder, "attn_norm_2_bias", 8),
+		TimeMixW1:            floatInput(builder, "mix_w1", 8, 15),
+		TimeMixW2:            floatInput(builder, "mix_w2", 3, 8, 5),
+		TimeMixLerpX:         floatInput(builder, "lerp_x", 8, 1, 1),
+		TimeMixLerpFused:     floatInput(builder, "lerp", 8, 1, 1, 5),
+		TimeMixFirst:         floatInput(builder, "first", 4, 2),
+		TimeMixDecay:         floatInput(builder, "decay", 8),
+		TimeMixDecayW1:       floatInput(builder, "decay_w1", 8, 2),
+		TimeMixDecayW2:       floatInput(builder, "decay_w2", 2, 8),
+		TimeMixKey:           floatInput(builder, "key", 8, 8),
+		TimeMixValue:         floatInput(builder, "value", 8, 8),
+		TimeMixReceptance:    floatInput(builder, "receptance", 8, 8),
+		TimeMixGate:          floatInput(builder, "gate", 8, 8),
+		TimeMixLN:            floatInput(builder, "mix_ln", 8),
+		TimeMixLNBias:        floatInput(builder, "mix_ln_bias", 8),
+		TimeMixOutput:        floatInput(builder, "output", 8, 8),
+		ChannelMixLerpK:      floatInput(builder, "channel_lerp_k", 8, 1, 1),
+		ChannelMixLerpR:      floatInput(builder, "channel_lerp_r", 8, 1, 1),
+		ChannelMixKey:        floatInput(builder, "channel_key", 8, 12),
+		ChannelMixValue:      floatInput(builder, "channel_value", 12, 8),
+		ChannelMixReceptance: floatInput(builder, "channel_receptance", 8, 8),
 	}
-	shift := builder.Input("shift", dtype.F32, tensor.MustShape(8, 2))
-	state := builder.Input("state", dtype.F32, tensor.MustShape(4, 4, 2, 1))
+	shift := floatInput(builder, "shift", 8, 2)
+	state := floatInput(builder, "state", 4, 4, 2, 1)
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, nil, shift, state, 0))(t)
 	if !result.Output.Shape.Equal(input.Shape) || !result.Key.Shape.Equal(shift.Shape) || !result.Value.Shape.Equal(state.Shape) {
 		t.Fatalf("unexpected WKV6 result: %+v", result)
@@ -210,10 +210,10 @@ func TestBuildRWKV7BlockValueResidual(t *testing.T) {
 		LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2}, RecurrentSpec: RecurrentSpec{WKVHeadSize: 4, TokenShiftCount: 2,
 		DecayLoRARank: 3, ICLRLoRARank: 2, ValueMixLoRARank: 3, GateLoRARank: 2},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := rwkv7GraphWeights(builder, spec, true)
-	shift := builder.Input("shift", dtype.F32, tensor.MustShape(8, 2))
-	state := builder.Input("state", dtype.F32, tensor.MustShape(4, 4, 2, 1))
+	shift := floatInput(builder, "shift", 8, 2)
+	state := floatInput(builder, "state", 4, 4, 2, 1)
 	first := testcheck.Must(buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, nil, shift, state, 0))(t)
 	if first.Auxiliary == nil || !first.Auxiliary.Shape.Equal(input.Shape) ||
 		!first.Output.Shape.Equal(input.Shape) || !first.Key.Shape.Equal(shift.Shape) || !first.Value.Shape.Equal(state.Shape) {
@@ -246,10 +246,10 @@ func TestBuildARWKV7UngatedBlock(t *testing.T) {
 		RMSNormEpsilon: 1e-6}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2}, RecurrentSpec: RecurrentSpec{WKVHeadSize: 4, TokenShiftCount: 1,
 		DecayLoRARank: 3, ICLRLoRARank: 2, ValueMixLoRARank: 3},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := rwkv7GraphWeights(builder, spec, false)
-	shift := builder.Input("shift", dtype.F32, tensor.MustShape(8, 1))
-	state := builder.Input("state", dtype.F32, tensor.MustShape(4, 4, 2, 1))
+	shift := floatInput(builder, "shift", 8, 1)
+	state := floatInput(builder, "state", 4, 4, 2, 1)
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, nil, shift, state, 0))(t)
 	if result.Auxiliary == nil || !result.Output.Shape.Equal(input.Shape) || !result.Key.Shape.Equal(shift.Shape) {
 		t.Fatalf("unexpected ARWKV7 result: %+v", result)
@@ -269,54 +269,54 @@ func rwkv7GraphWeights(builder *tensor.Builder, spec Spec, classic bool) LayerGr
 		lerps = 6
 	}
 	weights := LayerGraphWeights{
-		AttentionNorm:     builder.Input("attn_norm", dtype.F32, tensor.MustShape(embedding)),
-		TimeMixW0:         builder.Input("mix_w0", dtype.F32, tensor.MustShape(embedding)),
-		TimeMixW1:         builder.Input("mix_w1", dtype.F32, tensor.MustShape(embedding, uint64(spec.DecayLoRARank))),
-		TimeMixW2:         builder.Input("mix_w2", dtype.F32, tensor.MustShape(uint64(spec.DecayLoRARank), embedding)),
-		TimeMixA0:         builder.Input("mix_a0", dtype.F32, tensor.MustShape(embedding)),
-		TimeMixA1:         builder.Input("mix_a1", dtype.F32, tensor.MustShape(embedding, uint64(spec.ICLRLoRARank))),
-		TimeMixA2:         builder.Input("mix_a2", dtype.F32, tensor.MustShape(uint64(spec.ICLRLoRARank), embedding)),
-		TimeMixV0:         builder.Input("mix_v0", dtype.F32, tensor.MustShape(embedding)),
-		TimeMixV1:         builder.Input("mix_v1", dtype.F32, tensor.MustShape(embedding, uint64(spec.ICLRLoRARank))),
-		TimeMixV2:         builder.Input("mix_v2", dtype.F32, tensor.MustShape(uint64(spec.ICLRLoRARank), embedding)),
-		TimeMixLerpFused:  builder.Input("lerp", dtype.F32, tensor.MustShape(embedding, 1, 1, lerps)),
-		TimeMixKK:         builder.Input("mix_kk", dtype.F32, tensor.MustShape(embedding)),
-		TimeMixKA:         builder.Input("mix_ka", dtype.F32, tensor.MustShape(embedding)),
-		TimeMixRK:         builder.Input("mix_rk", dtype.F32, tensor.MustShape(embedding)),
-		TimeMixKey:        builder.Input("key", dtype.F32, tensor.MustShape(embedding, embedding)),
-		TimeMixValue:      builder.Input("value", dtype.F32, tensor.MustShape(embedding, embedding)),
-		TimeMixReceptance: builder.Input("receptance", dtype.F32, tensor.MustShape(embedding, embedding)),
-		TimeMixOutput:     builder.Input("output", dtype.F32, tensor.MustShape(embedding, embedding)),
+		AttentionNorm:     floatInput(builder, "attn_norm", embedding),
+		TimeMixW0:         floatInput(builder, "mix_w0", embedding),
+		TimeMixW1:         floatInput(builder, "mix_w1", embedding, uint64(spec.DecayLoRARank)),
+		TimeMixW2:         floatInput(builder, "mix_w2", uint64(spec.DecayLoRARank), embedding),
+		TimeMixA0:         floatInput(builder, "mix_a0", embedding),
+		TimeMixA1:         floatInput(builder, "mix_a1", embedding, uint64(spec.ICLRLoRARank)),
+		TimeMixA2:         floatInput(builder, "mix_a2", uint64(spec.ICLRLoRARank), embedding),
+		TimeMixV0:         floatInput(builder, "mix_v0", embedding),
+		TimeMixV1:         floatInput(builder, "mix_v1", embedding, uint64(spec.ICLRLoRARank)),
+		TimeMixV2:         floatInput(builder, "mix_v2", uint64(spec.ICLRLoRARank), embedding),
+		TimeMixLerpFused:  floatInput(builder, "lerp", embedding, 1, 1, lerps),
+		TimeMixKK:         floatInput(builder, "mix_kk", embedding),
+		TimeMixKA:         floatInput(builder, "mix_ka", embedding),
+		TimeMixRK:         floatInput(builder, "mix_rk", embedding),
+		TimeMixKey:        floatInput(builder, "key", embedding, embedding),
+		TimeMixValue:      floatInput(builder, "value", embedding, embedding),
+		TimeMixReceptance: floatInput(builder, "receptance", embedding, embedding),
+		TimeMixOutput:     floatInput(builder, "output", embedding, embedding),
 	}
 	if spec.GateLoRARank > 0 {
-		weights.TimeMixG1 = builder.Input("mix_g1", dtype.F32, tensor.MustShape(embedding, uint64(spec.GateLoRARank)))
-		weights.TimeMixG2 = builder.Input("mix_g2", dtype.F32, tensor.MustShape(uint64(spec.GateLoRARank), embedding))
+		weights.TimeMixG1 = floatInput(builder, "mix_g1", embedding, uint64(spec.GateLoRARank))
+		weights.TimeMixG2 = floatInput(builder, "mix_g2", uint64(spec.GateLoRARank), embedding)
 	}
 	if classic {
-		weights.AttentionNormBias = builder.Input("attn_norm_bias", dtype.F32, tensor.MustShape(embedding))
-		weights.AttentionNorm2 = builder.Input("attn_norm_2", dtype.F32, tensor.MustShape(embedding))
-		weights.AttentionNorm2Bias = builder.Input("attn_norm_2_bias", dtype.F32, tensor.MustShape(embedding))
-		weights.TimeMixLN = builder.Input("mix_ln", dtype.F32, tensor.MustShape(embedding))
-		weights.TimeMixLNBias = builder.Input("mix_ln_bias", dtype.F32, tensor.MustShape(embedding))
-		weights.ChannelMixLerpK = builder.Input("channel_lerp", dtype.F32, tensor.MustShape(embedding, 1, 1))
-		weights.ChannelMixKey = builder.Input("channel_key", dtype.F32, tensor.MustShape(embedding, uint64(spec.FeedForwardLength)))
-		weights.ChannelMixValue = builder.Input("channel_value", dtype.F32, tensor.MustShape(uint64(spec.FeedForwardLength), embedding))
+		weights.AttentionNormBias = floatInput(builder, "attn_norm_bias", embedding)
+		weights.AttentionNorm2 = floatInput(builder, "attn_norm_2", embedding)
+		weights.AttentionNorm2Bias = floatInput(builder, "attn_norm_2_bias", embedding)
+		weights.TimeMixLN = floatInput(builder, "mix_ln", embedding)
+		weights.TimeMixLNBias = floatInput(builder, "mix_ln_bias", embedding)
+		weights.ChannelMixLerpK = floatInput(builder, "channel_lerp", embedding, 1, 1)
+		weights.ChannelMixKey = floatInput(builder, "channel_key", embedding, uint64(spec.FeedForwardLength))
+		weights.ChannelMixValue = floatInput(builder, "channel_value", uint64(spec.FeedForwardLength), embedding)
 	} else {
-		weights.FeedForwardNorm = builder.Input("ffn_norm", dtype.F32, tensor.MustShape(embedding))
-		weights.FeedForwardGate = builder.Input("ffn_gate", dtype.F32, tensor.MustShape(embedding, uint64(spec.FeedForwardLength)))
-		weights.FeedForwardUp = builder.Input("ffn_up", dtype.F32, tensor.MustShape(embedding, uint64(spec.FeedForwardLength)))
-		weights.FeedForwardDown = builder.Input("ffn_down", dtype.F32, tensor.MustShape(uint64(spec.FeedForwardLength), embedding))
+		weights.FeedForwardNorm = floatInput(builder, "ffn_norm", embedding)
+		weights.FeedForwardGate = floatInput(builder, "ffn_gate", embedding, uint64(spec.FeedForwardLength))
+		weights.FeedForwardUp = floatInput(builder, "ffn_up", embedding, uint64(spec.FeedForwardLength))
+		weights.FeedForwardDown = floatInput(builder, "ffn_down", uint64(spec.FeedForwardLength), embedding)
 	}
 	return weights
 }
 
 func kimiLinearCommonInputs(builder *tensor.Builder, spec Spec, moe bool) LayerGraphWeights {
 	weights := LayerGraphWeights{
-		AttentionNorm:   builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardNorm: builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate: builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:   builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown: builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
+		AttentionNorm:   floatInput(builder, "attn_norm", 8),
+		FeedForwardNorm: floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate: floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:   floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown: floatInput(builder, "ffn_down", 12, 8),
 	}
 	if !moe {
 		return weights
@@ -324,14 +324,14 @@ func kimiLinearCommonInputs(builder *tensor.Builder, spec Spec, moe bool) LayerG
 	weights.FeedForwardGate = nil
 	weights.FeedForwardUp = nil
 	weights.FeedForwardDown = nil
-	weights.FeedForwardRouter = builder.Input("router", dtype.F32, tensor.MustShape(8, 4))
-	weights.FeedForwardGateExperts = builder.Input("eg", dtype.F32, tensor.MustShape(8, 6, 4))
-	weights.FeedForwardUpExperts = builder.Input("eu", dtype.F32, tensor.MustShape(8, 6, 4))
-	weights.FeedForwardDownExperts = builder.Input("ed", dtype.F32, tensor.MustShape(6, 8, 4))
-	weights.FeedForwardExpertBias = builder.Input("eb", dtype.F32, tensor.MustShape(4))
-	weights.FeedForwardSharedGate = builder.Input("sg", dtype.F32, tensor.MustShape(8, 6))
-	weights.FeedForwardSharedUp = builder.Input("su", dtype.F32, tensor.MustShape(8, 6))
-	weights.FeedForwardSharedDown = builder.Input("sd", dtype.F32, tensor.MustShape(6, 8))
+	weights.FeedForwardRouter = floatInput(builder, "router", 8, 4)
+	weights.FeedForwardGateExperts = floatInput(builder, "eg", 8, 6, 4)
+	weights.FeedForwardUpExperts = floatInput(builder, "eu", 8, 6, 4)
+	weights.FeedForwardDownExperts = floatInput(builder, "ed", 6, 8, 4)
+	weights.FeedForwardExpertBias = floatInput(builder, "eb", 4)
+	weights.FeedForwardSharedGate = floatInput(builder, "sg", 8, 6)
+	weights.FeedForwardSharedUp = floatInput(builder, "su", 8, 6)
+	weights.FeedForwardSharedDown = floatInput(builder, "sd", 6, 8)
 	return weights
 }
 
@@ -347,18 +347,18 @@ func TestCompiledEncoderBlockUsesRelativeAttention(t *testing.T) {
 		KeyLength:   4,
 		ValueLength: 4}, EncoderSpec: EncoderSpec{RelativeBuckets: 4},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 3))
+	input := floatInput(builder, "input", 8, 3)
 	weights := LayerGraphWeights{
-		AttentionNorm:         builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:            builder.Input("attn_q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:            builder.Input("attn_k", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionV:            builder.Input("attn_v", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionOutput:       builder.Input("attn_o", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionRelativeBias: builder.Input("attn_rel_b", dtype.F32, tensor.MustShape(2, 4)),
-		FeedForwardNorm:       builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate:       builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 16)),
-		FeedForwardUp:         builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 16)),
-		FeedForwardDown:       builder.Input("ffn_down", dtype.F32, tensor.MustShape(16, 8)),
+		AttentionNorm:         floatInput(builder, "attn_norm", 8),
+		AttentionQ:            floatInput(builder, "attn_q", 8, 8),
+		AttentionK:            floatInput(builder, "attn_k", 8, 8),
+		AttentionV:            floatInput(builder, "attn_v", 8, 8),
+		AttentionOutput:       floatInput(builder, "attn_o", 8, 8),
+		AttentionRelativeBias: floatInput(builder, "attn_rel_b", 2, 4),
+		FeedForwardNorm:       floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate:       floatInput(builder, "ffn_gate", 8, 16),
+		FeedForwardUp:         floatInput(builder, "ffn_up", 8, 16),
+		FeedForwardDown:       floatInput(builder, "ffn_down", 16, 8),
 	}
 	plan := testcheck.Must(compileFixtureModelPlan(spec, Weights{}))(t)
 	program := testcheck.Must(plan.EncoderProgram(0))(t)
@@ -393,23 +393,23 @@ func TestCompiledDecoderBlockUsesCrossAttentionCache(t *testing.T) {
 
 		RMSNormEpsilon: 1e-6}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2, KeyLength: 4, ValueLength: 4}, EncoderSpec: EncoderSpec{DecoderBlockCount: 1, RelativeBuckets: 4},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
-	encoder := builder.Input("encoder", dtype.F32, tensor.MustShape(8, 3))
+	input := floatInput(builder, "input", 8, 2)
+	encoder := floatInput(builder, "encoder", 8, 3)
 	weights := LayerGraphWeights{
-		AttentionNorm:         builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:            builder.Input("attn_q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:            builder.Input("attn_k", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionV:            builder.Input("attn_v", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionOutput:       builder.Input("attn_o", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionRelativeBias: builder.Input("attn_rel_b", dtype.F32, tensor.MustShape(2, 4)),
-		CrossAttentionNorm:    builder.Input("cross_norm", dtype.F32, tensor.MustShape(8)),
-		CrossAttentionQ:       builder.Input("cross_q", dtype.F32, tensor.MustShape(8, 8)),
-		CrossAttentionK:       builder.Input("cross_k", dtype.F32, tensor.MustShape(8, 8)),
-		CrossAttentionV:       builder.Input("cross_v", dtype.F32, tensor.MustShape(8, 8)),
-		CrossAttentionOutput:  builder.Input("cross_o", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardNorm:       builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardUp:         builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 16)),
-		FeedForwardDown:       builder.Input("ffn_down", dtype.F32, tensor.MustShape(16, 8)),
+		AttentionNorm:         floatInput(builder, "attn_norm", 8),
+		AttentionQ:            floatInput(builder, "attn_q", 8, 8),
+		AttentionK:            floatInput(builder, "attn_k", 8, 8),
+		AttentionV:            floatInput(builder, "attn_v", 8, 8),
+		AttentionOutput:       floatInput(builder, "attn_o", 8, 8),
+		AttentionRelativeBias: floatInput(builder, "attn_rel_b", 2, 4),
+		CrossAttentionNorm:    floatInput(builder, "cross_norm", 8),
+		CrossAttentionQ:       floatInput(builder, "cross_q", 8, 8),
+		CrossAttentionK:       floatInput(builder, "cross_k", 8, 8),
+		CrossAttentionV:       floatInput(builder, "cross_v", 8, 8),
+		CrossAttentionOutput:  floatInput(builder, "cross_o", 8, 8),
+		FeedForwardNorm:       floatInput(builder, "ffn_norm", 8),
+		FeedForwardUp:         floatInput(builder, "ffn_up", 8, 16),
+		FeedForwardDown:       floatInput(builder, "ffn_down", 16, 8),
 	}
 	plan := testcheck.Must(compileFixtureModelPlan(spec, Weights{}))(t)
 	program := testcheck.Must(plan.DecoderProgram(0))(t)
@@ -442,9 +442,9 @@ func TestCompiledDecoderBlockUsesCrossAttentionCache(t *testing.T) {
 func TestBuildQwen35RecurrentBlock(t *testing.T) {
 	builder := tensor.NewBuilder()
 	spec := qwen35TestSpec()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
-	convState := builder.Input(string(CacheStateConvolution), dtype.F32, tensor.MustShape(2, 8))
-	ssmState := builder.Input(string(CacheStateSSM), dtype.F32, tensor.MustShape(2, 2, 2, 1))
+	input := floatInput(builder, "input", 8, 2)
+	convState := floatInput(builder, string(CacheStateConvolution), 2, 8)
+	ssmState := floatInput(builder, string(CacheStateSSM), 2, 2, 2, 1)
 	result := testcheck.Must(buildQwen35BlockWithOptions(qwen35BlockOptions{
 		Builder: builder, Input: input, Spec: spec, Weights: qwen35RecurrentInputs(builder, spec),
 		Positions: []uint32{0, 1}, Sequences: 1, Recurrent: true,
@@ -484,15 +484,9 @@ func TestBuildQwen35PackedRecurrentBlock(t *testing.T) {
 	)
 	builder := tensor.NewBuilder()
 	spec := qwen35TestSpec()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(embeddingWidth, sequenceCount))
-	convState := builder.Input(
-		string(CacheStateConvolution), dtype.F32,
-		tensor.MustShape(convWindow, convChannels, sequenceCount),
-	)
-	ssmState := builder.Input(
-		string(CacheStateSSM), dtype.F32,
-		tensor.MustShape(stateWidth, stateWidth, valueHeads, sequenceCount),
-	)
+	input := floatInput(builder, "input", embeddingWidth, sequenceCount)
+	convState := floatInput(builder, string(CacheStateConvolution), convWindow, convChannels, sequenceCount)
+	ssmState := floatInput(builder, string(CacheStateSSM), stateWidth, stateWidth, valueHeads, sequenceCount)
 	result := testcheck.Must(buildQwen35BlockWithOptions(qwen35BlockOptions{
 		Builder: builder, Input: input, Spec: spec, Weights: qwen35RecurrentInputs(builder, spec),
 		Positions: []uint32{position}, Sequences: sequenceCount, Recurrent: true,
@@ -520,13 +514,13 @@ func TestBuildQwen35MoEBlocks(t *testing.T) {
 			spec.ExpertFeedForward = 6
 			spec.SharedExpertFF = 10
 			spec.ExpertWeightsScale = 1.25
-			input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+			input := floatInput(builder, "input", 8, 2)
 			weights := qwen35AttentionInputs(builder, spec)
 			var convState, ssmState *tensor.Tensor
 			if recurrent {
 				weights = qwen35RecurrentInputs(builder, spec)
-				convState = builder.Input(string(CacheStateConvolution), dtype.F32, tensor.MustShape(2, 8))
-				ssmState = builder.Input(string(CacheStateSSM), dtype.F32, tensor.MustShape(2, 2, 2, 1))
+				convState = floatInput(builder, string(CacheStateConvolution), 2, 8)
+				ssmState = floatInput(builder, string(CacheStateSSM), 2, 2, 2, 1)
 			}
 			setQwen35MoEInputs(builder, spec, &weights)
 			result := testcheck.Must(buildQwen35BlockWithOptions(qwen35BlockOptions{
@@ -570,16 +564,16 @@ func TestBuildQwen3NextBlocks(t *testing.T) {
 			spec.ExpertFeedForward = 6
 			spec.SharedExpertFF = 10
 			spec.ExpertWeightsScale = 1.25
-			input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+			input := floatInput(builder, "input", 8, 2)
 			weights := qwen35AttentionInputs(builder, spec)
 			var convState, ssmState *tensor.Tensor
 			if recurrent {
 				weights = qwen35RecurrentInputs(builder, spec)
 				weights.SSMBeta = nil
 				weights.SSMAlpha = nil
-				weights.SSMBetaAlpha = builder.Input("ssm_ba", dtype.F32, tensor.MustShape(8, 4))
-				convState = builder.Input(string(CacheStateConvolution), dtype.F32, tensor.MustShape(2, 8))
-				ssmState = builder.Input(string(CacheStateSSM), dtype.F32, tensor.MustShape(2, 2, 2, 1))
+				weights.SSMBetaAlpha = floatInput(builder, "ssm_ba", 8, 4)
+				convState = floatInput(builder, string(CacheStateConvolution), 2, 8)
+				ssmState = floatInput(builder, string(CacheStateSSM), 2, 2, 2, 1)
 			}
 			setQwen35MoEInputs(builder, spec, &weights)
 			result := testcheck.Must(buildQwen35BlockWithOptions(qwen35BlockOptions{
@@ -620,16 +614,16 @@ func TestBuildQwen3NextLegacyQKVZBlock(t *testing.T) {
 	spec.ExpertFeedForward = 6
 	spec.SharedExpertFF = 10
 	spec.ExpertWeightsScale = 1
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := qwen35RecurrentInputs(builder, spec)
-	weights.AttentionQKV = builder.Input("ssm_in", dtype.F32, tensor.MustShape(8, 12))
+	weights.AttentionQKV = floatInput(builder, "ssm_in", 8, 12)
 	weights.AttentionGate = nil
 	weights.SSMBeta = nil
 	weights.SSMAlpha = nil
-	weights.SSMBetaAlpha = builder.Input("ssm_ba", dtype.F32, tensor.MustShape(8, 4))
+	weights.SSMBetaAlpha = floatInput(builder, "ssm_ba", 8, 4)
 	setQwen35MoEInputs(builder, spec, &weights)
-	convState := builder.Input(string(CacheStateConvolution), dtype.F32, tensor.MustShape(2, 8))
-	ssmState := builder.Input(string(CacheStateSSM), dtype.F32, tensor.MustShape(2, 2, 2, 1))
+	convState := floatInput(builder, string(CacheStateConvolution), 2, 8)
+	ssmState := floatInput(builder, string(CacheStateSSM), 2, 2, 2, 1)
 	result := testcheck.Must(buildQwen35BlockWithOptions(qwen35BlockOptions{
 		Builder: builder, Input: input, Spec: spec, Weights: weights,
 		Positions: []uint32{0, 1}, Sequences: 1, Recurrent: true,
@@ -679,11 +673,11 @@ func qwen35CommonInputs(builder *tensor.Builder, spec Spec) LayerGraphWeights {
 	embedding := uint64(spec.EmbeddingLength)
 	feedForward := uint64(spec.FeedForwardLength)
 	return LayerGraphWeights{
-		AttentionNorm:   builder.Input("attn_norm", dtype.F32, tensor.MustShape(embedding)),
-		FeedForwardNorm: builder.Input("post_attention_norm", dtype.F32, tensor.MustShape(embedding)),
-		FeedForwardGate: builder.Input("ffn_gate", dtype.F32, tensor.MustShape(embedding, feedForward)),
-		FeedForwardUp:   builder.Input("ffn_up", dtype.F32, tensor.MustShape(embedding, feedForward)),
-		FeedForwardDown: builder.Input("ffn_down", dtype.F32, tensor.MustShape(feedForward, embedding)),
+		AttentionNorm:   floatInput(builder, "attn_norm", embedding),
+		FeedForwardNorm: floatInput(builder, "post_attention_norm", embedding),
+		FeedForwardGate: floatInput(builder, "ffn_gate", embedding, feedForward),
+		FeedForwardUp:   floatInput(builder, "ffn_up", embedding, feedForward),
+		FeedForwardDown: floatInput(builder, "ffn_down", feedForward, embedding),
 	}
 }
 
@@ -695,52 +689,26 @@ func setQwen35MoEInputs(builder *tensor.Builder, spec Spec, weights *LayerGraphW
 	weights.FeedForwardGate = nil
 	weights.FeedForwardUp = nil
 	weights.FeedForwardDown = nil
-	weights.FeedForwardRouter = builder.Input("ffn_router", dtype.F32, tensor.MustShape(embedding, experts))
-	weights.FeedForwardGateExperts = builder.Input(
-		"ffn_gate_exps", dtype.F32, tensor.MustShape(embedding, expertWidth, experts),
-	)
-	weights.FeedForwardUpExperts = builder.Input(
-		"ffn_up_exps", dtype.F32, tensor.MustShape(embedding, expertWidth, experts),
-	)
-	weights.FeedForwardDownExperts = builder.Input(
-		"ffn_down_exps", dtype.F32, tensor.MustShape(expertWidth, embedding, experts),
-	)
-	weights.FeedForwardSharedRouter = builder.Input(
-		"ffn_shared_router", dtype.F32, tensor.MustShape(embedding),
-	)
-	weights.FeedForwardSharedGate = builder.Input(
-		"ffn_shared_gate", dtype.F32, tensor.MustShape(embedding, sharedWidth),
-	)
-	weights.FeedForwardSharedUp = builder.Input(
-		"ffn_shared_up", dtype.F32, tensor.MustShape(embedding, sharedWidth),
-	)
-	weights.FeedForwardSharedDown = builder.Input(
-		"ffn_shared_down", dtype.F32, tensor.MustShape(sharedWidth, embedding),
-	)
+	weights.FeedForwardRouter = floatInput(builder, "ffn_router", embedding, experts)
+	weights.FeedForwardGateExperts = floatInput(builder, "ffn_gate_exps", embedding, expertWidth, experts)
+	weights.FeedForwardUpExperts = floatInput(builder, "ffn_up_exps", embedding, expertWidth, experts)
+	weights.FeedForwardDownExperts = floatInput(builder, "ffn_down_exps", expertWidth, embedding, experts)
+	weights.FeedForwardSharedRouter = floatInput(builder, "ffn_shared_router", embedding)
+	weights.FeedForwardSharedGate = floatInput(builder, "ffn_shared_gate", embedding, sharedWidth)
+	weights.FeedForwardSharedUp = floatInput(builder, "ffn_shared_up", embedding, sharedWidth)
+	weights.FeedForwardSharedDown = floatInput(builder, "ffn_shared_down", sharedWidth, embedding)
 }
 
 func qwen35AttentionInputs(builder *tensor.Builder, spec Spec) LayerGraphWeights {
 	result := qwen35CommonInputs(builder, spec)
 	embedding := uint64(spec.EmbeddingLength)
 	headWidth := uint64(spec.KeyLength)
-	result.AttentionQ = builder.Input(
-		"attn_q",
-		dtype.F32,
-		tensor.MustShape(embedding, 2*uint64(spec.HeadCount)*headWidth),
-	)
-	result.AttentionK = builder.Input(
-		"attn_k",
-		dtype.F32,
-		tensor.MustShape(embedding, uint64(spec.HeadCountKV)*headWidth),
-	)
-	result.AttentionV = builder.Input(
-		"attn_v",
-		dtype.F32,
-		tensor.MustShape(embedding, uint64(spec.HeadCountKV)*uint64(spec.ValueLength)),
-	)
-	result.AttentionOutput = builder.Input("attn_output", dtype.F32, tensor.MustShape(embedding, embedding))
-	result.AttentionQNorm = builder.Input("attn_q_norm", dtype.F32, tensor.MustShape(headWidth))
-	result.AttentionKNorm = builder.Input("attn_k_norm", dtype.F32, tensor.MustShape(headWidth))
+	result.AttentionQ = floatInput(builder, "attn_q", embedding, 2*uint64(spec.HeadCount)*headWidth)
+	result.AttentionK = floatInput(builder, "attn_k", embedding, uint64(spec.HeadCountKV)*headWidth)
+	result.AttentionV = floatInput(builder, "attn_v", embedding, uint64(spec.HeadCountKV)*uint64(spec.ValueLength))
+	result.AttentionOutput = floatInput(builder, "attn_output", embedding, embedding)
+	result.AttentionQNorm = floatInput(builder, "attn_q_norm", headWidth)
+	result.AttentionKNorm = floatInput(builder, "attn_k_norm", headWidth)
 	return result
 }
 
@@ -752,19 +720,15 @@ func qwen35RecurrentInputs(builder *tensor.Builder, spec Spec) LayerGraphWeights
 	valueDimension := uint64(spec.SSMInnerSize)
 	channels := 2*keyDimension + valueDimension
 	valueHeads := uint64(spec.SSMTimeStepRank)
-	result.AttentionQKV = builder.Input("attn_qkv", dtype.F32, tensor.MustShape(embedding, channels))
-	result.AttentionGate = builder.Input("attn_gate", dtype.F32, tensor.MustShape(embedding, valueDimension))
-	result.SSMConv1D = builder.Input(
-		"ssm_conv1d",
-		dtype.F32,
-		tensor.MustShape(uint64(spec.SSMConvKernel), channels),
-	)
-	result.SSMTimeStep = builder.Input("ssm_dt", dtype.F32, tensor.MustShape(valueHeads))
-	result.SSMA = builder.Input("ssm_a", dtype.F32, tensor.MustShape(valueHeads))
-	result.SSMBeta = builder.Input("ssm_beta", dtype.F32, tensor.MustShape(embedding, valueHeads))
-	result.SSMAlpha = builder.Input("ssm_alpha", dtype.F32, tensor.MustShape(embedding, valueHeads))
-	result.SSMNorm = builder.Input("ssm_norm", dtype.F32, tensor.MustShape(state))
-	result.SSMOutput = builder.Input("ssm_out", dtype.F32, tensor.MustShape(valueDimension, embedding))
+	result.AttentionQKV = floatInput(builder, "attn_qkv", embedding, channels)
+	result.AttentionGate = floatInput(builder, "attn_gate", embedding, valueDimension)
+	result.SSMConv1D = floatInput(builder, "ssm_conv1d", uint64(spec.SSMConvKernel), channels)
+	result.SSMTimeStep = floatInput(builder, "ssm_dt", valueHeads)
+	result.SSMA = floatInput(builder, "ssm_a", valueHeads)
+	result.SSMBeta = floatInput(builder, "ssm_beta", embedding, valueHeads)
+	result.SSMAlpha = floatInput(builder, "ssm_alpha", embedding, valueHeads)
+	result.SSMNorm = floatInput(builder, "ssm_norm", state)
+	result.SSMOutput = floatInput(builder, "ssm_out", valueDimension, embedding)
 	return result
 }
 
@@ -776,19 +740,19 @@ func denseBlockInputs(builder *tensor.Builder, spec Spec) LayerGraphWeights {
 	value := uint64(spec.HeadCountKV) * uint64(spec.ValueLength)
 	attentionOutput := uint64(spec.HeadCount) * uint64(spec.ValueLength)
 	return LayerGraphWeights{
-		AttentionNorm:       builder.Input("attn_norm", dtype.F32, tensor.MustShape(embedding)),
-		AttentionNormBias:   builder.Input("attn_norm_bias", dtype.F32, tensor.MustShape(embedding)),
-		AttentionQ:          builder.Input("attn_q", dtype.F32, tensor.MustShape(embedding, query)),
-		AttentionK:          builder.Input("attn_k", dtype.F32, tensor.MustShape(embedding, keyValue)),
-		AttentionV:          builder.Input("attn_v", dtype.F32, tensor.MustShape(embedding, value)),
-		AttentionOutput:     builder.Input("attn_output", dtype.F32, tensor.MustShape(attentionOutput, embedding)),
-		AttentionQNorm:      builder.Input("attn_q_norm", dtype.F32, tensor.MustShape(uint64(spec.KeyLength))),
-		AttentionKNorm:      builder.Input("attn_k_norm", dtype.F32, tensor.MustShape(uint64(spec.KeyLength))),
-		FeedForwardNorm:     builder.Input("ffn_norm", dtype.F32, tensor.MustShape(embedding)),
-		FeedForwardNormBias: builder.Input("ffn_norm_bias", dtype.F32, tensor.MustShape(embedding)),
-		FeedForwardGate:     builder.Input("ffn_gate", dtype.F32, tensor.MustShape(embedding, feedForward)),
-		FeedForwardUp:       builder.Input("ffn_up", dtype.F32, tensor.MustShape(embedding, feedForward)),
-		FeedForwardDown:     builder.Input("ffn_down", dtype.F32, tensor.MustShape(feedForward, embedding)),
+		AttentionNorm:       floatInput(builder, "attn_norm", embedding),
+		AttentionNormBias:   floatInput(builder, "attn_norm_bias", embedding),
+		AttentionQ:          floatInput(builder, "attn_q", embedding, query),
+		AttentionK:          floatInput(builder, "attn_k", embedding, keyValue),
+		AttentionV:          floatInput(builder, "attn_v", embedding, value),
+		AttentionOutput:     floatInput(builder, "attn_output", attentionOutput, embedding),
+		AttentionQNorm:      floatInput(builder, "attn_q_norm", uint64(spec.KeyLength)),
+		AttentionKNorm:      floatInput(builder, "attn_k_norm", uint64(spec.KeyLength)),
+		FeedForwardNorm:     floatInput(builder, "ffn_norm", embedding),
+		FeedForwardNormBias: floatInput(builder, "ffn_norm_bias", embedding),
+		FeedForwardGate:     floatInput(builder, "ffn_gate", embedding, feedForward),
+		FeedForwardUp:       floatInput(builder, "ffn_up", embedding, feedForward),
+		FeedForwardDown:     floatInput(builder, "ffn_down", feedForward, embedding),
 	}
 }
 
@@ -810,19 +774,19 @@ func TestBuildLlama4AttentionAndMoE(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			builder := tensor.NewBuilder()
-			input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+			input := floatInput(builder, "input", 8, 2)
 			weights := denseBlockInputs(builder, spec)
 			if test.layer == 3 {
-				weights.AttentionTemperatureScale = builder.Input("temp", dtype.F32, tensor.MustShape(1, 1, 2))
+				weights.AttentionTemperatureScale = floatInput(builder, "temp", 1, 1, 2)
 			}
 			if test.moe {
-				weights.FeedForwardRouter = builder.Input("router", dtype.F32, tensor.MustShape(8, 4))
-				weights.FeedForwardGateExperts = builder.Input("gate_exps", dtype.F32, tensor.MustShape(8, 6, 4))
-				weights.FeedForwardUpExperts = builder.Input("up_exps", dtype.F32, tensor.MustShape(8, 6, 4))
-				weights.FeedForwardDownExperts = builder.Input("down_exps", dtype.F32, tensor.MustShape(6, 8, 4))
-				weights.FeedForwardSharedGate = builder.Input("shared_gate", dtype.F32, tensor.MustShape(8, 6))
-				weights.FeedForwardSharedUp = builder.Input("shared_up", dtype.F32, tensor.MustShape(8, 6))
-				weights.FeedForwardSharedDown = builder.Input("shared_down", dtype.F32, tensor.MustShape(6, 8))
+				weights.FeedForwardRouter = floatInput(builder, "router", 8, 4)
+				weights.FeedForwardGateExperts = floatInput(builder, "gate_exps", 8, 6, 4)
+				weights.FeedForwardUpExperts = floatInput(builder, "up_exps", 8, 6, 4)
+				weights.FeedForwardDownExperts = floatInput(builder, "down_exps", 6, 8, 4)
+				weights.FeedForwardSharedGate = floatInput(builder, "shared_gate", 8, 6)
+				weights.FeedForwardSharedUp = floatInput(builder, "shared_up", 8, 6)
+				weights.FeedForwardSharedDown = floatInput(builder, "shared_down", 6, 8)
 			}
 			result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 				builder, input, spec, weights, []uint32{8192, 8193}, nil, nil, test.layer,
@@ -867,13 +831,13 @@ func TestBuildMistral3TemperatureMoEBlock(t *testing.T) {
 		ExpertWeightsScale: 1, ExpertWeightsNorm: true},
 	}
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := denseBlockInputs(builder, spec)
-	weights.AttentionTemperatureScale = builder.Input("temperature", dtype.F32, tensor.MustShape(1, 1, 2))
-	weights.FeedForwardRouter = builder.Input("router", dtype.F32, tensor.MustShape(8, 4))
-	weights.FeedForwardGateExperts = builder.Input("gate_exps", dtype.F32, tensor.MustShape(8, 6, 4))
-	weights.FeedForwardUpExperts = builder.Input("up_exps", dtype.F32, tensor.MustShape(8, 6, 4))
-	weights.FeedForwardDownExperts = builder.Input("down_exps", dtype.F32, tensor.MustShape(6, 8, 4))
+	weights.AttentionTemperatureScale = floatInput(builder, "temperature", 1, 1, 2)
+	weights.FeedForwardRouter = floatInput(builder, "router", 8, 4)
+	weights.FeedForwardGateExperts = floatInput(builder, "gate_exps", 8, 6, 4)
+	weights.FeedForwardUpExperts = floatInput(builder, "up_exps", 8, 6, 4)
+	weights.FeedForwardDownExperts = floatInput(builder, "down_exps", 6, 8, 4)
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{8, 9}, nil, nil, 0,
 	))(t)
@@ -905,19 +869,19 @@ func TestBuildGPTOSSBiasedMoEBlock(t *testing.T) {
 		SlidingWindow: 4, SlidingPattern: 2}, MoESpec: MoESpec{ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
 		ExpertWeightsScale: 1, ExpertGatingFunc: expertGatingSelectedSoftmax},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := denseBlockInputs(builder, spec)
-	weights.AttentionPostNorm = builder.Input("post_attention_norm", dtype.F32, tensor.MustShape(8))
-	weights.AttentionSinks = builder.Input("sinks", dtype.F32, tensor.MustShape(2))
-	weights.AttentionOutputBias = builder.Input("attn_output_bias", dtype.F32, tensor.MustShape(8))
-	weights.FeedForwardRouter = builder.Input("router", dtype.F32, tensor.MustShape(8, 4))
-	weights.FeedForwardRouterBias = builder.Input("router_bias", dtype.F32, tensor.MustShape(4))
-	weights.FeedForwardGateExperts = builder.Input("gate_exps", dtype.F32, tensor.MustShape(8, 6, 4))
-	weights.FeedForwardGateBias = builder.Input("gate_bias", dtype.F32, tensor.MustShape(6, 4))
-	weights.FeedForwardUpExperts = builder.Input("up_exps", dtype.F32, tensor.MustShape(8, 6, 4))
-	weights.FeedForwardUpBias = builder.Input("up_bias", dtype.F32, tensor.MustShape(6, 4))
-	weights.FeedForwardDownExperts = builder.Input("down_exps", dtype.F32, tensor.MustShape(6, 8, 4))
-	weights.FeedForwardDownBias = builder.Input("down_bias", dtype.F32, tensor.MustShape(8, 4))
+	weights.AttentionPostNorm = floatInput(builder, "post_attention_norm", 8)
+	weights.AttentionSinks = floatInput(builder, "sinks", 2)
+	weights.AttentionOutputBias = floatInput(builder, "attn_output_bias", 8)
+	weights.FeedForwardRouter = floatInput(builder, "router", 8, 4)
+	weights.FeedForwardRouterBias = floatInput(builder, "router_bias", 4)
+	weights.FeedForwardGateExperts = floatInput(builder, "gate_exps", 8, 6, 4)
+	weights.FeedForwardGateBias = floatInput(builder, "gate_bias", 6, 4)
+	weights.FeedForwardUpExperts = floatInput(builder, "up_exps", 8, 6, 4)
+	weights.FeedForwardUpBias = floatInput(builder, "up_bias", 6, 4)
+	weights.FeedForwardDownExperts = floatInput(builder, "down_exps", 6, 8, 4)
+	weights.FeedForwardDownBias = floatInput(builder, "down_bias", 8, 4)
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0))(t)
 	nodes := testcheck.Must(tensor.Topological(result.Output))(t)
 	var attention tensor.AttentionAttributes
@@ -952,17 +916,17 @@ func TestBuildNemotronHMoEBlockUsesLatentSquaredReLUExperts(t *testing.T) {
 		ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6, SharedExpertFF: 5,
 		ExpertWeightsNorm: true, ExpertWeightsScale: 1.25, MoELatentSize: 4}, RecurrentSpec: RecurrentSpec{RecurrentLayers: []bool{false, true, false}},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := LayerGraphWeights{
-		AttentionNorm:          builder.Input("norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardRouter:      builder.Input("router", dtype.F32, tensor.MustShape(8, 4)),
-		FeedForwardExpertBias:  builder.Input("bias", dtype.F32, tensor.MustShape(4)),
-		FeedForwardLatentDown:  builder.Input("latent_down", dtype.F32, tensor.MustShape(8, 4)),
-		FeedForwardLatentUp:    builder.Input("latent_up", dtype.F32, tensor.MustShape(4, 8)),
-		FeedForwardUpExperts:   builder.Input("up_exps", dtype.F32, tensor.MustShape(4, 6, 4)),
-		FeedForwardDownExperts: builder.Input("down_exps", dtype.F32, tensor.MustShape(6, 4, 4)),
-		FeedForwardSharedUp:    builder.Input("shared_up", dtype.F32, tensor.MustShape(8, 5)),
-		FeedForwardSharedDown:  builder.Input("shared_down", dtype.F32, tensor.MustShape(5, 8)),
+		AttentionNorm:          floatInput(builder, "norm", 8),
+		FeedForwardRouter:      floatInput(builder, "router", 8, 4),
+		FeedForwardExpertBias:  floatInput(builder, "bias", 4),
+		FeedForwardLatentDown:  floatInput(builder, "latent_down", 8, 4),
+		FeedForwardLatentUp:    floatInput(builder, "latent_up", 4, 8),
+		FeedForwardUpExperts:   floatInput(builder, "up_exps", 4, 6, 4),
+		FeedForwardDownExperts: floatInput(builder, "down_exps", 6, 4, 4),
+		FeedForwardSharedUp:    floatInput(builder, "shared_up", 8, 5),
+		FeedForwardSharedDown:  floatInput(builder, "shared_down", 5, 8),
 	}
 	const fixtureLayer = 2
 	plan := bindFixtureSpec(spec).PlanLayer(fixtureLayer, false)

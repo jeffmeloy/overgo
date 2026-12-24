@@ -304,12 +304,5 @@ func scalar(key string, kind gguf.ValueType, data any) gguf.Metadata {
 }
 
 func array(key string, kind gguf.ValueType, data any) gguf.Metadata {
-	return gguf.Metadata{
-		Key: key,
-		Value: gguf.Value{
-			Type:      gguf.ValueTypeArray,
-			ArrayType: kind,
-			Data:      data,
-		},
-	}
+	return gguftest.Array(key, kind, data)
 }

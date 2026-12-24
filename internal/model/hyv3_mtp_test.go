@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
 
@@ -16,32 +15,32 @@ func TestBuildHYV3MTPPipeline(t *testing.T) {
 		RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
 		RopeDimensionCount: 4, RopeFrequencyBase: 10000},
 	}
-	token := builder.Input("token", dtype.F32, tensor.MustShape(8, 1))
-	hidden := builder.Input("hidden", dtype.F32, tensor.MustShape(8, 1))
-	enorm := builder.Input("enorm", dtype.F32, tensor.MustShape(8))
-	hnorm := builder.Input("hnorm", dtype.F32, tensor.MustShape(8))
-	projection := builder.Input("eh", dtype.F32, tensor.MustShape(16, 8))
+	token := floatInput(builder, "token", 8, 1)
+	hidden := floatInput(builder, "hidden", 8, 1)
+	enorm := floatInput(builder, "enorm", 8)
+	hnorm := floatInput(builder, "hnorm", 8)
+	projection := floatInput(builder, "eh", 16, 8)
 	draft := fixtureDraftProgram(t, spec, Weights{}, 0)
 	current := testcheck.Must(draft.BuildDraftInput(builder, token, hidden, enorm, hnorm, projection))(t)
 	weights := LayerGraphWeights{
-		AttentionNorm:   builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:      builder.Input("q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:      builder.Input("k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:      builder.Input("v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput: builder.Input("o", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionQNorm:  builder.Input("q_norm", dtype.F32, tensor.MustShape(4)),
-		AttentionKNorm:  builder.Input("k_norm", dtype.F32, tensor.MustShape(4)),
-		FeedForwardNorm: builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate: builder.Input("gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:   builder.Input("up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown: builder.Input("down", dtype.F32, tensor.MustShape(12, 8)),
+		AttentionNorm:   floatInput(builder, "attn_norm", 8),
+		AttentionQ:      floatInput(builder, "q", 8, 8),
+		AttentionK:      floatInput(builder, "k", 8, 4),
+		AttentionV:      floatInput(builder, "v", 8, 4),
+		AttentionOutput: floatInput(builder, "o", 8, 8),
+		AttentionQNorm:  floatInput(builder, "q_norm", 4),
+		AttentionKNorm:  floatInput(builder, "k_norm", 4),
+		FeedForwardNorm: floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate: floatInput(builder, "gate", 8, 12),
+		FeedForwardUp:   floatInput(builder, "up", 8, 12),
+		FeedForwardDown: floatInput(builder, "down", 12, 8),
 	}
 	plan := draft.Layer()
 	block := testcheck.Must(draft.Build(CachedBlockContext{
 		Builder: builder, Input: current, Positions: []uint32{4}, Layer: plan.Layer,
 	}, weights))(t)
-	outputNorm := builder.Input("output_norm", dtype.F32, tensor.MustShape(8))
-	head := builder.Input("head", dtype.F32, tensor.MustShape(8, 13))
+	outputNorm := floatInput(builder, "output_norm", 8)
+	head := floatInput(builder, "head", 8, 13)
 	logits, nextHidden, err := draft.BuildDraftOutputs(builder, block.Output, outputNorm, head)
 	testcheck.NoError(t, err)
 	if nextHidden == block.Output || !logits.Shape.Equal(tensor.MustShape(13, 1)) ||

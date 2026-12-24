@@ -86,7 +86,7 @@ func checkGatedBlocks(t *testing.T, joined bool) {
 	spec.ExpertCount, spec.ExpertUsedCount, spec.ExpertFeedForward, spec.SharedExpertFF = 3, 2, 6, 4
 	spec.ExpertWeightsScale, spec.ExpertWeightsNorm = 1, true
 	spec = bindFixtureSpec(spec)
-	file := &gguf.File{Tensors: []gguf.TensorInfo{tensorInfo("token_embd.weight", 8, 32)}}
+	file := &gguf.File{Tensors: tensorInfos("token_embd.weight", 8, 32)}
 	for name, value := range fixture.Weights {
 		file.Tensors = append(file.Tensors, tensorInfo(name, value.Shape...))
 	}
@@ -167,7 +167,7 @@ func TestResidualMeanKeepsTokenAndChannelOrder(t *testing.T) {
 	builder := tensor.NewBuilder()
 	width := int(spec.EmbeddingLength)
 	const tokens = 3
-	input := builder.Input("streams", dtype.F32, tensor.MustShape(uint64(width), 4, tokens))
+	input := floatInput(builder, "streams", uint64(width), 4, tokens)
 	got := spec.MeanResidualStreams(builder, input)
 	testcheck.NoError(t, builder.Err())
 	feed := reference.Value{Shape: input.Shape, Data: make([]float32, width*4*tokens)}

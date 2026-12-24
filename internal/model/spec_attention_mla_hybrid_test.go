@@ -13,17 +13,16 @@ import (
 )
 
 func TestReadQwenSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "qwen"),
-		metadata("qwen.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("qwen.context_length", gguf.ValueTypeUint32, uint32(2048)),
-		metadata("qwen.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("qwen.feed_forward_length", gguf.ValueTypeUint32, uint32(24)),
-		metadata("qwen.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("qwen.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("qwen.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("qwen.rope.dimension_count", gguf.ValueTypeUint32, uint32(4)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("qwen",
+		".block_count", 2,
+		".context_length", 2048,
+		".embedding_length", 8,
+		".feed_forward_length", 24,
+		".attention.head_count", 2,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".rope.freq_base", float32(10000),
+		".rope.dimension_count", 4,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.FeedForwardLength != 12 || spec.HeadCountKV != 2 || spec.RopeDimensionCount != 4 {
 		t.Fatalf("unexpected Qwen spec: %+v", spec)
@@ -31,17 +30,16 @@ func TestReadQwenSpec(t *testing.T) {
 }
 
 func TestReadChatGLMSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "chatglm"),
-		metadata("chatglm.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("chatglm.context_length", gguf.ValueTypeUint32, uint32(2048)),
-		metadata("chatglm.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("chatglm.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("chatglm.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("chatglm.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("chatglm.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("chatglm.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("chatglm",
+		".block_count", 2,
+		".context_length", 2048,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".rope.freq_base", float32(10000),
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.RopeDimensionCount != 4 || !usesNormalRoPE(spec.Architecture) || !usesFusedGateUp(spec.Architecture) {
 		t.Fatalf("unexpected ChatGLM spec: %+v", spec)
@@ -49,20 +47,19 @@ func TestReadChatGLMSpec(t *testing.T) {
 }
 
 func TestReadCogVLMSpecUsesFusedNormalRoPEDecoder(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "cogvlm"),
-		metadata("cogvlm.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("cogvlm.context_length", gguf.ValueTypeUint32, uint32(2048)),
-		metadata("cogvlm.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("cogvlm.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("cogvlm.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("cogvlm.attention.head_count_kv", gguf.ValueTypeUint32, uint32(2)),
-		metadata("cogvlm.attention.key_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata("cogvlm.attention.value_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata("cogvlm.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("cogvlm.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("cogvlm.vocab_size", gguf.ValueTypeUint32, uint32(32)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("cogvlm",
+		".block_count", 2,
+		".context_length", 2048,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 2,
+		".attention.key_length", 4,
+		".attention.value_length", 4,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".rope.freq_base", float32(10000),
+		".vocab_size", 32,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "cogvlm" || spec.RopeDimensionCount != 4 ||
 		!usesNormalRoPE(spec.Architecture) {
@@ -71,18 +68,17 @@ func TestReadCogVLMSpecUsesFusedNormalRoPEDecoder(t *testing.T) {
 }
 
 func TestReadHunyuanDenseSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "hunyuan-dense"),
-		metadata("hunyuan-dense.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("hunyuan-dense.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("hunyuan-dense.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("hunyuan-dense.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("hunyuan-dense.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("hunyuan-dense.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("hunyuan-dense.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("hunyuan-dense.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("hunyuan-dense.rope.scaling.alpha", gguf.ValueTypeFloat32, float32(2)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("hunyuan-dense",
+		".block_count", 2,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".rope.freq_base", float32(10000),
+		".rope.scaling.alpha", float32(2),
+	)}
 	spec, err := ReadSpec(file)
 	testcheck.NoError(t, err)
 	if spec.RopeDimensionCount != 4 || spec.RopeFrequencyBase != 40000 {
@@ -104,20 +100,19 @@ func TestReadHunyuanDenseSpec(t *testing.T) {
 }
 
 func TestReadHunyuanMoESpecDefaultsSharedWidthToModel(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "hunyuan-moe"),
-		metadata("hunyuan-moe.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("hunyuan-moe.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("hunyuan-moe.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("hunyuan-moe.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("hunyuan-moe.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("hunyuan-moe.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("hunyuan-moe.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("hunyuan-moe.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("hunyuan-moe.expert_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("hunyuan-moe.expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("hunyuan-moe.expert_feed_forward_length", gguf.ValueTypeUint32, uint32(6)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("hunyuan-moe",
+		".block_count", 2,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".rope.freq_base", float32(10000),
+		".expert_count", 4,
+		".expert_used_count", 2,
+		".expert_feed_forward_length", 6,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.ExpertFeedForward != 6 || spec.SharedExpertFF != 12 || !spec.ExpertWeightsNorm {
 		t.Fatalf("unexpected Hunyuan-MoE spec: %+v", spec)
@@ -129,24 +124,21 @@ func TestReadHunyuanMoESpecDefaultsSharedWidthToModel(t *testing.T) {
 }
 
 func TestReadHunyuanVLSpecUsesOptionalMRoPEAndXDRoPE(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "hunyuan_vl"),
-		metadata("hunyuan_vl.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("hunyuan_vl.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("hunyuan_vl.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("hunyuan_vl.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("hunyuan_vl.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("hunyuan_vl.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("hunyuan_vl.attention.key_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata("hunyuan_vl.attention.value_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata("hunyuan_vl.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("hunyuan_vl.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("hunyuan_vl.rope.scaling.alpha", gguf.ValueTypeFloat32, float32(2)),
-		metadata("hunyuan_vl.vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		{Key: "hunyuan_vl.rope.dimension_sections", Value: gguf.Value{
-			Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeInt32, Data: []int32{1, 1, 0, 0},
-		}},
-	}}
+	file := &gguf.File{Metadata: archMetadata("hunyuan_vl",
+		".block_count", 2,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".attention.key_length", 4,
+		".attention.value_length", 4,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".rope.freq_base", float32(10000),
+		".rope.scaling.alpha", float32(2),
+		".vocab_size", 32,
+		".rope.dimension_sections", []int32{1, 1, 0, 0},
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "hunyuan_vl" || spec.RopeDimensionCount != 4 ||
 		spec.RopeFrequencyBase != 40000 || spec.RopeSections != [4]int32{1, 1, 0, 0} ||
@@ -156,26 +148,25 @@ func TestReadHunyuanVLSpecUsesOptionalMRoPEAndXDRoPE(t *testing.T) {
 }
 
 func TestReadAFMoESpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "afmoe"),
-		metadata("afmoe.block_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata("afmoe.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("afmoe.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("afmoe.feed_forward_length", gguf.ValueTypeUint32, uint32(16)),
-		metadata("afmoe.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("afmoe.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("afmoe.attention.key_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata("afmoe.attention.value_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata("afmoe.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("afmoe.expert_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("afmoe.expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("afmoe.expert_feed_forward_length", gguf.ValueTypeUint32, uint32(6)),
-		metadata("afmoe.expert_shared_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("afmoe.expert_weights_scale", gguf.ValueTypeFloat32, float32(2.826)),
-		metadata("afmoe.expert_weights_norm", gguf.ValueTypeBool, true),
-		metadata("afmoe.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("afmoe.attention.sliding_window", gguf.ValueTypeUint32, uint32(64)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("afmoe",
+		".block_count", 1,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 16,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".attention.key_length", 4,
+		".attention.value_length", 4,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".expert_count", 4,
+		".expert_used_count", 2,
+		".expert_feed_forward_length", 6,
+		".expert_shared_count", 2,
+		".expert_weights_scale", 2.826,
+		".expert_weights_norm", true,
+		".rope.freq_base", float32(10000),
+		".attention.sliding_window", 64,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "afmoe" || spec.ExpertGatingFunc != expertGatingSigmoid ||
 		spec.SharedExpertCount != 2 || spec.SharedExpertFF != 12 ||
@@ -186,18 +177,17 @@ func TestReadAFMoESpec(t *testing.T) {
 }
 
 func TestReadChameleonSandwichSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "chameleon"),
-		metadata("chameleon.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("chameleon.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("chameleon.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("chameleon.feed_forward_length", gguf.ValueTypeUint32, uint32(16)),
-		metadata("chameleon.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("chameleon.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("chameleon.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("chameleon.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-		metadata("chameleon.swin_norm", gguf.ValueTypeBool, true),
-	}}
+	file := &gguf.File{Metadata: archMetadata("chameleon",
+		".block_count", 2,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 16,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".rope.freq_base", float32(10000),
+		".attention.layer_norm_rms_epsilon", 1e-5,
+		".swin_norm", true,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "chameleon" || !spec.SandwichNorm ||
 		spec.QKNormEpsilon != 1e-5 || spec.KeyLength != 4 {
@@ -206,23 +196,19 @@ func TestReadChameleonSandwichSpec(t *testing.T) {
 }
 
 func TestReadLFM2HybridSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "lfm2"),
-		metadata("lfm2.block_count", gguf.ValueTypeUint32, uint32(3)),
-		metadata("lfm2.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("lfm2.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("lfm2.feed_forward_length", gguf.ValueTypeUint32, uint32(16)),
-		metadata("lfm2.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		{Key: "lfm2.attention.head_count_kv", Value: gguf.Value{
-			Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeUint32,
-			Data: []uint32{0, 1, 0},
-		}},
-		metadata("lfm2.attention.key_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata("lfm2.attention.value_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata("lfm2.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("lfm2.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("lfm2.shortconv.l_cache", gguf.ValueTypeUint32, uint32(4)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("lfm2",
+		".block_count", 3,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 16,
+		".attention.head_count", 2,
+		".attention.head_count_kv", []uint32{0, 1, 0},
+		".attention.key_length", 4,
+		".attention.value_length", 4,
+		".rope.freq_base", float32(10000),
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".shortconv.l_cache", 4,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "lfm2" || spec.HeadCountKV != 1 ||
 		spec.ShortConvCacheLength != 4 || !spec.IsRecurrentLayer(0) ||
@@ -232,30 +218,26 @@ func TestReadLFM2HybridSpec(t *testing.T) {
 }
 
 func TestReadLFM2MoEHybridSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "lfm2moe"),
-		metadata("lfm2moe.block_count", gguf.ValueTypeUint32, uint32(3)),
-		metadata("lfm2moe.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("lfm2moe.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("lfm2moe.feed_forward_length", gguf.ValueTypeUint32, uint32(16)),
-		metadata("lfm2moe.expert_feed_forward_length", gguf.ValueTypeUint32, uint32(6)),
-		metadata("lfm2moe.expert_count", gguf.ValueTypeUint32, uint32(8)),
-		metadata("lfm2moe.expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("lfm2moe.expert_weights_scale", gguf.ValueTypeFloat32, float32(1.25)),
+	file := &gguf.File{Metadata: archMetadata("lfm2moe",
+		".block_count", 3,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 16,
+		".expert_feed_forward_length", 6,
+		".expert_count", 8,
+		".expert_used_count", 2,
+		".expert_weights_scale", 1.25,
 		metadata("lfm2moe.expert_gating_func", gguf.ValueTypeUint32, expertGatingSigmoid),
-		metadata("lfm2moe.leading_dense_block_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata("lfm2moe.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		{Key: "lfm2moe.attention.head_count_kv", Value: gguf.Value{
-			Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeUint32,
-			Data: []uint32{0, 1, 0},
-		}},
-		metadata("lfm2moe.attention.key_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata("lfm2moe.attention.value_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata("lfm2moe.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("lfm2moe.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("lfm2moe.shortconv.l_cache", gguf.ValueTypeUint32, uint32(4)),
-		metadata("lfm2moe.attention.sliding_window", gguf.ValueTypeUint32, uint32(128)),
-	}}
+		".leading_dense_block_count", 1,
+		".attention.head_count", 2,
+		".attention.head_count_kv", []uint32{0, 1, 0},
+		".attention.key_length", 4,
+		".attention.value_length", 4,
+		".rope.freq_base", float32(10000),
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".shortconv.l_cache", 4,
+		".attention.sliding_window", 128,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "lfm2moe" || spec.HeadCountKV != 1 ||
 		spec.ShortConvCacheLength != 4 || spec.LeadingDenseBlocks != 1 ||
@@ -268,21 +250,20 @@ func TestReadLFM2MoEHybridSpec(t *testing.T) {
 }
 
 func TestReadPLMMLASpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "plm"),
-		metadata("plm.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("plm.context_length", gguf.ValueTypeUint32, uint32(2048)),
-		metadata("plm.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("plm.feed_forward_length", gguf.ValueTypeUint32, uint32(16)),
-		metadata("plm.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("plm.attention.head_count_kv", gguf.ValueTypeUint32, uint32(2)),
-		metadata("plm.attention.key_length", gguf.ValueTypeUint32, uint32(6)),
-		metadata("plm.attention.value_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata("plm.attention.kv_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata("plm.rope.dimension_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("plm.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("plm.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("plm",
+		".block_count", 2,
+		".context_length", 2048,
+		".embedding_length", 8,
+		".feed_forward_length", 16,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 2,
+		".attention.key_length", 6,
+		".attention.value_length", 4,
+		".attention.kv_lora_rank", 3,
+		".rope.dimension_count", 2,
+		".rope.freq_base", float32(10000),
+		".attention.layer_norm_rms_epsilon", 1e-6,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "plm" || spec.KVLoRARank != 3 || spec.RopeDimensionCount != 2 {
 		t.Fatalf("unexpected PLM spec: %+v", spec)
@@ -290,20 +271,19 @@ func TestReadPLMMLASpec(t *testing.T) {
 }
 
 func TestReadMiniCPM3Spec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "minicpm3"),
-		metadata("minicpm3.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("minicpm3.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("minicpm3.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("minicpm3.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("minicpm3.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("minicpm3.attention.head_count_kv", gguf.ValueTypeUint32, uint32(2)),
-		metadata("minicpm3.attention.key_length", gguf.ValueTypeUint32, uint32(6)),
-		metadata("minicpm3.attention.q_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata("minicpm3.attention.kv_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata("minicpm3.rope.dimension_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("minicpm3.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("minicpm3",
+		".block_count", 2,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 2,
+		".attention.key_length", 6,
+		".attention.q_lora_rank", 3,
+		".attention.kv_lora_rank", 3,
+		".rope.dimension_count", 2,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	defaults := spec.Profile().MetadataDefaults
 	if spec.QLoRARank != 3 || spec.KVLoRARank != 3 || spec.KeyLength != 6 || spec.ValueLength != 4 ||
@@ -316,34 +296,33 @@ func TestReadMiniCPM3Spec(t *testing.T) {
 }
 
 func TestReadDeepSeek2Spec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "deepseek2"),
-		metadata("deepseek2.block_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("deepseek2.context_length", gguf.ValueTypeUint32, uint32(16384)),
-		metadata("deepseek2.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("deepseek2.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("deepseek2.vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		metadata("deepseek2.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("deepseek2.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("deepseek2.attention.key_length_mla", gguf.ValueTypeUint32, uint32(6)),
-		metadata("deepseek2.attention.value_length_mla", gguf.ValueTypeUint32, uint32(4)),
-		metadata("deepseek2.attention.q_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata("deepseek2.attention.kv_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata("deepseek2.rope.dimension_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("deepseek2.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("deepseek2.rope.scaling.type", gguf.ValueTypeString, "yarn"),
-		metadata("deepseek2.rope.scaling.factor", gguf.ValueTypeFloat32, float32(4)),
-		metadata("deepseek2.rope.scaling.original_context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("deepseek2.rope.scaling.yarn_log_multiplier", gguf.ValueTypeFloat32, float32(0.1)),
-		metadata("deepseek2.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("deepseek2.attention.temperature_scale", gguf.ValueTypeFloat32, float32(0.1)),
-		metadata("deepseek2.attention.temperature_length", gguf.ValueTypeUint32, uint32(8192)),
-		metadata("deepseek2.leading_dense_block_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata("deepseek2.expert_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("deepseek2.expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("deepseek2.expert_feed_forward_length", gguf.ValueTypeUint32, uint32(6)),
-		metadata("deepseek2.expert_shared_count", gguf.ValueTypeUint32, uint32(1)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("deepseek2",
+		".block_count", 4,
+		".context_length", 16384,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".vocab_size", 32,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".attention.key_length_mla", 6,
+		".attention.value_length_mla", 4,
+		".attention.q_lora_rank", 3,
+		".attention.kv_lora_rank", 3,
+		".rope.dimension_count", 2,
+		".rope.freq_base", float32(10000),
+		".rope.scaling.type", "yarn",
+		".rope.scaling.factor", float32(4),
+		".rope.scaling.original_context_length", 4096,
+		".rope.scaling.yarn_log_multiplier", 0.1,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".attention.temperature_scale", 0.1,
+		".attention.temperature_length", 8192,
+		".leading_dense_block_count", 1,
+		".expert_count", 4,
+		".expert_used_count", 2,
+		".expert_feed_forward_length", 6,
+		".expert_shared_count", 1,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.QLoRARank != 3 || spec.KVLoRARank != 3 || spec.KeyLength != 6 || spec.ValueLength != 4 ||
 		spec.RopeDimensionCount != 2 || spec.RopeScalingType != "yarn" ||
@@ -365,38 +344,37 @@ func TestReadDeepSeek2Spec(t *testing.T) {
 
 func TestReadGLMDSASpec(t *testing.T) {
 	prefix := "glm-dsa."
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "glm-dsa"),
-		metadata(prefix+"block_count", gguf.ValueTypeUint32, uint32(7)),
-		metadata(prefix+"nextn_predict_layers", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"context_length", gguf.ValueTypeUint32, uint32(1048576)),
-		metadata(prefix+"embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata(prefix+"feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata(prefix+"vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		metadata(prefix+"attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"attention.key_length_mla", gguf.ValueTypeUint32, uint32(6)),
-		metadata(prefix+"attention.value_length_mla", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"attention.q_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata(prefix+"attention.kv_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata(prefix+"rope.dimension_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata(prefix+"rope.scaling.type", gguf.ValueTypeString, "yarn"),
-		metadata(prefix+"rope.scaling.factor", gguf.ValueTypeFloat32, float32(8)),
-		metadata(prefix+"rope.scaling.original_context_length", gguf.ValueTypeUint32, uint32(131072)),
-		metadata(prefix+"rope.scaling.yarn_log_multiplier", gguf.ValueTypeFloat32, float32(0.1)),
-		metadata(prefix+"attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata(prefix+"leading_dense_block_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"expert_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"expert_feed_forward_length", gguf.ValueTypeUint32, uint32(6)),
-		metadata(prefix+"expert_shared_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"attention.indexer.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"attention.indexer.key_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata(prefix+"attention.indexer.top_k", gguf.ValueTypeUint32, uint32(4)),
-		{Key: prefix + "rope.dimension_sections", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeInt32, Data: []int32{1, 0, 0, 0}}},
-		{Key: prefix + "attention.indexer.types", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeUint32, Data: []uint32{1, 1, 1, 0, 0, 0}}},
-	}}
+	file := &gguf.File{Metadata: archMetadata("glm-dsa",
+		prefix+"block_count", 7,
+		prefix+"nextn_predict_layers", 1,
+		prefix+"context_length", 1048576,
+		prefix+"embedding_length", 8,
+		prefix+"feed_forward_length", 12,
+		prefix+"vocab_size", 32,
+		prefix+"attention.head_count", 2,
+		prefix+"attention.head_count_kv", 1,
+		prefix+"attention.key_length_mla", 6,
+		prefix+"attention.value_length_mla", 4,
+		prefix+"attention.q_lora_rank", 3,
+		prefix+"attention.kv_lora_rank", 3,
+		prefix+"rope.dimension_count", 2,
+		prefix+"rope.freq_base", float32(10000),
+		prefix+"rope.scaling.type", "yarn",
+		prefix+"rope.scaling.factor", float32(8),
+		prefix+"rope.scaling.original_context_length", 131072,
+		prefix+"rope.scaling.yarn_log_multiplier", 0.1,
+		prefix+"attention.layer_norm_rms_epsilon", 1e-6,
+		prefix+"leading_dense_block_count", 1,
+		prefix+"expert_count", 4,
+		prefix+"expert_used_count", 2,
+		prefix+"expert_feed_forward_length", 6,
+		prefix+"expert_shared_count", 1,
+		prefix+"attention.indexer.head_count", 2,
+		prefix+"attention.indexer.key_length", 8,
+		prefix+"attention.indexer.top_k", 4,
+		prefix+"rope.dimension_sections", []int32{1, 0, 0, 0},
+		prefix+"attention.indexer.types", []uint32{1, 1, 1, 0, 0, 0},
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "glm-dsa" || spec.BlockCount != 6 || spec.NextNPredictLayers != 1 ||
 		spec.IndexerHeadCount != 2 || spec.IndexerKeyLength != 8 ||
@@ -418,37 +396,36 @@ func TestReadGLMDSASpec(t *testing.T) {
 
 func TestReadDeepSeek32Spec(t *testing.T) {
 	prefix := "deepseek32."
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "deepseek32"),
-		metadata(prefix+"block_count", gguf.ValueTypeUint32, uint32(63)),
-		metadata(prefix+"nextn_predict_layers", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"context_length", gguf.ValueTypeUint32, uint32(163840)),
-		metadata(prefix+"embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata(prefix+"feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata(prefix+"vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		metadata(prefix+"attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"attention.key_length_mla", gguf.ValueTypeUint32, uint32(6)),
-		metadata(prefix+"attention.value_length_mla", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"attention.q_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata(prefix+"attention.kv_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata(prefix+"rope.dimension_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata(prefix+"rope.scaling.type", gguf.ValueTypeString, "yarn"),
-		metadata(prefix+"rope.scaling.factor", gguf.ValueTypeFloat32, float32(8)),
-		metadata(prefix+"rope.scaling.original_context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata(prefix+"rope.scaling.yarn_log_multiplier", gguf.ValueTypeFloat32, float32(0.1)),
-		metadata(prefix+"attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata(prefix+"leading_dense_block_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"expert_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"expert_feed_forward_length", gguf.ValueTypeUint32, uint32(6)),
-		metadata(prefix+"expert_shared_count", gguf.ValueTypeUint32, uint32(1)),
+	file := &gguf.File{Metadata: archMetadata("deepseek32",
+		prefix+"block_count", 63,
+		prefix+"nextn_predict_layers", 1,
+		prefix+"context_length", 163840,
+		prefix+"embedding_length", 8,
+		prefix+"feed_forward_length", 12,
+		prefix+"vocab_size", 32,
+		prefix+"attention.head_count", 2,
+		prefix+"attention.head_count_kv", 1,
+		prefix+"attention.key_length_mla", 6,
+		prefix+"attention.value_length_mla", 4,
+		prefix+"attention.q_lora_rank", 3,
+		prefix+"attention.kv_lora_rank", 3,
+		prefix+"rope.dimension_count", 2,
+		prefix+"rope.freq_base", float32(10000),
+		prefix+"rope.scaling.type", "yarn",
+		prefix+"rope.scaling.factor", float32(8),
+		prefix+"rope.scaling.original_context_length", 4096,
+		prefix+"rope.scaling.yarn_log_multiplier", 0.1,
+		prefix+"attention.layer_norm_rms_epsilon", 1e-6,
+		prefix+"leading_dense_block_count", 1,
+		prefix+"expert_count", 4,
+		prefix+"expert_used_count", 2,
+		prefix+"expert_feed_forward_length", 6,
+		prefix+"expert_shared_count", 1,
 		metadata(prefix+"expert_gating_func", gguf.ValueTypeUint32, expertGatingSigmoid),
-		metadata(prefix+"attention.indexer.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"attention.indexer.key_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata(prefix+"attention.indexer.top_k", gguf.ValueTypeUint32, uint32(4)),
-	}}
+		prefix+"attention.indexer.head_count", 2,
+		prefix+"attention.indexer.key_length", 8,
+		prefix+"attention.indexer.top_k", 4,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "deepseek32" || spec.BlockCount != 62 || spec.NextNPredictLayers != 1 ||
 		spec.IndexerHeadCount != 2 || spec.IndexerKeyLength != 8 || spec.IndexerTopK != 4 ||
@@ -462,46 +439,45 @@ func TestReadDeepSeek4Spec(t *testing.T) {
 	prefix := "deepseek4."
 	ratios := make([]uint32, 44)
 	ratios[0], ratios[1], ratios[2] = 0, 4, 128
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "deepseek4"),
-		metadata(prefix+"block_count", gguf.ValueTypeUint32, uint32(43)),
-		metadata(prefix+"context_length", gguf.ValueTypeUint32, uint32(16384)),
-		metadata(prefix+"embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata(prefix+"feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata(prefix+"vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		metadata(prefix+"attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"attention.key_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"attention.value_length", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"attention.q_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata(prefix+"attention.sliding_window", gguf.ValueTypeUint32, uint32(128)),
-		metadata(prefix+"attention.indexer.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"attention.indexer.key_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata(prefix+"attention.indexer.top_k", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"attention.output_group_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"attention.output_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata(prefix+"attention.compress_rope_freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata(prefix+"hyper_connection.count", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"hyper_connection.sinkhorn_iterations", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"hyper_connection.epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata(prefix+"hash_layer_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"expert_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"expert_feed_forward_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata(prefix+"expert_shared_count", gguf.ValueTypeUint32, uint32(1)),
+	file := &gguf.File{Metadata: archMetadata("deepseek4",
+		prefix+"block_count", 43,
+		prefix+"context_length", 16384,
+		prefix+"embedding_length", 8,
+		prefix+"feed_forward_length", 12,
+		prefix+"vocab_size", 32,
+		prefix+"attention.head_count", 2,
+		prefix+"attention.head_count_kv", 1,
+		prefix+"attention.key_length", 4,
+		prefix+"attention.value_length", 4,
+		prefix+"attention.q_lora_rank", 3,
+		prefix+"attention.sliding_window", 128,
+		prefix+"attention.indexer.head_count", 2,
+		prefix+"attention.indexer.key_length", 8,
+		prefix+"attention.indexer.top_k", 4,
+		prefix+"attention.output_group_count", 1,
+		prefix+"attention.output_lora_rank", 3,
+		prefix+"attention.compress_rope_freq_base", float32(10000),
+		prefix+"hyper_connection.count", 4,
+		prefix+"hyper_connection.sinkhorn_iterations", 2,
+		prefix+"hyper_connection.epsilon", 1e-6,
+		prefix+"hash_layer_count", 1,
+		prefix+"expert_count", 4,
+		prefix+"expert_used_count", 2,
+		prefix+"expert_feed_forward_length", 8,
+		prefix+"expert_shared_count", 1,
 		metadata(prefix+"expert_gating_func", gguf.ValueTypeUint32, expertGatingSqrtSoftplus),
-		metadata(prefix+"expert_weights_scale", gguf.ValueTypeFloat32, float32(1.25)),
-		metadata(prefix+"expert_weights_norm", gguf.ValueTypeBool, true),
-		metadata(prefix+"swiglu_clamp_exp", gguf.ValueTypeFloat32, float32(7)),
-		metadata(prefix+"swiglu_clamp_shexp", gguf.ValueTypeFloat32, float32(6)),
-		metadata(prefix+"rope.dimension_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata(prefix+"rope.scaling.type", gguf.ValueTypeString, "yarn"),
-		metadata(prefix+"rope.scaling.factor", gguf.ValueTypeFloat32, float32(4)),
-		metadata(prefix+"rope.scaling.original_context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata(prefix+"attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		{Key: prefix + "attention.compress_ratios", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeUint32, Data: ratios}},
-	}}
+		prefix+"expert_weights_scale", 1.25,
+		prefix+"expert_weights_norm", true,
+		prefix+"swiglu_clamp_exp", float32(7),
+		prefix+"swiglu_clamp_shexp", float32(6),
+		prefix+"rope.dimension_count", 2,
+		prefix+"rope.freq_base", float32(10000),
+		prefix+"rope.scaling.type", "yarn",
+		prefix+"rope.scaling.factor", float32(4),
+		prefix+"rope.scaling.original_context_length", 4096,
+		prefix+"attention.layer_norm_rms_epsilon", 1e-6,
+		gguf.Metadata{Key: prefix + "attention.compress_ratios", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeUint32, Data: ratios}},
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "deepseek4" || spec.BlockCount != 43 || spec.QLoRARank != 3 ||
 		len(spec.CompressRatios) != 43 || spec.CompressRatios[1] != 4 || spec.CompressRatios[2] != 128 || spec.HyperConnectionCount != 4 ||
@@ -514,30 +490,29 @@ func TestReadDeepSeek4Spec(t *testing.T) {
 
 func TestReadMistral4Spec(t *testing.T) {
 	prefix := "mistral4."
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "mistral4"),
-		metadata(prefix+"block_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"context_length", gguf.ValueTypeUint32, uint32(16384)),
-		metadata(prefix+"embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata(prefix+"feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata(prefix+"vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		metadata(prefix+"attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"attention.key_length_mla", gguf.ValueTypeUint32, uint32(6)),
-		metadata(prefix+"attention.value_length_mla", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"attention.q_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata(prefix+"attention.kv_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata(prefix+"rope.dimension_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata(prefix+"attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata(prefix+"leading_dense_block_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"expert_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata(prefix+"expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata(prefix+"expert_feed_forward_length", gguf.ValueTypeUint32, uint32(6)),
-		metadata(prefix+"expert_shared_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata(prefix+"attention.temperature_scale", gguf.ValueTypeFloat32, float32(0.1)),
-		metadata(prefix+"attention.temperature_length", gguf.ValueTypeUint32, uint32(8192)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("mistral4",
+		prefix+"block_count", 4,
+		prefix+"context_length", 16384,
+		prefix+"embedding_length", 8,
+		prefix+"feed_forward_length", 12,
+		prefix+"vocab_size", 32,
+		prefix+"attention.head_count", 2,
+		prefix+"attention.head_count_kv", 1,
+		prefix+"attention.key_length_mla", 6,
+		prefix+"attention.value_length_mla", 4,
+		prefix+"attention.q_lora_rank", 3,
+		prefix+"attention.kv_lora_rank", 3,
+		prefix+"rope.dimension_count", 2,
+		prefix+"rope.freq_base", float32(10000),
+		prefix+"attention.layer_norm_rms_epsilon", 1e-6,
+		prefix+"leading_dense_block_count", 1,
+		prefix+"expert_count", 4,
+		prefix+"expert_used_count", 2,
+		prefix+"expert_feed_forward_length", 6,
+		prefix+"expert_shared_count", 1,
+		prefix+"attention.temperature_scale", 0.1,
+		prefix+"attention.temperature_length", 8192,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "mistral4" || spec.QLoRARank != 3 || spec.KVLoRARank != 3 ||
 		spec.KeyLength != 6 || spec.ValueLength != 4 || spec.LeadingDenseBlocks != 1 ||
@@ -548,25 +523,24 @@ func TestReadMistral4Spec(t *testing.T) {
 }
 
 func TestReadDenseDeepSeek2LiteSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "deepseek2"),
-		metadata("deepseek2.block_count", gguf.ValueTypeUint32, uint32(27)),
-		metadata("deepseek2.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("deepseek2.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("deepseek2.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("deepseek2.vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		metadata("deepseek2.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("deepseek2.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("deepseek2.attention.key_length_mla", gguf.ValueTypeUint32, uint32(6)),
-		metadata("deepseek2.attention.value_length_mla", gguf.ValueTypeUint32, uint32(4)),
-		metadata("deepseek2.attention.kv_lora_rank", gguf.ValueTypeUint32, uint32(3)),
-		metadata("deepseek2.rope.dimension_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("deepseek2.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("deepseek2.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("deepseek2.leading_dense_block_count", gguf.ValueTypeUint32, uint32(27)),
-		metadata("deepseek2.expert_feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("deepseek2.expert_shared_count", gguf.ValueTypeUint32, uint32(0)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("deepseek2",
+		".block_count", 27,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".vocab_size", 32,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".attention.key_length_mla", 6,
+		".attention.value_length_mla", 4,
+		".attention.kv_lora_rank", 3,
+		".rope.dimension_count", 2,
+		".rope.freq_base", float32(10000),
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".leading_dense_block_count", 27,
+		".expert_feed_forward_length", 12,
+		".expert_shared_count", 0,
+	)}
 	profile, ok := LookupArchitecture("deepseek2")
 	if !ok {
 		t.Fatal("DeepSeek2 profile is absent")
@@ -580,19 +554,18 @@ func TestReadDenseDeepSeek2LiteSpec(t *testing.T) {
 }
 
 func TestReadQwen2Spec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "qwen2"),
-		metadata("qwen2.block_count", gguf.ValueTypeUint32, uint32(28)),
-		metadata("qwen2.context_length", gguf.ValueTypeUint32, uint32(32768)),
-		metadata("qwen2.embedding_length", gguf.ValueTypeUint32, uint32(3584)),
-		metadata("qwen2.feed_forward_length", gguf.ValueTypeUint32, uint32(18944)),
-		metadata("qwen2.attention.head_count", gguf.ValueTypeUint32, uint32(28)),
-		metadata("qwen2.attention.head_count_kv", gguf.ValueTypeUint32, uint32(4)),
-		metadata("qwen2.attention.key_length", gguf.ValueTypeUint32, uint32(128)),
-		metadata("qwen2.attention.value_length", gguf.ValueTypeUint32, uint32(128)),
-		metadata("qwen2.rope.freq_base", gguf.ValueTypeFloat32, float32(1_000_000)),
-		metadata("qwen2.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("qwen2",
+		".block_count", 28,
+		".context_length", 32768,
+		".embedding_length", 3584,
+		".feed_forward_length", 18944,
+		".attention.head_count", 28,
+		".attention.head_count_kv", 4,
+		".attention.key_length", 128,
+		".attention.value_length", 128,
+		".rope.freq_base", float32(1_000_000),
+		".attention.layer_norm_rms_epsilon", 1e-6,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "qwen2" || spec.BlockCount != 28 || spec.KeyLength != 128 {
 		t.Fatalf("unexpected Qwen 2 spec: %+v", spec)
@@ -603,16 +576,15 @@ func TestReadGPT2AndStarCoderLearnedPositionSpecs(t *testing.T) {
 	for _, architecture := range []string{"gpt2", "starcoder"} {
 		t.Run(architecture, func(t *testing.T) {
 			prefix := architecture + "."
-			file := &gguf.File{Metadata: []gguf.Metadata{
-				metadata("general.architecture", gguf.ValueTypeString, architecture),
-				metadata(prefix+"block_count", gguf.ValueTypeUint32, uint32(2)),
-				metadata(prefix+"context_length", gguf.ValueTypeUint32, uint32(128)),
-				metadata(prefix+"embedding_length", gguf.ValueTypeUint32, uint32(16)),
-				metadata(prefix+"feed_forward_length", gguf.ValueTypeUint32, uint32(64)),
-				metadata(prefix+"attention.head_count", gguf.ValueTypeUint32, uint32(4)),
-				metadata(prefix+"attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-				metadata(prefix+"vocab_size", gguf.ValueTypeUint32, uint32(32)),
-			}}
+			file := &gguf.File{Metadata: archMetadata(architecture,
+				prefix+"block_count", 2,
+				prefix+"context_length", 128,
+				prefix+"embedding_length", 16,
+				prefix+"feed_forward_length", 64,
+				prefix+"attention.head_count", 4,
+				prefix+"attention.layer_norm_epsilon", 1e-5,
+				prefix+"vocab_size", 32,
+			)}
 			spec := testcheck.Must(ReadSpec(file))(t)
 			if spec.Architecture != architecture || spec.HeadCountKV != 4 ||
 				spec.KeyLength != 4 || !spec.RopeDisabled || spec.UsesRoPE(0) ||
@@ -624,16 +596,15 @@ func TestReadGPT2AndStarCoderLearnedPositionSpecs(t *testing.T) {
 }
 
 func TestReadBloomALiBiSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "bloom"),
-		metadata("bloom.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("bloom.context_length", gguf.ValueTypeUint32, uint32(128)),
-		metadata("bloom.embedding_length", gguf.ValueTypeUint32, uint32(16)),
-		metadata("bloom.feed_forward_length", gguf.ValueTypeUint32, uint32(64)),
-		metadata("bloom.attention.head_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("bloom.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-		metadata("bloom.vocab_size", gguf.ValueTypeUint32, uint32(32)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("bloom",
+		".block_count", 2,
+		".context_length", 128,
+		".embedding_length", 16,
+		".feed_forward_length", 64,
+		".attention.head_count", 4,
+		".attention.layer_norm_epsilon", 1e-5,
+		".vocab_size", 32,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if !spec.RopeDisabled || spec.MaxALiBiBias != 8 || spec.HeadCountKV != 4 ||
 		!spec.UsesLayerNorm() {
@@ -652,17 +623,17 @@ func TestReadMPTAndRefactALiBiSpecs(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.architecture, func(t *testing.T) {
 			prefix := test.architecture + "."
-			metadataItems := []gguf.Metadata{
+			metadataItems := archMetadata("",
 				metadata("general.architecture", gguf.ValueTypeString, test.architecture),
-				metadata(prefix+"block_count", gguf.ValueTypeUint32, uint32(2)),
-				metadata(prefix+"context_length", gguf.ValueTypeUint32, uint32(128)),
-				metadata(prefix+"embedding_length", gguf.ValueTypeUint32, uint32(16)),
-				metadata(prefix+"feed_forward_length", gguf.ValueTypeUint32, uint32(64)),
-				metadata(prefix+"attention.head_count", gguf.ValueTypeUint32, uint32(4)),
-				metadata(prefix+"attention.head_count_kv", gguf.ValueTypeUint32, uint32(2)),
-				metadata(prefix+"attention.max_alibi_bias", gguf.ValueTypeFloat32, float32(8)),
-				metadata(prefix+"vocab_size", gguf.ValueTypeUint32, uint32(32)),
-			}
+				prefix+"block_count", 2,
+				prefix+"context_length", 128,
+				prefix+"embedding_length", 16,
+				prefix+"feed_forward_length", 64,
+				prefix+"attention.head_count", 4,
+				prefix+"attention.head_count_kv", 2,
+				prefix+"attention.max_alibi_bias", float32(8),
+				prefix+"vocab_size", 32,
+			)
 			if test.layerNorm {
 				if test.architecture == "mpt" {
 					metadataItems = append(metadataItems, metadata(
@@ -690,19 +661,18 @@ func TestReadMPTAndRefactALiBiSpecs(t *testing.T) {
 }
 
 func TestReadRefactMoESpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "refact"),
-		metadata("refact.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("refact.context_length", gguf.ValueTypeUint32, uint32(128)),
-		metadata("refact.embedding_length", gguf.ValueTypeUint32, uint32(16)),
-		metadata("refact.feed_forward_length", gguf.ValueTypeUint32, uint32(64)),
-		metadata("refact.attention.head_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("refact.attention.head_count_kv", gguf.ValueTypeUint32, uint32(2)),
-		metadata("refact.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-		metadata("refact.vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		metadata("refact.expert_count", gguf.ValueTypeUint32, uint32(8)),
-		metadata("refact.expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("refact",
+		".block_count", 2,
+		".context_length", 128,
+		".embedding_length", 16,
+		".feed_forward_length", 64,
+		".attention.head_count", 4,
+		".attention.head_count_kv", 2,
+		".attention.layer_norm_rms_epsilon", 1e-5,
+		".vocab_size", 32,
+		".expert_count", 8,
+		".expert_used_count", 2,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.ExpertCount != 8 || spec.ExpertUsedCount != 2 ||
 		spec.ExpertFeedForward != 64 || !spec.ExpertWeightsNorm || spec.ExpertWeightsScale != 1 {
@@ -714,21 +684,16 @@ func TestReadInternLM2EXAONEAndXVERSESpecs(t *testing.T) {
 	for _, architecture := range []string{"internlm2", "exaone", "xverse"} {
 		t.Run(architecture, func(t *testing.T) {
 			prefix := architecture + "."
-			file := &gguf.File{Metadata: []gguf.Metadata{
-				metadata("general.architecture", gguf.ValueTypeString, architecture),
-				metadata(prefix+"block_count", gguf.ValueTypeUint32, uint32(2)),
-				metadata(prefix+"context_length", gguf.ValueTypeUint32, uint32(4096)),
-				metadata(prefix+"embedding_length", gguf.ValueTypeUint32, uint32(128)),
-				metadata(prefix+"feed_forward_length", gguf.ValueTypeUint32, uint32(256)),
-				metadata(prefix+"attention.head_count", gguf.ValueTypeUint32, uint32(4)),
-				metadata(prefix+"attention.head_count_kv", gguf.ValueTypeUint32, uint32(2)),
-				metadata(prefix+"rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-				metadata(
-					prefix+"attention.layer_norm_rms_epsilon",
-					gguf.ValueTypeFloat32,
-					float32(1e-6),
-				),
-			}}
+			file := &gguf.File{Metadata: archMetadata(architecture,
+				prefix+"block_count", 2,
+				prefix+"context_length", 4096,
+				prefix+"embedding_length", 128,
+				prefix+"feed_forward_length", 256,
+				prefix+"attention.head_count", 4,
+				prefix+"attention.head_count_kv", 2,
+				prefix+"rope.freq_base", float32(10000),
+				prefix+"attention.layer_norm_rms_epsilon", 1e-6,
+			)}
 			spec := testcheck.Must(ReadSpec(file))(t)
 			if spec.Architecture != architecture ||
 				spec.KeyLength != 32 ||
@@ -740,19 +705,18 @@ func TestReadInternLM2EXAONEAndXVERSESpecs(t *testing.T) {
 }
 
 func TestReadOLMo2SlidingSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "olmo2"),
-		metadata("olmo2.block_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("olmo2.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("olmo2.embedding_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("olmo2.feed_forward_length", gguf.ValueTypeUint32, uint32(11008)),
-		metadata("olmo2.attention.head_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("olmo2.attention.head_count_kv", gguf.ValueTypeUint32, uint32(8)),
-		metadata("olmo2.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("olmo2.rope.freq_base_swa", gguf.ValueTypeFloat32, float32(20000)),
-		metadata("olmo2.attention.sliding_window", gguf.ValueTypeUint32, uint32(1024)),
-		metadata("olmo2.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("olmo2",
+		".block_count", 32,
+		".context_length", 4096,
+		".embedding_length", 4096,
+		".feed_forward_length", 11008,
+		".attention.head_count", 32,
+		".attention.head_count_kv", 8,
+		".rope.freq_base", float32(10000),
+		".rope.freq_base_swa", float32(20000),
+		".attention.sliding_window", 1024,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "olmo2" ||
 		spec.SlidingWindow != 1024 ||
@@ -766,23 +730,22 @@ func TestReadOLMo2SlidingSpec(t *testing.T) {
 }
 
 func TestReadCohere2Spec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "cohere2"),
-		metadata("cohere2.block_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("cohere2.context_length", gguf.ValueTypeUint32, uint32(131072)),
-		metadata("cohere2.embedding_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("cohere2.feed_forward_length", gguf.ValueTypeUint32, uint32(14336)),
-		metadata("cohere2.vocab_size", gguf.ValueTypeUint32, uint32(256000)),
-		metadata("cohere2.attention.head_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("cohere2.attention.head_count_kv", gguf.ValueTypeUint32, uint32(8)),
-		metadata("cohere2.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("cohere2.rope.freq_base_swa", gguf.ValueTypeFloat32, float32(20000)),
-		metadata("cohere2.rope.dimension_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("cohere2.attention.sliding_window", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("cohere2.attention.sliding_window_pattern", gguf.ValueTypeUint32, uint32(4)),
-		metadata("cohere2.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-		metadata("cohere2.logit_scale", gguf.ValueTypeFloat32, float32(0.125)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("cohere2",
+		".block_count", 32,
+		".context_length", 131072,
+		".embedding_length", 4096,
+		".feed_forward_length", 14336,
+		".vocab_size", 256000,
+		".attention.head_count", 32,
+		".attention.head_count_kv", 8,
+		".rope.freq_base", float32(10000),
+		".rope.freq_base_swa", float32(20000),
+		".rope.dimension_count", 32,
+		".attention.sliding_window", 4096,
+		".attention.sliding_window_pattern", 4,
+		".attention.layer_norm_epsilon", 1e-5,
+		".logit_scale", 0.125,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "cohere2" ||
 		spec.VocabularySize != 256000 ||
@@ -799,27 +762,22 @@ func TestReadCohere2Spec(t *testing.T) {
 }
 
 func TestReadCohere2ArraySlidingSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "cohere2"),
-		metadata("cohere2.block_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("cohere2.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("cohere2.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("cohere2.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("cohere2.vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		metadata("cohere2.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("cohere2.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("cohere2.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("cohere2.rope.freq_base_swa", gguf.ValueTypeFloat32, float32(20000)),
-		metadata("cohere2.rope.dimension_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("cohere2.attention.sliding_window", gguf.ValueTypeUint32, uint32(128)),
-		metadata("cohere2.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-		metadata("cohere2.logit_scale", gguf.ValueTypeFloat32, float32(0.5)),
-		{
-			Key: "cohere2.attention.sliding_window_pattern",
-			Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeBool,
-				Data: []bool{true, false, true, false}},
-		},
-	}}
+	file := &gguf.File{Metadata: archMetadata("cohere2",
+		".block_count", 4,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".vocab_size", 32,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".rope.freq_base", float32(10000),
+		".rope.freq_base_swa", float32(20000),
+		".rope.dimension_count", 4,
+		".attention.sliding_window", 128,
+		".attention.layer_norm_epsilon", 1e-5,
+		".logit_scale", 0.5,
+		".attention.sliding_window_pattern", []bool{true, false, true, false},
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if len(spec.SlidingLayers) != 4 || spec.NoRopeLayerStep != 0 ||
 		!spec.IsSlidingLayer(0) || spec.IsSlidingLayer(1) ||
@@ -831,35 +789,30 @@ func TestReadCohere2ArraySlidingSpec(t *testing.T) {
 }
 
 func TestReadCohere2MoESpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "cohere2moe"),
-		metadata("cohere2moe.block_count", gguf.ValueTypeUint32, uint32(5)),
-		metadata("cohere2moe.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("cohere2moe.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("cohere2moe.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("cohere2moe.vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		metadata("cohere2moe.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("cohere2moe.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("cohere2moe.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("cohere2moe.rope.freq_base_swa", gguf.ValueTypeFloat32, float32(20000)),
-		metadata("cohere2moe.rope.dimension_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("cohere2moe.attention.sliding_window", gguf.ValueTypeUint32, uint32(128)),
-		metadata("cohere2moe.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-		metadata("cohere2moe.logit_scale", gguf.ValueTypeFloat32, float32(0.5)),
-		metadata("cohere2moe.nextn_predict_layers", gguf.ValueTypeUint32, uint32(1)),
-		metadata("cohere2moe.leading_dense_block_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata("cohere2moe.expert_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("cohere2moe.expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("cohere2moe.expert_feed_forward_length", gguf.ValueTypeUint32, uint32(6)),
-		metadata("cohere2moe.expert_shared_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata("cohere2moe.expert_weights_norm", gguf.ValueTypeBool, true),
-		metadata("cohere2moe.expert_weights_scale", gguf.ValueTypeFloat32, float32(1.25)),
-		{
-			Key: "cohere2moe.attention.sliding_window_pattern",
-			Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeBool,
-				Data: []bool{false, true, false, true}},
-		},
-	}}
+	file := &gguf.File{Metadata: archMetadata("cohere2moe",
+		".block_count", 5,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".vocab_size", 32,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".rope.freq_base", float32(10000),
+		".rope.freq_base_swa", float32(20000),
+		".rope.dimension_count", 4,
+		".attention.sliding_window", 128,
+		".attention.layer_norm_rms_epsilon", 1e-5,
+		".logit_scale", 0.5,
+		".nextn_predict_layers", 1,
+		".leading_dense_block_count", 1,
+		".expert_count", 4,
+		".expert_used_count", 2,
+		".expert_feed_forward_length", 6,
+		".expert_shared_count", 1,
+		".expert_weights_norm", true,
+		".expert_weights_scale", 1.25,
+		".attention.sliding_window_pattern", []bool{false, true, false, true},
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "cohere2moe" || spec.BlockCount != 4 || spec.RMSNormEpsilon != 1e-5 ||
 		spec.NextNPredictLayers != 1 ||
@@ -874,24 +827,23 @@ func TestReadCohere2MoESpec(t *testing.T) {
 }
 
 func TestReadHYV3SpecPreservesNextNCount(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "hy_v3"),
-		metadata("hy_v3.block_count", gguf.ValueTypeUint32, uint32(5)),
-		metadata("hy_v3.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("hy_v3.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("hy_v3.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("hy_v3.vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		metadata("hy_v3.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("hy_v3.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("hy_v3.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("hy_v3.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-		metadata("hy_v3.nextn_predict_layers", gguf.ValueTypeUint32, uint32(1)),
-		metadata("hy_v3.expert_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("hy_v3.expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("hy_v3.expert_feed_forward_length", gguf.ValueTypeUint32, uint32(6)),
-		metadata("hy_v3.expert_weights_norm", gguf.ValueTypeBool, true),
-		metadata("hy_v3.expert_weights_scale", gguf.ValueTypeFloat32, float32(1.25)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("hy_v3",
+		".block_count", 5,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".vocab_size", 32,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".rope.freq_base", float32(10000),
+		".attention.layer_norm_rms_epsilon", 1e-5,
+		".nextn_predict_layers", 1,
+		".expert_count", 4,
+		".expert_used_count", 2,
+		".expert_feed_forward_length", 6,
+		".expert_weights_norm", true,
+		".expert_weights_scale", 1.25,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "hy_v3" || spec.BlockCount != 4 || spec.NextNPredictLayers != 1 || spec.RMSNormEpsilon != 1e-5 ||
 		spec.ExpertFeedForward != 6 || spec.SharedExpertFF != 6 || spec.ExpertGatingFunc != expertGatingSigmoid ||
@@ -902,22 +854,21 @@ func TestReadHYV3SpecPreservesNextNCount(t *testing.T) {
 }
 
 func TestReadDeepSeek2OCRSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "deepseek2-ocr"),
-		metadata("deepseek2-ocr.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("deepseek2-ocr.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("deepseek2-ocr.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("deepseek2-ocr.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("deepseek2-ocr.vocab_size", gguf.ValueTypeUint32, uint32(32)),
-		metadata("deepseek2-ocr.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("deepseek2-ocr.attention.head_count_kv", gguf.ValueTypeUint32, uint32(2)),
-		metadata("deepseek2-ocr.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-		metadata("deepseek2-ocr.leading_dense_block_count", gguf.ValueTypeUint32, uint32(1)),
-		metadata("deepseek2-ocr.expert_count", gguf.ValueTypeUint32, uint32(4)),
-		metadata("deepseek2-ocr.expert_used_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("deepseek2-ocr.expert_feed_forward_length", gguf.ValueTypeUint32, uint32(6)),
-		metadata("deepseek2-ocr.expert_shared_count", gguf.ValueTypeUint32, uint32(2)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("deepseek2-ocr",
+		".block_count", 2,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".vocab_size", 32,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 2,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+		".leading_dense_block_count", 1,
+		".expert_count", 4,
+		".expert_used_count", 2,
+		".expert_feed_forward_length", 6,
+		".expert_shared_count", 2,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "deepseek2-ocr" || spec.LeadingDenseBlocks != 1 ||
 		spec.ExpertFeedForward != 6 || spec.SharedExpertFF != 12 ||
@@ -933,18 +884,17 @@ func TestReadDeepSeek2OCRSpec(t *testing.T) {
 }
 
 func TestReadCommandRSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "command-r"),
-		metadata("command-r.block_count", gguf.ValueTypeUint32, uint32(40)),
-		metadata("command-r.context_length", gguf.ValueTypeUint32, uint32(131072)),
-		metadata("command-r.embedding_length", gguf.ValueTypeUint32, uint32(8192)),
-		metadata("command-r.feed_forward_length", gguf.ValueTypeUint32, uint32(22528)),
-		metadata("command-r.attention.head_count", gguf.ValueTypeUint32, uint32(64)),
-		metadata("command-r.attention.head_count_kv", gguf.ValueTypeUint32, uint32(8)),
-		metadata("command-r.rope.freq_base", gguf.ValueTypeFloat32, float32(8000000)),
-		metadata("command-r.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-		metadata("command-r.logit_scale", gguf.ValueTypeFloat32, float32(0.0625)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("command-r",
+		".block_count", 40,
+		".context_length", 131072,
+		".embedding_length", 8192,
+		".feed_forward_length", 22528,
+		".attention.head_count", 64,
+		".attention.head_count_kv", 8,
+		".rope.freq_base", float32(8000000),
+		".attention.layer_norm_epsilon", 1e-5,
+		".logit_scale", 0.0625,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "command-r" || spec.KeyLength != 128 ||
 		!spec.UsesWeightOnlyLayerNorm() || !spec.UsesRoPE(39) ||
@@ -954,17 +904,16 @@ func TestReadCommandRSpec(t *testing.T) {
 }
 
 func TestReadPLaMoSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "plamo"),
-		metadata("plamo.block_count", gguf.ValueTypeUint32, uint32(40)),
-		metadata("plamo.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("plamo.embedding_length", gguf.ValueTypeUint32, uint32(5120)),
-		metadata("plamo.feed_forward_length", gguf.ValueTypeUint32, uint32(13824)),
-		metadata("plamo.attention.head_count", gguf.ValueTypeUint32, uint32(40)),
-		metadata("plamo.attention.head_count_kv", gguf.ValueTypeUint32, uint32(5)),
-		metadata("plamo.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("plamo.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("plamo",
+		".block_count", 40,
+		".context_length", 4096,
+		".embedding_length", 5120,
+		".feed_forward_length", 13824,
+		".attention.head_count", 40,
+		".attention.head_count_kv", 5,
+		".rope.freq_base", float32(10000),
+		".attention.layer_norm_rms_epsilon", 1e-5,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "plamo" || spec.KeyLength != 128 ||
 		!usesParallelResidual(spec.Architecture) {
@@ -973,28 +922,21 @@ func TestReadPLaMoSpec(t *testing.T) {
 }
 
 func TestReadPLaMo3Spec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "plamo3"),
-		metadata("plamo3.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("plamo3.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("plamo3.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		{Key: "plamo3.feed_forward_length", Value: gguf.Value{
-			Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeUint32, Data: []uint32{12, 16},
-		}},
-		{Key: "plamo3.attention.head_count", Value: gguf.Value{
-			Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeUint32, Data: []uint32{2, 4},
-		}},
-		{Key: "plamo3.attention.head_count_kv", Value: gguf.Value{
-			Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeUint32, Data: []uint32{1, 2},
-		}},
-		metadata("plamo3.attention.key_length", gguf.ValueTypeUint32, uint32(2)),
-		metadata("plamo3.attention.value_length", gguf.ValueTypeUint32, uint32(2)),
-		metadata("plamo3.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("plamo3.rope.freq_base_swa", gguf.ValueTypeFloat32, float32(20000)),
-		metadata("plamo3.attention.sliding_window", gguf.ValueTypeUint32, uint32(128)),
-		metadata("plamo3.attention.sliding_window_pattern", gguf.ValueTypeUint32, uint32(2)),
-		metadata("plamo3.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("plamo3",
+		".block_count", 2,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", []uint32{12, 16},
+		".attention.head_count", []uint32{2, 4},
+		".attention.head_count_kv", []uint32{1, 2},
+		".attention.key_length", 2,
+		".attention.value_length", 2,
+		".rope.freq_base", float32(10000),
+		".rope.freq_base_swa", float32(20000),
+		".attention.sliding_window", 128,
+		".attention.sliding_window_pattern", 2,
+		".attention.layer_norm_rms_epsilon", 1e-6,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.LayerHeadCount(0) != 2 || spec.LayerHeadCount(1) != 4 ||
 		spec.LayerKVHeadCount(0) != 1 || spec.LayerKVHeadCount(1) != 2 ||
@@ -1007,16 +949,15 @@ func TestReadPLaMo3Spec(t *testing.T) {
 }
 
 func TestReadJaisSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "jais"),
-		metadata("jais.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("jais.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("jais.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("jais.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-		metadata("jais.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("jais.attention.max_alibi_bias", gguf.ValueTypeFloat32, float32(8)),
-		metadata("jais.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("jais",
+		".block_count", 2,
+		".context_length", 4096,
+		".embedding_length", 8,
+		".feed_forward_length", 12,
+		".attention.head_count", 2,
+		".attention.max_alibi_bias", float32(8),
+		".attention.layer_norm_epsilon", 1e-5,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "jais" || spec.HeadCountKV != 2 || spec.KeyLength != 4 ||
 		spec.AttentionScale != 0.25 || spec.MaxALiBiBias != 8 || spec.UsesRoPE(0) ||
@@ -1026,18 +967,17 @@ func TestReadJaisSpec(t *testing.T) {
 }
 
 func TestReadStableLMSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "stablelm"),
-		metadata("stablelm.block_count", gguf.ValueTypeUint32, uint32(40)),
-		metadata("stablelm.context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("stablelm.embedding_length", gguf.ValueTypeUint32, uint32(5120)),
-		metadata("stablelm.feed_forward_length", gguf.ValueTypeUint32, uint32(13824)),
-		metadata("stablelm.attention.head_count", gguf.ValueTypeUint32, uint32(40)),
-		metadata("stablelm.attention.head_count_kv", gguf.ValueTypeUint32, uint32(5)),
-		metadata("stablelm.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("stablelm.rope.dimension_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("stablelm.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("stablelm",
+		".block_count", 40,
+		".context_length", 4096,
+		".embedding_length", 5120,
+		".feed_forward_length", 13824,
+		".attention.head_count", 40,
+		".attention.head_count_kv", 5,
+		".rope.freq_base", float32(10000),
+		".rope.dimension_count", 32,
+		".attention.layer_norm_epsilon", 1e-5,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "stablelm" || spec.KeyLength != 128 ||
 		spec.RopeDimensionCount != 32 || !spec.UsesLayerNorm() {
@@ -1046,18 +986,17 @@ func TestReadStableLMSpec(t *testing.T) {
 }
 
 func TestReadPhi2Spec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "phi2"),
-		metadata("phi2.block_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("phi2.context_length", gguf.ValueTypeUint32, uint32(2048)),
-		metadata("phi2.embedding_length", gguf.ValueTypeUint32, uint32(2560)),
-		metadata("phi2.feed_forward_length", gguf.ValueTypeUint32, uint32(10240)),
-		metadata("phi2.attention.head_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("phi2.attention.head_count_kv", gguf.ValueTypeUint32, uint32(32)),
-		metadata("phi2.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("phi2.rope.dimension_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("phi2.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("phi2",
+		".block_count", 32,
+		".context_length", 2048,
+		".embedding_length", 2560,
+		".feed_forward_length", 10240,
+		".attention.head_count", 32,
+		".attention.head_count_kv", 32,
+		".rope.freq_base", float32(10000),
+		".rope.dimension_count", 32,
+		".attention.layer_norm_epsilon", 1e-5,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "phi2" || spec.KeyLength != 80 ||
 		spec.RopeDimensionCount != 32 || !spec.UsesLayerNorm() ||
@@ -1067,17 +1006,16 @@ func TestReadPhi2Spec(t *testing.T) {
 }
 
 func TestReadGPTJSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "gptj"),
-		metadata("gptj.block_count", gguf.ValueTypeUint32, uint32(28)),
-		metadata("gptj.context_length", gguf.ValueTypeUint32, uint32(2048)),
-		metadata("gptj.embedding_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("gptj.feed_forward_length", gguf.ValueTypeUint32, uint32(16384)),
-		metadata("gptj.attention.head_count", gguf.ValueTypeUint32, uint32(16)),
-		metadata("gptj.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("gptj.rope.dimension_count", gguf.ValueTypeUint32, uint32(64)),
-		metadata("gptj.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("gptj",
+		".block_count", 28,
+		".context_length", 2048,
+		".embedding_length", 4096,
+		".feed_forward_length", 16384,
+		".attention.head_count", 16,
+		".rope.freq_base", float32(10000),
+		".rope.dimension_count", 64,
+		".attention.layer_norm_epsilon", 1e-5,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "gptj" || spec.HeadCountKV != 16 || spec.KeyLength != 256 ||
 		spec.RopeDimensionCount != 64 || spec.RopeFrequencyBase != 10000 ||
@@ -1091,17 +1029,16 @@ func TestReadGPTJSpec(t *testing.T) {
 func TestReadGPTJSpecRejectsInvalidRotaryWidth(t *testing.T) {
 	for _, width := range []uint32{0, 3, 6} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			file := &gguf.File{Metadata: []gguf.Metadata{
-				metadata("general.architecture", gguf.ValueTypeString, "gptj"),
-				metadata("gptj.block_count", gguf.ValueTypeUint32, uint32(1)),
-				metadata("gptj.context_length", gguf.ValueTypeUint32, uint32(16)),
-				metadata("gptj.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-				metadata("gptj.feed_forward_length", gguf.ValueTypeUint32, uint32(12)),
-				metadata("gptj.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-				metadata("gptj.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
+			file := &gguf.File{Metadata: archMetadata("gptj",
+				".block_count", 1,
+				".context_length", 16,
+				".embedding_length", 8,
+				".feed_forward_length", 12,
+				".attention.head_count", 2,
+				".rope.freq_base", float32(10000),
 				metadata("gptj.rope.dimension_count", gguf.ValueTypeUint32, width),
-				metadata("gptj.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-			}}
+				".attention.layer_norm_epsilon", 1e-5,
+			)}
 			if _, err := ReadSpec(file); err == nil {
 				t.Fatal("expected invalid GPT-J rotary width")
 			}
@@ -1110,21 +1047,20 @@ func TestReadGPTJSpecRejectsInvalidRotaryWidth(t *testing.T) {
 }
 
 func TestReadPhi3LongRoPESpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "phi3"),
-		metadata("phi3.block_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("phi3.context_length", gguf.ValueTypeUint32, uint32(131072)),
-		metadata("phi3.embedding_length", gguf.ValueTypeUint32, uint32(3072)),
-		metadata("phi3.feed_forward_length", gguf.ValueTypeUint32, uint32(8192)),
-		metadata("phi3.attention.head_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("phi3.attention.head_count_kv", gguf.ValueTypeUint32, uint32(32)),
-		metadata("phi3.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("phi3.rope.dimension_count", gguf.ValueTypeUint32, uint32(96)),
-		metadata("phi3.rope.scaling.type", gguf.ValueTypeString, "longrope"),
-		metadata("phi3.rope.scaling.original_context_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("phi3.rope.scaling.attn_factor", gguf.ValueTypeFloat32, float32(1.19)),
-		metadata("phi3.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("phi3",
+		".block_count", 32,
+		".context_length", 131072,
+		".embedding_length", 3072,
+		".feed_forward_length", 8192,
+		".attention.head_count", 32,
+		".attention.head_count_kv", 32,
+		".rope.freq_base", float32(10000),
+		".rope.dimension_count", 96,
+		".rope.scaling.type", "longrope",
+		".rope.scaling.original_context_length", 4096,
+		".rope.scaling.attn_factor", 1.19,
+		".attention.layer_norm_rms_epsilon", 1e-5,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "phi3" || spec.KeyLength != 96 ||
 		spec.RopeScalingType != "longrope" || spec.OriginalContextLength != 4096 ||
@@ -1137,24 +1073,23 @@ func TestReadApertusSpecWithLayerXIELU(t *testing.T) {
 	floatArray := func(key string, values ...float32) gguf.Metadata {
 		return gguf.ArrayMetadata(key, gguf.ValueTypeFloat32, values)
 	}
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "apertus"),
-		metadata("apertus.block_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("apertus.context_length", gguf.ValueTypeUint32, uint32(32768)),
-		metadata("apertus.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("apertus.feed_forward_length", gguf.ValueTypeUint32, uint32(16)),
-		metadata("apertus.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("apertus.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("apertus.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("apertus.rope.scaling.type", gguf.ValueTypeString, "longrope"),
-		metadata("apertus.rope.scaling.original_context_length", gguf.ValueTypeUint32, uint32(8192)),
-		metadata("apertus.rope.scaling.attn_factor", gguf.ValueTypeFloat32, float32(1.2)),
-		metadata("apertus.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-		metadata("apertus.xielu.alpha_n", gguf.ValueTypeFloat32, float32(0.8)),
+	file := &gguf.File{Metadata: archMetadata("apertus",
+		".block_count", 2,
+		".context_length", 32768,
+		".embedding_length", 8,
+		".feed_forward_length", 16,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".rope.freq_base", float32(10000),
+		".rope.scaling.type", "longrope",
+		".rope.scaling.original_context_length", 8192,
+		".rope.scaling.attn_factor", 1.2,
+		".attention.layer_norm_rms_epsilon", 1e-5,
+		".xielu.alpha_n", 0.8,
 		floatArray("apertus.xielu.alpha_p", 0.1, 0.2),
 		floatArray("apertus.xielu.beta", 0.5, 0.6),
-		metadata("apertus.xielu.eps", gguf.ValueTypeFloat32, float32(-1e-6)),
-	}}
+		".xielu.eps", float32(-1e-6),
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "apertus" || spec.RopeDimensionCount != 4 ||
 		spec.OriginalContextLength != 8192 || spec.RopeAttentionFactor != 1.2 ||
@@ -1166,17 +1101,16 @@ func TestReadApertusSpecWithLayerXIELU(t *testing.T) {
 }
 
 func TestReadGPTNeoXSpec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "gptneox"),
-		metadata("gptneox.block_count", gguf.ValueTypeUint32, uint32(24)),
-		metadata("gptneox.context_length", gguf.ValueTypeUint32, uint32(2048)),
-		metadata("gptneox.embedding_length", gguf.ValueTypeUint32, uint32(1024)),
-		metadata("gptneox.feed_forward_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("gptneox.attention.head_count", gguf.ValueTypeUint32, uint32(16)),
-		metadata("gptneox.rope.dimension_count", gguf.ValueTypeUint32, uint32(16)),
-		metadata("gptneox.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-		metadata("gptneox.use_parallel_residual", gguf.ValueTypeBool, true),
-	}}
+	file := &gguf.File{Metadata: archMetadata("gptneox",
+		".block_count", 24,
+		".context_length", 2048,
+		".embedding_length", 1024,
+		".feed_forward_length", 4096,
+		".attention.head_count", 16,
+		".rope.dimension_count", 16,
+		".attention.layer_norm_epsilon", 1e-5,
+		".use_parallel_residual", true,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "gptneox" || spec.HeadCountKV != 16 ||
 		spec.KeyLength != 64 || spec.RopeDimensionCount != 16 ||
@@ -1187,18 +1121,17 @@ func TestReadGPTNeoXSpec(t *testing.T) {
 }
 
 func TestReadTextGLM4Spec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "glm4"),
-		metadata("glm4.block_count", gguf.ValueTypeUint32, uint32(40)),
-		metadata("glm4.context_length", gguf.ValueTypeUint32, uint32(131072)),
-		metadata("glm4.embedding_length", gguf.ValueTypeUint32, uint32(4096)),
-		metadata("glm4.feed_forward_length", gguf.ValueTypeUint32, uint32(13696)),
-		metadata("glm4.attention.head_count", gguf.ValueTypeUint32, uint32(32)),
-		metadata("glm4.attention.head_count_kv", gguf.ValueTypeUint32, uint32(2)),
-		metadata("glm4.rope.freq_base", gguf.ValueTypeFloat32, float32(10000)),
-		metadata("glm4.rope.dimension_count", gguf.ValueTypeUint32, uint32(64)),
-		metadata("glm4.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("glm4",
+		".block_count", 40,
+		".context_length", 131072,
+		".embedding_length", 4096,
+		".feed_forward_length", 13696,
+		".attention.head_count", 32,
+		".attention.head_count_kv", 2,
+		".rope.freq_base", float32(10000),
+		".rope.dimension_count", 64,
+		".attention.layer_norm_rms_epsilon", 1e-5,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "glm4" || spec.KeyLength != 128 ||
 		spec.RopeDimensionCount != 64 || !usesNormalRoPE(spec.Architecture) ||
@@ -1225,17 +1158,16 @@ func TestReadTextGLM4Spec(t *testing.T) {
 }
 
 func TestReadEXAONE4Spec(t *testing.T) {
-	file := &gguf.File{Metadata: []gguf.Metadata{
-		metadata("general.architecture", gguf.ValueTypeString, "exaone4"),
-		metadata("exaone4.block_count", gguf.ValueTypeUint32, uint32(64)),
-		metadata("exaone4.context_length", gguf.ValueTypeUint32, uint32(32768)),
-		metadata("exaone4.embedding_length", gguf.ValueTypeUint32, uint32(8)),
-		metadata("exaone4.feed_forward_length", gguf.ValueTypeUint32, uint32(16)),
-		metadata("exaone4.attention.head_count", gguf.ValueTypeUint32, uint32(2)),
-		metadata("exaone4.attention.head_count_kv", gguf.ValueTypeUint32, uint32(1)),
-		metadata("exaone4.rope.freq_base", gguf.ValueTypeFloat32, float32(1_000_000)),
-		metadata("exaone4.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-5)),
-	}}
+	file := &gguf.File{Metadata: archMetadata("exaone4",
+		".block_count", 64,
+		".context_length", 32768,
+		".embedding_length", 8,
+		".feed_forward_length", 16,
+		".attention.head_count", 2,
+		".attention.head_count_kv", 1,
+		".rope.freq_base", float32(1_000_000),
+		".attention.layer_norm_rms_epsilon", 1e-5,
+	)}
 	spec := testcheck.Must(ReadSpec(file))(t)
 	if spec.Architecture != "exaone4" || spec.RopeDimensionCount != 4 ||
 		spec.SlidingWindow != 4096 || spec.SlidingPattern != 4 ||

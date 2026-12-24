@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
 
@@ -23,30 +22,30 @@ func TestBuildCohere2MTPPipeline(t *testing.T) {
 		ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
 		ExpertGatingFunc: expertGatingSigmoid, ExpertWeightsScale: 1, SharedExpertCount: 1, SharedExpertFF: 6},
 	}
-	input := builder.Input("token", dtype.F32, tensor.MustShape(8, 2))
-	hidden := builder.Input("hidden", dtype.F32, tensor.MustShape(8, 2))
-	norm := builder.Input("norm", dtype.F32, tensor.MustShape(8))
-	projection := builder.Input("projection", dtype.F32, tensor.MustShape(16, 8))
+	input := floatInput(builder, "token", 8, 2)
+	hidden := floatInput(builder, "hidden", 8, 2)
+	norm := floatInput(builder, "norm", 8)
+	projection := floatInput(builder, "projection", 16, 8)
 	draft := fixtureDraftProgram(t, spec, Weights{OptionalCatalogDraft: &SingleDraftWeights{}}, 0)
 	current := testcheck.Must(draft.BuildDraftInput(builder, input, hidden, norm, norm, projection))(t)
 	weights := LayerGraphWeights{
 		AttentionNorm:            norm,
-		AttentionQ:               builder.Input("q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:               builder.Input("k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:               builder.Input("v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput:          builder.Input("o", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardRouter:        builder.Input("router", dtype.F32, tensor.MustShape(8, 4)),
-		FeedForwardGateUpExperts: builder.Input("gate_up", dtype.F32, tensor.MustShape(8, 12, 4)),
-		FeedForwardDownExperts:   builder.Input("down", dtype.F32, tensor.MustShape(6, 8, 4)),
-		FeedForwardSharedGate:    builder.Input("sg", dtype.F32, tensor.MustShape(8, 6)),
-		FeedForwardSharedUp:      builder.Input("su", dtype.F32, tensor.MustShape(8, 6)),
-		FeedForwardSharedDown:    builder.Input("sd", dtype.F32, tensor.MustShape(6, 8)),
+		AttentionQ:               floatInput(builder, "q", 8, 8),
+		AttentionK:               floatInput(builder, "k", 8, 4),
+		AttentionV:               floatInput(builder, "v", 8, 4),
+		AttentionOutput:          floatInput(builder, "o", 8, 8),
+		FeedForwardRouter:        floatInput(builder, "router", 8, 4),
+		FeedForwardGateUpExperts: floatInput(builder, "gate_up", 8, 12, 4),
+		FeedForwardDownExperts:   floatInput(builder, "down", 6, 8, 4),
+		FeedForwardSharedGate:    floatInput(builder, "sg", 8, 6),
+		FeedForwardSharedUp:      floatInput(builder, "su", 8, 6),
+		FeedForwardSharedDown:    floatInput(builder, "sd", 6, 8),
 	}
 	plan := draft.Layer()
 	block := testcheck.Must(draft.Build(CachedBlockContext{
 		Builder: builder, Input: current, Positions: []uint32{0, 1}, Layer: plan.Layer,
 	}, weights))(t)
-	head := builder.Input("head", dtype.F32, tensor.MustShape(8, 32))
+	head := floatInput(builder, "head", 8, 32)
 	logits, nextHidden, err := draft.BuildDraftOutputs(builder, block.Output, norm, head)
 	testcheck.NoError(t, err)
 	nodes := testcheck.Must(tensor.Topological(logits))(t)

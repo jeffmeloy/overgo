@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -199,8 +198,8 @@ func RunBlockSelectionChunks(t *testing.T, run func([]*tensor.Tensor, map[*tenso
 		selected := func(chunk uint64) []float32 {
 			t.Helper()
 			builder := tensor.NewBuilder()
-			keys := builder.Input("keys", dtype.F32, tensor.MustShape(width, stored/ratio))
-			query := builder.Input("query", dtype.F32, tensor.MustShape(width, heads, tokens))
+			keys := floatInput(builder, "keys", width, stored/ratio)
+			query := floatInput(builder, "query", width, heads, tokens)
 			indices := selectBlocksByChunk(builder, keys, query, chunk, blockSelection{budget: budget, ratio: ratio, start: layout.start, stored: stored})
 			testcheck.NoError(t, builder.Err())
 			results := testcheck.Must(run([]*tensor.Tensor{indices}, map[*tensor.Tensor]reference.Value{

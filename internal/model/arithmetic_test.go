@@ -2,7 +2,6 @@ package model
 
 import (
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"strings"
 	"testing"
 )
@@ -43,7 +42,7 @@ func TestNativeArithmeticAdmission(t *testing.T) {
 				context := CachedBlockContext{Builder: b, Positions: []uint32{0}, Sequences: 1}
 				switch fault {
 				case "dynamic":
-					context.CurrentPositions = b.Input("positions", dtype.F32, tensor.MustShape(1))
+					context.CurrentPositions = floatInput(b, "positions", 1)
 				case "offset":
 					context.Positions[0] = 1
 				case "empty":

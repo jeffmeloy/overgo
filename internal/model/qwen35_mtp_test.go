@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -18,11 +17,11 @@ func TestBuildQwen35MTPPipeline(t *testing.T) {
 			spec.Architecture = architecture
 			spec.NextNPredictLayers = 1
 			draft := fixtureDraftProgram(t, spec, Weights{}, 0)
-			token := builder.Input("token", dtype.F32, tensor.MustShape(8, 1))
-			hidden := builder.Input("hidden", dtype.F32, tensor.MustShape(8, 1))
-			embeddingNorm := builder.Input("enorm", dtype.F32, tensor.MustShape(8))
-			hiddenNorm := builder.Input("hnorm", dtype.F32, tensor.MustShape(8))
-			projection := builder.Input("eh", dtype.F32, tensor.MustShape(16, 8))
+			token := floatInput(builder, "token", 8, 1)
+			hidden := floatInput(builder, "hidden", 8, 1)
+			embeddingNorm := floatInput(builder, "enorm", 8)
+			hiddenNorm := floatInput(builder, "hnorm", 8)
+			projection := floatInput(builder, "eh", 16, 8)
 			current := testcheck.Must(draft.BuildDraftInput(
 				builder, token, hidden, embeddingNorm, hiddenNorm, projection,
 			))(t)
@@ -32,8 +31,8 @@ func TestBuildQwen35MTPPipeline(t *testing.T) {
 			block := testcheck.Must(draft.Build(CachedBlockContext{
 				Builder: builder, Input: current, Positions: []uint32{7}, Layer: plan.Layer,
 			}, qwen35AttentionInputs(builder, weightSpec)))(t)
-			outputNorm := builder.Input("output_norm", dtype.F32, tensor.MustShape(8))
-			head := builder.Input("head", dtype.F32, tensor.MustShape(8, 13))
+			outputNorm := floatInput(builder, "output_norm", 8)
+			head := floatInput(builder, "head", 8, 13)
 			logits, nextHidden, err := draft.BuildDraftOutputs(builder, block.Output, outputNorm, head)
 			testcheck.NoError(t, err)
 			outputs := []*tensor.Tensor{logits, nextHidden, block.Key, block.Value}

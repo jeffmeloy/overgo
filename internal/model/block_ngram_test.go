@@ -139,7 +139,7 @@ func RunFlashNextNGram(t *testing.T, run func([]*tensor.Tensor, map[*tensor.Tens
 	t.Run("signed-root", func(t *testing.T) {
 		b := tensor.NewBuilder()
 		data := []float32{-4, -ngramGateFloor, -ngramGateFloor / 2, 0, ngramGateFloor / 2, ngramGateFloor, 4}
-		node := b.Input("gate", dtype.F32, tensor.MustShape(uint64(len(data))))
+		node := floatInput(b, "gate", uint64(len(data)))
 		out := b.SignedSqrt(node, ngramGateFloor)
 		values := testcheck.Must(run([]*tensor.Tensor{out}, map[*tensor.Tensor]reference.Value{node: {Shape: node.Shape, Data: data}}))(t)
 		for i, want := range []float32{-2, -.001, -.001, 0, .001, .001, 2} {

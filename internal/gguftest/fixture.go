@@ -16,6 +16,11 @@ func Metadata(key string, valueType gguf.ValueType, data any) gguf.Metadata {
 	return gguf.Metadata{Key: key, Value: gguf.Value{Type: valueType, Data: data}}
 }
 
+// Array constructs a GGUF metadata entry holding data, an array of element.
+func Array(key string, element gguf.ValueType, data any) gguf.Metadata {
+	return gguf.Metadata{Key: key, Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: element, Data: data}}
+}
+
 // WriteGGUF writes a GGUF file with metadata and tensors at path.
 func WriteGGUF(t testing.TB, path string, metadata []gguf.Metadata, tensors []gguf.TensorData) {
 	t.Helper()

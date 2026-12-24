@@ -5,7 +5,6 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
 
@@ -13,7 +12,7 @@ func TestCompiledWeightSlotsOwnValidation(t *testing.T) {
 	const scope = "compiled graph"
 
 	builder := tensor.NewBuilder()
-	weight := builder.Input(scope, dtype.F32, tensor.MustShape(tensor.SingletonExtent))
+	weight := floatInput(builder, scope, tensor.SingletonExtent)
 	weights := graphWeights{weight, weight}
 	testcheck.NoError(t, weights.validate(scope))
 	weights[len(weights)-1] = nil
@@ -37,7 +36,7 @@ func TestBindSequenceOutputGraphWeights(t *testing.T) {
 	}
 	builder := tensor.NewBuilder()
 	weights := testcheck.Must(BindSequenceOutputGraphWeights(info, func(info gguf.TensorInfo) (*tensor.Tensor, error) {
-		return builder.Input(info.Name, dtype.F32, tensor.MustShape(1)), builder.Err()
+		return floatInput(builder, info.Name, 1), builder.Err()
 	}))(t)
 	for name, node := range map[string]*tensor.Tensor{
 		"input": weights.InputConv, "output": weights.Output,

@@ -57,13 +57,13 @@ func TestLoadLoRARejectsIncompletePair(t *testing.T) {
 }
 
 func loRAMetadata(architecture string) []gguf.Metadata {
-	return []gguf.Metadata{
-		{Key: "general.type", Value: gguf.Value{Type: gguf.ValueTypeString, Data: "adapter"}},
-		{Key: "general.architecture", Value: gguf.Value{Type: gguf.ValueTypeString, Data: architecture}},
-		{Key: "adapter.type", Value: gguf.Value{Type: gguf.ValueTypeString, Data: "lora"}},
-		{Key: "adapter.lora.alpha", Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: float32(4)}},
-		{Key: "adapter.alora.invocation_tokens", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeUint32, Data: []uint32{17, 23}}},
-	}
+	return archMetadata("",
+		gguf.Metadata{Key: "general.type", Value: gguf.Value{Type: gguf.ValueTypeString, Data: "adapter"}},
+		gguf.Metadata{Key: "general.architecture", Value: gguf.Value{Type: gguf.ValueTypeString, Data: architecture}},
+		gguf.Metadata{Key: "adapter.type", Value: gguf.Value{Type: gguf.ValueTypeString, Data: "lora"}},
+		gguf.Metadata{Key: "adapter.lora.alpha", Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: float32(4)}},
+		"adapter.alora.invocation_tokens", []uint32{17, 23},
+	)
 }
 
 func loRATensor(name string, shape []uint64, values []float32) gguf.TensorData {

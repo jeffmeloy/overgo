@@ -18,8 +18,8 @@ func TestMetadataProgramReadsEitherEpsilonAndDerivesExpertWidths(t *testing.T) {
 		wantLayer float32
 		wantError bool
 	}{
-		{[]gguf.Metadata{metadata("cohere2moe.attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(1e-6))}, 1e-6, 0, false},
-		{[]gguf.Metadata{metadata("cohere2moe.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, float32(1e-5))}, 0, 1e-5, false},
+		{archMetadata("", "cohere2moe.attention.layer_norm_rms_epsilon", 1e-6), 1e-6, 0, false},
+		{archMetadata("", "cohere2moe.attention.layer_norm_epsilon", 1e-5), 0, 1e-5, false},
 		{nil, 0, 0, true},
 	}
 	for index, entry := range epsilonCases {

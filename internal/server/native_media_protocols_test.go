@@ -124,9 +124,7 @@ func TestNativeImageProtocolUsesActiveRecipeSession(t *testing.T) {
 	recipeID := workspace.capabilities[0].Recipe
 	response := serveTestRequest(handler, http.MethodPost, "/v1/images/generations",
 		`{"model":"`+recipeID.String()+`","prompt":"test","response_format":"url"}`)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result nativeImageResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.Data) != 1 {
@@ -253,9 +251,7 @@ func TestMediaRequestResolvesItsCapabilityOnce(t *testing.T) {
 	handler := testcheck.Must(New(Config{Repository: store, Workflows: WorkflowWorkspaceSet{workspace}}, &fakeGenerator{}))(t)
 	t.Cleanup(func() { _ = handler.Close() })
 	response := serveTestRequest(handler, http.MethodPost, "/v1/images/generations", `{"class":1,"seed":7}`)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	if listings.Load() != 1 || executions.Load() != 1 {
 		t.Fatalf("one image request listed the capabilities %d times and executed %d times", listings.Load(), executions.Load())
 	}

@@ -51,12 +51,8 @@ func TestDownloadShutdownOwnership(t *testing.T) {
 	roots, store := overgodbtest.DataRoot(t)
 	root := roots.Models
 	handler := hubTestHandler(t, hub.URL, store)
-	started := httptest.NewRecorder()
-	handler.ServeHTTP(started, httptest.NewRequest(http.MethodPost, "/hub/downloads",
-		strings.NewReader(`{"kind":"models","repository":"acme/tiny","revision":"","directory":"tiny"}`)))
-	if started.Code != http.StatusAccepted {
-		t.Fatalf("admission status=%d body=%s", started.Code, started.Body.String())
-	}
+	started := serveTestRequest(handler, http.MethodPost, "/hub/downloads", `{"kind":"models","repository":"acme/tiny","revision":"","directory":"tiny"}`)
+	requireStatus(t, started, http.StatusAccepted)
 	<-transferStarted
 	// Wait for the registry's observed prefix, not just a server-side write.
 	for handler.downloads.snapshot()[0].Received == 0 {
@@ -99,9 +95,7 @@ func TestDownloadShutdownOwnership(t *testing.T) {
 	if got, err := os.ReadFile(final); err != nil || !bytes.Equal(got, weights) {
 		t.Fatalf("resumed bytes=%q: %v", got, err)
 	}
-	refused := httptest.NewRecorder()
-	handler.ServeHTTP(refused, httptest.NewRequest(http.MethodPost, "/hub/downloads",
-		strings.NewReader(`{"kind":"models","repository":"acme/tiny","revision":"","directory":"again"}`)))
+	refused := serveTestRequest(handler, http.MethodPost, "/hub/downloads", `{"kind":"models","repository":"acme/tiny","revision":"","directory":"again"}`)
 	if refused.Code != http.StatusServiceUnavailable || !strings.Contains(refused.Body.String(), "shut down") {
 		t.Fatalf("post-shutdown admission status=%d body=%s", refused.Code, refused.Body.String())
 	}
@@ -126,17 +120,11 @@ func TestDownloadJobCallerBudget(t *testing.T) {
 	handler := hubTestHandler(t, hub.URL, store)
 	t.Cleanup(func() { _ = handler.Close() })
 	for _, timeout := range []string{"invalid", "-1s"} {
-		refused := httptest.NewRecorder()
-		handler.ServeHTTP(refused, httptest.NewRequest(http.MethodPost, "/hub/downloads", strings.NewReader(`{"repository":"acme/tiny","timeout":"`+timeout+`"}`)))
-		if refused.Code != http.StatusBadRequest {
-			t.Fatalf("invalid timeout accepted: %d %s", refused.Code, refused.Body.String())
-		}
+		refused := serveTestRequest(handler, http.MethodPost, "/hub/downloads", `{"repository":"acme/tiny","timeout":"`+timeout+`"}`)
+		requireStatus(t, refused, http.StatusBadRequest)
 	}
-	started := httptest.NewRecorder()
-	handler.ServeHTTP(started, httptest.NewRequest(http.MethodPost, "/hub/downloads", strings.NewReader(`{"repository":"acme/tiny","timeout":"1s"}`)))
-	if started.Code != http.StatusAccepted {
-		t.Fatalf("admission: %d %s", started.Code, started.Body.String())
-	}
+	started := serveTestRequest(handler, http.MethodPost, "/hub/downloads", `{"repository":"acme/tiny","timeout":"1s"}`)
+	requireStatus(t, started, http.StatusAccepted)
 	handler.downloads.transfers.Wait()
 	jobs := handler.downloads.snapshot()
 	if len(jobs) != 1 || jobs[0].State != downloadStateFailed || !strings.Contains(jobs[0].Error, "deadline exceeded") || jobs[0].Received != 4 {

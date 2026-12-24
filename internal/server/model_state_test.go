@@ -30,8 +30,7 @@ func TestAResponseCarriesItsModelsState(t *testing.T) {
 	handler := newTestHandler(t, statedGenerator{&fakeGenerator{}, state})
 	serve := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(method, path, strings.NewReader(body)))
+		response := serveTestRequest(handler, method, path, body)
 		if response.Code != http.StatusOK {
 			t.Fatalf("%s: status = %d body=%s", path, response.Code, response.Body.String())
 		}
@@ -71,9 +70,7 @@ func TestAResponseCarriesItsModelsState(t *testing.T) {
 func TestAResponseFromAnUnstatedGeneratorSaysNothing(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(
-		`{"model":"test-model","messages":[{"role":"user","content":"hi"}],"max_tokens":2,"temperature":0}`)))
+	response := serveTestRequest(handler, http.MethodPost, "/v1/chat/completions", `{"model":"test-model","messages":[{"role":"user","content":"hi"}],"max_tokens":2,"temperature":0}`)
 	if response.Header().Get(modelVerificationHeader) != "" || strings.Contains(response.Body.String(), "verification") {
 		t.Fatalf("header %q, body %s", response.Header().Get(modelVerificationHeader), response.Body.String())
 	}

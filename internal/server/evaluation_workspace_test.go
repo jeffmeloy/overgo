@@ -97,9 +97,7 @@ func TestEvaluationCampaignAPIUsesCompiledPlans(t *testing.T) {
 	}
 	body := testcheck.Must(json.Marshal(evaluationRunRequest{Model: modelID, Plans: []artifact.ID{compiled.Descriptor().Plan}}))(t)
 	accepted := serveTestRequest(handler, http.MethodPost, "/evaluations/run", string(body))
-	if accepted.Code != http.StatusAccepted {
-		t.Fatalf("run status=%d body=%s", accepted.Code, accepted.Body.String())
-	}
+	requireStatus(t, accepted, http.StatusAccepted)
 	var submission workflowResponse
 	testcheck.NoError(t, json.Unmarshal(accepted.Body.Bytes(), &submission))
 	waited := serveTestRequest(handler, http.MethodGet, "/operations/wait?id="+submission.Operation.String(), "")

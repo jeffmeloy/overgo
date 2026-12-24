@@ -113,9 +113,7 @@ func TestWebUIBrowserScreensCoverEveryState(t *testing.T) {
 		}
 	})
 	registered := serveTestRequest(fixture.handler, http.MethodPost, "/library/register", `{"kind":"model","path":`+string(testcheck.Must(json.Marshal(fixture.root))(t))+`}`)
-	if registered.Code != http.StatusOK {
-		t.Fatalf("register: %d %s", registered.Code, registered.Body)
-	}
+	requireStatus(t, registered, http.StatusOK)
 	generation := httptest.NewServer(fixture.handler)
 	defer generation.Close()
 	defer fixture.handler.Close()

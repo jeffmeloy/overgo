@@ -74,8 +74,7 @@ func TestPathValueCompatibility(t *testing.T) {
 	mux.HandleFunc("GET /models/{repository}", func(_ http.ResponseWriter, request *http.Request) {
 		repository = request.PathValue("repository")
 	})
-	response := httptest.NewRecorder()
-	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/models/acme%2Ftiny", nil))
+	response := serveTestRequest(mux, http.MethodGet, "/models/acme%2Ftiny", "")
 	if response.Code != http.StatusOK || repository != "acme/tiny" {
 		t.Fatalf("escaped path value = %q status=%d", repository, response.Code)
 	}

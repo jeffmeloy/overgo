@@ -83,17 +83,13 @@ func TestArtifactIntakePreservesNativeAudio(t *testing.T) {
 					r.Header.Set("Authorization", "Bearer "+testAPIKey)
 					fixture.handler.ServeHTTP(w, r)
 				}), "audio/wav", string(fixture.wave))
-				if response.Code != http.StatusOK {
-					t.Fatalf("reattach: %d %s", response.Code, response.Body.String())
-				}
+				requireStatus(t, response, http.StatusOK)
 			}
 			transcribe := func() {
 				t.Helper()
 				response := httptest.NewRecorder()
 				fixture.handler.ServeHTTP(response, fixture.request(t, fixture.wave, nil))
-				if response.Code != http.StatusOK {
-					t.Fatalf("transcribe: %d %s", response.Code, response.Body.String())
-				}
+				requireStatus(t, response, http.StatusOK)
 			}
 			if first == "transcription" {
 				transcribe()

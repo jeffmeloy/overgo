@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"overgo/internal/testcheck"
 )
 
 func TestResponseFilePolicyRejectsToolExecutionPolicy(t *testing.T) {
@@ -21,9 +23,7 @@ func TestResponseFilePolicyRejectsToolExecutionPolicy(t *testing.T) {
 	document := `{"schema":1,"response_files":{"enabled":false,"max_file_bytes":1,` +
 		`"allowed_roots":[],"files":{}},` +
 		`"response_tools":{"hosted":"allow","custom":"deny"}}`
-	if err := os.WriteFile(policyPath, []byte(document), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(policyPath, []byte(document), 0o600))
 	if _, err := LoadResponseFilePolicy(policyPath); err == nil {
 		t.Fatalf("tool policy error = %v", err)
 	}
@@ -33,20 +33,13 @@ func TestResponseFilePolicyLoadsAllowedFiles(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	filePath := filepath.Join(root, "note.txt")
-	if err := os.WriteFile(filePath, []byte("bounded note"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filePath, []byte("bounded note"), 0o600))
 	policyPath := filepath.Join(root, "policy.json")
 	document := `{"schema":1,"response_files":{"enabled":true,"max_file_bytes":32,` +
 		`"allowed_roots":["."],` +
 		`"files":{"file_note":{"path":"note.txt","media_type":"text/plain"}}}}`
-	if err := os.WriteFile(policyPath, []byte(document), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	policy, err := LoadResponseFilePolicy(policyPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(policyPath, []byte(document), 0o600))
+	policy := testcheck.Must(LoadResponseFilePolicy(policyPath))(t)
 	file, ok := policy.ResolveResponseFile("file_note")
 	if !ok || string(file.Data) != "bounded note" || file.Filename != "note.txt" {
 		t.Fatalf("resolved file = %+v, %v", file, ok)
@@ -62,30 +55,20 @@ func TestResponseFilePolicyRejectsEscapesAndOversizedFiles(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	allowed := filepath.Join(root, "allowed")
-	if err := os.Mkdir(allowed, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.Mkdir(allowed, 0o700))
 	outside := filepath.Join(root, "outside.txt")
-	if err := os.WriteFile(outside, []byte("outside"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(outside, []byte("outside"), 0o600))
 	policyPath := filepath.Join(root, "policy.json")
 	document := `{"schema":1,"response_files":{"enabled":true,"max_file_bytes":4,` +
 		`"allowed_roots":["allowed"],` +
 		`"files":{"file_escape":{"path":"outside.txt","media_type":"text/plain"}}}}`
-	if err := os.WriteFile(policyPath, []byte(document), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(policyPath, []byte(document), 0o600))
 	if _, err := LoadResponseFilePolicy(policyPath); err == nil || !strings.Contains(err.Error(), "outside allowed roots") {
 		t.Fatalf("escape error = %v", err)
 	}
 	document = strings.ReplaceAll(document, `"path":"outside.txt"`, `"path":"allowed/large.txt"`)
-	if err := os.WriteFile(filepath.Join(allowed, "large.txt"), []byte("large"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(policyPath, []byte(document), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(allowed, "large.txt"), []byte("large"), 0o600))
+	testcheck.NoError(t, os.WriteFile(policyPath, []byte(document), 0o600))
 	if _, err := LoadResponseFilePolicy(policyPath); err == nil || !strings.Contains(err.Error(), "byte limit") {
 		t.Fatalf("size error = %v", err)
 	}
@@ -105,10 +88,7 @@ func TestResponsesInputFileSources(t *testing.T) {
 		_, _ = response.Write([]byte(`{"remote":true}`))
 	}))
 	defer remote.Close()
-	mediaFetcher, err := newRemoteMediaFetcher(testRemoteMediaPolicy(t, remote.URL))
-	if err != nil {
-		t.Fatal(err)
-	}
+	mediaFetcher := testcheck.Must(newRemoteMediaFetcher(testRemoteMediaPolicy(t, remote.URL)))(t)
 	handler := &Handler{
 		servingWorkspace: servingWorkspace{
 			mediaFetcher: mediaFetcher,
@@ -118,18 +98,12 @@ func TestResponsesInputFileSources(t *testing.T) {
 		},
 	}
 	inline := "data:text/plain;base64," + base64.StdEncoding.EncodeToString([]byte("inline"))
-	raw, err := json.Marshal([]any{
+	raw := testcheck.Must(json.Marshal([]any{
 		map[string]any{"type": "input_file", "file_data": inline, "filename": "inline.txt"},
 		map[string]any{"type": "input_file", "file_id": "file_note"},
 		map[string]any{"type": "input_file", "file_url": remote.URL + "/data.json", "filename": "remote.json"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	messages, err := handler.parseResponsesMessages(t.Context(), raw, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
+	messages := testcheck.Must(handler.parseResponsesMessages(t.Context(), raw, ""))(t)
 	if len(messages) != 3 || !strings.Contains(messages[0].Content, "inline") ||
 		!strings.Contains(messages[1].Content, "mapped") || !strings.Contains(messages[2].Content, `{"remote":true}`) {
 		t.Fatalf("file messages = %+v", messages)
@@ -139,29 +113,21 @@ func TestResponsesInputFileSources(t *testing.T) {
 func TestResponsesImageFileIDProjectsPrompt(t *testing.T) {
 	t.Parallel()
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	vision := &fakeQwen3VLProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens, DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
 		ResponseFiles: responseFileMap{
 			"file_image": {Data: encoded.Bytes(), Filename: "pixel.png", MediaType: "image/png"},
 		},
-	}, &fakeGenerator{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, &fakeGenerator{}))(t)
 	body := `{"input":[{"role":"user","content":[` +
 		`{"type":"input_text","text":"before"},` +
 		`{"type":"input_image","file_id":"file_image"},` +
 		`{"type":"input_text","text":"after"}]}],"max_output_tokens":1}`
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body)))
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/responses", body)
+	requireStatus(t, response, http.StatusOK)
 	if vision.before != "before" || vision.after != "after" {
 		t.Fatalf("projection = before=%q after=%q", vision.before, vision.after)
 	}
@@ -184,8 +150,7 @@ func TestResponsesHostedAndCustomToolsUseExplicitPolicy(t *testing.T) {
 		t.Run(toolType, func(t *testing.T) {
 			handler := newTestHandler(t, &fakeGenerator{})
 			body := `{"input":"test","tools":[{"type":"` + toolType + `"}]}`
-			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body)))
+			response := serveTestRequest(handler, http.MethodPost, "/v1/responses", body)
 			if response.Code != http.StatusBadRequest ||
 				!strings.Contains(response.Body.String(), "recipe-admitted function tool") {
 				t.Fatalf("status = %d body=%s", response.Code, response.Body.String())

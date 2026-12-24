@@ -12,9 +12,7 @@ func TestWorkspaceSchema(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
 	response := serveTestRequest(handler, http.MethodGet, "/workspace/schema?id=agent-definition", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("workspace schema status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var schema workspaceObjectSchema
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &schema))
 	if schema.ID != "agent-definition" || len(schema.Fields) == 0 {

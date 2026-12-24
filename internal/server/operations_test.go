@@ -1,11 +1,9 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -32,11 +30,8 @@ func TestOperationRuntimeLifecycle(t *testing.T) {
 		}
 	}))(t)
 
-	statusResponse := httptest.NewRecorder()
-	handler.ServeHTTP(statusResponse, httptest.NewRequest(http.MethodGet, "/operations?id="+id.String(), nil))
-	if statusResponse.Code != http.StatusOK {
-		t.Fatalf("status code = %d, body=%s", statusResponse.Code, statusResponse.Body.String())
-	}
+	statusResponse := serveTestRequest(handler, http.MethodGet, "/operations?id="+id.String(), "")
+	requireStatus(t, statusResponse, http.StatusOK)
 	var status operation.Status
 	testcheck.NoError(t, json.Unmarshal(statusResponse.Body.Bytes(), &status))
 	if status.ID != id || status.Recipe != recipeID || status.State == operation.StateCompleted {
@@ -44,11 +39,8 @@ func TestOperationRuntimeLifecycle(t *testing.T) {
 	}
 
 	body := testcheck.Must(json.Marshal(operationCancelRequest{ID: id}))(t)
-	cancelResponse := httptest.NewRecorder()
-	handler.ServeHTTP(cancelResponse, httptest.NewRequest(http.MethodPost, "/operations/cancel", bytes.NewReader(body)))
-	if cancelResponse.Code != http.StatusAccepted {
-		t.Fatalf("cancel code = %d, body=%s", cancelResponse.Code, cancelResponse.Body.String())
-	}
+	cancelResponse := serveTestRequest(handler, http.MethodPost, "/operations/cancel", string(body))
+	requireStatus(t, cancelResponse, http.StatusAccepted)
 	status = testcheck.Must(handler.operations.Wait(t.Context(), id))(t)
 	if status.State != operation.StateCancelled || status.Run == nil || *status.Run != runID {
 		t.Fatalf("cancelled status = %+v", status)

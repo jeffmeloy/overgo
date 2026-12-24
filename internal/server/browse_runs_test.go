@@ -76,18 +76,14 @@ func TestBrowseRunsReadsOvergoDBRecords(t *testing.T) {
 	handler := testcheck.Must(New(Config{ModelID: testModelID, MaxTokens: testMaxTokens, OvergoDBPath: root}, &fakeGenerator{}))(t)
 	t.Cleanup(func() { _ = handler.Close() })
 	response := serveTestRequest(handler, http.MethodGet, "/runs?limit=1", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result browseRunsResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Count != 1 || len(result.Runs) != 1 || result.Runs[0].ID != run.ID.String() {
 		t.Fatalf("runs=%+v", result)
 	}
 	response = serveTestRequest(handler, http.MethodGet, "/runs?id="+run.ID.String(), "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var detail browseRunDetail
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &detail))
 	if detail.ID != run.ID || detail.Recipe != recipeID || len(detail.Inputs) != 1 || len(detail.Outputs) != 1 ||

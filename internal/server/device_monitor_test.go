@@ -67,9 +67,7 @@ func TestMetricsReportDeviceAndExpertState(t *testing.T) {
 	handler := newTestHandler(t, testMonitoredGenerator())
 	defer handler.Close()
 	completion := serveTestRequest(handler, http.MethodPost, "/v1/completions", `{"model":"test-model","prompt":"hi","max_tokens":2,"temperature":0}`)
-	if completion.Code != http.StatusOK {
-		t.Fatalf("completion status = %d body=%s", completion.Code, completion.Body.String())
-	}
+	requireStatus(t, completion, http.StatusOK)
 	metrics := serveTestRequest(handler, http.MethodGet, "/metrics", "")
 	lines := strings.Split(metrics.Body.String(), "\n")
 	for _, line := range []string{

@@ -21,6 +21,14 @@ func serveTestRequest(
 	return response
 }
 
+// requireStatus fails the test unless response's status is want, saying the body it carried.
+func requireStatus(t *testing.T, response *httptest.ResponseRecorder, want int) {
+	t.Helper()
+	if response.Code != want {
+		t.Fatalf("status = %d, want %d: %s", response.Code, want, response.Body.String())
+	}
+}
+
 func marshalTestJSON(t *testing.T, value any) string {
 	t.Helper()
 	return testutil.JSON(t, value)

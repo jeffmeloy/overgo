@@ -43,9 +43,7 @@ func TestAnalyzeTensorsReturnsDistributionFreeProfiles(t *testing.T) {
 	handler := newTestHandler(t, tensorPathGenerator{fakeGenerator: &fakeGenerator{}, path: path})
 
 	response := serveTestRequest(handler, http.MethodGet, "/analyze/tensors", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result analyzeTensorsResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatalf("decode: %v body=%s", err, response.Body.String())
@@ -103,9 +101,7 @@ func TestAnalyzeTensorsSimilarRanksByShape(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, tensorPathGenerator{fakeGenerator: &fakeGenerator{}, path: writeMultiTensorFixture(t)})
 	response := serveTestRequest(handler, http.MethodGet, "/analyze/tensors/similar?name=sym&k=3", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result analyzeTensorsSimilarResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatalf("decode: %v body=%s", err, response.Body.String())
@@ -162,9 +158,7 @@ func TestAnalyzeTensorsSurfacesEffectiveRank(t *testing.T) {
 	// The effective rank arrives with the full pass; the first view answers sampled profiles.
 	handler := newTestHandler(t, tensorPathGenerator{fakeGenerator: &fakeGenerator{}, path: path})
 	response := serveTestRequest(handler, http.MethodGet, "/analyze/tensors?wait=spectra", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result analyzeTensorsResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatalf("decode: %v", err)

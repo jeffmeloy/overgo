@@ -217,9 +217,7 @@ func runDeclaredReasoningRequest(t *testing.T, handler *Handler, streaming bool,
 	response := httptest.NewRecorder()
 	body := fmt.Sprintf(`{"messages":[{"role":"user","content":"question"}],"max_tokens":%d,"stream":%v%s}`, maxTokens, streaming, fields)
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body)))
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	if !streaming {
 		var result chatResponse
 		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))

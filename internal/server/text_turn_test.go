@@ -33,9 +33,7 @@ func TestTextProtocolsShareOneTurn(t *testing.T) {
 			t.Parallel()
 			handler := newTestHandler(t, &fakeGenerator{pieces: []string{call}})
 			answer := serveTestRequest(handler, http.MethodPost, protocol.path, protocol.body)
-			if answer.Code != http.StatusOK {
-				t.Fatalf("status=%d body=%s", answer.Code, answer.Body)
-			}
+			requireStatus(t, answer, http.StatusOK)
 			body := answer.Body.String()
 			start := strings.Index(body, `:"`+protocol.identity)
 			if start < 0 {

@@ -71,9 +71,7 @@ func TestVideoGenerationWorkspace(t *testing.T) {
 	recipeID := workspace.capabilities[0].Recipe
 	response := serveTestRequest(handler, http.MethodPost, "/v1/videos/generations",
 		`{"model":"`+recipeID.String()+`","prompt":"a fox on a trail"}`)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result nativeImageResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.Data) != 1 {

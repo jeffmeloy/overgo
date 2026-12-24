@@ -59,9 +59,7 @@ func TestWorkbenchAPIDownloadAdmissionAndCancellation(t *testing.T) {
 		}
 	}()
 	start := func(directory string) *httptest.ResponseRecorder {
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hub/downloads",
-			strings.NewReader(`{"kind":"models","repository":"acme/tiny","revision":"","directory":"`+directory+`"}`)))
+		recorder := serveTestRequest(handler, http.MethodPost, "/hub/downloads", `{"kind":"models","repository":"acme/tiny","revision":"","directory":"`+directory+`"}`)
 		return recorder
 	}
 	accepted := make([]*httptest.ResponseRecorder, handler.config.MaxConcurrent)
@@ -75,9 +73,7 @@ func TestWorkbenchAPIDownloadAdmissionAndCancellation(t *testing.T) {
 		t.Fatalf("backlog status = %d body=%s", refused.Code, refused.Body.String())
 	}
 	testcheck.NoError(t, json.Unmarshal(accepted[0].Body.Bytes(), &job))
-	cancel := httptest.NewRecorder()
-	handler.ServeHTTP(cancel, httptest.NewRequest(http.MethodDelete,
-		"/hub/downloads?id="+strconv.FormatUint(job.ID, identifierRadix), nil))
+	cancel := serveTestRequest(handler, http.MethodDelete, "/hub/downloads?id="+strconv.FormatUint(job.ID, identifierRadix), "")
 	if cancel.Code != http.StatusOK || !strings.Contains(cancel.Body.String(), downloadStateCancelled) {
 		t.Fatalf("cancel status=%d body=%s", cancel.Code, cancel.Body.String())
 	}
@@ -91,7 +87,5 @@ func TestWorkbenchAPIDownloadAdmissionAndCancellation(t *testing.T) {
 		}
 		runtime.Gosched()
 	}
-	if admitted.Code != http.StatusAccepted {
-		t.Fatalf("post-cancel admission status = %d body=%s", admitted.Code, admitted.Body.String())
-	}
+	requireStatus(t, admitted, http.StatusAccepted)
 }

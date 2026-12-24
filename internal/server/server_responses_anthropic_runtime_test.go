@@ -84,11 +84,7 @@ func TestResponsesImageContentPartProjectsPrompt(t *testing.T) {
 			"max_output_tokens": 1,
 			"stream":            stream,
 		}))(t)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(
-			response,
-			httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body)),
-		)
+		response := serveTestRequest(handler, http.MethodPost, "/v1/responses", string(body))
 		if response.Code != http.StatusOK {
 			t.Fatalf("stream %v status = %d body=%s", stream, response.Code, response.Body.String())
 		}
@@ -135,14 +131,8 @@ func TestChatAndResponsesEncodedVideoProjection(t *testing.T) {
 				ModelID: testModelID, MaxTokens: testMaxTokens, DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 				ImageProjector: video, VideoFPS: 2, VideoMaxFrames: 8,
 			}, generator))(t)
-			response := httptest.NewRecorder()
-			handler.ServeHTTP(
-				response,
-				httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(test.body)),
-			)
-			if response.Code != http.StatusOK {
-				t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-			}
+			response := serveTestRequest(handler, http.MethodPost, test.path, test.body)
+			requireStatus(t, response, http.StatusOK)
 			if video.frames != 2 || video.fps != 4 || video.before != "" || video.after != "describe" {
 				t.Fatalf("video projection = frames=%d fps=%g before=%q after=%q", video.frames, video.fps, video.before, video.after)
 			}
@@ -189,11 +179,8 @@ func TestResponsesMultipleImagesPreservesContentOrder(t *testing.T) {
 			},
 		}}, "max_output_tokens": 1,
 	}))(t)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body)))
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/responses", string(body))
+	requireStatus(t, response, http.StatusOK)
 	if vision.images != 2 || !slices.Equal(vision.text, []string{"A", "B", "C"}) {
 		t.Fatalf("projector sequence = images %d text %q", vision.images, vision.text)
 	}
@@ -232,11 +219,8 @@ func TestResponsesImageHistoryPreservesTurnPosition(t *testing.T) {
 		},
 		"max_output_tokens": 1,
 	}))(t)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body)))
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/responses", string(body))
+	requireStatus(t, response, http.StatusOK)
 	if vision.images != 1 || !slices.Equal(vision.historyText, []string{
 		"<chat><user>",
 		"inspect</user><assistant>seen</assistant><user>recall</user><assistant>",
@@ -276,11 +260,8 @@ func TestResponsesMixedImageAudioPreservesChunkOrder(t *testing.T) {
 		}},
 		"max_output_tokens": 1,
 	}))(t)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body)))
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/responses", string(body))
+	requireStatus(t, response, http.StatusOK)
 	if !slices.Equal(vision.mediaKinds, []modelapi.MediaKind{modelapi.MediaImage, modelapi.MediaAudio}) ||
 		!base.cachePrompt {
 		t.Fatalf("media = %v cache=%v", vision.mediaKinds, base.cachePrompt)
@@ -305,11 +286,7 @@ func TestResponsesMultimodalValidation(t *testing.T) {
 		{"/v1/responses", `{"input":[{"role":"user","content":[` + imagePart + `]}],"tools":[{"type":"function","name":"x","parameters":{}}]}`, "image 0 is unsupported"},
 		{"/v1/responses", `{"input":[{"role":"user","content":[{"type":"input_image","image_url":"https://example.com/x.png"}]}]}`, "remote media URLs are disabled"},
 	} {
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(
-			response,
-			httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(test.body)),
-		)
+		response := serveTestRequest(handler, http.MethodPost, test.path, test.body)
 		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), test.want) {
 			t.Fatalf("%s body %s: status = %d response=%s", test.path, test.body, response.Code, response.Body.String())
 		}
@@ -353,8 +330,7 @@ func TestChatAndResponsesMultimodalFunctionTools(t *testing.T) {
 				ModelID: testModelID, MaxTokens: testMaxTokens, DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 				ImageProjector: vision,
 			}, generator))(t)
-			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(test.body)))
+			response := serveTestRequest(handler, http.MethodPost, test.path, test.body)
 			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), test.want) {
 				t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 			}
@@ -399,8 +375,7 @@ func TestAnthropicImageToolsAndTokenCounting(t *testing.T) {
 	}
 
 	countBody := `{"model":"test-model","messages":` + message + `}`
-	count := httptest.NewRecorder()
-	handler.ServeHTTP(count, httptest.NewRequest(http.MethodPost, "/v1/messages/count_tokens", strings.NewReader(countBody)))
+	count := serveTestRequest(handler, http.MethodPost, "/v1/messages/count_tokens", countBody)
 	if count.Code != http.StatusOK || !strings.Contains(count.Body.String(), `"input_tokens":4`) {
 		t.Fatalf("count status = %d body=%s", count.Code, count.Body.String())
 	}
@@ -430,9 +405,7 @@ func TestAnthropicThinkingBufferedStreamingImageAndReplay(t *testing.T) {
 	handler, generator := newHandler()
 	body := `{"model":"test-model","max_tokens":1025,` + thinking + `,"messages":` + imageMessage + `}`
 	response := serveTestRequest(handler, http.MethodPost, "/v1/messages", body)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result anthropicResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.Content) != 2 || result.Content[0].Type != "thinking" ||
@@ -446,39 +419,23 @@ func TestAnthropicThinkingBufferedStreamingImageAndReplay(t *testing.T) {
 	content := testcheck.Must(json.Marshal(result.Content))(t)
 	replayMessages := `[{"role":"assistant","content":` + string(content) + `},` +
 		`{"role":"user","content":"continue"}]`
-	replay := httptest.NewRecorder()
-	handler.ServeHTTP(replay, httptest.NewRequest(
-		http.MethodPost, "/v1/messages/count_tokens",
-		strings.NewReader(`{"model":"test-model",`+thinking+`,"messages":`+replayMessages+`}`),
-	))
-	if replay.Code != http.StatusOK {
-		t.Fatalf("replay status = %d body=%s", replay.Code, replay.Body.String())
-	}
+	replay := serveTestRequest(handler, http.MethodPost, "/v1/messages/count_tokens", `{"model":"test-model",`+thinking+`,"messages":`+replayMessages+`}`)
+	requireStatus(t, replay, http.StatusOK)
 	if len(generator.chatMessages) < 2 || generator.chatMessages[0].ReasoningContent != "check facts" {
 		t.Fatalf("replayed messages = %+v", generator.chatMessages)
 	}
 
 	tampered := strings.Replace(string(content), "check facts", "changed facts", 1)
-	badReplay := httptest.NewRecorder()
-	handler.ServeHTTP(badReplay, httptest.NewRequest(
-		http.MethodPost, "/v1/messages/count_tokens",
-		strings.NewReader(`{"model":"test-model","messages":[{"role":"assistant","content":`+
-			tampered+`},{"role":"user","content":"continue"}]}`),
-	))
+	badReplay := serveTestRequest(handler, http.MethodPost, "/v1/messages/count_tokens", `{"model":"test-model","messages":[{"role":"assistant","content":`+
+		tampered+`},{"role":"user","content":"continue"}]}`)
 	if badReplay.Code != http.StatusBadRequest || !strings.Contains(badReplay.Body.String(), "invalid local thinking signature") {
 		t.Fatalf("tamper status = %d body=%s", badReplay.Code, badReplay.Body.String())
 	}
 
 	streamHandler, _ := newHandler()
-	stream := httptest.NewRecorder()
-	streamHandler.ServeHTTP(stream, httptest.NewRequest(
-		http.MethodPost, "/v1/messages",
-		strings.NewReader(`{"model":"test-model","max_tokens":1025,"stream":true,`+
-			thinking+`,"messages":[{"role":"user","content":"inspect"}]}`),
-	))
-	if stream.Code != http.StatusOK {
-		t.Fatalf("stream status = %d body=%s", stream.Code, stream.Body.String())
-	}
+	stream := serveTestRequest(streamHandler, http.MethodPost, "/v1/messages", `{"model":"test-model","max_tokens":1025,"stream":true,`+
+		thinking+`,"messages":[{"role":"user","content":"inspect"}]}`)
+	requireStatus(t, stream, http.StatusOK)
 	streamBody := stream.Body.String()
 	events := []string{
 		`"content_block":{"signature":"","thinking":"","type":"thinking"}`,
@@ -534,24 +491,12 @@ func TestBufferedResponsesFunctionCall(t *testing.T) {
 		},
 	}
 	handler := newTestHandler(t, generator)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(
-		response,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/responses",
-			strings.NewReader(
-				`{"input":"weather?","max_output_tokens":1,`+
-					`"tool_choice":{"type":"function","name":"weather"},`+
-					`"tools":[{"type":"function","name":"weather",`+
-					`"description":"forecast","parameters":{"type":"object",`+
-					`"properties":{"city":{"type":"string"}}},"strict":true}]}`,
-			),
-		),
-	)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/responses", `{"input":"weather?","max_output_tokens":1,`+
+		`"tool_choice":{"type":"function","name":"weather"},`+
+		`"tools":[{"type":"function","name":"weather",`+
+		`"description":"forecast","parameters":{"type":"object",`+
+		`"properties":{"city":{"type":"string"}}},"strict":true}]}`)
+	requireStatus(t, response, http.StatusOK)
 	var result responsesResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.Output) != 1 ||
@@ -574,15 +519,7 @@ func TestBufferedResponsesFunctionCall(t *testing.T) {
 func TestStreamingResponsesLifecycle(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(
-		response,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/responses",
-			strings.NewReader(`{"input":"hello","max_output_tokens":2,"stream":true}`),
-		),
-	)
+	response := serveTestRequest(handler, http.MethodPost, "/v1/responses", `{"input":"hello","max_output_tokens":2,"stream":true}`)
 	if response.Code != http.StatusOK ||
 		response.Header().Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("status/headers = %d %#v body=%s", response.Code, response.Header(), response.Body.String())
@@ -625,23 +562,11 @@ func TestStreamingResponsesFunctionCallLifecycle(t *testing.T) {
 		},
 	}
 	handler := newTestHandler(t, generator)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(
-		response,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/responses",
-			strings.NewReader(
-				`{"input":"weather?","max_output_tokens":3,"stream":true,`+
-					`"tool_choice":"required","parallel_tool_calls":false,`+
-					`"tools":[{"type":"function",`+
-					`"name":"weather","parameters":{"type":"object"}}]}`,
-			),
-		),
-	)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/responses", `{"input":"weather?","max_output_tokens":3,"stream":true,`+
+		`"tool_choice":"required","parallel_tool_calls":false,`+
+		`"tools":[{"type":"function",`+
+		`"name":"weather","parameters":{"type":"object"}}]}`)
+	requireStatus(t, response, http.StatusOK)
 	body := response.Body.String()
 	events := []string{
 		"event: response.created",
@@ -684,28 +609,12 @@ func TestStreamingResponsesStoresContinuationHistory(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{pieces: []string{"A"}}
 	handler := newTestHandlerWithRepository(t, responseRecipeGenerator(t, generator))
-	stream := httptest.NewRecorder()
-	handler.ServeHTTP(
-		stream,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/responses",
-			strings.NewReader(`{"input":"hello","max_output_tokens":1,"stream":true}`),
-		),
-	)
+	stream := serveTestRequest(handler, http.MethodPost, "/v1/responses", `{"input":"hello","max_output_tokens":1,"stream":true}`)
 	if stream.Code != http.StatusOK ||
 		!strings.Contains(stream.Body.String(), `"id":"resp_1"`) {
 		t.Fatalf("stream status = %d body=%s", stream.Code, stream.Body.String())
 	}
-	count := httptest.NewRecorder()
-	handler.ServeHTTP(
-		count,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/responses/input_tokens",
-			strings.NewReader(`{"input":"next","previous_response_id":"resp_1"}`),
-		),
-	)
+	count := serveTestRequest(handler, http.MethodPost, "/v1/responses/input_tokens", `{"input":"next","previous_response_id":"resp_1"}`)
 	if count.Code != http.StatusOK ||
 		!strings.Contains(count.Body.String(), `"object":"response.input_tokens"`) {
 		t.Fatalf("count status = %d body=%s", count.Code, count.Body.String())
@@ -759,9 +668,7 @@ func TestResponsesReasoningItemsBufferedAndStreaming(t *testing.T) {
 					response,
 					httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body)),
 				)
-				if response.Code != http.StatusOK {
-					t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-				}
+				requireStatus(t, response, http.StatusOK)
 				var result responsesResponse
 				if stream && test.summary {
 					want := []string{
@@ -848,20 +755,10 @@ func TestResponsesReasoningInputItem(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{}
 	handler := newTestHandler(t, generator)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(
-		response,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/responses/input_tokens",
-			strings.NewReader(`{"input":[`+
-				`{"type":"reasoning","summary":[{"type":"summary_text","text":"prior analysis"}]},`+
-				`{"type":"message","role":"user","content":"continue"}]}`),
-		),
-	)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/responses/input_tokens", `{"input":[`+
+		`{"type":"reasoning","summary":[{"type":"summary_text","text":"prior analysis"}]},`+
+		`{"type":"message","role":"user","content":"continue"}]}`)
+	requireStatus(t, response, http.StatusOK)
 	generator.mu.Lock()
 	defer generator.mu.Unlock()
 	if len(generator.chatMessages) != 2 ||
@@ -914,11 +811,7 @@ func TestResponsesInputTokensAuthentication(t *testing.T) {
 		"/v1/messages/count_tokens",
 		"/lora-adapters",
 	} {
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(
-			response,
-			httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"input":"hello"}`)),
-		)
+		response := serveTestRequest(handler, http.MethodPost, path, `{"input":"hello"}`)
 		if response.Code != http.StatusUnauthorized {
 			t.Fatalf("%s status = %d body=%s", path, response.Code, response.Body.String())
 		}
@@ -937,15 +830,7 @@ func TestAnthropicInputTokensTextForms(t *testing.T) {
 		`{"system":"brief","messages":[{"role":"user","content":[{"type":"text","text":"hello"},{"type":"text","text":" world"}]}]}`,
 		`{"system":[{"type":"text","text":"brief"}],"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"},{"role":"user","content":"again"}],"tools":[]}`,
 	} {
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(
-			response,
-			httptest.NewRequest(
-				http.MethodPost,
-				"/v1/messages/count_tokens",
-				strings.NewReader(body),
-			),
-		)
+		response := serveTestRequest(handler, http.MethodPost, "/v1/messages/count_tokens", body)
 		if response.Code != http.StatusOK {
 			t.Fatalf("body %s status = %d response=%s", body, response.Code, response.Body.String())
 		}
@@ -961,24 +846,12 @@ func TestAnthropicInputTokensIncludeToolsAndResults(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{}
 	handler := newTestHandler(t, generator)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(
-		response,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/messages/count_tokens",
-			strings.NewReader(
-				`{"tools":[{"name":"weather","input_schema":{"type":"object"}}],`+
-					`"messages":[`+
-					`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"weather","input":{"city":"Paris"}}]},`+
-					`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"Sunny"}]}`+
-					`]}`,
-			),
-		),
-	)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/messages/count_tokens", `{"tools":[{"name":"weather","input_schema":{"type":"object"}}],`+
+		`"messages":[`+
+		`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"weather","input":{"city":"Paris"}}]},`+
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"Sunny"}]}`+
+		`]}`)
+	requireStatus(t, response, http.StatusOK)
 	var result map[string]int
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result["input_tokens"] != 3 {
@@ -1001,20 +874,8 @@ func TestAnthropicInputTokensIncludeToolsAndResults(t *testing.T) {
 func TestBufferedAnthropicMessages(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(
-		response,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/messages",
-			strings.NewReader(
-				`{"model":"test-model","system":"brief","max_tokens":2,"messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}]}`,
-			),
-		),
-	)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/messages", `{"model":"test-model","system":"brief","max_tokens":2,"messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}]}`)
+	requireStatus(t, response, http.StatusOK)
 	var result anthropicResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if !strings.HasPrefix(result.ID, "msg_") ||
@@ -1039,23 +900,11 @@ func TestBufferedAnthropicToolUse(t *testing.T) {
 		},
 	}
 	handler := newTestHandler(t, generator)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(
-		response,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/messages",
-			strings.NewReader(
-				`{"max_tokens":1,"tool_choice":{"type":"any"},`+
-					`"tools":[{"name":"weather","description":"forecast",`+
-					`"input_schema":{"type":"object","properties":{"city":{"type":"string"}}}}],`+
-					`"messages":[{"role":"user","content":"weather?"}]}`,
-			),
-		),
-	)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/messages", `{"max_tokens":1,"tool_choice":{"type":"any"},`+
+		`"tools":[{"name":"weather","description":"forecast",`+
+		`"input_schema":{"type":"object","properties":{"city":{"type":"string"}}}}],`+
+		`"messages":[{"role":"user","content":"weather?"}]}`)
+	requireStatus(t, response, http.StatusOK)
 	var result anthropicResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.StopReason != "tool_use" ||
@@ -1077,20 +926,8 @@ func TestBufferedAnthropicToolUse(t *testing.T) {
 func TestAnthropicMessagesStopAndValidation(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	stopped := httptest.NewRecorder()
-	handler.ServeHTTP(
-		stopped,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/messages",
-			strings.NewReader(
-				`{"max_tokens":2,"stop_sequences":["AB"],"messages":[{"role":"user","content":"hello"}]}`,
-			),
-		),
-	)
-	if stopped.Code != http.StatusOK {
-		t.Fatalf("stop status = %d body=%s", stopped.Code, stopped.Body.String())
-	}
+	stopped := serveTestRequest(handler, http.MethodPost, "/v1/messages", `{"max_tokens":2,"stop_sequences":["AB"],"messages":[{"role":"user","content":"hello"}]}`)
+	requireStatus(t, stopped, http.StatusOK)
 	var result anthropicResponse
 	testcheck.NoError(t, json.Unmarshal(stopped.Body.Bytes(), &result))
 	if result.StopReason != "stop_sequence" ||
@@ -1114,17 +951,7 @@ func TestAnthropicMessagesStopAndValidation(t *testing.T) {
 func TestStreamingAnthropicMessagesLifecycle(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(
-		response,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/messages",
-			strings.NewReader(
-				`{"max_tokens":2,"stream":true,"messages":[{"role":"user","content":"hello"}]}`,
-			),
-		),
-	)
+	response := serveTestRequest(handler, http.MethodPost, "/v1/messages", `{"max_tokens":2,"stream":true,"messages":[{"role":"user","content":"hello"}]}`)
 	if response.Code != http.StatusOK ||
 		response.Header().Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("status/headers = %d %#v body=%s", response.Code, response.Header(), response.Body.String())
@@ -1164,23 +991,11 @@ func TestStreamingAnthropicToolUseLifecycle(t *testing.T) {
 		},
 	}
 	handler := newTestHandler(t, generator)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(
-		response,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/v1/messages",
-			strings.NewReader(
-				`{"max_tokens":3,"stream":true,"tool_choice":{"type":"tool","name":"weather",`+
-					`"disable_parallel_tool_use":true},`+
-					`"tools":[{"name":"weather","input_schema":{"type":"object"}}],`+
-					`"messages":[{"role":"user","content":"weather?"}]}`,
-			),
-		),
-	)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/messages", `{"max_tokens":3,"stream":true,"tool_choice":{"type":"tool","name":"weather",`+
+		`"disable_parallel_tool_use":true},`+
+		`"tools":[{"name":"weather","input_schema":{"type":"object"}}],`+
+		`"messages":[{"role":"user","content":"weather?"}]}`)
+	requireStatus(t, response, http.StatusOK)
 	body := response.Body.String()
 	for _, fragment := range []string{
 		"event: message_start",
@@ -1249,24 +1064,12 @@ func TestAnthropicInputTokensValidationAndMethod(t *testing.T) {
 		`{"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"x"}]}`,
 		`{"messages":[{"role":"user","content":"hi"}],"thinking":{"type":"enabled"}}`,
 	} {
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(
-			response,
-			httptest.NewRequest(
-				http.MethodPost,
-				"/v1/messages/count_tokens",
-				strings.NewReader(body),
-			),
-		)
+		response := serveTestRequest(handler, http.MethodPost, "/v1/messages/count_tokens", body)
 		if response.Code < 400 {
 			t.Fatalf("body %s status = %d response=%s", body, response.Code, response.Body.String())
 		}
 	}
-	get := httptest.NewRecorder()
-	handler.ServeHTTP(
-		get,
-		httptest.NewRequest(http.MethodGet, "/v1/messages/count_tokens", nil),
-	)
+	get := serveTestRequest(handler, http.MethodGet, "/v1/messages/count_tokens", "")
 	if get.Code != http.StatusMethodNotAllowed || get.Header().Get("Allow") != http.MethodPost {
 		t.Fatalf("GET status = %d Allow=%q", get.Code, get.Header().Get("Allow"))
 	}
@@ -1279,24 +1082,12 @@ func TestChatInputTokensValidationAuthenticationAndMethod(t *testing.T) {
 		`{"messages":[]}`,
 		`{"model":"missing","messages":[{"role":"user","content":"hi"}]}`,
 	} {
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(
-			response,
-			httptest.NewRequest(
-				http.MethodPost,
-				"/chat/completions/input_tokens",
-				strings.NewReader(body),
-			),
-		)
+		response := serveTestRequest(handler, http.MethodPost, "/chat/completions/input_tokens", body)
 		if response.Code < 400 {
 			t.Fatalf("body %s status = %d response=%s", body, response.Code, response.Body.String())
 		}
 	}
-	get := httptest.NewRecorder()
-	handler.ServeHTTP(
-		get,
-		httptest.NewRequest(http.MethodGet, "/chat/completions/input_tokens", nil),
-	)
+	get := serveTestRequest(handler, http.MethodGet, "/chat/completions/input_tokens", "")
 	if get.Code != http.StatusMethodNotAllowed ||
 		get.Header().Get("Allow") != http.MethodPost {
 		t.Fatalf("GET status = %d Allow=%q", get.Code, get.Header().Get("Allow"))
@@ -1309,18 +1100,8 @@ func TestChatInputTokensValidationAuthenticationAndMethod(t *testing.T) {
 		DefaultTopP:        testFullTopP,
 		APIKey:             testAPIKey,
 	}, &fakeGenerator{}))(t)
-	unauthorized := httptest.NewRecorder()
-	protected.ServeHTTP(
-		unauthorized,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/chat/completions/input_tokens",
-			strings.NewReader(`{"messages":[{"role":"user","content":"hi"}]}`),
-		),
-	)
-	if unauthorized.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthorized status = %d body=%s", unauthorized.Code, unauthorized.Body.String())
-	}
+	unauthorized := serveTestRequest(protected, http.MethodPost, "/chat/completions/input_tokens", `{"messages":[{"role":"user","content":"hi"}]}`)
+	requireStatus(t, unauthorized, http.StatusUnauthorized)
 }
 
 func TestCompletionRejectsInvalidPromptShapesAndBatchBounds(t *testing.T) {
@@ -1338,13 +1119,7 @@ func TestCompletionRejectsInvalidPromptShapesAndBatchBounds(t *testing.T) {
 		`{"prompt":[[5],[]]}`,
 		string(largeJSON),
 	} {
-		request := httptest.NewRequest(
-			http.MethodPost,
-			"/v1/completions",
-			strings.NewReader(body),
-		)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
+		response := serveTestRequest(handler, http.MethodPost, "/v1/completions", body)
 		if response.Code != http.StatusBadRequest {
 			t.Fatalf("body %s status = %d response=%s", body, response.Code, response.Body.String())
 		}
@@ -1354,16 +1129,8 @@ func TestCompletionRejectsInvalidPromptShapesAndBatchBounds(t *testing.T) {
 func TestApplyTemplate(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/apply-template",
-		strings.NewReader(`{"messages":[{"role":"user","content":"hi"}]}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/apply-template", `{"messages":[{"role":"user","content":"hi"}]}`)
+	requireStatus(t, response, http.StatusOK)
 	var result map[string]string
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result["prompt"] != "formatted-chat" {
@@ -1392,9 +1159,7 @@ func TestApplyTemplateSuppliesToolsAndTemplateOptions(t *testing.T) {
 		"chat_template_kwargs":{"enable_thinking":false}
 	}`
 	response := serveTestRequest(handler, http.MethodPost, "/apply-template", body)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result map[string]string
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result["prompt"] != "formatted-chat-tools" {
@@ -1419,45 +1184,23 @@ func TestApplyTemplateSuppliesToolsAndTemplateOptions(t *testing.T) {
 func TestApplyTemplateRejectsMethodAndInvalidMessages(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	get := httptest.NewRequest(http.MethodGet, "/apply-template", nil)
-	getResponse := httptest.NewRecorder()
-	handler.ServeHTTP(getResponse, get)
+	getResponse := serveTestRequest(handler, http.MethodGet, "/apply-template", "")
 	if getResponse.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET status = %d", getResponse.Code)
 	}
-	post := httptest.NewRequest(
-		http.MethodPost,
-		"/apply-template",
-		strings.NewReader(`{"messages":[]}`),
-	)
-	postResponse := httptest.NewRecorder()
-	handler.ServeHTTP(postResponse, post)
-	if postResponse.Code != http.StatusBadRequest {
-		t.Fatalf("empty messages status = %d body=%s", postResponse.Code, postResponse.Body.String())
-	}
+	postResponse := serveTestRequest(handler, http.MethodPost, "/apply-template", `{"messages":[]}`)
+	requireStatus(t, postResponse, http.StatusBadRequest)
 }
 
 func TestTokenizeAndDetokenizeEndpoints(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	tokenize := httptest.NewRequest(
-		http.MethodPost,
-		"/tokenize",
-		strings.NewReader(`{"content":"hello","add_special":true,"parse_special":true}`),
-	)
-	tokenizeResponse := httptest.NewRecorder()
-	handler.ServeHTTP(tokenizeResponse, tokenize)
+	tokenizeResponse := serveTestRequest(handler, http.MethodPost, "/tokenize", `{"content":"hello","add_special":true,"parse_special":true}`)
 	if tokenizeResponse.Code != http.StatusOK ||
 		!strings.Contains(tokenizeResponse.Body.String(), `"tokens":[1,10,2]`) {
 		t.Fatalf("tokenize status/body = %d %s", tokenizeResponse.Code, tokenizeResponse.Body.String())
 	}
-	detokenize := httptest.NewRequest(
-		http.MethodPost,
-		"/detokenize",
-		strings.NewReader(`{"tokens":[1,10,2]}`),
-	)
-	detokenizeResponse := httptest.NewRecorder()
-	handler.ServeHTTP(detokenizeResponse, detokenize)
+	detokenizeResponse := serveTestRequest(handler, http.MethodPost, "/detokenize", `{"tokens":[1,10,2]}`)
 	var detokenizeResult map[string]string
 	detokenizeErr := json.Unmarshal(detokenizeResponse.Body.Bytes(), &detokenizeResult)
 	if detokenizeResponse.Code != http.StatusOK ||
@@ -1501,9 +1244,7 @@ func TestTokenizeMixedContentAndPinnedDefaults(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodPost, "/tokenize", strings.NewReader(test.body))
-			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, request)
+			response := serveTestRequest(handler, http.MethodPost, "/tokenize", test.body)
 			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), test.want) {
 				t.Fatalf("status/body = %d %s, want %s", response.Code, response.Body.String(), test.want)
 			}
@@ -1514,16 +1255,8 @@ func TestTokenizeMixedContentAndPinnedDefaults(t *testing.T) {
 func TestTokenizeWithPiecesPreservesInvalidUTF8AsBytes(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/tokenize",
-		strings.NewReader(`{"content":[5,63],"with_pieces":true}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/tokenize", `{"content":[5,63],"with_pieces":true}`)
+	requireStatus(t, response, http.StatusOK)
 	var result struct {
 		Tokens []struct {
 			ID    int             `json:"id"`
@@ -1562,31 +1295,15 @@ func TestTokenizeRejectsInvalidMixedContent(t *testing.T) {
 func TestDetokenizeRejectsOutOfRangeToken(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/detokenize",
-		strings.NewReader(`{"tokens":[64]}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/detokenize", `{"tokens":[64]}`)
+	requireStatus(t, response, http.StatusBadRequest)
 }
 
 func TestChatCompletionMultipleChoices(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/v1/chat/completions",
-		strings.NewReader(`{"messages":[{"role":"user","content":"hi"}],"max_tokens":1,"n":2}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/chat/completions", `{"messages":[{"role":"user","content":"hi"}],"max_tokens":1,"n":2}`)
+	requireStatus(t, response, http.StatusOK)
 	var result chatResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.Choices) != 2 ||
@@ -1602,16 +1319,8 @@ func TestChatCompletionMultipleChoices(t *testing.T) {
 func TestStreamingChatCompletion(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/v1/chat/completions",
-		strings.NewReader(`{"messages":[{"role":"user","content":"hi"}],"max_tokens":2,"stream":true}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/chat/completions", `{"messages":[{"role":"user","content":"hi"}],"max_tokens":2,"stream":true}`)
+	requireStatus(t, response, http.StatusOK)
 	body := response.Body.String()
 	for _, fragment := range []string{
 		`"role":"assistant"`,

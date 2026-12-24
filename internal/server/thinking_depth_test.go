@@ -16,9 +16,7 @@ func TestAChatToolRequestMayAskAThinkingDepth(t *testing.T) {
 	response := serveTestRequest(handler, http.MethodPost, "/v1/chat/completions", `{"max_tokens":1,`+
 		`"tools":[{"type":"function","function":{"name":"weather","description":"forecast","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}],`+
 		`"messages":[{"role":"user","content":"weather?"}],"chat_template_kwargs":{"enable_thinking":true,"reasoning_effort":"low"}}`)
-	if response.Code != http.StatusOK {
-		t.Fatalf("a tool request asking a depth was answered %d: %s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	generator.mu.Lock()
 	defer generator.mu.Unlock()
 	if !generator.chatOptions.EnableThinking || generator.chatOptions.TemplateKwargs["reasoning_effort"] != "low" {

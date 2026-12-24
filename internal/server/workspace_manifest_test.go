@@ -16,9 +16,7 @@ func TestWorkspaceManifest(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandlerWithRepository(t, &fakeGenerator{})
 	response := serveTestRequest(handler, http.MethodGet, "/workspace/manifest", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("workspace manifest status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var manifest workspaceManifestResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &manifest))
 	// The conversation is the first tab, so the front page opens on it.

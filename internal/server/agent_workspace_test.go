@@ -63,9 +63,7 @@ func TestAgentWorkspaceProjectsCatalogAndStepsGatedly(t *testing.T) {
 	})
 
 	catalog := serveTestRequest(handler, http.MethodGet, "/agents/tools", "")
-	if catalog.Code != http.StatusOK {
-		t.Fatalf("catalog status=%d body=%s", catalog.Code, catalog.Body.String())
-	}
+	requireStatus(t, catalog, http.StatusOK)
 	var tools struct {
 		Tools []struct {
 			Name, Effect string
@@ -123,9 +121,7 @@ func TestAgentWorkspaceProjectsCatalogAndStepsGatedly(t *testing.T) {
 	}
 	blind := serveTestRequest(handler, http.MethodPost, "/agents/step",
 		`{"session":"s1","tool":"store.commit","arguments":{},"approve":true}`)
-	if blind.Code != http.StatusBadRequest {
-		t.Fatalf("boolean grant status=%d body=%s", blind.Code, blind.Body.String())
-	}
+	requireStatus(t, blind, http.StatusBadRequest)
 	approved := serveTestRequest(handler, http.MethodPost, "/agents/step",
 		`{"session":"s1","tool":"store.commit","arguments":{},"approval":"`+previewed.Operation+`"}`)
 	if approved.Code != http.StatusOK || !strings.Contains(approved.Body.String(), `"steps":2`) {

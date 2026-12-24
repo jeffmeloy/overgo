@@ -96,9 +96,7 @@ func TestEveryImageAndVideoCapabilityStatesItsDefaultsShapesAndSlots(t *testing.
 	handler := testcheck.Must(New(Config{Repository: store, Workflows: workspace}, &fakeGenerator{}))(t)
 	t.Cleanup(func() { _ = handler.Close() })
 	response := serveTestRequest(handler, http.MethodGet, "/generation/capabilities", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("%d %s", response.Code, response.Body)
-	}
+	requireStatus(t, response, http.StatusOK)
 	type field struct {
 		Name, Type, Media, Label string
 		Required                 bool

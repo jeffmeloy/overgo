@@ -294,9 +294,7 @@ func testAudioTranscriptionsInvalid(t *testing.T) {
 			fixture.handler.ServeHTTP(response, fixture.request(t, fixture.wave, map[string]string{
 				"model": fixture.workspace.policy.Recipe.String(), name: "unsupported",
 			}))
-			if response.Code != http.StatusBadRequest {
-				t.Fatalf("unsupported control: %d %s", response.Code, response.Body)
-			}
+			requireStatus(t, response, http.StatusBadRequest)
 		})
 	}
 	for _, fields := range []map[string]string{
@@ -306,9 +304,7 @@ func testAudioTranscriptionsInvalid(t *testing.T) {
 	} {
 		response := httptest.NewRecorder()
 		fixture.handler.ServeHTTP(response, fixture.request(t, fixture.wave, fields))
-		if response.Code != http.StatusBadRequest {
-			t.Fatalf("invalid control: %d %s", response.Code, response.Body)
-		}
+		requireStatus(t, response, http.StatusBadRequest)
 	}
 	if len(fixture.handler.operations.List()) != 0 {
 		t.Fatal("invalid protocol controls reached execution")
@@ -316,9 +312,7 @@ func testAudioTranscriptionsInvalid(t *testing.T) {
 	for _, data := range [][]byte{nil, []byte("unsupported encoding"), fixture.wave[:len(fixture.wave)/2]} {
 		response := httptest.NewRecorder()
 		fixture.handler.ServeHTTP(response, fixture.request(t, data, nil))
-		if response.Code != http.StatusBadRequest {
-			t.Fatalf("invalid audio: %d %s", response.Code, response.Body)
-		}
+		requireStatus(t, response, http.StatusBadRequest)
 	}
 }
 

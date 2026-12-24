@@ -98,9 +98,7 @@ func TestSpeculativeDecodingDeclaredOption(t *testing.T) {
 		t.Helper()
 		response := serveTestRequest(handler, http.MethodPost, "/v1/responses",
 			`{"model":"`+testModelID+`","input":"hello","temperature":`+temperature+`,"max_output_tokens":4}`)
-		if response.Code != http.StatusOK {
-			t.Fatalf("an unasked turn = %d %s", response.Code, response.Body.String())
-		}
+		requireStatus(t, response, http.StatusOK)
 		return generator.ran[len(generator.ran)-1]
 	}
 	if declared := offered(handler); declared.Default {

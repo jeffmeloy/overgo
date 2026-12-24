@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,9 +21,7 @@ func TestBrowseDatasetsUsesCatalog(t *testing.T) {
 	publishDatasetFixture(t, store)
 	handler := newTestHandlerForRepository(t, store, &fakeGenerator{})
 	response := serveTestRequest(handler, http.MethodGet, "/datasets", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result browseDatasetsResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Count != 1 || len(result.Datasets) != result.Count || result.Datasets[0].Name != "fixture" ||
@@ -58,8 +55,7 @@ func TestBrowseDatasetsRequiresActiveCatalog(t *testing.T) {
 func TestBrowseDatasetsRejectsNonGet(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandlerWithRepository(t, &fakeGenerator{})
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/datasets", nil))
+	response := serveTestRequest(handler, http.MethodPost, "/datasets", "")
 	if response.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status=%d, want 405", response.Code)
 	}

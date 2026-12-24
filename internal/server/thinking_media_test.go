@@ -7,7 +7,6 @@ import (
 	"image"
 	"image/png"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"overgo/internal/modelapi"
@@ -52,8 +51,7 @@ func TestAMediaHistoryKeepsTheThinkingModeAsked(t *testing.T) {
 			"chat_template_kwargs": map[string]any{"enable_thinking": false},
 			"max_tokens":           1,
 		}))(t)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body)))
+		response := serveTestRequest(handler, http.MethodPost, "/v1/chat/completions", string(body))
 		if response.Code != http.StatusOK {
 			t.Fatalf("a history %s: status %d body %s", name, response.Code, response.Body.String())
 		}

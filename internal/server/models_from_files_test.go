@@ -5,8 +5,6 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -55,12 +53,8 @@ func TestModelsRunFromTheirOwnFiles(t *testing.T) {
 				Analysis: testAnalysisPolicy, Repository: store,
 			}, runner))(t)
 			t.Cleanup(func() { handler.Close() })
-			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(
-				`{"model":"`+testModelID+`","messages":[{"role":"user","content":"b"}],"max_tokens":2,"temperature":0}`)))
-			if response.Code != http.StatusOK {
-				t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-			}
+			response := serveTestRequest(handler, http.MethodPost, "/v1/chat/completions", `{"model":"`+testModelID+`","messages":[{"role":"user","content":"b"}],"max_tokens":2,"temperature":0}`)
+			requireStatus(t, response, http.StatusOK)
 			var answer chatResponse
 			testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &answer))
 			state := string(modelrecipe.StateNotVerified)

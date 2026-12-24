@@ -32,9 +32,7 @@ func TestOperationEvidenceProjection(t *testing.T) {
 	response := serveTestRequest(
 		fixture.handler, http.MethodGet, "/operations/evidence?id="+operationID.String(), "",
 	)
-	if response.Code != http.StatusOK {
-		t.Fatalf("projection status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var projection operationEvidenceProjection
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &projection))
 	if projection.ID != operationID || projection.Operation == nil || projection.Operation.Run == nil ||

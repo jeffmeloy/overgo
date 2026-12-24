@@ -15,9 +15,7 @@ func TestAnalyzeModelReportsMeasuredStatistics(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
 	response := serveTestRequest(handler, http.MethodGet, "/analyze/model", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result analyzeModelResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatalf("decode: %v body=%s", err, response.Body.String())
@@ -57,9 +55,7 @@ func TestAnalyzeModelOmitsRatiosWithZeroDivisor(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &zeroDivisorGenerator{})
 	response := serveTestRequest(handler, http.MethodGet, "/analyze/model", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	body := response.Body.String()
 	for _, absent := range []string{"head_dim", "kv_group_size", "params_per_block", "avg_bits_per_weight"} {
 		if strings.Contains(body, absent) {

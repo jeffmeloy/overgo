@@ -118,9 +118,7 @@ func servingStreamTurn(t *testing.T, handler *Handler) {
 	t.Helper()
 	before := handler.observationErrors.Load()
 	response := serveTestRequest(handler, http.MethodPost, "/v1/completions", `{"prompt":"stream fixture","max_tokens":1}`)
-	if response.Code != http.StatusOK {
-		t.Fatalf("completion status=%d: %s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	if failures := handler.observationErrors.Load(); failures != before {
 		t.Fatalf("turn failed to publish its observation: failures %d -> %d", before, failures)
 	}

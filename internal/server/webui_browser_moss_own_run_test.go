@@ -32,9 +32,7 @@ func TestWebUIBrowserMOSSReloadFollowsItsOwnRun(t *testing.T) {
 		}
 	})
 	registered := serveTestRequest(fixture.handler, http.MethodPost, "/library/register", `{"kind":"model","path":`+string(testcheck.Must(json.Marshal(fixture.root))(t))+`}`)
-	if registered.Code != http.StatusOK {
-		t.Fatalf("register: %d %s", registered.Code, registered.Body)
-	}
+	requireStatus(t, registered, http.StatusOK)
 	var capabilities []struct{ Recipe artifact.ID }
 	testcheck.NoError(t, json.Unmarshal(serveTestRequest(fixture.handler, http.MethodGet, "/generation/capabilities", "").Body.Bytes(), &capabilities))
 	if len(capabilities) != 1 {

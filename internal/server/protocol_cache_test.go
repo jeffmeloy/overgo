@@ -48,9 +48,7 @@ func TestProtocolPromptCacheReuse(t *testing.T) {
 					for turn := range 2 {
 						body := fmt.Sprintf(`{%s,"%s":2,"stream":%t}`, protocol.input, protocol.budget, stream)
 						response := serveTestRequest(handler, http.MethodPost, protocol.path, body)
-						if response.Code != http.StatusOK {
-							t.Fatalf("status=%d body=%s", response.Code, response.Body)
-						}
+						requireStatus(t, response, http.StatusOK)
 						if generator.cachePrompt != supported {
 							t.Fatalf("cache enabled=%t support=%t", generator.cachePrompt, supported)
 						}

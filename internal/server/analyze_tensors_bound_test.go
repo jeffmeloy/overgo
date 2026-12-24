@@ -39,9 +39,7 @@ func (passes *fullPasses) through(handler *Handler) *Handler {
 func requestTensors(t *testing.T, handler *Handler, query string) analyzeTensorsResponse {
 	t.Helper()
 	response := serveTestRequest(handler, http.MethodGet, "/analyze/tensors"+query, "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result analyzeTensorsResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	return result

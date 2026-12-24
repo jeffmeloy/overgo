@@ -19,9 +19,7 @@ func TestReplayGUI(t *testing.T) {
 		{Role: modelapi.ChatRoleAssistant, Content: "answer"},
 	}, runrecord.OutcomeSucceeded, "", turnRecord{})
 	response := serveTestRequest(handler, http.MethodGet, "/interactions/replay?response=resp_trace", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("replay status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var replay interactionReplayResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &replay))
 	if replay.ID.Kind() != artifact.KindEvidence || replay.Trace.Request.Kind() != artifact.KindEvidence ||

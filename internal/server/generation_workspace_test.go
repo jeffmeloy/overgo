@@ -88,15 +88,11 @@ func TestGenerationWorkspaceUsesRecipeCapabilities(t *testing.T) {
 	}
 	requestBody := `{"task":"speech","recipe":"` + recipeID.String() + `","input":{"text":"hello","seed":17}}`
 	accepted := serveTestRequest(handler, http.MethodPost, "/generation/run", requestBody)
-	if accepted.Code != http.StatusAccepted {
-		t.Fatalf("run status=%d body=%s", accepted.Code, accepted.Body.String())
-	}
+	requireStatus(t, accepted, http.StatusAccepted)
 	var submission workflowResponse
 	testcheck.NoError(t, json.Unmarshal(accepted.Body.Bytes(), &submission))
 	waited := serveTestRequest(handler, http.MethodGet, "/operations/wait?id="+submission.Operation.String(), "")
-	if waited.Code != http.StatusOK {
-		t.Fatalf("wait status=%d body=%s", waited.Code, waited.Body.String())
-	}
+	requireStatus(t, waited, http.StatusOK)
 	var status operation.Status
 	testcheck.NoError(t, json.Unmarshal(waited.Body.Bytes(), &status))
 	if status.State != operation.StateCompleted || status.Run == nil || *status.Run != runID {
@@ -135,15 +131,11 @@ func TestWorkflowSubmissionDoesNotReplayCompletedOperation(t *testing.T) {
 			Input: json.RawMessage(`{"text":"run"}`),
 		}))(t)
 		response := serveTestRequest(handler, http.MethodPost, "/generation/run", string(body))
-		if response.Code != http.StatusAccepted {
-			t.Fatalf("recovery status=%d body=%s", response.Code, response.Body.String())
-		}
+		requireStatus(t, response, http.StatusAccepted)
 		var submission workflowResponse
 		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &submission))
 		waited := serveTestRequest(handler, http.MethodGet, "/operations/wait?id="+submission.Operation.String(), "")
-		if waited.Code != http.StatusOK {
-			t.Fatalf("recovery wait status=%d body=%s", waited.Code, waited.Body.String())
-		}
+		requireStatus(t, waited, http.StatusOK)
 		return submission
 	}
 	first := run()

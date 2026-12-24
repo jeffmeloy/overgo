@@ -36,9 +36,7 @@ func TestAgentSimpleCreate(t *testing.T) {
 
 	refused := serveTestRequest(handler, http.MethodPost, "/agents/create",
 		`{"name":"helper","instructions":"be helpful","tools":["probe.absent"]}`)
-	if refused.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("unregistered tool create status=%d body=%s", refused.Code, refused.Body.String())
-	}
+	requireStatus(t, refused, http.StatusUnprocessableEntity)
 
 	created := serveTestRequest(handler, http.MethodPost, "/agents/create",
 		`{"name":"helper","instructions":"Read the store before answering.","tools":["store.head"]}`)

@@ -43,9 +43,7 @@ func TestAnalyzeVocabPagesAndReportsTypes(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, newVocabGenerator())
 	response := serveTestRequest(handler, http.MethodGet, "/analyze/vocab?offset=1&limit=2", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result analyzeVocabResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatalf("decode: %v", err)

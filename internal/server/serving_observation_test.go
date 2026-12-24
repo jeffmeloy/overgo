@@ -65,9 +65,7 @@ func TestServingObservationPublication(t *testing.T) {
 	defer handler.Close()
 	const prompt = "private-serving-prompt"
 	response := serveTestRequest(handler, http.MethodPost, "/v1/completions", `{"prompt":"`+prompt+`","max_tokens":1}`)
-	if response.Code != http.StatusOK {
-		t.Fatalf("completion status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 
 	operationID := testcheck.Must(handler.operations.Submit(t.Context(), operation.Request{
 		Task: recipe.TaskInference, Recipe: recipeID,
@@ -195,13 +193,9 @@ func TestRuntimeActivitySessionLedgerGUI(t *testing.T) {
 	}))(t)
 	defer handler.Close()
 	completion := serveTestRequest(handler, http.MethodPost, "/v1/completions", `{"prompt":"runtime","max_tokens":1}`)
-	if completion.Code != http.StatusOK {
-		t.Fatalf("completion status=%d body=%s", completion.Code, completion.Body.String())
-	}
+	requireStatus(t, completion, http.StatusOK)
 	completion = serveTestRequest(handler, http.MethodPost, "/v1/completions", `{"prompt":"runtime-next","max_tokens":1}`)
-	if completion.Code != http.StatusOK {
-		t.Fatalf("second completion status=%d body=%s", completion.Code, completion.Body.String())
-	}
+	requireStatus(t, completion, http.StatusOK)
 	var sessions runtimeSessionsResponse
 	response := serveTestRequest(handler, http.MethodGet, "/runtime/sessions", "")
 	testcheck.NoError(t, strictjson.DecodeBytes(response.Body.Bytes(), &sessions))
@@ -267,9 +261,7 @@ func TestServingHardwareEvidenceUsesLifecycleBounds(t *testing.T) {
 	close(generator.release)
 	response := <-responses
 	testcheck.NoError(t, err)
-	if response.Code != http.StatusOK {
-		t.Fatalf("completion status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var observations []runrecord.ServingObservation
 	_, err = overgodb.VisitDecodedDocuments(t.Context(), store, overgodb.DocumentQuery{
 		Contracts: []artifact.DocumentContract{{

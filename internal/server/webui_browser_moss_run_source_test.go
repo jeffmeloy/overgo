@@ -32,9 +32,7 @@ func TestWebUIBrowserMOSSComparesTheSourceItsRunStartedFrom(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(fixture.root, "adapters", name+".safetensors"), nil, 0o600))
 	}
 	registered := serveTestRequest(fixture.handler, http.MethodPost, "/library/register", `{"kind":"model","path":`+string(testcheck.Must(json.Marshal(fixture.root))(t))+`}`)
-	if registered.Code != http.StatusOK {
-		t.Fatalf("register: %d %s", registered.Code, registered.Body)
-	}
+	requireStatus(t, registered, http.StatusOK)
 	// A and B are stored pictures apart from each other and from the picture the stand-in session draws.
 	stored := func(key string, shade color.RGBA) string {
 		canvas := image.NewRGBA(image.Rect(0, 0, 2, 2))

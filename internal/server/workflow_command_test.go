@@ -56,7 +56,5 @@ func TestWorkflowSubmissionCommand(t *testing.T) {
 		t.Fatalf("answering the command ran the workflow %d times", generator.executions)
 	}
 	refused := serveTestRequest(handler, http.MethodPost, "/generation/command", `{"task":"speech","recipe":"`+recipeID.String()+`","input":{"seed":17}}`)
-	if refused.Code != http.StatusBadRequest {
-		t.Fatalf("a submission missing its required text answered %d %s", refused.Code, refused.Body.String())
-	}
+	requireStatus(t, refused, http.StatusBadRequest)
 }

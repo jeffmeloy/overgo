@@ -53,9 +53,7 @@ func TestAnalyzeStatesReportsStructure(t *testing.T) {
 	handler := newTestHandler(t, threeTokenStates())
 	// Request cosine explicitly for closed-form distances (0 and 1).
 	response := serveTestRequest(handler, http.MethodPost, "/analyze/states", `{"prompt":"anything","layer":5,"metric":"cosine","k":2}`)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result analyzeStatesResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatalf("decode: %v", err)
@@ -106,9 +104,7 @@ func TestAnalyzeStatesSurfacesTruncation(t *testing.T) {
 	}
 	handler := newTestHandler(t, gen)
 	response := serveTestRequest(handler, http.MethodPost, "/analyze/states", `{"prompt":"x","max_positions":3}`)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result analyzeStatesResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatalf("decode: %v", err)

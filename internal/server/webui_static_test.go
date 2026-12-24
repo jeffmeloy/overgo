@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -48,16 +47,8 @@ func TestWebUIChatUsesServerContextAndTiming(t *testing.T) {
 		InputTokens int `json:"input_tokens"`
 	}
 	testcheck.NoError(t, json.Unmarshal(count.Body.Bytes(), &expected))
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/v1/chat/completions",
-		strings.NewReader(requestBody),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("stream status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/chat/completions", requestBody)
+	requireStatus(t, response, http.StatusOK)
 	var terminal chatStreamResponse
 	for line := range strings.SplitSeq(response.Body.String(), "\n") {
 		if !strings.HasPrefix(line, "data: ") || strings.HasSuffix(line, "[DONE]") {
@@ -188,8 +179,7 @@ func TestWebUIContentSecurityPolicy(t *testing.T) {
 func TestWebUIRejectsNonGet(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/", nil))
+	response := serveTestRequest(handler, http.MethodPost, "/", "")
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("POST / status = %d, want 404", response.Code)
 	}

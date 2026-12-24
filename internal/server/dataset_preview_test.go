@@ -50,9 +50,7 @@ func TestDatasetPreviewUsesProductionProcessor(t *testing.T) {
 	}))(t)
 	handler := testcheck.Must(New(Config{DatasetPreview: datasetPreviewResolver{dataset: dataset}}, &fakeGenerator{}))(t)
 	response := serveTestRequest(handler, http.MethodPost, "/datasets/preview", `{"name":"fixture","position":0,"limit":1}`)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var preview trainingdata.PreviewResult
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &preview))
 	if calls.Load() != 1 || len(preview.Examples) != 1 || len(preview.Examples[0].Values) != 1 ||

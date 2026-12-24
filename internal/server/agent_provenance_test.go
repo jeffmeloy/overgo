@@ -76,7 +76,5 @@ func TestAgentProvenance(t *testing.T) {
 	}
 
 	absent := serveTestRequest(handler, http.MethodGet, "/agents/provenance?session=walk&step=9", "")
-	if absent.Code != http.StatusNotFound {
-		t.Fatalf("absent step status=%d body=%s", absent.Code, absent.Body.String())
-	}
+	requireStatus(t, absent, http.StatusNotFound)
 }

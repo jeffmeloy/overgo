@@ -63,9 +63,7 @@ func TestAgentWorkspaceStepEvidence(t *testing.T) {
 	activateAgentFromAPI(t, fixture.handler, publishAgentFromAPI(t, fixture))
 	step := serveTestRequest(fixture.handler, http.MethodPost, "/agents/step",
 		`{"agent":"research-agent","session":"observed","tool":"store.head"}`)
-	if step.Code != http.StatusOK {
-		t.Fatalf("agent evidence step status=%d body=%s", step.Code, step.Body.String())
-	}
+	requireStatus(t, step, http.StatusOK)
 	evidence := serveTestRequest(fixture.handler, http.MethodGet, "/agents/evidence?session=research-agent%3Aobserved", "")
 	if evidence.Code != http.StatusOK || !strings.Contains(evidence.Body.String(), `"transcript"`) ||
 		!strings.Contains(evidence.Body.String(), fixture.manual.String()) || strings.Contains(evidence.Body.String(), `"arguments"`) ||
@@ -111,9 +109,7 @@ func activateAgentFromAPI(t *testing.T, handler *Handler, definition artifact.ID
 	response := serveTestRequest(handler, http.MethodPost, "/agents/activate", marshalTestJSON(t, map[string]any{
 		"definition": definition,
 	}))
-	if response.Code != http.StatusOK {
-		t.Fatalf("agent activation status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 }
 
 func publishAgentFromAPI(t *testing.T, fixture agentWorkspaceFixture) artifact.ID {
@@ -124,9 +120,7 @@ func publishAgentFromAPI(t *testing.T, fixture agentWorkspaceFixture) artifact.I
 		Policies:    []artifact.ID{fixture.policy},
 	}
 	response := serveTestRequest(fixture.handler, http.MethodPost, "/agents/definitions", marshalTestJSON(t, request))
-	if response.Code != http.StatusCreated {
-		t.Fatalf("agent publish status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusCreated)
 	var result struct {
 		ID artifact.ID `json:"id"`
 	}

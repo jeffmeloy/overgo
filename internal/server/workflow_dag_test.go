@@ -74,7 +74,5 @@ func TestWorkflowDAG(t *testing.T) {
 
 	absent := testutil.ArtifactID(t, artifact.KindEvidence, "dag-unknown")
 	missing := serveTestRequest(handler, http.MethodGet, "/operations/dag?id="+absent.String(), "")
-	if missing.Code != http.StatusNotFound {
-		t.Fatalf("unknown operation status=%d body=%s", missing.Code, missing.Body.String())
-	}
+	requireStatus(t, missing, http.StatusNotFound)
 }

@@ -46,9 +46,7 @@ func TestOperatorDecisionInteractionContract(t *testing.T) {
 	t.Cleanup(func() { _ = handler.Close() })
 
 	response := serveTestRequest(handler, http.MethodGet, "/operations/decisions", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var view struct {
 		Approvals []runrecord.PendingOperatorDecision `json:"approvals"`
 		Blocked   []json.RawMessage                   `json:"blocked"`
@@ -62,18 +60,14 @@ func TestOperatorDecisionInteractionContract(t *testing.T) {
 	decision := testcheck.Must(runrecord.NewHumanDecision(request, operatoraction.AnswerDecline))(t)
 	testcheck.NoError(t, runrecord.PublishHumanDecision(ctx, store, request, decision))
 	response = serveTestRequest(handler, http.MethodGet, "/operations/decisions", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &view))
 	if len(view.Approvals) != 0 {
 		t.Fatalf("decided request stayed in the view: %+v", view.Approvals)
 	}
 
 	response = serveTestRequest(handler, http.MethodGet, "/operations/timeline?id="+operationID.String(), "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var timeline struct {
 		Operation artifact.ID                       `json:"operation"`
 		Events    []runrecord.OperatorTimelineEvent `json:"events"`

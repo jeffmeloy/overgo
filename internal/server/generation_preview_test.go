@@ -21,9 +21,7 @@ func TestTheGenerationPagePreviewsWhatARunReads(t *testing.T) {
 	fixture := newMOSSGenerationFixture(t, nil)
 	var receipt struct{ Recipe artifact.ID }
 	registered := serveTestRequest(fixture.handler, http.MethodPost, "/library/register", `{"kind":"model","path":`+string(testcheck.Must(json.Marshal(fixture.root))(t))+`}`)
-	if registered.Code != http.StatusOK {
-		t.Fatalf("register: %d %s", registered.Code, registered.Body)
-	}
+	requireStatus(t, registered, http.StatusOK)
 	testcheck.NoError(t, json.Unmarshal(registered.Body.Bytes(), &receipt))
 	picture := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("a picture")))(t)
 	input := `{"prompt":"a fox","width":32,"height":48,"control":{"picture":"` + picture.String() + `","end":0.5}}`
@@ -32,9 +30,7 @@ func TestTheGenerationPagePreviewsWhatARunReads(t *testing.T) {
 		return serveTestRequest(fixture.handler, http.MethodPost, "/generation/preview", string(body))
 	}
 	answered := preview(input, 1)
-	if answered.Code != http.StatusOK {
-		t.Fatalf("preview: %d %s", answered.Code, answered.Body)
-	}
+	requireStatus(t, answered, http.StatusOK)
 	var shown generationPreview
 	testcheck.NoError(t, json.Unmarshal(answered.Body.Bytes(), &shown))
 	content, present, err := artifact.ReadContent(t.Context(), fixture.store, shown.Output)
@@ -65,9 +61,7 @@ func TestWebUIBrowserDepthPreview(t *testing.T) {
 	requireWebUILane(t, "the depth preview leg uses Chromium through cmd/webui-lane")
 	fixture := newMOSSGenerationFixture(t, nil)
 	registered := serveTestRequest(fixture.handler, http.MethodPost, "/library/register", `{"kind":"model","path":`+string(testcheck.Must(json.Marshal(fixture.root))(t))+`}`)
-	if registered.Code != http.StatusOK {
-		t.Fatalf("register: %d %s", registered.Code, registered.Body)
-	}
+	requireStatus(t, registered, http.StatusOK)
 	picture := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("a picture")))(t)
 	server := httptest.NewServer(fixture.handler)
 	defer server.Close()

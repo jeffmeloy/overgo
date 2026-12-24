@@ -1,9 +1,7 @@
 package server
 
 import (
-	"bytes"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 )
 
@@ -29,9 +27,7 @@ func FuzzJSONEndpointsNeverPanic(f *testing.F) {
 			t.Skip()
 		}
 		path := routes[int(route)%len(routes)]
-		request := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
+		response := serveTestRequest(handler, http.MethodPost, path, string(body))
 		if response.Code < 100 || response.Code > 599 {
 			t.Fatalf("invalid HTTP status %d", response.Code)
 		}

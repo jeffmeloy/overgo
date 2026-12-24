@@ -28,9 +28,7 @@ func TestFrontPageImport(t *testing.T) {
 	handler := newTestHandlerWithRepository(t, responseRecipeGenerator(t, &fakeGenerator{}))
 	defer handler.Close()
 	manifest := serveTestRequest(handler, http.MethodGet, "/workspace/manifest", "")
-	if manifest.Code != http.StatusOK {
-		t.Fatalf("manifest status = %d body=%s", manifest.Code, manifest.Body.String())
-	}
+	requireStatus(t, manifest, http.StatusOK)
 	var document struct {
 		Model struct {
 			Modalities map[string]bool `json:"modalities"`
@@ -59,9 +57,7 @@ func TestFrontPageImport(t *testing.T) {
 		`{"type":"input_file","filename":"notes.md","file_data":"` + encode("text/markdown", []byte("# Title\nbody")) + `"},` +
 		`{"type":"input_file","filename":"paper.pdf","file_data":"` + encode("application/pdf", pdf) + `"}]}],"max_output_tokens":1}`
 	response := serveTestRequest(handler, http.MethodPost, "/v1/responses", body)
-	if response.Code != http.StatusOK {
-		t.Fatalf("response status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var stored responsesResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &stored))
 	messages := serveTestRequest(handler, http.MethodGet, "/interactions/messages?response="+stored.ID, "")
@@ -78,9 +74,7 @@ func TestFrontPageImport(t *testing.T) {
 	}
 	refused := serveTestRequest(handler, http.MethodPost, "/v1/responses",
 		`{"input":[{"role":"user","content":[{"type":"input_file","filename":"x.bin","file_data":"`+encode("application/octet-stream", []byte("raw"))+`"}]}],"max_output_tokens":1}`)
-	if refused.Code != http.StatusBadRequest {
-		t.Fatalf("binary document status = %d body=%s", refused.Code, refused.Body.String())
-	}
+	requireStatus(t, refused, http.StatusBadRequest)
 	// A text file that is not text is refused in words that name its part.
 	unreadable := serveTestRequest(handler, http.MethodPost, "/v1/responses",
 		`{"input":[{"role":"user","content":[{"type":"input_file","filename":"x.txt","file_data":"`+encode("text/plain", []byte("\xff\xfe"))+`"}]}],"max_output_tokens":1}`)

@@ -26,9 +26,7 @@ func TestWebUIBrowserMOSSLastPictureChosenIsSent(t *testing.T) {
 	requireWebUILane(t, "the last-picture leg uses Chromium through cmd/webui-lane")
 	fixture := newMOSSGenerationFixture(t, nil)
 	registered := serveTestRequest(fixture.handler, http.MethodPost, "/library/register", `{"kind":"model","path":`+string(testcheck.Must(json.Marshal(fixture.root))(t))+`}`)
-	if registered.Code != http.StatusOK {
-		t.Fatalf("register: %d %s", registered.Code, registered.Body)
-	}
+	requireStatus(t, registered, http.StatusOK)
 	recent := tinyPNG(t).Data
 	stored := artifact.Content{Descriptor: artifact.Descriptor{ID: testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, recent))(t), Size: uint64(len(recent)), MediaType: media.PNGMediaType}, Data: recent}
 	testcheck.Must(artifact.Publish(t.Context(), fixture.store, artifact.Batch{Key: "fixture/last-picture", Artifacts: []artifact.Descriptor{stored.Descriptor}, Contents: []artifact.Content{stored}}))(t)

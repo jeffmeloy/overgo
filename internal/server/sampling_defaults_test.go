@@ -29,9 +29,7 @@ func TestRequestWithoutSamplersUsesDeclaredChain(t *testing.T) {
 	complete := func(body string) sampling.Config {
 		t.Helper()
 		response := serveTestRequest(handler, http.MethodPost, "/v1/completions", body)
-		if response.Code != http.StatusOK {
-			t.Fatalf("completion status=%d body=%s", response.Code, response.Body.String())
-		}
+		requireStatus(t, response, http.StatusOK)
 		generator.mu.Lock()
 		defer generator.mu.Unlock()
 		return generator.sampling

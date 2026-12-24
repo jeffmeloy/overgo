@@ -53,13 +53,11 @@ func TestWorkbenchAPIHubSearch(t *testing.T) {
 	hub := hubTestServer(t, []byte("weights"))
 	_, store := overgodbtest.DataRoot(t)
 	handler := hubTestHandler(t, hub.URL, store)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/hub/search?q=tiny", nil))
+	recorder := serveTestRequest(handler, http.MethodGet, "/hub/search?q=tiny", "")
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "acme/tiny") {
 		t.Fatalf("search status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
-	recorder = httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/hub/search?limit=100000", nil))
+	recorder = serveTestRequest(handler, http.MethodGet, "/hub/search?limit=100000", "")
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("oversized limit status=%d", recorder.Code)
 	}
@@ -73,15 +71,10 @@ func TestWorkbenchAPIDownloadJob(t *testing.T) {
 	hub := hubTestServer(t, weights)
 	roots, store := overgodbtest.DataRoot(t)
 	handler := hubTestHandler(t, hub.URL, store)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hub/downloads",
-		strings.NewReader(`{"kind":"models","repository":"acme/tiny","revision":"","directory":""}`)))
-	if recorder.Code != http.StatusAccepted {
-		t.Fatalf("start status=%d body=%s", recorder.Code, recorder.Body.String())
-	}
+	recorder := serveTestRequest(handler, http.MethodPost, "/hub/downloads", `{"kind":"models","repository":"acme/tiny","revision":"","directory":""}`)
+	requireStatus(t, recorder, http.StatusAccepted)
 	for {
-		recorder = httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/hub/downloads", nil))
+		recorder = serveTestRequest(handler, http.MethodGet, "/hub/downloads", "")
 		var listed struct {
 			Downloads []downloadJob `json:"downloads"`
 		}
@@ -114,20 +107,14 @@ func TestWorkbenchAPIDownloadRefusals(t *testing.T) {
 	t.Parallel()
 	hub := hubTestServer(t, []byte("w"))
 	handler := hubTestHandler(t, hub.URL, nil)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hub/downloads",
-		strings.NewReader(`{"kind":"models","repository":"acme/tiny","revision":"","directory":""}`)))
+	recorder := serveTestRequest(handler, http.MethodPost, "/hub/downloads", `{"kind":"models","repository":"acme/tiny","revision":"","directory":""}`)
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("no-store status=%d", recorder.Code)
 	}
 	_, store := overgodbtest.DataRoot(t)
 	handler = hubTestHandler(t, hub.URL, store)
-	recorder = httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hub/downloads",
-		strings.NewReader(`{"kind":"models","repository":"acme/tiny","revision":"","directory":"../escape"}`)))
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("escape status=%d body=%s", recorder.Code, recorder.Body.String())
-	}
+	recorder = serveTestRequest(handler, http.MethodPost, "/hub/downloads", `{"kind":"models","repository":"acme/tiny","revision":"","directory":"../escape"}`)
+	requireStatus(t, recorder, http.StatusBadRequest)
 }
 
 // TestWorkbenchAPICatalogWithoutStore reports the absent repository as a
@@ -135,9 +122,6 @@ func TestWorkbenchAPIDownloadRefusals(t *testing.T) {
 func TestWorkbenchAPICatalogWithoutStore(t *testing.T) {
 	t.Parallel()
 	handler := hubTestHandler(t, "", nil)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/catalog/models", nil))
-	if recorder.Code != http.StatusServiceUnavailable {
-		t.Fatalf("catalog status=%d body=%s", recorder.Code, recorder.Body.String())
-	}
+	recorder := serveTestRequest(handler, http.MethodGet, "/catalog/models", "")
+	requireStatus(t, recorder, http.StatusServiceUnavailable)
 }

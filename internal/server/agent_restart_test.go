@@ -43,9 +43,7 @@ func TestAMutationAfterARestartRuns(t *testing.T) {
 	}
 	activateAgentFromAPI(t, fixture.handler, created.ID)
 	inspect := serveTestRequest(fixture.handler, http.MethodPost, "/agents/step", `{"agent":"research-agent","session":"alpha","tool":"store.head"}`)
-	if inspect.Code != http.StatusOK {
-		t.Fatalf("inspection status=%d body=%s", inspect.Code, inspect.Body.String())
-	}
+	requireStatus(t, inspect, http.StatusOK)
 
 	restarted := testcheck.Must(New(Config{ModelID: testModelID, MaxTokens: testMaxTokens, Repository: fixture.store}, fixture.generator))(t)
 	defer restarted.Close()

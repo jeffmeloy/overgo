@@ -32,9 +32,7 @@ func TestFrontPageLibrary(t *testing.T) {
 	}
 	registered := serveTestRequest(handler, http.MethodPost, "/library/register",
 		`{"kind":"dataset","name":"lane-notes","directory":`+quoted(corpus)+`,"modality":"text"}`)
-	if registered.Code != http.StatusOK {
-		t.Fatalf("dataset register status = %d body=%s", registered.Code, registered.Body.String())
-	}
+	requireStatus(t, registered, http.StatusOK)
 	var receipt struct {
 		Kind    string `json:"kind"`
 		Dataset string `json:"dataset"`
@@ -60,9 +58,7 @@ func TestFrontPageLibrary(t *testing.T) {
 		}
 	}
 	refused := serveTestRequest(handler, http.MethodPost, "/library/validate", `{"path":`+quoted(empty)+`}`)
-	if refused.Code != http.StatusBadRequest {
-		t.Fatalf("validate of an empty directory = %d %s", refused.Code, refused.Body.String())
-	}
+	requireStatus(t, refused, http.StatusBadRequest)
 
 	routes := serveTestRequest(handler, http.MethodGet, "/workspace/routes", "").Body.String()
 	for _, path := range []string{"/library/register", "/library/validate"} {

@@ -121,8 +121,7 @@ func TestIdleShellWriterLifetime(t *testing.T) {
 		return response
 	}
 	// A competing writer does not prevent the idle workbench from answering.
-	response := httptest.NewRecorder()
-	shell.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/health", nil))
+	response := serveTestRequest(shell, http.MethodGet, "/health", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("idle health with another writer = %d", response.Code)
 	}

@@ -19,9 +19,7 @@ func TestAModelIsServedTheSamplingOfItsMode(t *testing.T) {
 	chat := func(fields string) sampling.Config {
 		t.Helper()
 		response := serveTestRequest(handler, http.MethodPost, "/v1/chat/completions", `{"messages":[{"role":"user","content":"hi"}],"max_tokens":1`+fields+`}`)
-		if response.Code != http.StatusOK {
-			t.Fatalf("chat status=%d body=%s", response.Code, response.Body.String())
-		}
+		requireStatus(t, response, http.StatusOK)
 		generator.mu.Lock()
 		defer generator.mu.Unlock()
 		return generator.sampling

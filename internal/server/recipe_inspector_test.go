@@ -105,9 +105,7 @@ func TestActiveRecipeInspectorUsesCompiledOrder(t *testing.T) {
 	recipeID := description.Identity.Recipe
 	handler := newTestHandler(t, &recipeInspectorGenerator{fakeGenerator: &fakeGenerator{}, description: description})
 	response := serveTestRequest(handler, http.MethodGet, "/recipes/active?task=inference", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result activeRecipeResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if !result.Admitted || result.Recipe == nil || result.Recipe.CacheIdentity != recipeID {

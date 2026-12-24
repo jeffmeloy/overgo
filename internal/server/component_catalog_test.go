@@ -81,9 +81,7 @@ func TestSimilarComponentsSpanStoreCatalog(t *testing.T) {
 		tensorPathGenerator{fakeGenerator: &fakeGenerator{}, path: servedPath}))(t)
 	t.Cleanup(func() { _ = handler.Close() })
 	response := serveTestRequest(handler, http.MethodGet, "/analyze/tensors/similar?name=blk.0.attn_q.weight&k=5", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result analyzeTensorsSimilarResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Pool != "store-catalog" {

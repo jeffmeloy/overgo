@@ -81,9 +81,7 @@ func testAudioTranscriptionsMultipart(t *testing.T) {
 			request.Header.Set("Authorization", "Bearer "+testAPIKey)
 			response := httptest.NewRecorder()
 			fixture.handler.ServeHTTP(response, request)
-			if response.Code != http.StatusBadRequest {
-				t.Fatalf("duplicate accepted: %d %s", response.Code, response.Body)
-			}
+			requireStatus(t, response, http.StatusBadRequest)
 		})
 	}
 	request := fixture.request(t, fixture.wave, nil)

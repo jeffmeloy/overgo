@@ -29,8 +29,7 @@ func coldStartSpeechFixture(t *testing.T) (*IdleShell, *speechSurfaceGenerator) 
 func TestAudioStartupCapabilities(t *testing.T) {
 	t.Parallel()
 	shell, _ := coldStartSpeechFixture(t)
-	response := httptest.NewRecorder()
-	shell.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/workspace/manifest", nil))
+	response := serveTestRequest(shell, http.MethodGet, "/workspace/manifest", "")
 	var manifest workspaceManifestResponse
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &manifest) != nil {
 		t.Fatalf("manifest: %d %s", response.Code, response.Body)
@@ -55,8 +54,7 @@ func TestAudioStartupCapabilities(t *testing.T) {
 	if !found {
 		t.Fatal("main workbench is unreachable with admitted speech")
 	}
-	response = httptest.NewRecorder()
-	shell.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/generation/capabilities", nil))
+	response = serveTestRequest(shell, http.MethodGet, "/generation/capabilities", "")
 	var available []WorkflowCapability
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &available) != nil || len(available) != 1 || available[0].Task != recipe.TaskSpeech {
 		t.Fatalf("speech catalog: %d %s", response.Code, response.Body)

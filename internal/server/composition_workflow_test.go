@@ -19,9 +19,7 @@ func TestCompositionAPIWorkflow(t *testing.T) {
 	})
 
 	response := serveTestRequest(handler, http.MethodGet, "/compositions", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("inventory status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var inventory compositionInventoryResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &inventory))
 	if len(inventory.Compositions) != 0 {
@@ -29,7 +27,5 @@ func TestCompositionAPIWorkflow(t *testing.T) {
 	}
 
 	invalid := serveTestRequest(handler, http.MethodPost, "/compositions/activate", `{}`)
-	if invalid.Code != http.StatusBadRequest {
-		t.Fatalf("invalid activation status = %d body=%s", invalid.Code, invalid.Body.String())
-	}
+	requireStatus(t, invalid, http.StatusBadRequest)
 }

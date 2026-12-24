@@ -39,9 +39,7 @@ func TestWorkbenchTransactionWriter(t *testing.T) {
 	head := testcheck.Must(artifact.CommitBatch(t.Context(), external, artifact.Batch{Key: "external/gate", Artifacts: []artifact.Descriptor{descriptor}}))(t)
 	_, sequence := external.Head()
 	response := serveTestRequest(handler, http.MethodGet, "/store/deltas", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("browse status=%d body=%s", response.Code, response.Body)
-	}
+	requireStatus(t, response, http.StatusOK)
 	var view storeDeltasResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &view))
 	if view.Head != head.String() || view.Sequence != sequence {

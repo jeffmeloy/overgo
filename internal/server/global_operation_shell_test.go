@@ -83,7 +83,5 @@ func TestGlobalOperationTerminalState(t *testing.T) {
 		t.Fatalf("terminal projection status=%d value=%+v body=%s", response.Code, projection, response.Body.String())
 	}
 	cancel := serveTestRequest(handler, http.MethodPost, "/operations/cancel", marshalTestJSON(t, map[string]any{"id": id}))
-	if cancel.Code != http.StatusConflict {
-		t.Fatalf("terminal cancellation status=%d body=%s", cancel.Code, cancel.Body.String())
-	}
+	requireStatus(t, cancel, http.StatusConflict)
 }

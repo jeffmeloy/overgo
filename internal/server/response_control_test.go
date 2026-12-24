@@ -117,9 +117,7 @@ func TestStoredResponseStopInterruptsStalledWrite(t *testing.T) {
 	}
 	id := listed.Conversations[0].Latest
 	cancelled := serveTestRequest(handler, http.MethodPost, "/interactions/cancel", `{"response":"`+id+`","model":"test-model"}`)
-	if cancelled.Code != http.StatusOK {
-		t.Fatalf("cancel = %d %s", cancelled.Code, cancelled.Body)
-	}
+	requireStatus(t, cancelled, http.StatusOK)
 	<-done
 	follow := serveTestRequest(handler, http.MethodGet, "/interactions/follow?response="+id, "")
 	if !strings.Contains(follow.Body.String(), "event: response.cancelled") || strings.Contains(follow.Body.String(), "event: response.completed") {
@@ -230,17 +228,13 @@ func TestStoredResponseTerminalControl(t *testing.T) {
 			default:
 			}
 			pending := serveTestRequest(handler, http.MethodPost, "/v1/responses", `{"input":"too early","previous_response_id":"`+id+`"}`)
-			if pending.Code != http.StatusConflict {
-				t.Fatalf("pending continuation = %d %s", pending.Code, pending.Body)
-			}
+			requireStatus(t, pending, http.StatusConflict)
 			status := "cancelled"
 			switch action {
 			case "cancel", "opaque cancel":
 				for range 2 {
 					cancelled := serveTestRequest(handler, http.MethodPost, "/interactions/cancel", `{"response":"`+id+`","model":"test-model"}`)
-					if cancelled.Code != http.StatusOK {
-						t.Fatalf("cancel = %d %s", cancelled.Code, cancelled.Body)
-					}
+					requireStatus(t, cancelled, http.StatusOK)
 				}
 				<-ctx.Done()
 			case "shutdown":

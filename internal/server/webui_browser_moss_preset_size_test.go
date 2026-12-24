@@ -29,9 +29,7 @@ func TestWebUIBrowserMOSSPresetGivesBackTheSizeSetByHand(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(fixture.root, "adapters", name+".safetensors"), nil, 0o600))
 	}
 	registered := serveTestRequest(fixture.handler, http.MethodPost, "/library/register", `{"kind":"model","path":`+string(testcheck.Must(json.Marshal(fixture.root))(t))+`}`)
-	if registered.Code != http.StatusOK {
-		t.Fatalf("register: %d %s", registered.Code, registered.Body)
-	}
+	requireStatus(t, registered, http.StatusOK)
 	// The preset is the first, by name, that sets both the width and the height.
 	settings := testcheck.Must(latentimage.PresetSettings(fixture.root))(t)
 	var preset string

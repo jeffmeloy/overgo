@@ -30,9 +30,7 @@ func TestWebUIBrowserMOSSSharpenedPair(t *testing.T) {
 	fixture.before = drawn.Bytes()
 	drawnID := testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, drawn.Bytes()))(t)
 	registered := serveTestRequest(fixture.handler, http.MethodPost, "/library/register", `{"kind":"model","path":`+string(testcheck.Must(json.Marshal(fixture.root))(t))+`}`)
-	if registered.Code != http.StatusOK {
-		t.Fatalf("register: %d %s", registered.Code, registered.Body)
-	}
+	requireStatus(t, registered, http.StatusOK)
 	server := httptest.NewServer(fixture.handler)
 	defer server.Close()
 	defer fixture.handler.Close()

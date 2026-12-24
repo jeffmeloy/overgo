@@ -525,9 +525,7 @@ func TestConversationHistoryRefresh(t *testing.T) {
 		title   string
 	}{{producer, "External rename"}, {consumer, "Local rename"}} {
 		response = serveTestRequest(label.handler, http.MethodPost, "/interactions/label", `{"root":"`+turn.ID+`","title":"`+label.title+`"}`)
-		if response.Code != http.StatusOK {
-			t.Fatalf("external label refresh: %d %s", response.Code, response.Body)
-		}
+		requireStatus(t, response, http.StatusOK)
 	}
 	response = serveTestRequest(producer, http.MethodGet, "/interactions?view=active&q=Local", "")
 	var listing conversationListResponse

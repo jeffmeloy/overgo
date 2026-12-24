@@ -25,23 +25,17 @@ func TestFrontPageConversations(t *testing.T) {
 		t.Fatalf("count status = %d body=%s", counted.Code, counted.Body.String())
 	}
 	first := serveTestRequest(handler, http.MethodPost, "/v1/responses", `{"input":"hello there world","max_output_tokens":1}`)
-	if first.Code != http.StatusOK {
-		t.Fatalf("first response status = %d body=%s", first.Code, first.Body.String())
-	}
+	requireStatus(t, first, http.StatusOK)
 	var initial responsesResponse
 	testcheck.NoError(t, json.Unmarshal(first.Body.Bytes(), &initial))
 	second := serveTestRequest(handler, http.MethodPost, "/v1/responses",
 		`{"input":"next","max_output_tokens":1,"previous_response_id":"`+initial.ID+`"}`)
-	if second.Code != http.StatusOK {
-		t.Fatalf("second response status = %d body=%s", second.Code, second.Body.String())
-	}
+	requireStatus(t, second, http.StatusOK)
 	var continued responsesResponse
 	testcheck.NoError(t, json.Unmarshal(second.Body.Bytes(), &continued))
 
 	listed := serveTestRequest(handler, http.MethodGet, "/interactions", "")
-	if listed.Code != http.StatusOK {
-		t.Fatalf("list status = %d body=%s", listed.Code, listed.Body.String())
-	}
+	requireStatus(t, listed, http.StatusOK)
 	var list conversationListResponse
 	testcheck.NoError(t, json.Unmarshal(listed.Body.Bytes(), &list))
 	if len(list.Conversations) != 1 || list.Conversations[0].Root != initial.ID || list.Conversations[0].Latest != continued.ID ||
@@ -50,9 +44,7 @@ func TestFrontPageConversations(t *testing.T) {
 	}
 
 	messages := serveTestRequest(handler, http.MethodGet, "/interactions/messages?response="+continued.ID, "")
-	if messages.Code != http.StatusOK {
-		t.Fatalf("messages status = %d body=%s", messages.Code, messages.Body.String())
-	}
+	requireStatus(t, messages, http.StatusOK)
 	var chain conversationMessagesResponse
 	testcheck.NoError(t, json.Unmarshal(messages.Body.Bytes(), &chain))
 	if chain.Root != initial.ID || len(chain.Messages) != 4 || chain.Messages[0].Content != "hello there world" || chain.Messages[2].Content != "next" {
@@ -60,9 +52,7 @@ func TestFrontPageConversations(t *testing.T) {
 	}
 
 	labelled := serveTestRequest(handler, http.MethodPost, "/interactions/label", `{"root":"`+initial.ID+`","title":"Greeting","archived":true}`)
-	if labelled.Code != http.StatusOK {
-		t.Fatalf("label status = %d body=%s", labelled.Code, labelled.Body.String())
-	}
+	requireStatus(t, labelled, http.StatusOK)
 	relisted := serveTestRequest(handler, http.MethodGet, "/interactions", "")
 	testcheck.NoError(t, json.Unmarshal(relisted.Body.Bytes(), &list))
 	if len(list.Conversations) != 1 || list.Conversations[0].Title != "Greeting" || !list.Conversations[0].Archived {

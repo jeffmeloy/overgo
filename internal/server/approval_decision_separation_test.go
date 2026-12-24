@@ -56,9 +56,7 @@ func TestApprovalDecisionSeparation(t *testing.T) {
 	}
 
 	view := serveTestRequest(handler, http.MethodGet, "/operations/decisions", "")
-	if view.Code != http.StatusOK {
-		t.Fatalf("decision view status=%d body=%s", view.Code, view.Body.String())
-	}
+	requireStatus(t, view, http.StatusOK)
 	var decisions struct {
 		Blocked []struct {
 			Operation artifact.ID `json:"operation"`
@@ -84,15 +82,11 @@ func TestApprovalDecisionSeparation(t *testing.T) {
 	blind := serveTestRequest(handler, http.MethodPost, "/operations/decision", marshalTestJSON(t, map[string]any{
 		"operation": id, "tool": action.Code, "answer": operatoraction.AnswerGrant,
 	}))
-	if blind.Code != http.StatusConflict {
-		t.Fatalf("blind grant status=%d body=%s", blind.Code, blind.Body.String())
-	}
+	requireStatus(t, blind, http.StatusConflict)
 	mismatched := serveTestRequest(handler, http.MethodPost, "/operations/decision", marshalTestJSON(t, map[string]any{
 		"operation": id, "tool": action.Code, "answer": operatoraction.AnswerGrant, "request": recipeID,
 	}))
-	if mismatched.Code != http.StatusConflict {
-		t.Fatalf("mismatched grant status=%d body=%s", mismatched.Code, mismatched.Body.String())
-	}
+	requireStatus(t, mismatched, http.StatusConflict)
 	if status, found := handler.operations.Status(id); !found || status.State != operation.StateBlocked {
 		t.Fatalf("refused grants moved the operation: %+v found=%t", status, found)
 	}
@@ -101,9 +95,7 @@ func TestApprovalDecisionSeparation(t *testing.T) {
 		"operation": id, "tool": action.Code, "answer": operatoraction.AnswerGrant, "request": advertised,
 	})
 	granted := serveTestRequest(handler, http.MethodPost, "/operations/decision", grant)
-	if granted.Code != http.StatusAccepted {
-		t.Fatalf("advertised grant status=%d body=%s", granted.Code, granted.Body.String())
-	}
+	requireStatus(t, granted, http.StatusAccepted)
 	var outcome operationDecisionResponse
 	if err := json.Unmarshal(granted.Body.Bytes(), &outcome); err != nil || !outcome.Decision.Valid() {
 		t.Fatalf("grant outcome = %+v, %v", outcome, err)

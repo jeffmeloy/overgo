@@ -536,16 +536,8 @@ func TestServerContextShiftOptionReachesGenerator(t *testing.T) {
 		Analysis:           testAnalysisPolicy,
 		ContextShift:       true,
 	}, generator))(t)
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/v1/completions",
-		strings.NewReader(`{"prompt":"hi","max_tokens":1}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/completions", `{"prompt":"hi","max_tokens":1}`)
+	requireStatus(t, response, http.StatusOK)
 	generator.mu.Lock()
 	contextShift := generator.contextShift
 	generator.mu.Unlock()
@@ -571,9 +563,7 @@ func TestNativeCompletionNKeepReachesGenerator(t *testing.T) {
 	)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	var result nativeCompletionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	generator.mu.Lock()
@@ -599,10 +589,7 @@ func TestNativeCompletionNKeepReachesGenerator(t *testing.T) {
 	)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("invalid n_keep status = %d, body = %s",
-			response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusBadRequest)
 
 	request = httptest.NewRequest(
 		http.MethodPost,
@@ -611,10 +598,7 @@ func TestNativeCompletionNKeepReachesGenerator(t *testing.T) {
 	)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("invalid n_discard status = %d, body = %s",
-			response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusBadRequest)
 }
 
 func TestServerRequestTimeoutCancelsGeneration(t *testing.T) {
@@ -630,16 +614,8 @@ func TestServerRequestTimeoutCancelsGeneration(t *testing.T) {
 		DefaultTopP:        testFullTopP,
 		RequestTimeout:     20 * time.Millisecond,
 	}, generator))(t)
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/v1/completions",
-		strings.NewReader(`{"prompt":"hi","max_tokens":1}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusRequestTimeout {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/completions", `{"prompt":"hi","max_tokens":1}`)
+	requireStatus(t, response, http.StatusRequestTimeout)
 	if !strings.Contains(response.Body.String(), "deadline exceeded") {
 		t.Fatalf("timeout response = %s", response.Body.String())
 	}
@@ -1075,9 +1051,7 @@ func TestJSONRequestBudgets(t *testing.T) {
 	if newTestHandler(t, &fakeGenerator{}).decodeBoundedJSON(response, request, &ordinary) {
 		t.Fatal("ordinary request accepted oversized JSON")
 	}
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("ordinary status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusBadRequest)
 
 	var multimodal struct {
 		Value string `json:"value"`
@@ -1096,9 +1070,7 @@ func TestHealth(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
 	for _, path := range []string{"/health", "/healthz", "/v1/health"} {
-		request := httptest.NewRequest(http.MethodGet, path, nil)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
+		response := serveTestRequest(handler, http.MethodGet, path, "")
 		if response.Code != http.StatusOK {
 			t.Fatalf("%s status = %d, want 200", path, response.Code)
 		}
@@ -1112,9 +1084,7 @@ func TestMetricsOmitDeviceMemoryWhenSnapshotFails(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &failingMemoryGenerator{fakeGenerator: &fakeGenerator{}})
 	response := serveTestRequest(handler, http.MethodGet, "/metrics", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	requireStatus(t, response, http.StatusOK)
 	if strings.Contains(response.Body.String(), "overgo_cuda_memory_") {
 		t.Fatalf("failed device metrics leaked into response: %s", response.Body.String())
 	}
@@ -1127,26 +1097,12 @@ func TestLoraAdaptersEmptyControlPlane(t *testing.T) {
 	if get.Code != http.StatusOK || strings.TrimSpace(get.Body.String()) != "[]" {
 		t.Fatalf("GET status/body = %d %s", get.Code, get.Body.String())
 	}
-	disable := httptest.NewRecorder()
-	handler.ServeHTTP(
-		disable,
-		httptest.NewRequest(http.MethodPost, "/lora-adapters", strings.NewReader(`[]`)),
-	)
+	disable := serveTestRequest(handler, http.MethodPost, "/lora-adapters", `[]`)
 	if disable.Code != http.StatusOK || !strings.Contains(disable.Body.String(), `"success":true`) {
 		t.Fatalf("POST [] status/body = %d %s", disable.Code, disable.Body.String())
 	}
-	enable := httptest.NewRecorder()
-	handler.ServeHTTP(
-		enable,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/lora-adapters",
-			strings.NewReader(`[{"id":0,"scale":1}]`),
-		),
-	)
-	if enable.Code != http.StatusNotImplemented {
-		t.Fatalf("POST adapter status/body = %d %s", enable.Code, enable.Body.String())
-	}
+	enable := serveTestRequest(handler, http.MethodPost, "/lora-adapters", `[{"id":0,"scale":1}]`)
+	requireStatus(t, enable, http.StatusNotImplemented)
 }
 
 func TestLoraAdaptersLoadedControlPlane(t *testing.T) {
@@ -1160,10 +1116,7 @@ func TestLoraAdaptersLoadedControlPlane(t *testing.T) {
 	if get.Code != http.StatusOK || !strings.Contains(get.Body.String(), `"path":"adapter.gguf"`) {
 		t.Fatalf("GET status/body = %d %s", get.Code, get.Body.String())
 	}
-	post := httptest.NewRecorder()
-	handler.ServeHTTP(post, httptest.NewRequest(
-		http.MethodPost, "/lora-adapters", strings.NewReader(`[{"id":0,"scale":0.25}]`),
-	))
+	post := serveTestRequest(handler, http.MethodPost, "/lora-adapters", `[{"id":0,"scale":0.25}]`)
 	if post.Code != http.StatusOK || len(generator.requested) != 1 || generator.requested[0].Scale != 0.25 {
 		t.Fatalf("POST status/body/request = %d %s %v", post.Code, post.Body.String(), generator.requested)
 	}
@@ -1176,24 +1129,12 @@ func TestNativeCompletionPerRequestLoRA(t *testing.T) {
 		adapters:      []modelapi.LoRAAdapterInfo{{ID: 0, Path: "adapter.gguf", Scale: 1}},
 	}
 	handler := newTestHandler(t, generator)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(`{"prompt":"hello","n_predict":1,"lora":[{"id":0,"scale":0.25}]}`),
-	))
-	if response.Code != http.StatusOK {
-		t.Fatalf("status/body = %d %s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":"hello","n_predict":1,"lora":[{"id":0,"scale":0.25}]}`)
+	requireStatus(t, response, http.StatusOK)
 	if !generator.loraConfigured || len(generator.lora) != 1 || generator.lora[0].Scale != 0.25 {
 		t.Fatalf("request LoRA = configured:%t values:%v", generator.loraConfigured, generator.lora)
 	}
-	invalid := httptest.NewRecorder()
-	handler.ServeHTTP(invalid, httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(`{"prompt":"hello","n_predict":1,"lora":[{"id":1,"scale":1}]}`),
-	))
+	invalid := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":"hello","n_predict":1,"lora":[{"id":1,"scale":1}]}`)
 	if invalid.Code != http.StatusBadRequest || !strings.Contains(invalid.Body.String(), "not loaded") {
 		t.Fatalf("invalid status/body = %d %s", invalid.Code, invalid.Body.String())
 	}
@@ -1202,9 +1143,7 @@ func TestNativeCompletionPerRequestLoRA(t *testing.T) {
 func TestModels(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
+	response := serveTestRequest(handler, http.MethodGet, "/v1/models", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", response.Code)
 	}
@@ -1261,12 +1200,8 @@ func TestModelsArePublicAndStrictlyGet(t *testing.T) {
 func TestProperties(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(http.MethodGet, "/props", nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodGet, "/props", "")
+	requireStatus(t, response, http.StatusOK)
 	var result propertiesResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.TotalSlots != 1 ||
@@ -1331,9 +1266,7 @@ func TestSlotsReportStableBusyAndIdleState(t *testing.T) {
 	slotRequest.Header.Set("Authorization", testBearerToken)
 	slotResponse := httptest.NewRecorder()
 	handler.ServeHTTP(slotResponse, slotRequest)
-	if slotResponse.Code != http.StatusOK {
-		t.Fatalf("slots status = %d body=%s", slotResponse.Code, slotResponse.Body.String())
-	}
+	requireStatus(t, slotResponse, http.StatusOK)
 	var busy []slotStatusItem
 	testcheck.NoError(t, json.Unmarshal(slotResponse.Body.Bytes(), &busy))
 	if len(busy) != 2 {
@@ -1356,9 +1289,7 @@ func TestSlotsReportStableBusyAndIdleState(t *testing.T) {
 	failRequest.Header.Set("Authorization", testBearerToken)
 	failResponse := httptest.NewRecorder()
 	handler.ServeHTTP(failResponse, failRequest)
-	if failResponse.Code != http.StatusServiceUnavailable {
-		t.Fatalf("fail-on-no-slot status = %d body=%s", failResponse.Code, failResponse.Body.String())
-	}
+	requireStatus(t, failResponse, http.StatusServiceUnavailable)
 
 	close(generator.release)
 	wait.Wait()
@@ -1371,9 +1302,7 @@ func TestSlotsReportStableBusyAndIdleState(t *testing.T) {
 	idleRequest.Header.Set("Authorization", testBearerToken)
 	idleResponse := httptest.NewRecorder()
 	handler.ServeHTTP(idleResponse, idleRequest)
-	if idleResponse.Code != http.StatusOK {
-		t.Fatalf("idle slots status = %d body=%s", idleResponse.Code, idleResponse.Body.String())
-	}
+	requireStatus(t, idleResponse, http.StatusOK)
 	var idle []slotStatusItem
 	testcheck.NoError(t, json.Unmarshal(idleResponse.Body.Bytes(), &idle))
 	for id, slot := range idle {
@@ -1436,9 +1365,7 @@ func TestSlotsRequireAuthenticationAndGET(t *testing.T) {
 		APIKey:             testAPIKey,
 	}, &fakeGenerator{}))(t)
 	unauthorized := serveTestRequest(handler, http.MethodGet, "/slots", "")
-	if unauthorized.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthorized status = %d body=%s", unauthorized.Code, unauthorized.Body.String())
-	}
+	requireStatus(t, unauthorized, http.StatusUnauthorized)
 	request := httptest.NewRequest(http.MethodPost, "/slots", nil)
 	request.Header.Set("Authorization", testBearerToken)
 	method := httptest.NewRecorder()
@@ -1458,9 +1385,7 @@ func TestSlotsRedactTextByDefault(t *testing.T) {
 		"/completion",
 		`{"prompt":"private","n_predict":1}`,
 	)
-	if generation.Code != http.StatusOK {
-		t.Fatalf("generation status = %d body=%s", generation.Code, generation.Body.String())
-	}
+	requireStatus(t, generation, http.StatusOK)
 
 	redacted := serveTestRequest(handler, http.MethodGet, "/slots", "")
 	var fields []map[string]json.RawMessage
@@ -1491,16 +1416,8 @@ func TestNativeCompletionHonorsRequestedSlot(t *testing.T) {
 		DefaultTemperature: testNeutralTemperature,
 		DefaultTopP:        testFullTopP,
 	}, &fakeGenerator{}))(t)
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(`{"prompt":"hi","n_predict":1,"id_slot":1}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":"hi","n_predict":1,"id_slot":1}`)
+	requireStatus(t, response, http.StatusOK)
 	var result nativeCompletionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.IDSlot != 1 {
@@ -1513,15 +1430,7 @@ func TestNativeCompletionHonorsRequestedSlot(t *testing.T) {
 	}
 	resumed := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(
-			response,
-			httptest.NewRequest(
-				http.MethodPost,
-				"/completion",
-				strings.NewReader(`{"prompt":"hi","n_predict":1,"id_slot":1}`),
-			),
-		)
+		response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":"hi","n_predict":1,"id_slot":1}`)
 		resumed <- response
 	}()
 	waitForServerSessionWaiter(t, handler)
@@ -1555,21 +1464,13 @@ func TestPropertiesRequiresConfiguredBearerToken(t *testing.T) {
 		DefaultTopP:        testFullTopP,
 		APIKey:             testAPIKey,
 	}, &fakeGenerator{}))(t)
-	unauthorized := httptest.NewRecorder()
-	handler.ServeHTTP(
-		unauthorized,
-		httptest.NewRequest(http.MethodGet, "/props", nil),
-	)
-	if unauthorized.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthorized status = %d body=%s", unauthorized.Code, unauthorized.Body.String())
-	}
+	unauthorized := serveTestRequest(handler, http.MethodGet, "/props", "")
+	requireStatus(t, unauthorized, http.StatusUnauthorized)
 	request := httptest.NewRequest(http.MethodGet, "/props", nil)
 	request.Header.Set("Authorization", testBearerToken)
 	authorized := httptest.NewRecorder()
 	handler.ServeHTTP(authorized, request)
-	if authorized.Code != http.StatusOK {
-		t.Fatalf("authorized status = %d body=%s", authorized.Code, authorized.Body.String())
-	}
+	requireStatus(t, authorized, http.StatusOK)
 }
 
 func TestBearerAuthentication(t *testing.T) {
@@ -1582,11 +1483,7 @@ func TestBearerAuthentication(t *testing.T) {
 		APIKey:             testAPIKey,
 	}, &fakeGenerator{}))(t)
 	body := `{"prompt":"hi","max_tokens":1}`
-	unauthorized := httptest.NewRecorder()
-	handler.ServeHTTP(
-		unauthorized,
-		httptest.NewRequest(http.MethodPost, "/v1/completions", strings.NewReader(body)),
-	)
+	unauthorized := serveTestRequest(handler, http.MethodPost, "/v1/completions", body)
 	if unauthorized.Code != http.StatusUnauthorized ||
 		unauthorized.Header().Get("WWW-Authenticate") != "Bearer" {
 		t.Fatalf(
@@ -1603,9 +1500,7 @@ func TestBearerAuthentication(t *testing.T) {
 	authorizedRequest.Header.Set("Authorization", testBearerToken)
 	authorized := httptest.NewRecorder()
 	handler.ServeHTTP(authorized, authorizedRequest)
-	if authorized.Code != http.StatusOK {
-		t.Fatalf("authorized status = %d body=%s", authorized.Code, authorized.Body.String())
-	}
+	requireStatus(t, authorized, http.StatusOK)
 	health := serveTestRequest(handler, http.MethodGet, "/health", "")
 	if health.Code != http.StatusOK {
 		t.Fatalf("authenticated server health status = %d", health.Code)
@@ -1615,16 +1510,8 @@ func TestBearerAuthentication(t *testing.T) {
 func TestCompletion(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/v1/completions",
-		strings.NewReader(`{"model":"test-model","prompt":"hi","max_tokens":2,"temperature":0}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/completions", `{"model":"test-model","prompt":"hi","max_tokens":2,"temperature":0}`)
+	requireStatus(t, response, http.StatusOK)
 	var result completionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Choices[0].Text != "AB" || result.Choices[0].FinishReason != "length" {
@@ -1633,9 +1520,7 @@ func TestCompletion(t *testing.T) {
 	if result.Usage != (completionUsage{PromptTokens: 3, CompletionTokens: 2, TotalTokens: 5}) {
 		t.Fatalf("usage = %+v", result.Usage)
 	}
-	metricsRequest := httptest.NewRequest(http.MethodGet, "/metrics", nil)
-	metricsResponse := httptest.NewRecorder()
-	handler.ServeHTTP(metricsResponse, metricsRequest)
+	metricsResponse := serveTestRequest(handler, http.MethodGet, "/metrics", "")
 	if metricsResponse.Code != http.StatusOK {
 		t.Fatalf("metrics status = %d", metricsResponse.Code)
 	}
@@ -1697,20 +1582,12 @@ func TestOpenAICompletionExactMixedAndBatchedPrompts(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			generator := &fakeGenerator{}
 			handler := newTestHandler(t, generator)
-			request := httptest.NewRequest(
-				http.MethodPost,
-				"/v1/completions",
-				strings.NewReader(fmt.Sprintf(
-					`{"prompt":%s,"max_tokens":1,"n":%d,"temperature":0}`,
-					test.prompt,
-					test.n,
-				)),
-			)
-			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, request)
-			if response.Code != http.StatusOK {
-				t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-			}
+			response := serveTestRequest(handler, http.MethodPost, "/v1/completions", fmt.Sprintf(
+				`{"prompt":%s,"max_tokens":1,"n":%d,"temperature":0}`,
+				test.prompt,
+				test.n,
+			))
+			requireStatus(t, response, http.StatusOK)
 			var result completionResponse
 			testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 			if len(result.Choices) != test.wantChoices || result.Usage != test.wantUsage {
@@ -1736,18 +1613,8 @@ func TestOpenAICompletionExactMixedAndBatchedPrompts(t *testing.T) {
 func TestNativeCompletion(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(
-			`{"prompt":"hi","n_predict":2,"temperature":0,"return_tokens":true}`,
-		),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":"hi","n_predict":2,"temperature":0,"return_tokens":true}`)
+	requireStatus(t, response, http.StatusOK)
 	var result nativeCompletionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Content != "AB" ||
@@ -1771,10 +1638,7 @@ func TestNativeCompletionProjectedInputs(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{}
 	handler := newTestHandler(t, generator)
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(`{
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{
   "prompt": [5, 6],
   "n_predict": 1,
   "projected_inputs": {
@@ -1782,13 +1646,8 @@ func TestNativeCompletionProjectedInputs(t *testing.T) {
     "multi_axis_positions": [[0, 1], [0, 1], [0, 1], [0, 1]],
     "deepstack_embeddings": [{"shape": [2, 2], "data": [1, 2, 3, 4]}]
   }
-}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+}`)
+	requireStatus(t, response, http.StatusOK)
 	if generator.projectedInputs == nil ||
 		len(generator.projectedInputs.EmbeddingOverrides) != 1 ||
 		generator.projectedInputs.MultiAxisPositions == nil ||
@@ -1874,12 +1733,8 @@ func TestNativeCompletionImageProjectorMultimodalPrompt(t *testing.T) {
 		},
 		"n_predict": 1,
 	}))(t)
-	request := httptest.NewRequest(http.MethodPost, "/completion", bytes.NewReader(body))
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", string(body))
+	requireStatus(t, response, http.StatusOK)
 	if vision.before != "Look " || vision.after != " now" {
 		t.Fatalf("projector text = %q, %q", vision.before, vision.after)
 	}
@@ -1914,11 +1769,8 @@ func TestNativeCompletionMultipleImagesPreservesOrder(t *testing.T) {
 		},
 		"n_predict": 1,
 	}))(t)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/completion", bytes.NewReader(body)))
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", string(body))
+	requireStatus(t, response, http.StatusOK)
 	if vision.images != 2 || !slices.Equal(vision.text, []string{"A", "B", "C"}) {
 		t.Fatalf("projector sequence = images %d text %q", vision.images, vision.text)
 	}
@@ -1996,11 +1848,7 @@ func TestNativeCompletionRejectsOversizedImageGeometry(t *testing.T) {
 			},
 		},
 	}))(t)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(
-		response,
-		httptest.NewRequest(http.MethodPost, "/completion", bytes.NewReader(body)),
-	)
+	response := serveTestRequest(handler, http.MethodPost, "/completion", string(body))
 	if response.Code != http.StatusBadRequest ||
 		!strings.Contains(response.Body.String(), "dimensions exceed limit") {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
@@ -2026,12 +1874,8 @@ func TestNativeCompletionAudioProjectorMultimodalPrompt(t *testing.T) {
 		},
 		"n_predict": 1,
 	}))(t)
-	request := httptest.NewRequest(http.MethodPost, "/completion", bytes.NewReader(body))
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", string(body))
+	requireStatus(t, response, http.StatusOK)
 	if audio.before != "Hear " || audio.after != " now" || !slices.Equal(audio.samples, []float32{0.5, -0.5}) {
 		t.Fatalf("projector input = %q, %q, %v", audio.before, audio.after, audio.samples)
 	}
@@ -2064,11 +1908,8 @@ func TestNativeCompletionMixedMediaPreservesChunkOrder(t *testing.T) {
 		},
 		"n_predict": 1,
 	}))(t)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/completion", bytes.NewReader(body)))
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", string(body))
+	requireStatus(t, response, http.StatusOK)
 	if !slices.Equal(vision.mediaKinds, []modelapi.MediaKind{modelapi.MediaImage, modelapi.MediaAudio}) ||
 		!slices.Equal(vision.historyText, []string{"A", "B", "C"}) {
 		t.Fatalf("media = %v text=%q", vision.mediaKinds, vision.historyText)
@@ -2078,13 +1919,7 @@ func TestNativeCompletionMixedMediaPreservesChunkOrder(t *testing.T) {
 func TestNativeCompletionMultimodalRequiresProjector(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(`{"prompt":{"prompt_string":"<__media__>","multimodal_data":["AA=="]}}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":{"prompt_string":"<__media__>","multimodal_data":["AA=="]}}`)
 	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "no multimodal projector") {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
@@ -2094,17 +1929,11 @@ func TestNativeCompletionProjectedInputsAllowSignedPromptCache(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{}
 	handler := newTestHandler(t, generator)
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(`{
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{
   "prompt": [5],
   "cache_prompt": true,
   "projected_inputs": {"embedding_overrides": [{"token_index": 0, "embedding": [1]}]}
-}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
+}`)
 	if response.Code != http.StatusOK || !generator.cachePrompt || generator.projectedInputs == nil {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
@@ -2114,20 +1943,10 @@ func TestNativeCompletionPromptCacheAccounting(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{promptCached: 1}
 	handler := newTestHandler(t, generator)
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(
-			`{"prompt":[4,5],"n_predict":1,"cache_prompt":true,"n_cache_reuse":1,`+
-				`"temperature":0.25,"top_k":7,"top_p":0.75,"min_p":0.05,`+
-				`"repeat_penalty":1.1,"stop":["done"]}`,
-		),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":[4,5],"n_predict":1,"cache_prompt":true,"n_cache_reuse":1,`+
+		`"temperature":0.25,"top_k":7,"top_p":0.75,"min_p":0.05,`+
+		`"repeat_penalty":1.1,"stop":["done"]}`)
+	requireStatus(t, response, http.StatusOK)
 	var result nativeCompletionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if !generator.cachePrompt ||
@@ -2138,14 +1957,8 @@ func TestNativeCompletionPromptCacheAccounting(t *testing.T) {
 		result.GenerationSettings["cache_prompt"] != true {
 		t.Fatalf("cache result=%+v generator=%+v", result, generator)
 	}
-	slotsResponse := httptest.NewRecorder()
-	handler.ServeHTTP(
-		slotsResponse,
-		httptest.NewRequest(http.MethodGet, "/slots", nil),
-	)
-	if slotsResponse.Code != http.StatusOK {
-		t.Fatalf("slots status = %d body=%s", slotsResponse.Code, slotsResponse.Body.String())
-	}
+	slotsResponse := serveTestRequest(handler, http.MethodGet, "/slots", "")
+	requireStatus(t, slotsResponse, http.StatusOK)
 	var slots []slotStatusItem
 	testcheck.NoError(t, json.Unmarshal(slotsResponse.Body.Bytes(), &slots))
 	if len(slots) != 1 ||
@@ -2183,18 +1996,8 @@ func TestNativeCompletionPredictionTimeLimitStopsOnNewline(t *testing.T) {
 		pieces:     []string{"A", "\n", "C"},
 		tokenDelay: 5 * time.Millisecond,
 	})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(
-			`{"prompt":"hi","n_predict":3,"t_max_predict_ms":1}`,
-		),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":"hi","n_predict":3,"t_max_predict_ms":1}`)
+	requireStatus(t, response, http.StatusOK)
 	var result nativeCompletionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Content != "A\n" ||
@@ -2211,16 +2014,8 @@ func TestNativeCompletionIndentationLimitTrimsOffendingSuffix(t *testing.T) {
 	handler := newTestHandler(t, &fakeGenerator{
 		pieces: []string{"x", "\n", " y", "z"},
 	})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(`{"prompt":"hi","n_predict":4,"n_indent":2}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":"hi","n_predict":4,"n_indent":2}`)
+	requireStatus(t, response, http.StatusOK)
 	var result nativeCompletionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Content != "x\n " ||
@@ -2235,16 +2030,8 @@ func TestNativeCompletionIndentationLimitTrimsOffendingSuffix(t *testing.T) {
 func TestNativeCompletionPreSamplingProbabilities(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(`{"prompt":"hi","n_predict":2,"n_probs":3}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":"hi","n_predict":2,"n_probs":3}`)
+	requireStatus(t, response, http.StatusOK)
 	var result nativeCompletionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.CompletionProbabilities) != 2 ||
@@ -2272,18 +2059,8 @@ func TestNativeCompletionPreSamplingProbabilities(t *testing.T) {
 func TestNativeCompletionPostSamplingProbabilities(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(
-			`{"prompt":"hi","n_predict":2,"n_probs":2,"post_sampling_probs":true}`,
-		),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":"hi","n_predict":2,"n_probs":2,"post_sampling_probs":true}`)
+	requireStatus(t, response, http.StatusOK)
 	var result nativeCompletionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.CompletionProbabilities) != 2 ||
@@ -2310,16 +2087,8 @@ func TestNativeCompletionPostSamplingProbabilities(t *testing.T) {
 func TestNativeCompletionStopAndMultipleChoices(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completions",
-		strings.NewReader(`{"prompt":"hi","n_predict":2,"n_cmpl":2,"stop":["AB"]}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completions", `{"prompt":"hi","n_predict":2,"n_cmpl":2,"stop":["AB"]}`)
+	requireStatus(t, response, http.StatusOK)
 	var results []nativeCompletionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &results))
 	if len(results) != 2 {
@@ -2350,13 +2119,7 @@ func TestNativeCompletionExactAndMixedTokenPrompts(t *testing.T) {
 		{prompt: `["text",4]`, want: []tokenizer.TokenID{1, 10, 4}},
 	}
 	for _, test := range cases {
-		request := httptest.NewRequest(
-			http.MethodPost,
-			"/completion",
-			strings.NewReader(`{"prompt":`+test.prompt+`,"n_predict":1}`),
-		)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
+		response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":`+test.prompt+`,"n_predict":1}`)
 		if response.Code != http.StatusOK {
 			t.Fatalf("prompt %s status = %d body=%s", test.prompt, response.Code, response.Body.String())
 		}
@@ -2385,18 +2148,8 @@ func TestNativeCompletionExactAndMixedTokenPrompts(t *testing.T) {
 func TestNativeCompletionPromptBatchTimesChoiceCount(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(
-			`{"prompt":["one",[4,5]],"n_predict":2,"n_cmpl":2,"stop":["AB"]}`,
-		),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":["one",[4,5]],"n_predict":2,"n_cmpl":2,"stop":["AB"]}`)
+	requireStatus(t, response, http.StatusOK)
 	var results []nativeCompletionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &results))
 	if len(results) != 4 {
@@ -2417,16 +2170,8 @@ func TestNativeCompletionPromptBatchTimesChoiceCount(t *testing.T) {
 func TestNativeCompletionStreamingPromptBatch(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(`{"prompt":["one","two"],"n_predict":1,"n_cmpl":2,"stream":true}`),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":["one","two"],"n_predict":1,"n_cmpl":2,"stream":true}`)
+	requireStatus(t, response, http.StatusOK)
 	body := response.Body.String()
 	if strings.Count(body, `"stop":true`) != 4 {
 		t.Fatalf("final event count is not 4:\n%s", body)
@@ -2441,19 +2186,9 @@ func TestNativeCompletionStreamingPromptBatch(t *testing.T) {
 func TestNativeCompletionResponseFields(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/completion",
-		strings.NewReader(
-			`{"prompt":"hi","n_predict":2,"response_fields":`+
-				`["content","generation_settings/n_predict","missing","content"]}`,
-		),
-	)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
-	}
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":"hi","n_predict":2,"response_fields":`+
+		`["content","generation_settings/n_predict","missing","content"]}`)
+	requireStatus(t, response, http.StatusOK)
 	var result map[string]any
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result) != 2 ||
@@ -2466,21 +2201,9 @@ func TestNativeCompletionResponseFields(t *testing.T) {
 func TestNativeCompletionResponseFieldsBatchAndStream(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
-	batch := httptest.NewRecorder()
-	handler.ServeHTTP(
-		batch,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/completion",
-			strings.NewReader(
-				`{"prompt":["one","two"],"n_predict":1,`+
-					`"response_fields":["index","prompt"]}`,
-			),
-		),
-	)
-	if batch.Code != http.StatusOK {
-		t.Fatalf("batch status = %d body=%s", batch.Code, batch.Body.String())
-	}
+	batch := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":["one","two"],"n_predict":1,`+
+		`"response_fields":["index","prompt"]}`)
+	requireStatus(t, batch, http.StatusOK)
 	var projected []map[string]any
 	testcheck.NoError(t, json.Unmarshal(batch.Body.Bytes(), &projected))
 	if len(projected) != 2 ||
@@ -2491,21 +2214,9 @@ func TestNativeCompletionResponseFieldsBatchAndStream(t *testing.T) {
 		t.Fatalf("projected batch = %#v", projected)
 	}
 
-	stream := httptest.NewRecorder()
-	handler.ServeHTTP(
-		stream,
-		httptest.NewRequest(
-			http.MethodPost,
-			"/completion",
-			strings.NewReader(
-				`{"prompt":"hi","n_predict":1,"stream":true,`+
-					`"response_fields":["stop","generation_settings/n_predict"]}`,
-			),
-		),
-	)
-	if stream.Code != http.StatusOK {
-		t.Fatalf("stream status = %d body=%s", stream.Code, stream.Body.String())
-	}
+	stream := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":"hi","n_predict":1,"stream":true,`+
+		`"response_fields":["stop","generation_settings/n_predict"]}`)
+	requireStatus(t, stream, http.StatusOK)
 	lines := strings.Split(strings.TrimSpace(stream.Body.String()), "\n")
 	var events []map[string]any
 	for _, line := range lines {

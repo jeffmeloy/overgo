@@ -44,11 +44,17 @@ import (
 // 1.41, and the sampler's noise from another seed at 1.62 and 2.27. A threshold of 1.0 (0.94, 0.78) and ER-SDE at
 // its first order (0.67, 0.69) stay inside it: the kernel's and the solver's own tests hold those
 // (TestExecutorFlashAttentionMatchesReference, TestERSDEDrawsNoiseAsTorchDoes).
+// A pinned shot's refinement canvas, 294 frames at 1344x768 and 92,840 rows, which the card refused before a block's
+// feed-forward half took its rows in runs, is held the same way by the pass's last step from ComfyUI's refined clip
+// (ref2va-long's step.py): its video alone, at 0.58 of that distance, since the shot keeps the first pass's audio
+// and one step's audio moves less with the extra tokens (0.011) than the two kernels differ. A run reading another
+// run's rows puts the 90-frame tail, two runs long, at 6.9.
 func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 	const drawReach, soundReach, frameReach, latentDetail, frameDetail = 4, 2, 3, 0.03, 0.15
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	experiments := roots.RoleRoot(dataroot.RoleExperiments)
 	sample, recorded := filepath.Join(experiments, "h3-video", "ref2va-sample"), filepath.Join(experiments, "h3-video", "ref2va-v14")
+	long, wide := filepath.Join(experiments, "h3-video", "ref2va-long"), filepath.Join(experiments, "h3-video", "ref2va-two-pass", "wide.safetensors")
 	pictures := []string{filepath.Join(experiments, "h3-still", "red", "output.png"), filepath.Join(experiments, "h3-still", "separate-seed", "output.png")}
 	for path, digest := range map[string]string{
 		pictures[0]:                       "fa55ce4ab82386be44557f42dec440596f28dcc4a047cda81e0b32305d82e684",
@@ -64,6 +70,10 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 		filepath.Join(recorded, "long-routed.safetensors"):       "2324a6c97a410670bed9938e0bfe82ac28ea51785cc8dea5a7529a74d558292c",
 		filepath.Join(recorded, "tail-routed.safetensors"):       "af290a33d305964e6656715baa95a079ef7d2ff5c156fd2cd263ed12619b654c",
 		filepath.Join(recorded, "tail-routed-plain.safetensors"): "905927620168b1ff4ae3bd620b014879e859dc0cc00214e6d3bd9bffc86bb76f",
+		wide: "bd9c66916713018f5424328460c7516a7b30cbafcdb2368480aa3438f126b8d0",
+		filepath.Join(long, "refined.safetensors"):           "2cc36522d46885e21edc6ab37370890d8830e37a1b7d7c1370cba6a117cc0f9b",
+		filepath.Join(long, "step-routed.safetensors"):       "3951684115039f1fbb36108496a28c16ef422e3fa3caef58e2ce9adb3840bd1d",
+		filepath.Join(long, "step-routed-plain.safetensors"): "88039c043beddab883330b891f8db509a26d46b293d1dcfc4d407ff8914fa6ea",
 	} {
 		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t).DigestHex() != digest {
 			t.Fatalf("unexpected fixture %s", path)
@@ -188,20 +198,36 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 	}
 	apart("saved sound", level(filepath.Join(out, "clip.mp4")), level(filepath.Join(recorded, "recording.mp4")), level(filepath.Join(recorded, "sibling.mp4")), soundReach)
 
-	// The routed steps: the last three of the pass from ComfyUI's 90-frame clip, noised again as a refinement's is.
-	out = filepath.Join(t.TempDir(), "tail.safetensors")
-	testcheck.NoError(t, latentvideo.SampleRef2VA(t.Context(), filepath.Join(roots.References("bookstudio"), "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors"), out, latentvideo.Ref2VASample{
-		Condition: filepath.Join(sample, "condition.safetensors"), Start: filepath.Join(recorded, "long-routed.safetensors"),
-		Width: 960, Height: 544, Frames: 90, Steps: len(ref2vaSigmas) - 3, Denoise: 1, Seed: 42 + ref2vaRefineSeed, Sigmas: ref2vaSigmas[2:]}))
-	tailVideo, tailAudio := read(out, 27, 34, 60, 150)
-	plainVideo, plainAudio := read(filepath.Join(recorded, "tail-routed-plain.safetensors"), 27, 34, 60, 150)
-	extraVideo, extraAudio := read(filepath.Join(recorded, "tail-routed.safetensors"), 27, 34, 60, 150)
-	for _, stream := range []struct {
-		name               string
-		got, plain, tokens []float32
-	}{{"routed tail video", tailVideo, plainVideo, extraVideo}, {"routed tail audio", tailAudio, plainAudio, extraAudio}} {
-		if native, comfy := distances(stream.name, stream.got, stream.plain, stream.tokens); !(native <= comfy) {
-			t.Fatalf("%s sits further from comfy_kitchen's routing than its routing with extra tokens does", stream.name)
+	// The routed steps, each from a clip of ComfyUI's own noised again as a refinement's is: the pass's last three over
+	// 90 frames, and its last over a pinned shot's refinement canvas, whose audio the shot does not keep.
+	for _, clip := range []struct {
+		name, condition, start, plain, tokens string
+		width, height, frames                 int
+		sigmas                                []float32
+		shape                                 [4]uint64
+		// kept counts the streams the shot keeps from this canvas: the video, and the first canvas's audio.
+		kept int
+	}{
+		{"routed tail", filepath.Join(sample, "condition.safetensors"), filepath.Join(recorded, "long-routed.safetensors"),
+			filepath.Join(recorded, "tail-routed-plain.safetensors"), filepath.Join(recorded, "tail-routed.safetensors"), 960, 544, 90, ref2vaSigmas[2:], [4]uint64{27, 34, 60, 150}, 2},
+		{"long step", wide, filepath.Join(long, "refined.safetensors"),
+			filepath.Join(long, "step-routed-plain.safetensors"), filepath.Join(long, "step-routed.safetensors"), 1344, 768, 294, ref2vaSigmas[4:], [4]uint64{87, 48, 84, 490}, 1},
+	} {
+		out = filepath.Join(t.TempDir(), "routed.safetensors")
+		testcheck.NoError(t, latentvideo.SampleRef2VA(t.Context(), filepath.Join(roots.References("bookstudio"), "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors"), out, latentvideo.Ref2VASample{
+			Condition: clip.condition, Start: clip.start, Width: clip.width, Height: clip.height, Frames: clip.frames,
+			Steps: len(clip.sigmas) - 1, Denoise: 1, Seed: 42 + ref2vaRefineSeed, Sigmas: clip.sigmas}))
+		gotVideo, gotAudio := read(out, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
+		plainVideo, plainAudio := read(clip.plain, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
+		extraVideo, extraAudio := read(clip.tokens, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
+		streams := []struct {
+			name               string
+			got, plain, tokens []float32
+		}{{clip.name + " video", gotVideo, plainVideo, extraVideo}, {clip.name + " audio", gotAudio, plainAudio, extraAudio}}
+		for _, stream := range streams[:clip.kept] {
+			if native, comfy := distances(stream.name, stream.got, stream.plain, stream.tokens); !(native <= comfy) {
+				t.Fatalf("%s sits further from comfy_kitchen's routing than its routing with extra tokens does", stream.name)
+			}
 		}
 	}
 }

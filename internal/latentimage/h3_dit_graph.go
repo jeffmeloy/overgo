@@ -16,6 +16,8 @@ const (
 	h3Inner     = h3Heads * h3HeadWidth
 	h3Feed      = 14336
 	h3Layers    = 50
+	// h3FeedRows is how many rows a block's feed-forward half takes at once.
+	h3FeedRows = 12288
 )
 
 // h3Graph shares the refiner and DiT block construction. Only the DiT uses
@@ -129,29 +131,34 @@ func (g *h3Graph) block(prefix string, x *tensor.Tensor) *tensor.Tensor {
 		m := g.dense(prefix+"adaln_proj.linear", g.time, 3*jointModulationFields*h3Hidden)
 		mod = b.Reshape(g.round(m), jointModulationFields*h3Hidden, 3*g.time.Shape.RowCount())
 	}
-	field := func(i uint64) *tensor.Tensor {
-		return b.GetRows(g.part(mod, i*h3Hidden, h3Hidden), g.mod)
+	field := func(i uint64, rows []uint32) *tensor.Tensor {
+		return b.GetRows(g.part(mod, i*h3Hidden, h3Hidden), rows)
 	}
-	before := func(name string, i uint64) *tensor.Tensor {
-		h := g.norm(prefix+name, x, h3Hidden)
+	weight := func(name string) *tensor.Tensor {
+		return g.round(g.bind.Input(prefix+name+".weight", h3Hidden))
+	}
+	before := func(weight, x *tensor.Tensor, rows []uint32, i uint64) *tensor.Tensor {
+		h := g.weighted(x, weight)
 		if mod != nil {
-			h = g.modulate(h, field(i), field(i+1), g.unit)
+			h = g.modulate(h, field(i, rows), field(i+1, rows), g.unit)
 		}
 		return h
 	}
-	after := func(delta *tensor.Tensor, i uint64) *tensor.Tensor {
+	after := func(x, delta *tensor.Tensor, rows []uint32, i uint64) *tensor.Tensor {
 		if mod != nil {
-			delta = b.Multiply(delta, field(i))
+			delta = b.Multiply(delta, field(i, rows))
 		}
 		return g.round(b.Add(x, delta))
 	}
-	project := func(name string, h *tensor.Tensor, in, out uint64) *tensor.Tensor {
+	// project binds a projection's weight once and returns its product, which a plain weight binds where it is taken.
+	project := func(name string, in, out uint64) func(*tensor.Tensor) *tensor.Tensor {
 		if !g.convRot {
-			return g.linear(prefix+name, h, in, out, false)
+			return func(h *tensor.Tensor) *tensor.Tensor { return g.linear(prefix+name, h, in, out, false) }
 		}
-		return b.MulMat(g.bind.InputOf(dtype.I8ConvRot, prefix+name+".weight", in, out), h)
+		held := g.bind.InputOf(dtype.I8ConvRot, prefix+name+".weight", in, out)
+		return func(h *tensor.Tensor) *tensor.Tensor { return b.MulMat(held, h) }
 	}
-	qkv := project("attn.qkv_proj", before("norm1", jointAttentionShift), h3Hidden, 3*h3Inner)
+	qkv := project("attn.qkv_proj", h3Hidden, 3*h3Inner)(before(weight("norm1"), x, g.mod, jointAttentionShift))
 	heads := func(offset uint64) *tensor.Tensor {
 		return b.GroupSlice(qkv, offset, h3HeadWidth, h3Heads, h3HeadWidth)
 	}
@@ -168,11 +175,39 @@ func (g *h3Graph) block(prefix string, x *tensor.Tensor) *tensor.Tensor {
 	}
 	attn := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: float32(1 / math.Sqrt(h3HeadWidth)), Int8: g.attend8, Routed: g.routed})
 	h := b.Reshape(g.round(attn), h3Inner, g.sequence)
-	x = after(project("attn.out_proj", h, h3Inner, h3Hidden), jointAttentionGate)
-	ff := project("mlp.fc1", before("norm2", jointFeedShift), h3Hidden, 2*h3Feed)
-	gate, up := g.part(ff, 0, h3Feed), g.part(ff, h3Feed, h3Feed)
-	h = g.round(b.Multiply(g.round(b.SiLU(gate)), up))
-	return after(project("mlp.fc2", h, h3Feed, h3Hidden), jointFeedGate)
+	x = after(x, project("attn.out_proj", h3Inner, h3Hidden)(h), g.mod, jointAttentionGate)
+	// The feed-forward half reads each row alone, and fc1's product holds 115 KB a row: an int8 ConvRot sequence takes
+	// it h3FeedRows rows at a time, so what it holds at once is a run's and not the sequence's. Each product
+	// quantizes a row by that row's own scale, so a run's rows come out bit for bit as the whole sequence's do.
+	norm, fc1, fc2 := weight("norm2"), project("mlp.fc1", h3Hidden, 2*h3Feed), project("mlp.fc2", h3Feed, h3Hidden)
+	feed := func(x *tensor.Tensor, rows []uint32) *tensor.Tensor {
+		ff := fc1(before(norm, x, rows, jointFeedShift))
+		gate, up := g.part(ff, 0, h3Feed), g.part(ff, h3Feed, h3Feed)
+		return after(x, fc2(g.round(b.Multiply(g.round(b.SiLU(gate)), up))), rows, jointFeedGate)
+	}
+	if !g.convRot || g.sequence <= h3FeedRows {
+		return feed(x, g.mod)
+	}
+	var runs []*tensor.Tensor
+	for start := uint64(0); start < g.sequence; start += h3FeedRows {
+		count, rows := min(h3FeedRows, g.sequence-start), g.mod
+		if rows != nil {
+			rows = rows[start : start+count]
+		}
+		runs = append(runs, feed(b.FlatSlice(x, start*h3Hidden, h3Hidden, count), rows))
+	}
+	// Joined pairwise, a row is copied once for each halving of the runs.
+	for len(runs) > 1 {
+		joined := runs[:0:0]
+		for i := 0; i+1 < len(runs); i += 2 {
+			joined = append(joined, b.Concat(runs[i], runs[i+1], 1))
+		}
+		if len(runs)%2 == 1 {
+			joined = append(joined, runs[len(runs)-1])
+		}
+		runs = joined
+	}
+	return runs[0]
 }
 
 // dense is a plain projection and its bias as ComfyUI 892d255e7's mixed-precision loader holds them: in BF16 whatever

@@ -1,10 +1,10 @@
 package executor
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"slices"
-	"sort"
 
 	"overgo/internal/envsetting"
 	"overgo/internal/tensor"
@@ -36,15 +36,35 @@ func dumpOpCounts(compiled *CompiledGraph) {
 		return
 	}
 	if envsetting.Neutral("OVERGO_MEMORY_PLAN", "prints a graph's memory plan") != "" {
-		allocations := make([]planner.Allocation, 0, len(compiled.memory.Allocations))
+		// What the arena holds where an allocation reaches its top, in address order: the tensors a cut has to reach
+		// and the holes between them, which the largest allocations alone do not show. A view is held at its root's
+		// offset, so each offset is listed once, by its largest holder.
+		top := 0
 		for _, allocation := range compiled.memory.Allocations {
+			if allocation.Offset+allocation.Size == compiled.memory.ArenaSize {
+				top = allocation.First
+				break
+			}
+		}
+		held := make(map[uint64]planner.Allocation)
+		for _, allocation := range compiled.memory.Allocations {
+			if allocation.First <= top && top <= allocation.Last && allocation.Size > held[allocation.Offset].Size {
+				held[allocation.Offset] = allocation
+			}
+		}
+		var live uint64
+		allocations := make([]planner.Allocation, 0, len(held))
+		for _, allocation := range held {
+			live += allocation.Size
 			allocations = append(allocations, allocation)
 		}
-		sort.Slice(allocations, func(i, j int) bool { return allocations[i].Size > allocations[j].Size })
-		fmt.Fprintf(os.Stderr, "[memory-plan] arena=%d allocations=%d\n", compiled.memory.ArenaSize, len(allocations))
-		for _, allocation := range allocations[:min(20, len(allocations))] {
-			fmt.Fprintf(os.Stderr, "[memory-plan]   id=%d op=%s size=%d live=%d..%d shape=%v\n",
-				allocation.Tensor.ID, allocation.Tensor.Op, allocation.Size, allocation.First, allocation.Last, allocation.Tensor.Shape.Dims)
+		slices.SortFunc(allocations, func(a, b planner.Allocation) int { return cmp.Compare(b.Size, a.Size) })
+		allocations = allocations[:min(20, len(allocations))]
+		slices.SortFunc(allocations, func(a, b planner.Allocation) int { return cmp.Compare(a.Offset, b.Offset) })
+		fmt.Fprintf(os.Stderr, "[memory-plan] arena=%d allocations=%d held=%d at its top\n", compiled.memory.ArenaSize, len(compiled.memory.Allocations), live)
+		for _, allocation := range allocations {
+			fmt.Fprintf(os.Stderr, "[memory-plan]   offset=%d id=%d op=%s size=%d live=%d..%d shape=%v\n",
+				allocation.Offset, allocation.Tensor.ID, allocation.Tensor.Op, allocation.Size, allocation.First, allocation.Last, allocation.Tensor.Shape.Dims)
 		}
 	}
 	if envsetting.Neutral("OVERGO_OP_COUNTS", "prints a graph's operation counts") == "" {

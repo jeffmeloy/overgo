@@ -187,10 +187,10 @@ func TestNeedleRealGSM8KFinalCrossOutputGradient(t *testing.T) {
 	testcheck.NoError(t, trainer.backward(&probe))
 	block := &generator.model.decoderCross[len(generator.model.decoderCross)-1]
 	index := -1
-	for candidate, gradient := range probe.projectionGradient {
+	for candidate, gradient := range probe.decoder[len(probe.decoder)-1].cross.output {
 		word := block.o[candidate]
 		if word > 1 && word < 0x7f00 && (word&0x8000) == 0 &&
-			(index < 0 || math.Abs(float64(gradient)) > math.Abs(float64(probe.projectionGradient[index]))) {
+			(index < 0 || math.Abs(float64(gradient)) > math.Abs(float64(probe.decoder[len(probe.decoder)-1].cross.output[index]))) {
 			index = candidate
 		}
 	}
@@ -206,7 +206,7 @@ func TestNeedleRealGSM8KFinalCrossOutputGradient(t *testing.T) {
 	plusWeight := float64(math.Float32frombits(uint32(original+1) << 16))
 	minusWeight := float64(math.Float32frombits(uint32(original-1) << 16))
 	finiteDifference := (plus - minus) / (plusWeight - minusWeight)
-	analytic := float64(probe.projectionGradient[index])
+	analytic := float64(probe.decoder[len(probe.decoder)-1].cross.output[index])
 	delta := math.Abs(analytic - finiteDifference)
 	limit := 0.03 * max(math.Abs(analytic), math.Abs(finiteDifference))
 	if delta > limit {
@@ -255,7 +255,7 @@ func TestNeedleRealGSM8KFinalCrossAttentionCoreGradient(t *testing.T) {
 		}
 		return math.Sqrt(sum)
 	}
-	qNorm, kNorm, vNorm := norm(probe.attentionQGradient), norm(probe.attentionKGradient), norm(probe.attentionVGradient)
+	qNorm, kNorm, vNorm := norm(probe.decoder[len(probe.decoder)-1].cross.q), norm(probe.decoder[len(probe.decoder)-1].cross.k), norm(probe.decoder[len(probe.decoder)-1].cross.v)
 	if qNorm == 0 || kNorm == 0 || vNorm == 0 {
 		t.Fatalf("real cross-attention gradient norms q=%g k=%g v=%g", qNorm, kNorm, vNorm)
 	}
@@ -300,18 +300,18 @@ func TestNeedleRealGSM8KFinalCrossQKVMuon(t *testing.T) {
 	testcheck.NoError(t, trainer.forward(&probe))
 	testcheck.NoError(t, trainer.backward(&probe))
 	for name, gradient := range map[string][]float32{
-		"q": probe.qProjectionGradient, "k": probe.kProjectionGradient, "v": probe.vProjectionGradient,
+		"q": trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.q.of(probe.gradient), "k": trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.k.of(probe.gradient), "v": trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.v.of(probe.gradient),
 	} {
 		if gradientL2(gradient) == 0 {
 			t.Fatalf("final cross %s projection gradient is zero", name)
 		}
 	}
-	qAnalytic, qFinite := verifyBF16Gradient(t, generator.model, trainPair, block.q, probe.qProjectionGradient)
-	kAnalytic, kFinite := verifyBF16Gradient(t, generator.model, trainPair, block.k, probe.kProjectionGradient)
-	vAnalytic, vFinite := verifyBF16Gradient(t, generator.model, trainPair, block.v, probe.vProjectionGradient)
-	inAnalytic, inFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.inNorm, probe.gradient[trainer.layout.inputNorm.start:trainer.layout.inputNorm.end])
-	qNormAnalytic, qNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.qNorm, probe.gradient[trainer.layout.qNorm.start:trainer.layout.qNorm.end])
-	kNormAnalytic, kNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.kNorm, probe.gradient[trainer.layout.kNorm.start:trainer.layout.kNorm.end])
+	qAnalytic, qFinite := verifyBF16Gradient(t, generator.model, trainPair, block.q, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.q.of(probe.gradient))
+	kAnalytic, kFinite := verifyBF16Gradient(t, generator.model, trainPair, block.k, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.k.of(probe.gradient))
+	vAnalytic, vFinite := verifyBF16Gradient(t, generator.model, trainPair, block.v, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.v.of(probe.gradient))
+	inAnalytic, inFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.inNorm, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.inputNorm.of(probe.gradient))
+	qNormAnalytic, qNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.qNorm, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.qNorm.of(probe.gradient))
+	kNormAnalytic, kNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.kNorm, trainer.layout.decoder[len(trainer.layout.decoder)-1].cross.kNorm.of(probe.gradient))
 	trajectory := make([]float64, 3)
 	for step := range trajectory {
 		trajectory[step] = testcheck.Must(trainer.Step(trainPair))(t)
@@ -453,7 +453,7 @@ func TestNeedleRealGSM8KEncoderMuon(t *testing.T) {
 	}
 	analytic, finite := verifyFloat32Gradient(
 		t, generator.model, trainPair, generator.model.encFinalNorm,
-		probe.gradient[trainer.layout.encoderFinalNorm.start:trainer.layout.encoderFinalNorm.end],
+		trainer.layout.encoderFinalNorm.of(probe.gradient),
 	)
 	trajectory := make([]float64, 3)
 	for step := range trajectory {
@@ -593,9 +593,9 @@ func TestNeedleRealGSM8KFinalSelfAttentionGradient(t *testing.T) {
 	probe := trainingStep{pair: pair}
 	testcheck.NoError(t, trainer.forward(&probe))
 	testcheck.NoError(t, trainer.backward(&probe))
-	qNorm := gradientL2(probe.selfAttentionQGradient)
-	kNorm := gradientL2(probe.selfAttentionKGradient)
-	vNorm := gradientL2(probe.selfAttentionVGradient)
+	qNorm := gradientL2(probe.decoder[len(probe.decoder)-1].self.q)
+	kNorm := gradientL2(probe.decoder[len(probe.decoder)-1].self.k)
+	vNorm := gradientL2(probe.decoder[len(probe.decoder)-1].self.v)
 	if qNorm == 0 || kNorm == 0 || vNorm == 0 {
 		t.Fatalf("real final self-attention gradient norms q=%g k=%g v=%g", qNorm, kNorm, vNorm)
 	}
@@ -608,7 +608,7 @@ func TestNeedleRealGSM8KFinalSelfAttentionGradient(t *testing.T) {
 	minus := testcheck.Must(generator.model.Loss(pair))(t)
 	block.rawGate, block.gate = originalRaw, originalGate
 	finite := (plus - minus) / (2 * float64(epsilon))
-	analytic := float64(probe.selfRawGateGradient)
+	analytic := float64(probe.decoder[len(probe.decoder)-1].self.rawGate)
 	if delta := math.Abs(analytic - finite); delta > 2e-3 {
 		t.Fatalf("final self gate gradient analytic=%g finite_difference=%g delta=%g", analytic, finite, delta)
 	}
@@ -623,7 +623,7 @@ func TestNeedleRealGSM8KPenultimateCrossAttentionGradient(t *testing.T) {
 	probe := trainingStep{pair: pair}
 	testcheck.NoError(t, trainer.forward(&probe))
 	testcheck.NoError(t, trainer.backward(&probe))
-	qNorm, kNorm, vNorm := gradientL2(probe.penultimateCrossQ), gradientL2(probe.penultimateCrossK), gradientL2(probe.penultimateCrossV)
+	qNorm, kNorm, vNorm := gradientL2(probe.decoder[len(probe.decoder)-2].cross.q), gradientL2(probe.decoder[len(probe.decoder)-2].cross.k), gradientL2(probe.decoder[len(probe.decoder)-2].cross.v)
 	if qNorm == 0 || kNorm == 0 || vNorm == 0 {
 		t.Fatalf("penultimate cross-attention gradient norms q=%g k=%g v=%g", qNorm, kNorm, vNorm)
 	}
@@ -637,7 +637,7 @@ func TestNeedleRealGSM8KPenultimateCrossAttentionGradient(t *testing.T) {
 	minus := testcheck.Must(generator.model.Loss(pair))(t)
 	block.rawGate, block.gate = originalRaw, originalGate
 	finite := (plus - minus) / (2 * float64(epsilon))
-	analytic := float64(probe.penultimateCrossRawGate)
+	analytic := float64(probe.decoder[len(probe.decoder)-2].cross.rawGate)
 	if delta := math.Abs(analytic - finite); delta > 2e-3 {
 		t.Fatalf("penultimate cross gate gradient analytic=%g finite_difference=%g delta=%g", analytic, finite, delta)
 	}
@@ -652,7 +652,7 @@ func TestNeedleRealGSM8KPenultimateSelfAttentionGradient(t *testing.T) {
 	probe := trainingStep{pair: pair}
 	testcheck.NoError(t, trainer.forward(&probe))
 	testcheck.NoError(t, trainer.backward(&probe))
-	qNorm, kNorm, vNorm := gradientL2(probe.penultimateSelfQ), gradientL2(probe.penultimateSelfK), gradientL2(probe.penultimateSelfV)
+	qNorm, kNorm, vNorm := gradientL2(probe.decoder[len(probe.decoder)-2].self.q), gradientL2(probe.decoder[len(probe.decoder)-2].self.k), gradientL2(probe.decoder[len(probe.decoder)-2].self.v)
 	if qNorm == 0 || kNorm == 0 || vNorm == 0 {
 		t.Fatalf("penultimate self-attention gradient norms q=%g k=%g v=%g", qNorm, kNorm, vNorm)
 	}
@@ -666,7 +666,7 @@ func TestNeedleRealGSM8KPenultimateSelfAttentionGradient(t *testing.T) {
 	minus := testcheck.Must(generator.model.Loss(pair))(t)
 	block.rawGate, block.gate = originalRaw, originalGate
 	finite := (plus - minus) / (2 * float64(epsilon))
-	analytic := float64(probe.penultimateSelfRawGate)
+	analytic := float64(probe.decoder[len(probe.decoder)-2].self.rawGate)
 	if delta := math.Abs(analytic - finite); delta > 2e-3 {
 		t.Fatalf("penultimate self gate gradient analytic=%g finite_difference=%g delta=%g", analytic, finite, delta)
 	}
@@ -689,12 +689,12 @@ func TestNeedleRealGSM8KPenultimateSelfAttentionMuon(t *testing.T) {
 	probe := trainingStep{pair: trainPair}
 	testcheck.NoError(t, trainer.forward(&probe))
 	testcheck.NoError(t, trainer.backward(&probe))
-	qAnalytic, qFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.q, probe.penultimateSelfQProjection, 4)
-	kAnalytic, kFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.k, probe.penultimateSelfKProjection, 4)
-	vAnalytic, vFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.v, probe.penultimateSelfVProjection, 4)
-	inAnalytic, inFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.inNorm, probe.gradient[trainer.layout.penultimateSelfInputNorm.start:trainer.layout.penultimateSelfInputNorm.end])
-	qNormAnalytic, qNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.qNorm, probe.gradient[trainer.layout.penultimateSelfQNorm.start:trainer.layout.penultimateSelfQNorm.end])
-	kNormAnalytic, kNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.kNorm, probe.gradient[trainer.layout.penultimateSelfKNorm.start:trainer.layout.penultimateSelfKNorm.end])
+	qAnalytic, qFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.q, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.q.of(probe.gradient), 4)
+	kAnalytic, kFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.k, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.k.of(probe.gradient), 4)
+	vAnalytic, vFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.v, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.v.of(probe.gradient), 4)
+	inAnalytic, inFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.inNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.inputNorm.of(probe.gradient))
+	qNormAnalytic, qNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.qNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.qNorm.of(probe.gradient))
+	kNormAnalytic, kNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.kNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].self.kNorm.of(probe.gradient))
 	trajectory := make([]float64, 3)
 	for step := range trajectory {
 		trajectory[step] = testcheck.Must(trainer.Step(trainPair))(t)
@@ -759,12 +759,12 @@ func TestNeedleRealGSM8KPenultimateCrossQKVMuon(t *testing.T) {
 	probe := trainingStep{pair: trainPair}
 	testcheck.NoError(t, trainer.forward(&probe))
 	testcheck.NoError(t, trainer.backward(&probe))
-	qAnalytic, qFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.q, probe.penultimateCrossQProjection, 4)
-	kAnalytic, kFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.k, probe.penultimateCrossKProjection, 4)
-	vAnalytic, vFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.v, probe.penultimateCrossVProjection, 4)
-	inAnalytic, inFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.inNorm, probe.gradient[trainer.layout.penultimateCrossInputNorm.start:trainer.layout.penultimateCrossInputNorm.end])
-	qNormAnalytic, qNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.qNorm, probe.gradient[trainer.layout.penultimateCrossQNorm.start:trainer.layout.penultimateCrossQNorm.end])
-	kNormAnalytic, kNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.kNorm, probe.gradient[trainer.layout.penultimateCrossKNorm.start:trainer.layout.penultimateCrossKNorm.end])
+	qAnalytic, qFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.q, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.q.of(probe.gradient), 4)
+	kAnalytic, kFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.k, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.k.of(probe.gradient), 4)
+	vAnalytic, vFinite := verifyBF16GradientRadius(t, generator.model, trainPair, block.v, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.v.of(probe.gradient), 4)
+	inAnalytic, inFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.inNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.inputNorm.of(probe.gradient))
+	qNormAnalytic, qNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.qNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.qNorm.of(probe.gradient))
+	kNormAnalytic, kNormFinite := verifyFloat32Gradient(t, generator.model, trainPair, block.kNorm, trainer.layout.decoder[len(trainer.layout.decoder)-2].cross.kNorm.of(probe.gradient))
 	trajectory := make([]float64, 3)
 	for step := range trajectory {
 		trajectory[step] = testcheck.Must(trainer.Step(trainPair))(t)
@@ -800,9 +800,9 @@ func TestNeedleRealGSM8KFinalSelfAttentionMuon(t *testing.T) {
 	probe := trainingStep{pair: trainPair}
 	testcheck.NoError(t, trainer.forward(&probe))
 	testcheck.NoError(t, trainer.backward(&probe))
-	qAnalytic, qFinite := verifyBF16Gradient(t, generator.model, trainPair, block.q, probe.selfQGradient)
-	kAnalytic, kFinite := verifyBF16Gradient(t, generator.model, trainPair, block.k, probe.selfKGradient)
-	vAnalytic, vFinite := verifyBF16Gradient(t, generator.model, trainPair, block.v, probe.selfVGradient)
+	qAnalytic, qFinite := verifyBF16Gradient(t, generator.model, trainPair, block.q, trainer.layout.decoder[len(trainer.layout.decoder)-1].self.q.of(probe.gradient))
+	kAnalytic, kFinite := verifyBF16Gradient(t, generator.model, trainPair, block.k, trainer.layout.decoder[len(trainer.layout.decoder)-1].self.k.of(probe.gradient))
+	vAnalytic, vFinite := verifyBF16Gradient(t, generator.model, trainPair, block.v, trainer.layout.decoder[len(trainer.layout.decoder)-1].self.v.of(probe.gradient))
 	trajectory := make([]float64, 3)
 	for step := range trajectory {
 		trajectory[step] = testcheck.Must(trainer.Step(trainPair))(t)

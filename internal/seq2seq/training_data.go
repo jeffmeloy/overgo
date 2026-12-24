@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"overgo/internal/hostmath"
 	"overgo/internal/optimizer"
@@ -156,47 +157,21 @@ type trainingStep struct {
 	encoderTrace                   encoderTrainingTrace
 	trace                          decoderTrainingTrace
 	gradient                       []float32
-	projectionGradient             []float32
-	qProjectionGradient            []float32
-	kProjectionGradient            []float32
-	vProjectionGradient            []float32
-	attentionQGradient             []float32
-	attentionKGradient             []float32
-	attentionVGradient             []float32
-	selfAttentionQGradient         []float32
-	selfAttentionKGradient         []float32
-	selfAttentionVGradient         []float32
-	selfOutputGradient             []float32
-	selfQGradient                  []float32
-	selfKGradient                  []float32
-	selfVGradient                  []float32
-	finalSelfOutputGradient        []float32
-	priorDecoderGradient           []float32
-	selfRawGateGradient            float32
-	penultimateCrossQ              []float32
-	penultimateCrossK              []float32
-	penultimateCrossV              []float32
-	penultimateCrossQProjection    []float32
-	penultimateCrossKProjection    []float32
-	penultimateCrossVProjection    []float32
-	penultimateSelfOutputGradient  []float32
-	penultimateSelfQ               []float32
-	penultimateSelfK               []float32
-	penultimateSelfV               []float32
-	penultimateSelfQProjection     []float32
-	penultimateSelfKProjection     []float32
-	penultimateSelfVProjection     []float32
-	previousDecoderGradient        []float32
-	decoderInputGradient           []float32
-	memoryGradient                 []float32
-	encoderInputGradient           []float32
-	embeddingGradient              []float32
-	penultimateSelfRawGate         float32
-	penultimateCrossRawGate        float32
-	loss                           float64
+	// decoder is each decoder layer's attention gradient, by layer.
+	decoder              []decoderLayerGradient
+	decoderInputGradient []float32
+	memoryGradient       []float32
+	encoderInputGradient []float32
+	embeddingGradient    []float32
+	loss                 float64
 }
 
+type decoderLayerGradient struct{ self, cross attentionCoreGradient }
+
 type parameterSpan struct{ start, end int }
+
+// of is the span's part of a parameter-sized vector.
+func (s parameterSpan) of(values []float32) []float32 { return values[s.start:s.end] }
 
 type attentionParameterLayout struct {
 	rawGate, output, inputNorm parameterSpan
@@ -207,33 +182,12 @@ type attentionParameterLayout struct {
 type decoderLayerParameterLayout struct{ self, cross attentionParameterLayout }
 
 type trainingLayout struct {
-	finalNorm, rawGate, output            parameterSpan
-	inputNorm, qNorm, kNorm               parameterSpan
-	qProjection, kProjection, vProjection parameterSpan
-	selfRawGate, selfOutput               parameterSpan
-	selfInputNorm, selfQNorm, selfKNorm   parameterSpan
-	selfQ, selfK, selfV                   parameterSpan
-	penultimateCrossRawGate               parameterSpan
-	penultimateCrossOutput                parameterSpan
-	penultimateCrossInputNorm             parameterSpan
-	penultimateCrossQNorm                 parameterSpan
-	penultimateCrossKNorm                 parameterSpan
-	penultimateCrossQ                     parameterSpan
-	penultimateCrossK                     parameterSpan
-	penultimateCrossV                     parameterSpan
-	penultimateSelfRawGate                parameterSpan
-	penultimateSelfOutput                 parameterSpan
-	penultimateSelfInputNorm              parameterSpan
-	penultimateSelfQNorm                  parameterSpan
-	penultimateSelfKNorm                  parameterSpan
-	penultimateSelfQ                      parameterSpan
-	penultimateSelfK                      parameterSpan
-	penultimateSelfV                      parameterSpan
-	earlierDecoder                        []decoderLayerParameterLayout
-	encoderFinalNorm                      parameterSpan
-	encoder                               []attentionParameterLayout
-	embedding                             parameterSpan
-	count                                 int
+	finalNorm        parameterSpan
+	decoder          []decoderLayerParameterLayout
+	encoderFinalNorm parameterSpan
+	encoder          []attentionParameterLayout
+	embedding        parameterSpan
+	count            int
 }
 
 type trainingParameterBinding struct {
@@ -273,66 +227,32 @@ func (b trainingParameterBinding) publish(src []float32) {
 }
 
 func trainingParameterBindings(model *Model, layout trainingLayout) []trainingParameterBinding {
-	cross := &model.decoderCross[len(model.decoderCross)-1]
-	self := &model.decoderSelf[len(model.decoderSelf)-1]
-	penultimateCross := &model.decoderCross[len(model.decoderCross)-2]
-	penultimateSelf := &model.decoderSelf[len(model.decoderSelf)-2]
-	penultimateName := fmt.Sprintf("decoder.layer%d.cross", len(model.decoderCross)-2)
-	penultimateSelfName := fmt.Sprintf("decoder.layer%d.self", len(model.decoderSelf)-2)
 	d := model.Dims.DModel
-	qWidth := model.Dims.Heads * model.Dims.HeadDim
-	kvWidth := model.Dims.KVHeads * model.Dims.HeadDim
 	bindings := []trainingParameterBinding{
 		{name: "decoder.final_norm", span: layout.finalNorm, rows: d, cols: 1, f32: model.decFinalNorm},
-		{name: "decoder.final_cross.raw_gate", span: layout.rawGate, rows: 1, cols: 1, scalar: &cross.rawGate, folded: &cross.gate},
-		{name: "decoder.final_cross.output", span: layout.output, rows: d, cols: qWidth, bf16: cross.o},
-		{name: "decoder.final_cross.input_norm", span: layout.inputNorm, rows: d, cols: 1, f32: cross.inNorm},
-		{name: "decoder.final_cross.q_norm", span: layout.qNorm, rows: model.Dims.HeadDim, cols: 1, f32: cross.qNorm},
-		{name: "decoder.final_cross.k_norm", span: layout.kNorm, rows: model.Dims.HeadDim, cols: 1, f32: cross.kNorm},
-		{name: "decoder.final_cross.q", span: layout.qProjection, rows: qWidth, cols: d, bf16: cross.q},
-		{name: "decoder.final_cross.k", span: layout.kProjection, rows: kvWidth, cols: d, bf16: cross.k},
-		{name: "decoder.final_cross.v", span: layout.vProjection, rows: kvWidth, cols: d, bf16: cross.v},
-		{name: "decoder.final_self.raw_gate", span: layout.selfRawGate, rows: 1, cols: 1, scalar: &self.rawGate, folded: &self.gate},
-		{name: "decoder.final_self.output", span: layout.selfOutput, rows: d, cols: qWidth, bf16: self.o},
-		{name: "decoder.final_self.input_norm", span: layout.selfInputNorm, rows: d, cols: 1, f32: self.inNorm},
-		{name: "decoder.final_self.q_norm", span: layout.selfQNorm, rows: model.Dims.HeadDim, cols: 1, f32: self.qNorm},
-		{name: "decoder.final_self.k_norm", span: layout.selfKNorm, rows: model.Dims.HeadDim, cols: 1, f32: self.kNorm},
-		{name: "decoder.final_self.q", span: layout.selfQ, rows: qWidth, cols: d, bf16: self.q},
-		{name: "decoder.final_self.k", span: layout.selfK, rows: kvWidth, cols: d, bf16: self.k},
-		{name: "decoder.final_self.v", span: layout.selfV, rows: kvWidth, cols: d, bf16: self.v},
-		{name: penultimateName + ".raw_gate", span: layout.penultimateCrossRawGate, rows: 1, cols: 1, scalar: &penultimateCross.rawGate, folded: &penultimateCross.gate},
-		{name: penultimateName + ".output", span: layout.penultimateCrossOutput, rows: d, cols: qWidth, bf16: penultimateCross.o},
-		{name: penultimateName + ".input_norm", span: layout.penultimateCrossInputNorm, rows: d, cols: 1, f32: penultimateCross.inNorm},
-		{name: penultimateName + ".q_norm", span: layout.penultimateCrossQNorm, rows: model.Dims.HeadDim, cols: 1, f32: penultimateCross.qNorm},
-		{name: penultimateName + ".k_norm", span: layout.penultimateCrossKNorm, rows: model.Dims.HeadDim, cols: 1, f32: penultimateCross.kNorm},
-		{name: penultimateName + ".q", span: layout.penultimateCrossQ, rows: qWidth, cols: d, bf16: penultimateCross.q},
-		{name: penultimateName + ".k", span: layout.penultimateCrossK, rows: kvWidth, cols: d, bf16: penultimateCross.k},
-		{name: penultimateName + ".v", span: layout.penultimateCrossV, rows: kvWidth, cols: d, bf16: penultimateCross.v},
-		{name: penultimateSelfName + ".raw_gate", span: layout.penultimateSelfRawGate, rows: 1, cols: 1, scalar: &penultimateSelf.rawGate, folded: &penultimateSelf.gate},
-		{name: penultimateSelfName + ".output", span: layout.penultimateSelfOutput, rows: d, cols: qWidth, bf16: penultimateSelf.o},
-		{name: penultimateSelfName + ".input_norm", span: layout.penultimateSelfInputNorm, rows: d, cols: 1, f32: penultimateSelf.inNorm},
-		{name: penultimateSelfName + ".q_norm", span: layout.penultimateSelfQNorm, rows: model.Dims.HeadDim, cols: 1, f32: penultimateSelf.qNorm},
-		{name: penultimateSelfName + ".k_norm", span: layout.penultimateSelfKNorm, rows: model.Dims.HeadDim, cols: 1, f32: penultimateSelf.kNorm},
-		{name: penultimateSelfName + ".q", span: layout.penultimateSelfQ, rows: qWidth, cols: d, bf16: penultimateSelf.q},
-		{name: penultimateSelfName + ".k", span: layout.penultimateSelfK, rows: kvWidth, cols: d, bf16: penultimateSelf.k},
-		{name: penultimateSelfName + ".v", span: layout.penultimateSelfV, rows: kvWidth, cols: d, bf16: penultimateSelf.v},
+		{name: "encoder.final_norm", span: layout.encoderFinalNorm, rows: d, cols: 1, f32: model.encFinalNorm},
+		{name: "shared.embedding", span: layout.embedding, rows: model.Dims.Vocab, cols: d, bf16: model.embed},
 	}
-	for layer := range layout.earlierDecoder {
-		bindings = appendAttentionParameterBindings(bindings, fmt.Sprintf("decoder.layer%d.self", layer), layout.earlierDecoder[layer].self, &model.decoderSelf[layer], d, qWidth, kvWidth)
-		bindings = appendAttentionParameterBindings(bindings, fmt.Sprintf("decoder.layer%d.cross", layer), layout.earlierDecoder[layer].cross, &model.decoderCross[layer], d, qWidth, kvWidth)
+	for layer, block := range layout.decoder {
+		name := fmt.Sprintf("decoder.layer%d.", layer)
+		if layer == len(layout.decoder)-1 {
+			name = "decoder.final_"
+		}
+		bindings = appendAttentionParameterBindings(bindings, name+"self", block.self, &model.decoderSelf[layer], model.Dims)
+		bindings = appendAttentionParameterBindings(bindings, name+"cross", block.cross, &model.decoderCross[layer], model.Dims)
 	}
-	bindings = append(bindings, trainingParameterBinding{name: "encoder.final_norm", span: layout.encoderFinalNorm, rows: d, cols: 1, f32: model.encFinalNorm})
-	for layer := range layout.encoder {
-		bindings = appendAttentionParameterBindings(bindings, fmt.Sprintf("encoder.layer%d.self", layer), layout.encoder[layer], &model.encoder[layer], d, qWidth, kvWidth)
+	for layer, block := range layout.encoder {
+		bindings = appendAttentionParameterBindings(bindings, fmt.Sprintf("encoder.layer%d.self", layer), block, &model.encoder[layer], model.Dims)
 	}
-	bindings = append(bindings, trainingParameterBinding{name: "shared.embedding", span: layout.embedding, rows: model.Dims.Vocab, cols: d, bf16: model.embed})
+	// The optimizer's groups run in the order of the parameter vector.
+	slices.SortFunc(bindings, func(a, b trainingParameterBinding) int { return a.span.start - b.span.start })
 	return bindings
 }
 
 func appendAttentionParameterBindings(
-	dst []trainingParameterBinding, name string, layout attentionParameterLayout,
-	block *attnBlock, d, qWidth, kvWidth int,
+	dst []trainingParameterBinding, name string, layout attentionParameterLayout, block *attnBlock, dims Dims,
 ) []trainingParameterBinding {
+	d, qWidth, kvWidth := dims.DModel, dims.Heads*dims.HeadDim, dims.KVHeads*dims.HeadDim
 	return append(dst,
 		trainingParameterBinding{name: name + ".raw_gate", span: layout.rawGate, rows: 1, cols: 1, scalar: &block.rawGate, folded: &block.gate},
 		trainingParameterBinding{name: name + ".output", span: layout.output, rows: d, cols: qWidth, bf16: block.o},
@@ -351,67 +271,41 @@ func nextParameter(cursor *int, size int) parameterSpan {
 	return span
 }
 
-func nextAttentionLayout(cursor *int, d, headDim, qWidth, kvWidth int) attentionParameterLayout {
+func nextAttentionLayout(cursor *int, dims Dims) attentionParameterLayout {
+	d, qWidth, kvWidth := dims.DModel, dims.Heads*dims.HeadDim, dims.KVHeads*dims.HeadDim
 	return attentionParameterLayout{
 		rawGate: nextParameter(cursor, 1), output: nextParameter(cursor, d*qWidth),
-		inputNorm: nextParameter(cursor, d), qNorm: nextParameter(cursor, headDim), kNorm: nextParameter(cursor, headDim),
+		inputNorm: nextParameter(cursor, d), qNorm: nextParameter(cursor, dims.HeadDim), kNorm: nextParameter(cursor, dims.HeadDim),
 		q: nextParameter(cursor, qWidth*d), k: nextParameter(cursor, kvWidth*d), v: nextParameter(cursor, kvWidth*d),
 	}
 }
 
+// newTrainingLayout places every trained parameter in one vector. The vector
+// keeps the order training grew in, so the optimizer's groups stay where
+// they were: the two decoder layers nearest the output first, cross before
+// self, then the earlier layers from the input side, self before cross.
 func newTrainingLayout(model *Model) trainingLayout {
-	d := model.Dims.DModel
-	qWidth := model.Dims.Heads * model.Dims.HeadDim
-	kvWidth := model.Dims.KVHeads * model.Dims.HeadDim
+	dims := model.Dims
 	cursor := 0
 	layout := trainingLayout{
-		finalNorm:                 nextParameter(&cursor, d),
-		rawGate:                   nextParameter(&cursor, 1),
-		output:                    nextParameter(&cursor, d*qWidth),
-		inputNorm:                 nextParameter(&cursor, d),
-		qNorm:                     nextParameter(&cursor, model.Dims.HeadDim),
-		kNorm:                     nextParameter(&cursor, model.Dims.HeadDim),
-		qProjection:               nextParameter(&cursor, qWidth*d),
-		kProjection:               nextParameter(&cursor, kvWidth*d),
-		vProjection:               nextParameter(&cursor, kvWidth*d),
-		selfRawGate:               nextParameter(&cursor, 1),
-		selfOutput:                nextParameter(&cursor, d*qWidth),
-		selfInputNorm:             nextParameter(&cursor, d),
-		selfQNorm:                 nextParameter(&cursor, model.Dims.HeadDim),
-		selfKNorm:                 nextParameter(&cursor, model.Dims.HeadDim),
-		selfQ:                     nextParameter(&cursor, qWidth*d),
-		selfK:                     nextParameter(&cursor, kvWidth*d),
-		selfV:                     nextParameter(&cursor, kvWidth*d),
-		penultimateCrossRawGate:   nextParameter(&cursor, 1),
-		penultimateCrossOutput:    nextParameter(&cursor, d*qWidth),
-		penultimateCrossInputNorm: nextParameter(&cursor, d),
-		penultimateCrossQNorm:     nextParameter(&cursor, model.Dims.HeadDim),
-		penultimateCrossKNorm:     nextParameter(&cursor, model.Dims.HeadDim),
-		penultimateCrossQ:         nextParameter(&cursor, qWidth*d),
-		penultimateCrossK:         nextParameter(&cursor, kvWidth*d),
-		penultimateCrossV:         nextParameter(&cursor, kvWidth*d),
-		penultimateSelfRawGate:    nextParameter(&cursor, 1),
-		penultimateSelfOutput:     nextParameter(&cursor, d*qWidth),
-		penultimateSelfInputNorm:  nextParameter(&cursor, d),
-		penultimateSelfQNorm:      nextParameter(&cursor, model.Dims.HeadDim),
-		penultimateSelfKNorm:      nextParameter(&cursor, model.Dims.HeadDim),
-		penultimateSelfQ:          nextParameter(&cursor, qWidth*d),
-		penultimateSelfK:          nextParameter(&cursor, kvWidth*d),
-		penultimateSelfV:          nextParameter(&cursor, kvWidth*d),
+		finalNorm: nextParameter(&cursor, dims.DModel),
+		decoder:   make([]decoderLayerParameterLayout, dims.DecoderLayers),
+		encoder:   make([]attentionParameterLayout, dims.EncoderLayers),
 	}
-	layout.earlierDecoder = make([]decoderLayerParameterLayout, model.Dims.DecoderLayers-2)
-	for layer := range layout.earlierDecoder {
-		layout.earlierDecoder[layer] = decoderLayerParameterLayout{
-			self:  nextAttentionLayout(&cursor, d, model.Dims.HeadDim, qWidth, kvWidth),
-			cross: nextAttentionLayout(&cursor, d, model.Dims.HeadDim, qWidth, kvWidth),
-		}
+	earlier := max(dims.DecoderLayers-2, 0)
+	for layer := dims.DecoderLayers - 1; layer >= earlier; layer-- {
+		layout.decoder[layer].cross = nextAttentionLayout(&cursor, dims)
+		layout.decoder[layer].self = nextAttentionLayout(&cursor, dims)
 	}
-	layout.encoderFinalNorm = nextParameter(&cursor, d)
-	layout.encoder = make([]attentionParameterLayout, model.Dims.EncoderLayers)
+	for layer := range earlier {
+		layout.decoder[layer].self = nextAttentionLayout(&cursor, dims)
+		layout.decoder[layer].cross = nextAttentionLayout(&cursor, dims)
+	}
+	layout.encoderFinalNorm = nextParameter(&cursor, dims.DModel)
 	for layer := range layout.encoder {
-		layout.encoder[layer] = nextAttentionLayout(&cursor, d, model.Dims.HeadDim, qWidth, kvWidth)
+		layout.encoder[layer] = nextAttentionLayout(&cursor, dims)
 	}
-	layout.embedding = nextParameter(&cursor, model.Dims.Vocab*d)
+	layout.embedding = nextParameter(&cursor, dims.Vocab*dims.DModel)
 	layout.count = cursor
 	return layout
 }
@@ -486,49 +380,106 @@ func (t *Trainer) backward(state *trainingStep) error {
 	dLogits := make([]float32, len(state.logits))
 	state.loss = hostmath.SoftmaxCrossEntropy(dLogits, state.logits, state.pair.Targets, rows, vocab)
 	state.gradient = make([]float32, len(t.gradients))
-	state.embeddingGradient = state.gradient[t.layout.embedding.start:t.layout.embedding.end]
+	state.embeddingGradient = t.layout.embedding.of(state.gradient)
 	hostmath.LinearBackward(nil, state.embeddingGradient, nil, state.normed, nil, dLogits, rows, d, vocab, false)
 	dNormed := make([]float32, len(state.normed))
 	hostmath.LinearBF16BackwardInput(dNormed, dLogits, t.model.embed, rows, d, vocab)
 	dHidden := make([]float32, len(state.hidden))
 	hostmath.RMSNormBackward(
-		dHidden, state.gradient[t.layout.finalNorm.start:t.layout.finalNorm.end],
+		dHidden, t.layout.finalNorm.of(state.gradient),
 		state.hidden, t.model.decFinalNorm, dNormed, rows, d, t.model.Dims.RMSEps, false,
 	)
-	return t.backwardFinalCross(state, dHidden)
+	return t.backwardDecoder(state, dHidden)
 }
 
-func (t *Trainer) backwardFinalCross(state *trainingStep, dHidden []float32) error {
+// backwardDecoder walks the decoder from its output inward, cross attention
+// then self attention in each layer, and hands what the layers passed to the
+// encoder memory on to the encoder.
+func (t *Trainer) backwardDecoder(state *trainingStep, gradient []float32) error {
 	rows := len(state.pair.Targets)
-	trace := state.trace.finalCross()
-	block := &t.model.decoderCross[len(t.model.decoderCross)-1]
-	core, err := backwardCrossAttentionCore(trace, block, dHidden, rows, t.model.Dims)
-	if err != nil {
-		return err
+	state.decoder = make([]decoderLayerGradient, len(t.layout.decoder))
+	for layer := len(t.layout.decoder) - 1; layer >= 0; layer-- {
+		layout, trace, kept := t.layout.decoder[layer], &state.trace.layers[layer], &state.decoder[layer]
+		cross, err := t.backwardAttention(state, layout.cross, &trace.cross, &t.model.decoderCross[layer], gradient, rows, decoderCrossAttention)
+		if err != nil {
+			return err
+		}
+		if err := accumulateGradient(&state.memoryGradient, cross.source); err != nil {
+			return err
+		}
+		self, err := t.backwardAttention(state, layout.self, &trace.self, &t.model.decoderSelf[layer], cross.input, rows, decoderSelfAttention)
+		if err != nil {
+			return err
+		}
+		kept.cross, kept.self = cross.core, self.core
+		gradient = self.input
 	}
-	state.gradient[t.layout.rawGate.start] = core.rawGate
-	state.projectionGradient = state.gradient[t.layout.output.start:t.layout.output.end]
-	copy(state.projectionGradient, core.output)
-	state.attentionQGradient, state.attentionKGradient, state.attentionVGradient = core.q, core.k, core.v
-	if err := t.backwardFinalCrossProjections(state, block, dHidden); err != nil {
-		return err
-	}
-	return t.backwardFinalSelfCore(state)
+	state.decoderInputGradient = gradient
+	return t.backwardEncoder(state)
 }
+
+// attentionKind is what a gated attention block attends over.
+type attentionKind int
+
+const (
+	// encoderSelfAttention reads its own rows in both directions.
+	encoderSelfAttention attentionKind = iota
+	// decoderSelfAttention reads its own rows causally.
+	decoderSelfAttention
+	// decoderCrossAttention reads the encoder memory.
+	decoderCrossAttention
+)
 
 type attentionCoreGradient struct {
 	rawGate         float32
 	output, q, k, v []float32
 }
 
-type crossProjectionGradient struct {
+type attentionGradient struct {
+	core                                   attentionCoreGradient
 	input, source, inputNorm, qNorm, kNorm []float32
 	q, k, v                                []float32
 }
 
-func backwardCrossAttentionCore(trace *attentionTrainingTrace, block *attnBlock, dOutput []float32, rows int, dims Dims) (attentionCoreGradient, error) {
-	if len(trace.projected) != len(dOutput) || len(trace.attention) != rows*dims.Heads*dims.HeadDim {
-		return attentionCoreGradient{}, errors.New("cross-attention core trace differs")
+// backwardAttention carries gradient back through one gated attention block
+// and writes the block's parameter gradients at layout. The result's input
+// is the gradient of the block's input, its source that of the encoder
+// memory a cross block read.
+func (t *Trainer) backwardAttention(
+	state *trainingStep, layout attentionParameterLayout, trace *attentionTrainingTrace, block *attnBlock,
+	gradient []float32, rows int, kind attentionKind,
+) (attentionGradient, error) {
+	dims := t.model.Dims
+	core, err := backwardAttentionCore(trace, block, gradient, rows, dims, kind)
+	if err != nil {
+		return attentionGradient{}, err
+	}
+	var result attentionGradient
+	if kind == decoderCrossAttention {
+		result, err = backwardCrossAttentionProjections(trace, block, core, gradient, rows, dims, t.model.scoreScale)
+	} else {
+		result, err = backwardSelfAttentionProjections(trace, block, core, gradient, rows, dims, t.model.scoreScale, t.model.invFreq)
+	}
+	if err != nil {
+		return attentionGradient{}, err
+	}
+	result.core = core
+	state.gradient[layout.rawGate.start] = core.rawGate
+	copy(layout.output.of(state.gradient), core.output)
+	copy(layout.inputNorm.of(state.gradient), result.inputNorm)
+	copy(layout.qNorm.of(state.gradient), result.qNorm)
+	copy(layout.kNorm.of(state.gradient), result.kNorm)
+	copy(layout.q.of(state.gradient), result.q)
+	copy(layout.k.of(state.gradient), result.k)
+	copy(layout.v.of(state.gradient), result.v)
+	return result, nil
+}
+
+func backwardAttentionCore(
+	trace *attentionTrainingTrace, block *attnBlock, dOutput []float32, rows int, dims Dims, kind attentionKind,
+) (attentionCoreGradient, error) {
+	if len(dOutput) != rows*dims.DModel || len(trace.projected) != len(dOutput) || len(trace.attention) != rows*dims.Heads*dims.HeadDim {
+		return attentionCoreGradient{}, errors.New("seq2seq: attention core trace differs")
 	}
 	var gateGradient float64
 	for index, gradient := range dOutput {
@@ -546,6 +497,10 @@ func backwardCrossAttentionCore(trace *attentionTrainingTrace, block *attnBlock,
 	result.q = make([]float32, len(trace.q))
 	result.k = make([]float32, len(trace.k))
 	result.v = make([]float32, len(trace.v))
+	if kind == decoderSelfAttention {
+		hostmath.CausalAttentionBackward(result.q, result.k, result.v, trace.q, trace.k, trace.v, dAttention, rows, dims.Heads, dims.KVHeads, dims.HeadDim)
+		return result, nil
+	}
 	hostmath.ScaledMaskedBidirectionalAttentionBackward(
 		result.q, result.k, result.v, trace.q, trace.k, trace.v, dAttention,
 		rows, len(trace.k)/(dims.KVHeads*dims.HeadDim), dims.Heads, dims.KVHeads, dims.HeadDim, 1, nil,
@@ -556,15 +511,15 @@ func backwardCrossAttentionCore(trace *attentionTrainingTrace, block *attnBlock,
 func backwardCrossAttentionProjections(
 	trace *attentionTrainingTrace, block *attnBlock, core attentionCoreGradient,
 	residualGradient []float32, rows int, dims Dims, scoreScale float32,
-) (crossProjectionGradient, error) {
+) (attentionGradient, error) {
 	memRows := len(trace.source) / dims.DModel
 	qWidth := dims.Heads * dims.HeadDim
 	kvWidth := dims.KVHeads * dims.HeadDim
 	if len(trace.input) != rows*dims.DModel || len(trace.normed) != rows*dims.DModel ||
 		len(trace.qRaw) != rows*qWidth || memRows == 0 || len(trace.kRaw) != memRows*kvWidth {
-		return crossProjectionGradient{}, errors.New("cross-attention projection trace differs")
+		return attentionGradient{}, errors.New("seq2seq: cross-attention projection trace differs")
 	}
-	result := crossProjectionGradient{
+	result := attentionGradient{
 		inputNorm: make([]float32, dims.DModel), qNorm: make([]float32, dims.HeadDim), kNorm: make([]float32, dims.HeadDim),
 		q: make([]float32, len(block.q)), k: make([]float32, len(block.k)), v: make([]float32, len(block.v)),
 	}
@@ -622,80 +577,17 @@ func accumulateGradient(dst *[]float32, src []float32) error {
 	return nil
 }
 
-func (t *Trainer) backwardFinalCrossProjections(state *trainingStep, block *attnBlock, residualGradient []float32) error {
-	result, err := backwardCrossAttentionProjections(
-		state.trace.finalCross(), block,
-		attentionCoreGradient{q: state.attentionQGradient, k: state.attentionKGradient, v: state.attentionVGradient},
-		residualGradient, len(state.pair.Targets), t.model.Dims, t.model.scoreScale,
-	)
-	if err != nil {
-		return err
-	}
-	copy(state.gradient[t.layout.inputNorm.start:t.layout.inputNorm.end], result.inputNorm)
-	copy(state.gradient[t.layout.qNorm.start:t.layout.qNorm.end], result.qNorm)
-	copy(state.gradient[t.layout.kNorm.start:t.layout.kNorm.end], result.kNorm)
-	state.qProjectionGradient = state.gradient[t.layout.qProjection.start:t.layout.qProjection.end]
-	state.kProjectionGradient = state.gradient[t.layout.kProjection.start:t.layout.kProjection.end]
-	state.vProjectionGradient = state.gradient[t.layout.vProjection.start:t.layout.vProjection.end]
-	copy(state.qProjectionGradient, result.q)
-	copy(state.kProjectionGradient, result.k)
-	copy(state.vProjectionGradient, result.v)
-	state.finalSelfOutputGradient = result.input
-	return accumulateGradient(&state.memoryGradient, result.source)
-}
-
-func (t *Trainer) backwardFinalSelfCore(state *trainingStep) error {
-	dims := t.model.Dims
-	rows := len(state.pair.Targets)
-	trace := state.trace.finalSelf()
-	block := &t.model.decoderSelf[len(t.model.decoderSelf)-1]
-	core, err := backwardCausalAttentionCore(trace, block, state.finalSelfOutputGradient, rows, dims)
-	if err != nil {
-		return err
-	}
-	state.selfRawGateGradient = core.rawGate
-	state.gradient[t.layout.selfRawGate.start] = state.selfRawGateGradient
-	state.selfOutputGradient = state.gradient[t.layout.selfOutput.start:t.layout.selfOutput.end]
-	copy(state.selfOutputGradient, core.output)
-	state.selfAttentionQGradient, state.selfAttentionKGradient, state.selfAttentionVGradient = core.q, core.k, core.v
-	return t.backwardFinalSelfProjections(state, block)
-}
-
-func backwardCausalAttentionCore(trace *attentionTrainingTrace, block *attnBlock, dOutput []float32, rows int, dims Dims) (attentionCoreGradient, error) {
-	if len(dOutput) != rows*dims.DModel || len(trace.projected) != len(dOutput) || len(trace.attention) != rows*dims.Heads*dims.HeadDim {
-		return attentionCoreGradient{}, errors.New("causal-attention core trace differs")
-	}
-	var gateGradient float64
-	for index, gradient := range dOutput {
-		gateGradient += float64(gradient) * float64(trace.projected[index])
-	}
-	result := attentionCoreGradient{rawGate: float32(gateGradient) * block.gate * (1 - block.gate)}
-	dProjected := make([]float32, len(dOutput))
-	for index, gradient := range dOutput {
-		dProjected[index] = block.gate * gradient
-	}
-	result.output = make([]float32, len(block.o))
-	hostmath.LinearBackward(nil, result.output, nil, trace.attention, nil, dProjected, rows, dims.Heads*dims.HeadDim, dims.DModel, false)
-	dAttention := make([]float32, len(trace.attention))
-	hostmath.LinearBF16BackwardInput(dAttention, dProjected, block.o, rows, dims.Heads*dims.HeadDim, dims.DModel)
-	result.q = make([]float32, len(trace.q))
-	result.k = make([]float32, len(trace.k))
-	result.v = make([]float32, len(trace.v))
-	hostmath.CausalAttentionBackward(result.q, result.k, result.v, trace.q, trace.k, trace.v, dAttention, rows, dims.Heads, dims.KVHeads, dims.HeadDim)
-	return result, nil
-}
-
-func backwardCausalAttentionProjections(
+func backwardSelfAttentionProjections(
 	trace *attentionTrainingTrace, block *attnBlock, core attentionCoreGradient,
 	residualGradient []float32, rows int, dims Dims, scoreScale float32, invFreq []float64,
-) (crossProjectionGradient, error) {
+) (attentionGradient, error) {
 	qWidth := dims.Heads * dims.HeadDim
 	kvWidth := dims.KVHeads * dims.HeadDim
 	if len(trace.input) != rows*dims.DModel || len(trace.normed) != rows*dims.DModel ||
 		len(trace.qRaw) != rows*qWidth || len(trace.kRaw) != rows*kvWidth {
-		return crossProjectionGradient{}, errors.New("causal-attention projection trace differs")
+		return attentionGradient{}, errors.New("seq2seq: self-attention projection trace differs")
 	}
-	result := crossProjectionGradient{
+	result := attentionGradient{
 		inputNorm: make([]float32, dims.DModel), qNorm: make([]float32, dims.HeadDim), kNorm: make([]float32, dims.HeadDim),
 		q: make([]float32, len(block.q)), k: make([]float32, len(block.k)), v: make([]float32, len(block.v)),
 	}
@@ -751,156 +643,6 @@ func backwardCausalAttentionProjections(
 	return result, nil
 }
 
-func (t *Trainer) backwardFinalSelfProjections(state *trainingStep, block *attnBlock) error {
-	result, err := backwardCausalAttentionProjections(
-		state.trace.finalSelf(), block,
-		attentionCoreGradient{q: state.selfAttentionQGradient, k: state.selfAttentionKGradient, v: state.selfAttentionVGradient},
-		state.finalSelfOutputGradient, len(state.pair.Targets), t.model.Dims, t.model.scoreScale, t.model.invFreq,
-	)
-	if err != nil {
-		return err
-	}
-	copy(state.gradient[t.layout.selfInputNorm.start:t.layout.selfInputNorm.end], result.inputNorm)
-	copy(state.gradient[t.layout.selfQNorm.start:t.layout.selfQNorm.end], result.qNorm)
-	copy(state.gradient[t.layout.selfKNorm.start:t.layout.selfKNorm.end], result.kNorm)
-	state.selfQGradient = state.gradient[t.layout.selfQ.start:t.layout.selfQ.end]
-	state.selfKGradient = state.gradient[t.layout.selfK.start:t.layout.selfK.end]
-	state.selfVGradient = state.gradient[t.layout.selfV.start:t.layout.selfV.end]
-	copy(state.selfQGradient, result.q)
-	copy(state.selfKGradient, result.k)
-	copy(state.selfVGradient, result.v)
-	state.priorDecoderGradient = result.input
-	return t.backwardPenultimateCrossCore(state)
-}
-
-func (t *Trainer) backwardPenultimateCrossCore(state *trainingStep) error {
-	layer := len(t.model.decoderCross) - 2
-	if layer < 0 {
-		return nil
-	}
-	core, err := backwardCrossAttentionCore(
-		&state.trace.layers[layer].cross, &t.model.decoderCross[layer],
-		state.priorDecoderGradient, len(state.pair.Targets), t.model.Dims,
-	)
-	if err != nil {
-		return err
-	}
-	state.penultimateCrossQ, state.penultimateCrossK, state.penultimateCrossV = core.q, core.k, core.v
-	state.penultimateCrossRawGate = core.rawGate
-	state.gradient[t.layout.penultimateCrossRawGate.start] = core.rawGate
-	copy(state.gradient[t.layout.penultimateCrossOutput.start:t.layout.penultimateCrossOutput.end], core.output)
-	projections, err := backwardCrossAttentionProjections(
-		&state.trace.layers[layer].cross, &t.model.decoderCross[layer], core,
-		state.priorDecoderGradient, len(state.pair.Targets), t.model.Dims, t.model.scoreScale,
-	)
-	if err != nil {
-		return err
-	}
-	copy(state.gradient[t.layout.penultimateCrossInputNorm.start:t.layout.penultimateCrossInputNorm.end], projections.inputNorm)
-	copy(state.gradient[t.layout.penultimateCrossQNorm.start:t.layout.penultimateCrossQNorm.end], projections.qNorm)
-	copy(state.gradient[t.layout.penultimateCrossKNorm.start:t.layout.penultimateCrossKNorm.end], projections.kNorm)
-	state.penultimateCrossQProjection = state.gradient[t.layout.penultimateCrossQ.start:t.layout.penultimateCrossQ.end]
-	state.penultimateCrossKProjection = state.gradient[t.layout.penultimateCrossK.start:t.layout.penultimateCrossK.end]
-	state.penultimateCrossVProjection = state.gradient[t.layout.penultimateCrossV.start:t.layout.penultimateCrossV.end]
-	copy(state.penultimateCrossQProjection, projections.q)
-	copy(state.penultimateCrossKProjection, projections.k)
-	copy(state.penultimateCrossVProjection, projections.v)
-	state.penultimateSelfOutputGradient = projections.input
-	if err := accumulateGradient(&state.memoryGradient, projections.source); err != nil {
-		return err
-	}
-	return t.backwardPenultimateSelfCore(state)
-}
-
-func (t *Trainer) backwardPenultimateSelfCore(state *trainingStep) error {
-	layer := len(t.model.decoderSelf) - 2
-	if layer < 0 {
-		return nil
-	}
-	core, err := backwardCausalAttentionCore(
-		&state.trace.layers[layer].self, &t.model.decoderSelf[layer],
-		state.penultimateSelfOutputGradient, len(state.pair.Targets), t.model.Dims,
-	)
-	if err != nil {
-		return err
-	}
-	state.penultimateSelfQ, state.penultimateSelfK, state.penultimateSelfV = core.q, core.k, core.v
-	state.penultimateSelfRawGate = core.rawGate
-	state.gradient[t.layout.penultimateSelfRawGate.start] = core.rawGate
-	copy(state.gradient[t.layout.penultimateSelfOutput.start:t.layout.penultimateSelfOutput.end], core.output)
-	projections, err := backwardCausalAttentionProjections(
-		&state.trace.layers[layer].self, &t.model.decoderSelf[layer], core,
-		state.penultimateSelfOutputGradient, len(state.pair.Targets), t.model.Dims, t.model.scoreScale, t.model.invFreq,
-	)
-	if err != nil {
-		return err
-	}
-	copy(state.gradient[t.layout.penultimateSelfInputNorm.start:t.layout.penultimateSelfInputNorm.end], projections.inputNorm)
-	copy(state.gradient[t.layout.penultimateSelfQNorm.start:t.layout.penultimateSelfQNorm.end], projections.qNorm)
-	copy(state.gradient[t.layout.penultimateSelfKNorm.start:t.layout.penultimateSelfKNorm.end], projections.kNorm)
-	state.penultimateSelfQProjection = state.gradient[t.layout.penultimateSelfQ.start:t.layout.penultimateSelfQ.end]
-	state.penultimateSelfKProjection = state.gradient[t.layout.penultimateSelfK.start:t.layout.penultimateSelfK.end]
-	state.penultimateSelfVProjection = state.gradient[t.layout.penultimateSelfV.start:t.layout.penultimateSelfV.end]
-	copy(state.penultimateSelfQProjection, projections.q)
-	copy(state.penultimateSelfKProjection, projections.k)
-	copy(state.penultimateSelfVProjection, projections.v)
-	state.previousDecoderGradient = projections.input
-	return t.backwardEarlierDecoderLayers(state)
-}
-
-func writeAttentionGradients(dst []float32, layout attentionParameterLayout, core attentionCoreGradient, projections crossProjectionGradient) {
-	dst[layout.rawGate.start] = core.rawGate
-	copy(dst[layout.output.start:layout.output.end], core.output)
-	copy(dst[layout.inputNorm.start:layout.inputNorm.end], projections.inputNorm)
-	copy(dst[layout.qNorm.start:layout.qNorm.end], projections.qNorm)
-	copy(dst[layout.kNorm.start:layout.kNorm.end], projections.kNorm)
-	copy(dst[layout.q.start:layout.q.end], projections.q)
-	copy(dst[layout.k.start:layout.k.end], projections.k)
-	copy(dst[layout.v.start:layout.v.end], projections.v)
-}
-
-func (t *Trainer) backwardEarlierDecoderLayers(state *trainingStep) error {
-	gradient := state.previousDecoderGradient
-	rows := len(state.pair.Targets)
-	for layer := len(t.layout.earlierDecoder) - 1; layer >= 0; layer-- {
-		layout := t.layout.earlierDecoder[layer]
-		crossTrace := &state.trace.layers[layer].cross
-		crossBlock := &t.model.decoderCross[layer]
-		crossCore, err := backwardCrossAttentionCore(crossTrace, crossBlock, gradient, rows, t.model.Dims)
-		if err != nil {
-			return err
-		}
-		crossProjections, err := backwardCrossAttentionProjections(
-			crossTrace, crossBlock, crossCore, gradient, rows, t.model.Dims, t.model.scoreScale,
-		)
-		if err != nil {
-			return err
-		}
-		writeAttentionGradients(state.gradient, layout.cross, crossCore, crossProjections)
-		if err := accumulateGradient(&state.memoryGradient, crossProjections.source); err != nil {
-			return err
-		}
-		gradient = crossProjections.input
-
-		selfTrace := &state.trace.layers[layer].self
-		selfBlock := &t.model.decoderSelf[layer]
-		selfCore, err := backwardCausalAttentionCore(selfTrace, selfBlock, gradient, rows, t.model.Dims)
-		if err != nil {
-			return err
-		}
-		selfProjections, err := backwardCausalAttentionProjections(
-			selfTrace, selfBlock, selfCore, gradient, rows, t.model.Dims, t.model.scoreScale, t.model.invFreq,
-		)
-		if err != nil {
-			return err
-		}
-		writeAttentionGradients(state.gradient, layout.self, selfCore, selfProjections)
-		gradient = selfProjections.input
-	}
-	state.decoderInputGradient = gradient
-	return t.backwardEncoder(state)
-}
-
 func (t *Trainer) backwardEncoder(state *trainingStep) error {
 	rows, d := len(state.pair.Source), t.model.Dims.DModel
 	if len(state.memoryGradient) != len(state.memory) || len(state.encoderTrace.hidden) != rows*d {
@@ -908,25 +650,19 @@ func (t *Trainer) backwardEncoder(state *trainingStep) error {
 	}
 	gradient := make([]float32, len(state.encoderTrace.hidden))
 	hostmath.RMSNormBackward(
-		gradient, state.gradient[t.layout.encoderFinalNorm.start:t.layout.encoderFinalNorm.end],
+		gradient, t.layout.encoderFinalNorm.of(state.gradient),
 		state.encoderTrace.hidden, t.model.encFinalNorm, state.memoryGradient,
 		rows, d, t.model.Dims.RMSEps, false,
 	)
 	for layer := len(t.layout.encoder) - 1; layer >= 0; layer-- {
-		trace := &state.encoderTrace.layers[layer]
-		block := &t.model.encoder[layer]
-		core, err := backwardCrossAttentionCore(trace, block, gradient, rows, t.model.Dims)
-		if err != nil {
-			return err
-		}
-		projections, err := backwardCausalAttentionProjections(
-			trace, block, core, gradient, rows, t.model.Dims, t.model.scoreScale, t.model.invFreq,
+		result, err := t.backwardAttention(
+			state, t.layout.encoder[layer], &state.encoderTrace.layers[layer], &t.model.encoder[layer],
+			gradient, rows, encoderSelfAttention,
 		)
 		if err != nil {
 			return err
 		}
-		writeAttentionGradients(state.gradient, t.layout.encoder[layer], core, projections)
-		gradient = projections.input
+		gradient = result.input
 	}
 	state.encoderInputGradient = gradient
 	return t.backwardEmbeddings(state)

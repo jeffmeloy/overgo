@@ -6,16 +6,6 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "fold-seq2seq-layers",
-          "title": "Make the seq2seq trainer one decoder layer loop and one attention block in each direction.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/seq2seq",
-          "card_work": true,
-          "files": [
-            "internal/seq2seq"
-          ],
-          "rationale": "Read 12-23: training_data.go writes the final, penultimate and earlier decoder layers as three copies of one backward pass with 30 per-layer state fields and 32 named layout spans; forward.go writes three attention sublayers long-hand with and without a trace. One loop over an indexed layout, the parameter order kept. Judge by every step's gradient and weights bit-identical on the real model, the same tests passing, production bytes down (99 KB before)."
-        },
-        {
           "id": "fold-card-scenarios",
           "title": "Fold the model tests that run one scenario several times: seq2seq's real-data training and the served WAN legs.",
           "verify": "go test -count=1 -tags=modeltest ./internal/seq2seq ./internal/mediacapability -run '^(TestNeedleRealGSM8K.*|TestAServedRequest.*|TestOfficialWan.*|TestTheOfficialWanPresetCarriesItsSettings)$'",

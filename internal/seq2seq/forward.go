@@ -82,12 +82,50 @@ func (m *Model) ropeRows(x []float32, rows, heads, posBase int) {
 	}
 }
 
-// gatedResidualOut: hidden += gate * (attn @ o_proj) per row.
-func (m *Model) gatedResidualOut(hidden, attn []float32, oProj []uint16, rows int, gate float32) {
+// gatedResidualOut: hidden += gate * (attn @ o_proj) per row. It returns the
+// projection it added.
+func (m *Model) gatedResidualOut(hidden, attn []float32, oProj []uint16, rows int, gate float32) []float32 {
 	d := m.Dims.DModel
 	projected := make([]float32, rows*d)
 	hostmath.LinearBF16(projected, attn, oProj, rows, m.Dims.Heads*m.Dims.HeadDim, d)
 	addGatedResidual(hidden, projected, gate)
+	return projected
+}
+
+// openAttention norms hidden into normed and projects the block's queries
+// from it, and its roped keys and values too when the block attends over its
+// own rows. Cross attention passes no k: its keys come from the encoder
+// memory. A trace keeps what the backward pass reads.
+func (m *Model) openAttention(q, k, v, normed, hidden []float32, rows int, block *attnBlock, trace *attentionTrainingTrace) {
+	own := k != nil
+	hostmath.RMSNormInto(normed, hidden, block.inNorm, rows, m.Dims.DModel, m.Dims.RMSEps)
+	var rawQ, rawK []float32
+	if trace != nil {
+		trace.input = append(trace.input[:0], hidden...)
+		trace.normed = append(trace.normed[:0], normed...)
+		trace.qRaw = make([]float32, len(q))
+		rawQ = trace.qRaw
+		if own {
+			trace.kRaw = make([]float32, len(k))
+			rawK = trace.kRaw
+		}
+	}
+	m.projectQTrace(q, rawQ, normed, rows, block, 0, own)
+	if own {
+		m.projectKVTrace(k, v, rawK, normed, rows, block, 0, true)
+	}
+}
+
+// closeAttention adds the block's gated projection of attn to hidden.
+func (m *Model) closeAttention(hidden, attn, q, k, v []float32, rows int, block *attnBlock, trace *attentionTrainingTrace) {
+	projected := m.gatedResidualOut(hidden, attn, block.o, rows, block.gate)
+	if trace != nil {
+		trace.attention = append(trace.attention[:0], attn...)
+		trace.q = append(trace.q[:0], q...)
+		trace.k = append(trace.k[:0], k...)
+		trace.v = append(trace.v[:0], v...)
+		trace.projected = projected
+	}
 }
 
 func addGatedResidual(hidden, projected []float32, gate float32) {
@@ -130,31 +168,10 @@ func (m *Model) encodeTrace(src []int, trace *encoderTrainingTrace) ([]float32, 
 		var layerTrace *attentionTrainingTrace
 		if trace != nil {
 			layerTrace = &trace.layers[layer]
-			layerTrace.input = append(layerTrace.input[:0], hidden...)
 		}
-		hostmath.RMSNormInto(normed, hidden, block.inNorm, rows, d, dims.RMSEps)
-		if layerTrace != nil {
-			layerTrace.normed = append(layerTrace.normed[:0], normed...)
-			layerTrace.qRaw = make([]float32, len(q))
-			layerTrace.kRaw = make([]float32, len(k))
-			m.projectQTrace(q, layerTrace.qRaw, normed, rows, block, 0, true)
-			m.projectKVTrace(k, v, layerTrace.kRaw, normed, rows, block, 0, true)
-		} else {
-			m.projectQ(q, normed, rows, block, 0, true)
-			m.projectKV(k, v, normed, rows, block, 0, true)
-		}
+		m.openAttention(q, k, v, normed, hidden, rows, block, layerTrace)
 		hostmath.MaskedBidirectionalAttention(attn, q, k, v, rows, rows, dims.Heads, dims.KVHeads, dims.HeadDim, nil)
-		if layerTrace != nil {
-			layerTrace.attention = append(layerTrace.attention[:0], attn...)
-			layerTrace.q = append(layerTrace.q[:0], q...)
-			layerTrace.k = append(layerTrace.k[:0], k...)
-			layerTrace.v = append(layerTrace.v[:0], v...)
-			layerTrace.projected = make([]float32, rows*d)
-			hostmath.LinearBF16(layerTrace.projected, attn, block.o, rows, dims.Heads*dims.HeadDim, d)
-			addGatedResidual(hidden, layerTrace.projected, block.gate)
-		} else {
-			m.gatedResidualOut(hidden, attn, block.o, rows, block.gate)
-		}
+		m.closeAttention(hidden, attn, q, k, v, rows, block, layerTrace)
 	}
 	if trace != nil {
 		trace.hidden = append(trace.hidden[:0], hidden...)
@@ -237,14 +254,6 @@ type decoderLayerTrainingTrace struct{ self, cross attentionTrainingTrace }
 
 type decoderTrainingTrace struct{ layers []decoderLayerTrainingTrace }
 
-func (t *decoderTrainingTrace) finalSelf() *attentionTrainingTrace {
-	return &t.layers[len(t.layers)-1].self
-}
-
-func (t *decoderTrainingTrace) finalCross() *attentionTrainingTrace {
-	return &t.layers[len(t.layers)-1].cross
-}
-
 func (m *Model) decodeHiddenFullTrace(memory []float32, memRows int, tgt []int, trace *decoderTrainingTrace) ([]float32, error) {
 	if len(tgt) == 0 {
 		return nil, fmt.Errorf("seq2seq: empty target")
@@ -268,62 +277,18 @@ func (m *Model) decodeHiddenFullTrace(memory []float32, memRows int, tgt []int, 
 	v := make([]float32, rows*dims.KVHeads*dims.HeadDim)
 	attn := make([]float32, rows*dims.Heads*dims.HeadDim)
 	for layer := range m.decoderSelf {
-		self := &m.decoderSelf[layer]
-		var selfTrace *attentionTrainingTrace
+		self, crossBlock := &m.decoderSelf[layer], &m.decoderCross[layer]
+		var selfTrace, crossTrace *attentionTrainingTrace
 		if trace != nil {
-			selfTrace = &trace.layers[layer].self
-			selfTrace.input = append(selfTrace.input[:0], hidden...)
+			selfTrace, crossTrace = &trace.layers[layer].self, &trace.layers[layer].cross
 		}
-		hostmath.RMSNormInto(normed, hidden, self.inNorm, rows, d, dims.RMSEps)
-		if selfTrace != nil {
-			selfTrace.normed = append(selfTrace.normed[:0], normed...)
-			selfTrace.qRaw = make([]float32, len(q))
-			selfTrace.kRaw = make([]float32, len(k))
-			m.projectQTrace(q, selfTrace.qRaw, normed, rows, self, 0, true)
-			m.projectKVTrace(k, v, selfTrace.kRaw, normed, rows, self, 0, true)
-		} else {
-			m.projectQ(q, normed, rows, self, 0, true)
-			m.projectKV(k, v, normed, rows, self, 0, true)
-		}
+		m.openAttention(q, k, v, normed, hidden, rows, self, selfTrace)
 		hostmath.CausalAttention(attn, q, k, v, rows, dims.Heads, dims.KVHeads, dims.HeadDim)
-		if selfTrace != nil {
-			selfTrace.attention = append(selfTrace.attention[:0], attn...)
-			selfTrace.q = append(selfTrace.q[:0], q...)
-			selfTrace.k = append(selfTrace.k[:0], k...)
-			selfTrace.v = append(selfTrace.v[:0], v...)
-			selfTrace.projected = make([]float32, rows*d)
-			hostmath.LinearBF16(selfTrace.projected, attn, self.o, rows, dims.Heads*dims.HeadDim, d)
-			addGatedResidual(hidden, selfTrace.projected, self.gate)
-		} else {
-			m.gatedResidualOut(hidden, attn, self.o, rows, self.gate)
-		}
+		m.closeAttention(hidden, attn, q, k, v, rows, self, selfTrace)
 
-		crossBlock := &m.decoderCross[layer]
-		var crossTrace *attentionTrainingTrace
-		if trace != nil {
-			crossTrace = &trace.layers[layer].cross
-			crossTrace.input = append(crossTrace.input[:0], hidden...)
-		}
-		hostmath.RMSNormInto(normed, hidden, crossBlock.inNorm, rows, d, dims.RMSEps)
-		if crossTrace != nil {
-			crossTrace.normed = append(crossTrace.normed[:0], normed...)
-			crossTrace.qRaw = make([]float32, len(q))
-			m.projectQTrace(q, crossTrace.qRaw, normed, rows, crossBlock, 0, false)
-		} else {
-			m.projectQ(q, normed, rows, crossBlock, 0, false)
-		}
+		m.openAttention(q, nil, nil, normed, hidden, rows, crossBlock, crossTrace)
 		hostmath.MaskedBidirectionalAttention(attn, q, cross.k[layer], cross.v[layer], rows, cross.rows, dims.Heads, dims.KVHeads, dims.HeadDim, nil)
-		if crossTrace != nil {
-			crossTrace.attention = append(crossTrace.attention[:0], attn...)
-			crossTrace.q = append(crossTrace.q[:0], q...)
-			crossTrace.k = append(crossTrace.k[:0], cross.k[layer]...)
-			crossTrace.v = append(crossTrace.v[:0], cross.v[layer]...)
-			crossTrace.projected = make([]float32, rows*d)
-			hostmath.LinearBF16(crossTrace.projected, attn, crossBlock.o, rows, dims.Heads*dims.HeadDim, d)
-			addGatedResidual(hidden, crossTrace.projected, crossBlock.gate)
-		} else {
-			m.gatedResidualOut(hidden, attn, crossBlock.o, rows, crossBlock.gate)
-		}
+		m.closeAttention(hidden, attn, q, cross.k[layer], cross.v[layer], rows, crossBlock, crossTrace)
 	}
 	return hidden, nil
 }

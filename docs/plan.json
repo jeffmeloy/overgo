@@ -6,31 +6,17 @@
       "title": "Fix first what the scorecard shows wrong: cold loads that read nine times slower than the disk, then the six matched measures still owed.",
       "steps": [
         {
-          "id": "slow-model-load",
-          "title": "Find and fix what makes a cold model load read at 0.3 GB/s instead of 2.7.",
-          "verify": "go test -count=1 ./internal/processmeasure -run '^TestAFileSaysHowMuchOfItIsStoredCompressed$'",
-          "files": [
-            "internal/processmeasure",
-            "internal/runrecord",
-            "cmd/recipe"
-          ],
-          "rationale": "Reproduced 12-24: with 3 GB of memory available, a cold read of a btrfs-compressed weight file falls to 0.16-0.7 GB/s with the reader idle, and a plain copy of the same bytes keeps 3.4-7.1; with room both read at 5-7. 736 GB of the data root's 1,640 GB of weights are stored compressed, which saves 22%. Fix the store: rewrite the files measured loads read as plain extents and mark the weight directories no-compress. In code, a measured load records how many of its bytes are stored compressed and says so."
-        },
-        {
           "id": "matched-owed",
           "title": "Close or record as accepted the six matched measures the scorecard still owes.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestNoMatchedMeasureIsOwed$'",
+          "card_work": true,
           "files": [
             "cmd/evaluate",
             "internal/scorecard",
             "internal/latentimage",
             "internal/server"
           ],
-          "rationale": "Six measures are owed in workflow_references.json (SQA-995): load from a dropped start on three fixed cells, warm on both changing-prompt cells, Klein Qt save. Read the three loads again after slow-model-load. For the warm pair, hold the prompt encoder only once a session's prompt changes, before accepting +3.0 to 3.9 GiB on every fixed-prompt session. Fix what a root cause explains, accept the rest on record. SQA-1006: the check fails while a measure lacks a reading or trails unaccepted.",
-          "depends_on": [
-            "load-and-parity/slow-model-load"
-          ],
-          "card_work": true
+          "rationale": "Six measures are owed in workflow_references.json (SQA-995): load from a dropped start on three fixed cells, warm on both changing-prompt cells, Klein Qt save. Read the three loads again after slow-model-load. For the warm pair, hold the prompt encoder only once a session's prompt changes, before accepting +3.0 to 3.9 GiB on every fixed-prompt session. Fix what a root cause explains, accept the rest on record. SQA-1006: the check fails while a measure lacks a reading or trails unaccepted."
         }
       ]
     },
@@ -68,23 +54,23 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "The owner put this in the v14 chain (12-24). v14's preset h3_v14_sgun_zerovae_pk4b_q8gguf encodes with Qwen3.5-4B Q8_0 GGUF (4.3 GB), its mmproj vision tower for <Picture> cards, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Overgo already checks PlatoKeys for Qwen3.5-2B: reuse that path. Hold the conditioning to the 32B encoder's, then one shot."
+          "rationale": "The owner put this in the v14 chain (12-24). v14's preset h3_v14_sgun_zerovae_pk4b_q8gguf encodes with Qwen3.5-4B Q8_0 GGUF (4.3 GB), its mmproj vision tower for \u003cPicture\u003e cards, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Overgo already checks PlatoKeys for Qwen3.5-2B: reuse that path. Hold the conditioning to the 32B encoder's, then one shot."
         },
         {
           "id": "h3-native-shot",
           "title": "Draw one pinned production-length BookStudio shot natively with v14's sparse attention, chained hops and 4B encoder together.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3NativeProductionShot$'",
+          "card_work": true,
           "files": [
             "internal/latentvideo",
             "cmd/evaluate"
           ],
-          "card_work": true,
+          "rationale": "The three rows before it each check one piece at its own stage. This draws one of the 27 pinned shots, 192 to 362 frames, end to end with all three, and reads it against BookStudio's kept v14 take by the invariant measures, with wall time and peak memory on record. It adds no mechanism: a piece that fails here is fixed under its own row. integrate's native stage selection waits for it.",
           "depends_on": [
             "bookstudio-integration/h3-sparse-attention",
             "bookstudio-integration/h3-guide-anchor",
             "bookstudio-integration/h3-platos-key-encoder"
-          ],
-          "rationale": "The three rows before it each check one piece at its own stage. This draws one of the 27 pinned shots, 192 to 362 frames, end to end with all three, and reads it against BookStudio's kept v14 take by the invariant measures, with wall time and peak memory on record. It adds no mechanism: a piece that fails here is fixed under its own row. integrate's native stage selection waits for it."
+          ]
         },
         {
           "id": "integrate",
@@ -108,13 +94,13 @@
           "id": "scorecard-readme-origin",
           "title": "Draw a fresh scorecard, rebuild the README's tables from it and push master to origin.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestTheReadmeReadsTheLatestRecord$'",
+          "card_work": true,
           "files": [
             "README.md",
             "internal/scorecard",
             "cmd/loop"
           ],
           "rationale": "README.md still reads scorecard-20261206T210651Z at 948e194a4082, eighteen days and many parity landings old, and origin trails trunk. Once the load and matched rows have moved the numbers: draw one scorecard, rebuild the README's speed, generation and served tables from that record, and push master. The push is the owner's request (12-24). Add no gate: one check that the README names the latest kept record, and only if none holds it already.",
-          "card_work": true,
           "depends_on": [
             "load-and-parity/matched-owed"
           ]
@@ -328,7 +314,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p<0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
+          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p\u003c0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
           "depends_on": [
             "repair-memory/retrieval-wave1"
           ]
@@ -354,7 +340,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -368,7 +354,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]

@@ -135,10 +135,13 @@ type ServingObservation struct {
 
 // LoadCache is the page-cache state a measured load started from: the bytes of the files the load reads, which the
 // measuring process dropped from the page cache before the load's clock, and how many of those bytes were resident
-// after the drop, as a dirty page or another process's mapping keeps them.
+// after the drop, as a dirty page or another process's mapping keeps them. EncodedBytes is how many of the files' bytes
+// their filesystem stores encoded (processmeasure.StoredEncoded): a load from a dropped start reads those many times
+// slower than plain ones once memory is short, so a slow load's record says whether its files were such.
 type LoadCache struct {
 	FileBytes     uint64 `json:"file_bytes"`
 	ResidentBytes uint64 `json:"resident_bytes"`
+	EncodedBytes  uint64 `json:"encoded_bytes,omitempty"`
 }
 
 // LoadStart names the state a load started from (LoadCache.Start): a load's timing is compared only with timings of

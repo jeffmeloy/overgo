@@ -18,7 +18,8 @@ import (
 
 // droppedLoad drops from the page cache every file of the inventories (runrecord.LoadFiles, processmeasure.DropFromPageCache), so
 // a measured load starts from none of them resident wherever the work before it left them, and says how many bytes
-// those files hold and how many stayed resident through the drop (runrecord.LoadCache). Where the process's harness
+// those files hold, how many stayed resident through the drop and how many their filesystem stores compressed
+// (runrecord.LoadCache, processmeasure.StoredEncoded), which it also says aloud. Where the process's harness
 // dropped them itself (servingattempt.LoadDropped), it drops nothing and says nothing: the harness made the one drop
 // both arms of its comparison start from, and recorded it.
 func droppedLoad(inventories ...modelartifact.Inventory) (runrecord.LoadCache, error) {
@@ -31,7 +32,14 @@ func droppedLoad(inventories ...modelartifact.Inventory) (runrecord.LoadCache, e
 		if err != nil {
 			return runrecord.LoadCache{}, fmt.Errorf("recipe: drop %s from the page cache: %w", file, err)
 		}
-		cache.FileBytes, cache.ResidentBytes = cache.FileBytes+size, cache.ResidentBytes+resident
+		encoded, err := processmeasure.StoredEncoded(file)
+		if err != nil {
+			return runrecord.LoadCache{}, fmt.Errorf("recipe: read how %s is stored: %w", file, err)
+		}
+		cache.FileBytes, cache.ResidentBytes, cache.EncodedBytes = cache.FileBytes+size, cache.ResidentBytes+resident, cache.EncodedBytes+encoded
+	}
+	if cache.EncodedBytes != 0 {
+		fmt.Fprintf(os.Stderr, "recipe: %d of the %d bytes this load reads are stored compressed, which reads many times slower than plain once memory is short: store the weights uncompressed\n", cache.EncodedBytes, cache.FileBytes)
 	}
 	return cache, nil
 }

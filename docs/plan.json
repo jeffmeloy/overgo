@@ -6,16 +6,13 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "sweep-yields-to-lanes",
-          "title": "Let a pinned lane sweep yield only to a change in code the lanes run.",
-          "verify": "go test -count=1 ./internal/lanerunner",
+          "id": "number-keeps-shape",
+          "title": "Match a moved number by its whole expression, not its literals alone.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryDecidingNumberSaysWhereItComesFrom$'",
           "files": [
-            "internal/lanerunner",
-            "internal/landing",
-            "internal/repoanalysis",
-            "internal/cuda/driver"
+            "internal/repoanalysis"
           ],
-          "rationale": "SQA-1004: lanerunner.Changed takes every package internal/landing reaches as the runner, so 2ca844313, a commit-rule edit no lane executes, ended a pinned sweep 37 minutes in and held the card rows back. Read first what the lanes call from landing; cut that import or narrow the graph to it, moving no more than the cut needs. No new boundary rule or probe unless the cut cannot be read from the import list. Lands with a batch, since it changes the runner itself."
+          "rationale": "SQA-1003, reopened on 329e5fac5: the value a moved number must keep is its sorted number literals, so 2*time.Millisecond can become 2*time.Hour, or 1.0/1000.0 become 1000.0/1.0, on an edited line and pass as kept. Read the value as the expression's shape: operators and calls in order, numbers exact, selected names kept, other names blank, so a renamed variable still matches and a unit, an order or a sign does not. Cases are parsed Go. Lands before the sweep, since it changes a rule file."
         },
         {
           "id": "repeat-stock",
@@ -53,7 +50,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Cite no lesson sharing only words every lesson holds (SQA-999). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut."
+          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Cite no lesson sharing only words every lesson holds (SQA-999). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p<0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut."
         },
         {
           "id": "prefix-feedback-text",
@@ -76,7 +73,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -90,7 +87,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]
@@ -339,6 +336,18 @@
             "cmd/loop"
           ],
           "rationale": "Since 12-02 (SQA-595) size is printed as pressure and never refuses; tracked production Go went from 17.2 MB to 20.4 MB in the three weeks after. The rule it replaced charged only rows labeled consolidation, which invited relabeling. Proposed: one campaign-wide balance in written production nodes from MeasureCampaignSize, no labels; a deletion adds credit and a landing that would overdraw waits for one. This reverses a recorded decision and the allowance is the owner's number: do not start without it."
+        },
+        {
+          "id": "sweep-yields-to-lanes",
+          "title": "Let a pinned lane sweep yield only to a change in code the lanes run.",
+          "verify": "go test -count=1 ./internal/lanerunner",
+          "files": [
+            "internal/lanerunner",
+            "internal/landing",
+            "internal/repoanalysis",
+            "internal/cuda/driver"
+          ],
+          "rationale": "SQA-1004: 2ca844313, a commit-rule edit, ended a pinned sweep 37 minutes in. Measured 12-23: validate built at both commits has the same .text, .rodata and data, so the edit reached nothing the lanes run. But the lanes run internal/landing itself, which holds the gate and its rules in one 643 KB package, and validate holds every other mode, so neither the import graph nor the binary can tell them apart cheaply. Do this when landing splits into gate and lanes; until then land rule edits before a sweep."
         },
         {
           "id": "model-zoo",

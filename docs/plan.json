@@ -7,13 +7,22 @@
       "steps": [
         {
           "id": "fold-evaluation-targets",
-          "title": "Make the evaluation targets and the seq2seq backward passes one implementation each where they differ for no architectural reason.",
-          "verify": "go test -count=1 ./internal/evaluation ./internal/seq2seq",
+          "title": "Put the evaluation suite kinds behind one plan type with shared dataset, report and view stages.",
+          "verify": "go test -count=1 ./internal/evaluation",
           "files": [
-            "internal/evaluation",
+            "internal/evaluation"
+          ],
+          "rationale": "Measured 12-23: internal/evaluation production is 7.7% structural repeats of 100 tokens. Twelve suite kinds each declare the same four-field plan, identify it the same way, publish their dataset and report through the same two sequences; the numeric, text and media targets check their held-out view three times over. One generic plan and three shared stages. The rest is each kind's own rules and stays. A refactor: no assertion can fail without it, so judge by production bytes down and the same tests passing."
+        },
+        {
+          "id": "fold-seq2seq-layers",
+          "title": "Make the seq2seq trainer one decoder layer loop and one attention block in each direction.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/seq2seq",
+          "card_work": true,
+          "files": [
             "internal/seq2seq"
           ],
-          "rationale": "Production is 2.3% near-exact and 3.5% structural repeats at 100 tokens, 14.6% at 50 (owner's read, 12-23). Inspected: media, numeric and text targets repeat plan compilation, dataset validation and document handling (media_target.go:147); the causal and cross-attention backward passes share most of their gradient computation (training_data.go:529). Find the interface under which they are identical: shared stages, one error and resource-lifetime shape. Judge by production bytes down, tests unchanged."
+          "rationale": "Read 12-23: training_data.go writes the final, penultimate and earlier decoder layers as three copies of one backward pass with 30 per-layer state fields and 32 named layout spans; forward.go writes three attention sublayers long-hand with and without a trace. One loop over an indexed layout, the parameter order kept. Judge by every step's gradient and weights bit-identical on the real model, the same tests passing, production bytes down (99 KB before)."
         },
         {
           "id": "fold-card-scenarios",
@@ -110,7 +119,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Cite no lesson sharing only words every lesson holds (SQA-999). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut."
+          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Cite no lesson sharing only words every lesson holds (SQA-999). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p<0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut."
         },
         {
           "id": "prefix-feedback-text",
@@ -133,7 +142,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -147,7 +156,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]

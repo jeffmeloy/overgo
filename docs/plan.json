@@ -7,7 +7,7 @@
       "steps": [
         {
           "id": "retest-unpinned",
-          "title": "Let every re-test yield before a test a newer landing reaches, and delete the pin.",
+          "title": "Run every re-test oldest pass first, yielding before a test a newer landing reaches, and delete the pin.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestARunAfterAYieldYieldsAgain$'",
           "files": [
             "cmd/loop",
@@ -16,7 +16,7 @@
             "internal/lanerunner",
             "internal/landing"
           ],
-          "rationale": "A run begun after a yield is pinned: it runs on at its commit through landings that reach its tests. Replayed over 12-15 to 12-24, pinned sweeps ran 920 tests, 487 min of process and 675 of wall, that a landed commit already owed again; unpinned runs ran 3. Three sweeps hold 482 of the 487: 12-24 (555 tests), 12-18 and 12-17. An unpinned run keeps each result and restarts in 29 s at the median. Delete the pin, its dispatch hold and lanerunner's surface reader; targeted-studies/sweep-yields-to-lanes goes."
+          "rationale": "A run after a yield is pinned: it runs on through landings that reach its tests. Replayed 12-15 to 12-24, pinned sweeps ran 920 tests and 487 process-min a landed commit already owed again, and held dispatch. The pin offsets a yielding run's order, edited packages and fast tests first: in a probe five landings in one package ran its fast test five times, no older debt (SQA-808). Oldest pass first drains that stream and reruns no test before older ones; a direct break (SQA-710) waits behind the backlog."
         },
         {
           "id": "lazy-test-state",

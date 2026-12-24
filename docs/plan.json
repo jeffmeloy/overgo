@@ -6,16 +6,25 @@
       "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
       "steps": [
         {
-          "id": "scorecard-readme-origin",
-          "title": "Draw a fresh scorecard, rebuild the README's tables from it and push master to origin.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestTheReadmeReadsTheLatestRecord$'",
-          "card_work": true,
+          "id": "scorecard",
+          "title": "Measure every model at trunk and publish that cycle's scorecard.",
+          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
           "files": [
-            "README.md",
-            "internal/scorecard",
-            "cmd/loop"
+            "docs/plan.json"
           ],
-          "rationale": "README.md still reads scorecard-20261206T210651Z at 948e194a4082, eighteen days and many parity landings old, and origin trails trunk. Once the load and matched rows have moved the numbers: draw one scorecard, rebuild the README's speed, generation and served tables from that record, and push master. The push is the owner's request (12-24). Add no gate: one check that the README names the latest kept record, and only if none holds it already."
+          "rationale": "The newest record, scorecard-20261221T162730Z, was measured 560 commits back, and validate -readme refuses it. Only a cycle unlocks the README: go run ./cmd/loop -improve once the pinned sweep frees the card, about two hours; never -publish-scorecard, whose record names no cycle. It files a row for each decline or failure it finds, at the queue's end: report them and work none here. From its start until publish/readme lands, land nothing a cell reaches."
+        },
+        {
+          "id": "readme",
+          "title": "Rebuild the README's generated parts from the cycle's record and retype the lines that cite the old one.",
+          "verify": "go run ./cmd/validate -readme -check",
+          "files": [
+            "README.md"
+          ],
+          "rationale": "README.md reads scorecard-20261206T210651Z, 17 records old. go run ./cmd/validate -readme rewrites its five marked parts from the cycle's record, and this check holds them: add no test. Retype by hand only what cites the old record as current (the run under Served models, three Linux timings) and the Klein section, which says Overgo fell short of stable-diffusion.cpp where the kept matched rows read level or ahead. The push is decision push-origin.",
+          "depends_on": [
+            "publish/scorecard"
+          ]
         }
       ]
     },
@@ -103,7 +112,7 @@
     },
     {
       "id": "bookstudio-integration",
-      "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio named with the SQA-1017 faults fixed, 487f66794, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
+      "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio names as each starts, the SQA-1017 faults fixed, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
           "id": "h3-int8-dense",
@@ -141,7 +150,7 @@
           "files": [
             "internal/bookstudio"
           ],
-          "rationale": "Slice 1 of 4 (the owner's checklist, 12-24). Copies book-studio at 487f66794, which BookStudio named with SQA-1017's faults fixed. director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, \u003cPicture\u003e/\u003cSubject\u003e/\u003cAudio\u003e binding, SilentShot on voice-over shots, style skills, blocking across hops. At 2109cd5ac they build and pass as copied, and the rule suite refuses 24 sites: 18 numbers, 4 dropped errors, 2 unreached declarations. Recount there."
+          "rationale": "Slice 1 of 4 (the owner's checklist, 12-24). Copies book-studio at the commit BookStudio names as the slice starts. director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, \u003cPicture\u003e/\u003cSubject\u003e/\u003cAudio\u003e binding, SilentShot on voice-over shots, style skills, blocking across hops. At 2109cd5ac they build and pass as copied, and the rule suite refuses 24 sites: 18 numbers, 4 dropped errors, 2 unreached declarations. Recount there."
         },
         {
           "id": "integrate-screenplay",
@@ -150,7 +159,7 @@
           "files": [
             "internal/bookstudio"
           ],
-          "rationale": "Slice 2 of 4, from 487f66794; one book's names, wording and passages stay out of code and fixtures. prose_ast, prose2screenplay, phase2_planner, clip_compiler, pacing, screen_scaffold, script_assets, title_cards, interchange, prompt_assist: 341 KB at 2109cd5ac, pure Go, its LLM calls going to /v1/chat/completions. The whole port was refused at about 625 sites, 408 of them dropped or defaulted errors: count this slice's first.",
+          "rationale": "Slice 2 of 4; one book's names, wording and passages stay out of code and fixtures. prose_ast, prose2screenplay, phase2_planner, clip_compiler, pacing, screen_scaffold, script_assets, title_cards, interchange, prompt_assist: 341 KB at 2109cd5ac, pure Go, its LLM calls going to /v1/chat/completions. The whole port was refused at about 625 sites, 408 of them dropped or defaulted errors: count this slice's first.",
           "depends_on": [
             "bookstudio-integration/integrate-director"
           ]
@@ -164,7 +173,7 @@
             "internal/workflowruntime",
             "internal/server"
           ],
-          "rationale": "Slice 3 of 4, from 487f66794, which fixes SQA-1017's faults here under tests the slice keeps (an overlap trimmed twice, failed reviews scored as passes, an edit lost to a run's save). pipeline, seam_qc, compositor, offscreen_stems, range_edit, take_quality, reference_library, schema, store, records_overgodb; ffmpeg stays external. backends.go, h3/recipe.go and tail_state.go are rewired onto Overgo's routes. Not ported: lowvram, cudastream, colab, the bridge node, h3/comfy_worker.go.",
+          "rationale": "Slice 3 of 4, from a commit that fixes SQA-1017's faults here under tests the slice keeps (an overlap trimmed twice, failed reviews scored as passes, an edit lost to a run's save). pipeline, seam_qc, compositor, offscreen_stems, range_edit, take_quality, reference_library, schema, store, records_overgodb; ffmpeg stays external. backends.go, h3/recipe.go and tail_state.go are rewired onto Overgo's routes. Not ported: lowvram, cudastream, colab, the bridge node, h3/comfy_worker.go.",
           "depends_on": [
             "bookstudio-integration/integrate-screenplay"
           ]
@@ -179,7 +188,7 @@
             "cmd/bookstudio",
             "cmd/server"
           ],
-          "rationale": "Slice 4 of 4, from 487f66794 with its origin check and its refusal of edits during a run. workbench_routes, server and server_extras join internal/server's routes; bookstudio.js joins the WebUI's mods: story bible, cast cards, shot timeline, seam viewer, one-hop retry by seed, master export. mcp_server and cmd/bookstudio run it headless. Verify the browser journey and two callers sharing the shot panel. Stages without parity keep reference serving (SQA-997).",
+          "rationale": "Slice 4 of 4, with BookStudio's origin check and its refusal of edits during a run. workbench_routes, server and server_extras join internal/server's routes; bookstudio.js joins the WebUI's mods: story bible, cast cards, shot timeline, seam viewer, one-hop retry by seed, master export. mcp_server and cmd/bookstudio run it headless. Verify the browser journey and two callers sharing the shot panel. Stages without parity keep reference serving (SQA-997).",
           "depends_on": [
             "bookstudio-integration/integrate-pipeline"
           ]
@@ -194,7 +203,7 @@
             "internal/mediacapability",
             "cmd/evaluate"
           ],
-          "rationale": "9 of 27 pinned shots anchor a guide (SQA-997). v14 chains hops with no VAE round trip: the 22-frame tail of the 960x544 pass's latent, video and end-aligned audio with its overhang, is taken before the upscale and set at frame 0 of the next hop, and 48 numbers (24 channel means, 24 deviations) pull each hop to hop 1's. Audio stays the first pass's. Served as continuation_latent_id, overlap_frames, drift_stats, save_tail. Tail sources are here, drift numbers not: decision stage-h3-continuation."
+          "rationale": "9 of 27 pinned shots anchor a guide (SQA-997). v14 chains hops with no VAE round trip: the 22-frame tail of the 960x544 pass's latent, video and end-aligned audio with its overhang, is taken before the upscale and set at frame 0 of the next hop, and 48 numbers (24 channel means, 24 deviations) pull each hop to hop 1's. Audio stays the first pass's. Served as continuation_latent_id, overlap_frames, drift_stats, save_tail. A tail with its drift numbers is staged: bookstudio/dcc_v14_painterly/seam_test."
         },
         {
           "id": "h3-platos-key-encoder",
@@ -499,19 +508,6 @@
   ],
   "decisions": [
     {
-      "id": "stage-h3-continuation",
-      "question": "h3-guide-anchor is held to v14's tail and drift, which the ComfyUI-H3-Latent-Guide-SGUN node pack and BookStudio's OvergoH3SaveTailAndDrift and OvergoH3LoadLatentPath bridge nodes define. Since 12-24 the pack (b4330fd, no licence file: read for the concept, copy nothing), the bridge nodes (the book-studio branch's colab/nodes) and four saved tails (the data root's bookstudio/dcc_v14_painterly) are on this machine. No saved drift numbers are: BookStudio now writes them for the take that starts a chain, beside it as \u003ctake\u003e_drift.json, named by each tail record's drift_stats_path, and its first Colab session is to keep some. Start from the saved tails and hold drift when its numbers arrive, or wait for them?",
-      "options": [
-        "start from the saved tails, and hold drift when its numbers arrive",
-        "wait for saved drift numbers"
-      ],
-      "recommendation": "start from the saved tails, and hold drift when its numbers arrive",
-      "blocks": [
-        "bookstudio-integration/h3-guide-anchor"
-      ],
-      "asked": "2026-12-24"
-    },
-    {
       "id": "stage-drama3",
       "question": "drama3-speech needs drama3-4bpw-k256.gguf (17.3 GB), mmproj-drama3-q8_0.gguf (2.2 GB) and llama-tts for one reference take. None is on this machine. Stage them, or keep PocketTTS as the only native voice?",
       "options": [
@@ -523,6 +519,18 @@
         "bookstudio-integration/drama3-speech"
       ],
       "asked": "2026-12-24"
+    },
+    {
+      "id": "push-origin",
+      "question": "Trunk is 546 commits ahead of origin's main, the default branch and the target of every earlier push; origin's master has not moved since 2026-09-18. go run ./cmd/loop -push refuses a worker's session. Once publish/readme lands, who hands origin that commit, and to which branch? A local audit of the 546 found no credential, no new blob over 10 MB and one author identity. SECURITY.md calls the repository private, while colab/bootstrap.sh clones it with no token.",
+      "options": [
+        "the owner runs go run ./cmd/loop -push \u003ccommit\u003e -confirm-push, to main",
+        "the lead pushes that commit to main, fast-forward only",
+        "hold the push"
+      ],
+      "recommendation": "the owner runs go run ./cmd/loop -push \u003ccommit\u003e -confirm-push, to main",
+      "asked": "2026-12-24",
+      "owners_act": "push"
     }
   ]
 }

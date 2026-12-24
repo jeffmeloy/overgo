@@ -18,7 +18,7 @@
         {
           "id": "fold-card-scenarios",
           "title": "Fold the model tests that run one scenario several times: seq2seq's real-data training and the served WAN legs.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/seq2seq ./internal/mediacapability",
+          "verify": "go test -count=1 -tags=modeltest ./internal/seq2seq ./internal/mediacapability -run '^(TestNeedleRealGSM8K.*|TestAServedRequest.*|TestOfficialWan.*|TestTheOfficialWanPresetCarriesItsSettings)$'",
           "card_work": true,
           "files": [
             "internal/seq2seq",

@@ -13,9 +13,9 @@
             "internal/server",
             "internal/mediacapability",
             "internal/latentvideo",
-            "internal/workflowruntime"
+            "cmd/evaluate"
           ],
-          "rationale": "The route's engine switch names minimax-h3-ref2va, but no recipe assigns it: the two-pass shot is reached only from cmd/evaluate, and the route draws Wan and H3 FL2VA. Serve the shot the native-shot row drew with the owner's fields (12-24) that one hop takes: silent_shot, ref_images[], ref_audios[]. The handler already reads silent_shot and reference_images: extend those, add no second contract. A chained hop's fields land with h3-guide-anchor. integrate-pipeline's video backend waits for this."
+          "rationale": "The route's engine switch names minimax-h3-ref2va, but no recipe assigns it: the two-pass shot is reached only from cmd/evaluate. Serve it with the fields one hop takes: silent_shot, reference_images (the owner's ref_images[]) and, beside it, reference_audios (ref_audios[]); no second contract. The shot moves to one home in internal/latentvideo that the verb and the route both call. A chained hop's fields land with h3-guide-anchor. integrate-pipeline's video backend waits for this."
         }
       ]
     },
@@ -121,7 +121,7 @@
     },
     {
       "id": "bookstudio-integration",
-      "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio named with the SQA-1017 faults fixed, 49a284cfd, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
+      "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio named with the SQA-1017 faults fixed, 487f66794, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
           "id": "h3-int8-dense",
@@ -159,7 +159,7 @@
           "files": [
             "internal/bookstudio"
           ],
-          "rationale": "Slice 1 of 4 (the owner's checklist, 12-24). Copies book-studio at 49a284cfd, which BookStudio named with SQA-1017's faults fixed. director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, \u003cPicture\u003e/\u003cSubject\u003e/\u003cAudio\u003e binding, SilentShot on voice-over shots, style skills, blocking across hops. At 2109cd5ac they build and pass as copied, and the rule suite refuses 24 sites: 18 numbers, 4 dropped errors, 2 unreached declarations. Recount there."
+          "rationale": "Slice 1 of 4 (the owner's checklist, 12-24). Copies book-studio at 487f66794, which BookStudio named with SQA-1017's faults fixed. director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, \u003cPicture\u003e/\u003cSubject\u003e/\u003cAudio\u003e binding, SilentShot on voice-over shots, style skills, blocking across hops. At 2109cd5ac they build and pass as copied, and the rule suite refuses 24 sites: 18 numbers, 4 dropped errors, 2 unreached declarations. Recount there."
         },
         {
           "id": "integrate-screenplay",
@@ -168,7 +168,7 @@
           "files": [
             "internal/bookstudio"
           ],
-          "rationale": "Slice 2 of 4, from 49a284cfd; one book's names, wording and passages stay out of code and fixtures. prose_ast, prose2screenplay, phase2_planner, clip_compiler, pacing, screen_scaffold, script_assets, title_cards, interchange, prompt_assist: 341 KB at 2109cd5ac, pure Go, its LLM calls going to /v1/chat/completions. The whole port was refused at about 625 sites, 408 of them dropped or defaulted errors: count this slice's first.",
+          "rationale": "Slice 2 of 4, from 487f66794; one book's names, wording and passages stay out of code and fixtures. prose_ast, prose2screenplay, phase2_planner, clip_compiler, pacing, screen_scaffold, script_assets, title_cards, interchange, prompt_assist: 341 KB at 2109cd5ac, pure Go, its LLM calls going to /v1/chat/completions. The whole port was refused at about 625 sites, 408 of them dropped or defaulted errors: count this slice's first.",
           "depends_on": [
             "bookstudio-integration/integrate-director"
           ]
@@ -182,7 +182,7 @@
             "internal/workflowruntime",
             "internal/server"
           ],
-          "rationale": "Slice 3 of 4, from 49a284cfd, which fixes SQA-1017's faults here under tests the slice keeps (an overlap trimmed twice, failed reviews scored as passes, an edit lost to a run's save). pipeline, seam_qc, compositor, offscreen_stems, range_edit, take_quality, reference_library, schema, store, records_overgodb; ffmpeg stays external. backends.go, h3/recipe.go and tail_state.go are rewired onto Overgo's routes. Not ported: lowvram, cudastream, colab, the bridge node, h3/comfy_worker.go.",
+          "rationale": "Slice 3 of 4, from 487f66794, which fixes SQA-1017's faults here under tests the slice keeps (an overlap trimmed twice, failed reviews scored as passes, an edit lost to a run's save). pipeline, seam_qc, compositor, offscreen_stems, range_edit, take_quality, reference_library, schema, store, records_overgodb; ffmpeg stays external. backends.go, h3/recipe.go and tail_state.go are rewired onto Overgo's routes. Not ported: lowvram, cudastream, colab, the bridge node, h3/comfy_worker.go.",
           "depends_on": [
             "bookstudio-integration/integrate-screenplay",
             "h3-shot/h3-served-shot"
@@ -198,7 +198,7 @@
             "cmd/bookstudio",
             "cmd/server"
           ],
-          "rationale": "Slice 4 of 4, from 49a284cfd with its origin check and its refusal of edits during a run. workbench_routes, server and server_extras join internal/server's routes; bookstudio.js joins the WebUI's mods: story bible, cast cards, shot timeline, seam viewer, one-hop retry by seed, master export. mcp_server and cmd/bookstudio run it headless. Verify the browser journey and two callers sharing the shot panel. Stages without parity keep reference serving (SQA-997).",
+          "rationale": "Slice 4 of 4, from 487f66794 with its origin check and its refusal of edits during a run. workbench_routes, server and server_extras join internal/server's routes; bookstudio.js joins the WebUI's mods: story bible, cast cards, shot timeline, seam viewer, one-hop retry by seed, master export. mcp_server and cmd/bookstudio run it headless. Verify the browser journey and two callers sharing the shot panel. Stages without parity keep reference serving (SQA-997).",
           "depends_on": [
             "bookstudio-integration/integrate-pipeline"
           ]

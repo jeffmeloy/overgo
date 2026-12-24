@@ -14,7 +14,8 @@
             "internal/processcontrol",
             "internal/plan",
             "internal/landing",
-            "cmd/validate"
+            "cmd/validate",
+            "internal/gosource"
           ],
           "rationale": "Lane tests, cell captures and the builds they start are covered over the whole module, and cover stores to a counter in every block, so the workers of a parallel host kernel write one cache line. Measured 12-24 on cmd/train's codec route test: 29.5 s plain, 126.1 s covered, 29.1 s covered with each store testing first, the same 4,382 blocks in its profile. A card test pays too: 629 s covered, 130 s plain. Leaving internal/hostmath out instead would make each change to it owe every lane test."
         },

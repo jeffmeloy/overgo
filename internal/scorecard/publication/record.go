@@ -34,8 +34,7 @@ type Record[Row any] struct {
 	// Cycle is the commit of the measurement run that published the record once its cells phase had passed: the run
 	// measured or credited there every cell it chose, a credited cell's command and inputs being the ones its reading
 	// was taken under, so each reading of a row the run chose stands at Cycle whatever commit it was taken at. None on a
-	// record a run published after cells that did not pass, whose readings stand each at the commit it was taken at
-	// (LandingsThatMovedTheSurface).
+	// record a run published after cells that did not pass, whose readings stand each at the commit it was taken at.
 	Cycle string `json:"cycle,omitzero"`
 	// Commands holds the command digest for each bound cell covered by the
 	// cycle. An absent entry requires measurement before it can be reused.

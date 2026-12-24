@@ -6,16 +6,6 @@
       "title": "Stop paying again for confidence already earned: re-tests of commits a landing has superseded, whole packages owed by one test variable, a README that waits on a full remeasurement, a card kept from the run that waits. Each row is counted from the records and deletes more than it adds.",
       "steps": [
         {
-          "id": "readme-from-record",
-          "title": "Write the README from the newest record whatever trunk holds, each part naming its record and commit, and delete the coverage refusal.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestTheReadmeTableIsWrittenFromTheScorecard$'",
-          "files": [
-            "cmd/validate",
-            "internal/scorecard"
-          ],
-          "rationale": "validate -readme refuses all five parts unless every closing reading covers trunk. 221 commits touched the measured closure in the 79 h after the 12-21 record, one each 21 min, so that holds only under a landing freeze: 0 of 22 cells are covered now. Each reading already keeps its commit. Name record and commit in each part; delete checkCovered and the surface count only it calls, about 400 lines. -check still holds the text to the record. Its level-error cells stop reading as PSNR."
-        },
-        {
           "id": "retest-unpinned",
           "title": "Run every re-test oldest pass first, yielding before a test a newer landing reaches, and delete the pin.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestARunAfterAYieldYieldsAgain$'",
@@ -51,9 +41,6 @@
           "verify": "go run ./cmd/validate -readme -check",
           "files": [
             "README.md"
-          ],
-          "depends_on": [
-            "confidence/readme-from-record"
           ],
           "rationale": "README.md reads scorecard-20261206T210651Z, 17 records old. go run ./cmd/validate -readme rewrites its five marked parts from scorecard-20261221T162730Z (commit eaefb0dd6183) with no cycle, and this check holds the text to that record: it no longer refuses a record trunk has moved past. Retype by hand what cites the old record as current (the run under Served models, three Linux timings) and the Klein section, which the kept matched rows now read level or ahead. The push is decision push-origin."
         },

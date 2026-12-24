@@ -56,10 +56,8 @@ func Publish(directory string, published time.Time, record Record) (string, erro
 // readRecords reads every record published in directory, oldest first, as published: a serving reading the store has
 // set aside since stands in it. Outside the package they reach a caller only judged, as a History (ReadHistory); the
 // web UI's history, the README and the record a run reaches its cells from had read them raw, so a reading set aside
-// after its record was published stood as a move, a measured figure and a cell read already (SQA-764). Inside it the
-// surface check reads them raw too (LandingsThatMovedTheSurface): it reads only the commits the newest record's readings
-// were measured at, and a reading set aside since can only add one to count the moves from, so it errs toward
-// measuring again. A record with an unexplained cell is refused, so nothing is judged or proposed from it.
+// after its record was published stood as a move, a measured figure and a cell read already (SQA-764). A record with
+// an unexplained cell is refused, so nothing is judged or proposed from it.
 func readRecords(directory string) ([]Record, error) {
 	names, err := recordNames(directory)
 	if err != nil {

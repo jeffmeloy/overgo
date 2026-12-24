@@ -110,32 +110,6 @@ func notCovered(record scorecard.Record, due []plan.DueCell) error {
 	return fmt.Errorf("%s no longer covers what a cycle measures now, in %d finding(s); run a measurement cycle before landing:\n  %s", record.Name, len(due), strings.Join(lines, "\n  "))
 }
 
-// checkCovered prevents writing claims from a stale publication to
-// the README. A read of the live scorecard makes no publication claim.
-func checkCovered(ctx context.Context, root, storeRoot string, store *overgodb.Store, history scorecard.History) error {
-	record, _ := history.Newest()
-	if record.Cycle == "" {
-		closure, err := scorecard.SurfaceClosure(ctx, root)
-		if err != nil {
-			return err
-		}
-		last, moved, err := scorecard.LandingsThatMovedTheSurface(ctx, root, scorecard.Directory(storeRoot), closure)
-		if err == nil && moved > 0 {
-			return notCovered(record, []plan.DueCell{{Why: fmt.Sprintf("what a cycle measures moved in %d commit(s) since published scorecard %.12s", moved, last)}})
-		}
-		return err
-	}
-	cells, err := publishedCells(ctx, root, record)
-	if err != nil {
-		return err
-	}
-	due, err := uncovered(ctx, root, storeRoot, store, history, record, cells)
-	if err != nil || len(due) == 0 {
-		return err
-	}
-	return notCovered(record, due)
-}
-
 // answerCycleDue always reports outstanding lane tests. Only an explicit
 // closing step needs to inspect the catalog and the last publication.
 func answerCycleDue(ctx context.Context, output io.Writer, root, storeRoot string) error {

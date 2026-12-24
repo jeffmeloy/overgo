@@ -113,11 +113,12 @@ func TestTheReadmesServedModelsAreTheScorecards(t *testing.T) {
 			runrecord.CapabilityClaim{Capability: "full-pipeline-training", Tier: runrecord.TierCapabilityMeasured, SpanSteps: 400}),
 		verified("short", runrecord.CapabilityClaim{Capability: "training", Tier: runrecord.TierRealArtifactSmoke, SpanSteps: 1}),
 		verified("Bounded", runrecord.CapabilityClaim{Capability: "training", Tier: runrecord.TierRealArtifactSmoke, SpanSteps: 12}),
-	}, scorecard.Record{Rows: []scorecard.Row{row("Qwen2.5-0.5B", recipe.TaskTraining, verdict, unread), row("Qwen2.5-0.5B", recipe.TaskInference, choices, unread)}}))(t)
+	}, scorecard.Record{Name: "scorecard-20261110T010000Z.json", Commit: strings.Repeat("b", 40),
+		Rows: []scorecard.Row{row("Qwen2.5-0.5B", recipe.TaskTraining, verdict, unread), row("Qwen2.5-0.5B", recipe.TaskInference, choices, unread)}}))(t)
 	wantLine := "Training, by the strongest tier of each recipe's evidence in the [training report](docs/TRAINING_COMPATIBILITY.md): " +
 		"`capability-measured`, a held-out measure of what training changed, for measured; " +
 		"`real-artifact-smoke`, a bounded run on the real model, of 1 to 12 steps, which shows the route runs and not that training converges, for Bounded, short. " +
-		"Held-out verdicts in the record: Qwen2.5-0.5B, token accuracy 0.517 ±0.0078 against its base's 0.5 on 24 cases.\n"
+		"Held-out verdicts in the record `scorecard-20261110T010000Z`, published at commit `bbbbbbbbbbbb`: Qwen2.5-0.5B, token accuracy 0.517 ±0.0078 against its base's 0.5 on 24 cases.\n"
 	if line != wantLine {
 		t.Fatalf("the training line =\n%s\nwant\n%s", line, wantLine)
 	}

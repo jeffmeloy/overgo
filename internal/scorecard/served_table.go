@@ -243,9 +243,13 @@ func (record Record) ServedTable(words ServedWords) (string, error) {
 // Brief is the cell's held-out quality as the README reads it, named by measure: its value and standard error, its
 // base's value where a verdict judged it against one, the cases it rests on, the answers it counted wrong because they
 // named no option and why, where it does not clear what a constant answer scores, and that it is not a measure of what
-// the model is for where it is not.
+// the model is for where it is not. A value of a thousand or more is written whole, where three figures would write it
+// as a power of ten.
 func (c Cell) Brief(measure string) string {
 	text := fmt.Sprintf("%s %.3g", measure, c.Value)
+	if c.Value >= 1000 {
+		text = measure + " " + thousands(int(c.Value+0.5))
+	}
 	if c.Noise > 0 {
 		text += fmt.Sprintf(" ±%.2g", c.Noise)
 	}

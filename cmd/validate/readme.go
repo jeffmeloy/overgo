@@ -12,7 +12,6 @@ import (
 
 	"overgo/internal/compatibility"
 	"overgo/internal/overgodb"
-	"overgo/internal/pathidentity"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -52,22 +51,41 @@ var readmeParts = []readmePart{
 			return "", err
 		}
 		table, err := newest.ServedTable(words)
-		return fmt.Sprintf("Read from the record `%s`.\n\n%s", strings.TrimSuffix(newest.Name, ".json"), table), err
+		return readFrom(newest) + table, err
 	}},
 	{readmeTrainingBegin, readmeTrainingEnd, trainingLine},
 	{readmeSpeedBegin, readmeSpeedEnd, func(_ string, newest scorecard.Record) (string, error) {
-		return newest.SpeedTable() + newest.GenerationTable(), nil
+		return readFrom(newest) + newest.SpeedTable() + newest.GenerationTable(), nil
 	}},
 	{readmeParityBegin, readmeParityEnd, func(_ string, newest scorecard.Record) (string, error) {
-		return newest.WorkflowParityTable(), nil
+		return "Overgo's columns are read from " + cited(newest) + "; each reference's columns are its own measurement.\n\n" + newest.WorkflowParityTable(), nil
 	}},
+}
+
+// cited names the record a written part's figures are read from and, where the record names one, the commit it was
+// published at. That commit is where the record was written and not where each reading was taken: a reading the record
+// carries from an earlier one keeps its own commit in the record (scorecard.Cell.CodeCommit). A part says nothing of the
+// code trunk holds now.
+func cited(newest scorecard.Record) string {
+	name := "the record `" + strings.TrimSuffix(newest.Name, ".json") + "`"
+	if newest.Commit == "" {
+		return name
+	}
+	return fmt.Sprintf("%s, published at commit `%.12s`", name, newest.Commit)
+}
+
+// readFrom is the line a written table opens with, which cites its record (cited).
+func readFrom(newest scorecard.Record) string {
+	return "Read from " + cited(newest) + ".\n\n"
 }
 
 // writeReadme writes the README beneath root's written parts, each between its two marker lines, from the newest
 // scorecard record published beside the store at storeRoot, as the store judges its readings now (scorecard.ReadHistory), and the training
 // specifications beneath root: a reading the store set aside after its record was published is no figure of the
 // README's (SQA-764). With check it writes nothing and refuses a README any part of which is not what they give, so a
-// hand-typed figure, a cold one among them, cannot stand in it. A README holding none of the parts is refused.
+// hand-typed figure, a cold one among them, cannot stand in it. A README holding none of the parts is refused. The
+// record is read whatever the checkout holds: each part cites it and its commit (cited), and whether trunk has moved
+// past what it measured is -check-cycle's question (uncovered).
 func writeReadme(ctx context.Context, store *overgodb.Store, root, storeRoot string, check bool, output io.Writer) error {
 	records := scorecard.Directory(storeRoot)
 	history, err := scorecard.ReadHistory(ctx, store, records)
@@ -77,20 +95,6 @@ func writeReadme(ctx context.Context, store *overgodb.Store, root, storeRoot str
 	newest, published := history.Newest()
 	if !published {
 		return fmt.Errorf("validate: no scorecard record in %s to write the README's tables from", records)
-	}
-	// In a git checkout whose newest record names a commit, refuse to write or
-	// approve README tables from a record whose re-measured readings do not
-	// cover HEAD's measured surface (SQA-645).
-	if newest.Commit != "" {
-		_, checkout, statErr := pathidentity.Present(filepath.Join(root, ".git"))
-		if statErr != nil {
-			return statErr
-		}
-		if checkout {
-			if err := checkCovered(ctx, root, storeRoot, store, history); err != nil {
-				return err
-			}
-		}
 	}
 	path := filepath.Join(root, readmeFile)
 	data, err := os.ReadFile(path)
@@ -203,7 +207,7 @@ func trainingWords(verifications []runrecord.ModelVerification, newest scorecard
 	}
 	line := "Training, by the strongest tier of each recipe's evidence in the [training report](docs/TRAINING_COMPATIBILITY.md): " + strings.Join(tiers, "; ") + "."
 	if len(verdicts) != 0 {
-		line += " Held-out verdicts in the record: " + strings.Join(verdicts, "; ") + "."
+		line += " Held-out verdicts in " + cited(newest) + ": " + strings.Join(verdicts, "; ") + "."
 	}
 	return line + "\n", nil
 }

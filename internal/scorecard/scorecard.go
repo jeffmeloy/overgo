@@ -953,8 +953,7 @@ type servingSummary struct {
 	peakDeviceBytes          uint64
 	latest, measured, recipe artifact.ID
 	// codeCommit is the git commit the measured serving attempt ran at
-	// (runrecord.ServingObservation.CodeCommit), recorded on each serving cell
-	// so surface coverage reads when cells were measured (SQA-645).
+	// (runrecord.ServingObservation.CodeCommit), recorded on each serving cell.
 	codeCommit string
 	// environment is where the measured attempt ran, or the latest while none has succeeded: a serving value
 	// is read under it, and a baseline measured under another, or naming none, is Unknown, not a change.

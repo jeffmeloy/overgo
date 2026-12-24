@@ -12,12 +12,16 @@ import (
 // FileVersion binds a stat snapshot to its file and last metadata change.
 // A same-size rewrite can restore mtime but also advances ctime. Empty
 // means the snapshot cannot support an identity cache.
+//
+// The device number is left out: btrfs hands a subvolume a new one at every mount, so a version that held it missed
+// after each restart, and every recorded read and discovery claim with it (SQA-1015: 12,427 of 12,496 reads, and
+// about 4.3 card hours of model tests run again on unchanged code, twice on 2026-12-24).
 func FileVersion(info os.FileInfo) string {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return ""
 	}
-	return fmt.Sprintf("%d:%d:%x:%x:%d", info.Size(), info.ModTime().UnixNano(), st.Dev, st.Ino, st.Ctim.Nano())
+	return fmt.Sprintf("%d:%d:%x:%d", info.Size(), info.ModTime().UnixNano(), st.Ino, st.Ctim.Nano())
 }
 
 // SameFileVersion compares snapshots either side of reading or holding a file.

@@ -63,11 +63,11 @@ func TestAnInt8ProductComputesItsNormedOrActivatedInput(t *testing.T) {
 	run := func(keep bool) ([][]float32, []string) {
 		b := tensor.NewBuilder()
 		round := b.BF16RoundNative
-		stream := b.Input("stream", dtype.F32, tensor.MustShape(inner, tokens))
-		weight := b.Input("weight", dtype.F32, tensor.MustShape(inner))
-		scale := b.Input("scale", dtype.F32, tensor.MustShape(inner))
-		shift := b.Input("shift", dtype.F32, tensor.MustShape(inner))
-		fused := b.Input("fused", dtype.F32, tensor.MustShape(2*inner, tokens))
+		stream := floatInput(b, "stream", inner, tokens)
+		weight := floatInput(b, "weight", inner)
+		scale := floatInput(b, "scale", inner)
+		shift := floatInput(b, "shift", inner)
+		fused := floatInput(b, "fused", 2*inner, tokens)
 		modulated := round(b.Add(round(b.Multiply(round(b.Multiply(round(b.RMSNormNativeMean(stream, epsilon)), weight)), scale)), shift))
 		situ := b.MOSSSituHalves(fused)
 		left := [3]*tensor.Tensor{}
@@ -114,7 +114,7 @@ func TestTheSiTUOfAProductsHalvesIsItsReference(t *testing.T) {
 	// Serial: device fixtures share the one card.
 	const width, rows = 96, 7
 	b := tensor.NewBuilder()
-	fused := b.Input("fused", dtype.F32, tensor.MustShape(2*width, rows))
+	fused := floatInput(b, "fused", 2*width, rows)
 	situ := b.MOSSSituHalves(fused)
 	testcheck.NoError(t, b.Err())
 	values := patternedValue(fused.Shape, 3, 9.7, -0.4)
@@ -138,10 +138,10 @@ func TestAGatedSumRunsTheInt8ProductItReads(t *testing.T) {
 	run := func(keep bool) ([][]float32, []string) {
 		b := tensor.NewBuilder()
 		round := b.BF16RoundNative
-		stream := b.Input("stream", dtype.F32, tensor.MustShape(inner, tokens))
-		attended := b.Input("attended", dtype.F32, tensor.MustShape(inner, tokens))
-		fused := b.Input("fused", dtype.F32, tensor.MustShape(2*inner, tokens))
-		gates := b.Input("gates", dtype.F32, tensor.MustShape(2*inner))
+		stream := floatInput(b, "stream", inner, tokens)
+		attended := floatInput(b, "attended", inner, tokens)
+		fused := floatInput(b, "fused", 2*inner, tokens)
+		gates := floatInput(b, "gates", 2*inner)
 		situ := b.MOSSSituHalves(fused)
 		output := b.Input("output_weight", dtype.I8ConvRot, tensor.MustShape(inner, inner))
 		down := b.Input("down_weight", dtype.I8ConvRot, tensor.MustShape(inner, inner))
@@ -185,7 +185,7 @@ func TestAnInt8ProductNormsAndRotatesTheHeadsItAloneGives(t *testing.T) {
 	run := func(keep bool) ([][]float32, []string) {
 		b := tensor.NewBuilder()
 		round := b.BF16RoundNative
-		stream := b.Input("stream", dtype.F32, tensor.MustShape(inner, tokens))
+		stream := floatInput(b, "stream", inner, tokens)
 		feeds := map[*tensor.Tensor]reference.Value{stream: patternedValue(stream.Shape, 1, 2.3, 0.1)}
 		input := func(name string, seed int, scale, bias float32, dimensions ...uint64) *tensor.Tensor {
 			node := b.Input(name, dtype.F32, tensor.MustShape(dimensions...))

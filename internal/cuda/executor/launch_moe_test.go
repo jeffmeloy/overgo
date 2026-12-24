@@ -24,12 +24,12 @@ func TestMoELaunchesCoverTokenGroups(t *testing.T) {
 		routeBytes   = (2*topK + 1) * 4
 	)
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(hidden, tokens))
-	router := builder.Input("router", dtype.F32, tensor.MustShape(hidden, experts))
+	input := floatInput(builder, "input", hidden, tokens)
+	router := floatInput(builder, "router", hidden, experts)
 	gate := builder.Input("gate", dtype.BF16, tensor.MustShape(hidden, intermediate, experts))
-	up := builder.Input("up", dtype.F32, tensor.MustShape(hidden, intermediate, experts))
+	up := floatInput(builder, "up", hidden, intermediate, experts)
 	down := builder.Input("down", dtype.BF16, tensor.MustShape(intermediate, hidden, experts))
-	selected := builder.Input("selected", dtype.F32, tensor.MustShape(topK, tokens))
+	selected := floatInput(builder, "selected", topK, tokens)
 	node := builder.MoEWithOptions(input, router, up, down, tensor.MoEOptions{
 		Gate: gate, SelectedExperts: selected, TopK: topK, Scale: 1,
 		Routing: tensor.MoERoutingSoftmax, Activation: tensor.MoEActivationSiLU, ExpertIndexDivisor: 1,
@@ -154,8 +154,8 @@ func TestCompileReservesMoEScratch(t *testing.T) {
 		if len(compute) > 0 {
 			builder.SetMulMatCompute(compute[0])
 		}
-		input := builder.Input("input", dtype.F32, tensor.MustShape(hidden, tokens))
-		router := builder.Input("router", dtype.F32, tensor.MustShape(hidden, experts))
+		input := floatInput(builder, "input", hidden, tokens)
+		router := floatInput(builder, "router", hidden, experts)
 		options := tensor.MoEOptions{
 			TopK: topK, Scale: 1, Routing: tensor.MoERoutingSoftmax,
 			Activation: tensor.MoEActivationSiLU, FusedGateUp: fused, ExpertIndexDivisor: 1,
@@ -193,7 +193,7 @@ func TestCompileReservesMoEScratch(t *testing.T) {
 			builder := tensor.NewBuilder()
 			builder.SetGroupedQ8Columns(grouped)
 			weight := builder.Input("weight", dtype.Q8_0, tensor.MustShape(512, 64))
-			x := builder.Input("x", dtype.F32, tensor.MustShape(512, width))
+			x := floatInput(builder, "x", 512, width)
 			product := builder.MulMatWithCompute(weight, x, tensor.MulMatComputeNativeTensorCore)
 			dense := testcheck.Must(Compile(product))(t)
 			if (dense.matmulStagingBytes != 0) != want || grouped != 0 && dense.q8InputBytes != 0 {

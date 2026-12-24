@@ -27,7 +27,7 @@ func TestAttentionBlockReplayPreservesVisibility(t *testing.T) {
 	builder := tensor.NewBuilder()
 	feeds := map[*tensor.Tensor]reference.Value{}
 	input := func(name string, n uint64) *tensor.Tensor {
-		x := builder.Input(name, dtype.F32, tensor.MustShape(width, 1, n))
+		x := floatInput(builder, name, width, 1, n)
 		data := make([]float32, n*width)
 		for i := range data {
 			data[i] = float32(draws.NormFloat64())
@@ -70,7 +70,7 @@ func TestAttentionBlockReplayPreservesVisibility(t *testing.T) {
 			}
 			node = builder.AttentionWithOptions(q, k, v, options)
 		} else {
-			indices := builder.Input(name, dtype.F32, tensor.MustShape(uint64(len(selected[0])), rows))
+			indices := floatInput(builder, name, uint64(len(selected[0])), rows)
 			var ids []float32
 			for _, row := range selected {
 				for _, id := range row {
@@ -254,7 +254,7 @@ func TestAttentionSensitivityReplay(t *testing.T) {
 			b := tensor.NewBuilder()
 			feeds := map[*tensor.Tensor]reference.Value{}
 			input := func(name string, data []float32) *tensor.Tensor {
-				x := b.Input(name, dtype.F32, tensor.MustShape(width, 1, uint64(len(data)/width)))
+				x := floatInput(b, name, width, 1, uint64(len(data)/width))
 				feeds[x] = reference.Value{Shape: x.Shape, Data: data}
 				return x
 			}

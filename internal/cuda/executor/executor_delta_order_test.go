@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -24,12 +23,12 @@ func TestThePromptDeltaRecurrenceMatchesStratas(t *testing.T) {
 	// Serial: device fixtures share the one card.
 	const width, keyHeads, heads, tokens, groups = 128, 1, 3, 17, 4
 	builder := tensor.NewBuilder()
-	q := builder.Input("q", dtype.F32, tensor.MustShape(width, keyHeads, tokens, 1))
-	k := builder.Input("k", dtype.F32, tensor.MustShape(width, keyHeads, tokens, 1))
-	v := builder.Input("v", dtype.F32, tensor.MustShape(width, heads, tokens, 1))
-	gate := builder.Input("gate", dtype.F32, tensor.MustShape(1, heads, tokens, 1))
-	beta := builder.Input("beta", dtype.F32, tensor.MustShape(1, heads, tokens, 1))
-	state := builder.Input("state", dtype.F32, tensor.MustShape(width, width, heads, 1))
+	q := floatInput(builder, "q", width, keyHeads, tokens, 1)
+	k := floatInput(builder, "k", width, keyHeads, tokens, 1)
+	v := floatInput(builder, "v", width, heads, tokens, 1)
+	gate := floatInput(builder, "gate", 1, heads, tokens, 1)
+	beta := floatInput(builder, "beta", 1, heads, tokens, 1)
+	state := floatInput(builder, "state", width, width, heads, 1)
 	output := builder.GatedDeltaNet(q, k, v, gate, beta, state)
 	testcheck.NoError(t, builder.Err())
 	feeds := map[*tensor.Tensor]reference.Value{

@@ -143,7 +143,7 @@ func TestRunsOfNoExpertApplyTheLastRoutes(t *testing.T) {
 	compiled, inputs, err := compileDeviceFeeds([]*tensor.Tensor{output}, device)
 	testcheck.NoError(t, err)
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(4))
+	input := floatInput(builder, "input", 4)
 	plain := builder.Scale(input, 2)
 	for step, run := range []struct {
 		experts  bool

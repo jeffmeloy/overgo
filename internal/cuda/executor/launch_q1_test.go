@@ -25,7 +25,7 @@ func TestQ1MulMatLaunchesOneWarpPerOutputOverWholeBlocks(t *testing.T) {
 	probe := func(inner, rows, columns uint64) ([]byte, error) {
 		builder := tensor.NewBuilder()
 		weight := builder.Input("weight", dtype.Q1_0, tensor.MustShape(inner, rows))
-		input := builder.Input("input", dtype.F32, tensor.MustShape(inner, columns))
+		input := floatInput(builder, "input", inner, columns)
 		node := builder.MulMat(weight, input)
 		if err := builder.Err(); err != nil {
 			return nil, err

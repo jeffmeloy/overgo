@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -22,7 +21,7 @@ func TestNativeMathLifetime(t *testing.T) {
 	testcheck.NoError(t, err)
 	for _, rows := range []uint64{1, 22, 151} {
 		b := tensor.NewBuilder()
-		x := b.Input("x", dtype.F32, tensor.MustShape(4096, rows))
+		x := floatInput(b, "x", 4096, rows)
 		out := b.RMSNormNative(b.SoftplusNative(b.ExpNative(x)), 1e-6)
 		out = b.L2NormNativeBF16(b.BF16Round(out), 1e-6)
 		feeds := map[*tensor.Tensor]reference.Value{x: patternedValue(x.Shape, 7, .125, -.5)}

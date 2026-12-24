@@ -110,7 +110,7 @@ func runInt8ConvRotProduct(t *testing.T, storage []byte, input []float32, in, ou
 	t.Helper()
 	builder := tensor.NewBuilder()
 	left := builder.Input("weight", dtype.I8ConvRot, tensor.MustShape(in, out))
-	right := builder.Input("input", dtype.F32, tensor.MustShape(in, rows))
+	right := floatInput(builder, "input", in, rows)
 	product := builder.MulMat(left, right)
 	testcheck.NoError(t, builder.Err())
 	worker := newFixtureWorker(t)

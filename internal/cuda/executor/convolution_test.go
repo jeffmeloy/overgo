@@ -19,9 +19,9 @@ func TestSpatialConvolutionAddsBiasDuringTranspose(t *testing.T) {
 		functions[id] = boundKernel{id: kernelFunctionID(id), argumentCount: kernelFunctionArgumentCounts[id]}
 	}
 	b := tensor.NewBuilder()
-	x := b.Input("image", dtype.F32, tensor.MustShape(128, 64, 64))
-	w := b.Input("filter", dtype.F32, tensor.MustShape(3, 3, 128, 128))
-	bias := b.Input("bias", dtype.F32, tensor.MustShape(128))
+	x := floatInput(b, "image", 128, 64, 64)
+	w := floatInput(b, "filter", 3, 3, 128, 128)
+	bias := floatInput(b, "bias", 128)
 	for _, add := range []*tensor.Tensor{nil, bias} {
 		conv := b.Conv2DWinogradF32(x, w, add)
 		testcheck.NoError(t, b.Err())
@@ -43,7 +43,7 @@ func TestSpatialConvolutionAddsBiasDuringTranspose(t *testing.T) {
 
 func TestMemoryEfficientAttentionAvoidsScoreStaging(t *testing.T) {
 	b := tensor.NewBuilder()
-	x := b.Input("x", dtype.F32, tensor.MustShape(384, 1, 257))
+	x := floatInput(b, "x", 384, 1, 257)
 	out := b.AttentionWithOptions(x, x, x, tensor.AttentionOptions{Scale: 1, MemoryEfficientF32: true})
 	compiled := testcheck.Must(Compile(out))(t)
 	if compiled.attentionScoreBytes != 0 {
@@ -58,10 +58,10 @@ func TestSpatialConvolutionReusesOnlyDeadImages(t *testing.T) {
 	const channels, width, height = 256, 1024, 1024
 	const image = channels * width * height * 4
 	b := tensor.NewBuilder()
-	x := b.Input("x", dtype.F32, tensor.MustShape(channels, width*height))
+	x := floatInput(b, "x", channels, width*height)
 	src := b.SiLUNative(x)
 	view := b.Reshape(src, channels, width, height)
-	w := b.Input("kernel", dtype.F32, tensor.MustShape(3, 3, channels, channels))
+	w := floatInput(b, "kernel", 3, 3, channels, channels)
 	conv := b.Conv2DWinogradF32(view, w, nil)
 	sum := b.Add(conv, view)
 	shape := spatialConvolutionShape(conv)
@@ -98,9 +98,9 @@ func TestSpatialConvolutionReusesOnlyDeadImages(t *testing.T) {
 
 func TestSpatialSiLUOnlyForPrivatePlanes(t *testing.T) {
 	b := tensor.NewBuilder()
-	img := b.Input("image", dtype.F32, tensor.MustShape(32, 33, 19))
-	w := b.Input("kernel", dtype.F32, tensor.MustShape(3, 3, 32, 32))
-	scale := b.Input("scale", dtype.F32, tensor.MustShape(32))
+	img := floatInput(b, "image", 32, 33, 19)
+	w := floatInput(b, "kernel", 3, 3, 32, 32)
+	scale := floatInput(b, "scale", 32)
 	bias := b.Input("bias", dtype.F32, scale.Shape)
 	before := b.Conv2DWinogradF32(img, w, bias)
 	x := b.Reshape(before, 32, 33*19)

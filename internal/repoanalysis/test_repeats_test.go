@@ -14,13 +14,10 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// testRepeatMost is the most bodies of one skeleton the module's tests may hold: two copies stay readable beside each
-// other, and a third is a body to fold into one the cases share.
+// testRepeatMost is the most bodies of one skeleton one package's tests may hold: two copies stay readable beside each
+// other, and a third is a body to fold into one the cases share. Packages are judged apart, since a helper two
+// packages' tests share is a dependency between their lanes that a few repeated lines do not pay for.
 const testRepeatMost = 2
-
-// testRepeatDeferred are the directories whose tests fold with consolidate/cell-step-reads, the next landing that
-// runs their cuda lane packages, as any change to them does.
-var testRepeatDeferred = []string{"internal/cuda/driver", "internal/cuda/executor"}
 
 // boundTests are the test files a claim of compatibility.json names as its
 // evidence: each changes with a verification of its own, so a fold leaves it.
@@ -45,9 +42,9 @@ func boundTests(t *testing.T, root string) map[string]bool {
 }
 
 // testBodies reads the function and closure bodies of repeatLeast nodes or more of the loaded module's test files by
-// skeleton, each package's tests type-checked as its test binary builds them: the in-package tests with the package's
+// package and skeleton, each package's tests type-checked as its test binary builds them: the in-package tests with the package's
 // files, the external tests against that build. It reads the tests that change freely: not those bound by a claim or
-// a record (boundTests), nor those of testRepeatDeferred.
+// a record (boundTests).
 func testBodies(t *testing.T, load *moduleLoad) map[string][]bodySite {
 	t.Helper()
 	bound := boundTests(t, load.root)
@@ -69,7 +66,7 @@ func testBodies(t *testing.T, load *moduleLoad) map[string][]bodySite {
 				for _, file := range files {
 					relative, _ := filepath.Rel(load.root, load.fset.Position(file.Pos()).Filename)
 					relative = filepath.ToSlash(relative)
-					if bound[relative] || slices.Contains(testRepeatDeferred, filepath.ToSlash(filepath.Dir(relative))) {
+					if bound[relative] {
 						continue
 					}
 					ast.Inspect(file, func(node ast.Node) bool {
@@ -89,6 +86,7 @@ func testBodies(t *testing.T, load *moduleLoad) map[string][]bodySite {
 							relative, _ := filepath.Rel(load.root, place.Filename)
 							relSlash := filepath.ToSlash(relative)
 							guard.Lock()
+							skeleton = filepath.ToSlash(filepath.Dir(relSlash)) + "\x00" + skeleton
 							skeletons[skeleton] = append(skeletons[skeleton], bodySite{
 								at: fmt.Sprintf("%s:%d", relSlash, place.Line), file: relSlash,
 								startLine: place.Line, endLine: endPlace.Line, nodes: nodes, values: values,
@@ -116,11 +114,4 @@ func testBodies(t *testing.T, load *moduleLoad) map[string][]bodySite {
 		testcheck.NoError(t, failure)
 	}
 	return skeletons
-}
-
-// testParameterHeld are the files of the one group of test bodies of a few values that stands three times: the fakes'
-// reads of a field under their own lock, modeldevice's free device memory and server's loop status and device memory,
-// each a field of a type of its own, which no helper over values can take.
-var testParameterHeld = []string{
-	"internal/modeldevice/expert_residency_test.go", "internal/server/loop_status_test.go", "internal/server/memory_tiers_test.go",
 }

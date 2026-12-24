@@ -25,7 +25,7 @@ func TestExecutorStreamSumMatchesTheUnfusedGraph(t *testing.T) {
 	const width, streams, tokens = 64, 4, 3
 	for _, gated := range []bool{true, false} {
 		builder := tensor.NewBuilder()
-		gate := builder.Input("gate", dtype.F32, tensor.MustShape(width*streams, tokens))
+		gate := floatInput(builder, "gate", width*streams, tokens)
 		up := builder.Input("up", dtype.F32, gate.Shape)
 		x := up
 		if gated {
@@ -75,7 +75,7 @@ func TestExecutorQ8EmissionKeepsASpansColumns(t *testing.T) {
 		t.Helper()
 		builder := tensor.NewBuilder()
 		builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
-		input := builder.Input("input", dtype.F32, tensor.MustShape(width, streams, tokens))
+		input := floatInput(builder, "input", width, streams, tokens)
 		weight := builder.Input("weight", dtype.F32, weights.Shape)
 		downNode, upNode := builder.Input("down", dtype.Q8_0, downShape), builder.Input("up", dtype.Q8_0, upShape)
 		normalized, _, lowNode, highNode := hyperNorms(builder, input, weight, downNode, upNode)
@@ -106,9 +106,9 @@ func TestExecutorQ8EmissionKeepsASpansColumns(t *testing.T) {
 func TestExecutorStreamCombineMatchesTheUnfusedGraph(t *testing.T) {
 	const width, streams, tokens = 64, 4, 3
 	builder := tensor.NewBuilder()
-	residual := builder.Input("residual", dtype.F32, tensor.MustShape(width, streams, tokens))
-	current := builder.Input("current", dtype.F32, tensor.MustShape(width, tokens))
-	x := builder.Input("x", dtype.F32, tensor.MustShape(streams, tokens))
+	residual := floatInput(builder, "residual", width, streams, tokens)
+	current := floatInput(builder, "current", width, tokens)
+	x := floatInput(builder, "x", streams, tokens)
 	output, product, _ := streamCombine(builder, residual, current, x)
 	if compiled, err := Compile(output); err != nil || compiled.nodes[compiled.orderIndexes[output]].fusion == nil {
 		t.Fatalf("the combine did not fuse: %v", err)
@@ -130,11 +130,11 @@ func TestExecutorStreamCombineMatchesTheUnfusedGraph(t *testing.T) {
 func TestExecutorHyperNormsMatchTheUnfusedGraph(t *testing.T) {
 	const width, streams, tokens = 64, 4, 3
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(width, streams, tokens))
-	weight := builder.Input("weight", dtype.F32, tensor.MustShape(width, streams))
+	input := floatInput(builder, "input", width, streams, tokens)
+	weight := floatInput(builder, "weight", width, streams)
 	normalization := builder.RMSNorm(input, 1e-6)
 	normalized := builder.Multiply(normalization, weight)
-	x := builder.Input("x", dtype.F32, tensor.MustShape(width, tokens))
+	x := floatInput(builder, "x", width, tokens)
 	scaled := builder.Scale(x, 0.25)
 	gate := builder.SiLU(scaled)
 	feeds := map[*tensor.Tensor]reference.Value{

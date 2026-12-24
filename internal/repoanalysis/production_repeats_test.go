@@ -318,28 +318,12 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 		}
 	})
 	tests := testBodies(t, load)
-	held := false
 	for _, values := range []int{0, parameterLeast} {
 		groups, _ := bodyRepeats(tests, values)
 		for _, group := range groups {
-			if len(group)-1 <= testRepeatMost {
-				continue
+			if len(group)-1 > testRepeatMost {
+				t.Errorf("%s nodes x%d: %s; fold these test bodies into one body its cases share", group[0], len(group)-1, strings.Join(group[1:], " "))
 			}
-			if values > 0 {
-				files := testcheck.Map(group[1:], func(site string) string {
-					file, _, _ := strings.Cut(site, ":")
-					return file
-				})
-				slices.Sort(files)
-				if slices.Equal(files, testParameterHeld) {
-					held = true
-					continue
-				}
-			}
-			t.Errorf("%s nodes x%d: %s; fold these test bodies into one body its cases share", group[0], len(group)-1, strings.Join(group[1:], " "))
 		}
-	}
-	if !held {
-		t.Errorf("the group testParameterHeld names, %q, no longer stands more than %d times, so drop it", testParameterHeld, testRepeatMost)
 	}
 }

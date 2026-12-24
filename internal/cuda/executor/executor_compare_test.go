@@ -492,6 +492,18 @@ func uniformGraphChecks(outputs []*tensor.Tensor, tolerance float64) []graphOutp
 	return checks
 }
 
+// floatInput is builder's F32 input name of shape.
+func floatInput(builder *tensor.Builder, name string, shape ...uint64) *tensor.Tensor {
+	return builder.Input(name, dtype.F32, tensor.MustShape(shape...))
+}
+
+// feedPatterns feeds each of nodes its pattern, the first of seed first and each next of the seed after.
+func feedPatterns(feeds map[*tensor.Tensor]reference.Value, first int, scale, bias float32, nodes ...*tensor.Tensor) {
+	for index, node := range nodes {
+		feeds[node] = patternedValue(node.Shape, index+first, scale, bias)
+	}
+}
+
 func patternedValue(shape tensor.Shape, seed int, scale, bias float32) reference.Value {
 	elements, _ := shape.Elements()
 	data := make([]float32, int(elements))

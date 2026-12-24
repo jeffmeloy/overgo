@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -20,7 +19,7 @@ func TestNativeRotaryLifetime(t *testing.T) {
 	testcheck.NoError(t, err)
 	for _, tokens := range []uint64{22, 151, 1, 22} {
 		b := tensor.NewBuilder()
-		x := b.Input("x", dtype.F32, tensor.MustShape(256, 4, tokens))
+		x := floatInput(b, "x", 256, 4, tokens)
 		positions := make([]uint32, tokens)
 		for i := range positions {
 			positions[i] = uint32(i)

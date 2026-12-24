@@ -375,7 +375,7 @@ func (c moePinnedCase) prepare(t testing.TB, cuda *Executor, bankType dtype.Type
 	if c.selected {
 		// Distinct experts per token: three is coprime to the expert count.
 		const selectedStride = 3
-		node := builder.Input("selected", dtype.F32, tensor.MustShape(uint64(c.topK), c.tokens))
+		node := floatInput(builder, "selected", uint64(c.topK), c.tokens)
 		data := make([]float32, uint64(c.topK)*c.tokens)
 		for index := range data {
 			token, slot := uint64(index)/uint64(c.topK), uint64(index)%uint64(c.topK)
@@ -741,8 +741,8 @@ func TestPromptExpertsMultiplyEncodedWeights(t *testing.T) {
 		const hidden, intermediate, experts = 2560, 640, 512
 		builder := tensor.NewBuilder()
 		builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
-		input := builder.Input("input", dtype.F32, tensor.MustShape(hidden, c.tokens))
-		router := builder.Input("router", dtype.F32, tensor.MustShape(hidden, experts))
+		input := floatInput(builder, "input", hidden, c.tokens)
+		router := floatInput(builder, "router", hidden, experts)
 		up := builder.Input("up", dtype.IQ3S, tensor.MustShape(hidden, intermediate, experts))
 		down := builder.Input("down", dtype.IQ4NL, tensor.MustShape(intermediate, hidden, experts))
 		node := builder.MoEWithOptions(input, router, up, down, tensor.MoEOptions{

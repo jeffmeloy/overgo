@@ -8,7 +8,6 @@ import (
 	"overgo/internal/model"
 	"overgo/internal/modeltest"
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -30,21 +29,19 @@ func TestExecutorNemotronHRecurrentBlockMatchesReference(t *testing.T) {
 	stepHeads := uint64(spec.SSMTimeStepRank)
 	convChannels := inner + 2*groups*state
 	inputProjection := 2*inner + 2*groups*state + stepHeads
-	input := builder.Input("input", dtype.F32, tensor.MustShape(embedding, nemotronFixtureTokens))
-	convState := builder.Input("conv_state", dtype.F32, tensor.MustShape(
-		uint64(spec.SSMConvKernel-1), convChannels,
-	))
-	ssmState := builder.Input("ssm_state", dtype.F32, tensor.MustShape(state, inner))
+	input := floatInput(builder, "input", embedding, nemotronFixtureTokens)
+	convState := floatInput(builder, "conv_state", uint64(spec.SSMConvKernel-1), convChannels)
+	ssmState := floatInput(builder, "ssm_state", state, inner)
 	weights := model.LayerGraphWeights{
-		AttentionNorm: builder.Input("norm", dtype.F32, tensor.MustShape(embedding)),
-		SSMInput:      builder.Input("ssm_in", dtype.F32, tensor.MustShape(embedding, inputProjection)),
-		SSMConv1D:     builder.Input("conv", dtype.F32, tensor.MustShape(uint64(spec.SSMConvKernel), convChannels)),
-		SSMConv1DBias: builder.Input("conv_bias", dtype.F32, tensor.MustShape(convChannels)),
-		SSMTimeStep:   builder.Input("dt_bias", dtype.F32, tensor.MustShape(stepHeads)),
-		SSMA:          builder.Input("a", dtype.F32, tensor.MustShape(1, stepHeads)),
-		SSMD:          builder.Input("d", dtype.F32, tensor.MustShape(1, stepHeads)),
-		SSMNorm:       builder.Input("ssm_norm", dtype.F32, tensor.MustShape(stepHeads, state)),
-		SSMOutput:     builder.Input("ssm_out", dtype.F32, tensor.MustShape(inner, embedding)),
+		AttentionNorm: floatInput(builder, "norm", embedding),
+		SSMInput:      floatInput(builder, "ssm_in", embedding, inputProjection),
+		SSMConv1D:     floatInput(builder, "conv", uint64(spec.SSMConvKernel), convChannels),
+		SSMConv1DBias: floatInput(builder, "conv_bias", convChannels),
+		SSMTimeStep:   floatInput(builder, "dt_bias", stepHeads),
+		SSMA:          floatInput(builder, "a", 1, stepHeads),
+		SSMD:          floatInput(builder, "d", 1, stepHeads),
+		SSMNorm:       floatInput(builder, "ssm_norm", stepHeads, state),
+		SSMOutput:     floatInput(builder, "ssm_out", inner, embedding),
 	}
 	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,
@@ -87,31 +84,17 @@ func TestExecutorNemotronHMoEBlockMatchesReference(t *testing.T) {
 	shapes := spec.TensorShapes(0)
 	latent := uint64(spec.MoELatentSize)
 	shared := uint64(spec.SharedExpertFF)
-	input := builder.Input("input", dtype.F32, tensor.MustShape(shapes.Embedding, nemotronFixtureTokens))
+	input := floatInput(builder, "input", shapes.Embedding, nemotronFixtureTokens)
 	weights := model.LayerGraphWeights{
-		AttentionNorm: builder.Input("norm", dtype.F32, tensor.MustShape(shapes.Embedding)),
-		FeedForwardRouter: builder.Input("router", dtype.F32, tensor.MustShape(
-			shapes.Embedding, shapes.Experts,
-		)),
-		FeedForwardExpertBias: builder.Input("bias", dtype.F32, tensor.MustShape(shapes.Experts)),
-		FeedForwardLatentDown: builder.Input("latent_down", dtype.F32, tensor.MustShape(
-			shapes.Embedding, latent,
-		)),
-		FeedForwardLatentUp: builder.Input("latent_up", dtype.F32, tensor.MustShape(
-			latent, shapes.Embedding,
-		)),
-		FeedForwardUpExperts: builder.Input("up_exps", dtype.F32, tensor.MustShape(
-			latent, shapes.ExpertWidth, shapes.Experts,
-		)),
-		FeedForwardDownExperts: builder.Input("down_exps", dtype.F32, tensor.MustShape(
-			shapes.ExpertWidth, latent, shapes.Experts,
-		)),
-		FeedForwardSharedUp: builder.Input("shared_up", dtype.F32, tensor.MustShape(
-			shapes.Embedding, shared,
-		)),
-		FeedForwardSharedDown: builder.Input("shared_down", dtype.F32, tensor.MustShape(
-			shared, shapes.Embedding,
-		)),
+		AttentionNorm:          floatInput(builder, "norm", shapes.Embedding),
+		FeedForwardRouter:      floatInput(builder, "router", shapes.Embedding, shapes.Experts),
+		FeedForwardExpertBias:  floatInput(builder, "bias", shapes.Experts),
+		FeedForwardLatentDown:  floatInput(builder, "latent_down", shapes.Embedding, latent),
+		FeedForwardLatentUp:    floatInput(builder, "latent_up", latent, shapes.Embedding),
+		FeedForwardUpExperts:   floatInput(builder, "up_exps", latent, shapes.ExpertWidth, shapes.Experts),
+		FeedForwardDownExperts: floatInput(builder, "down_exps", shapes.ExpertWidth, latent, shapes.Experts),
+		FeedForwardSharedUp:    floatInput(builder, "shared_up", shapes.Embedding, shared),
+		FeedForwardSharedDown:  floatInput(builder, "shared_down", shared, shapes.Embedding),
 	}
 	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,
@@ -154,22 +137,14 @@ func TestExecutorNemotronHAttentionBlockMatchesReference(t *testing.T) {
 	spec := modeltest.NemotronHAttention().Spec
 	positions := fixturePositions(nemotronFixtureTokens)
 	shapes := spec.TensorShapes(0)
-	input := builder.Input("input", dtype.F32, tensor.MustShape(shapes.Embedding, nemotronFixtureTokens))
+	input := floatInput(builder, "input", shapes.Embedding, nemotronFixtureTokens)
 	weights := model.LayerGraphWeights{
-		AttentionNorm: builder.Input("norm", dtype.F32, tensor.MustShape(shapes.Embedding)),
-		AttentionQ: builder.Input("q", dtype.F32, tensor.MustShape(
-			shapes.Embedding, shapes.QueryProjectionWidth(),
-		)),
-		AttentionK: builder.Input("k", dtype.F32, tensor.MustShape(
-			shapes.Embedding, shapes.KeyProjectionWidth(),
-		)),
-		AttentionV: builder.Input("v", dtype.F32, tensor.MustShape(
-			shapes.Embedding, shapes.ValueProjectionWidth(),
-		)),
-		AttentionOutput: builder.Input("output", dtype.F32, tensor.MustShape(
-			shapes.AttentionOutputWidth(), shapes.Embedding,
-		)),
-		AttentionOutputBias: builder.Input("output_bias", dtype.F32, tensor.MustShape(shapes.Embedding)),
+		AttentionNorm:       floatInput(builder, "norm", shapes.Embedding),
+		AttentionQ:          floatInput(builder, "q", shapes.Embedding, shapes.QueryProjectionWidth()),
+		AttentionK:          floatInput(builder, "k", shapes.Embedding, shapes.KeyProjectionWidth()),
+		AttentionV:          floatInput(builder, "v", shapes.Embedding, shapes.ValueProjectionWidth()),
+		AttentionOutput:     floatInput(builder, "output", shapes.AttentionOutputWidth(), shapes.Embedding),
+		AttentionOutputBias: floatInput(builder, "output_bias", shapes.Embedding),
 	}
 	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,

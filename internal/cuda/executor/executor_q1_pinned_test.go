@@ -136,11 +136,11 @@ func (c q1PinnedCase) run(t *testing.T, cuda *Executor) executorPin {
 	var weight, input, output *tensor.Tensor
 	if c.groups == 0 {
 		weight = builder.Input("weight", dtype.Q1_0, tensor.MustShape(c.inner, c.rows))
-		input = builder.Input("input", dtype.F32, tensor.MustShape(c.inner, c.columns))
+		input = floatInput(builder, "input", c.inner, c.columns)
 		output = builder.MulMat(weight, input)
 	} else {
 		weight = builder.Input("weight", dtype.Q1_0, tensor.MustShape(c.inner, c.rows, c.groups))
-		input = builder.Input("input", dtype.F32, tensor.MustShape(c.inner, c.groups, c.columns))
+		input = floatInput(builder, "input", c.inner, c.groups, c.columns)
 		output = builder.GroupedMulMat(weight, input)
 	}
 	testcheck.NoError(t, builder.Err())

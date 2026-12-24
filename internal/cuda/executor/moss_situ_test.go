@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -19,8 +18,8 @@ func TestARoundedSITUFoldsIntoOneKernel(t *testing.T) {
 	const gateBound, hiddenBound = 4, 25
 	build := func(keep bool) (*CompiledGraph, *tensor.Tensor, map[*tensor.Tensor]reference.Value) {
 		b := tensor.NewBuilder()
-		gate := b.Input("gate", dtype.F32, tensor.MustShape(96, 24))
-		up := b.Input("up", dtype.F32, tensor.MustShape(96, 24))
+		gate := floatInput(b, "gate", 96, 24)
+		up := floatInput(b, "up", 96, 24)
 		round := b.BF16RoundNative
 		bounded := func(x *tensor.Tensor, bound float32) *tensor.Tensor {
 			return round(b.Scale(round(b.Tanh(round(b.Scale(x, tensor.UnitScale/bound)))), bound))
@@ -62,7 +61,7 @@ func TestASITUReadsItsProductsHalvesWhereTheyLie(t *testing.T) {
 	const gateBound, hiddenBound, width, tokens = 4, 25, 96, 24
 	build := func(keep bool) (*CompiledGraph, *tensor.Tensor, map[*tensor.Tensor]reference.Value) {
 		b := tensor.NewBuilder()
-		product := b.Input("product", dtype.F32, tensor.MustShape(2*width, tokens))
+		product := floatInput(b, "product", 2*width, tokens)
 		half := func(offset uint64) *tensor.Tensor {
 			return b.Reshape(b.GroupSlice(product, offset, width, tensor.SingletonExtent, width), width, tokens)
 		}

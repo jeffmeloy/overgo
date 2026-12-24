@@ -28,8 +28,8 @@ func TestARoundedRotaryFoldsIntoOneKernel(t *testing.T) {
 		b := tensor.NewBuilder()
 		shape := tensor.MustShape(width, heads, tokens)
 		query, key, value := b.Input("query", dtype.F32, shape), b.Input("key", dtype.F32, shape), b.Input("value", dtype.F32, shape)
-		cosine := b.Input("cosine", dtype.F32, tensor.MustShape(width, 1, tokens))
-		sine := b.Input("sine", dtype.F32, tensor.MustShape(width, 1, tokens))
+		cosine := floatInput(b, "cosine", width, 1, tokens)
+		sine := floatInput(b, "sine", width, 1, tokens)
 		round := b.BF16RoundNative
 		var turns []*tensor.Tensor
 		rotate := func(x *tensor.Tensor) *tensor.Tensor {

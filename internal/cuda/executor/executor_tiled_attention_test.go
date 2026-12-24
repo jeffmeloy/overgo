@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -40,12 +39,12 @@ func TestExecutorBF16AttentionMatchesRoundedReference(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			width := testCase.width
 			builder := tensor.NewBuilder()
-			query := builder.Input("q", dtype.F32, tensor.MustShape(width, testCase.queryHeads, testCase.queryTokens))
-			key := builder.Input("k", dtype.F32, tensor.MustShape(width, testCase.keyValHeads, testCase.kvTokens))
-			value := builder.Input("v", dtype.F32, tensor.MustShape(width, testCase.keyValHeads, testCase.kvTokens))
+			query := floatInput(builder, "q", width, testCase.queryHeads, testCase.queryTokens)
+			key := floatInput(builder, "k", width, testCase.keyValHeads, testCase.kvTokens)
+			value := floatInput(builder, "v", width, testCase.keyValHeads, testCase.kvTokens)
 			var keyBias *tensor.Tensor
 			if testCase.masked {
-				keyBias = builder.Input("key_bias", dtype.F32, tensor.MustShape(testCase.kvTokens))
+				keyBias = floatInput(builder, "key_bias", testCase.kvTokens)
 			}
 			round := builder.BF16Round
 			if width < uint64(attentionBF16Width) {
@@ -123,13 +122,13 @@ func TestExecutorTiledAttentionMatchesReference(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			builder := tensor.NewBuilder()
-			query := builder.Input("q", dtype.F32, tensor.MustShape(testCase.width, testCase.queryHeads, testCase.queryTokens))
-			key := builder.Input("k", dtype.F32, tensor.MustShape(testCase.width, testCase.keyValHeads, testCase.kvTokens))
-			value := builder.Input("v", dtype.F32, tensor.MustShape(testCase.width, testCase.keyValHeads, testCase.kvTokens))
+			query := floatInput(builder, "q", testCase.width, testCase.queryHeads, testCase.queryTokens)
+			key := floatInput(builder, "k", testCase.width, testCase.keyValHeads, testCase.kvTokens)
+			value := floatInput(builder, "v", testCase.width, testCase.keyValHeads, testCase.kvTokens)
 			var attention *tensor.Tensor
 			var keyBias *tensor.Tensor
 			if testCase.maskFrom != 0 {
-				keyBias = builder.Input("key_bias", dtype.F32, tensor.MustShape(testCase.kvTokens))
+				keyBias = floatInput(builder, "key_bias", testCase.kvTokens)
 				attention = builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{KeyBias: keyBias, Scale: testCase.scale, Causal: false})
 			} else {
 				attention = builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: testCase.scale, Causal: false})

@@ -75,13 +75,13 @@ func TestAttentionBindingOwnsReadsAndScratch(t *testing.T) {
 		b := tensor.NewBuilder()
 		b.SetCacheAppendPlan(tensor.CacheAppendPlan{ActiveTokens: span, CapacityTokens: capacity})
 		appendKV := func(name string) *tensor.Tensor {
-			cache := b.Input(name, dtype.F32, tensor.MustShape(width, 1, capacity))
-			rows := b.Input(name+"_append", dtype.F32, tensor.MustShape(width, 1, span))
+			cache := floatInput(b, name, width, 1, capacity)
+			rows := floatInput(b, name+"_append", width, 1, span)
 			return b.AppendCache(cache, rows, 2)
 		}
-		q := b.Input("q", dtype.F32, tensor.MustShape(width, heads, span))
+		q := floatInput(b, "q", width, heads, span)
 		node := b.AttentionWithOptions(q, appendKV("k"), appendKV("v"), tensor.AttentionOptions{
-			Scale: 0.125, Causal: true, QueryStart: span, Window: 96, KeyBias: b.Input("bias", dtype.F32, tensor.MustShape(capacity)),
+			Scale: 0.125, Causal: true, QueryStart: span, Window: 96, KeyBias: floatInput(b, "bias", capacity),
 		})
 		testcheck.NoError(t, b.Err())
 		graph := testcheck.Must(Compile(node))(t)
@@ -103,7 +103,7 @@ func TestAttentionBindingOwnsReadsAndScratch(t *testing.T) {
 	t.Run("attention folded into residual", func(t *testing.T) {
 		b := tensor.NewBuilder()
 		round := func(name string, tokens uint64) *tensor.Tensor {
-			return b.BF16Round(b.Input(name, dtype.F32, tensor.MustShape(128, 2, tokens)))
+			return b.BF16Round(floatInput(b, name, 128, 2, tokens))
 		}
 		q, k, v := round("q", 16), round("k", 513), round("v", 513)
 		read := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: 1, ScoresInRegisters: true})
@@ -120,7 +120,7 @@ func TestAttentionBindingOwnsReadsAndScratch(t *testing.T) {
 	})
 	t.Run("suffix and earlier span", func(t *testing.T) {
 		b := tensor.NewBuilder()
-		q := b.Input("q", dtype.F32, tensor.MustShape(64, 4, 2))
+		q := floatInput(b, "q", 64, 4, 2)
 		k := b.Input("k", dtype.BF16, tensor.MustShape(64, 1, 1024))
 		v := b.Input("v", dtype.BF16, k.Shape)
 		node := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: 1, Causal: true, Window: 32})
@@ -139,11 +139,11 @@ func TestAttentionBindingOwnsReadsAndScratch(t *testing.T) {
 	})
 	t.Run("masked decode", func(t *testing.T) {
 		b := tensor.NewBuilder()
-		q := b.Input("q", dtype.F32, tensor.MustShape(64, 4, 1))
-		k := b.Input("k", dtype.F32, tensor.MustShape(64, 1, 4096))
+		q := floatInput(b, "q", 64, 4, 1)
+		k := floatInput(b, "k", 64, 1, 4096)
 		v := b.Input("v", dtype.F32, k.Shape)
 		node := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: 1, Causal: true, QueryStart: 4095, Window: 256,
-			BlockIDs: b.Input("blocks", dtype.F32, tensor.MustShape(4096))})
+			BlockIDs: floatInput(b, "blocks", 4096)})
 		testcheck.NoError(t, b.Err())
 		graph := testcheck.Must(Compile(node))(t)
 		trace := probeAttention(t, graph, node, node.Attrs)
@@ -153,10 +153,10 @@ func TestAttentionBindingOwnsReadsAndScratch(t *testing.T) {
 	})
 	t.Run("selected rows", func(t *testing.T) {
 		b := tensor.NewBuilder()
-		q := b.Input("q", dtype.F32, tensor.MustShape(256, 24, 2))
-		k := b.Input("k", dtype.F32, tensor.MustShape(256, 2, 4096))
+		q := floatInput(b, "q", 256, 24, 2)
+		k := floatInput(b, "k", 256, 2, 4096)
 		v := b.Input("v", dtype.F32, k.Shape)
-		ids := b.Input("ids", dtype.F32, tensor.MustShape(2048, 2))
+		ids := floatInput(b, "ids", 2048, 2)
 		node := b.SparseAttentionWithOffset(q, k, v, ids, 1, true, 2046)
 		testcheck.NoError(t, b.Err())
 		graph := testcheck.Must(Compile(node))(t)
@@ -224,7 +224,7 @@ func TestMediaAttentionDispatch(t *testing.T) {
 			for _, eight := range []bool{false, true} {
 				b := tensor.NewBuilder()
 				head := func(name string, heads, tokens uint64) *tensor.Tensor {
-					x := b.Input(name, dtype.F32, tensor.MustShape(128, heads, tokens))
+					x := floatInput(b, name, 128, heads, tokens)
 					if eight {
 						return x
 					}
@@ -235,7 +235,7 @@ func TestMediaAttentionDispatch(t *testing.T) {
 				}
 				opts := tensor.AttentionOptions{Scale: 1, EightBit: eight, ScoresInRegisters: tc.registers && !eight}
 				if tc.bias {
-					opts.KeyBias = b.Input("bias", dtype.F32, tensor.MustShape(tc.keys))
+					opts.KeyBias = floatInput(b, "bias", tc.keys)
 				}
 				node := b.AttentionWithOptions(head("q", tc.heads, tc.rows), head("k", tc.kv, tc.keys), head("v", tc.kv, tc.keys), opts)
 				testcheck.NoError(t, b.Err())
@@ -271,7 +271,7 @@ func TestMediaAttentionDispatch(t *testing.T) {
 		{Scale: 1, EightBit: true, Int8: true},
 	} {
 		b := tensor.NewBuilder()
-		q := b.Input("q", dtype.F32, tensor.MustShape(128, 1, 64))
+		q := floatInput(b, "q", 128, 1, 64)
 		if b.AttentionWithOptions(q, q, q, opts) != nil || b.Err() == nil {
 			t.Errorf("admitted incompatible attention options %+v", opts)
 		}
@@ -286,14 +286,14 @@ func TestMixedAttentionWorkspace(t *testing.T) {
 	cell := buildTestCellAttention(t, b, 256, 4, 2, tensor.CellAttentionAttributes{Cells: []uint32{0}, Capacity: 128, Scale: 1})
 	stream := buildTestQSA(b, []uint32{32897, 32898}, 65536, false, 8192, true)
 	input := func(name string, width, heads, rows uint64) *tensor.Tensor {
-		return b.Input(name, dtype.F32, tensor.MustShape(width, heads, rows))
+		return floatInput(b, name, width, heads, rows)
 	}
 	grouped := b.AttentionWithOptions(b.BF16Round(input("image", 128, 48, 65)), b.BF16Round(input("joint_k", 128, 12, 577)),
-		b.BF16Round(input("joint_v", 128, 12, 577)), tensor.AttentionOptions{Scale: 1, KeyBias: b.Input("bias", dtype.F32, tensor.MustShape(577))})
+		b.BF16Round(input("joint_v", 128, 12, 577)), tensor.AttentionOptions{Scale: 1, KeyBias: floatInput(b, "bias", 577)})
 	flash := b.AttentionWithOptions(b.BF16Round(input("clip", 128, 12, 1000)), b.BF16Round(input("text_k", 128, 12, 512)),
 		b.BF16Round(input("text_v", 128, 12, 512)), tensor.AttentionOptions{Scale: 1, ScoresInRegisters: true})
 	sparse := b.SparseAttentionWithOffset(input("sparse", 256, 24, 2), input("past_k", 256, 2, 4096),
-		input("past_v", 256, 2, 4096), b.Input("selection", dtype.F32, tensor.MustShape(2048, 2)), 1, true, 2046)
+		input("past_v", 256, 2, 4096), floatInput(b, "selection", 2048, 2), 1, true, 2046)
 	testcheck.NoError(t, b.Err())
 	nodes := []*tensor.Tensor{cell, stream, flash, sparse, grouped}
 	kernels := []kernelFunctionID{kernelStrataCellAttnChunkQ8256x2, kernelStrataPrefillKvAppendQ8, kernelAttentionFlashBf16F32, kernelSparseAttentionSplitF32, kernelAttentionTiledBf16F32}

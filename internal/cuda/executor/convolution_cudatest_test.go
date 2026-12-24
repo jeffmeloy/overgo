@@ -17,8 +17,8 @@ func TestSpatialGroupNormalization(t *testing.T) {
 	cuda := newFixtureExecutor(t)
 	b := tensor.NewBuilder()
 	const channels, width, height = 32, 33, 19
-	x := b.Input("image", dtype.F32, tensor.MustShape(channels, width*height))
-	scale := b.Input("scale", dtype.F32, tensor.MustShape(channels))
+	x := floatInput(b, "image", channels, width*height)
+	scale := floatInput(b, "scale", channels)
 	bias := b.Input("bias", dtype.F32, scale.Shape)
 	norm := b.GroupNormNative(x, scale, bias, 8, 1e-6)
 	feeds := map[*tensor.Tensor]reference.Value{
@@ -29,7 +29,7 @@ func TestSpatialGroupNormalization(t *testing.T) {
 	// Without convolution scratch the standalone operation evaluates
 	// the original group at a time, including its affine transform.
 	want := testcheck.Must(cuda.Execute(t.Context(), []*tensor.Tensor{norm}, feeds))(t)
-	w := b.Input("kernel", dtype.F32, tensor.MustShape(3, 3, channels, channels))
+	w := floatInput(b, "kernel", 3, 3, channels, channels)
 	conv := b.Conv2DWinogradF32(b.Reshape(norm, channels, width, height), w, nil)
 	feeds[w] = patternedValue(w.Shape, 4, 0.1, 0)
 	ctx, stages := processmeasure.WithStages(t.Context())
@@ -49,9 +49,9 @@ func TestSpatialConvolutionBiasBits(t *testing.T) {
 	// Exercise the tiled transpose and its scalar fallback for the RGB head.
 	for _, channels := range []uint64{32, 3} {
 		b := tensor.NewBuilder()
-		x := b.Input("image", dtype.F32, tensor.MustShape(16, 24, 16))
-		w := b.Input("filter", dtype.F32, tensor.MustShape(3, 3, 16, channels))
-		bias := b.Input("bias", dtype.F32, tensor.MustShape(channels))
+		x := floatInput(b, "image", 16, 24, 16)
+		w := floatInput(b, "filter", 3, 3, 16, channels)
+		bias := floatInput(b, "bias", channels)
 		separate := b.Add(b.Conv2DWinogradF32(x, w, nil), bias)
 		fused := b.Conv2DWinogradF32(x, w, bias)
 		testcheck.NoError(t, b.Err())
@@ -70,8 +70,8 @@ func TestSpatialConvolutionResidency(t *testing.T) {
 	cuda := newFixtureExecutorWithWorker(t, worker)
 	for _, width := range []uint64{7, 13, 7} {
 		b := tensor.NewBuilder()
-		x := b.Input("x", dtype.F32, tensor.MustShape(8, width, 5))
-		w := b.Input("w", dtype.F32, tensor.MustShape(3, 3, 8, 8))
+		x := floatInput(b, "x", 8, width, 5)
+		w := floatInput(b, "w", 3, 3, 8, 8)
 		out := b.Conv2DWinogradF32(x, w, nil)
 		compiled, err := Compile(out)
 		testcheck.NoError(t, err)

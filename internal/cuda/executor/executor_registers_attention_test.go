@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -55,9 +54,9 @@ func TestAttentionInRegistersAgreesWithTheNativeKernel(t *testing.T) {
 		t.Run(geometry.name, func(t *testing.T) {
 			run := func(registers bool) ([]float32, string) {
 				builder := tensor.NewBuilder()
-				query := builder.Input("q", dtype.F32, tensor.MustShape(width, geometry.queryHeads, geometry.queryTokens))
-				key := builder.Input("k", dtype.F32, tensor.MustShape(width, geometry.keyHeads, geometry.keyTokens))
-				value := builder.Input("v", dtype.F32, tensor.MustShape(width, geometry.keyHeads, geometry.keyTokens))
+				query := floatInput(builder, "q", width, geometry.queryHeads, geometry.queryTokens)
+				key := floatInput(builder, "k", width, geometry.keyHeads, geometry.keyTokens)
+				value := floatInput(builder, "v", width, geometry.keyHeads, geometry.keyTokens)
 				feeds := map[*tensor.Tensor]reference.Value{
 					query: patternedValue(query.Shape, 1, 0.05, 0), key: patternedValue(key.Shape, 2, 0.05, 0), value: patternedValue(value.Shape, 3, 1, 0),
 				}
@@ -66,7 +65,7 @@ func TestAttentionInRegistersAgreesWithTheNativeKernel(t *testing.T) {
 				}
 				options := tensor.AttentionOptions{Scale: 1 / float32(math.Sqrt(width)), ScoresInRegisters: registers}
 				if geometry.keyBias {
-					bias := builder.Input("bias", dtype.F32, tensor.MustShape(geometry.keyTokens))
+					bias := floatInput(builder, "bias", geometry.keyTokens)
 					feeds[bias] = patternedValue(bias.Shape, 4, 2, -1)
 					options.KeyBias = bias
 				}

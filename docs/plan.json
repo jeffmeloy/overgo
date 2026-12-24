@@ -6,18 +6,6 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "fold-executor-tests",
-          "title": "Fold the CUDA executor's model tests onto shared fixtures, weight construction, tensor feeds and reference comparisons.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor ./internal/cuda/driver",
-          "card_work": true,
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/driver",
-            "internal/repoanalysis"
-          ],
-          "rationale": "Prepared on the host 12-23: 1,572 float input declarations and 112 pattern feed loops go behind two package-local helpers and the MOSS rotation closure is shared. Test bytes 1,236k to 1,191k, repeats of 100 tokens 25.4% to 20.8%. The test-repeat rule judges each package apart (SQA-1002: pooled across packages it forced helpers shared between lanes), and its deferral and cross-package exemption are deleted. Reference calculations untouched. Needs the cuda lane. Judge by the same tests passing."
-        },
-        {
           "id": "sweep-yields-to-lanes",
           "title": "Let a pinned lane sweep yield only to a change in code the lanes run.",
           "verify": "go test -count=1 ./internal/lanerunner",

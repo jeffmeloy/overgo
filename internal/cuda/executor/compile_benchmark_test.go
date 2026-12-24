@@ -6,6 +6,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 const benchmarkGraphLayers = 32
@@ -14,7 +15,7 @@ func benchmarkGraph() *tensor.Tensor {
 	builder := tensor.NewBuilder()
 	shape := tensor.MustShape(256, 4)
 	current := builder.Input("input", dtype.F32, shape)
-	weight := builder.Input("weight", dtype.F32, tensor.MustShape(256, 256))
+	weight := floatInput(builder, "weight", 256, 256)
 	for range benchmarkGraphLayers {
 		residual := current
 		current = builder.MulMat(weight, current)
@@ -40,10 +41,7 @@ func BenchmarkCompileGraph(b *testing.B) {
 
 func BenchmarkLaunchPointerResolution(b *testing.B) {
 	output := benchmarkGraph()
-	compiled, err := Compile(output)
-	if err != nil {
-		b.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(output))(b)
 	values := make([]driver.DevicePtr, len(compiled.order))
 	for index := range values {
 		values[index] = driver.DevicePtr(index + 1)

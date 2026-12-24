@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -19,9 +18,9 @@ func TestABF16RoundingFoldsIntoTheProductItRounds(t *testing.T) {
 	// Serial: device fixtures share the one card.
 	build := func(keep bool) (*CompiledGraph, []*tensor.Tensor, map[*tensor.Tensor]reference.Value) {
 		b := tensor.NewBuilder()
-		left := b.Input("left", dtype.F32, tensor.MustShape(64, 16))
-		right := b.Input("right", dtype.F32, tensor.MustShape(64, 16))
-		row := b.Input("row", dtype.F32, tensor.MustShape(64, 1))
+		left := floatInput(b, "left", 64, 16)
+		right := floatInput(b, "right", 64, 16)
+		row := floatInput(b, "row", 64, 1)
 		var rounded, products []*tensor.Tensor
 		round := func(product *tensor.Tensor) *tensor.Tensor {
 			products = append(products, product)

@@ -22,12 +22,12 @@ func TestANormAndItsStepsFoldIntoOneKernel(t *testing.T) {
 	build := func(keep bool) (*CompiledGraph, []*tensor.Tensor, map[*tensor.Tensor]reference.Value) {
 		b := tensor.NewBuilder()
 		round := b.BF16RoundNative
-		stream := b.Input("stream", dtype.F32, tensor.MustShape(width, tokens))
-		weight := b.Input("weight", dtype.F32, tensor.MustShape(width))
-		scale := b.Input("scale", dtype.F32, tensor.MustShape(width))
-		shift := b.Input("shift", dtype.F32, tensor.MustShape(width))
-		queries := b.Input("queries", dtype.F32, tensor.MustShape(head, heads, tokens))
-		queryWeight := b.Input("query_weight", dtype.F32, tensor.MustShape(head))
+		stream := floatInput(b, "stream", width, tokens)
+		weight := floatInput(b, "weight", width)
+		scale := floatInput(b, "scale", width)
+		shift := floatInput(b, "shift", width)
+		queries := floatInput(b, "queries", head, heads, tokens)
+		queryWeight := floatInput(b, "query_weight", head)
 		normed := round(b.RMSNormNativeMean(stream, epsilon))
 		modulated := round(b.Add(round(b.Multiply(round(b.Multiply(normed, weight)), scale)), shift))
 		queryNormed := round(b.RMSNormNativeMean(queries, epsilon))
@@ -72,9 +72,9 @@ func TestAGatedAddFoldsIntoOneKernel(t *testing.T) {
 	build := func(keep bool) (*CompiledGraph, *tensor.Tensor, map[*tensor.Tensor]reference.Value) {
 		b := tensor.NewBuilder()
 		round := b.BF16RoundNative
-		stream := b.Input("stream", dtype.F32, tensor.MustShape(width, tokens))
-		update := b.Input("update", dtype.F32, tensor.MustShape(width, tokens))
-		gate := b.Input("gate", dtype.F32, tensor.MustShape(width))
+		stream := floatInput(b, "stream", width, tokens)
+		update := floatInput(b, "update", width, tokens)
+		gate := floatInput(b, "gate", width)
 		gated := round(b.Multiply(update, gate))
 		sum := round(b.Add(stream, gated))
 		outputs := []*tensor.Tensor{sum}
@@ -115,9 +115,9 @@ func TestAQueryNormAndItsRotationFoldIntoOneKernel(t *testing.T) {
 		round := b.BF16RoundNative
 		shape := tensor.MustShape(width, heads, tokens)
 		query := b.Input("query", dtype.F32, shape)
-		weight := b.Input("weight", dtype.F32, tensor.MustShape(width))
-		cosine := b.Input("cosine", dtype.F32, tensor.MustShape(width, 1, tokens))
-		sine := b.Input("sine", dtype.F32, tensor.MustShape(width, 1, tokens))
+		weight := floatInput(b, "weight", width)
+		cosine := floatInput(b, "cosine", width, 1, tokens)
+		sine := floatInput(b, "sine", width, 1, tokens)
 		normed := round(b.Multiply(round(b.RMSNormNativeMean(query, epsilon)), weight))
 		part := func(start uint64) *tensor.Tensor {
 			return b.Reshape(b.GroupSlice(normed, start, width/2, tensor.SingletonExtent, width/2), width/2, heads, tokens)

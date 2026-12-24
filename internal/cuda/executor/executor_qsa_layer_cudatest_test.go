@@ -134,8 +134,8 @@ func TestQSALayerMatchesStrata(t *testing.T) {
 		for _, name := range []string{"query", "key", "value", "indexer_key", "indexer_query", "indexer_norm"} {
 			named[name] = builder.Input(name, dtype.F32, inputs[name].Shape)
 		}
-		tail := builder.Input("indexer_tail", dtype.F32, tensor.MustShape(tensor.QSAIndexerWidth, tensor.QSATailRows))
-		spare := builder.Input("indexer_spare", dtype.F32, tensor.MustShape(tensor.QSAIndexerWidth))
+		tail := floatInput(builder, "indexer_tail", tensor.QSAIndexerWidth, tensor.QSATailRows)
+		spare := floatInput(builder, "indexer_spare", tensor.QSAIndexerWidth)
 		named["indexer_tail"], named["indexer_spare"] = tail, spare
 		state := make([]*tensor.Tensor, len(shapes))
 		for index, shape := range shapes {

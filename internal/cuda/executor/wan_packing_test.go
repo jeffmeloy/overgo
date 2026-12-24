@@ -176,7 +176,7 @@ func checkWanPacks(t *testing.T, eight bool) {
 			g := eightBitGeometry{wanHeads, wanHeads, rows, wanText, 1}
 			b := tensor.NewBuilder()
 			input := func(name string, n uint32) *tensor.Tensor {
-				return b.Input(name, dtype.F32, tensor.MustShape(sageWidth, wanHeads, uint64(n)))
+				return floatInput(b, name, sageWidth, wanHeads, uint64(n))
 			}
 			scale := float32(1 / math.Sqrt(sageWidth))
 			fusion := bf16AttentionFusion{query: input("q", rows), key: input("k", wanText), value: input("v", wanText), scale: scale, registers: true}
@@ -327,13 +327,13 @@ func TestWanContextLifetime(t *testing.T) {
 	program := testcheck.Must(model.CompileConditionedDiffusionProgram(options))(t)
 	b := tensor.NewBuilder()
 	b.SetMulMatCompute(tensor.MulMatComputeBF16TensorCore)
-	input := b.Input("context", dtype.F32, tensor.MustShape(dim, keys))
+	input := floatInput(b, "context", dim, keys)
 	weight := func(name string) *tensor.Tensor { return b.Input(name, dtype.BF16, tensor.MustShape(dim, dim)) }
 	wk, wv := weight("k"), weight("v")
 	var projected, biases []*tensor.Tensor
 	for layer := range pairs {
 		vector := func(name string) *tensor.Tensor {
-			node := b.Input(fmt.Sprintf("%s_%d", name, layer), dtype.F32, tensor.MustShape(dim))
+			node := floatInput(b, fmt.Sprintf("%s_%d", name, layer), dim)
 			biases = append(biases, node)
 			return node
 		}
@@ -473,7 +473,7 @@ func TestWanContextLifetime(t *testing.T) {
 			t.Fatal("F32 source unavailable")
 		}
 		exact := tensor.NewBuilder()
-		query := exact.Input("query", dtype.F32, tensor.MustShape(width, heads, 1))
+		query := floatInput(exact, "query", width, heads, 1)
 		key := exact.Input("key", dtype.F32, projected[0].Shape)
 		value := exact.Input("value", dtype.F32, projected[1].Shape)
 		read := exact.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: float32(1 / math.Sqrt(width))})

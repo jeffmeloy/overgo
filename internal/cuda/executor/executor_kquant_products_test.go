@@ -57,7 +57,7 @@ func TestKQuantSpansReadEachWeightOnce(t *testing.T) {
 		for columns := 1; columns <= widest; columns++ {
 			builder := tensor.NewBuilder()
 			weightInput := builder.Input("weights", storage, tensor.MustShape(nIn, nOut))
-			input := builder.Input("input", dtype.F32, tensor.MustShape(nIn, uint64(columns)))
+			input := floatInput(builder, "input", nIn, uint64(columns))
 			product := builder.MulMatWithCompute(weightInput, input, tensor.MulMatComputeNativeTensorCore)
 			testcheck.NoError(t, builder.Err())
 			value := testcheck.Must(reference.NewValue(input.Shape, x[:nIn*columns]))(t)

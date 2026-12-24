@@ -166,11 +166,11 @@ func TestExecutorSpanDecodeAttentionMatchesReference(t *testing.T) {
 					attention := func(position, count uint32) (*tensor.Tensor, map[*tensor.Tensor]reference.Value) {
 						builder := tensor.NewBuilder()
 						builder.SetCacheAppendPlan(tensor.CacheAppendPlan{CapacityTokens: geometry.capacity, ActiveTokens: position})
-						query := builder.Input("query", dtype.F32, tensor.MustShape(width, queryHeads, uint64(count)))
-						pastKey := builder.Input("past_key", dtype.F32, tensor.MustShape(width, keyHeads, uint64(geometry.capacity)))
-						newKey := builder.Input("new_key", dtype.F32, tensor.MustShape(width, keyHeads, uint64(count)))
-						pastValue := builder.Input("past_value", dtype.F32, tensor.MustShape(width, keyHeads, uint64(geometry.capacity)))
-						newValue := builder.Input("new_value", dtype.F32, tensor.MustShape(width, keyHeads, uint64(count)))
+						query := floatInput(builder, "query", width, queryHeads, uint64(count))
+						pastKey := floatInput(builder, "past_key", width, keyHeads, uint64(geometry.capacity))
+						newKey := floatInput(builder, "new_key", width, keyHeads, uint64(count))
+						pastValue := floatInput(builder, "past_value", width, keyHeads, uint64(geometry.capacity))
+						newValue := floatInput(builder, "new_value", width, keyHeads, uint64(count))
 						output := builder.AttentionWithOptions(builder.Reshape(query, width, queryHeads, uint64(count)),
 							builder.AppendCache(pastKey, newKey, 2), builder.AppendCache(pastValue, newValue, 2),
 							tensor.AttentionOptions{Scale: 0.5, Softcap: softcap, Causal: true, QueryStart: position, Window: window})

@@ -29,10 +29,10 @@ func TestExecutorConditionedDiffusionBlockMatchesReference(t *testing.T) {
 		ctxTokens = uint64(3)
 		headWide  = dim / heads
 	)
-	input := builder.Input("input", dtype.F32, tensor.MustShape(dim, tokens))
-	conditioning := builder.Input("conditioning", dtype.F32, tensor.MustShape(6*dim))
-	headConditioning := builder.Input("head_conditioning", dtype.F32, tensor.MustShape(dim))
-	contextInput := builder.Input("context", dtype.F32, tensor.MustShape(dim, ctxTokens))
+	input := floatInput(builder, "input", dim, tokens)
+	conditioning := floatInput(builder, "conditioning", 6*dim)
+	headConditioning := floatInput(builder, "head_conditioning", dim)
+	contextInput := floatInput(builder, "context", dim, ctxTokens)
 	weightInput := func(name string, dimensions ...uint64) *tensor.Tensor {
 		return builder.Input(name, dtype.F32, tensor.MustShape(dimensions...))
 	}

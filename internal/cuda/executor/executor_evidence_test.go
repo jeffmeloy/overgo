@@ -18,7 +18,7 @@ func TestArenaMetrics(t *testing.T) {
 	small := compileScaleFixture(t, tensor.MustShape(4))
 	// The run's graph holds its scaled input in the arena, its sum retained.
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(1<<16))
+	input := floatInput(builder, "input", 1<<16)
 	huge := testcheck.Must(Compile(builder.Add(builder.Scale(input, 2), input)))(t)
 	if large.memory.ArenaSize <= small.memory.ArenaSize {
 		t.Fatalf("fixture arena sizes = %d and %d", large.memory.ArenaSize, small.memory.ArenaSize)

@@ -6,7 +6,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/processmeasure"
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
 
@@ -18,9 +17,9 @@ import (
 func TestAProfileNamesAnAttentionByItsShape(t *testing.T) {
 	t.Parallel()
 	builder := tensor.NewBuilder()
-	query := builder.Input("query", dtype.F32, tensor.MustShape(128, 4, 96, 2))
-	key := builder.Input("key", dtype.F32, tensor.MustShape(128, 2, 40, 2))
-	value := builder.Input("value", dtype.F32, tensor.MustShape(128, 2, 40, 2))
+	query := floatInput(builder, "query", 128, 4, 96, 2)
+	key := floatInput(builder, "key", 128, 2, 40, 2)
+	value := floatInput(builder, "value", 128, 2, 40, 2)
 	attention := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: 0.0883883})
 	sum := builder.Add(query, query)
 	testcheck.NoError(t, builder.Err())

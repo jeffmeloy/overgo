@@ -22,30 +22,26 @@ func TestAMOSSBlocksElementwiseChainsLaunchOnce(t *testing.T) {
 	}{
 		"a block norm and a head norm": {func(b *tensor.Builder) []*tensor.Tensor {
 			round := b.BF16RoundNative
-			stream := b.Input("stream", dtype.F32, tensor.MustShape(width, tokens))
-			weight, scale, shift := b.Input("weight", dtype.F32, tensor.MustShape(width)), b.Input("scale", dtype.F32, tensor.MustShape(width)), b.Input("shift", dtype.F32, tensor.MustShape(width))
-			queries, queryWeight := b.Input("queries", dtype.F32, tensor.MustShape(head, heads, tokens)), b.Input("query_weight", dtype.F32, tensor.MustShape(head))
+			stream := floatInput(b, "stream", width, tokens)
+			weight, scale, shift := floatInput(b, "weight", width), floatInput(b, "scale", width), floatInput(b, "shift", width)
+			queries, queryWeight := floatInput(b, "queries", head, heads, tokens), floatInput(b, "query_weight", head)
 			normed := round(b.RMSNormNativeMean(stream, epsilon))
 			modulated := round(b.Add(round(b.Multiply(round(b.Multiply(normed, weight)), scale)), shift))
 			return []*tensor.Tensor{modulated, round(b.Multiply(round(b.RMSNormNativeMean(queries, epsilon)), queryWeight))}
 		}, 2},
 		"a gated residual sum": {func(b *tensor.Builder) []*tensor.Tensor {
 			round := b.BF16RoundNative
-			stream, update := b.Input("stream", dtype.F32, tensor.MustShape(width, tokens)), b.Input("update", dtype.F32, tensor.MustShape(width, tokens))
-			gate := b.Input("gate", dtype.F32, tensor.MustShape(width))
+			stream, update := floatInput(b, "stream", width, tokens), floatInput(b, "update", width, tokens)
+			gate := floatInput(b, "gate", width)
 			return []*tensor.Tensor{round(b.Add(stream, round(b.Multiply(update, gate))))}
 		}, 1},
 		"a head norm and its rotation": {func(b *tensor.Builder) []*tensor.Tensor {
 			round := b.BF16RoundNative
 			shape := tensor.MustShape(head, heads, tokens)
-			query, weight := b.Input("query", dtype.F32, shape), b.Input("weight", dtype.F32, tensor.MustShape(head))
-			cosine, sine := b.Input("cosine", dtype.F32, tensor.MustShape(head, 1, tokens)), b.Input("sine", dtype.F32, tensor.MustShape(head, 1, tokens))
+			query, weight := b.Input("query", dtype.F32, shape), floatInput(b, "weight", head)
+			cosine, sine := floatInput(b, "cosine", head, 1, tokens), floatInput(b, "sine", head, 1, tokens)
 			normed := round(b.Multiply(round(b.RMSNormNativeMean(query, epsilon)), weight))
-			part := func(start uint64) *tensor.Tensor {
-				return b.Reshape(b.GroupSlice(normed, start, head/2, tensor.SingletonExtent, head/2), head/2, heads, tokens)
-			}
-			turned := b.Concat(b.Scale(part(head/2), -tensor.UnitScale), part(0), tensor.FirstOffset)
-			return []*tensor.Tensor{round(b.Add(round(b.Multiply(normed, cosine)), round(b.Multiply(turned, sine))))}
+			return []*tensor.Tensor{rotatedHeads(b, normed, cosine, sine, head, heads, tokens)}
 		}, 1},
 	}
 	for name, chain := range chains {
@@ -67,21 +63,17 @@ func TestAMOSSBlocksQueryAndKeyProductsNormAndRotateInTheirEpilogue(t *testing.T
 	const inner, head, heads, tokens, epsilon = 256, 128, 2, 24, 1e-6
 	b := tensor.NewBuilder()
 	round := b.BF16RoundNative
-	stream := b.Input("stream", dtype.F32, tensor.MustShape(inner, tokens))
+	stream := floatInput(b, "stream", inner, tokens)
 	vector := func(name string, width uint64) *tensor.Tensor {
-		return b.Input(name, dtype.F32, tensor.MustShape(width))
+		return floatInput(b, name, width)
 	}
 	modulated := round(b.Add(round(b.Multiply(round(b.Multiply(round(b.RMSNormNativeMean(stream, epsilon)), vector("norm1", inner))),
 		vector("scale", inner))), vector("shift", inner)))
-	cosine, sine := b.Input("cosine", dtype.F32, tensor.MustShape(head, 1, tokens)), b.Input("sine", dtype.F32, tensor.MustShape(head, 1, tokens))
+	cosine, sine := floatInput(b, "cosine", head, 1, tokens), floatInput(b, "sine", head, 1, tokens)
 	chain := func(name string) *tensor.Tensor {
 		projected := b.MulMat(b.Input(name+".weight", dtype.I8ConvRot, tensor.MustShape(inner, head*heads)), modulated)
 		normed := round(b.Multiply(round(b.RMSNormNativeMean(b.Reshape(projected, head, heads, tokens), epsilon)), vector(name+"_norm", head)))
-		part := func(start uint64) *tensor.Tensor {
-			return b.Reshape(b.GroupSlice(normed, start, head/2, tensor.SingletonExtent, head/2), head/2, heads, tokens)
-		}
-		turned := b.Concat(b.Scale(part(head/2), -tensor.UnitScale), part(0), tensor.FirstOffset)
-		return round(b.Add(round(b.Multiply(normed, cosine)), round(b.Multiply(turned, sine))))
+		return rotatedHeads(b, normed, cosine, sine, head, heads, tokens)
 	}
 	compiled := testcheck.Must(Compile(chain("q"), chain("k")))(t)
 	if len(compiled.launches) != 2 {
@@ -97,19 +89,27 @@ func TestANormTwoRotationsReadIsComputedForBoth(t *testing.T) {
 	const width, heads, tokens, epsilon = 128, 3, 12, 1e-6
 	b := tensor.NewBuilder()
 	round := b.BF16RoundNative
-	query, weight := b.Input("query", dtype.F32, tensor.MustShape(width, heads, tokens)), b.Input("weight", dtype.F32, tensor.MustShape(width))
+	query, weight := floatInput(b, "query", width, heads, tokens), floatInput(b, "weight", width)
 	normed := round(b.Multiply(round(b.RMSNormNativeMean(query, epsilon)), weight))
 	rotated := func(name string) *tensor.Tensor {
-		cosine := b.Input(name+".cosine", dtype.F32, tensor.MustShape(width, 1, tokens))
-		sine := b.Input(name+".sine", dtype.F32, tensor.MustShape(width, 1, tokens))
-		part := func(start uint64) *tensor.Tensor {
-			return b.Reshape(b.GroupSlice(normed, start, width/2, tensor.SingletonExtent, width/2), width/2, heads, tokens)
-		}
-		turned := b.Concat(b.Scale(part(width/2), -tensor.UnitScale), part(0), tensor.FirstOffset)
-		return round(b.Add(round(b.Multiply(normed, cosine)), round(b.Multiply(turned, sine))))
+		cosine := floatInput(b, name+".cosine", width, 1, tokens)
+		sine := floatInput(b, name+".sine", width, 1, tokens)
+		return rotatedHeads(b, normed, cosine, sine, width, heads, tokens)
 	}
 	compiled := testcheck.Must(Compile(rotated("a"), rotated("b")))(t)
 	if len(compiled.launches) != 3 {
 		t.Errorf("a norm two rotations read compiles to %d launches; want 3, the norm stored and each rotation of it", len(compiled.launches))
 	}
+}
+
+// rotatedHeads is normed's heads of width head turned by a rotary embedding's tables as the MOSS denoiser builds it: each
+// head's second half negated ahead of its first, the heads times cosine added to that times sine, every product and
+// the sum rounded.
+func rotatedHeads(b *tensor.Builder, normed, cosine, sine *tensor.Tensor, head, heads, tokens uint64) *tensor.Tensor {
+	round := b.BF16RoundNative
+	part := func(start uint64) *tensor.Tensor {
+		return b.Reshape(b.GroupSlice(normed, start, head/2, tensor.SingletonExtent, head/2), head/2, heads, tokens)
+	}
+	turned := b.Concat(b.Scale(part(head/2), -tensor.UnitScale), part(0), tensor.FirstOffset)
+	return round(b.Add(round(b.Multiply(normed, cosine)), round(b.Multiply(turned, sine))))
 }

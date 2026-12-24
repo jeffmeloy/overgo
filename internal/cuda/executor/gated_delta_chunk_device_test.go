@@ -20,9 +20,7 @@ func TestGatedDeltaChunkLifetime(t *testing.T) {
 	for _, tokens := range []uint64{65, 129, 1, 65} {
 		out := chunkTestGraph(t, tokens)
 		feeds := map[*tensor.Tensor]reference.Value{}
-		for i, in := range out.Inputs {
-			feeds[in] = patternedValue(in.Shape, i+3, .01, -.1)
-		}
+		feedPatterns(feeds, 3, .01, -.1, out.Inputs...)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		if _, err := cuda.Execute(ctx, []*tensor.Tensor{out}, feeds); !errors.Is(err, context.Canceled) {

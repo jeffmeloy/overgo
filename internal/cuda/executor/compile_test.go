@@ -13,7 +13,7 @@ import (
 
 func TestCompiledRetainedMemory(t *testing.T) {
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(1024))
+	input := floatInput(builder, "input", 1024)
 	producer := builder.Add(input, input)
 	view := builder.FlatSlice(producer, 24, 1000)
 	compiled := testcheck.Must(Compile(view))(t)
@@ -145,7 +145,7 @@ func TestCompileHoldsLaunchWords(t *testing.T) {
 		refusal []string
 	}{
 		{"a dimension past a word", func(b *tensor.Builder) *tensor.Tensor {
-			input := b.Input("input", dtype.F32, tensor.MustShape(wordPast))
+			input := floatInput(b, "input", wordPast)
 			return b.Add(input, input)
 		}, []string{"CUDA add (tensor ", "output dimension 0 is 4294967296, past the 4294967295"}},
 		{"a count past a word", func(b *tensor.Builder) *tensor.Tensor {
@@ -159,16 +159,16 @@ func TestCompileHoldsLaunchWords(t *testing.T) {
 			return b.MulMat(b.Input("weight", dtype.F32, shape), b.Input("input", dtype.F32, shape))
 		}, []string{"CUDA mul_mat (tensor ", "input 0 dimension 0 is 2147483648, past the 2147483647"}},
 		{"an elementwise dimension past a signed word", func(b *tensor.Builder) *tensor.Tensor {
-			input := b.Input("input", dtype.F32, tensor.MustShape(signedPast))
+			input := floatInput(b, "input", signedPast)
 			return b.Add(input, input)
 		}, nil},
 		{"a mul_mat output past a word", func(b *tensor.Builder) *tensor.Tensor {
-			weight := b.Input("weight", dtype.F32, tensor.MustShape(inner, wideRows))
-			return b.MulMat(weight, b.Input("input", dtype.F32, tensor.MustShape(inner, wideColumns)))
+			weight := floatInput(b, "weight", inner, wideRows)
+			return b.MulMat(weight, floatInput(b, "input", inner, wideColumns))
 		}, nil},
 		{"a view past a word that is no output", func(b *tensor.Builder) *tensor.Tensor {
 			view := b.Reshape(b.Input("input", dtype.F32, wide), wideColumns, wideRows)
-			return b.MulMat(b.Input("weight", dtype.F32, tensor.MustShape(wideColumns, 1)), view)
+			return b.MulMat(floatInput(b, "weight", wideColumns, 1), view)
 		}, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -211,7 +211,7 @@ func TestCompiledRetainedTargetsUseOutputSlots(t *testing.T) {
 		fixturePointer = driver.DevicePtr(deviceAllocationAlignment)
 	)
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(fixtureWidth))
+	input := floatInput(builder, "input", fixtureWidth)
 	first := builder.Scale(input, 2)
 	second := builder.Scale(first, 3)
 	compiled := testcheck.Must(Compile(first, second))(t)
@@ -229,7 +229,7 @@ func TestCompiledRetainedTargetsUseOutputSlots(t *testing.T) {
 		t.Fatalf("indexed targets = %+v", targets.values)
 	}
 	otherBuilder := tensor.NewBuilder()
-	other := otherBuilder.Input("other", dtype.F32, tensor.MustShape(fixtureWidth))
+	other := floatInput(otherBuilder, "other", fixtureWidth)
 	if err := targets.Set(other, value); err == nil {
 		t.Fatal("non-output target accepted")
 	}
@@ -253,7 +253,7 @@ func TestNativeWeightStagingIsBoundedAndRowAligned(t *testing.T) {
 
 func TestCompileExternalOmitsCallerOwnedOutput(t *testing.T) {
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(1024))
+	input := floatInput(builder, "input", 1024)
 	output := builder.Scale(input, 2)
 	compiled := testcheck.Must(CompileExternal(output))(t)
 	if !compiled.externalOutputs || compiled.memory.ArenaSize != 0 {
@@ -263,7 +263,7 @@ func TestCompileExternalOmitsCallerOwnedOutput(t *testing.T) {
 
 func TestRetainedPlanOmitsOutputStorage(t *testing.T) {
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(1024))
+	input := floatInput(builder, "input", 1024)
 	first := builder.Scale(input, 2)
 	second := builder.Add(first, input)
 	compiled := testcheck.Must(Compile(first, second))(t)
@@ -278,12 +278,12 @@ func TestRetainedPlanOmitsOutputStorage(t *testing.T) {
 func TestRetainedPlanDoesNotIncreaseArena(t *testing.T) {
 	builder := tensor.NewBuilder()
 	width := uint64(deviceAllocationAlignment / 4)
-	value := builder.Input("input", dtype.F32, tensor.MustShape(width, 1))
+	value := floatInput(builder, "input", width, 1)
 	var outputs []*tensor.Tensor
 	// Excluding the third output changes best-fit placement of later tensors.
 	for index, units := range []uint64{15, 11, 10, 10, 10, 15, 11, 4} {
 		next := units * deviceAllocationAlignment / 4
-		weights := builder.Input("weights", dtype.F32, tensor.MustShape(width, next))
+		weights := floatInput(builder, "weights", width, next)
 		value = builder.MulMat(weights, value)
 		width = next
 		if index == 2 || index == 6 || index == 7 {
@@ -313,7 +313,7 @@ func TestRetainedSmallViewCopiesOutOfItsSource(t *testing.T) {
 		viewBucket                 = 256
 	)
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(producerValues))
+	input := floatInput(builder, "input", producerValues)
 	producer := builder.Add(input, input)
 	view := builder.FlatSlice(producer, producerValues-viewValues, viewValues)
 	compiled, err := Compile(view)
@@ -356,7 +356,7 @@ func TestRetainedSmallViewCopiesOutOfItsSource(t *testing.T) {
 
 func TestRetainedAliasPlanOmitsProducerStorage(t *testing.T) {
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(1024))
+	input := floatInput(builder, "input", 1024)
 	producer := builder.Scale(input, 2)
 	view := builder.FlatSlice(producer, 24, 1000)
 	compiled := testcheck.Must(Compile(view))(t)
@@ -375,7 +375,7 @@ func TestRetainedAliasPlanOmitsProducerStorage(t *testing.T) {
 
 func TestRetainedAliasPlanPreservesBoundWholeViews(t *testing.T) {
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(1024))
+	input := floatInput(builder, "input", 1024)
 	producer := builder.Scale(input, 2)
 	view := builder.FlatSlice(producer, 24, 1000)
 	other := builder.Scale(input, 3)
@@ -395,8 +395,8 @@ func TestRetainedAliasPlanPreservesBoundWholeViews(t *testing.T) {
 func TestCompiledRuntimeAttributesUseNodeIndexes(t *testing.T) {
 	builder := tensor.NewBuilder()
 	builder.SetCacheAppendPlan(tensor.CacheAppendPlan{ActiveTokens: 2, CapacityTokens: 4})
-	input := builder.Input("input", dtype.F32, tensor.MustShape(2, 1, 4))
-	appendValue := builder.Input("append", dtype.F32, tensor.MustShape(2, 1, 1))
+	input := floatInput(builder, "input", 2, 1, 4)
+	appendValue := floatInput(builder, "append", 2, 1, 1)
 	output := builder.AppendCache(input, appendValue, 2)
 	compiled, err := Compile(output)
 	testcheck.NoError(t, err)
@@ -413,7 +413,7 @@ func TestCompiledRuntimeAttributesUseNodeIndexes(t *testing.T) {
 	if err = attributes.Set(output, tensor.CacheAppendAttributes{Axis: 2, Offset: 4}); err == nil {
 		t.Fatal("out-of-capacity runtime append accepted")
 	}
-	other := tensor.NewBuilder().Input("other", dtype.F32, tensor.MustShape(4))
+	other := floatInput(tensor.NewBuilder(), "other", 4)
 	if err = attributes.Set(other, tensor.GetRowsAttributes{Rows: []uint32{1}}); err == nil {
 		t.Fatal("foreign runtime node accepted")
 	}
@@ -422,7 +422,7 @@ func TestCompiledRuntimeAttributesUseNodeIndexes(t *testing.T) {
 func TestCompiledMultiRoPERetainsPolicy(t *testing.T) {
 	for _, layout := range []tensor.RoPELayout{tensor.RoPELayoutNormal, tensor.RoPELayoutNeoX} {
 		builder := tensor.NewBuilder()
-		input := builder.Input("input", dtype.F32, tensor.MustShape(8, 1, 1))
+		input := floatInput(builder, "input", 8, 1, 1)
 		positions := [tensor.MaxDimensions][]uint32{{3}, {5}, {7}, {0}}
 		output := builder.RoPEWithOptions(input, tensor.RoPEOptions{
 			Layout: layout, MultiPositions: &positions, Sections: [tensor.MaxDimensions]int32{2, 1, 1},
@@ -501,8 +501,8 @@ func TestGeneratedKernelArgumentCountValidation(t *testing.T) {
 
 func TestCompileDetectsBLASAndRejectsNilGraph(t *testing.T) {
 	builder := tensor.NewBuilder()
-	left := builder.Input("left", dtype.F32, tensor.MustShape(2, 2))
-	right := builder.Input("right", dtype.F32, tensor.MustShape(2, 2))
+	left := floatInput(builder, "left", 2, 2)
+	right := floatInput(builder, "right", 2, 2)
 	compiled := testcheck.Must(Compile(builder.MulMat(left, right)))(t)
 	if !compiled.needBlas {
 		t.Fatal("F32 matrix graph did not request BLAS")
@@ -535,7 +535,7 @@ func TestDeviceBufferBucket(t *testing.T) {
 func TestRetainedOutputLayoutUsesOneAlignedSpan(t *testing.T) {
 	const fixtureWidth = 5
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(fixtureWidth, 1))
+	input := floatInput(builder, "input", fixtureWidth, 1)
 	first := builder.SiLU(input)
 	second := builder.Sigmoid(first)
 	compiled := testcheck.Must(Compile(second))(t)
@@ -557,8 +557,8 @@ func TestRetainedOutputLayoutUsesOneAlignedSpan(t *testing.T) {
 func TestCompileFusesSingleUseWeightedRMSNorm(t *testing.T) {
 	const fixtureWidth = 8
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(fixtureWidth, 2))
-	weight := builder.Input("weight", dtype.F32, tensor.MustShape(fixtureWidth))
+	input := floatInput(builder, "input", fixtureWidth, 2)
+	weight := floatInput(builder, "weight", fixtureWidth)
 	normalized := builder.RMSNorm(input, 1e-5)
 	output := builder.Multiply(normalized, weight)
 	compiled := testcheck.Must(Compile(output))(t)
@@ -581,7 +581,7 @@ func TestCompileFusesResidualAddIntoWeightedRMSNorm(t *testing.T) {
 	shape := tensor.MustShape(fixtureWidth, 2)
 	left := builder.Input("left", dtype.F32, shape)
 	right := builder.Input("right", dtype.F32, shape)
-	weight := builder.Input("weight", dtype.F32, tensor.MustShape(fixtureWidth))
+	weight := floatInput(builder, "weight", fixtureWidth)
 	residual := builder.Add(left, right)
 	normalized := builder.RMSNorm(residual, 1e-5)
 	output := builder.Multiply(normalized, weight)
@@ -602,9 +602,9 @@ func TestCompileFusesResidualAddIntoWeightedRMSNorm(t *testing.T) {
 func TestCompileFoldsBroadcastBiasIntoWeightedRMSNorm(t *testing.T) {
 	const fixtureWidth = 8
 	builder := tensor.NewBuilder()
-	input := builder.Input("input", dtype.F32, tensor.MustShape(fixtureWidth, 2))
-	bias := builder.Input("bias", dtype.F32, tensor.MustShape(fixtureWidth))
-	weight := builder.Input("weight", dtype.F32, tensor.MustShape(fixtureWidth))
+	input := floatInput(builder, "input", fixtureWidth, 2)
+	bias := floatInput(builder, "bias", fixtureWidth)
+	weight := floatInput(builder, "weight", fixtureWidth)
 	biased := builder.Add(input, bias)
 	normalized := builder.RMSNorm(biased, 1e-5)
 	output := builder.Multiply(normalized, weight)
@@ -652,7 +652,7 @@ func streamMix(builder *tensor.Builder, x *tensor.Tensor, width, streams uint64)
 func TestCompileFusesStreamSum(t *testing.T) {
 	const width, streams, tokens = 8, 4, 2
 	builder := tensor.NewBuilder()
-	gate := builder.Input("gate", dtype.F32, tensor.MustShape(width*streams, tokens))
+	gate := floatInput(builder, "gate", width*streams, tokens)
 	up := builder.Input("up", dtype.F32, gate.Shape)
 	gated := builder.Multiply(builder.Sigmoid(gate), up)
 	output, first := streamMix(builder, gated, width, streams)
@@ -708,9 +708,9 @@ func streamCombine(builder *tensor.Builder, residual, current, x *tensor.Tensor)
 func TestCompileFusesStreamCombine(t *testing.T) {
 	const width, streams, tokens = 8, 4, 2
 	builder := tensor.NewBuilder()
-	residual := builder.Input("residual", dtype.F32, tensor.MustShape(width, streams, tokens))
-	current := builder.Input("current", dtype.F32, tensor.MustShape(width, tokens))
-	x := builder.Input("x", dtype.F32, tensor.MustShape(streams, tokens))
+	residual := floatInput(builder, "residual", width, streams, tokens)
+	current := floatInput(builder, "current", width, tokens)
+	x := floatInput(builder, "x", streams, tokens)
 	output, product, gate := streamCombine(builder, residual, current, x)
 	compiled, err := Compile(output)
 	testcheck.NoError(t, err)
@@ -763,8 +763,8 @@ func TestCompileFusesHyperNorms(t *testing.T) {
 	const width, streams, rank = 64, 4, 32
 	builder := tensor.NewBuilder()
 	builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
-	input := builder.Input("input", dtype.F32, tensor.MustShape(width, streams, 1))
-	weight := builder.Input("weight", dtype.F32, tensor.MustShape(width, streams))
+	input := floatInput(builder, "input", width, streams, 1)
+	weight := floatInput(builder, "weight", width, streams)
 	down := builder.Input("down", dtype.Q8_0, tensor.MustShape(width*streams, rank))
 	up := builder.Input("up", dtype.Q8_0, tensor.MustShape(rank, width))
 	normalized, gate, low, output := hyperNorms(builder, input, weight, down, up)
@@ -787,7 +787,7 @@ func TestCompileFusesWeightedRMSNormAndActivatedGate(t *testing.T) {
 	shape := tensor.MustShape(fixtureWidth, 2)
 	input := builder.Input("input", dtype.F32, shape)
 	gate := builder.Input("gate", dtype.F32, shape)
-	weight := builder.Input("weight", dtype.F32, tensor.MustShape(fixtureWidth))
+	weight := floatInput(builder, "weight", fixtureWidth)
 	normalized := builder.RMSNorm(input, 1e-5)
 	weighted := builder.Multiply(normalized, weight)
 	activation := builder.SiLU(gate)
@@ -840,7 +840,7 @@ func TestStrataRoundMemoryLayout(t *testing.T) {
 
 func TestBoundLayerAttributes(t *testing.T) {
 	b := tensor.NewBuilder()
-	q := b.Input("q", dtype.F32, tensor.MustShape(128, 1, 2))
+	q := floatInput(b, "q", 128, 1, 2)
 	rotated := b.RoPEWithOptions(q, tensor.RoPEOptions{Positions: []uint32{3, 9}, RotaryDimensions: 128, FrequencyBase: 256, FrequencyScale: 1})
 	out := b.AttentionWithOptions(rotated, q, q, tensor.AttentionOptions{EightBit: true, Scale: 1})
 	testcheck.NoError(t, b.Err())

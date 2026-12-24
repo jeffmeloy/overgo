@@ -137,7 +137,7 @@ func TestExecutorFp8TensorCoreMulMatMatchesReference(t *testing.T) {
 	builder := tensor.NewBuilder()
 	builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 	left := builder.Input("left", dtype.F8E4M3, tensor.MustShape(inner, rows))
-	right := builder.Input("right", dtype.F32, tensor.MustShape(inner, columns))
+	right := floatInput(builder, "right", inner, columns)
 	output := builder.MulMat(left, right)
 	if !fp8TensorCoreMulMat(output) {
 		t.Fatal("fixture shape does not take the FP8 tensor-core path")

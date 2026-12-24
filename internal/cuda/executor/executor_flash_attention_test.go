@@ -118,7 +118,7 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 				options.NonCausalFlash = !testCase.f32
 			}
 			if testCase.keyBias {
-				options.KeyBias = builder.Input("key_bias", dtype.F32, tensor.MustShape(logical))
+				options.KeyBias = floatInput(builder, "key_bias", logical)
 				bias := make([]float32, logical)
 				for index := logical / 3; index < logical; index++ {
 					bias[index] = -3.402823466e38
@@ -152,9 +152,9 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 		})
 	}
 	builder := tensor.NewBuilder()
-	query := builder.Input("q", dtype.F32, tensor.MustShape(128, 4, 96))
-	key := builder.Input("k", dtype.F32, tensor.MustShape(128, 4, 96))
-	value := builder.Input("v", dtype.F32, tensor.MustShape(128, 4, 96))
+	query := floatInput(builder, "q", 128, 4, 96)
+	key := floatInput(builder, "k", 128, 4, 96)
+	value := floatInput(builder, "v", 128, 4, 96)
 	encoder, err := Compile(builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: 0.0883883}))
 	if err != nil || encoder.attentionScoreBytes == 0 {
 		t.Fatalf("an encoder's attention reserved no score staging (%v), so the tensor-core kernel read it", err)
@@ -190,7 +190,7 @@ func TestAttentionTileChoiceByGeometry(t *testing.T) {
 		var full []float32
 		for _, storage := range []dtype.Type{dtype.F32, dtype.BF16} {
 			b := tensor.NewBuilder()
-			q := b.Input("q", dtype.F32, tensor.MustShape(tc.width, 4, 33))
+			q := floatInput(b, "q", tc.width, 4, 33)
 			k := b.Input("k", storage, tensor.MustShape(tc.width, 2, 65))
 			v := b.Input("v", storage, k.Shape)
 			node := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{
@@ -238,8 +238,8 @@ func TestAttentionTileChoiceByGeometry(t *testing.T) {
 func TestAttentionChoiceReplay(t *testing.T) {
 	cuda := newFixtureExecutor(t)
 	b := tensor.NewBuilder()
-	q := b.Input("q", dtype.F32, tensor.MustShape(64, 4, 2))
-	k := b.Input("k", dtype.F32, tensor.MustShape(64, 1, 1024))
+	q := floatInput(b, "q", 64, 4, 2)
+	k := floatInput(b, "k", 64, 1, 1024)
 	v := b.Input("v", dtype.F32, k.Shape)
 	node := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: 0.125, Causal: true, QueryStart: 1022, Window: 61})
 	testcheck.NoError(t, b.Err())

@@ -123,9 +123,9 @@ func checkWanBlockPrecision(t *testing.T, storage, eight bool, context string) {
 func nativeAttentionTestGraph(t *testing.T, tokens uint64) *tensor.Tensor {
 	t.Helper()
 	b := tensor.NewBuilder()
-	q := b.Input("q", dtype.F32, tensor.MustShape(8, 4, tokens, 2))
-	k := b.Input("k", dtype.F32, tensor.MustShape(8, 2, tokens, 2))
-	v := b.Input("v", dtype.F32, tensor.MustShape(8, 2, tokens, 2))
+	q := floatInput(b, "q", 8, 4, tokens, 2)
+	k := floatInput(b, "k", 8, 2, tokens, 2)
+	v := floatInput(b, "v", 8, 2, tokens, 2)
 	out := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: .25, Causal: true, NativeMath: true})
 	if b.Err() != nil {
 		t.Fatal(b.Err())
@@ -137,9 +137,9 @@ func TestNativeAttentionSelection(t *testing.T) {
 	for _, width := range []uint64{32, 128} {
 		for _, native := range []bool{false, true} {
 			b := tensor.NewBuilder()
-			q := b.BF16Round(b.Input("q", dtype.F32, tensor.MustShape(width, 4, 16)))
-			k := b.BF16Round(b.Input("k", dtype.F32, tensor.MustShape(width, 2, 16)))
-			v := b.BF16Round(b.Input("v", dtype.F32, tensor.MustShape(width, 2, 16)))
+			q := b.BF16Round(floatInput(b, "q", width, 4, 16))
+			k := b.BF16Round(floatInput(b, "k", width, 2, 16))
+			v := b.BF16Round(floatInput(b, "v", width, 2, 16))
 			out := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: .25, NativeMath: native})
 			compiled := testcheck.Must(Compile(out))(t)
 			fusion := compiled.nodes[compiled.orderIndexes[out]].fusion
@@ -204,7 +204,7 @@ func TestNativeAttentionSelection(t *testing.T) {
 		})
 	}
 	b := tensor.NewBuilder()
-	x := b.Input("x", dtype.F32, tensor.MustShape(8, 2, tensor.NativeAttentionSoftmaxWidth+1))
+	x := floatInput(b, "x", 8, 2, tensor.NativeAttentionSoftmaxWidth+1)
 	if b.AttentionWithOptions(x, x, x, tensor.AttentionOptions{Scale: 1, NativeMath: true}) != nil || b.Err() == nil {
 		t.Fatal("native softmax limit ignored")
 	}

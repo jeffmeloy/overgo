@@ -31,17 +31,17 @@ func TestExecutorDenseSmolLM3NoRoPEBlockMatchesReference(t *testing.T) {
 		AttentionScale:  0.25,
 		NoRopeLayerStep: 4},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:   builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:      builder.Input("attn_q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:      builder.Input("attn_k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:      builder.Input("attn_v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput: builder.Input("attn_output", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardNorm: builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate: builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:   builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown: builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
+		AttentionNorm:   floatInput(builder, "attn_norm", 8),
+		AttentionQ:      floatInput(builder, "attn_q", 8, 8),
+		AttentionK:      floatInput(builder, "attn_k", 8, 4),
+		AttentionV:      floatInput(builder, "attn_v", 8, 4),
+		AttentionOutput: floatInput(builder, "attn_output", 8, 8),
+		FeedForwardNorm: floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate: floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:   floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown: floatInput(builder, "ffn_down", 12, 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder,
@@ -56,7 +56,7 @@ func TestExecutorDenseSmolLM3NoRoPEBlockMatchesReference(t *testing.T) {
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 2, 0.06, 0,
 		weights.AttentionQ,
 		weights.AttentionK,
 		weights.AttentionV,
@@ -64,15 +64,11 @@ func TestExecutorDenseSmolLM3NoRoPEBlockMatchesReference(t *testing.T) {
 		weights.FeedForwardGate,
 		weights.FeedForwardUp,
 		weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+2, 0.06, 0)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 11, 0.03, 1,
 		weights.AttentionNorm,
 		weights.FeedForwardNorm,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.03, 1)
-	}
+	)
 	checkCUDAGraph(t, feeds, graphOutputCheck{output: result.Output, tolerance: 3e-4})
 }
 
@@ -89,21 +85,21 @@ func TestExecutorDenseMiniCPMBlockMatchesReference(t *testing.T) {
 		ValueLength:       4,
 		RopeFrequencyBase: 10000},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:       builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:          builder.Input("attn_q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:          builder.Input("attn_k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:          builder.Input("attn_v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput:     builder.Input("attn_output", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionOutputBias: builder.Input("attn_output_bias", dtype.F32, tensor.MustShape(8)),
-		FeedForwardNorm:     builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate:     builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:       builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown:     builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
-		FeedForwardGateBias: builder.Input("ffn_gate_bias", dtype.F32, tensor.MustShape(12)),
-		FeedForwardUpBias:   builder.Input("ffn_up_bias", dtype.F32, tensor.MustShape(12)),
-		FeedForwardDownBias: builder.Input("ffn_down_bias", dtype.F32, tensor.MustShape(8)),
+		AttentionNorm:       floatInput(builder, "attn_norm", 8),
+		AttentionQ:          floatInput(builder, "attn_q", 8, 8),
+		AttentionK:          floatInput(builder, "attn_k", 8, 4),
+		AttentionV:          floatInput(builder, "attn_v", 8, 4),
+		AttentionOutput:     floatInput(builder, "attn_output", 8, 8),
+		AttentionOutputBias: floatInput(builder, "attn_output_bias", 8),
+		FeedForwardNorm:     floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate:     floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:       floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown:     floatInput(builder, "ffn_down", 12, 8),
+		FeedForwardGateBias: floatInput(builder, "ffn_gate_bias", 12),
+		FeedForwardUpBias:   floatInput(builder, "ffn_up_bias", 12),
+		FeedForwardDownBias: floatInput(builder, "ffn_down_bias", 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder,
@@ -118,7 +114,7 @@ func TestExecutorDenseMiniCPMBlockMatchesReference(t *testing.T) {
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 2, 0.06, 0,
 		weights.AttentionQ,
 		weights.AttentionK,
 		weights.AttentionV,
@@ -126,23 +122,17 @@ func TestExecutorDenseMiniCPMBlockMatchesReference(t *testing.T) {
 		weights.FeedForwardGate,
 		weights.FeedForwardUp,
 		weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+2, 0.06, 0)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 11, 0.03, 1,
 		weights.AttentionNorm,
 		weights.FeedForwardNorm,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.03, 1)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 20, 0.02, -0.01,
 		weights.AttentionOutputBias,
 		weights.FeedForwardGateBias,
 		weights.FeedForwardUpBias,
 		weights.FeedForwardDownBias,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+20, 0.02, -0.01)
-	}
+	)
 	checkCUDAGraph(t, feeds, graphOutputCheck{output: result.Output, tolerance: 3e-4})
 }
 
@@ -164,17 +154,17 @@ func TestExecutorDenseGraniteNoRoPEBlockMatchesReference(t *testing.T) {
 
 		RopeDisabled: true},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:   builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:      builder.Input("attn_q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:      builder.Input("attn_k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:      builder.Input("attn_v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput: builder.Input("attn_output", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardNorm: builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate: builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:   builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown: builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
+		AttentionNorm:   floatInput(builder, "attn_norm", 8),
+		AttentionQ:      floatInput(builder, "attn_q", 8, 8),
+		AttentionK:      floatInput(builder, "attn_k", 8, 4),
+		AttentionV:      floatInput(builder, "attn_v", 8, 4),
+		AttentionOutput: floatInput(builder, "attn_output", 8, 8),
+		FeedForwardNorm: floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate: floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:   floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown: floatInput(builder, "ffn_down", 12, 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder,
@@ -189,7 +179,7 @@ func TestExecutorDenseGraniteNoRoPEBlockMatchesReference(t *testing.T) {
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 2, 0.06, 0,
 		weights.AttentionQ,
 		weights.AttentionK,
 		weights.AttentionV,
@@ -197,15 +187,11 @@ func TestExecutorDenseGraniteNoRoPEBlockMatchesReference(t *testing.T) {
 		weights.FeedForwardGate,
 		weights.FeedForwardUp,
 		weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+2, 0.06, 0)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 11, 0.03, 1,
 		weights.AttentionNorm,
 		weights.FeedForwardNorm,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.03, 1)
-	}
+	)
 	checkCUDAGraph(t, feeds, graphOutputCheck{output: result.Output, tolerance: 3e-4})
 }
 
@@ -221,19 +207,19 @@ func TestExecutorDenseMaincoderBlockMatchesReference(t *testing.T) {
 		ValueLength:       4,
 		RopeFrequencyBase: 10000},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:   builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:      builder.Input("attn_q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:      builder.Input("attn_k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:      builder.Input("attn_v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput: builder.Input("attn_output", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionQNorm:  builder.Input("attn_q_norm", dtype.F32, tensor.MustShape(4)),
-		AttentionKNorm:  builder.Input("attn_k_norm", dtype.F32, tensor.MustShape(4)),
-		FeedForwardNorm: builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate: builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:   builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown: builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
+		AttentionNorm:   floatInput(builder, "attn_norm", 8),
+		AttentionQ:      floatInput(builder, "attn_q", 8, 8),
+		AttentionK:      floatInput(builder, "attn_k", 8, 4),
+		AttentionV:      floatInput(builder, "attn_v", 8, 4),
+		AttentionOutput: floatInput(builder, "attn_output", 8, 8),
+		AttentionQNorm:  floatInput(builder, "attn_q_norm", 4),
+		AttentionKNorm:  floatInput(builder, "attn_k_norm", 4),
+		FeedForwardNorm: floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate: floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:   floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown: floatInput(builder, "ffn_down", 12, 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder,
@@ -248,7 +234,7 @@ func TestExecutorDenseMaincoderBlockMatchesReference(t *testing.T) {
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 2, 0.06, 0,
 		weights.AttentionQ,
 		weights.AttentionK,
 		weights.AttentionV,
@@ -256,17 +242,13 @@ func TestExecutorDenseMaincoderBlockMatchesReference(t *testing.T) {
 		weights.FeedForwardGate,
 		weights.FeedForwardUp,
 		weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+2, 0.06, 0)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 11, 0.03, 1,
 		weights.AttentionNorm,
 		weights.AttentionQNorm,
 		weights.AttentionKNorm,
 		weights.FeedForwardNorm,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.03, 1)
-	}
+	)
 	checkCUDAGraph(t, feeds, graphOutputCheck{output: result.Output, tolerance: 3e-4})
 }
 
@@ -282,21 +264,21 @@ func TestExecutorDenseMistral3BlockMatchesReference(t *testing.T) {
 		ValueLength:       4,
 		RopeFrequencyBase: 10000},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:       builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:          builder.Input("attn_q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:          builder.Input("attn_k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:          builder.Input("attn_v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput:     builder.Input("attn_output", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionOutputBias: builder.Input("attn_output_bias", dtype.F32, tensor.MustShape(8)),
-		FeedForwardNorm:     builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate:     builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:       builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown:     builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
-		FeedForwardGateBias: builder.Input("ffn_gate_bias", dtype.F32, tensor.MustShape(12)),
-		FeedForwardUpBias:   builder.Input("ffn_up_bias", dtype.F32, tensor.MustShape(12)),
-		FeedForwardDownBias: builder.Input("ffn_down_bias", dtype.F32, tensor.MustShape(8)),
+		AttentionNorm:       floatInput(builder, "attn_norm", 8),
+		AttentionQ:          floatInput(builder, "attn_q", 8, 8),
+		AttentionK:          floatInput(builder, "attn_k", 8, 4),
+		AttentionV:          floatInput(builder, "attn_v", 8, 4),
+		AttentionOutput:     floatInput(builder, "attn_output", 8, 8),
+		AttentionOutputBias: floatInput(builder, "attn_output_bias", 8),
+		FeedForwardNorm:     floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate:     floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:       floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown:     floatInput(builder, "ffn_down", 12, 8),
+		FeedForwardGateBias: floatInput(builder, "ffn_gate_bias", 12),
+		FeedForwardUpBias:   floatInput(builder, "ffn_up_bias", 12),
+		FeedForwardDownBias: floatInput(builder, "ffn_down_bias", 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder,
@@ -311,7 +293,7 @@ func TestExecutorDenseMistral3BlockMatchesReference(t *testing.T) {
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 2, 0.06, 0,
 		weights.AttentionQ,
 		weights.AttentionK,
 		weights.AttentionV,
@@ -319,23 +301,17 @@ func TestExecutorDenseMistral3BlockMatchesReference(t *testing.T) {
 		weights.FeedForwardGate,
 		weights.FeedForwardUp,
 		weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+2, 0.06, 0)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 11, 0.03, 1,
 		weights.AttentionNorm,
 		weights.FeedForwardNorm,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.03, 1)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 20, 0.02, -0.01,
 		weights.AttentionOutputBias,
 		weights.FeedForwardGateBias,
 		weights.FeedForwardUpBias,
 		weights.FeedForwardDownBias,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+20, 0.02, -0.01)
-	}
+	)
 	checkCUDAGraph(t, feeds, graphOutputCheck{output: result.Output, tolerance: 3e-4})
 }
 
@@ -351,19 +327,19 @@ func TestExecutorDenseOrionBlockMatchesReference(t *testing.T) {
 		ValueLength:       4,
 		RopeFrequencyBase: 10000},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:       builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionNormBias:   builder.Input("attn_norm_bias", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:          builder.Input("attn_q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:          builder.Input("attn_k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:          builder.Input("attn_v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput:     builder.Input("attn_output", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardNorm:     builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardNormBias: builder.Input("ffn_norm_bias", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate:     builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:       builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown:     builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
+		AttentionNorm:       floatInput(builder, "attn_norm", 8),
+		AttentionNormBias:   floatInput(builder, "attn_norm_bias", 8),
+		AttentionQ:          floatInput(builder, "attn_q", 8, 8),
+		AttentionK:          floatInput(builder, "attn_k", 8, 4),
+		AttentionV:          floatInput(builder, "attn_v", 8, 4),
+		AttentionOutput:     floatInput(builder, "attn_output", 8, 8),
+		FeedForwardNorm:     floatInput(builder, "ffn_norm", 8),
+		FeedForwardNormBias: floatInput(builder, "ffn_norm_bias", 8),
+		FeedForwardGate:     floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:       floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown:     floatInput(builder, "ffn_down", 12, 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder,
@@ -378,7 +354,7 @@ func TestExecutorDenseOrionBlockMatchesReference(t *testing.T) {
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 2, 0.06, 0,
 		weights.AttentionQ,
 		weights.AttentionK,
 		weights.AttentionV,
@@ -386,21 +362,15 @@ func TestExecutorDenseOrionBlockMatchesReference(t *testing.T) {
 		weights.FeedForwardGate,
 		weights.FeedForwardUp,
 		weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+2, 0.06, 0)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 11, 0.03, 1,
 		weights.AttentionNorm,
 		weights.FeedForwardNorm,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.03, 1)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 20, 0.02, -0.01,
 		weights.AttentionNormBias,
 		weights.FeedForwardNormBias,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+20, 0.02, -0.01)
-	}
+	)
 	checkCUDAGraph(t, feeds, graphOutputCheck{output: result.Output, tolerance: 5e-4})
 }
 
@@ -416,21 +386,21 @@ func TestExecutorDenseStarCoder2BlockMatchesReference(t *testing.T) {
 		ValueLength:       4,
 		RopeFrequencyBase: 10000},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:       builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionNormBias:   builder.Input("attn_norm_bias", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:          builder.Input("attn_q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:          builder.Input("attn_k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:          builder.Input("attn_v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput:     builder.Input("attn_output", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionOutputBias: builder.Input("attn_output_bias", dtype.F32, tensor.MustShape(8)),
-		FeedForwardNorm:     builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardNormBias: builder.Input("ffn_norm_bias", dtype.F32, tensor.MustShape(8)),
-		FeedForwardUp:       builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUpBias:   builder.Input("ffn_up_bias", dtype.F32, tensor.MustShape(12)),
-		FeedForwardDown:     builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
-		FeedForwardDownBias: builder.Input("ffn_down_bias", dtype.F32, tensor.MustShape(8)),
+		AttentionNorm:       floatInput(builder, "attn_norm", 8),
+		AttentionNormBias:   floatInput(builder, "attn_norm_bias", 8),
+		AttentionQ:          floatInput(builder, "attn_q", 8, 8),
+		AttentionK:          floatInput(builder, "attn_k", 8, 4),
+		AttentionV:          floatInput(builder, "attn_v", 8, 4),
+		AttentionOutput:     floatInput(builder, "attn_output", 8, 8),
+		AttentionOutputBias: floatInput(builder, "attn_output_bias", 8),
+		FeedForwardNorm:     floatInput(builder, "ffn_norm", 8),
+		FeedForwardNormBias: floatInput(builder, "ffn_norm_bias", 8),
+		FeedForwardUp:       floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardUpBias:   floatInput(builder, "ffn_up_bias", 12),
+		FeedForwardDown:     floatInput(builder, "ffn_down", 12, 8),
+		FeedForwardDownBias: floatInput(builder, "ffn_down_bias", 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder,
@@ -445,41 +415,35 @@ func TestExecutorDenseStarCoder2BlockMatchesReference(t *testing.T) {
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 2, 0.06, 0,
 		weights.AttentionQ,
 		weights.AttentionK,
 		weights.AttentionV,
 		weights.AttentionOutput,
 		weights.FeedForwardUp,
 		weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+2, 0.06, 0)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 11, 0.03, 1,
 		weights.AttentionNorm,
 		weights.FeedForwardNorm,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.03, 1)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 20, 0.02, -0.01,
 		weights.AttentionNormBias,
 		weights.AttentionOutputBias,
 		weights.FeedForwardNormBias,
 		weights.FeedForwardUpBias,
 		weights.FeedForwardDownBias,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+20, 0.02, -0.01)
-	}
+	)
 	checkCUDAGraph(t, feeds, graphOutputCheck{output: result.Output, tolerance: 5e-4})
 }
 
 func TestExecutorCachedAttentionMatchesReference(t *testing.T) {
 	builder := tensor.NewBuilder()
-	query := builder.Input("query", dtype.F32, tensor.MustShape(4, 2, 1))
-	pastKey := builder.Input("past_key", dtype.F32, tensor.MustShape(4, 1, 3))
-	newKey := builder.Input("new_key", dtype.F32, tensor.MustShape(4, 1, 1))
-	pastValue := builder.Input("past_value", dtype.F32, tensor.MustShape(4, 1, 3))
-	newValue := builder.Input("new_value", dtype.F32, tensor.MustShape(4, 1, 1))
+	query := floatInput(builder, "query", 4, 2, 1)
+	pastKey := floatInput(builder, "past_key", 4, 1, 3)
+	newKey := floatInput(builder, "new_key", 4, 1, 1)
+	pastValue := floatInput(builder, "past_value", 4, 1, 3)
+	newValue := floatInput(builder, "new_value", 4, 1, 1)
 	key := builder.Concat(pastKey, newKey, 2)
 	value := builder.Concat(pastValue, newValue, 2)
 	output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: 0.5, Causal: true, QueryStart: 3})
@@ -508,11 +472,11 @@ func TestExecutorBatchedCachedAttentionMatchesReference(t *testing.T) {
 		sequences  = 2
 	)
 	builder := tensor.NewBuilder()
-	query := builder.Input("query", dtype.F32, tensor.MustShape(width, queryHeads, newTokens, sequences))
-	pastKey := builder.Input("past_key", dtype.F32, tensor.MustShape(width, keyHeads, pastTokens, sequences))
-	newKey := builder.Input("new_key", dtype.F32, tensor.MustShape(width, keyHeads, newTokens, sequences))
-	pastValue := builder.Input("past_value", dtype.F32, tensor.MustShape(width, keyHeads, pastTokens, sequences))
-	newValue := builder.Input("new_value", dtype.F32, tensor.MustShape(width, keyHeads, newTokens, sequences))
+	query := floatInput(builder, "query", width, queryHeads, newTokens, sequences)
+	pastKey := floatInput(builder, "past_key", width, keyHeads, pastTokens, sequences)
+	newKey := floatInput(builder, "new_key", width, keyHeads, newTokens, sequences)
+	pastValue := floatInput(builder, "past_value", width, keyHeads, pastTokens, sequences)
+	newValue := floatInput(builder, "new_value", width, keyHeads, newTokens, sequences)
 	key := builder.Concat(pastKey, newKey, 2)
 	value := builder.Concat(pastValue, newValue, 2)
 	output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: 0.5, Causal: true, QueryStart: pastTokens})
@@ -547,11 +511,11 @@ func TestExecutorWindowedDecodeAttentionMatchesReference(t *testing.T) {
 	for _, softcap := range []float32{0, 1.5} {
 		builder := tensor.NewBuilder()
 		builder.SetCacheAppendPlan(tensor.CacheAppendPlan{CapacityTokens: capacity, ActiveTokens: active})
-		query := builder.Input("query", dtype.F32, tensor.MustShape(width, queryHeads, 1))
-		pastKey := builder.Input("past_key", dtype.F32, tensor.MustShape(width, keyHeads, capacity))
-		newKey := builder.Input("new_key", dtype.F32, tensor.MustShape(width, keyHeads, 1))
-		pastValue := builder.Input("past_value", dtype.F32, tensor.MustShape(width, keyHeads, capacity))
-		newValue := builder.Input("new_value", dtype.F32, tensor.MustShape(width, keyHeads, 1))
+		query := floatInput(builder, "query", width, queryHeads, 1)
+		pastKey := floatInput(builder, "past_key", width, keyHeads, capacity)
+		newKey := floatInput(builder, "new_key", width, keyHeads, 1)
+		pastValue := floatInput(builder, "past_value", width, keyHeads, capacity)
+		newValue := floatInput(builder, "new_value", width, keyHeads, 1)
 		key := builder.AppendCache(pastKey, newKey, 2)
 		value := builder.AppendCache(pastValue, newValue, 2)
 		output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{
@@ -586,11 +550,11 @@ func TestExecutorDecodeAttentionPastTheTileMatchesReference(t *testing.T) {
 		for _, softcap := range []float32{0, 1.5} {
 			builder := tensor.NewBuilder()
 			builder.SetCacheAppendPlan(tensor.CacheAppendPlan{CapacityTokens: capacity, ActiveTokens: active})
-			query := builder.Input("query", dtype.F32, tensor.MustShape(width, queryHeads, 1))
-			pastKey := builder.Input("past_key", dtype.F32, tensor.MustShape(width, keyHeads, capacity))
-			newKey := builder.Input("new_key", dtype.F32, tensor.MustShape(width, keyHeads, 1))
-			pastValue := builder.Input("past_value", dtype.F32, tensor.MustShape(width, keyHeads, capacity))
-			newValue := builder.Input("new_value", dtype.F32, tensor.MustShape(width, keyHeads, 1))
+			query := floatInput(builder, "query", width, queryHeads, 1)
+			pastKey := floatInput(builder, "past_key", width, keyHeads, capacity)
+			newKey := floatInput(builder, "new_key", width, keyHeads, 1)
+			pastValue := floatInput(builder, "past_value", width, keyHeads, capacity)
+			newValue := floatInput(builder, "new_value", width, keyHeads, 1)
 			key := builder.AppendCache(pastKey, newKey, 2)
 			value := builder.AppendCache(pastValue, newValue, 2)
 			output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{
@@ -611,9 +575,9 @@ func TestExecutorDecodeAttentionPastTheTileMatchesReference(t *testing.T) {
 
 func TestExecutorNonCausalAttentionMatchesReference(t *testing.T) {
 	builder := tensor.NewBuilder()
-	query := builder.Input("query", dtype.F32, tensor.MustShape(4, 2, 3))
-	key := builder.Input("key", dtype.F32, tensor.MustShape(4, 1, 3))
-	value := builder.Input("value", dtype.F32, tensor.MustShape(4, 1, 3))
+	query := floatInput(builder, "query", 4, 2, 3)
+	key := floatInput(builder, "key", 4, 1, 3)
+	value := floatInput(builder, "value", 4, 1, 3)
 	output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: 0.5, Causal: false})
 	testcheck.NoError(t, builder.Err())
 	feeds := map[*tensor.Tensor]reference.Value{
@@ -628,9 +592,9 @@ func TestExecutorWindowAttentionBlockMaskMatchesReference(t *testing.T) {
 	builder := tensor.NewBuilder()
 	shape := tensor.MustShape(4, 2, 5)
 	query := builder.Input("query", dtype.F32, shape)
-	key := builder.Input("key", dtype.F32, tensor.MustShape(4, 1, 5))
-	value := builder.Input("value", dtype.F32, tensor.MustShape(4, 1, 5))
-	blocks := builder.Input("blocks", dtype.F32, tensor.MustShape(5))
+	key := floatInput(builder, "key", 4, 1, 5)
+	value := floatInput(builder, "value", 4, 1, 5)
+	blocks := floatInput(builder, "blocks", 5)
 	output := builder.AttentionWithOptions(
 		query, key, value, tensor.AttentionOptions{BlockIDs: blocks, Scale: 0.5, Causal: true, QueryStart: 0, Window: 3})
 
@@ -646,10 +610,10 @@ func TestExecutorWindowAttentionBlockMaskMatchesReference(t *testing.T) {
 
 func TestExecutorAttentionSinksMatchReference(t *testing.T) {
 	builder := tensor.NewBuilder()
-	query := builder.Input("query", dtype.F32, tensor.MustShape(4, 2, 2))
-	key := builder.Input("key", dtype.F32, tensor.MustShape(4, 1, 3))
-	value := builder.Input("value", dtype.F32, tensor.MustShape(4, 1, 3))
-	sinks := builder.Input("sinks", dtype.F32, tensor.MustShape(2))
+	query := floatInput(builder, "query", 4, 2, 2)
+	key := floatInput(builder, "key", 4, 1, 3)
+	value := floatInput(builder, "value", 4, 1, 3)
+	sinks := floatInput(builder, "sinks", 2)
 	output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Sinks: sinks, Scale: 0.5, Causal: true, QueryStart: 1, Window: 2})
 	testcheck.NoError(t, builder.Err())
 	feeds := map[*tensor.Tensor]reference.Value{
@@ -674,18 +638,18 @@ func TestExecutorMiMo2BlockMatchesReference(t *testing.T) {
 		ExpertFeedForward: 6, ExpertWeightsScale: 1.25, ExpertWeightsNorm: true,
 		ExpertGatingFunc: 2},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:          builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQKV:           builder.Input("qkv", dtype.F32, tensor.MustShape(8, 15)),
-		AttentionOutput:        builder.Input("attn_out", dtype.F32, tensor.MustShape(6, 8)),
-		AttentionSinks:         builder.Input("sinks", dtype.F32, tensor.MustShape(2)),
-		FeedForwardNorm:        builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardRouter:      builder.Input("router", dtype.F32, tensor.MustShape(8, 4)),
-		FeedForwardGateExperts: builder.Input("gate_exps", dtype.F32, tensor.MustShape(8, 6, 4)),
-		FeedForwardUpExperts:   builder.Input("up_exps", dtype.F32, tensor.MustShape(8, 6, 4)),
-		FeedForwardDownExperts: builder.Input("down_exps", dtype.F32, tensor.MustShape(6, 8, 4)),
-		FeedForwardExpertBias:  builder.Input("expert_bias", dtype.F32, tensor.MustShape(4)),
+		AttentionNorm:          floatInput(builder, "attn_norm", 8),
+		AttentionQKV:           floatInput(builder, "qkv", 8, 15),
+		AttentionOutput:        floatInput(builder, "attn_out", 6, 8),
+		AttentionSinks:         floatInput(builder, "sinks", 2),
+		FeedForwardNorm:        floatInput(builder, "ffn_norm", 8),
+		FeedForwardRouter:      floatInput(builder, "router", 8, 4),
+		FeedForwardGateExperts: floatInput(builder, "gate_exps", 8, 6, 4),
+		FeedForwardUpExperts:   floatInput(builder, "up_exps", 8, 6, 4),
+		FeedForwardDownExperts: floatInput(builder, "down_exps", 6, 8, 4),
+		FeedForwardExpertBias:  floatInput(builder, "expert_bias", 4),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 1,
@@ -697,12 +661,10 @@ func TestExecutorMiMo2BlockMatchesReference(t *testing.T) {
 		weights.FeedForwardNorm:       patternedValue(weights.FeedForwardNorm.Shape, 7, 0.03, 1),
 		weights.FeedForwardExpertBias: {Shape: weights.FeedForwardExpertBias.Shape, Data: []float32{0.1, -0.2, 0.3, -0.1}},
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 11, 0.07, 0,
 		weights.AttentionQKV, weights.AttentionOutput, weights.FeedForwardRouter,
 		weights.FeedForwardGateExperts, weights.FeedForwardUpExperts, weights.FeedForwardDownExperts,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.07, 0)
-	}
+	)
 	checkCUDAGraph(t, feeds,
 		graphOutputCheck{output: result.Output, tolerance: 8e-4},
 		graphOutputCheck{output: result.Key, tolerance: 5e-5},
@@ -724,26 +686,26 @@ func TestExecutorStep35BlockMatchesReference(t *testing.T) {
 
 		LayerSwiGLUClamp: []float32{0.05, 0}, LayerSharedSwiGLUClamp: []float32{0.05, 0}},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 2))
+	input := floatInput(builder, "input", 8, 2)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:          builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:             builder.Input("q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:             builder.Input("k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:             builder.Input("v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput:        builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionQNorm:         builder.Input("q_norm", dtype.F32, tensor.MustShape(4)),
-		AttentionKNorm:         builder.Input("k_norm", dtype.F32, tensor.MustShape(4)),
-		AttentionOutputGate:    builder.Input("attn_gate", dtype.F32, tensor.MustShape(8, 2)),
-		RopeFactors:            builder.Input("rope_factors", dtype.F32, tensor.MustShape(2)),
-		FeedForwardNorm:        builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardRouter:      builder.Input("router", dtype.F32, tensor.MustShape(8, 4)),
-		FeedForwardGateExperts: builder.Input("gate_exps", dtype.F32, tensor.MustShape(8, 6, 4)),
-		FeedForwardUpExperts:   builder.Input("up_exps", dtype.F32, tensor.MustShape(8, 6, 4)),
-		FeedForwardDownExperts: builder.Input("down_exps", dtype.F32, tensor.MustShape(6, 8, 4)),
-		FeedForwardExpertBias:  builder.Input("expert_bias", dtype.F32, tensor.MustShape(4)),
-		FeedForwardSharedGate:  builder.Input("shared_gate", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardSharedUp:    builder.Input("shared_up", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardSharedDown:  builder.Input("shared_down", dtype.F32, tensor.MustShape(8, 8)),
+		AttentionNorm:          floatInput(builder, "attn_norm", 8),
+		AttentionQ:             floatInput(builder, "q", 8, 8),
+		AttentionK:             floatInput(builder, "k", 8, 4),
+		AttentionV:             floatInput(builder, "v", 8, 4),
+		AttentionOutput:        floatInput(builder, "attn_out", 8, 8),
+		AttentionQNorm:         floatInput(builder, "q_norm", 4),
+		AttentionKNorm:         floatInput(builder, "k_norm", 4),
+		AttentionOutputGate:    floatInput(builder, "attn_gate", 8, 2),
+		RopeFactors:            floatInput(builder, "rope_factors", 2),
+		FeedForwardNorm:        floatInput(builder, "ffn_norm", 8),
+		FeedForwardRouter:      floatInput(builder, "router", 8, 4),
+		FeedForwardGateExperts: floatInput(builder, "gate_exps", 8, 6, 4),
+		FeedForwardUpExperts:   floatInput(builder, "up_exps", 8, 6, 4),
+		FeedForwardDownExperts: floatInput(builder, "down_exps", 6, 8, 4),
+		FeedForwardExpertBias:  floatInput(builder, "expert_bias", 4),
+		FeedForwardSharedGate:  floatInput(builder, "shared_gate", 8, 8),
+		FeedForwardSharedUp:    floatInput(builder, "shared_up", 8, 8),
+		FeedForwardSharedDown:  floatInput(builder, "shared_down", 8, 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0,
@@ -757,14 +719,12 @@ func TestExecutorStep35BlockMatchesReference(t *testing.T) {
 		weights.FeedForwardNorm:       patternedValue(weights.FeedForwardNorm.Shape, 13, 0.03, 1),
 		weights.FeedForwardExpertBias: {Shape: weights.FeedForwardExpertBias.Shape, Data: []float32{0.1, -0.2, 0.3, -0.1}},
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 17, 0.07, 0,
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,
 		weights.AttentionOutputGate, weights.FeedForwardRouter, weights.FeedForwardGateExperts,
 		weights.FeedForwardUpExperts, weights.FeedForwardDownExperts,
 		weights.FeedForwardSharedGate, weights.FeedForwardSharedUp, weights.FeedForwardSharedDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+17, 0.07, 0)
-	}
+	)
 	checkCUDAGraph(t, feeds,
 		graphOutputCheck{output: result.Output, tolerance: 1e-3},
 		graphOutputCheck{output: result.Key, tolerance: 5e-5},
@@ -779,15 +739,15 @@ func TestExecutorEuroBERTBlockMatchesReference(t *testing.T) {
 		RMSNormEpsilon: 1e-6}, AttentionSpec: model.AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
 		RopeFrequencyBase: 10000, NonCausalAttention: true},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 3))
+	input := floatInput(builder, "input", 8, 3)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:   builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQKV:    builder.Input("qkv", dtype.F32, tensor.MustShape(8, 16)),
-		AttentionOutput: builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardNorm: builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate: builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 16)),
-		FeedForwardUp:   builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 16)),
-		FeedForwardDown: builder.Input("ffn_down", dtype.F32, tensor.MustShape(16, 8)),
+		AttentionNorm:   floatInput(builder, "attn_norm", 8),
+		AttentionQKV:    floatInput(builder, "qkv", 8, 16),
+		AttentionOutput: floatInput(builder, "attn_out", 8, 8),
+		FeedForwardNorm: floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate: floatInput(builder, "ffn_gate", 8, 16),
+		FeedForwardUp:   floatInput(builder, "ffn_up", 8, 16),
+		FeedForwardDown: floatInput(builder, "ffn_down", 16, 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
@@ -797,12 +757,10 @@ func TestExecutorEuroBERTBlockMatchesReference(t *testing.T) {
 		weights.AttentionNorm:   patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 1),
 		weights.FeedForwardNorm: patternedValue(weights.FeedForwardNorm.Shape, 7, 0.03, 1),
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 11, 0.06, 0,
 		weights.AttentionQKV, weights.AttentionOutput, weights.FeedForwardGate,
 		weights.FeedForwardUp, weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.06, 0)
-	}
+	)
 	checkCUDAGraph(t, feeds,
 		graphOutputCheck{output: result.Output, tolerance: 5e-4},
 		graphOutputCheck{output: result.Key, tolerance: 5e-5},
@@ -817,20 +775,20 @@ func TestExecutorBERTBlockMatchesReference(t *testing.T) {
 		LayerNormEpsilon: 1e-5}, AttentionSpec: model.AttentionSpec{HeadCount: 2, HeadCountKV: 2, KeyLength: 4, ValueLength: 4,
 		NonCausalAttention: true, RopeDisabled: true},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 3))
+	input := floatInput(builder, "input", 8, 3)
 	weights := model.LayerGraphWeights{
-		AttentionQKV:            builder.Input("qkv", dtype.F32, tensor.MustShape(8, 24)),
-		AttentionQKVBias:        builder.Input("qkv_bias", dtype.F32, tensor.MustShape(24)),
-		AttentionOutput:         builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionOutputBias:     builder.Input("attn_out_bias", dtype.F32, tensor.MustShape(8)),
-		AttentionPostNorm:       builder.Input("attn_post_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionPostNormBias:   builder.Input("attn_post_norm_bias", dtype.F32, tensor.MustShape(8)),
-		FeedForwardUp:           builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 16)),
-		FeedForwardUpBias:       builder.Input("ffn_up_bias", dtype.F32, tensor.MustShape(16)),
-		FeedForwardDown:         builder.Input("ffn_down", dtype.F32, tensor.MustShape(16, 8)),
-		FeedForwardDownBias:     builder.Input("ffn_down_bias", dtype.F32, tensor.MustShape(8)),
-		FeedForwardPostNorm:     builder.Input("ffn_post_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardPostNormBias: builder.Input("ffn_post_norm_bias", dtype.F32, tensor.MustShape(8)),
+		AttentionQKV:            floatInput(builder, "qkv", 8, 24),
+		AttentionQKVBias:        floatInput(builder, "qkv_bias", 24),
+		AttentionOutput:         floatInput(builder, "attn_out", 8, 8),
+		AttentionOutputBias:     floatInput(builder, "attn_out_bias", 8),
+		AttentionPostNorm:       floatInput(builder, "attn_post_norm", 8),
+		AttentionPostNormBias:   floatInput(builder, "attn_post_norm_bias", 8),
+		FeedForwardUp:           floatInput(builder, "ffn_up", 8, 16),
+		FeedForwardUpBias:       floatInput(builder, "ffn_up_bias", 16),
+		FeedForwardDown:         floatInput(builder, "ffn_down", 16, 8),
+		FeedForwardDownBias:     floatInput(builder, "ffn_down_bias", 8),
+		FeedForwardPostNorm:     floatInput(builder, "ffn_post_norm", 8),
+		FeedForwardPostNormBias: floatInput(builder, "ffn_post_norm_bias", 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
@@ -863,14 +821,14 @@ func TestExecutorNeoBERTBlockMatchesReference(t *testing.T) {
 		RopeDimensionCount: 4, RopeFrequencyBase: 10000,
 		NonCausalAttention: true},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 3))
+	input := floatInput(builder, "input", 8, 3)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:   builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQKV:    builder.Input("qkv", dtype.F32, tensor.MustShape(8, 24)),
-		AttentionOutput: builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardNorm: builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardUp:   builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 32)),
-		FeedForwardDown: builder.Input("ffn_down", dtype.F32, tensor.MustShape(16, 8)),
+		AttentionNorm:   floatInput(builder, "attn_norm", 8),
+		AttentionQKV:    floatInput(builder, "qkv", 8, 24),
+		AttentionOutput: floatInput(builder, "attn_out", 8, 8),
+		FeedForwardNorm: floatInput(builder, "ffn_norm", 8),
+		FeedForwardUp:   floatInput(builder, "ffn_up", 8, 32),
+		FeedForwardDown: floatInput(builder, "ffn_down", 16, 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
@@ -880,12 +838,10 @@ func TestExecutorNeoBERTBlockMatchesReference(t *testing.T) {
 		weights.AttentionNorm:   patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 1),
 		weights.FeedForwardNorm: patternedValue(weights.FeedForwardNorm.Shape, 7, 0.03, 1),
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 11, 0.06, 0,
 		weights.AttentionQKV, weights.AttentionOutput,
 		weights.FeedForwardUp, weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.06, 0)
-	}
+	)
 	checkCUDAGraph(t, feeds,
 		graphOutputCheck{output: result.Output, tolerance: 6e-4},
 		graphOutputCheck{output: result.Key, tolerance: 5e-5},
@@ -900,28 +856,26 @@ func TestExecutorLlamaEmbedBlockMatchesReference(t *testing.T) {
 		RMSNormEpsilon: 1e-6}, AttentionSpec: model.AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
 		RopeFrequencyBase: 10000, NonCausalAttention: true},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 3))
+	input := floatInput(builder, "input", 8, 3)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:   builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:      builder.Input("q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:      builder.Input("k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:      builder.Input("v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput: builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardNorm: builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate: builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:   builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown: builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
+		AttentionNorm:   floatInput(builder, "attn_norm", 8),
+		AttentionQ:      floatInput(builder, "q", 8, 8),
+		AttentionK:      floatInput(builder, "k", 8, 4),
+		AttentionV:      floatInput(builder, "v", 8, 4),
+		AttentionOutput: floatInput(builder, "attn_out", 8, 8),
+		FeedForwardNorm: floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate: floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:   floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown: floatInput(builder, "ffn_down", 12, 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
 	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 11, 0.06, 0,
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,
 		weights.FeedForwardGate, weights.FeedForwardUp, weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.06, 0)
-	}
+	)
 	feeds[weights.AttentionNorm] = patternedValue(weights.AttentionNorm.Shape, 31, 0.03, 1)
 	feeds[weights.FeedForwardNorm] = patternedValue(weights.FeedForwardNorm.Shape, 37, 0.03, 1)
 	checkCUDAGraph(t, feeds,
@@ -938,31 +892,29 @@ func TestExecutorPanguEmbeddedBlockMatchesReference(t *testing.T) {
 		RMSNormEpsilon: 1e-6}, AttentionSpec: model.AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
 		RopeDimensionCount: 4, RopeFrequencyBase: 10000, RopeAttentionFactor: 1.2},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 3))
+	input := floatInput(builder, "input", 8, 3)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:       builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:          builder.Input("q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:          builder.Input("k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:          builder.Input("v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionOutput:     builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionOutputBias: builder.Input("attn_out_bias", dtype.F32, tensor.MustShape(8)),
-		RopeFactors:         builder.Input("rope_factors", dtype.F32, tensor.MustShape(2)),
-		FeedForwardNorm:     builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate:     builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:       builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown:     builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
+		AttentionNorm:       floatInput(builder, "attn_norm", 8),
+		AttentionQ:          floatInput(builder, "q", 8, 8),
+		AttentionK:          floatInput(builder, "k", 8, 4),
+		AttentionV:          floatInput(builder, "v", 8, 4),
+		AttentionOutput:     floatInput(builder, "attn_out", 8, 8),
+		AttentionOutputBias: floatInput(builder, "attn_out_bias", 8),
+		RopeFactors:         floatInput(builder, "rope_factors", 2),
+		FeedForwardNorm:     floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate:     floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:       floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown:     floatInput(builder, "ffn_down", 12, 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
 	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 11, 0.05, 0,
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,
 		weights.AttentionOutputBias, weights.FeedForwardGate, weights.FeedForwardUp,
 		weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.05, 0)
-	}
+	)
 	feeds[weights.AttentionNorm] = patternedValue(weights.AttentionNorm.Shape, 31, 0.03, 1)
 	feeds[weights.FeedForwardNorm] = patternedValue(weights.FeedForwardNorm.Shape, 37, 0.03, 1)
 	feeds[weights.RopeFactors] = patternedValue(weights.RopeFactors.Shape, 41, 0.04, 1)
@@ -985,24 +937,20 @@ func TestExecutorModernBERTBlockMatchesReference(t *testing.T) {
 		SlidingWindow: 4, SlidingPattern: 3,
 		NonCausalAttention: true},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 5))
+	input := floatInput(builder, "input", 8, 5)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:   builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQKV:    builder.Input("qkv", dtype.F32, tensor.MustShape(8, 24)),
-		AttentionOutput: builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		FeedForwardNorm: builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardUp:   builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 32)),
-		FeedForwardDown: builder.Input("ffn_down", dtype.F32, tensor.MustShape(16, 8)),
+		AttentionNorm:   floatInput(builder, "attn_norm", 8),
+		AttentionQKV:    floatInput(builder, "qkv", 8, 24),
+		AttentionOutput: floatInput(builder, "attn_out", 8, 8),
+		FeedForwardNorm: floatInput(builder, "ffn_norm", 8),
+		FeedForwardUp:   floatInput(builder, "ffn_up", 8, 32),
+		FeedForwardDown: floatInput(builder, "ffn_down", 16, 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2, 3, 4}, nil, nil, 1,
 	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
-	for index, node := range []*tensor.Tensor{
-		weights.AttentionQKV, weights.AttentionOutput, weights.FeedForwardUp, weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.05, 0)
-	}
+	feedPatterns(feeds, 11, 0.05, 0, weights.AttentionQKV, weights.AttentionOutput, weights.FeedForwardUp, weights.FeedForwardDown)
 	feeds[weights.AttentionNorm] = patternedValue(weights.AttentionNorm.Shape, 31, 0.03, 1)
 	feeds[weights.FeedForwardNorm] = patternedValue(weights.FeedForwardNorm.Shape, 37, 0.03, 1)
 	checkCUDAGraph(t, feeds,
@@ -1023,43 +971,39 @@ func TestExecutorGemmaEmbeddingBlockMatchesReference(t *testing.T) {
 		SlidingWindow: 4, SlidingPattern: 6,
 		NonCausalAttention: true},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 5))
+	input := floatInput(builder, "input", 8, 5)
 	weights := model.LayerGraphWeights{
-		AttentionNorm:       builder.Input("attn_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQ:          builder.Input("q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:          builder.Input("k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:          builder.Input("v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionQBias:      builder.Input("q_bias", dtype.F32, tensor.MustShape(8)),
-		AttentionKBias:      builder.Input("k_bias", dtype.F32, tensor.MustShape(4)),
-		AttentionVBias:      builder.Input("v_bias", dtype.F32, tensor.MustShape(4)),
-		AttentionOutput:     builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionQNorm:      builder.Input("q_norm", dtype.F32, tensor.MustShape(4)),
-		AttentionKNorm:      builder.Input("k_norm", dtype.F32, tensor.MustShape(4)),
-		AttentionPostNorm:   builder.Input("attn_post_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardNorm:     builder.Input("ffn_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate:     builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:       builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown:     builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
-		FeedForwardPostNorm: builder.Input("ffn_post_norm", dtype.F32, tensor.MustShape(8)),
+		AttentionNorm:       floatInput(builder, "attn_norm", 8),
+		AttentionQ:          floatInput(builder, "q", 8, 8),
+		AttentionK:          floatInput(builder, "k", 8, 4),
+		AttentionV:          floatInput(builder, "v", 8, 4),
+		AttentionQBias:      floatInput(builder, "q_bias", 8),
+		AttentionKBias:      floatInput(builder, "k_bias", 4),
+		AttentionVBias:      floatInput(builder, "v_bias", 4),
+		AttentionOutput:     floatInput(builder, "attn_out", 8, 8),
+		AttentionQNorm:      floatInput(builder, "q_norm", 4),
+		AttentionKNorm:      floatInput(builder, "k_norm", 4),
+		AttentionPostNorm:   floatInput(builder, "attn_post_norm", 8),
+		FeedForwardNorm:     floatInput(builder, "ffn_norm", 8),
+		FeedForwardGate:     floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:       floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown:     floatInput(builder, "ffn_down", 12, 8),
+		FeedForwardPostNorm: floatInput(builder, "ffn_post_norm", 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2, 3, 4}, nil, nil, 0,
 	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 11, 0.05, 0,
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV,
 		weights.AttentionQBias, weights.AttentionKBias, weights.AttentionVBias,
 		weights.AttentionOutput, weights.FeedForwardGate, weights.FeedForwardUp,
 		weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.05, 0)
-	}
-	for index, node := range []*tensor.Tensor{
+	)
+	feedPatterns(feeds, 31, 0.03, 1,
 		weights.AttentionNorm, weights.AttentionQNorm, weights.AttentionKNorm,
 		weights.AttentionPostNorm, weights.FeedForwardNorm, weights.FeedForwardPostNorm,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+31, 0.03, 1)
-	}
+	)
 	checkCUDAGraph(t, feeds,
 		graphOutputCheck{output: result.Output, tolerance: 1e-3},
 		graphOutputCheck{output: result.Key, tolerance: 8e-5},
@@ -1074,21 +1018,21 @@ func TestExecutorTalkieBlockMatchesReference(t *testing.T) {
 		RMSNormEpsilon: 1e-6}, AttentionSpec: model.AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
 		RopeDimensionCount: 4, RopeFrequencyBase: 10000},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 4))
+	input := floatInput(builder, "input", 8, 4)
 	weights := model.LayerGraphWeights{
-		AttentionQ:       builder.Input("q", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionK:       builder.Input("k", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionV:       builder.Input("v", dtype.F32, tensor.MustShape(8, 4)),
-		AttentionQBias:   builder.Input("q_bias", dtype.F32, tensor.MustShape(8)),
-		AttentionKBias:   builder.Input("k_bias", dtype.F32, tensor.MustShape(4)),
-		AttentionVBias:   builder.Input("v_bias", dtype.F32, tensor.MustShape(4)),
-		AttentionOutput:  builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionQNorm:   builder.Input("q_norm", dtype.F32, tensor.MustShape(1, 2)),
-		FeedForwardGate:  builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardUp:    builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
-		FeedForwardDown:  builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
-		LayerOutputScale: builder.Input("layer_scale", dtype.F32, tensor.MustShape(1)),
-		EmbeddingSkip:    builder.Input("embedding_skip", dtype.F32, tensor.MustShape(8, 4)),
+		AttentionQ:       floatInput(builder, "q", 8, 8),
+		AttentionK:       floatInput(builder, "k", 8, 4),
+		AttentionV:       floatInput(builder, "v", 8, 4),
+		AttentionQBias:   floatInput(builder, "q_bias", 8),
+		AttentionKBias:   floatInput(builder, "k_bias", 4),
+		AttentionVBias:   floatInput(builder, "v_bias", 4),
+		AttentionOutput:  floatInput(builder, "attn_out", 8, 8),
+		AttentionQNorm:   floatInput(builder, "q_norm", 1, 2),
+		FeedForwardGate:  floatInput(builder, "ffn_gate", 8, 12),
+		FeedForwardUp:    floatInput(builder, "ffn_up", 8, 12),
+		FeedForwardDown:  floatInput(builder, "ffn_down", 12, 8),
+		LayerOutputScale: floatInput(builder, "layer_scale", 1),
+		EmbeddingSkip:    floatInput(builder, "embedding_skip", 8, 4),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2, 3}, nil, nil, 0,
@@ -1101,14 +1045,12 @@ func TestExecutorTalkieBlockMatchesReference(t *testing.T) {
 			Shape: weights.LayerOutputScale.Shape, Data: []float32{0.125},
 		},
 	}
-	for index, node := range []*tensor.Tensor{
+	feedPatterns(feeds, 11, 0.05, 0,
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV,
 		weights.AttentionQBias, weights.AttentionKBias, weights.AttentionVBias,
 		weights.AttentionOutput, weights.FeedForwardGate, weights.FeedForwardUp,
 		weights.FeedForwardDown,
-	} {
-		feeds[node] = patternedValue(node.Shape, index+11, 0.05, 0)
-	}
+	)
 	checkCUDAGraph(t, feeds,
 		graphOutputCheck{output: result.Output, tolerance: 1e-3},
 		graphOutputCheck{output: result.Key, tolerance: 8e-5},
@@ -1124,17 +1066,17 @@ func TestExecutorNomicBERTBlockMatchesReference(t *testing.T) {
 		RopeDimensionCount: 4, RopeFrequencyBase: 10000,
 		NonCausalAttention: true},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 3))
+	input := floatInput(builder, "input", 8, 3)
 	weights := model.LayerGraphWeights{
-		AttentionQKV:            builder.Input("qkv", dtype.F32, tensor.MustShape(8, 24)),
-		AttentionOutput:         builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionPostNorm:       builder.Input("attn_post_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionPostNormBias:   builder.Input("attn_post_norm_bias", dtype.F32, tensor.MustShape(8)),
-		FeedForwardGate:         builder.Input("ffn_gate", dtype.F32, tensor.MustShape(8, 16)),
-		FeedForwardUp:           builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 16)),
-		FeedForwardDown:         builder.Input("ffn_down", dtype.F32, tensor.MustShape(16, 8)),
-		FeedForwardPostNorm:     builder.Input("ffn_post_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardPostNormBias: builder.Input("ffn_post_norm_bias", dtype.F32, tensor.MustShape(8)),
+		AttentionQKV:            floatInput(builder, "qkv", 8, 24),
+		AttentionOutput:         floatInput(builder, "attn_out", 8, 8),
+		AttentionPostNorm:       floatInput(builder, "attn_post_norm", 8),
+		AttentionPostNormBias:   floatInput(builder, "attn_post_norm_bias", 8),
+		FeedForwardGate:         floatInput(builder, "ffn_gate", 8, 16),
+		FeedForwardUp:           floatInput(builder, "ffn_up", 8, 16),
+		FeedForwardDown:         floatInput(builder, "ffn_down", 16, 8),
+		FeedForwardPostNorm:     floatInput(builder, "ffn_post_norm", 8),
+		FeedForwardPostNormBias: floatInput(builder, "ffn_post_norm_bias", 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
@@ -1165,22 +1107,22 @@ func TestExecutorJinaBERTV2BlockMatchesReference(t *testing.T) {
 		LayerNormEpsilon: 1e-5}, AttentionSpec: model.AttentionSpec{HeadCount: 2, HeadCountKV: 2, KeyLength: 4, ValueLength: 4,
 		NonCausalAttention: true, RopeDisabled: true, MaxALiBiBias: 8},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 3))
+	input := floatInput(builder, "input", 8, 3)
 	weights := model.LayerGraphWeights{
-		AttentionQKV:            builder.Input("qkv", dtype.F32, tensor.MustShape(8, 24)),
-		AttentionQNorm:          builder.Input("q_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionQNormBias:      builder.Input("q_norm_bias", dtype.F32, tensor.MustShape(8)),
-		AttentionKNorm:          builder.Input("k_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionKNormBias:      builder.Input("k_norm_bias", dtype.F32, tensor.MustShape(8)),
-		AttentionOutput:         builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionPostNorm:       builder.Input("attn_post_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionPostNormBias:   builder.Input("attn_post_norm_bias", dtype.F32, tensor.MustShape(8)),
-		AttentionNorm2:          builder.Input("attn_norm_2", dtype.F32, tensor.MustShape(8)),
-		AttentionNorm2Bias:      builder.Input("attn_norm_2_bias", dtype.F32, tensor.MustShape(8)),
-		FeedForwardUp:           builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 32)),
-		FeedForwardDown:         builder.Input("ffn_down", dtype.F32, tensor.MustShape(16, 8)),
-		FeedForwardPostNorm:     builder.Input("ffn_post_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardPostNormBias: builder.Input("ffn_post_norm_bias", dtype.F32, tensor.MustShape(8)),
+		AttentionQKV:            floatInput(builder, "qkv", 8, 24),
+		AttentionQNorm:          floatInput(builder, "q_norm", 8),
+		AttentionQNormBias:      floatInput(builder, "q_norm_bias", 8),
+		AttentionKNorm:          floatInput(builder, "k_norm", 8),
+		AttentionKNormBias:      floatInput(builder, "k_norm_bias", 8),
+		AttentionOutput:         floatInput(builder, "attn_out", 8, 8),
+		AttentionPostNorm:       floatInput(builder, "attn_post_norm", 8),
+		AttentionPostNormBias:   floatInput(builder, "attn_post_norm_bias", 8),
+		AttentionNorm2:          floatInput(builder, "attn_norm_2", 8),
+		AttentionNorm2Bias:      floatInput(builder, "attn_norm_2_bias", 8),
+		FeedForwardUp:           floatInput(builder, "ffn_up", 8, 32),
+		FeedForwardDown:         floatInput(builder, "ffn_down", 16, 8),
+		FeedForwardPostNorm:     floatInput(builder, "ffn_post_norm", 8),
+		FeedForwardPostNormBias: floatInput(builder, "ffn_post_norm_bias", 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
@@ -1216,16 +1158,16 @@ func TestExecutorJinaBERTV3BlockMatchesReference(t *testing.T) {
 		RopeDimensionCount: 4, RopeFrequencyBase: 10000,
 		NonCausalAttention: true},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 3))
+	input := floatInput(builder, "input", 8, 3)
 	weights := model.LayerGraphWeights{
-		AttentionQKV:            builder.Input("qkv", dtype.F32, tensor.MustShape(8, 24)),
-		AttentionOutput:         builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionPostNorm:       builder.Input("attn_post_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionPostNormBias:   builder.Input("attn_post_norm_bias", dtype.F32, tensor.MustShape(8)),
-		FeedForwardUp:           builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 16)),
-		FeedForwardDown:         builder.Input("ffn_down", dtype.F32, tensor.MustShape(16, 8)),
-		FeedForwardPostNorm:     builder.Input("ffn_post_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardPostNormBias: builder.Input("ffn_post_norm_bias", dtype.F32, tensor.MustShape(8)),
+		AttentionQKV:            floatInput(builder, "qkv", 8, 24),
+		AttentionOutput:         floatInput(builder, "attn_out", 8, 8),
+		AttentionPostNorm:       floatInput(builder, "attn_post_norm", 8),
+		AttentionPostNormBias:   floatInput(builder, "attn_post_norm_bias", 8),
+		FeedForwardUp:           floatInput(builder, "ffn_up", 8, 16),
+		FeedForwardDown:         floatInput(builder, "ffn_down", 16, 8),
+		FeedForwardPostNorm:     floatInput(builder, "ffn_post_norm", 8),
+		FeedForwardPostNormBias: floatInput(builder, "ffn_post_norm_bias", 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
@@ -1259,17 +1201,17 @@ func TestExecutorNomicBERTMoEBlockMatchesReference(t *testing.T) {
 		NonCausalAttention: true}, MoESpec: model.MoESpec{ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 16, ExpertWeightsScale: 1,
 		MoELayerStep: 2},
 	}
-	input := builder.Input("input", dtype.F32, tensor.MustShape(8, 3))
+	input := floatInput(builder, "input", 8, 3)
 	weights := model.LayerGraphWeights{
-		AttentionQKV:            builder.Input("qkv", dtype.F32, tensor.MustShape(8, 24)),
-		AttentionOutput:         builder.Input("attn_out", dtype.F32, tensor.MustShape(8, 8)),
-		AttentionPostNorm:       builder.Input("attn_post_norm", dtype.F32, tensor.MustShape(8)),
-		AttentionPostNormBias:   builder.Input("attn_post_norm_bias", dtype.F32, tensor.MustShape(8)),
-		FeedForwardRouter:       builder.Input("router", dtype.F32, tensor.MustShape(8, 4)),
-		FeedForwardUpExperts:    builder.Input("up_exps", dtype.F32, tensor.MustShape(8, 16, 4)),
-		FeedForwardDownExperts:  builder.Input("down_exps", dtype.F32, tensor.MustShape(16, 8, 4)),
-		FeedForwardPostNorm:     builder.Input("ffn_post_norm", dtype.F32, tensor.MustShape(8)),
-		FeedForwardPostNormBias: builder.Input("ffn_post_norm_bias", dtype.F32, tensor.MustShape(8)),
+		AttentionQKV:            floatInput(builder, "qkv", 8, 24),
+		AttentionOutput:         floatInput(builder, "attn_out", 8, 8),
+		AttentionPostNorm:       floatInput(builder, "attn_post_norm", 8),
+		AttentionPostNormBias:   floatInput(builder, "attn_post_norm_bias", 8),
+		FeedForwardRouter:       floatInput(builder, "router", 8, 4),
+		FeedForwardUpExperts:    floatInput(builder, "up_exps", 8, 16, 4),
+		FeedForwardDownExperts:  floatInput(builder, "down_exps", 16, 8, 4),
+		FeedForwardPostNorm:     floatInput(builder, "ffn_post_norm", 8),
+		FeedForwardPostNormBias: floatInput(builder, "ffn_post_norm_bias", 8),
 	}
 	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 1))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}

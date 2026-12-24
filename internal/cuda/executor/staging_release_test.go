@@ -19,7 +19,7 @@ func TestWeightStagingPhaseRelease(t *testing.T) {
 	// Assertions use owned allocations and exact outputs; shared admission suffices.
 	builder := tensor.NewBuilder()
 	weight := builder.Input("weight", dtype.BF16, tensor.MustShape(64, 64))
-	right := builder.Input("right", dtype.F32, tensor.MustShape(64, 8))
+	right := floatInput(builder, "right", 64, 8)
 	output := builder.MulMat(weight, right)
 	graph, err := Compile(output)
 	testcheck.NoError(t, err)
@@ -109,8 +109,8 @@ func (l *lendingExperts) ReclaimExpertMemory(_ context.Context, _ *device.State,
 // the executor's.
 func TestPromptMemoryGivesBackItsLoan(t *testing.T) {
 	builder := tensor.NewBuilder()
-	left := builder.Input("left", dtype.F32, tensor.MustShape(64, 1))
-	right := builder.Input("right", dtype.F32, tensor.MustShape(64, 1))
+	left := floatInput(builder, "left", 64, 1)
+	right := floatInput(builder, "right", 64, 1)
 	step := builder.Add(builder.Multiply(left, right), left)
 	stepGraph, err := Compile(step)
 	testcheck.NoError(t, err)
@@ -122,7 +122,7 @@ func TestPromptMemoryGivesBackItsLoan(t *testing.T) {
 			rows *= 2
 		}
 		weight := builder.Input("weight", dtype.BF16, tensor.MustShape(64, rows))
-		columns := builder.Input("columns", dtype.F32, tensor.MustShape(64, 8))
+		columns := floatInput(builder, "columns", 64, 8)
 		output := builder.MulMat(weight, columns)
 		if read {
 			output = builder.Multiply(output, output)

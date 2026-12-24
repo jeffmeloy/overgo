@@ -5,6 +5,7 @@ import (
 
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 func TestCompileBF16LinearBoundaries(t *testing.T) {
@@ -13,8 +14,8 @@ func TestCompileBF16LinearBoundaries(t *testing.T) {
 			b := tensor.NewBuilder()
 			b.SetMulMatCompute(tensor.MulMatComputeBF16TensorCore)
 			w := b.Input("weight", dtype.BF16, tensor.MustShape(8, 16))
-			x := b.Input("input", dtype.F32, tensor.MustShape(8, 4))
-			bias := b.Input("bias", dtype.F32, tensor.MustShape(16))
+			x := floatInput(b, "input", 8, 4)
+			bias := floatInput(b, "bias", 16)
 			if mode != "unrounded-bias" {
 				bias = b.BF16Round(bias)
 			}
@@ -40,10 +41,7 @@ func TestCompileBF16LinearBoundaries(t *testing.T) {
 			case "shared-product", "biasless-shared":
 				outputs = append(outputs, b.Scale(product, 2))
 			}
-			compiled, err := Compile(outputs...)
-			if err != nil {
-				t.Fatal(err)
-			}
+			compiled := testcheck.Must(Compile(outputs...))(t)
 			fusion := compiled.nodes[compiled.orderIndexes[output]].fusion
 			if got := fusion != nil && fusion.kind == compiledFusionBF16Linear; got != (mode == "rounded" || mode == "biasless") {
 				t.Fatalf("BF16 linear fusion=%v", got)

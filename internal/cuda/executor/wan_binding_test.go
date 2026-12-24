@@ -13,7 +13,6 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/kernel"
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
 
@@ -21,7 +20,7 @@ func wanRead(t *testing.T, rows, keys uint32) (*CompiledGraph, *tensor.Tensor) {
 	t.Helper()
 	b := tensor.NewBuilder()
 	input := func(name string, n uint32) *tensor.Tensor {
-		return b.Input(name, dtype.F32, tensor.MustShape(sageWidth, wanHeads, uint64(n)))
+		return floatInput(b, name, sageWidth, wanHeads, uint64(n))
 	}
 	node := b.AttentionWithOptions(input("q", rows), input("k", keys), input("v", keys), tensor.AttentionOptions{EightBit: true, Scale: float32(1 / math.Sqrt(sageWidth))})
 	testcheck.NoError(t, b.Err())

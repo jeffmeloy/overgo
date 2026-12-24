@@ -9,7 +9,6 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/hostmath"
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -27,8 +26,8 @@ func BenchmarkBlockIndexerScore(b *testing.B) {
 		b.Run(fmt.Sprintf("tokens=%d/queries=%d", geometry.total, geometry.queries), func(b *testing.B) {
 			builder := tensor.NewBuilder()
 			blocks, start := geometry.total/block, uint32(geometry.total-geometry.queries)
-			query := builder.Input("query", dtype.F32, tensor.MustShape(width, heads, geometry.queries))
-			key := builder.Input("key", dtype.F32, tensor.MustShape(width, 1, blocks))
+			query := floatInput(builder, "query", width, heads, geometry.queries)
+			key := floatInput(builder, "key", width, 1, blocks)
 			var scores *tensor.Tensor
 			expanded := builder.ReLU(builder.MulMat(builder.Reshape(key, width, blocks), builder.Reshape(query, width, heads*geometry.queries)))
 			expanded = builder.Reshape(expanded, blocks*heads, geometry.queries)

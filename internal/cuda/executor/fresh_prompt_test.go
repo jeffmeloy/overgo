@@ -42,9 +42,9 @@ func buildTestCellAttention(t *testing.T, builder *tensor.Builder, width, heads,
 	pooled := kvHeads * capacity
 	codes, scales := tensor.MustShape(width, pooled), tensor.MustShape(width/tensor.QSAScaleGroup, pooled)
 	attention := builder.CellAttention(
-		builder.Input("query", dtype.F32, tensor.MustShape(width, heads, tokens)),
-		builder.Input("key", dtype.F32, tensor.MustShape(width, kvHeads, tokens)),
-		builder.Input("value", dtype.F32, tensor.MustShape(width, kvHeads, tokens)),
+		floatInput(builder, "query", width, heads, tokens),
+		floatInput(builder, "key", width, kvHeads, tokens),
+		floatInput(builder, "value", width, kvHeads, tokens),
 		tensor.CellState{
 			KeyCodes: builder.Input("key_codes", dtype.I8, codes), ValueCodes: builder.Input("value_codes", dtype.I8, codes),
 			KeyScales: builder.Input("key_scales", dtype.F16, scales), ValueScales: builder.Input("value_scales", dtype.F16, scales),

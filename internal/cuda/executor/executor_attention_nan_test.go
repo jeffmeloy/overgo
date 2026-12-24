@@ -11,7 +11,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/tensor"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
@@ -37,21 +36,21 @@ func (c nanAttentionCase) build(t *testing.T) (*tensor.Tensor, *tensor.Tensor, m
 	t.Helper()
 	const inputScale = 0.01
 	builder := tensor.NewBuilder()
-	query := builder.Input("q", dtype.F32, tensor.MustShape(c.width, c.queryHeads, c.queryTokens))
+	query := floatInput(builder, "q", c.width, c.queryHeads, c.queryTokens)
 	feeds := map[*tensor.Tensor]reference.Value{query: patternedValue(query.Shape, 1, inputScale, 0)}
 	var key, value *tensor.Tensor
 	if c.capacity != 0 {
 		builder.SetCacheAppendPlan(tensor.CacheAppendPlan{CapacityTokens: uint32(c.capacity), ActiveTokens: uint32(c.pastTokens)})
-		pastKey := builder.Input("past_k", dtype.F32, tensor.MustShape(c.width, c.keyHeads, c.capacity))
-		newKey := builder.Input("new_k", dtype.F32, tensor.MustShape(c.width, c.keyHeads, c.queryTokens))
-		pastValue := builder.Input("past_v", dtype.F32, tensor.MustShape(c.width, c.keyHeads, c.capacity))
-		newValue := builder.Input("new_v", dtype.F32, tensor.MustShape(c.width, c.keyHeads, c.queryTokens))
+		pastKey := floatInput(builder, "past_k", c.width, c.keyHeads, c.capacity)
+		newKey := floatInput(builder, "new_k", c.width, c.keyHeads, c.queryTokens)
+		pastValue := floatInput(builder, "past_v", c.width, c.keyHeads, c.capacity)
+		newValue := floatInput(builder, "new_v", c.width, c.keyHeads, c.queryTokens)
 		key, value = builder.AppendCache(pastKey, newKey, 2), builder.AppendCache(pastValue, newValue, 2)
 		feeds[pastKey], feeds[newKey] = patternedValue(pastKey.Shape, 2, inputScale, 0), patternedValue(newKey.Shape, 4, inputScale, 0)
 		feeds[pastValue], feeds[newValue] = patternedValue(pastValue.Shape, 3, 1, 0), patternedValue(newValue.Shape, 5, 1, 0)
 	} else {
-		key = builder.Input("k", dtype.F32, tensor.MustShape(c.width, c.keyHeads, c.keyTokens))
-		value = builder.Input("v", dtype.F32, tensor.MustShape(c.width, c.keyHeads, c.keyTokens))
+		key = floatInput(builder, "k", c.width, c.keyHeads, c.keyTokens)
+		value = floatInput(builder, "v", c.width, c.keyHeads, c.keyTokens)
 		feeds[key], feeds[value] = patternedValue(key.Shape, 2, inputScale, 0), patternedValue(value.Shape, 3, 1, 0)
 	}
 	queried := query
@@ -65,7 +64,7 @@ func (c nanAttentionCase) build(t *testing.T) (*tensor.Tensor, *tensor.Tensor, m
 	scale := cmp.Or(c.scale, 1/float32(math.Sqrt(float64(c.width))))
 	var attention *tensor.Tensor
 	if c.selected != 0 {
-		slots := builder.Input("indices", dtype.F32, tensor.MustShape(c.selected, c.queryTokens))
+		slots := floatInput(builder, "indices", c.selected, c.queryTokens)
 		indices := make([]float32, c.selected*c.queryTokens)
 		for index := range indices {
 			indices[index] = float32(uint64(index) * 7 % c.pastTokens)

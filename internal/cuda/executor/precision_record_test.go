@@ -18,7 +18,7 @@ func TestRecordedPrecisionNamesArithmeticNotShape(t *testing.T) {
 		t.Helper()
 		builder := tensor.NewBuilder()
 		builder.SetMulMatCompute(compute)
-		product := builder.MulMat(builder.Input("w", weight, tensor.MustShape(64, 64)), builder.Input("x", dtype.F32, tensor.MustShape(64, tokens)))
+		product := builder.MulMat(builder.Input("w", weight, tensor.MustShape(64, 64)), floatInput(builder, "x", 64, tokens))
 		return testcheck.Must(Compile(builder.Add(product, product)))(t)
 	}
 	card := new(Executor)
@@ -61,7 +61,7 @@ func TestOverlappingRecordingsKeepTheirOwnRuns(t *testing.T) {
 		t.Helper()
 		builder := tensor.NewBuilder()
 		builder.SetMulMatCompute(compute)
-		product := builder.MulMat(builder.Input("w", weight, tensor.MustShape(64, 64)), builder.Input("x", dtype.F32, tensor.MustShape(64, 16)))
+		product := builder.MulMat(builder.Input("w", weight, tensor.MustShape(64, 64)), floatInput(builder, "x", 64, 16))
 		return testcheck.Must(Compile(product))(t)
 	}
 	card := new(Executor)

@@ -522,7 +522,7 @@
     },
     {
       "id": "push-origin",
-      "question": "Trunk is 546 commits ahead of origin's main, the default branch and the target of every earlier push; origin's master has not moved since 2026-09-18. go run ./cmd/loop -push refuses a worker's session. Once publish/readme lands, who hands origin that commit, and to which branch? A local audit of the 546 found no credential, no new blob over 10 MB and one author identity. SECURITY.md calls the repository private, while colab/bootstrap.sh clones it with no token.",
+      "question": "Trunk is 546 commits ahead of origin's main, the default branch and the target of every earlier push; origin's master has not moved since 2026-09-18. go run ./cmd/loop -push refuses a worker's session. Once publish/readme lands, who hands origin that commit, and to which branch? A local audit of the 546 found no credential, no new blob over 10 MB and one author identity. The repository is public (gh repo view, 12-24): a push publishes the whole range. SECURITY.md still calls it private and gives the owner's personal address; correcting it waits on this answer.",
       "options": [
         "the owner runs go run ./cmd/loop -push \u003ccommit\u003e -confirm-push, to main",
         "the lead pushes that commit to main, fast-forward only",

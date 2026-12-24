@@ -29,9 +29,8 @@ import (
 // the module's code it starts through processcontrol, the binary run again among them, write its coverage and be named
 // (coveredChildren), so the reach holds what its children executed. A test that starts a process some other way, by its
 // own source (TestSpawns), or by the mark its last probe kept while that stands (StillSpawns), runs without coverage,
-// whose counters, written by every block on every worker, slowed parallel code tenfold, and its reach says it spawns,
-// which its package reach then judges (SQA-677: 76 spawning tests ran instrumented and their profiles were thrown away,
-// 19.2 min on five cmd/evaluate tests at b5158e298).
+// and its reach says it spawns, which its package reach then judges (SQA-677: 76 spawning tests ran instrumented and
+// their profiles were thrown away, 19.2 min on five cmd/evaluate tests at b5158e298).
 type CoveredRun struct {
 	Arguments                                []string
 	root, module, pkg, test, folder, profile string
@@ -54,7 +53,7 @@ func NewCoveredRun(root, module, scratch string, arguments []string, pkg, test s
 		run.unready = err
 	} else {
 		run.folder, run.profile = folder, filepath.Join(folder, "profile.out")
-		run.Arguments = coverArguments(arguments, module, run.profile)
+		run.Arguments = coverArguments(arguments, root, module, run.profile)
 	}
 	return run
 }
@@ -94,7 +93,7 @@ func (run CoveredRun) Close() {
 	}
 }
 
-// CommandReach is what one run of a command built covered executed (go build -cover -coverpkg of module), read from the
+// CommandReach is what one run of a command built covered executed (go build -coverpkg of module, processcontrol.CoverFlags), read from the
 // coverage folder its processes wrote their counters to (coveredChildren), with no test profile: the functions of the
 // checkout at root that ran in the command's top process and in every child of the module's code it named there, and
 // the machine it ran on; the caller names the commit and what the run cost. A run whose processes' counters do not
@@ -119,10 +118,11 @@ func CommandReach(root, module, folder string) (ExecutedReach, error) {
 }
 
 // coverArguments are a step's go test arguments that also write the coverage of the whole of module that its one test
-// executes to profile: the record of what a pass executed, which decides whether a change reruns it.
-func coverArguments(arguments []string, module, profile string) []string {
+// executes, built in the checkout at root (processcontrol.CoverFlags), to profile: the record of what a pass executed,
+// which decides whether a change reruns it.
+func coverArguments(arguments []string, root, module, profile string) []string {
 	pkg := len(arguments) - 1
-	return slices.Concat(arguments[:pkg], []string{"-coverpkg=" + module + "/...", "-coverprofile=" + profile}, arguments[pkg:])
+	return slices.Concat(arguments[:pkg], processcontrol.CoverFlags(root, module), []string{"-coverprofile=" + profile}, arguments[pkg:])
 }
 
 // spawnStarters are the functions a process the module starts goes through when it runs the module's own Go code and

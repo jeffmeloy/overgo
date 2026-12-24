@@ -1,0 +1,30 @@
+#!/bin/sh
+# go runs each tool of a covered build through this file (-toolexec, processcontrol.CoverFlags). Every tool but cover
+# runs as it is, so packages built without coverage keep the objects they share. Cover writes a store to a counter at
+# the start of every block and three at the start of every function; each is made to test the counter first, so the
+# workers of a parallel host kernel read a word they share where each had written it. It needs GNU sed and xargs.
+tool=$1
+shift
+[ "${tool##*/}" = cover ] || exec "$tool" "$@"
+if [ "$1" = -V=full ]; then
+	# go keys a covered package's objects on this line, so it ends in this file's digest: guarded objects share no key
+	# with the cover tool's own, and an edit here builds them again.
+	said=$("$tool" "$@") && digest=$(sha256sum <"$0") || exit
+	printf '%s+guard-%s\n' "$said" "${digest%% *}"
+	exit
+fi
+"$tool" "$@" || exit
+list= var= previous=
+for argument; do
+	[ "$previous" = -outfilelist ] && list=$argument
+	[ "$previous" = -var ] && var=$argument
+	previous=$argument
+done
+[ -n "$list" ] && [ -n "$var" ] || exit 0
+# Only the names go gave cover for this package (-var) are rewritten, so the same text in a string of the package's
+# own stays as it is. The guard tests a function's unit count, so that is stored last: a worker that finds it set
+# finds the identifiers written. The list names one file a line.
+counter="${var}_[0-9]+"
+xargs -d '\n' sed -E -i \
+	-e "s/($counter)\[0\] = ([0-9]+) ; \1\[1\] = (${var}P) ; \1\[2\] = ([0-9]+) ;/if \1[0] == 0 {\1[1] = \3 ; \1[2] = \4 ; \1[0] = \2 };/g" \
+	-e "s/($counter\[[0-9]+\]) = 1;/if \1 == 0 {\1 = 1};/g" <"$list"

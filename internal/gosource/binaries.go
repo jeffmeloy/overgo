@@ -18,7 +18,7 @@ import (
 // temporary folder the build is given, its TMPDIR (landing.GateTemp.Environment), where go keeps the build's own files, and this
 // process's where the build names none: a session's that ends would take a binary its run still starts (SQA-647). The
 // zero value is ready to use, and builds as go run does. A build is the words it is asked for, so a run's covered build
-// of a command (go build -cover -coverpkg) is a build of its own beside the command's timed one, made once a run as
+// of a command (go build -coverpkg) is a build of its own beside the command's timed one, made once a run as
 // that is: covered builds kept in Binaries of their own, made and removed for each cell, had built each covered command
 // once a cell (SQA-793).
 type Binaries struct {

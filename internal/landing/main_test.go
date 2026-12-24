@@ -13,7 +13,8 @@ import (
 var sessionEnvironment = []string{plan.AutomationRoleEnvironment, plan.AutomationWorkerEnvironment, plan.AutomationModeEnvironment}
 
 // TestMain keeps the fixture landings' temporary folders in a data root of the package's own
-// (overgodbtest.MainDataRoot). The suite reads its own package and the hook a trunk carries, which the hook tests install
+// (overgodbtest.MainDataRoot). The suite reads its own package, the hook a trunk carries, which the hook tests install,
+// and the guard a checkout's covered builds run through (scripts/coverguard), which a fixture carries
 // (suitetest.OwnReads). It runs as no session: a fixture's landing that names no worker of its own took the calling
 // session's, and was refused as that worker's (SQA-923).
 func TestMain(m *testing.M) {
@@ -22,5 +23,5 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	os.Exit(suitetest.OwnReads(overgodbtest.MainDataRoot(m), "scripts/githooks/reference-transaction"))
+	os.Exit(suitetest.OwnReads(overgodbtest.MainDataRoot(m), "scripts/githooks/reference-transaction", "scripts/coverguard"))
 }

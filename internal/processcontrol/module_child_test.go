@@ -213,24 +213,25 @@ func TestAFixtureModuleIsNotTheTree(t *testing.T) {
 }
 
 // TestACoveredRunBuildsTheModuleCovered holds a go command that builds the module's packages under a covered run to
-// building them covered over the whole module (coveredBuild), so the binary it makes writes what it executed where its
-// run reads it: go build and go test -c are; go test that runs, a build that names its own coverage and one that
-// replaces files by an overlay, whose lines are not the checkout's, are left as they are.
+// building them covered over the whole module through the checkout's guard (coveredBuild), so the binary it makes
+// writes what it executed where its run reads it: go build and go test -c are; go test that runs, a build that names
+// its own coverage and one that replaces files by an overlay, whose lines are not the checkout's, are left as they are.
 func TestACoveredRunBuildsTheModuleCovered(t *testing.T) {
 	t.Parallel()
 	whole := "-coverpkg=overgo/..."
+	guard := `-toolexec=sh "` + filepath.Join(testcheck.RepoRoot(t), "scripts", "coverguard") + `"`
 	for _, command := range []struct {
 		args, want []string
 	}{
-		{[]string{"build", "-o", "server", "./cmd/server"}, []string{"build", "-cover", whole, "-o", "server", "./cmd/server"}},
-		{[]string{"-C", "..", "build", "."}, []string{"-C", "..", "build", "-cover", whole, "."}},
-		{[]string{"test", "-c", "-o", "x.test", "."}, []string{"test", "-cover", whole, "-c", "-o", "x.test", "."}},
+		{[]string{"build", "-o", "server", "./cmd/server"}, []string{"build", whole, guard, "-o", "server", "./cmd/server"}},
+		{[]string{"-C", "..", "build", "."}, []string{"-C", "..", "build", whole, guard, "."}},
+		{[]string{"test", "-c", "-o", "x.test", "."}, []string{"test", whole, guard, "-c", "-o", "x.test", "."}},
 		{[]string{"test", "-run", "^TestA$", "."}, []string{"test", "-run", "^TestA$", "."}},
 		{[]string{"build", "-cover", "-o", "x", "."}, []string{"build", "-cover", "-o", "x", "."}},
 		{[]string{"test", "-c", "-overlay", "overlay.json", "."}, []string{"test", "-c", "-overlay", "overlay.json", "."}},
 		{[]string{"list", "./..."}, []string{"list", "./..."}},
 	} {
-		if got := coveredBuild(command.args); !slices.Equal(got, command.want) {
+		if got := coveredBuild("", command.args); !slices.Equal(got, command.want) {
 			t.Errorf("go %v under a covered run is go %v; want go %v", command.args, got, command.want)
 		}
 	}

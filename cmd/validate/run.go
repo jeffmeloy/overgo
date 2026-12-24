@@ -1645,7 +1645,7 @@ func linkedRun(name string, args []string, linked string) []string {
 // linked the tool again each time, for five tools (SQA-756).
 type runToolsKey struct{}
 
-// coverKey is the key a covered run's context keeps the packages its tools count the execution of under (captureReach),
+// coverKey is the key a covered run's context keeps the module its tools count the execution of under (captureReach),
 // a string: each tool it starts is the run's covered build of it (runTool), made once for the run beside the timed one.
 type coverKey struct{}
 
@@ -1657,7 +1657,7 @@ type coverKey struct{}
 // the commit it runs where go run's reads the checkout's (runrecord.ExecutableCodeCommit, capabilityruntime's
 // codeScope), and without the symbol table and debug information, which go run's leaves out. A go run whose package
 // commandBuild cannot name is refused, as its credit is. Under a covered run's context (coverKey) it is the tool's
-// covered build, counting what the packages named there execute, which no timed run starts.
+// covered build, counting what the module named there executes, which no timed run starts.
 func runTool(ctx context.Context, tools *gosource.Binaries, root string, args []string) (string, []string, error) {
 	command := linkedRun("go", args, strings.TrimSpace("-s -w "+inferencesurface.Linked()))
 	named := commandBuild(command)
@@ -1667,7 +1667,7 @@ func runTool(ctx context.Context, tools *gosource.Binaries, root string, args []
 	at := slices.Index(command, named[len(named)-1])
 	flags := []string{"-buildvcs=false"}
 	if cover, _ := ctx.Value(coverKey{}).(string); cover != "" {
-		flags = slices.Insert(flags, 0, "-cover", "-coverpkg="+cover)
+		flags = slices.Concat(processcontrol.CoverFlags(root, cover), flags)
 	}
 	binary, err := tools.Binary(ctx, root, nil, slices.Concat(flags, command[1:at+1])...)
 	return binary, command[at+1:], err

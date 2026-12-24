@@ -49,7 +49,7 @@ func binaryRun(ctx context.Context, root, module, scratch, testLog, coverage str
 		switch name {
 		case "json":
 			events = true
-		case "tags", "coverpkg":
+		case "tags", "coverpkg", "toolexec":
 			build = append(build, "-"+name+"="+value)
 		case "p":
 		case "count", "timeout", "parallel", "run", "coverprofile":

@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"overgo/internal/envsetting"
+	"overgo/internal/gomodule"
+	"overgo/internal/pathidentity"
 )
 
 // CoverFolderEnvironment names the coverage folder of a covered run (plan's CoveredRun): the folder its test binary
@@ -72,13 +74,43 @@ func nameStarted(folder string, pid int) error {
 	return errors.Join(err, started.Close())
 }
 
-// coveredBuild are the arguments of a go command that builds the module's packages (go build, go test -c) under a
-// covered run, so the binary it makes counts what it executes of the whole module, as the run's test binary does
-// (plan's coverArguments): a binary its starter runs then writes its counters to the run's folder and is named there
-// (commandFor), where one built plain had been moduleChild, and its starter kept its package reach (the model journeys'
-// server, fb3217b7a). A build that names its own coverage is left as it is, and so is one that replaces files by an
-// -overlay, whose lines are not the checkout's, so its counters could not name the checkout's functions.
-func coveredBuild(args []string) []string {
+// coverGuard is the file a checkout keeps that its covered builds run go's tools through (CoverFlags), from its root
+// with forward slashes.
+const coverGuard = "scripts/coverguard"
+
+// CoverFlags are the go build flags under which a build in the checkout at root counts what it executes of the whole of
+// module, the one home of them: a lane test's binary (plan's CoveredRun), a cell's covered tool (cmd/validate's
+// runTool) and every build a covered run starts (coveredBuild) are built under them. -coverpkg alone turns coverage on.
+// Where the checkout holds the guard (coverGuard), go runs its tools through it, and each store cover writes to a
+// counter tests the counter first: every worker of a parallel host kernel stored to the same words, whose cache line
+// then moved between their cores, and cmd/train's TestCodecRouteTrainsADecoderOrNamesTheMissingOperator took 126.1 s
+// covered where it takes 29.5 s plain; guarded it took 29.0 s and its profile named the blocks the unguarded one did
+// (2026-12-24). The guard changes the cover tool's identity, so go keeps guarded objects apart from the tool's own. A
+// guarded store counts against the inliner's budget where cover's own does not: 93 of internal/hostmath's 122 inlinable
+// functions stay inlinable, so a covered run's allocation counts and timings are not the plain build's. A checkout
+// without the file, as a fixture's, builds covered as it did, and so does a build with no checkout known; a guard that
+// cannot be read is named all the same, and go then fails the build where it would have run unguarded.
+func CoverFlags(root, module string) []string {
+	flags := []string{"-coverpkg=" + module + "/..."}
+	if root == "" {
+		return flags
+	}
+	// The guard is named in full: go runs each tool in a folder of the build's, not the one go was started in.
+	guard, _ := filepath.Abs(filepath.Join(root, filepath.FromSlash(coverGuard)))
+	if _, present, err := pathidentity.Present(guard); present || err != nil {
+		flags = append(flags, `-toolexec=sh "`+guard+`"`)
+	}
+	return flags
+}
+
+// coveredBuild are the arguments of a go command, started in directory, that builds the module's packages (go build,
+// go test -c) under a covered run, so the binary it makes counts what it executes of the whole module, as the run's
+// test binary does (CoverFlags, in the checkout its directory is in): a binary its starter runs then writes its
+// counters to the run's folder and is named there (commandFor), where one built plain had been moduleChild, and its
+// starter kept its package reach (the model journeys' server, fb3217b7a). A build that names its own coverage is left
+// as it is, and so is one that replaces files by an -overlay, whose lines are not the checkout's, so its counters could
+// not name the checkout's functions.
+func coveredBuild(directory string, args []string) []string {
 	verb, named := GoVerb(args)
 	own, known := debug.ReadBuildInfo()
 	builds := verb == "build" || verb == "test" && slices.Contains(args, "-c")
@@ -88,7 +120,8 @@ func coveredBuild(args []string) []string {
 		return args
 	}
 	at := slices.Index(args, verb) + 1
-	return slices.Concat(args[:at], []string{"-cover", "-coverpkg=" + own.Main.Path + "/..."}, args[at:])
+	root, _, _ := gomodule.Enclosing(goDirectory(directory, args))
+	return slices.Concat(args[:at], CoverFlags(root, own.Main.Path), args[at:])
 }
 
 // coveredRun is what starts go run of the module's packages, args, under a covered run whose folder is folder: the go

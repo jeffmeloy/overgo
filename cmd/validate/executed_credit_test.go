@@ -205,7 +205,7 @@ func TestATimedCellRunsTheBuildItAlwaysRan(t *testing.T) {
 	t.Setenv("FAKE_RUN_ENV", filepath.Join(logs, "env"))
 	args := []string{"run", "./cmd/recipe", "measure", "-task", "inference", "/models/timed"}
 	linked := " -buildvcs=false -ldflags=" + strings.TrimSpace("-s -w "+inferencesurface.Linked()) + " ./cmd/recipe"
-	for _, cover := range []string{"", "overgo/..."} {
+	for _, cover := range []string{"", "overgo"} {
 		tools, ctx := &gosource.Binaries{}, t.Context()
 		if cover != "" {
 			ctx = context.WithValue(ctx, coverKey{}, cover)
@@ -216,7 +216,7 @@ func TestATimedCellRunsTheBuildItAlwaysRan(t *testing.T) {
 		ran := string(testcheck.Must(os.ReadFile(filepath.Join(logs, "env")))(t))
 		want := linked
 		if cover != "" {
-			want = " -cover -coverpkg=" + cover + linked
+			want = " -coverpkg=" + cover + "/..." + linked
 		}
 		if last := built[len(built)-1]; !strings.HasPrefix(last, "build -o ") || !strings.HasSuffix(last, want) || strings.Count(last, " -cover") != strings.Count(want, " -cover") {
 			t.Errorf("a run whose tools cover %q built go %s; want go build -o <binary>%s", cover, last, want)
@@ -320,7 +320,7 @@ func TestARunCapturesWithOneBuildOnlyWhereNoReachHolds(t *testing.T) {
 	out := run(selected)
 	built := 0
 	for line := range strings.Lines(string(testcheck.Must(os.ReadFile(goLog))(t))) {
-		if strings.HasPrefix(line, "build -o ") && strings.Contains(line, " -cover ") && strings.HasSuffix(strings.TrimSpace(line), " ./cmd/recipe") {
+		if strings.HasPrefix(line, "build -o ") && strings.Contains(line, " -coverpkg=") && strings.HasSuffix(strings.TrimSpace(line), " ./cmd/recipe") {
 			built++
 		}
 	}

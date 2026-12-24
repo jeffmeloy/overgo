@@ -301,7 +301,7 @@ func commandFor(ctx context.Context, path, directory string, env, args []string,
 		folder = CoverFolder()
 	}
 	if folder != "" && (whole || own != "" || outside != "" && coveredSnapshot(ctx, outside, directory, args)) {
-		args = coveredBuild(args)
+		args = coveredBuild(directory, args)
 		var err error
 		if path, args, err = coveredRun(ctx, folder, path, directory, env, args); err != nil {
 			return nil, "", err

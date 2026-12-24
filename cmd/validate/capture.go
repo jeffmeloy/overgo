@@ -96,7 +96,7 @@ func captureReach(ctx context.Context, root, identity string, build []string, in
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(folder)) }()
 	started := time.Now()
-	if err := attempt(context.WithValue(ctx, coverKey{}, gomodule.Declared(root)+"/..."), []string{processcontrol.CoverFolderEnvironment + "=" + folder, "GOCOVERDIR=" + folder}); err != nil {
+	if err := attempt(context.WithValue(ctx, coverKey{}, gomodule.Declared(root)), []string{processcontrol.CoverFolderEnvironment + "=" + folder, "GOCOVERDIR=" + folder}); err != nil {
 		return fmt.Errorf("the covered run failed: %w", err)
 	}
 	read, err := plan.CommandReach(root, gomodule.Declared(root), folder)

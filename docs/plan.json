@@ -6,20 +6,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "guard-cover-counters",
-          "title": "Make a covered build's counters test before they write, with one home for the coverage flags.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestOneBuildServesEveryLaneTest$'",
-          "files": [
-            "scripts",
-            "internal/processcontrol",
-            "internal/plan",
-            "internal/landing",
-            "cmd/validate",
-            "internal/gosource"
-          ],
-          "rationale": "Lane tests, cell captures and the builds they start are covered over the whole module, and cover stores to a counter in every block, so the workers of a parallel host kernel write one cache line. Measured 12-24 on cmd/train's codec route test: 29.5 s plain, 126.1 s covered, 29.1 s covered with each store testing first, the same 4,382 blocks in its profile. A card test pays too: 629 s covered, 130 s plain. Leaving internal/hostmath out instead would make each change to it owe every lane test."
-        },
-        {
           "id": "h3-parity-one-step",
           "title": "Hold the 294-frame H3 refinement by its one-step check again, and take the whole draw out of the test.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",

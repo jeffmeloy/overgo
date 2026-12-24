@@ -3,6 +3,7 @@ package landing
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +15,9 @@ import (
 // TestOneBuildServesEveryLaneTest holds a lane's tests of one package to one build of its covered test binary, each
 // test run from it with a profile of its own (SQA-717: each test had been one go test, which checked and linked the
 // binary again, 2.1 to 2.6 s of a browser test that runs in 0.6 s): two tests of a package pass from the one binary,
-// built once, and each keeps what it alone executed.
+// built once, and each keeps what it alone executed. The binary is built through the checkout's guard, which the fixture
+// carries (scripts/coverguard): every store cover wrote to a counter tests the counter first, read from the sources go
+// keeps under -work, so a go release whose cover tool writes its stores another way fails here.
 func TestOneBuildServesEveryLaneTest(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
@@ -25,6 +28,7 @@ func TestOneBuildServesEveryLaneTest(t *testing.T) {
 			"func TestA(t *testing.T) { _ = A(); _, _ = os.ReadFile(filepath.Join(os.Getenv(\"OVERGO_DATA_ROOT\"), \"models\", \"m.bin\")) }\n\n" +
 			"func TestB(t *testing.T) { _ = B() }\n\n" +
 			"func TestSpawned(t *testing.T) { _ = A(); _, _ = os.ReadFile(filepath.Join(os.Getenv(\"OVERGO_DATA_ROOT\"), \"models\", \"m.bin\")) }\n",
+		"scripts/coverguard": string(testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "scripts", "coverguard")))(t)),
 	})
 	// A data root of the test's own, whose model TestA reads.
 	data := t.TempDir()
@@ -35,10 +39,14 @@ func TestOneBuildServesEveryLaneTest(t *testing.T) {
 	lane := CycleLane{Name: "fixture", Command: []string{"test", "-json", "-count=1"}, Tags: CycleTags, Packages: []string{"./p"}}
 	// The tests of one run share its scratch, which holds the binary they share.
 	scratch := t.TempDir()
+	// go keeps what it compiled under -work, in a temporary folder of the test's own, which GOTMPDIR names where a gate
+	// set one; with no -trimpath the fixture's folder keys its build, so no earlier run's objects answer for it and
+	// cover runs.
+	work := t.TempDir()
 	run := func(test string) LaneTestRun {
 		t.Helper()
 		return testcheck.Must(RunLaneTest(t.Context(), LaneTest{Root: repo, Module: "fixture", Scratch: scratch, Lane: lane, Package: "./p", Test: test,
-			Environment: append(os.Environ(), "GOFLAGS=", "OVERGO_DATA_ROOT="+data), Spawns: test == "TestSpawned", Reads: true}))(t)
+			Environment: append(os.Environ(), "GOFLAGS=-work", "TMPDIR="+work, "GOTMPDIR="+work, "OVERGO_DATA_ROOT="+data), Spawns: test == "TestSpawned", Reads: true}))(t)
 	}
 	a := run("TestA")
 	var built []string
@@ -56,6 +64,15 @@ func TestOneBuildServesEveryLaneTest(t *testing.T) {
 	if !slices.Contains(a.Reach.Functions, "p/p.go A") || slices.Contains(a.Reach.Functions, "p/p.go B") ||
 		!slices.Contains(b.Reach.Functions, "p/p.go B") || slices.Contains(b.Reach.Functions, "p/p.go A") {
 		t.Fatalf("the tests kept %v and %v; want each what it alone executed", a.Reach.Functions, b.Reach.Functions)
+	}
+	instrumented := ""
+	for _, file := range testcheck.Must(filepath.Glob(filepath.Join(work, "go-build*", "b*", "*.cover.go")))(t) {
+		instrumented += string(testcheck.Must(os.ReadFile(file))(t))
+	}
+	guarded := regexp.MustCompile(`if goCover_\w+\[\d+\] == 0 \{[^{}]*\};`)
+	counted, bare := strings.Contains(instrumented, "goCover_"), strings.Contains(guarded.ReplaceAllString(instrumented, ""), "goCover_")
+	if !counted || bare {
+		t.Fatalf("the covered binary's sources name a counter: %t, and store to one outside a guard: %t; want every store cover wrote testing its counter first", counted, bare)
 	}
 	// What a test read of the data root is kept with it, each path by its size and time, and a test that read none
 	// keeps none (landing-speed/reads-key-real-data); one that starts a process keeps no reads, its processes' being in

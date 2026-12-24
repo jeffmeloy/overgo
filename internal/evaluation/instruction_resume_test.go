@@ -110,8 +110,7 @@ func instructionResumeFixture(t *testing.T) (*overgodb.Store, instructionRulesPl
 		}
 	})
 	publishPlanFixtureAuthorities(t, store, plan)
-	contents := testcheck.Must(datasetContents(compiled.dataset, compiled.split, compiled.suite.Cases, instructionRulesDatasetContract, instructionRulesSplitContract))(t)
-	testcheck.NoError(t, publishPlanAuthorities(t.Context(), store, plan, contents))
+	testcheck.NoError(t, publishSuiteDataset(t.Context(), store, plan, compiled.dataset, compiled.split, compiled.suite.Cases, instructionRulesDatasetContract, instructionRulesSplitContract))
 	return store, compiled, plan
 }
 

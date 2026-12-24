@@ -175,14 +175,8 @@ func evaluateInstructionRules(
 	if ctx == nil || repository == nil || generator == nil || compiled.identity != plan.body.CaseProfile {
 		return InstructionRulesReport{}, errors.New("evaluation: instruction-rules authority differs")
 	}
-	contents, err := datasetContents(
-		compiled.dataset, compiled.split, compiled.suite.Cases,
-		instructionRulesDatasetContract, instructionRulesSplitContract,
-	)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, instructionRulesDatasetContract, instructionRulesSplitContract)
 	if err != nil {
-		return InstructionRulesReport{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return InstructionRulesReport{}, err
 	}
 	report := InstructionRulesReport{
@@ -245,12 +239,7 @@ func evaluateInstructionRules(
 	report.PromptLoose = float64(loosePrompts) / float64(len(report.Observations))
 	report.InstructionStrict = float64(strictRules) / float64(rules)
 	report.InstructionLoose = float64(looseRules) / float64(rules)
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return InstructionRulesReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(ctx, repository, report.Plan, report.Dataset, report.ID, instructionRulesReportContract, report, report.Answers); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, instructionRulesReportContract, report, report.Answers); err != nil {
 		return InstructionRulesReport{}, err
 	}
 	return report, nil

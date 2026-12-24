@@ -124,20 +124,8 @@ var (
 
 // compileNumericTargetPlan binds a numeric suite to a held-out dataset view.
 func compileNumericTargetPlan(view SFTEvaluationView, suite numericTargetSuite) (numericTargetPlan, error) {
-	if _, err := view.Content(); err != nil {
+	if err := viewHoldsCases(view, "numeric", suite.Cases, func(target numericTargetCase) string { return target.Record }); err != nil {
 		return numericTargetPlan{}, err
-	}
-	if len(suite.Cases) != len(view.Records) {
-		return numericTargetPlan{}, errors.New("evaluation: numeric target cases differ from held-out view")
-	}
-	records := make(map[string]struct{}, len(view.Records))
-	for _, record := range view.Records {
-		records[record.ID] = struct{}{}
-	}
-	for _, target := range suite.Cases {
-		if _, found := records[target.Record]; !found {
-			return numericTargetPlan{}, errors.New("evaluation: numeric target record is outside held-out view")
-		}
 	}
 	return numericTargetPlanCodec().NewInitial(numericTargetPlan{
 		View: view.ID, Signature: view.Signature.Clone(),

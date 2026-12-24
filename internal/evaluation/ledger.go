@@ -41,6 +41,30 @@ func datasetContents[T any](
 	return []artifact.Content{dataset, split}, nil
 }
 
+// publishSuiteDataset publishes plan's authorities with the dataset and split documents of a suite's cases.
+func publishSuiteDataset(
+	ctx context.Context, repository artifact.Repository, plan Plan,
+	dataset, split artifact.ID, cases any, datasetContract, splitContract artifact.DocumentContract,
+) error {
+	contents, err := datasetContents(dataset, split, cases, datasetContract, splitContract)
+	if err != nil {
+		return err
+	}
+	return publishPlanAuthorities(ctx, repository, plan, contents)
+}
+
+// publishReport identifies a suite's report, publishes it through the campaign ledger and returns its identity.
+func publishReport[T any](
+	ctx context.Context, repository artifact.Repository, plan, dataset artifact.ID,
+	contract artifact.DocumentContract, report T, named ...artifact.ID,
+) (artifact.ID, error) {
+	id, err := artifact.JSONID(artifact.KindEvaluation, report)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	return id, publishCampaignDocument(ctx, repository, plan, dataset, id, contract, report, named...)
+}
+
 func publishAuthorities(ctx context.Context, repository artifact.Repository, exact ExactPlan, plan Plan) error {
 	contents, err := exact.contents()
 	if err != nil {

@@ -69,12 +69,7 @@ type GeneratedAnswerSuite struct {
 	Versions *OutputVersions `json:"versions,omitempty"`
 }
 
-type generatedAnswerPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    GeneratedAnswerSuite
-}
+type generatedAnswerPlan = kindPlan[GeneratedAnswerSuite]
 
 // GeneratedAnswerObservation records one response, its score and its token counts.
 type GeneratedAnswerObservation struct {
@@ -152,11 +147,7 @@ func CompileGeneratedAnswer(suite GeneratedAnswerSuite) (generatedAnswerPlan, er
 			return generatedAnswerPlan{}, err
 		}
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.Cases)
-	if err != nil {
-		return generatedAnswerPlan{}, err
-	}
-	return generatedAnswerPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.Cases)
 }
 
 // BindGeneratedAnswer binds a compiled suite and its answer transforms to one execution.
@@ -271,16 +262,11 @@ func evaluateGeneratedAnswer(
 	if math.IsNaN(report.Accuracy) || math.IsInf(report.Accuracy, 0) {
 		return GeneratedAnswerReport{}, errors.New("evaluation: generated-answer accuracy is not finite")
 	}
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
+	id, err := publishReport(ctx, repository, report.Plan, report.Dataset, generatedAnswerReportContract, report, producers...)
 	if err != nil {
 		return GeneratedAnswerReport{}, err
 	}
 	report.ID = id
-	if err := publishCampaignDocument(
-		ctx, repository, report.Plan, report.Dataset, report.ID, generatedAnswerReportContract, report, producers...,
-	); err != nil {
-		return GeneratedAnswerReport{}, err
-	}
 	return report, nil
 }
 

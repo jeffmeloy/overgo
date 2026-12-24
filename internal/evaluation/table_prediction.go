@@ -78,12 +78,7 @@ func (suite TablePredictionSuite) table() any {
 	}{suite.Categorical, suite.Context, suite.Cases}
 }
 
-type tablePredictionPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    TablePredictionSuite
-}
+type tablePredictionPlan = kindPlan[TablePredictionSuite]
 
 type tablePredictionObservation struct {
 	Name      string `json:"name"`
@@ -145,11 +140,7 @@ func compileTablePrediction(suite TablePredictionSuite) (tablePredictionPlan, er
 			groups[asked.Group] = true
 		}
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.table())
-	if err != nil {
-		return tablePredictionPlan{}, err
-	}
-	return tablePredictionPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.table())
 }
 
 func bindTablePrediction(compiled tablePredictionPlan, authorities ExactAuthorities) (Plan, error) {
@@ -163,11 +154,8 @@ func evaluateTablePrediction(ctx context.Context, repository artifact.Repository
 	if ctx == nil || repository == nil || !predicts || compiled.identity != plan.body.CaseProfile {
 		return suiteResult{}, errors.New("evaluation: table-prediction authority differs, or the model predicts no table")
 	}
-	contents, err := datasetContents(compiled.dataset, compiled.split, compiled.suite.table(), tablePredictionDatasetContract, tablePredictionSplitContract)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.table(), tablePredictionDatasetContract, tablePredictionSplitContract)
 	if err != nil {
-		return suiteResult{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return suiteResult{}, err
 	}
 	labels, context := make([]int, len(compiled.suite.Context)), make([][]float32, len(compiled.suite.Context))

@@ -83,12 +83,7 @@ type ResponseAttributionSuite struct {
 	Cases  []ResponseAttributionCase `json:"cases"`
 }
 
-type responseAttributionPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    ResponseAttributionSuite
-}
+type responseAttributionPlan = kindPlan[ResponseAttributionSuite]
 
 // attributedCase is how far a case's right answer led the edited one, as the difference of their logits, before a change
 // and after it: in the edited prompt, whose answer is wrong until the change brings the fact back, and in the protected
@@ -147,11 +142,7 @@ func compileResponseAttribution(suite ResponseAttributionSuite) (responseAttribu
 		}
 		names[testCase.Name] = struct{}{}
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.Cases)
-	if err != nil {
-		return responseAttributionPlan{}, err
-	}
-	return responseAttributionPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.Cases)
 }
 
 func bindResponseAttribution(compiled responseAttributionPlan, authorities ExactAuthorities) (Plan, error) {
@@ -255,11 +246,8 @@ func evaluateResponseAttribution(ctx context.Context, repository artifact.Reposi
 	}
 	// A runtime that frames prompts in its chat template is asked through it, its turn markers read as tokens.
 	_, templated := runtime.(chatChoiceRuntime)
-	contents, err := datasetContents(compiled.dataset, compiled.split, compiled.suite.Cases, responseAttributionDatasetContract, responseAttributionSplitContract)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, responseAttributionDatasetContract, responseAttributionSplitContract)
 	if err != nil {
-		return suiteResult{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return suiteResult{}, err
 	}
 	scopes := []string{AttributionAtFact, AttributionAtAnswer}

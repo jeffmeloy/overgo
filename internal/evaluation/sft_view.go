@@ -116,3 +116,23 @@ func canonicalizeSFTEvaluationView(view *SFTEvaluationView) error {
 	}
 	return nil
 }
+
+// viewHoldsCases checks that a target suite of one kind has a case for each of the held-out view's records and none for another.
+func viewHoldsCases[C any](view SFTEvaluationView, kind string, cases []C, record func(C) string) error {
+	if _, err := view.Content(); err != nil {
+		return err
+	}
+	if len(cases) != len(view.Records) {
+		return errors.New("evaluation: " + kind + " target cases differ from held-out view")
+	}
+	records := make(map[string]struct{}, len(view.Records))
+	for _, held := range view.Records {
+		records[held.ID] = struct{}{}
+	}
+	for _, target := range cases {
+		if _, found := records[record(target)]; !found {
+			return errors.New("evaluation: " + kind + " target record is outside held-out view")
+		}
+	}
+	return nil
+}

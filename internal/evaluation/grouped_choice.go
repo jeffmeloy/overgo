@@ -143,12 +143,7 @@ func EvaluateGroupedChoice(
 		Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.Choice.dataset, Answers: answers,
 		Observations: observations, Groups: groups, Accuracy: accuracy,
 	}
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return GroupedChoiceReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(ctx, repository, report.Plan, report.Dataset, report.ID, groupedChoiceReportContract, report, answers); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, groupedChoiceReportContract, report, answers); err != nil {
 		return GroupedChoiceReport{}, err
 	}
 	return report, nil

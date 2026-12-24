@@ -394,6 +394,25 @@ func newCompiledSuite(
 //   - split = the dataset shard identity of the dataset alone
 //   - stored plans, campaigns and answers name these identities, so their documents never change
 //   - an error leaves the identities after it unset, and a caller returns no plan with it
+//
+// kindPlan is a validated suite of one kind with its identity, and the
+// identities of the dataset its cases make and of that dataset's one split.
+type kindPlan[S any] struct {
+	identity artifact.ID
+	dataset  artifact.ID
+	split    artifact.ID
+	suite    S
+}
+
+// identifyKind identifies a validated suite and the dataset cases make.
+func identifyKind[S any](suite S, cases any) (kindPlan[S], error) {
+	identity, dataset, split, err := suiteIdentities(suite, cases)
+	if err != nil {
+		return kindPlan[S]{}, err
+	}
+	return kindPlan[S]{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+}
+
 func suiteIdentities(suite, cases any) (identity, dataset, split artifact.ID, err error) {
 	identity, err = artifact.JSONID(artifact.KindProfile, suite)
 	if err == nil {

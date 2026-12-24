@@ -145,20 +145,8 @@ var (
 
 // compileMediaTargetPlan binds a media suite to a held-out dataset view.
 func compileMediaTargetPlan(view SFTEvaluationView, suite mediaTargetSuite) (mediaTargetPlan, error) {
-	if _, err := view.Content(); err != nil {
+	if err := viewHoldsCases(view, "media", suite.Cases, func(target mediaTargetCase) string { return target.Record }); err != nil {
 		return mediaTargetPlan{}, err
-	}
-	if len(suite.Cases) != len(view.Records) {
-		return mediaTargetPlan{}, errors.New("evaluation: media target cases differ from held-out view")
-	}
-	records := make(map[string]struct{}, len(view.Records))
-	for _, record := range view.Records {
-		records[record.ID] = struct{}{}
-	}
-	for _, target := range suite.Cases {
-		if _, found := records[target.Record]; !found {
-			return mediaTargetPlan{}, errors.New("evaluation: media target record is outside held-out view")
-		}
 	}
 	return mediaTargetPlanCodec().NewInitial(mediaTargetPlan{
 		View: view.ID, Signature: view.Signature.Clone(),

@@ -88,12 +88,7 @@ type TranscriptionSuite struct {
 
 // TranscriptionPlan is the compiled, target-bearing portion of evaluation.
 // Prediction code receives TranscriptionPrediction values, not this type.
-type TranscriptionPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    TranscriptionSuite
-}
+type TranscriptionPlan = kindPlan[TranscriptionSuite]
 
 // TranscriptionPrediction is the target-free handoff from inference to
 // scoring. The run resolves the raw output and all execution authorities.

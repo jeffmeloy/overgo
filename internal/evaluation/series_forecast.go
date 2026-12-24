@@ -57,12 +57,7 @@ type SeriesForecastSuite struct {
 	Cases  []SeriesForecastCase `json:"cases"`
 }
 
-type seriesForecastPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    SeriesForecastSuite
-}
+type seriesForecastPlan = kindPlan[SeriesForecastSuite]
 
 type seriesForecastObservation struct {
 	Name              string  `json:"name"`
@@ -96,11 +91,7 @@ func compileSeriesForecast(suite SeriesForecastSuite) (seriesForecastPlan, error
 		}
 		names[testCase.Name] = struct{}{}
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.Cases)
-	if err != nil {
-		return seriesForecastPlan{}, err
-	}
-	return seriesForecastPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.Cases)
 }
 
 func finiteValues(values []float32) bool {
@@ -130,13 +121,8 @@ func evaluateSeriesForecast(
 	if ctx == nil || repository == nil || !forecasts || compiled.identity != plan.body.CaseProfile {
 		return seriesForecastReport{}, errors.New("evaluation: series-forecast authority differs")
 	}
-	contents, err := datasetContents(
-		compiled.dataset, compiled.split, compiled.suite.Cases, seriesForecastDatasetContract, seriesForecastSplitContract,
-	)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, seriesForecastDatasetContract, seriesForecastSplitContract)
 	if err != nil {
-		return seriesForecastReport{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return seriesForecastReport{}, err
 	}
 	report := seriesForecastReport{Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset}
@@ -160,14 +146,7 @@ func evaluateSeriesForecast(
 		progress.advance()
 	}
 	report.MeanAbsoluteError = total / float64(report.Steps)
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return seriesForecastReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(
-		ctx, repository, report.Plan, report.Dataset, report.ID, seriesForecastReportContract, report,
-	); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, seriesForecastReportContract, report); err != nil {
 		return seriesForecastReport{}, err
 	}
 	return report, nil

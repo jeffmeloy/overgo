@@ -51,12 +51,7 @@ type ProbabilityMassSuite struct {
 	Cases         []ProbabilityMassCase       `json:"cases"`
 }
 
-type probabilityMassPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    ProbabilityMassSuite
-}
+type probabilityMassPlan = kindPlan[ProbabilityMassSuite]
 
 type probabilityMassObservation struct {
 	Name   string    `json:"name"`
@@ -102,11 +97,7 @@ func compileProbabilityMass(suite ProbabilityMassSuite) (probabilityMassPlan, er
 		}
 		names[testCase.Name] = struct{}{}
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.Cases)
-	if err != nil {
-		return probabilityMassPlan{}, err
-	}
-	return probabilityMassPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.Cases)
 }
 
 func bindProbabilityMass(compiled probabilityMassPlan, authorities ExactAuthorities) (Plan, error) {
@@ -128,13 +119,8 @@ func evaluateProbabilityMass(
 	if ctx == nil || repository == nil || scorer == nil || compiled.identity != plan.body.CaseProfile {
 		return probabilityMassReport{}, errors.New("evaluation: probability-mass authority differs")
 	}
-	contents, err := datasetContents(
-		compiled.dataset, compiled.split, compiled.suite.Cases, probabilityMassDatasetContract, probabilityMassSplitContract,
-	)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, probabilityMassDatasetContract, probabilityMassSplitContract)
 	if err != nil {
-		return probabilityMassReport{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return probabilityMassReport{}, err
 	}
 	report := probabilityMassReport{
@@ -156,12 +142,7 @@ func evaluateProbabilityMass(
 		progress.observe(mass)
 	}
 	report.Mean /= float64(len(report.Observations))
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return probabilityMassReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(ctx, repository, report.Plan, report.Dataset, report.ID, probabilityMassReportContract, report); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, probabilityMassReportContract, report); err != nil {
 		return probabilityMassReport{}, err
 	}
 	return report, nil

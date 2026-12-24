@@ -129,20 +129,8 @@ var (
 
 // compileTextTargetPlan binds a text suite to a held-out dataset view.
 func compileTextTargetPlan(view SFTEvaluationView, suite textTargetSuite) (textTargetPlan, error) {
-	if _, err := view.Content(); err != nil {
+	if err := viewHoldsCases(view, "text", suite.Cases, func(target textTargetCase) string { return target.Record }); err != nil {
 		return textTargetPlan{}, err
-	}
-	if len(suite.Cases) != len(view.Records) {
-		return textTargetPlan{}, errors.New("evaluation: text target cases differ from held-out view")
-	}
-	records := make(map[string]struct{}, len(view.Records))
-	for _, record := range view.Records {
-		records[record.ID] = struct{}{}
-	}
-	for _, target := range suite.Cases {
-		if _, found := records[target.Record]; !found {
-			return textTargetPlan{}, errors.New("evaluation: text target record is outside held-out view")
-		}
 	}
 	plan := textTargetPlan{
 		Version: artifact.InitialDocumentVersion, View: view.ID, Signature: view.Signature.Clone(),

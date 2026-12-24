@@ -280,14 +280,7 @@ func evaluateMultipleChoice(
 	if err != nil {
 		return MultipleChoiceReport{}, err
 	}
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return MultipleChoiceReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(
-		ctx, repository, report.Plan, report.Dataset, report.ID, multipleChoiceReportContract, report, report.Answers,
-	); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, multipleChoiceReportContract, report, report.Answers); err != nil {
 		return MultipleChoiceReport{}, err
 	}
 	return report, nil

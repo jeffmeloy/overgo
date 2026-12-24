@@ -78,12 +78,7 @@ type CarriedContinuationSuite struct {
 	Cases   []CarriedContinuationCase `json:"cases"`
 }
 
-type carriedContinuationPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    CarriedContinuationSuite
-}
+type carriedContinuationPlan = kindPlan[CarriedContinuationSuite]
 
 type carriedObservation struct {
 	Name        string  `json:"name"`
@@ -123,11 +118,7 @@ func compileCarriedContinuation(suite CarriedContinuationSuite) (carriedContinua
 		}
 		names[testCase.Name] = struct{}{}
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.Cases)
-	if err != nil {
-		return carriedContinuationPlan{}, err
-	}
-	return carriedContinuationPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.Cases)
 }
 
 func bindCarriedContinuation(compiled carriedContinuationPlan, authorities ExactAuthorities) (Plan, error) {
@@ -148,13 +139,8 @@ func evaluateCarriedContinuation(
 	if ctx == nil || repository == nil || !remembers || compiled.identity != plan.body.CaseProfile {
 		return carriedContinuationReport{}, errors.New("evaluation: carried-continuation authority differs, or the model carries no memory to score")
 	}
-	contents, err := datasetContents(
-		compiled.dataset, compiled.split, compiled.suite.Cases, carriedContinuationDatasetContract, carriedContinuationSplitContract,
-	)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, carriedContinuationDatasetContract, carriedContinuationSplitContract)
 	if err != nil {
-		return carriedContinuationReport{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return carriedContinuationReport{}, err
 	}
 	report := carriedContinuationReport{Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset}
@@ -181,14 +167,7 @@ func evaluateCarriedContinuation(
 		progress.advance()
 	}
 	report.CarriedGain, report.GainError = report.ResetLoss-report.CarriedLoss, meanError(gains)
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return carriedContinuationReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(
-		ctx, repository, report.Plan, report.Dataset, report.ID, carriedContinuationReportContract, report,
-	); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, carriedContinuationReportContract, report); err != nil {
 		return carriedContinuationReport{}, err
 	}
 	return report, nil

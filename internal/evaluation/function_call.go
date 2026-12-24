@@ -64,12 +64,7 @@ type FunctionCallSuite struct {
 	Cases  []FunctionCallCase `json:"cases"`
 }
 
-type functionCallPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    FunctionCallSuite
-}
+type functionCallPlan = kindPlan[FunctionCallSuite]
 
 // What a function-call output reads as, each output as exactly one: the call its case accepts, a list that holds no
 // call, no JSON list of calls at all, a call of another function, or a call of the function with other arguments
@@ -177,11 +172,7 @@ func compileFunctionCall(suite FunctionCallSuite) (functionCallPlan, error) {
 		}
 		names[testCase.Name] = struct{}{}
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.Cases)
-	if err != nil {
-		return functionCallPlan{}, err
-	}
-	return functionCallPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.Cases)
 }
 
 func bindFunctionCall(compiled functionCallPlan, authorities ExactAuthorities) (Plan, error) {
@@ -200,13 +191,8 @@ func evaluateFunctionCall(
 	if ctx == nil || repository == nil || generator == nil || compiled.identity != plan.body.CaseProfile {
 		return functionCallReport{}, errors.New("evaluation: function-call authority differs")
 	}
-	contents, err := datasetContents(
-		compiled.dataset, compiled.split, compiled.suite.Cases, functionCallDatasetContract, functionCallSplitContract,
-	)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, functionCallDatasetContract, functionCallSplitContract)
 	if err != nil {
-		return functionCallReport{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return functionCallReport{}, err
 	}
 	report := functionCallReport{
@@ -232,14 +218,7 @@ func evaluateFunctionCall(
 	}
 	progress.sample(report.Outcomes.String())
 	report.Accuracy = float64(report.Outcomes.Accepted) / float64(len(report.Observations))
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return functionCallReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(
-		ctx, repository, report.Plan, report.Dataset, report.ID, functionCallReportContract, report,
-	); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, functionCallReportContract, report); err != nil {
 		return functionCallReport{}, err
 	}
 	return report, nil

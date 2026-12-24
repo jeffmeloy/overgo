@@ -93,12 +93,7 @@ func (s DescriptionMatchingSuite) ShuffledSources() (DescriptionMatchingSuite, e
 // minimumShuffledCases are the cases a shuffle needs, one to take another's media.
 const minimumShuffledCases = 2
 
-type descriptionMatchingPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    DescriptionMatchingSuite
-}
+type descriptionMatchingPlan = kindPlan[DescriptionMatchingSuite]
 
 type descriptionMatchingObservation struct {
 	Name     string      `json:"name"`
@@ -135,11 +130,7 @@ func compileDescriptionMatching(suite DescriptionMatchingSuite) (descriptionMatc
 		}
 		names[testCase.Name] = struct{}{}
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.Cases)
-	if err != nil {
-		return descriptionMatchingPlan{}, err
-	}
-	return descriptionMatchingPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.Cases)
 }
 
 func bindDescriptionMatching(compiled descriptionMatchingPlan, authorities ExactAuthorities) (Plan, error) {
@@ -159,13 +150,8 @@ func evaluateDescriptionMatching(
 	if ctx == nil || repository == nil || generator == nil || compiled.identity != plan.body.CaseProfile {
 		return descriptionMatchingReport{}, errors.New("evaluation: description-matching authority differs")
 	}
-	contents, err := datasetContents(
-		compiled.dataset, compiled.split, compiled.suite.Cases, descriptionMatchingDatasetContract, descriptionMatchingSplitContract,
-	)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, descriptionMatchingDatasetContract, descriptionMatchingSplitContract)
 	if err != nil {
-		return descriptionMatchingReport{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return descriptionMatchingReport{}, err
 	}
 	report := descriptionMatchingReport{
@@ -192,14 +178,7 @@ func evaluateDescriptionMatching(
 		progress.hit(accepted)
 	}
 	report.Accuracy = float64(correct) / float64(len(report.Observations))
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return descriptionMatchingReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(
-		ctx, repository, report.Plan, report.Dataset, report.ID, descriptionMatchingReportContract, report, producers...,
-	); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, descriptionMatchingReportContract, report, producers...); err != nil {
 		return descriptionMatchingReport{}, err
 	}
 	return report, nil

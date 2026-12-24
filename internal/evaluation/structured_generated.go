@@ -56,12 +56,7 @@ type structuredGeneratedSuite struct {
 	Cases       []structuredGeneratedCase `json:"cases"`
 }
 
-type structuredGeneratedPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    structuredGeneratedSuite
-}
+type structuredGeneratedPlan = kindPlan[structuredGeneratedSuite]
 
 type structuredGeneratedObservation struct {
 	Name       string `json:"name"`
@@ -107,11 +102,7 @@ func compileStructuredGenerated(suite structuredGeneratedSuite) (structuredGener
 			}
 		}
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.Cases)
-	if err != nil {
-		return structuredGeneratedPlan{}, err
-	}
-	return structuredGeneratedPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.Cases)
 }
 
 func bindStructuredGenerated(compiled structuredGeneratedPlan, authorities ExactAuthorities) (Plan, error) {
@@ -137,14 +128,8 @@ func evaluateStructuredGenerated(
 	if ctx == nil || repository == nil || generator == nil || compiled.identity != plan.body.CaseProfile {
 		return structuredGeneratedReport{}, errors.New("evaluation: structured-generated authority differs")
 	}
-	contents, err := datasetContents(
-		compiled.dataset, compiled.split, compiled.suite.Cases,
-		structuredGeneratedDatasetContract, structuredGeneratedSplitContract,
-	)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, structuredGeneratedDatasetContract, structuredGeneratedSplitContract)
 	if err != nil {
-		return structuredGeneratedReport{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return structuredGeneratedReport{}, err
 	}
 	report := structuredGeneratedReport{
@@ -182,12 +167,7 @@ func evaluateStructuredGenerated(
 		}
 	}
 	report.Accuracy = float64(correct) / float64(len(accepted))
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return structuredGeneratedReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(ctx, repository, report.Plan, report.Dataset, report.ID, structuredGeneratedReportContract, report); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, structuredGeneratedReportContract, report); err != nil {
 		return structuredGeneratedReport{}, err
 	}
 	return report, nil

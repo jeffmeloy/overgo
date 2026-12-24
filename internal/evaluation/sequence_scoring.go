@@ -164,14 +164,7 @@ func evaluateSequenceScoring(
 	if math.IsNaN(report.Perplexity) || math.IsInf(report.Perplexity, 0) {
 		return sequenceScoringReport{}, errors.New("evaluation: perplexity is not finite")
 	}
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return sequenceScoringReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(
-		ctx, repository, report.Plan, report.Dataset, report.ID, sequenceScoringReportContract, report,
-	); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, sequenceScoringReportContract, report); err != nil {
 		return sequenceScoringReport{}, err
 	}
 	return report, nil

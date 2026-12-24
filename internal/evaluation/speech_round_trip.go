@@ -200,13 +200,8 @@ func evaluateSpeechRoundTrip(
 	if compiled.suite.JudgeRecipe.Valid() && speaker.JudgeRecipe() != compiled.suite.JudgeRecipe {
 		return speechRoundTripReport{}, fmt.Errorf("evaluation: judge recipe %s differs from required %s", speaker.JudgeRecipe(), compiled.suite.JudgeRecipe)
 	}
-	contents, err := datasetContents(
-		compiled.dataset, compiled.split, compiled.set, speechRoundTripDatasetContract, speechRoundTripSplitContract,
-	)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.set, speechRoundTripDatasetContract, speechRoundTripSplitContract)
 	if err != nil {
-		return speechRoundTripReport{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return speechRoundTripReport{}, err
 	}
 	report := speechRoundTripReport{Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset}
@@ -228,14 +223,7 @@ func evaluateSpeechRoundTrip(
 		progress.advance()
 	}
 	report.WordErrorRate = float64(report.Errors) / float64(report.Words)
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return speechRoundTripReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(
-		ctx, repository, report.Plan, report.Dataset, report.ID, speechRoundTripReportContract, report,
-	); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, speechRoundTripReportContract, report); err != nil {
 		return speechRoundTripReport{}, err
 	}
 	return report, nil

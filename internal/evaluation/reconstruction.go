@@ -103,12 +103,7 @@ func (suite ReconstructionSuite) dataset() reconstructionDataset {
 	return reconstructionDataset{Cut: suite.Cut, Cases: suite.Cases}
 }
 
-type reconstructionPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    ReconstructionSuite
-}
+type reconstructionPlan = kindPlan[ReconstructionSuite]
 
 type reconstructionObservation struct {
 	Name       string  `json:"name"`
@@ -143,11 +138,7 @@ func compileReconstruction(suite ReconstructionSuite) (reconstructionPlan, error
 		}
 		names[testCase.Name] = struct{}{}
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.dataset())
-	if err != nil {
-		return reconstructionPlan{}, err
-	}
-	return reconstructionPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.dataset())
 }
 
 func bindReconstruction(compiled reconstructionPlan, authorities ExactAuthorities) (Plan, error) {
@@ -188,13 +179,8 @@ func evaluateReconstruction(
 	if ctx == nil || repository == nil || !reconstructs || compiled.identity != plan.body.CaseProfile {
 		return reconstructionReport{}, errors.New("evaluation: reconstruction authority differs")
 	}
-	contents, err := datasetContents(
-		compiled.dataset, compiled.split, compiled.suite.dataset(), reconstructionDatasetContract, reconstructionSplitContract,
-	)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.dataset(), reconstructionDatasetContract, reconstructionSplitContract)
 	if err != nil {
-		return reconstructionReport{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return reconstructionReport{}, err
 	}
 	report := reconstructionReport{Version: artifact.SecondDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset}
@@ -217,14 +203,7 @@ func evaluateReconstruction(
 	}
 	report.LevelError = total / float64(len(report.Observations))
 	report.LatentShare = latentValues / sourceValues
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return reconstructionReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(
-		ctx, repository, report.Plan, report.Dataset, report.ID, reconstructionReportContract, report,
-	); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, reconstructionReportContract, report); err != nil {
 		return reconstructionReport{}, err
 	}
 	return report, nil

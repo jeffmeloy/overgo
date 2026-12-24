@@ -94,12 +94,7 @@ type ImageRetrievalSuite struct {
 	Cases  []ImageRetrievalCase `json:"cases"`
 }
 
-type imageRetrievalPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    ImageRetrievalSuite
-}
+type imageRetrievalPlan = kindPlan[ImageRetrievalSuite]
 
 type imageRetrievalReport struct {
 	ID      artifact.ID `json:"-"`
@@ -135,11 +130,7 @@ func compileImageRetrieval(suite ImageRetrievalSuite) (imageRetrievalPlan, error
 	if !slices.ContainsFunc(suite.Cases, func(testCase ImageRetrievalCase) bool { return sizes[testCase.Group] >= minimumRetrievalGroup }) {
 		return imageRetrievalPlan{}, errors.New("evaluation: an image-retrieval suite holds no group of two pictures to retrieve")
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.Cases)
-	if err != nil {
-		return imageRetrievalPlan{}, err
-	}
-	return imageRetrievalPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.Cases)
 }
 
 func bindImageRetrieval(compiled imageRetrievalPlan, authorities ExactAuthorities) (Plan, error) {
@@ -160,13 +151,8 @@ func evaluateImageRetrieval(
 	if ctx == nil || repository == nil || !embeds || compiled.identity != plan.body.CaseProfile {
 		return imageRetrievalReport{}, errors.New("evaluation: image-retrieval authority differs")
 	}
-	contents, err := datasetContents(
-		compiled.dataset, compiled.split, compiled.suite.Cases, imageRetrievalDatasetContract, imageRetrievalSplitContract,
-	)
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, imageRetrievalDatasetContract, imageRetrievalSplitContract)
 	if err != nil {
-		return imageRetrievalReport{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return imageRetrievalReport{}, err
 	}
 	sizes := map[string]int{}
@@ -202,14 +188,7 @@ func evaluateImageRetrieval(
 	}
 	report.Queries = uint64(len(report.Nearest))
 	report.Accuracy = float64(report.Correct) / float64(report.Queries)
-	id, err := artifact.JSONID(artifact.KindEvaluation, report)
-	if err != nil {
-		return imageRetrievalReport{}, err
-	}
-	report.ID = id
-	if err := publishCampaignDocument(
-		ctx, repository, report.Plan, report.Dataset, report.ID, imageRetrievalReportContract, report,
-	); err != nil {
+	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, imageRetrievalReportContract, report); err != nil {
 		return imageRetrievalReport{}, err
 	}
 	return report, nil

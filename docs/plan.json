@@ -2,47 +2,32 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "publish",
-      "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
-      "steps": [
-        {
-          "id": "scorecard",
-          "title": "Measure every model at trunk and publish that cycle's scorecard.",
-          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "The newest record, scorecard-20261221T162730Z, was measured 560 commits back, and validate -readme refuses it. Only a cycle unlocks the README: go run ./cmd/loop -improve once the pinned sweep frees the card, about two hours; never -publish-scorecard, whose record names no cycle. It files a row for each decline or failure it finds, at the queue's end: report them and work none here. From its start until publish/readme lands, land nothing a cell reaches."
-        },
-        {
-          "id": "readme",
-          "title": "Rebuild the README's generated parts from the cycle's record and retype the lines that cite the old one.",
-          "verify": "go run ./cmd/validate -readme -check",
-          "files": [
-            "README.md"
-          ],
-          "rationale": "README.md reads scorecard-20261206T210651Z, 17 records old. go run ./cmd/validate -readme rewrites its five marked parts from the cycle's record, and this check holds them: add no test. Retype by hand only what cites the old record as current (the run under Served models, three Linux timings) and the Klein section, which says Overgo fell short of stable-diffusion.cpp where the kept matched rows read level or ahead. The push is decision push-origin.",
-          "depends_on": [
-            "publish/scorecard"
-          ]
-        }
-      ]
-    },
-    {
       "id": "pace",
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "host-math-uncovered",
-          "title": "Leave internal/hostmath out of the coverage the lanes and cells run under, and judge a change to it by package reach.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAChangeToHostMathOwesEveryTestOfItsPackages$'",
+          "id": "guard-cover-counters",
+          "title": "Make a covered build's counters test before they write, with one home for the coverage flags.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestOneBuildServesEveryLaneTest$'",
           "files": [
+            "scripts",
+            "internal/processcontrol",
             "internal/plan",
             "internal/landing",
-            "internal/processcontrol",
             "cmd/validate"
           ],
-          "rationale": "A lane test that starts no process is built with coverage of the whole module, and each block of a parallel host kernel then writes a counter every worker shares. Measured 12-24 on cmd/train's codec route test: 29.5 s plain, 126.1 s covered, 34.5 s covered with internal/hostmath left out. 628 covered tests execute hostmath. Six landings changed it since 12-01, five in code 440 tests already reach, so judging it by package costs little. One home for the list; the next sweep's pass record shows the gain."
+          "rationale": "Lane tests, cell captures and the builds they start are covered over the whole module, and cover stores to a counter in every block, so the workers of a parallel host kernel write one cache line. Measured 12-24 on cmd/train's codec route test: 29.5 s plain, 126.1 s covered, 29.1 s covered with each store testing first, the same 4,382 blocks in its profile. A card test pays too: 629 s covered, 130 s plain. Leaving internal/hostmath out instead would make each change to it owe every lane test."
+        },
+        {
+          "id": "h3-parity-one-step",
+          "title": "Hold the 294-frame H3 refinement by its one-step check again, and take the whole draw out of the test.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/latentvideo",
+            "internal/repoanalysis"
+          ],
+          "rationale": "SQA-1018. 902928025 replaced the one-step check of the 92,840-row refinement with a whole 294-frame draw held at 2.5 times the distance between two ComfyUI draws. Damaging the kept recordings shows that limit passes a clip frozen for its last 68 frames, shifted 32 pixels or mirrored, where the one-step check refused each at 5 to 15 times its limit. The test takes 785 s where it took 260 s. The draw's evidence is kept in the data root, and the check's inputs are still there."
         },
         {
           "id": "card-test-redraws",
@@ -119,6 +104,33 @@
             "docs"
           ],
           "rationale": "internal/pilot is 398 KB of production and 28 test files, and open steps still list it: run this when they land. Only closed pilots, with no open step reusing code or captures and no receipt unverified: delete each one's verb, harness and tests in one change, keeping its verdict and receipt SHA-256 in one record. Preserve OvergoDB. The audit adds cmd/gate/machinery_gone_test.go's 11 Test*Gone tombstones: retire those whose machinery cannot return, and skill.md's mention of TestClosureLedgerGone with it."
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
+      "steps": [
+        {
+          "id": "scorecard",
+          "title": "Measure every model at trunk and publish that cycle's scorecard.",
+          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "The newest record, scorecard-20261221T162730Z, was measured 560 commits back, and validate -readme refuses it. Only a cycle unlocks the README: go run ./cmd/loop -improve once the pinned sweep frees the card, about two hours; never -publish-scorecard, whose record names no cycle. It files a row for each decline or failure it finds, at the queue's end: report them and work none here. From its start until publish/readme lands, land nothing a cell reaches."
+        },
+        {
+          "id": "readme",
+          "title": "Rebuild the README's generated parts from the cycle's record and retype the lines that cite the old one.",
+          "verify": "go run ./cmd/validate -readme -check",
+          "files": [
+            "README.md"
+          ],
+          "rationale": "README.md reads scorecard-20261206T210651Z, 17 records old. go run ./cmd/validate -readme rewrites its five marked parts from the cycle's record, and this check holds them: add no test. Retype by hand only what cites the old record as current (the run under Served models, three Linux timings) and the Klein section, which says Overgo fell short of stable-diffusion.cpp where the kept matched rows read level or ahead. The push is decision push-origin.",
+          "depends_on": [
+            "publish/scorecard"
+          ]
         }
       ]
     },

@@ -6,13 +6,13 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "freed-loads-new-tests",
-          "title": "Let only a test new by name take a real-weight load a fold freed.",
+          "id": "freed-loads-keep-reasons",
+          "title": "Refuse a real-weight test that drops its reference, whatever loads a fold freed.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestARequalifiedNameLeavesARealWeightTestUntouched$'",
           "files": [
             "internal/repoanalysis"
           ],
-          "rationale": "SQA-1005: b1e538fc6 lets any unjustified load take one its package freed. A surviving test that drops its reference check can take one too, and a test refused on a later load has already spent its earlier ones. Only a test whose name the base lacks may take freed loads, and all of a test's loads are counted before any is spent. One negative case: two tests fold into one while a third drops its reference."
+          "rationale": "SQA-1005: b1e538fc6 lets any unjustified load take one its package freed. A test that had a reference in the base and drops it can take one too, and a test refused on a later load has already spent its earlier ones, starving a real fold. A test that had a reason and has none takes no freed load, and a test's loads are all counted before any is spent. A surviving name may still absorb a folded sibling's load, which a table-driven fold does. Two cases in the kept test."
         },
         {
           "id": "decoder-gradients-on-request",

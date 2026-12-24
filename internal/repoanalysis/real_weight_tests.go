@@ -227,9 +227,11 @@ func realWeightCensus(snapshot gosyntax.Snapshot) ([]realWeightTest, error) {
 // identical call or removing the last reference needs a new justification.
 // A load whose own test no longer claims it passes to another test of its
 // package, one for one: a fold that replaces tests takes over their loads.
+// A test takes all its loads or none, and one that had a reason in the base
+// takes none: a fold beside it does not excuse the reference it dropped.
 func unjustifiedLoads(base, candidate gosyntax.Snapshot) ([]realWeightTest, error) {
 	type load struct{ pkg, test, call string }
-	previous := map[load]int{}
+	previous, reasoned := map[load]int{}, map[load]bool{}
 	var unclaimed []realWeightTest
 	for _, tree := range []*gosyntax.Snapshot{&base, &candidate} {
 		tests, err := realWeightCensus(*tree)
@@ -237,7 +239,13 @@ func unjustifiedLoads(base, candidate gosyntax.Snapshot) ([]realWeightTest, erro
 			return nil, err
 		}
 		for _, test := range tests {
-			if !test.RealData || len(test.Reasons) != 0 {
+			if !test.RealData {
+				continue
+			}
+			if len(test.Reasons) != 0 {
+				if tree == &base {
+					reasoned[load{pkg: test.Package, test: test.Name}] = true
+				}
 				continue
 			}
 			var loads []string
@@ -262,12 +270,20 @@ func unjustifiedLoads(base, candidate gosyntax.Snapshot) ([]realWeightTest, erro
 		freed[load{pkg: key.pkg, call: key.call}] += count
 	}
 	return slices.DeleteFunc(unclaimed, func(test realWeightTest) bool {
+		if reasoned[load{pkg: test.Package, test: test.Name}] {
+			return false
+		}
+		needed := map[load]int{}
 		for _, call := range test.Loads {
-			key := load{pkg: test.Package, call: call}
-			if freed[key] == 0 {
+			needed[load{pkg: test.Package, call: call}]++
+		}
+		for key, count := range needed {
+			if freed[key] < count {
 				return false
 			}
-			freed[key]--
+		}
+		for key, count := range needed {
+			freed[key] -= count
 		}
 		return true
 	}), nil

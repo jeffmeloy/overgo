@@ -63,6 +63,10 @@ func TestOneBlock(t *testing.T) { open(modeltest.GGUF(t, "g")) }
 func TestOtherBlock(t *testing.T) { open(modeltest.GGUF(t, "g")) }
 func TestLost(t *testing.T) { load(t); compare(testcheck.FixturePath(t, "fixtures/m.json")) }
 func load(t *testing.T) { open(modeltest.GGUF(t, "m")) }
+func TestFirstHalf(t *testing.T) { open(modeltest.GGUF(t, "h")) }
+func TestSecondHalf(t *testing.T) { open(modeltest.GGUF(t, "h")) }
+func TestDropsBesideAFold(t *testing.T) { open(modeltest.GGUF(t, "h")); compare(testcheck.FixturePath(t, "fixtures/h.json")) }
+func TestNarrow(t *testing.T) { open(modeltest.GGUF(t, "w")) }
 `)
 	candidate := snapshot(`
 func TestMoves(t *testing.T) { open(modeltest.GGUF(t, "a"), moved.Options{}) }
@@ -73,11 +77,15 @@ func TestEveryBlock(t *testing.T) { open(modeltest.GGUF(t, "g")) }
 func TestLost(t *testing.T) { load(t) }
 func TestNew(t *testing.T) { load(t) }
 func load(t *testing.T) { open(modeltest.GGUF(t, "m")) }
+func TestBothHalves(t *testing.T) { open(modeltest.GGUF(t, "h")) }
+func TestDropsBesideAFold(t *testing.T) { open(modeltest.GGUF(t, "h")) }
+func TestWider(t *testing.T) { open(modeltest.GGUF(t, "w")); open(modeltest.GGUF(t, "z")) }
+func TestNarrowRenamed(t *testing.T) { open(modeltest.GGUF(t, "w")) }
 `)
 	refused := testcheck.Must(unjustifiedLoads(base, candidate))(t)
 	names := testcheck.Map(refused, func(test realWeightTest) string { return test.Name })
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"TestEdits", "TestLost", "TestNew", "TestTwice"}) {
+	if !slices.Equal(names, []string{"TestDropsBesideAFold", "TestEdits", "TestLost", "TestNew", "TestTwice", "TestWider"}) {
 		t.Fatalf("new loads without a reason = %v", names)
 	}
 }

@@ -37,7 +37,7 @@ type matchedCell struct {
 	heldOut, pin string
 	// saved names the two client runs that timed a save of the request, where any did.
 	saved [2]string
-	// dropped says no load from dropped files was timed at this residency on either side. It stays owed.
+	// dropped says the cell's first picture is also read from dropped files, in droppedDraws.
 	dropped bool
 }
 
@@ -207,7 +207,26 @@ func (c matchedCell) reference(t *testing.T, base string, machine runrecord.Mach
 	first.Start = "ready"
 	measures := []scorecard.MatchedMeasure{quality}
 	if c.dropped {
-		load := measure("load", "ms", nil, nil)
+		// A first picture from dropped files (TestMatchedDraw -matched-dropped): neither server reads its weights before
+		// its first request, so both walls run on the one client's clock from a ready server. Each session drew the
+		// pictures its side keeps, on the cell's pin, and none of its files stayed resident.
+		cold := func(side, kept string) []float64 {
+			dirs := testcheck.Must(filepath.Glob(filepath.Join(base, droppedDraws, filepath.Base(filepath.Dir(c.native)), side+"*")))(t)
+			slices.Sort(dirs)
+			var walls []time.Duration
+			for _, dir := range dirs {
+				session := testcheck.Must(filepath.Rel(base, dir))(t)
+				sameDraws(t, base, kept, session)
+				var cache runrecord.LoadCache
+				testcheck.NoError(t, json.Unmarshal(read(session, "dropped.json"), &cache))
+				if cache.Start() != runrecord.LoadStartDropped || !bytes.Equal(read(session, "pin.json"), pinned) {
+					t.Fatalf("%s is not a session of %s from dropped files", session, kept)
+				}
+				walls = append(walls, readHTTPDraws(t, dir, c.steps).First)
+			}
+			return ms(walls...)
+		}
+		load := measure("first result", "ms", cold("native", c.native), cold("reference", c.server))
 		load.Start = string(runrecord.LoadStartDropped)
 		measures = append(measures, load)
 	}

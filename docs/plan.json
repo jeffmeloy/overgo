@@ -6,18 +6,6 @@
       "title": "Fix first what the scorecard shows wrong: the matched measures never read from a cold start, then the three still owed.",
       "steps": [
         {
-          "id": "cold-start",
-          "title": "Time a first picture from dropped files on both servers for the three fixed cells.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFrozenMeasureIsHeldToItsReferenceAndItself$'",
-          "card_work": true,
-          "files": [
-            "internal/server",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Three matched measures have no reading on either side: no draw ever started from dropped files. Neither server reads its weights before its first request, so the draw test drops the served files once the server is ready and the first request's wall is the reading, on one client clock. Four sessions a side, in rounds. The check: the kept document holds no matched measure without a reading on both sides. Fix what trails from a root cause; the loader hashes at 2.7 GB/s where the disk gives 7."
-        },
-        {
           "id": "matched-owed",
           "title": "Close or record as accepted the three matched measures the scorecard still owes.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestNoMatchedMeasureIsOwed$'",
@@ -28,10 +16,7 @@
             "internal/latentimage",
             "internal/server"
           ],
-          "rationale": "Owed in workflow_references.json (SQA-995): warm on both changing-prompt cells, Klein Qt save. The encoder is already held once a session's prompt changes; what overlaps is the one draw that uploads it again (345-422 ms) and an encode 15-50 ms slower than sd-server's. Holding it from the first draw costs +3.0 to 3.9 GiB on fixed-prompt sessions, still under sd-server's card. Fix what a root cause explains, accept the rest on record. SQA-1006: the check fails while a measure trails unaccepted.",
-          "depends_on": [
-            "load-and-parity/cold-start"
-          ]
+          "rationale": "Owed in workflow_references.json (SQA-995): warm on both changing-prompt cells, Klein Qt save. The encoder is already held once a session's prompt changes; what overlaps is the one draw that uploads it again (345-422 ms) and an encode 15-50 ms slower than sd-server's. Holding it from the first draw costs +3.0 to 3.9 GiB on fixed-prompt sessions, still under sd-server's card. Fix what a root cause explains, accept the rest on record. SQA-1006: the check fails while a measure trails unaccepted."
         }
       ]
     },

@@ -251,6 +251,7 @@ func kleinReceipts(t *testing.T, base string) bool {
 	checkStillFiles(t, filepath.Join(base, "encoder-planes"), "draws.sha256", encoderPlaneDraws)
 	checkPlacement(t, base, "klein")
 	checkStillFiles(t, base, matchedDraws+".sha256", matchedDrawsInventory)
+	checkStillFiles(t, base, droppedDraws+".sha256", droppedDrawsInventory)
 	for _, pair := range [][2]string{{"klein-spatial", matchedSide("klein", "native")}, {"encoder-planes/klein", matchedSide("klein-open", "native")}} {
 		sameDraws(t, base, pair[0], pair[1])
 	}
@@ -267,6 +268,7 @@ func zReceipts(t *testing.T, base string) bool {
 	checkStillFiles(t, filepath.Join(base, "stream-planes"), "z7h.sha256", "31155734dbbde428ca72f6b2bd265510941081b8aa5c819f04e811c72dccc678")
 	checkPlacement(t, base, "z")
 	checkStillFiles(t, base, matchedDraws+".sha256", matchedDrawsInventory)
+	checkStillFiles(t, base, droppedDraws+".sha256", droppedDrawsInventory)
 	for _, pair := range [][2]string{{"z-spatial", matchedSide("z", "native")}, {"encoder-planes/z", matchedSide("z-open", "native")},
 		{matchedSide("z", "native"), zLimited}, {matchedSide("z", "reference"), matchedSide("z7", "reference")}} {
 		sameDraws(t, base, pair[0], pair[1])
@@ -301,6 +303,9 @@ const (
 	matchedDraws          = "matched-ea4967506"
 	matchedDrawsInventory = "817293c2babb4a5f7109157f12e90d62dc9327a7cf23ead899ddddd4391be47a"
 	zLimited              = matchedDraws + "/z7/native"
+	// droppedDraws holds the fixed cells' sessions from dropped files (TestMatchedDraw -matched-dropped), four a side.
+	droppedDraws          = "matched-8a5781422"
+	droppedDrawsInventory = "0a2b113e433bd27374bf0d07ef08de0d1dca0044e63b25fd48da1581b0f43e7c"
 	encoderPlaneDraws     = "7b45175f17c75a51577839da91aafd0ee2dc0965f806ec038770d06d7eb57499"
 	kleinHeldOut          = "57677444c70fdc8f82e7a1dc29dcd531802739b985a88ec93be47007b625661c"
 	zHeldOut              = "8f8e2ed5298e6a54e8390beef383c741471d13151d3017ec6914f952dfa6ab46"

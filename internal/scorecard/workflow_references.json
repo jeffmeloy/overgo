@@ -142,12 +142,22 @@
             ]
           },
           {
-            "name": "load",
+            "name": "first result",
             "start": "dropped",
             "unit": "ms",
             "direction": "minimize",
-            "native": null,
-            "reference": null
+            "native": [
+              3521.683,
+              3568.627,
+              3434.312,
+              3338.073
+            ],
+            "reference": [
+              3605.715,
+              3611.724,
+              3230.739,
+              3223.502
+            ]
           },
           {
             "name": "first result",
@@ -389,12 +399,22 @@
             ]
           },
           {
-            "name": "load",
+            "name": "first result",
             "start": "dropped",
             "unit": "ms",
             "direction": "minimize",
-            "native": null,
-            "reference": null
+            "native": [
+              5745.355,
+              6264.538,
+              5428.169,
+              5488.18
+            ],
+            "reference": [
+              4996.23,
+              4962.97,
+              4550.176,
+              5153.011
+            ]
           },
           {
             "name": "first result",
@@ -511,12 +531,22 @@
             ]
           },
           {
-            "name": "load",
+            "name": "first result",
             "start": "dropped",
             "unit": "ms",
             "direction": "minimize",
-            "native": null,
-            "reference": null
+            "native": [
+              6244.442,
+              6403.279,
+              5610.764,
+              5699.983
+            ],
+            "reference": [
+              6370.223,
+              6169.74,
+              6141.073,
+              6466.387
+            ]
           },
           {
             "name": "first result",

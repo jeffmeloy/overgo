@@ -166,7 +166,7 @@ func TestAFrozenReferenceIsKeptButNoLongerOwed(t *testing.T) {
 			}
 		}
 	}
-	if shown := measured.workflowReferenceNotes(declared); !strings.Contains(shown, "- flux2-klein-4b (fixed-prompt-1024): sd-server") || !strings.Contains(shown, "Still owed: load from a dropped start") {
+	if shown := measured.workflowReferenceNotes(declared); !strings.Contains(shown, "- flux2-klein-4b (fixed-prompt-1024): sd-server") {
 		t.Errorf("the notes do not keep the declared Klein reference in view:\n%s", shown)
 	}
 }
@@ -185,6 +185,18 @@ func TestAFrozenMeasureIsHeldToItsReferenceAndItself(t *testing.T) {
 		Server     map[string]json.RawMessage `json:"server"`
 	}
 	testcheck.NoError(t, json.Unmarshal(workflowReferencesJSON, &document))
+	// Every matched measure the document keeps was read on both sides (cold-start): three first pictures from dropped
+	// files stood there owed with no reading on either, as no draw had ever started from dropped files.
+	for _, ref := range testcheck.Must(parseWorkflowReferences(workflowReferencesJSON))(t) {
+		if ref.Matched == nil {
+			continue
+		}
+		for _, m := range ref.Matched.Measures {
+			if len(m.Native) == 0 || len(m.Reference) == 0 {
+				t.Errorf("%s (%s) keeps %s with no reading on a side", ref.Model, ref.Variant, m.label())
+			}
+		}
+	}
 	var image, driver string
 	testcheck.NoError(t, json.Unmarshal(document.Server["image"], &image))
 	testcheck.NoError(t, json.Unmarshal(document.Server["driver"], &driver))

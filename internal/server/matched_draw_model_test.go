@@ -9,9 +9,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,17 +35,19 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
 
 // The draw TestMatchedDraw makes: where it is kept, the kept draw it repeats, which side serves it, and the card it is
 // held to.
 var (
-	matchedOut    = flag.String("matched-out", "", "keep the draw in this new directory under the data root's experiments/packed-http; empty draws into the test's temporary folder")
-	matchedLike   = flag.String("matched-like", "klein-reference", "the kept draw whose pin and four requests the draw repeats")
-	matchedEngine = flag.String("matched-engine", "native", "native, or reference for the pin's sd-server container")
-	matchedBudget = flag.Int("matched-budget", 0, "GiB of card the native side is held to; above zero the reference takes its recipe's offload arguments")
-	matchedPause  = flag.Duration("matched-pause", 0, "the client's pause between two askings for a job, as a client that polls keeps one; zero asks again at once")
+	matchedOut     = flag.String("matched-out", "", "keep the draw in this new directory under the data root's experiments/packed-http; empty draws into the test's temporary folder")
+	matchedLike    = flag.String("matched-like", "klein-reference", "the kept draw whose pin and four requests the draw repeats")
+	matchedEngine  = flag.String("matched-engine", "native", "native, or reference for the pin's sd-server container")
+	matchedBudget  = flag.Int("matched-budget", 0, "GiB of card the native side is held to; above zero the reference takes its recipe's offload arguments")
+	matchedDropped = flag.Bool("matched-dropped", false, "drop the served files from the page cache once the server is ready, so the first request reads them from the disk")
+	matchedPause   = flag.Duration("matched-pause", 0, "the client's pause between two askings for a job, as a client that polls keeps one; zero asks again at once")
 )
 
 // TestMatchedDraw serves the four requests of a kept matched draw again, through this tree's handler or through the
@@ -132,7 +136,7 @@ func TestMatchedDraw(t *testing.T) {
 			write("server.log", []byte(strings.ReplaceAll(run("podman", "logs", container), key, "[redacted]")+"\n"))
 			run("podman", "stop", container)
 		}()
-		matchedRequests(t, "http://"+run("podman", "port", container, "1234/tcp"), key, like, out, started)
+		matchedRequests(t, "http://"+run("podman", "port", container, "1234/tcp"), key, like, out, files, started)
 		write("ram", residentPeak(t, testcheck.Must(strconv.Atoi(run("podman", "inspect", "--format", "{{.State.Pid}}", container)))(t)))
 	}
 	for i := range 4 {
@@ -186,7 +190,7 @@ func drawNatively(t *testing.T, roots dataroot.Roots, model, files, key, like, o
 	if served := testcheck.Must(workspace.WorkflowCapabilities(ctx, workflowGeneration))(t); len(served) != 1 || served[0].Refusal != "" {
 		t.Fatalf("the workspace serves %+v", served)
 	}
-	matchedRequests(t, server.URL, key, like, out, started)
+	matchedRequests(t, server.URL, key, like, out, staged, started)
 	observations := storedServingObservations(t, db)
 	if len(observations) == 0 {
 		t.Fatal("the store holds no serving observation of the draw")
@@ -199,8 +203,10 @@ func drawNatively(t *testing.T, roots dataroot.Roots, model, files, key, like, o
 // request's send to the read of its completed job, asked for again after the caller's pause (-matched-pause), alike on
 // both sides. With none the client asks thousands of times a second: no wall is rounded up to a pause, but a server
 // that holds a large heap keeps that much garbage of the askings between collections, so a kept draw names a pause.
-// Setup runs from started to ready.
-func matchedRequests(t *testing.T, base, key, like, out string, started time.Time) {
+// Setup runs from started to ready. With -matched-dropped the files the server reads, under files, are dropped from
+// the page cache once it is ready, so the first request's wall is a first picture from the disk on both sides: neither
+// server reads its weights before its first request. dropped.json says what was dropped and that none stayed resident.
+func matchedRequests(t *testing.T, base, key, like, out, files string, started time.Time) {
 	t.Helper()
 	client := http.Client{}
 	fetch := func(method, path string, body []byte) ([]byte, error) {
@@ -236,6 +242,22 @@ func matchedRequests(t *testing.T, base, key, like, out string, started time.Tim
 		pause()
 	}
 	setup := time.Since(started)
+	if *matchedDropped {
+		var cache runrecord.LoadCache
+		testcheck.NoError(t, filepath.WalkDir(files, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || !entry.Type().IsRegular() {
+				return err
+			}
+			size, resident, err := processmeasure.DropFromPageCache(path)
+			encoded, stored := processmeasure.StoredEncoded(path)
+			cache.FileBytes, cache.ResidentBytes, cache.EncodedBytes = cache.FileBytes+size, cache.ResidentBytes+resident, cache.EncodedBytes+encoded
+			return errors.Join(err, stored)
+		}))
+		if cache.Start() != runrecord.LoadStartDropped {
+			t.Fatalf("the files under %s were not dropped: %+v", files, cache)
+		}
+		testcheck.NoError(t, os.WriteFile(filepath.Join(out, "dropped.json"), testcheck.Must(json.MarshalIndent(cache, "", "  "))(t), 0o644))
+	}
 	for i := range 4 {
 		seed := strconv.Itoa(42 + i)
 		var kept struct{ Request json.RawMessage }

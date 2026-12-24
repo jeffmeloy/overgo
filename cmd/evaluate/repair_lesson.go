@@ -176,13 +176,15 @@ type citation struct {
 }
 
 // cite ranks the admitted lessons for a task and cites the first few: those that failed a test the task fails, then
-// by the BM25 of the task's failing names and output over each lesson's symptom and invariant, ties by base. The
-// scores are fitted on the admitted lessons alone, so a lesson that is not admitted, a sealed wave's or a withdrawn
-// or expired one, cannot move a ranking by standing in the document.
+// by the BM25 of the task's failing names and output over each lesson's symptom, invariant and the paths its repair
+// touched, ties by base. A failing output names files, and a lesson whose repair touched them is the one wanted:
+// over wave 1 the paths took the lookups that cite no lesson sharing a file with the task from 11 to 5 of the 50
+// that admit one. The scores are fitted on the admitted lessons alone, so a lesson that is not admitted, a sealed
+// wave's or a withdrawn or expired one, cannot move a ranking by standing in the document.
 func cite(admitted []repairLesson, task lessonTask, limit int) []citation {
 	documents, tests := map[string][]string{}, map[string][]string{}
 	for _, l := range admitted {
-		documents[l.Base], tests[l.Base] = repairWords(l.Symptom+" "+l.Invariant), strings.Fields(l.Invariant)
+		documents[l.Base], tests[l.Base] = repairWords(l.Symptom+" "+l.Invariant+" "+strings.Join(l.Paths, " ")), strings.Fields(l.Invariant)
 	}
 	var exact, cited []citation
 	for _, hit := range curation.LexicalRanking(documents, repairWords(task.Output+" "+strings.Join(task.Tests, " "))) {

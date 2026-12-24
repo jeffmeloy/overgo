@@ -75,6 +75,11 @@ func TestRSIDistillAndRetrievalIsolation(t *testing.T) {
 	if early := lookup(d, lessonTask{Wave: 1, Rank: 3, Tests: task.Tests, Output: task.Output}, stand); len(early) != 2 || early[0].Base != "base0" || early[1].Base != "base1" {
 		t.Fatalf("a task at rank 3 is cited %+v; want only the lessons before it", early)
 	}
+	// Two lessons of the same words: the one whose repair touched the file the task's output names comes first.
+	alike := []repairLesson{{Base: "elsewhere", Symptom: "the count is wrong", Paths: []string{"internal/store/alias.go"}}, {Base: "touched", Symptom: "the count is wrong", Paths: []string{"internal/landing/yield.go"}}}
+	if got := cite(alike, lessonTask{Output: "yield_test.go:7: the count is wrong"}, lessonCitations); len(got) != 2 || got[0].Base != "touched" {
+		t.Fatalf("a task whose output names a repaired file is cited %+v; want that repair's lesson first", got)
+	}
 	sealed := lessonDocument{Lessons: append(slices.Clone(d.Lessons), repairLesson{Base: "sealed", Symptom: strings.Repeat(task.Output+" ", 3), Invariant: names[3], Wave: 2})}
 	if got := lookup(sealed, task, stand); !reflect.DeepEqual(got, cited) {
 		t.Fatalf("a sealed wave's lesson moved the citations to %+v", got)

@@ -8,14 +8,13 @@
         {
           "id": "slow-model-load",
           "title": "Find and fix what makes a cold model load read at 0.3 GB/s instead of 2.7.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/scorecard -run '^TestAColdLoadReadsAtTheDisksPace$'",
+          "verify": "go test -count=1 ./internal/processmeasure -run '^TestAFileSaysHowMuchOfItIsStoredCompressed$'",
           "files": [
-            "internal/scorecard",
-            "internal/model",
             "internal/processmeasure",
-            "cmd/evaluate"
+            "internal/runrecord",
+            "cmd/recipe"
           ],
-          "rationale": "Records of 12-21 at 2c807fd8b (repeat_sources, scorecard-20261221T125924Z): one file loads at 2.6-2.7 GB/s or at 0.12-0.43, and a slow load holds 0.4 cores against 1.8, so it waits. Slow files sit in 128 KB extents, as btrfs compression stores them; GGUF is in both groups; some compressed files stayed fast. First alternate a compressed and a plain copy of one file in shuffled order through the loader's own read. Then fix the read or the store, whichever the cause is."
+          "rationale": "Reproduced 12-24: with 3 GB of memory available, a cold read of a btrfs-compressed weight file falls to 0.16-0.7 GB/s with the reader idle, and a plain copy of the same bytes keeps 3.4-7.1; with room both read at 5-7. 736 GB of the data root's 1,640 GB of weights are stored compressed, which saves 22%. Fix the store: rewrite the files measured loads read as plain extents and mark the weight directories no-compress. In code, a measured load records how many of its bytes are stored compressed and says so."
         },
         {
           "id": "matched-owed",
@@ -30,7 +29,8 @@
           "rationale": "Six measures are owed in workflow_references.json (SQA-995): load from a dropped start on three fixed cells, warm on both changing-prompt cells, Klein Qt save. Read the three loads again after slow-model-load. For the warm pair, hold the prompt encoder only once a session's prompt changes, before accepting +3.0 to 3.9 GiB on every fixed-prompt session. Fix what a root cause explains, accept the rest on record. SQA-1006: the check fails while a measure lacks a reading or trails unaccepted.",
           "depends_on": [
             "load-and-parity/slow-model-load"
-          ]
+          ],
+          "card_work": true
         }
       ]
     },
@@ -113,7 +113,11 @@
             "internal/scorecard",
             "cmd/loop"
           ],
-          "rationale": "README.md still reads scorecard-20261206T210651Z at 948e194a4082, eighteen days and many parity landings old, and origin trails trunk. Once the load and matched rows have moved the numbers: draw one scorecard, rebuild the README's speed, generation and served tables from that record, and push master. The push is the owner's request (12-24). Add no gate: one check that the README names the latest kept record, and only if none holds it already."
+          "rationale": "README.md still reads scorecard-20261206T210651Z at 948e194a4082, eighteen days and many parity landings old, and origin trails trunk. Once the load and matched rows have moved the numbers: draw one scorecard, rebuild the README's speed, generation and served tables from that record, and push master. The push is the owner's request (12-24). Add no gate: one check that the README names the latest kept record, and only if none holds it already.",
+          "card_work": true,
+          "depends_on": [
+            "load-and-parity/matched-owed"
+          ]
         }
       ]
     },

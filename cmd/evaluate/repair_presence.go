@@ -905,9 +905,9 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		runErr := a.charge(func() error {
 			bounded, cancel := attempt()
 			defer cancel()
-			return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, func(ctx context.Context, offered []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+			return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, cited(func(ctx context.Context, offered []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
 				return nativeRepairTurn(ctx, runner, offered, q, protocol)
-			})
+			}, plan.window(i)))
 		})
 		if a.Outcome == "verified" {
 			p.Solved++

@@ -80,6 +80,16 @@ type searchPlan struct {
 	streams   [][]string
 	reused    []presenceAttempt
 	sources   []artifact.ID
+	// windows are the texts placed first in each case's window (cited); the search and the scoped runs place none.
+	windows []string
+}
+
+// window is what the plan places first in a case's window, nothing where it names none.
+func (s searchPlan) window(i int) string {
+	if i < len(s.windows) {
+		return s.windows[i]
+	}
+	return ""
 }
 
 // attempts are the plan's attempts before the search generates: the reused ones as they stand, and the rest bound to

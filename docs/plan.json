@@ -10,9 +10,10 @@
           "title": "Run the H3 image block on the arithmetic measured from ComfyUI and delete the switch.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestH3StagesAgainstComfy$'",
           "files": [
-            "internal/latentimage"
+            "internal/latentimage",
+            "internal/roundoff"
           ],
-          "rationale": "ComfyUI runs image and video through one class, and the image graph still ran its own older rounding. Recorded 12-24 from the image model's first step: with the audio-video order a head through the fused norm and rotation equals ComfyUI's bit for bit and a projection sits 7e-8 away; the image graph's own order sits 3e-3 and 1.6e-3 away. End to end both stay inside ComfyUI's kernel-to-kernel distance over two seeds, so the draw cannot tell them apart and the stages are where the order is held."
+          "rationale": "ComfyUI runs image and video through one class, and the image graph still ran its own older rounding. Recorded 12-24 from the image model's first step: with the audio-video order a head through the fused norm and rotation equals ComfyUI's bit for bit and a projection sits 7e-8 away; the image graph's own order sits 3e-3 and 1.6e-3 away. End to end both sit at about ComfyUI's kernel-to-kernel distance over two seeds, so the stages hold the order, to a bar derived from BF16's rounding step (roundoff)."
         },
         {
           "id": "verify-credits-lanes",

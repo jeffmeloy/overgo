@@ -41,16 +41,14 @@
         },
         {
           "id": "repeat-stock",
-          "title": "Fold near-duplicate model-family production code through shared execution stages, with each family's lane tests.",
+          "title": "Fold the MOSS conditioning verifiers and the weighted IQ1 quantizers onto one shared stage each, with their lane tests.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
           "card_work": true,
           "files": [
-            "internal/projector",
             "internal/latentimage",
-            "internal/quant",
-            "internal/rae"
+            "internal/quant"
           ],
-          "rationale": "Families whose verification is on the card: six projector encodeGraph builders (qwen2vl_cuda.go:44: common graph construction, architecture-specific operations), the MOSS conditioning verifiers, two weighted IQ1 quantizers. They share a preamble and block structure and differ in their cores, so the fold is a shared stage with the differing operation passed in, not a merge. Normalize configuration and weight binding first. Fold a family when a change owes its lane tests. Judge by production bytes down."
+          "rationale": "Read 12-23 before folding. One operation copied: six MOSS conditioning verifiers (26 KB) each compile a stage, run it twice, compare, hash and record; two weighted IQ1 quantizers share their search. Not folds: latentimage's 17-way region is a table of rows, quant's 45% is generated tables and layout data, and the projector's seven-way ViT block sits in families no model on disk uses, so it waits on targeted-studies/model-zoo. About 8 KB: batch it with a change that owes the cuda lane."
         },
         {
           "id": "h3-one-arithmetic",
@@ -77,7 +75,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Cite no lesson sharing only words every lesson holds (SQA-999). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut."
+          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Cite no lesson sharing only words every lesson holds (SQA-999). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p<0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut."
         },
         {
           "id": "prefix-feedback-text",
@@ -100,7 +98,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -114,7 +112,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]
@@ -370,11 +368,12 @@
           "verify": "go test -count=1 ./internal/model",
           "files": [
             "internal/model",
+            "internal/projector",
             "internal/cuda/executor",
             "internal/inference",
             "internal/parity"
           ],
-          "rationale": "Measured 12-23: internal/model registers 137 architectures; the GGUF models on disk use 8 and production code outside the package names 22. With the registry cut to those 24, 361 of the package's 520 tests fail and 1,884 of its 7,781 statements go unreached (24%). internal/model and the executor's model tests are the two largest pools of repeated test code (845k and 1,191k bytes), mostly one toy fixture per architecture. This is scope, not cleanup: do not start without the owner's list of what to keep."
+          "rationale": "Measured 12-23: internal/model registers 137 architectures; GGUF models on disk use 8 and production outside the package names 22. With the registry cut to those 24, 361 of its 520 tests fail and 1,884 of 7,781 statements go unreached (24%). The projector holds seven families no model on disk uses (105 KB of 394 KB production). These are the largest pools of repeated test code, mostly one toy fixture per architecture. This is scope, not cleanup: do not start without the owner's list of what to keep."
         }
       ]
     }

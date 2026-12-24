@@ -87,12 +87,15 @@ type lanesSweep struct {
 	Ended   time.Time `json:"ended"`
 }
 
+// pinnedRetest names a pinned sweep of the lanes as the card's holder (lanesSweep.holder).
+const pinnedRetest = "the pinned re-test"
+
 // holder names a pinned sweep that runs now as the card's holder, else no one: pinned, it runs on through product
 // commits with the card until its tests are done, and a measurement waits on the lanes it holds (SQA-931: 78 model
 // tests owed on 2026-12-19, hours of it). An unpinned run yields to the next commit and holds nothing.
 func (sweep lanesSweep) holder() string {
 	if sweep.Pinned && sweep.Ended.IsZero() && processcontrol.Running(sweep.Process, sweep.Start) {
-		return "the pinned re-test"
+		return pinnedRetest
 	}
 	return ""
 }
@@ -140,7 +143,14 @@ func cardHolder(run MeasurementRun, recorded bool) string {
 	return ""
 }
 
-// cardWaits says the step waits for the card at this reading: it needs the card and another holds it.
+// cardWaits says the step waits for the card at this reading: it needs the card and another holds it. A pinned re-test
+// holds it from a full measurement, which waits on the lanes, and from marked card work or a run, which keep the card
+// for their length; a step whose only card work is a tagged check takes the card's turn beside the re-test, which
+// pauses for a waiter. On 2026-12-24 a pinned re-test of 839 tests kept two finished rows of tagged checks behind every
+// ready host row, a worker landing only the step dispatch names.
 func (document Plan) cardWaits(step Step) bool {
+	if document.cardHolder == pinnedRetest {
+		return step.CardWork || JudgedByEveryModel(step.Verify) || step.Run != "" && OnTheCard(step.Run)
+	}
 	return document.cardHolder != "" && step.NeedsTheCard()
 }

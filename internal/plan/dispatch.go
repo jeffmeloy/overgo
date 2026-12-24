@@ -307,7 +307,7 @@ func besideThePlan(document Plan, trunk processlock.Trunk) (Plan, error) {
 	_, sweepErr := jsonfile.DecodeKept(processlock.LanesRun.Path(trunk), &sweep)
 	var card CardRun
 	_, cardErr := jsonfile.DecodeKept(processlock.CardRun.Path(trunk), &card)
-	document.cardHolder = cmp.Or(cardHolder(run, recorded), sweep.holder(), card.holder())
+	document.cardHolder = cmp.Or(cardHolder(run, recorded), card.holder(), sweep.holder())
 	return document, errors.Join(err, sweepErr, cardErr)
 }
 

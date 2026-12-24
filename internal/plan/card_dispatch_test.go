@@ -169,8 +169,10 @@ func TestLiveWorkWithAHostCheckYieldsDuringMeasurement(t *testing.T) {
 // pinned, the sweep runs on through product commits with the card for hours, and a measurement waits on the lanes it
 // holds, so on 2026-12-19 dispatch gave flash-serving/measure behind 78 model tests owed while five host rows stood
 // ready. Read from the run record the runner keeps beside the plan, as the runner writes it, a pinned run whose
-// process lives sends a full measurement and marked card work behind a gap read and host work, and with only card work
-// left gives the first of it without waiting; an unpinned run, which yields to the next commit (SQA-584), a pinned run
+// process lives sends a full measurement and marked card work behind a gap read and host work, gives a step whose
+// only card work is a tagged check in its place, since that takes the card's turn beside the re-test (on 2026-12-24
+// two finished ones waited six hours behind every ready host row), and with only card work left gives the first of
+// it without waiting; an unpinned run, which yields to the next commit (SQA-584), a pinned run
 // that ended, one whose process is gone and no record at all each leave the plan's order; a record that cannot be read
 // is an error, not a free card.
 func TestAPinnedLanesRunHoldsTheCard(t *testing.T) {
@@ -178,6 +180,7 @@ func TestAPinnedLanesRunHoldsTheCard(t *testing.T) {
 	measure := Item{ID: "rebaseline", Title: "rebaseline", Steps: []Step{{ID: "measure", Title: "measure", Verify: "go run ./cmd/validate -scorecard"}}}
 	profile := Item{ID: "wan", Title: "wan", Steps: []Step{{ID: "profile", Title: "profile", Verify: "go test ./internal/p -run '^TestProfile$'", CardWork: true}}}
 	host := Item{ID: "host", Title: "host", Steps: []Step{{ID: "do", Title: "do", Verify: "go test ./internal/p -run '^TestB$'"}}}
+	tagged := Item{ID: "shot", Title: "shot", Steps: []Step{{ID: "draw", Title: "draw", Verify: "go test -tags=modeltest ./internal/p -run '^TestShot$'"}}}
 	gone := exec.Command(testcheck.Must(os.Executable())(t), "-test.run=^$")
 	testcheck.NoError(t, gone.Run())
 	live, began := strconv.Itoa(os.Getpid()), `"commit": "d64f7b4615e7", "runner": "d64f7b4615e7", "began": "2026-12-19T05:47:19-05:00"`
@@ -188,6 +191,7 @@ func TestAPinnedLanesRunHoldsTheCard(t *testing.T) {
 	}{
 		{"with no run recorded", "", []Item{measure, profile, host}, "rebaseline/measure"},
 		{"while a pinned run runs", `{` + began + `, "process": ` + live + `, "pinned": true}`, []Item{measure, profile, host}, "host/do"},
+		{"while a pinned run runs beside a tagged check", `{` + began + `, "process": ` + live + `, "pinned": true}`, []Item{measure, profile, tagged, host}, "shot/draw"},
 		{"while a pinned run runs with only card work", `{` + began + `, "process": ` + live + `, "pinned": true}`, []Item{measure, profile}, "rebaseline/measure"},
 		{"while an unpinned run runs", `{` + began + `, "process": ` + live + `}`, []Item{measure, profile, host}, "rebaseline/measure"},
 		{"once a pinned run ended", `{` + began + `, "process": ` + live + `, "pinned": true, "ended": "2026-12-19T08:20:00-05:00", "how": "passed"}`, []Item{measure, profile, host}, "rebaseline/measure"},

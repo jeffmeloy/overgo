@@ -33,16 +33,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "card-test-overlap",
-          "title": "Cut the draws and depth maps internal/latentimage's card tests make twice.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^(TestMOSSGenerationCheckpoint|TestImageEightBitAttentionPresetDrawsItsOwnPictureAtAPersonsSize|TestMOSSStepsCopyNothingToTheHost|TestUltraSectionsHoldTheirGoldenFloors|TestMOSSAdapterSectionsMultiplyAsComfyUI)$'",
-          "files": [
-            "internal/latentimage",
-            "internal/repoanalysis"
-          ],
-          "rationale": "The pass record, 12-24: 1,050 lane tests carry 290 min and the 71 of a minute or more carry 214; the lane log, which names only runs over a minute, had read 130 and 357. Here about 10 min a sweep with no bar moved: drop TestMOSSSamplingCheckpoint, whose draws the generation checkpoint holds bit for bit; one draw an arm in the eight-bit preset test; one depth map a section where the step-copies and adapter tests make three and two; the depth floor's sigma check joins the golden-floor test."
-        },
-        {
           "id": "host-math-uncovered",
           "title": "Leave internal/hostmath out of the coverage the lanes and cells run under, and judge a change to it by package reach.",
           "verify": "go test -count=1 ./internal/landing -run '^TestAChangeToHostMathOwesEveryTestOfItsPackages$'",

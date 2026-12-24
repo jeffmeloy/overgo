@@ -42,13 +42,14 @@ func TestMOSSStepsCopyNothingToTheHost(t *testing.T) {
 			continue
 		}
 		recording := readComfySection(t, "pass-2", section.slug)
+		// The section's request is built once for its three draws, so depth control's map is made once.
+		request := section.request(t, recording)
+		if section.slug == "depth-control" {
+			request, _ = depthControlSection(t, recording)
+		}
 		var down, up [2]uint64
 		// A first draw places the section's weights and adapters; the two after it are read.
 		for run, steps := range append([]int{stepCopiesSteps[0]}, stepCopiesSteps[:]...) {
-			request := section.request(t, recording)
-			if section.slug == "depth-control" {
-				request, _ = depthControlSection(t, recording)
-			}
 			request.Steps = steps
 			generator = resident(t, ctx, ctx, generator, root, profile, request)
 			session := testcheck.Must(generator.prepare(ctx, request))(t)

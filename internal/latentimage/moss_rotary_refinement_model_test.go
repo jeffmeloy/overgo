@@ -25,10 +25,6 @@ func TestMOSSRotaryDenoiserCheckpoint(t *testing.T) {
 	verifyMOSSModelStage(t, "denoiser")
 }
 
-func TestMOSSSamplingCheckpoint(t *testing.T) {
-	verifyMOSSModelStage(t, "sampling")
-}
-
 func TestMOSSDecoderCheckpoint(t *testing.T) {
 	verifyMOSSModelStage(t, "decoder")
 }

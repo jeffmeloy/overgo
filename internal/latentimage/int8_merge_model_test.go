@@ -86,11 +86,16 @@ func holdMergedSections(t *testing.T, root string, cases []goldenCase) {
 	t.Cleanup(func() { samplingInt8 = served })
 	ctx, stages := processmeasure.WithDeviceStages(t.Context(), driver.StagePeakBytes, driver.ResetStagePeakBytes)
 	held, watch := driver.ProcessCurrentBytes(), processmeasure.NewStopwatch()
+	// Each section's request is built once for both precisions, so depth control's map is made once.
+	requests := map[string]Request{}
+	for _, golden := range cases {
+		requests[golden.name] = golden.request(t, readComfySection(t, golden.run, golden.slug))
+	}
 	agreement := map[bool]map[string]float64{}
 	for _, merged := range []bool{false, true} {
 		samplingInt8, agreement[merged] = merged, map[string]float64{}
 		for _, golden := range cases {
-			agreement[merged][golden.name] = drawnSectionLatent(t, ctx, root, profile, golden)
+			agreement[merged][golden.name] = drawnSectionLatent(t, ctx, root, profile, golden, requests[golden.name])
 		}
 	}
 	for _, golden := range cases {
@@ -119,13 +124,12 @@ func holdMergedSections(t *testing.T, root string, cases []goldenCase) {
 	}
 }
 
-// drawnSectionLatent loads a generator for a section as its recording asks it, draws its final latent once, closes the
-// generator, and reads the latent's agreement with its recording, in dB over squares. The latent's SHA-256 is logged,
-// so a draw on a generator given the request by Generator.Reset can be held to the cold load's bit for bit.
-func drawnSectionLatent(t *testing.T, ctx context.Context, root string, profile Profile, golden goldenCase) float64 {
+// drawnSectionLatent loads a generator for a section's request, draws its final latent once, closes the generator, and
+// reads the latent's agreement with its recording, in dB over squares. The latent's SHA-256 is logged, so a draw on a
+// generator given the request by Generator.Reset can be held to the cold load's bit for bit.
+func drawnSectionLatent(t *testing.T, ctx context.Context, root string, profile Profile, golden goldenCase, request Request) float64 {
 	t.Helper()
 	recording := readComfySection(t, golden.run, golden.slug)
-	request := golden.request(t, recording)
 	loaded := processmeasure.Stage(ctx, sectionLoaded)
 	generator, err := LoadGenerator(ctx, root, profile, request)
 	loaded()

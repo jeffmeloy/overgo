@@ -152,7 +152,8 @@ var goldenCases = []goldenCase{
 // mode, asked as its recording asks it, keeps its final latent and its finished picture above their floors of agreement
 // with ComfyUI's, in dB over squares; and the same request with its input changed, other noise for a section drawn
 // from noise and the picture or map mirrored for one drawn from them, keeps its final latent below, so each floor
-// holds the input's part.
+// holds the input's part. Depth control's schedule is ComfyUI's sigmas exactly (moss-ultra-sections/depth-control),
+// held before any case is drawn.
 func TestUltraSectionsHoldTheirGoldenFloors(t *testing.T) {
 	// What needs no draw is held first, on any machine (SQA-410): a reference of no signal is no reading, and a case
 	// that declares no floor is refused before any case is drawn.
@@ -169,6 +170,20 @@ func TestUltraSectionsHoldTheirGoldenFloors(t *testing.T) {
 	})
 	root := ultraModelRoot(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)
+	// The schedule reads none of the control, so the request is built without its depth map.
+	t.Run("depth control sigmas", func(t *testing.T) {
+		recording := readComfySection(t, "pass-1", "depth-control")
+		schedule := testcheck.Must(profile.rotarySchedule(t.Context(), depthControlRequest(t, recording)))(t)
+		recorded := recording.Sigmas[depthControlSampler]
+		if len(schedule.Sigmas) != len(recorded) {
+			t.Fatalf("the schedule has %d sigmas; want ComfyUI's %d", len(schedule.Sigmas), len(recorded))
+		}
+		for index, sigma := range recorded {
+			if float32(schedule.Sigmas[index]) != float32(sigma) {
+				t.Errorf("the schedule's sigma %d is %v; want ComfyUI's %v", index, schedule.Sigmas[index], sigma)
+			}
+		}
+	})
 	holdGoldenFloors(t, root, profile, goldenCases, goldenFloors)
 }
 

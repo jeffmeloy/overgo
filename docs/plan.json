@@ -6,6 +6,15 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
+          "id": "number-keeps-value",
+          "title": "Keep a moved number only when its file held the same value.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryDecidingNumberSaysWhereItComesFrom$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "SQA-1003, a hole in 2ca844313: the rule keeps a number a fold moves when its file holds fewer of the class than the base did, and never reads the value, so a fold that drops two tolerances could loosen a third from 2e-3 to 2e-1 unseen. Match the file, class and exact value against what the base held, one for one. Lands first: the three card folds behind it are the rule's first users and one lane sweep can then cover all four."
+        },
+        {
           "id": "fold-seq2seq-layers",
           "title": "Make the seq2seq trainer one decoder layer loop and one attention block in each direction.",
           "verify": "go test -count=1 -tags=modeltest ./internal/seq2seq",
@@ -40,9 +49,21 @@
           "rationale": "Prepared on the host 12-23: 1,572 float input declarations and 112 pattern feed loops go behind two package-local helpers and the MOSS rotation closure is shared. Test bytes 1,236k to 1,191k, repeats of 100 tokens 25.4% to 20.8%. The test-repeat rule judges each package apart (SQA-1002: pooled across packages it forced helpers shared between lanes), and its deferral and cross-package exemption are deleted. Reference calculations untouched. Needs the cuda lane. Judge by the same tests passing."
         },
         {
+          "id": "sweep-yields-to-lanes",
+          "title": "Let a pinned lane sweep yield only to a change in code the lanes run.",
+          "verify": "go test -count=1 ./internal/lanerunner",
+          "files": [
+            "internal/lanerunner",
+            "internal/landing",
+            "internal/repoanalysis",
+            "internal/cuda/driver"
+          ],
+          "rationale": "SQA-1004: lanerunner.Changed takes every package internal/landing reaches as the runner, so 2ca844313, a commit-rule edit no lane executes, ended a pinned sweep 37 minutes in and held the card rows back. Read first what the lanes call from landing; cut that import or narrow the graph to it, moving no more than the cut needs. No new boundary rule or probe unless the cut cannot be read from the import list. Lands with a batch, since it changes the runner itself."
+        },
+        {
           "id": "repeat-stock",
           "title": "Fold the MOSS conditioning verifiers and the weighted IQ1 quantizers onto one shared stage each, with their lane tests.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
+          "verify": "go test -count=1 -tags=cudatest ./internal/latentimage ./internal/quant",
           "card_work": true,
           "files": [
             "internal/latentimage",

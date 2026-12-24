@@ -3,18 +3,168 @@
   "items": [
     {
       "id": "bookstudio-integration",
-      "title": "Integrate the verified BookStudio slices and measure the H3 follow-ons once Ref2VA and stage parity hold. Keep editorial acceptance separate.",
+      "title": "Run BookStudio's v14 pipeline natively, ffmpeg the only outside binary: the H3 engine rows and the served shot, its Go packages in four slices, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-sparse-attention",
-          "title": "Attend sparsely in the H3 transformer above 12,288 rows as BookStudio's graph does, so a pinned long shot finishes on the card.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VALongShot$'",
+          "id": "h3-routed-attention",
+          "title": "Attend through routed key blocks on the card as comfy_kitchen's sol-attn defines them, held to its reference.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorFlashAttentionMatchesReference$'",
+          "card_work": true,
+          "files": [
+            "internal/tensor",
+            "internal/cuda",
+            "kernels",
+            "fixtures/comfy/sol-attention"
+          ],
+          "rationale": "First piece of v14's sparse attention (SQA-997): the tensor-core flash kernel reading only the key tiles a query block routes, plus one pooled term a block. Its definition is held to comfy_kitchen 0.2.42's eager reference inside that reference's own float32 spread; the kernel to the definition. The concept, none of its code. No extra tokens yet: the eager reference does not model them, so they wait for a card capture of what they move. Dense attention keeps its arithmetic."
+        },
+        {
+          "id": "h3-sparse-steps",
+          "title": "Sample an H3 shot on BookStudio v14's five er_sde steps, its attention routed above 12,288 rows from 0.2 of the schedule.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
+          "card_work": true,
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/sampling",
+            "internal/samplingcuda",
+            "cmd/evaluate"
+          ],
+          "rationale": "v14 (recipe.go, 2109cd5ac) samples er_sde on sigmas 1, 0.9825, 0.9234, 0.7207, 0.3604, 0; sol-attn at 1.3 routes above 12,288 rows from 0.2 of the schedule, the rows before the video exact for every query, the audio rows reading every key. v14 replaces v13 in the shot: one recipe. A whole draw is chaotic (ComfyUI's int8 and torch kernels sit 0.18 apart), so routing is held on three steps from a recorded 90-frame clip, where it moves the answer 2.3 times the kernels' distance.",
+          "depends_on": [
+            "bookstudio-integration/h3-routed-attention"
+          ]
+        },
+        {
+          "id": "h3-long-shot",
+          "title": "Fit a pinned shot's 294-frame refinement on the card: a block's feed-forward half takes its rows in runs.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
+          "card_work": true,
+          "files": [
+            "internal/latentimage",
+            "internal/cuda/executor",
+            "cmd/evaluate"
+          ],
+          "rationale": "Pinned shots run 192 to 362 frames. ComfyUI draws 294 frames' 92,840-row refinement in 65 s at 28.5 GiB; native refused it, a 31.2 GB arena beside 19 of weights. fc1's product holds 115 KB a row, so the feed-forward half goes 12,288 rows at a time, exact since an int8 product scales each row alone: 23.2 GB, and it runs. qkv's 86 KB cut nothing in runs, its heads being read by three subtrees. OVERGO_MEMORY_PLAN=1 now lists what the arena holds at its top.",
+          "depends_on": [
+            "bookstudio-integration/h3-sparse-steps"
+          ]
+        },
+        {
+          "id": "integrate-director",
+          "title": "Port BookStudio's director and 3D blocking as they stand: prompt composition, bindings, timing and style skills.",
+          "verify": "go test -count=1 ./internal/bookstudio/...",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Slice 1 of 4 from book-studio at 2109cd5ac (the owner's checklist, 12-24). director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, <Picture>/<Subject>/<Audio> binding, SilentShot on voice-over shots, the 0.917 s hold and 1.5 s non-speech tail, style skills, blocking across hops. Copied as they are they build and pass, and the rule suite refuses 24 sites: 18 numbers without provenance, 4 dropped errors, 2 unreached declarations. Run it on the copy first."
+        },
+        {
+          "id": "integrate-screenplay",
+          "title": "Port BookStudio's book-to-screenplay compiler and its validators onto Overgo's own LLM serving.",
+          "verify": "go test -count=1 ./internal/bookstudio/...",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Slice 2 of 4. prose_ast, prose2screenplay, phase2_planner, clip_compiler, pacing, screen_scaffold, script_assets, title_cards, interchange and prompt_assist: ten files, 341 KB, pure Go. Four passes from prose to cast, wardrobe, locations, beats and continuity; the alignment gates; v14's scene-first packing. Its LLM calls go to /v1/chat/completions with structured output. The whole port is refused at about 625 sites, 408 of them dropped or defaulted errors: count this slice's on the copy before editing.",
+          "depends_on": [
+            "bookstudio-integration/integrate-director"
+          ]
+        },
+        {
+          "id": "h3-native-shot",
+          "title": "Draw one pinned 294-frame shot natively from its prompt to an MP4, on the installed encoder and one hop.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3NativeProductionShot$'",
           "card_work": true,
           "files": [
             "internal/latentvideo",
+            "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Restores what bookstudio/h3-ref2va dropped when it was scoped to a 22-frame dense shot (SQA-997). Pinned shots run 192 to 362 frames: dense, 294 frames sample at 36.5 GiB and refinement is refused at 44.9. Target BookStudio v14 (recipe.go, c5635f0b9), not v13's sla 20%: sol-attn at 1.3 score sigmas from 0.2 of the schedule, 256 extra tokens, exact conditioning rows, on its five-step er_sde sigmas. Take the concept, copy no code. Judge one shot by ComfyUI's own kernel spread. Dense shots must not change."
+          "rationale": "The owner's first production-length native shot (12-24). Each piece is held at its own stage; no row has drawn a whole 294-frame shot: both passes, the upscale, the 1344x768 decode, the first pass's audio and the MP4, read against ComfyUI's ref2va-long recording with wall time and peak memory on record. One hop on the installed 32B encoder, so it waits on no file (SQA-1010): the 4B encoder and the chained hop swap in under their own rows. Prefer a case of the parity test to a second kept shot test.",
+          "depends_on": [
+            "bookstudio-integration/h3-long-shot"
+          ]
+        },
+        {
+          "id": "h3-served-shot",
+          "title": "Serve the native two-pass H3 Ref2VA shot on /v1/videos/generations.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedH3Ref2VAShot$'",
+          "card_work": true,
+          "files": [
+            "internal/server",
+            "internal/mediacapability",
+            "internal/latentvideo",
+            "internal/workflowruntime"
+          ],
+          "rationale": "The route's engine switch names minimax-h3-ref2va, but no recipe assigns it: the two-pass shot is reached only from cmd/evaluate, and the route draws Wan and H3 FL2VA. Serve the shot the native-shot row drew with the owner's fields (12-24) that one hop takes: silent_shot, ref_images[], ref_audios[]. The handler already reads silent_shot and reference_images: extend those, add no second contract. A chained hop's fields land with h3-guide-anchor. integrate-pipeline's video backend waits for this.",
+          "depends_on": [
+            "bookstudio-integration/h3-native-shot"
+          ]
+        },
+        {
+          "id": "h3-int8-dense",
+          "title": "Attend in int8 in the H3 video transformer's dense steps, held to an attention captured from ComfyUI's v14 graph.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestTheInt8AttentionIsComfyKitchens$'",
+          "card_work": true,
+          "files": [
+            "internal/latentimage",
+            "internal/cuda",
+            "kernels",
+            "fixtures/comfy/int8-attention",
+            "cmd/evaluate"
+          ],
+          "rationale": "The long refinement's launch profile: attention is 187 of 261 s at 92,840 rows; ComfyUI's v14, in int8, takes 65 s in all. Overgo's int8 attention draws the short shot in 100 s where BF16 takes 128, but further from ComfyUI's recording: audio 0.32 against 0.11. comfy_kitchen 0.2.42 redraws the 0.2.40 fixture bit for bit, so the kernel has not moved. Capture the v14 graph's own calls (h3-video/ref2va-v14/attention.py: 56 heads, 5,816 rows), hold the launch to one, then switch the dense form.",
+          "depends_on": [
+            "bookstudio-integration/h3-long-shot"
+          ]
+        },
+        {
+          "id": "h3-int8-routed",
+          "title": "Route the int8 attention's key tiles, so an H3 refinement's routed steps run on the INT8 tensor cores.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorFlashAttentionMatchesReference$'",
+          "card_work": true,
+          "files": [
+            "internal/tensor",
+            "internal/cuda",
+            "kernels",
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "Every step of a refinement is routed and three of a pass's five, and the routed kernel is BF16: 187 of the 294-frame refinement's 261 s. In the int8 kernel a query tile is two routed blocks and a key tile two key blocks: skip the key tiles neither block reads, mask the block one does not, and take the pooled keys as tiles of their own. Held to the routed reference inside the int8 kernel's own distance from BF16. Then read the 362-frame plan: BF16 holds a 25.1 GB arena at 113,000 rows beside 19 of weights.",
+          "depends_on": [
+            "bookstudio-integration/h3-int8-dense"
+          ]
+        },
+        {
+          "id": "integrate-pipeline",
+          "title": "Port BookStudio's pipeline, seam checks and compositor, its backends rewired onto Overgo's native services.",
+          "verify": "go test -count=1 ./internal/bookstudio/...",
+          "files": [
+            "internal/bookstudio",
+            "internal/workflowruntime",
+            "internal/server"
+          ],
+          "rationale": "Slice 3 of 4. pipeline, seam_qc, compositor, offscreen_stems, range_edit, take_quality, reference_library, schema, store, records_overgodb: 317 KB; ffmpeg stays external. backends.go (134 KB), h3/recipe.go and tail_state.go are rewired, not carried: chat, images with shared character seeds, videos and speech go to Overgo's routes or in process. Not ported: lowvram and cudastream (trunk manages the card), colab, the ZeroVAE bridge node, h3/comfy_worker.go. Judge by bytes added less bytes dropped.",
+          "depends_on": [
+            "bookstudio-integration/integrate-screenplay",
+            "bookstudio-integration/h3-served-shot"
+          ]
+        },
+        {
+          "id": "integrate-server",
+          "title": "Serve BookStudio from Overgo: its workbench routes, WebUI panel, MCP server and a headless command.",
+          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
+          "files": [
+            "internal/server",
+            "internal/bookstudio",
+            "cmd/bookstudio",
+            "cmd/server"
+          ],
+          "rationale": "Slice 4 of 4. workbench_routes, server and server_extras (71 KB) join internal/server's routes; bookstudio.js (21 KB) joins the WebUI's 24 mods: story bible, cast and wardrobe cards, shot timeline, seam viewer, one-hop retry by seed, rolling preview, master export. mcp_server and cmd/bookstudio (31 KB) run it headless. Verify the real browser journey and two callers sharing the shot panel; save takes, cards and references with lineage. Stages without parity keep reference serving (b4dc805b2, SQA-997).",
+          "depends_on": [
+            "bookstudio-integration/integrate-pipeline"
+          ]
         },
         {
           "id": "h3-guide-anchor",
@@ -23,9 +173,14 @@
           "card_work": true,
           "files": [
             "internal/latentvideo",
+            "internal/server",
+            "internal/mediacapability",
             "cmd/evaluate"
           ],
-          "rationale": "9 of 27 pinned shots anchor a guide, so none is native without it (SQA-997). BookStudio v14 (recipe.go, c5635f0b9) no longer adds an MP4 guide and a rolling 8 s reference at every hop: it feeds the first pass's 22-frame audio-video latent tail and 48 drift numbers (24 channel means, 24 deviations) into the next hop, with the 8 s reference optional on a chain's first hop. Hook ComfyUI's conditioning, compare stage by stage, then the chain by the invariant measures. After sparse attention."
+          "rationale": "9 of 27 pinned shots anchor a guide (SQA-997). v14 chains hops with no VAE round trip: the 22-frame tail of the 960x544 pass's latent, video and end-aligned audio with its overhang, is taken before the upscale and set at frame 0 of the next hop, and 48 numbers (24 channel means, 24 deviations) pull each hop to hop 1's. Audio stays the first pass's. Served as continuation_latent_id, overlap_frames, drift_stats, save_tail. The nodes defining tail and drift are not here: decision stage-h3-continuation.",
+          "depends_on": [
+            "bookstudio-integration/h3-served-shot"
+          ]
         },
         {
           "id": "h3-platos-key-encoder",
@@ -33,37 +188,38 @@
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
           "files": [
             "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "The owner put this in the v14 chain (12-24). v14's preset h3_v14_sgun_zerovae_pk4b_q8gguf encodes with Qwen3.5-4B Q8_0 GGUF (4.3 GB), its mmproj vision tower for \u003cPicture\u003e cards, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Overgo already checks PlatoKeys for Qwen3.5-2B: reuse that path. Hold the conditioning to the 32B encoder's, then one shot."
-        },
-        {
-          "id": "h3-native-shot",
-          "title": "Draw one pinned production-length BookStudio shot natively with v14's sparse attention, chained hops and 4B encoder together.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3NativeProductionShot$'",
-          "card_work": true,
-          "files": [
             "internal/latentvideo",
             "cmd/evaluate"
           ],
-          "rationale": "The three rows before it each check one piece at its own stage. This draws one of the 27 pinned shots, 192 to 362 frames, end to end with all three, and reads it against BookStudio's kept v14 take by the invariant measures, with wall time and peak memory on record. It adds no mechanism: a piece that fails here is fixed under its own row. integrate's native stage selection waits for it.",
-          "depends_on": [
-            "bookstudio-integration/h3-sparse-attention",
-            "bookstudio-integration/h3-guide-anchor",
-            "bookstudio-integration/h3-platos-key-encoder"
-          ]
+          "rationale": "The owner put this in the v14 chain (12-24). v14 encodes with Qwen3.5-4B Q8_0 GGUF, its mmproj vision tower, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Reuse the PlatoKeys path checked for Qwen3.5-2B. Hold the conditioning to the 32B encoder's, then one shot. Nothing waits on it: the native shot runs on the 32B encoder. Its files are not staged (SQA-1010): decision stage-platos-key."
         },
         {
-          "id": "integrate",
-          "title": "Integrate independently verified Go project records, screenplay, editor and adapters in order, recording retained gaps and reduced duplication.",
-          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
+          "id": "drama3-speech",
+          "title": "Synthesize Fish Audio Drama 3 speech natively in internal/speechsynth: a cloned voice from one reference WAV, with acting tags.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/speechsynth -run '^TestDrama3SpeechParity$'",
+          "card_work": true,
           "files": [
+            "internal/speechsynth",
+            "internal/model",
             "internal/server",
-            "internal/trainingworkflow",
-            "cmd/server",
-            "cmd/overgodb"
+            "internal/mediacapability"
           ],
-          "rationale": "Check each Go slice and its affected browser journey. Keep reference serving for stages without parity, read from one kept record of the stage selection at b4dc805b2 (SQA-997). Reuse loader, streaming, expert residency and CUDA. Keep Python and Colab drivers out of the gate. Retire duplicates only after rollback and replacement pass. Pin slice commits and retired paths. Verify real advanced workflows, aliases and two callers sharing the shot panel. Save takes, cards and references with lineage."
+          "rationale": "BookStudio's voices are its last binary besides ffmpeg: drama3 runs llama.cpp's llama-tts on drama3-4bpw-k256.gguf (17.3 GB, a qwen35moe backbone) and mmproj-drama3-q8_0.gguf (2.2 GB): text, acting tags, a reference WAV and its transcript in; ten codebooks at 21.5 Hz through a DAC to 44.1 kHz out. speechsynth holds PocketTTS alone, with reference-audio voices on /v1/audio/speech. Hold the codes, then the wave. Neither file nor llama-tts is on this machine: decision stage-drama3."
+        },
+        {
+          "id": "h3-refmod",
+          "title": "Attach BookStudio's 8 s joint video and audio reference on a chain's first hop at a returning location.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3RefMod$'",
+          "card_work": true,
+          "files": [
+            "internal/latentvideo",
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "Lowest of the engine gaps (the owner's checklist, 12-24): v14 omits the reference inside a zero-VAE chain and attaches it only where a scene cuts back to a location or music bed seen before. ComfyUI extracts it from about 8 s of 4 fps video and 32 kHz stereo (MiniMaxH3RefModMasterExtract, about 640 audio tokens at strength 0.85) and applies it to the model. Count the pinned shots that take it before building, then hook the extract and the apply stage by stage.",
+          "depends_on": [
+            "bookstudio-integration/h3-guide-anchor"
+          ]
         }
       ]
     },
@@ -82,6 +238,86 @@
             "cmd/loop"
           ],
           "rationale": "README.md still reads scorecard-20261206T210651Z at 948e194a4082, eighteen days and many parity landings old, and origin trails trunk. Once the load and matched rows have moved the numbers: draw one scorecard, rebuild the README's speed, generation and served tables from that record, and push master. The push is the owner's request (12-24). Add no gate: one check that the README names the latest kept record, and only if none holds it already."
+        }
+      ]
+    },
+    {
+      "id": "pace",
+      "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
+      "steps": [
+        {
+          "id": "one-sampling-report",
+          "title": "Report sampling settings on /props and /slots from the definition the sampler runs.",
+          "verify": "go test -count=1 ./internal/server -run '^TestPropsAndSlotsReportTheSamplersSettings$'",
+          "files": [
+            "internal/server",
+            "internal/sampling",
+            "internal/modelrecipe"
+          ],
+          "rationale": "SQA-1012: sampling settings are hand-copied into four definitions (sampling.Policy, sampling.Config, propertiesSamplingParams, slotStatusParams), and the copies disagree on live routes: /props answers an empty dry_sequence_breakers where the runtime policy applies four and omits the adaptive and n-gram settings; /slots omits breakers, grammar and n-gram. Derive both reports from the one definition the sampler executes, so a new setting is written once. A defect fix: the reports change, sampling does not."
+        },
+        {
+          "id": "release-without-context",
+          "title": "Drop the context a release ignores, and give the caller's to the loads and encodes that outlive it.",
+          "verify": "go test -count=1 ./internal/modelartifact -run '^TestALoadStopsWhenItsCallerDoes$'",
+          "files": [
+            "internal/cuda",
+            "internal/graphruntime",
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/thoughtbank",
+            "internal/modelartifact",
+            "internal/server",
+            "cmd/evaluate",
+            "cmd/train"
+          ],
+          "rationale": "SQA-1014: twelve Close or Release methods take a context they ignore (cuda device and executor, graphruntime, latentvideo, mediacapability, thoughtbank), and 273 context.WithoutCancel sites stand around them; modelartifact.FromGGUFPath and latentvideo.EncodeSourceVideo take none, so no caller can stop them; three video sessions keep a request's context on the struct. One wave: executor.go re-owes every card test, so land it beside card-test-overlap and pay one sweep. Count the wrappers before and after."
+        },
+        {
+          "id": "card-test-overlap",
+          "title": "Merge the card tests that reach nothing their package's other tests do not.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor",
+          "card_work": true,
+          "files": [
+            "internal/cuda/executor",
+            "internal/latentimage",
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "rationale": "The owner's test audit at 442a5f84b (outside the repo): 223 card or real-model tests, 84 in internal/cuda/executor, run no function another test of their package and tag does not, and none failed alone. A whole sweep is the cost: 12-24's ran the models lane at about a test a minute and was four hours in with 216 of 1,049 tests still owed. Recount first. Merge by the model a test loads, heaviest first by lanes.log, keep each distinct assertion and independent reference, and time a sweep either side."
+        },
+        {
+          "id": "fold-family-checks",
+          "title": "Check every model family's weight reading through one table of what each family adds.",
+          "verify": "go test -count=1 ./internal/model",
+          "files": [
+            "internal/model"
+          ],
+          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted: one table for the frame around 137 weight-reading tests, each family naming what it adds and what must be present or absent. The owner's test audit at 442a5f84b (outside the repo): 234 of the package's tests (308 KB), 78 of them TestReadWeights, caught no injected error alone, and nothing caught 17: the table asserts those. 35 tests elsewhere were sole catchers: merge, drop no assertion."
+        },
+        {
+          "id": "fold-served-and-stored-checks",
+          "title": "Merge internal/server's and internal/overgodb's tests that caught nothing alone, by the fixture they share.",
+          "verify": "go test -count=1 ./internal/server ./internal/overgodb",
+          "files": [
+            "internal/server",
+            "internal/overgodb"
+          ],
+          "rationale": "The owner's test audit at 442a5f84b (outside the repo): 105 tests of internal/server (138 KB) and 55 of internal/overgodb (97 KB) each ran five or more injected errors and caught none alone, while nothing caught 14 and 10. Running the same code is not asserting the same thing: read the copies, merge where one fixture and one behaviour are written twice, and sharpen a merged check on the uncaught errors. Helpers stay package-local. Retire the row with its count if it folds under 20 KB."
+        },
+        {
+          "id": "graduate-or-delete",
+          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest, and share a fit kernel only if two fitters remain.",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
+          "files": [
+            "internal/pilot",
+            "internal/trainingworkflow",
+            "cmd/evaluate",
+            "cmd/validate",
+            "cmd/gate",
+            "docs"
+          ],
+          "rationale": "internal/pilot is 398 KB of production and 28 test files, and open steps still list it: run this when they land. Only closed pilots, with no open step reusing code or captures and no receipt unverified: delete each one's verb, harness and tests in one change, keeping its verdict and receipt SHA-256 in one record. Preserve OvergoDB. The audit adds cmd/gate/machinery_gone_test.go's 11 Test*Gone tombstones: retire those whose machinery cannot return, and skill.md's mention of TestClosureLedgerGone with it."
         }
       ]
     },
@@ -113,50 +349,6 @@
             "cmd/validate"
           ],
           "rationale": "Quantify the accepted 5–14% gap. Optimize when fresh Ada profiling justifies attention or FFN work. Isolate packing and text KV reuse, split queries and overlapped loads, Sage2++ FP16 P/V partial accumulation, and empirical centering and scales. Combine only individual wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
-        },
-        {
-          "id": "fold-family-checks",
-          "title": "Check every model family's weight reading through one table of what each family adds.",
-          "verify": "go test -count=1 ./internal/model",
-          "files": [
-            "internal/model"
-          ],
-          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted. Read 12-24: the package's 35% structural repeats are mostly each family's own fixture data and assertion under one skeleton. Of 144 graph walks only 5 merely count operations; the rest check attributes, shapes or identity. What is copied is the frame around 137 weight-reading tests, about 35 KB of 845 KB. One table: each family names what it adds and what must be present or absent."
-        },
-        {
-          "id": "graduate-or-delete",
-          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest, and share a fit kernel only if two fitters remain.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
-          "files": [
-            "internal/pilot",
-            "internal/trainingworkflow",
-            "cmd/evaluate",
-            "cmd/validate"
-          ],
-          "rationale": "internal/pilot is 398 KB of production and 28 test files, the second largest growth since 12-02, and nine open steps still list it: run this when they land. Only for closed pilots, with no open step reusing code or captures and no receipt unverified. Delete each closed pilot's verb, harness and tests in one change and keep its verdict and receipt SHA-256 in one record. Preserve OvergoDB. Judge by lower production and test bytes, narrower package reach and less gate wall, not by new parity tests."
-        },
-        {
-          "id": "dead-roots",
-          "title": "Decide with the owner whether commands and verifier stages nothing invokes are deleted, and delete what then goes unreached.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
-          "files": [
-            "internal/repoanalysis",
-            "cmd",
-            "internal",
-            "docs"
-          ],
-          "rationale": "Measured 12-23: the eight commands nothing invokes (comfy-reference, generate, benchmark-report, build-kernels, agent-tool, diffusion, depth, expert-profile) hold 4,540 lines of mains and 55 declarations, about 1% of production. Six MOSS conditioning verifiers (26 KB) are reached only by a hand-run validate stage; run them once before asking. commanddoc records a 2026-09-24 directive that an unreferenced command is declared, not deleted. Do not start without the owner's list."
-        },
-        {
-          "id": "size-budget",
-          "title": "Print a campaign's size balance at landing, and refuse nothing.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestALandingPrintsItsCampaignSizeBalance$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/loop"
-          ],
-          "rationale": "The owner made this informative (12-24): no landing waits on size. Since 12-02 (SQA-595) size is printed as pressure and never refuses, and tracked production Go went from 17.2 MB to 20.4 MB in the three weeks after. What the line lacks is a balance: production nodes written since the campaign began less those deleted, from MeasureCampaignSize, no labels. Print it where the pressure is printed. No allowance, no refusal, and nothing if the line already says it."
         },
         {
           "id": "corpus-draft",
@@ -217,6 +409,39 @@
           "rationale": "Only for a measured recurring route, qualified reader, repair, smaller parent or compatible specialist with positive savings after build, verification and invalidation. Measure break-even calls. Index changing facts. Compare simple and covariance folds, components, explicit route, combination, ablations and zero change. Require full gate, retention, packed reload and break-even at observed volume. Bind parents, artifact, format and expiry."
         },
         {
+          "id": "reference",
+          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
+        },
+        {
+          "id": "dead-roots",
+          "title": "Decide with the owner whether commands and verifier stages nothing invokes are deleted, and delete what then goes unreached.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
+          "files": [
+            "internal/repoanalysis",
+            "cmd",
+            "internal",
+            "docs"
+          ],
+          "rationale": "Measured 12-23: the eight commands nothing invokes (comfy-reference, generate, benchmark-report, build-kernels, agent-tool, diffusion, depth, expert-profile) hold 4,540 lines of mains and 55 declarations, about 1% of production. Six MOSS conditioning verifiers (26 KB) are reached only by a hand-run validate stage; run them once before asking. commanddoc records a 2026-09-24 directive that an unreferenced command is declared, not deleted. Do not start without the owner's list."
+        },
+        {
+          "id": "size-budget",
+          "title": "Print a campaign's size balance at landing, and refuse nothing.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestALandingPrintsItsCampaignSizeBalance$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/loop"
+          ],
+          "rationale": "The owner made this informative (12-24): no landing waits on size. Since 12-02 (SQA-595) size is printed as pressure and never refuses, and tracked production Go went from 17.2 MB to 20.4 MB in the three weeks after. What the line lacks is a balance: production nodes written since the campaign began less those deleted, from MeasureCampaignSize, no labels. Print it where the pressure is printed. No allowance, no refusal, and nothing if the line already says it."
+        },
+        {
           "id": "test-stage-reach",
           "title": "Hold the gate's test stage by executed reach, as the lanes already are.",
           "verify": "go test -count=1 ./internal/landing -run '^TestTheTestStageRunsWhatTheChangeReaches$'",
@@ -247,7 +472,7 @@
             "internal/latentvideo",
             "internal/mediacapability"
           ],
-          "rationale": "Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement."
+          "rationale": "Deferred by the owner (12-24): shared-seed Z-Image-Turbo single-subject cards already hold character and wardrobe identity without matting. Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement."
         },
         {
           "id": "sam31-replacement",
@@ -256,17 +481,7 @@
           "files": [
             "internal/latentvideo"
           ],
-          "rationale": "Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict."
-        },
-        {
-          "id": "reference",
-          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
+          "rationale": "Deferred by the owner (12-24): shared-seed Z-Image-Turbo single-subject cards already hold character and wardrobe identity without matting. Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict."
         }
       ]
     },
@@ -292,7 +507,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p\u003c0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
+          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p<0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
           "depends_on": [
             "repair-memory/retrieval-wave1"
           ]
@@ -318,7 +533,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -332,7 +547,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]
@@ -367,6 +582,47 @@
           ]
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "stage-h3-continuation",
+      "question": "h3-guide-anchor is held to v14's tail and drift, which the ComfyUI-H3-Latent-Guide-SGUN node pack and the OvergoH3SaveTailAndDrift and OvergoH3LoadLatentPath bridge nodes define. They are on the Colab machine only. Stage their sources and one saved tail and drift pair under references/bookstudio, or define tail and drift natively with no ComfyUI reference?",
+      "options": [
+        "stage the node sources and one saved pair",
+        "define them natively, with no ComfyUI reference"
+      ],
+      "recommendation": "stage the node sources and one saved pair",
+      "blocks": [
+        "bookstudio-integration/h3-guide-anchor"
+      ],
+      "asked": "2026-12-24"
+    },
+    {
+      "id": "stage-platos-key",
+      "question": "h3-platos-key-encoder needs minimax_h3_32b_pk_lora_vision_qwen3.5_4b.safetensors and Qwen3.5-4B-Q8_0.gguf with its f16 mmproj (SQA-1010). None is staged, and a download needs the owner's go-ahead with its source, digest and licence recorded. Stage them, or stay on the installed 32B encoder at 17 GB more host memory?",
+      "options": [
+        "stage the adapter, the Q8_0 GGUF and its mmproj",
+        "stay on the installed 32B encoder"
+      ],
+      "recommendation": "stage the adapter, the Q8_0 GGUF and its mmproj",
+      "blocks": [
+        "bookstudio-integration/h3-platos-key-encoder"
+      ],
+      "asked": "2026-12-24"
+    },
+    {
+      "id": "stage-drama3",
+      "question": "drama3-speech needs drama3-4bpw-k256.gguf (17.3 GB), mmproj-drama3-q8_0.gguf (2.2 GB) and llama-tts for one reference take. None is on this machine. Stage them, or keep PocketTTS as the only native voice?",
+      "options": [
+        "stage the Drama 3 pair and llama-tts",
+        "keep PocketTTS as the only native voice"
+      ],
+      "recommendation": "stage the Drama 3 pair and llama-tts",
+      "blocks": [
+        "bookstudio-integration/drama3-speech"
+      ],
+      "asked": "2026-12-24"
     }
   ]
 }

@@ -6,15 +6,13 @@
       "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
       "steps": [
         {
-          "id": "repeat-stock",
-          "title": "Fold the MOSS conditioning verifiers and the weighted IQ1 quantizers onto one shared stage each, with their lane tests.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/latentimage ./internal/quant",
-          "card_work": true,
+          "id": "fold-family-checks",
+          "title": "Check every model family's weight reading through one table of what each family adds.",
+          "verify": "go test -count=1 ./internal/model",
           "files": [
-            "internal/latentimage",
-            "internal/quant"
+            "internal/model"
           ],
-          "rationale": "Read 12-23 before folding. One operation copied: six MOSS conditioning verifiers (26 KB) each compile a stage, run it twice, compare, hash and record; two weighted IQ1 quantizers share their search. Not folds: latentimage's 17-way region is a table of rows, quant's 45% is generated tables and layout data, and the projector's seven-way ViT block sits in families no model on disk uses, so it waits on targeted-studies/model-zoo. About 8 KB: batch it with a change that owes the cuda lane."
+          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted. 137 weight-reading tests (200 KB) each write a toy spec, a tensor list, one read and one nil check; 73 repeat the dense block's tensors. Twelve-way and seven-way repeats put 35% of the package's test tokens in copies. One table: a base spec and tensor list, each family naming what it adds and what must be present or absent. Keep every family's assertion; prove fixtures and covered statements unchanged."
         },
         {
           "id": "h3-one-arithmetic",
@@ -33,6 +31,15 @@
       "title": "Judge whether verified repairs compound into later ones. Distill lessons, judge cited retrieval and feedback against search on the sealed wave, then screen, compound and run live cycles. Keep repair-learning's frozen budgets, hidden answers and charged costs.",
       "steps": [
         {
+          "id": "cite-telling-words",
+          "title": "Cite a lesson only for a word some admitted lesson lacks.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRSIDistillAndRetrievalIsolation$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "SQA-999: BM25's smoothed weight for a word every admitted lesson holds is still above zero, so a lookup cites lessons that share only \"test\" or \"the\" with the task, and retrieval would be judged on citations that carry nothing. Leave such words out of the question, and \"test\" always, since every lesson names one. Re-export the wave 1 receipt, whose counts of related and missed lookups move. Lands before retrieval spends the sealed wave."
+        },
+        {
           "id": "retrieval",
           "title": "Judge cited retrieval against both ordinary search and an unrelated, length-matched panel 1 placebo on panel 2's scorable repairs.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1Retrieval$'",
@@ -41,7 +48,10 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Cite no lesson sharing only words every lesson holds (SQA-999). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut."
+          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p<0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut.",
+          "depends_on": [
+            "repair-memory/cite-telling-words"
+          ]
         },
         {
           "id": "prefix-feedback-text",
@@ -64,7 +74,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -78,7 +88,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]
@@ -307,7 +317,7 @@
         },
         {
           "id": "dead-roots",
-          "title": "Decide with the owner whether commands nothing invokes are deleted, and delete what then goes unreached.",
+          "title": "Decide with the owner whether commands and verifier stages nothing invokes are deleted, and delete what then goes unreached.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
           "files": [
             "internal/repoanalysis",
@@ -315,7 +325,7 @@
             "internal",
             "docs"
           ],
-          "rationale": "Measured 12-23: removing the eight commands nothing invokes (comfy-reference, generate, benchmark-report, build-kernels, agent-tool, diffusion, depth, expert-profile) frees 4,540 lines of mains and 55 declarations the reach rule then names, about 1% of production. commanddoc records a 2026-09-24 directive that an unreferenced command is declared, not deleted, so this reverses a recorded decision for a small gain. Do not start without the owner's list of commands to drop."
+          "rationale": "Measured 12-23: the eight commands nothing invokes (comfy-reference, generate, benchmark-report, build-kernels, agent-tool, diffusion, depth, expert-profile) hold 4,540 lines of mains and 55 declarations, about 1% of production. Six MOSS conditioning verifiers (26 KB) are reached only by a hand-run validate stage; run them once before asking. commanddoc records a 2026-09-24 directive that an unreferenced command is declared, not deleted. Do not start without the owner's list."
         },
         {
           "id": "size-budget",
@@ -339,19 +349,6 @@
             "internal/cuda/driver"
           ],
           "rationale": "SQA-1004: 2ca844313, a commit-rule edit, ended a pinned sweep 37 minutes in. Measured 12-23: validate built at both commits has the same .text, .rodata and data, so the edit reached nothing the lanes run. But the lanes run internal/landing itself, which holds the gate and its rules in one 643 KB package, and validate holds every other mode, so neither the import graph nor the binary can tell them apart cheaply. Do this when landing splits into gate and lanes; until then land rule edits before a sweep."
-        },
-        {
-          "id": "model-zoo",
-          "title": "Decide with the owner which registered model architectures Overgo keeps, and delete the rest with their tests.",
-          "verify": "go test -count=1 ./internal/model",
-          "files": [
-            "internal/model",
-            "internal/projector",
-            "internal/cuda/executor",
-            "internal/inference",
-            "internal/parity"
-          ],
-          "rationale": "Measured 12-23: internal/model registers 137 architectures; GGUF models on disk use 8 and production outside the package names 22. With the registry cut to those 24, 361 of its 520 tests fail and 1,884 of 7,781 statements go unreached (24%). The projector holds seven families no model on disk uses (105 KB of 394 KB production). These are the largest pools of repeated test code, mostly one toy fixture per architecture. This is scope, not cleanup: do not start without the owner's list of what to keep."
         }
       ]
     }

@@ -2,6 +2,21 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
+      "id": "card-turns",
+      "title": "Stop a finished card row waiting out a whole re-test: about seven hours stand between two card landings, and nine card rows are queued.",
+      "steps": [
+        {
+          "id": "pinned-retest-shares-the-card",
+          "title": "Give a row whose card work is a tagged check while a pinned re-test runs: it takes the card's turn.",
+          "verify": "go test -count=1 ./internal/plan -run '^TestAPinnedLanesRunHoldsTheCard$'",
+          "files": [
+            "internal/plan"
+          ],
+          "rationale": "12-24: a card landing made the unpinned re-test yield; its pinned successor owed 839 tests, about six hours, and as the card's holder kept two finished card rows behind every host row. SQA-931 pinned the re-test so that it stops yielding and a full measurement, which waits on its lanes, goes behind host work: keep both, and marked card work and a named card run. A tagged check only takes the card's turn: a dozen ran beside a sweep that day, 40 s to 9 min wait. Cost: a lane failure spans a sweep's landings."
+        }
+      ]
+    },
+    {
       "id": "bookstudio-integration",
       "title": "Run BookStudio's v14 pipeline natively, ffmpeg the only outside binary: the H3 engine rows and the served shot, its Go packages in four slices, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
@@ -9,7 +24,6 @@
           "id": "h3-sparse-steps",
           "title": "Sample an H3 shot on BookStudio v14's five er_sde steps, its attention routed above 12,288 rows from 0.2 of the schedule.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
-          "card_work": true,
           "files": [
             "internal/latentimage",
             "internal/latentvideo",
@@ -23,7 +37,6 @@
           "id": "h3-long-shot",
           "title": "Fit a pinned shot's 294-frame refinement on the card: a block's feed-forward half takes its rows in runs.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
-          "card_work": true,
           "files": [
             "internal/latentimage",
             "internal/cuda/executor",
@@ -41,7 +54,7 @@
           "files": [
             "internal/bookstudio"
           ],
-          "rationale": "Slice 1 of 4 from book-studio at 2109cd5ac (the owner's checklist, 12-24). director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, \u003cPicture\u003e/\u003cSubject\u003e/\u003cAudio\u003e binding, SilentShot on voice-over shots, the 0.917 s hold and 1.5 s non-speech tail, style skills, blocking across hops. Copied as they are they build and pass, and the rule suite refuses 24 sites: 18 numbers without provenance, 4 dropped errors, 2 unreached declarations. Run it on the copy first."
+          "rationale": "Slice 1 of 4 from book-studio at 2109cd5ac (the owner's checklist, 12-24). director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, <Picture>/<Subject>/<Audio> binding, SilentShot on voice-over shots, the 0.917 s hold and 1.5 s non-speech tail, style skills, blocking across hops. Copied as they are they build and pass, and the rule suite refuses 24 sites: 18 numbers without provenance, 4 dropped errors, 2 unreached declarations. Run it on the copy first."
         },
         {
           "id": "integrate-screenplay",
@@ -59,7 +72,6 @@
           "id": "h3-native-shot",
           "title": "Draw one pinned 294-frame shot natively from its prompt to an MP4, on the installed encoder and one hop.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3NativeProductionShot$'",
-          "card_work": true,
           "files": [
             "internal/latentvideo",
             "internal/latentimage",
@@ -74,7 +86,6 @@
           "id": "h3-served-shot",
           "title": "Serve the native two-pass H3 Ref2VA shot on /v1/videos/generations.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedH3Ref2VAShot$'",
-          "card_work": true,
           "files": [
             "internal/server",
             "internal/mediacapability",
@@ -90,7 +101,6 @@
           "id": "h3-int8-dense",
           "title": "Attend in int8 in the H3 video transformer's dense steps, held to an attention captured from ComfyUI's v14 graph.",
           "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestTheInt8AttentionIsComfyKitchens$'",
-          "card_work": true,
           "files": [
             "internal/latentimage",
             "internal/cuda",
@@ -107,7 +117,6 @@
           "id": "h3-int8-routed",
           "title": "Route the int8 attention's key tiles, so an H3 refinement's routed steps run on the INT8 tensor cores.",
           "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorFlashAttentionMatchesReference$'",
-          "card_work": true,
           "files": [
             "internal/tensor",
             "internal/cuda",
@@ -154,7 +163,6 @@
           "id": "h3-guide-anchor",
           "title": "Continue an H3 shot from the previous hop's first-pass latent tail and drift numbers, as BookStudio v14 chains hops.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3GuidedShot$'",
-          "card_work": true,
           "files": [
             "internal/latentvideo",
             "internal/server",
@@ -181,7 +189,6 @@
           "id": "drama3-speech",
           "title": "Synthesize Fish Audio Drama 3 speech natively in internal/speechsynth: a cloned voice from one reference WAV, with acting tags.",
           "verify": "go test -count=1 -tags=modeltest ./internal/speechsynth -run '^TestDrama3SpeechParity$'",
-          "card_work": true,
           "files": [
             "internal/speechsynth",
             "internal/model",
@@ -194,7 +201,6 @@
           "id": "h3-refmod",
           "title": "Attach BookStudio's 8 s joint video and audio reference on a chain's first hop at a returning location.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3RefMod$'",
-          "card_work": true,
           "files": [
             "internal/latentvideo",
             "internal/latentimage",
@@ -259,16 +265,18 @@
         },
         {
           "id": "card-test-overlap",
-          "title": "Merge the card tests that reach nothing their package's other tests do not.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor",
-          "card_work": true,
+          "title": "Cut a whole lane sweep's hours where they are: its 130 tests of over a minute.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage",
           "files": [
-            "internal/cuda/executor",
             "internal/latentimage",
             "internal/latentvideo",
-            "cmd/evaluate"
+            "internal/inference",
+            "internal/sensenovarecipe",
+            "internal/mediacapability",
+            "cmd/evaluate",
+            "cmd/train"
           ],
-          "rationale": "The owner's test audit at 442a5f84b (outside the repo): 223 card or real-model tests, 84 in internal/cuda/executor, run no function another test of their package and tag does not, and none failed alone. A whole sweep is the cost: 12-24's ran the models lane at about a test a minute and was four hours in with 216 of 1,049 tests still owed. Recount first. Merge by the model a test loads, heaviest first by lanes.log, keep each distinct assertion and independent reference, and time a sweep either side."
+          "rationale": "lanes.log, 12-24: of 1,049 card tests the 130 over a minute carry about 357 min of a seven-hour sweep: internal/latentimage 20 tests 69 min, inference 15 and 39, latentvideo 14 and 38, sensenovarecipe 9 and 35; the top 20 carry 134. The owner's test audit at 442a5f84b names 223 card tests that run no function of their own, most of them fast executor tests: start from the minutes. Read why a test is slow before merging, keep each distinct assertion, narrow the check to what merged, time a sweep either side."
         },
         {
           "id": "fold-family-checks",
@@ -313,7 +321,6 @@
           "id": "klein-prompt-product",
           "title": "Bring Klein's 512-row prompt encoder to sd-server's 30 ms.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
-          "card_work": true,
           "files": [
             "cmd/evaluate",
             "internal/scorecard",
@@ -491,7 +498,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p\u003c0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
+          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p<0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
           "depends_on": [
             "repair-memory/retrieval-wave1"
           ]
@@ -517,7 +524,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -531,7 +538,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]

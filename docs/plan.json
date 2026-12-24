@@ -2,6 +2,88 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
+      "id": "confidence",
+      "title": "Stop paying again for confidence already earned: re-tests of commits a landing has superseded, whole packages owed by one test variable, a README that waits on a full remeasurement, a card kept from the run that waits. Each row is counted from the records and deletes more than it adds.",
+      "steps": [
+        {
+          "id": "retest-unpinned",
+          "title": "Let every re-test yield before a test a newer landing reaches, and delete the pin.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestARunAfterAYieldYieldsAgain$'",
+          "files": [
+            "cmd/loop",
+            "cmd/validate",
+            "internal/plan",
+            "internal/lanerunner",
+            "internal/landing"
+          ],
+          "rationale": "A run begun after a yield is pinned: it runs on at its commit through landings that reach its tests. Replayed over 12-15 to 12-24, pinned sweeps ran 920 tests, 487 min of process and 675 of wall, that a landed commit already owed again; unpinned runs ran 3. Three sweeps hold 482 of the 487: 12-24 (555 tests), 12-18 and 12-17. An unpinned run keeps each result and restarts in 29 s at the median. Delete the pin, its dispatch hold and lanerunner's surface reader; targeted-studies/sweep-yields-to-lanes goes."
+        },
+        {
+          "id": "lazy-test-state",
+          "title": "Make the nine test variables that run module code as a lane package starts lazy, and count flag and path constructors as running none.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAValueMadeAtItsFirstUseActsOnNothingAsItsPackageInitializes$'",
+          "files": [
+            "internal/landing",
+            "cmd/evaluate",
+            "cmd/validate",
+            "internal/inference",
+            "internal/cuda/executor",
+            "internal/evaluation",
+            "internal/adaptiveparity",
+            "internal/modelrecipe",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "A test variable whose initializer calls a function makes any change it names owe its whole test package. Replayed over the 60 landings to 6845ee222, 11 owed a whole package, 898 tests and 243 min: cmd/evaluate ten times (60 tests, 21 min), by a new matched-set name reaching matchedCells through matchedSide, or by a flag.Bool. Of 50 such variables 31 call only flag, filepath, strings, slices or go/constant. Sweeps batch landings, so the log shows less: 177 re-runs and 23 min in ten days owed this way alone."
+        },
+        {
+          "id": "readme-from-record",
+          "title": "Write the README from the newest record whatever trunk holds, each part naming its record and commit, and delete the coverage refusal.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestTheReadmeTableIsWrittenFromTheScorecard$'",
+          "files": [
+            "cmd/validate",
+            "internal/scorecard"
+          ],
+          "rationale": "validate -readme refuses all five parts unless every closing reading covers trunk. 136 commits touched the measured closure in the 79 h after the 12-21 record, one each 35 min, so that holds only under a landing freeze: 0 of 22 cells are covered now, and a cycle is 37 min of cells behind every lane owed. Each reading already keeps its commit. Name record and commit in each part; delete checkCovered and the surface count only it calls, about 400 lines. -check still holds the text to the record."
+        },
+        {
+          "id": "readme",
+          "title": "Rebuild the README's generated parts from the newest record and retype the lines that cite the old one.",
+          "verify": "go run ./cmd/validate -readme -check",
+          "files": [
+            "README.md"
+          ],
+          "depends_on": [
+            "confidence/readme-from-record"
+          ],
+          "rationale": "README.md reads scorecard-20261206T210651Z, 17 records old. go run ./cmd/validate -readme rewrites its five marked parts from scorecard-20261221T162730Z (commit eaefb0dd6183) with no cycle, and this check holds the text to that record: it no longer refuses a record trunk has moved past. Retype by hand what cites the old record as current (the run under Served models, three Linux timings) and the Klein section, which the kept matched rows now read level or ahead. The push is decision push-origin."
+        },
+        {
+          "id": "card-after-each-test",
+          "title": "Give the card up after every lane test, so a run that waits takes it when the running test ends.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestACardLaneRunsInTheCardsTurn$'",
+          "files": [
+            "cmd/validate"
+          ],
+          "rationale": "Since 004ac2bbe a lane that waited for the card keeps it as long as it waited, up to its longest test, 629 s. It was written for batches; on 12-24 it met runs by hand: one sweep waited on them 13 times, 106 min, and held the card as long through its next tests while hand runs waited 26 times, 57 min, five over 5 min (transcripts). A commit attempt ends the hold; a hand run cannot. Delete goesOn and the longest-test reading, about 100 lines. Beside a batch the re-test returns to one test an item."
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
+      "steps": [
+        {
+          "id": "scorecard",
+          "title": "Measure the 22 closing cells at trunk and publish that cycle's scorecard.",
+          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "The newest record, scorecard-20261221T162730Z, is 565 commits back and 26 of them touch kernels, so its image and video timings may understate trunk. The README no longer waits on this. When the card is free: go run ./cmd/loop -improve (22 cells, about 37 min, after the lanes owed), never -publish-scorecard, then go run ./cmd/validate -readme to re-render. It files a row for each decline or failure it finds, at the queue's end: report them and work none here."
+        }
+      ]
+    },
+    {
       "id": "pace",
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
@@ -84,36 +166,18 @@
       ]
     },
     {
-      "id": "publish",
-      "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
-      "steps": [
-        {
-          "id": "scorecard",
-          "title": "Measure every model at trunk and publish that cycle's scorecard.",
-          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "The newest record, scorecard-20261221T162730Z, was measured 560 commits back, and validate -readme refuses it. Only a cycle unlocks the README: go run ./cmd/loop -improve once the pinned sweep frees the card, about two hours; never -publish-scorecard, whose record names no cycle. It files a row for each decline or failure it finds, at the queue's end: report them and work none here. From its start until publish/readme lands, land nothing a cell reaches."
-        },
-        {
-          "id": "readme",
-          "title": "Rebuild the README's generated parts from the cycle's record and retype the lines that cite the old one.",
-          "verify": "go run ./cmd/validate -readme -check",
-          "files": [
-            "README.md"
-          ],
-          "rationale": "README.md reads scorecard-20261206T210651Z, 17 records old. go run ./cmd/validate -readme rewrites its five marked parts from the cycle's record, and this check holds them: add no test. Retype by hand only what cites the old record as current (the run under Served models, three Linux timings) and the Klein section, which says Overgo fell short of stable-diffusion.cpp where the kept matched rows read level or ahead. The push is decision push-origin.",
-          "depends_on": [
-            "publish/scorecard"
-          ]
-        }
-      ]
-    },
-    {
       "id": "bookstudio-integration",
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio names as each starts, the SQA-1017 faults fixed, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
+        {
+          "id": "grammar-sampled-draw",
+          "title": "Read each beginning that tokens share once when a sampled draw asks its grammar, from BookStudio's ad44bd13c.",
+          "verify": "go test -count=1 ./internal/sampling -run '^TestASampledDrawUnderAGrammarCostsAboutWhatOneWithoutDoes$'",
+          "files": [
+            "internal/sampling"
+          ],
+          "rationale": "A draw at a temperature above 0 under a grammar or JSON schema asks the grammar about every token of the vocabulary: 2.3 s a token over Qwen3.5's 248,070 here, about 10 s with Qwen3.8-27B on an A100. A greedy draw left that path on 11-09. ad44bd13c on bookstudio-port reads each beginning tokens share once: 8 ms a draw, and 1.8 ms from 23 without a grammar. New SQA checked it on b9592755f: the same tokens allowed along 36 states, 44 settings drawing alike. Verify the copy and keep one test."
+        },
         {
           "id": "h3-int8-dense",
           "title": "Attend in int8 in the H3 video transformer's dense steps, held to an attention captured from ComfyUI's v14 graph.",
@@ -375,18 +439,6 @@
           "rationale": "The test stage is 33% of gate time since 12-21, but the gate is now 110 s a landing, so the most this saves is about 36 s each. It reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit, while lanes hold results by function-level executed reach. Two mechanisms for one question: hold the test stage by the lanes' reach and delete the byte path. Low value at today's gate cost; do it only if the stage grows."
         },
         {
-          "id": "sweep-yields-to-lanes",
-          "title": "Let a pinned lane sweep yield only to a change in code the lanes run.",
-          "verify": "go test -count=1 ./internal/lanerunner",
-          "files": [
-            "internal/lanerunner",
-            "internal/landing",
-            "internal/repoanalysis",
-            "internal/cuda/driver"
-          ],
-          "rationale": "SQA-1004: 2ca844313, a commit-rule edit, ended a pinned sweep 37 minutes in. Measured 12-23: validate built at both commits has the same .text, .rodata and data, so the edit reached nothing the lanes run. But the lanes run internal/landing itself, which holds the gate and its rules in one 643 KB package, and validate holds every other mode, so neither the import graph nor the binary can tell them apart cheaply. Do this when landing splits into gate and lanes; until then land rule edits before a sweep."
-        },
-        {
           "id": "refpacks",
           "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
@@ -522,7 +574,7 @@
     },
     {
       "id": "push-origin",
-      "question": "Trunk is 546 commits ahead of origin's main, the default branch and the target of every earlier push; origin's master has not moved since 2026-09-18. go run ./cmd/loop -push refuses a worker's session. Once publish/readme lands, who hands origin that commit, and to which branch? A local audit of the 546 found no credential, no new blob over 10 MB and one author identity. The repository is public (gh repo view, 12-24): a push publishes the whole range. SECURITY.md still calls it private and gives the owner's personal address; correcting it waits on this answer.",
+      "question": "Trunk is 546 commits ahead of origin's main, the default branch and the target of every earlier push; origin's master has not moved since 2026-09-18. go run ./cmd/loop -push refuses a worker's session. Once confidence/readme lands, who hands origin that commit, and to which branch? A local audit of the 546 found no credential, no new blob over 10 MB and one author identity. The repository is public (gh repo view, 12-24): a push publishes the whole range. SECURITY.md still calls it private and gives the owner's personal address; correcting it waits on this answer.",
       "options": [
         "the owner runs go run ./cmd/loop -push \u003ccommit\u003e -confirm-push, to main",
         "the lead pushes that commit to main, fast-forward only",
@@ -531,6 +583,16 @@
       "recommendation": "the owner runs go run ./cmd/loop -push \u003ccommit\u003e -confirm-push, to main",
       "asked": "2026-12-24",
       "owners_act": "push"
+    },
+    {
+      "id": "retest-cadence",
+      "question": "A re-test restarts at the newest commit after every yield. From 12-15 to 12-20, the runner always on, re-runs cost 10.6 process-minutes a code landing (289 landings) and found 8 failures. From 12-21 to 12-24, with no runner on two of the days, they cost 3.2 (258 landings) and found 3, the latest 65 h after its landing. Should a re-test, once asked for, run one pass and stop, the next waiting for whoever asks (a measurement cycle, a session's end), or keep restarting after every landing?",
+      "options": [
+        "one pass for each ask",
+        "keep restarting after every yield"
+      ],
+      "recommendation": "one pass for each ask",
+      "asked": "2026-12-24"
     }
   ]
 }

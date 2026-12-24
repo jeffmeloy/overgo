@@ -2,21 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "leaner",
-      "title": "Shrink what every landing pays and what the tree carries. Fix a cost at its root before adding a check, and drop a check that never catches. Each step is judged by gate seconds per landing or production size, and is undone if neither falls.",
-      "steps": [
-        {
-          "id": "decoder-gradients-on-request",
-          "title": "Keep a seq2seq decoder layer's attention gradients only where something reads them.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/seq2seq -run '^TestNeedleRealGSM8KDecoderBlockGradients$'",
-          "files": [
-            "internal/seq2seq"
-          ],
-          "rationale": "SQA-1009: 7417ecd9f made state.decoder hold every decoder layer's attention gradients, a copy of the output weight's and each token's q, k and v, through the encoder pass and the optimizer step, and one gradient test reads two layers of it. Delete the field if the test can read what it checks from state.gradient; otherwise keep the copies only when the caller asks. Training gradients must not move."
-        }
-      ]
-    },
-    {
       "id": "repair-memory",
       "title": "Judge whether verified repairs compound into later ones. Distill lessons, judge cited retrieval and feedback against search on the sealed wave, then screen, compound and run live cycles. Keep repair-learning's frozen budgets, hidden answers and charged costs.",
       "steps": [
@@ -38,7 +23,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p\u003c0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut.",
+          "rationale": "Tasks list the check's packages (508b32d72: a listing twice as long lost 3 credits of 6). Require an unsaturated baseline and frozen index. Match budgets. Record gained, lost and tied solves, failures and cost per fix. Require exclusive wins against both controls by two-sided exact sign test p<0.05 (6-0 or 8-1). Report the 18 local-credit lessons apart from all 73 (SQA-998). Estimate noise with a repeated search. Pin worker, document and cut.",
           "depends_on": [
             "repair-memory/cite-telling-words"
           ]
@@ -64,7 +49,7 @@
             "internal/pilot",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -78,7 +63,7 @@
             "internal/pilot",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]
@@ -148,7 +133,7 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Queued from SQA's relay of BookStudio v14 (12-24): confirm the scope with the owner before starting. v14's preset h3_v14_sgun_zerovae_pk4b_q8gguf encodes with Qwen3.5-4B Q8_0 GGUF (4.3 GB), its mmproj vision tower for \u003cPicture\u003e cards, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Overgo already checks PlatoKeys for Qwen3.5-2B: reuse that path. Hold the conditioning to the 32B encoder's, then one shot."
+          "rationale": "Queued from SQA's relay of BookStudio v14 (12-24): confirm the scope with the owner before starting. v14's preset h3_v14_sgun_zerovae_pk4b_q8gguf encodes with Qwen3.5-4B Q8_0 GGUF (4.3 GB), its mmproj vision tower for <Picture> cards, the pk_lora_vision adapter and a 2560 to 5120 projector, reported to match the 32B NVFP4 encoder at 17 GB less host memory. Overgo already checks PlatoKeys for Qwen3.5-2B: reuse that path. Hold the conditioning to the 32B encoder's, then one shot."
         },
         {
           "id": "integrate",

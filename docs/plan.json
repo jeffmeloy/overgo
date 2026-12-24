@@ -8,9 +8,12 @@
         {
           "id": "fold-model-tests",
           "title": "Write internal/model's test metadata, tensor lists and graph inputs in one fixture notation.",
-          "verify": "go test -count=1 ./internal/model",
+          "verify": "go test -count=1 ./internal/model ./internal/projector ./internal/tokenizer",
           "files": [
-            "internal/model"
+            "internal/model",
+            "internal/gguftest",
+            "internal/projector",
+            "internal/tokenizer"
           ],
           "rationale": "Owner's read and a second agree (12-23): tests are 21.6 MB, more than production; internal/model holds 120k of its 217k test tokens in structural repeats of 100. By line shape, a third of its 996 KB is three fixture forms: metadata entries that restate the architecture and a type their value has (150 KB), tensorInfo rows (103 KB) and F32 builder inputs (108 KB). Rewrite them mechanically onto three helpers; every constructed value and the covered statements must be identical before and after. No gate."
         },

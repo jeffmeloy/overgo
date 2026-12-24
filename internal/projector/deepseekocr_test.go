@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
 )
 
@@ -84,28 +85,27 @@ func tinyDeepSeekOCRSpec() deepSeekOCRSpec {
 
 func tinyDeepSeekOCRMetadata() []gguf.Metadata {
 	spec := tinyDeepSeekOCRSpec()
-	return []gguf.Metadata{
-		{Key: "general.architecture", Value: gguf.Value{Type: gguf.ValueTypeString, Data: "clip"}},
-		{Key: "clip.projector_type", Value: gguf.Value{Type: gguf.ValueTypeString, Data: deepSeekOCRProjectorType}},
-		{Key: "clip.has_vision_encoder", Value: gguf.Value{Type: gguf.ValueTypeBool, Data: true}},
-		{Key: "clip.vision.image_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.ImageSize)}},
-		{Key: "clip.vision.preproc_image_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.TileSize)}},
-		{Key: "clip.vision.preproc_min_tiles", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.MinTiles)}},
-		{Key: "clip.vision.preproc_max_tiles", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.MaxTiles)}},
-		{Key: "clip.vision.patch_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.PatchSize)}},
-		{Key: "clip.vision.embedding_length", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.Hidden)}},
-		{Key: "clip.vision.feed_forward_length", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.FeedForward)}},
-		{Key: "clip.vision.block_count", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.Layers)}},
-		{Key: "clip.vision.attention.head_count", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.Heads)}},
-		{Key: "clip.vision.sam.embedding_length", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.SAMHidden)}},
-		{Key: "clip.vision.sam.block_count", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.SAMLayers)}},
-		{Key: "clip.vision.sam.head_count", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.SAMHeads)}},
-		{Key: "clip.vision.sam.global_attention_layers", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeBool, Data: spec.SAMGlobalLayers}},
-		{Key: "clip.vision.window_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(spec.Window)}},
-		{Key: "clip.vision.attention.layer_norm_epsilon", Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: spec.LayerNormEpsilon}},
-		{Key: "clip.vision.image_mean", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeFloat32, Data: []float32{0, 0, 0}}},
-		{Key: "clip.vision.image_std", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeFloat32, Data: []float32{1, 1, 1}}},
-	}
+	return gguftest.Entries("clip",
+		gguftest.Metadata("clip.projector_type", gguf.ValueTypeString, deepSeekOCRProjectorType),
+		".has_vision_encoder", true,
+		".vision.image_size", uint32(spec.ImageSize),
+		".vision.preproc_image_size", uint32(spec.TileSize),
+		".vision.preproc_min_tiles", uint32(spec.MinTiles),
+		".vision.preproc_max_tiles", uint32(spec.MaxTiles),
+		".vision.patch_size", uint32(spec.PatchSize),
+		".vision.embedding_length", uint32(spec.Hidden),
+		".vision.feed_forward_length", uint32(spec.FeedForward),
+		".vision.block_count", uint32(spec.Layers),
+		".vision.attention.head_count", uint32(spec.Heads),
+		".vision.sam.embedding_length", uint32(spec.SAMHidden),
+		".vision.sam.block_count", uint32(spec.SAMLayers),
+		".vision.sam.head_count", uint32(spec.SAMHeads),
+		gguf.Metadata{Key: "clip.vision.sam.global_attention_layers", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeBool, Data: spec.SAMGlobalLayers}},
+		".vision.window_size", uint32(spec.Window),
+		gguftest.Metadata("clip.vision.attention.layer_norm_epsilon", gguf.ValueTypeFloat32, spec.LayerNormEpsilon),
+		".vision.image_mean", []float32{0, 0, 0},
+		".vision.image_std", []float32{1, 1, 1},
+	)
 }
 
 func tinyDeepSeekOCRTensors(patterned bool) []gguf.TensorData {

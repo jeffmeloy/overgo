@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
 )
 
@@ -61,30 +62,29 @@ func writeTinyMiMoVL(t *testing.T, tensors []gguf.TensorData) string {
 }
 
 func tinyMiMoVLMetadata() []gguf.Metadata {
-	return []gguf.Metadata{
-		{Key: "general.architecture", Value: gguf.Value{Type: gguf.ValueTypeString, Data: "clip"}},
-		{Key: "clip.projector_type", Value: gguf.Value{Type: gguf.ValueTypeString, Data: mimoVLProjectorType}},
-		{Key: "clip.has_vision_encoder", Value: gguf.Value{Type: gguf.ValueTypeBool, Data: true}},
-		{Key: "clip.use_silu", Value: gguf.Value{Type: gguf.ValueTypeBool, Data: true}},
-		{Key: "clip.vision.image_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(4)}},
-		{Key: "clip.vision.patch_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(1)}},
-		{Key: "clip.vision.embedding_length", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(8)}},
-		{Key: "clip.vision.feed_forward_length", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(6)}},
-		{Key: "clip.vision.projection_dim", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(4)}},
-		{Key: "clip.vision.block_count", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(3)}},
-		{Key: "clip.vision.attention.head_count", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(2)}},
-		{Key: "clip.vision.attention.head_count_kv", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(1)}},
-		{Key: visionSpatialMergeKey, Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(fixtureSpatialMerge)}},
-		{Key: visionRopeFrequencyKey, Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: fixtureRopeFrequency}},
-		{Key: "clip.vision.window_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(1)}},
-		{Key: visionMinPixelsKey, Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(fixtureSmallPixelBudget)}},
-		{Key: visionMaxPixelsKey, Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(fixtureSmallPixelBudget)}},
-		{Key: "clip.vision.attention.layer_norm_epsilon", Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: float32(1e-6)}},
-		{Key: visionProjectorNormKey, Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: float32(1e-6)}},
-		{Key: "clip.vision.image_mean", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeFloat32, Data: []float32{0, 0, 0}}},
-		{Key: "clip.vision.image_std", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeFloat32, Data: []float32{1, 1, 1}}},
-		{Key: "clip.vision.wa_pattern_mode", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeInt32, Data: []int32{0, 1, -1}}},
-	}
+	return gguftest.Entries("clip",
+		gguftest.Metadata("clip.projector_type", gguf.ValueTypeString, mimoVLProjectorType),
+		".has_vision_encoder", true,
+		".use_silu", true,
+		".vision.image_size", 4,
+		".vision.patch_size", 1,
+		".vision.embedding_length", 8,
+		".vision.feed_forward_length", 6,
+		".vision.projection_dim", 4,
+		".vision.block_count", 3,
+		".vision.attention.head_count", 2,
+		".vision.attention.head_count_kv", 1,
+		visionSpatialMergeKey, uint32(fixtureSpatialMerge),
+		gguftest.Metadata(visionRopeFrequencyKey, gguf.ValueTypeFloat32, fixtureRopeFrequency),
+		".vision.window_size", 1,
+		visionMinPixelsKey, uint32(fixtureSmallPixelBudget),
+		visionMaxPixelsKey, uint32(fixtureSmallPixelBudget),
+		".vision.attention.layer_norm_epsilon", 1e-6,
+		visionProjectorNormKey, 1e-6,
+		".vision.image_mean", []float32{0, 0, 0},
+		".vision.image_std", []float32{1, 1, 1},
+		".vision.wa_pattern_mode", []int32{0, 1, -1},
+	)
 }
 
 func tinyMiMoVLTensors(patterned bool) []gguf.TensorData {

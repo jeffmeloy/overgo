@@ -273,23 +273,22 @@ func gemma4InterleavePatchRows(values []float32, width int) []float32 {
 }
 
 func tinyGemma4Metadata() []gguf.Metadata {
-	return []gguf.Metadata{
-		{Key: "general.architecture", Value: gguf.Value{Type: gguf.ValueTypeString, Data: "clip"}},
-		{Key: "clip.vision.projector_type", Value: gguf.Value{Type: gguf.ValueTypeString, Data: gemma4UVProjectorType}},
-		{Key: "clip.has_vision_encoder", Value: gguf.Value{Type: gguf.ValueTypeBool, Data: true}},
-		{Key: "clip.vision.patch_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(1)}},
-		{Key: "clip.vision.projection_dim", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(2)}},
-		{Key: "clip.vision.attention.layer_norm_epsilon", Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: float32(1e-6)}},
-		{Key: visionProjectorNormKey, Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: fixtureNormEpsilon}},
-		{Key: visionMaxSoftTokensKey, Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(32)}},
-		{Key: visionVideoSoftTokensKey, Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(8)}},
-		{Key: "clip.audio.projector_type", Value: gguf.Value{Type: gguf.ValueTypeString, Data: gemma4UAProjectorType}},
-		{Key: "clip.has_audio_encoder", Value: gguf.Value{Type: gguf.ValueTypeBool, Data: true}},
-		{Key: "clip.audio.embedding_length", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(3)}},
-		{Key: "clip.audio.projection_dim", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(2)}},
-		{Key: "clip.audio.sample_rate", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(fixtureAudioSampleRate)}},
-		{Key: "clip.audio.attention.layer_norm_epsilon", Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: float32(1e-6)}},
-	}
+	return gguftest.Entries("clip",
+		gguftest.Metadata("clip.vision.projector_type", gguf.ValueTypeString, gemma4UVProjectorType),
+		".has_vision_encoder", true,
+		".vision.patch_size", 1,
+		".vision.projection_dim", 2,
+		".vision.attention.layer_norm_epsilon", 1e-6,
+		gguftest.Metadata(visionProjectorNormKey, gguf.ValueTypeFloat32, fixtureNormEpsilon),
+		visionMaxSoftTokensKey, 32,
+		visionVideoSoftTokensKey, 8,
+		gguftest.Metadata("clip.audio.projector_type", gguf.ValueTypeString, gemma4UAProjectorType),
+		".has_audio_encoder", true,
+		".audio.embedding_length", 3,
+		".audio.projection_dim", 2,
+		".audio.sample_rate", uint32(fixtureAudioSampleRate),
+		".audio.attention.layer_norm_epsilon", 1e-6,
+	)
 }
 
 func openGemma4Fixture(path string) (*Gemma4Runner, error) {

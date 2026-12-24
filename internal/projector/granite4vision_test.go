@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
 )
 
@@ -84,27 +85,26 @@ func rewriteGranite4VisionMetadata(t *testing.T, path string, metadata []gguf.Me
 }
 
 func tinyGranite4VisionMetadata() []gguf.Metadata {
-	return []gguf.Metadata{
-		{Key: "general.architecture", Value: gguf.Value{Type: gguf.ValueTypeString, Data: "clip"}},
-		{Key: "clip.projector_type", Value: gguf.Value{Type: gguf.ValueTypeString, Data: granite4VisionProjectorType}},
-		{Key: "clip.has_vision_encoder", Value: gguf.Value{Type: gguf.ValueTypeBool, Data: true}},
-		{Key: "clip.vision.image_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(4)}},
-		{Key: "clip.vision.patch_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(2)}},
-		{Key: "clip.vision.embedding_length", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(64)}},
-		{Key: "clip.vision.feed_forward_length", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(8)}},
-		{Key: "clip.vision.projection_dim", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(4)}},
-		{Key: "clip.vision.block_count", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(1)}},
-		{Key: "clip.vision.attention.head_count", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(1)}},
-		{Key: "clip.vision.projector.window_side", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(2)}},
-		{Key: "clip.vision.projector.query_side", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(1)}},
-		{Key: "clip.vision.attention.layer_norm_epsilon", Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: float32(1e-6)}},
-		{Key: visionProjectorNormKey, Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: float32(1e-12)}},
-		{Key: "clip.vision.image_mean", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeFloat32, Data: []float32{0, 0, 0}}},
-		{Key: "clip.vision.image_std", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeFloat32, Data: []float32{1, 1, 1}}},
-		{Key: "clip.vision.feature_layer", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeInt32, Data: []int32{0, 0}}},
-		{Key: "clip.vision.projector.spatial_offsets", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeInt32, Data: []int32{-1, 0}}},
-		{Key: "clip.vision.image_grid_pinpoints", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeInt32, Data: []int32{4, 4, 8, 4}}},
-	}
+	return gguftest.Entries("clip",
+		gguftest.Metadata("clip.projector_type", gguf.ValueTypeString, granite4VisionProjectorType),
+		".has_vision_encoder", true,
+		".vision.image_size", 4,
+		".vision.patch_size", 2,
+		".vision.embedding_length", 64,
+		".vision.feed_forward_length", 8,
+		".vision.projection_dim", 4,
+		".vision.block_count", 1,
+		".vision.attention.head_count", 1,
+		".vision.projector.window_side", 2,
+		".vision.projector.query_side", 1,
+		".vision.attention.layer_norm_epsilon", 1e-6,
+		visionProjectorNormKey, 1e-12,
+		".vision.image_mean", []float32{0, 0, 0},
+		".vision.image_std", []float32{1, 1, 1},
+		".vision.feature_layer", []int32{0, 0},
+		".vision.projector.spatial_offsets", []int32{-1, 0},
+		".vision.image_grid_pinpoints", []int32{4, 4, 8, 4},
+	)
 }
 
 func granite4VisionMultiwindowMetadata() []gguf.Metadata {

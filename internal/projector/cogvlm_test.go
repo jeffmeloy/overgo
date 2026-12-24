@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -64,22 +65,21 @@ func writeTinyCogVLM(t *testing.T, patterned bool) string {
 }
 
 func tinyCogVLMMetadata() []gguf.Metadata {
-	return []gguf.Metadata{
-		{Key: "general.architecture", Value: gguf.Value{Type: gguf.ValueTypeString, Data: "clip"}},
-		{Key: "clip.projector_type", Value: gguf.Value{Type: gguf.ValueTypeString, Data: cogVLMProjectorType}},
-		{Key: "clip.has_vision_encoder", Value: gguf.Value{Type: gguf.ValueTypeBool, Data: true}},
-		{Key: "clip.vision.image_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(4)}},
-		{Key: "clip.vision.patch_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(2)}},
-		{Key: "clip.vision.embedding_length", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(8)}},
-		{Key: "clip.vision.feed_forward_length", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(6)}},
-		{Key: "clip.vision.projection_dim", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(4)}},
-		{Key: "clip.vision.block_count", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(1)}},
-		{Key: "clip.vision.attention.head_count", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(2)}},
-		{Key: "clip.vision.attention.layer_norm_epsilon", Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: float32(1e-5)}},
-		{Key: visionProjectorNormKey, Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: float32(1e-5)}},
-		{Key: "clip.vision.image_mean", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeFloat32, Data: []float32{0, 0, 0}}},
-		{Key: "clip.vision.image_std", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeFloat32, Data: []float32{1, 1, 1}}},
-	}
+	return gguftest.Entries("clip",
+		gguftest.Metadata("clip.projector_type", gguf.ValueTypeString, cogVLMProjectorType),
+		".has_vision_encoder", true,
+		".vision.image_size", 4,
+		".vision.patch_size", 2,
+		".vision.embedding_length", 8,
+		".vision.feed_forward_length", 6,
+		".vision.projection_dim", 4,
+		".vision.block_count", 1,
+		".vision.attention.head_count", 2,
+		".vision.attention.layer_norm_epsilon", 1e-5,
+		visionProjectorNormKey, 1e-5,
+		".vision.image_mean", []float32{0, 0, 0},
+		".vision.image_std", []float32{1, 1, 1},
+	)
 }
 
 func tinyCogVLMTensors(patterned bool) []gguf.TensorData {

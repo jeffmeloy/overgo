@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -65,18 +66,17 @@ func writeTinyGemma3nVision(t *testing.T, patterned bool) string {
 }
 
 func tinyGemma3nVisionMetadata() []gguf.Metadata {
-	return []gguf.Metadata{
-		{Key: "general.architecture", Value: gguf.Value{Type: gguf.ValueTypeString, Data: "clip"}},
-		{Key: "clip.projector_type", Value: gguf.Value{Type: gguf.ValueTypeString, Data: gemma3nVisionProjectorType}},
-		{Key: "clip.has_vision_encoder", Value: gguf.Value{Type: gguf.ValueTypeBool, Data: true}},
-		{Key: "clip.vision.image_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(256)}},
-		{Key: "clip.vision.patch_size", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(16)}},
-		{Key: "clip.vision.embedding_length", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(4)}},
-		{Key: "clip.vision.projection_dim", Value: gguf.Value{Type: gguf.ValueTypeUint32, Data: uint32(4)}},
-		{Key: visionProjectorNormKey, Value: gguf.Value{Type: gguf.ValueTypeFloat32, Data: float32(1e-6)}},
-		{Key: "clip.vision.image_mean", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeFloat32, Data: []float32{0, 0, 0}}},
-		{Key: "clip.vision.image_std", Value: gguf.Value{Type: gguf.ValueTypeArray, ArrayType: gguf.ValueTypeFloat32, Data: []float32{1, 1, 1}}},
-	}
+	return gguftest.Entries("clip",
+		gguftest.Metadata("clip.projector_type", gguf.ValueTypeString, gemma3nVisionProjectorType),
+		".has_vision_encoder", true,
+		".vision.image_size", 256,
+		".vision.patch_size", 16,
+		".vision.embedding_length", 4,
+		".vision.projection_dim", 4,
+		visionProjectorNormKey, 1e-6,
+		".vision.image_mean", []float32{0, 0, 0},
+		".vision.image_std", []float32{1, 1, 1},
+	)
 }
 
 func tinyGemma3nVisionTensors(patterned bool) []gguf.TensorData {

@@ -716,8 +716,7 @@ func TestControlPlanningAndJudgmentAgreeAcrossRetries(t *testing.T) {
 	store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
 	before := len(testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, fixture.protocols["again"].ID))(t))
 	testcheck.NoError(t, store.Close())
-	var said bytes.Buffer
-	err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["again"], fixture.pinned}, &said)
+	_, err := fixture.runControl("again")
 	store = testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
 	after := len(testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, fixture.protocols["again"].ID))(t))
 	testcheck.NoError(t, store.Close())
@@ -741,26 +740,13 @@ func TestAResumedControlSetsAsideWhatItsTrialLeft(t *testing.T) {
 	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("resumed-control"))
 	t.Setenv(quietmachine.HeldEnvironment, "")
 	fixture := newRestorationFixture(t, []restorationLoad{{name: "resumed", column: metric.Load, commit: strings.Repeat("a", 40)}})
-	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", "package main\n\nfunc main() {}\n")
-	runTestGit(t, fixture.repo, "add", "-A")
-	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "the arms' command")
-	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
+	fixture.commitArms("package main\n\nfunc main() {}\n")
 	// The control loads one file, a model of its own whose identity the store records where it lies.
 	weights := []byte("the resumed control's model, one file")
-	path := filepath.Join(fixture.roots.Models, "resumed.safetensors")
-	testcheck.NoError(t, os.MkdirAll(fixture.roots.Models, 0o755))
-	testcheck.NoError(t, os.WriteFile(path, weights, 0o600))
-	model := testutil.ArtifactBytesID(t, artifact.KindModel, weights)
-	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
-	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/resumed model", Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(len(weights))}},
-		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
+	_, _, store := fixture.ownModel("resumed", weights)
 	testcheck.NoError(t, store.Close())
-	fixture.models["resumed"], fixture.inputs = model, map[string]runrecord.RestorationInput{"resumed": {Path: path, Bytes: uint64(len(weights))}}
 	fixture.machine = "host before the interrupted run"
-	protocol := fixture.freeze("resumed")
-	head := fixture.commitPlan("the owner approves the replacement", planMembers(t, []map[string]any{
-		fixture.replacement("resumed", "replace-resumed", fixture.targets["resumed"], protocol.ID, "its load start was never recorded")}, nil))
+	protocol, head := fixture.approve("resumed")
 
 	store = testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
 	_, after := store.Head()
@@ -775,8 +761,7 @@ func TestAResumedControlSetsAsideWhatItsTrialLeft(t *testing.T) {
 		"pending": {"version": 1, "protocol": %q, "arm": "control", "sequence": 3, "model": %q, "recipe": %q, "commit": %q, "after": %d}}`,
 		protocol.ID, head, protocol.ID, protocol.Model, protocol.Recipe, protocol.Control, after))
 
-	var said bytes.Buffer
-	err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["resumed"], fixture.pinned}, &said)
+	said, err := fixture.runControl("resumed")
 	store = testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
 	defer func() { testcheck.NoError(t, store.Close()) }()
 	dependents := testcheck.Must(store.Children(fixture.ctx, orphan))(t)
@@ -791,7 +776,7 @@ func TestAResumedControlSetsAsideWhatItsTrialLeft(t *testing.T) {
 	if err != nil || len(dependents) == 0 || !slices.Equal(sequences, []int{1, 2, 3}) || records[0].Trials[2].Changed == "" || left == nil {
 		t.Fatalf("the resumed run = %v, with the orphan's %d dependents, records %d with trials %v, and its folder left %t:\n%s\n"+
 			"want the orphan set aside, one record of the two kept trials and the third run again, and the folder removed", err, len(dependents), len(records), sequences,
-			left == nil, said.String())
+			left == nil, said)
 	}
 }
 
@@ -807,41 +792,24 @@ func TestAHistoricalArmsOneAttemptHandoffIsRead(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	fixture := newRestorationFixture(t, []restorationLoad{{name: "historical", column: metric.Load, commit: strings.Repeat("a", 40)}})
 	weights := []byte("the historical control's model, one file")
-	path := filepath.Join(fixture.roots.Models, "historical.safetensors")
-	testcheck.NoError(t, os.MkdirAll(fixture.roots.Models, 0o755))
-	testcheck.NoError(t, os.WriteFile(path, weights, 0o600))
-	model := testutil.ArtifactBytesID(t, artifact.KindModel, weights)
-	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
-	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/historical model", Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(len(weights))}},
-		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
-	handedOff := testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
-		Model: model, Recipe: fixture.scopes["historical"], Environment: fixture.environment, Task: recipe.TaskForecast, CodeCommit: strings.Repeat("a", 40),
-		Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Now().UnixNano(), MeasuredNS: uint64(time.Second),
-		Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(100 * time.Millisecond)}}}))(t).ID
+	model, _, store := fixture.ownModel("historical", weights)
+	handedOff := fixture.servedAttempt(store, model, "historical", strings.Repeat("a", 40))
 	testcheck.NoError(t, store.Close())
 
 	// The arms' command writes the measured attempt's ID alone, as cmd/recipe's handoffAttempt did before SQA-739.
-	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() {\n"+
+	fixture.commitArms(fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() {\n"+
 		"\tif os.WriteFile(os.Getenv(%q), []byte(%q), 0o600) != nil {\n\t\tos.Exit(1)\n\t}\n}\n", servingattempt.OutputEnvironment, `"`+handedOff.String()+`"`))
-	runTestGit(t, fixture.repo, "add", "-A")
-	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "a historical arm's command")
-	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
 	fixture.machine = testcheck.Must(controlMachine())(t)
-	fixture.models["historical"], fixture.inputs = model, map[string]runrecord.RestorationInput{"historical": {Path: path, Bytes: uint64(len(weights))}}
-	protocol := fixture.freeze("historical")
-	fixture.commitPlan("the owner approves the replacement", planMembers(t, []map[string]any{
-		fixture.replacement("historical", "replace-historical", fixture.targets["historical"], protocol.ID, "its load start was never recorded")}, nil))
+	protocol, _ := fixture.approve("historical")
 
-	var said bytes.Buffer
-	err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["historical"], fixture.pinned}, &said)
+	said, err := fixture.runControl("historical")
 	store = testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
 	defer func() { testcheck.NoError(t, store.Close()) }()
 	records := testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, protocol.ID))(t)
 	if err != nil || len(records) != 1 || len(records[0].Trials) != 2*protocol.Trials || slices.ContainsFunc(records[0].Trials, func(trial runrecord.RestorationTrial) bool {
 		return trial.Attempt != handedOff || trial.Failure != "" || trial.Changed != ""
 	}) {
-		t.Fatalf("the run of arms that hand off one attempt ID = %v, records %+v:\n%s\nwant one record whose every trial names %s, none failing", err, records, said.String(), handedOff)
+		t.Fatalf("the run of arms that hand off one attempt ID = %v, records %+v:\n%s\nwant one record whose every trial names %s, none failing", err, records, said, handedOff)
 	}
 }
 
@@ -859,32 +827,14 @@ func TestARunClosesAnotherCandidatesOrphanedClaim(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	fixture := newRestorationFixture(t, []restorationLoad{{name: "claimed", column: metric.Load, commit: strings.Repeat("a", 40)}})
 	weights := []byte("the claimed control's model, one file")
-	path := filepath.Join(fixture.roots.Models, "claimed.safetensors")
-	testcheck.NoError(t, os.MkdirAll(fixture.roots.Models, 0o755))
-	testcheck.NoError(t, os.WriteFile(path, weights, 0o600))
-	model := testutil.ArtifactBytesID(t, artifact.KindModel, weights)
-	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
-	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/claimed model", Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(len(weights))}},
-		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
-	attempt := func(commit string) artifact.ID {
-		return testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
-			Model: model, Recipe: fixture.scopes["claimed"], Environment: fixture.environment, Task: recipe.TaskForecast, CodeCommit: commit,
-			Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Now().UnixNano(), MeasuredNS: uint64(time.Second),
-			Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(100 * time.Millisecond)}}}))(t).ID
-	}
+	model, _, store := fixture.ownModel("claimed", weights)
+	attempt := func(commit string) artifact.ID { return fixture.servedAttempt(store, model, "claimed", commit) }
 	handedOff := attempt(strings.Repeat("a", 40))
 	testcheck.NoError(t, store.Close())
 
-	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", trialAttemptsCommand(handedOff))
-	runTestGit(t, fixture.repo, "add", "-A")
-	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "the arms' command")
-	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
+	fixture.commitArms(trialAttemptsCommand(handedOff))
 	fixture.machine = testcheck.Must(controlMachine())(t)
-	fixture.models["claimed"], fixture.inputs = model, map[string]runrecord.RestorationInput{"claimed": {Path: path, Bytes: uint64(len(weights))}}
-	protocol := fixture.freeze("claimed")
-	fixture.commitPlan("the owner approves the replacement", planMembers(t, []map[string]any{
-		fixture.replacement("claimed", "replace-claimed", fixture.targets["claimed"], protocol.ID, "its load start was never recorded")}, nil))
+	protocol, _ := fixture.approve("claimed")
 
 	// A run of another candidate stopped at its seventh trial, its control arm's claim open and an attempt under it.
 	store = testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
@@ -899,11 +849,7 @@ func TestARunClosesAnotherCandidatesOrphanedClaim(t *testing.T) {
 		{"sequence": 1, "arm": "control", "failure": "the old reader"}, {"sequence": 2, "arm": "candidate", "failure": "the old reader"}]},
 		"pending": {"version": 1, "protocol": %q, "arm": "control", "sequence": 7, "model": %q, "recipe": %q, "commit": %q, "after": %d}}`,
 		protocol.ID, other, protocol.ID, model, protocol.Recipe, protocol.Control, after))
-	run := func() (string, error) {
-		var said bytes.Buffer
-		err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["claimed"], fixture.pinned}, &said)
-		return said.String(), err
-	}
+	run := func() (string, error) { return fixture.runControl("claimed") }
 	open := func() bool {
 		store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
 		defer func() { testcheck.NoError(t, store.Close()) }()
@@ -964,15 +910,14 @@ func TestAResidentStartIsPreparedBeforeEachTrial(t *testing.T) {
 		t.Fatalf("the model of holes holds %d bytes resident after a read of all its bytes, as each trial's identity read is (%v); want none, so that only a prepared start makes it resident", resident, err)
 	}
 
-	var said bytes.Buffer
-	err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["resident"], fixture.pinned}, &said)
+	said, err := fixture.runControl("resident")
 	store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
 	defer func() { testcheck.NoError(t, store.Close()) }()
 	records := testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, protocol.ID))(t)
 	if err != nil || len(records) != 1 || len(records[0].Trials) != 2*protocol.Trials || slices.ContainsFunc(records[0].Trials, func(trial runrecord.RestorationTrial) bool {
 		return trial.Cache.FileBytes != modelBytes || trial.Cache.ResidentBytes != modelBytes || trial.Failure != "" || trial.Changed != ""
 	}) {
-		t.Fatalf("the resident-start run = %v, records %+v:\n%s\nwant one record whose every trial began with all %d bytes of its model resident", err, records, said.String(), modelBytes)
+		t.Fatalf("the resident-start run = %v, records %+v:\n%s\nwant one record whose every trial began with all %d bytes of its model resident", err, records, said, modelBytes)
 	}
 }
 
@@ -980,6 +925,57 @@ func TestAResidentStartIsPreparedBeforeEachTrial(t *testing.T) {
 // attempt a line: the command started for a trial hands off the attempt on the trial's line, read from the sequence its
 // handoff is named by (runTrial's attempts-<sequence>.json), so each trial hands off an attempt of its own.
 const trialAttemptsEnvironment = "OVERGO_FIXTURE_TRIAL_ATTEMPTS"
+
+// ownModel gives the load name a model of its own, one file of data in the fixture's models whose identity the store
+// records where it lies, and makes it the input name's control loads. It answers the model, its path and the store,
+// left open for what a test publishes beside the model.
+func (fixture *restorationFixture) ownModel(name string, data []byte) (artifact.ID, string, *overgodb.Store) {
+	t := fixture.t
+	t.Helper()
+	path := filepath.Join(fixture.roots.Models, name+".safetensors")
+	testcheck.NoError(t, os.MkdirAll(fixture.roots.Models, 0o755))
+	testcheck.NoError(t, os.WriteFile(path, data, 0o600))
+	model := testutil.ArtifactBytesID(t, artifact.KindModel, data)
+	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/" + name + " model", Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(len(data))}},
+		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
+	fixture.models[name], fixture.inputs = model, map[string]runrecord.RestorationInput{name: {Path: path, Bytes: uint64(len(data))}}
+	return model, path, store
+}
+
+// servedAttempt publishes a serving attempt of model under name's recipe that succeeded at commit, loading in 100 ms.
+func (fixture *restorationFixture) servedAttempt(store *overgodb.Store, model artifact.ID, name, commit string) artifact.ID {
+	return testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
+		Model: model, Recipe: fixture.scopes[name], Environment: fixture.environment, Task: recipe.TaskForecast, CodeCommit: commit,
+		Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Now().UnixNano(), MeasuredNS: uint64(time.Second),
+		Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(100 * time.Millisecond)}}}))(fixture.t).ID
+}
+
+// commitArms commits command as the arms' cmd/recipe and makes that commit the historical build a control runs.
+func (fixture *restorationFixture) commitArms(command string) {
+	t := fixture.t
+	t.Helper()
+	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", command)
+	runTestGit(t, fixture.repo, "add", "-A")
+	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "the arms' command")
+	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
+}
+
+// approve freezes name's control and commits the plan in which the owner approves its replacement. It answers the
+// protocol and that commit.
+func (fixture *restorationFixture) approve(name string) (runrecord.RestorationProtocol, string) {
+	protocol := fixture.freeze(name)
+	return protocol, fixture.commitPlan("the owner approves the replacement", planMembers(fixture.t, []map[string]any{
+		fixture.replacement(name, "replace-"+name, fixture.targets[name], protocol.ID, "its load start was never recorded")}, nil))
+}
+
+// runControl runs name's control at the pinned revision and answers what it said.
+func (fixture *restorationFixture) runControl(name string) (string, error) {
+	var said bytes.Buffer
+	err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys[name], fixture.pinned}, &said)
+	return said.String(), err
+}
 
 // trialAttemptsCommand is a restoration fixture's arms' command: it hands off, as a list, the attempt
 // trialAttemptsEnvironment's file lists for its trial where the environment names one, and handed otherwise.
@@ -1026,22 +1022,13 @@ func runnableRestoration(t *testing.T, start runrecord.LoadStart, modelBytes int
 	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
 	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/resident model", Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(modelBytes)}},
 		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
-	handedOff := testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
-		Model: model, Recipe: fixture.scopes["resident"], Environment: fixture.environment, Task: recipe.TaskForecast, CodeCommit: strings.Repeat("a", 40),
-		Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Now().UnixNano(), MeasuredNS: uint64(time.Second),
-		Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(100 * time.Millisecond)}}}))(t).ID
+	handedOff := fixture.servedAttempt(store, model, "resident", strings.Repeat("a", 40))
 	testcheck.NoError(t, store.Close())
 
-	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", trialAttemptsCommand(handedOff))
-	runTestGit(t, fixture.repo, "add", "-A")
-	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "the arms' command")
-	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
+	fixture.commitArms(trialAttemptsCommand(handedOff))
 	fixture.machine, fixture.start = testcheck.Must(controlMachine())(t), start
 	fixture.models["resident"], fixture.inputs = model, map[string]runrecord.RestorationInput{"resident": {Path: path, Bytes: uint64(modelBytes)}}
-	protocol := fixture.freeze("resident")
-	fixture.commitPlan("the owner approves the replacement", planMembers(t, []map[string]any{
-		fixture.replacement("resident", "replace-resident", fixture.targets["resident"], protocol.ID, "its load start was never recorded")}, nil))
+	protocol, _ := fixture.approve("resident")
 	return fixture, protocol, path
 }
 
@@ -1108,9 +1095,8 @@ func TestAContendedRecordLetsTheControlRunAgain(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	const modelBytes = 64 << 10
 	run := func(fixture *restorationFixture) error {
-		var said bytes.Buffer
-		if err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["resident"], fixture.pinned}, &said); err != nil {
-			return fmt.Errorf("%w\n%s", err, said.String())
+		if said, err := fixture.runControl("resident"); err != nil {
+			return fmt.Errorf("%w\n%s", err, said)
 		}
 		return nil
 	}
@@ -1280,28 +1266,13 @@ func TestACalibrationClearsAnotherProtocolsOrphanedClaim(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	fixture := newRestorationFixture(t, []restorationLoad{{name: "calibrated", column: metric.Load, commit: strings.Repeat("a", 40)}})
 	weights := []byte("the calibrated control's model, one file")
-	path := filepath.Join(fixture.roots.Models, "calibrated.safetensors")
-	testcheck.NoError(t, os.MkdirAll(fixture.roots.Models, 0o755))
-	testcheck.NoError(t, os.WriteFile(path, weights, 0o600))
-	model := testutil.ArtifactBytesID(t, artifact.KindModel, weights)
-	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
-	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/calibrated model", Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(len(weights))}},
-		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
-	attempt := func(commit string) artifact.ID {
-		return testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
-			Model: model, Recipe: fixture.scopes["calibrated"], Environment: fixture.environment, Task: recipe.TaskForecast, CodeCommit: commit,
-			Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Now().UnixNano(), MeasuredNS: uint64(time.Second),
-			Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(100 * time.Millisecond)}}}))(t).ID
-	}
+	model, path, store := fixture.ownModel("calibrated", weights)
+	attempt := func(commit string) artifact.ID { return fixture.servedAttempt(store, model, "calibrated", commit) }
 	handedOff := attempt(strings.Repeat("a", 40))
 	testcheck.NoError(t, store.Close())
 
-	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() {\n"+
+	fixture.commitArms(fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() {\n"+
 		"\tif os.WriteFile(os.Getenv(%q), []byte(%q), 0o600) != nil {\n\t\tos.Exit(1)\n\t}\n}\n", servingattempt.OutputEnvironment, `["`+handedOff.String()+`"]`))
-	runTestGit(t, fixture.repo, "add", "-A")
-	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "the arms' command")
-	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
 	fixture.machine = testcheck.Must(controlMachine())(t)
 	input := runrecord.RestorationInput{Path: path, Bytes: uint64(len(weights))}
 	fixture.models["calibrated"], fixture.inputs = model, map[string]runrecord.RestorationInput{"calibrated": input, "other": input}
@@ -1334,11 +1305,7 @@ func TestACalibrationClearsAnotherProtocolsOrphanedClaim(t *testing.T) {
 		{"sequence": 1, "arm": "control", "failure": "the old reader"}, {"sequence": 2, "arm": "candidate", "failure": "the old reader"}]},
 		"pending": {"version": 1, "protocol": %q, "arm": "control", "sequence": 3, "model": %q, "recipe": %q, "commit": %q, "after": %d}}`,
 		other.ID, candidate, other.ID, model, other.Recipe, other.Control, after))
-	run := func() (string, error) {
-		var said bytes.Buffer
-		err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["calibrated"], fixture.pinned}, &said)
-		return said.String(), err
-	}
+	run := func() (string, error) { return fixture.runControl("calibrated") }
 	open := func() bool {
 		store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
 		defer func() { testcheck.NoError(t, store.Close()) }()

@@ -6,19 +6,6 @@
       "title": "Stop paying again for confidence already earned: re-tests of commits a landing has superseded, whole packages owed by one test variable, a README that waits on a full remeasurement, a card kept from the run that waits. Each row is counted from the records and deletes more than it adds.",
       "steps": [
         {
-          "id": "retest-unpinned",
-          "title": "Run every re-test oldest pass first, yielding before a test a newer landing reaches, and delete the pin.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestARunAfterAYieldYieldsAgain$'",
-          "files": [
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan",
-            "internal/lanerunner",
-            "internal/landing"
-          ],
-          "rationale": "A run after a yield is pinned: it runs on through landings that reach its tests. Replayed 12-15 to 12-24, pinned sweeps ran 920 tests and 487 process-min a landed commit already owed again, and held dispatch. The pin offsets a yielding run's order, edited packages and fast tests first: in a probe five landings in one package ran its fast test five times, no older debt (SQA-808). Oldest pass first drains that stream and reruns no test before older ones; a direct break (SQA-710) waits behind the backlog."
-        },
-        {
           "id": "lazy-test-state",
           "title": "Make the nine test variables that run module code as a lane package starts lazy, and count flag and path constructors as running none.",
           "verify": "go test -count=1 ./internal/landing -run '^TestAValueMadeAtItsFirstUseActsOnNothingAsItsPackageInitializes$'",
@@ -33,7 +20,29 @@
             "internal/modelrecipe",
             "internal/trainingworkflow"
           ],
-          "rationale": "A test variable whose initializer calls a function makes any change it names owe its whole test package. Replayed over the 60 landings to 6845ee222, 11 owed a whole package, 898 tests and 243 min: cmd/evaluate ten times (60 tests, 21 min), by a new matched-set name reaching matchedCells through matchedSide, or by a flag.Bool. Of 50 such variables 31 call only flag, filepath, strings, slices or go/constant. Sweeps batch landings, so the log shows less: 177 re-runs and 23 min in ten days owed this way alone."
+          "rationale": "A test variable whose initializer calls a function makes any change it names owe its whole test package. Replayed over the 60 landings to 6845ee222, 11 owed a whole package, 898 tests and 243 min: cmd/evaluate ten times (60 tests, 21 min), by a new matched-set name reaching matchedCells through matchedSide, or by a flag.Bool. Of 50 such variables 30 call only flag, filepath.Join or strings.Repeat. Sweeps batch landings, so the log shows less: 177 re-runs and 23 min in ten days owed this way alone."
+        },
+        {
+          "id": "retest-unpinned",
+          "title": "Run every re-test oldest pass first, yielding before a test a newer landing reaches, and delete the pin.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestARunAfterAYieldYieldsAgain$'",
+          "files": [
+            "cmd/loop",
+            "cmd/validate",
+            "internal/plan",
+            "internal/lanerunner",
+            "internal/landing"
+          ],
+          "rationale": "A run after a yield is pinned: it runs on through landings that reach its tests. Replayed 12-15 to 12-24, pinned sweeps ran 920 tests and 487 process-min a landed commit already owed again, and held dispatch. The pin offsets a yielding run's order, edited packages and fast tests first: in a probe five landings in one package ran its fast test five times, no older debt (SQA-808). Oldest pass first drains that stream and reruns no test before older ones; a direct break (SQA-710) waits behind the backlog."
+        },
+        {
+          "id": "readme-picture-time",
+          "title": "Read a picture's or clip's README time from its three newest attempts started alike, say how each started, and delete the timing-request column.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAPersonsTimeIsTheMedianOfItsNewestAttempts$'",
+          "files": [
+            "internal/scorecard"
+          ],
+          "rationale": "In scorecard-20261221T162730Z all 12 picture and clip rows read their time at a person's size from one attempt. Four stand 1.4x to 5.7x over the five before them in the same cell (Krea 292.9 s beside 62.5-65.1 s), all of it wall in stages that read weights. -readme would print them as the models' speed. The timing-request column is the first output the README's test says it leaves out; Krea's reads 290.6 s at 512 x 512. The scorecard's own reading stays its run's."
         },
         {
           "id": "readme",
@@ -42,7 +51,10 @@
           "files": [
             "README.md"
           ],
-          "rationale": "README.md reads scorecard-20261206T210651Z, 17 records old. go run ./cmd/validate -readme rewrites its five marked parts from scorecard-20261221T162730Z (commit eaefb0dd6183) with no cycle, and this check holds the text to that record: it no longer refuses a record trunk has moved past. Retype by hand what cites the old record as current (the run under Served models, three Linux timings) and the Klein section, which the kept matched rows now read level or ahead. The push is decision push-origin."
+          "rationale": "README.md reads scorecard-20261206T210651Z, 17 records old. go run ./cmd/validate -readme rewrites its five marked parts from scorecard-20261221T162730Z with no cycle, and this check holds the text to that record. Retype by hand what cites the old record as current (the run under Served models, three Linux timings), the three lines that call picture and clip speed warm, which no record holds, and the Klein section, which the kept matched rows now read level or ahead. The push is decision push-origin.",
+          "depends_on": [
+            "confidence/readme-picture-time"
+          ]
         },
         {
           "id": "card-after-each-test",

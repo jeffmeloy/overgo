@@ -42,7 +42,7 @@ func TestAGGUFNothingRecordsResolvesFromItsFile(t *testing.T) {
 		store, path := open(t)
 		file := testcheck.Must(gguf.Open(path))(t)
 		defer file.Close()
-		inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
+		inventory := testcheck.Must(modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
 		identity, state, policy := resolve(t, store, path)
 		if state.Verification != StateNotVerified || identity.Model != inventory.Manifest.ID {
 			t.Fatalf("state %+v, model %v, want not verified %v", state, identity.Model, inventory.Manifest.ID)

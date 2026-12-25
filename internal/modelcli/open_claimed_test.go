@@ -101,7 +101,7 @@ func TestOpenRunnerProvesTheRememberedIdentity(t *testing.T) {
 		testcheck.NoError(t, err)
 	}
 	identityOf := func(file string) artifact.ID {
-		inventory := testcheck.Must(modelartifact.FromGGUFPath(file, nil))(t)
+		inventory := testcheck.Must(modelartifact.FromGGUFPath(t.Context(), file, nil))(t)
 		return inventory.Manifest.ID
 	}
 	original, replacement := identityOf(path), identityOf(rewritten)
@@ -169,7 +169,7 @@ func TestAnOpenRemembersTheFileItHashed(t *testing.T) {
 		ctx, store, path, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference,
 	))
 	testcheck.NoError(t, store.Close())
-	inventory := testcheck.Must(modelartifact.FromGGUFPath(path, nil))(t)
+	inventory := testcheck.Must(modelartifact.FromGGUFPath(t.Context(), path, nil))(t)
 	runner := testcheck.Must(OpenRunner(ctx, storeRoot, copied, inference.OpenOptions{}))(t)
 	if runner.ModelID() != inventory.Manifest.ID {
 		t.Fatalf("the copy served as %s, want the registered model %s", runner.ModelID(), inventory.Manifest.ID)

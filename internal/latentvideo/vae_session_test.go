@@ -54,7 +54,7 @@ func runVAEDecodeCUDAAgainstHost(t *testing.T, manifestName string) {
 		}
 	}()
 	cudaFrames, cudaStats := decodeVAEFrames(t, func(sink VideoFrameSink) (VAEDecodeStats, error) {
-		return session.Decode(stats, golden.latent, shape.LatentFrames, shape.LatentHeight, shape.LatentWidth, sink)
+		return session.DecodeContext(t.Context(), stats, golden.latent, shape.LatentFrames, shape.LatentHeight, shape.LatentWidth, sink)
 	})
 	if len(cudaFrames) != len(hostFrames) {
 		t.Fatalf("cuda decoded %d frames, host %d", len(cudaFrames), len(hostFrames))
@@ -125,7 +125,7 @@ func TestVAEDecodeCUDAProduction(t *testing.T) {
 	var frame0 []float32
 	frames := 0
 	started := time.Now()
-	decodeStats := testcheck.Must(session.Decode(stats, z, latentFrames, latentH, latentW, func(index int, frame []float32, height, width int) error {
+	decodeStats := testcheck.Must(session.DecodeContext(t.Context(), stats, z, latentFrames, latentH, latentW, func(index int, frame []float32, height, width int) error {
 		if index == 0 {
 			frame0 = append([]float32(nil), frame...)
 		}

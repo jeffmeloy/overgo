@@ -20,7 +20,7 @@ func TestACompositeIsPublishedUnderTheModelIdentityItsBytesHold(t *testing.T) {
 	text := testutil.HermeticLlamaGGUF(t, 64)
 	before, _, _, err := textModel(ctx, store, text)
 	testcheck.NoError(t, err)
-	old := testcheck.Must(modelartifact.FromGGUFPath(text, nil))(t)
+	old := testcheck.Must(modelartifact.FromGGUFPath(t.Context(), text, nil))(t)
 
 	info := testcheck.Must(os.Stat(text))(t)
 	data := testcheck.Must(os.ReadFile(text))(t)

@@ -21,7 +21,7 @@ func openGGUF(t *testing.T, tensors []gguf.TensorData) *gguf.File {
 
 func measure(t *testing.T, file *gguf.File, policy MeasurementPolicy) map[string]TensorMeasurement {
 	t.Helper()
-	inventory := testcheck.Must(FromGGUF(file, artifact.KindModel))(t)
+	inventory := testcheck.Must(FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
 	document := testcheck.Must(MeasureGGUF(inventory.TensorInventory, file, policy))(t)
 	byName := map[string]TensorMeasurement{}
 	for _, m := range document.Measurements {

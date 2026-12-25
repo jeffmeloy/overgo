@@ -45,7 +45,7 @@ func TestOnlyMissingPartsRefuseARun(t *testing.T) {
 		inventory, resolved := publishProgramFacts(t, store, path)
 		activateProgram(t, store, definitionRecipe(t, inventory, resolved))
 		testcheck.NoError(t, os.Rename(other, path))
-		replaced, err := modelartifact.FromGGUFPath(path, nil)
+		replaced, err := modelartifact.FromGGUFPath(t.Context(), path, nil)
 		testcheck.NoError(t, err)
 		_, err = ResolveActiveGGUF(t.Context(), store, path, nil)
 		if err == nil || !strings.Contains(err.Error(), inventory.Manifest.ID.String()) || !strings.Contains(err.Error(), replaced.Manifest.ID.String()) {

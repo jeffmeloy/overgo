@@ -40,7 +40,7 @@ func TestGGUFInventoryUsesPhysicalContent(t *testing.T) {
 	}
 	opened := testcheck.Must(gguf.Open(path))(t)
 	defer opened.Close()
-	inventory := testcheck.Must(FromGGUF(opened, artifact.KindModel))(t)
+	inventory := testcheck.Must(FromGGUFContext(t.Context(), opened, artifact.KindModel))(t)
 	if len(inventory.Components) != 1 || len(inventory.Manifest.Components) != 1 ||
 		inventory.Manifest.Components[0].Role != artifact.ComponentWeights {
 		t.Fatalf("inventory = %+v", inventory)
@@ -176,7 +176,7 @@ func TestFromGGUFClaimedTakesFreshClaimsWithoutReadingTheFile(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			file := testcheck.Must(gguf.Open(path))(t)
 			defer file.Close()
-			hashed := testcheck.Must(FromGGUF(file, artifact.KindModel))(t)
+			hashed := testcheck.Must(FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
 			truth := map[string]artifact.Descriptor{}
 			for index, location := range hashed.Locations[:len(hashed.Components)] {
 				truth[location.Value] = hashed.Components[index]
@@ -250,24 +250,24 @@ func TestVerifyClaimsHashesEveryShard(t *testing.T) {
 	path := writeSplitGGUFFixture(t)
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
-	inventory := testcheck.Must(FromGGUF(file, artifact.KindModel))(t)
+	inventory := testcheck.Must(FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
 	var claims []artifact.ID
 	for _, component := range inventory.Components {
 		claims = append(claims, component.ID)
 	}
-	testcheck.NoError(t, VerifyClaims(file, claims))
-	if err := VerifyClaims(file, claims[:1]); err == nil {
+	testcheck.NoError(t, VerifyClaims(t.Context(), file, claims))
+	if err := VerifyClaims(t.Context(), file, claims[:1]); err == nil {
 		t.Fatal("verified one claim for two shards")
 	}
 	swapped := []artifact.ID{claims[1], claims[0]}
-	if err := VerifyClaims(file, swapped); !errors.Is(err, artifact.ErrContentMismatch) {
+	if err := VerifyClaims(t.Context(), file, swapped); !errors.Is(err, artifact.ErrContentMismatch) {
 		t.Fatalf("verified swapped claims: %v", err)
 	}
 	second := file.SourcePaths()[1]
 	data := testcheck.Must(os.ReadFile(second))(t)
 	data[len(data)-1] ^= 1
 	testcheck.NoError(t, os.WriteFile(second, data, 0o600))
-	if err := VerifyClaims(file, claims); !errors.Is(err, artifact.ErrContentMismatch) {
+	if err := VerifyClaims(t.Context(), file, claims); !errors.Is(err, artifact.ErrContentMismatch) {
 		t.Fatalf("verified claims for a changed file: %v", err)
 	}
 }

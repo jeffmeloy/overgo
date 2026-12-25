@@ -83,8 +83,6 @@ type vaeDecoderCUDASession struct {
 	// profile: per-op accumulated synchronized wall, enabled by
 	// OVERGO_VAE_PROFILE=1 (measurement apparatus; nil in production).
 	profile map[string]time.Duration
-
-	ctx context.Context
 }
 
 // NewVAEDecoderCUDASession: loads the kernel module and uploads every decoder
@@ -109,7 +107,6 @@ func newVAECUDASession(checkpoint string, plan vaePlanCore, ordinal int) (sessio
 		Plan:    VAEDecoderPlan{vaePlanCore: plan},
 		worker:  worker,
 		buffers: make(map[media.CodecWorkspaceKey]vaeDeviceBuffer),
-		ctx:     context.Background(),
 	}
 	if envsetting.Neutral("OVERGO_VAE_PROFILE", "prints the VAE's stage times") == "1" {
 		session.profile = make(map[string]time.Duration)
@@ -120,7 +117,9 @@ func newVAECUDASession(checkpoint string, plan vaePlanCore, ordinal int) (sessio
 			session = nil
 		}
 	}()
-	if err = worker.Do(session.ctx, func(state *device.State) error {
+	// The constructor takes no caller context, so the load runs to its end.
+	ctx := context.Background()
+	if err = worker.Do(ctx, func(state *device.State) error {
 		if assetErr := kernel.ValidateAssets(); assetErr != nil {
 			return assetErr
 		}
@@ -144,13 +143,13 @@ func newVAECUDASession(checkpoint string, plan vaePlanCore, ordinal int) (sessio
 	}); err != nil {
 		return session, err
 	}
-	if err = session.uploadWeights(checkpoint); err != nil {
+	if err = session.uploadWeights(ctx, checkpoint); err != nil {
 		return session, err
 	}
 	return session, nil
 }
 
-func (s *vaeDecoderCUDASession) uploadWeights(checkpoint string) error {
+func (s *vaeDecoderCUDASession) uploadWeights(ctx context.Context, checkpoint string) error {
 	reader, err := openWanCheckpoint(checkpoint)
 	if err != nil {
 		return err
@@ -163,7 +162,7 @@ func (s *vaeDecoderCUDASession) uploadWeights(checkpoint string) error {
 			return fmt.Errorf("vae cuda session %s: %w", op.Name, readErr)
 		}
 		var pointers []driver.DevicePtr
-		if err := s.worker.Do(s.ctx, func(state *device.State) (uploadErr error) {
+		if err := s.worker.Do(ctx, func(state *device.State) (uploadErr error) {
 			pointers, uploadErr = upload(state.Driver, values, &s.uploads, &s.WeightBytes)
 			return uploadErr
 		}); err != nil {
@@ -670,14 +669,10 @@ func (s *vaeDecoderCUDASession) temporalDownsample(state *device.State, out, x d
 		&out, &x, &prior.ptr, &weight, &bias, &channelsArg, &framesArg, &priorFramesArg, &spatialArg, &outFramesArg, &count)
 }
 
-// Decode streams the plan over the latent volume on CUDA: host denorm
+// DecodeContext streams the plan over the latent volume on CUDA: host denorm
 // (z*std+mean) per chunk, upload, the op chain with device temporal caches,
-// clamp to [-1,1], then per-frame device-to-host emission through the sink.
-func (s *vaeDecoderCUDASession) Decode(stats VAELatentStats, z []float32, latentFrames, latentH, latentW int, sink VideoFrameSink) (VAEDecodeStats, error) {
-	return s.DecodeContext(s.ctx, stats, z, latentFrames, latentH, latentW, sink)
-}
-
-// DecodeContext streams frames using the request's cancellation context.
+// clamp to [-1,1], then per-frame device-to-host emission through the sink. It
+// stops once the request's ctx ends.
 func (s *vaeDecoderCUDASession) DecodeContext(ctx context.Context, stats VAELatentStats, z []float32, latentFrames, latentH, latentW int, sink VideoFrameSink) (VAEDecodeStats, error) {
 	if err := ctx.Err(); err != nil {
 		return VAEDecodeStats{}, err

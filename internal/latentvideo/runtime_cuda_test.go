@@ -99,7 +99,7 @@ func TestWanChangedNegativeConditioning(t *testing.T) {
 		t.Fatal(err)
 	}
 	request.UncondContext = make([]float32, reused.ContextElements())
-	cond, uncond, err := reused.ProjectBranchContexts(request.CondContext, request.UncondContext)
+	cond, uncond, err := reused.ProjectBranchContexts(t.Context(), request.CondContext, request.UncondContext)
 	testcheck.NoError(t, err)
 	for _, value := range []any{cond, uncond} {
 		branch, ok := value.(*sessionBranchContext)
@@ -119,11 +119,11 @@ func TestWanChangedNegativeConditioning(t *testing.T) {
 	fresh, _, _ := newWanRuntimeCase(t, "g3_denoise.json")
 	want := testcheck.Must(fresh.Generate(t.Context(), request))(t)
 	requireParity(t, "changed-negative retained vs fresh latent", got.Denoise.Latent, want.Denoise.Latent, goldenFinalTolerance)
-	cond, uncond, err = reused.ProjectBranchContexts(request.CondContext, request.CondContext)
+	cond, uncond, err = reused.ProjectBranchContexts(t.Context(), request.CondContext, request.CondContext)
 	if err != nil || cond != uncond || len(reused.branches) != tensor.SingletonExtent || len(reused.denoiser.branches) != tensor.SingletonExtent {
 		t.Fatalf("identical guidance contexts did not share one live projection: %v", err)
 	}
-	if _, _, err := reused.ProjectBranchContexts(request.CondContext, nil); err == nil {
+	if _, _, err := reused.ProjectBranchContexts(t.Context(), request.CondContext, nil); err == nil {
 		t.Fatal("accepted missing negative conditioning")
 	}
 	if len(reused.branches) != 0 || len(reused.denoiser.branches) != 0 {
@@ -215,18 +215,18 @@ func TestWanContextHandleOwnership(t *testing.T) {
 		return s
 	}
 	s, other := build(), build()
-	cond, _, err := s.ProjectBranchContexts(values, values)
+	cond, _, err := s.ProjectBranchContexts(t.Context(), values, values)
 	testcheck.NoError(t, err)
-	foreign, _, err := other.ProjectBranchContexts(values, values)
+	foreign, _, err := other.ProjectBranchContexts(t.Context(), values, values)
 	testcheck.NoError(t, err)
-	output := testcheck.Must(s.ForwardHead(values, values, values, cond))(t)
+	output := testcheck.Must(s.ForwardHead(t.Context(), values, values, values, cond))(t)
 	if !slices.Equal(output, []float32{6, 14, 24, 36}) {
 		t.Fatalf("unexpected valid output: %v", output)
 	}
 	refuse := func(handle any) {
 		t.Helper()
 		before := testcheck.Must(s.ExecutionStats())(t)
-		if _, err := s.ForwardHead(values, values, values, handle); err == nil {
+		if _, err := s.ForwardHead(t.Context(), values, values, values, handle); err == nil {
 			t.Fatal("accepted foreign or released conditioning handle")
 		}
 		after := testcheck.Must(s.ExecutionStats())(t)
@@ -237,21 +237,19 @@ func TestWanContextHandleOwnership(t *testing.T) {
 	refuse(foreign)
 	canceled, cancel := context.WithCancelCause(t.Context())
 	cancel(context.Canceled)
-	s.ctx = canceled
-	if _, err := s.ForwardHead(values, values, values, cond); !errors.Is(err, context.Canceled) {
+	if _, err := s.ForwardHead(canceled, values, values, values, cond); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled step: %v", err)
 	}
-	s.ctx = t.Context()
 	testcheck.NoError(t, s.ReleaseRequestResources())
 	refuse(cond)
-	cond, _, err = s.ProjectBranchContexts(values, values)
+	cond, _, err = s.ProjectBranchContexts(t.Context(), values, values)
 	testcheck.NoError(t, err)
-	recovered := testcheck.Must(s.ForwardHead(values, values, values, cond))(t)
+	recovered := testcheck.Must(s.ForwardHead(t.Context(), values, values, values, cond))(t)
 	if !slices.Equal(recovered, output) {
 		t.Fatal("context recovery changed output")
 	}
 	testcheck.NoError(t, s.Close())
-	if _, err := s.ForwardHead(values, values, values, cond); err == nil {
+	if _, err := s.ForwardHead(t.Context(), values, values, values, cond); err == nil {
 		t.Fatal("closed session accepted context handle")
 	}
 }

@@ -468,7 +468,7 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 			if err != nil {
 				return err
 			}
-			x0, err := latentvideo.EncodeClipLatent(vaeCheckpoint, encoderGraph, sourcePlan, sourcePixels)
+			x0, err := latentvideo.EncodeClipLatent(ctx, vaeCheckpoint, encoderGraph, sourcePlan, sourcePixels)
 			if err != nil {
 				return err
 			}

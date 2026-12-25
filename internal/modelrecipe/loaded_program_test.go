@@ -186,7 +186,7 @@ func publishProgramFacts(
 	t.Helper()
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
-	inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
+	inventory := testcheck.Must(modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
 	profile, ok := model.LookupArchitecture(definitionArchitecture)
 	if !ok {
 		t.Fatal("fixture profile unavailable")

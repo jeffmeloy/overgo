@@ -112,7 +112,7 @@ func residentModel(t *testing.T, dir string) (string, modelartifact.Inventory) {
 	testcheck.NoError(t, errors.Join(err, file.Sync(), file.Close()))
 	model := testcheck.Must(gguf.Open(path))(t)
 	defer model.Close()
-	return path, testcheck.Must(modelartifact.FromGGUF(model, artifact.KindModel))(t)
+	return path, testcheck.Must(modelartifact.FromGGUFContext(t.Context(), model, artifact.KindModel))(t)
 }
 
 // residentBytes is how many bytes of the file at path are in the page cache (processmeasure.PageCacheResident).

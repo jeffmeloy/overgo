@@ -148,10 +148,8 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 	}
 
 	ctx = cmp.Or(ctx, context.Background())
-	g.denoiser.ctx = ctx
-	g.decoder.ctx = ctx
 	denoised := processmeasure.Stage(ctx, "clip denoised")
-	result.Denoise, err = g.denoiser.Program.DenoiseWithBackend(g, DenoiseRequest{
+	result.Denoise, err = g.denoiser.Program.DenoiseWithBackend(ctx, g, DenoiseRequest{
 		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale,
 		Sampler: request.Sampler, Schedule: request.Schedule, Guidance: request.Guidance,
 		CondContext: request.CondContext, UncondContext: request.UncondContext,
@@ -179,8 +177,8 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 		return result, err
 	}
 	decoded := processmeasure.Stage(ctx, "clip decoded")
-	result.Decode, err = g.decoder.Decode(
-		g.stats, result.Denoise.Latent,
+	result.Decode, err = g.decoder.DecodeContext(
+		ctx, g.stats, result.Denoise.Latent,
 		g.geometry.LatentFrames, g.geometry.LatentHeight, g.geometry.LatentWidth,
 		request.Sink,
 	)
@@ -195,7 +193,7 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 
 // ProjectBranchContexts retains a complete guidance pair across requests.
 // Invalidate a changed pair before returning either handle to its consumer.
-func (g *Generator) ProjectBranchContexts(conditional, unconditional []float32) (any, any, error) {
+func (g *Generator) ProjectBranchContexts(ctx context.Context, conditional, unconditional []float32) (any, any, error) {
 	condKey := sha256.Sum256(driver.Bytes(conditional))
 	uncondKey := sha256.Sum256(driver.Bytes(unconditional))
 	cond, condOK := g.branches[condKey]
@@ -211,13 +209,13 @@ func (g *Generator) ProjectBranchContexts(conditional, unconditional []float32) 
 		return nil, nil, err
 	}
 	clear(g.branches)
-	cond, err := g.denoiser.projectBranchContext(conditional)
+	cond, err := g.denoiser.projectBranchContext(ctx, conditional)
 	if err != nil {
 		return nil, nil, err
 	}
 	uncond = cond
 	if uncondKey != condKey {
-		uncond, err = g.denoiser.projectBranchContext(unconditional)
+		uncond, err = g.denoiser.projectBranchContext(ctx, unconditional)
 		if err != nil {
 			return nil, nil, errors.Join(err, g.denoiser.ReleaseRequestResources())
 		}
@@ -227,18 +225,18 @@ func (g *Generator) ProjectBranchContexts(conditional, unconditional []float32) 
 }
 
 // ForwardHead: delegate into the retained denoiser graph.
-func (g *Generator) ForwardHead(patchTokens, blockE, headE []float32, branch any) ([]float32, error) {
-	return g.denoiser.ForwardHead(patchTokens, blockE, headE, branch)
+func (g *Generator) ForwardHead(ctx context.Context, patchTokens, blockE, headE []float32, branch any) ([]float32, error) {
+	return g.denoiser.ForwardHead(ctx, patchTokens, blockE, headE, branch)
 }
 
 // ForwardHeadWithSkip delegates paired conditional and skip-layer passes into the retained denoiser session.
-func (g *Generator) ForwardHeadWithSkip(patchTokens, blockE, headE []float32, branch any, skipBlocks []int) ([]float32, []float32, error) {
-	return g.denoiser.ForwardHeadWithSkip(patchTokens, blockE, headE, branch, skipBlocks)
+func (g *Generator) ForwardHeadWithSkip(ctx context.Context, patchTokens, blockE, headE []float32, branch any, skipBlocks []int) ([]float32, []float32, error) {
+	return g.denoiser.ForwardHeadWithSkip(ctx, patchTokens, blockE, headE, branch, skipBlocks)
 }
 
 // SetCameraBias delegates camera-adapter patch bias upload into the retained denoiser session.
-func (g *Generator) SetCameraBias(bias []float32) error {
-	return g.denoiser.SetCameraBias(bias)
+func (g *Generator) SetCameraBias(ctx context.Context, bias []float32) error {
+	return g.denoiser.SetCameraBias(ctx, bias)
 }
 
 // Close: release both resident stages.

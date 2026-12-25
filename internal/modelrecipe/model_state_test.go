@@ -37,7 +37,7 @@ func TestModelStateReadsFromItsRecords(t *testing.T) {
 		store, path := open(t)
 		file := testcheck.Must(gguf.Open(path))(t)
 		defer file.Close()
-		inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
+		inventory := testcheck.Must(modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
 		if _, state := read(t, store, inventory.Manifest.ID); state != (ModelState{Verification: StateNotVerified}) {
 			t.Fatalf("state = %+v", state)
 		}

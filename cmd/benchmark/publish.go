@@ -27,7 +27,7 @@ func publishBenchmarkEvidence(ctx context.Context, result benchmarkResult) error
 	if err != nil {
 		return err
 	}
-	model, err := publishedModel(result.ModelPath)
+	model, err := publishedModel(ctx, result.ModelPath)
 	if err != nil {
 		return err
 	}
@@ -58,8 +58,8 @@ func publishBenchmarkEvidence(ctx context.Context, result benchmarkResult) error
 
 // publishedModel is the identity of the model a benchmark measured at path: every shard its file declares, as the
 // runner's loaded program identifies it. A file's own bytes identify no model, not even a model of one file.
-func publishedModel(path string) (artifact.ID, error) {
-	inventory, err := modelartifact.FromGGUFPath(path, hfconvert.OpenDirectory)
+func publishedModel(ctx context.Context, path string) (artifact.ID, error) {
+	inventory, err := modelartifact.FromGGUFPath(ctx, path, hfconvert.OpenDirectory)
 	return inventory.Manifest.ID, err
 }
 

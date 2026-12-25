@@ -79,7 +79,7 @@ func TestFixtureReusesShardClaimsWithoutSkippingVerification(t *testing.T) {
 	resolve := func(t *testing.T) (*gguf.File, []artifact.ID) {
 		t.Helper()
 		path := splitServingFixture(t)
-		hashed := testcheck.Must(modelartifact.FromGGUFPath(path, nil))(t)
+		hashed := testcheck.Must(modelartifact.FromGGUFPath(t.Context(), path, nil))(t)
 		loaded := testcheck.Must(ResolveActiveGGUFWithPolicy(
 			t, path, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference,
 		))(t)
@@ -97,7 +97,7 @@ func TestFixtureReusesShardClaimsWithoutSkippingVerification(t *testing.T) {
 	}
 	refused := func(t *testing.T, file *gguf.File, claims []artifact.ID) {
 		t.Helper()
-		if err := modelartifact.VerifyClaims(file, claims); !errors.Is(err, artifact.ErrContentMismatch) {
+		if err := modelartifact.VerifyClaims(t.Context(), file, claims); !errors.Is(err, artifact.ErrContentMismatch) {
 			t.Fatalf("the proof of changed shards returned %v, want %v", err, artifact.ErrContentMismatch)
 		}
 	}
@@ -127,7 +127,7 @@ func TestFixtureReusesShardClaimsWithoutSkippingVerification(t *testing.T) {
 	})
 	t.Run("intact", func(t *testing.T) {
 		file, claims := resolve(t)
-		testcheck.NoError(t, modelartifact.VerifyClaims(file, claims))
+		testcheck.NoError(t, modelartifact.VerifyClaims(t.Context(), file, claims))
 	})
 	t.Run("tampered", func(t *testing.T) {
 		file, claims := resolve(t)

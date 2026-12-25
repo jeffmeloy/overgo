@@ -15,7 +15,7 @@ func tensorFixtureInventory(t *testing.T, path string) modelartifact.TensorInven
 	t.Helper()
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
-	inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
+	inventory := testcheck.Must(modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
 	return inventory.TensorInventory
 }
 

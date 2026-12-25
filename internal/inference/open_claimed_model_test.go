@@ -78,7 +78,7 @@ func TestOpenWithProgramClaimedLoadMatchesTheVerifiedLoad(t *testing.T) {
 		t.Context(), store, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHybridNative,
 	)
 	testcheck.NoError(t, err)
-	inventory := testcheck.Must(modelartifact.FromGGUFPath(path, nil))(t)
+	inventory := testcheck.Must(modelartifact.FromGGUFPath(t.Context(), path, nil))(t)
 	remembered := modelartifact.Claimer(func(candidate string) (artifact.ID, uint64, bool) {
 		for index, component := range inventory.Components {
 			if inventory.Locations[index].Value == candidate {

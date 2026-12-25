@@ -80,7 +80,7 @@ func TestExportQuantizedGGUF(t *testing.T) {
 	if err != nil || !slices.Equal(record.Inputs, []artifact.ID{capability.Model}) || !slices.Equal(record.Outputs, completion.Outputs) {
 		t.Fatalf("export run = %+v err=%v", record, err)
 	}
-	inventory, err := modelartifact.FromGGUFPath(file, nil)
+	inventory, err := modelartifact.FromGGUFPath(t.Context(), file, nil)
 	if err != nil || completion.Outputs[0] != inventory.Manifest.ID {
 		t.Fatalf("the run's output is %s, want the identity every intake gives the written model, %s: %v", completion.Outputs[0], inventory.Manifest.ID, err)
 	}

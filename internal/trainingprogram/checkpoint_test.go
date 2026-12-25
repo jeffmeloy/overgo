@@ -86,7 +86,7 @@ func TestProductionCheckpointResumeExact(t *testing.T) {
 			t.Fatalf("split round trip = (%+v, %v)", loaded, err)
 		}
 		file := testcheck.Must(gguf.Open(filepath.Join(directory, CheckpointModel)))(t)
-		inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
+		inventory, err := modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel)
 		if closeErr := file.Close(); err != nil || closeErr != nil {
 			t.Fatal(err, closeErr)
 		}

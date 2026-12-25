@@ -78,19 +78,15 @@ func (i Inventory) Batch(key string) (artifact.Batch, error) {
 	}, nil
 }
 
-// FromGGUFPath inventories all physical shards declared by a GGUF input; a model directory opens through directory.
-func FromGGUFPath(path string, directory gguf.DirectoryOpener) (Inventory, error) {
+// FromGGUFPath inventories all physical shards declared by a GGUF input, with cancellation between hash reads; a model
+// directory opens through directory.
+func FromGGUFPath(ctx context.Context, path string, directory gguf.DirectoryOpener) (Inventory, error) {
 	file, err := gguf.OpenThrough(path, directory)
 	if err != nil {
 		return Inventory{}, err
 	}
-	inventory, inventoryErr := FromGGUF(file, artifact.KindModel)
+	inventory, inventoryErr := FromGGUFContext(ctx, file, artifact.KindModel)
 	return inventory, errors.Join(inventoryErr, file.Close())
-}
-
-// FromGGUF: typed inventory from an already-validated logical GGUF.
-func FromGGUF(file *gguf.File, kind artifact.Kind) (Inventory, error) {
-	return FromGGUFContext(context.Background(), file, kind)
 }
 
 // FromGGUFContext inventories GGUF sources with cancellation between hash reads.
@@ -150,7 +146,7 @@ func describeShard(ctx context.Context, path string, size uint64, claimer Claime
 	return descriptor, absolute, false, err
 }
 
-// FromGGUFClaimed is FromGGUF where a shard the claimer knows is not read: its
+// FromGGUFClaimed is FromGGUFContext where a shard the claimer knows is not read: its
 // identity is a claim, and when any shard is claimed the shard identities are
 // returned in shard order as claims the bytes have not yet proved. The caller
 // must prove them before the model serves, by VerifyClaims or by a pass that
@@ -169,7 +165,7 @@ func FromGGUFClaimedContext(ctx context.Context, file *gguf.File, kind artifact.
 	}
 	paths := file.SourcePaths()
 	if len(paths) == 0 && file.ViewDirectory() != "" {
-		return fromView(file, kind, claimer)
+		return fromView(ctx, file, kind, claimer)
 	}
 	if len(paths) == 0 {
 		return Inventory{}, nil, errors.New("model artifact: GGUF has no physical source paths")
@@ -231,8 +227,9 @@ func FromGGUFClaimedContext(ctx context.Context, file *gguf.File, kind artifact.
 // files it was converted from: one component, the image the view serves,
 // identified as a written conversion's bytes are and located at the directory
 // it reads from, which locates the manifest too. A claimer's identity for the
-// directory, of the image's size, is a claim as a shard's is.
-func fromView(file *gguf.File, kind artifact.Kind, claimer Claimer) (Inventory, []artifact.ID, error) {
+// directory, of the image's size, is a claim as a shard's is. The image's hash
+// stops between reads once ctx ends.
+func fromView(ctx context.Context, file *gguf.File, kind artifact.Kind, claimer Claimer) (Inventory, []artifact.ID, error) {
 	directory := file.ViewDirectory()
 	size := file.Shards()[0].Size
 	descriptor := artifact.Descriptor{Size: size, MediaType: ggufMediaType}
@@ -243,7 +240,7 @@ func fromView(file *gguf.File, kind artifact.Kind, claimer Claimer) (Inventory, 
 		}
 	}
 	if claims == nil {
-		id, err := identifyView(file)
+		id, err := identifyView(ctx, file)
 		if err != nil {
 			return Inventory{}, nil, err
 		}
@@ -269,19 +266,19 @@ func fromView(file *gguf.File, kind artifact.Kind, claimer Claimer) (Inventory, 
 }
 
 // identifyView is the identity of the image a view serves, as a component of
-// a model.
-func identifyView(file *gguf.File) (artifact.ID, error) {
+// a model, hashed with cancellation between reads.
+func identifyView(ctx context.Context, file *gguf.File) (artifact.ID, error) {
 	shard := file.Shards()[0]
-	id, _, err := artifact.Identify(artifact.KindTensorSet, io.NewSectionReader(shard.Source, 0, int64(shard.Size)))
+	id, _, err := artifact.Identify(artifact.KindTensorSet, inventoryReader{ctx: ctx, reader: io.NewSectionReader(shard.Source, 0, int64(shard.Size))})
 	return id, err
 }
 
-// VerifyClaims proves claimed shard identities the way FromGGUF would have
+// VerifyClaims proves claimed shard identities the way FromGGUFContext would have
 // found them: by hashing each file, or a view's image. It is the whole-file
 // pass a claim is spared when a load hashes the bytes it uploads.
-func VerifyClaims(file *gguf.File, claims []artifact.ID) error {
+func VerifyClaims(ctx context.Context, file *gguf.File, claims []artifact.ID) error {
 	if file.ViewDirectory() != "" && len(file.SourcePaths()) == 0 {
-		id, err := identifyView(file)
+		id, err := identifyView(ctx, file)
 		if err != nil {
 			return err
 		}
@@ -295,7 +292,7 @@ func VerifyClaims(file *gguf.File, claims []artifact.ID) error {
 		return fmt.Errorf("model artifact: %d claimed identities for %d shards", len(claims), len(paths))
 	}
 	for index, path := range paths {
-		descriptor, _, err := identifyFile(path, claims[index].Kind(), ggufMediaType)
+		descriptor, _, err := identifyFileContext(ctx, path, claims[index].Kind(), ggufMediaType, nil)
 		if err != nil {
 			return fmt.Errorf("model artifact: GGUF component %d: %w", index, err)
 		}

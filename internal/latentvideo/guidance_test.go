@@ -1,6 +1,7 @@
 package latentvideo
 
 import (
+	"context"
 	"testing"
 
 	"overgo/internal/sampling"
@@ -47,7 +48,7 @@ func TestTheGuiderTakesCFGZeroAndAGuidanceInterval(t *testing.T) {
 	} {
 		backend := &countingBackend{}
 		request.Guidance = guidance.guidance
-		testcheck.Must(program.DenoiseWithBackend(backend, request))(t)
+		testcheck.Must(program.DenoiseWithBackend(t.Context(), backend, request))(t)
 		t.Logf("%s ran %d network passes over %d steps", guidance.name, backend.passes, request.Steps)
 		if backend.passes != guidance.passes {
 			t.Errorf("%s ran %d network passes over %d steps, want %d", guidance.name, backend.passes, request.Steps, guidance.passes)
@@ -61,10 +62,10 @@ type skipCountingBackend struct {
 	lastSkip   []int
 }
 
-func (b *skipCountingBackend) ForwardHeadWithSkip(patchTokens, blockE, headE []float32, branchContext any, skipBlocks []int) ([]float32, []float32, error) {
+func (b *skipCountingBackend) ForwardHeadWithSkip(ctx context.Context, patchTokens, blockE, headE []float32, branchContext any, skipBlocks []int) ([]float32, []float32, error) {
 	b.skipPasses++
 	b.lastSkip = append([]int(nil), skipBlocks...)
-	full, err := b.ForwardHead(patchTokens, blockE, headE, branchContext)
+	full, err := b.ForwardHead(ctx, patchTokens, blockE, headE, branchContext)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -86,7 +87,7 @@ func TestWanDenoiserRunsOfficialGuidanceForms(t *testing.T) {
 	request.Guidance = sampling.Guidance{
 		SkipLayer: sampling.SkipLayerGuidance{Blocks: "0", Scale: 3, StartPercent: 0.01, EndPercent: 0.99, Shift: 5},
 	}
-	res := testcheck.Must(program.DenoiseWithBackend(backend, request))(t)
+	res := testcheck.Must(program.DenoiseWithBackend(t.Context(), backend, request))(t)
 	wantSkip := 0
 	for _, s := range res.Sigmas[:request.Steps] {
 		if blocks := testcheck.Must(request.Guidance.SkipLayer.BlocksAt(float64(s)))(t); len(blocks) > 0 {
@@ -100,7 +101,7 @@ func TestWanDenoiserRunsOfficialGuidanceForms(t *testing.T) {
 	// ProjectedDenoised validates and runs cleanly on Wan.
 	b := &skipCountingBackend{}
 	request.Guidance = sampling.Guidance{ProjectedDenoised: true}
-	testcheck.Must(program.DenoiseWithBackend(b, request))(t)
+	testcheck.Must(program.DenoiseWithBackend(t.Context(), b, request))(t)
 	if b.passes != 2*request.Steps || b.skipPasses != 0 {
 		t.Fatalf("guidance %+v ran %d normal / %d skip passes; want %d / 0", request.Guidance, b.passes, b.skipPasses, 2*request.Steps)
 	}

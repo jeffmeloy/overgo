@@ -1108,7 +1108,7 @@ func frozenProtocol(ctx context.Context, root string, roots dataroot.Roots, cell
 	// without the memo and bind the same directory as the cycle's cell.
 	if len(inputs) == 0 && draft.task == recipe.TaskInference {
 		path := cells[at].Location
-		view, err := modelartifact.FromGGUFPath(path, hfconvert.OpenDirectory)
+		view, err := modelartifact.FromGGUFPath(ctx, path, hfconvert.OpenDirectory)
 		if err != nil {
 			return runrecord.RestorationProtocol{}, err
 		}

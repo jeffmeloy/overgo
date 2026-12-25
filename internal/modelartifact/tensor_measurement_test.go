@@ -21,7 +21,7 @@ func TestMeasureGGUFUsesBoundedDeterministicSamples(t *testing.T) {
 	opened := openGGUF(t, []gguf.TensorData{{
 		Name: "weight", Shape: []uint64{512}, Type: gguf.DTypeF32, Data: bytes.NewReader(values),
 	}})
-	inventory := testcheck.Must(FromGGUF(opened, artifact.KindModel))(t)
+	inventory := testcheck.Must(FromGGUFContext(t.Context(), opened, artifact.KindModel))(t)
 	policy := MeasurementPolicy{MaxSamplesPerTensor: 256, MaxReadBytes: 1024}
 	first := testcheck.Must(MeasureGGUF(inventory.TensorInventory, opened, policy))(t)
 	second := testcheck.Must(MeasureGGUF(inventory.TensorInventory, opened, policy))(t)

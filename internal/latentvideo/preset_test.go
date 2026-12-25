@@ -1,6 +1,7 @@
 package latentvideo
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -14,9 +15,9 @@ type countingBackend struct {
 	passes int
 }
 
-func (b *countingBackend) ForwardHead(patch, block, head []float32, branch any) ([]float32, error) {
+func (b *countingBackend) ForwardHead(ctx context.Context, patch, block, head []float32, branch any) ([]float32, error) {
 	b.passes++
-	return b.layoutFixtureBackend.ForwardHead(patch, block, head, branch)
+	return b.layoutFixtureBackend.ForwardHead(ctx, patch, block, head, branch)
 }
 
 // TestARequestRunsTheNamedPresetOfItsProfile holds a clip request to the recipe it names: on 2026-11-08 Wan's profile
@@ -45,7 +46,7 @@ func TestARequestRunsTheNamedPresetOfItsProfile(t *testing.T) {
 	}{{1, request.Steps}, {1.5, 2 * request.Steps}} {
 		backend := &countingBackend{}
 		request.GuideScale = guidance.scale
-		testcheck.Must(program.DenoiseWithBackend(backend, request))(t)
+		testcheck.Must(program.DenoiseWithBackend(t.Context(), backend, request))(t)
 		if backend.passes != guidance.passes {
 			t.Fatalf("at guidance %g a %d-step trajectory ran %d network passes, want %d", guidance.scale, request.Steps, backend.passes, guidance.passes)
 		}
@@ -103,7 +104,7 @@ func TestTheOfficialWanPresetCarriesItsSettings(t *testing.T) {
 		{Steps: 4, Shift: 8, GuideScale: 6, Sampler: WanSamplerComfyUniPC},
 		{Steps: 4, Shift: 8, GuideScale: 6, Sampler: WanSamplerFlowUniPC, Schedule: sampling.ScheduleSimple},
 	} {
-		if _, err := prog.DenoiseWithBackend(nil, bad); err == nil {
+		if _, err := prog.DenoiseWithBackend(t.Context(), nil, bad); err == nil {
 			t.Errorf("DenoiseWithBackend unexpectedly admitted invalid sampling (%q, %q)", bad.Sampler, bad.Schedule)
 		}
 	}

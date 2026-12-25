@@ -48,7 +48,7 @@ func TestTrainingIdentifiesRecordedInputs(t *testing.T) {
 
 	ggufPath := writeTrainingGGUF(t)
 	ggufFile := testcheck.Must(gguf.Open(ggufPath))(t)
-	inventory, err := modelartifact.FromGGUF(ggufFile, artifact.KindModel)
+	inventory, err := modelartifact.FromGGUFContext(t.Context(), ggufFile, artifact.KindModel)
 	if closeErr := ggufFile.Close(); err != nil || closeErr != nil {
 		t.Fatal(err, closeErr)
 	}
@@ -71,7 +71,7 @@ func TestTrainingIdentifiesRecordedInputs(t *testing.T) {
 		roots, store := overgodbtest.DataRoot(t)
 		stagedGGUF := stageFile(t, ggufPath, roots.Models)
 		stagedFile := testcheck.Must(gguf.Open(stagedGGUF))(t)
-		stagedInventory, err := modelartifact.FromGGUF(stagedFile, artifact.KindModel)
+		stagedInventory, err := modelartifact.FromGGUFContext(t.Context(), stagedFile, artifact.KindModel)
 		if closeErr := stagedFile.Close(); err != nil || closeErr != nil {
 			t.Fatal(err, closeErr)
 		}

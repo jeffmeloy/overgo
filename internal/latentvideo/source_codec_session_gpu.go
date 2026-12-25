@@ -55,7 +55,6 @@ func (s *vaeEncoderCUDASession) Encode(ctx context.Context, plan sourceCodecPlan
 		return nil, stats, err
 	}
 	started := time.Now()
-	s.codec.ctx = ctx
 	if err := s.codec.routeClip(ctx, plan.Source.Frames*plan.Source.Height*plan.Source.Width); err != nil {
 		return nil, stats, err
 	}

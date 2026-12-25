@@ -117,7 +117,7 @@ type graphRunnerBackend struct {
 	run     graphruntime.Runner
 }
 
-func (b graphRunnerBackend) ProjectBranchContexts(conditional, unconditional []float32) (any, any, error) {
+func (b graphRunnerBackend) ProjectBranchContexts(_ context.Context, conditional, unconditional []float32) (any, any, error) {
 	cond, err := b.program.ProjectContext(b.run, conditional)
 	if err != nil {
 		return nil, nil, err
@@ -126,7 +126,7 @@ func (b graphRunnerBackend) ProjectBranchContexts(conditional, unconditional []f
 	return cond, uncond, err
 }
 
-func (b graphRunnerBackend) ForwardHead(patchTokens, blockE, headE []float32, branchContext any) ([]float32, error) {
+func (b graphRunnerBackend) ForwardHead(_ context.Context, patchTokens, blockE, headE []float32, branchContext any) ([]float32, error) {
 	projection, ok := branchContext.(contextProjection)
 	if !ok {
 		return nil, fmt.Errorf("denoise forward: branch context is %T, need ContextProjection", branchContext)
@@ -139,14 +139,11 @@ func (b graphRunnerBackend) ForwardHead(patchTokens, blockE, headE []float32, br
 }
 
 func (p *DenoiserProgram) Denoise(run graphruntime.Runner, request DenoiseRequest) (denoiseResult, error) {
-	return p.DenoiseWithBackend(graphRunnerBackend{program: p, run: run}, request)
+	return p.DenoiseWithBackend(context.Background(), graphRunnerBackend{program: p, run: run}, request)
 }
 
 func (s *DenoiserCUDASession) Denoise(ctx context.Context, request DenoiseRequest) (denoiseResult, error) {
-	if ctx != nil {
-		s.ctx = ctx
-	}
-	return s.Program.DenoiseWithBackend(s, request)
+	return s.Program.DenoiseWithBackend(ctx, s, request)
 }
 
 func (s *vaeDecoderCUDASession) Profile() map[string]time.Duration {

@@ -322,7 +322,7 @@ func (workspace *GGUFWorkspace) hostEnvironment(ctx context.Context) (runrecord.
 // same bytes written under another name are another location of one model and
 // not a conflict, and each batch is a publication, whose repeat is success.
 func (workspace *GGUFWorkspace) record(ctx context.Context, program artifact.Descriptor, inputs []artifact.ID, file string, measured uint64) (operation.Completion, error) {
-	inventory, err := modelartifact.FromGGUFPath(file, nil)
+	inventory, err := modelartifact.FromGGUFPath(ctx, file, nil)
 	if err != nil {
 		return operation.Completion{}, err
 	}

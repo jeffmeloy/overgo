@@ -46,11 +46,11 @@ func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 	if _, claimed, err := FromGGUFClaimed(file, artifact.KindModel, inventory.Claim); err != nil || len(claimed) != 1 || claimed[0] != want {
 		t.Errorf("the claimed inventory's claims = %v, %v; want the remembered identity", claimed, err)
 	}
-	if err := VerifyClaims(file, []artifact.ID{want}); err != nil {
+	if err := VerifyClaims(t.Context(), file, []artifact.ID{want}); err != nil {
 		t.Errorf("the view's true claim was refused: %v", err)
 	}
 	other := testutil.ArtifactID(t, artifact.KindTensorSet, "another image")
-	if err := VerifyClaims(file, []artifact.ID{other}); !errors.Is(err, artifact.ErrContentMismatch) {
+	if err := VerifyClaims(t.Context(), file, []artifact.ID{other}); !errors.Is(err, artifact.ErrContentMismatch) {
 		t.Errorf("another claim on the view = %v, want a content mismatch", err)
 	}
 }

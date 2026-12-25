@@ -114,7 +114,7 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 	// Claimed shard identities are proved by the pass that uploads the weights.
 	// A residency that uploads none proves them by hashing before it serves.
 	if len(claims) != 0 && !residency.deviceF32 && !residency.deviceNative {
-		if err := modelartifact.VerifyClaims(file, claims); err != nil {
+		if err := modelartifact.VerifyClaims(ctx, file, claims); err != nil {
 			return fail(err)
 		}
 	}
@@ -289,7 +289,7 @@ func (r heldRunner) loadCardLocked(ctx context.Context) error {
 		}
 		// The pass that fell back to streaming stopped before it hashed the whole file.
 		if recovered && len(claims) != 0 {
-			if err := modelartifact.VerifyClaims(file, claims); err != nil {
+			if err := modelartifact.VerifyClaims(ctx, file, claims); err != nil {
 				return err
 			}
 		}

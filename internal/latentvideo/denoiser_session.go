@@ -40,8 +40,6 @@ type DenoiserCUDASession struct {
 	headTargets *executor.RetainedTargets
 
 	branches []*sessionBranchContext
-
-	ctx context.Context
 }
 
 // sessionBranchContext: retained branch K/V and step feeds.
@@ -94,7 +92,6 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 		worker:       worker,
 		cuda:         cuda,
 		weightAllocs: device.NewAllocationSet(worker),
-		ctx:          context.Background(),
 	}
 	defer func() {
 		if err != nil {
@@ -118,11 +115,13 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 	if err != nil {
 		return session, err
 	}
+	// The constructor takes no caller context, so the load runs to its end.
+	ctx := context.Background()
 	buffers := executor.RetainedBuffers{Classed: []uint64{headBytes}}
-	if err := cuda.CheckRetainedMemory(session.ctx, session.stepCompiled.Graph, session.stepCompiled.Inputs, []executor.OutputSlot{headSlot}, buffers); err != nil {
+	if err := cuda.CheckRetainedMemory(ctx, session.stepCompiled.Graph, session.stepCompiled.Inputs, []executor.OutputSlot{headSlot}, buffers); err != nil {
 		return session, fmt.Errorf("denoiser session memory admission: %w", err)
 	}
-	uploaded, err := session.uploadWeights()
+	uploaded, err := session.uploadWeights(ctx)
 	if err != nil {
 		return session, err
 	}
@@ -132,7 +131,7 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 		if err != nil {
 			return session, err
 		}
-		ptr, err := session.weightAllocs.Upload(session.ctx, make([]byte, camBytes))
+		ptr, err := session.weightAllocs.Upload(ctx, make([]byte, camBytes))
 		if err != nil {
 			return session, fmt.Errorf("denoiser session camera bias buffer: %w", err)
 		}
@@ -145,7 +144,7 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 	if err != nil {
 		return session, err
 	}
-	session.headBuffer, err = cuda.AllocateDeviceBuffer(session.ctx, headBytes)
+	session.headBuffer, err = cuda.AllocateDeviceBuffer(ctx, headBytes)
 	if err != nil {
 		return session, err
 	}
@@ -186,7 +185,7 @@ func contextOutputs(keys, values []*tensor.Tensor) []*tensor.Tensor {
 
 // uploadWeights binds each loaded tensor once across both programs and returns
 // the uploaded device pointers by tensor name for optional paired graph binding.
-func (s *DenoiserCUDASession) uploadWeights() (map[string]driver.DevicePtr, error) {
+func (s *DenoiserCUDASession) uploadWeights(ctx context.Context) (map[string]driver.DevicePtr, error) {
 	want := len(s.Program.stepWeightInputs)
 	for _, node := range s.Program.contextWeightInputs {
 		if s.Program.stepWeightInputs.Node(node.Name) == nil {
@@ -216,7 +215,7 @@ func (s *DenoiserCUDASession) uploadWeights() (map[string]driver.DevicePtr, erro
 		if err != nil {
 			return fmt.Errorf("denoiser session weight %s: %w", name, err)
 		}
-		pointer, err := s.weightAllocs.Upload(s.ctx, payload)
+		pointer, err := s.weightAllocs.Upload(ctx, payload)
 		if err != nil {
 			return fmt.Errorf("denoiser session upload %s: %w", name, err)
 		}
@@ -266,15 +265,15 @@ func encodeWeightPayload(data []float32, storage dtype.Type) ([]byte, error) {
 
 // ProjectBranchContexts prepares one guidance pair. Its retained values remain
 // live until the next pair is prepared or request resources are released.
-func (s *DenoiserCUDASession) ProjectBranchContexts(conditional, unconditional []float32) (any, any, error) {
+func (s *DenoiserCUDASession) ProjectBranchContexts(ctx context.Context, conditional, unconditional []float32) (any, any, error) {
 	if err := s.ReleaseRequestResources(); err != nil {
 		return nil, nil, err
 	}
-	cond, err := s.projectBranchContext(conditional)
+	cond, err := s.projectBranchContext(ctx, conditional)
 	if err != nil {
 		return nil, nil, err
 	}
-	uncond, err := s.projectBranchContext(unconditional)
+	uncond, err := s.projectBranchContext(ctx, unconditional)
 	if err != nil {
 		return nil, nil, errors.Join(err, s.ReleaseRequestResources())
 	}
@@ -282,12 +281,12 @@ func (s *DenoiserCUDASession) ProjectBranchContexts(conditional, unconditional [
 }
 
 // projectBranchContext runs one projection and retains its per-block K/V.
-func (s *DenoiserCUDASession) projectBranchContext(values []float32) (any, error) {
+func (s *DenoiserCUDASession) projectBranchContext(ctx context.Context, values []float32) (any, error) {
 	hostFeeds, err := s.Program.buildContextHostFeeds(s.Program.contextInput, s.Program.imageContextInput, values)
 	if err != nil {
 		return nil, err
 	}
-	retained, err := s.cuda.ExecuteRetainedCompiled(s.ctx, s.contextCompiled.Graph, hostFeeds, s.contextCompiled.Inputs, nil, nil)
+	retained, err := s.cuda.ExecuteRetainedCompiled(ctx, s.contextCompiled.Graph, hostFeeds, s.contextCompiled.Inputs, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("denoiser session context projection: %w", err)
 	}
@@ -334,7 +333,7 @@ func (s *DenoiserCUDASession) branchContext(branchContext any) (*sessionBranchCo
 
 // ForwardHead: one step-graph execution into the stable retained head
 // target; returns the host head patches.
-func (s *DenoiserCUDASession) ForwardHead(patchTokens, blockE, headE []float32, handle any) ([]float32, error) {
+func (s *DenoiserCUDASession) ForwardHead(ctx context.Context, patchTokens, blockE, headE []float32, handle any) ([]float32, error) {
 	if s == nil || s.Program == nil || s.cuda == nil || s.stepCompiled == nil || s.headBuffer == nil {
 		return nil, errors.New("denoiser session forward: closed")
 	}
@@ -359,12 +358,12 @@ func (s *DenoiserCUDASession) ForwardHead(patchTokens, blockE, headE []float32, 
 		hostFeeds[feed.node] = value
 	}
 	retained, err := s.cuda.ExecuteRetainedCompiled(
-		s.ctx, s.stepCompiled.Graph, hostFeeds, branch.inputs, s.headTargets, nil,
+		ctx, s.stepCompiled.Graph, hostFeeds, branch.inputs, s.headTargets, nil,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("denoiser session step execution: %w", err)
 	}
-	value, err := retained.CopyToHost(s.ctx, s.Program.Head)
+	value, err := retained.CopyToHost(ctx, s.Program.Head)
 	if releaseErr := retained.Release(); releaseErr != nil {
 		err = errors.Join(err, releaseErr)
 	}
@@ -389,7 +388,7 @@ func (s *DenoiserCUDASession) bindWeights(compiled *executor.IndexedGraph, weigh
 	return nil
 }
 
-func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGraph, error) {
+func (s *DenoiserCUDASession) ensureSkipGraph(ctx context.Context, skipBlocks []int) (*sessionSkipGraph, error) {
 	if s.skip != nil && slices.Equal(s.skip.blocks, skipBlocks) {
 		return s.skip, nil
 	}
@@ -449,7 +448,7 @@ func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGra
 		if err != nil {
 			return nil, err
 		}
-		tapBuffer, err := s.cuda.AllocateFixedDeviceBuffer(s.ctx, tapBytes)
+		tapBuffer, err := s.cuda.AllocateFixedDeviceBuffer(ctx, tapBytes)
 		if err != nil {
 			return nil, fmt.Errorf("denoiser session skip tap buffer: %w", err)
 		}
@@ -494,7 +493,7 @@ func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGra
 // SetCameraBias uploads the [Seq * Dim] additive token bias produced by
 // WanCamAdapter into the resident device buffer bound to the single, paired,
 // and skip-layer step graphs.
-func (s *DenoiserCUDASession) SetCameraBias(bias []float32) error {
+func (s *DenoiserCUDASession) SetCameraBias(ctx context.Context, bias []float32) error {
 	if s == nil || s.Program == nil || s.worker == nil {
 		return errors.New("denoiser session camera bias: closed")
 	}
@@ -511,7 +510,7 @@ func (s *DenoiserCUDASession) SetCameraBias(bias []float32) error {
 	if len(bias) != need {
 		return fmt.Errorf("denoiser session camera bias: have %d elements, need %d", len(bias), need)
 	}
-	return s.worker.Do(s.ctx, func(state *device.State) error {
+	return s.worker.Do(ctx, func(state *device.State) error {
 		return state.Driver.MemcpyHtoD(s.cameraBiasPtr, driver.Bytes(bias))
 	})
 }
@@ -532,7 +531,7 @@ func (s *DenoiserCUDASession) bindCameraBiasInput(compiled *executor.IndexedGrap
 // variant sharing resident weights, headBuffer, and branch K/V projections.
 // When the first skipped layer is past block 0, the prefix hidden state is
 // retained on device during the full pass so the skip pass runs only the tail.
-func (s *DenoiserCUDASession) ForwardHeadWithSkip(patchTokens, blockE, headE []float32, handle any, skipBlocks []int) ([]float32, []float32, error) {
+func (s *DenoiserCUDASession) ForwardHeadWithSkip(ctx context.Context, patchTokens, blockE, headE []float32, handle any, skipBlocks []int) ([]float32, []float32, error) {
 	if s == nil || s.Program == nil || s.cuda == nil || s.stepCompiled == nil || s.headBuffer == nil {
 		return nil, nil, errors.New("denoiser session skip forward: closed")
 	}
@@ -540,7 +539,7 @@ func (s *DenoiserCUDASession) ForwardHeadWithSkip(patchTokens, blockE, headE []f
 	if err != nil {
 		return nil, nil, err
 	}
-	sg, err := s.ensureSkipGraph(skipBlocks)
+	sg, err := s.ensureSkipGraph(ctx, skipBlocks)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -569,12 +568,12 @@ func (s *DenoiserCUDASession) ForwardHeadWithSkip(patchTokens, blockE, headE []f
 			fullFeeds[feed.node] = value
 		}
 		retained, err := s.cuda.ExecuteRetainedCompiled(
-			s.ctx, sg.fullCompiled.Graph, fullFeeds, sg.fullInputs, sg.fullTargets, nil,
+			ctx, sg.fullCompiled.Graph, fullFeeds, sg.fullInputs, sg.fullTargets, nil,
 		)
 		if err != nil {
 			return nil, nil, fmt.Errorf("denoiser session step tap execution: %w", err)
 		}
-		value, err := retained.CopyToHost(s.ctx, s.Program.Head)
+		value, err := retained.CopyToHost(ctx, s.Program.Head)
 		if releaseErr := retained.Release(); releaseErr != nil {
 			err = errors.Join(err, releaseErr)
 		}
@@ -583,7 +582,7 @@ func (s *DenoiserCUDASession) ForwardHeadWithSkip(patchTokens, blockE, headE []f
 		}
 		fullOut = value.Data
 	} else {
-		fullOut, err = s.ForwardHead(patchTokens, blockE, headE, handle)
+		fullOut, err = s.ForwardHead(ctx, patchTokens, blockE, headE, handle)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -618,12 +617,12 @@ func (s *DenoiserCUDASession) ForwardHeadWithSkip(patchTokens, blockE, headE []f
 		hostFeeds[feed.node] = value
 	}
 	retained, err := s.cuda.ExecuteRetainedCompiled(
-		s.ctx, sg.compiled.Graph, hostFeeds, sg.inputs, sg.headTargets, nil,
+		ctx, sg.compiled.Graph, hostFeeds, sg.inputs, sg.headTargets, nil,
 	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("denoiser session skip step execution: %w", err)
 	}
-	value, err := retained.CopyToHost(s.ctx, sg.spec.head)
+	value, err := retained.CopyToHost(ctx, sg.spec.head)
 	if releaseErr := retained.Release(); releaseErr != nil {
 		err = errors.Join(err, releaseErr)
 	}
@@ -664,7 +663,7 @@ func (s *DenoiserCUDASession) ReleaseDenoiseResources() error {
 		errs = append(errs, s.headBuffer.Release())
 		s.headBuffer = nil
 	}
-	errs = append(errs, s.weightAllocs.Close(s.ctx))
+	errs = append(errs, s.weightAllocs.Close(context.Background()))
 	if s.contextCompiled != nil {
 		s.contextCompiled.Inputs = nil
 	}

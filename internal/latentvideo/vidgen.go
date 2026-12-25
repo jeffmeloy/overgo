@@ -158,8 +158,8 @@ func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVide
 // EncodeClipLatent runs one decoded clip through the checkpoint-derived
 // causal encoder and the profile's channel-wise affine, yielding the
 // normalized latent space the DiT trains in.
-func EncodeClipLatent(checkpoint string, graph vaeEncoderPlan, plan sourceCodecPlan, source []float32) ([]float32, error) {
-	meanLatent, err := EncodeSourceVideo(checkpoint, graph, plan, source)
+func EncodeClipLatent(ctx context.Context, checkpoint string, graph vaeEncoderPlan, plan sourceCodecPlan, source []float32) ([]float32, error) {
+	meanLatent, err := EncodeSourceVideo(ctx, checkpoint, graph, plan, source)
 	if err != nil {
 		return nil, err
 	}

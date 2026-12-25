@@ -124,7 +124,7 @@ func TestHeldoutApprovalReconstructsTheTrainedResult(t *testing.T) {
 		t.Fatalf("the bound checkpoint reloads as (%s, %v), want %s", checkpoint.ID(), err, verdict.Trained)
 	}
 	file := testcheck.Must(gguf.Open(filepath.Join(directory, trainingprogram.CheckpointModel)))(t)
-	inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
+	inventory, err := modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel)
 	weights, manifestErr := artifact.NewManifest(artifact.KindTensorSet, inventory.Manifest.Components)
 	if closeErr := file.Close(); err != nil || closeErr != nil || manifestErr != nil || weights.ID != checkpoint.Weights {
 		t.Fatalf("published model = (%+v, %v, %v), want the checkpoint's weights %s", inventory.Components, err, closeErr, checkpoint.Weights)

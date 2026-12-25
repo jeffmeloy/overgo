@@ -77,7 +77,7 @@ func TestGGUFModelDefinitionOvergoDBResolution(t *testing.T) {
 		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 		writeDefinitionGGUF(t, path)
 		file := testcheck.Must(gguf.Open(path))(t)
-		inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
+		inventory, err := modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel)
 		if err != nil {
 			t.Fatal(errors.Join(err, file.Close()))
 		}
@@ -112,7 +112,7 @@ func TestPublishResolvedModelDefinitionSeparatesProfiles(t *testing.T) {
 	writeDefinitionGGUF(t, path)
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
-	inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
+	inventory := testcheck.Must(modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
 	base, _ := model.LookupArchitecture(definitionArchitecture)
 	spec := testcheck.Must(model.ReadSpecWithProfile(file, base))(t)
 	profiles := []model.ArchitectureProfile{base, base}

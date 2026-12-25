@@ -1,13 +1,10 @@
 package latentvideo
 
 import (
-	"context"
 	"errors"
 	"testing"
 
-	"overgo/internal/cuda/device/hostworker"
 	"overgo/internal/devicestats"
-	"overgo/internal/testcheck"
 )
 
 // meter is a session ledger that reads as given.
@@ -44,28 +41,5 @@ func TestPeakAcrossSessionsCountsWhatTheOthersHold(t *testing.T) {
 	}
 	if _, err := peakAcrossSessions(broken); err == nil {
 		t.Error("a runtime no session of which could be read reported a peak")
-	}
-}
-
-// TestASessionMeterReadsAfterItsRequestEnds holds a media runtime's device peak to its sessions' ledgers alone. A
-// request sets its context on each session it runs, and a measurement reads the runtime's peak once the request has
-// returned and its context is cancelled: a ledger read takes no context, so the runtime reads its peak after the
-// request as during it. A read through the ended request's context failed every session, and the runtime's peak with
-// them, so a measured candidate published no cost.
-func TestASessionMeterReadsAfterItsRequestEnds(t *testing.T) {
-	t.Parallel()
-	ended, cancel := context.WithCancel(t.Context())
-	cancel()
-	worker := hostworker.New()
-	t.Cleanup(func() { testcheck.NoError(t, worker.Close()) })
-	runtime := &WanRuntime{
-		generator: &Generator{
-			denoiser: &DenoiserCUDASession{worker: worker, ctx: ended},
-			decoder:  &vaeDecoderCUDASession{worker: worker, ctx: ended},
-		},
-		vaeEncoder: &vaeEncoderCUDASession{codec: &vaeDecoderCUDASession{worker: worker, ctx: ended}},
-	}
-	if _, err := runtime.PeakDeviceBytes(); err != nil {
-		t.Fatalf("the runtime's peak after its request ended: %v; want its sessions' ledgers read", err)
 	}
 }

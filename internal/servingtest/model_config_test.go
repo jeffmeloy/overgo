@@ -21,7 +21,7 @@ import (
 func TestAConvertedModelsConfigRecordsInAFreshStore(t *testing.T) {
 	t.Parallel()
 	file := testcheck.Must(gguf.Open(testutil.HermeticLlamaGGUF(t, 32)))(t)
-	model, err := modelartifact.FromGGUF(file, artifact.KindModel)
+	model, err := modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel)
 	testcheck.NoError(t, errors.Join(err, file.Close()))
 	source := t.TempDir()
 	testcheck.WriteTextFile(t, source, "generation_config.json", `{"bos_token_id": 1, "eos_token_id": 2}`)

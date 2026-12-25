@@ -33,7 +33,7 @@ func TestMeasurementChargesReadBudget(t *testing.T) {
 	})
 	opened := testcheck.Must(gguf.Open(path))(t)
 	defer opened.Close()
-	inventory := testcheck.Must(FromGGUF(opened, artifact.KindModel))(t)
+	inventory := testcheck.Must(FromGGUFContext(t.Context(), opened, artifact.KindModel))(t)
 	encoded := testcheck.Must(os.ReadFile(path))(t)
 	source := &countedReader{source: bytes.NewReader(encoded)}
 	file := testcheck.Must(gguf.Parse(source, uint64(len(encoded)), gguf.DefaultOptions()))(t)

@@ -45,7 +45,7 @@ func TestSimilarComponentsSpanStoreCatalog(t *testing.T) {
 		}
 		testcheck.NoError(t, gguf.WriteFileExclusive(path, nil, tensors, gguf.WriteOptions{}))
 		file := testcheck.Must(gguf.Open(path))(t)
-		inv := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
+		inv := testcheck.Must(modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
 		measurement := testcheck.Must(modelartifact.MeasureGGUF(inv.TensorInventory, file, modelartifact.MeasurementPolicy{
 			MaxSamplesPerTensor: 64, MaxReadBytes: 1 << 20,
 		}))(t)

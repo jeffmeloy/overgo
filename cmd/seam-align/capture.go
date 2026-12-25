@@ -118,7 +118,7 @@ func captureSeams(ctx context.Context, specPath string) (err error) {
 	if err := os.MkdirAll(spec.Cache, clioptions.OutputDirectoryMode); err != nil {
 		return err
 	}
-	inputs, err := captureInputs(spec, ffmpeg)
+	inputs, err := captureInputs(ctx, spec, ffmpeg)
 	if err != nil {
 		return err
 	}
@@ -161,7 +161,7 @@ type sampleBinding struct {
 // captureInputs is the identity of what every sample's representations are made from: this capture's own executable,
 // whose bytes hold its code and how it cuts and reads a sample, the encoder's and the text model's files, and the
 // decoder that cuts the frames.
-func captureInputs(spec captureSpec, ffmpeg string) (string, error) {
+func captureInputs(ctx context.Context, spec captureSpec, ffmpeg string) (string, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -176,9 +176,11 @@ func captureInputs(spec captureSpec, ffmpeg string) (string, error) {
 	}
 	for _, model := range []string{spec.Encoder, spec.TextModel} {
 		// A text model is a Hugging Face directory or one GGUF file.
-		read := modelartifact.FromHFPath
+		read := func(directory string) (modelartifact.Inventory, error) {
+			return modelartifact.FromHFPathContext(ctx, directory, nil)
+		}
 		if strings.EqualFold(filepath.Ext(model), ".gguf") {
-			read = func(file string) (modelartifact.Inventory, error) { return modelartifact.FromGGUFPath(file, nil) }
+			read = func(file string) (modelartifact.Inventory, error) { return modelartifact.FromGGUFPath(ctx, file, nil) }
 		}
 		inventory, err := read(model)
 		if err != nil {

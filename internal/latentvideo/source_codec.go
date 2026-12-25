@@ -80,12 +80,8 @@ func normalizeSourceLatent(out, meanOutput []float32, plan sourceCodecPlan) erro
 	return media.NormalizePlanarChannelsInto(out, meanOutput, plan.Profile.LatentStats.Mean, plan.Profile.LatentStats.Std, plan.Latent.Channels, plane)
 }
 
-// EncodeSourceVideo runs the checkpoint-derived causal encoder chunk stream.
-func EncodeSourceVideo(checkpoint string, graph vaeEncoderPlan, plan sourceCodecPlan, source []float32) ([]float32, error) {
-	return encodeSourceVideo(context.Background(), checkpoint, graph, plan, source)
-}
-
-func encodeSourceVideo(ctx context.Context, checkpoint string, graph vaeEncoderPlan, plan sourceCodecPlan, source []float32) ([]float32, error) {
+// EncodeSourceVideo runs the checkpoint-derived causal encoder chunk stream; it stops before the next operation once ctx ends.
+func EncodeSourceVideo(ctx context.Context, checkpoint string, graph vaeEncoderPlan, plan sourceCodecPlan, source []float32) ([]float32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

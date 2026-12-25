@@ -1,6 +1,7 @@
 package latentvideo
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -22,12 +23,12 @@ import (
 type layoutFixtureBackend struct{}
 
 // ProjectBranchContexts supplies the fixture's two scalar branch coefficients.
-func (layoutFixtureBackend) ProjectBranchContexts(conditional, unconditional []float32) (any, any, error) {
+func (layoutFixtureBackend) ProjectBranchContexts(_ context.Context, conditional, unconditional []float32) (any, any, error) {
 	return conditional[0], unconditional[0], nil
 }
 
 // ForwardHead consumes borrowed inputs synchronously and returns owned output.
-func (layoutFixtureBackend) ForwardHead(patch, block, head []float32, branch any) ([]float32, error) {
+func (layoutFixtureBackend) ForwardHead(_ context.Context, patch, block, head []float32, branch any) ([]float32, error) {
 	out := make([]float32, len(patch))
 	for i, value := range patch {
 		out[i] = value*branch.(float32) + head[0]
@@ -71,9 +72,9 @@ func TestWanLayoutBufferOwnership(t *testing.T) {
 		if _, err := p.UnpatchifyLatent(second[:len(second)-1]); err == nil {
 			t.Fatal("accepted short head")
 		}
-		plain := testcheck.Must(p.DenoiseWithBackend(layoutFixtureBackend{}, request))(t)
+		plain := testcheck.Must(p.DenoiseWithBackend(t.Context(), layoutFixtureBackend{}, request))(t)
 		request.TraceSteps = true
-		traced := testcheck.Must(p.DenoiseWithBackend(layoutFixtureBackend{}, request))(t)
+		traced := testcheck.Must(p.DenoiseWithBackend(t.Context(), layoutFixtureBackend{}, request))(t)
 		if !slices.Equal(plain.Latent, traced.Latent) || len(traced.Steps) != request.Steps {
 			t.Fatal("tracing changed the trajectory")
 		}

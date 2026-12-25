@@ -2,6 +2,7 @@ package trainingprogram
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -629,7 +630,7 @@ func identifyCheckpointWeights(directory string, legacy bool) (artifact.ID, mode
 		return artifact.ID{}, modelartifact.Inventory{}, err
 	}
 	if strings.EqualFold(filepath.Ext(path), ".gguf") {
-		inventory, err := modelartifact.FromGGUFPath(path, nil)
+		inventory, err := modelartifact.FromGGUFPath(context.Background(), path, nil)
 		if err != nil {
 			return artifact.ID{}, modelartifact.Inventory{}, err
 		}

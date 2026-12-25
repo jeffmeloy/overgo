@@ -922,23 +922,23 @@ type denoiseResult struct {
 // contexts are opaque engine-resident cross-attention projections;
 // ForwardHead returns the head patches [seq*patchOut] for one branch.
 type denoiseBackend interface {
-	ProjectBranchContexts(conditional, unconditional []float32) (any, any, error)
-	ForwardHead(patchTokens, blockE, headE []float32, branchContext any) ([]float32, error)
+	ProjectBranchContexts(ctx context.Context, conditional, unconditional []float32) (any, any, error)
+	ForwardHead(ctx context.Context, patchTokens, blockE, headE []float32, branchContext any) ([]float32, error)
 }
 
 // skipLayerDenoiseBackend is implemented by engines that can execute the
 // conditional pass together with its skip-layer variant (SkipLayerGuidanceDiT),
 // reusing prefix blocks before the first skipped layer without re-running them.
 type skipLayerDenoiseBackend interface {
-	ForwardHeadWithSkip(patchTokens, blockE, headE []float32, branchContext any, skipBlocks []int) (full, skipped []float32, err error)
+	ForwardHeadWithSkip(ctx context.Context, patchTokens, blockE, headE []float32, branchContext any, skipBlocks []int) (full, skipped []float32, err error)
 }
 
 type cameraBiasDenoiseBackend interface {
-	SetCameraBias(bias []float32) error
+	SetCameraBias(ctx context.Context, bias []float32) error
 }
 
 // DenoiseWithBackend: the guided UniPC trajectory over one execution engine, walked by the flow sampler interface.
-func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request DenoiseRequest) (denoiseResult, error) {
+func (p *DenoiserProgram) DenoiseWithBackend(ctx context.Context, backend denoiseBackend, request DenoiseRequest) (denoiseResult, error) {
 	var result denoiseResult
 	samplingCfg, err := resolveWanSampling(request.Sampler, request.Schedule)
 	if err != nil {
@@ -1007,7 +1007,7 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 	} else if err := request.Noise.Fill(sample); err != nil {
 		return result, err
 	}
-	condContext, uncondContext, err := backend.ProjectBranchContexts(request.CondContext, request.UncondContext)
+	condContext, uncondContext, err := backend.ProjectBranchContexts(ctx, request.CondContext, request.UncondContext)
 	if err != nil {
 		return result, err
 	}
@@ -1016,7 +1016,7 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 		if !ok {
 			return result, errors.New("denoise: camera-conditioned denoiser requires a camera-bias backend")
 		}
-		if err := cb.SetCameraBias(request.CameraBias); err != nil {
+		if err := cb.SetCameraBias(ctx, request.CameraBias); err != nil {
 			return result, fmt.Errorf("denoise: %w", err)
 		}
 	}
@@ -1031,7 +1031,7 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 			request.StepHook(step, timesteps[step])
 		}
 	}
-	latent, err := sampling.Walk(context.Background(), sampler, sample, func(i int, sample []float32) ([]float32, error) {
+	latent, err := sampling.Walk(ctx, sampler, sample, func(i int, sample []float32) ([]float32, error) {
 		if i > 0 {
 			stepped(i-1, sample)
 		}
@@ -1060,7 +1060,7 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 			return nil, fmt.Errorf("denoise step %d skip-layer blocks: %w", i, err)
 		}
 		branch := func(context any) ([]float32, error) {
-			patches, err := backend.ForwardHead(patchTokens, blockE, headE, context)
+			patches, err := backend.ForwardHead(ctx, patchTokens, blockE, headE, context)
 			if err != nil {
 				return nil, err
 			}
@@ -1072,7 +1072,7 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 			if !ok {
 				return nil, fmt.Errorf("denoise step %d: backend %T does not support skip-layer guidance", i, backend)
 			}
-			fullPatches, slgPatches, err := skipBackend.ForwardHeadWithSkip(patchTokens, blockE, headE, condContext, slgBlocks)
+			fullPatches, slgPatches, err := skipBackend.ForwardHeadWithSkip(ctx, patchTokens, blockE, headE, condContext, slgBlocks)
 			if err != nil {
 				return nil, fmt.Errorf("denoise step %d conditional/skip branch: %w", i, err)
 			}

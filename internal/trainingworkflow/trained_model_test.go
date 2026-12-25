@@ -145,7 +145,7 @@ func TestTrainedModelSharesTheFrozenShard(t *testing.T) {
 
 	first := publish(roots.Checkpoints, "first", store, 5)
 	file := testcheck.Must(gguf.Open(filepath.Join(first, trainingprogram.CheckpointModel)))(t)
-	inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
+	inventory, err := modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel)
 	if closeErr := file.Close(); err != nil || closeErr != nil {
 		t.Fatal(err, closeErr)
 	}

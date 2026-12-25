@@ -115,7 +115,7 @@ func TestPrepareCapabilityReusesPublishedFacts(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(src))(t), 0o600))
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
-	inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
+	inventory := testcheck.Must(modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
 	capability := mediacapability.Capability{Resolve: func(context.Context, string, modelartifact.Identifier) (mediacapability.Source, error) {
 		return mediacapability.Source{Inventory: inventory}, nil
 	}}
@@ -229,7 +229,7 @@ func TestModelFactsFollowTheModel(t *testing.T) {
 		{original, "first derivation"}, {moved, "first derivation"}, {moved, "second derivation"},
 	} {
 		file := testcheck.Must(gguf.Open(step.path))(t)
-		inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
+		inventory, err := modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel)
 		testcheck.NoError(t, errors.Join(err, file.Close()))
 		fact := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/fixture-derived-fact/v1"), struct{ Derived string }{step.derived}))(t)
 		group := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
@@ -724,7 +724,7 @@ func measuredModel(t *testing.T, dir string) modelartifact.Inventory {
 	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(src))(t), 0o600))
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
-	inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
+	inventory := testcheck.Must(modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
 	return inventory
 }
 
@@ -810,7 +810,7 @@ func TestLanguageInventoryPrefersGGUFViewForInferenceDirectory(t *testing.T) {
 	}
 	hermetic := testutil.HermeticLlamaGGUF(t, 32)
 	ggufFile := testcheck.Must(gguf.Open(hermetic))(t)
-	wantGGUF := testcheck.Must(modelartifact.FromGGUF(ggufFile, artifact.KindModel))(t)
+	wantGGUF := testcheck.Must(modelartifact.FromGGUFContext(t.Context(), ggufFile, artifact.KindModel))(t)
 	testcheck.NoError(t, ggufFile.Close())
 	wantHF := testcheck.Must(modelartifact.FromHFPath(fallbackDir))(t)
 

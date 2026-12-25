@@ -500,7 +500,7 @@ func (workspace *storeGenerationWorkspace) PreviewWorkflow(ctx context.Context, 
 	if capability.Refusal != "" {
 		return nil, errors.New("generation workspace: " + capability.Refusal)
 	}
-	if err := validateWorkflowInput(capability.Controls, raw); err != nil {
+	if _, err := validateWorkflowInput(capability.Controls, raw); err != nil {
 		return nil, err
 	}
 	output, err := preview(ctx, workspace.store, capability.directory, capability.execution, string(raw))

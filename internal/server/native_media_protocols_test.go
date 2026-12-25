@@ -178,12 +178,19 @@ func TestNativeAudioProtocolUsesActiveRecipeSession(t *testing.T) {
 		workflowControl{Name: "reference_start_sample", Type: workflowControlInteger},
 		workflowControl{Name: "reference_end_sample", Type: workflowControlInteger},
 		workflowControl{Name: "voice_memory_bytes", Type: workflowControlInteger})
-	voice := testutil.ArtifactID(t, artifact.KindFile, "voice-input")
-	for index, fields := range []string{
-		`"voice":"alba"`,
-		`"prepared_voice":"` + voice.String() + `"`,
-		`"reference_audio":"` + voice.String() + `","reference_start_sample":1,"reference_end_sample":24000,"voice_memory_bytes":1048576`,
+	recording := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: "audio/wav", Schema: attachmentSchema}.OwnedContentBytes(audio))(t)
+	testcheck.NoError(t, handler.publishAttachment(t.Context(), recording))
+	voice := recording.Descriptor.ID
+	// A stored voice in a named field is a source of the run it speaks.
+	for index, selection := range []struct {
+		fields  string
+		sources []artifact.ID
+	}{
+		{fields: `"voice":"alba"`},
+		{fields: `"prepared_voice":"` + voice.String() + `"`, sources: []artifact.ID{voice}},
+		{fields: `"reference_audio":"` + voice.String() + `","reference_start_sample":1,"reference_end_sample":24000,"voice_memory_bytes":1048576`, sources: []artifact.ID{voice}},
 	} {
+		fields := selection.fields
 		response := serveTestRequest(handler, http.MethodPost, "/v1/audio/speech", `{"model":"`+recipeID.String()+`","input":"test",`+fields+`}`)
 		if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "audio/wav" || !bytes.Equal(response.Body.Bytes(), audio) {
 			t.Fatalf("status=%d type=%q body=%q", response.Code, response.Header().Get("Content-Type"), response.Body.Bytes())
@@ -196,6 +203,9 @@ func TestNativeAudioProtocolUsesActiveRecipeSession(t *testing.T) {
 		testcheck.NoError(t, json.Unmarshal([]byte(`{"input":"test",`+fields+`}`), &want))
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("voice selection changed: %v != %v", got, want)
+		}
+		if !reflect.DeepEqual(workspace.sources, selection.sources) {
+			t.Fatalf("%s: the run's sources are %v, want %v", fields, workspace.sources, selection.sources)
 		}
 	}
 }
@@ -308,12 +318,23 @@ func TestBookStudioImageRequest(t *testing.T) {
 	if !reflect.DeepEqual(got, map[string]any{"prompt": "oak", "width": 768.0, "height": 512.0, "steps": 24.0, "seed": 42.0, "guidance_scale": 2.5, "reference_1": id.String()}) {
 		t.Fatalf("workflow input %v", got)
 	}
-	for old, replace := range map[string]string{"768x512": "512x768", id.DigestHex(): strings.Repeat("0", 64), "identity_ref": "guide_audio", `"guidance":`: `"guidance_scale":1,"guidance":`} {
-		if bad := serveTestRequest(h, http.MethodPost, route, strings.Replace(body, old, replace, 1)); bad.Code != 400 {
-			t.Fatalf("accepted %q (%d)", replace, bad.Code)
+	// The numbered form names the same stored picture, which is a source of its run as the list form's is.
+	numbered := strings.Replace(body, `"reference_images":[{"role":"identity_ref","label":"oak","path":"/client/oak.png","sha256":"`+id.DigestHex()+`"}]`, `"reference_1":"`+id.String()+`"`, 1)
+	requireStatus(t, serveTestRequest(h, http.MethodPost, route, numbered), http.StatusOK)
+	if !reflect.DeepEqual(ws.sources, []artifact.ID{id}) {
+		t.Fatalf("the numbered form's run has sources %v", ws.sources)
+	}
+	unstored := strings.Repeat("0", 64)
+	refused := []string{strings.Replace(numbered, id.DigestHex(), unstored, 1)}
+	for old, replace := range map[string]string{"768x512": "512x768", id.DigestHex(): unstored, "identity_ref": "guide_audio", `"guidance":`: `"guidance_scale":1,"guidance":`} {
+		refused = append(refused, strings.Replace(body, old, replace, 1))
+	}
+	for _, request := range refused {
+		if bad := serveTestRequest(h, http.MethodPost, route, request); bad.Code != 400 {
+			t.Fatalf("accepted %s (%d)", request, bad.Code)
 		}
 	}
-	if len(ws.inputs) != 1 {
+	if len(ws.inputs) != 2 {
 		t.Fatal("invalid request submitted work")
 	}
 }
@@ -348,7 +369,9 @@ func TestBookStudioShotRequest(t *testing.T) {
 	if input := send(body); input["output_format"] != "mp4" || input["silent_shot"] != true || input["seed"] != 42.0 || input["steps"] != 4.0 {
 		t.Fatal(input)
 	}
-	image := testutil.ArtifactID(t, artifact.KindFile, "opening")
+	opening := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: "image/png", Schema: attachmentSchema}.OwnedContentBytes(tinyPNG(t).Data))(t)
+	testcheck.NoError(t, h.publishAttachment(t.Context(), opening))
+	image := opening.Descriptor.ID
 	edit := strings.Replace(body, `"t2v"`, `"i2v","start_image":"`+image.String()+`"`, 1)
 	if input := send(edit); input["start_image"] != image.String() {
 		t.Fatal(input)

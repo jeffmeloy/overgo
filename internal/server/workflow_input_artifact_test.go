@@ -18,12 +18,12 @@ func TestWorkflowInputArtifactControl(t *testing.T) {
 	}
 	controls := []workflowControl{{Name: "source_artifact", Type: workflowControlArtifact}, {Name: "seed", Type: workflowControlInteger}}
 	valid := json.RawMessage(`{"source_artifact": "file:sha256:` + strings.Repeat("ab", 32) + `", "seed": 7}`)
-	testcheck.NoError(t, validateWorkflowInput(controls, valid))
+	testcheck.Must(validateWorkflowInput(controls, valid))(t)
 	for name, raw := range map[string]json.RawMessage{
 		"not an id":    json.RawMessage(`{"source_artifact": "clip.gif"}`),
 		"not a string": json.RawMessage(`{"source_artifact": 7}`),
 	} {
-		if err := validateWorkflowInput(controls, raw); err == nil {
+		if _, err := validateWorkflowInput(controls, raw); err == nil {
 			t.Errorf("%s: admitted %s", name, raw)
 		}
 	}

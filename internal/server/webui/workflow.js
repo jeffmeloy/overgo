@@ -406,8 +406,7 @@
           return { capability, input };
         }
         function request({ capability, input }) {
-          const sources = definition.media?.(capability) && definition.sources(capability.controls, input);
-          return { task: capability.task, recipe: capability.recipe, input, ...(sources?.length ? { sources } : {}) };
+          return { task: capability.task, recipe: capability.recipe, input };
         }
         for (const event of ["input", "change"]) controls.addEventListener(event, () => commands.replaceChildren());
         capabilitySelect.addEventListener("change", () => commands.replaceChildren());

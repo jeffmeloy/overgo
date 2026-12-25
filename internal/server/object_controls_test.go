@@ -76,7 +76,7 @@ func TestObjectControlsAreTakenFieldByField(t *testing.T) {
 	picture := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("a depth map")))(t)
 	taken := `{"prompt":"a fox","schedule":{"sampler":"er_sde","name":"bong_tangent"},"canvas":null,"adapters":[{"name":"moss-control","strength":0.5},{"name":"moss-control"}],` +
 		`"control":{"map":"` + picture.String() + `","strength":1,"end":0.5},"layout":{"regions":[{"x":1,"y":2,"w":3,"h":4,"text":"OVERGO"}],"palette":["#ffffff"]}}`
-	testcheck.NoError(t, validateWorkflowInput(controls, json.RawMessage(taken)))
+	testcheck.Must(validateWorkflowInput(controls, json.RawMessage(taken)))(t)
 	for name, refused := range map[string]string{
 		"an undeclared field":   `{"prompt":"a fox","schedule":{"samplr":"er_sde"}}`,
 		"a mistyped field":      `{"prompt":"a fox","canvas":{"megapixels":"many"}}`,
@@ -86,7 +86,7 @@ func TestObjectControlsAreTakenFieldByField(t *testing.T) {
 		"an object for a list":  `{"prompt":"a fox","adapters":{"name":"moss-control"}}`,
 		"a mistyped region":     `{"prompt":"a fox","layout":{"regions":[{"x":"left"}]}}`,
 	} {
-		if validateWorkflowInput(controls, json.RawMessage(refused)) == nil {
+		if _, err := validateWorkflowInput(controls, json.RawMessage(refused)); err == nil {
 			t.Errorf("%s was taken: %s", name, refused)
 		}
 	}

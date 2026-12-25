@@ -360,10 +360,10 @@ func TestSFTWorkspaceOffersAdapterVariants(t *testing.T) {
 	}
 
 	// The route checks a submission against the declared controls before any run.
-	if err := validateWorkflowInput(adapterCapability.Controls, fixture.inputWith("admitted", `"rank":2,"rslora":true,"lora_plus":4`)); err != nil {
+	if _, err := validateWorkflowInput(adapterCapability.Controls, fixture.inputWith("admitted", `"rank":2,"rslora":true,"lora_plus":4`)); err != nil {
 		t.Errorf("the route refuses a LoRA submission that sets both options: %v", err)
 	}
-	if err := validateWorkflowInput(whole.Controls, fixture.inputWith("refused", `"rslora":true`)); err == nil || !strings.Contains(err.Error(), `"rslora" is undeclared`) {
+	if _, err := validateWorkflowInput(whole.Controls, fixture.inputWith("refused", `"rslora":true`)); err == nil || !strings.Contains(err.Error(), `"rslora" is undeclared`) {
 		t.Errorf("the route's answer to rslora on the whole model: err = %v, want it undeclared", err)
 	}
 

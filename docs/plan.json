@@ -6,15 +6,6 @@
       "title": "Fix what trunk computes wrongly, ahead of new capability.",
       "steps": [
         {
-          "id": "run-sources-from-request",
-          "title": "Derive a run's sources on the server from the stored files its request names.",
-          "verify": "go test -count=1 ./internal/server -run '^(TestNativeAudioProtocolUsesActiveRecipeSession|TestBookStudioImageRequest|TestFantasiProjectedPreviewsAndVideo)$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "SQA-1024, read at e3b4432cb: a stored file in a request is a source of its run only in the list form. reference_1, and reference_audio on /v1/audio/speech, pass a check that only parses the id: no source is recorded, and an unstored id passes. BookStudio's port sends every spoken line's voice that way. All 3 submit paths call prepareWorkflowInput: derive sources there, in control order; refuse an id the store lacks. Do not spread the list form's media-type check: it refuses 142 of 172 stored requests."
-        },
-        {
           "id": "dit-clip-latent-once",
           "title": "Normalise a training clip's latent once.",
           "verify": "go test -count=1 ./cmd/train -run '^TestDiTRouteRecordsItsProgram$'",

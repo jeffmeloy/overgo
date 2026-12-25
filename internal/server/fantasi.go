@@ -364,17 +364,11 @@ func (h *Handler) submitFantasi(w http.ResponseWriter, r *http.Request, model fa
 		writeInvalidRequest(w, err)
 		return
 	}
-	var sources []artifact.ID
 	for _, content := range contents {
-		// Several slots may hold the same picture. A run cites each source only once.
-		if slices.Contains(sources, content.Descriptor.ID) {
-			continue
-		}
 		if err := h.publishAttachment(r.Context(), content); err != nil {
 			writeGenerationError(w, err)
 			return
 		}
-		sources = append(sources, content.Descriptor.ID)
 	}
 	ctx := context.WithoutCancel(r.Context())
 	settings := &fantasiSettings{mode: model.mode, created: time.Now().UnixMilli(), video: video}
@@ -390,7 +384,7 @@ func (h *Handler) submitFantasi(w http.ResponseWriter, r *http.Request, model fa
 			settings.preview.Store(&fantasiPreview{Pass: 1, Step: step, PNG: png})
 		})
 	}
-	id, err := h.submitWorkflow(ctx, workflowGeneration, model.capability, input, sources)
+	id, err := h.submitWorkflow(ctx, workflowGeneration, model.capability, input, nil)
 	if err != nil {
 		writeGenerationError(w, err)
 		return

@@ -312,8 +312,11 @@ func workflowSources(ctx context.Context) []artifact.ID {
 	return sources
 }
 
+// errSourceNotStored refuses a run that names a file the store lacks.
+var errSourceNotStored = errors.New("workflow workspace: a source is not stored")
+
 // validateWorkflowSources requires every source to be an artifact the
-// repository holds.
+// repository holds with its content.
 func validateWorkflowSources(ctx context.Context, repository *overgodb.Store, sources []artifact.ID) error {
 	if len(sources) > 0 && repository == nil {
 		return errors.New("workflow workspace: sources need a durable repository")
@@ -328,8 +331,14 @@ func validateWorkflowSources(ctx context.Context, repository *overgodb.Store, so
 		if err != nil {
 			return err
 		}
-		if !found {
-			return fmt.Errorf("workflow workspace: source %s is not stored", source)
+		available := false
+		if found {
+			if available, err = repository.HasContent(ctx, source); err != nil {
+				return err
+			}
+		}
+		if !available {
+			return fmt.Errorf("%w: %s", errSourceNotStored, source)
 		}
 	}
 	return nil
@@ -382,7 +391,7 @@ func (h *Handler) admitWorkflow(response http.ResponseWriter, request *http.Requ
 		writeInvalidRequest(response, err)
 		return body, WorkflowCapability{}, false
 	}
-	if err := validateWorkflowInput(capability.Controls, body.Input); err != nil {
+	if _, err := validateWorkflowInput(capability.Controls, body.Input); err != nil {
 		writeInvalidRequest(response, err)
 		return body, WorkflowCapability{}, false
 	}
@@ -469,7 +478,7 @@ func (h *Handler) submitNumberedWorkflow(
 	} else if found {
 		return h.resumeOrReturnSubmission(ctx, kind, capability, input, sources, key, fingerprint, boundID, completed, completion)
 	}
-	normalized, err := h.prepareWorkflowInput(ctx, kind, capability, input)
+	normalized, sources, err := h.prepareWorkflowInput(ctx, kind, capability, input, sources)
 	if err != nil {
 		return artifact.ID{}, false, err
 	}
@@ -515,7 +524,7 @@ func (h *Handler) resumeOrReturnSubmission(
 		}
 		return boundID, false, nil
 	}
-	normalized, err := h.prepareWorkflowInput(ctx, kind, capability, input)
+	normalized, sources, err := h.prepareWorkflowInput(ctx, kind, capability, input, sources)
 	if err != nil {
 		return artifact.ID{}, false, err
 	}
@@ -611,31 +620,47 @@ func (h *Handler) workflowPreview(response http.ResponseWriter, request *http.Re
 	writeJSON(response, http.StatusOK, preview)
 }
 
-// prepareWorkflowInput validates controls and device admission before a
-// workflow operation is claimed or submitted.
+// prepareWorkflowInput validates controls, sources and device admission before a
+// workflow operation is claimed or submitted. A run's sources are the caller's,
+// then every file its artifact controls name in declared order, each once and
+// each stored with its content.
 func (h *Handler) prepareWorkflowInput(
 	ctx context.Context,
 	kind WorkflowKind,
 	capability WorkflowCapability,
 	input json.RawMessage,
-) (json.RawMessage, error) {
+	sources []artifact.ID,
+) (json.RawMessage, []artifact.ID, error) {
 	if h.repository == nil {
-		return nil, errors.New("workflow workspace: durable repository required")
+		return nil, nil, errors.New("workflow workspace: durable repository required")
 	}
 	input, err := withDefaults(capability.Controls, input)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	named, err := validateWorkflowInput(capability.Controls, input)
+	if err != nil {
+		return nil, nil, err
+	}
+	sources = slices.Clone(sources)
+	for _, id := range named {
+		if !slices.Contains(sources, id) {
+			sources = append(sources, id)
+		}
+	}
+	if err := validateWorkflowSources(ctx, h.repository, sources); err != nil {
+		return nil, nil, err
 	}
 	if input, err = wholeRequest(capability.Controls, input); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if deviceTrainingRun(kind, capability) {
 		// A run that fits only with the served model parked is placed as it starts (runDeviceRun).
 		if _, err := h.admitDeviceRun(ctx, capability.Recipe); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return input, nil
+	return input, sources, nil
 }
 
 // workflowExecutor builds the observed workflow executor, optionally marking
@@ -672,7 +697,7 @@ func (h *Handler) submitWorkflow(
 	input json.RawMessage,
 	sources []artifact.ID,
 ) (artifact.ID, error) {
-	normalized, err := h.prepareWorkflowInput(ctx, kind, capability, input)
+	normalized, sources, err := h.prepareWorkflowInput(ctx, kind, capability, input, sources)
 	if err != nil {
 		return artifact.ID{}, err
 	}
@@ -727,7 +752,7 @@ func validateWorkflowControl(control workflowControl) error {
 	if control.Default != nil {
 		raw, err := json.Marshal(control.Default)
 		if err == nil && string(raw) != "null" {
-			err = validateWorkflowValue(control.Type, raw)
+			_, err = validateWorkflowValue(control.Type, raw)
 		}
 		if err != nil {
 			return fmt.Errorf("workflow workspace: invalid default for %q: %w", control.Name, err)
@@ -786,54 +811,65 @@ func selectWorkflowCapability(capabilities []WorkflowCapability, task recipe.Tas
 	return WorkflowCapability{}, errWorkflowNotAdmitted
 }
 
-func validateWorkflowInput(controls []workflowControl, raw json.RawMessage) error {
+// validateWorkflowInput validates a request's input against its controls and answers the files its artifact controls
+// name, nested ones included, in declared order: run ids are content-addressed, so the order never follows the map's.
+func validateWorkflowInput(controls []workflowControl, raw json.RawMessage) ([]artifact.ID, error) {
 	fields := make(map[string]json.RawMessage, len(controls))
 	if err := strictjson.Decode(bytes.NewReader(raw), &fields); err != nil {
-		return fmt.Errorf("workflow workspace: invalid input: %w", err)
+		return nil, fmt.Errorf("workflow workspace: invalid input: %w", err)
 	}
-	declarations := make(map[string]workflowControl, len(controls))
+	for name := range fields {
+		if !slices.ContainsFunc(controls, func(control workflowControl) bool { return control.Name == name }) {
+			return nil, fmt.Errorf("workflow workspace: input %q is undeclared", name)
+		}
+	}
+	var named []artifact.ID
 	for _, control := range controls {
-		declarations[control.Name] = control
-		if control.Required {
-			if _, ok := fields[control.Name]; !ok {
-				return fmt.Errorf("workflow workspace: input %q is required", control.Name)
-			}
+		rawValue, ok := fields[control.Name]
+		if !ok && control.Required {
+			return nil, fmt.Errorf("workflow workspace: input %q is required", control.Name)
 		}
-	}
-	for name, rawValue := range fields {
-		control, ok := declarations[name]
 		if !ok {
-			return fmt.Errorf("workflow workspace: input %q is undeclared", name)
+			continue
 		}
-		if err := validateWorkflowPart(control, rawValue); err != nil {
-			return fmt.Errorf("workflow workspace: input %q: %w", name, err)
+		ids, err := validateWorkflowPart(control, rawValue)
+		if err != nil {
+			return nil, fmt.Errorf("workflow workspace: input %q: %w", control.Name, err)
 		}
+		named = append(named, ids...)
 	}
-	return nil
+	return named, nil
 }
 
 // validateWorkflowPart validates a control's value: an object's as a request's input is, field by field, a list's item
-// by item, and a scalar's by its type; null sets an object or a list to nothing.
-func validateWorkflowPart(control workflowControl, raw json.RawMessage) error {
+// by item, and a scalar's by its type; null sets an object or a list to nothing. It answers the files the value names.
+func validateWorkflowPart(control workflowControl, raw json.RawMessage) ([]artifact.ID, error) {
 	if control.Type != workflowControlObject && control.Type != workflowControlList {
-		return validateWorkflowValue(control.Type, raw)
+		id, err := validateWorkflowValue(control.Type, raw)
+		if err != nil || control.Type != workflowControlArtifact {
+			return nil, err
+		}
+		return []artifact.ID{id}, nil
 	}
 	if string(bytes.TrimSpace(raw)) == "null" {
-		return nil
+		return nil, nil
 	}
 	if control.Type == workflowControlObject {
 		return validateWorkflowInput(control.Fields, raw)
 	}
 	var items []json.RawMessage
 	if err := strictjson.Decode(bytes.NewReader(raw), &items); err != nil {
-		return err
+		return nil, err
 	}
+	var named []artifact.ID
 	for index, item := range items {
-		if err := validateWorkflowPart(*control.Item, item); err != nil {
-			return fmt.Errorf("item %d: %w", index+1, err)
+		ids, err := validateWorkflowPart(*control.Item, item)
+		if err != nil {
+			return nil, fmt.Errorf("item %d: %w", index+1, err)
 		}
+		named = append(named, ids...)
 	}
-	return nil
+	return named, nil
 }
 
 // withDefaults gives a request that leaves a field out, or states it as null,
@@ -931,7 +967,8 @@ func unasked(raw json.RawMessage) bool {
 	return false
 }
 
-func validateWorkflowValue(controlType workflowControlType, raw json.RawMessage) error {
+// validateWorkflowValue validates a scalar control's value and answers the file an artifact control's value names.
+func validateWorkflowValue(controlType workflowControlType, raw json.RawMessage) (artifact.ID, error) {
 	var target any
 	switch controlType {
 	case workflowControlText, workflowControlOutput:
@@ -941,14 +978,13 @@ func validateWorkflowValue(controlType workflowControlType, raw json.RawMessage)
 		// a value that is no artifact id is refused before any run.
 		var value string
 		if err := strictjson.Decode(bytes.NewReader(raw), &value); err != nil {
-			return err
+			return artifact.ID{}, err
 		}
-		_, err := artifact.ParseID(value)
-		return err
+		return artifact.ParseID(value)
 	case workflowControlDataset, workflowControlCheckpoint:
 		var value string
 		if err := strictjson.Decode(bytes.NewReader(raw), &value); err != nil {
-			return err
+			return artifact.ID{}, err
 		}
 		id, err := artifact.ParseID(value)
 		artifactKind := artifact.KindDataset
@@ -956,9 +992,9 @@ func validateWorkflowValue(controlType workflowControlType, raw json.RawMessage)
 			artifactKind = artifact.KindCheckpoint
 		}
 		if err != nil || id.Kind() != artifactKind {
-			return errors.Join(err, fmt.Errorf("%s artifact required", artifactKind))
+			return artifact.ID{}, errors.Join(err, fmt.Errorf("%s artifact required", artifactKind))
 		}
-		return nil
+		return artifact.ID{}, nil
 	case workflowControlInteger:
 		target = new(int64)
 	case workflowControlNumber:
@@ -966,15 +1002,15 @@ func validateWorkflowValue(controlType workflowControlType, raw json.RawMessage)
 	case workflowControlBoolean:
 		target = new(bool)
 	default:
-		return errors.New("invalid control type")
+		return artifact.ID{}, errors.New("invalid control type")
 	}
 	if err := strictjson.Decode(bytes.NewReader(raw), target); err != nil {
-		return err
+		return artifact.ID{}, err
 	}
 	if number, ok := target.(*float64); ok && !checked.Finite64(*number) {
-		return errors.New("number must be finite")
+		return artifact.ID{}, errors.New("number must be finite")
 	}
-	return nil
+	return artifact.ID{}, nil
 }
 
 // speechOutputStream delivers provisional chunks through the selected operation.

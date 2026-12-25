@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -24,7 +25,8 @@ import (
 // submitted with a prompt enhancement as its source, the enhancement's identity sorting before its request's, is
 // followed by a generation page that did not send it, and when it completes its comparison sets its picture against the
 // control picture its recorded request names, the request told from the enhancement by its stored schema. The page had
-// read the run's first JSON input, the enhancement, and offered no source.
+// read the run's first JSON input, the enhancement, and offered no source. The control picture the request names is a
+// source of the run beside the enhancement.
 func TestWebUIBrowserMOSSResumedRunReadsItsRequestBesideItsEnhancement(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the resumed request leg uses Chromium through cmd/webui-lane")
@@ -110,8 +112,8 @@ func TestWebUIBrowserMOSSResumedRunReadsItsRequestBesideItsEnhancement(t *testin
 	}
 	var detail browseRunDetail
 	testcheck.NoError(t, json.Unmarshal(serveTestRequest(fixture.handler, http.MethodGet, "/runs?id="+status.Run.String(), "").Body.Bytes(), &detail))
-	if len(detail.Inputs) != 2 || detail.Inputs[0] != enhancement.Descriptor.ID {
-		t.Fatalf("the run's inputs are %v; want the enhancement %s before its request", detail.Inputs, enhancement.Descriptor.ID)
+	if len(detail.Inputs) != 3 || detail.Inputs[0] != enhancement.Descriptor.ID || !slices.Contains(detail.Inputs, picture.Descriptor.ID) {
+		t.Fatalf("the run's inputs are %v; want the enhancement %s before its request, and the control picture %s", detail.Inputs, enhancement.Descriptor.ID, picture.Descriptor.ID)
 	}
 	a := string(testcheck.Must(json.Marshal(picture.Descriptor.ID.String()))(t))
 	check(`(() => {

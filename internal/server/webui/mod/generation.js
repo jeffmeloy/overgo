@@ -348,18 +348,6 @@
     return videoTarget(workbench, "source_clip", "source_clip");
   }
 
-  function sources(controls, input) {
-    const ids = new Set();
-    function visit(control, value) {
-      if (!value) return;
-      if (control.type === "artifact" && control.media) ids.add(value);
-      for (const child of control.fields || []) visit(child, value[child.name]);
-      if (control.item) for (const item of value) visit(control.item, item);
-    }
-    for (const control of controls || []) visit(control, input[control.name]);
-    return [...ids];
-  }
-
   function chooseSlot(workbench, slot, id) {
     frameCaptureSeq++;
     const { capability, preset, parent, control } = slot;
@@ -916,5 +904,5 @@
       el("label", { class: "control" }, el("span", { text: "Column to class" }), answer), note);
   }
 
-  window.overgo.workflowWorkspace({ id: "generation", scope: "generation", media, sources, setup, preview: depthPreview, renderEvidence: shown, assist: tableAssist });
+  window.overgo.workflowWorkspace({ id: "generation", scope: "generation", media, setup, preview: depthPreview, renderEvidence: shown, assist: tableAssist });
 })();

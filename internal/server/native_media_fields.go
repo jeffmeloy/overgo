@@ -15,11 +15,10 @@ import (
 )
 
 // BookStudio paths belong to the client. Only stored identities enter a
-// workflow, both in its controls and as sources of its recorded output.
+// workflow's controls.
 type nativeReferences struct {
-	h       *Handler
-	ctx     context.Context
-	sources []artifact.ID
+	h   *Handler
+	ctx context.Context
 }
 
 func nativeControl(controls []workflowControl, name string) workflowControl {
@@ -72,12 +71,10 @@ func (r *nativeReferences) document(fields map[string]json.RawMessage, controls 
 	return r.store(fields, name, id, mediaType)
 }
 
+// store binds a list-form reference to its slot where the stored file is of the slot's kind; that the file is stored
+// with its content is held for every artifact control as the run is prepared (prepareWorkflowInput).
 func (r *nativeReferences) store(fields map[string]json.RawMessage, name string, id artifact.ID, mediaType string) error {
-	desc, found, err := r.h.repository.Artifact(r.ctx, id)
-	if err != nil {
-		return err
-	}
-	available, err := r.h.repository.HasContent(r.ctx, id)
+	desc, _, err := r.h.repository.Artifact(r.ctx, id)
 	if err != nil {
 		return err
 	}
@@ -85,11 +82,8 @@ func (r *nativeReferences) store(fields map[string]json.RawMessage, name string,
 	if strings.HasSuffix(mediaType, "/") {
 		matches = strings.HasPrefix(desc.MediaType, mediaType)
 	}
-	if !found || !available || !matches {
+	if !matches {
 		return fmt.Errorf("%s requires stored %s content", name, mediaType)
-	}
-	if !slices.Contains(r.sources, id) {
-		r.sources = append(r.sources, id)
 	}
 	fields[name], err = json.Marshal(id)
 	return err

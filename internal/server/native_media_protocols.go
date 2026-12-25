@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/operation"
 	"overgo/internal/recipe"
@@ -69,7 +68,7 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 		writeInvalidRequest(response, err)
 		return
 	}
-	status, ok := h.runNativeWorkflow(response, request, capability, input, refs.sources...)
+	status, ok := h.runNativeWorkflow(response, request, capability, input)
 	if !ok {
 		return
 	}
@@ -224,7 +223,7 @@ func (h *Handler) nativeWorkflowRequest(
 func marshalWorkflowInput[T any](controls []workflowControl, fields map[string]T) (json.RawMessage, error) {
 	input, err := json.Marshal(fields)
 	if err == nil {
-		err = validateWorkflowInput(controls, input)
+		_, err = validateWorkflowInput(controls, input)
 	}
 	return input, err
 }
@@ -266,9 +265,8 @@ func (h *Handler) runNativeWorkflow(
 	request *http.Request,
 	capability WorkflowCapability,
 	input json.RawMessage,
-	sources ...artifact.ID,
 ) (operation.Status, bool) {
-	status, err := h.waitNativeWorkflow(request.Context(), capability, input, sources...)
+	status, err := h.waitNativeWorkflow(request.Context(), capability, input)
 	if err != nil {
 		writeGenerationError(response, err)
 		return operation.Status{}, false
@@ -280,8 +278,8 @@ func (h *Handler) runNativeWorkflow(
 	return status, true
 }
 
-func (h *Handler) waitNativeWorkflow(ctx context.Context, capability WorkflowCapability, input json.RawMessage, sources ...artifact.ID) (operation.Status, error) {
-	id, err := h.submitWorkflow(ctx, workflowGeneration, capability, input, sources)
+func (h *Handler) waitNativeWorkflow(ctx context.Context, capability WorkflowCapability, input json.RawMessage) (operation.Status, error) {
+	id, err := h.submitWorkflow(ctx, workflowGeneration, capability, input, nil)
 	if err != nil {
 		return operation.Status{}, err
 	}

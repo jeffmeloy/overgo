@@ -6,26 +6,13 @@
       "title": "Stop paying again for confidence already earned: re-tests of commits a landing has superseded, whole packages owed by one test variable, a README that waits on a full remeasurement, a card kept from the run that waits. Each row is counted from the records and deletes more than it adds.",
       "steps": [
         {
-          "id": "readme-picture-time",
-          "title": "Read a picture's or clip's README time from its three newest attempts started alike, say how each started, and delete the timing-request column.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAPersonsTimeIsTheMedianOfItsNewestAttempts$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/validate"
-          ],
-          "rationale": "In scorecard-20261221T162730Z all 12 picture and clip rows read their time at a person's size from one attempt. Four stand 1.4x to 5.7x over the five before them in the same cell (Krea 292.9 s beside 62.5-65.1 s), all of it wall in stages that read weights. -readme would print them as the models' speed. The timing-request column is the first output the README's test says it leaves out; Krea's reads 290.6 s at 512 x 512. The scorecard's own reading stays its run's."
-        },
-        {
           "id": "readme",
           "title": "Rebuild the README's generated parts from the newest record and retype the lines that cite the old one.",
           "verify": "go run ./cmd/validate -readme -check",
           "files": [
             "README.md"
           ],
-          "rationale": "README.md reads scorecard-20261206T210651Z, 17 records old. go run ./cmd/validate -readme rewrites its five marked parts from scorecard-20261221T162730Z with no cycle, and this check holds the text to that record. Retype by hand what cites the old record as current (the run under Served models, three Linux timings), the three lines that call picture and clip speed warm, which no record holds, and the Klein section, which the kept matched rows now read level or ahead. The push is decision push-origin.",
-          "depends_on": [
-            "confidence/readme-picture-time"
-          ]
+          "rationale": "README.md reads scorecard-20261206T210651Z, 17 records old. go run ./cmd/validate -readme rewrites its five marked parts from scorecard-20261221T162730Z with no cycle, and this check holds the text to that record. Retype by hand what cites the old record as current (the run under Served models, three Linux timings), the three lines that call picture and clip speed warm, which no record holds, and the Klein section, which the kept matched rows now read level or ahead. The push is decision push-origin."
         },
         {
           "id": "retest-unpinned",

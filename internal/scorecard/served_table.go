@@ -127,8 +127,8 @@ func (record Record) HighlightsSummary() string {
 		}
 		if row.Task == recipe.TaskVideoGen && row.Cells[metric.PeakMemory].Value > 0 {
 			for _, cell := range row.Warm {
-				if cell.Contract.Metric == userSizeTimeMetric && cell.Value > 0 && (fastVideoMs == 0 || cell.Value < fastVideoMs) {
-					fastVideoMs, fastVideoName = cell.Value, row.Name
+				if level, _ := cell.newestLevel(); cell.Contract.Metric == userSizeTimeMetric && level > 0 && (fastVideoMs == 0 || level < fastVideoMs) {
+					fastVideoMs, fastVideoName = level, row.Name
 				}
 			}
 		}

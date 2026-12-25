@@ -108,11 +108,12 @@ func TestAMediaCellRecordsThePresetItRan(t *testing.T) {
 	for _, column := range metric.Columns {
 		row.Cells[column] = scorecard.Cell{Reason: "a fixture measures nothing"}
 	}
-	row.Cells[metric.FirstOutput] = scorecard.Cell{Value: 13_000, Unit: "ms", Source: testutil.ArtifactID(t, artifact.KindEvidence, "clip attempt"),
-		Preset: media.Preset{Width: 32, Height: 16, Frames: 21, Steps: 2, Guidance: 5, Sampler: "flow UniPC", Shift: 5}}
+	row.Warm = []scorecard.Cell{{Value: 13_000, Unit: "ms", Source: testutil.ArtifactID(t, artifact.KindEvidence, "clip attempt"),
+		Contract: scorecard.Contract{Metric: "time to the whole output, at the size a person asks for"},
+		Preset:   media.Preset{Width: 32, Height: 16, Frames: 21, Steps: 2, Guidance: 5, Sampler: "flow UniPC", Shift: 5}}}
 	testcheck.Must(scorecard.Publish(scorecard.Directory(roots.Store), time.Date(2026, time.November, 8, 12, 0, 0, 0, time.UTC), scorecard.Record{Rows: []scorecard.Row{row}}))(t)
 	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-root", root, "-readme"}, io.Discard))
-	want := "| Wan | — | 13.0 s (32 x 16, 21 frames, 2 steps, flow UniPC, guidance 5, shift 5) | — |\n" + readmeSpeedEnd
+	want := "| Wan | 13.0 s (32 x 16, 21 frames, 2 steps, flow UniPC, guidance 5, shift 5) | — |\n" + readmeSpeedEnd
 	if written := string(testcheck.Must(os.ReadFile(readme))(t)); !strings.Contains(written, want) {
 		t.Fatalf("the README after -readme =\n%s\nwant the clip's time with its preset:\n%s", written, want)
 	}

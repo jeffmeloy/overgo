@@ -11,9 +11,10 @@
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
           "files": [
             "internal/latentimage",
+            "internal/model",
             "cmd/evaluate"
           ],
-          "rationale": "The same test grows by the 1,072-row Ref2VA prompt at 960x544: merger rows and the whole conditioning against ComfyUI's 4B path, positions on the three-axis grid the 32B path already lays. It logs, without holding, how far ComfyUI's own 4B conditioning sits from its 32B one for text and for picture rows (the adapter's approximation, not Overgo's to mend) and, for the first time, Overgo's 32B conditioning against ComfyUI's."
+          "rationale": "The same test grows by the Ref2VA prompt with two pictures at 960x544, 1,071 rows on the donor: tokens, tags, three-axis positions and embedding are the recording's bits, the vision map sits within roundoff, and the merger's rows and the whole conditioning stay within root two of ComfyUI's own spread between arithmetics. How far its 4B sits from its 32B, and Overgo's 32B from ComfyUI's, is measured once by hand for the landing message."
         },
         {
           "id": "h3-platos-key-encoder",
@@ -23,7 +24,7 @@
             "internal/latentvideo",
             "cmd/evaluate"
           ],
-          "rationale": "The test's rows come through the shot's own condition writer with the encoder chosen, so the selection is held by the rows already checked. One v14 shot is drawn by hand for its condition time, card peak and host peak against the 32B encoder's measured 24 s, 2.17 GiB and 1.83 GiB; the reported 17 GB saving has no source here. No draw parity is claimed: draws are chaotic and the two encoders differ by the adapter's own error. A served field waits for BookStudio to ask for it.",
+          "rationale": "The test's rows come through the shot's own condition writer with the encoder chosen, so the selection is held by rows already checked; the evaluation verb's copy of that writer goes, and with it the refusal of reference sounds. One v14 shot is drawn by hand for its condition time, card peak and host peak against the 32B encoder's 24 s, 2.17 GiB and 1.83 GiB. No draw parity is claimed: draws are chaotic and the encoders differ by the adapter's own error. A served field waits for BookStudio to ask.",
           "depends_on": [
             "bookstudio-integration/platos-key-pictures"
           ]

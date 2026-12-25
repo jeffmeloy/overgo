@@ -8,28 +8,6 @@
   },
   "items": [
     {
-      "id": "review-ends",
-      "title": "Remove a failed load before its requests hear of it, and compare a pinned comparison without running its program.",
-      "steps": [
-        {
-          "id": "failed-load",
-          "title": "Remove a failed load before its requests hear of it, and compare a pinned comparison without running its program.",
-          "verify": "go test -count=1 ./internal/capabilityruntime ./internal/latentimage ./internal/latentvideo -run '^(TestBoundedSessionAdmission|TestH3AVPlacesTheReferencesAShotHas|TestAServedShotNamesItsEncoder)$'",
-          "files": [
-            "cmd/evaluate/packed_heldout_model_test.go",
-            "cmd/recipe/naming_reads_no_weights_test.go",
-            "internal/capabilityruntime/session_admission_test.go",
-            "internal/capabilityruntime/session_director.go",
-            "internal/capabilityruntime/session_refusal_test.go",
-            "internal/latentimage/h3_dit_test.go",
-            "internal/latentvideo/ref2va_shot_test.go",
-            "internal/server/webui_browser_every_state_test.go"
-          ],
-          "rationale": "What SQA-1027 and SQA-1034 left. A failed load answered its requests before its entry was gone: remove the entry first and drop the branch for meeting it. Its test case hung a gate for 10 minutes. TestPackedHeldoutQuality ran a pinned program on pinned input. Cases for the unrounded fc2 product and a refused shard. Refused twice on 12-25 by other tests: one allowed for the readahead of every attached drive, one took a reply not begun for one that had ended."
-        }
-      ]
-    },
-    {
       "id": "targeted-studies",
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [

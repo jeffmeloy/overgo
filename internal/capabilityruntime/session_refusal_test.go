@@ -24,9 +24,9 @@ import (
 // (director-retire): it fails the request with its error, the session stays,
 // and the next request is served by it, loading nothing. A request cancelled
 // as its session resets ends with its cancellation, loading nothing, and the
-// session stays the same way.
+// session stays the same way. It does not run in parallel: a load closes the
+// idle sessions of every director in the process (ReleaseIdleSessions).
 func TestTheDirectorRetiresOnlyARefusingSession(t *testing.T) {
-	t.Parallel()
 	store, _, program := capabilityFixture(t, "refusing-session")
 	loads, resets, closes := 0, 0, 0
 	refusal := fmt.Errorf("the session cannot hold this request beside what it holds (%w)", ErrResidentRefuses)

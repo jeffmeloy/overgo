@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -24,8 +22,8 @@ import (
 )
 
 // unreadWeights is how many bytes of a fixture's weights no write filled, a hole that dwarfs what a naming reads (the
-// store and a GGUF's header, some 1.3 MB) and the readahead a read of the header pulls in after it (4 MiB at most on
-// this machine's disks): a command that reads the weights pays for all of them but that readahead in its own reads.
+// store and a GGUF's header, some 1.3 MB): a command that reads the weights pays for all of them in its own reads,
+// also for those the kernel holds already.
 const unreadWeights = 64 << 20
 
 // TestNamingAModelReadsNoWeights holds every command that names a model whose identity the store's memo remembers,
@@ -36,8 +34,7 @@ const unreadWeights = 64 << 20
 //
 // The weights end in a hole the model was judged with, put out of memory before each command (fsatomictest.Evict), so
 // a reading of them pays for the hole in this process's reads (/proc/self/io rchar), on a tmpfs, whose holes hold no
-// page, as on a disk, all of it but what the kernel read ahead of the header (unreadLimit). The test runs alone, as
-// the process's reads are all of its tests'.
+// page, as on a disk. The test runs alone, as the process's reads are all of its tests'.
 func TestNamingAModelReadsNoWeights(t *testing.T) {
 	ctx := t.Context()
 	directory, path, _, _, _ := measuredFixtureHolding(t, unreadWeights)
@@ -60,12 +57,11 @@ func TestNamingAModelReadsNoWeights(t *testing.T) {
 			return err
 		}},
 	}
-	limit := unreadLimit(t)
 	for _, command := range commands {
 		// What an earlier command left in memory, a later one would not pay for.
 		testcheck.NoError(t, fsatomictest.Evict(path))
-		if read := readBy(t, command.run); read >= limit {
-			t.Errorf("%s read %d bytes naming a model its memo remembers, the %d unread bytes of its weights but what is read ahead of their header", command.name, read, limit)
+		if read := readBy(t, command.run); read >= unreadWeights {
+			t.Errorf("%s read %d bytes naming a model its memo remembers, which holds its weights' %d unread bytes", command.name, read, unreadWeights)
 		}
 	}
 
@@ -94,23 +90,9 @@ func TestNamingAModelReadsNoWeights(t *testing.T) {
 			return fmt.Errorf("the measurement ended before its load: %w", err)
 		}
 		return nil
-	}); read >= limit {
-		t.Errorf("recipe measure of a capability model read %d bytes before its load, the %d unread bytes of its weights but what is read ahead", read, limit)
+	}); read >= unreadWeights {
+		t.Errorf("recipe measure of a capability model read %d bytes before its load, which holds its weights' %d unread bytes", read, unreadWeights)
 	}
-}
-
-// unreadLimit is how many bytes of the unread weights a reading of them pays for at least: all but the largest
-// readahead a block device here takes (/sys/class/bdi/*/read_ahead_kb), which a read of the header just before them
-// may have brought in. A tmpfs reads none ahead.
-func unreadLimit(t *testing.T) int64 {
-	t.Helper()
-	settings := testcheck.Must(filepath.Glob("/sys/class/bdi/*/read_ahead_kb"))(t)
-	var ahead int64
-	for _, setting := range settings {
-		kilobytes := testcheck.Must(os.ReadFile(setting))(t)
-		ahead = max(ahead, testcheck.Must(strconv.ParseInt(strings.TrimSpace(string(kilobytes)), 10, 64))(t)<<10)
-	}
-	return unreadWeights - ahead
 }
 
 // readBy is how many bytes this process read through its files while run ran (processmeasure.ReadUse).

@@ -40,19 +40,19 @@ type SessionInput interface {
 }
 
 type sessionEntry[Model any] struct {
-	mu      sync.Mutex
-	model   Model
-	scope   artifact.ID
-	ready   chan struct{}
-	loadErr error
-	// loaderEnded marks a load that failed after the context of the request that started it ended.
-	loaderEnded bool
-	used        uint64
-	borrowers   int
-	dead        bool
-	closing     bool
-	retiring    bool
-	closed      bool
+	mu    sync.Mutex
+	model Model
+	scope artifact.ID
+	ready chan struct{}
+	// loadErr is the failed load's answer to the requests that joined it, none where the load stopped with the request
+	// that started it: each of them loads under its own context.
+	loadErr   error
+	used      uint64
+	borrowers int
+	dead      bool
+	closing   bool
+	retiring  bool
+	closed    bool
 }
 
 // ModelSessionDirector: bounded recipe-bound model sessions.
@@ -884,19 +884,6 @@ func (c *ModelSessionDirector[Input, Model, Output]) leaseEntry(
 			entry.used = c.tick
 			select {
 			case <-entry.ready:
-				if entry.loadErr != nil {
-					if entry.loaderEnded {
-						// A load that stopped with its starter's request is not this request's outcome: the
-						// failed entry is removed and announced, and the next pass loads under this context.
-						if err := c.parkLocked(ctx, c.changed); err != nil {
-							return nil, false, err
-						}
-						continue
-					}
-					loadErr := entry.loadErr
-					c.mu.Unlock()
-					return nil, false, loadErr
-				}
 				if entry.mu.TryLock() {
 					if entry.dead {
 						entry.mu.Unlock()
@@ -917,7 +904,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) leaseEntry(
 				if err := c.parkLocked(ctx, entry.ready); err != nil {
 					return nil, false, err
 				}
-				if entry.loadErr != nil && !entry.loaderEnded {
+				if entry.loadErr != nil {
 					return nil, false, entry.loadErr
 				}
 				continue
@@ -957,9 +944,10 @@ func (c *ModelSessionDirector[Input, Model, Output]) leaseEntry(
 			err = refresh(ctx)
 		}
 		entry.mu.Lock()
-		entry.model, entry.loadErr = model, err
-		entry.loaderEnded = err != nil && ctx.Err() != nil
-		close(entry.ready)
+		entry.model = model
+		if ctx.Err() == nil {
+			entry.loadErr = err
+		}
 		c.mu.Lock()
 		if err == nil {
 			c.loads++
@@ -972,6 +960,8 @@ func (c *ModelSessionDirector[Input, Model, Output]) leaseEntry(
 				c.retiringUsers += entry.borrowers
 			}
 		}
+		// Announced under the lock that removed a failed entry, so no request finds one here.
+		close(entry.ready)
 		dead := entry.dead
 		c.notify()
 		c.mu.Unlock()

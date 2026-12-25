@@ -177,6 +177,11 @@ func TestBoundedSessionAdmission(t *testing.T) {
 				second <- outcome{lease, err}
 			}()
 			waitForParkedSession(t, director)
+			// The load ends while the test holds the director's lock, so it can announce nothing before its entry is gone.
+			director.mu.Lock()
+			var entry *sessionEntry[countedModel]
+			for _, entry = range director.entries {
+			}
 			started := own.err
 			if own.err == nil {
 				started = context.Canceled
@@ -184,15 +189,33 @@ func TestBoundedSessionAdmission(t *testing.T) {
 			} else {
 				close(failed)
 			}
-			if err := <-firstErr; !errors.Is(err, started) {
-				t.Fatalf("the request that started the load = %v, want %v", err, started)
+			for entry.mu.TryLock() {
+				entry.mu.Unlock()
+				runtime.Gosched()
 			}
-			joined := <-second
-			if !errors.Is(joined.err, own.err) || ownLoads.Load() != own.loads {
-				t.Fatalf("the joined request = %v with its own load run %d times, want %v and %d", joined.err, ownLoads.Load(), own.err, own.loads)
+			early := false
+			for range 1000 {
+				select {
+				case <-entry.ready:
+					early = true
+				default:
+					runtime.Gosched()
+				}
 			}
+			director.mu.Unlock()
+			startedErr, joined := <-firstErr, <-second
+			// Released before anything is asserted: the director's Close waits for a lease that is out.
 			if joined.err == nil {
 				testcheck.NoError(t, joined.lease.Release())
+			}
+			if early {
+				t.Fatal("a failed load was announced while a new request could still find its entry")
+			}
+			if !errors.Is(startedErr, started) {
+				t.Fatalf("the request that started the load = %v, want %v", startedErr, started)
+			}
+			if !errors.Is(joined.err, own.err) || ownLoads.Load() != own.loads {
+				t.Fatalf("the joined request = %v with its own load run %d times, want %v and %d", joined.err, ownLoads.Load(), own.err, own.loads)
 			}
 			cancel()
 		})

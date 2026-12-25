@@ -3,6 +3,7 @@ package latentimage
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/roundoff"
@@ -132,9 +133,10 @@ func TestH3AVPlacesTheReferencesAShotHas(t *testing.T) {
 			t.Errorf("%s: draws %d rows of video and %d of audio, want %d and %d", name, video, audio, layout.video, layout.audio)
 		}
 		// Every block of both forms attends in comfy_kitchen's int8, as v14's attention node sets the transformer, and
-		// only the routed form's routes.
+		// only the routed form's routes. A block's second feed-forward projection reads the activated product unrounded
+		// (gated): a whole draw cannot tell the rounded one apart.
 		for _, form := range []*h3Graph{graph, testcheck.Must(compileH3AV(layout, true))(t)} {
-			routed, attended := form != graph, 0
+			routed, attended, fed := form != graph, 0, 0
 			for _, node := range testcheck.Must(tensor.Topological(form.output, form.audioOut))(t) {
 				attention, is := node.Attrs.(tensor.AttentionAttributes)
 				if is && (!attention.Int8 || (attention.Routed != tensor.RoutedAttention{}) != routed) {
@@ -143,9 +145,14 @@ func TestH3AVPlacesTheReferencesAShotHas(t *testing.T) {
 				if is {
 					attended++
 				}
+				if node.Op == tensor.OpMulMat && strings.HasSuffix(node.Inputs[0].Name, ".mlp.fc2.weight") {
+					if fed++; node.Inputs[1].Op != tensor.OpMultiply {
+						t.Fatalf("%s, routed %v: %s reads %v, not the activated product", name, routed, node.Inputs[0].Name, node.Inputs[1].Op)
+					}
+				}
 			}
-			if attended == 0 {
-				t.Fatalf("%s, routed %v: the form attends nowhere", name, routed)
+			if attended == 0 || fed == 0 {
+				t.Fatalf("%s, routed %v: the form attends %d times and feeds %d", name, routed, attended, fed)
 			}
 		}
 	}

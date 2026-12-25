@@ -80,7 +80,7 @@ func TestWebUIBrowserScreensCoverEveryState(t *testing.T) {
 	// The send control is given back a moment after the reply's last request ends, and a click before then sends nothing.
 	settle(`stateReplies() === 1 && !document.querySelector('#panel-chat .cursor') && overgo.api.inFlight() === 0 && !document.querySelector('#panel-chat .send-button').disabled`)
 	check(`stateSend('And what happens when it is too high?')`)
-	settle(`stateReplies() === 2 && !document.querySelector('#panel-chat .cursor') && overgo.api.inFlight() === 0`)
+	settle(`stateReplies() === 2 && !document.querySelector('#panel-chat .cursor') && overgo.api.inFlight() === 0 && !document.querySelector('#panel-chat .send-button').disabled`)
 	shooter.shoot(ctx, browser, "state-conversation")
 
 	check(`(() => { document.querySelector('#settings-toggle').click(); return document.querySelector('#settings-dialog').open; })()`)

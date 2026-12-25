@@ -4,7 +4,6 @@ package latentvideo
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -366,9 +365,9 @@ func newFrozenVideoFixture(t *testing.T, edit bool) frozenVideoFixture {
 	return frozenVideoFixture{model: inventory.Manifest.ID, store: store, directory: directory, definition: definition, program: program, profile: profile}
 }
 
-func closeFrozenVideo(t *testing.T, close func(context.Context) error, libraries []*driver.Library) {
+func closeFrozenVideo(t *testing.T, close func() error, libraries []*driver.Library) {
 	t.Helper()
-	testcheck.NoError(t, close(context.WithoutCancel(t.Context())))
+	testcheck.NoError(t, close())
 	for index, library := range libraries {
 		if stats := library.MemoryStats(); stats.CurrentBytes != 0 || stats.Allocations != 0 {
 			t.Fatalf("closed owner %d leaked: %+v", index, stats)

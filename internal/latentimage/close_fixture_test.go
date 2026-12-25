@@ -1,7 +1,6 @@
 package latentimage
 
 import (
-	"context"
 	"testing"
 
 	"overgo/internal/cuda/driver"
@@ -11,8 +10,8 @@ import (
 )
 
 // closeReporting closes what a test opened, and reports a close that fails.
-func closeReporting(t testing.TB, ctx context.Context, opened interface{ Close(context.Context) error }) {
-	if err := opened.Close(ctx); err != nil {
+func closeReporting(t testing.TB, opened interface{ Close() error }) {
+	if err := opened.Close(); err != nil {
 		t.Errorf("close: %v", err)
 	}
 }

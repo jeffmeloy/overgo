@@ -93,7 +93,7 @@ func executeSpeechInputs[S any](ctx context.Context, e *speechEvaluation, kind s
 	if err != nil {
 		return err
 	}
-	defer session.Close(context.WithoutCancel(ctx))
+	defer session.Close()
 	lease, err := session.Lease(ctx)
 	if err != nil {
 		return err

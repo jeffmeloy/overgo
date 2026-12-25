@@ -38,7 +38,7 @@ func TestImageEightBitAttentionPresetDrawsItsOwnPictureAtAPersonsSize(t *testing
 				t.Errorf("%s's session given preset %q computes its attention in 8 bits: %t", model.directory, preset, generator.request.EightBitAttention)
 			}
 		}
-		closeReporting(t, ctx, generator)
+		closeReporting(t, generator)
 		if bytes.Equal(pictures[0], pictures[1]) {
 			t.Errorf("%s drew the full-precision picture under the preset, so its attention was not the 8-bit kernel's", model.directory)
 		}

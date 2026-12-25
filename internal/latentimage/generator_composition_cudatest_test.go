@@ -77,7 +77,7 @@ func TestMOSSGeneratorLifecycle(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			defer g.Close(context.Background())
+			defer g.Close()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			g.observe = func(name string, _ []float32) error {
@@ -105,13 +105,13 @@ func TestMOSSGeneratorLifecycle(t *testing.T) {
 			if e = g.Reset(t.Context(), request); e == nil {
 				t.Fatal("failed request reused as completed")
 			}
-			if e = g.Close(ctx); e != nil {
+			if e = g.Close(); e != nil {
 				t.Fatal(e)
 			}
 			if g.rotary != nil {
 				t.Fatal("closed state retained")
 			}
-			if e = g.Close(ctx); e != nil {
+			if e = g.Close(); e != nil {
 				t.Fatal(e)
 			}
 		})
@@ -120,7 +120,7 @@ func TestMOSSGeneratorLifecycle(t *testing.T) {
 		invalid := request
 		change(&invalid)
 		if g, e := LoadGenerator(t.Context(), root, profile, invalid); e == nil {
-			g.Close(context.Background())
+			g.Close()
 			t.Fatal("invalid request accepted", invalid)
 		}
 	}
@@ -139,7 +139,7 @@ func TestResidentWeightShapeRefusal(t *testing.T) {
 	out := b.Scale(weight, 2)
 	session, err := graphruntime.NewResidentSession(0)
 	testcheck.NoError(t, err)
-	defer session.Close(context.Background())
+	defer session.Close()
 	if _, err = compileResidentWeights(t.Context(), session, "shape refusal", root, tensor.WeightBindings{weight}, nil, out); err == nil {
 		t.Fatal("equal bytes with transposed dimensions accepted")
 	}
@@ -166,7 +166,7 @@ func TestMOSSGeneratorWorkflow(t *testing.T) {
 	input := testcheck.Must(capabilityruntime.InputContent("overgo.image-gen-input.v1", request))(t)
 	runtime := testcheck.Must(workflowruntime.NewForProgram(store, program))(t)
 	g := testcheck.Must(LoadGenerator(t.Context(), root, profile, request))(t)
-	defer g.Close(context.Background())
+	defer g.Close()
 	testcheck.NoError(t, RegisterRuntime(runtime, inventory.Manifest.ID, g))
 	operation := testcheck.Must(workflowruntime.ExecutionID(definition.ID, t.Name()))(t)
 	result := testcheck.Must(runtime.ExecuteProgram(t.Context(), t.Name(), operation, nil, program, map[recipe.PortName]workflowruntime.Value{definition.Inputs[0].Name: workflowruntime.ArtifactValue(definition.Inputs[0].Data, request, input)}))(t)

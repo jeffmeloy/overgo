@@ -64,7 +64,7 @@ func encodeFluxPictures(ctx context.Context, vaePath string, cfg spatialVAEConfi
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, session.Close(ctx)) }()
+	defer func() { err = errors.Join(err, session.Close()) }()
 	bound := make(map[image.Point]*PictureEncoder)
 	for i, picture := range pictures {
 		if err := ctx.Err(); err != nil {

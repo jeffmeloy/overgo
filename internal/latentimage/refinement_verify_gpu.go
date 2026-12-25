@@ -127,7 +127,7 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 		if err != nil {
 			return err
 		}
-		defer runtime.Close(ctx)
+		defer runtime.Close()
 	}
 	if stage == "conditioning-model" || stage == "conditioning" {
 		return verifyMOSSConditioningModel(ctx, runtime, modelRoot, referenceRoot, stage == "conditioning", output)

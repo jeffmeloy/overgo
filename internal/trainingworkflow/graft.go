@@ -150,7 +150,7 @@ func runGraftViability(config GraftConfig, targetID, donorID artifact.ID) (resul
 		for _, lease := range slices.Backward(leases) {
 			err = errors.Join(err, lease.Release())
 		}
-		err = errors.Join(err, sessions.Close(context.Background()))
+		err = errors.Join(err, sessions.Close())
 	}()
 	var target *densecausal.Model
 	var donor *donorComponent

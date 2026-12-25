@@ -358,8 +358,8 @@ func (d *KleinDenoiser) Velocity(ctx context.Context, text, latent []float32, si
 }
 
 // Close releases the compiled graph and its resident transformer weights.
-func (d *KleinDenoiser) Close(ctx context.Context) error {
+func (d *KleinDenoiser) Close() error {
 	file := d.file
 	d.file = nil
-	return errors.Join(d.encoder.close(), file.Close(), d.session.Close(ctx))
+	return errors.Join(d.encoder.close(), file.Close(), d.session.Close())
 }

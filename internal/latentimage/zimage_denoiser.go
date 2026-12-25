@@ -448,6 +448,6 @@ func (d *ZImageDenoiser) Velocity(ctx context.Context, text, latent []float32, s
 }
 
 // Close releases the transformer and its session.
-func (d *ZImageDenoiser) Close(ctx context.Context) error {
-	return errors.Join(d.blocks.Close(), d.session.Close(ctx))
+func (d *ZImageDenoiser) Close() error {
+	return errors.Join(d.blocks.Close(), d.session.Close())
 }

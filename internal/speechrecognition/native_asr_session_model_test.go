@@ -5,7 +5,6 @@
 package speechrecognition_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -99,10 +98,10 @@ func verifyNativeStreamBoundaries(t *testing.T, store *overgodb.Store, fixture s
 	source.Profile = batch.Contents[0].Descriptor.ID
 	session, err := speechrecognition.LoadSession(t.Context(), store, fixture.Definition.ID, 4<<30)
 	testcheck.NoError(t, err)
-	t.Cleanup(func() { session.Close(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { session.Close() })
 	stream, err := session.OpenStream(t.Context(), speechrecognition.StreamRequest{Source: source})
 	testcheck.NoError(t, err)
-	t.Cleanup(func() { stream.Close(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { stream.Close() })
 	// Execute a prefix, then explicitly abandon its acoustic and text state.
 	if _, err := stream.Process(t.Context(), chunks[0]); err != nil {
 		t.Fatal(err)
@@ -176,8 +175,8 @@ func verifyNativeSession(t *testing.T, store *overgodb.Store, fixture speechreco
 				batch, err := stream.CheckpointBatch("native-stream/restart/" + clip.Name)
 				commit(batch, err)
 				resume = batch.Contents[0].Descriptor.ID
-				testcheck.NoError(t, stream.Close(t.Context()))
-				testcheck.NoError(t, session.Close(t.Context()))
+				testcheck.NoError(t, stream.Close())
+				testcheck.NoError(t, session.Close())
 				session = testcheck.Must(speechrecognition.LoadSession(t.Context(), store, fixture.Definition.ID, 4<<30))(t)
 				stream = testcheck.Must(session.OpenStream(t.Context(), speechrecognition.StreamRequest{Source: source, Resume: batch.Contents[0].Descriptor.ID}))(t)
 			}
@@ -205,8 +204,8 @@ func verifyNativeSession(t *testing.T, store *overgodb.Store, fixture speechreco
 			t.Fatal("checkpoint restart changed output or numerical-state artifact identity")
 		}
 		reference = results
-		testcheck.NoError(t, stream.Close(t.Context()))
-		testcheck.NoError(t, session.Close(context.WithoutCancel(t.Context())))
+		testcheck.NoError(t, stream.Close())
+		testcheck.NoError(t, session.Close())
 		t.Logf("restart=%v waveform chunks=%d first-text=%s completed=%s source-seconds=%.3f; includes store publication and reload, not isolated inference timing; CPU only", restart, len(chunks), firstPartial, time.Since(started), float64(len(clip.PCM))/float64(fixture.Profile.Frontend.SampleRate))
 	}
 	return &nativeStreamRestart{Recipe: fixture.Definition.ID, Source: source, Resume: resume, Chunks: chunks[1:], Expected: reference[1:]}

@@ -49,8 +49,7 @@ func LoadAutoencoderRuntime(directory string) (runtime *AutoencoderRuntime, err 
 	runtime = &AutoencoderRuntime{graph: graph, stats: stats}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, runtime.Close(context.Background()))
-			runtime = nil
+			err, runtime = errors.Join(err, runtime.Close()), nil
 		}
 	}()
 	if runtime.encoder, err = newVAEEncoderCUDASession(checkpoint, graph, device.DefaultOrdinal()); err != nil {
@@ -150,7 +149,7 @@ func (r *AutoencoderRuntime) PeakDeviceBytes() (uint64, error) {
 }
 
 // Close releases both halves from the device.
-func (r *AutoencoderRuntime) Close(context.Context) error {
+func (r *AutoencoderRuntime) Close() error {
 	if r == nil {
 		return nil
 	}

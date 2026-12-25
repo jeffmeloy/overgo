@@ -264,7 +264,7 @@ func senseNovaDevice(l *parity.Campaign, modelDir, fixturesDir string) error {
 		}
 
 		allocations := device.NewAllocationSet(worker)
-		defer func() { _ = allocations.Close(ctx) }()
+		defer func() { _ = allocations.Close() }()
 		inputs := compiled.NewDeviceInputs()
 		for node, m := range map[*tensor.Tensor]routedlm.BF16Matrix{
 			tW0: weights.Timestep.W0, tW2: weights.Timestep.W2,
@@ -331,7 +331,7 @@ func senseNovaDevice(l *parity.Campaign, modelDir, fixturesDir string) error {
 		}
 
 		allocations := device.NewAllocationSet(worker)
-		defer func() { _ = allocations.Close(ctx) }()
+		defer func() { _ = allocations.Close() }()
 		pw0, err := allocations.Upload(ctx, driver.Bytes(weights.Head.W0.Data))
 		if err != nil {
 			return "", math.NaN(), "", err

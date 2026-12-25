@@ -42,14 +42,14 @@ func verifyNativeRestartChild(t *testing.T, encoded string) {
 	store := testcheck.Must(overgodb.Create(request.Store))(t)
 	defer store.Close()
 	session := testcheck.Must(speechrecognition.LoadSession(t.Context(), store, request.Recipe, 4<<30))(t)
-	defer session.Close(t.Context())
+	defer session.Close()
 	wrong := request.Source
 	wrong.Audio = request.Chunks[0].Audio
 	if stream, err := session.OpenStream(t.Context(), speechrecognition.StreamRequest{Source: wrong, Resume: request.Resume}); err == nil || stream != nil {
 		t.Fatal("wrong source restart acquired a lease")
 	}
 	stream := testcheck.Must(session.OpenStream(t.Context(), speechrecognition.StreamRequest{Source: request.Source, Resume: request.Resume}))(t)
-	defer stream.Close(t.Context())
+	defer stream.Close()
 	for i, chunk := range request.Chunks {
 		result, err := stream.Process(t.Context(), chunk)
 		if err != nil || result != request.Expected[i] {

@@ -35,7 +35,7 @@ func TestMOSSBoundedResidency(t *testing.T) {
 	load := func(request Request) *Generator {
 		t.Helper()
 		g := testcheck.Must(LoadGenerator(t.Context(), root, profile, request))(t)
-		t.Cleanup(testutil.Closer(t, context.Background(), g))
+		t.Cleanup(testutil.Closer(t, g))
 		return g
 	}
 	stats := func(g *Generator) graphruntime.ResidentStats {
@@ -137,7 +137,7 @@ func TestMOSSBoundedResidency(t *testing.T) {
 			if kept[g] != kept[cold] {
 				t.Fatalf("a reused session kept %d static bytes after the request and a fresh one %d; want the same, nothing kept from an earlier request", kept[g], kept[cold])
 			}
-			testcheck.NoError(t, cold.Close(t.Context()))
+			testcheck.NoError(t, cold.Close())
 		})
 	}
 	t.Run("two prompts place the encoder once", func(t *testing.T) {
@@ -166,7 +166,7 @@ func TestMOSSBoundedResidency(t *testing.T) {
 	if g.prepared {
 		t.Fatal("cancelled preparation published completion")
 	}
-	testcheck.NoError(t, g.Close(cancelled))
+	testcheck.NoError(t, g.Close())
 	if g.rotary != nil {
 		t.Fatal("closed session retained conditioning")
 	}

@@ -102,7 +102,7 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, model.Close(context.WithoutCancel(ctx))) }()
+	defer func() { err = errors.Join(err, model.Close()) }()
 	if latent, err = ref2vaERSDE(ctx, model, levels, latent, video, s.Seed); err != nil {
 		return err
 	}

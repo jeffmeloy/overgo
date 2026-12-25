@@ -30,7 +30,7 @@ func TestATypedNegativePromptGuidesKreaByNAG(t *testing.T) {
 		return image
 	}
 	guided, unguided := draw(negative), draw(authors)
-	closeReporting(t, ctx, generator)
+	closeReporting(t, generator)
 	if bytes.Equal(guided.Data, reference.Data) {
 		t.Error("a typed negative prompt left the picture as the authors' recipe drew it")
 	}
@@ -38,7 +38,7 @@ func TestATypedNegativePromptGuidesKreaByNAG(t *testing.T) {
 		t.Error("given no negative prompt again, the session drew another picture than the authors' recipe")
 	}
 	loaded := testcheck.Must(LoadGenerator(ctx, directory, profile, negative))(t)
-	defer closeReporting(t, ctx, loaded)
+	defer closeReporting(t, loaded)
 	if fresh, _ := runResidentGeneration(t, ctx, loaded, negative); !bytes.Equal(fresh.Data, guided.Data) {
 		t.Error("a session loaded with the negative prompt drew another picture than one given it by Reset")
 	}

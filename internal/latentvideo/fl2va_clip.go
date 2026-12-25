@@ -114,8 +114,8 @@ type FL2VAWeights struct {
 
 // DropTransformer releases device state on a failed request. Verified
 // host file identities remain usable while the component is leased.
-func (w *FL2VAWeights) DropTransformer(ctx context.Context) error {
-	err := errors.Join(w.transformer.session.Close(ctx), w.decoder.session.Close(ctx), w.text.Close(ctx))
+func (w *FL2VAWeights) DropTransformer() error {
+	err := errors.Join(w.transformer.session.Close(), w.decoder.session.Close(), w.text.Close())
 	w.text = nil
 	w.decoder = fl2vaDecoder{}
 	w.transformer = fl2vaResident{}
@@ -123,10 +123,10 @@ func (w *FL2VAWeights) DropTransformer(ctx context.Context) error {
 }
 
 // Close releases both device weights and prompt files on eviction.
-func (w *FL2VAWeights) Close(ctx context.Context) error {
+func (w *FL2VAWeights) Close() error {
 	w.tokenizer = latentimage.H3KeyframeTokenizer{}
 	w.textScratch = nil
-	err := w.DropTransformer(ctx)
+	err := w.DropTransformer()
 	if w.release != nil {
 		err = errors.Join(err, w.release())
 		w.release = nil
@@ -152,11 +152,11 @@ func (w *FL2VAWeights) Load(ctx context.Context, store artifact.Repository, root
 	transformer, _ := program.Definition().Dependency(recipe.DependencyModel, 2)
 	text, _ := program.Definition().Dependency(recipe.DependencyModel, 1)
 	if w.identity != transformer || w.textID != text || w.textPath != files.TextEncoder {
-		err = w.Close(ctx)
+		err = w.Close()
 		w.identity, w.textID, w.textPath = transformer, text, files.TextEncoder
 	} else {
 		if w.decoder.graph != nil && w.decoder.key != output.decoderKey(clip.Video) {
-			err = w.decoder.session.Close(ctx)
+			err = w.decoder.session.Close()
 			w.decoder = fl2vaDecoder{}
 		}
 		if w.release != nil {

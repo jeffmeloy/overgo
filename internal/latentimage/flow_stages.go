@@ -98,7 +98,7 @@ func loadPacked(ctx context.Context, dir string, p Profile, r Request) (*Generat
 	}
 	flow, ok := session.(stagedFlow)
 	if !ok {
-		return nil, errors.Join(errors.New("latent image: no staged flow for this profile"), session.Close(ctx))
+		return nil, errors.Join(errors.New("latent image: no staged flow for this profile"), session.Close())
 	}
 	if turbo, ok := flow.(*turboSession); ok {
 		turbo.hostWeights = make(map[string][]byte)

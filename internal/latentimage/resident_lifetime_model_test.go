@@ -26,7 +26,7 @@ func TestResidentLifetimeResourceAcceptance(t *testing.T) {
 		Width:  256, Height: 256, Steps: 8, Seed: 42, DynamicShiftMu: 1.15,
 	}
 	generator := testcheck.Must(LoadGenerator(t.Context(), directory, profile, request))(t)
-	t.Cleanup(testutil.Closer(t, t.Context(), generator))
+	t.Cleanup(testutil.Closer(t, generator))
 	var library *driver.Library
 	testcheck.NoError(t, generator.pipeline.runtime.Do(t.Context(), func(state *device.State) error { library = state.Driver; return nil }))
 	session := testcheck.Must(generator.prepare(t.Context(), request))(t)
@@ -40,7 +40,7 @@ func TestResidentLifetimeResourceAcceptance(t *testing.T) {
 		t.Fatal("recovered pipeline published no image")
 	}
 	t.Logf("recovered image SHA256=%x", sha256.Sum256(image.Data))
-	testcheck.NoError(t, generator.Close(t.Context()))
+	testcheck.NoError(t, generator.Close())
 	if stats := library.MemoryStats(); stats.CurrentBytes != 0 || stats.Allocations != 0 {
 		t.Fatalf("closed resident pipeline leaked: %+v", stats)
 	}

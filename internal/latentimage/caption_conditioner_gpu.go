@@ -91,11 +91,11 @@ func (c *CaptionConditioner) Refine(ctx context.Context, caption string) (_ []fl
 }
 
 // Close releases the text path's device state.
-func (c *CaptionConditioner) Close(ctx context.Context) error {
+func (c *CaptionConditioner) Close() error {
 	if c == nil || c.session == nil {
 		return nil
 	}
 	session := c.session
 	c.session = nil
-	return errors.Join(session.Close(ctx), c.conditioner.close())
+	return errors.Join(session.Close(), c.conditioner.close())
 }

@@ -70,7 +70,7 @@ func openUltraTextToImage(t *testing.T) (*Generator, Request) {
 			request.Steps = int8BudgetSteps
 			ctx := t.Context()
 			g := testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
-			t.Cleanup(func() { closeReporting(t, context.WithoutCancel(ctx), g) })
+			t.Cleanup(func() { closeReporting(t, g) })
 			return g, request
 		}
 	}

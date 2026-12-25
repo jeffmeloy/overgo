@@ -96,14 +96,14 @@ func loadRotaryGenerator(ctx context.Context, root string, profile Profile, requ
 	// The cache holds what two branches of the source's longest prompt hold.
 	limit, ok := checked.ProductInt(tensor.PairedExtent, profile.Prompt.MaxTokens, spec.TextHidden)
 	if !ok {
-		return nil, errors.Join(errors.New("rotary image: conditioning cache limit overflows"), runtime.Close(ctx))
+		return nil, errors.Join(errors.New("rotary image: conditioning cache limit overflows"), runtime.Close())
 	}
 	g := &Generator{profile: profile, modelDir: root, shape: LatentShape{ZDim: channels, Height: height, Width: width}, rotary: &rotaryGeneration{runtime: runtime, conditioner: conditioner, conditioned: media.ConditioningCache{Limit: limit, Kept: []string{""}}, transformer: spec, decoder: vae}}
 	if err = g.configureRotary(ctx, request); err == nil {
 		err = admitPicture(ctx, runtime, height*width, spec.Hidden)
 	}
 	if err != nil {
-		err = errors.Join(err, runtime.Close(ctx))
+		err = errors.Join(err, runtime.Close())
 		return nil, err
 	}
 	return g, nil
@@ -522,12 +522,12 @@ func (g *Generator) decodeRotary(ctx context.Context) (result EncodedImage, err 
 	return result, nil
 }
 
-func (g *Generator) closeRotary(ctx context.Context) error {
+func (g *Generator) closeRotary() error {
 	state := g.rotary
 	g.rotary = nil
 	var err error
 	if state.latent != nil {
 		err = state.latent.outputs.Release()
 	}
-	return errors.Join(err, state.runtime.Close(ctx), state.conditioner.close())
+	return errors.Join(err, state.runtime.Close(), state.conditioner.close())
 }

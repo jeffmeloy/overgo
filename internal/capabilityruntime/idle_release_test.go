@@ -15,7 +15,7 @@ import (
 // countedModel counts the Closes of the models its counter is shared by.
 type countedModel struct{ closed *atomic.Int32 }
 
-func (m countedModel) Close(context.Context) error {
+func (m countedModel) Close() error {
 	m.closed.Add(1)
 	return nil
 }
@@ -53,7 +53,7 @@ func TestIdleSessionsGiveTheirMemoryBack(t *testing.T) {
 	}
 	testcheck.NoError(t, again.Release())
 	testcheck.NoError(t, busy.Release())
-	testcheck.NoError(t, director.Close(ctx))
+	testcheck.NoError(t, director.Close())
 	idleSessions.Lock()
 	_, held := idleSessions.directors[director]
 	idleSessions.Unlock()

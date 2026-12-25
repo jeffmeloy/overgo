@@ -873,7 +873,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) leaseEntry(
 			c.notify()
 			c.mu.Unlock()
 			for _, stale := range retired {
-				c.finishRetirement(context.WithoutCancel(ctx), stale)
+				c.finishRetirement(stale)
 			}
 			continue
 		}
@@ -931,7 +931,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) leaseEntry(
 			c.retiring++
 			c.notify()
 			c.mu.Unlock()
-			if err := c.finishRetirement(context.WithoutCancel(ctx), oldest); err != nil {
+			if err := c.finishRetirement(oldest); err != nil {
 				return nil, false, err
 			}
 			continue
@@ -1000,14 +1000,10 @@ func (c *ModelSessionDirector[Input, Model, Output]) parkLocked(ctx context.Cont
 }
 
 // Close stops admission and closes every model the director holds, once. It
-// waits for the leases that are out and the entries being retired, and a wait
-// that is cancelled leaves admission closed and the models open: asked again,
-// Close goes on from there, so a shutdown that was cancelled, its lease
-// returned, closes on the next call what the first did not, where a call
-// that found admission closed once answered that all was done. While one call
-// is closing the models another waits for it, and it and every call after
+// waits for the leases that are out and the entries being retired. While one
+// call is closing the models another waits for it, and it and every call after
 // end as that one ended.
-func (c *ModelSessionDirector[Input, Model, Output]) Close(ctx context.Context) error {
+func (c *ModelSessionDirector[Input, Model, Output]) Close() error {
 	c.mu.Lock()
 	if !c.closed {
 		c.closed = true
@@ -1016,11 +1012,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) Close(ctx context.Context) 
 	for c.residentUsers > 0 || c.residentReads > 0 || c.retiring > 0 || c.shutting || c.parked != "" {
 		changed := c.changed
 		c.mu.Unlock()
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+		<-changed
 		c.mu.Lock()
 	}
 	if c.shut {
@@ -1042,11 +1034,11 @@ func (c *ModelSessionDirector[Input, Model, Output]) Close(ctx context.Context) 
 	for _, entry := range entries {
 		<-entry.ready
 		entry.mu.Lock()
-		result = errors.Join(result, closeEntry(context.WithoutCancel(ctx), entry))
+		result = errors.Join(result, closeEntry(entry))
 		entry.mu.Unlock()
 	}
 	if closeResident {
-		result = errors.Join(result, closeModel(context.WithoutCancel(ctx), resident))
+		result = errors.Join(result, closeModel(resident))
 	}
 	c.mu.Lock()
 	c.shutting, c.shut, c.shutErr = false, true, result
@@ -1084,7 +1076,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) retire(ctx context.Context,
 	}
 	c.notify()
 	c.mu.Unlock()
-	closeErr := closeEntry(context.WithoutCancel(ctx), entry)
+	closeErr := closeEntry(entry)
 	c.mu.Lock()
 	if entry.retiring {
 		entry.retiring = false
@@ -1114,7 +1106,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) releaseBorrower(entry *sess
 	c.notify()
 	c.mu.Unlock()
 	if closeRetired {
-		c.finishRetirement(context.Background(), entry)
+		c.finishRetirement(entry)
 	}
 }
 
@@ -1148,9 +1140,9 @@ func (c *ModelSessionDirector[Input, Model, Output]) supersedeLocked(
 	return idle
 }
 
-func (c *ModelSessionDirector[Input, Model, Output]) finishRetirement(ctx context.Context, entry *sessionEntry[Model]) error {
+func (c *ModelSessionDirector[Input, Model, Output]) finishRetirement(entry *sessionEntry[Model]) error {
 	entry.mu.Lock()
-	err := closeEntry(ctx, entry)
+	err := closeEntry(entry)
 	entry.mu.Unlock()
 	c.mu.Lock()
 	if entry.retiring {
@@ -1167,12 +1159,12 @@ func (c *ModelSessionDirector[Input, Model, Output]) notify() {
 	c.changed = make(chan struct{})
 }
 
-func closeEntry[Model any](ctx context.Context, entry *sessionEntry[Model]) error {
+func closeEntry[Model any](entry *sessionEntry[Model]) error {
 	if entry.closed {
 		return nil
 	}
 	entry.closed = true
-	return closeModel(ctx, entry.model)
+	return closeModel(entry.model)
 }
 
 func decodeJSONInput[Input any](
@@ -1310,9 +1302,9 @@ func executeScalar[Input, Model, Output any](
 	)
 }
 
-func closeModel[Model any](ctx context.Context, model Model) error {
-	if closer, ok := any(model).(interface{ Close(context.Context) error }); ok {
-		return closer.Close(ctx)
+func closeModel[Model any](model Model) error {
+	if closer, ok := any(model).(interface{ Close() error }); ok {
+		return closer.Close()
 	}
 	return nil
 }

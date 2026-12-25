@@ -19,7 +19,7 @@ func TestAKreaPromptMetAgainPlacesNoTextEncoder(t *testing.T) {
 	other := first
 	other.Prompt = "a lighthouse on a cliff at dusk"
 	generator := testcheck.Must(LoadGenerator(ctx, kreaDirOrSkip(t), kreaProfileOrSkip(t), first))(t)
-	defer closeReporting(t, ctx, generator)
+	defer closeReporting(t, generator)
 	fresh, _ := runResidentGeneration(t, ctx, generator, first)
 	// copied is what giving the session request copies to the card, and how long it takes.
 	copied := func(request Request) (uint64, time.Duration) {
@@ -52,7 +52,7 @@ func TestKreaStartup(t *testing.T) {
 	ctx := t.Context()
 	req := Request{Prompt: "A red cup on the table.", Width: 2048, Height: 2048, Steps: 8, Seed: 42, Preset: "eight-bit-attention"}
 	generator := testcheck.Must(LoadGenerator(ctx, kreaDirOrSkip(t), kreaProfileOrSkip(t), req))(t)
-	defer closeReporting(t, ctx, generator)
+	defer closeReporting(t, generator)
 	stats := testcheck.Must(generator.pipeline.runtime.Stats())(t)
 	if n := stats.Execution.HostToDeviceBytes; n != 0 {
 		t.Fatalf("opening a session uploaded %d bytes before the first request", n)

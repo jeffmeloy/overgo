@@ -48,13 +48,13 @@ func newFluxDevSession(ctx context.Context, files PackedFiles, p Profile, width,
 }
 
 // Close releases both graphs in the shared resident session.
-func (s *fluxDevSession) Close(ctx context.Context) error {
+func (s *fluxDevSession) Close() error {
 	if s.denoiser == nil {
 		return nil
 	}
 	d := s.denoiser
 	s.denoiser, s.decoder = nil, nil
-	return d.Close(ctx)
+	return d.Close()
 }
 
 func (s *fluxDevSession) condition(ctx context.Context, prompt string) error {
@@ -71,7 +71,7 @@ func (s *fluxDevSession) condition(ctx context.Context, prompt string) error {
 		return err
 	}
 	if len(text) != len(s.text) {
-		if err := s.Close(ctx); err != nil {
+		if err := s.Close(); err != nil {
 			return err
 		}
 	}

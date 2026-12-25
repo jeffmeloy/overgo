@@ -104,7 +104,7 @@ func mossPrepare(ctx context.Context, root string, profile latentimage.Profile, 
 	if err != nil {
 		return nil, mosstrain.Geometry{}, err
 	}
-	defer encoder.Close(context.WithoutCancel(ctx))
+	defer encoder.Close()
 	process := trainingdata.ImageProcessor(trainingdata.RoleTarget)
 	examples := make([]mosstrain.Example, len(pictures))
 	for index, picture := range pictures {
@@ -123,14 +123,14 @@ func mossPrepare(ctx context.Context, root string, profile latentimage.Profile, 
 		}
 		examples[index] = mosstrain.Example{Geometry: mosstrain.Geometry{Height: height, Width: width}, Latent: latent}
 	}
-	if err := encoder.Close(ctx); err != nil {
+	if err := encoder.Close(); err != nil {
 		return nil, mosstrain.Geometry{}, err
 	}
 	conditioner, err := latentimage.NewCaptionConditioner(root, profile)
 	if err != nil {
 		return nil, mosstrain.Geometry{}, err
 	}
-	defer conditioner.Close(context.WithoutCancel(ctx))
+	defer conditioner.Close()
 	var largest mosstrain.Geometry
 	for index, picture := range pictures {
 		refined, tokens, err := conditioner.Refine(ctx, picture.Caption)
@@ -140,7 +140,7 @@ func mossPrepare(ctx context.Context, root string, profile latentimage.Profile, 
 		examples[index].Refined, examples[index].Geometry.Text = refined, tokens
 		largest = mosstrain.Geometry{Height: examples[index].Geometry.Height, Width: examples[index].Geometry.Width, Text: max(largest.Text, tokens)}
 	}
-	return examples, largest, conditioner.Close(ctx)
+	return examples, largest, conditioner.Close()
 }
 
 // interleavedRows turns a processor's [3, size, size] picture, already in the

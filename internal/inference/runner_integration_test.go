@@ -446,7 +446,7 @@ func TestNativeQwen35FusedContinuousBatch(t *testing.T) {
 	batch := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{
 		MaxSequences: 2, Device: true,
 	}))(t)
-	defer batch.Close(t.Context())
+	defer batch.Close()
 	outputs := testcheck.Must(batch.Step(t.Context(), []SequenceBatchInput{
 		{ID: 10, Tokens: ids}, {ID: 20, Tokens: ids},
 	}))(t)
@@ -466,7 +466,7 @@ func TestNativeQwen35FusedContinuousBatch(t *testing.T) {
 	greedyBatch := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{
 		MaxSequences: 2, Device: true,
 	}))(t)
-	defer greedyBatch.Close(t.Context())
+	defer greedyBatch.Close()
 	selected := testcheck.Must(greedyBatch.StepGreedy(t.Context(), []SequenceBatchInput{
 		{ID: 30, Tokens: ids}, {ID: 40, Tokens: ids},
 	}))(t)
@@ -483,7 +483,7 @@ func TestNativeQwen35FusedContinuousBatch(t *testing.T) {
 	sessionBatch := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{
 		MaxSequences: 1, Device: true,
 	}))(t)
-	defer sessionBatch.Close(t.Context())
+	defer sessionBatch.Close()
 	sessionOutput := testcheck.Must(sessionBatch.StepGreedy(t.Context(), []SequenceBatchInput{{
 		ID: 50, Tokens: ids,
 	}}))(t)
@@ -511,7 +511,7 @@ func TestNativeQwen35FusedContinuousBatch(t *testing.T) {
 		singles[index] = testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{
 			MaxSequences: 1, Device: true,
 		}))(t)
-		defer singles[index].Close(t.Context())
+		defer singles[index].Close()
 		if _, err = singles[index].Step(t.Context(), []SequenceBatchInput{{
 			ID: SequenceID(index + 1), Tokens: ids,
 		}}); err != nil {

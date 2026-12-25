@@ -213,7 +213,7 @@ func TestPublishedPlatoKeysMatchReferenceConditioning(t *testing.T) {
 func tracePlatoKeys(t *testing.T, encoder *ConditioningEncoder, golden *safetensors.Source, i int) {
 	t.Helper()
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer func() { testcheck.NoError(t, session.Close(t.Context())) }()
+	defer func() { testcheck.NoError(t, session.Close()) }()
 	m, input := &encoder.model, encoder.inputs[i]
 	embedding := testcheck.Must(m.embedding(input))(t)
 	layers := map[string][]float32{}

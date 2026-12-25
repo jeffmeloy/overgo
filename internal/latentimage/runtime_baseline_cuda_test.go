@@ -35,7 +35,7 @@ func TestImagePublicationStreamsEncodedArtifact(t *testing.T) {
 	totalStart := time.Now()
 	profile := kreaProfileOrSkip(t)
 	generator := testcheck.Must(LoadGenerator(ctx, kreaModelDir(t), profile, request))(t)
-	defer closeReporting(t, ctx, generator)
+	defer closeReporting(t, generator)
 	loadWall := time.Since(totalStart)
 
 	prepareStart := time.Now()
@@ -87,7 +87,7 @@ func TestImageSessionCacheReusesResidentRuntime(t *testing.T) {
 	}
 	ctx := t.Context()
 	generator := testcheck.Must(LoadGenerator(ctx, kreaModelDir(t), kreaProfileOrSkip(t), request))(t)
-	defer closeReporting(t, ctx, generator)
+	defer closeReporting(t, generator)
 	first, firstWall := runResidentGeneration(t, ctx, generator, request)
 	request.Seed++
 	testcheck.NoError(t, generator.Reset(ctx, request))

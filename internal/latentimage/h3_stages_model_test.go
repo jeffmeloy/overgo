@@ -59,7 +59,7 @@ func TestH3StagesAgainstComfy(t *testing.T) {
 		static[weight] = read(weight.Name)
 	}
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer func() { testcheck.NoError(t, session.Close(ctx)) }()
+	defer func() { testcheck.NoError(t, session.Close()) }()
 	program := testcheck.Must(compileResidentStatic(ctx, session, "H3 stages", static, nil, stages["rotated"], stages["projected"]))(t)
 	result := testcheck.Must(session.Execute(ctx, program, nil))(t)
 	for name, stage := range stages {

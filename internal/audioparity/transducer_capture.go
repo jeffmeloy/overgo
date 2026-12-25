@@ -243,7 +243,7 @@ func traceTransducerCapture(ctx context.Context, store artifact.Reader, datasets
 	if err = errors.Join(err, weights.Close()); err != nil {
 		return transducerCapture{}, nil, err
 	}
-	defer model.Close(context.Background())
+	defer model.Close()
 	frontend, err := audiodsp.NewFrontend(reviewed.Frontend, captureMemoryBytes)
 	if err != nil {
 		return transducerCapture{}, nil, err

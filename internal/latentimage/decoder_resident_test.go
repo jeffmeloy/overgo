@@ -4,7 +4,6 @@ package latentimage
 
 import (
 	"bytes"
-	"context"
 	"testing"
 
 	"overgo/internal/processmeasure"
@@ -23,7 +22,7 @@ func TestTheDecoderIsCompiledOnceASession(t *testing.T) {
 	load := func(request Request) *Generator {
 		t.Helper()
 		g := testcheck.Must(LoadGenerator(t.Context(), root, profile, request))(t)
-		t.Cleanup(testutil.Closer(t, context.Background(), g))
+		t.Cleanup(testutil.Closer(t, g))
 		return g
 	}
 	// draw draws request in g and gives its picture and how many times the decoder was compiled for it.

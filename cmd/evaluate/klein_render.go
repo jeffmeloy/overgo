@@ -309,7 +309,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, session.Close(ctx)) }()
+	defer func() { err = errors.Join(err, session.Close()) }()
 	loaded := preparation + time.Since(started)
 	// sd-server receives the image only after readiness. Keep setup inclusive
 	// and expose its request-specific portion for a like-for-like comparison.

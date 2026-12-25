@@ -27,7 +27,7 @@ func newGatedModel() *gatedModel {
 	return &gatedModel{closing: closing, gate: make(chan struct{}), announce: sync.OnceFunc(func() { close(closing) })}
 }
 
-func (m *gatedModel) Close(context.Context) error {
+func (m *gatedModel) Close() error {
 	m.announce()
 	<-m.gate
 	return nil
@@ -143,7 +143,7 @@ func TestBlockedCloseHoldsCapacityOnEveryRetirementPath(t *testing.T) {
 				}
 				testcheck.NoError(t, got.lease.Release())
 			}
-			testcheck.NoError(t, director.Close(ctx))
+			testcheck.NoError(t, director.Close())
 			if snapshot := director.Snapshot(); snapshot.Retiring != 0 {
 				t.Fatalf("a finished teardown still reads %d retiring: %+v", snapshot.Retiring, snapshot)
 			}

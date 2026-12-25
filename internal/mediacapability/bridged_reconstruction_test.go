@@ -106,7 +106,7 @@ func TestPictureRoundTripsThroughABridgedPair(t *testing.T) {
 		t.Fatalf("the bridged round trip gives no finite ratio: %v", ratio)
 	}
 	opened := testcheck.Must(OpenAutoencoder(t.Context(), directory))(t)
-	defer opened.Close(t.Context())
+	defer opened.Close()
 	back, latent, err := opened.RoundTrip(t.Context(), clip)
 	testcheck.NoError(t, err)
 	if latent.Channels != 768 || latent.Height != 16 || latent.Width != 16 || len(back.Pixels) != len(clip.Pixels) {

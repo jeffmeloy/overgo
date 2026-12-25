@@ -86,7 +86,7 @@ func TestServedMossCompletesEveryUltraSection(t *testing.T) {
 	resident, held := "", driver.ProcessCurrentBytes()
 	release := func() {
 		if generator != nil {
-			closeReporting(t, ctx, generator)
+			closeReporting(t, generator)
 			generator = nil
 		}
 	}

@@ -1,7 +1,6 @@
 package thoughtbank
 
 import (
-	"context"
 	"errors"
 	"path/filepath"
 
@@ -45,7 +44,7 @@ func LoadGenerator(directory string) (*Generator, error) {
 	return &Generator{weights: weights, config: config, tokenizer: tokenizer}, nil
 }
 
-func (g *Generator) Close(context.Context) error {
+func (g *Generator) Close() error {
 	if g != nil {
 		g.weights, g.tokenizer = nil, nil
 	}

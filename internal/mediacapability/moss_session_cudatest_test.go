@@ -84,7 +84,7 @@ func TestMOSSResidentSession(t *testing.T) {
 	pixels := measured.Output.(latentimage.EncodedImage)
 	profile := testcheck.Must(latentimage.ResolveProfile(root))(t)
 	directGen := testcheck.Must(latentimage.LoadGenerator(t.Context(), root, profile, first))(t)
-	defer directGen.Close(context.Background())
+	defer directGen.Close()
 	directRuntime := testcheck.Must(workflowruntime.NewForProgram(store, program))(t)
 	testcheck.NoError(t, latentimage.RegisterRuntime(directRuntime, source.Inventory.Manifest.ID, directGen))
 	directInput := testcheck.Must(capabilityruntime.InputContent("overgo.image-gen-input.v1", first))(t)
@@ -151,7 +151,7 @@ func TestMOSSResidentSession(t *testing.T) {
 	if measured.Load <= 0 || director.Snapshot().Entries != 1 {
 		t.Fatal("extent change did not replace bounded session")
 	}
-	testcheck.NoError(t, director.Close(t.Context()))
+	testcheck.NoError(t, director.Close())
 	if snapshot := director.Snapshot(); snapshot.Active != 0 || snapshot.Entries != 0 || !snapshot.Closed {
 		t.Fatal("close leaked session", snapshot)
 	}

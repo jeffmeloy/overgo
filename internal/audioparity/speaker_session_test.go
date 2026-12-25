@@ -84,7 +84,7 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 	publication.commit(t, batch, err)
 	session, err := speechrecognition.LoadSession(t.Context(), store, definition.ID, adapterAcceptanceMemory)
 	testcheck.NoError(t, err)
-	defer session.Close(t.Context())
+	defer session.Close()
 	corpus, annotations := verifySpeakerCorpus(t, corpus, &publication)
 	var oracle []struct {
 		File  string
@@ -172,7 +172,7 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 		t.Fatal("incomplete selected cases")
 	}
 	verifySpeakerSessionControls(t, root, session, &publication, policy, commit, environment.ID)
-	testcheck.NoError(t, session.Close(t.Context()))
+	testcheck.NoError(t, session.Close())
 	testcheck.NoError(t, store.Close())
 	verifySpeakerCommand(t, sourceDirectory, commit, storePath, definition.ID, profile, policy, commandInputs, expectedScores, expectedWords)
 	fmt.Printf("HONESTY speaker stored CPU sessions=%d/%d; fresh native command parity; annotation-conditioned word preservation; AMI training overlap; no held-out generalization or GPU credit\n", completed, corpus.Selected)

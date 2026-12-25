@@ -258,7 +258,7 @@ func h3Denoise(ctx context.Context, path string, hidden []float32, tags []int32,
 	if err != nil {
 		return out, err
 	}
-	defer func() { err = errors.Join(err, session.Close(ctx)) }()
+	defer func() { err = errors.Join(err, session.Close()) }()
 	load := func(label string, g *h3Graph, static map[*tensor.Tensor][]float32) (*graphruntime.ResidentProgram, error) {
 		return g.load(ctx, session, label, path, source, static, g.output)
 	}

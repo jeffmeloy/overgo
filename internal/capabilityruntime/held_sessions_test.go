@@ -48,7 +48,7 @@ func TestASessionServesTheNextRequestLoaded(t *testing.T) {
 	if loads != 2 {
 		t.Fatalf("a request after the session was given back made %d loads in all, want it loaded again", loads)
 	}
-	testcheck.NoError(t, director.Close(t.Context()))
+	testcheck.NoError(t, director.Close())
 }
 
 // TestASessionAboutToLoadReleasesTheIdleOnes verifies that a model about to load takes the card back from the sessions
@@ -90,6 +90,6 @@ func TestASessionAboutToLoadReleasesTheIdleOnes(t *testing.T) {
 	if idleClosed.Load() != 1 {
 		t.Fatalf("a model loaded beside an idle session, which closed %d times, want once before the load", idleClosed.Load())
 	}
-	testcheck.NoError(t, director.Close(t.Context()))
-	testcheck.NoError(t, components.Close(t.Context()))
+	testcheck.NoError(t, director.Close())
+	testcheck.NoError(t, components.Close())
 }

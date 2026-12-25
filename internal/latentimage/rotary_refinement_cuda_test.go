@@ -20,7 +20,7 @@ func TestMOSSRotaryRefinementCUDAGolden(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer runtime.Close(t.Context())
+	defer runtime.Close()
 	for _, length := range []int{2, 4} {
 		t.Run(fmt.Sprint(length), func(t *testing.T) {
 			p, e := compileRotaryRefinementProgram(refinementSpec(), 1e-6, length, dtype.BF16)
@@ -60,7 +60,7 @@ func TestMOSSRotaryRefinementRMSBoundary(t *testing.T) {
 	source := testcheck.Must(safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", "refinement-rms.safetensors")))(t)
 	defer source.Close()
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer runtime.Close(t.Context())
+	defer runtime.Close()
 	b := tensor.NewBuilder()
 	x := b.Input("x", dtype.F32, tensor.MustShape(128))
 	y := b.BF16Round(b.RMSNormNativeMean(x, 1e-6))

@@ -233,7 +233,7 @@ func readGoldenCase(t *testing.T, root string, profile Profile, golden goldenCas
 	request := golden.request(t, recording)
 	wantLatent, wantPicture := recording.latent(t, golden.sampler), recording.picture(t, golden.finished)
 	generator := testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
-	defer closeReporting(t, ctx, generator)
+	defer closeReporting(t, generator)
 	drawn := func(request Request, decode bool) (latent []float32, picture []byte) {
 		t.Helper()
 		session := testcheck.Must(generator.prepare(ctx, request))(t)

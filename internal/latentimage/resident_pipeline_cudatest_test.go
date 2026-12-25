@@ -40,7 +40,7 @@ func TestResidentImagePipelineRetainsTextAndLatentOnDevice(t *testing.T) {
 	vae := testcheck.Must(CompileVAEProgram(vaeDecoder, vaeExtent, vaeExtent, dtype.F32))(t)
 	ctx := t.Context()
 	pipeline := testcheck.Must(NewResidentImagePipeline(ctx, encoder, fusion, denoiser, vae, fixtureTimestepProgram(transformerSpec), modelDir, 0))(t)
-	defer closeReporting(t, ctx, pipeline)
+	defer closeReporting(t, pipeline)
 	embed := f32slice(syntheticEncoderEmbed(fixtureSeq, encoderSpec.Hidden))
 	conditioning := testcheck.Must(pipeline.Condition(ctx, "a fixture", embed))(t)
 	defer conditioning.Release()

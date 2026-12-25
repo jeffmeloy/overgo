@@ -3,7 +3,6 @@
 package mediacapability
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -95,9 +94,9 @@ func TestMediaStagePeaksAreRecorded(t *testing.T) {
 		record.Requests = append(record.Requests, reading)
 	}
 	// closed gives back a family's sessions before the next family loads.
-	closed := func(director interface{ Close(context.Context) error }) {
+	closed := func(director interface{ Close() error }) {
 		t.Helper()
-		testcheck.NoError(t, director.Close(t.Context()))
+		testcheck.NoError(t, director.Close())
 	}
 
 	krea, pictures := servePictures(t, "krea-stage-peaks"), pictureService(t)
@@ -160,7 +159,7 @@ func wanService(t *testing.T) *wanDirector {
 	t.Helper()
 	director := testcheck.Must(wanSessions())(t)
 	t.Cleanup(func() {
-		if err := director.Close(context.Background()); err != nil {
+		if err := director.Close(); err != nil {
 			t.Error(err)
 		}
 	})

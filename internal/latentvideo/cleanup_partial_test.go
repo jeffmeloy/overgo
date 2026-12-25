@@ -1,7 +1,6 @@
 package latentvideo
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -44,8 +43,8 @@ func (m *hostMemory) MemcpyHtoD(driver.DevicePtr, []byte) error {
 // TestVideoCleanupSurvivesCancellationAndPartialConstruction gives a video session's device state back whatever
 // stopped it (SQA-782). An autoencoder's weight upload that fails at an allocation or a copy, part way through an
 // operation's weights or after some, leaves every allocation it made in the session's hold, which its Close frees, and
-// an upload that succeeds holds each once, which a binding failing after it leaves held too. A camera adapter closed
-// under a cancelled request releases its programs and stops its session's worker.
+// an upload that succeeds holds each once, which a binding failing after it leaves held too. A camera adapter's close
+// releases its programs and stops its session's worker.
 func TestVideoCleanupSurvivesCancellationAndPartialConstruction(t *testing.T) {
 	values := [][]float32{{1, 2}, {3}, {4, 5, 6}}
 	for _, test := range []struct {
@@ -74,9 +73,7 @@ func TestVideoCleanupSurvivesCancellationAndPartialConstruction(t *testing.T) {
 			}
 		})
 	}
-	t.Run("cancelled camera adapter close", func(t *testing.T) {
-		canceled, cancel := context.WithCancel(t.Context())
-		cancel()
+	t.Run("camera adapter close", func(t *testing.T) {
 		builder := tensor.NewBuilder()
 		input := builder.Input("input", dtype.F32, tensor.MustShape(2))
 		output := builder.Scale(input, 2)
@@ -87,12 +84,12 @@ func TestVideoCleanupSurvivesCancellationAndPartialConstruction(t *testing.T) {
 			session:  graphruntime.NewResidentSessionOn(worker, nil),
 			programs: map[[2]int]*wanCamAdapterProgram{{1, 1}: {resident: program, input: input, output: output}},
 		}
-		testcheck.NoError(t, adapter.Close(canceled))
+		testcheck.NoError(t, adapter.Close())
 		if program.Graph != nil || len(adapter.programs) != 0 {
-			t.Fatal("a cancelled close left the adapter's program holding its graph")
+			t.Fatal("a close left the adapter's program holding its graph")
 		}
 		if err := worker.Do(t.Context(), func(*device.State) error { return nil }); err == nil {
-			t.Fatal("the adapter's worker still runs after a cancelled close")
+			t.Fatal("the adapter's worker still runs after its close")
 		}
 	})
 }

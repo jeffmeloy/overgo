@@ -144,7 +144,7 @@ func DepthPreview(root string, request Request) (_ EncodedImage, err error) {
 	}
 	sections := newPictureSections(root, filled.Width, filled.Height, nil)
 	ctx := context.Background()
-	defer func() { err = errors.Join(err, sections.close(ctx)) }()
+	defer func() { err = errors.Join(err, sections.close()) }()
 	depth, err := sections.controlDepth(ctx, *filled.Control)
 	if err != nil {
 		return EncodedImage{}, err

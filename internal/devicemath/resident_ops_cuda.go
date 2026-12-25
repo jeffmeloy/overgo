@@ -108,7 +108,7 @@ func (s *ResidentOpsSession) Close() error {
 		s.module, s.handle, s.library = 0, 0, nil
 		return result
 	})
-	return errors.Join(result, s.allocations.Close(context.Background()))
+	return errors.Join(result, s.allocations.Close())
 }
 
 // ResidentArena reuses one scope-owned device slab by liveness mark.

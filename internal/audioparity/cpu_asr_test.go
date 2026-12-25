@@ -3,7 +3,6 @@
 package audioparity
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -62,7 +61,7 @@ func testASRReference(t *testing.T, device bool) {
 	const referenceMemoryBytes = 4 << 30
 	encoder, err := speechrecognition.LoadEncoder(t.Context(), weights, declaration, referenceMemoryBytes)
 	testcheck.NoError(t, err)
-	defer encoder.Close(context.Background())
+	defer encoder.Close()
 	if device {
 		testcheck.NoError(t, encoder.BindDevice(t.Context(), 0))
 	}

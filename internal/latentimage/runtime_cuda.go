@@ -461,11 +461,11 @@ func loadGenerator(ctx context.Context, modelDir string, profile Profile, reques
 		return nil, err
 	}
 	if err := admitPicture(ctx, pipeline.runtime, gridH*gridW, spec.Transformer.Hidden); err != nil {
-		return nil, errors.Join(err, pipeline.Close(ctx))
+		return nil, errors.Join(err, pipeline.Close())
 	}
 	schedule, err := flowSchedule(request)
 	if err != nil {
-		return nil, errors.Join(err, pipeline.Close(ctx))
+		return nil, errors.Join(err, pipeline.Close())
 	}
 	generator.pipeline, generator.embed, generator.negative, generator.schedule = pipeline, prompt.embed, prompt.negative, schedule
 	return generator, nil
@@ -774,13 +774,13 @@ func (g *Generator) decode(ctx context.Context, session *Generator) (EncodedImag
 	return image, err
 }
 
-func (g *Generator) Close(ctx context.Context) error {
+func (g *Generator) Close() error {
 	if g == nil {
 		return nil
 	}
 	// The files the session held beside its model (its adapters, its depth checkpoint) go with it, so they may be
 	// replaced and the next session reads them again (adapter-hold).
-	pictures := g.pictures.close(ctx)
+	pictures := g.pictures.close()
 	if g.held != nil {
 		pictures = errors.Join(pictures, g.held())
 	}
@@ -788,15 +788,15 @@ func (g *Generator) Close(ctx context.Context) error {
 	if g.flow != nil {
 		flow := g.flow
 		g.flow, g.draw = nil, flowStages{}
-		return errors.Join(pictures, flow.Close(ctx))
+		return errors.Join(pictures, flow.Close())
 	}
 	if g.rotary != nil {
-		return errors.Join(pictures, g.closeRotary(ctx))
+		return errors.Join(pictures, g.closeRotary())
 	}
 	if g.pipeline == nil {
 		return pictures
 	}
-	err := g.pipeline.Close(ctx)
+	err := g.pipeline.Close()
 	g.pipeline = nil
 	g.embed = nil
 	return errors.Join(pictures, err)

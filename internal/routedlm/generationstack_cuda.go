@@ -87,7 +87,7 @@ func NewDeviceGenerationSession(
 		resources: device.NewAllocationSet(worker),
 	}
 	fail := func(err error) (*DeviceGenerationSession, error) {
-		return nil, errors.Join(err, session.resources.Close(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, session.resources.Close())
 	}
 	inputBytes := uint64(image.Tokens) * uint64(cfg.HiddenSize) * 4
 	for index, prefix := range prefixes {
@@ -297,7 +297,7 @@ func (b *generationStackBranch) bindPrefix(layer int) {
 }
 
 // Close releases retained prefix KV and input storage.
-func (s *DeviceGenerationSession) Close(ctx context.Context) error {
+func (s *DeviceGenerationSession) Close() error {
 	if s == nil {
 		return nil
 	}
@@ -309,7 +309,7 @@ func (s *DeviceGenerationSession) Close(ctx context.Context) error {
 	s.closed = true
 	s.weights = nil
 	s.branches = nil
-	return s.resources.Close(context.WithoutCancel(ctx))
+	return s.resources.Close()
 }
 
 type branchDeviceWeights struct {

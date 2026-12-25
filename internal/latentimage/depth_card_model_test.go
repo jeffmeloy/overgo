@@ -27,7 +27,7 @@ func TestADepthMapCostsASecondOnce(t *testing.T) {
 	const width, height = 1024, 576
 	control := DepthControl{Picture: base64.StdEncoding.EncodeToString(ultraPictureBytes(t))}
 	sections := newPictureSections(root, width, height, nil)
-	t.Cleanup(func() { testcheck.NoError(t, sections.close(ctx)) })
+	t.Cleanup(func() { testcheck.NoError(t, sections.close()) })
 	controlled := func(which string) ([]float32, uint64, uint64) {
 		t.Helper()
 		began := time.Now()

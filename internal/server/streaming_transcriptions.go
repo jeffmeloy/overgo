@@ -44,7 +44,7 @@ func (workspace *TranscriptionWorkspace) openTranscriptionStream(ctx context.Con
 		return nil, err
 	}
 	if err := workspace.checkActivation(ctx); err != nil {
-		return nil, errors.Join(err, session.Close(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, session.Close())
 	}
 	return &transcriptionHTTPStream{workspace: workspace, session: session}, nil
 }
@@ -141,7 +141,7 @@ func (h *Handler) nativeStreamingTranscriptions(response http.ResponseWriter, re
 		writeInvalidRequest(response, err)
 		return
 	}
-	defer session.session.Close(context.WithoutCancel(request.Context()))
+	defer session.session.Close()
 	flusher, ok := beginSSE(response)
 	if !ok {
 		return

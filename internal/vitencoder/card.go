@@ -69,7 +69,7 @@ func (d *cardDevice) Close() error {
 	if d.executor != nil {
 		closing = d.executor.Close()
 	}
-	return errors.Join(closing, d.allocations.Close(context.Background()), d.worker.Close())
+	return errors.Join(closing, d.allocations.Close(), d.worker.Close())
 }
 
 // OpenCard puts the encoder's blocks and final norm on the device of ordinal.

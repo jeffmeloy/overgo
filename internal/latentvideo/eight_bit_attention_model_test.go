@@ -114,7 +114,7 @@ func TestWanEightBitAttentionKeepsItsClipsWithinTheirBound(t *testing.T) {
 					prompt, mean, wanEightBitFramePSNR)
 			}
 		}
-		testcheck.NoError(t, runtime.Close(t.Context()))
+		testcheck.NoError(t, runtime.Close())
 	}
 }
 

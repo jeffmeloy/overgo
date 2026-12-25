@@ -1,7 +1,6 @@
 package sensenovarecipe
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 
@@ -54,7 +53,7 @@ func newProductionGenerationFixture(t testing.TB) (*overgodb.Store, recipe.Progr
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
 	generator := testcheck.Must(LoadGenerator(ctx, store, senseNovaModelDir(t), definition))(t)
 	t.Cleanup(func() {
-		if err := generator.Close(context.WithoutCancel(t.Context())); err != nil {
+		if err := generator.Close(); err != nil {
 			t.Errorf("close: %v", err)
 		}
 	})

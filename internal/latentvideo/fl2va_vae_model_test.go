@@ -192,7 +192,7 @@ func TestFL2VAWarmDecoder(t *testing.T) {
 	cold, _ := decodeFL2VAControl(t, o, clip, 5<<30)
 	o.weights = new(FL2VAWeights)
 	o.weights.transformer.session = testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer func() { testcheck.NoError(t, o.weights.Close(ctx)) }()
+	defer func() { testcheck.NoError(t, o.weights.Close()) }()
 	base := driver.ProcessCurrentBytes()
 	for i, latent := range []float32{1, 0} {
 		clip.VideoLatent[0] = latent

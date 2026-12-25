@@ -32,7 +32,7 @@ func picturePublished(t *testing.T, root string, request latentimage.Request) ([
 	if !ok {
 		t.Fatal("missing image")
 	}
-	testcheck.NoError(t, director.Close(t.Context()))
+	testcheck.NoError(t, director.Close())
 	return image.Data, pictures.execution.Program.Definition().Model.String()
 }
 

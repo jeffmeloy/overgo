@@ -93,7 +93,7 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 	var resident [2]*routedlm.DeviceBranchWeights
 	for branch := range resident {
 		resident[branch] = testcheck.Must(routedlm.NewDeviceBranchWeights(t.Context(), worker, source, cfg, binding, branch))(t)
-		defer resident[branch].Close(t.Context())
+		defer resident[branch].Close()
 	}
 	prefixes, prefixStats, err := routedlm.RunDevicePrefixStacks(
 		t.Context(), worker, cuda, source, cfg, binding, rope, resident[0],
@@ -107,14 +107,14 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 	generation := testcheck.Must(routedlm.NewDeviceGenerationSession(
 		t.Context(), worker, cuda, source, cfg, binding, rope, resident[1], image, conditional, unconditional,
 	))(t)
-	defer generation.Close(t.Context())
+	defer generation.Close()
 	sessionStats := generation.SetupStats
 	t.Logf("SenseNova retained generation session: graphs=%d setup=%.3fs prefix=%.3fGiB",
 		sessionStats.Graphs, sessionStats.SetupWall.Seconds(), float64(sessionStats.PrefixBytes)/(1<<30))
 	flowSession := testcheck.Must(routedlm.NewDeviceFlowPeripheralSession(
 		t.Context(), worker, cuda, flow, image, vision, flowTerminal, terminal.FinalNorm[1], cfg.RMSNormEps,
 	))(t)
-	defer flowSession.Close(t.Context())
+	defer flowSession.Close()
 	var z []float32
 	err = worker.Do(t.Context(), func(state *device.State) error {
 		stream := torchrng.NewStream(oracle.Request.Seed)

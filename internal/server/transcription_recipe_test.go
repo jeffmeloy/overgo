@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"testing"
 
 	"overgo/internal/modelrecipe"
@@ -32,5 +31,5 @@ func TestCompiledTranscriptionRecipeLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("evaluate's native session cannot load the compiled recipe: %v", err)
 	}
-	testcheck.NoError(t, session.Close(context.WithoutCancel(ctx)))
+	testcheck.NoError(t, session.Close())
 }

@@ -177,7 +177,7 @@ func checkFL2VABoundaries(facts modelartifact.TensorInventoryDocument, encoder s
 // back, and the extent of the latent between them.
 type Autoencoder interface {
 	RoundTrip(ctx context.Context, source latentvideo.SourceVideo) (latentvideo.SourceVideo, latentvideo.SourceVideoShape, error)
-	Close(context.Context) error
+	Close() error
 }
 
 // autoencoderInventory reads the one file an autoencoder is, whichever
@@ -272,7 +272,7 @@ func OpenAutoencoder(ctx context.Context, path string) (Autoencoder, error) {
 			return nil, err
 		}
 		if err := runtime.UseLibrary(ctx); err != nil {
-			return nil, errors.Join(err, runtime.Close(ctx))
+			return nil, errors.Join(err, runtime.Close())
 		}
 		return runtime, nil
 	}
@@ -314,4 +314,4 @@ func (a representationAutoencoder) RoundTrip(ctx context.Context, source latentv
 }
 
 // Close releases nothing: the pair holds no device.
-func (representationAutoencoder) Close(context.Context) error { return nil }
+func (representationAutoencoder) Close() error { return nil }

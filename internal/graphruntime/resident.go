@@ -618,8 +618,8 @@ func (s *ResidentSession) Stats() (ResidentStats, error) {
 	return ResidentStats{StaticBytes: s.staticBytes, HeldBytes: held, Device: deviceStats, Execution: executionStats}, err
 }
 
-// Close releases all resident resources, whatever the context says (device.Worker.Cleanup).
-func (s *ResidentSession) Close(context.Context) error {
+// Close releases all resident resources through device.Worker.Cleanup.
+func (s *ResidentSession) Close() error {
 	if s == nil {
 		return nil
 	}

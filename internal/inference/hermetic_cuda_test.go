@@ -31,11 +31,11 @@ func TestHermeticCUDAContinuousCacheParity(t *testing.T) {
 	deviceBatch := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{
 		MaxSequences: 2, Device: true,
 	}))(t)
-	defer deviceBatch.Close(t.Context())
+	defer deviceBatch.Close()
 	hostBatch := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{
 		MaxSequences: 2,
 	}))(t)
-	defer hostBatch.Close(t.Context())
+	defer hostBatch.Close()
 
 	// A decode session is keyed by the past page it was compiled to read as
 	// well as its target page, so replays happen only within one page
@@ -260,11 +260,11 @@ func TestHermeticCUDACapacityCachePageBoundary(t *testing.T) {
 	deviceBatch := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{
 		MaxSequences: 1, Device: true,
 	}))(t)
-	defer deviceBatch.Close(t.Context())
+	defer deviceBatch.Close()
 	hostBatch := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{
 		MaxSequences: 1,
 	}))(t)
-	defer hostBatch.Close(t.Context())
+	defer hostBatch.Close()
 
 	// prefill 2 -> decode single tokens; cache.Tokens after each step = 2,3,4,5,6,7,8.
 	// pastTokens=4 crosses page 0->1 (Cap 4->8); pastTokens=5,6,7 replay inside the

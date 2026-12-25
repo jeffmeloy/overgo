@@ -52,7 +52,7 @@ func benchmarkKrea2048(b *testing.B, request Request) {
 	totalStart := time.Now()
 	profile := testcheck.Must(ResolveProfile(kreaModelDir(b)))(b)
 	generator := testcheck.Must(LoadGenerator(ctx, kreaModelDir(b), profile, request))(b)
-	defer closeReporting(b, ctx, generator)
+	defer closeReporting(b, generator)
 	loadWall := time.Since(totalStart)
 
 	prepareStart := time.Now()

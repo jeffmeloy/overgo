@@ -18,7 +18,7 @@ import (
 func TestATextEncoderHoldsOneBlockOnTheCard(t *testing.T) {
 	s, root, catalog := mossSmallEncoder(t, "model-small-v3-cuda.safetensors", "c96f1e0e709c9569840b10356bc55a47fd002585477fbe2e2692c37bb150786b")
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer session.Close(t.Context())
+	defer session.Close()
 	conditioner := modelConditioner{catalog: catalog, root: root}
 	var texts []textInput
 	var embeddings, want [][]float32

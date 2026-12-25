@@ -36,7 +36,7 @@ func TestWorkbenchRewardRunTrainsInItsOwnProcessOnTheDevice(t *testing.T) {
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	held := device.NewAllocationSet(worker)
-	defer held.Close(ctx)
+	defer held.Close()
 	if _, err := held.Allocate(ctx, heldDeviceBytes); err != nil {
 		t.Fatal(err)
 	}

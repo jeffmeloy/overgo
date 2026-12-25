@@ -4,7 +4,6 @@ package diffusionimage
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -72,7 +71,7 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 	generator, err := LoadResidentGenerator(t.Context(), directory, cases[0].request)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
-		if err := generator.Close(context.WithoutCancel(t.Context())); err != nil {
+		if err := generator.Close(); err != nil {
 			t.Error(err)
 		}
 	})
@@ -130,7 +129,7 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 			t.Logf("CURRENT_MEDIA %s", measurement)
 		})
 	}
-	testcheck.NoError(t, generator.Close(context.WithoutCancel(t.Context())))
+	testcheck.NoError(t, generator.Close())
 	if err := generator.Reset(t.Context(), cases[0].request); err == nil {
 		t.Fatal("closed generator accepted work")
 	}

@@ -313,7 +313,7 @@ func openThoughtBankSession(ctx context.Context, store *overgodb.Store, value ma
 	}
 	session, err := openCapabilitySession(ctx, store, value, source, recipe.TaskGeneration, nil, processReading(), func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
 		generator, err := thoughtbank.LoadGenerator(path)
-		return thoughtBankRuntime{generator}, generator.Close, err
+		return thoughtBankRuntime{generator}, func(context.Context) error { return generator.Close() }, err
 	})
 	return session, true, err
 }

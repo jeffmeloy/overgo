@@ -56,7 +56,7 @@ func TestResidentSamplingDeviceAcceptance(t *testing.T) {
 		X, Out  []float32
 	}](t, "fixtures/simplediffusion/real_forward.json")
 	forward := testcheck.Must(CompileResidentForward(t.Context(), model, 0, 1, golden.H, golden.W))(t)
-	t.Cleanup(testutil.Closer(t, context.WithoutCancel(t.Context()), forward))
+	t.Cleanup(testutil.Closer(t, forward))
 	actual := testcheck.Must(forward.Execute(t.Context(), golden.X))(t)
 	requireWithin(t, "independent vendor forward", actual, golden.Out, tolReal)
 	const steps, seed = 3, int64(7)
@@ -100,7 +100,7 @@ func TestResidentSamplingDeviceAcceptance(t *testing.T) {
 	if recovered.Device.CurrentBytes != stable.Device.CurrentBytes || recovered.Device.PeakBytes != stable.Device.PeakBytes {
 		t.Fatalf("repeated sampling grew storage: stable=%+v recovered=%+v", stable.Device, recovered.Device)
 	}
-	testcheck.NoError(t, forward.Close(context.WithoutCancel(t.Context())))
+	testcheck.NoError(t, forward.Close())
 	if _, err := forward.Sample(t.Context(), steps, seed); err == nil {
 		t.Fatal("closed sampler accepted")
 	}
@@ -184,7 +184,7 @@ func measureSamplingSequence(t *testing.T, directory, mode string) samplingMeasu
 	}
 	started := counter()
 	forward := testcheck.Must(CompileResidentForward(t.Context(), model, 0, 1, size, size))(t)
-	t.Cleanup(testutil.Closer(t, context.WithoutCancel(t.Context()), forward))
+	t.Cleanup(testutil.Closer(t, forward))
 	result := samplingMeasurement{Compile: counter() - started}
 	sample := func() []float32 {
 		t.Helper()

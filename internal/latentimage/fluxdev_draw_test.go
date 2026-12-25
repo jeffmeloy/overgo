@@ -31,7 +31,7 @@ func TestBookStudioFluxServing(t *testing.T) {
 			if g.flow == nil {
 				t.Fatal("Krea bypassed the staged flow")
 			}
-			testcheck.NoError(t, g.Close(t.Context()))
+			testcheck.NoError(t, g.Close())
 		}
 		next := testcheck.Must(packedRequest(p, r))(t)
 		if next.Reference1 != tc.ref || next.Steps != tc.steps {

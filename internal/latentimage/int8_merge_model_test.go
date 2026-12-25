@@ -134,7 +134,7 @@ func drawnSectionLatent(t *testing.T, ctx context.Context, root string, profile 
 	generator, err := LoadGenerator(ctx, root, profile, request)
 	loaded()
 	testcheck.NoError(t, err)
-	defer closeReporting(t, ctx, generator)
+	defer closeReporting(t, generator)
 	session := testcheck.Must(generator.prepare(ctx, request))(t)
 	testcheck.Must(generator.integrate(ctx, session))(t)
 	latent := testcheck.Must(generator.rotary.latent.outputs.CopyToHost(ctx, generator.rotary.latent.node))(t).Data

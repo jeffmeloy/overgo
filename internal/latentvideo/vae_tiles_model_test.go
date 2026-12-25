@@ -25,7 +25,7 @@ func TestWanBoundedCodec(t *testing.T) {
 	start := driver.ProcessCurrentBytes()
 	r := testcheck.Must(LoadAutoencoderRuntime(dir))(t)
 	defer func() {
-		testcheck.NoError(t, r.Close(t.Context()))
+		testcheck.NoError(t, r.Close())
 		if driver.ProcessCurrentBytes() != start {
 			t.Error("Wan VAE leaked device allocations")
 		}

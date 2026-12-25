@@ -79,7 +79,7 @@ func serveEdits(t *testing.T, name string, source latentvideo.SourceVideo) serve
 func editService(t *testing.T) capabilityruntime.Executor {
 	t.Helper()
 	director := testcheck.Must(editSessions())(t)
-	t.Cleanup(testutil.Closer(t, context.Background(), director))
+	t.Cleanup(testutil.Closer(t, director))
 	return editExecutor(director, nil)
 }
 

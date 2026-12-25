@@ -3,7 +3,6 @@
 package audioparity
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -112,7 +111,7 @@ func (f *segmentedFixture) run(t *testing.T) (recipecontract.Transcription, runr
 	session, err := speechrecognition.LoadSession(t.Context(), f.store, f.definition.ID, adapterAcceptanceMemory)
 	testcheck.NoError(t, err)
 	defer func() {
-		if err := session.Close(context.WithoutCancel(t.Context())); err != nil {
+		if err := session.Close(); err != nil {
 			t.Error(err)
 		}
 	}()

@@ -137,7 +137,7 @@ func LoadGenerator(
 	generator := &Generator{source: source, config: config, binding: binding}
 	defer func() {
 		if result != nil {
-			_ = generator.Close(context.Background())
+			_ = generator.Close()
 		}
 	}()
 	if generator.rope, err = routedlm.CompileRopePlan(source, config, binding); err != nil {
@@ -220,13 +220,13 @@ func (g *Generator) Reset(ctx context.Context, request GenerationRequest) error 
 		return err
 	}
 	if g.active != nil {
-		if err := g.active.Close(ctx); err != nil {
+		if err := g.active.Close(); err != nil {
 			return err
 		}
 		g.active = nil
 	}
 	if g.activeFlow != nil {
-		if err := g.activeFlow.Close(ctx); err != nil {
+		if err := g.activeFlow.Close(); err != nil {
 			return err
 		}
 		g.activeFlow = nil
@@ -284,7 +284,7 @@ func (g *Generator) prepare(ctx context.Context, request GenerationRequest) (*ge
 	)
 	if err != nil {
 		g.active = nil
-		return nil, errors.Join(err, session.Close(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, session.Close())
 	}
 	g.activeFlow = flow
 	var z []float32
@@ -296,7 +296,7 @@ func (g *Generator) prepare(ctx context.Context, request GenerationRequest) (*ge
 		return seedErr
 	}); err != nil {
 		g.active, g.activeFlow = nil, nil
-		return nil, errors.Join(err, flow.Close(context.WithoutCancel(ctx)), session.Close(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, flow.Close(), session.Close())
 	}
 	return &generationPlan{request: request, guidance: guidance, image: image, schedule: schedule, z: z, session: session, flow: flow}, nil
 }
@@ -306,8 +306,8 @@ func (g *Generator) integrate(ctx context.Context, plan *generationPlan) (genera
 		return generationFeatures{}, errors.New("sensenova recipe: invalid generation plan")
 	}
 	defer func() {
-		_ = plan.flow.Close(context.WithoutCancel(ctx))
-		_ = plan.session.Close(context.WithoutCancel(ctx))
+		_ = plan.flow.Close()
+		_ = plan.session.Close()
 		plan.session, plan.flow, g.active, g.activeFlow = nil, nil, nil, nil
 	}()
 	z := plan.z
@@ -427,22 +427,21 @@ func (g *Generator) decode(ctx context.Context, features generationFeatures) (la
 	return image, err
 }
 
-func (g *Generator) Close(ctx context.Context) error {
+func (g *Generator) Close() error {
 	if g == nil {
 		return nil
 	}
-	ctx = context.WithoutCancel(ctx)
 	var result error
 	if g.active != nil {
-		result = errors.Join(result, g.active.Close(ctx))
+		result = errors.Join(result, g.active.Close())
 		g.active = nil
 	}
 	if g.activeFlow != nil {
-		result = errors.Join(result, g.activeFlow.Close(ctx))
+		result = errors.Join(result, g.activeFlow.Close())
 		g.activeFlow = nil
 	}
 	for branch, weights := range g.resident {
-		result = errors.Join(result, weights.Close(ctx))
+		result = errors.Join(result, weights.Close())
 		g.resident[branch] = nil
 	}
 	if g.cuda != nil {

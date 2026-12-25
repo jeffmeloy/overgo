@@ -44,7 +44,7 @@ func TestAnUnmergedAdapterMatchesItsMergedWeight(t *testing.T) {
 	t.Cleanup(func() { testcheck.NoError(t, adapter.release()) })
 	const tokens, block = 64, 0
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	t.Cleanup(func() { testcheck.NoError(t, session.Close(ctx)) })
+	t.Cleanup(func() { testcheck.NoError(t, session.Close()) })
 
 	draws := rand.New(rand.NewPCG(7, 11))
 	random := func(count int, scale float64) []float32 {

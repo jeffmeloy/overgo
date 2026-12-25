@@ -310,7 +310,7 @@ func OpenH3AV(ctx context.Context, path string, r H3AVRequest) (d *H3AV, err err
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, session.Close(ctx))
+			err = errors.Join(err, session.Close())
 		}
 	}()
 	text, err := refiner.load(ctx, session, "H3 AV text refiner", path, source, map[*tensor.Tensor][]float32{refiner.text: r.Hidden}, refiner.output)
@@ -348,8 +348,8 @@ func OpenH3AV(ctx context.Context, path string, r H3AVRequest) (d *H3AV, err err
 }
 
 // Close releases the transformer and its session.
-func (d *H3AV) Close(ctx context.Context) error {
-	return d.session.Close(ctx)
+func (d *H3AV) Close() error {
+	return d.session.Close()
 }
 
 // Do runs operation on the transformer's card, between its velocities: a sampler draws its noise there.

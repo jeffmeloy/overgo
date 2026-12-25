@@ -4,7 +4,6 @@ package latentimage
 
 import (
 	"bytes"
-	"context"
 	"testing"
 
 	"overgo/internal/media"
@@ -23,7 +22,7 @@ func TestASharpenedPictureReturnsThePictureItDrew(t *testing.T) {
 	draw := func(request Request) EncodedImage {
 		t.Helper()
 		generator := testcheck.Must(LoadGenerator(t.Context(), root, profile, request))(t)
-		defer func() { testcheck.NoError(t, generator.Close(context.Background())) }()
+		defer func() { testcheck.NoError(t, generator.Close()) }()
 		session := testcheck.Must(generator.prepare(t.Context(), request))(t)
 		session = testcheck.Must(generator.integrate(t.Context(), session))(t)
 		return testcheck.Must(generator.decode(t.Context(), session))(t)

@@ -89,7 +89,7 @@ func (s *pictureSections) depthCard(ctx context.Context) (*vitencoder.DepthCard,
 	if s.depth != nil {
 		held := s.depth
 		s.depth, s.depthContent = nil, ""
-		if err := held.Close(ctx); err != nil {
+		if err := held.Close(); err != nil {
 			return nil, err
 		}
 	}
@@ -106,19 +106,19 @@ func (s *pictureSections) depthCard(ctx context.Context) (*vitencoder.DepthCard,
 }
 
 // close releases what the sections built, and the session where they opened it.
-func (s *pictureSections) close(ctx context.Context) error {
+func (s *pictureSections) close() error {
 	if s == nil {
 		return nil
 	}
 	var err error
 	if s.encoder != nil {
-		err = s.encoder.Close(ctx)
+		err = s.encoder.Close()
 	}
 	if s.depth != nil {
-		err = errors.Join(err, s.depth.Close(ctx))
+		err = errors.Join(err, s.depth.Close())
 	}
 	if s.owned {
-		err = errors.Join(err, s.session.Close(ctx))
+		err = errors.Join(err, s.session.Close())
 	}
 	s.encoder, s.depth, s.depthContent, s.session, s.owned = nil, nil, "", nil, false
 	return err

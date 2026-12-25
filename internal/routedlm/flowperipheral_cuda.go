@@ -66,7 +66,7 @@ func NewDeviceFlowPeripheralSession(
 	}
 	defer func() {
 		if result != nil {
-			_ = session.Close(context.WithoutCancel(ctx))
+			_ = session.Close()
 		}
 	}()
 	var statics []flowStaticInput
@@ -344,10 +344,10 @@ func (s *DeviceFlowPeripheralSession) FlowHeadVelocity(
 }
 
 // Close releases retained projection weights.
-func (s *DeviceFlowPeripheralSession) Close(ctx context.Context) error {
-	if s == nil || s.closed {
-		return nil
+func (s *DeviceFlowPeripheralSession) Close() error {
+	if s != nil && !s.closed {
+		s.closed = true
+		return s.resources.Close()
 	}
-	s.closed = true
-	return s.resources.Close(context.WithoutCancel(ctx))
+	return nil
 }

@@ -178,12 +178,12 @@ func (o FL2VAOutput) prepare(ctx context.Context, c FL2VAClip) (fl2vaPrepared, e
 			fits, err = fl2vaRoom(ctx, text, denoiser.StaticBytes())
 		}
 		if !fits {
-			err = errors.Join(err, text.Close(ctx))
+			err = errors.Join(err, text.Close())
 			o.weights.text = nil
 		}
 	}
 	if err != nil || loadErr != nil {
-		err = errors.Join(err, o.weights.DropTransformer(ctx))
+		err = errors.Join(err, o.weights.DropTransformer())
 	}
 	return p, errors.Join(err, loadErr)
 }
@@ -197,7 +197,7 @@ func (o FL2VAOutput) placeFirstDraw(ctx context.Context, c latentimage.FlowCondi
 	}
 	defer func() {
 		if o.weights.transformer.session == nil {
-			err = errors.Join(err, s.Close(ctx))
+			err = errors.Join(err, s.Close())
 		}
 	}()
 	file, err := gguf.Open(o.files.Transformer)
@@ -282,7 +282,7 @@ func (o FL2VAOutput) sample(ctx context.Context, p *fl2vaPrepared) (err error) {
 			if err == nil && o.weights.transformer.session != nil {
 				o.weights.decoder = decoder
 			} else {
-				err = errors.Join(err, decoder.session.Close(ctx))
+				err = errors.Join(err, decoder.session.Close())
 			}
 		}
 	}()

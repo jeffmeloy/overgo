@@ -84,9 +84,7 @@ func TestSenseNovaCancellationRecovery(t *testing.T) {
 	}
 	image := testcheck.Must(generator.decode(t.Context(), features))(t)
 	checkImage(t, image, features.patches)
-	if err := generator.Close(canceled); err != nil {
-		t.Fatal("close failed with canceled request context", err)
-	}
+	testcheck.NoError(t, generator.Close())
 	closed := library.MemoryStats()
 	if closed.CurrentBytes != 0 {
 		t.Fatalf("closed generator retains %d bytes", closed.CurrentBytes)

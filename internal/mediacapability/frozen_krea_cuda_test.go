@@ -3,7 +3,6 @@
 package mediacapability
 
 import (
-	"context"
 	"encoding/json"
 	"math"
 	"os"
@@ -78,7 +77,7 @@ func TestFrozenKreaGeneration(t *testing.T) {
 	testcheck.NoError(t, err)
 	loadWall := time.Since(loaded)
 	t.Cleanup(func() {
-		if err := generator.Close(context.WithoutCancel(t.Context())); err != nil {
+		if err := generator.Close(); err != nil {
 			t.Error(err)
 		}
 	})
@@ -131,7 +130,7 @@ func TestFrozenKreaGeneration(t *testing.T) {
 	if len(result.NodeWalls) != len(program.Stages()) {
 		t.Fatal("missing current execution phases")
 	}
-	testcheck.NoError(t, generator.Close(context.WithoutCancel(t.Context())))
+	testcheck.NoError(t, generator.Close())
 	if err := generator.Reset(t.Context(), request); err == nil {
 		t.Fatal("closed generator admitted another request")
 	}

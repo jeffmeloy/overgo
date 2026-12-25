@@ -72,7 +72,7 @@ func encodeFL2VAText(ctx context.Context, encoderPath string, p *latentimage.H3Q
 	}
 	defer func() {
 		if session != nil {
-			err = errors.Join(err, session.Close(ctx))
+			err = errors.Join(err, session.Close())
 		}
 	}()
 	budget, err := devicebudget.Declared()

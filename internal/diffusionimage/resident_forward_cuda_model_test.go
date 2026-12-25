@@ -3,7 +3,6 @@
 package diffusionimage
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
@@ -33,7 +32,7 @@ func TestRealResidentForwardLeadership(t *testing.T) {
 	}
 	compileStarted := time.Now()
 	forward := testcheck.Must(CompileResidentForward(t.Context(), model, 0, 1, golden.H, golden.W))(t)
-	defer forward.Close(context.Background())
+	defer forward.Close()
 	compileWall := time.Since(compileStarted)
 	before := testcheck.Must(forward.Stats())(t)
 	coldStarted := time.Now()

@@ -386,7 +386,7 @@ func loadRecognizer(ctx context.Context, _ artifact.Repository, path string, pro
 	for _, node := range program.Definition().Nodes {
 		if node.Placement == recipe.PlacementHybrid {
 			if err := recognizer.BindDevice(ctx, 0); err != nil {
-				return nil, errors.Join(err, recognizer.Close(context.WithoutCancel(ctx)))
+				return nil, errors.Join(err, recognizer.Close())
 			}
 		}
 	}

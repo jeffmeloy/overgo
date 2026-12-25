@@ -124,7 +124,7 @@ func (c qwen3Conditioning) run(ctx context.Context, path string, ids []int32, sc
 		if err != nil {
 			return nil, nil, err
 		}
-		defer func() { err = errors.Join(err, session.Close(ctx)) }()
+		defer func() { err = errors.Join(err, session.Close()) }()
 	}
 	program, err := session.Compile(ctx, "Qwen3 text encoder", nil, p.output)
 	if err != nil {

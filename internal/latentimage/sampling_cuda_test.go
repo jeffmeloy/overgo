@@ -55,7 +55,7 @@ func TestMOSSSamplingWeightFailureReleasesPartialBindings(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer runtime.Close(t.Context())
+	defer runtime.Close()
 	b := tensor.NewBuilder()
 	first := b.Input("available", dtype.F32, tensor.MustShape(2))
 	missing := b.Input("missing", dtype.F32, first.Shape)
@@ -79,7 +79,7 @@ func TestMOSSSamplingCancellationRecovers(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer runtime.Close(t.Context())
+	defer runtime.Close()
 	c := cases[0]
 	settings := samplingSettings(t, c)
 	prefix := "cuda-bf16." + c.Name + "."
@@ -128,7 +128,7 @@ func TestMOSSSamplingCUDAGolden(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer runtime.Close(t.Context())
+	defer runtime.Close()
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			prefix := "cuda-bf16." + c.Name + "."
@@ -185,7 +185,7 @@ func TestTheRotarySamplersNegativePassWeighsItsPrompt(t *testing.T) {
 	oracle, cases := samplingFixture(t)
 	root := samplingModelFixture(t)
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer runtime.Close(t.Context())
+	defer runtime.Close()
 	c := cases[0]
 	prompt := refinementValues(t, oracle, "cuda-bf16."+c.Name+".positive")
 	weights := slices.Repeat([]float32{1}, len(prompt)/denoiserSpec().TextHidden)

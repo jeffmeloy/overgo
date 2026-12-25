@@ -39,7 +39,7 @@ func TestDeviceDecodeSpan(t *testing.T) {
 	// Teacher-forced host oracle: consume each span token one step at a
 	// time and record the greedy selection after every position.
 	oracle := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{MaxSequences: 1}))(t)
-	defer oracle.Close(t.Context())
+	defer oracle.Close()
 	want := make([]tokenizer.TokenID, len(tokens))
 	var oracleTokens, oraclePosition uint32
 	for index, token := range tokens {

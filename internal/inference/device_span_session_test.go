@@ -22,7 +22,7 @@ func TestSpanDecodeSession(t *testing.T) {
 	// Teacher-forced host oracle over the full token history.
 	tokens := []tokenizer.TokenID{1, 4, 5, 6}
 	oracle := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{MaxSequences: 1}))(t)
-	defer oracle.Close(t.Context())
+	defer oracle.Close()
 	want := make([]tokenizer.TokenID, len(tokens))
 	for index, token := range tokens {
 		out, stepErr := oracle.Step(ctx, []SequenceBatchInput{{

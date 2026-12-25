@@ -174,7 +174,7 @@ func (codec H3VAEOptions) run(ctx context.Context, path string, w, h int, encode
 		return nil, errors.Join(err, worker.Close())
 	}
 	session := graphruntime.NewResidentSessionOn(worker, runtime)
-	defer func() { err = errors.Join(err, session.Close(ctx)) }()
+	defer func() { err = errors.Join(err, session.Close()) }()
 	p, program, side, err := codec.prepare(ctx, session, runtime, w, h, encode)
 	if err != nil {
 		return nil, err

@@ -87,7 +87,7 @@ func TestSDCppConditioningAndTurboLoRA(t *testing.T) {
 			t.Run("device", func(t *testing.T) {
 				ctx := t.Context()
 				session := testcheck.Must(latentimage.NewFlowSession(ctx, files, p, q.Width, q.Height, c.Pictures...))(t)
-				defer func() { testcheck.NoError(t, session.Close(ctx)) }()
+				defer func() { testcheck.NoError(t, session.Close()) }()
 				render := testcheck.Must(session.Draw(ctx, latentimage.Request{Prompt: q.Prompt, Seed: q.Seed, Width: q.Width, Height: q.Height, Steps: p.Sampling.DefaultSteps, Denoise: q.Strength}))(t)
 				// As in the pinned still verdict, require a closer match to the server
 				// than either image has to the unchanged input.
@@ -239,7 +239,7 @@ func checkTurboProjection(t *testing.T, path, adapter string, c latentimage.Flow
 	x := b.Input("activation", dtype.F32, tensor.MustShape(in, 1))
 	y := testcheck.Must(g.Project(site, x))(t)
 	s := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer func() { testcheck.NoError(t, s.Close(ctx)) }()
+	defer func() { testcheck.NoError(t, s.Close()) }()
 	p := testcheck.Must(s.Compile(ctx, "turbo", nil, y))(t)
 	testcheck.NoError(t, g.Bind(ctx, s, p))
 	base := testcheck.Must(gguf.Open(path))(t)

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"testing"
 
 	"overgo/internal/modelrecipe"
@@ -44,7 +43,7 @@ func workspaceDevice(t *testing.T, resident bool) string {
 	testcheck.NoError(t, modelrecipe.ActivateCapability(ctx, store, definition, verification, recipe.EvidenceParity, "isolated environment fixture activation"))
 	workspace := testcheck.Must(NewTranscriptionWorkspace(ctx, store, TranscriptionPolicy{Recipe: definition.ID, MemoryBytes: 1 << 20, Inspection: fixture.Policy}, transcriptionHTTPCommit))(t)
 	defer func() {
-		if err := workspace.Close(context.WithoutCancel(ctx)); err != nil {
+		if err := workspace.Close(); err != nil {
 			t.Error(err)
 		}
 	}()

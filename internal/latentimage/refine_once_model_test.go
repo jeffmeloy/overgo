@@ -35,7 +35,7 @@ func TestThePromptIsRefinedOnceARequest(t *testing.T) {
 	var generator *Generator
 	defer func() {
 		if generator != nil {
-			closeReporting(t, ctx, generator)
+			closeReporting(t, generator)
 		}
 	}()
 	checked := false

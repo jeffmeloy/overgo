@@ -56,7 +56,7 @@ func (e *Encoder) BindDevice(ctx context.Context, ordinal int) error {
 	}
 	for _, b := range d.blocks {
 		if err := d.compile(ctx, e, b, 1); err != nil {
-			return errors.Join(err, d.session.Close(context.WithoutCancel(ctx)))
+			return errors.Join(err, d.session.Close())
 		}
 	}
 	e.resident = d
@@ -147,7 +147,7 @@ func (d *residentEncoder) forward(ctx context.Context, e *Encoder, f *feedForwar
 }
 
 // Close releases resident execution after the encoder finishes all requests.
-func (e *Encoder) Close(ctx context.Context) error {
+func (e *Encoder) Close() error {
 	if e == nil || e.resident == nil {
 		return nil
 	}
@@ -157,7 +157,7 @@ func (e *Encoder) Close(ctx context.Context) error {
 	if d.session == nil {
 		return nil
 	}
-	err := d.session.Close(ctx)
+	err := d.session.Close()
 	d.session, d.blocks = nil, nil
 	return err
 }
@@ -172,19 +172,19 @@ func (r *Recognizer) BindDevice(ctx context.Context, ordinal int) error {
 }
 
 // Close releases resident execution after its owner finishes all requests.
-func (r *Recognizer) Close(ctx context.Context) error {
+func (r *Recognizer) Close() error {
 	if r == nil {
 		return nil
 	}
-	return r.encoder.Close(ctx)
+	return r.encoder.Close()
 }
 
 // Close releases resident execution after all transducer requests finish.
-func (t *Transducer) Close(ctx context.Context) error {
+func (t *Transducer) Close() error {
 	if t == nil {
 		return nil
 	}
-	return t.encoder.Close(ctx)
+	return t.encoder.Close()
 }
 
 // PeakDeviceBytes reports the resident session's observed allocation high-water mark.

@@ -67,7 +67,7 @@ func TestImageToImageMeetsItsSectionFloor(t *testing.T) {
 	}
 
 	sections := newPictureSections(root, section.Width, section.Height, nil)
-	defer func() { testcheck.NoError(t, sections.close(ctx)) }()
+	defer func() { testcheck.NoError(t, sections.close()) }()
 	encoded := testcheck.Must(sections.sourceLatent(ctx, section.Image))(t)
 	cosine, relative := latentAgreement(encoded, latent(imageToImageEncode))
 	t.Logf("the encoded picture: cosine %.6f, relative L2 %.5f of ComfyUI's", cosine, relative)
@@ -77,7 +77,7 @@ func TestImageToImageMeetsItsSectionFloor(t *testing.T) {
 
 	want := latent(imageToImageSampler)
 	generator := testcheck.Must(LoadGenerator(ctx, root, profile, section))(t)
-	defer closeReporting(t, ctx, generator)
+	defer closeReporting(t, generator)
 	sampled := func(request Request) float64 {
 		t.Helper()
 		session := testcheck.Must(generator.prepare(ctx, request))(t)

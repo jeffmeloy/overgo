@@ -144,7 +144,7 @@ func CompileResidentForward(ctx context.Context, model *Model, ordinal, batch, i
 		}
 	}
 	if err != nil {
-		return nil, errors.Join(err, session.Close(context.Background()))
+		return nil, errors.Join(err, session.Close())
 	}
 	session.Seal()
 	return &ResidentForward{
@@ -215,11 +215,11 @@ func (forward *ResidentForward) Sample(ctx context.Context, steps int, seed int6
 	return forward.layout(result.Data, graphImageToNCHW), nil
 }
 
-func (forward *ResidentForward) Close(ctx context.Context) error {
+func (forward *ResidentForward) Close() error {
 	if forward == nil || forward.session == nil {
 		return nil
 	}
-	err := forward.session.Close(ctx)
+	err := forward.session.Close()
 	forward.session = nil
 	forward.program = nil
 	forward.sampling, forward.upload = nil, nil

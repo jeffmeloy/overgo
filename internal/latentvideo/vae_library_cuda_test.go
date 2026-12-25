@@ -3,7 +3,6 @@
 package latentvideo
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -111,7 +110,7 @@ func ownCodeClip(t *testing.T) (reference clipRoundTrip, clip SourceVideo, want 
 func holdToOwnCode(t *testing.T, reference clipRoundTrip, clip SourceVideo, want []float32, route func(*vaeDecoderCUDASession)) ([]float32, map[string]*vaeDecoderCUDASession) {
 	t.Helper()
 	runtime := testcheck.Must(LoadAutoencoderRuntime(wanModelDir(t)))(t)
-	t.Cleanup(testutil.Closer(t, context.Background(), runtime))
+	t.Cleanup(testutil.Closer(t, runtime))
 	halves := map[string]*vaeDecoderCUDASession{"encoder": runtime.encoder.codec, "decoder": runtime.decoder}
 	for _, half := range halves {
 		route(half)

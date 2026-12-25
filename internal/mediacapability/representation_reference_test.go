@@ -103,7 +103,7 @@ func TestRepresentationRoundTripMatchesReference(t *testing.T) {
 	picture := testcheck.Must(fixtureasset.LoadF32(fixtures, reference.Picture.File, reference.Picture.SHA256, elements))(t)
 	want := testcheck.Must(fixtureasset.LoadF32(fixtures, reference.Image.File, reference.Image.SHA256, elements))(t)
 	autoencoder := testcheck.Must(OpenAutoencoder(t.Context(), directory))(t)
-	defer autoencoder.Close(t.Context())
+	defer autoencoder.Close()
 	source := latentvideo.SourceVideo{Pixels: picture, Channels: media.RGBChannels, Frames: cut.Frames, Height: cut.Height, Width: cut.Width}
 	output, latent, err := autoencoder.RoundTrip(t.Context(), source)
 	testcheck.NoError(t, err)

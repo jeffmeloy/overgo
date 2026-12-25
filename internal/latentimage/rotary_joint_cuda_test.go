@@ -19,7 +19,7 @@ func TestMOSSRotaryJointCUDAGolden(t *testing.T) {
 	spec := refinementSpec()
 	spec.Layers = 2
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer runtime.Close(t.Context())
+	defer runtime.Close()
 	for _, length := range []int{2, 4} {
 		for block := range 2 {
 			t.Run(fmt.Sprintf("%d/%d", length, block), func(t *testing.T) {
@@ -52,7 +52,7 @@ func TestMOSSRotaryJointRMSBoundary(t *testing.T) {
 	source := testcheck.Must(safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", "joint-rms.safetensors")))(t)
 	defer source.Close()
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer runtime.Close(t.Context())
+	defer runtime.Close()
 	b := tensor.NewBuilder()
 	x := b.Input("x", dtype.F32, tensor.MustShape(3072))
 	y := b.BF16Round(b.RMSNorm(x, 1e-6))

@@ -16,7 +16,7 @@ import (
 func TestMOSSRotaryDenoiserCUDAGolden(t *testing.T) {
 	s := denoiserFixture(t)
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer runtime.Close(t.Context())
+	defer runtime.Close()
 	for index, length := range []int{4, 2} {
 		for _, variant := range []struct {
 			name string

@@ -68,7 +68,7 @@ func (f *fakeContinuousBatch) Remove(_ context.Context, id SequenceID) error {
 	return nil
 }
 
-func (*fakeContinuousBatch) Close(context.Context) error { return nil }
+func (*fakeContinuousBatch) Close() error { return nil }
 
 func (*fakeContinuousBatch) ReleaseDevice(context.Context) (func(context.Context) error, error) {
 	return nil, nil
@@ -149,7 +149,7 @@ func TestContinuousGeneratorFusesAndShrinksActiveSet(t *testing.T) {
 	if greedy != 2 {
 		t.Fatalf("device-greedy steps = %d, want 2", greedy)
 	}
-	testcheck.NoError(t, generator.Close(t.Context()))
+	testcheck.NoError(t, generator.Close())
 }
 
 func TestGenerationFixedBudgetPreservesGreedyAndExplicitStops(t *testing.T) {
@@ -181,7 +181,7 @@ func TestGenerationFixedBudgetPreservesGreedyAndExplicitStops(t *testing.T) {
 				options: modelapi.ContinuousGeneratorOptions{MaxSequences: 1}, ctx: ctx, cancel: cancel,
 				submit: make(chan continuousGenerateRequest, 1), done: make(chan struct{})}
 			go generator.run()
-			t.Cleanup(testutil.Closer(t, context.WithoutCancel(t.Context()), generator))
+			t.Cleanup(testutil.Closer(t, generator))
 			sampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 			observed := 0
 			options := modelapi.GenerateOptions{MaxNewTokens: 4, Sampler: sampler, DeviceGreedy: true,
@@ -321,7 +321,7 @@ func TestContinuousGeneratorCancelsOneFusedSequence(t *testing.T) {
 	if !slices.Equal(stepSizes, []int{2, 1}) {
 		t.Fatalf("step sizes = %v", stepSizes)
 	}
-	testcheck.NoError(t, generator.Close(t.Context()))
+	testcheck.NoError(t, generator.Close())
 }
 
 // codebookBatch is a host batch stub that answers as the card does over raw logits in which an excluded codebook token
@@ -379,7 +379,7 @@ func (b *codebookBatch) outputs(inputs []SequenceBatchInput, fill func(*Sequence
 
 func (*codebookBatch) Remove(context.Context, SequenceID) error { return nil }
 
-func (*codebookBatch) Close(context.Context) error { return nil }
+func (*codebookBatch) Close() error { return nil }
 
 func (*codebookBatch) ReleaseDevice(context.Context) (func(context.Context) error, error) {
 	return nil, nil
@@ -448,7 +448,7 @@ func TestDeviceSelectionHonorsOutputExclusions(t *testing.T) {
 			go generator.run()
 			ids, _, err := generator.Generate(t.Context(), "", options)
 			testcheck.NoError(t, err)
-			testcheck.NoError(t, generator.Close(t.Context()))
+			testcheck.NoError(t, generator.Close())
 			if ids[len(ids)-1] != want {
 				t.Errorf("exclusions %t: a continuous %s request generated %d, want %d", excluded, name, ids[len(ids)-1], want)
 			}

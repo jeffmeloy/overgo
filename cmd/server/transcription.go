@@ -75,7 +75,7 @@ func serveTranscription(ctx context.Context, definition recipe.Definition, confi
 	if err != nil {
 		return err
 	}
-	defer workspace.Close(context.WithoutCancel(ctx))
+	defer workspace.Close()
 	// The shared HTTP policy supplies transport bounds, not an inference
 	// activation or an unrelated model. Numeric execution remains recipe-bound.
 	hostPolicy, found, err := modelrecipe.CatalogRuntimePolicy(recipe.TaskInference)

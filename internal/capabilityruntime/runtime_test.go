@@ -33,7 +33,7 @@ type concurrentScalarModel struct {
 	closed  *atomic.Int32
 }
 
-func (m *concurrentScalarModel) Close(context.Context) error {
+func (m *concurrentScalarModel) Close() error {
 	m.closed.Add(1)
 	return nil
 }
@@ -100,7 +100,7 @@ func TestModelSessionDirectorConcurrentKeys(t *testing.T) {
 	if !values[4] || !values[6] {
 		t.Fatalf("outputs=%v", values)
 	}
-	testcheck.NoError(t, director.Close(t.Context()))
+	testcheck.NoError(t, director.Close())
 	if got := closed.Load(); got != 2 {
 		t.Fatalf("closed=%d", got)
 	}
@@ -181,9 +181,9 @@ type terminalScalarModel struct {
 	closed   bool
 }
 
-func (model *terminalScalarModel) Close(ctx context.Context) error {
+func (model *terminalScalarModel) Close() error {
 	model.closed = true
-	return errors.Join(model.closeErr, ctx.Err())
+	return model.closeErr
 }
 
 // TestTerminalMeasurementRetainsPublishedRun keeps execution failure and
@@ -228,7 +228,7 @@ func TestTerminalMeasurementRetainsPublishedRun(t *testing.T) {
 					director = testcheck.Must(NewModelSessionDirector[scalarRequest, *terminalScalarModel, int]("scalar", "host", 1,
 						validate, load, func(context.Context, *terminalScalarModel, scalarRequest) error { return nil }, bind))(t)
 					execute = director.Executor()
-					t.Cleanup(func() { _ = director.Close(t.Context()) })
+					t.Cleanup(func() { _ = director.Close() })
 				}
 				value, err := execute(ctx, store, "model", execution, `{"value":4}`)
 				// A session whose request succeeded is left loaded for the next (keep), so its close, and what its close
@@ -238,7 +238,7 @@ func TestTerminalMeasurementRetainsPublishedRun(t *testing.T) {
 					t.Fatalf("terminal execution: error %v, closed %t; want %v and %v after close, the session kept %t", err, model.closed, test.executeErr, test.closeErr, kept)
 				}
 				if kept {
-					if closeErr := director.Close(t.Context()); !errors.Is(closeErr, test.closeErr) || !model.closed {
+					if closeErr := director.Close(); !errors.Is(closeErr, test.closeErr) || !model.closed {
 						t.Fatalf("the kept session's director closed with %v, closed %t; want %v", closeErr, model.closed, test.closeErr)
 					}
 				}
@@ -281,7 +281,7 @@ func TestMeasurementCarriesTheLoadWall(t *testing.T) {
 	director := testcheck.Must(NewModelSessionDirector[scalarRequest, int, int](
 		"scalar", "host", 1, validate, load, func(context.Context, int, scalarRequest) error { return nil }, bind,
 	))(t)
-	defer director.Close(t.Context())
+	defer director.Close()
 	for name, shape := range map[string]struct {
 		execute  Executor
 		resident bool
@@ -330,7 +330,7 @@ func TestFreshRunExecutesWhatAnIdenticalRequestStored(t *testing.T) {
 				director := testcheck.Must(NewModelSessionDirector[scalarRequest, int, int](
 					"scalar", "host", 1, validate, load, func(context.Context, int, scalarRequest) error { return nil }, bind,
 				))(t)
-				defer director.Close(t.Context())
+				defer director.Close()
 				execute = director.Executor()
 			}
 			store, _, program := capabilityFixture(t, "fresh-"+name)
@@ -416,7 +416,7 @@ func TestMeasurementCarriesTheDecodeOfATokenRuntime(t *testing.T) {
 	director := testcheck.Must(NewModelSessionDirector[scalarRequest, *decodingModel, int](
 		"scalar", "host", 1, validate, load, func(context.Context, *decodingModel, scalarRequest) error { return nil }, bind,
 	))(t)
-	defer director.Close(t.Context())
+	defer director.Close()
 	var unreported uint64
 	whole := JSONScalar[scalarRequest, int, int]("scalar", validate,
 		func(context.Context, artifact.Repository, string, recipe.Program, scalarRequest) (int, error) {
@@ -487,7 +487,7 @@ type cachedScalarModel struct {
 	closed *int
 }
 
-func (m *cachedScalarModel) Close(context.Context) error {
+func (m *cachedScalarModel) Close() error {
 	*m.closed++
 	return nil
 }
@@ -566,7 +566,7 @@ func TestComponentSessionDirectorFollowsCompiledLifetimes(t *testing.T) {
 	if loads != 2 || resets != 2 || closes != 1 {
 		t.Fatalf("resource plan loads=%d resets=%d closes=%d, want 2, 2 and 1", loads, resets, closes)
 	}
-	testcheck.NoError(t, director.Close(t.Context()))
+	testcheck.NoError(t, director.Close())
 	if closes != 2 {
 		t.Fatalf("closes=%d, want the kept session closed with its director", closes)
 	}
@@ -584,7 +584,7 @@ type mappedVideoModel struct {
 	closed *int
 }
 
-func (m *mappedVideoModel) Close(context.Context) error {
+func (m *mappedVideoModel) Close() error {
 	*m.closed++
 	return nil
 }
@@ -678,7 +678,7 @@ func TestVideoProductionActivation(t *testing.T) {
 	if loads != 1 || resets != 1 {
 		t.Fatalf("loads=%d resets=%d", loads, resets)
 	}
-	testcheck.NoError(t, director.Close(t.Context()))
+	testcheck.NoError(t, director.Close())
 	if closes != 1 {
 		t.Fatalf("closes=%d", closes)
 	}

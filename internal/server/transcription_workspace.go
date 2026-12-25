@@ -103,7 +103,7 @@ func NewTranscriptionWorkspace(ctx context.Context, store *overgodb.Store, polic
 	// Named once the model has loaded, the environment names the libraries a card's session loaded.
 	environment, err := publishTranscriptionEnvironment(ctx, store, definition)
 	if err != nil {
-		return nil, errors.Join(err, sessions.Close(ctx))
+		return nil, errors.Join(err, sessions.Close())
 	}
 	// A source label is optional presentation metadata; the loaded recipe and
 	// model identity remain authoritative when no directory location is recorded.
@@ -111,7 +111,7 @@ func NewTranscriptionWorkspace(ctx context.Context, store *overgodb.Store, polic
 	switch directory, err := artifact.AvailablePath(ctx, store, definition.Model, artifact.LocationDirectory); {
 	case errors.Is(err, artifact.ErrNoAvailablePath):
 	case err != nil:
-		return nil, errors.Join(err, sessions.Close(ctx))
+		return nil, errors.Join(err, sessions.Close())
 	default:
 		name, location = filepath.Base(directory), directory
 	}
@@ -130,11 +130,11 @@ func publishTranscriptionEnvironment(ctx context.Context, store artifact.Reposit
 }
 
 // Close drains and releases the recipe's resident model and mutable buffers.
-func (workspace *TranscriptionWorkspace) Close(ctx context.Context) error {
-	if workspace == nil || workspace.sessions == nil {
+func (workspace *TranscriptionWorkspace) Close() error {
+	if workspace == nil {
 		return nil
 	}
-	return workspace.sessions.Close(ctx)
+	return workspace.sessions.Close()
 }
 
 // WorkflowCapabilities exposes only the configured offline transcription recipe.

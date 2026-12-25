@@ -80,11 +80,11 @@ func (generator *ResidentGenerator) decode(ctx context.Context, features sampleF
 	return generator.model.decode(ctx, features)
 }
 
-func (generator *ResidentGenerator) Close(ctx context.Context) error {
+func (generator *ResidentGenerator) Close() error {
 	if generator == nil || generator.forward == nil {
 		return nil
 	}
-	err := generator.forward.Close(context.WithoutCancel(ctx))
+	err := generator.forward.Close()
 	generator.forward = nil
 	generator.model = nil
 	return err

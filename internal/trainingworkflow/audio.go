@@ -161,7 +161,7 @@ func executeAudioTraining(ctx context.Context, request Request) (result Result, 
 	if err != nil {
 		return result, err
 	}
-	defer func() { returnErr = errors.Join(returnErr, session.Close(context.WithoutCancel(ctx))) }()
+	defer func() { returnErr = errors.Join(returnErr, session.Close()) }()
 	lease, err := session.Lease(ctx)
 	if err != nil {
 		return result, err

@@ -139,31 +139,31 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 	if artifacts.mode != "" {
 		metas, err := readWanCatalog(artifacts.vaePath)
 		if err != nil {
-			return nil, errors.Join(err, rt.Close(ctx))
+			return nil, errors.Join(err, rt.Close())
 		}
 		encPlan, err := CompileVAEEncoderPlan(metas)
 		if err != nil {
-			return nil, errors.Join(err, rt.Close(ctx))
+			return nil, errors.Join(err, rt.Close())
 		}
 		rt.vaeEncoder, err = newVAEEncoderCUDASession(artifacts.vaePath, encPlan, ordinal)
 		if err != nil {
-			return nil, errors.Join(err, rt.Close(ctx))
+			return nil, errors.Join(err, rt.Close())
 		}
 		rt.vaeEncoder.codec.adoptLibrary(libraryClipValues)
 		if config.HasImageBranch && artifacts.clipVisionPath != "" {
 			rt.clipEncoder, err = vitencoder.LoadCLIPVision(artifacts.clipVisionPath)
 			if err != nil {
-				return nil, errors.Join(err, rt.Close(ctx))
+				return nil, errors.Join(err, rt.Close())
 			}
 			rt.imgProj, err = LoadWanImageProjector(artifacts.denoiserPath)
 			if err != nil {
-				return nil, errors.Join(err, rt.Close(ctx))
+				return nil, errors.Join(err, rt.Close())
 			}
 		}
 		if artifacts.mode == WanConditioningCamera && config.HasCameraAdapter {
 			rt.camAdapter, err = LoadWanCamAdapter(artifacts.denoiserPath)
 			if err != nil {
-				return nil, errors.Join(err, rt.Close(ctx))
+				return nil, errors.Join(err, rt.Close())
 			}
 		}
 	}
@@ -579,21 +579,21 @@ func (r *WanRuntime) PeakDeviceBytes() (uint64, error) {
 	return peakAcrossSessions(sessions...)
 }
 
-func (r *WanRuntime) Close(ctx context.Context) error {
+func (r *WanRuntime) Close() error {
 	if r == nil {
 		return nil
 	}
 	var errs []error
 	if r.camAdapter != nil {
-		errs = append(errs, r.camAdapter.Close(ctx))
+		errs = append(errs, r.camAdapter.Close())
 		r.camAdapter = nil
 	}
 	if r.depthCard != nil {
-		errs = append(errs, r.depthCard.Close(ctx))
+		errs = append(errs, r.depthCard.Close())
 		r.depthCard = nil
 	}
 	if r.depthSession != nil {
-		errs = append(errs, r.depthSession.Close(ctx))
+		errs = append(errs, r.depthSession.Close())
 		r.depthSession = nil
 	}
 	r.clipEncoder = nil
@@ -697,7 +697,7 @@ func (r *LiveEditRuntime) PeakDeviceBytes() (uint64, error) {
 	return peakAcrossSessions(sessions...)
 }
 
-func (r *LiveEditRuntime) Close(context.Context) error {
+func (r *LiveEditRuntime) Close() error {
 	if r == nil {
 		return nil
 	}

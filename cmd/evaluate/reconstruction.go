@@ -100,7 +100,7 @@ func reconstructionLoad(ctx context.Context, request modelRequest, open func(con
 		if err != nil {
 			return nil, nil, err
 		}
-		return reconstructionRuntime{autoencoder: autoencoder, root: request.MediaRoot}, autoencoder.Close, nil
+		return reconstructionRuntime{autoencoder: autoencoder, root: request.MediaRoot}, func(context.Context) error { return autoencoder.Close() }, nil
 	}
 }
 

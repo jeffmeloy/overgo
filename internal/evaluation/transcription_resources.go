@@ -127,7 +127,7 @@ type transcriptionMemoryBoundary struct {
 // TranscriptionRuntime runs a single loaded recipe without access to the reference transcript.
 type TranscriptionRuntime interface {
 	Transcribe(context.Context, []byte, dataset.AudioPayloadOrigin, dataset.AudioInspectionPolicy, recipecontract.SpeechRunBinding) (recipecontract.Transcription, runrecord.Run, error)
-	Close(context.Context) error
+	Close() error
 }
 
 // EvaluateTranscriptionResources measures the native cold load once, then invokes the
@@ -196,7 +196,7 @@ func EvaluateTranscriptionResources[R TranscriptionRuntime](
 	closed := false
 	defer func() {
 		if !closed {
-			returnErr = errors.Join(returnErr, executor.Close(context.WithoutCancel(ctx)))
+			returnErr = errors.Join(returnErr, executor.Close())
 		}
 	}()
 	if wallErr != nil {
@@ -245,7 +245,7 @@ func EvaluateTranscriptionResources[R TranscriptionRuntime](
 			}
 		}
 	}
-	if err := executor.Close(context.WithoutCancel(ctx)); err != nil {
+	if err := executor.Close(); err != nil {
 		return TranscriptionResourceReport{}, err
 	}
 	closed = true

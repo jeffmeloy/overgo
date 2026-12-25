@@ -83,7 +83,7 @@ func (fixtureAutoencoder) RoundTrip(context.Context, latentvideo.SourceVideo) (l
 	return latentvideo.SourceVideo{}, latentvideo.SourceVideoShape{}, errors.New("fixture: the autoencoder round-trips nothing")
 }
 
-func (fixtureAutoencoder) Close(context.Context) error { return nil }
+func (fixtureAutoencoder) Close() error { return nil }
 
 // capabilityLoad is the load of a capability session's runtime over the model published in store, which records in
 // process what it loads on the card, as the process's record would (devicelibraries.Loaded).

@@ -72,7 +72,7 @@ func measureTurboDraw(t *testing.T) turboMeasurement {
 	testcheck.NoError(t, err)
 	r := Request{Width: 1344, Height: 768, Seed: 42, Steps: 8, Prompt: "A red cup on the table."}
 	s := testcheck.Must(NewFlowSession(ctx, files, profile, r.Width, r.Height))(t)
-	defer func() { testcheck.NoError(t, s.Close(ctx)) }()
+	defer func() { testcheck.NoError(t, s.Close()) }()
 	session := s.(*turboSession)
 	session.hostWeights = make(map[string][]byte)
 	out := testcheck.Must(s.Draw(ctx, r))(t)
@@ -161,7 +161,7 @@ func TestZImageCappedCaptionChange(t *testing.T) {
 	testcheck.NoError(t, err)
 	r := Request{Width: 1024, Height: 1024, Seed: 42, Steps: 8}
 	s := testcheck.Must(NewFlowSession(ctx, files, testcheck.Must(profile.WithSageAttention())(t), r.Width, r.Height))(t).(*turboSession)
-	defer func() { testcheck.NoError(t, s.Close(ctx)) }()
+	defer func() { testcheck.NoError(t, s.Close()) }()
 	s.hostWeights = make(map[string][]byte)
 	var first *ZImageDenoiser
 	// The first two changing prompts from the full-stack HTTP control.

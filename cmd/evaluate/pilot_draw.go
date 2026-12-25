@@ -57,7 +57,7 @@ func (o pilotOptions) drawPilotImages(ctx context.Context, store *overgodb.Store
 		}
 		current := g
 		g = nil
-		return 1, current.Close(context.WithoutCancel(ctx))
+		return 1, current.Close()
 	}
 	defer func() { _, closeErr := closeGenerator(ctx); err = errors.Join(err, closeErr) }()
 	draw := func(ctx context.Context, inputs pilot.PilotPicture) (image artifact.Content, peak uint64, charge time.Duration, err error) {

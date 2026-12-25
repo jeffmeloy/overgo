@@ -68,7 +68,7 @@ func packedVideoExecutor() capabilityruntime.Executor {
 		output, err := execute(ctx, store, path, selection, raw)
 		if active != nil {
 			if err != nil {
-				err = errors.Join(err, active.Model().DropTransformer(ctx))
+				err = errors.Join(err, active.Model().DropTransformer())
 			}
 			err = errors.Join(err, active.Release())
 		}

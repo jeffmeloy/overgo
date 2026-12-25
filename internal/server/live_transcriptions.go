@@ -108,7 +108,7 @@ func (workspace *TranscriptionWorkspace) liveChunk(ctx context.Context, input li
 		return answer, errors.Join(errNoLiveStream, err)
 	}
 	event, err := stream.process(ctx, input.Chunk)
-	if err = errors.Join(err, stream.session.Close(context.WithoutCancel(ctx))); err != nil {
+	if err = errors.Join(err, stream.session.Close()); err != nil {
 		return answer, err
 	}
 	return liveTranscriptionAnswer{Text: event.Transcript.Text, Final: event.Transcript.Final, Source: *source, Checkpoint: event.Checkpoint}, nil

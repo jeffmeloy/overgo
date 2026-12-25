@@ -33,7 +33,7 @@ func NewPictureEncoder(ctx context.Context, root string, height, width int) (_ *
 	}
 	encoder, err := newPictureEncoderIn(ctx, session, root, height, width)
 	if err != nil {
-		return nil, errors.Join(err, session.Close(ctx))
+		return nil, errors.Join(err, session.Close())
 	}
 	encoder.owned = true
 	return encoder, nil
@@ -91,14 +91,14 @@ func (e *PictureEncoder) Encode(ctx context.Context, pixels []float32) (rows []f
 }
 
 // Close releases the encoder's program and its weights, and the session where the encoder opened it.
-func (e *PictureEncoder) Close(ctx context.Context) error {
+func (e *PictureEncoder) Close() error {
 	if e == nil || e.session == nil {
 		return nil
 	}
 	session := e.session
 	e.session = nil
 	if e.owned {
-		return session.Close(ctx)
+		return session.Close()
 	}
 	return session.Release(e.program)
 }

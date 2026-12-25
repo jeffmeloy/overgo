@@ -35,7 +35,7 @@ func checkDecodeLifetimeFixture(t *testing.T) {
 	t.Helper()
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
 	pipeline := &ResidentImagePipeline{runtime: runtime}
-	t.Cleanup(testutil.Closer(t, t.Context(), pipeline))
+	t.Cleanup(testutil.Closer(t, pipeline))
 	builder := tensor.NewBuilder()
 	shape := tensor.MustShape(4)
 	input := builder.Input("input", dtype.F32, shape)

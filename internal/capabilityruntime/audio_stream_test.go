@@ -60,7 +60,7 @@ func (f audioSessionFixture) open(t *testing.T, processor AudioStreamProcessor) 
 	t.Helper()
 	director := testcheck.Must(NewResidentModelSessionDirector("audio", "cpu", 1, processor))(t)
 	session := testcheck.Must(OpenAudioStream(t.Context(), f.store, residentAudioAdmission(director), f.source, artifact.ID{}))(t)
-	t.Cleanup(func() { session.Close(t.Context()) })
+	t.Cleanup(func() { session.Close() })
 	return session, director
 }
 
@@ -81,9 +81,9 @@ func TestAudioSessionRestartAndFinalization(t *testing.T) {
 	if _, err := artifact.CommitBatch(t.Context(), f.store, batch); err != nil {
 		t.Fatal(err)
 	}
-	testcheck.NoError(t, session.Close(t.Context()))
+	testcheck.NoError(t, session.Close())
 	restored := testcheck.Must(OpenAudioStream(t.Context(), f.store, residentAudioAdmission(director), f.source, batch.Contents[0].Descriptor.ID))(t)
-	defer restored.Close(t.Context())
+	defer restored.Close()
 	final := workflowruntime.AudioStreamChunk{Sequence: 1, Span: recipecontract.SampleSpan{Start: 6, End: 14}, Audio: f.source.Audio, Final: true}
 	if _, err := restored.Process(t.Context(), final); err != nil {
 		t.Fatal(err)
@@ -123,18 +123,17 @@ func TestAudioSessionBackpressureCancellationAndLeaseLifetime(t *testing.T) {
 	<-started
 	_, pressureErr := session.Process(t.Context(), f.chunk)
 	_, snapshotErr := session.CheckpointBatch("active")
-	closeCtx, cancel := context.WithCancelCause(t.Context())
-	cancel(nil)
-	closeErr := session.Close(closeCtx)
+	closed := make(chan error, 1)
+	go func() { closed <- session.Close() }()
 	<-cancelled
 	availableWhileActive := director.Available()
 	close(release)
 	processErr := <-processed
 	if !errors.Is(pressureErr, ErrAudioBackpressure) || !errors.Is(snapshotErr, ErrAudioBackpressure) ||
-		!errors.Is(closeErr, context.Canceled) || !errors.Is(processErr, ErrSessionUnavailable) || availableWhileActive != 0 {
-		t.Fatalf("pressure=%v snapshot=%v close=%v process=%v active-slots=%d", pressureErr, snapshotErr, closeErr, processErr, availableWhileActive)
+		!errors.Is(processErr, ErrSessionUnavailable) || availableWhileActive != 0 {
+		t.Fatalf("pressure=%v snapshot=%v process=%v active-slots=%d", pressureErr, snapshotErr, processErr, availableWhileActive)
 	}
-	if err := session.Close(t.Context()); err != nil || director.Available() != 1 {
+	if err := <-closed; err != nil || director.Available() != 1 {
 		t.Fatalf("close did not release lease: %v available=%d", err, director.Available())
 	}
 	after, err := session.CheckpointBatch("after")
@@ -210,7 +209,7 @@ func TestAudioSessionAdmissionAndZeroValue(t *testing.T) {
 	if _, err := zero.CheckpointBatch("zero"); err == nil {
 		t.Fatal("zero session checkpointed")
 	}
-	if err := zero.Close(t.Context()); err == nil {
+	if err := zero.Close(); err == nil {
 		t.Fatal("zero session closed successfully")
 	}
 }
@@ -248,7 +247,7 @@ func TestAudioSessionConcurrentCloseAndCompletion(t *testing.T) {
 		processed, closed := make(chan error, 1), make(chan error, 1)
 		go func() { _, err := session.Process(t.Context(), f.chunk); processed <- err }()
 		<-started
-		go func() { closed <- session.Close(t.Context()) }()
+		go func() { closed <- session.Close() }()
 		close(release)
 		processErr, closeErr := <-processed, <-closed
 		if closeErr != nil || (processErr != nil && !errors.Is(processErr, context.Canceled) && !errors.Is(processErr, ErrSessionUnavailable)) {

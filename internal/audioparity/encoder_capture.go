@@ -168,7 +168,7 @@ func traceEncoderCapture(ctx context.Context, store artifact.Reader, election El
 	if err != nil {
 		return encoderCapture{}, nil, err
 	}
-	defer encoder.Close(context.Background())
+	defer encoder.Close()
 	tokenizer, err := hfbpe.Load(modelRoot)
 	if err != nil {
 		return encoderCapture{}, nil, err

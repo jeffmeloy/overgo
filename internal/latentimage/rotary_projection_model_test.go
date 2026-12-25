@@ -28,7 +28,7 @@ func TestScopedMOSSInterventionsReadBackBothExecutedSites(t *testing.T) {
 	profile := testcheck.Must(ResolveProfile(root))(t)
 	request := Request{Prompt: "a ceramic bowl of lemons on a wooden table", Width: 256, Height: 256, Steps: 2, Seed: 42}
 	g := testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
-	defer closeReporting(t, ctx, g)
+	defer closeReporting(t, g)
 	source := testcheck.Must(safetensors.OpenSource(filepath.Join(root, "transformer")))(t)
 	defer func() { testcheck.NoError(t, source.Close()) }()
 	plain := func() artifact.ID {

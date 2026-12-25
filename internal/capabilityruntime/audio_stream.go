@@ -152,10 +152,10 @@ func (s *AudioStreamSession) CheckpointBatch(key string) (artifact.Batch, error)
 	return s.cursor.Batch(key)
 }
 
-// Close cancels and joins active execution. It is idempotent; a cancelled close
-// context does not release a slot while its processor is still executing.
-func (s *AudioStreamSession) Close(ctx context.Context) error {
-	if s == nil || ctx == nil {
+// Close cancels and joins active execution, then releases the slot. It is
+// idempotent.
+func (s *AudioStreamSession) Close() error {
+	if s == nil {
 		return ErrSessionUnavailable
 	}
 	s.mu.Lock()
@@ -166,11 +166,7 @@ func (s *AudioStreamSession) Close(ctx context.Context) error {
 		cancel(ErrSessionUnavailable)
 	}
 	if done != nil {
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+		<-done
 	}
 	if lease.Release == nil {
 		return ErrSessionUnavailable

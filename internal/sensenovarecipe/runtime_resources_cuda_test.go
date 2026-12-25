@@ -73,7 +73,7 @@ func TestSenseNovaVariableRequestResources(t *testing.T) {
 	if got := library.MemoryStats().CurrentBytes; got != idle {
 		t.Fatalf("repeated shape retained additional device memory: %d -> %d", idle, got)
 	}
-	testcheck.NoError(t, generator.Close(t.Context()))
+	testcheck.NoError(t, generator.Close())
 	if got := library.MemoryStats().CurrentBytes; got != 0 {
 		t.Fatalf("closed generator retains %d device bytes", got)
 	}
@@ -82,7 +82,7 @@ func TestSenseNovaVariableRequestResources(t *testing.T) {
 	if generate("changed-fresh", fresh, changed) != wider {
 		t.Fatal("reused generator differs from a fresh generator for the changed request")
 	}
-	testcheck.NoError(t, fresh.Close(t.Context()))
+	testcheck.NoError(t, fresh.Close())
 	if got := library.MemoryStats().CurrentBytes; got != 0 {
 		t.Fatalf("closed fresh generator retains %d device bytes", got)
 	}

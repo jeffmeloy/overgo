@@ -35,7 +35,7 @@ func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definit
 		t.Fatal(err)
 	}
 	session := testcheck.Must(LoadSession(t.Context(), store, definition.ID, 1<<20))(t)
-	defer session.Close(context.WithoutCancel(t.Context()))
+	defer session.Close()
 	lease := testcheck.Must(session.Lease(t.Context()))(t)
 	defer lease.Release()
 	request := AlignmentRequest{Transcription: condition.Descriptor.ID, Span: recipecontract.SampleSpan{Start: 16, End: 112}}

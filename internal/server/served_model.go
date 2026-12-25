@@ -21,21 +21,24 @@ type servedModel struct {
 	modelapi.Generator
 	model modelapi.Generator
 	park  capabilityruntime.ResidentPark
+	// owned is whether the Generator was made over model (the ContinuousGenerator), which its Close closes.
+	owned bool
 }
 
-// newServedModel holds generation, what requests run on, over model; it parks where generation parks.
-func newServedModel(generation, model modelapi.Generator) servedModel {
+// newServedModel holds generation, what requests run on, over model; it parks where generation parks, and closes
+// generation where owned says it was made over model.
+func newServedModel(generation, model modelapi.Generator, owned bool) servedModel {
 	park, _ := generation.(capabilityruntime.ResidentPark)
-	return servedModel{Generator: generation, model: model, park: park}
+	return servedModel{Generator: generation, model: model, park: park, owned: owned}
 }
 
 // Park is the release and restore of what requests run on, nil where it cannot be parked (capabilityruntime.Parkable).
 func (served servedModel) Park() capabilityruntime.ResidentPark { return served.park }
 
-// Close closes what requests generate on; the model's own owner closes the model.
-func (served servedModel) Close(ctx context.Context) error {
-	if closer, ok := served.Generator.(interface{ Close(context.Context) error }); ok {
-		return closer.Close(ctx)
+// Close closes what requests generate on where it was made over the model; the model's own owner closes the model.
+func (served servedModel) Close() error {
+	if closer, ok := served.Generator.(interface{ Close() error }); ok && served.owned {
+		return closer.Close()
 	}
 	return nil
 }

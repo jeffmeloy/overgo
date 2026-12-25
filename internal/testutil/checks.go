@@ -1,7 +1,6 @@
 package testutil
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 
@@ -25,10 +24,10 @@ func JSON(t testing.TB, value any) string {
 	return string(encoded)
 }
 
-// Closer closes what a test opened under ctx, for the test's cleanup, reporting a close that fails.
-func Closer(t testing.TB, ctx context.Context, opened interface{ Close(context.Context) error }) func() {
+// Closer closes what a test opened, for the test's cleanup, reporting a close that fails.
+func Closer(t testing.TB, opened interface{ Close() error }) func() {
 	return func() {
-		if err := opened.Close(ctx); err != nil {
+		if err := opened.Close(); err != nil {
 			t.Error(err)
 		}
 	}

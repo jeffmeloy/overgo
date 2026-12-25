@@ -3,7 +3,6 @@
 package audioparity
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
@@ -47,7 +46,7 @@ func runAudioProfile(t *testing.T, path string) {
 	store := testcheck.Must(overgodb.Create(request.Store))(t)
 	defer store.Close()
 	session := testcheck.Must(speechrecognition.LoadSession(t.Context(), store, request.Recipe, adapterAcceptanceMemory))(t)
-	defer session.Close(context.WithoutCancel(t.Context()))
+	defer session.Close()
 	source := testcheck.Must(dataset.NewAudioPayloadReader(adapterAcceptanceMemory))(t)
 	defer source.Close()
 	profile := testcheck.Must(os.Create(request.Profile))(t)

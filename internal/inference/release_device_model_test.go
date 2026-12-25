@@ -24,7 +24,7 @@ func TestARunnerReleasesItsCardMemory(t *testing.T) {
 	runner := testcheck.Must(openNativeFixtureRunner(t, modeltest.Directory(t, "Qwen3.5-4B-f16.gguf"), OpenOptions{DeviceOrdinal: 0, JudgeOwnDrafts: true}))(t)
 	defer runner.Close()
 	generator := testcheck.Must(runner.NewContinuousGenerator(modelapi.ContinuousGeneratorOptions{MaxSequences: 2}))(t).(*ContinuousGenerator)
-	defer generator.Close(context.Background())
+	defer generator.Close()
 	greedy := func(generate func(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error)) []tokenizer.TokenID {
 		t.Helper()
 		sampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)

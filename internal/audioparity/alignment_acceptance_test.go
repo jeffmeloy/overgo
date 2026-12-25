@@ -72,7 +72,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	defer rows.Close()
 	session, err := speechrecognition.LoadSession(t.Context(), store, definition.ID, adapterAcceptanceMemory)
 	testcheck.NoError(t, err)
-	defer session.Close(t.Context())
+	defer session.Close()
 	completed, words, boundaries := 0, 0, 0
 	var commandInputs []map[string]any
 	var expectedScores []evaluation.AlignmentScore
@@ -152,7 +152,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	if completed != len(source.Cases) || words == 0 || boundaries != words*2 {
 		t.Fatalf("alignment coverage: %d/%d clips, %d words %d boundaries", completed, len(source.Cases), words, boundaries)
 	}
-	testcheck.NoError(t, session.Close(t.Context()))
+	testcheck.NoError(t, session.Close())
 	testcheck.NoError(t, store.Close())
 	manifest, err := json.Marshal(map[string]any{"base_recipe": base.ID, "profile": profile, "memory_bytes": adapterAcceptanceMemory, "inspection": policy, "inputs": commandInputs})
 	testcheck.NoError(t, err)

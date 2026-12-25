@@ -28,7 +28,7 @@ func testConditioningModelGolden(t *testing.T, fixture, digest string, cases []s
 		t.Fatal("native model fixture coverage")
 	}
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer session.Close(context.Background())
+	defer session.Close()
 	for _, name := range cases {
 		t.Run(name, func(t *testing.T) {
 			hidden := refinementValues(t, s, name+".embedding")

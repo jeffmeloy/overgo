@@ -92,7 +92,7 @@ func (c *DepthCard) program(ctx context.Context, height, width int) (*depthProgr
 }
 
 // Close releases the card's programs and their weights from its session.
-func (c *DepthCard) Close(ctx context.Context) error {
+func (c *DepthCard) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	programs := make([]*graphruntime.ResidentProgram, 0, len(c.programs))

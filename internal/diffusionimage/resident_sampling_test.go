@@ -95,7 +95,7 @@ func TestResidentSamplingContractAcceptance(t *testing.T) {
 	if _, err := unavailable.Sample(t.Context(), 1, 0); err == nil {
 		t.Fatal("unavailable sampler accepted")
 	}
-	testcheck.NoError(t, unavailable.Close(t.Context()))
+	testcheck.NoError(t, unavailable.Close())
 }
 
 func (forward *ResidentForward) Execute(ctx context.Context, input []float32) ([]float32, error) {

@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -46,9 +45,9 @@ func testAudioTranscriptionsLifecycle(t *testing.T) {
 	if response.Code != http.StatusInternalServerError || len(statuses) != 1 || statuses[0].State != operation.StateFailed || statuses[0].Run == nil || len(statuses[0].Outputs) != 0 {
 		t.Fatalf("retired recipe executed: HTTP=%d operations=%+v", response.Code, statuses)
 	}
-	testcheck.NoError(t, fixture.workspace.Close(context.WithoutCancel(t.Context())))
+	testcheck.NoError(t, fixture.workspace.Close())
 	var zero TranscriptionWorkspace
-	testcheck.NoError(t, zero.Close(t.Context()))
+	testcheck.NoError(t, zero.Close())
 	if capabilities, err := zero.WorkflowCapabilities(t.Context(), workflowGeneration); err != nil || len(capabilities) != 0 {
 		t.Fatalf("zero capabilities=%+v err=%v", capabilities, err)
 	}

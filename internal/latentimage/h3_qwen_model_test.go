@@ -21,7 +21,7 @@ func TestH3KeyframeTowerReuse(t *testing.T) {
 	source := testcheck.Must(safetensors.OpenFile(path))(t)
 	defer func() { testcheck.NoError(t, source.Close()) }()
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer func() { testcheck.NoError(t, session.Close(ctx)) }()
+	defer func() { testcheck.NoError(t, session.Close()) }()
 	encode := func(pictures ...image.Image) ([4][]float32, uint64) {
 		p := H3QwenPrompt{IDs: make([]int32, len(pictures))}
 		for i := range pictures {

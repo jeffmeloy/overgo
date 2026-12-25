@@ -39,7 +39,7 @@ func TestStreamingTranscriptionAcceptance(t *testing.T) {
 		Inspection: dataset.AudioInspectionPolicy{MaximumEncodedBytes: uint64(len(wave)), MaximumSamples: uint64(len(clip.PCM)), ClipThreshold: .999,
 			Admission: recipecontract.AudioAdmissionPolicy{MinimumChannels: 1, MaximumChannels: 1, MaximumAbsoluteDCOffset: .1}}}
 	workspace := testcheck.Must(NewTranscriptionWorkspace(t.Context(), store, policy, transcriptionHTTPCommit))(t)
-	t.Cleanup(func() { workspace.Close(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { workspace.Close() })
 	handler := testcheck.Must(New(Config{Repository: store, APIKey: testAPIKey, Workflows: WorkflowWorkspaceSet{workspace}}, &fakeGenerator{}))(t)
 	t.Cleanup(func() { handler.Close() })
 	server := httptest.NewUnstartedServer(handler)

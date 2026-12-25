@@ -18,7 +18,7 @@ func TestKleinPromptHeadroom(t *testing.T) {
 	files, profile, err := ResolvePackedFiles(roots.References("flux2-klein-4b", "004c5cd45fc1b6f0"))
 	testcheck.NoError(t, err)
 	denoiser := testcheck.Must(NewKleinDenoiser(t.Context(), files, profile, 1344, 768))(t)
-	defer func() { testcheck.NoError(t, denoiser.Close(t.Context())) }()
+	defer func() { testcheck.NoError(t, denoiser.Close()) }()
 	if denoiser.session == nil {
 		return
 	}

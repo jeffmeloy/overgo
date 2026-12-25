@@ -50,7 +50,7 @@ func openUMT5Device(ctx context.Context, checkpoint string, plan encoderPlan, or
 		d.budget = info.BudgetBytes
 		return err
 	}); err != nil {
-		return nil, errors.Join(err, d.Close(ctx))
+		return nil, errors.Join(err, d.Close())
 	}
 	return d, nil
 }
@@ -203,11 +203,11 @@ func umt5Payload(reader wanCheckpoint, binding pytorchzip.TensorBinding, storage
 }
 
 // Close gives the encoder's programs and weights back to the card.
-func (d *umt5Device) Close(ctx context.Context) error {
+func (d *umt5Device) Close() error {
 	if d == nil || d.session == nil {
 		return nil
 	}
-	err := errors.Join(d.blocks.Close(), d.session.Close(ctx))
+	err := errors.Join(d.blocks.Close(), d.session.Close())
 	d.session, d.programs = nil, nil
 	return err
 }

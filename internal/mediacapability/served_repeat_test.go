@@ -60,7 +60,7 @@ type repeatSession struct {
 }
 
 // Close lets its model's directory go.
-func (s *repeatSession) Close(context.Context) error { return s.release() }
+func (s *repeatSession) Close() error { return s.release() }
 
 // standInPictures is the picture capability's serving (pictureExecutor) of the MOSS fixture model on a store holding
 // its profile and two stored source PNGs, through a session standing in for MOSS's (repeatSession): the session holds
@@ -205,7 +205,7 @@ func newStandInPictures(t *testing.T, opened func(artifact.Repository) latentima
 				},
 				latentimage.PNGContent)
 		}))(t)
-	t.Cleanup(testutil.Closer(t, context.Background(), director))
+	t.Cleanup(testutil.Closer(t, director))
 	pictures.serve = pictureExecutor(director, nil, held, opened)
 	return pictures
 }

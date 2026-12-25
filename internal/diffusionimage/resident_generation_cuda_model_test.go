@@ -4,7 +4,6 @@ package diffusionimage
 
 import (
 	"bytes"
-	"context"
 	"image/color"
 	"image/png"
 	"os"
@@ -29,7 +28,7 @@ func TestRealResidentGenerationLeadership(t *testing.T) {
 		hostDurations[index] = time.Since(started)
 	}
 	forward := testcheck.Must(CompileResidentForward(t.Context(), model, 0, 1, size, size))(t)
-	defer forward.Close(context.Background())
+	defer forward.Close()
 	if _, err := forward.Sample(t.Context(), steps, seed); err != nil {
 		t.Fatal(err)
 	}

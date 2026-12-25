@@ -362,7 +362,7 @@ func (o *serverCommand) workbench(ctx context.Context, runner *inference.Runner,
 		return err
 	}
 	if transcription != nil {
-		defer transcription.Close(context.WithoutCancel(ctx))
+		defer transcription.Close()
 		o.workflows = append(o.workflows, transcription)
 	}
 	if o.trainingEnabled {

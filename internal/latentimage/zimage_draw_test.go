@@ -66,7 +66,7 @@ func TestZImageWarmPackedRequest(t *testing.T) {
 	testcheck.NoError(t, err)
 	r := Request{Width: 32, Height: 16, Seed: 42, Steps: profile.Sampling.DefaultSteps, Prompt: "red cup"}
 	g := testcheck.Must(loadPacked(ctx, root, profile, r))(t)
-	defer func() { testcheck.NoError(t, g.Close(ctx)) }()
+	defer func() { testcheck.NoError(t, g.Close()) }()
 	s := g.flow.(*turboSession)
 
 	// The staged graph gives up its device allocations for decode. Remove
@@ -89,11 +89,11 @@ func TestZImageWarmPackedRequest(t *testing.T) {
 	if !bytes.Equal(testcheck.Must(read(data))(t), data) {
 		t.Fatal("first placement changed the upload")
 	}
-	testcheck.NoError(t, s.releasePlacement(ctx))
+	testcheck.NoError(t, s.releasePlacement())
 	if !bytes.Equal(testcheck.Must(read(nil))(t), data) {
 		t.Fatal("warm placement changed the upload")
 	}
-	testcheck.NoError(t, g.Close(ctx))
+	testcheck.NoError(t, g.Close())
 	if _, err := read(nil); err == nil {
 		t.Fatal("a closed session still supplies weights")
 	}

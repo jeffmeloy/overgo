@@ -98,7 +98,7 @@ func loadTranscriptionRuntime(ctx context.Context, repository artifact.Repositor
 		decodeRecipe: identity.Recipe, plan: request.Plan, model: modelID, projector: projectorID, prompt: request.Prompt, maxTokens: request.MaxTokens}
 	runtime.sampleRate, err = projector.AudioSampleRate(projection)
 	if err != nil || !projection.Capabilities().Audio {
-		return nil, errors.Join(errors.New("evaluation: projection does not admit waveform input"), err, runtime.Close(context.WithoutCancel(ctx)))
+		return nil, errors.Join(errors.New("evaluation: projection does not admit waveform input"), err, runtime.Close())
 	}
 	return runtime, nil
 }
@@ -122,7 +122,7 @@ func transcriptionGGUFPath(ctx context.Context, reader artifact.Reader, id artif
 }
 
 // Close releases the projector and the language model.
-func (runtime *projectedTranscriptionRuntime) Close(context.Context) error {
+func (runtime *projectedTranscriptionRuntime) Close() error {
 	return errors.Join(runtime.projection.Close(), runtime.runner.Close())
 }
 

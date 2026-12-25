@@ -162,7 +162,7 @@ func RunPipeline(
 	}
 
 	allocations := device.NewAllocationSet(worker)
-	defer func() { _ = allocations.Close(ctx) }()
+	defer func() { _ = allocations.Close() }()
 	e2eStart := time.Now()
 
 	// STAGE 0: device vision tower -> block_last.
@@ -232,7 +232,7 @@ func RunPipeline(
 	}
 
 	decodeAllocations := device.NewAllocationSet(worker)
-	defer func() { _ = decodeAllocations.Close(ctx) }()
+	defer func() { _ = decodeAllocations.Close() }()
 	deviceInputs := dCompiled.NewDeviceInputs()
 	for layer := range cfg.NumHiddenLayers {
 		if err := BindDecodeLayer(ctx, &decodeAllocations, deviceInputs, dgraph.Inputs[layer], weights[layer]); err != nil {
@@ -382,7 +382,7 @@ func runMerger(
 		return nil, fmt.Errorf("device full merger execute: %w", err)
 	}
 	merged := append([]float32(nil), mgOut[mg.Merged].Data...) // [imageRows*O] row-major
-	if err := allocations.Close(ctx); err != nil {
+	if err := allocations.Close(); err != nil {
 		return nil, err
 	}
 	return merged, nil
@@ -430,12 +430,12 @@ func runPrefill(
 		}
 		out, err := exe.ExecuteCompiled(ctx, pgCompiled, hostFeeds, inputs)
 		if err != nil {
-			return nil, nil, nil, errors.Join(fmt.Errorf("device full prefill layer %d: %w", layer, err), allocations.Close(ctx))
+			return nil, nil, nil, errors.Join(fmt.Errorf("device full prefill layer %d: %w", layer, err), allocations.Close())
 		}
 		row = append([]float32(nil), out[pg.Output].Data...)
 		seedKeys[layer] = append([]float32(nil), out[pg.KeyKV].Data[:pc.PromptLen*kvOut]...)
 		seedValues[layer] = append([]float32(nil), out[pg.ValueKV].Data[:pc.PromptLen*kvOut]...)
-		if err := allocations.Close(ctx); err != nil {
+		if err := allocations.Close(); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -468,7 +468,7 @@ func runVision(ctx context.Context, worker *device.Worker, exe *executor.Executo
 		return nil, fmt.Errorf("device full vision compile: %w", err)
 	}
 	allocations := device.NewAllocationSet(worker)
-	defer func() { _ = allocations.Close(ctx) }()
+	defer func() { _ = allocations.Close() }()
 	inputs := compiled.NewDeviceInputs()
 	for layer := range pc.Spec.Depth {
 		w, err := patchtower.LoadBlockWeights(pc.Src, pc.Spec, layer)

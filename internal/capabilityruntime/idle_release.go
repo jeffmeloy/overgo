@@ -96,7 +96,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) releaseIdle(ctx context.Con
 	c.mu.Unlock()
 	var result error
 	for _, entry := range idle {
-		result = errors.Join(result, c.finishRetirement(context.WithoutCancel(ctx), entry))
+		result = errors.Join(result, c.finishRetirement(entry))
 	}
 	return len(idle), result
 }

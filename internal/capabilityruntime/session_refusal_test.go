@@ -53,7 +53,7 @@ func TestTheDirectorRetiresOnlyARefusingSession(t *testing.T) {
 			)
 		},
 	))(t)
-	defer director.Close(t.Context())
+	defer director.Close()
 	execute := director.Executor()
 	execution := modelrecipetest.CandidateExecution(t, store, program)
 	taken := func(context.Context, scalarRequest) error { return nil }

@@ -141,7 +141,7 @@ func (c *ConditioningEncoder) Capture(ctx context.Context, sequences [][]int) (r
 	start := time.Now()
 	rows, err = c.model.encodeEach(ctx, session, c.inputs, embeddings)
 	stats, readErr := session.Stats()
-	err = errors.Join(err, readErr, session.Close(ctx))
+	err = errors.Join(err, readErr, session.Close())
 	return rows, stats.Device.PeakBytes, time.Since(start), err
 }
 

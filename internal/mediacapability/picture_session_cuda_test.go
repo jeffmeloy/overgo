@@ -90,7 +90,7 @@ func TestServedPictureKeepsItsSession(t *testing.T) {
 	}
 	// The others from a session loaded for the last of them, once the first
 	// director has given the device back.
-	testcheck.NoError(t, director.Close(t.Context()))
+	testcheck.NoError(t, director.Close())
 	alone := pictureService(t).Executor()
 	for index := len(requests) - 1; index > 0; index-- {
 		if _, picture := pictures.serve(capabilityruntime.FreshRun(t.Context()), t, alone, requests[index].prompt, requests[index].seed); !bytes.Equal(picture.Data, kept[index].Data) {

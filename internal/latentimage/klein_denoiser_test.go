@@ -83,7 +83,7 @@ func TestKleinAndZImageSessionDispatch(t *testing.T) {
 		}
 		if entry.Turbo != nil {
 			s := testcheck.Must(NewFlowSession(t.Context(), files, fast, 128, 128))(t)
-			testcheck.NoError(t, s.Close(t.Context()))
+			testcheck.NoError(t, s.Close())
 			pic := image.NewNRGBA(image.Rect(0, 0, 128, 128))
 			for _, pictures := range [][]image.Image{{nil}, {pic, pic}, {image.NewNRGBA(image.Rect(0, 0, 128, 64))}} {
 				if _, err := NewFlowSession(t.Context(), files, fast, 128, 128, pictures...); err == nil || errors.Is(err, os.ErrNotExist) {

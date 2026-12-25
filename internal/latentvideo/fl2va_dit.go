@@ -199,7 +199,7 @@ func openFL2VADiT(ctx context.Context, weights *FL2VAWeights, path string, c lat
 	defer func() {
 		err = errors.Join(err, file.Close())
 		if err != nil && d.session != nil {
-			err = errors.Join(err, d.close(ctx))
+			err = errors.Join(err, d.close())
 		}
 	}()
 	freq, err := fl2vaTable(file, "rope.inv_freq", 16)
@@ -287,21 +287,21 @@ func openFL2VADiT(ctx context.Context, weights *FL2VAWeights, path string, c lat
 
 func (d *fl2vaDiT) finish(ctx context.Context, w *FL2VAWeights, success bool) error {
 	if !success || w == nil || d.stream != nil || ctx.Err() != nil {
-		return d.close(ctx)
+		return d.close()
 	}
 	// Release also clears the shared slots. Only weight references are
 	// handed off, never an executable graph.
 	if err := d.session.Release(d.request); err != nil {
-		return errors.Join(err, d.close(ctx))
+		return errors.Join(err, d.close())
 	}
 	if err := d.session.ReleaseStageMemory(); err != nil {
-		return errors.Join(err, d.close(ctx))
+		return errors.Join(err, d.close())
 	}
 	// The decoder and next prompt need room beside the retained weights.
 	// Keep at least the size of the larger transformer free for those stages.
 	keep, err := fl2vaRoom(ctx, d.session, 0)
 	if err != nil || !keep {
-		return errors.Join(err, d.close(ctx))
+		return errors.Join(err, d.close())
 	}
 	w.transformer = fl2vaResident{d.session, d.graph.program}
 	return nil
@@ -318,11 +318,11 @@ func fl2vaRoom(ctx context.Context, s *graphruntime.ResidentSession, other uint6
 	return free >= s.StaticBytes()+other, err
 }
 
-func (d *fl2vaDiT) close(ctx context.Context) error {
+func (d *fl2vaDiT) close() error {
 	if d.stream != nil {
-		return errors.Join(d.stream.blocks.Close(), d.session.Close(ctx))
+		return errors.Join(d.stream.blocks.Close(), d.session.Close())
 	}
-	return d.session.Close(ctx)
+	return d.session.Close()
 }
 
 // predict takes planar [24,T,H,W] and [32,2,ticks] in the sampler's clock.

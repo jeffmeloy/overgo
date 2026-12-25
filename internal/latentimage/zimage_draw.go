@@ -16,7 +16,7 @@ import (
 // FlowSession holds one admitted fileset and reuses its graphs across draws.
 type FlowSession interface {
 	Draw(context.Context, Request) (FlowDraw, error)
-	Close(context.Context) error
+	Close() error
 }
 
 // ZImageInitStrength is Fantasi's denoising strength for a prepared init_image.
@@ -75,19 +75,19 @@ func NewFlowSession(ctx context.Context, files PackedFiles, p Profile, width, he
 }
 
 // Close releases the resident transformer and decoder.
-func (s *turboSession) Close(ctx context.Context) error {
+func (s *turboSession) Close() error {
 	s.hostWeights = nil
-	return errors.Join(s.encoder.close(), s.releasePlacement(ctx))
+	return errors.Join(s.encoder.close(), s.releasePlacement())
 }
 
-func (s *turboSession) releasePlacement(ctx context.Context) error {
+func (s *turboSession) releasePlacement() error {
 	if s.denoiser == nil {
 		return nil
 	}
 	d := s.denoiser
 	s.denoiser = nil
 	s.encoder.program = nil
-	return d.Close(ctx)
+	return d.Close()
 }
 
 // Draw samples one image and reuses conditioning for an unchanged prompt.
@@ -121,7 +121,7 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 			reuse = err == nil
 		}
 		if !reuse {
-			if err := s.releasePlacement(ctx); err != nil {
+			if err := s.releasePlacement(); err != nil {
 				return out, err
 			}
 		}
@@ -129,7 +129,7 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 	var session *graphruntime.ResidentSession
 	defer func() {
 		if err != nil && session != nil {
-			err = errors.Join(err, session.Close(ctx))
+			err = errors.Join(err, session.Close())
 		}
 	}()
 	if s.hidden == nil || s.prompt != r.Prompt {
@@ -173,7 +173,7 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 			return out, err
 		}
 		if !reused {
-			if err := s.releasePlacement(ctx); err != nil {
+			if err := s.releasePlacement(); err != nil {
 				return out, err
 			}
 		}

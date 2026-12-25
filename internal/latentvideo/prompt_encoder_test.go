@@ -15,7 +15,7 @@ func (card countedCard) encode(context.Context, []int) ([]float32, error) {
 	return nil, errors.New("counted card: encodes nothing")
 }
 
-func (card countedCard) Close(context.Context) error {
+func (card countedCard) Close() error {
 	*card.closes++
 	return nil
 }

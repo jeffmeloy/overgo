@@ -49,7 +49,7 @@ func TestReplayDoesNotCrossACodeChange(t *testing.T) {
 				director := testcheck.Must(NewModelSessionDirector[scalarRequest, int, int](
 					"scalar", "host", 1, validate, load, func(context.Context, int, scalarRequest) error { return nil }, bind,
 				))(t)
-				defer director.Close(t.Context())
+				defer director.Close()
 				execute = director.Executor()
 			}
 			store, _, program := capabilityFixture(t, "code-"+name)

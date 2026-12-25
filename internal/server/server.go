@@ -670,7 +670,7 @@ func New(config Config, generator modelapi.Generator) (*Handler, error) {
 			return nil, fmt.Errorf("server slot states: %w", err)
 		}
 	}
-	generation := generator
+	generation, owned := generator, false
 	if config.MaxConcurrent > 1 {
 		if factory, ok := generator.(continuousGeneratorFactory); ok {
 			candidate, schedulerErr := factory.NewContinuousGenerator(
@@ -682,12 +682,12 @@ func New(config Config, generator modelapi.Generator) (*Handler, error) {
 			if schedulerErr != nil {
 				log.Printf("server: requests are served one at a time: the continuous generator cannot be made: %v", schedulerErr)
 			} else {
-				generation = candidate
+				generation, owned = candidate, true
 			}
 		}
 	}
 	sessions, err := capabilityruntime.NewResidentModelSessionDirector(
-		"inference", "compiled", config.MaxConcurrent, newServedModel(generation, generator),
+		"inference", "compiled", config.MaxConcurrent, newServedModel(generation, generator, owned),
 	)
 	if err != nil {
 		if browseRepository != nil {
@@ -813,7 +813,7 @@ func (h *Handler) Close() error {
 	if h.sessions != nil {
 		// Every request has ended above, so the director's wait for its
 		// resident users is a wait for their release, not a bounded grace.
-		closeErrors = append(closeErrors, h.sessions.Close(context.Background()))
+		closeErrors = append(closeErrors, h.sessions.Close())
 	}
 	if h.browseRepository != nil {
 		closeErrors = append(closeErrors, h.browseRepository.Close())

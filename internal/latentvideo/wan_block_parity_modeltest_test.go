@@ -103,7 +103,7 @@ func checkWanBlocks(t *testing.T, replay *wanAttentionReplay) {
 	}
 
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	t.Cleanup(func() { testcheck.NoError(t, session.Close(ctx)) })
+	t.Cleanup(func() { testcheck.NoError(t, session.Close()) })
 
 	for _, tc := range cases {
 		t.Run(tc.workflow, func(t *testing.T) {

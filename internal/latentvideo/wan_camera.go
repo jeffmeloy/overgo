@@ -356,7 +356,7 @@ func (a *WanCamAdapter) Project(ctx context.Context, cameraEmb []float32, tLat, 
 }
 
 // Close releases all compiled GPU programs and the device session.
-func (a *WanCamAdapter) Close(ctx context.Context) error {
+func (a *WanCamAdapter) Close() error {
 	if a == nil {
 		return nil
 	}
@@ -371,7 +371,7 @@ func (a *WanCamAdapter) Close(ctx context.Context) error {
 	}
 	clear(a.programs)
 	releaseErr := a.session.Release(progs...)
-	closeErr := a.session.Close(ctx)
+	closeErr := a.session.Close()
 	a.session = nil
 	return errors.Join(releaseErr, closeErr)
 }

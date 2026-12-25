@@ -153,7 +153,7 @@ func newTranscriptionHTTPFixture(t *testing.T, configure func(*TranscriptionPoli
 	}
 	workspace := testcheck.Must(NewTranscriptionWorkspace(t.Context(), store, policy, transcriptionHTTPCommit))(t)
 	t.Cleanup(func() {
-		if err := workspace.Close(context.WithoutCancel(t.Context())); err != nil {
+		if err := workspace.Close(); err != nil {
 			t.Error(err)
 		}
 	})

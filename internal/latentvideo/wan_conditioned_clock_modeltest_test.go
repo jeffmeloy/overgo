@@ -149,7 +149,6 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 	}
 
 	sitting := func(b *testing.B, speed string, tc conditionedCase) {
-		ctx := b.Context()
 		budget, ok := budgets[tc.variant]
 		if !ok {
 			b.Fatalf("pass_budget.json missing variant %q", tc.variant)
@@ -183,7 +182,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 		closeWorkflow := func() error {
 			var errs []error
 			if camAdapter != nil {
-				errs = append(errs, camAdapter.Close(ctx))
+				errs = append(errs, camAdapter.Close())
 				camAdapter = nil
 			}
 			if session != nil {

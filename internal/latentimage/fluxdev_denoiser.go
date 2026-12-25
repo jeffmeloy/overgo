@@ -185,7 +185,7 @@ func newFluxDevDenoiser(ctx context.Context, path string, width, height, textRow
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, session.Close(ctx))
+			err = errors.Join(err, session.Close())
 		}
 	}()
 	program, err := session.Compile(ctx, "FLUX.1 denoiser", nil, p.velocity)
@@ -253,4 +253,4 @@ func (d *fluxDevDenoiser) velocity(ctx context.Context, text, pooled, latent, re
 }
 
 // Close releases the transformer and the shared VAE session.
-func (d *fluxDevDenoiser) Close(ctx context.Context) error { return d.session.Close(ctx) }
+func (d *fluxDevDenoiser) Close() error { return d.session.Close() }

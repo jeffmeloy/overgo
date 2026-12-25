@@ -98,9 +98,8 @@ func RunDevicePrefixStacks(
 	}
 	var staging BranchLayerWeights
 	uploads := device.NewAllocationSet(worker)
-	cleanup := context.WithoutCancel(ctx)
 	defer func() {
-		result = errors.Join(result, cuda.ReleaseWeightStaging(), uploads.Close(cleanup))
+		result = errors.Join(result, cuda.ReleaseWeightStaging(), uploads.Close())
 	}()
 	for layer := 0; layer < cfg.NumHiddenLayers; layer++ {
 		// Branch 0's layer is read and uploaded here unless the caller lends it resident (DeviceBranchWeights).
@@ -144,7 +143,7 @@ func RunDevicePrefixStacks(
 				observe(branchIndex, layer, branch.hidden, key, value)
 			}
 		}
-		if err := uploads.Close(ctx); err != nil {
+		if err := uploads.Close(); err != nil {
 			return nil, stats, err
 		}
 	}

@@ -680,7 +680,7 @@ func executeContinuousBatch(
 	if err != nil {
 		return runMetrics{}, err
 	}
-	defer batch.Close(context.Background())
+	defer batch.Close()
 	inputs := make([]inference.SequenceBatchInput, options.BatchSequences)
 	for sequence := range inputs {
 		inputs[sequence] = inference.SequenceBatchInput{ID: inference.SequenceID(sequence + 1), Tokens: prompt}

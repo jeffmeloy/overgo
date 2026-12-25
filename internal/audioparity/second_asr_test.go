@@ -207,7 +207,7 @@ func TestSecondASROfflineAcceptance(t *testing.T) {
 
 func testSecondASROffline(t *testing.T) {
 	f := loadTransducerFixture(t)
-	defer f.model.Close(context.Background())
+	defer f.model.Close()
 	for _, capture := range f.captures {
 		t.Run(capture.Fixture, func(t *testing.T) {
 			x, frames, oracle := f.inputs(t, capture)

@@ -62,7 +62,7 @@ func drawProjectionProbe(ctx context.Context, model, path string) (err error) {
 		return err
 	}
 	picture, reading, err := g.DrawProbed(ctx, input.Edit, input.Transfer)
-	if err = errors.Join(err, g.Close(context.WithoutCancel(ctx))); err != nil {
+	if err = errors.Join(err, g.Close()); err != nil {
 		return err
 	}
 	image, err := latentimage.PNGContent(picture)

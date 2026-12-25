@@ -98,7 +98,7 @@ func NewResidentImagePipeline(
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, pipeline.Close(ctx))
+			err = errors.Join(err, pipeline.Close())
 		}
 	}()
 	bridgeInputs, bridgeOutput, err := selectedHiddenBridge(encoder, fusion.TextSeq)
@@ -768,7 +768,7 @@ func (c *ResidentConditioning) Release() error {
 	return c.release()
 }
 
-func (p *ResidentImagePipeline) Close(ctx context.Context) error {
+func (p *ResidentImagePipeline) Close() error {
 	if p == nil {
 		return nil
 	}
@@ -784,7 +784,7 @@ func (p *ResidentImagePipeline) Close(ctx context.Context) error {
 	}
 	releaseErr = errors.Join(releaseErr, p.conditioning.release(), p.negative.release())
 	p.conditioning, p.negative = nil, nil
-	err := errors.Join(releaseErr, p.runtime.Close(ctx))
+	err := errors.Join(releaseErr, p.runtime.Close())
 	p.runtime = nil
 	p.bridge, p.fusion, p.timestep, p.denoiser, p.upload, p.conditioningUpload = nil, nil, nil, nil, nil, nil
 	p.conditioned = media.ConditioningCache{}

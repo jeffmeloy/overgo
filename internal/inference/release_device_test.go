@@ -44,7 +44,7 @@ func newReleaseFixture(t *testing.T) releaseFixture {
 		submit: make(chan continuousGenerateRequest, 1), done: make(chan struct{}),
 	}
 	go generator.run()
-	t.Cleanup(func() { testcheck.NoError(t, generator.Close(context.Background())) })
+	t.Cleanup(func() { testcheck.NoError(t, generator.Close()) })
 	return releaseFixture{runner: runner, batch: batch, generator: generator, prompt: []tokenizer.TokenID{1, 4, 2}}
 }
 
@@ -139,7 +139,7 @@ func (served servedGenerator) Park() capabilityruntime.ResidentPark {
 func TestAReleaseRefusedBeforeParkingLeavesAdmissionHealthy(t *testing.T) {
 	fixture := newReleaseFixture(t)
 	director := testcheck.Must(capabilityruntime.NewResidentModelSessionDirector("test", "host", 1, servedGenerator{fixture.generator}))(t)
-	t.Cleanup(func() { director.Close(context.Background()) })
+	t.Cleanup(func() { director.Close() })
 	before := testcheck.Must(fixture.generate(t, fixture.generator.Generate, false))(t)
 	served := func() []tokenizer.TokenID {
 		t.Helper()

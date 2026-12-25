@@ -87,7 +87,7 @@ func (pictures servedPictures) serve(ctx context.Context, t *testing.T, service 
 func pictureService(t *testing.T) *pictureDirector {
 	t.Helper()
 	director := testcheck.Must(pictureSessions())(t)
-	t.Cleanup(testutil.Closer(t, context.Background(), director))
+	t.Cleanup(testutil.Closer(t, director))
 	return director
 }
 

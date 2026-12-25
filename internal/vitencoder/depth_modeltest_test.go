@@ -4,7 +4,6 @@ package vitencoder
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -51,9 +50,9 @@ func TestDepthMapIsWithinOneLevelOfTheRecordedOne(t *testing.T) {
 func TestTheCardsDepthMapIsWithinOneLevelOfTheRecordedOne(t *testing.T) {
 	model := testcheck.Must(LoadDepthAnything(filepath.Join(testutil.ModelArtifactDir(t, "depth-anything-v2-small"), "depth_anything_v2_vits.pth")))(t)
 	session := testcheck.Must(graphruntime.NewResidentSession(device.DefaultOrdinal()))(t)
-	t.Cleanup(func() { testcheck.NoError(t, session.Close(context.Background())) })
+	t.Cleanup(func() { testcheck.NoError(t, session.Close()) })
 	card := model.OpenCard(session)
-	t.Cleanup(func() { testcheck.NoError(t, card.Close(context.Background())) })
+	t.Cleanup(func() { testcheck.NoError(t, card.Close()) })
 	holdDepthMapToTheRecording(t, func(unit []float32, height, width, resolution int) ([]uint8, int, int, error) {
 		began := time.Now()
 		defer func() { t.Logf("the card's map took %v", time.Since(began).Round(time.Millisecond)) }()

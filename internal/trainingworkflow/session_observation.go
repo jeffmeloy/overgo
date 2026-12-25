@@ -120,7 +120,7 @@ func (o *Observer) Admit(ctx context.Context, model, recipeID artifact.ID) error
 		Model: model, Session: recipe.SessionRequest,
 	}, func(context.Context) (struct{}, error) { return struct{}{}, nil })
 	if err != nil {
-		return errors.Join(fmt.Errorf("training observation: admission refused: %w", err), director.Close(ctx))
+		return errors.Join(fmt.Errorf("training observation: admission refused: %w", err), director.Close())
 	}
 	o.director, o.lease = director, lease
 	o.sampleHardware(runrecord.ServingHardwareStart)
@@ -219,7 +219,7 @@ func (o *Observer) finish(
 		}
 	}
 	if o.director != nil {
-		if err := o.director.Close(ctx); err != nil {
+		if err := o.director.Close(); err != nil {
 			return artifact.ID{}, nil, artifact.ID{}, fmt.Errorf("training observation: close: %w", err)
 		}
 	}

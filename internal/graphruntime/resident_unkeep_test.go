@@ -23,7 +23,7 @@ import (
 func TestAnUnkeptSourceFreesWhatNoProgramBinds(t *testing.T) {
 	ctx := t.Context()
 	session := testcheck.Must(NewResidentSession(0))(t)
-	defer func() { testcheck.NoError(t, session.Close(ctx)) }()
+	defer func() { testcheck.NoError(t, session.Close()) }()
 	// wide is charged a mid page (residentCharge), whose rest the next kept input packs in.
 	const wideValues = residentPacked/4 + residentAlignment
 	builder := tensor.NewBuilder()

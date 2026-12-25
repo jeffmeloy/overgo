@@ -49,7 +49,7 @@ type promptEncoder struct {
 // and gives its weights and its context back to the card when it closes.
 type cardEncoder interface {
 	encode(ctx context.Context, tokens []int) ([]float32, error)
-	Close(ctx context.Context) error
+	Close() error
 }
 
 // ReleaseCardEncoders closes every text encoder this process keeps on the card, each between two of its encodes, and
@@ -68,7 +68,7 @@ func ReleaseCardEncoders(ctx context.Context) (int, error) {
 	for _, encoder := range encoders {
 		encoder.mu.Lock()
 		if encoder.card != nil {
-			result = errors.Join(result, encoder.card.Close(ctx))
+			result = errors.Join(result, encoder.card.Close())
 			encoder.card = nil
 			closed++
 		}

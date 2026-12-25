@@ -26,7 +26,7 @@ func TestADepthPresetRequestWithNoEndSamples(t *testing.T) {
 	}
 	half, whole := 0.5, 1.0
 	generator := testcheck.Must(LoadGenerator(ctx, root, profile, asking(nil)))(t)
-	defer closeReporting(t, ctx, generator)
+	defer closeReporting(t, generator)
 	for index, end := range []*float64{nil, &half} {
 		request := asking(end)
 		if index > 0 {

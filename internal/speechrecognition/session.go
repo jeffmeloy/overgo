@@ -54,10 +54,10 @@ type transcriptionComponent struct {
 }
 
 // Close releases the component's model and numeric workspace references.
-func (component *transcriptionComponent) Close(ctx context.Context) error {
+func (component *transcriptionComponent) Close() error {
 	var err error
 	if component.transcriber != nil {
-		err = component.transcriber.encoder.Close(ctx)
+		err = component.transcriber.encoder.Close()
 	}
 	*component = transcriptionComponent{}
 	return err
@@ -122,10 +122,10 @@ func LoadSession(ctx context.Context, repository artifact.Repository, id artifac
 	for _, component := range resources.Components {
 		lease, err := director.LeaseComponent(ctx, component, func(ctx context.Context) (*transcriptionComponent, error) { return session.load(ctx, component.Module) })
 		if err != nil {
-			return nil, errors.Join(err, session.Close(context.WithoutCancel(ctx)))
+			return nil, errors.Join(err, session.Close())
 		}
 		if err := lease.Release(); err != nil {
-			return nil, errors.Join(err, session.Close(context.WithoutCancel(ctx)))
+			return nil, errors.Join(err, session.Close())
 		}
 	}
 	return session, nil
@@ -272,9 +272,9 @@ func (lease *SpeechLease) Release() error {
 }
 
 // Close drains outstanding component leases and releases all numeric state.
-func (session *Session) Close(ctx context.Context) error {
-	if session == nil || session.director == nil {
-		return nil
+func (session *Session) Close() error {
+	if session != nil && session.director != nil {
+		return session.director.Close()
 	}
-	return session.director.Close(ctx)
+	return nil
 }

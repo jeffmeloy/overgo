@@ -318,7 +318,7 @@ func encoderGoldenCheck(t *testing.T, root, fixture, digest string, height, widt
 	}
 	encoder := testcheck.Must(NewPictureEncoder(t.Context(), root, height, width))(t)
 	defer func() {
-		if err := encoder.Close(t.Context()); err != nil {
+		if err := encoder.Close(); err != nil {
 			t.Error(err)
 		}
 	}()

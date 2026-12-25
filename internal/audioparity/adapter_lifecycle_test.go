@@ -3,7 +3,6 @@
 package audioparity
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -285,7 +284,7 @@ func TestASRAdapterPublicationAcceptance(t *testing.T) {
 	l.store = testcheck.Must(overgodb.Open(l.storePath))(t)
 	session, err := speechrecognition.LoadSession(t.Context(), l.store, definition.ID, adapterAcceptanceMemory)
 	testcheck.NoError(t, err)
-	defer session.Close(context.WithoutCancel(t.Context()))
+	defer session.Close()
 	transcriber, err := session.Lease(t.Context())
 	testcheck.NoError(t, err)
 	defer transcriber.Release()

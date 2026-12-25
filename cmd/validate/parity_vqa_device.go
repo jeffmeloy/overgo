@@ -124,7 +124,7 @@ func vqaDevice(l *campaignContext) error {
 	defer exe.Close()
 
 	allocations := device.NewAllocationSet(worker)
-	defer func() { _ = allocations.Close(ctx) }()
+	defer func() { _ = allocations.Close() }()
 
 	db := tensor.NewBuilder()
 	dRow := db.Input("hidden", dtype.F32, rowShape)

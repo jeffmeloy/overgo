@@ -476,7 +476,7 @@ func (s *referenceEditDenoiserCUDASession) Close() error {
 		errs = append(errs, s.headBuffer.Release())
 		s.headBuffer = nil
 	}
-	errs = append(errs, s.allocs.Close(s.ctx))
+	errs = append(errs, s.allocs.Close())
 	if s.cuda != nil {
 		errs = append(errs, s.cuda.Close())
 		s.cuda = nil

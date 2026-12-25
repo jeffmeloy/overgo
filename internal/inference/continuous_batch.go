@@ -385,7 +385,7 @@ func (b *ContinuousBatch) ReleaseDevice(ctx context.Context) (restore func(conte
 }
 
 // Close: releases all sequence caches.
-func (b *ContinuousBatch) Close(ctx context.Context) error {
+func (b *ContinuousBatch) Close() error {
 	if b == nil {
 		return nil
 	}

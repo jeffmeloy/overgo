@@ -256,7 +256,7 @@ type fl2vaDecoder struct {
 func (o FL2VAOutput) openVideo(ctx context.Context, v SourceVideo, budgetBytes uint64) (d fl2vaDecoder, err error) {
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, d.session.Close(ctx))
+			err = errors.Join(err, d.session.Close())
 			d = fl2vaDecoder{}
 		}
 	}()
@@ -282,7 +282,7 @@ func (o FL2VAOutput) openVideo(ctx context.Context, v SourceVideo, budgetBytes u
 	if o.weights != nil {
 		d, o.weights.decoder = o.weights.decoder, fl2vaDecoder{}
 		if d.graph != nil && (o.weights.transformer.session == nil || budgetBytes != 0 || d.key != o.decoderKey(v)) {
-			err = d.session.Close(ctx)
+			err = d.session.Close()
 			d = fl2vaDecoder{}
 			if err != nil {
 				return d, err
@@ -328,7 +328,7 @@ func (o FL2VAOutput) decodeVideo(ctx context.Context, clip FL2VAClip, budgetByte
 				return
 			}
 		}
-		err = errors.Join(err, d.session.Close(ctx))
+		err = errors.Join(err, d.session.Close())
 	}()
 	p := d.graph
 	feeds := make(map[*tensor.Tensor]reference.Value, 1)

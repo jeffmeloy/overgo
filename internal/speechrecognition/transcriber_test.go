@@ -88,7 +88,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 	silence := transcriptionWAV(make([]float32, 128))
 	registerTranscriptionInputs(t, store, environment, wave, silence)
 	session := testcheck.Must(LoadSession(t.Context(), store, definition.ID, 1<<20))(t)
-	defer session.Close(context.WithoutCancel(t.Context()))
+	defer session.Close()
 	transcriber := testcheck.Must(session.Lease(t.Context()))(t)
 	defer transcriber.Release()
 	policy := dataset.AudioInspectionPolicy{
@@ -156,7 +156,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 			t.Fatal("inference device recipe admitted adapter training")
 		}
 		testcheck.NoError(t, transcriber.Release())
-		testcheck.NoError(t, session.Close(context.WithoutCancel(t.Context())))
+		testcheck.NoError(t, session.Close())
 		if snapshot := session.director.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 {
 			t.Fatalf("hybrid lease leaked: %+v", snapshot)
 		}
@@ -167,7 +167,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 	})
 	t.Run("training-lease", func(t *testing.T) {
 		session := testcheck.Must(LoadSession(t.Context(), store, definition.ID, 1<<20))(t)
-		defer session.Close(context.WithoutCancel(t.Context()))
+		defer session.Close()
 		lease := testcheck.Must(session.Lease(t.Context()))(t)
 		defer lease.Release()
 		input := testWave(128)
@@ -205,7 +205,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 	})
 	t.Run("shared-component-lifetime", func(t *testing.T) {
 		session := testcheck.Must(LoadSession(t.Context(), store, definition.ID, 1<<20))(t)
-		defer session.Close(context.WithoutCancel(t.Context()))
+		defer session.Close()
 		lease := testcheck.Must(session.Lease(t.Context()))(t)
 		defer lease.Release()
 		if _, err := session.Lease(cancelled); !errors.Is(err, context.Canceled) {
@@ -223,7 +223,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 		if snapshot := session.director.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 || snapshot.Loads != 1 {
 			t.Fatalf("leaked component: %+v", snapshot)
 		}
-		testcheck.NoError(t, session.Close(t.Context()))
+		testcheck.NoError(t, session.Close())
 		if _, err := session.Lease(t.Context()); err == nil {
 			t.Fatal("closed session admitted")
 		}

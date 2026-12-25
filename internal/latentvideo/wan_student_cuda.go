@@ -212,7 +212,7 @@ func (r *WanStudentRuntime) PeakDeviceBytes() (uint64, error) {
 }
 
 // Close gives the student's sessions back to the card; a closed runtime holds none.
-func (r *WanStudentRuntime) Close(context.Context) error {
+func (r *WanStudentRuntime) Close() error {
 	if r == nil {
 		return nil
 	}

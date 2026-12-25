@@ -51,7 +51,7 @@ func NewDeviceBranchWeights(ctx context.Context, worker *device.Worker, source *
 	for layer, plan := range plans {
 		weights.layers[layer], err = uploadBranchWeights(ctx, &weights.resources, plan, &staging)
 		if err != nil {
-			return nil, errors.Join(fmt.Errorf("routed lm branch %d layer %d: %w", branch, layer, err), weights.resources.Close(context.WithoutCancel(ctx)))
+			return nil, errors.Join(fmt.Errorf("routed lm branch %d layer %d: %w", branch, layer, err), weights.resources.Close())
 		}
 	}
 	return weights, nil
@@ -66,10 +66,10 @@ func (w *DeviceBranchWeights) streamPlans(source *safetensors.Source, cfg Config
 }
 
 // Close frees the branch's weights from the card.
-func (w *DeviceBranchWeights) Close(ctx context.Context) error {
+func (w *DeviceBranchWeights) Close() error {
 	if w == nil {
 		return nil
 	}
 	w.layers = nil
-	return w.resources.Close(context.WithoutCancel(ctx))
+	return w.resources.Close()
 }

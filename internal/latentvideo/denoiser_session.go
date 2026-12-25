@@ -663,7 +663,7 @@ func (s *DenoiserCUDASession) ReleaseDenoiseResources() error {
 		errs = append(errs, s.headBuffer.Release())
 		s.headBuffer = nil
 	}
-	errs = append(errs, s.weightAllocs.Close(context.Background()))
+	errs = append(errs, s.weightAllocs.Close())
 	if s.contextCompiled != nil {
 		s.contextCompiled.Inputs = nil
 	}

@@ -364,7 +364,7 @@ func LoadRef2VAShot(store artifact.Repository, root string, program recipe.Progr
 }
 
 // Close removes the request's directory, on a shot that ended in a fault or was cancelled as on one that was drawn.
-func (r *Ref2VARuntime) Close(context.Context) error {
+func (r *Ref2VARuntime) Close() error {
 	if r.dir == "" {
 		return nil
 	}

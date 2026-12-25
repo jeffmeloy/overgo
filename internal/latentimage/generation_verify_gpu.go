@@ -45,7 +45,7 @@ func compareGeneration(ctx context.Context, root, name, prefix string, request R
 	if err != nil {
 		return err
 	}
-	defer generator.Close(ctx)
+	defer generator.Close()
 	hashes := map[string][sha256.Size]byte{}
 	var imageHash [sha256.Size]byte
 	for pass := range tensor.PairedExtent {

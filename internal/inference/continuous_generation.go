@@ -29,7 +29,7 @@ type continuousBatchAPI interface {
 	Step(context.Context, []SequenceBatchInput) ([]SequenceBatchOutput, error)
 	Remove(context.Context, SequenceID) error
 	ReleaseDevice(context.Context) (func(context.Context) error, error)
-	Close(context.Context) error
+	Close() error
 }
 
 type continuousGreedyBatchAPI interface {
@@ -161,22 +161,18 @@ func (g *ContinuousGenerator) ReleaseDevice(ctx context.Context) (restore func(c
 }
 
 // Close: stop scheduler and release active caches.
-func (g *ContinuousGenerator) Close(ctx context.Context) error {
+func (g *ContinuousGenerator) Close() error {
 	if g == nil || g.cancel == nil || g.done == nil {
 		return nil
 	}
 	g.close.Do(g.cancel)
-	select {
-	case <-g.done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	<-g.done
+	return nil
 }
 
 func (g *ContinuousGenerator) run() {
 	defer close(g.done)
-	defer g.batch.Close(context.Background())
+	defer g.batch.Close()
 	active := make(map[SequenceID]*continuousGenerateState)
 	stateIDs := make([]SequenceID, 0, g.options.MaxSequences)
 	inputs := make([]SequenceBatchInput, 0, g.options.MaxSequences)

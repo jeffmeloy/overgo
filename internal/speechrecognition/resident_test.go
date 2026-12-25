@@ -19,7 +19,7 @@ func TestASRResidentCUDA(t *testing.T) {
 		fixture, _, e := smallEncoder(t)
 		before := driver.ProcessCurrentBytes()
 		testcheck.NoError(t, e.BindDevice(t.Context(), 0))
-		defer e.Close(context.Background())
+		defer e.Close()
 		static := e.resident.session.StaticBytes()
 		if static == 0 {
 			t.Fatal("device retained no weights")
@@ -29,7 +29,7 @@ func TestASRResidentCUDA(t *testing.T) {
 			refused.memoryBytes = budget
 			allocated := driver.ProcessCurrentBytes()
 			if err := refused.BindDevice(t.Context(), 0); err == nil {
-				_ = refused.Close(context.Background())
+				_ = refused.Close()
 				t.Fatal("accepted insufficient resident budget")
 			}
 			if refused.resident != nil || driver.ProcessCurrentBytes() != allocated {
@@ -75,7 +75,7 @@ func TestASRResidentCUDA(t *testing.T) {
 		}); !errors.Is(err, context.Canceled) {
 			t.Fatalf("mid-forward cancellation: %v", err)
 		}
-		testcheck.NoError(t, e.Close(t.Context()))
+		testcheck.NoError(t, e.Close())
 		if driver.ProcessCurrentBytes() != before {
 			t.Fatal("closing the recognizer retained device allocations")
 		}
@@ -86,7 +86,7 @@ func TestASRResidentCUDA(t *testing.T) {
 	t.Run("stream_refused", func(t *testing.T) {
 		_, _, _, model := tinyTransducer(t)
 		testcheck.NoError(t, model.encoder.BindDevice(t.Context(), 0))
-		defer model.Close(context.Background())
+		defer model.Close()
 		var workspace TransducerWorkspace
 		if _, err := model.RecognizeChunk(t.Context(), []float32{1, -1, 2, -2}, 2, true, &workspace, nil); err == nil || workspace.stream != nil {
 			t.Fatalf("resident binding admitted a native stream: %v", err)

@@ -71,7 +71,7 @@ func resident(tb testing.TB, ctx, staged context.Context, held *Generator, root 
 		if !anotherSession(err) {
 			tb.Fatalf("the resident session refused a request it should take: %v", err)
 		}
-		closeReporting(tb, ctx, held)
+		closeReporting(tb, held)
 	}
 	return testcheck.Must(LoadGenerator(staged, root, profile, request))(tb)
 }

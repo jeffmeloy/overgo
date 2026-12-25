@@ -4,7 +4,6 @@ package latentimage
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"image"
 	"image/png"
@@ -46,10 +45,10 @@ func TestThePictureSectionsHoldWhatTheirSourcesSay(t *testing.T) {
 	root := ultraModelRoot(t)
 	ultraDepth(t, root)
 	session := testcheck.Must(graphruntime.NewResidentSession(tensor.FirstOffset))(t)
-	t.Cleanup(func() { testcheck.NoError(t, session.Close(context.Background())) })
+	t.Cleanup(func() { testcheck.NoError(t, session.Close()) })
 	generator := &Generator{request: Request{Width: width, Height: height}, modelDir: root, rotary: &rotaryGeneration{runtime: session}}
 	sections := generator.sections()
-	t.Cleanup(func() { testcheck.NoError(t, sections.close(context.Background())) })
+	t.Cleanup(func() { testcheck.NoError(t, sections.close()) })
 	held := func() uint64 {
 		t.Helper()
 		return testcheck.Must(session.Stats())(t).Device.CurrentBytes

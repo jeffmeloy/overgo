@@ -199,7 +199,7 @@ func JSONScalar[Input, Model, Output any](
 		}
 		measured.Input = content
 		closing := processmeasure.Stage(ctx, "model closed")
-		executeErr = errors.Join(executeErr, closeModel(context.WithoutCancel(ctx), model))
+		executeErr = errors.Join(executeErr, closeModel(model))
 		closing()
 		return measured, executeErr
 	}

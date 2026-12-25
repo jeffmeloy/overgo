@@ -148,7 +148,7 @@ func runFluxDevEncoder(ctx context.Context, path string, p *modelEncoderProgram,
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, session.Close(ctx)) }()
+	defer func() { err = errors.Join(err, session.Close()) }()
 	program, err := session.Compile(ctx, "FLUX.1 text encoder", nil, p.output)
 	if err != nil {
 		return nil, err

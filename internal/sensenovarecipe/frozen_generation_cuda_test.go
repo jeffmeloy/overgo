@@ -85,7 +85,7 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 	}
 	generator := testcheck.Must(LoadGenerator(t.Context(), store, directory, definition))(t)
 	t.Cleanup(func() {
-		if err := generator.Close(context.WithoutCancel(t.Context())); err != nil {
+		if err := generator.Close(); err != nil {
 			t.Error(err)
 		}
 	})
@@ -166,7 +166,7 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			t.Logf("CURRENT_MEDIA %s", row)
 		})
 	}
-	testcheck.NoError(t, generator.Close(context.WithoutCancel(t.Context())))
+	testcheck.NoError(t, generator.Close())
 	if stats := library.MemoryStats(); stats.CurrentBytes != 0 || stats.Allocations != 0 {
 		t.Fatalf("generator leaked owned allocations: %+v", stats)
 	}

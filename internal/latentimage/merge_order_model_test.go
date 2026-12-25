@@ -24,7 +24,7 @@ func sampleWorkflow(t *testing.T, runs int, sampled func(run int, section string
 	var generator *Generator
 	defer func() {
 		if generator != nil {
-			closeReporting(t, ctx, generator)
+			closeReporting(t, generator)
 		}
 	}()
 	for run := range runs {

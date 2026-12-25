@@ -87,7 +87,7 @@ func TestContinuousBatchSequenceLifecycle(t *testing.T) {
 	if len(batch.Snapshot()) != 1 || batch.Snapshot()[0].ID != 8 {
 		t.Fatalf("post-remove states = %+v", batch.Snapshot())
 	}
-	testcheck.NoError(t, batch.Close(t.Context()))
+	testcheck.NoError(t, batch.Close())
 	if len(batch.Snapshot()) != 0 {
 		t.Fatal("close retained sequences")
 	}
@@ -99,10 +99,10 @@ func TestContinuousBatchCloseReportsDeferredCleanup(t *testing.T) {
 		sequences:  make(map[SequenceID]*continuousSequence),
 		cleanupErr: want,
 	}
-	if err := batch.Close(t.Context()); !errors.Is(err, want) {
+	if err := batch.Close(); !errors.Is(err, want) {
 		t.Fatalf("close cleanup error = %v, want %v", err, want)
 	}
-	if err := batch.Close(t.Context()); err != nil {
+	if err := batch.Close(); err != nil {
 		t.Fatalf("repeated close error = %v", err)
 	}
 }
@@ -118,13 +118,13 @@ func TestContinuousBatchCloseRetriesDeferredDeviceCleanup(t *testing.T) {
 		deferred:   []*deviceKVCache{cache},
 		cleanupErr: firstErr,
 	}
-	if err := batch.Close(t.Context()); err == nil {
+	if err := batch.Close(); err == nil {
 		t.Fatal("deferred cleanup failure was not reported")
 	}
 	if len(batch.deferred) != 0 || cache.owner != nil {
 		t.Fatalf("deferred cleanup was not retried: %d pending", len(batch.deferred))
 	}
-	if err := batch.Close(t.Context()); err != nil {
+	if err := batch.Close(); err != nil {
 		t.Fatalf("repeated close error = %v", err)
 	}
 }

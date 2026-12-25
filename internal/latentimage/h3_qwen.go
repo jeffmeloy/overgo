@@ -121,7 +121,7 @@ func h3Condition(ctx context.Context, path, tokenizerPath, prompt string, pictur
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	defer func() { err = errors.Join(err, session.Close(ctx)) }()
+	defer func() { err = errors.Join(err, session.Close()) }()
 	stream := h3QwenStream{session: session, source: source, path: path}
 	var deep [3][]float32
 	if err := stream.vision(ctx, pictures, p.images, embedding, &deep, h3ImageVision); err != nil {

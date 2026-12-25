@@ -1,7 +1,6 @@
 package latentimage
 
 import (
-	"context"
 	"testing"
 
 	"overgo/internal/cuda/device"
@@ -38,23 +37,20 @@ func held(programs []*graphruntime.ResidentProgram) int {
 	return count
 }
 
-// TestCancelledImageCleanupReturnsToBaseline gives an image session's programs and worker back under a cancelled
-// request, on a worker that holds no card (hostworker): a rotary sampling's hand-over releases the programs the
-// last sampling left, and a pipeline's close releases its session and stops its worker, each as an uncancelled one
-// would (SQA-782). A hand-over whose release is refused keeps the last sampling's programs for the sampling's exit to
+// TestCancelledImageCleanupReturnsToBaseline gives an image session's programs and worker back, on a worker that
+// holds no card (hostworker): a rotary sampling's hand-over releases the programs the last sampling left, and a
+// pipeline's close releases its session and stops its worker (SQA-782). A hand-over whose release is refused keeps the last sampling's programs for the sampling's exit to
 // release, where clearing them first had lost them.
 func TestCancelledImageCleanupReturnsToBaseline(t *testing.T) {
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
 	t.Run("hand-over", func(t *testing.T) {
 		worker := hostworker.New()
 		session := graphruntime.NewResidentSessionOn(worker, nil)
-		defer func() { testcheck.NoError(t, session.Close(t.Context())) }()
+		defer func() { testcheck.NoError(t, session.Close()) }()
 		programs := hostPrograms(t, 2)
 		previous := append([]*graphruntime.ResidentProgram(nil), programs...)
 		testcheck.NoError(t, handOver(session, &previous))
 		if len(previous) != 0 || held(programs) != 0 {
-			t.Fatalf("a cancelled hand-over left %d programs to release and %d holding their graphs; want none", len(previous), held(programs))
+			t.Fatalf("a hand-over left %d programs to release and %d holding their graphs; want none", len(previous), held(programs))
 		}
 	})
 	t.Run("refused hand-over", func(t *testing.T) {
@@ -73,12 +69,12 @@ func TestCancelledImageCleanupReturnsToBaseline(t *testing.T) {
 	t.Run("pipeline close", func(t *testing.T) {
 		worker := hostworker.New()
 		pipeline := &ResidentImagePipeline{runtime: graphruntime.NewResidentSessionOn(worker, nil)}
-		testcheck.NoError(t, pipeline.Close(canceled))
+		testcheck.NoError(t, pipeline.Close())
 		if err := worker.Do(t.Context(), func(*device.State) error { return nil }); err == nil {
-			t.Fatal("the pipeline's worker still runs after a cancelled close")
+			t.Fatal("the pipeline's worker still runs after its close")
 		}
 		if pipeline.runtime != nil {
-			t.Fatal("the pipeline holds its session after a cancelled close")
+			t.Fatal("the pipeline holds its session after its close")
 		}
 	})
 }

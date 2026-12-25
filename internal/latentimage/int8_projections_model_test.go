@@ -65,7 +65,7 @@ func holdInt8Layers(t *testing.T, transformer string) {
 	var capture int8LayerCapture
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/comfy/moss-ultra/int8_linear.json")))(t), &capture))
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
-	defer func() { testcheck.NoError(t, runtime.Close(ctx)) }()
+	defer func() { testcheck.NoError(t, runtime.Close()) }()
 	for _, captured := range capture.Cases {
 		rows, in := captured.Rows, captured.InFeatures
 		input := testcheck.Must(torchrng.CPUNormal(capture.Seed, rows*in))(t)

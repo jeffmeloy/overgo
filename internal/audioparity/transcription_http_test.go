@@ -4,7 +4,6 @@ package audioparity
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
@@ -31,7 +30,7 @@ func newAudioHTTPFixture(t *testing.T, store *overgodb.Store, definition recipe.
 	verification := testcheck.Must(modelrecipetest.PublishVerification(t.Context(), store, "audio/http-verification/"+definition.ID.String(), definition.ID))(t)
 	testcheck.NoError(t, modelrecipe.ActivateCapability(t.Context(), store, definition, verification, recipe.EvidenceParity, "isolated audio HTTP fixture; not production promotion"))
 	workspace := testcheck.Must(server.NewTranscriptionWorkspace(t.Context(), store, server.TranscriptionPolicy{Recipe: definition.ID, MemoryBytes: adapterAcceptanceMemory, Inspection: policy}, commit))(t)
-	t.Cleanup(testutil.Closer(t, context.WithoutCancel(t.Context()), workspace))
+	t.Cleanup(testutil.Closer(t, workspace))
 	runtimePolicy, found, err := modelrecipe.CatalogRuntimePolicy(recipe.TaskInference)
 	if err != nil || !found {
 		t.Fatalf("HTTP host policy absent: %v", err)

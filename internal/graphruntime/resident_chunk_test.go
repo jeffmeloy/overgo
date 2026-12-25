@@ -18,7 +18,7 @@ func TestAResidentProgramHoldsItsWeightsInOneAllocation(t *testing.T) {
 	ctx := t.Context()
 	session := testcheck.Must(NewResidentSession(0))(t)
 	defer func() {
-		if err := session.Close(ctx); err != nil {
+		if err := session.Close(); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -73,7 +73,7 @@ func TestAResidentProgramTakesNoMoreThanItsInputs(t *testing.T) {
 	ctx := t.Context()
 	session := testcheck.Must(NewResidentSession(0))(t)
 	defer func() {
-		if err := session.Close(ctx); err != nil {
+		if err := session.Close(); err != nil {
 			t.Error(err)
 		}
 	}()

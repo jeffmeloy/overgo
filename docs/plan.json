@@ -22,9 +22,11 @@
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
           "files": [
             "internal/latentimage",
+            "internal/model",
+            "internal/tensor",
             "cmd/evaluate"
           ],
-          "rationale": "The owner put this in the v14 chain. The adapter (TE-PK-Minimax-H3 at 509844eb, Apache-2.0, staged) holds a rank-32 LoRA on the text layers, a rank-16 one on the vision tower and two ridge maps from six concatenated layers, 15,360 wide, to the 32B encoder's 5,120. The node that applies it (alisson-anjos/ComfyUI-H3-Text-Encoders at 8a38d362, GPL-3.0) is not on this host: fetch it to its own directory and run it for the recording, copying nothing. The recording settles merge order, map precision and row 0."
+          "rationale": "The owner put this in the v14 chain. The adapter (TE-PK-Minimax-H3 at 509844eb, Apache-2.0, staged) is applied by a GPL-3.0 node, run in place for the recording and never copied. Recorded: rows are the 32B's Qwen2.5 tokens, the LoRA is a BF16 forward hook (so the projection carries it), the map is F32, row 0 the pack's sink. Tokens, embedding and row 0 hold bit for bit; torch 2.14.1 no longer repeats the older stack, so each deeper state's median row is held within the farthest row of ComfyUI's own other arithmetics."
         },
         {
           "id": "platos-key-pictures",

@@ -2,6 +2,33 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
+      "id": "credit-holes",
+      "title": "Let no recorded pass stand for something it did not check.",
+      "steps": [
+        {
+          "id": "held-passes",
+          "title": "Hold a pass by the recordings it read, and a run to the commit's own build.",
+          "verify": "go test -count=1 ./internal/plan ./internal/landing -run '^(TestDataDigestTracksExternalDataChangesOnly|TestAPassHoldsADataReadByItsSizeAndTime|TestTheGateWorksOnTheDataRootsFilesystem)$'",
+          "files": [
+            "internal/dataroot",
+            "internal/landing",
+            "internal/plan"
+          ],
+          "rationale": "SQA-1034 and SQA-1030. The passes left the experiments tree out as run outputs, where the ComfyUI and llama.cpp recordings are kept: a pass stood after its recording changed or was removed. And a build setting from the file GOENV names or a GOWORK workspace changed what a kept run compiled, unseen. One predicate and one environment. It lands before the rows below, whose lane tests then keep the recordings they read."
+        },
+        {
+          "id": "stated-behaviours",
+          "title": "Fail a test when a joined load hides its own failure, or a run the store refused is named.",
+          "verify": "go test -count=1 ./internal/capabilityruntime ./internal/server -run '^(TestBoundedSessionAdmission|TestRepeatExportKeepsItsOutput)$'",
+          "files": [
+            "internal/capabilityruntime",
+            "internal/server"
+          ],
+          "rationale": "SQA-1027: two behaviours that landings of 12-25 state can be removed with every host test passing. Each becomes a case of a test that exists. The finding's other sites and its proposed list in the landing message are left: they add checks where the lanes already execute the code."
+        }
+      ]
+    },
+    {
       "id": "bookstudio-integration",
       "title": "The engine v14's films need natively, ffmpeg the only outside binary: Drama 3 speech, then a recording's voice. The port on trunk stays unextended until BookStudio's v14 version, approved by the owner, replaces it.",
       "steps": [
@@ -117,44 +144,22 @@
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [
         {
-          "id": "matched-target-image",
-          "title": "Judge a one-draw MOSS placement intervention on unseen real families against native and best-of-k at matched cost.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetImageIntervention$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage",
-            "internal/pilot"
-          ],
-          "rationale": "Require latent inspection, image and bridge verdicts, reliable non-floor judge and MDE sizing. Pin MOSS, judge and VidGen split by video. Audit fresh families only. Fix noise and schedule. Test passthrough, VAE, zero, signed and unrelated edits. Beat both controls. Separate spatial, photo, protected regions, diversity, failures, latency and cost. Test low-rank velocity, adapter and paired supervision."
-        },
-        {
-          "id": "offline-donor-reader",
-          "title": "Test offline donor values on full generations for benefit beyond cited retrieval or lower total cost at live-donor quality.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestOfflineDonorReaderPresenceAndControls$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/inference",
-            "internal/pilot"
-          ],
-          "rationale": "Require new unaided donor wins over cited receiver, compatible frozen table and reader, and cost recovery. Test native embeddings before projection or additive correction with zero injection. Freeze hashed rows and bind spans, roles, models, tokenizer, tap, mask, numerics and snapshot. Reject lookup, cited, shuffled or placebo ties, retention loss or excess cost. Test stale, revoked, collision, paraphrase, reload and rollback."
-        },
-        {
           "id": "graduate-or-delete",
-          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest, and share a fit kernel only if two fitters remain.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
+          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestAuditPowerMDEAndSupplyInventory$'",
           "files": [
-            "internal/pilot",
-            "internal/trainingworkflow",
             "cmd/evaluate",
-            "cmd/validate",
-            "cmd/gate",
-            "docs"
+            "cmd/seam-align",
+            "docs",
+            "internal/composition",
+            "internal/curation",
+            "internal/evaluation",
+            "internal/latentimage",
+            "internal/modelrecipe",
+            "internal/pilot",
+            "internal/repoanalysis"
           ],
-          "rationale": "Read at 54e2162ff: 305 KB of internal/pilot's 395 KB of production is three closed studies (donor bridge 198, weight adapter 47, memory controls 60). They stay until matched-target-image and offline-donor-reader land, whose bridge, adapter and donor-value work plausibly builds on them. First move the adapter's two decoders the live audit supply reads to the foundation. Then delete each study's verbs, harness and tests in one change, verdict and receipt SHA-256 in one record. Preserve OvergoDB.",
-          "depends_on": [
-            "targeted-studies/matched-target-image",
-            "targeted-studies/offline-donor-reader"
-          ]
+          "rationale": "internal/pilot is 395 KB of production and 250 KB of tests, and cmd/evaluate holds its verbs. The studies it served are closed, and the two rows it waited for have no input to start on (12-25). First move what live code reads: the audit supply with both weight schemas, the held-out TIFA sample and seam-align's MOSS levels. Then delete verbs, harness and tests in one change, with each verdict, its full receipt digest and the last commit that holds the code in one record. Preserve OvergoDB."
         },
         {
           "id": "corpus-draft",
@@ -162,7 +167,6 @@
           "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestCorpusSuffixDraftEquivalenceAndSpeed$'",
           "files": [
             "internal/inference",
-            "internal/pilot",
             "cmd/validate"
           ],
           "rationale": "Host screen 751 histories, 95,590 local misses, 9.04% first match and 1.43% over three tokens. Keep incumbent pending paired end-to-end suffix/MTP check. Require greedy and sampled parity, KV/recurrent/ngram rollback, boundaries, cancel, limited memory. Use exact-token same-role OvergoDB fallback only on measured decode bottleneck. Charge misses, lookup, prefetch and rejections. Key tokenizer, snapshot and verifier. Interleave cold/warm code and general prompts."
@@ -202,20 +206,6 @@
             "kernels/manifest.json"
           ],
           "rationale": "Decides no cell: Klein's changing draws are 1353-1378 ms against 1395-1453. The encoder is 48 ms of kernels against sd-server's 30, 38-41 in mmq_product_f32 with more blocks than multiprocessors. More warps a block was slower: the device's work bounds it. sd-server stages a tile's operands in shared memory. The check runs the live encoder: rows equal to the capture keep the kept picture evidence, and it reports kernel time against 30 ms. Read the launch profile first."
-        },
-        {
-          "id": "matched-target-motion",
-          "title": "Test one Wan motion or event-order intervention on independent unseen complete clips and seeds.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetWanMotion$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/latentvideo",
-            "internal/pilot"
-          ],
-          "rationale": "Require a sound image method and independent complementary VidGen scenes sized by MDE. Verify visible actions. Separate phase from timestep. Pair seed, noise, conditioning, camera and timing. Contrast correct, changed and omitted instructions and reversible edits against native and selection. Require clip gains with worst-frame, order, identity, motion and continuity intact. Key model, family split and judge.",
-          "depends_on": [
-            "targeted-studies/matched-target-image"
-          ]
         },
         {
           "id": "dead-roots",
@@ -290,6 +280,42 @@
             "cmd/validate"
           ],
           "rationale": "Start only if the stage grows: 17 to 37 s of gates of 31 to 149 s over five landings on 12-25. It reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit, while lanes hold results by function-level executed reach. Two mechanisms for one question: hold the test stage by the lanes' reach and delete the byte path."
+        },
+        {
+          "id": "matched-target-image",
+          "title": "Judge a one-draw MOSS placement intervention on unseen real families against native and best-of-k at matched cost.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetImageIntervention$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage",
+            "internal/pilot"
+          ],
+          "rationale": "No input to start on. The image and bridge verdicts are negative (evidence bb71cec7 and e3e9bbe1, commit ec2aacff9). Ten sealed MOSS families remain, native answers 7 of 10 spatial requests, and the sign test at ten pairs needs nine wins. It starts when a second image recipe wins an open panel and fresh families are sealed to its MDE. Pin MOSS, judge and VidGen by video, noise and schedule. Beat native and best-of-k at matched cost. Report protected regions, failures and latency."
+        },
+        {
+          "id": "matched-target-motion",
+          "title": "Test one Wan motion or event-order intervention on independent unseen complete clips and seeds.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetWanMotion$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/latentvideo",
+            "internal/pilot"
+          ],
+          "rationale": "Require a sound image method and independent complementary VidGen scenes sized by MDE. Verify visible actions. Separate phase from timestep. Pair seed, noise, conditioning, camera and timing. Contrast correct, changed and omitted instructions and reversible edits against native and selection. Require clip gains with worst-frame, order, identity, motion and continuity intact. Key model, family split and judge.",
+          "depends_on": [
+            "targeted-studies/matched-target-image"
+          ]
+        },
+        {
+          "id": "offline-donor-reader",
+          "title": "Test offline donor values on full generations for benefit beyond cited retrieval or lower total cost at live-donor quality.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestOfflineDonorReaderPresenceAndControls$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/inference",
+            "internal/pilot"
+          ],
+          "rationale": "No input to start on. 1dda32bfe found no unaided donor win over the cited receiver and no compatible frozen table and reader: the released one has 2560 channels, the target 896. It starts when both exist and pay their cost. Inject native embeddings before projection, or a correction that starts at zero. Freeze hashed rows, spans and models. Reject lookup, cited, shuffled or placebo ties and retention loss. Test stale, revoked, collision, paraphrase, reload and rollback."
         }
       ]
     },

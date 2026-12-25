@@ -73,7 +73,6 @@ type LanesRun struct {
 	Process int       `json:"process"`
 	Start   int64     `json:"process_start,omitempty"`
 	Began   time.Time `json:"began"`
-	Pinned  bool      `json:"pinned,omitempty"`
 	Ended   time.Time `json:"ended,omitzero"`
 	How     string    `json:"how,omitempty"`
 }

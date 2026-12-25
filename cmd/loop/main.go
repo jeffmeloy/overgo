@@ -191,19 +191,10 @@ func run(args []string) error {
 		// A signal asks validate to end and waits while it keeps what it ran, and the run records that the signal ended
 		// it (SQA-723).
 		ran := runLanesDue(signalled, trunk, os.Stdout, func(checkout string) error {
-			current, found, err := lastLanesRun(trunk)
-			if err != nil {
-				return err
-			}
-			if !found {
-				return errors.New("loop: missing record for the running re-test")
-			}
-			if current.Pinned {
-				fmt.Printf("loop: pinned sweep at %.12s, watching for runner changes\n", current.Commit)
-			}
-			// The run is work no one waits on: it and each process it starts take no new turn while a commit attempt
-			// exists (turn-priority).
-			env := append(current.watchEnvironment(trunk), processcontrol.BackgroundEnvironment+"="+landing.AttemptTurnsOf(loopWorktree))
+			// The run is told its due file, so it passes over a test a newer commit due reaches (lanes-first/yield). It is
+			// work no one waits on: it and each process it starts take no new turn while a commit attempt exists
+			// (turn-priority).
+			env := append(lanesRun{}.watchEnvironment(trunk), processcontrol.BackgroundEnvironment+"="+landing.AttemptTurnsOf(loopWorktree))
 			ran := validateTo(signalled, os.Stdout, checkout, roots.Store, env, "-run", "-lanes", "-reached")
 			return errors.Join(ran, context.Cause(signalled))
 		}, func() error { return startLanesRunner(signalled, trunk) })

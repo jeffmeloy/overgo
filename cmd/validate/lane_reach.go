@@ -1,19 +1,13 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"fmt"
-	"os"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"overgo/internal/gitauthority"
-	"overgo/internal/gosource"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
@@ -123,19 +117,6 @@ func compareStepPriority(aFailed bool, aEnded time.Time, bFailed bool, bEnded ti
 	return aEnded.Compare(bEnded)
 }
 
-// compareTestsInPackage orders a package's tests: failed first (oldest failure first), then those never run, then the
-// fastest its last run measured, ties oldest-ended first. The re-test of 1168e7186 ran 71 min of Wan tests in
-// internal/latentvideo before a 1.33 s failure in the same package, which had ended last in its run before (SQA-710).
-func compareTestsInPackage(a, b plan.TestResult) int {
-	if a.Failed != b.Failed || a.Failed {
-		return compareStepPriority(a.Failed, a.Ended, b.Failed, b.Ended)
-	}
-	if aRun, bRun := !a.Ended.IsZero(), !b.Ended.IsZero(); aRun != bRun {
-		return compareStepPriority(false, a.Ended, false, b.Ended)
-	}
-	return cmp.Or(cmp.Compare(a.Wall, b.Wall), a.Ended.Compare(b.Ended))
-}
-
 // stepWall is how long go test measured the step's own test to run, none where it measured none.
 func stepWall(report testevidence.GoTestReport, step laneStep) time.Duration {
 	for _, execution := range report.TestCosts() {
@@ -146,79 +127,35 @@ func stepWall(report testevidence.GoTestReport, step laneStep) time.Duration {
 	return 0
 }
 
-// orderStepsNearestFirst orders a full cycle's due package steps, by package: packages with a failed test first (oldest
-// failure first), then those with a test never run, then those something in whose folder changed since a commit one
-// of their tests last ran at, then those that import such a package, in the checkout at root, then the rest, each tier
-// oldest-recorded first, declaration order on ties (SQA-627); a package's own tests run failed first, then never run,
-// then fastest (compareTestsInPackage). A package is as old as its oldest due test and as near as its nearest: read from
-// its first test after the fastest-first order, a fast test run since an edit had hidden the older tests beside it
-// (SQA-716). The re-test of 1168e7186 spent 4 h 42 min in unrelated packages before a 1.33 s failure in a direct caller
-// of the edited package (SQA-710). A pinned sweep uses age within and across packages.
-func orderStepsNearestFirst(root string, imports map[string][]string, steps []laneStep, results map[string]plan.TestResult, pinned ...bool) []laneStep {
-	oldestFirst := len(pinned) != 0 && pinned[0]
-	type pkgGroup struct {
-		steps  []laneStep
-		failed bool
-		tier   int
-		oldest time.Time
-	}
-	near := nearness(root, imports)
-	var groups []pkgGroup
+// orderStepsOldestFirst orders a lane's due steps by package, each package's tests together: a package's own tests run
+// failed first (oldest failure first), then those never run, then the oldest ended (compareStepPriority), and the
+// packages run in the same order, each ranked by the first of its tests so ordered, its oldest owed test, declaration
+// order on ties. So a newer test of a package runs before an older test of the package after it. A run passes over a
+// test a newer commit due reaches and goes on (dueReach), so a stream of landings in one package keeps the run from no
+// older pass in another: ordered by the packages nearest an edit and each package's fastest test first, a run that
+// yielded ran an edited package's fast test again at every landing in it and came to no older pass (SQA-808).
+func orderStepsOldestFirst(steps []laneStep, results map[string]plan.TestResult) []laneStep {
+	var groups [][]laneStep
 	indexByPkg := map[int]int{}
 	for _, step := range steps {
 		idx, ok := indexByPkg[step.pkg]
 		if !ok {
 			idx = len(groups)
 			indexByPkg[step.pkg] = idx
-			groups = append(groups, pkgGroup{})
+			groups = append(groups, nil)
 		}
-		groups[idx].steps = append(groups[idx].steps, step)
+		groups[idx] = append(groups[idx], step)
 	}
-	for i := range groups {
-		slices.SortStableFunc(groups[i].steps, func(a, b laneStep) int {
-			left, right := stepResult(a, results), stepResult(b, results)
-			if oldestFirst {
-				return compareStepPriority(left.Failed, left.Ended, right.Failed, right.Ended)
-			}
-			return compareTestsInPackage(left, right)
-		})
-		if oldestFirst {
-			first := stepResult(groups[i].steps[0], results)
-			groups[i].failed, groups[i].oldest = first.Failed, first.Ended
-			continue
-		}
-		groups[i].tier = restTier
-		for at, step := range groups[i].steps {
-			result := stepResult(step, results)
-			tier := stepTier(near, step, result)
-			groups[i].failed = groups[i].failed || tier == failedTier
-			groups[i].tier = min(groups[i].tier, tier)
-			if at == 0 || result.Ended.Before(groups[i].oldest) {
-				groups[i].oldest = result.Ended
-			}
-		}
+	priority := func(a, b laneStep) int {
+		left, right := stepResult(a, results), stepResult(b, results)
+		return compareStepPriority(left.Failed, left.Ended, right.Failed, right.Ended)
 	}
-	slices.SortStableFunc(groups, func(a, b pkgGroup) int {
-		if oldestFirst {
-			return compareStepPriority(a.failed, a.oldest, b.failed, b.oldest)
-		}
-		return cmp.Or(cmp.Compare(a.tier, b.tier), compareStepPriority(a.failed, a.oldest, b.failed, b.oldest))
-	})
-	ordered := make([]laneStep, 0, len(steps))
 	for _, group := range groups {
-		ordered = append(ordered, group.steps...)
+		slices.SortStableFunc(group, priority)
 	}
-	return ordered
+	slices.SortStableFunc(groups, func(a, b []laneStep) int { return priority(a[0], b[0]) })
+	return slices.Concat(groups...)
 }
-
-// The tiers of how near a due test stands (stepTier), nearest first.
-const (
-	failedTier = iota
-	neverRunTier
-	editedTier
-	importerTier
-	restTier
-)
 
 // stepResult is the result kept in results of the step's own test, none for a step that runs its package whole.
 func stepResult(step laneStep, results map[string]plan.TestResult) plan.TestResult {
@@ -226,85 +163,6 @@ func stepResult(step laneStep, results map[string]plan.TestResult) plan.TestResu
 		return plan.TestResult{}
 	}
 	return results[testKey(step.path, step.test)]
-}
-
-// stepTier is how near a due test stands, its last result given: failed, never run, or as near as its package stands to
-// what changed since the commit it last ran at (near): edited, an importer of an edited package, or neither.
-func stepTier(near nearFunc, step laneStep, result plan.TestResult) int {
-	switch {
-	case result.Failed:
-		return failedTier
-	case result.Ended.IsZero():
-		return neverRunTier
-	}
-	return near(step.path, result.Commit, editedTier, importerTier, restTier)
-}
-
-// nearFunc says how near a package (./dir) stands to what changed since a commit (nearness): edited, importer or far.
-type nearFunc func(pkg, commit string, edited, importer, far int) int
-
-// nearness says how near a package (./dir) stands to what changed between a commit and the checkout at root's HEAD:
-// edited where something in its folder changed, importer where it imports a package so edited (imports, by folder),
-// else far. Each commit's changes are read once; a commit that cannot be compared to reads as a change to every package,
-// so what cannot be placed runs first, and that is said.
-func nearness(root string, imports map[string][]string) nearFunc {
-	changed := map[string]map[string]bool{}
-	return func(pkg, commit string, edited, importer, far int) int {
-		if root == "" || commit == "" {
-			return far
-		}
-		dirs, read := changed[commit]
-		if !read {
-			listed, err := gitauthority.Query(context.Background(), root, "diff", "--name-only", commit, "HEAD")
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "validate: the changes since %s cannot be read, so every package stands as edited: %v\n", commit, err)
-			} else {
-				dirs = map[string]bool{}
-				for file := range strings.FieldsSeq(string(listed)) {
-					dirs[path.Dir(file)] = true
-				}
-			}
-			changed[commit] = dirs
-		}
-		dir := strings.TrimPrefix(pkg, "./")
-		if dirs == nil || dirs[dir] {
-			return edited
-		}
-		if slices.ContainsFunc(imports[dir], func(imported string) bool { return dirs[imported] }) {
-			return importer
-		}
-		return far
-	}
-}
-
-// moduleImports are the module's packages' imports of each other, by folder from the module's root.
-func moduleImports(ctx context.Context, root string) (map[string][]string, error) {
-	root, err := filepath.Abs(root)
-	if err != nil {
-		return nil, err
-	}
-	listed, err := gosource.ListGraph(ctx, root, false, "./...")
-	if err != nil {
-		return nil, fmt.Errorf("the module's imports: %w", err)
-	}
-	dirOf := map[string]string{}
-	for _, pkg := range listed {
-		relative, err := filepath.Rel(root, pkg.Dir)
-		if err != nil {
-			return nil, err
-		}
-		dirOf[pkg.ImportPath] = filepath.ToSlash(relative)
-	}
-	imports := map[string][]string{}
-	for _, pkg := range listed {
-		dir := dirOf[pkg.ImportPath]
-		for _, imported := range pkg.Imports {
-			if importedDir, local := dirOf[imported]; local {
-				imports[dir] = append(imports[dir], importedDir)
-			}
-		}
-	}
-	return imports, nil
 }
 
 // reachedStanding is how a re-test leaves out what it would only repeat (lanes-record): a lane's test whose last result

@@ -134,8 +134,9 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int, failing m
 // it failed, so it would fail again, and the trunk stays red until a change reaches it.
 var errStandingFailure = errors.New(landing.StandingFailure)
 
-// errYielded is the verdict of a step a run of the lanes did not run because it yielded to a newer commit due
-// (lanes-first/yield): its package neither passes nor fails, and the lane is not passed.
+// errYielded is the verdict of a step a run of the lanes passed over because a newer commit due reaches its test, or
+// cannot be read (lanes-first/yield): its package neither passes nor fails, the lane is not passed, and the steps
+// after it run.
 var errYielded = errors.New("yielded to the newer commit due")
 
 // errNoEvents is the verdict of a step whose go test reported no package and no test: the go command failed before
@@ -162,8 +163,9 @@ func unfinished(verdict error) bool {
 }
 
 // errNotRun is the verdict of a lane's step before it runs, which a step whose turn was never taken keeps (runSteps
-// goes on past a turn refused): it lends its package no pass, and fails it. A step the lane ends before (the run's stop)
-// takes why it ended instead: yielded, a go test that reported nothing, or stopped after a failure.
+// goes on past a turn refused): it lends its package no pass, and fails it. A step the run passes over takes errYielded
+// instead, and a step the lane ends before takes why it ended: the run's stop, a go test that reported nothing, or
+// stopped after a failure.
 func errNotRun(step laneStep) error {
 	return fmt.Errorf("go %s did not run", strings.Join(step.arguments, " "))
 }

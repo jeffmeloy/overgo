@@ -611,26 +611,13 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 	// Each commit due is read once, and asked of before planning and before each test and turn (dueReach).
 	reach := selected.due
 	if reach == nil {
-		reach = newDueReach(ctx, root, false)
+		reach = newDueReach(ctx, root)
 	}
 	if err := selected.beforePlanning(reach); err != nil {
 		return err
 	}
-	// The module's imports are read once a run, so a package that imports an edited one runs near it (SQA-716); a module
-	// that cannot be listed orders by edits alone, and says so.
+	// Only a re-test leaves out what still stands (Plan.Standing), and reads what each lane owed before it ran.
 	retest := selected.Standing != nil
-	// A yielding re-test checks direct edits and short tests first. Leave importers
-	// in age order so a recurring dependency edit cannot monopolize a lane (SQA-808).
-	// A pinned re-test advances the oldest debt within the lane as well as across lanes.
-	oldestFirst := retest && (reach.pinned != nil || selected.Yields == nil)
-	var imports map[string][]string
-	if !retest && len(suites) > 0 {
-		var importsErr error
-		imports, importsErr = moduleImports(ctx, root)
-		if importsErr != nil {
-			fmt.Fprintf(output, "validate -run: the lanes order by edited packages alone: %v\n", importsErr)
-		}
-	}
 	// Each lane's due steps are read before the lanes are ordered, so the lanes run as the one order takes them up, the
 	// lane whose owed tests have waited longest for a verdict first (orderLanesWaitedLongestFirst, plan.CompareWaited).
 	lanes := make([]dueLane, len(suites))
@@ -719,10 +706,8 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			}
 		}()
 	}
-	// yielded is the newer commit due the run yielded to before a test or its turn (Plan.Yields,
-	// lanes-first/yield): no step after runs, and a lane after runs none.
 	// failedFast names the first failing test that ended the lanes phase (SQA-618).
-	var yielded, failedFast string
+	var failedFast string
 	machine := sync.OnceValue(plan.MachineIdentity)
 	// Test binaries may read model files but never the live store. Share only
 	// its digest document once for the run and only for real-data lanes.
@@ -752,10 +737,6 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			record("cycle lane "+suite.Name, halted)
 			continue
 		}
-		if yielded != "" {
-			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: the run yielded to %.12s\n", suite.Name, yielded)
-			continue
-		}
 		if failedFast != "" {
 			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: stopped at first failing test %s\n", suite.Name, failedFast)
 			continue
@@ -766,9 +747,7 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 		// on none of its steps: they run in no turn of the machine (no-test-turn, SQA-732). The lane is judged by its
 		// packages, each once over its steps (laneVerdict).
 		left, failing := lane.left, lane.failing
-		steps, orderErr := orderKept(lane.steps, selected.LanesKept, func(steps []laneStep, results map[string]plan.TestResult) []laneStep {
-			return orderStepsNearestFirst(root, imports, steps, results, oldestFirst)
-		})
+		steps, orderErr := orderKept(lane.steps, selected.LanesKept, orderStepsOldestFirst)
 		if orderErr != nil {
 			return orderErr
 		}
@@ -814,40 +793,41 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			}
 		}
 		ranStep := false
-		// stopped is why the run stops before step, its test or its turn: its stop, or a newer commit due that reaches the
-		// test or whose changes cannot be read (dueReach.yieldsBefore); a commit due that reaches none of it is said once,
-		// and the run runs on (SQA-824).
-		stopped := func(step *laneStep) error {
+		// stopped is why the step at index does not run, asked before its test and before each turn taken for it: the
+		// run's stop, which ends the lane's steps, or a newer commit due that reaches its test or whose changes cannot be
+		// read (dueReach.yieldsBefore, errYielded), which passes over that step alone. The commit due is read again for
+		// each step, so a commit named later is asked of the steps the run has still to come to, and a step passed over
+		// stays so whatever is named after. The lane says each commit it passes a test over for once, and the run says
+		// once a commit that does not reach the test it comes to (SQA-824). passedOver counts the lane's steps passed over.
+		passedOver, saidDue := 0, ""
+		stopped := func(index int) error {
 			if _, halted := interrupted(ctx); halted != nil {
 				return halted
 			}
-			if yielded == "" {
-				due, err := selected.newerDue()
-				if err != nil {
-					return err
-				}
-				if due != "" {
-					yields, why := reach.yieldsBefore(due, suite.Name, step)
-					switch {
-					case yields:
-						yielded = due
-						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due: %s\n", suite.Name, due, why)
-					case reach.runsOn(due):
-						if reach.pinned != nil {
-							fmt.Fprintf(output, "validate -run: %.12s leaves the runner unchanged, continuing the pinned sweep\n", due)
-						} else {
-							fmt.Fprintf(output, "validate -run: %.12s is due and reaches none of the tests asked of it, so the run keeps on at its own commit\n", due)
-						}
-					}
-				}
+			if errors.Is(verdicts[index], errYielded) {
+				return verdicts[index]
 			}
-			if yielded != "" {
-				return fmt.Errorf("%w %.12s", errYielded, yielded)
+			due, err := selected.newerDue()
+			if err != nil || due == "" {
+				return err
+			}
+			yields, why := reach.yieldsBefore(due, suite.Name, &steps[index])
+			switch {
+			case yields:
+				if saidDue != due {
+					saidDue = due
+					fmt.Fprintf(output, "validate -run: cycle lane %s passes over each test %.12s reaches, a newer commit due: %s\n", suite.Name, due, why)
+				}
+				passedOver++
+				verdicts[index] = fmt.Errorf("%w %.12s", errYielded, due)
+				return verdicts[index]
+			case reach.runsOn(due):
+				fmt.Fprintf(output, "validate -run: %.12s is due and does not reach the test the run comes to, so the run keeps on at its own commit\n", due)
 			}
 			return nil
 		}
-		// As in a landing, take the machine before the card. If a newer commit is due, bypass the
-		// remaining waits and let the step record the stop without running its test (SQA-805).
+		// As in a landing, take the machine before the card. A step the run passes over or its stop ends bypasses the
+		// waits, and keeps its verdict without running its test (SQA-805).
 		purpose := "the cycle lane " + suite.Name
 		usesCard := func(step laneStep) bool {
 			if !landing.OnCard(suite.Environment) || selected.HoldsCard == nil {
@@ -882,10 +862,10 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 		// that takes it for minutes at a time every test waited out an item: 25 tests in 5 h 25 min on 2026-12-19, and
 		// 5968 min of waiting to 390 of work over the re-test's log (SQA-935).
 		turn := func() error {
-			if !usesCard(steps[next]) || stopped(&steps[next]) != nil {
+			if !usesCard(steps[next]) || stopped(next) != nil {
 				return ahead()
 			}
-			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: func() error { return stopped(&steps[next]) }}
+			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: func() error { return stopped(next) }}
 			err := selected.HoldsCard(request, func(more func(longest time.Duration) bool) error {
 				for {
 					if err := ahead(); err != nil || next == len(steps) || !usesCard(steps[next]) || !more(longest) {
@@ -894,7 +874,7 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 				}
 			})
 			if errors.Is(err, errYielded) || errors.Is(err, errInterrupted) {
-				// Admission stopped before taking the turn. Let the step record the remaining verdicts.
+				// Admission stopped before taking the turn: the step keeps its verdict, and the stop those of the rest.
 				return ahead()
 			}
 			return err
@@ -910,7 +890,11 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
 			runs[index] = func() error {
-				if why := stopped(&step); why != nil {
+				// A step passed over keeps no result and no reach, so its test stays owed as it was, and the lane goes on
+				// to the step after it.
+				if why := stopped(index); errors.Is(why, errYielded) {
+					return nil
+				} else if why != nil {
 					return stop(index, why)
 				}
 				ranStep = true
@@ -1000,7 +984,7 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 		}
 		// The machine's turn is taken for each turn's first step, so it is asked of that step.
 		outer := func(work func() error) error {
-			if selected.SharesMachine == nil || stopped(&steps[next]) != nil {
+			if selected.SharesMachine == nil || stopped(next) != nil {
 				return work()
 			}
 			return selected.SharesMachine(purpose, work)
@@ -1020,6 +1004,9 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 				return next < len(steps)
 			}, turn)
 		}
+		if passedOver > 0 {
+			fmt.Fprintf(output, "validate -run: cycle lane %s passed over %d of the %d tests it owed, which stay owed\n", suite.Name, passedOver, len(steps))
+		}
 		err := judged(ctx, runErr)
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.
 		verdict := laneVerdict(steps, verdicts, left, failing)
@@ -1037,11 +1024,11 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 		} else {
 			record("cycle lane "+suite.Name, err)
 		}
-		// Every lane that finished or ran a step before yielding keeps its own
-		// lane result (plan.LaneTest): a yielded lane writes Yielded: true (not
-		// Failed) so oldest-finished-first rotates it behind never-run lanes
-		// while status and -next distinguish a yield from a failure (SQA-608, SQA-618).
-		laneIncomplete := yielded != "" || unfinished(err) || slices.ContainsFunc(verdicts, unfinished)
+		// Every lane that finished, or ran a step and left another unfinished, keeps its own lane result
+		// (plan.LaneTest): a lane that passed a test over, or that the run's stop ended, writes Yielded: true (not
+		// Failed) so oldest-finished-first rotates it behind never-run lanes while status and -next distinguish a
+		// yield from a failure (SQA-608, SQA-618). A lane that failed a test is failed, whatever it passed over.
+		laneIncomplete := unfinished(err)
 		// The lane's record is held to the data as its tests' are: a lane whose tests cannot read it reads none
 		// (plan.BarredFromData, SQA-744).
 		var laneReads map[string]string
@@ -1607,8 +1594,8 @@ func failedBefore(ctx context.Context, output io.Writer, report testevidence.GoT
 }
 
 // errNoMoreSteps is what a step of runSteps answers when the steps after it are not to run: a run of the lanes that
-// yielded to a newer commit due, or stopped at its first failure, takes no turn of the card and no side of the quiet
-// machine for steps it will not run (SQA-438).
+// its stop ended, or that stopped at its first failure, takes no turn of the card and no side of the quiet machine for
+// steps it will not run (SQA-438).
 var errNoMoreSteps = errors.New("no more steps")
 
 // runSteps runs step inside outer while any is left, outer holding what the step needs beside it (the quiet machine's shared side, and

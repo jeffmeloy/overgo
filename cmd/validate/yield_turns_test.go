@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +70,10 @@ func TestAYieldTakesNoMoreTurns(t *testing.T) {
 			results := testcheck.Must(plan.ReadTestResults(lanes.LanesKept))(t)
 			if planned != tc.planned || machines != tc.machines || cards != tc.cards || !errors.Is(err, processcontrol.ErrIncompleteRun) || len(results) != 2*tc.passed {
 				t.Fatalf("planned %d, machine %d, card %d, results %+v, ended %v, want %+v and incomplete\n%s", planned, machines, cards, results, err, tc, out.String())
+			}
+			// A lane says the commit it passes tests over for once, however many it passes over: the second lane passes over two.
+			if said, want := strings.Count(out.String(), "passes over each test newer reaches"), 2*tc.machines-tc.passed; said != want {
+				t.Errorf("the lanes said the commit they pass tests over for %d times; want once a lane that passes any over, %d\n%s", said, want, out.String())
 			}
 		})
 	}

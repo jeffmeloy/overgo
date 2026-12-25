@@ -34,8 +34,8 @@ type TestResult struct {
 	Yielded      bool      `json:"yielded,omitzero"`
 	Inapplicable bool      `json:"inapplicable,omitzero"`
 	Ended        time.Time `json:"ended"`
-	// Wall is how long the test ran as go test measured it, where it measured it, which orders the re-test's next run of
-	// the test's package fastest first (SQA-710).
+	// Wall is how long the test ran as go test measured it, where it measured it: the longest of a lane's bounds how
+	// long a turn of the card goes on through the lane's tests.
 	Wall time.Duration `json:"wall_ns,omitzero"`
 	// Reads are the paths of the data root the test read, each by what its pass holds it by (DataReadDigest): where kept,
 	// the pass holds while they do, and the digest of the whole data root (DataDigest) is not read; where not, it is.

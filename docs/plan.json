@@ -6,20 +6,6 @@
       "title": "Stop paying again for confidence already earned: re-tests of commits a landing has superseded, whole packages owed by one test variable, a README that waits on a full remeasurement, a card kept from the run that waits. Each row is counted from the records and deletes more than it adds.",
       "steps": [
         {
-          "id": "retest-unpinned",
-          "title": "Run every re-test oldest pass first, passing over a test a newer landing reaches, and delete the pin.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestARunAfterAYieldYieldsAgain$'",
-          "files": [
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan",
-            "internal/lanerunner",
-            "internal/landing",
-            "internal/repoanalysis"
-          ],
-          "rationale": "A run after a yield is pinned: it runs on through landings that reach its tests. Replayed 12-15 to 12-24, pinned sweeps ran 920 tests and 487 process-min a landed commit already owed again, and held dispatch. The pin offsets a yielding run's order, edited packages first, and a yield that ends the run: in probes 8 of 8 runs ran one new test and no old debt. Oldest pass first, in a run that passes over only what a landing reaches, drains both; a direct break (SQA-710) waits behind the backlog."
-        },
-        {
           "id": "card-after-each-test",
           "title": "Give the card up after every lane test, so a run that waits takes it when the running test ends.",
           "verify": "go test -count=1 ./cmd/validate -run '^TestACardLaneRunsInTheCardsTurn$'",

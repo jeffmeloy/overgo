@@ -18,8 +18,15 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestAYieldPinsTheNextSweepAndKeepsNewerWork follows a yield and two landings during its successor.
-func TestAYieldPinsTheNextSweepAndKeepsNewerWork(t *testing.T) {
+// TestARunAfterAYieldYieldsAgain follows two runs that each yield to a landing, and the run after them, which passes
+// while another commit lands. The runner begins a run after a yield as it began the first: it tells the run's validate
+// its due file alone, by which the run yields (watchEnvironment), and the record it keeps of the run, which status and
+// the next runner read, differs by its commit and its beginning alone, so nothing of a yield keeps the next run from
+// yielding in its turn. Each yield starts one runner, which runs the newest commit due, a commit a later landing
+// overtook meanwhile is run by none, and the commit that landed during the run that passed is handed to a runner too.
+// A run after a yield had been pinned at its commit and run on through the landings that reached its tests, which the
+// run at the newest commit then owed again.
+func TestARunAfterAYieldYieldsAgain(t *testing.T) {
 	t.Parallel()
 	root, commit := closingFixture(t, "")
 	trunk := trunkAt(t, root)
@@ -31,41 +38,48 @@ func TestAYieldPinsTheNextSweepAndKeepsNewerWork(t *testing.T) {
 		testcheck.Must(lanesAfterLanding(trunk, name+"/do", head))(t)
 		return head
 	}
-	first := land("first")
-	var pinned, latest string
 	var ran []string
-	check := func(expected string, sweep bool, during func() error) {
+	var begun []lanesRun
+	run := func(during func() error) {
 		t.Helper()
 		testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(checkout string) error {
 			ran = append(ran, gitFixture(t, checkout, "rev-parse", "HEAD"))
 			current, found, err := lastLanesRun(trunk)
 			testcheck.NoError(t, err)
-			if !found || current.Commit != expected || strings.Contains(current.said(time.Now()), "pinned") != sweep {
-				t.Errorf("run %s, want %.12s pinned=%t", current.said(time.Now()), expected, sweep)
+			if !found || current.Commit != ran[len(ran)-1] {
+				t.Errorf("the run at %.12s is recorded at %.12s (found %t); want its own commit", ran[len(ran)-1], current.Commit, found)
 			}
+			if told, want := current.watchEnvironment(trunk), []string{"OVERGO_LANES_DUE=" + processlock.LanesDue.Path(trunk)}; !slices.Equal(told, want) {
+				t.Errorf("the run at %.12s tells its validate %q; want its due file alone, %q, so the run yields to a commit named there", current.Commit, told, want)
+			}
+			current.Commit, current.Began = "", time.Time{}
+			begun = append(begun, current)
 			return during()
 		}, start))
 	}
-	check(first, false, func() error {
-		pinned = land("second")
+	first := land("first")
+	var second, fourth string
+	run(func() error {
+		second = land("second")
 		return toolExit(processcontrol.IncompleteRunExitCode)
 	})
-	check(pinned, true, func() error {
+	run(func() error {
 		land("third")
-		latest = land("fourth")
-		if starts != 1 {
-			t.Errorf("started %d runners before the sweep finished", starts)
-		}
-		return nil
+		fourth = land("fourth")
+		return toolExit(processcontrol.IncompleteRunExitCode)
 	})
+	var fifth string
+	run(func() error { fifth = land("fifth"); return nil })
+	if !slices.Equal(ran, []string{first, second, fourth}) || starts != 3 {
+		t.Fatalf("the runs ran %v with %d runners started; want the first commit, the second and the fourth, and a runner started after each yield and for the commit that landed during the run that passed", ran, starts)
+	}
+	if begun[1] != begun[0] || begun[2] != begun[0] {
+		t.Errorf("the runs after a yield began as %#v and %#v, the first as %#v; want the three alike but for their commits and beginnings", begun[1], begun[2], begun[0])
+	}
 	due, completed, err := lanesRecords(trunk)
 	testcheck.NoError(t, err)
-	if due.Commit != latest || !completed.passed() || completed.Commit != pinned || starts != 2 {
-		t.Fatalf("due %s, completed %+v, starts %d", due.Commit, completed, starts)
-	}
-	check(latest, false, func() error { return nil })
-	if !slices.Equal(ran, []string{first, pinned, latest}) || starts != 2 {
-		t.Fatalf("ran %v with %d starts", ran, starts)
+	if due.Commit != fifth || !completed.passed() || completed.Commit != fourth {
+		t.Fatalf("after the last run %.12s is due and the run at %.12s completed %q; want the fifth commit due and the run at the fourth passed", due.Commit, completed.Commit, completed.How)
 	}
 }
 
@@ -241,49 +255,5 @@ func main() {
 	}
 	if !strings.Contains(log.String(), "stopped incomplete") || strings.Contains(log.String(), "did not pass") {
 		t.Fatalf("unexpected yield log:\n%s", log.String())
-	}
-}
-
-// TestPinnedSweepKeepsWatchingForRunnerChanges checks the handoff to
-// validate and the next runner's checkout after a second yield.
-func TestPinnedSweepKeepsWatchingForRunnerChanges(t *testing.T) {
-	t.Parallel()
-	root, commit := closingFixture(t, "")
-	trunk := trunkAt(t, root)
-	starts := 0
-	start := func() error { starts++; return nil }
-	land := func(row string) string {
-		head := commit(row)
-		testcheck.Must(lanesAfterLanding(trunk, row+"/do", head))(t)
-		return head
-	}
-	wanted := land("initial")
-	for i := range 3 {
-		testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(checkout string) error {
-			current, found, err := lastLanesRun(trunk)
-			testcheck.NoError(t, err)
-			if !found || current.Pinned != (i > 0) || gitFixture(t, checkout, "rev-parse", "HEAD") != wanted {
-				t.Fatal("wrong successor", current, wanted)
-			}
-			type watcher interface {
-				watchEnvironment(processlock.Trunk) []string
-			}
-			watch, ok := any(current).(watcher)
-			if !ok {
-				t.Fatal("runner cannot pass a pin alongside its due file")
-			}
-			env := watch.watchEnvironment(trunk)
-			if !slices.Contains(env, "OVERGO_LANES_DUE="+processlock.LanesDue.Path(trunk)) || slices.Contains(env, "OVERGO_LANES_PINNED=true") != current.Pinned {
-				t.Fatal("lost due file or pin", env)
-			}
-			if i == 2 {
-				return nil
-			}
-			wanted = land([]string{"product", "runner"}[i])
-			return toolExit(processcontrol.IncompleteRunExitCode)
-		}, start))
-	}
-	if starts != 2 {
-		t.Fatal("expected exactly one restart per yield", starts)
 	}
 }

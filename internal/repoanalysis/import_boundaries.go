@@ -22,9 +22,6 @@ type freeClosure struct {
 // met only in the test stage: five refusals from 2026-12-16 to 2026-12-22 named a closure and no import (SQA-976).
 // Read from the syntax the rules stage already holds (checkTestLayers), a broken one is refused there with its chain.
 var freeClosures = []freeClosure{
-	{of: "overgo/internal/lanerunner",
-		free: "overgo/internal/runrecord overgo/internal/dataset overgo/internal/evaluation overgo/internal/scorecard overgo/internal/trainingprogram overgo/internal/inference overgo/internal/cuda/executor overgo/internal/latentvideo overgo/internal/latentimage overgo/internal/safetensors overgo/internal/media overgo/internal/quant",
-		cost: "a change to the model under test would rebuild the lane runner and interrupt a pinned sweep"},
 	{of: "overgo/cmd/loop overgo/cmd/overgodb overgo/internal/scorecard",
 		free: "overgo/internal/cuda/kernel overgo/internal/cuda/executor overgo/internal/inference overgo/internal/projector overgo/internal/speechrecognition overgo/internal/adaptertrain overgo/internal/optimizer",
 		cost: "a change to live model code or an embedded kernel would rebuild a tool that only reads records"},

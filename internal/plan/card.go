@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"overgo/internal/jsonfile"
 	"overgo/internal/processcontrol"
@@ -78,28 +77,6 @@ func (step Step) NeedsTheCard() bool {
 	return step.CardWork || OnTheCard(step.Verify) || JudgedByEveryModel(step.Verify) || step.Run != "" && OnTheCard(step.Run)
 }
 
-// lanesSweep is what dispatch reads of the run record the re-test's runner keeps (processlock.LanesRun, written as
-// landing.LanesRun, whose package imports this one): the runner's process, whether its sweep is pinned, and its end.
-type lanesSweep struct {
-	Process int       `json:"process"`
-	Start   int64     `json:"process_start"`
-	Pinned  bool      `json:"pinned"`
-	Ended   time.Time `json:"ended"`
-}
-
-// pinnedRetest names a pinned sweep of the lanes as the card's holder (lanesSweep.holder).
-const pinnedRetest = "the pinned re-test"
-
-// holder names a pinned sweep that runs now as the card's holder, else no one: pinned, it runs on through product
-// commits with the card until its tests are done, and a measurement waits on the lanes it holds (SQA-931: 78 model
-// tests owed on 2026-12-19, hours of it). An unpinned run yields to the next commit and holds nothing.
-func (sweep lanesSweep) holder() string {
-	if sweep.Pinned && sweep.Ended.IsZero() && processcontrol.Running(sweep.Process, sweep.Start) {
-		return pinnedRetest
-	}
-	return ""
-}
-
 // CardRun is the process a session named as a card step's run in flight (loop -card-run), as its record keeps it
 // beside the plan (processlock.CardRun): the lead starts a step's long run on the card by hand, and nothing of a
 // measurement run or a sweep of the lanes records it. On 2026-12-23 the spent ladder's runs held the card for hours
@@ -143,14 +120,7 @@ func cardHolder(run MeasurementRun, recorded bool) string {
 	return ""
 }
 
-// cardWaits says the step waits for the card at this reading: it needs the card and another holds it. A pinned re-test
-// holds it from a full measurement, which waits on the lanes, and from marked card work or a run, which keep the card
-// for their length; a step whose only card work is a tagged check takes the card's turn beside the re-test, which
-// pauses for a waiter. On 2026-12-24 a pinned re-test of 839 tests kept two finished rows of tagged checks behind every
-// ready host row, a worker landing only the step dispatch names.
+// cardWaits says the step waits for the card at this reading: it needs the card and another holds it.
 func (document Plan) cardWaits(step Step) bool {
-	if document.cardHolder == pinnedRetest {
-		return step.CardWork || JudgedByEveryModel(step.Verify) || step.Run != "" && OnTheCard(step.Run)
-	}
 	return document.cardHolder != "" && step.NeedsTheCard()
 }

@@ -28,9 +28,10 @@ import (
 // (lanesAfterLanding). The lanes run when they are asked for (-lanes-revive), in a checkout of their own under the trunk's
 // process state, so the working folder stays free, once at the newest commit due however many landed before it. They had
 // run after every landing, and again at each session's start, each prompt and each test run by hand, so a pause held none
-// of them back (verification/pause-and-batch). A commit due while they run waits for the run rather than end it: a run
-// each landing overtook would never end. A run runs only what the changes since each lane's last pass reach (validate
-// -reached): running every lane on every close held the card from 11:57 to 19:30 on 2026-11-18 (lanes-reach).
+// of them back (verification/pause-and-batch). A run passes over each test a commit due while it runs reaches, runs
+// the rest and ends incomplete, and the runner started next runs the newest commit due (laterDue). A run runs only
+// what the changes since each lane's last pass reach (validate -reached): running every lane on every close held the
+// card from 11:57 to 19:30 on 2026-11-18 (lanes-reach).
 
 type lanesDue = landing.LanesDue
 

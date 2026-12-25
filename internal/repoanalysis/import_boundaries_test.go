@@ -35,10 +35,10 @@ func TestAnImportAcrossABoundaryIsRefusedWithItsChain(t *testing.T) {
 		"internal/cuda/device/generate.go":         "//go:build ignore\n\n" + imports("main", "internal/latentvideo"),
 		// The model reaches the helper, whose own test alone imports the sampler.
 		"internal/model/model.go": imports("model", "internal/helper"),
-		// The lane runner's production reaches the media package, and its test the runtime.
-		"internal/lanerunner/runner.go":      imports("lanerunner", "internal/frames"),
-		"internal/frames/frames.go":          imports("frames", "internal/media"),
-		"internal/lanerunner/runner_test.go": imports("lanerunner", "internal/inference"),
+		// The generic command helpers' production reaches the runtime, and their test the driver.
+		"internal/clioptions/options.go":      imports("clioptions", "internal/frames"),
+		"internal/frames/frames.go":           imports("frames", "internal/inference"),
+		"internal/clioptions/options_test.go": imports("clioptions", "internal/cuda/driver"),
 		// The checks' helper reaches the rounding home and one package more.
 		"internal/testcheck/check.go": imports("testcheck", "internal/roundoff", "internal/helper"),
 		// The model opener holds no runtime.
@@ -54,10 +54,10 @@ func TestAnImportAcrossABoundaryIsRefusedWithItsChain(t *testing.T) {
 	got := brokenBoundaries(testcheck.Must(testLayers(fixtureSnapshot(t, files)))(t))
 	want := []string{
 		"cmd/third imports internal/pilot: no command but the study's own may reach the study code",
+		"internal/clioptions imports internal/frames imports internal/inference: a generic command would build the model runtime",
 		"internal/cuda/device imports internal/model imports internal/helper imports internal/runrecord: a change to a run record, a sampler, a model or a command helper would run the kernel packages' cuda lane (SQA-588)",
 		"internal/cuda/device imports internal/model: a change to a run record, a sampler, a model or a command helper would run the kernel packages' cuda lane (SQA-588)",
 		"internal/cuda/kernel imports internal/helper imports internal/runrecord: a change to a run record, a sampler, a model or a command helper would run the kernel packages' cuda lane (SQA-588)",
-		"internal/lanerunner imports internal/frames imports internal/media: a change to the model under test would rebuild the lane runner and interrupt a pinned sweep",
 		"internal/modelcli no longer imports internal/inference: the model opener lost the runtime the generic commands leave to it",
 		"internal/testcheck imports internal/helper imports internal/runrecord: every test's checks would import the module",
 		"internal/testcheck imports internal/helper: every test's checks would import the module",

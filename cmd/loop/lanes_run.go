@@ -20,12 +20,10 @@ import (
 // lanesRun is one run of the lanes, as its record keeps it (landing.LanesRun).
 type lanesRun landing.LanesRun
 
-// watchEnvironment keeps the due file visible even on a pinned sweep.
-func (run lanesRun) watchEnvironment(trunk processlock.Trunk) []string {
-	return []string{
-		plan.LanesDueEnvironment + "=" + processlock.LanesDue.Path(trunk),
-		fmt.Sprintf("%s=%t", plan.LanesPinnedEnvironment, run.Pinned),
-	}
+// watchEnvironment is what the runner tells the validate it starts of the commit due: the file that names it, by which
+// the run passes over a test a newer commit reaches (plan.LanesDueEnvironment).
+func (lanesRun) watchEnvironment(trunk processlock.Trunk) []string {
+	return []string{plan.LanesDueEnvironment + "=" + processlock.LanesDue.Path(trunk)}
 }
 
 // beginLanesRun records a run at commit as begun by this process, in the record of the run going or last ended
@@ -38,14 +36,7 @@ func beginLanesRun(trunk processlock.Trunk, commit, runner string, began time.Ti
 	if err != nil {
 		return nil, err
 	}
-	last, _, err := lastLanesRun(trunk)
-	if err != nil {
-		return nil, err
-	}
-	// A superseded run protects its successor from further product edits.
-	// A stopped sweep still owes its verdict when the runner restarts.
-	pinned := !last.Ended.IsZero() && strings.HasPrefix(last.How, landing.RetestYielded) || last.Pinned && !last.completed()
-	run := lanesRun{Commit: commit, Runner: runner, Process: os.Getpid(), Began: began, Pinned: pinned}
+	run := lanesRun{Commit: commit, Runner: runner, Process: os.Getpid(), Began: began}
 	run.Start, _ = processcontrol.ProcessStart(run.Process)
 	if err := jsonfile.Write(path, run, clioptions.PrivateFileMode); err != nil {
 		return nil, err
@@ -97,11 +88,7 @@ func (run lanesRun) String() string {
 func (run lanesRun) said(now time.Time) string {
 	switch {
 	case run.running():
-		mode := ""
-		if run.Pinned {
-			mode = "pinned "
-		}
-		return fmt.Sprintf("%sre-test running at %.12s since %s (pid %d, %s)", mode, run.Commit, run.Began.Format(time.DateTime), run.Process, now.Sub(run.Began).Round(time.Second))
+		return fmt.Sprintf("re-test running at %.12s since %s (pid %d, %s)", run.Commit, run.Began.Format(time.DateTime), run.Process, now.Sub(run.Began).Round(time.Second))
 	case run.String() != "":
 		return "re-test run: " + run.String()
 	}

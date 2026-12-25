@@ -108,7 +108,7 @@ type Plan struct {
 	Suites []landing.CycleLane `json:"suites"`
 	// Standing says whether a test of a package of a lane has a result that still holds and whether it failed, which a
 	// re-test leaves out, a pass as current and a failure as failing again, and why its package reach judged it where it
-	// did (reachedStanding, lanes-record); nil where every test runs, as a measurement's lanes run them all.
+	// did (reachedStanding, lanes-record); nil where every test runs, as validate -run without -reached runs them.
 	Standing func(lane, pkg, test string) landing.Standing `json:"-"`
 	// LanesKept is the checkout whose state keeps each lane test's result (plan.RecordEachTestResult): the trunk's for a
 	// run of the lanes, none for a plan that keeps nothing, as a test's fixture lanes keep nothing: run through the
@@ -129,8 +129,9 @@ type Plan struct {
 	// (moss-first-run/quiet, 2026-11-21). validate's own run sets it and no test does, so a run without it holds nothing.
 	SharesMachine func(purpose string, work func() error) error `json:"-"`
 	// Yields says, before planning, taking a resource or running a test, whether a newer commit than the run's is due and which
-	// (lanes-first/yield): the run then runs nothing further, each test it ran kept as it ended. Only a run a runner
-	// starts is given one (plan.LanesDueEnvironment); a run without it runs to its end.
+	// (lanes-first/yield): the run then passes over each test the commit reaches, runs the rest, each test it ran kept
+	// as it ended, and ends incomplete. Only a run a runner starts is given one (plan.LanesDueEnvironment); a run
+	// without it runs to its end.
 	Yields func() (string, bool, error) `json:"-"`
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 
 	"overgo/internal/hostmath"
@@ -41,6 +42,21 @@ func TestFL2VAAudioConvolutionStaysPlanar(t *testing.T) {
 		for i := range dst {
 			if dst[i] != want[i] {
 				t.Fatalf("tap length %d changed sample %d: %g want %g", length, i, dst[i], want[i])
+			}
+		}
+	}
+	// Taps taken together give what they give one after another, over any length and count.
+	for _, length := range []int{0, 1, 63, 64, 65, 200} {
+		for _, taps := range []int{1, 7, 8, 9, 17} {
+			offsets, scales, src := make([]int, taps), values(taps), values(length+3*taps)
+			got, want := values(length), values(length)
+			for tap := range taps {
+				offsets[tap] = 3 * (taps - 1 - tap)
+				hostmath.AccumulateScaled(want, src[offsets[tap]:][:length], scales[tap])
+			}
+			hostmath.AccumulateTaps(got, src, offsets, scales)
+			if !slices.Equal(got, want) {
+				t.Fatalf("%d taps over %d samples: %v, one after another %v", taps, length, got, want)
 			}
 		}
 	}

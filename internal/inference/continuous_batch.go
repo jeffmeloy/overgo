@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
@@ -28,6 +29,8 @@ type ContinuousBatchOptions struct {
 type SequenceBatchInput struct {
 	ID     SequenceID
 	Tokens []tokenizer.TokenID
+	// Embeddings take the place of their tokens' own rows; a device batch reads them.
+	Embeddings []modelapi.EmbeddingOverride
 }
 
 // SequenceBatchOutput: one committed append result.
@@ -131,6 +134,16 @@ func (b *ContinuousBatch) StepTopK(
 	return b.step(ctx, inputs, deviceOutputTopK, topK)
 }
 
+// StepHidden appends to one sequence and answers its logits and, in Hidden, the appended rows after the output norm: what
+// a decoder that follows the text model reads.
+func (b *ContinuousBatch) StepHidden(ctx context.Context, input SequenceBatchInput) (SequenceBatchOutput, error) {
+	outputs, err := b.stepPlanned(ctx, []SequenceBatchInput{input}, deviceOutputPlan{hidden: true})
+	if err != nil {
+		return SequenceBatchOutput{}, err
+	}
+	return outputs[0], nil
+}
+
 func (b *ContinuousBatch) step(
 	ctx context.Context,
 	inputs []SequenceBatchInput,
@@ -150,6 +163,10 @@ func (b *ContinuousBatch) step(
 	if err != nil {
 		return nil, err
 	}
+	return b.stepPlanned(ctx, inputs, plan)
+}
+
+func (b *ContinuousBatch) stepPlanned(ctx context.Context, inputs []SequenceBatchInput, plan deviceOutputPlan) ([]SequenceBatchOutput, error) {
 	b.operation.Lock()
 	defer b.operation.Unlock()
 	b.mu.Lock()
@@ -163,6 +180,10 @@ func (b *ContinuousBatch) step(
 		if len(input.Tokens) == 0 {
 			b.mu.Unlock()
 			return nil, fmt.Errorf("inference: sequence %d token append is empty", index)
+		}
+		if len(input.Embeddings) != 0 && !b.options.Device {
+			b.mu.Unlock()
+			return nil, fmt.Errorf("inference: sequence %d brings embedding rows, which a device batch reads", index)
 		}
 		if _, duplicate := seen[input.ID]; duplicate {
 			b.mu.Unlock()
@@ -285,6 +306,12 @@ func (b *ContinuousBatch) stepDeviceLocked(
 		appends[index] = deviceBatchAppend{
 			Tokens: input.Tokens, Past: working[index],
 		}
+		if len(input.Embeddings) != 0 {
+			if err := validateEmbeddingOverrides(len(input.Tokens), int(r.spec.EmbeddingLength), input.Embeddings); err != nil {
+				return nil, errors.Join(err, cleanupWorking())
+			}
+			appends[index].Projected = &modelapi.ProjectedInputs{EmbeddingOverrides: input.Embeddings}
+		}
 	}
 	next, err := r.forwardDeviceCachedBatchLocked(ctx, appends, plan)
 	cleanupErr := cleanupWorking()
@@ -295,7 +322,7 @@ func (b *ContinuousBatch) stepDeviceLocked(
 	for index, cache := range next {
 		input := inputs[index]
 		outputs[index] = SequenceBatchOutput{
-			ID: input.ID, Logits: slices.Clone(cache.Logits), Candidates: slices.Clone(cache.Candidates), Token: cache.Selected,
+			ID: input.ID, Hidden: cache.SpanHidden, Logits: slices.Clone(cache.Logits), Candidates: slices.Clone(cache.Candidates), Token: cache.Selected,
 			Tokens: cache.Tokens, Position: cache.Position,
 			Pages: sequencePages(cache.Tokens, b.runner.program.Decode.Session),
 		}

@@ -42,6 +42,8 @@ type deviceOutputPlan struct {
 	// rows reads a greedy plan's logits rows back beside the card's choice, the rows its argmax read: a check's alone
 	// (Runner.strataTestGreedyRows), which compares them with a host-chosen decode's.
 	rows bool
+	// hidden reads the append's rows back after the output norm, beside its logits (ContinuousBatch.StepHidden).
+	hidden bool
 }
 
 func compileDeviceOutputPlan(mode deviceOutputMode, topK, vocabulary uint32) (deviceOutputPlan, error) {
@@ -85,6 +87,9 @@ func (p deviceOutputPlan) is(mode deviceOutputMode) bool { return p.mode == mode
 func (p deviceOutputPlan) span() bool {
 	return p.mode == deviceOutputGreedySpan || p.mode == deviceOutputLogitsSpan || p.mode == deviceOutputTopKSpan
 }
+
+// readsHidden reports whether the append's hidden rows come down with its run.
+func (p deviceOutputPlan) readsHidden() bool { return p.span() || p.hidden }
 
 func (p deviceOutputPlan) reduce(builder *tensor.Builder, logits *tensor.Tensor) (selection, candidates *tensor.Tensor) {
 	switch p.mode {
@@ -148,7 +153,7 @@ func (p deviceOutputPlan) readBack(compiled *executor.CompiledGraph, graphs ...d
 			return errors.New("inference: encoder graph includes generation outputs")
 		}
 		outputs = append(outputs, p.graphOutputs(graph)...)
-		if p.span() && graph.hidden != nil {
+		if p.readsHidden() && graph.hidden != nil {
 			outputs = append(outputs, graph.hidden)
 		}
 	}
@@ -237,7 +242,7 @@ func (p deviceOutputPlan) collect(ctx context.Context, r heldRunner, retained *e
 		}
 	}
 	// A span's rows' hidden streams come down beside its outputs, for the next draft.
-	if p.span() && graph.hidden != nil {
+	if p.readsHidden() && graph.hidden != nil {
 		hidden, err := retained.CopyToHost(ctx, graph.hidden)
 		if err != nil {
 			return err

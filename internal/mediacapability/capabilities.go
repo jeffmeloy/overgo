@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -12,6 +13,9 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/audioparity"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/drama3"
+	"overgo/internal/enhancerchat"
+	"overgo/internal/heldfile"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelintake"
@@ -251,7 +255,7 @@ var Catalog = sync.OnceValue(func() map[recipe.Task]Capability {
 		recipe.TaskForecast:          forecastCapability(),
 		recipe.TaskTabular:           inventoryCapability(tabularInventory, tabularExecutor),
 		recipe.TaskSeq2Seq:           inventoryCapability(modelartifact.FromHFPathContext, seq2seqExecutor),
-		recipe.TaskSpeech:            inventoryCapability(speechsynth.Inventory, defaultSpeechExecutor),
+		recipe.TaskSpeech:            speechCapability(),
 		recipe.TaskTranscription:     transcriptionCapability(),
 		recipe.TaskActivityDetection: inventoryCapability(activityInventory, activityExecutor),
 		recipe.TaskImageGen:          imageCapability(),
@@ -465,6 +469,72 @@ func speechExecutor(preview, whole capabilityruntime.Executor) capabilityruntime
 		}
 		return preview(ctx, store, path, execution, raw)
 	}
+}
+
+// speechCapability reads texts aloud with the model a directory holds: Drama 3 where it holds GGUF files, Pocket TTS
+// elsewhere.
+func speechCapability() Capability {
+	return Capability{
+		Resolve: func(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
+			text, sound, err := drama3.Files(path)
+			if err != nil {
+				return Source{}, err
+			}
+			if text == "" {
+				inventory, err := speechsynth.Inventory(ctx, path, identify)
+				return Source{Inventory: inventory}, err
+			}
+			inventory, err := modelartifact.FromFiles(ctx, path, []modelartifact.FileSpec{
+				{Path: text, Name: "text", Role: artifact.ComponentWeights},
+				{Path: sound, Name: "sound", Role: artifact.ComponentWeights},
+			}, identify)
+			return definitionSource(inventory, err, modelrecipe.CodecSpeechDefinition)
+		},
+		Execute: capabilityruntime.ExecutorCatalog{
+			modelrecipe.ModuleSpeechTokenize:   lazyExecutor(defaultSpeechExecutor),
+			modelrecipe.ModuleCodecSpeechSpeak: lazyExecutor(dramaExecutor),
+		}.Execute,
+	}
+}
+
+// heldClaim names a GGUF file's bytes by the identity the process holds for them (heldfile.Session), so opening it does
+// not read them once more.
+func heldClaim(path string) (modelartifact.Claimer, error) {
+	held, err := heldfile.Session.Identity(path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	id, err := artifact.NewID(artifact.KindTensorSet, held.Digest())
+	return func(string) (artifact.ID, uint64, bool) { return id, uint64(info.Size()), true }, err
+}
+
+// dramaExecutor keeps Drama 3 loaded between requests, until another model asks for the card.
+func dramaExecutor() capabilityruntime.Executor {
+	return sessionExecutor(capabilityruntime.NewModelSessionDirector[drama3.Request, *drama3.Speaker, speechsynth.Audio](
+		"speech", imageDevice, recipe.SessionRequestCapacity,
+		drama3.Request.Validate,
+		func(ctx context.Context, store artifact.Repository, path string, _ recipe.Program, _ drama3.Request) (*drama3.Speaker, error) {
+			text, sound, err := drama3.Files(path)
+			if err != nil {
+				return nil, err
+			}
+			claim, err := heldClaim(text)
+			if err != nil {
+				return nil, err
+			}
+			runner, err := enhancerchat.OpenRunner(ctx, store, text, claim)
+			if err != nil {
+				return nil, err
+			}
+			return drama3.Open(ctx, runner, sound)
+		},
+		func(context.Context, *drama3.Speaker, drama3.Request) error { return nil },
+		drama3.RegisterRuntime,
+	))
 }
 
 func defaultSpeechExecutor() capabilityruntime.Executor {

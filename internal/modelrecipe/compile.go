@@ -35,6 +35,9 @@ const (
 	ModuleSpeechTokenize recipe.ModuleID = "model.speech-tokenize"
 	ModuleSpeechGenerate recipe.ModuleID = "model.speech-generate"
 	ModuleSpeechDecode   recipe.ModuleID = "model.speech-decode"
+	// ModuleCodecSpeechSpeak and ModuleCodecSpeechDecode are speech whose language model draws the codes of an audio codec.
+	ModuleCodecSpeechSpeak  recipe.ModuleID = "model.codec-speech-speak"
+	ModuleCodecSpeechDecode recipe.ModuleID = "model.codec-speech-decode"
 
 	ModuleLatentImagePrepare       recipe.ModuleID = "model.latent-image-prepare"
 	ModuleLatentImageIntegrate     recipe.ModuleID = "model.latent-image-integrate"
@@ -483,6 +486,17 @@ var representationReconstructionCapability = linearCapability{placement: recipe.
 	{node: "reconstruct", module: ModuleReconstructRepresentation, input: "image", output: "reconstruction", inputData: recipe.DataImage, outData: recipe.DataImage, session: recipe.SessionCapacity},
 }}
 
+// codecSpeechCapability is the speech task on the card: its language model stays loaded across requests.
+var codecSpeechCapability = linearCapability{placement: recipe.PlacementHybrid, stages: []scalarStage{
+	{node: "speak", module: ModuleCodecSpeechSpeak, input: "text", output: "codes", inputData: recipe.DataText, outData: recipe.DataTokens, session: recipe.SessionCapacity},
+	{node: "decode", module: ModuleCodecSpeechDecode, input: "codes", output: "audio", inputData: recipe.DataTokens, outData: recipe.DataAudio},
+}}
+
+// CodecSpeechDefinition returns the topology of speech whose language model draws an audio codec's codes.
+func CodecSpeechDefinition(modelID artifact.ID) (recipe.Definition, error) {
+	return codecSpeechCapability.definition(recipe.TaskSpeech, modelID)
+}
+
 // RepresentationReconstructionDefinition returns the host topology a
 // representation autoencoder's round trip executes on.
 func RepresentationReconstructionDefinition(modelID artifact.ID) (recipe.Definition, error) {
@@ -856,6 +870,7 @@ func mustCatalog() *recipe.Catalog {
 		modules = append(modules, capability.modules(recipe.TaskImageGen)...)
 	}
 	modules = append(modules, representationReconstructionCapability.modules(recipe.TaskReconstruction)...)
+	modules = append(modules, codecSpeechCapability.modules(recipe.TaskSpeech)...)
 	modules = append(modules, oscillatorVideoCapability.modules(recipe.TaskVideoGen)...)
 	modules = append(modules, latentVideoCapability.modules(recipe.TaskVideoGen)...)
 	modules = append(modules,

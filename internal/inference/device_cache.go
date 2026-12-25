@@ -49,7 +49,7 @@ type deviceKVCache struct {
 	SpanCandidates [][]LogitCandidate
 	// SpanHidden holds the pre-output-norm hidden rows of a span
 	// append, one column per consumed position — the trunk states the
-	// NextN draft head seeds from.
+	// NextN draft head seeds from. A hidden plan's are its append's rows after that norm.
 	SpanHidden reference.Value
 	// spanSlot holds the outputs a speculating runner's span wrote outside the token caches; nil => the pool holds them.
 	spanSlot *spanSlot
@@ -563,6 +563,15 @@ type deviceBatchAppend struct {
 	Window bool
 }
 
+// ownRow is the row that takes the place of the append's one token's, where the append projects nothing else.
+func (a deviceBatchAppend) ownRow() []float32 {
+	if a.Projected == nil || len(a.Tokens) != 1 || len(a.Projected.EmbeddingOverrides) != 1 || a.Projected.MultiAxisPositions != nil ||
+		len(a.Projected.DeepstackEmbeddings)+len(a.Projected.BidirectionalAttentionBlocks)+len(a.Projected.VisualExpertBlocks) != 0 {
+		return nil
+	}
+	return a.Projected.EmbeddingOverrides[0].Embedding
+}
+
 // cacheCapacity is the tokens an append's cache storage holds: its past storage's capacity where that holds the
 // append's tokens, else the page of the append's tokens or its reserve, whichever is more.
 func (r *Runner) cacheCapacity(past *deviceKVCache, tokens, reserve uint32) uint32 {
@@ -596,13 +605,15 @@ func (c *deviceKVCache) storedCapacity() uint32 {
 }
 
 type deviceBatchGraph struct {
-	loadInputs   func() error
-	logits       *tensor.Tensor
-	selection    *tensor.Tensor
-	candidates   *tensor.Tensor
-	hidden       *tensor.Tensor
-	feedback     *tensor.Tensor
-	tokenInput   *tensor.Tensor
+	loadInputs func() error
+	logits     *tensor.Tensor
+	selection  *tensor.Tensor
+	candidates *tensor.Tensor
+	hidden     *tensor.Tensor
+	feedback   *tensor.Tensor
+	tokenInput *tensor.Tensor
+	// ownRow is the host-fed row of an append that brings one (deviceBatchAppend.ownRow).
+	ownRow       *tensor.Tensor
 	perLayerRows *tensor.Tensor
 	positionRows []*tensor.Tensor
 	// positionFeeds and the lexical inputs are host-fed inputs that follow the step, which a replay writes again.
@@ -872,7 +883,7 @@ func (r heldRunner) executeParameterizedDecodeSession(
 		); err != nil {
 			return nil, err
 		}
-		if err := r.refreshDecodeHostFeeds(ctx, session, session.graphs[index], rows, item.Past); err != nil {
+		if err := r.refreshDecodeHostFeeds(ctx, session, session.graphs[index], rows, item); err != nil {
 			return nil, err
 		}
 	}
@@ -923,8 +934,12 @@ func (r heldRunner) refreshDecodeHostFeeds(
 	session *deviceDecodeSession,
 	graph deviceBatchGraph,
 	rows []uint32,
-	past *deviceKVCache,
+	item deviceBatchAppend,
 ) error {
+	past := item.Past
+	if row := item.ownRow(); row != nil && copy(session.hostFeeds[graph.ownRow].Data, row) != len(row) {
+		return errors.New("inference: replayed embedding row does not fit its input")
+	}
 	for _, node := range graph.positionFeeds {
 		feed, ok := session.hostFeeds[node]
 		if !ok || uint64(len(feed.Data)) != node.Shape.Dims[0]*uint64(len(rows)) {
@@ -1059,8 +1074,10 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 	from, draftPrompt := r.draftPromptFrom()
 	plan.streams = plan.streams && draftPrompt && len(appends) == 1 && first+uint32(len(appends[0].Tokens)) > from
 	appendPlan := r.cacheAppendPlan(appends, plan)
-	// A kept session replays a step's token rows and positions, not a projected prompt's media inputs.
-	capacity, source, parameterized := appendPlan.CapacityTokens, appendPlan.SourceCapacityTokens, appendPlan.replay && appends[0].Projected == nil && !plan.streams
+	// A kept session replays a step's token rows and positions, or the row its one token brings, not a projected prompt's
+	// media inputs.
+	ownRow := len(appends) == 1 && appends[0].ownRow() != nil
+	capacity, source, parameterized := appendPlan.CapacityTokens, appendPlan.SourceCapacityTokens, appendPlan.replay && (appends[0].Projected == nil || ownRow) && !plan.streams
 	tokenCount := uint32(1)
 	var identity decodeSessionIdentity
 	if parameterized {
@@ -1072,6 +1089,7 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 			lora:           r.currentLoRASignature(),
 			checkpoints:    spanCheckpointIdentity(appends[0].Checkpoints),
 			window:         appends[0].Window,
+			ownRow:         ownRow,
 		}
 		if session := r.keptDecodeSession(identity, appends); session != nil {
 			return r.executeParameterizedDecodeSession(ctx, session, appends, appendPlan.feedback)
@@ -1678,8 +1696,10 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	if scale := r.spec.InputEmbeddingScale(); rawScaled && scale != 1 {
 		current = builder.Scale(current, scale)
 	}
+	var placedRows *tensor.Tensor
 	if len(projected.EmbeddingOverrides) > 0 {
 		current = overrideDeviceRows(builder, prefix, current, projected.EmbeddingOverrides, len(tokenIDs), hostFeeds)
+		placedRows = current.Inputs[1]
 	}
 	if r.weights.PositionEmbedding != nil {
 		repeatedPositions := make([]uint32, 0, len(positions)*int(sequences))
@@ -2013,8 +2033,11 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	}
 	selection, candidates := plan.reduce(builder, logits)
 	var spanHidden *tensor.Tensor
-	if plan.span() || plan.streams {
+	switch {
+	case plan.span() || plan.streams:
 		spanHidden = preNormHidden
+	case plan.hidden:
+		spanHidden = current
 	}
 	if window {
 		if r.qsaWindowLayouts == nil {
@@ -2025,7 +2048,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	return deviceBatchGraph{
 		loadInputs: loadInputs,
 		logits:     logits, selection: selection, candidates: candidates, feedback: feedbackInput,
-		hidden: spanHidden, tokenInput: tokenRowInput, perLayerRows: perLayerRows, positionRows: positionRows,
+		hidden: spanHidden, tokenInput: tokenRowInput, ownRow: placedRows, perLayerRows: perLayerRows, positionRows: positionRows,
 		positionFeeds: positionFeeds, ngramEmbedding: ngramEmbedding, ngramHistory: ngramHistory,
 		keys: keys, values: values, states: states, cacheInputs: cacheBindings,
 		qsaInputs: qsaInputs, qsaStageCapacity: qsaStageCapacity, qsaPositions: qsaPositions, cellInputs: cellInputs,

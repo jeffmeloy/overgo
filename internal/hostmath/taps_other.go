@@ -1,0 +1,5 @@
+//go:build !amd64
+
+package hostmath
+
+func accumulateTapBlocks([]float32, []float32, []int, []float32) (samples, taps int) { return 0, 0 }

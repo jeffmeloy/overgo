@@ -60,6 +60,8 @@ type decodeSessionIdentity struct {
 	checkpoints [maxSpanCheckpoints]uint32
 	// window holds whether the step is a verify window over its sequence's live state (deviceBatchAppend.Window).
 	window bool
+	// ownRow holds whether the step's token brings its embedding row (deviceBatchAppend.ownRow).
+	ownRow bool
 }
 
 func (i decodeSessionIdentity) matches(

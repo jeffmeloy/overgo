@@ -12,6 +12,7 @@ import (
 	"overgo/internal/audioparity"
 	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/diffusionimage"
+	"overgo/internal/drama3"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/latentvideo"
@@ -97,6 +98,7 @@ var requestTypes = map[recipe.ModuleID]any{
 	modelrecipe.ModuleLatentVideoPrepare:     latentvideo.WanRequest{},
 	modelrecipe.ModuleReferenceVideoPrepare:  latentvideo.ReferenceEditRequest{},
 	modelrecipe.ModuleSpeechTokenize:         speechsynth.SynthesisRequest{},
+	modelrecipe.ModuleCodecSpeechSpeak:       drama3.Request{},
 	modelrecipe.ModuleVQAPrepare:             vqaserve.Request{},
 	modelrecipe.ModuleTabularPredict:         tabularicl.Request{},
 	modelrecipe.ModuleDetectActivity:         speechactivity.RecordingRequest{},

@@ -101,3 +101,22 @@ func AccumulateScaled(dst, src []float32, weight float32) {
 		dst[i] += float32(src[i] * weight)
 	}
 }
+
+// The samples and the taps that the 512-bit kernel of AccumulateTaps takes at a time.
+const (
+	sampleBlock = 64
+	tapBlock    = 8
+)
+
+// AccumulateTaps adds into dst the rows of src that begin at offsets, each scaled by its weight, one after another: what
+// AccumulateScaled gives of each in turn, to the bit, in a fraction of its loads and stores.
+func AccumulateTaps(dst, src []float32, offsets []int, weights []float32) {
+	samples, taps := accumulateTapBlocks(dst, src, offsets, weights)
+	for tap, weight := range weights {
+		from := 0
+		if tap < taps {
+			from = samples
+		}
+		AccumulateScaled(dst[from:], src[offsets[tap]+from:], weight)
+	}
+}

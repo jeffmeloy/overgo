@@ -67,6 +67,11 @@ func (r heldRunner) prefillDeviceCachedLocked(ctx context.Context, appendInput d
 		}
 		previous := past
 		past = next[0]
+		if previous != appendInput.Past && plan.hidden {
+			// The rows of a prompt read in parts are its parts' in order.
+			past.SpanHidden.Data = append(previous.SpanHidden.Data, past.SpanHidden.Data...)
+			past.SpanHidden.Shape.Dims[1] += previous.SpanHidden.Shape.Dims[1]
+		}
 		if previous != appendInput.Past {
 			if err := previous.Release(); err != nil {
 				return nil, err

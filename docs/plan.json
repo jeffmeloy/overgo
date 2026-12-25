@@ -10,8 +10,9 @@
           "title": "A failed or cancelled operation names a run only when the store holds it.",
           "verify": "go test -count=1 ./internal/server ./internal/modelbuilder -run '^(TestModelBuilderWorkspaceUsesSharedCampaign|TestRepeatExportKeepsItsOutput|TestScratchBuilderPublishesCampaign)$'",
           "files": [
-            "internal/server",
-            "internal/modelbuilder"
+            "internal/modelbuilder",
+            "internal/repoanalysis/idempotent_commit_owner_test.go",
+            "internal/server"
           ],
           "rationale": "SQA-1033, a fault of my builder-cancel. failWorkflow names the run whatever its commit said, and the store refuses a run whose recipe it does not hold: the builder's recipe is only computed, a merge's until the first one succeeds. A cancelled operation shows no failure, so nothing reports it. Commit the failed run with its recipe, and name none when the commit fails. Hold also that a cancel reaches the builder's training: ignoring it passes every test today."
         },

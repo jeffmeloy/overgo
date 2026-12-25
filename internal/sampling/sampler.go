@@ -94,6 +94,7 @@ type Sampler struct {
 	grammarState     int
 	gbnf             *GBNFGrammar
 	gbnfState        gbnfState
+	gbnfPlaces       gbnfPlaces
 	gbnfHistory      []int
 	adaptive         bool
 	adaptiveSum      float64
@@ -643,11 +644,7 @@ func (s *Sampler) recordGreedyProbability(token int) {
 
 // recordCandidateProbabilities keeps the selected candidate's probability and
 // the most probable candidates asked for, in their order: probability
-// falling, and id rising among equals. Asked for a few of many, it reads the
-// candidates once and keeps the few in order as they pass, since sorting a
-// vocabulary of 150 thousand to keep one of it cost ten times the model's own
-// step for the token; asked for so many that keeping them in order as they
-// pass would cost more than a sort, it sorts.
+// falling, and id rising among equals. The candidates are not read after it.
 func (s *Sampler) recordCandidateProbabilities(
 	candidates []candidate,
 	total float64,
@@ -657,35 +654,40 @@ func (s *Sampler) recordCandidateProbabilities(
 		return
 	}
 	result := SampleProbabilityResult{Token: selected}
-	few := s.probabilityLimit < len(candidates)/s.probabilityLimit
-	if !few {
-		slices.SortStableFunc(candidates, compareCandidateProbability)
-	}
-	top := make([]candidate, 0, min(s.probabilityLimit, len(candidates)))
 	for _, item := range candidates {
-		probability := item.probability / total
 		if item.id == selected {
-			result.SelectedProbability = probability
+			result.SelectedProbability = item.probability / total
 		}
-		if probability <= 0 {
-			continue
-		}
-		at := len(top)
-		if few {
-			at, _ = slices.BinarySearchFunc(top, item, compareCandidateProbability)
-		}
-		if at >= s.probabilityLimit {
-			continue
-		}
-		if len(top) == s.probabilityLimit {
-			top = top[:len(top)-1]
-		}
-		top = slices.Insert(top, at, item)
 	}
-	for _, item := range top {
-		result.Top = append(result.Top, TokenProbability{ID: item.id, Probability: item.probability / total})
+	for _, item := range leading(candidates, s.probabilityLimit, compareCandidateProbability) {
+		if probability := item.probability / total; probability > 0 {
+			result.Top = append(result.Top, TokenProbability{ID: item.id, Probability: probability})
+		}
 	}
 	s.lastProbability = result
+}
+
+// leading is the first count of the candidates in the order compare gives them; the rest are lost. Few of many are kept in
+// that order as they pass, since sorting a vocabulary of 150 thousand to keep one of it cost ten times the model's own step
+// for the token, and one of 250 thousand to keep 20 cost 23 ms; so many that keeping them in order would cost more than a
+// sort are sorted.
+func leading(candidates []candidate, count int, compare func(left, right candidate) int) []candidate {
+	if count >= len(candidates)/count {
+		slices.SortFunc(candidates, compare)
+		return candidates[:min(count, len(candidates))]
+	}
+	kept := candidates[:0]
+	for _, item := range candidates {
+		if len(kept) == count {
+			if compare(item, kept[count-1]) >= 0 {
+				continue
+			}
+			kept = kept[:count-1]
+		}
+		at, _ := slices.BinarySearchFunc(kept, item, compare)
+		kept = slices.Insert(kept, at, item)
+	}
+	return kept
 }
 
 func (s *Sampler) sampleAdaptiveP(candidates []candidate, vocabularySize int) (int, float64, error) {
@@ -789,10 +791,7 @@ func (s *Sampler) applySamplerStage(
 			}
 		}
 	case SamplerTopK:
-		sortCandidates(candidates)
-		if len(candidates) > s.config.TopK {
-			candidates = candidates[:s.config.TopK]
-		}
+		candidates = leading(candidates, s.config.TopK, compareCandidateLogit)
 	case SamplerTypicalP:
 		if len(candidates) > 1 {
 			total, err := candidateProbabilities(candidates)
@@ -1276,20 +1275,20 @@ func (s *Sampler) applyGrammar(logits []float32) error {
 				len(logits),
 			)
 		}
-		allowed := 0
-		for token := range logits {
-			_, ok, err := s.gbnf.advanceToken(s.gbnfState, token)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				logits[token] = float32(math.Inf(-1))
-			} else {
-				allowed++
-			}
+		if s.gbnfPlaces.met == nil {
+			s.gbnfPlaces = gbnfPlaces{grammar: s.gbnf, met: map[string]*gbnfPlace{}}
 		}
-		if allowed == 0 {
+		allowed, err := s.gbnfPlaces.allowed(s.gbnfState)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(allowed, func(tokens uint64) bool { return tokens != 0 }) {
 			return errors.New("sampling GBNF has no valid next token")
+		}
+		for token := range logits {
+			if allowed[token/64]>>(token%64)&1 == 0 {
+				logits[token] = float32(math.Inf(-1))
+			}
 		}
 		return nil
 	}

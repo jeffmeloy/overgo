@@ -61,6 +61,7 @@ type GBNFGrammar struct {
 	root            int
 	tokenPieces     [][]byte
 	eos             []bool
+	prefixes        func() *gbnfPrefixes
 	signature       uint64
 	lazy            bool
 	triggerTokens   map[int]struct{}
@@ -73,6 +74,7 @@ type GBNFVocabulary struct {
 	pieces   [][]byte
 	eos      []bool
 	tokenIDs map[string]int
+	prefixes func() *gbnfPrefixes // read once, when a grammar first asks
 
 	signatureMu    sync.Mutex
 	signatures     map[[32]byte]uint64
@@ -100,6 +102,7 @@ func NewGBNFVocabulary(tokenPieces [][]byte, eosTokens []int, tokenIDs map[strin
 			vocabulary.eos[token] = true
 		}
 	}
+	vocabulary.prefixes = sync.OnceValue(func() *gbnfPrefixes { return prefixesOf(vocabulary.pieces, vocabulary.eos) })
 	return vocabulary, nil
 }
 
@@ -196,6 +199,7 @@ func (v *GBNFVocabulary) Compile(source, root string, lazy GBNFLazyOptions) (*GB
 	}
 	grammar.tokenPieces = v.pieces
 	grammar.eos = v.eos
+	grammar.prefixes = v.prefixes
 	grammar.lazy = lazy.Enabled
 	grammar.triggerTokens = make(map[int]struct{}, len(lazy.Tokens))
 	for _, token := range lazy.Tokens {

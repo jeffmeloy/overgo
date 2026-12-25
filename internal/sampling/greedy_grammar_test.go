@@ -8,7 +8,7 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// A greedy draw under a grammar is held to the questions it asks the grammar, over a vocabulary of a model's size.
+// A draw under a grammar is held to the questions it asks the grammar, over a vocabulary of a model's size.
 const (
 	// grammarVocabulary is the vocabulary's size, Qwen3's order of magnitude.
 	grammarVocabulary = 100_000
@@ -24,6 +24,18 @@ const (
 // draw allocates, which no other process on the machine moves, where the draw's time against one without had been
 // read, which a busy machine moves (SQA-753).
 func TestAGreedyDrawUnderAGrammarCostsAboutWhatOneWithoutDoes(t *testing.T) {
+	holdDrawUnderAGrammar(t, Config{})
+}
+
+// TestASampledDrawUnderAGrammarCostsAboutWhatOneWithoutDoes: any other draw reads each beginning that tokens share once, and
+// a place its text comes back to not again. Asking about every token held Qwen3.8-27B's replies to a schema at temperature
+// 0.7 on the CPU, ten seconds a token with the GPU idle (2026-12-24).
+func TestASampledDrawUnderAGrammarCostsAboutWhatOneWithoutDoes(t *testing.T) {
+	holdDrawUnderAGrammar(t, Config{Temperature: 0.7, TopK: 20, TopP: 0.8})
+}
+
+func holdDrawUnderAGrammar(t *testing.T, config Config) {
+	t.Helper()
 	pieces := make([][]byte, grammarVocabulary)
 	for index := range pieces {
 		pieces[index] = []byte("w" + strconv.Itoa(index))
@@ -31,9 +43,9 @@ func TestAGreedyDrawUnderAGrammarCostsAboutWhatOneWithoutDoes(t *testing.T) {
 	end := len(pieces) - 1
 	pieces[end] = nil
 	vocabulary := testcheck.Must(NewGBNFVocabulary(pieces, []int{end}, nil))(t)
-	grammar := testcheck.Must(vocabulary.Compile(`root ::= [a-z0-9]+`, "root", GBNFLazyOptions{}))(t)
-	constrained := testcheck.Must(New(Config{GBNF: grammar}))(t)
-	free := testcheck.Must(New(Config{}))(t)
+	free := testcheck.Must(New(config))(t)
+	config.GBNF = testcheck.Must(vocabulary.Compile(`root ::= [a-z0-9]+`, "root", GBNFLazyOptions{}))(t)
+	constrained := testcheck.Must(New(config))(t)
 	source := rand.New(rand.NewPCG(grammarVocabulary, grammarDraws))
 	logits := make([]float32, len(pieces))
 	for index := range logits {
@@ -45,8 +57,8 @@ func TestAGreedyDrawUnderAGrammarCostsAboutWhatOneWithoutDoes(t *testing.T) {
 		return testing.AllocsPerRun(grammarDraws, func() { testcheck.Must(sampler.Sample(logits))(t) })
 	}
 	without, under := allocated(free), allocated(constrained)
-	t.Logf("a greedy draw over %d tokens allocates %.0f times with no grammar, %.0f under one", grammarVocabulary, without, under)
+	t.Logf("a draw over %d tokens allocates %.0f times with no grammar, %.0f under one", grammarVocabulary, without, under)
 	if under-without >= grammarVocabulary {
-		t.Fatalf("a greedy draw under a grammar that allows the model's choice allocated %.0f times beyond one without (%.0f), as many as its %d tokens: it asked the grammar about every token", under-without, without, grammarVocabulary)
+		t.Fatalf("a draw under a grammar that allows the model's choice allocated %.0f times beyond one without (%.0f), as many as its %d tokens: it asked the grammar about every token", under-without, without, grammarVocabulary)
 	}
 }

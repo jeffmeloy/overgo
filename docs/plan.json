@@ -2,8 +2,55 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
+      "id": "pace-fixes",
+      "title": "Small host fixes first: each gives card time or a client back to everything below it.",
+      "steps": [
+        {
+          "id": "chat-openai-fields",
+          "title": "Accept OpenAI's max_completion_tokens and a tool's strict flag on the chat route.",
+          "verify": "go test -count=1 ./internal/modelapi ./internal/server -run '^(TestChatToolAcceptsStrict|TestChatCompletionMaxCompletionTokens)$'",
+          "files": [
+            "internal/modelapi",
+            "internal/server"
+          ],
+          "rationale": "The owner's own change, written against a coding client whose requests trunk refuses: max_completion_tokens is an unknown field and so is strict, which OpenAI clients put on every tool. Both names for the limit are read, and a request that gives two different limits is refused. strict is accepted and not enforced, as the Responses route does."
+        },
+        {
+          "id": "retest-one-pass",
+          "title": "Run one lane pass for each ask: a finished re-test starts no successor by itself.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestARetestRunsOnePassForEachAsk$'",
+          "files": [
+            "cmd/loop",
+            "internal/landing"
+          ],
+          "rationale": "A re-test restarts at the newest commit after every yield. From 12-15 to 12-20, the runner always on, re-runs cost 10.6 process-minutes a code landing (289 landings) and found 8 failures; from 12-21 to 12-24, no runner on two of the days, 3.2 (258 landings) and 3. The owner's order puts development ahead of background verification, and the lanes share the card with every landing's check. A pass runs when asked (a cycle, a session's end, the lead after a batch) and the commit stays due between."
+        },
+        {
+          "id": "run-tests-own-flags",
+          "title": "A recorded test run compiles the commit it names: the caller's build flags make the run unkept.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestARunLikeALandingRecordsWhatItRan$'",
+          "files": [
+            "cmd/loop",
+            "internal/landing"
+          ],
+          "rationale": "loop -run-tests in a clean checkout records its result under HEAD while the caller's GOFLAGS decide what is compiled: a failing overlay recorded a failure at the commit and an overlay asserting nothing then recorded a pass there (SQA-1030, by experiment). No kept record is affected yet: the overlay runs so far were in worktrees with uncommitted changes. A run whose GOFLAGS carry more than the gate's own trim flags is unkept, as an uncommitted one already is."
+        },
+        {
+          "id": "builder-cancel",
+          "title": "A cancelled model build stops at its next step.",
+          "verify": "go test -count=1 ./internal/scratchmodel -run '^TestScratchSharedHostRuntimeParity$'",
+          "files": [
+            "internal/modelbuilder",
+            "internal/scratchmodel",
+            "internal/server"
+          ],
+          "rationale": "ScratchSession.Train discards its context and the shared trainer reads each document under Background, so a cancelled build runs every remaining step, and the step count has no upper bound: the card stays held after the person let go. Pass the caller's context to both. Beside it, a cancelled or failed build ends as 'completion lacks durable run' because the workspace returns an empty completion on every error; it should carry the build's error."
+        }
+      ]
+    },
+    {
       "id": "bookstudio-integration",
-      "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
+      "title": "Finish BookStudio's v14 natively, ffmpeg the only outside binary: repeatable continued shots, a tighter shot check, then Drama 3 speech. Its mend branch joins when new SQA names the commit. Keep editorial acceptance separate.",
       "steps": [
         {
           "id": "h3-tail-replay",
@@ -39,40 +86,54 @@
       ]
     },
     {
+      "id": "scorecard-regressed-aaf4acf860230f97",
+      "title": "Restore Qwen3.8 Flash Next inference load-time to 32576.8148 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.8 Flash Next inference load-time to 32576.8148 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-aaf4acf860230f97 -target 32576.814841999992 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.8 Flash Next load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 28015.5315 to 38984.0515 (+10968.5199, +39.2%, allowed 4561.28334; load phase, the median of its run's attempts)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-8f4328a062d02910",
+      "title": "Restore Qwen3.8 Flash Next inference first-output to 1445.02534 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.8 Flash Next inference first-output to 1445.02534 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-8f4328a062d02910 -target 1445.0253439999994 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.8 Flash Next first-output, {Metric:time to prefill, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 1419.81492 to 1448.05015 (+28.235225, +2.0%, allowed 25.21042; serving time to prefill a fresh prompt of 4096 tokens, its size read once before on the loaded mod...\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-64f6f8297abbe141",
+      "title": "Restore Qwen3.8 Flash Next inference first-output to 4878.09945 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.8 Flash Next inference first-output to 4878.09945 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-64f6f8297abbe141 -target 4878.099454999999 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.8 Flash Next first-output, {Metric:time to prefill, a fresh prompt of 16384 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 4834.76819 to 4885.54164 (+50.773446, +1.1%, allowed 43.33126; serving time to prefill a fresh prompt of 16384 tokens, its size read once before on the loaded m...\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
       "id": "targeted-studies",
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [
-        {
-          "id": "retest-one-pass",
-          "title": "Run one lane pass for each ask: a finished re-test starts no successor by itself.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestARetestRunsOnePassForEachAsk$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing"
-          ],
-          "rationale": "A re-test restarts at the newest commit after every yield. From 12-15 to 12-20, the runner always on, re-runs cost 10.6 process-minutes a code landing (289 landings) and found 8 failures; from 12-21 to 12-24, no runner on two of the days, 3.2 (258 landings) and 3. The owner's order puts development ahead of background verification, and the lanes share the card with every landing's check. A pass runs when asked (a cycle, a session's end, the lead after a batch) and the commit stays due between."
-        },
-        {
-          "id": "run-tests-own-flags",
-          "title": "A recorded test run compiles the commit it names: the caller's build flags make the run unkept.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestARunLikeALandingRecordsWhatItRan$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing"
-          ],
-          "rationale": "loop -run-tests in a clean checkout records its result under HEAD while the caller's GOFLAGS decide what is compiled: a failing overlay recorded a failure at the commit and an overlay asserting nothing then recorded a pass there (SQA-1030, by experiment). No kept record is affected yet: the overlay runs so far were in worktrees with uncommitted changes. A run whose GOFLAGS carry more than the gate's own trim flags is unkept, as an uncommitted one already is."
-        },
-        {
-          "id": "builder-cancel",
-          "title": "A cancelled model build stops at its next step.",
-          "verify": "go test -count=1 ./internal/scratchmodel -run '^TestScratchSharedHostRuntimeParity$'",
-          "files": [
-            "internal/modelbuilder",
-            "internal/scratchmodel",
-            "internal/server"
-          ],
-          "rationale": "ScratchSession.Train discards its context and the shared trainer reads each document under Background, so a cancelled build runs every remaining step, and the step count has no upper bound: the card stays held after the person let go. Pass the caller's context to both. Beside it, a cancelled or failed build ends as 'completion lacks durable run' because the workspace returns an empty completion on every error; it should carry the build's error."
-        },
         {
           "id": "klein-prompt-product",
           "title": "Bring Klein's 512-row prompt encoder to sd-server's 30 ms.",
@@ -247,7 +308,7 @@
     },
     {
       "id": "repair-memory",
-      "title": "Parked last by the owner (12-24): no card time here until the rows above are done. Judge whether verified repairs compound into later ones. Distill lessons, judge cited retrieval and feedback against search on the sealed wave, then screen, compound and run live cycles. Keep repair-learning's frozen budgets, hidden answers and charged costs.",
+      "title": "Judge whether verified repairs compound into later ones. Distill lessons, judge cited retrieval and feedback against search on the sealed wave, then screen, compound and run live cycles. Keep repair-learning's frozen budgets, hidden answers and charged costs.",
       "steps": [
         {
           "id": "retrieval-wave1",
@@ -340,51 +401,6 @@
           "depends_on": [
             "repair-memory/freeze-and-compound"
           ]
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-64f6f8297abbe141",
-      "title": "Restore Qwen3.8 Flash Next inference first-output to 4878.09945 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Qwen3.8 Flash Next inference first-output to 4878.09945 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-64f6f8297abbe141 -target 4878.099454999999 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.8 Flash Next first-output, {Metric:time to prefill, a fresh prompt of 16384 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 4834.76819 to 4885.54164 (+50.773446, +1.1%, allowed 43.33126; serving time to prefill a fresh prompt of 16384 tokens, its size read once before on the loaded m...\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-8f4328a062d02910",
-      "title": "Restore Qwen3.8 Flash Next inference first-output to 1445.02534 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Qwen3.8 Flash Next inference first-output to 1445.02534 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-8f4328a062d02910 -target 1445.0253439999994 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.8 Flash Next first-output, {Metric:time to prefill, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 1419.81492 to 1448.05015 (+28.235225, +2.0%, allowed 25.21042; serving time to prefill a fresh prompt of 4096 tokens, its size read once before on the loaded mod...\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-aaf4acf860230f97",
-      "title": "Restore Qwen3.8 Flash Next inference load-time to 32576.8148 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Qwen3.8 Flash Next inference load-time to 32576.8148 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-aaf4acf860230f97 -target 32576.814841999992 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.8 Flash Next load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 28015.5315 to 38984.0515 (+10968.5199, +39.2%, allowed 4561.28334; load phase, the median of its run's attempts)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
         }
       ]
     }

@@ -146,16 +146,6 @@
           "rationale": "internal/pilot is 395 KB of production and 250 KB of tests, and cmd/evaluate holds its verbs. The studies it served are closed, and the rows it waited for have no input to start on (12-25). Live code reads two things: the held-out TIFA sample and the count of unspent families. Move those to internal/auditsupply with the same inventory, then delete the verbs, harness, study files and tests in one change. docs/verification/closed-pilots.txt keeps each verdict, its receipt and the last commit with the code."
         },
         {
-          "id": "corpus-draft",
-          "title": "Judge exact-token corpus suffix drafting on local misses and retain the incumbent unless end-to-end serving improves.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestCorpusSuffixDraftEquivalenceAndSpeed$'",
-          "files": [
-            "internal/inference",
-            "cmd/validate"
-          ],
-          "rationale": "Host screen 751 histories, 95,590 local misses, 9.04% first match and 1.43% over three tokens. Keep incumbent pending paired end-to-end suffix/MTP check. Require greedy and sampled parity, KV/recurrent/ngram rollback, boundaries, cancel, limited memory. Use exact-token same-role OvergoDB fallback only on measured decode bottleneck. Charge misses, lookup, prefetch and rejections. Key tokenizer, snapshot and verifier. Interleave cold/warm code and general prompts."
-        },
-        {
           "id": "post-ref-wan-attention",
           "title": "Verify an Ada Wan speedup on paired whole clips within quality and memory bounds or keep the restored kernel.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanPostRefAttentionPairedClips$'",

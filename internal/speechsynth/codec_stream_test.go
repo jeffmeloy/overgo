@@ -247,14 +247,17 @@ func testPreparedVoiceBinding(t *testing.T, fixture codecFixture, shapes map[str
 	if err != nil || again != id || head != after || sequence != next {
 		t.Fatalf("reuse changed state: %s %v", again, err)
 	}
+	// The stored voice restores the state, and the recording given alone prepares it again from the whole recording.
 	prepared := SynthesisRequest{Text: request.Text, Voice: " ", PreparedVoice: id}
-	clear(synth.voices)
-	if _, err := synth.BindVoice(t.Context(), store, definition, prepared); err != nil {
-		t.Fatal(err)
-	}
-	restored, err := synth.voiceState(prepared.voiceKey())
-	if err != nil || !reflect.DeepEqual(restored, voice) {
-		t.Fatalf("restored voice differs: %v", err)
+	for _, other := range []SynthesisRequest{prepared, {Text: request.Text, ReferenceAudio: request.ReferenceAudio}} {
+		clear(synth.voices)
+		if _, err := synth.BindVoice(t.Context(), store, definition, other); err != nil {
+			t.Fatal(err)
+		}
+		restored, err := synth.voiceState(other.voiceKey())
+		if err != nil || !reflect.DeepEqual(restored, voice) {
+			t.Fatalf("the voice of %+v differs: %v", other, err)
+		}
 	}
 	for _, name := range []string{"conflict", "range", "budget", "cancel", "recipe", "corrupt state"} {
 		t.Run(name, func(t *testing.T) {

@@ -1,6 +1,7 @@
 package speechsynth
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -68,8 +69,8 @@ func (r SynthesisRequest) validateVoice() error {
 		return errors.New("speechsynth: voice inputs must identify file artifacts")
 	}
 	if r.ReferenceAudio.Valid() {
-		if r.ReferenceStartSample < 0 || r.ReferenceEndSample <= r.ReferenceStartSample || r.VoiceMemoryBytes <= 0 {
-			return errors.New("speechsynth: reference recording requires an explicit nonempty sample range and positive preparation memory budget")
+		if r.ReferenceStartSample < 0 || r.ReferenceEndSample != 0 && r.ReferenceEndSample <= r.ReferenceStartSample || r.VoiceMemoryBytes < 0 {
+			return errors.New("speechsynth: reference recording has an empty sample range or a negative preparation memory budget")
 		}
 	} else if r.ReferenceStartSample != 0 || r.ReferenceEndSample != 0 || r.VoiceMemoryBytes != 0 {
 		return errors.New("speechsynth: sample range and preparation budget require a reference recording")
@@ -140,7 +141,7 @@ func (s *Synthesizer) BindVoice(ctx context.Context, store artifact.Repository, 
 			return artifact.ID{}, errors.New("speechsynth: prepared voice input or recipe differs")
 		}
 	} else {
-		prepared, err = s.prepareVoice(ctx, store, input, request.VoiceMemoryBytes)
+		prepared, err = s.prepareVoice(ctx, store, input, cmp.Or(request.VoiceMemoryBytes, math.MaxInt64))
 		if err != nil {
 			return artifact.ID{}, err
 		}
@@ -157,7 +158,7 @@ func (s *Synthesizer) BindVoice(ctx context.Context, store artifact.Repository, 
 			return artifact.ID{}, err
 		}
 	}
-	if prepared.SampleRate != s.model.Codec.SampleRate || prepared.Padding < 0 || prepared.Input.Source.Kind() != artifact.KindFile || prepared.Input.Start < 0 || prepared.Input.End <= prepared.Input.Start {
+	if prepared.SampleRate != s.model.Codec.SampleRate || prepared.Padding < 0 || prepared.Input.Source.Kind() != artifact.KindFile || prepared.Input.Start < 0 || prepared.Input.End != 0 && prepared.Input.End <= prepared.Input.Start {
 		return artifact.ID{}, errors.New("speechsynth: prepared voice has invalid recording coordinates")
 	}
 	if err := prepared.State.validate(s.model.Dims); err != nil {
@@ -193,11 +194,13 @@ func (s *Synthesizer) prepareVoice(ctx context.Context, store artifact.Repositor
 	if budget <= 0 {
 		return result, errors.New("speechsynth: reference bytes exceed preparation budget")
 	}
-	audio, _, err := media.DecodeAudio(ctx, content.Data, uint64(budget/voiceScalarBytes))
+	// A FLAC's header states how many samples it holds, and the decoder makes room for them before it reads one.
+	audio, _, err := media.DecodeAudio(ctx, content.Data, uint64(min(budget/voiceScalarBytes, artifact.MaxContentBytes)))
 	if err != nil {
 		return result, err
 	}
-	if audio.Format.Channels != 1 || input.End > len(audio.Samples) {
+	end := cmp.Or(input.End, len(audio.Samples))
+	if audio.Format.Channels != 1 || end > len(audio.Samples) || input.Start >= end {
 		return result, errors.New("speechsynth: reference requires mono audio and a range inside the recording")
 	}
 	budget -= int64(len(audio.Samples)) * voiceScalarBytes
@@ -205,7 +208,7 @@ func (s *Synthesizer) prepareVoice(ctx context.Context, store artifact.Repositor
 	if err != nil {
 		return result, err
 	}
-	mono, spent, err := resampleVoice(ctx, audio.Samples[input.Start:input.End], int(audio.Format.SampleRate), config.Mimi.SampleRate, budget)
+	mono, spent, err := resampleVoice(ctx, audio.Samples[input.Start:end], int(audio.Format.SampleRate), config.Mimi.SampleRate, budget)
 	if err != nil {
 		return result, err
 	}

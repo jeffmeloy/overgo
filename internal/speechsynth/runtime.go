@@ -27,10 +27,12 @@ type SynthesisRequest struct {
 	Text string `json:"text"`
 	// MaxFrames stops a bounded preview after that many frames. Zero, which
 	// is how an absent limit reads, asks for the whole text read aloud.
-	MaxFrames            int         `json:"max_frames"`
-	Seed                 int64       `json:"seed"`
-	Voice                string      `json:"voice,omitempty"`
-	PreparedVoice        artifact.ID `json:"prepared_voice,omitzero" label:"Prepared voice"`
+	MaxFrames     int         `json:"max_frames"`
+	Seed          int64       `json:"seed"`
+	Voice         string      `json:"voice,omitempty"`
+	PreparedVoice artifact.ID `json:"prepared_voice,omitzero" label:"Prepared voice"`
+	// ReferenceAudio alone is read to its end, its preparation bounded by what the store keeps: the recording and
+	// the voice prepared from it. An end sample cuts it short and a memory budget bounds the preparation further.
 	ReferenceAudio       artifact.ID `json:"reference_audio,omitzero" label:"Reference recording" media:"audio"`
 	ReferenceStartSample int         `json:"reference_start_sample,omitzero"`
 	ReferenceEndSample   int         `json:"reference_end_sample,omitzero"`

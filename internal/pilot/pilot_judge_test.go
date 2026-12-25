@@ -21,7 +21,6 @@ import (
 )
 
 type pilotAnswerFixture struct {
-	evaluation.Runtime
 	judge string
 	input evaluation.MediaInput
 }

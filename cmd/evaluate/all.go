@@ -20,14 +20,11 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
-	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
 	"overgo/internal/remoteprovider"
-	"overgo/internal/sequencescore"
-	"overgo/internal/tokenizer"
 )
 
 // servableModels lists trusted, present targets in deterministic size order.
@@ -356,19 +353,6 @@ func derivedReady(ctx context.Context, shared manifest, modelPath, family string
 
 // unloadedRuntime stands in for a runner whose weights a preflight does not load: it answers nothing.
 type unloadedRuntime struct{}
-
-// errUnloaded is the refusal of a case put to a runtime whose weights were not loaded.
-var errUnloaded = errors.New("evaluate: the preflight loads no weights to answer with")
-
-// Generate refuses: no weights are loaded.
-func (unloadedRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errUnloaded
-}
-
-// ScoreContinuations refuses: no weights are loaded.
-func (unloadedRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errUnloaded
-}
 
 // campaignDerivedSuites campaigns the derived suites of one family (every
 // family when blank); admit names why a suite is not taken (nil admits

@@ -7,11 +7,9 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
-	"overgo/internal/tokenizer"
 )
 
 // wordMemory is a model whose deferred turn costs a document's word count
@@ -26,14 +24,6 @@ func (m wordMemory) ScoreCarried(_ context.Context, text string, chunks, opening
 		return carried, reset, errors.New("asked for other chunks or another opening than the suite's")
 	}
 	return sequencescore.Score{LogProbability: -words / 4, Tokens: uint64(opening)}, sequencescore.Score{LogProbability: -words, Tokens: uint64(opening)}, nil
-}
-
-func (wordMemory) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errors.New("the memory measure generates no text")
-}
-
-func (wordMemory) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("the memory measure scores no continuation")
 }
 
 // TestCarriedContinuationScoresWhatAMemoryCarried holds the measure of a model

@@ -334,10 +334,6 @@ func TestCaseOutcomesAreReadFromTheReportThatScoredThem(t *testing.T) {
 // choiceRuntime is choiceJudge as a campaign's runtime: it scores no candidates.
 type choiceRuntime struct{ choiceJudge }
 
-func (choiceRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("the fixture answers choices and scores no candidates")
-}
-
 // TestCaseScoresReadHowSureEachAnswerWas reads how well each case of a stored reading was answered, by the case's name:
 // the probability a judge's answer to a question of choices gave the right one, kept beside it in the report, where
 // whether it was right says less. A judge sure of the right letter scores 1, one even between the two letters 0.5

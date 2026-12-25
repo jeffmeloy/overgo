@@ -121,7 +121,7 @@ func CompileGroupedChoice(suite GroupedChoiceSuite) (groupedChoicePlan, error) {
 func EvaluateGroupedChoice(
 	ctx context.Context,
 	repository artifact.Repository,
-	scorer continuationScorer,
+	scorer Runtime,
 	compiled groupedChoicePlan,
 	plan Plan,
 ) (GroupedChoiceReport, error) {

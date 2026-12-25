@@ -27,7 +27,6 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
-	"overgo/internal/sequencescore"
 	"overgo/internal/tokenizer"
 )
 
@@ -55,11 +54,6 @@ func (r projectionRuntime) Answerer() string {
 
 // ShapeChatPrompt returns the prompt itself: the projector shapes it.
 func (projectionRuntime) ShapeChatPrompt(prompt string) (string, error) { return prompt, nil }
-
-// ScoreContinuations refuses: a projection suite scores generated answers.
-func (projectionRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("evaluate: a projection evaluation scores generated answers, not continuation likelihoods")
-}
 
 // ChoiceTokens names the one token each choice is generated as, by the model opened to answer.
 func (r projectionRuntime) ChoiceTokens(choices []string) ([]tokenizer.TokenID, error) {

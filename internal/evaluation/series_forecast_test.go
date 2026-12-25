@@ -2,7 +2,6 @@ package evaluation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -27,14 +26,6 @@ func (lastValueForecaster) Forecast(series []float32, steps int) ([]float32, err
 		forecast[step] = series[len(series)-1]
 	}
 	return forecast, nil
-}
-
-func (lastValueForecaster) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errors.New("a forecaster generates no text")
-}
-
-func (lastValueForecaster) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("a forecaster scores no continuation")
 }
 
 // textOnlyRuntime is a runtime that can neither forecast nor score.

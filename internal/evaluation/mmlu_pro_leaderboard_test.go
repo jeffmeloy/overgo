@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,11 +14,9 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
-	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
-	"overgo/internal/tokenizer"
 )
 
 // askedContexts is a model that records each context a likelihood reading hands it, with the continuations it is
@@ -36,10 +33,6 @@ func (m *askedContexts) ScoreContinuations(_ context.Context, context string, co
 		scores[index] = sequencescore.Score{LogProbability: -float64(index + 1), Tokens: 1}
 	}
 	return scores, nil
-}
-
-func (*askedContexts) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errors.New("a likelihood reading generates nothing")
 }
 
 // TestMMLUProIsReadAsLeaderboardMMLUProReadsIt reads MMLU-Pro from a catalog holding its test and validation splits

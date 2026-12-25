@@ -19,6 +19,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/sequencescore"
 )
 
 type evaluationCapability struct {
@@ -345,7 +346,10 @@ func (h *Handler) evaluationRun(response http.ResponseWriter, request *http.Requ
 					return operation.Completion{}, err
 				}
 				defer h.releaseSession(session)
-				runtime, ok := session.Model().model.(evaluation.Runtime)
+				// The served model generates; a runtime that answers evaluation cases also scores continuations.
+				runtime, ok := session.Model().model.(interface {
+					ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error)
+				})
 				if !ok {
 					return operation.Completion{}, errors.New("evaluation workspace: the served model cannot answer evaluation cases")
 				}

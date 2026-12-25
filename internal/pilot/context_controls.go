@@ -79,7 +79,7 @@ const attributionLayers = 32
 
 // attributionSuite asks, of each family's question, which activations its answer rests on: the original passage against
 // the one that changes the asked number alone, protected by the one that changes the other number alone. Each case keeps
-// the name its original question is asked by, so it is the same development input (ResearchInput).
+// the name its original question is asked by, so it is the same development input.
 func attributionSuite(panel curation.ContextPanel, schema string, source artifact.ID) evaluation.ResponseAttributionSuite {
 	suite := evaluation.ResponseAttributionSuite{Kind: evaluation.ResponseAttributionKind, Schema: schema, Source: source.String()}
 	for layer := 1; layer < attributionLayers; layer++ {

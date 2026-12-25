@@ -17,7 +17,6 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
-	"overgo/internal/sequencescore"
 	"overgo/internal/tokenizer"
 	"overgo/internal/vqaserve"
 )
@@ -56,11 +55,6 @@ type vqaRuntime struct {
 
 // ShapeChatPrompt returns the prompt itself: the pipeline shapes it.
 func (*vqaRuntime) ShapeChatPrompt(prompt string) (string, error) { return prompt, nil }
-
-// ScoreContinuations refuses: a VQA evaluation scores generated answers.
-func (*vqaRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("evaluate: a vqa evaluation scores generated answers, not continuation likelihoods")
-}
 
 // Generate asks the question of the image the prompt names, for as many steps
 // as the options allow, and reports the answer as the one piece it wrote.

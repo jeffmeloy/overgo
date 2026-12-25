@@ -14,13 +14,10 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/media"
-	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
-	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
-	"overgo/internal/tokenizer"
 )
 
 // levelShift is an autoencoder that gives back every value moved by a fixed number of
@@ -42,14 +39,6 @@ func (r *levelShift) Reconstruct(_ context.Context, clip ReconstructionCase, cut
 		trip.Output[index] = media.U8ToSignedUnitF32(100+r.levels[clip.Clip]) + r.nudge
 	}
 	return trip, nil
-}
-
-func (*levelShift) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errors.New("an autoencoder generates no text")
-}
-
-func (*levelShift) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("an autoencoder scores no continuation")
 }
 
 func reconstructionFixture() ReconstructionSuite {

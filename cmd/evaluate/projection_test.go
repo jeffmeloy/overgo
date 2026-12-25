@@ -41,8 +41,8 @@ func TestMediaPathStaysInsideItsRoot(t *testing.T) {
 }
 
 // TestProjectionRuntimeAnswersOnlyAQuestionAboutNamedMedia holds the runtime
-// to its contract: a prompt that names no video is refused, and no continuation
-// likelihood is scored, before any model is asked.
+// to its contract: a prompt that names no video is refused before any model is
+// asked.
 func TestProjectionRuntimeAnswersOnlyAQuestionAboutNamedMedia(t *testing.T) {
 	t.Parallel()
 	var runtime projectionRuntime
@@ -51,9 +51,6 @@ func TestProjectionRuntimeAnswersOnlyAQuestionAboutNamedMedia(t *testing.T) {
 	}
 	if _, _, err := runtime.Generate(t.Context(), "<overgo-media kind=video name=../clip.mp4>\nWhich?", modelapi.GenerateOptions{}); err == nil {
 		t.Error("a video outside the media root was answered")
-	}
-	if _, err := runtime.ScoreContinuations(t.Context(), "prompt", []string{"candidate"}); err == nil {
-		t.Error("a projection evaluation scored a continuation")
 	}
 }
 

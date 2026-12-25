@@ -78,12 +78,6 @@ func (r seq2seqRuntime) Generate(_ context.Context, prompt string, options model
 	return nil, text, err
 }
 
-// ScoreContinuations refuses: the suites of an encoder-decoder model score
-// the text it generates.
-func (seq2seqRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("evaluate: an encoder-decoder evaluation scores generated text, not continuation likelihoods")
-}
-
 // forecastRuntime is a forecasting model as an evaluation runtime: it
 // forecasts the steps after a series, as its point channel, and generates and
 // scores no text.
@@ -108,20 +102,9 @@ func (r forecastRuntime) Forecast(series []float32, steps int) ([]float32, error
 	return points, nil
 }
 
-// Generate refuses: a forecasting model writes no text.
-func (forecastRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errors.New("evaluate: a forecasting model generates no text")
-}
-
-// ScoreContinuations refuses: a forecasting model scores no text.
-func (forecastRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("evaluate: a forecasting model scores no continuation")
-}
-
 // tabularRuntime is a tabular model's classification head as an evaluation runtime: it classes rows after labelled ones,
 // and generates and scores no text.
 type tabularRuntime struct {
-	forecastRuntime
 	model *tabularicl.Model
 }
 

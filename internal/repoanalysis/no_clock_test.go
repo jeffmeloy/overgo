@@ -32,7 +32,7 @@ var clockOwners = map[string]string{
 // limitSetters are the production files that hand clioptions.Limited a limit, each with the flag of the user's it
 // carries.
 var limitSetters = map[string]string{
-	"cmd/evaluate/main.go":          "-budget, on a speech or transcription evaluation and on a research arm's run, within the arm's ceiling",
+	"cmd/evaluate/main.go":          "-budget, on a speech or transcription evaluation",
 	"cmd/evaluate/all.go":           "-budget, on an -all pass, sliced across its models, and on a worker",
 	"cmd/longform/main.go":          "-budget and -model-budget",
 	"cmd/validate/smoke.go":         "-smoke -budget",

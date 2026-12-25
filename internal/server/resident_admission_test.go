@@ -71,7 +71,9 @@ type admittedEvaluation struct {
 }
 
 func (workspace admittedEvaluation) ExecuteEvaluation(ctx context.Context, runtime evaluation.Runtime, _ artifact.ID, _ []artifact.ID, _ operation.Reporter) (operation.Completion, error) {
-	_, err := runtime.ScoreContinuations(ctx, "case", []string{"A"})
+	_, err := runtime.(interface {
+		ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error)
+	}).ScoreContinuations(ctx, "case", []string{"A"})
 	return operation.Completion{}, err
 }
 

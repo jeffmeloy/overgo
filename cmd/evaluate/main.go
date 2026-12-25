@@ -52,8 +52,6 @@ type manifest struct {
 	// raw completion when empty.
 	//   - raw completion = the recorded anchor because template presence does not distinguish base from instruct artifacts
 	Protocol string `json:"protocol,omitzero"`
-	// Research says what a research arm's device work changes and keeps; such a manifest runs only as one (-research).
-	Research *researchBinding `json:"research,omitempty"`
 }
 
 type modelRequest struct {
@@ -116,7 +114,7 @@ type evaluationOptions struct {
 	referenceBase                                                         string // Only offline comparisons supply a historical producer.
 	manifestPath, modelPath, protocol, family, transcriptionManifest      string
 	alignmentManifest, diarizationManifest, transcriptionResourceManifest string
-	cpuProfile, research                                                  string
+	cpuProfile                                                            string
 	worker, allModels                                                     bool
 	modelIndex, device, catalogLimit                                      int
 	budget                                                                time.Duration
@@ -146,7 +144,6 @@ func (o *evaluationOptions) benchmarkFlags(flags *flag.FlagSet) {
 	flags.BoolVar(&o.allModels, "all", false, "evaluate every servable local model against the store's derived suites")
 	flags.StringVar(&o.family, "family", "", "restrict -all and -list-derived-suites to one derived suite family (e.g. mmlu); only that family's records are read and compiled. A family a measurement run scores a part of, mmlu-pro, bbh and ifeval, is that part; append /whole for every case of it (mmlu-pro/whole), or /N for N of its cases taken evenly through the whole (mmlu-pro/40)")
 	flags.IntVar(&o.catalogLimit, "catalog-limit", discovery.CatalogBound, "servable model listing bound for -all")
-	flags.StringVar(&o.research, "research", "", "with -manifest, run the manifest as the device work of the admitted research arm whose admission ID this is: the admission is checked again first and the manifest held to it, its recipe, commit, cases, the scope and bounds it says under research, and -budget, so one that runs anything else starts nothing")
 }
 
 // evaluationTools adds the options for preparing data, rendering and offline analysis.
@@ -166,7 +163,7 @@ type evaluationTools struct {
 	*evaluationOptions
 	workerPresence                                                           bool
 	checkBookStudio, bookStudioRelease, spliceBookStudio, subtitleBookStudio string
-	exportPath, probeProjection, repairs, replayRepairs, admitArms           string
+	exportPath, probeProjection, repairs, replayRepairs                      string
 	dnaLimit                                                                 int
 
 	shuffleSources, captionClips, captionSource, framesOut, speechParquet      string
@@ -221,7 +218,6 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.BoolVar(&tools.workerPresence, "worker-presence", false, "calibrate on twelve spent repairs once and export the receipt (append original for the first spent set, and output or tests to widen what the judge shows the worker); fresh freezes the 24 fresh repairs and prints them, fresh1 or fresh2 with tests scores a frozen stage")
 	flags.StringVar(&tools.repairs, "repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
 	flags.StringVar(&tools.replayRepairs, "replay-repairs", "", "reconstruct a frozen repair panel from its evidence ID and immutable history")
-	flags.StringVar(&tools.admitArms, "admit-research", "", "screen the research arms a declaration file names against the store on the host, recording each as admitted, pending or denied; it runs no model")
 
 	flags.StringVar(&tools.shuffleSources, "shuffle-sources", "", "write this description-matching suite to -suite-out with each case asking about the next case's media, its question, candidates and answer kept: the shuffled-source control of a composite's promotion")
 	flags.StringVar(&tools.captionClips, "build-caption-matching", "", "write the video caption-matching suite of the clips in this directory to -suite-out: each case asks which of four captions describes a clip")
@@ -468,14 +464,6 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 	if given.Has("condition-ref2va") || given.Has("render-ref2va") || given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("ref-audio") || given.Has("from") || given.Has("flow-sage") || given.Has("bookstudio-z") {
 		return o.renderFlow(ctx, given)
 	}
-	if path := strings.TrimSpace(o.admitArms); path != "" {
-		return o.admit(ctx, path)
-	}
-	if o.research != "" {
-		if err := o.checkResearch(); err != nil {
-			return err
-		}
-	}
 	if o.workerPresence || o.repairs != "" || o.replayRepairs != "" {
 		return o.repair(ctx)
 	}
@@ -495,36 +483,11 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 
 // evaluate runs manifest and catalog requests without constructing the offline tools.
 func (o *evaluationOptions) evaluate(ctx context.Context) error {
-	if o.research != "" {
-		if err := o.checkResearch(); err != nil {
-			return err
-		}
-	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
 	return o.score(ctx, roots, o.benchmark)
-}
-
-// checkResearch checks that an admitted arm names its manifest.
-func (o *evaluationOptions) checkResearch() error {
-	if strings.TrimSpace(o.research) != "" && strings.TrimSpace(o.manifestPath) == "" {
-		return errors.New("usage: evaluate -manifest manifest.json -research <admission id> -budget <a limit within the arm's ceiling>")
-	}
-	return nil
-}
-
-// admit checks the standalone research declaration.
-func (o *evaluationTools) admit(ctx context.Context, path string) error {
-	if flag.NFlag() != 1 || flag.NArg() != 0 {
-		return errors.New("usage: evaluate -admit-research <declaration.json>")
-	}
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		return err
-	}
-	return admitResearch(ctx, roots.Store, path)
 }
 
 // repair checks a repair panel request.
@@ -1200,7 +1163,7 @@ func (o *evaluationOptions) all(ctx context.Context, repository string) error {
 // manifest checks the manifest and launches only the authorized work.
 func (o *evaluationOptions) manifest(ctx context.Context) error {
 	if strings.TrimSpace(o.manifestPath) == "" || flag.NArg() != 0 {
-		return errors.New("usage: evaluate -manifest manifest.json [-research <admission id> -budget <a limit within the arm's ceiling>]")
+		return errors.New("usage: evaluate -manifest manifest.json")
 	}
 	compiled, err := readManifest(o.manifestPath)
 	if err != nil {
@@ -1217,21 +1180,7 @@ func (o *evaluationOptions) manifest(ctx context.Context) error {
 			return err
 		}
 	}
-	evaluate := func(ctx context.Context) error {
-		return evaluateManifest(ctx, compiled, o.worker, o.modelIndex)
-	}
-	if admission := strings.TrimSpace(o.research); admission != "" {
-		return launchResearch(ctx, admission, compiled, o.budget, requestRecipe, func(ctx context.Context) error {
-			ctx, cancel := clioptions.Limited(ctx, o.budget, errors.New("the research arm's run reached the limit -budget set"))
-			defer cancel()
-			return evaluate(ctx)
-		})
-	}
-	// The parent launched under an admission starts the workers: one runs no manifest the launch did not hold.
-	if compiled.Research != nil && !o.worker {
-		return errors.New("evaluate: this manifest is a research arm's device work: run it with -research <admission id> -budget <a limit within the arm's ceiling>")
-	}
-	return evaluate(ctx)
+	return evaluateManifest(ctx, compiled, o.worker, o.modelIndex)
 }
 
 // withEvaluationWorkers builds one worker in a detached copy of the swept

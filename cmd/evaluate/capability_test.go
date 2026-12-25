@@ -325,8 +325,7 @@ func TestAVQAAnswerIsReplayedOnlyForTheSameQuestionOfTheSameAttempt(t *testing.T
 
 // TestCapabilityTasksAreTheOnesASessionExists holds the manifest's task names
 // to the capabilities evaluate opens, and a capability to the runtime it is:
-// a forecasting model forecasts no more steps than its horizon and generates
-// and scores no text.
+// a forecasting model forecasts no more steps than its horizon.
 func TestCapabilityTasksAreTheOnesASessionExists(t *testing.T) {
 	t.Parallel()
 	if len(capabilitySessions()) == 0 {
@@ -341,12 +340,6 @@ func TestCapabilityTasksAreTheOnesASessionExists(t *testing.T) {
 	if speech.Judge() != "recognizer" {
 		t.Error("a speech session does not name its judge")
 	}
-	if _, _, err := speech.Generate(t.Context(), "text", modelapi.GenerateOptions{}); err == nil {
-		t.Error("a speech model generated text")
-	}
-	if _, err := speech.ScoreContinuations(t.Context(), "text", []string{"candidate"}); err == nil {
-		t.Error("a speech model scored a continuation")
-	}
 	if _, err := openSpeechSession(t.Context(), nil, manifest{}, modelRequest{Path: t.TempDir()}); err == nil {
 		t.Error("a speech session opened with no judge named")
 	}
@@ -357,9 +350,6 @@ func TestCapabilityTasksAreTheOnesASessionExists(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(filepath.Join(embedder.root, "bad.png"), []byte("not the digest's picture"), 0o600))
 	if _, err := embedder.Embed(t.Context(), "bad.png"); err == nil {
 		t.Error("a picture whose bytes are not the digest it is named for was embedded")
-	}
-	if _, _, err := embedder.Generate(t.Context(), "text", modelapi.GenerateOptions{}); err == nil {
-		t.Error("an image encoder generated text")
 	}
 	if _, err := openEmbeddingSession(t.Context(), nil, manifest{}, modelRequest{Path: t.TempDir()}); err == nil {
 		t.Error("an embedding session opened with no media root")
@@ -374,19 +364,10 @@ func TestCapabilityTasksAreTheOnesASessionExists(t *testing.T) {
 	if _, _, err := vqa.Generate(t.Context(), "<overgo-media kind=image name=../a.png>\nWhich?", modelapi.GenerateOptions{}); err == nil {
 		t.Error("an image outside the media root was answered")
 	}
-	if _, err := vqa.ScoreContinuations(t.Context(), "text", []string{"candidate"}); err == nil {
-		t.Error("a vqa evaluation scored a continuation")
-	}
 	runtime := forecastRuntime{model: &seriesforecast.Model{Dims: seriesforecast.Dims{Horizon: 4, Quantiles: 2}}}
 	for _, steps := range []int{0, 5} {
 		if _, err := runtime.Forecast([]float32{1}, steps); err == nil {
 			t.Errorf("%d steps were forecast by a model whose horizon is 4", steps)
 		}
-	}
-	if _, _, err := runtime.Generate(t.Context(), "text", modelapi.GenerateOptions{}); err == nil {
-		t.Error("a forecasting model generated text")
-	}
-	if _, err := runtime.ScoreContinuations(t.Context(), "text", []string{"candidate"}); err == nil {
-		t.Error("a forecasting model scored a continuation")
 	}
 }

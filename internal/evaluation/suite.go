@@ -13,15 +13,36 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/modelapi"
 	"overgo/internal/runrecord"
+	"overgo/internal/sequencescore"
 	"overgo/internal/strictjson"
 	"overgo/internal/textcheck"
+	"overgo/internal/tokenizer"
 )
 
 const exactGenerationKind = "exact-generation"
 
-type Runtime interface {
-	modelapi.Generator
-	continuationScorer
+// Runtime is the loaded model a suite is put to. Each ability a suite asks for, text generation and continuation
+// scoring among them, is asked by assertion, so a runtime holds only the abilities its model has.
+type Runtime any
+
+// ask is runtime as the ability A, or, where runtime lacks it, a stand-in that refuses each call. The refusal comes at
+// the call a case makes, so a suite whose answers the store holds replays them for a runtime of no ability.
+func ask[A any](runtime Runtime) A {
+	if able, ok := runtime.(A); ok {
+		return able
+	}
+	return any(lacking{runtime}).(A)
+}
+
+// lacking stands in for a runtime that lacks an ability a suite asks for.
+type lacking struct{ runtime Runtime }
+
+func (l lacking) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+	return nil, "", fmt.Errorf("evaluation: %T generates no text", l.runtime)
+}
+
+func (l lacking) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
+	return nil, fmt.Errorf("evaluation: %T scores no continuation", l.runtime)
 }
 
 type SuiteDescriptor struct {
@@ -201,7 +222,7 @@ func compileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 	case sequenceScoringKind:
 		return compileKind(data, envelope, authorities, compileSequenceScoring, bindSequenceScoring, sequenceScoringMetrics(0, 1),
 			func(ctx context.Context, repository artifact.Repository, runtime Runtime, compiled sequenceScoringPlan, plan Plan) (suiteResult, error) {
-				report, err := evaluateSequenceScoring(ctx, repository, runtime, compiled, plan)
+				report, err := evaluateSequenceScoring(ctx, repository, ask[continuationScorer](runtime), compiled, plan)
 				return suiteResult{Report: report.ID, Metrics: sequenceScoringMetrics(report.MeanNLLPerToken, report.Perplexity)}, err
 			})
 	case imageRetrievalKind:
@@ -258,7 +279,7 @@ func compileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 		}
 		return compileKind(data, envelope, authorities, CompileGeneratedAnswer, BindGeneratedAnswer, generatedAnswerMetrics(source, GeneratedAnswerReport{}),
 			func(ctx context.Context, repository artifact.Repository, runtime Runtime, compiled generatedAnswerPlan, plan Plan) (suiteResult, error) {
-				report, err := evaluateGeneratedAnswer(ctx, repository, runtime, compiled, plan)
+				report, err := evaluateGeneratedAnswer(ctx, repository, ask[modelapi.Generator](runtime), compiled, plan)
 				return suiteResult{Report: report.ID, Metrics: generatedAnswerMetrics(compiled.suite, report)}, err
 			})
 	case GroupedChoiceKind:
@@ -281,7 +302,7 @@ func compileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 			Name: "positive-probability-mass", Direction: runrecord.DirectionMaximize,
 		}},
 			func(ctx context.Context, repository artifact.Repository, runtime Runtime, compiled probabilityMassPlan, plan Plan) (suiteResult, error) {
-				report, err := evaluateProbabilityMass(ctx, repository, runtime, compiled, plan)
+				report, err := evaluateProbabilityMass(ctx, repository, ask[continuationScorer](runtime), compiled, plan)
 				return suiteResult{Report: report.ID, Metrics: []runrecord.Metric{{
 					Name: "positive-probability-mass", Value: report.Mean, Direction: runrecord.DirectionMaximize,
 				}}}, err
@@ -302,7 +323,7 @@ func compileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 		}
 		return newCompiledSuite(envelope.Kind, source.Source, uint64(len(source.Cases)), plan, err, accuracyMetricContract(groups),
 			func(ctx context.Context, repository artifact.Repository, runtime Runtime) (suiteResult, error) {
-				report, err := evaluateStructuredGenerated(ctx, repository, runtime, compiled, plan)
+				report, err := evaluateStructuredGenerated(ctx, repository, ask[modelapi.Generator](runtime), compiled, plan)
 				return suiteResult{Report: report.ID, Metrics: accuracyMetrics(report.Accuracy, report.Groups)}, err
 			})
 	case instructionRulesKind:
@@ -313,7 +334,7 @@ func compileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 			{Name: "instruction-loose", Direction: runrecord.DirectionMaximize},
 		},
 			func(ctx context.Context, repository artifact.Repository, runtime Runtime, compiled instructionRulesPlan, plan Plan) (suiteResult, error) {
-				report, err := evaluateInstructionRules(ctx, repository, runtime, compiled, plan)
+				report, err := evaluateInstructionRules(ctx, repository, ask[modelapi.Generator](runtime), compiled, plan)
 				return suiteResult{Report: report.ID, Metrics: []runrecord.Metric{
 					{Name: "prompt-strict", Value: report.PromptStrict, Direction: runrecord.DirectionMaximize},
 					{Name: "instruction-strict", Value: report.InstructionStrict, Direction: runrecord.DirectionMaximize},
@@ -327,7 +348,7 @@ func compileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 			Name: exactMetricName, Direction: runrecord.DirectionMaximize,
 		}},
 			func(ctx context.Context, repository artifact.Repository, runtime Runtime, compiled ExactPlan, plan Plan) (suiteResult, error) {
-				report, err := EvaluateExactSharded(ctx, repository, runtime, compiled, plan, nil)
+				report, err := EvaluateExactSharded(ctx, repository, ask[modelapi.Generator](runtime), compiled, plan, nil)
 				return suiteResult{Report: report, Metrics: []runrecord.Metric{{
 					Name: exactMetricName, Value: 1, Direction: runrecord.DirectionMaximize,
 				}}}, err

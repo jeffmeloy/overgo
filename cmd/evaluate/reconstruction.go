@@ -14,11 +14,8 @@ import (
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
-	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
-	"overgo/internal/sequencescore"
-	"overgo/internal/tokenizer"
 )
 
 const (
@@ -79,16 +76,6 @@ func (r reconstructionRuntime) Reconstruct(ctx context.Context, clip evaluation.
 		Source: source.Pixels, Output: output.Pixels,
 		LatentValues: latent.Channels * latent.Frames * latent.Height * latent.Width,
 	}, nil
-}
-
-// Generate refuses: an autoencoder writes no text.
-func (reconstructionRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errors.New("evaluate: an autoencoder generates no text")
-}
-
-// ScoreContinuations refuses: an autoencoder scores no text.
-func (reconstructionRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("evaluate: an autoencoder scores no continuation")
 }
 
 // openReconstructionSession opens the autoencoder at the request's path under its active

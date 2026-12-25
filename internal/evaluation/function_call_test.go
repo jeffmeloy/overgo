@@ -13,7 +13,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
-	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -37,10 +36,6 @@ func (g fadingCalls) Generate(ctx context.Context, prompt string, options modela
 		return nil, "no call", nil
 	}
 	return g.textGenerator.Generate(ctx, prompt, options)
-}
-
-func (fadingCalls) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("a function-calling session scores no continuation")
 }
 
 func triangleCase() FunctionCallCase {

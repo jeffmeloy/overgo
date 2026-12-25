@@ -259,7 +259,7 @@ func bindMultipleChoice(compiled multipleChoicePlan, authorities ExactAuthoritie
 func evaluateMultipleChoice(
 	ctx context.Context,
 	repository artifact.Repository,
-	scorer continuationScorer,
+	scorer Runtime,
 	compiled multipleChoicePlan,
 	plan Plan,
 ) (MultipleChoiceReport, error) {
@@ -316,7 +316,7 @@ func scoreMultipleChoice(
 	ctx context.Context,
 	repository artifact.Repository,
 	plan Plan,
-	scorer continuationScorer,
+	scorer Runtime,
 	suite MultipleChoiceSuite,
 ) ([]choiceObservation, artifact.ID, float64, error) {
 	asked := make([]askedChoice, len(suite.Cases))
@@ -357,7 +357,7 @@ func scoreMultipleChoice(
 				written, err := answerChoiceByGeneration(ctx, chat, testCase, cmp.Or(plan.opener, chatAnswerOpener))
 				return choiceAnswer{Written: &written}, err
 			}
-			scores, err := scorer.ScoreContinuations(ctx, testCase.Prompt, testCase.Candidates)
+			scores, err := ask[continuationScorer](scorer).ScoreContinuations(ctx, testCase.Prompt, testCase.Candidates)
 			if err == nil && len(scores) != len(testCase.Candidates) {
 				err = errors.New("evaluation: candidate score extent differs")
 			}
@@ -488,7 +488,7 @@ func scoreChoiceGroups(
 	ctx context.Context,
 	repository artifact.Repository,
 	plan Plan,
-	scorer continuationScorer,
+	scorer Runtime,
 	suite MultipleChoiceSuite,
 	groups []string,
 ) ([]choiceObservation, []accuracyGroup, artifact.ID, float64, error) {

@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/modelapi"
 	"overgo/internal/runrecord"
 	"overgo/internal/tokenizer"
 )
@@ -259,7 +260,7 @@ func evaluateResponseAttribution(ctx context.Context, repository artifact.Reposi
 	}
 	progress := trackProgress(ctx, compiled.suite.Source, len(compiled.suite.Cases))
 	for _, testCase := range compiled.suite.Cases {
-		matched, err := matchPrefixes(prober, testCase, func(prompt string) (string, error) { return shapeInstruction(runtime, prompt) }, templated)
+		matched, err := matchPrefixes(prober, testCase, func(prompt string) (string, error) { return shapeInstruction(ask[modelapi.Generator](runtime), prompt) }, templated)
 		if err != nil {
 			return suiteResult{}, err
 		}

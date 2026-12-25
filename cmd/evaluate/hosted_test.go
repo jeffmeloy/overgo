@@ -83,9 +83,6 @@ func TestHostedSessionScoresThroughRelay(t *testing.T) {
 	if err := modelrecipe.RequireModelDefinitionBinding(t.Context(), hosted.store, evidence.ModelDefinition, declaration.Model, declaration.Recipe.ID); err != nil {
 		t.Fatalf("remote model definition binding: %v", err)
 	}
-	if _, err := (hostedRuntime{}).ScoreContinuations(t.Context(), "", nil); err == nil || !strings.Contains(err.Error(), "no continuation likelihoods") {
-		t.Fatalf("hosted likelihoods: %v", err)
-	}
 	// The session's store closes before the keyless attempt opens its own.
 	testcheck.NoError(t, session.Close())
 	t.Setenv("OVERGO_EVALUATE_HOSTED_TEST_KEY", "")

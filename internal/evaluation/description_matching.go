@@ -143,13 +143,14 @@ func bindDescriptionMatching(compiled descriptionMatchingPlan, authorities Exact
 func evaluateDescriptionMatching(
 	ctx context.Context,
 	repository artifact.Repository,
-	generator modelapi.Generator,
+	runtime Runtime,
 	compiled descriptionMatchingPlan,
 	plan Plan,
 ) (descriptionMatchingReport, error) {
-	if ctx == nil || repository == nil || generator == nil || compiled.identity != plan.body.CaseProfile {
+	if ctx == nil || repository == nil || runtime == nil || compiled.identity != plan.body.CaseProfile {
 		return descriptionMatchingReport{}, errors.New("evaluation: description-matching authority differs")
 	}
+	generator := ask[modelapi.Generator](runtime)
 	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, descriptionMatchingDatasetContract, descriptionMatchingSplitContract)
 	if err != nil {
 		return descriptionMatchingReport{}, err

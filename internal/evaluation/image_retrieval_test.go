@@ -12,12 +12,9 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/embedding"
-	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
-	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
-	"overgo/internal/tokenizer"
 )
 
 // vectorEmbedder is an embedding session whose pictures have the vectors a table gives.
@@ -38,14 +35,6 @@ func (e vectorEmbedder) EmbeddingSpace() embedding.VectorSpace {
 		space.Dimensions = len(vector)
 	}
 	return space
-}
-
-func (vectorEmbedder) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errors.New("an embedding session generates no text")
-}
-
-func (vectorEmbedder) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("an embedding session scores no continuation")
 }
 
 func retrievalFixture(t *testing.T) (imageRetrievalPlan, Plan, *overgodb.Store) {

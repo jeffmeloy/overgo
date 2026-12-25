@@ -184,13 +184,14 @@ func bindFunctionCall(compiled functionCallPlan, authorities ExactAuthorities) (
 func evaluateFunctionCall(
 	ctx context.Context,
 	repository artifact.Repository,
-	generator modelapi.Generator,
+	runtime Runtime,
 	compiled functionCallPlan,
 	plan Plan,
 ) (functionCallReport, error) {
-	if ctx == nil || repository == nil || generator == nil || compiled.identity != plan.body.CaseProfile {
+	if ctx == nil || repository == nil || runtime == nil || compiled.identity != plan.body.CaseProfile {
 		return functionCallReport{}, errors.New("evaluation: function-call authority differs")
 	}
+	generator := ask[modelapi.Generator](runtime)
 	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, functionCallDatasetContract, functionCallSplitContract)
 	if err != nil {
 		return functionCallReport{}, err

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"overgo/internal/artifact"
@@ -13,7 +12,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/remoteprovider"
 	"overgo/internal/remoterelay"
-	"overgo/internal/sequencescore"
 )
 
 // hostedListingLimit bounds the declared hosted models a reference
@@ -30,11 +28,6 @@ type hostedRuntime struct {
 
 // ShapeChatPrompt returns the prompt itself: the provider shapes it.
 func (hostedRuntime) ShapeChatPrompt(prompt string) (string, error) { return prompt, nil }
-
-// ScoreContinuations refuses: a hosted completion exposes no likelihoods.
-func (hostedRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("evaluate: a hosted model exposes no continuation likelihoods; its suites score through the generated-letter protocol")
-}
 
 // hostedSession evaluates a declared hosted model through the relay: the
 // key gates it, the remote environment marks every record as not

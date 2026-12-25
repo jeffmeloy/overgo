@@ -11,12 +11,9 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
-	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
-	"overgo/internal/tokenizer"
 )
 
 // echoSpeaker is a speech session whose judge hears exactly what a script says.
@@ -51,14 +48,6 @@ func (s fadingSpeaker) RoundTrip(ctx context.Context, text, voice string, seed i
 		return "", nil
 	}
 	return s.echoSpeaker.RoundTrip(ctx, text, voice, seed)
-}
-
-func (echoSpeaker) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errors.New("a speech session generates no text")
-}
-
-func (echoSpeaker) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("a speech session scores no continuation")
 }
 
 // TestSpeechRoundTripScoresTheWordsThatSurviveTheTrip holds the report to the

@@ -1,14 +1,12 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/evaluation"
-	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -22,8 +20,7 @@ import (
 // resolved, the session's campaign and its authorities, and the family's
 // derived suites. A family the store holds passes; one it does not is refused
 // there, as the evaluation would refuse it, where the preflight had stopped at
-// the verifying commit. The campaign is the session's own and loads no weights:
-// a case put to it is refused.
+// the verifying commit. The campaign is the session's own and loads no weights.
 func TestAQualityCellsPreflightReachesItsSetup(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	roots, store := overgodbtest.DataRoot(t)
@@ -47,8 +44,5 @@ func TestAQualityCellsPreflightReachesItsSetup(t *testing.T) {
 	}
 	if err := derivedReady(t.Context(), shared, model, "absent-family"); err == nil {
 		t.Fatal("a family the store does not hold passed the preflight")
-	}
-	if _, _, err := (unloadedRuntime{}).Generate(t.Context(), "", modelapi.GenerateOptions{}); !errors.Is(err, errUnloaded) {
-		t.Fatalf("the preflight's runtime answered a case: %v", err)
 	}
 }

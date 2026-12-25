@@ -433,7 +433,7 @@ func (f *failingMemoryGenerator) DeviceMemoryStats() (devicestats.MemoryStats, e
 	return devicestats.MemoryStats{}, errors.New("metrics unavailable")
 }
 
-// ScoreContinuations makes the fake an evaluation runtime (evaluation.Runtime), one that scores nothing.
+// ScoreContinuations makes the fake a model the evaluation workspace admits, one that scores nothing.
 func (*fakeGenerator) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
 	return nil, errors.New("the fake model scores no continuation")
 }

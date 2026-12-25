@@ -19,11 +19,8 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
-	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
-	"overgo/internal/sequencescore"
-	"overgo/internal/tokenizer"
 	"overgo/internal/vitencoder"
 )
 
@@ -60,16 +57,6 @@ func (r embeddingRuntime) Embed(_ context.Context, name string) ([]float32, erro
 		return nil, errors.New("evaluate: " + name + " is not the picture its digest names")
 	}
 	return r.encoder.Embed(picture)
-}
-
-// Generate refuses: an image encoder writes no text.
-func (embeddingRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errors.New("evaluate: an image encoder generates no text")
-}
-
-// ScoreContinuations refuses: an image encoder scores no text.
-func (embeddingRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("evaluate: an image encoder scores no continuation")
 }
 
 // openEmbeddingSession opens the image encoder at the request's path under its active

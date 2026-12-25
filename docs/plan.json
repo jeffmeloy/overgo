@@ -6,20 +6,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "delete-research-admission",
-          "title": "Delete the research admission study and the refusals evaluation.Runtime forces on cmd/evaluate.",
-          "verify": "go test -count=1 ./internal/evaluation ./internal/pilot ./internal/repoanalysis",
-          "files": [
-            "internal/pilot",
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/server",
-            "internal/repoanalysis",
-            "docs"
-          ],
-          "rationale": "Read at e3b4432cb. The study is closed: response-attribution ran once (1dcdf0062), its model test reads that record as raw JSON; six arms stay pending on inputs nobody plans. Delete research_admission.go, pilottest, research.go and both verbs: 42 KB of production, 41 KB of tests. evaluation.Runtime demands generation and scoring of every model, so cmd/evaluate keeps 14 methods that only refuse: ask for both by assertion and delete them. One landing: both re-owe cmd/evaluate's card tests."
-        },
-        {
           "id": "close-without-context",
           "title": "Make every resident release Close() error and drop the context its callers detach or ignore.",
           "verify": "go test -count=1 ./internal/capabilityruntime",

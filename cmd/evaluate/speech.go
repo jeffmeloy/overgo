@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -12,13 +11,10 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
-	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
-	"overgo/internal/sequencescore"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechsynth"
-	"overgo/internal/tokenizer"
 )
 
 const (
@@ -109,16 +105,6 @@ func (r speechRuntime) Judge() string { return r.judge }
 
 // JudgeRecipe identifies the exact recognizer weights, input processing and decoder.
 func (r speechRuntime) JudgeRecipe() artifact.ID { return r.judgeRecipe }
-
-// Generate refuses: a speech model writes no text.
-func (speechRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errors.New("evaluate: a speech model generates no text")
-}
-
-// ScoreContinuations refuses: a speech model scores no text.
-func (speechRuntime) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
-	return nil, errors.New("evaluate: a speech model scores no continuation")
-}
 
 // openSpeechSession opens the speech model at the request's path under its
 // active speech recipe, judged by the recognizer the request names.

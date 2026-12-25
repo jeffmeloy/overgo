@@ -26,6 +26,8 @@ const parameterLeast = 3
 // bodyShape reads a body as the checker resolves it: its skeleton, each node's kind and each operator, with each local
 // variable named by the order it first appears and each literal and each other name a hole; and the values that fill
 // the holes, in order. Two bodies that differ only in their locals' names have one skeleton and one list of values.
+// A closure's signature is left out, since the function it is passed to fixes it: a one-line call of a shared helper
+// with a closure is then the idiom it is and no repeat of every other such call.
 // functionLocal says variable is declared within a function: it has a package, and a scope of its own that is not the
 // package's.
 func functionLocal(variable *types.Var) bool {
@@ -36,10 +38,17 @@ func functionLocal(variable *types.Var) bool {
 func bodyShape(body ast.Node, info *types.Info) (skeleton string, values []string, nodes int) {
 	var out strings.Builder
 	locals := map[types.Object]int{}
+	signatures := map[ast.Node]bool{}
 	ast.Inspect(body, func(node ast.Node) bool {
 		if node == nil {
 			out.WriteString(")")
 			return true
+		}
+		if closure, is := node.(*ast.FuncLit); is {
+			signatures[closure.Type] = true
+		}
+		if signatures[node] {
+			return false
 		}
 		nodes++
 		out.WriteString("(" + reflect.TypeOf(node).Elem().Name())
@@ -237,18 +246,22 @@ func judgeAddedRepeats(t *testing.T, where, kind string, groups []bodyRepeatGrou
 }
 
 // repeatFixture is a module of bodies of one skeleton: A and B differ only in their locals' names, C from A in one
-// literal and D from A in four, and E is too small to count.
+// literal and D from A in four, and E is too small to count. F and G call one helper with a closure each, which only
+// the closures' signatures would lift over the floor.
 func repeatFixture(t *testing.T) string {
 	t.Helper()
 	const body = "\tvar sum int\n\tfor _, each := range %s {\n\t\tif each > %d && each < %d && each != %d && each != %d {\n\t\t\tsum += each * each\n\t\t}\n\t}\n\treturn sum\n"
 	return fixtureModule(t, map[string]string{
-		"cmd/tool/main.go": "package main\n\nimport \"overgo/internal/lib\"\n\nfunc main() { println(lib.A(nil), lib.B(nil), lib.C(nil), lib.D(nil), lib.E(nil)) }\n",
+		"cmd/tool/main.go": "package main\n\nimport \"overgo/internal/lib\"\n\nfunc main() { println(lib.A(nil), lib.B(nil), lib.C(nil), lib.D(nil), lib.E(nil), lib.F(nil), lib.G(nil)) }\n",
 		"internal/lib/lib.go": "package lib\n\n" +
 			"func A(values []int) int {\n" + fmt.Sprintf(body, "values", 1, 9, 3, 5) + "}\n\n" +
 			"func B(numbers []int) int {\n" + fmt.Sprintf(body, "numbers", 1, 9, 3, 5) + "}\n\n" +
 			"func C(values []int) int {\n" + fmt.Sprintf(body, "values", 2, 9, 3, 5) + "}\n\n" +
 			"func D(values []int) int {\n" + fmt.Sprintf(body, "values", 2, 8, 4, 6) + "}\n\n" +
-			"func E(values []int) int { return len(values) }\n",
+			"func E(values []int) int { return len(values) }\n\n" +
+			"func F(values []int) bool { return has(values, func(value int) bool { return value*value == 9 }) }\n\n" +
+			"func G(values []int) bool { return has(values, func(value int) bool { return value*value == 25 }) }\n\n" +
+			"func has(values []int, match func(int) bool) bool {\n\tfor _, value := range values {\n\t\tif match(value) {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n",
 	})
 }
 

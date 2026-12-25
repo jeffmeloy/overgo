@@ -2,21 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "trunk-faults",
-      "title": "Fix what trunk computes or checks wrongly, ahead of new capability.",
-      "steps": [
-        {
-          "id": "closure-signature-is-no-repeat",
-          "title": "Leave a closure's signature out of the shape the repeat rule compares, so a one-line call of a shared helper is not refused as a copy.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "The rule's floor of 20 nodes calls a smaller body an idiom no helper shortens. A closure's signature, which the function it is passed to fixes, lifts one-line calls of a shared helper over it: BookStudio's port is refused for seven of them (six finders that already share one generic find, and Shot.has), and the cures are 51 inlined call sites or an interface on six types. Counted at trunk: parameter repeats outside the surface fall 1222 to 1160 nodes; inside it rise 992 to 1006, exact ones 91 to 111."
-        }
-      ]
-    },
-    {
       "id": "bookstudio-integration",
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [

@@ -47,18 +47,19 @@
         {
           "id": "known-file",
           "title": "Load a model file the memo knows by its version without hashing its bytes again.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestOpenWithProgramClaimedLoadMatchesTheVerifiedLoad$'",
+          "verify": "go test -count=1 ./internal/modelartifact ./internal/modelrecipe ./internal/servingtest -run '^(TestVerifyClaimsHashesOnlyMovedShards|TestResolveClaimedGGUFLooksTheRecipeUpByTheClaim|TestFixtureCarriesPublicationsClaims)$'",
           "files": [
-            "cmd",
-            "internal/enhancerchat",
+            "cmd/recipe",
+            "internal/cuda/executor",
+            "internal/discovery",
+            "internal/drama3",
             "internal/inference",
-            "internal/libraryintake",
-            "internal/mediacapability",
             "internal/modelartifact",
             "internal/modelcli",
             "internal/modeldevice",
             "internal/modelrecipe",
             "internal/projector",
+            "internal/server",
             "internal/servingtest"
           ],
           "rationale": "Every text model load reads at 2.7 GB/s, the rate one core hashes: it proves a claim whose size, times and inode already match the version hashed. Pictures and video trust that since SQA-968. Without the proof: Qwen3.8-27B 8.1 to 4.0 s from disk and 2.7 s from memory, Flash Next 27-54 to 20 s, the cause of the row below. The version is read again after the load, and a file changed meanwhile is refused. Deletes the loader's hash pass, the claim proofs and the retry."

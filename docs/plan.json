@@ -8,7 +8,7 @@
         {
           "id": "card-test-redraws",
           "title": "Cut the card redraws that a timed run showed no check needs.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestTheCameraEmbeddingMatchesComfyUIs$'",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestEveryToleranceSaysWhereItComesFrom|TestRootDocumentsNameOnlyWhatTheTreeHolds)$'",
           "files": [
             "internal/latentvideo",
             "internal/mediacapability",

@@ -62,6 +62,6 @@ requests on its own.
 
 ## Reporting
 
-Report suspected vulnerabilities to the repository owner
-(jeffmeloy@gmail.com). This is a private repository; there is no public
-disclosure program.
+Report a suspected vulnerability by mail to the repository owner
+(jeffmeloy@gmail.com), not in a public issue: this repository is public.
+There is no bounty or disclosure program.

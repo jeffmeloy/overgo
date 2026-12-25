@@ -139,6 +139,34 @@ func TestNativeImageProtocolUsesActiveRecipeSession(t *testing.T) {
 	}
 }
 
+// TestNativeImageProtocolReturnsTheFinishedPicture holds the route to one picture where a run publishes the one its
+// finishing began with before it, and what it was drawn from after it. Every text-to-image request was refused.
+func TestNativeImageProtocolReturnsTheFinishedPicture(t *testing.T) {
+	t.Parallel()
+	handler, workspace, image, _ := nativeMediaProtocolFixture(t)
+	finished := workspace.completion[recipe.TaskImageGen].Outputs[0]
+	begun, drawnFrom := []byte("the picture before its finishing"), []byte(`{"prompt":"test","negative_prompt":""}`)
+	ids := []artifact.ID{testutil.ArtifactBytesID(t, artifact.KindOutput, begun), finished, testutil.ArtifactBytesID(t, artifact.KindOutput, drawnFrom)}
+	testcheck.Must(handler.repository.Commit(t.Context(), artifact.Batch{
+		Key: "native/media/beside",
+		Contents: []artifact.Content{
+			{Descriptor: artifact.Descriptor{ID: ids[0], Size: uint64(len(begun)), MediaType: "image/png"}, Data: begun},
+			{Descriptor: artifact.Descriptor{ID: ids[2], Size: uint64(len(drawnFrom)), MediaType: "application/json"}, Data: drawnFrom},
+		},
+	}))(t)
+	workspace.completion[recipe.TaskImageGen] = operation.Completion{Run: workspace.completion[recipe.TaskImageGen].Run, Outputs: ids}
+	response := serveTestRequest(handler, http.MethodPost, "/v1/images/generations", `{"model":"`+workspace.capabilities[0].Recipe.String()+`","prompt":"test"}`)
+	requireStatus(t, response, http.StatusOK)
+	var result nativeImageResponse
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+	if len(result.Data) != 1 {
+		t.Fatalf("images=%+v", result.Data)
+	}
+	if got := serveTestRequest(handler, http.MethodGet, result.Data[0].URL, "").Body.Bytes(); !bytes.Equal(got, image) {
+		t.Fatalf("the picture is %q", got)
+	}
+}
+
 func TestNativeAudioProtocolUsesActiveRecipeSession(t *testing.T) {
 	t.Parallel()
 	handler, workspace, _, audio := nativeMediaProtocolFixture(t)

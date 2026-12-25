@@ -37,7 +37,7 @@ func (h *Handler) nativeVideoGeneration(response http.ResponseWriter, request *h
 	h.nativeVisualGeneration(response, request, recipe.TaskVideoGen)
 }
 
-// Both routes submit one operation and return URLs for its committed outputs.
+// Both routes submit one operation and return the URL of the picture or clip it made.
 func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *http.Request, task recipe.Task) {
 	started := time.Now()
 	capability, fields, ok := h.nativeWorkflowRequest(response, request, task)
@@ -77,16 +77,20 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 	if !ok {
 		return
 	}
-	data := make([]nativeImageData, len(status.Outputs))
-	for index, id := range status.Outputs {
+	// Beside the picture a run publishes what it was drawn from, and before it the picture its finishing began with.
+	for _, id := range slices.Backward(status.Outputs) {
 		descriptor, found, err := store.Artifact(request.Context(), id)
-		if err != nil || !found || !accept(descriptor.MediaType) {
-			writeError(response, http.StatusInternalServerError, "invalid_output", "generation returned an unexpected media type")
+		if err != nil {
+			writeError(response, http.StatusInternalServerError, "overgodb_error", err.Error())
 			return
 		}
-		data[index].URL = "/artifacts/content?id=" + url.QueryEscape(id.String())
+		if found && accept(descriptor.MediaType) {
+			made := []nativeImageData{{URL: "/artifacts/content?id=" + url.QueryEscape(id.String())}}
+			writeJSON(response, http.StatusOK, nativeImageResponse{Created: started.Unix(), Data: made})
+			return
+		}
 	}
-	writeJSON(response, http.StatusOK, nativeImageResponse{Created: started.Unix(), Data: data})
+	writeError(response, http.StatusInternalServerError, "invalid_output", "generation returned an unexpected media type")
 }
 
 // nativeImageFields translates the alternate spellings used by BookStudio

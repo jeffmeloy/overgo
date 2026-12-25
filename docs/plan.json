@@ -7,13 +7,12 @@
       "steps": [
         {
           "id": "voice-reference-alone",
-          "title": "Speak a line from a reference recording given alone: the whole recording, within the server's own preparation budget.",
-          "verify": "go test -count=1 ./internal/mediacapability -run '^TestAClipsSizeAndASpeechsVoiceAreDeclaredWithDefaults$'",
+          "title": "Speak a line from a reference recording given alone: the whole recording, bounded by what the store keeps.",
+          "verify": "go test -count=1 ./internal/speechsynth -run '^TestVoicePreparation$'",
           "files": [
-            "internal/speechsynth",
-            "internal/mediacapability"
+            "internal/speechsynth"
           ],
-          "rationale": "The trunk port sends a narrated line as model, text, voice, reference_audio and seed. speechsynth refuses a recording without reference_end_sample and voice_memory_bytes and nothing fills either, so every narrated line of a film whose voices have no preset answers 500 (SQA's clone run at 118101387). An end of 0 reads as the whole recording and an absent budget as the speech capability's declared default: a client never states the server's memory. BookStudio sends the recording mono."
+          "rationale": "The trunk port sends a narrated line as model, text, voice, reference_audio and seed. speechsynth refuses a recording without reference_end_sample and voice_memory_bytes and nothing fills either, so each narrated line of a voice with no preset answers 500 (SQA's clone run). An end of 0 reads the whole recording; an absent budget leaves the store's limits as the bound: on the served PocketTTS a prepared voice fits for 27.3 s at most, 1.31 GiB, about 50 MiB a second. BookStudio sends the recording mono."
         },
         {
           "id": "platos-key-pictures",

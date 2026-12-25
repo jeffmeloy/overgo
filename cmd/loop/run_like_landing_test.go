@@ -132,9 +132,11 @@ func TestHold(t *testing.T) {
 // with -card it queues for the card's turn first (device-checks/turn): a run
 // cancelled while queued starts and keeps nothing, and one let in reports how
 // long it queued apart from how long it executed, while a run off the card
-// never asks for the turn.
+// never asks for the turn. A run under the caller's own build flags keeps
+// nothing: an overlay whose TestBad asserts nothing leaves its failure standing.
 func TestARunLikeALandingRecordsWhatItRan(t *testing.T) {
-	t.Parallel()
+	// Serial: the runs read GOFLAGS from this process's environment, where the gate's own flag keeps a result.
+	t.Setenv("GOFLAGS", "-trimpath")
 	repo := t.TempDir()
 	testcheck.NoError(t, os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module loopfixture\n\ngo 1.26\n"), 0o600))
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(repo, "pkg"), 0o755))
@@ -212,5 +214,19 @@ func TestBad(t *testing.T) { t.Fatal("boom") }
 	}
 	if res, ok := results["loopfixture/pkg TestBad"]; !ok || !res.Failed {
 		t.Fatalf("missing recorded failure in test_passes.json: %+v", results)
+	}
+
+	overlaid := t.TempDir()
+	testcheck.WriteTextFile(t, overlaid, "pkg_test.go", "package pkg\n\nimport \"testing\"\n\nfunc TestBad(t *testing.T) {}\n")
+	overlay := testcheck.Must(json.Marshal(map[string]map[string]string{"Replace": {filepath.Join(repo, "pkg", "pkg_test.go"): filepath.Join(overlaid, "pkg_test.go")}}))(t)
+	testcheck.WriteTextFile(t, overlaid, "overlay.json", string(overlay))
+	t.Setenv("GOFLAGS", "-trimpath -overlay="+filepath.Join(overlaid, "overlay.json"))
+	stdout.Reset()
+	testcheck.NoError(t, runTestsCommand(t.Context(), landing.RunLikeOptions{Repo: repo, Run: "^TestBad$", Turn: unasked, Log: io.Discard}, "./pkg", &stdout))
+	report = landing.RunLikeReport{}
+	testcheck.NoError(t, json.Unmarshal(stdout.Bytes(), &report))
+	results = testcheck.Must(plan.ReadTestResults(trunkAt(t, repo)))(t)
+	if !slices.Equal(report.Passed, []string{"loopfixture/pkg TestBad"}) || !strings.Contains(report.Unkept, "GOFLAGS") || !results["loopfixture/pkg TestBad"].Failed {
+		t.Fatalf("a run under an overlay reported %+v and left TestBad's result %+v; want its pass unkept", report, results["loopfixture/pkg TestBad"])
 	}
 }

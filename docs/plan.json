@@ -6,16 +6,6 @@
       "title": "Small host fixes first: each gives card time or a client back to everything below it.",
       "steps": [
         {
-          "id": "run-tests-own-flags",
-          "title": "A recorded test run compiles the commit it names: the caller's build flags make the run unkept.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestARunLikeALandingRecordsWhatItRan$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing"
-          ],
-          "rationale": "loop -run-tests in a clean checkout records its result under HEAD while the caller's GOFLAGS decide what is compiled: a failing overlay recorded a failure at the commit and an overlay asserting nothing then recorded a pass there (SQA-1030, by experiment). No kept record is affected yet: the overlay runs so far were in worktrees with uncommitted changes. A run whose GOFLAGS carry more than the gate's own trim flags is unkept, as an uncommitted one already is."
-        },
-        {
           "id": "builder-cancel",
           "title": "A cancelled model build stops at its next step.",
           "verify": "go test -count=1 ./internal/scratchmodel -run '^TestScratchSharedHostRuntimeParity$'",

@@ -25,7 +25,7 @@
         {
           "id": "drama3-voice",
           "title": "Speak a line in the voice of a recording with Drama 3.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedDrama3Speech$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/drama3 ./internal/server -run '^(TestDrama3AgainstLlama|TestServedDrama3Speech)$'",
           "files": [
             "cmd/evaluate",
             "internal/drama3",

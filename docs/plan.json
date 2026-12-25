@@ -6,16 +6,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "fold-served-and-stored-checks",
-          "title": "Merge internal/server's and internal/overgodb's tests that caught nothing alone, by the fixture they share.",
-          "verify": "go test -count=1 ./internal/server ./internal/overgodb",
-          "files": [
-            "internal/server",
-            "internal/overgodb"
-          ],
-          "rationale": "The owner's test audit at 442a5f84b (outside the repo): 105 tests of internal/server (138 KB) and 55 of internal/overgodb (97 KB) each ran five or more injected errors and caught none alone, while nothing caught 14 and 10. Running the same code is not asserting the same thing: read the copies, merge where one fixture and one behaviour are written twice, and sharpen a merged check on the uncaught errors. Helpers stay package-local. Retire the row with its count if it folds under 20 KB."
-        },
-        {
           "id": "sensenova-one-generation",
           "title": "Draw SenseNova's full generation once a sweep.",
           "verify": "go test -count=1 ./cmd/validate -run '^TestMediaDocumentsKeepTheirPins$'",
@@ -506,6 +496,12 @@
       ],
       "recommendation": "one pass for each ask",
       "asked": "2026-12-24"
+    }
+  ],
+  "retired": [
+    {
+      "row": "pace/fold-served-and-stored-checks",
+      "reason": "Counted at 64b8bc34b: all 160 audited tests still exist (259 KB). Read in groups that share a fixture, 132 assert different behaviours; the 28 true copies in 11 groups (the image-projection test written six times over three protocols, the alias transition pair, small pairs) would fold about 13.5 KB, at most 18.4 KB, under the row's own 20 KB limit."
     }
   ]
 }

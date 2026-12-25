@@ -74,6 +74,8 @@ type Take struct {
 	Frames  int         `json:"frames"`           // at the film's rate
 	From    int         `json:"from,omitzero"`    // the first frame that is shown
 	To      int         `json:"to,omitzero"`      // the frame after the last that is shown, zero for the whole clip
+	Tail    artifact.ID `json:"tail,omitzero"`    // its end, which a shot that goes on from it is drawn from
+	Drift   [][]float64 `json:"drift,omitzero"`   // the colours that the shots after it in its take are held to
 	Checked []string    `json:"checked,omitzero"` // the checks that were made of it: keys of checks
 	Found   []Finding   `json:"found,omitzero"`
 }
@@ -472,7 +474,7 @@ func (f *Film) files() []artifact.ID {
 	}
 	for _, takes := range f.Takes {
 		for _, take := range takes {
-			files = append(files, take.Clip)
+			files = append(files, take.Clip, take.Tail)
 		}
 	}
 	files = slices.DeleteFunc(files, func(id artifact.ID) bool { return !id.Valid() })

@@ -25,6 +25,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
@@ -83,9 +84,9 @@ func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(body, "{") {
 		testcheck.NoError(m.t, json.Unmarshal([]byte(body), &request))
 	}
-	made := func(data []byte, mediaType string) {
+	made := func(data []byte, mediaType string, more ...string) {
 		id := m.keep(data, mediaType)
-		testcheck.Must(fmt.Fprintf(w, `{"data":[{"url":"/artifacts/content?id=%s"}]}`, id))(m.t)
+		testcheck.Must(fmt.Fprintf(w, `{"data":[{"url":"/artifacts/content?id=%s"%s}]}`, id, strings.Join(more, "")))(m.t)
 	}
 	switch r.URL.Path {
 	case "/v1/images/generations":
@@ -105,6 +106,12 @@ func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var shot shotRequest
 		testcheck.NoError(m.t, json.Unmarshal([]byte(body), &shot))
 		m.filmed = append(m.filmed, shot)
+		// The model holds a shot to its own rules, and the server a continuation to its mode.
+		var rules latentvideo.Ref2VAShot
+		if err := errors.Join(json.Unmarshal([]byte(body), &rules), rules.Validate()); err != nil || shot.Mode == "continue" != rules.Continuation.Valid() {
+			http.Error(w, fmt.Sprintf("a shot of mode %s: %v", shot.Mode, err), http.StatusBadRequest)
+			return
+		}
 		if m.during != nil {
 			m.during()
 		}
@@ -113,7 +120,14 @@ func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// 11 and 12 of a hundred, whose greys FFmpeg draws alike, and no test could tell which of them a film showed.
 		told := fmt.Sprint("free", shot.Seed, shot.Prompt)
 		drawn := binary.BigEndian.AppendUint32(clip(m.t, shot.Frames, int(shot.Seed%100), 0), uint32(4+len(told)))
-		made(append(drawn, told...), "video/mp4")
+		var more []string
+		if shot.SaveTail {
+			more = append(more, fmt.Sprintf(`,"tail_latent_id":"%s"`, m.keep([]byte("the end of "+told), "application/octet-stream")))
+			if shot.Mode != "continue" {
+				more = append(more, fmt.Sprintf(`,"drift_stats":%s`, testcheck.Must(json.Marshal(drift(shot.Seed)))(m.t)))
+			}
+		}
+		made(append(drawn, told...), "video/mp4", more...)
 	case "/v1/audio/transcriptions":
 		testcheck.NoError(m.t, json.NewEncoder(w).Encode(map[string]string{"text": m.heard}))
 	case "/v1/chat/completions":
@@ -121,6 +135,11 @@ func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// drift is what a take's first shot of a seed measures: the mean and the deviation of each of 24 channels.
+func drift(seed int64) [][]float64 {
+	return [][]float64{slices.Repeat([]float64{float64(seed % 100)}, 24), slices.Repeat([]float64{0.7}, 24)}
 }
 
 // speakable is why the server's speech model refuses a request, by the rules that the model itself holds requests to. It
@@ -707,8 +726,8 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 	for _, scene := range film.Script.Scenes {
 		for n, shot := range scene.Shots {
 			shots++
-			if shot.Action == "" || scene.continues(n) {
-				t.Errorf("%s is not written, or continues a take: %+v", shot.ID, shot)
+			if shot.Action == "" {
+				t.Errorf("shot %d of %s is not written: %+v", n+1, scene.ID, shot)
 			}
 		}
 	}
@@ -776,12 +795,63 @@ func TestWhatIsAskedOfEachModel(t *testing.T) {
 	}
 	for seconds, want := range map[float64]string{4: "", 15: "it runs 16.0 seconds with its recorded lines, and H3 draws 15.1 at most"} {
 		film.Made["line/b/2"] = Made{File: first, Seconds: seconds}
-		if frames, err := film.clipFrames(&scene.Shots[1]); want == "" && (err != nil || frames != 124) || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+		if frames, err := film.clipFrames(scene, 1); want == "" && (err != nil || frames != 124) || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("a line of %.0f seconds: %d frames, %v", seconds, frames, err)
 		}
 	}
-	scene.Shots[1].Opens = InTake
-	if _, err := film.shotRequest(scene, 1); err == nil || !strings.Contains(err.Error(), "open it with a cut") {
-		t.Errorf("a shot that continues a take: %v", err)
+	film.Script.Voices[2].Preset = ""
+	made := testcheck.Must(film.voiceRequest(line.voice))(t)
+	film.Made["voice/speaker"] = Made{File: first, Asked: testcheck.Must(digest(made))(t), Seconds: 1}
+	if asked := testcheck.Must(film.lineRequest(line))(t); asked.As != first || asked.Said != "I have crossed this river before." {
+		t.Errorf("a line after a recording that was made for it is asked as %+v", asked)
+	}
+}
+
+// A take of three shots: each is drawn from the end of the one before it, and all are held to the colours of the first.
+func TestAShotGoesOnFromTheTakeBeforeIt(t *testing.T) {
+	m := newServed(t)
+	film := river()
+	shots := slices.Concat(film.Script.Scenes[0].Shots, film.Script.Scenes[1].Shots)
+	shots[1].Opens, shots[2].Opens = InTake, InTake
+	film.Script.Scenes = []Scene{{ID: "sc1", Chapter: 1, Place: "jetty", Shots: shots}}
+	id := m.create(film).ID
+	for again, held := int64(0), limitsNow().HeldFrames.count(); again < 2; again++ {
+		// Another take of the first shot has both that go on from it drawn again.
+		testcheck.Must(m.Change(t.Context(), id, func(f *Film) error { f.Again[shots[0].ID] = again; return nil }))(t)
+		testcheck.NoError(t, m.run(id, Cutting))
+		now := m.film(id)
+		if len(m.filmed) != len(shots) {
+			t.Fatalf("time %d: %d shots were drawn", again, len(m.filmed))
+		}
+		var before *Take
+		for n, asked := range m.filmed {
+			takes := now.Takes[shots[n].ID]
+			take, parts := &takes[len(takes)-1], testcheck.Must(now.timeline())(t)
+			placed := parts[0].shots[n]
+			if !asked.PlatosKey || asked.SaveTail != (n+1 < len(shots)) || take.Tail.Valid() != asked.SaveTail || asked.SaveTail && !slices.Contains(now.files(), take.Tail) || !reflect.DeepEqual(take.Drift, drift(m.filmed[0].Seed)) && asked.SaveTail {
+				t.Errorf("shot %d is asked as %+v, and its take keeps %+v", n+1, asked, take)
+			}
+			switch {
+			case before == nil:
+				if asked.Mode != "t2v" || placed.from != 0 {
+					t.Errorf("the first shot is asked as %+v, and shown from frame %d", asked, placed.from)
+				}
+			case asked.Mode != "continue" || asked.Tail != before.Tail || asked.Overlap != held || !reflect.DeepEqual(asked.Drift, before.Drift):
+				t.Errorf("shot %d is asked as %+v after %+v", n+1, asked, before)
+			case placed.clip != take.Clip || placed.from != held || placed.runs != asked.Frames-held || float64(placed.runs) < shots[n].runs()*limitsNow().FramesPerSecond.Value:
+				t.Errorf("shot %d of %d frames is shown from %d for %d", n+1, asked.Frames, placed.from, placed.runs)
+			}
+			before = take
+		}
+	}
+	// A clip that a person gave keeps no end: the shot that goes on from it says so.
+	own := m.keep(clip(t, 30, 5, 0), "video/mp4")
+	testcheck.Must(m.Change(t.Context(), id, func(f *Film) error {
+		f.Takes[shots[0].ID] = append(f.Takes[shots[0].ID], Take{Clip: own, Frames: 30})
+		f.Keep[shots[0].ID] = own.String()
+		return nil
+	}))(t)
+	if err := m.run(id, Filming); err == nil || !strings.Contains(err.Error(), "it goes on from "+shots[0].ID+": the take that was chosen of it kept no end") || len(m.filmed) != 0 {
+		t.Errorf("after a person's own clip %d shots were drawn: %v", len(m.filmed), err)
 	}
 }

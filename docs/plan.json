@@ -12,19 +12,6 @@
       "title": "Bring what BookStudio's v14 films with to the port on trunk.",
       "steps": [
         {
-          "id": "port-continues",
-          "title": "Film BookStudio's continued shots from the end of the take before them, through Plato's Key, with voices told what their recordings say.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^(TestAShotGoesOnFromTheTakeBeforeIt|TestWhatIsAskedOfEachModel)$'",
-          "files": [
-            "internal/bookstudio/film.go",
-            "internal/bookstudio/film_test.go",
-            "internal/bookstudio/overgo.go",
-            "internal/bookstudio/pictures.go",
-            "internal/bookstudio/steps.go"
-          ],
-          "rationale": "Owner's order, group 2. The server draws a continued hop (bc0b2ae52), takes Plato's Key (a31baca07) and a recording's words (623fa9a3e), and the port asks for none: its planner is told to cut every shot. Each take keeps its tail and the take's drift numbers; a shot that goes on is drawn from those of the take the film shows and is shown after the 22 frames it repeats. The join is held-join's, which draws a pair on the card. outline.go, write.go and rules.go stay for v14."
-        },
-        {
           "id": "held-join",
           "title": "Hold the frames a continued shot carries over in both of its passes, so that a join does not show them drawn again.",
           "verify": "go test -count=1 ./internal/latentimage ./internal/latentvideo -run '^(TestH3AVPlacesTheReferencesAShotHas|TestATailKeepsTheEndOfBothPasses)$'",

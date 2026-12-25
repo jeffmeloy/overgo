@@ -121,7 +121,7 @@ func (f *Film) planning() Step {
 		if err != nil {
 			return nil, err
 		}
-		wishes := Wishes{Title: film.Script.Title, Look: film.Script.Look, Notes: film.Script.Notes, Shots: film.Shots, Cuts: !shotsContinue}
+		wishes := Wishes{Title: film.Script.Title, Look: film.Script.Look, Notes: film.Script.Notes, Shots: film.Shots}
 		script, err := Outline(ctx, book, wishes, st.Chat(film.Models.Write), say)
 		if err != nil {
 			return nil, err
@@ -328,12 +328,15 @@ func (st *Studio) film(ctx context.Context, request shotRequest) (Take, error) {
 		}
 		request.Voices[i].SHA256 = sent.DigestHex()
 	}
-	clip, err := st.generate(ctx, "/v1/videos/generations", request)
+	made, err := st.generate(ctx, "/v1/videos/generations", request)
 	if err != nil {
 		return Take{}, err
 	}
-	frames, err := st.framesOf(ctx, clip)
-	return Take{Clip: clip, Seed: request.Seed, Prompt: request.Prompt, Frames: frames}, err
+	if request.Drift != nil {
+		made.Drift = request.Drift // only the first shot of a take is measured
+	}
+	frames, err := st.framesOf(ctx, made.id)
+	return Take{Clip: made.id, Seed: request.Seed, Prompt: request.Prompt, Frames: frames, From: request.Overlap, Tail: made.Tail, Drift: made.Drift}, err
 }
 
 // checking lists the checks of a take that were not made.

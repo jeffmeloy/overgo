@@ -2,6 +2,7 @@ package bookstudio
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 )
 
@@ -160,7 +161,8 @@ func (f *Film) narration(shot *Shot) ([]narratedLine, error) {
 }
 
 // lineRequest is how a narrated line is recorded: in one of the model's own voices as it is, in any other after its
-// recording.
+// recording. A model that reads directions, as Drama 3 does, follows a recording more closely when it is told what is said
+// in it, which nobody knows of a recording that a person gave.
 func (f *Film) lineRequest(line narratedLine) (speechRequest, error) {
 	request := speechRequest{Model: f.Models.Speak, Text: f.directed(cmp.Or(line.beat.Tone, line.voice.Tone), line.beat.Line), Seed: f.seed(line.key)}
 	if line.voice.Preset != "" && !f.Made[voiceKey(line.voice.ID)].given() {
@@ -169,6 +171,9 @@ func (f *Film) lineRequest(line narratedLine) (speechRequest, error) {
 	}
 	voice, err := f.voice(line.voice)
 	request.As = voice.File
+	if f.Models.Directed && !voice.given() {
+		request.Said = line.voice.Sample
+	}
 	return request, err
 }
 
@@ -180,9 +185,13 @@ func (f *Film) line(line narratedLine) (Made, error) {
 	return f.ready(line.key, fmt.Sprintf("the recording of %q", line.beat.Line), request)
 }
 
-// clipFrames is how long a shot's clip has to be: as planned, or as long as its recorded lines take.
-func (f *Film) clipFrames(shot *Shot) (int, error) {
-	now := limitsNow()
+// clipFrames is how long the clip of shot n of a scene has to be: as planned, or as long as its recorded lines take, and
+// longer by what it repeats of the shot it goes on from.
+func (f *Film) clipFrames(scene *Scene, n int) (int, error) {
+	now, shot, repeated := limitsNow(), &scene.Shots[n], 0.0
+	if scene.continues(n) {
+		repeated = now.held()
+	}
 	lines, err := f.narration(shot)
 	if err != nil {
 		return 0, err
@@ -199,29 +208,34 @@ func (f *Film) clipFrames(shot *Shot) (int, error) {
 		}
 		needed = max(needed, heard)
 	}
-	frames := now.frames(needed)
-	if longest := now.LongestClipFrames.count(); frames > longest {
-		return 0, fmt.Errorf("it runs %.1f seconds with its recorded lines, and H3 draws %.1f at most: shorten them", needed, float64(longest)/now.FramesPerSecond.Value)
+	frames := now.frames(needed + repeated)
+	if frames > now.LongestClipFrames.count() {
+		return 0, fmt.Errorf("it runs %.1f seconds with its recorded lines, and H3 draws %.1f at most: shorten them", needed, now.room(scene.continues(n)))
 	}
 	return frames, nil
 }
 
-const (
-	// shotEngine is the server's name for H3 with reference pictures.
-	shotEngine = "minimax-h3-ref2va"
-	// shotsContinue is whether the server can draw a shot that goes on from the end of the take before it.
-	shotsContinue = false
-)
+// shotEngine is the server's name for H3 with reference pictures.
+const shotEngine = "minimax-h3-ref2va"
 
-// shotRequest is how shot n of a scene is drawn.
+// shotRequest is how shot n of a scene is drawn. One that goes on from the shot before it is drawn from the end of the take
+// that the film shows of that shot, so another take of that one has this one drawn again.
 func (f *Film) shotRequest(sc *Scene, n int) (shotRequest, error) {
-	s, now, shot := &f.Script, limitsNow(), &sc.Shots[n]
+	s, now := &f.Script, limitsNow()
 	request := shotRequest{
 		Model: f.Models.Film, Engine: shotEngine, Mode: "t2v", Format: "mp4", FPS: now.FramesPerSecond.count(),
 		Width: now.FirstWidth.count(), Height: now.FirstHeight.count(), RefineWidth: now.Width.count(), RefineHeight: now.Height.count(),
+		PlatosKey: true, SaveTail: sc.continues(n + 1),
 	}
-	if sc.continues(n) && !shotsContinue {
-		return request, fmt.Errorf("it continues the take of %s, and Overgo's H3 cannot start from the end of a take yet: open it with a cut", sc.Shots[n-1].ID)
+	if sc.continues(n) {
+		before, err := f.shows(sc, n-1)
+		if err == nil && (!before.Tail.Valid() || before.Drift == nil) {
+			err = errors.New("the take that was chosen of it kept no end to go on from: choose another, or open this shot with a cut")
+		}
+		if err != nil {
+			return request, fmt.Errorf("it goes on from %s: %w", sc.Shots[n-1].ID, err)
+		}
+		request.Mode, request.Tail, request.Overlap, request.Drift = "continue", before.Tail, now.HeldFrames.count(), before.Drift
 	}
 	brief, err := s.Brief(sc, n)
 	if err != nil {
@@ -250,6 +264,6 @@ func (f *Film) shotRequest(sc *Scene, n int) (shotRequest, error) {
 		}
 		request.Voices = append(request.Voices, reference{Role: "reference_audio", Label: voice.Name, SHA256: made.File.DigestHex()})
 	}
-	request.Frames, err = f.clipFrames(shot)
+	request.Frames, err = f.clipFrames(sc, n)
 	return request, err
 }

@@ -87,6 +87,7 @@ type speechRequest struct {
 	Text  string      `json:"text"`
 	Voice string      `json:"voice,omitzero"`
 	As    artifact.ID `json:"reference_audio,omitzero"`
+	Said  string      `json:"reference_text,omitzero"` // what that recording says, word for word
 	Seed  int64       `json:"seed"`
 }
 
@@ -105,39 +106,55 @@ type shotRequest struct {
 	Format       string      `json:"format"`
 	Pictures     []reference `json:"reference_images"`
 	Voices       []reference `json:"reference_audios,omitzero"`
+	PlatosKey    bool        `json:"platos_key"` // the text encoder that BookStudio's v14 draws its films through
+	// A shot that another goes on from saves its end, and one that goes on from another is drawn from that end, repeats
+	// its last frames, and is held to the colours of the first shot of the take.
+	SaveTail bool        `json:"save_tail,omitzero"`
+	Tail     artifact.ID `json:"continuation_latent_id,omitzero"`
+	Overlap  int         `json:"overlap_frames,omitzero"`
+	Drift    [][]float64 `json:"drift_stats,omitzero"`
 }
 
-// generate has a picture or a clip drawn, and gives its name in the store.
-func (st *Studio) generate(ctx context.Context, path string, request any) (artifact.ID, error) {
+// generated is a picture or a clip that was drawn, by its name in the store. A shot that saves its end names that too, and
+// the first of a take gives the numbers that the rest of it is held to.
+type generated struct {
+	id    artifact.ID
+	URL   string      `json:"url"`
+	Tail  artifact.ID `json:"tail_latent_id"`
+	Drift [][]float64 `json:"drift_stats"`
+}
+
+// generate has a picture or a clip drawn.
+func (st *Studio) generate(ctx context.Context, path string, request any) (generated, error) {
 	raw, _, err := st.post(ctx, path, request)
 	if err != nil {
-		return artifact.ID{}, err
+		return generated{}, err
 	}
 	var answer struct {
-		Data []struct {
-			URL string `json:"url"`
-		} `json:"data"`
+		Data []generated `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &answer); err != nil {
-		return artifact.ID{}, fmt.Errorf("the answer of %s: %w", path, err)
+		return generated{}, fmt.Errorf("the answer of %s: %w", path, err)
 	}
 	if len(answer.Data) != 1 {
-		return artifact.ID{}, fmt.Errorf("%s made %d files where one was asked for", path, len(answer.Data))
+		return generated{}, fmt.Errorf("%s made %d files where one was asked for", path, len(answer.Data))
 	}
-	at, err := url.Parse(answer.Data[0].URL)
+	made := answer.Data[0]
+	at, err := url.Parse(made.URL)
 	if err != nil {
-		return artifact.ID{}, fmt.Errorf("the answer of %s: %w", path, err)
+		return generated{}, fmt.Errorf("the answer of %s: %w", path, err)
 	}
-	return artifact.ParseID(at.Query().Get("id"))
+	made.id, err = artifact.ParseID(at.Query().Get("id"))
+	return made, err
 }
 
 // draw has a picture drawn and keeps it as a file, which is what a later request can name.
 func (st *Studio) draw(ctx context.Context, request pictureRequest) (Made, error) {
-	id, err := st.generate(ctx, "/v1/images/generations", request)
+	made, err := st.generate(ctx, "/v1/images/generations", request)
 	if err != nil {
 		return Made{}, err
 	}
-	data, mediaType, err := st.file(ctx, id)
+	data, mediaType, err := st.file(ctx, made.id)
 	if err != nil {
 		return Made{}, err
 	}

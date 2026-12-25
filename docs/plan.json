@@ -3,7 +3,7 @@
   "items": [
     {
       "id": "bookstudio-integration",
-      "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio names as each starts, the SQA-1017 faults fixed, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
+      "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
           "id": "h3-int8-routed",
@@ -16,54 +16,24 @@
           "rationale": "With int8-routed-kernel landed, compileH3AV's routed form attends through it. The host assertion that holds the dense form's attention holds the routed form's. By hand on the card: the parity test's routed tail and long step stay nearer ComfyUI's plain routing than its extra tokens sit, the refinement's sample time from the shot's receipt, and the share of key tiles a query tile reads at 16,242 and 92,840 rows. Then read the 362-frame plan: BF16 holds a 25.1 GB arena at 113,000 rows beside 19 of weights."
         },
         {
-          "id": "integrate-director",
-          "title": "Port BookStudio's director and 3D blocking as they stand: prompt composition, bindings, timing and style skills.",
-          "verify": "go test -count=1 ./internal/bookstudio/...",
+          "id": "integrate-bookstudio",
+          "title": "Copy BookStudio's port as it stands: a film from a book or a finished script by the stages a server runs, on the workbench's tab, a command and an MCP endpoint.",
+          "verify": "go test -count=1 ./internal/bookstudio/... ./cmd/bookstudio",
           "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "Slice 1 of 4 (the owner's checklist, 12-24). Copies book-studio at the commit BookStudio names as the slice starts. director (89 KB) and action3d (31 KB) import nothing of Overgo's: the two-pass H3 prompt composer, \u003cPicture\u003e/\u003cSubject\u003e/\u003cAudio\u003e binding, SilentShot on voice-over shots, style skills, blocking across hops. At 2109cd5ac they build and pass as copied, and the rule suite refuses 24 sites: 18 numbers, 4 dropped errors, 2 unreached declarations. Recount there."
-        },
-        {
-          "id": "integrate-screenplay",
-          "title": "Port BookStudio's book-to-screenplay compiler and its validators onto Overgo's own LLM serving.",
-          "verify": "go test -count=1 ./internal/bookstudio/...",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "Slice 2 of 4; one book's names, wording and passages stay out of code and fixtures. prose_ast, prose2screenplay, phase2_planner, clip_compiler, pacing, screen_scaffold, script_assets, title_cards, interchange, prompt_assist: 341 KB at 2109cd5ac, pure Go, its LLM calls going to /v1/chat/completions. The whole port was refused at about 625 sites, 408 of them dropped or defaulted errors: count this slice's first.",
-          "depends_on": [
-            "bookstudio-integration/integrate-director"
-          ]
-        },
-        {
-          "id": "integrate-pipeline",
-          "title": "Port BookStudio's pipeline, seam checks and compositor, its backends rewired onto Overgo's native services.",
-          "verify": "go test -count=1 ./internal/bookstudio/...",
-          "files": [
-            "internal/bookstudio",
-            "internal/workflowruntime",
-            "internal/server"
-          ],
-          "rationale": "Slice 3 of 4, from a commit that fixes SQA-1017's faults here under tests the slice keeps (an overlap trimmed twice, failed reviews scored as passes, an edit lost to a run's save). pipeline, seam_qc, compositor, offscreen_stems, range_edit, take_quality, reference_library, schema, store, records_overgodb; ffmpeg stays external. backends.go, h3/recipe.go and tail_state.go are rewired onto Overgo's routes. Not ported: lowvram, cudastream, colab, the bridge node, h3/comfy_worker.go.",
-          "depends_on": [
-            "bookstudio-integration/integrate-screenplay"
-          ]
-        },
-        {
-          "id": "integrate-server",
-          "title": "Serve BookStudio from Overgo: its workbench routes, WebUI panel, MCP server and a headless command.",
-          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioIntegratedSlices$'",
-          "files": [
-            "internal/server",
             "internal/bookstudio",
             "cmd/bookstudio",
-            "cmd/server"
+            "internal/server",
+            "cmd/swap",
+            "internal/modelswap",
+            "internal/dataroot",
+            "internal/apimanifest",
+            "internal/commanddoc",
+            "internal/repoanalysis",
+            "colab",
+            "README.md",
+            "docs/api_manifest.json"
           ],
-          "rationale": "Slice 4 of 4, with BookStudio's origin check and its refusal of edits during a run. workbench_routes, server and server_extras join internal/server's routes; bookstudio.js joins the WebUI's mods: story bible, cast cards, shot timeline, seam viewer, one-hop retry by seed, master export. mcp_server and cmd/bookstudio run it headless. Verify the browser journey and two callers sharing the shot panel. Stages without parity keep reference serving (SQA-997).",
-          "depends_on": [
-            "bookstudio-integration/integrate-pipeline"
-          ]
+          "rationale": "New SQA named f3bbba7b6 of bookstudio-port on 12-25: SQA-1017's faults cured under tests, a clean merge with trunk, 59 paths, 10,550 lines. Its root is one Go package that later commits rewrote across the four slices, so they cannot be cut apart by file: one row, not four. ffmpeg stays external; no lowvram, cudastream, bridge node or ComfyUI worker. It refuses a continued shot until h3-guide-served. The landing rules refuse five sites of the copy: mend those in it. Its known faults go to BookStudio after."
         },
         {
           "id": "h3-guide-placement",

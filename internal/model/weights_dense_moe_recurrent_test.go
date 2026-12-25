@@ -2,22 +2,782 @@ package model
 
 import (
 	"fmt"
-
-	"overgo/internal/gguf"
-	"overgo/internal/testcheck"
-
+	"slices"
 	"strings"
 
-	"testing"
+	"overgo/internal/gguf"
 )
 
-func TestReadWeightsGLM4NextNBlock(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "glm4", BlockCount: 1,
-		NextNPredictLayers: 1, EmbeddingLength: 8, FeedForwardLength: 12,
-		VocabularySize: 32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{
-		HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
-		RopeDimensionCount: 4, RopeFrequencyBase: 10000},
-	}
+// recurrentWeightCases are the recurrent families' readings, and the dense and expert ones beside them (TestReadWeights).
+var recurrentWeightCases = []weightCase{
+	{name: "GLM4NextNBlock",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "glm4", BlockCount: 1,
+			NextNPredictLayers: 1, EmbeddingLength: 8, FeedForwardLength: 12,
+			VocabularySize: 32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{
+			HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
+			RopeDimensionCount: 4, RopeFrequencyBase: 10000},
+		},
+		tensors: glm4NextNWeightTensors(),
+		drafts:  map[string]string{"blk.1": "AppendedSingleDraft[0]"}},
+	{name: "GraniteDense",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "granite",
+			BlockCount:        1,
+			ContextLength:     4,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32}, AttentionSpec: AttentionSpec{OriginalContextLength: 2,
+			HeadCount:          2,
+			HeadCountKV:        1,
+			KeyLength:          4,
+			ValueLength:        4,
+			RopeDimensionCount: 4,
+			RopeScalingType:    "longrope"},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.attn_output.bias", 8,
+			"blk.0.rope_factors_long.weight", 2,
+			"blk.0.rope_factors_short.weight", 2,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_gate.weight", 8, 16,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+			"blk.0.ffn_gate.bias", 16,
+			"blk.0.ffn_up.bias", 16,
+			"blk.0.ffn_down.bias", 8,
+		),
+		unread: []string{"blk.0.rope_factors_short.weight"}},
+	{name: "Maincoder",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "maincoder",
+			BlockCount:        1,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32}, AttentionSpec: AttentionSpec{HeadCount: 2,
+			HeadCountKV: 1,
+			KeyLength:   4,
+			ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.attn_q_norm.weight", 4,
+			"blk.0.attn_k_norm.weight", 4,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_gate.weight", 8, 16,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		)},
+	{name: "TiedOutputBiasedDenseMistral3", spec: denseWeightSpec("mistral3", 16), tensors: denseBiasedWeightTensors()},
+	{name: "TiedOutputBiasedDenseMiniCPM", spec: denseWeightSpec("minicpm", 16), tensors: denseBiasedWeightTensors()},
+	{name: "Mistral3MoE",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "mistral3", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 16,
+			VocabularySize:    32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4}, MoESpec: MoESpec{ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 16,
+			ExpertWeightsScale: 1, ExpertWeightsNorm: true},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_gate_inp.weight", 8, 4,
+			"blk.0.ffn_gate_exps.weight", 8, 16, 4,
+			"blk.0.ffn_up_exps.weight", 8, 16, 4,
+			"blk.0.ffn_down_exps.weight", 16, 8, 4,
+		)},
+	{name: "Orion",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "orion",
+			BlockCount:        1,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32,
+			LayerNormEpsilon:  1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2,
+			HeadCountKV: 1,
+			KeyLength:   4,
+			ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8,
+			"output_norm.bias", 8,
+			"output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_norm.bias", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_norm.bias", 8,
+			"blk.0.ffn_gate.weight", 8, 16,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		)},
+	{name: "StarCoder2",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "starcoder2",
+			BlockCount:        1,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32,
+			LayerNormEpsilon:  1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2,
+			HeadCountKV: 1,
+			KeyLength:   4,
+			ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8,
+			"output_norm.bias", 8,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_norm.bias", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.attn_output.bias", 8,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_norm.bias", 8,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_up.bias", 16,
+			"blk.0.ffn_down.weight", 16, 8,
+			"blk.0.ffn_down.bias", 8,
+		)},
+	{name: "CodeShellFallsBackToOutputEmbedding",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "codeshell",
+			BlockCount:        1,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32,
+			LayerNormEpsilon:  1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2,
+			HeadCountKV: 1,
+			KeyLength:   4,
+			ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"output.weight", 8, 32,
+			"output_norm.weight", 8,
+			"output_norm.bias", 8,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_norm.bias", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.attn_output.bias", 8,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_norm.bias", 8,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_up.bias", 16,
+			"blk.0.ffn_down.weight", 16, 8,
+			"blk.0.ffn_down.bias", 8,
+		),
+		lands: map[string]string{"output.weight": "TokenEmbedding,Output"}},
+	{name: "Baichuan7B",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "baichuan",
+			BlockCount:        1,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32,
+			RMSNormEpsilon:    1e-6}, AttentionSpec: AttentionSpec{HeadCount: 2,
+			HeadCountKV: 2,
+			KeyLength:   4,
+			ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8,
+			"output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 8,
+			"blk.0.attn_v.weight", 8, 8,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_gate.weight", 8, 16,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		)},
+	{name: "Arcee",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "arcee",
+			BlockCount:        1,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32,
+			RMSNormEpsilon:    1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2,
+			HeadCountKV: 1,
+			KeyLength:   4,
+			ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		)},
+	{name: "Nemotron",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "nemotron",
+			BlockCount:        1,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32,
+			LayerNormEpsilon:  1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2,
+			HeadCountKV: 1,
+			KeyLength:   4,
+			ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8,
+			"output_norm.bias", 8,
+			"output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_norm.bias", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.attn_output.bias", 8,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_norm.bias", 8,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_up.bias", 16,
+			"blk.0.ffn_down.weight", 16, 8,
+			"blk.0.ffn_down.bias", 8,
+		)},
+	{name: "Jais2",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "jais2", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 16,
+			VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
+			KeyLength: 4, ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8, "output_norm.bias", 8,
+			"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+			"blk.0.attn_q.weight", 8, 8, "blk.0.attn_q.bias", 8,
+			"blk.0.attn_k.weight", 8, 8, "blk.0.attn_k.bias", 8,
+			"blk.0.attn_v.weight", 8, 8, "blk.0.attn_v.bias", 8,
+			"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
+			"blk.0.ffn_norm.weight", 8, "blk.0.ffn_norm.bias", 8,
+			"blk.0.ffn_up.weight", 8, 16, "blk.0.ffn_up.bias", 16,
+			"blk.0.ffn_down.weight", 16, 8, "blk.0.ffn_down.bias", 8,
+		)},
+	{name: "Jais",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "jais", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 12,
+			VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
+			KeyLength: 4, ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8, "output_norm.bias", 8,
+			"output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+			"blk.0.attn_qkv.weight", 8, 24, "blk.0.attn_qkv.bias", 24,
+			"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
+			"blk.0.ffn_norm.weight", 8, "blk.0.ffn_norm.bias", 8,
+			"blk.0.ffn_gate.weight", 8, 12, "blk.0.ffn_gate.bias", 12,
+			"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_up.bias", 12,
+			"blk.0.ffn_down.weight", 12, 8, "blk.0.ffn_down.bias", 8,
+		)},
+	{name: "OLMoWithoutNormTensors",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "olmo", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 16,
+			VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.ffn_gate.weight", 8, 16,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		)},
+	{name: "SeedOSSMapsPostAttentionNorm",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "seed_oss", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 16,
+			VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.post_attention_norm.weight", 8,
+			"blk.0.ffn_gate.weight", 8, 16,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		),
+		lands: map[string]string{"blk.0.post_attention_norm.weight": "Layers[0].FeedForwardNorm"}},
+	{name: "Cohere2UsesOneNormPerBlock",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "cohere2", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 16,
+			VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.rope_freqs.weight", 1,
+			"blk.0.ffn_gate.weight", 8, 16,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		),
+		unread: []string{"output.weight"}},
+	{name: "Cohere2MoEDensePrefixAndFusedExperts",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "cohere2moe", BlockCount: 2, EmbeddingLength: 8,
+			FeedForwardLength: 12,
+			VocabularySize:    32,
+			RMSNormEpsilon:    1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4}, MoESpec: MoESpec{LeadingDenseBlocks: 1,
+			ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
+			SharedExpertCount: 1, SharedExpertFF: 6},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_qkv.weight", 8, 16,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.ffn_gate.weight", 8, 12,
+			"blk.0.ffn_up.weight", 8, 12,
+			"blk.0.ffn_down.weight", 12, 8,
+			"blk.1.attn_norm.weight", 8,
+			"blk.1.attn_q.weight", 8, 8,
+			"blk.1.attn_k.weight", 8, 4,
+			"blk.1.attn_v.weight", 8, 4,
+			"blk.1.attn_output.weight", 8, 8,
+			"blk.1.ffn_gate_inp.weight", 8, 4,
+			"blk.1.ffn_gate_up_exps.weight", 8, 12, 4,
+			"blk.1.ffn_down_exps.weight", 6, 8, 4,
+			"blk.1.ffn_gate_shexp.weight", 8, 6,
+			"blk.1.ffn_up_shexp.weight", 8, 6,
+			"blk.1.ffn_down_shexp.weight", 6, 8,
+		)},
+	{name: "Cohere2MoEMTPCombined", spec: cohere2MoEMTPWeightSpec, tensors: cohere2MoEMTPWeightTensors(true),
+		drafts: map[string]string{"blk.1": "OptionalCatalogDraft"}},
+	{name: "Cohere2MoEMTPSidecar", spec: cohere2MoEMTPWeightSpec, tensors: cohere2MoEMTPWeightTensors(false),
+		drafts: map[string]string{"blk.1": "OptionalCatalogDraft"}, sidecar: true},
+	{name: "HYV3DetectsDenseAndFusedMoELayers",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "hy_v3", BlockCount: 2, EmbeddingLength: 8,
+			FeedForwardLength: 12,
+			VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4}, MoESpec: MoESpec{ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
+			SharedExpertFF: 6, ExpertGatingFunc: expertGatingSigmoid},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_qkv.weight", 8, 16,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.attn_q_norm.weight", 4, "blk.0.attn_k_norm.weight", 4,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_gate.weight", 8, 12,
+			"blk.0.ffn_up.weight", 8, 12,
+			"blk.0.ffn_down.weight", 12, 8,
+			"blk.1.attn_norm.weight", 8,
+			"blk.1.attn_q.weight", 8, 8,
+			"blk.1.attn_k.weight", 8, 4,
+			"blk.1.attn_v.weight", 8, 4,
+			"blk.1.attn_output.weight", 8, 8,
+			"blk.1.attn_q_norm.weight", 4, "blk.1.attn_k_norm.weight", 4,
+			"blk.1.ffn_norm.weight", 8,
+			"blk.1.ffn_gate_inp.weight", 8, 4,
+			"blk.1.exp_probs_b", 4,
+			"blk.1.ffn_gate_up_exps.weight", 8, 12, 4,
+			"blk.1.ffn_down_exps.weight", 6, 8, 4,
+			"blk.1.ffn_gate_shexp.weight", 8, 6,
+			"blk.1.ffn_up_shexp.weight", 8, 6,
+			"blk.1.ffn_down_shexp.weight", 6, 8,
+		)},
+	{name: "HYV3MTPHeads",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "hy_v3", BlockCount: 1, NextNPredictLayers: 1,
+			EmbeddingLength: 8, FeedForwardLength: 12, VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
+			RopeDimensionCount: 4},
+		},
+		tensors: hyV3MTPWeightTensors(),
+		drafts:  map[string]string{"blk.1": "AppendedMultiDraft[0]"}},
+	{name: "DeepSeek2OCRDensePrefixAndFusedExperts",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "deepseek2-ocr", BlockCount: 2, EmbeddingLength: 8,
+			FeedForwardLength: 12,
+			VocabularySize:    32, RMSNormEpsilon: 1e-6}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
+			KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4}, MoESpec: MoESpec{LeadingDenseBlocks: 1,
+			ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
+			SharedExpertCount: 2, SharedExpertFF: 12, ExpertGatingFunc: expertGatingSoftmax},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 8,
+			"blk.0.attn_v.weight", 8, 8,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_gate.weight", 8, 12,
+			"blk.0.ffn_up.weight", 8, 12,
+			"blk.0.ffn_down.weight", 12, 8,
+			"blk.1.attn_norm.weight", 8,
+			"blk.1.attn_q.weight", 8, 8,
+			"blk.1.attn_k.weight", 8, 8,
+			"blk.1.attn_v.weight", 8, 8,
+			"blk.1.attn_output.weight", 8, 8,
+			"blk.1.ffn_norm.weight", 8,
+			"blk.1.ffn_gate_inp.weight", 8, 4,
+			"blk.1.exp_probs_b.bias", 4,
+			"blk.1.ffn_gate_up_exps.weight", 8, 12, 4,
+			"blk.1.ffn_down_exps.weight", 6, 8, 4,
+			"blk.1.ffn_gate_shexp.weight", 8, 12,
+			"blk.1.ffn_up_shexp.weight", 8, 12,
+			"blk.1.ffn_down_shexp.weight", 12, 8,
+		)},
+	{name: "CommandR64UsesPerHeadQKNorms",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "command-r", BlockCount: 64, EmbeddingLength: 8,
+			FeedForwardLength: 16,
+			VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4},
+		},
+		tensors: commandR64WeightTensors(),
+		unread:  []string{"output.weight"}},
+	{name: "PLaMoUsesOneNormPerBlock",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "plamo", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 16,
+			VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"output.weight", 8, 32, "blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8, "blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4, "blk.0.attn_output.weight", 8, 8,
+			"blk.0.ffn_gate.weight", 8, 16, "blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		)},
+	{name: "PLaMo3PerLayerWidths", spec: plamo3WeightSpec, tensors: plamo3WeightTensors()},
+	{name: "StableLMOptionalNormLayoutsParallel", spec: stableLMWeightSpec, tensors: stableLMWeightTensors(false)},
+	{name: "StableLMOptionalNormLayoutsSequential", spec: stableLMWeightSpec, tensors: stableLMWeightTensors(true)},
+	{name: "Phi2FusedQKV",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "phi2", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 16,
+			VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
+			KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8, "output_norm.bias", 8,
+			"output.weight", 8, 32, "output.bias", 32,
+			"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+			"blk.0.attn_qkv.weight", 8, 24, "blk.0.attn_qkv.bias", 24,
+			"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
+			"blk.0.ffn_up.weight", 8, 16, "blk.0.ffn_up.bias", 16,
+			"blk.0.ffn_down.weight", 16, 8, "blk.0.ffn_down.bias", 8,
+		)},
+	{name: "Phi3LongRoPEAndFusedFFNLong", spec: phi3WeightSpec(128), tensors: phi3WeightTensors(),
+		unread: []string{"blk.0.rope_factors_short.weight"}},
+	{name: "Phi3LongRoPEAndFusedFFNShort", spec: phi3WeightSpec(16), tensors: phi3WeightTensors(),
+		unread: []string{"blk.0.rope_factors_long.weight"}},
+	{name: "Apertus",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "apertus", BlockCount: 1, ContextLength: 128,
+			EmbeddingLength: 8, FeedForwardLength: 16,
+			VocabularySize: 32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{OriginalContextLength: 32,
+			HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
+			RopeDimensionCount: 4, RopeScalingType: "longrope",
+			RopeAttentionFactor: 1.1},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"output.weight", 8, 32, "blk.0.attn_norm.weight", 8,
+			"blk.0.attn_qkv.weight", 8, 16, "blk.0.attn_qkv.bias", 16,
+			"blk.0.attn_q_norm.weight", 4, "blk.0.attn_k_norm.weight", 4,
+			"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
+			"blk.0.ffn_norm.weight", 8, "blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+			"blk.0.rope_factors_long.weight", 2,
+			"blk.0.rope_factors_short.weight", 2,
+		),
+		unread: []string{"blk.0.rope_factors_short.weight"}},
+	{name: "GPTNeoX",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "gptneox", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 16,
+			VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
+			KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8, "output_norm.bias", 8,
+			"output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+			"blk.0.attn_qkv.weight", 8, 24, "blk.0.attn_qkv.bias", 24,
+			"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
+			"blk.0.ffn_norm.weight", 8, "blk.0.ffn_norm.bias", 8,
+			"blk.0.ffn_up.weight", 8, 16, "blk.0.ffn_up.bias", 16,
+			"blk.0.ffn_down.weight", 16, 8, "blk.0.ffn_down.bias", 8,
+		)},
+	{name: "GLM4",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "glm4", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 12,
+			VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_qkv.weight", 8, 16, "blk.0.attn_qkv.bias", 16,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.post_attention_norm.weight", 8,
+			"blk.0.ffn_norm.weight", 8, "blk.0.ffn_up.weight", 8, 24,
+			"blk.0.ffn_down.weight", 12, 8, "blk.0.post_ffw_norm.weight", 8,
+			"blk.0.rope_freqs.weight", 2,
+		)},
+	{name: "EXAONE4",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "exaone4", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 12,
+			VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"blk.0.attn_qkv.weight", 8, 16, "blk.0.attn_qkv.bias", 16,
+			"blk.0.attn_q_norm.weight", 4, "blk.0.attn_k_norm.weight", 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.post_attention_norm.weight", 8,
+			"blk.0.ffn_gate.weight", 8, 12, "blk.0.ffn_up.weight", 8, 12,
+			"blk.0.ffn_down.weight", 12, 8, "blk.0.post_ffw_norm.weight", 8,
+			"blk.0.rope_freqs.weight", 2,
+		)},
+	{name: "Falcon40B",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "falcon", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 16,
+			VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8, "output_norm.bias", 8,
+			"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
+			"blk.0.attn_norm_2.weight", 8, "blk.0.attn_norm_2.bias", 8,
+			"blk.0.attn_qkv.weight", 8, 16,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		)},
+	{name: "BitNetSubNormsAndScales",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "bitnet", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 16,
+			VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+			KeyLength: 4, ValueLength: 4},
+		},
+		tensors: bitNetWeightTensors()},
+	{name: "Gemma2",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "gemma2",
+			BlockCount:        1,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32}, AttentionSpec: AttentionSpec{HeadCount: 2,
+			HeadCountKV: 1,
+			KeyLength:   4,
+			ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.post_attention_norm.weight", 8,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_gate.weight", 8, 16,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+			"blk.0.post_ffw_norm.weight", 8,
+		)},
+	{name: "Gemma",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "gemma",
+			BlockCount:        1,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32}, AttentionSpec: AttentionSpec{HeadCount: 2,
+			HeadCountKV: 1,
+			KeyLength:   4,
+			ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_gate.weight", 8, 16,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		)},
+	{name: "RejectsRoPEFactorShape",
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "llama",
+			BlockCount:        1,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32}, AttentionSpec: AttentionSpec{HeadCount: 2,
+			HeadCountKV: 1,
+			KeyLength:   4,
+			ValueLength: 4},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32,
+			"output_norm.weight", 8,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4,
+			"blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8,
+			"blk.0.rope_freqs.weight", 3,
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_gate.weight", 8, 16,
+			"blk.0.ffn_up.weight", 8, 16,
+			"blk.0.ffn_down.weight", 16, 8,
+		),
+		fails: "shape"},
+	{name: "RejectsShape",
+		spec:    Spec{CommonSpec: CommonSpec{Architecture: "llama", EmbeddingLength: 8, VocabularySize: 32}},
+		tensors: tensorInfos("token_embd.weight", 7, 32),
+		fails:   "shape"},
+	{name: "Qwen35Hybrid", recurrent: []int{0, 1, 2},
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "qwen35",
+			BlockCount:        4,
+			EmbeddingLength:   8,
+			FeedForwardLength: 16,
+			VocabularySize:    32}, AttentionSpec: AttentionSpec{HeadCount: 2,
+			HeadCountKV: 1,
+			KeyLength:   4,
+			ValueLength: 4}, RecurrentSpec: RecurrentSpec{SSMConvKernel: 3,
+			SSMInnerSize:          8,
+			SSMStateSize:          2,
+			SSMTimeStepRank:       4,
+			SSMGroupCount:         2,
+			FullAttentionInterval: 4},
+		},
+		tensors: qwen35HybridWeightTensors(),
+		lands: map[string]string{
+			"blk.0.post_attention_norm.weight": "Layers[0].FeedForwardNorm",
+			"blk.1.post_attention_norm.weight": "Layers[1].FeedForwardNorm",
+			"blk.2.post_attention_norm.weight": "Layers[2].FeedForwardNorm",
+			"blk.3.post_attention_norm.weight": "Layers[3].FeedForwardNorm",
+			"blk.0.attn_gate.weight":           "Layers[0].AttentionGate",
+			"blk.1.attn_gate.weight":           "Layers[1].AttentionGate",
+			"blk.2.attn_gate.weight":           "Layers[2].AttentionGate",
+		}},
+	{name: "Qwen35MTPCombined", spec: qwen35MTPWeightSpec, tensors: qwen35MTPWeightTensors(),
+		drafts: map[string]string{"blk.1": "SingleCatalogDraft"},
+		lands: map[string]string{
+			"blk.0.post_attention_norm.weight": "Layers[0].FeedForwardNorm",
+			"blk.1.post_attention_norm.weight": "SingleCatalogDraft.Layer.FeedForwardNorm",
+		}},
+	{name: "Qwen35MTPSidecar", spec: qwen35MTPWeightSpec, tensors: qwen35MTPSidecarWeightTensors(),
+		drafts: map[string]string{"blk.1": "SingleCatalogDraft"},
+		lands:  map[string]string{"blk.1.post_attention_norm.weight": "SingleCatalogDraft.Layer.FeedForwardNorm"}, sidecar: true},
+	{name: "KimiLinearHybrid", recurrent: []int{0},
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "kimi-linear", BlockCount: 2, EmbeddingLength: 8,
+			FeedForwardLength: 12,
+			VocabularySize:    32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4,
+			ValueLength: 2, KVLoRARank: 3, RopeDimensionCount: 2,
+			LayerKVHeadCounts: []uint32{0, 1}}, MoESpec: MoESpec{ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
+			SharedExpertFF: 6, LeadingDenseBlocks: 1}, RecurrentSpec: RecurrentSpec{KDAHeadDim: 2, SSMConvKernel: 3, SSMInnerSize: 4,
+			RecurrentLayers: []bool{true, false}},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8, "blk.0.attn_q.weight", 8, 4,
+			"blk.0.attn_k.weight", 8, 4, "blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 4, 8,
+			"blk.0.ssm_conv1d_q.weight", 3, 1, 4, 1,
+			"blk.0.ssm_conv1d_k.weight", 3, 1, 4,
+			"blk.0.ssm_conv1d_v.weight", 3, 1, 4, 1,
+			"blk.0.ssm_f_a.weight", 8, 2, "blk.0.ssm_f_b.weight", 2, 4,
+			"blk.0.ssm_beta.weight", 8, 2, "blk.0.ssm_a", 1, 2, 1, 1,
+			"blk.0.ssm_dt.bias", 4, "blk.0.ssm_g_a.weight", 8, 2,
+			"blk.0.ssm_g_b.weight", 2, 4, "blk.0.ssm_norm.weight", 2,
+			"blk.0.ffn_norm.weight", 8, "blk.0.ffn_gate.weight", 8, 12,
+			"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_down.weight", 12, 8,
+			"blk.1.attn_norm.weight", 8, "blk.1.attn_q.weight", 8, 8,
+			"blk.1.attn_kv_a_mqa.weight", 8, 5, "blk.1.attn_kv_a_norm.weight", 3,
+			"blk.1.attn_k_b.weight", 2, 3, 2, "blk.1.attn_v_b.weight", 3, 2, 2,
+			"blk.1.attn_output.weight", 4, 8, "blk.1.ffn_norm.weight", 8,
+			"blk.1.ffn_gate_inp.weight", 8, 4, "blk.1.ffn_gate_exps.weight", 8, 6, 4,
+			"blk.1.ffn_up_exps.weight", 8, 6, 4, "blk.1.ffn_down_exps.weight", 6, 8, 4,
+			"blk.1.exp_probs_b.bias", 4, "blk.1.ffn_gate_shexp.weight", 8, 6,
+			"blk.1.ffn_up_shexp.weight", 8, 6, "blk.1.ffn_down_shexp.weight", 6, 8,
+		)},
+	{name: "RWKV6Qwen2", recurrent: []int{0},
+		spec: Spec{CommonSpec: CommonSpec{Architecture: "rwkv6qwen2", BlockCount: 1, EmbeddingLength: 8,
+			FeedForwardLength: 12,
+			VocabularySize:    32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1}, RecurrentSpec: RecurrentSpec{WKVHeadSize: 4, TimeMixExtraDim: 3, TimeDecayExtraDim: 2},
+		},
+		tensors: tensorInfos(
+			"token_embd.weight", 8, 32, "output_norm.weight", 8,
+			"output_norm.bias", 8, "output.weight", 8, 32,
+			"blk.0.attn_norm.weight", 8,
+			"blk.0.time_mix_w1.weight", 8, 15,
+			"blk.0.time_mix_w2.weight", 3, 8, 5,
+			"blk.0.time_mix_lerp_x.weight", 8, 1, 1,
+			"blk.0.time_mix_lerp_fused.weight", 8, 1, 1, 5,
+			"blk.0.time_mix_decay.weight", 8,
+			"blk.0.time_mix_decay_w1.weight", 8, 2,
+			"blk.0.time_mix_decay_w2.weight", 2, 8,
+			"blk.0.time_mix_key.weight", 8, 4,
+			"blk.0.time_mix_value.weight", 8, 4,
+			"blk.0.time_mix_receptance.weight", 8, 8,
+			"blk.0.time_mix_gate.weight", 8, 8,
+			"blk.0.time_mix_output.weight", 8, 8,
+			"blk.0.time_mix_key.bias", 4,
+			"blk.0.time_mix_value.bias", 4,
+			"blk.0.time_mix_receptance.bias", 8,
+			"blk.0.ffn_norm.weight", 8, "blk.0.ffn_gate.weight", 8, 12,
+			"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_down.weight", 12, 8,
+		)},
+	{name: "RWKV6Fused", recurrent: []int{0}, spec: rwkv6WeightSpec, tensors: rwkv6WeightTensors(false)},
+	{name: "RWKV6Legacy", recurrent: []int{0}, spec: rwkv6WeightSpec, tensors: rwkv6WeightTensors(true)},
+}
+
+func glm4NextNWeightTensors() []gguf.TensorInfo {
 	tensors := tensorInfos(
 		"token_embd.weight", 8, 32, "output_norm.weight", 8,
 		"output.weight", 8, 32,
@@ -35,38 +795,16 @@ func TestReadWeightsGLM4NextNBlock(t *testing.T) {
 			prefix+"post_ffw_norm.weight", 8,
 		)...)
 	}
-	tensors = append(tensors, tensorInfos(
+	return append(tensors, tensorInfos(
 		"blk.1.nextn.eh_proj.weight", 16, 8,
 		"blk.1.nextn.enorm.weight", 8,
 		"blk.1.nextn.hnorm.weight", 8,
 		"blk.1.nextn.shared_head_norm.weight", 8,
 	)...)
-	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
-	if len(weights.Layers) != 1 || len(weights.AppendedSingleDraft) != 1 ||
-		weights.AppendedSingleDraft[0].Layer.AttentionQKV == nil ||
-		weights.AppendedSingleDraft[0].OutputNorm == nil {
-		t.Fatalf("unexpected GLM4 NextN catalog: %+v", weights.AppendedSingleDraft)
-	}
 }
 
-func TestReadWeightsGraniteDense(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "granite",
-		BlockCount:    1,
-		ContextLength: 4,
-
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32}, AttentionSpec: AttentionSpec{OriginalContextLength: 2,
-
-		HeadCount:          2,
-		HeadCountKV:        1,
-		KeyLength:          4,
-		ValueLength:        4,
-		RopeDimensionCount: 4,
-		RopeScalingType:    "longrope"},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
+func denseBiasedWeightTensors() []gguf.TensorInfo {
+	return tensorInfos(
 		"token_embd.weight", 8, 32,
 		"output_norm.weight", 8,
 		"blk.0.attn_norm.weight", 8,
@@ -75,8 +813,6 @@ func TestReadWeightsGraniteDense(t *testing.T) {
 		"blk.0.attn_v.weight", 8, 4,
 		"blk.0.attn_output.weight", 8, 8,
 		"blk.0.attn_output.bias", 8,
-		"blk.0.rope_factors_long.weight", 2,
-		"blk.0.rope_factors_short.weight", 2,
 		"blk.0.ffn_norm.weight", 8,
 		"blk.0.ffn_gate.weight", 8, 16,
 		"blk.0.ffn_up.weight", 8, 16,
@@ -84,525 +820,31 @@ func TestReadWeightsGraniteDense(t *testing.T) {
 		"blk.0.ffn_gate.bias", 16,
 		"blk.0.ffn_up.bias", 16,
 		"blk.0.ffn_down.bias", 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	if weights.Output != nil ||
-		weights.Layers[0].AttentionOutputBias == nil ||
-		weights.Layers[0].FeedForwardGateBias == nil ||
-		weights.Layers[0].RopeFactors == nil ||
-		weights.Layers[0].RopeFactors.Name != "blk.0.rope_factors_long.weight" {
-		t.Fatalf("unexpected dense Granite weights: %+v", weights)
-	}
+	)
 }
 
-func TestReadWeightsMaincoder(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "maincoder",
-		BlockCount:        1,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 1,
-		KeyLength:   4,
-		ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.attn_q_norm.weight", 4,
-		"blk.0.attn_k_norm.weight", 4,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_gate.weight", 8, 16,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	if weights.Output != nil ||
-		weights.Layers[0].AttentionQNorm == nil ||
-		weights.Layers[0].AttentionKNorm == nil {
-		t.Fatalf("unexpected Maincoder weights: %+v", weights)
-	}
+var cohere2MoEMTPWeightSpec = Spec{CommonSpec: CommonSpec{Architecture: "cohere2moe", BlockCount: 1, NextNPredictLayers: 1,
+	EmbeddingLength: 8, FeedForwardLength: 12, VocabularySize: 32,
+	RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4}, MoESpec: MoESpec{LeadingDenseBlocks: 1,
+	ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
+	SharedExpertCount: 1, SharedExpertFF: 6},
 }
 
-func TestReadWeightsTiedOutputBiasedDense(t *testing.T) {
-	for _, architecture := range []string{"mistral3", "minicpm"} {
-		spec, file := denseBiasedWeightFixture(architecture)
-		weights, err := readFixtureWeights(file, spec)
-		if err != nil {
-			t.Fatalf("%s: %v", architecture, err)
-		}
-		layer := weights.Layers[0]
-		if weights.Output != nil ||
-			layer.AttentionOutputBias == nil ||
-			layer.FeedForwardGateBias == nil ||
-			layer.FeedForwardUpBias == nil ||
-			layer.FeedForwardDownBias == nil {
-			t.Fatalf("unexpected tied-output %s weights: %+v", architecture, weights)
-		}
-	}
-}
-
-func TestReadWeightsMistral3MoE(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "mistral3", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 16,
-		VocabularySize:    32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4}, MoESpec: MoESpec{ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 16,
-		ExpertWeightsScale: 1, ExpertWeightsNorm: true},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_gate_inp.weight", 8, 4,
-		"blk.0.ffn_gate_exps.weight", 8, 16, 4,
-		"blk.0.ffn_up_exps.weight", 8, 16, 4,
-		"blk.0.ffn_down_exps.weight", 16, 8, 4,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if layer.FeedForwardRouter == nil || layer.FeedForwardGateExperts == nil ||
-		layer.FeedForwardUpExperts == nil || layer.FeedForwardDownExperts == nil ||
-		layer.FeedForwardGate != nil || layer.FeedForwardUp != nil ||
-		layer.FeedForwardDown != nil {
-		t.Fatalf("unexpected Mistral 3 MoE weights: %+v", layer)
-	}
-}
-
-func TestReadWeightsOrion(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "orion",
-		BlockCount:        1,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize:   32,
-		LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 1,
-		KeyLength:   4,
-		ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8,
-		"output_norm.bias", 8,
-		"output.weight", 8, 32,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_norm.bias", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_norm.bias", 8,
-		"blk.0.ffn_gate.weight", 8, 16,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output == nil ||
-		weights.OutputNormBias == nil ||
-		layer.AttentionNormBias == nil ||
-		layer.FeedForwardNormBias == nil {
-		t.Fatalf("unexpected Orion weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsStarCoder2(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "starcoder2",
-		BlockCount:        1,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize:   32,
-		LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 1,
-		KeyLength:   4,
-		ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8,
-		"output_norm.bias", 8,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_norm.bias", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.attn_output.bias", 8,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_norm.bias", 8,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_up.bias", 16,
-		"blk.0.ffn_down.weight", 16, 8,
-		"blk.0.ffn_down.bias", 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output != nil ||
-		weights.OutputNormBias == nil ||
-		layer.FeedForwardGate != nil ||
-		layer.AttentionOutputBias == nil ||
-		layer.FeedForwardUpBias == nil ||
-		layer.FeedForwardDownBias == nil {
-		t.Fatalf("unexpected StarCoder2 weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsCodeShellFallsBackToOutputEmbedding(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "codeshell",
-		BlockCount:        1,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize:   32,
-		LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 1,
-		KeyLength:   4,
-		ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"output.weight", 8, 32,
-		"output_norm.weight", 8,
-		"output_norm.bias", 8,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_norm.bias", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.attn_output.bias", 8,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_norm.bias", 8,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_up.bias", 16,
-		"blk.0.ffn_down.weight", 16, 8,
-		"blk.0.ffn_down.bias", 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	if weights.TokenEmbedding.Name != "output.weight" ||
-		weights.Output == nil ||
-		weights.Output.Name != "output.weight" ||
-		weights.Layers[0].FeedForwardGate != nil {
-		t.Fatalf("unexpected CodeShell weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsBaichuan7B(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "baichuan",
-		BlockCount:        1,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32,
-		RMSNormEpsilon: 1e-6}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 2,
-		KeyLength:   4,
-		ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8,
-		"output.weight", 8, 32,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 8,
-		"blk.0.attn_v.weight", 8, 8,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_gate.weight", 8, 16,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	if weights.Output == nil ||
-		weights.Output.Name != "output.weight" ||
-		weights.Layers[0].FeedForwardGate == nil {
-		t.Fatalf("unexpected Baichuan weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsArcee(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "arcee",
-		BlockCount:        1,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32,
-		RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 1,
-		KeyLength:   4,
-		ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	if weights.Output != nil ||
-		weights.Layers[0].FeedForwardGate != nil ||
-		weights.Layers[0].FeedForwardUp == nil {
-		t.Fatalf("unexpected Arcee weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsNemotron(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "nemotron",
-		BlockCount:        1,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize:   32,
-		LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 1,
-		KeyLength:   4,
-		ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8,
-		"output_norm.bias", 8,
-		"output.weight", 8, 32,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_norm.bias", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.attn_output.bias", 8,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_norm.bias", 8,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_up.bias", 16,
-		"blk.0.ffn_down.weight", 16, 8,
-		"blk.0.ffn_down.bias", 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output == nil ||
-		weights.OutputNormBias == nil ||
-		layer.FeedForwardGate != nil ||
-		layer.AttentionNormBias == nil ||
-		layer.FeedForwardNormBias == nil ||
-		layer.AttentionOutputBias == nil {
-		t.Fatalf("unexpected Nemotron weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsJais2(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "jais2", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 16,
-		VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
-		KeyLength: 4, ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8, "output_norm.bias", 8,
-		"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
-		"blk.0.attn_q.weight", 8, 8, "blk.0.attn_q.bias", 8,
-		"blk.0.attn_k.weight", 8, 8, "blk.0.attn_k.bias", 8,
-		"blk.0.attn_v.weight", 8, 8, "blk.0.attn_v.bias", 8,
-		"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
-		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_norm.bias", 8,
-		"blk.0.ffn_up.weight", 8, 16, "blk.0.ffn_up.bias", 16,
-		"blk.0.ffn_down.weight", 16, 8, "blk.0.ffn_down.bias", 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output != nil || layer.FeedForwardGate != nil ||
-		layer.AttentionQBias == nil || layer.AttentionKBias == nil ||
-		layer.AttentionVBias == nil || layer.AttentionOutputBias == nil ||
-		layer.FeedForwardUpBias == nil || layer.FeedForwardDownBias == nil {
-		t.Fatalf("unexpected Jais2 weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsJais(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "jais", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 12,
-		VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
-		KeyLength: 4, ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8, "output_norm.bias", 8,
-		"output.weight", 8, 32,
-		"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
-		"blk.0.attn_qkv.weight", 8, 24, "blk.0.attn_qkv.bias", 24,
-		"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
-		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_norm.bias", 8,
-		"blk.0.ffn_gate.weight", 8, 12, "blk.0.ffn_gate.bias", 12,
-		"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_up.bias", 12,
-		"blk.0.ffn_down.weight", 12, 8, "blk.0.ffn_down.bias", 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output == nil || weights.OutputNormBias == nil || layer.AttentionQKV == nil ||
-		layer.AttentionQKVBias == nil || layer.AttentionQ != nil ||
-		layer.AttentionNormBias == nil || layer.FeedForwardNormBias == nil ||
-		layer.AttentionOutputBias == nil || layer.FeedForwardGateBias == nil ||
-		layer.FeedForwardUpBias == nil || layer.FeedForwardDownBias == nil {
-		t.Fatalf("unexpected Jais weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsOLMoWithoutNormTensors(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "olmo", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 16,
-		VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.ffn_gate.weight", 8, 16,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	if weights.OutputNorm.Name != "" || weights.Output != nil ||
-		weights.Layers[0].AttentionNorm != nil ||
-		weights.Layers[0].FeedForwardNorm != nil {
-		t.Fatalf("unexpected OLMo weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsSeedOSSMapsPostAttentionNorm(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "seed_oss", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 16,
-		VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32, "output_norm.weight", 8,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.post_attention_norm.weight", 8,
-		"blk.0.ffn_gate.weight", 8, 16,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	if weights.Output != nil ||
-		weights.Layers[0].FeedForwardNorm.Name != "blk.0.post_attention_norm.weight" ||
-		weights.Layers[0].AttentionPostNorm != nil {
-		t.Fatalf("unexpected Seed-OSS weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsCohere2UsesOneNormPerBlock(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "cohere2", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32, "output_norm.weight", 8,
-		"output.weight", 8, 32,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.rope_freqs.weight", 1,
-		"blk.0.ffn_gate.weight", 8, 16,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	if weights.Output != nil ||
-		weights.Layers[0].AttentionNorm.Name != "blk.0.attn_norm.weight" ||
-		weights.Layers[0].FeedForwardNorm != nil ||
-		weights.Layers[0].RopeFactors == nil {
-		t.Fatalf("unexpected Cohere2 weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsCohere2MoEDensePrefixAndFusedExperts(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "cohere2moe", BlockCount: 2, EmbeddingLength: 8,
-		FeedForwardLength: 12,
-		VocabularySize:    32,
-		RMSNormEpsilon:    1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4}, MoESpec: MoESpec{LeadingDenseBlocks: 1,
-		ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
-		SharedExpertCount: 1, SharedExpertFF: 6},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32, "output_norm.weight", 8,
-		"output.weight", 8, 32,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_qkv.weight", 8, 16,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.ffn_gate.weight", 8, 12,
-		"blk.0.ffn_up.weight", 8, 12,
-		"blk.0.ffn_down.weight", 12, 8,
-		"blk.1.attn_norm.weight", 8,
-		"blk.1.attn_q.weight", 8, 8,
-		"blk.1.attn_k.weight", 8, 4,
-		"blk.1.attn_v.weight", 8, 4,
-		"blk.1.attn_output.weight", 8, 8,
-		"blk.1.ffn_gate_inp.weight", 8, 4,
-		"blk.1.ffn_gate_up_exps.weight", 8, 12, 4,
-		"blk.1.ffn_down_exps.weight", 6, 8, 4,
-		"blk.1.ffn_gate_shexp.weight", 8, 6,
-		"blk.1.ffn_up_shexp.weight", 8, 6,
-		"blk.1.ffn_down_shexp.weight", 6, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	dense, moe := weights.Layers[0], weights.Layers[1]
-	if weights.Output == nil || dense.AttentionQKV == nil || dense.FeedForwardGate == nil ||
-		dense.FeedForwardRouter != nil || moe.AttentionQ == nil || moe.FeedForwardNorm != nil ||
-		moe.FeedForwardGateUpExperts == nil || moe.FeedForwardGateExperts != nil ||
-		moe.FeedForwardUpExperts != nil || moe.FeedForwardDownExperts == nil ||
-		moe.FeedForwardSharedGate == nil || moe.FeedForwardSharedUp == nil || moe.FeedForwardSharedDown == nil {
-		t.Fatalf("unexpected Cohere2-MoE catalog: %+v", weights)
-	}
-}
-
-func TestReadWeightsCohere2MoEMTP(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "cohere2moe", BlockCount: 1, NextNPredictLayers: 1,
-		EmbeddingLength: 8, FeedForwardLength: 12, VocabularySize: 32,
-
-		RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4}, MoESpec: MoESpec{LeadingDenseBlocks: 1,
-		ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
-		SharedExpertCount: 1, SharedExpertFF: 6},
-	}
-	common := tensorInfos(
+// cohere2MoEMTPWeightTensors is a Cohere2-MoE file with its MTP block, and with the trunk block or without it (a sidecar).
+func cohere2MoEMTPWeightTensors(trunk bool) []gguf.TensorInfo {
+	tensors := tensorInfos(
 		"token_embd.weight", 8, 32, "output_norm.weight", 8,
 		"output.weight", 8, 32,
 	)
-	trunk := tensorInfos(
-		"blk.0.attn_norm.weight", 8, "blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4, "blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8, "blk.0.ffn_gate.weight", 8, 12,
-		"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_down.weight", 12, 8,
-	)
-	mtp := tensorInfos(
+	if trunk {
+		tensors = append(tensors, tensorInfos(
+			"blk.0.attn_norm.weight", 8, "blk.0.attn_q.weight", 8, 8,
+			"blk.0.attn_k.weight", 8, 4, "blk.0.attn_v.weight", 8, 4,
+			"blk.0.attn_output.weight", 8, 8, "blk.0.ffn_gate.weight", 8, 12,
+			"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_down.weight", 12, 8,
+		)...)
+	}
+	return append(tensors, tensorInfos(
 		"blk.1.attn_norm.weight", 8, "blk.1.attn_q.weight", 8, 8,
 		"blk.1.attn_k.weight", 8, 4, "blk.1.attn_v.weight", 8, 4,
 		"blk.1.attn_output.weight", 8, 8, "blk.1.ffn_gate_inp.weight", 8, 4,
@@ -612,71 +854,10 @@ func TestReadWeightsCohere2MoEMTP(t *testing.T) {
 		"blk.1.nextn.enorm.weight", 8, "blk.1.nextn.hnorm.weight", 8,
 		"blk.1.nextn.shared_head_norm.weight", 8,
 		"blk.1.nextn.shared_head_head.weight", 8, 32,
-	)
-	combined := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: append(append(common, trunk...), mtp...)}, spec))(t)
-	if len(combined.Layers) != 1 || combined.OptionalCatalogDraft == nil || combined.OptionalCatalogDraft.MTPOnly ||
-		combined.OptionalCatalogDraft.Layer.FeedForwardGateUpExperts == nil ||
-		combined.OptionalCatalogDraft.OutputNorm == nil || combined.OptionalCatalogDraft.Output == nil {
-		t.Fatalf("unexpected combined Cohere2-MoE MTP catalog: %+v", combined.OptionalCatalogDraft)
-	}
-	sidecar := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: append(common, mtp...)}, spec))(t)
-	if len(sidecar.Layers) != 0 || sidecar.OptionalCatalogDraft == nil || !sidecar.OptionalCatalogDraft.MTPOnly {
-		t.Fatalf("unexpected Cohere2-MoE MTP sidecar catalog: %+v", sidecar)
-	}
+	)...)
 }
 
-func TestReadWeightsHYV3DetectsDenseAndFusedMoELayers(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "hy_v3", BlockCount: 2, EmbeddingLength: 8,
-		FeedForwardLength: 12,
-
-		VocabularySize: 32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4}, MoESpec: MoESpec{ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
-		SharedExpertFF: 6, ExpertGatingFunc: expertGatingSigmoid},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32, "output_norm.weight", 8,
-		"output.weight", 8, 32,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_qkv.weight", 8, 16,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.attn_q_norm.weight", 4, "blk.0.attn_k_norm.weight", 4,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_gate.weight", 8, 12,
-		"blk.0.ffn_up.weight", 8, 12,
-		"blk.0.ffn_down.weight", 12, 8,
-		"blk.1.attn_norm.weight", 8,
-		"blk.1.attn_q.weight", 8, 8,
-		"blk.1.attn_k.weight", 8, 4,
-		"blk.1.attn_v.weight", 8, 4,
-		"blk.1.attn_output.weight", 8, 8,
-		"blk.1.attn_q_norm.weight", 4, "blk.1.attn_k_norm.weight", 4,
-		"blk.1.ffn_norm.weight", 8,
-		"blk.1.ffn_gate_inp.weight", 8, 4,
-		"blk.1.exp_probs_b", 4,
-		"blk.1.ffn_gate_up_exps.weight", 8, 12, 4,
-		"blk.1.ffn_down_exps.weight", 6, 8, 4,
-		"blk.1.ffn_gate_shexp.weight", 8, 6,
-		"blk.1.ffn_up_shexp.weight", 8, 6,
-		"blk.1.ffn_down_shexp.weight", 6, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	dense, moe := weights.Layers[0], weights.Layers[1]
-	if dense.AttentionQKV == nil || dense.AttentionQNorm == nil || dense.AttentionKNorm == nil ||
-		dense.FeedForwardGate == nil || dense.FeedForwardRouter != nil ||
-		moe.AttentionQ == nil || moe.AttentionQNorm == nil || moe.AttentionKNorm == nil ||
-		moe.FeedForwardGateUpExperts == nil || moe.FeedForwardGateExperts != nil ||
-		moe.FeedForwardUpExperts != nil || moe.FeedForwardDownExperts == nil ||
-		moe.FeedForwardExpertBias == nil || moe.FeedForwardSharedGate == nil ||
-		moe.FeedForwardSharedUp == nil || moe.FeedForwardSharedDown == nil {
-		t.Fatalf("unexpected HY-V3 catalog: %+v", weights)
-	}
-}
-
-func TestReadWeightsHYV3MTPHeads(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "hy_v3", BlockCount: 1, NextNPredictLayers: 1,
-		EmbeddingLength: 8, FeedForwardLength: 12, VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
-		RopeDimensionCount: 4},
-	}
+func hyV3MTPWeightTensors() []gguf.TensorInfo {
 	tensors := tensorInfos(
 		"token_embd.weight", 8, 32, "output_norm.weight", 8,
 		"output.weight", 8, 32,
@@ -697,74 +878,15 @@ func TestReadWeightsHYV3MTPHeads(t *testing.T) {
 			prefix+"ffn_down.weight", 12, 8,
 		)...)
 	}
-	tensors = append(tensors, tensorInfos(
+	return append(tensors, tensorInfos(
 		"blk.1.nextn.eh_proj.weight", 16, 8,
 		"blk.1.nextn.enorm.weight", 8,
 		"blk.1.nextn.hnorm.weight", 8,
 		"blk.1.nextn.shared_head_norm.weight", 8,
 	)...)
-	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
-	if len(weights.Layers) != 1 || len(weights.AppendedMultiDraft) != 1 ||
-		weights.AppendedMultiDraft[0].Layer.AttentionQNorm == nil ||
-		weights.AppendedMultiDraft[0].OutputNorm == nil || weights.AppendedMultiDraft[0].Output != nil {
-		t.Fatalf("unexpected HY-V3 MTP catalog: %+v", weights.AppendedMultiDraft)
-	}
 }
 
-func TestReadWeightsDeepSeek2OCRDensePrefixAndFusedExperts(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "deepseek2-ocr", BlockCount: 2, EmbeddingLength: 8,
-		FeedForwardLength: 12,
-
-		VocabularySize: 32, RMSNormEpsilon: 1e-6}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
-		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4}, MoESpec: MoESpec{LeadingDenseBlocks: 1,
-		ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
-		SharedExpertCount: 2, SharedExpertFF: 12, ExpertGatingFunc: expertGatingSoftmax},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32, "output_norm.weight", 8,
-		"output.weight", 8, 32,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 8,
-		"blk.0.attn_v.weight", 8, 8,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_gate.weight", 8, 12,
-		"blk.0.ffn_up.weight", 8, 12,
-		"blk.0.ffn_down.weight", 12, 8,
-		"blk.1.attn_norm.weight", 8,
-		"blk.1.attn_q.weight", 8, 8,
-		"blk.1.attn_k.weight", 8, 8,
-		"blk.1.attn_v.weight", 8, 8,
-		"blk.1.attn_output.weight", 8, 8,
-		"blk.1.ffn_norm.weight", 8,
-		"blk.1.ffn_gate_inp.weight", 8, 4,
-		"blk.1.exp_probs_b.bias", 4,
-		"blk.1.ffn_gate_up_exps.weight", 8, 12, 4,
-		"blk.1.ffn_down_exps.weight", 6, 8, 4,
-		"blk.1.ffn_gate_shexp.weight", 8, 12,
-		"blk.1.ffn_up_shexp.weight", 8, 12,
-		"blk.1.ffn_down_shexp.weight", 12, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	dense, moe := weights.Layers[0], weights.Layers[1]
-	if dense.AttentionQ == nil || dense.AttentionK == nil || dense.AttentionV == nil ||
-		dense.FeedForwardGate == nil || dense.FeedForwardRouter != nil ||
-		moe.AttentionQ == nil || moe.AttentionQNorm != nil || moe.AttentionKNorm != nil ||
-		moe.FeedForwardGateUpExperts == nil || moe.FeedForwardGateExperts != nil ||
-		moe.FeedForwardUpExperts != nil || moe.FeedForwardDownExperts == nil ||
-		moe.FeedForwardExpertBias == nil || moe.FeedForwardSharedGate == nil ||
-		moe.FeedForwardSharedUp == nil || moe.FeedForwardSharedDown == nil {
-		t.Fatalf("unexpected DeepSeek2-OCR catalog: %+v", weights)
-	}
-}
-
-func TestReadWeightsCommandR64UsesPerHeadQKNorms(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "command-r", BlockCount: 64, EmbeddingLength: 8,
-		FeedForwardLength: 16,
-		VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4},
-	}
+func commandR64WeightTensors() []gguf.TensorInfo {
 	tensors := tensorInfos(
 		"token_embd.weight", 8, 32, "output_norm.weight", 8,
 		"output.weight", 8, 32,
@@ -784,50 +906,25 @@ func TestReadWeightsCommandR64UsesPerHeadQKNorms(t *testing.T) {
 			prefix+"ffn_down.weight", 16, 8,
 		)...)
 	}
-	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
-	if weights.Output != nil || weights.Layers[0].FeedForwardNorm != nil ||
-		weights.Layers[0].AttentionQNorm == nil ||
-		weights.Layers[0].AttentionQNorm.Dimensions != 2 ||
-		weights.Layers[0].AttentionKNorm == nil {
-		t.Fatalf("unexpected Command R weights: %+v", weights)
-	}
+	return tensors
 }
 
-func TestReadWeightsPLaMoUsesOneNormPerBlock(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "plamo", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 16,
-		VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32, "output_norm.weight", 8,
-		"output.weight", 8, 32, "blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8, "blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4, "blk.0.attn_output.weight", 8, 8,
-		"blk.0.ffn_gate.weight", 8, 16, "blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	if weights.Output == nil || weights.Layers[0].FeedForwardNorm != nil {
-		t.Fatalf("unexpected PLaMo weights: %+v", weights)
-	}
+var plamo3WeightSpec = Spec{CommonSpec: CommonSpec{Architecture: "plamo3", BlockCount: 2, EmbeddingLength: 8,
+	FeedForwardLength: 12,
+	VocabularySize:    32, RMSNormEpsilon: 1e-6}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+	KeyLength: 2, ValueLength: 2,
+	LayerHeadCounts: []uint32{2, 4}, LayerKVHeadCounts: []uint32{1, 2}}, MoESpec: MoESpec{LayerFeedForward: []uint32{12, 16}},
 }
 
-func TestReadWeightsPLaMo3PerLayerWidths(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "plamo3", BlockCount: 2, EmbeddingLength: 8,
-		FeedForwardLength: 12,
-		VocabularySize:    32, RMSNormEpsilon: 1e-6}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 2, ValueLength: 2,
-		LayerHeadCounts: []uint32{2, 4}, LayerKVHeadCounts: []uint32{1, 2}}, MoESpec: MoESpec{LayerFeedForward: []uint32{12, 16}},
-	}
+func plamo3WeightTensors() []gguf.TensorInfo {
 	tensors := tensorInfos(
 		"token_embd.weight", 8, 32, "output_norm.weight", 8,
 	)
 	for block := range uint32(2) {
 		prefix := fmt.Sprintf("blk.%d.", block)
-		heads := uint64(spec.LayerHeadCount(block))
-		kvHeads := uint64(spec.LayerKVHeadCount(block))
-		ff := uint64(spec.LayerFeedForwardLength(block))
+		heads := uint64(plamo3WeightSpec.LayerHeadCount(block))
+		kvHeads := uint64(plamo3WeightSpec.LayerKVHeadCount(block))
+		ff := uint64(plamo3WeightSpec.LayerFeedForwardLength(block))
 		tensors = append(tensors, tensorInfos(
 			prefix+"attn_norm.weight", 8,
 			prefix+"attn_qkv.weight", 8, 2*heads+4*kvHeads,
@@ -841,94 +938,50 @@ func TestReadWeightsPLaMo3PerLayerWidths(t *testing.T) {
 			prefix+"post_ffw_norm.weight", 8,
 		)...)
 	}
-	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
-	for block, layer := range weights.Layers {
-		ff := uint64(spec.LayerFeedForwardLength(uint32(block)))
-		if layer.AttentionQKV == nil || layer.AttentionQNorm == nil || layer.AttentionKNorm == nil ||
-			layer.AttentionPostNorm == nil || layer.FeedForwardNorm == nil ||
-			layer.FeedForwardGate != nil || layer.FeedForwardUp.Shape[1] != 2*ff ||
-			layer.FeedForwardPostNorm == nil {
-			t.Fatalf("unexpected PLaMo 3 layer %d catalog: %+v", block, layer)
-		}
-	}
+	return tensors
 }
 
-func TestReadWeightsStableLMOptionalNormLayouts(t *testing.T) {
-	for _, sequential := range []bool{false, true} {
-		spec := Spec{CommonSpec: CommonSpec{Architecture: "stablelm", BlockCount: 1, EmbeddingLength: 8,
-			FeedForwardLength: 16,
-
-			VocabularySize: 32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-			KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
-		}
-		tensors := tensorInfos(
-			"token_embd.weight", 8, 32, "output_norm.weight", 8,
-			"output_norm.bias", 8, "output.weight", 8, 32,
-			"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
-			"blk.0.attn_q.weight", 8, 8, "blk.0.attn_k.weight", 8, 4,
-			"blk.0.attn_v.weight", 8, 4, "blk.0.attn_output.weight", 8, 8,
-			"blk.0.ffn_gate.weight", 8, 16, "blk.0.ffn_up.weight", 8, 16,
-			"blk.0.ffn_down.weight", 16, 8,
-		)
-		if sequential {
-			tensors = append(tensors, tensorInfos(
-				"blk.0.ffn_norm.weight", 8,
-				"blk.0.ffn_norm.bias", 8,
-			)...)
-		} else {
-			tensors = append(tensors, tensorInfos(
-				"blk.0.attn_q_norm.weight", 4, 2,
-				"blk.0.attn_k_norm.weight", 4, 1,
-			)...)
-		}
-		weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
-		layer := weights.Layers[0]
-		if sequential != (layer.FeedForwardNorm != nil) ||
-			sequential == (layer.AttentionQNorm != nil) {
-			t.Fatalf("unexpected StableLM layout: %+v", layer)
-		}
-	}
+var stableLMWeightSpec = Spec{CommonSpec: CommonSpec{Architecture: "stablelm", BlockCount: 1, EmbeddingLength: 8,
+	FeedForwardLength: 16,
+	VocabularySize:    32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+	KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
 }
 
-func TestReadWeightsPhi2FusedQKV(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "phi2", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
-		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8, "output_norm.bias", 8,
-		"output.weight", 8, 32, "output.bias", 32,
+// stableLMWeightTensors is a StableLM block with a feed-forward norm (sequential) or with per-head QK norms instead.
+func stableLMWeightTensors(sequential bool) []gguf.TensorInfo {
+	tensors := tensorInfos(
+		"token_embd.weight", 8, 32, "output_norm.weight", 8,
+		"output_norm.bias", 8, "output.weight", 8, 32,
 		"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
-		"blk.0.attn_qkv.weight", 8, 24, "blk.0.attn_qkv.bias", 24,
-		"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
-		"blk.0.ffn_up.weight", 8, 16, "blk.0.ffn_up.bias", 16,
-		"blk.0.ffn_down.weight", 16, 8, "blk.0.ffn_down.bias", 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output == nil || weights.OutputBias == nil ||
-		layer.AttentionQKV == nil || layer.AttentionQKVBias == nil ||
-		layer.AttentionQ != nil || layer.AttentionK != nil || layer.AttentionV != nil ||
-		layer.FeedForwardNorm != nil || layer.FeedForwardGate != nil ||
-		layer.AttentionOutputBias == nil || layer.FeedForwardUpBias == nil ||
-		layer.FeedForwardDownBias == nil {
-		t.Fatalf("unexpected Phi-2 weights: %+v", weights)
+		"blk.0.attn_q.weight", 8, 8, "blk.0.attn_k.weight", 8, 4,
+		"blk.0.attn_v.weight", 8, 4, "blk.0.attn_output.weight", 8, 8,
+		"blk.0.ffn_gate.weight", 8, 16, "blk.0.ffn_up.weight", 8, 16,
+		"blk.0.ffn_down.weight", 16, 8,
+	)
+	if sequential {
+		return append(tensors, tensorInfos(
+			"blk.0.ffn_norm.weight", 8,
+			"blk.0.ffn_norm.bias", 8,
+		)...)
 	}
+	return append(tensors, tensorInfos(
+		"blk.0.attn_q_norm.weight", 4, 2,
+		"blk.0.attn_k_norm.weight", 4, 1,
+	)...)
 }
 
-func TestReadWeightsPhi3LongRoPEAndFusedFFN(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "phi3", BlockCount: 1, ContextLength: 128,
+func phi3WeightSpec(contextLength uint32) Spec {
+	return Spec{CommonSpec: CommonSpec{Architecture: "phi3", BlockCount: 1, ContextLength: contextLength,
 		EmbeddingLength: 8, FeedForwardLength: 16,
-
 		VocabularySize: 32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{OriginalContextLength: 32,
 		HeadCount: 2, HeadCountKV: 2, KeyLength: 4, ValueLength: 4,
 		RopeDimensionCount: 4, RopeScalingType: "longrope",
 		RopeAttentionFactor: 1.1},
 	}
-	file := &gguf.File{Tensors: tensorInfos(
+}
+
+func phi3WeightTensors() []gguf.TensorInfo {
+	return tensorInfos(
 		"token_embd.weight", 8, 32, "output_norm.weight", 8,
 		"blk.0.attn_norm.weight", 8,
 		"blk.0.attn_qkv.weight", 8, 24, "blk.0.attn_qkv.bias", 24,
@@ -938,170 +991,10 @@ func TestReadWeightsPhi3LongRoPEAndFusedFFN(t *testing.T) {
 		"blk.0.ffn_down.weight", 16, 8,
 		"blk.0.rope_factors_long.weight", 2,
 		"blk.0.rope_factors_short.weight", 2,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output != nil || layer.AttentionQKV == nil || layer.AttentionQKVBias == nil ||
-		layer.RopeFactors == nil || layer.RopeFactors.Name != "blk.0.rope_factors_long.weight" ||
-		layer.FeedForwardUp.Shape[1] != 32 || layer.FeedForwardGate != nil {
-		t.Fatalf("unexpected Phi-3 weights: %+v", weights)
-	}
-	spec.ContextLength = 16
-	shortWeights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	if shortWeights.Layers[0].RopeFactors == nil ||
-		shortWeights.Layers[0].RopeFactors.Name != "blk.0.rope_factors_short.weight" {
-		t.Fatalf("Phi-3 short-context factors were not selected: %+v", shortWeights.Layers[0])
-	}
+	)
 }
 
-func TestReadWeightsApertus(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "apertus", BlockCount: 1, ContextLength: 128,
-		EmbeddingLength: 8, FeedForwardLength: 16,
-
-		VocabularySize: 32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{OriginalContextLength: 32,
-		HeadCount: 2, HeadCountKV: 1, KeyLength: 4, ValueLength: 4,
-		RopeDimensionCount: 4, RopeScalingType: "longrope",
-		RopeAttentionFactor: 1.1},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32, "output_norm.weight", 8,
-		"output.weight", 8, 32, "blk.0.attn_norm.weight", 8,
-		"blk.0.attn_qkv.weight", 8, 16, "blk.0.attn_qkv.bias", 16,
-		"blk.0.attn_q_norm.weight", 4, "blk.0.attn_k_norm.weight", 4,
-		"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
-		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-		"blk.0.rope_factors_long.weight", 2,
-		"blk.0.rope_factors_short.weight", 2,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output == nil || layer.AttentionQKV == nil || layer.AttentionQKVBias == nil ||
-		layer.AttentionQNorm == nil || layer.AttentionKNorm == nil ||
-		layer.AttentionOutputBias == nil || layer.FeedForwardGate != nil ||
-		layer.RopeFactors == nil || layer.RopeFactors.Name != "blk.0.rope_factors_long.weight" {
-		t.Fatalf("unexpected Apertus weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsGPTNeoX(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "gptneox", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2,
-		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 2},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8, "output_norm.bias", 8,
-		"output.weight", 8, 32,
-		"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
-		"blk.0.attn_qkv.weight", 8, 24, "blk.0.attn_qkv.bias", 24,
-		"blk.0.attn_output.weight", 8, 8, "blk.0.attn_output.bias", 8,
-		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_norm.bias", 8,
-		"blk.0.ffn_up.weight", 8, 16, "blk.0.ffn_up.bias", 16,
-		"blk.0.ffn_down.weight", 16, 8, "blk.0.ffn_down.bias", 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output == nil || layer.AttentionQKV == nil || layer.AttentionQKVBias == nil ||
-		layer.AttentionQ != nil || layer.FeedForwardNorm == nil ||
-		layer.FeedForwardNormBias == nil || layer.AttentionOutputBias == nil ||
-		layer.FeedForwardUpBias == nil || layer.FeedForwardDownBias == nil ||
-		layer.FeedForwardGate != nil {
-		t.Fatalf("unexpected GPT-NeoX weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsGLM4(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "glm4", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 12,
-
-		VocabularySize: 32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32, "output_norm.weight", 8,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_qkv.weight", 8, 16, "blk.0.attn_qkv.bias", 16,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.post_attention_norm.weight", 8,
-		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_up.weight", 8, 24,
-		"blk.0.ffn_down.weight", 12, 8, "blk.0.post_ffw_norm.weight", 8,
-		"blk.0.rope_freqs.weight", 2,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output != nil || layer.AttentionQKV == nil || layer.AttentionQKVBias == nil ||
-		layer.AttentionQ != nil || layer.AttentionPostNorm == nil ||
-		layer.FeedForwardPostNorm == nil || layer.FeedForwardGate != nil ||
-		layer.FeedForwardUp.Shape[1] != 24 || layer.RopeFactors == nil {
-		t.Fatalf("unexpected GLM4 weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsEXAONE4(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "exaone4", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 12,
-
-		VocabularySize: 32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32, "output_norm.weight", 8,
-		"blk.0.attn_qkv.weight", 8, 16, "blk.0.attn_qkv.bias", 16,
-		"blk.0.attn_q_norm.weight", 4, "blk.0.attn_k_norm.weight", 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.post_attention_norm.weight", 8,
-		"blk.0.ffn_gate.weight", 8, 12, "blk.0.ffn_up.weight", 8, 12,
-		"blk.0.ffn_down.weight", 12, 8, "blk.0.post_ffw_norm.weight", 8,
-		"blk.0.rope_freqs.weight", 2,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output != nil || layer.AttentionNorm != nil ||
-		layer.FeedForwardNorm != nil || layer.AttentionQKV == nil ||
-		layer.AttentionQNorm == nil || layer.AttentionKNorm == nil ||
-		layer.AttentionPostNorm == nil || layer.FeedForwardPostNorm == nil ||
-		layer.FeedForwardGate == nil || layer.RopeFactors == nil {
-		t.Fatalf("unexpected EXAONE 4 weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsFalcon40B(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "falcon", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32, LayerNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4, RopeDimensionCount: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8, "output_norm.bias", 8,
-		"blk.0.attn_norm.weight", 8, "blk.0.attn_norm.bias", 8,
-		"blk.0.attn_norm_2.weight", 8, "blk.0.attn_norm_2.bias", 8,
-		"blk.0.attn_qkv.weight", 8, 16,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output != nil || layer.AttentionQKV == nil || layer.AttentionQKVBias != nil ||
-		layer.AttentionNorm2 == nil || layer.AttentionNorm2Bias == nil ||
-		layer.FeedForwardNorm != nil || layer.FeedForwardGate != nil ||
-		layer.AttentionOutputBias != nil || layer.FeedForwardUpBias != nil ||
-		layer.FeedForwardDownBias != nil {
-		t.Fatalf("unexpected Falcon weights: %+v", weights)
-	}
-}
-
-func TestReadWeightsBitNetSubNormsAndScales(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "bitnet", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 16,
-		VocabularySize:    32, RMSNormEpsilon: 1e-5}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4},
-	}
+func bitNetWeightTensors() []gguf.TensorInfo {
 	tensors := tensorInfos(
 		"token_embd.weight", 8, 32, "output_norm.weight", 8,
 		"blk.0.attn_norm.weight", 8, "blk.0.attn_sub_norm.weight", 8,
@@ -1117,145 +1010,10 @@ func TestReadWeightsBitNetSubNormsAndScales(t *testing.T) {
 	} {
 		tensors = append(tensors, tensorInfo("blk.0."+name, 1))
 	}
-	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
-	layer := weights.Layers[0]
-	if weights.Output != nil || layer.AttentionSubNorm == nil || layer.FeedForwardSubNorm == nil ||
-		layer.AttentionQScale == nil || layer.AttentionKScale == nil ||
-		layer.AttentionVScale == nil || layer.AttentionOutputScale == nil ||
-		layer.FeedForwardGateScale == nil || layer.FeedForwardUpScale == nil ||
-		layer.FeedForwardDownScale == nil {
-		t.Fatalf("unexpected BitNet weights: %+v", weights)
-	}
+	return tensors
 }
 
-func TestReadWeightsGemma2(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "gemma2",
-		BlockCount:        1,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 1,
-		KeyLength:   4,
-		ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.post_attention_norm.weight", 8,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_gate.weight", 8, 16,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-		"blk.0.post_ffw_norm.weight", 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if layer.AttentionQNorm != nil ||
-		layer.AttentionKNorm != nil ||
-		layer.AttentionPostNorm == nil ||
-		layer.FeedForwardPostNorm == nil {
-		t.Fatalf("unexpected Gemma 2 weights: %+v", layer)
-	}
-}
-
-func TestReadWeightsGemma(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "gemma",
-		BlockCount:        1,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 1,
-		KeyLength:   4,
-		ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_gate.weight", 8, 16,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-	)}
-	weights := testcheck.Must(readFixtureWeights(file, spec))(t)
-	layer := weights.Layers[0]
-	if layer.AttentionQNorm != nil ||
-		layer.AttentionKNorm != nil ||
-		layer.AttentionPostNorm != nil ||
-		layer.FeedForwardPostNorm != nil {
-		t.Fatalf("unexpected Gemma weights: %+v", layer)
-	}
-}
-
-func TestReadWeightsRejectsRoPEFactorShape(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "llama",
-		BlockCount:        1,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 1,
-		KeyLength:   4,
-		ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.rope_freqs.weight", 3,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_gate.weight", 8, 16,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-	)}
-	_, err := readFixtureWeights(file, spec)
-	if err == nil || !strings.Contains(err.Error(), "shape") {
-		t.Fatalf("error = %v, want RoPE shape rejection", err)
-	}
-}
-
-func TestReadWeightsRejectsShape(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "llama", EmbeddingLength: 8, VocabularySize: 32}}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 7, 32,
-	)}
-	_, err := readFixtureWeights(file, spec)
-	if err == nil || !strings.Contains(err.Error(), "shape") {
-		t.Fatalf("error = %v", err)
-	}
-}
-
-func TestReadWeightsQwen35Hybrid(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "qwen35",
-		BlockCount:        4,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 1,
-		KeyLength:   4,
-		ValueLength: 4}, RecurrentSpec: RecurrentSpec{SSMConvKernel: 3,
-		SSMInnerSize:          8,
-		SSMStateSize:          2,
-		SSMTimeStepRank:       4,
-		SSMGroupCount:         2,
-		FullAttentionInterval: 4},
-	}
+func qwen35HybridWeightTensors() []gguf.TensorInfo {
 	tensors := tensorInfos(
 		"token_embd.weight", 8, 32,
 		"output_norm.weight", 8,
@@ -1292,20 +1050,17 @@ func TestReadWeightsQwen35Hybrid(t *testing.T) {
 			)...)
 		}
 	}
-	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
-	if !weights.Layers[0].Recurrent || weights.Layers[3].Recurrent ||
-		weights.Layers[0].SSMConv1D == nil || weights.Layers[3].AttentionQNorm == nil {
-		t.Fatalf("unexpected Qwen3.5 layer catalog: %+v", weights.Layers)
-	}
+	return tensors
 }
 
-func TestReadWeightsQwen35MTP(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "qwen35", BlockCount: 1, NextNPredictLayers: 1,
-		EmbeddingLength: 8, FeedForwardLength: 16,
-		VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
-		KeyLength: 4, ValueLength: 4}, RecurrentSpec: RecurrentSpec{SSMConvKernel: 3, SSMInnerSize: 8, SSMStateSize: 2,
-		SSMTimeStepRank: 4, SSMGroupCount: 2, FullAttentionInterval: 1},
-	}
+var qwen35MTPWeightSpec = Spec{CommonSpec: CommonSpec{Architecture: "qwen35", BlockCount: 1, NextNPredictLayers: 1,
+	EmbeddingLength: 8, FeedForwardLength: 16,
+	VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1,
+	KeyLength: 4, ValueLength: 4}, RecurrentSpec: RecurrentSpec{SSMConvKernel: 3, SSMInnerSize: 8, SSMStateSize: 2,
+	SSMTimeStepRank: 4, SSMGroupCount: 2, FullAttentionInterval: 1},
+}
+
+func qwen35MTPWeightTensors() []gguf.TensorInfo {
 	tensors := tensorInfos(
 		"token_embd.weight", 8, 32, "output_norm.weight", 8,
 	)
@@ -1325,7 +1080,7 @@ func TestReadWeightsQwen35MTP(t *testing.T) {
 			prefix+"ffn_down.weight", 16, 8,
 		)...)
 	}
-	tensors = append(tensors, tensorInfos(
+	return append(tensors, tensorInfos(
 		"blk.1.nextn.eh_proj.weight", 16, 8,
 		"blk.1.nextn.enorm.weight", 8,
 		"blk.1.nextn.hnorm.weight", 8,
@@ -1333,111 +1088,22 @@ func TestReadWeightsQwen35MTP(t *testing.T) {
 		"blk.1.nextn.shared_head_norm.weight", 8,
 		"blk.1.nextn.shared_head_head.weight", 8, 32,
 	)...)
-	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
-	mtp := weights.SingleCatalogDraft
-	if len(weights.Layers) != 1 || mtp == nil || mtp.Layer.Recurrent ||
-		mtp.Layer.AttentionQNorm == nil || mtp.EHProjection.Name == "" ||
-		mtp.TokenEmbedding == nil || mtp.OutputNorm == nil || mtp.Output == nil {
-		t.Fatalf("unexpected Qwen3.5 MTP catalog: %+v", mtp)
-	}
-	sidecarTensors := make([]gguf.TensorInfo, 0, len(tensors))
-	for _, item := range tensors {
-		if !strings.HasPrefix(item.Name, "blk.0.") {
-			sidecarTensors = append(sidecarTensors, item)
-		}
-	}
-	sidecar := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: sidecarTensors}, spec))(t)
-	if len(sidecar.Layers) != 0 || sidecar.SingleCatalogDraft == nil || !sidecar.SingleCatalogDraft.MTPOnly {
-		t.Fatalf("unexpected Qwen3.5 MTP-only catalog: %+v", sidecar)
-	}
 }
 
-func TestReadWeightsKimiLinearHybrid(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "kimi-linear", BlockCount: 2, EmbeddingLength: 8,
-		FeedForwardLength: 12,
-		VocabularySize:    32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1, KeyLength: 4,
-		ValueLength: 2, KVLoRARank: 3, RopeDimensionCount: 2,
-
-		LayerKVHeadCounts: []uint32{0, 1}}, MoESpec: MoESpec{ExpertCount: 4, ExpertUsedCount: 2, ExpertFeedForward: 6,
-		SharedExpertFF: 6, LeadingDenseBlocks: 1}, RecurrentSpec: RecurrentSpec{KDAHeadDim: 2, SSMConvKernel: 3, SSMInnerSize: 4,
-
-		RecurrentLayers: []bool{true, false}},
-	}
-	tensors := tensorInfos(
-		"token_embd.weight", 8, 32, "output_norm.weight", 8,
-		"output.weight", 8, 32,
-		"blk.0.attn_norm.weight", 8, "blk.0.attn_q.weight", 8, 4,
-		"blk.0.attn_k.weight", 8, 4, "blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 4, 8,
-		"blk.0.ssm_conv1d_q.weight", 3, 1, 4, 1,
-		"blk.0.ssm_conv1d_k.weight", 3, 1, 4,
-		"blk.0.ssm_conv1d_v.weight", 3, 1, 4, 1,
-		"blk.0.ssm_f_a.weight", 8, 2, "blk.0.ssm_f_b.weight", 2, 4,
-		"blk.0.ssm_beta.weight", 8, 2, "blk.0.ssm_a", 1, 2, 1, 1,
-		"blk.0.ssm_dt.bias", 4, "blk.0.ssm_g_a.weight", 8, 2,
-		"blk.0.ssm_g_b.weight", 2, 4, "blk.0.ssm_norm.weight", 2,
-		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_gate.weight", 8, 12,
-		"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_down.weight", 12, 8,
-		"blk.1.attn_norm.weight", 8, "blk.1.attn_q.weight", 8, 8,
-		"blk.1.attn_kv_a_mqa.weight", 8, 5, "blk.1.attn_kv_a_norm.weight", 3,
-		"blk.1.attn_k_b.weight", 2, 3, 2, "blk.1.attn_v_b.weight", 3, 2, 2,
-		"blk.1.attn_output.weight", 4, 8, "blk.1.ffn_norm.weight", 8,
-		"blk.1.ffn_gate_inp.weight", 8, 4, "blk.1.ffn_gate_exps.weight", 8, 6, 4,
-		"blk.1.ffn_up_exps.weight", 8, 6, 4, "blk.1.ffn_down_exps.weight", 6, 8, 4,
-		"blk.1.exp_probs_b.bias", 4, "blk.1.ffn_gate_shexp.weight", 8, 6,
-		"blk.1.ffn_up_shexp.weight", 8, 6, "blk.1.ffn_down_shexp.weight", 6, 8,
-	)
-	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
-	if !weights.Layers[0].Recurrent || weights.Layers[1].Recurrent ||
-		weights.Layers[0].SSMQueryConv == nil || weights.Layers[0].SSMOutputGateB == nil ||
-		weights.Layers[1].AttentionKB == nil || weights.Layers[1].FeedForwardExpertBias == nil {
-		t.Fatalf("unexpected Kimi Linear catalog: %+v", weights.Layers)
-	}
+// qwen35MTPSidecarWeightTensors is the Qwen3.5 MTP file without its trunk block.
+func qwen35MTPSidecarWeightTensors() []gguf.TensorInfo {
+	return slices.DeleteFunc(qwen35MTPWeightTensors(), func(item gguf.TensorInfo) bool {
+		return strings.HasPrefix(item.Name, "blk.0.")
+	})
 }
 
-func TestReadWeightsRWKV6Qwen2(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "rwkv6qwen2", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 12,
-
-		VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 1}, RecurrentSpec: RecurrentSpec{WKVHeadSize: 4, TimeMixExtraDim: 3, TimeDecayExtraDim: 2},
-	}
-	tensors := tensorInfos(
-		"token_embd.weight", 8, 32, "output_norm.weight", 8,
-		"output_norm.bias", 8, "output.weight", 8, 32,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.time_mix_w1.weight", 8, 15,
-		"blk.0.time_mix_w2.weight", 3, 8, 5,
-		"blk.0.time_mix_lerp_x.weight", 8, 1, 1,
-		"blk.0.time_mix_lerp_fused.weight", 8, 1, 1, 5,
-		"blk.0.time_mix_decay.weight", 8,
-		"blk.0.time_mix_decay_w1.weight", 8, 2,
-		"blk.0.time_mix_decay_w2.weight", 2, 8,
-		"blk.0.time_mix_key.weight", 8, 4,
-		"blk.0.time_mix_value.weight", 8, 4,
-		"blk.0.time_mix_receptance.weight", 8, 8,
-		"blk.0.time_mix_gate.weight", 8, 8,
-		"blk.0.time_mix_output.weight", 8, 8,
-		"blk.0.time_mix_key.bias", 4,
-		"blk.0.time_mix_value.bias", 4,
-		"blk.0.time_mix_receptance.bias", 8,
-		"blk.0.ffn_norm.weight", 8, "blk.0.ffn_gate.weight", 8, 12,
-		"blk.0.ffn_up.weight", 8, 12, "blk.0.ffn_down.weight", 12, 8,
-	)
-	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
-	layer := weights.Layers[0]
-	if !layer.Recurrent || layer.TimeMixW1 == nil || layer.TimeMixOutput == nil ||
-		layer.AttentionQBias == nil || layer.AttentionKBias == nil || layer.AttentionVBias == nil ||
-		weights.OutputNormBias == nil || weights.Output == nil {
-		t.Fatalf("unexpected WKV6-Qwen2 catalog: %+v", layer)
-	}
+var rwkv6WeightSpec = Spec{CommonSpec: CommonSpec{Architecture: "rwkv6", BlockCount: 1, EmbeddingLength: 8,
+	FeedForwardLength: 12,
+	VocabularySize:    32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2}, RecurrentSpec: RecurrentSpec{WKVHeadSize: 4, TimeMixExtraDim: 3, TimeDecayExtraDim: 2},
 }
 
-func TestReadWeightsRWKV6(t *testing.T) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: "rwkv6", BlockCount: 1, EmbeddingLength: 8,
-		FeedForwardLength: 12,
-
-		VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2, HeadCountKV: 2}, RecurrentSpec: RecurrentSpec{WKVHeadSize: 4, TimeMixExtraDim: 3, TimeDecayExtraDim: 2},
-	}
+// rwkv6WeightTensors is an RWKV6 block with fused time-mix lerps, or with the legacy per-input lerps in their place.
+func rwkv6WeightTensors(legacy bool) []gguf.TensorInfo {
 	tensors := tensorInfos(
 		"token_embd.weight", 8, 32, "token_embd_norm.weight", 8,
 		"token_embd_norm.bias", 8, "output_norm.weight", 8,
@@ -1455,57 +1121,14 @@ func TestReadWeightsRWKV6(t *testing.T) {
 		"blk.0.channel_mix_lerp_r.weight", 8, 1, 1, "blk.0.channel_mix_key.weight", 8, 12,
 		"blk.0.channel_mix_value.weight", 12, 8, "blk.0.channel_mix_receptance.weight", 8, 8,
 	)
-	weights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: tensors}, spec))(t)
-	layer := weights.Layers[0]
-	if !layer.Recurrent || layer.TimeMixFirst == nil || layer.TimeMixLN == nil ||
-		layer.ChannelMixKey == nil || layer.AttentionNorm2Bias == nil ||
-		weights.TokenEmbeddingNorm == nil || weights.TokenEmbeddingNormBias == nil ||
-		weights.OutputNormBias == nil || weights.Output == nil {
-		t.Fatalf("unexpected WKV6 catalog: %+v", layer)
+	if !legacy {
+		return tensors
 	}
-	legacy := make([]gguf.TensorInfo, 0, len(tensors)+4)
-	for _, item := range tensors {
-		if item.Name != "blk.0.time_mix_lerp_fused.weight" {
-			legacy = append(legacy, item)
-		}
-	}
+	tensors = slices.DeleteFunc(tensors, func(item gguf.TensorInfo) bool {
+		return item.Name == "blk.0.time_mix_lerp_fused.weight"
+	})
 	for _, suffix := range []string{"w", "k", "v", "r", "g"} {
-		legacy = append(legacy, tensorInfo("blk.0.time_mix_lerp_"+suffix+".weight", 8, 1, 1))
+		tensors = append(tensors, tensorInfo("blk.0.time_mix_lerp_"+suffix+".weight", 8, 1, 1))
 	}
-	legacyWeights := testcheck.Must(readFixtureWeights(&gguf.File{Tensors: legacy}, spec))(t)
-	if legacyWeights.Layers[0].TimeMixLerpFused != nil || legacyWeights.Layers[0].TimeMixLerpW == nil {
-		t.Fatalf("unexpected legacy WKV6 lerp catalog: %+v", legacyWeights.Layers[0])
-	}
-}
-
-// denseBiasedWeightFixture retains the shared tied-output tensor layout.
-func denseBiasedWeightFixture(architecture string) (Spec, *gguf.File) {
-	spec := Spec{CommonSpec: CommonSpec{Architecture: architecture,
-		BlockCount:        1,
-		EmbeddingLength:   8,
-		FeedForwardLength: 16,
-
-		VocabularySize: 32}, AttentionSpec: AttentionSpec{HeadCount: 2,
-		HeadCountKV: 1,
-		KeyLength:   4,
-		ValueLength: 4},
-	}
-	file := &gguf.File{Tensors: tensorInfos(
-		"token_embd.weight", 8, 32,
-		"output_norm.weight", 8,
-		"blk.0.attn_norm.weight", 8,
-		"blk.0.attn_q.weight", 8, 8,
-		"blk.0.attn_k.weight", 8, 4,
-		"blk.0.attn_v.weight", 8, 4,
-		"blk.0.attn_output.weight", 8, 8,
-		"blk.0.attn_output.bias", 8,
-		"blk.0.ffn_norm.weight", 8,
-		"blk.0.ffn_gate.weight", 8, 16,
-		"blk.0.ffn_up.weight", 8, 16,
-		"blk.0.ffn_down.weight", 16, 8,
-		"blk.0.ffn_gate.bias", 16,
-		"blk.0.ffn_up.bias", 16,
-		"blk.0.ffn_down.bias", 8,
-	)}
-	return spec, file
+	return tensors
 }

@@ -9,21 +9,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func tensorBindingFixtures(
-	prefix string,
-	requirements []tensorBinding,
-	optional map[string]bool,
-) []gguf.TensorInfo {
-	fixtures := make([]gguf.TensorInfo, 0, len(requirements))
-	for _, requirement := range requirements {
-		if requirement.optional && !optional[requirement.name] {
-			continue
-		}
-		fixtures = append(fixtures, tensorInfo(prefix+requirement.name, requirement.shapes[0]...))
-	}
-	return fixtures
-}
-
 // TestTensorCatalogProgramIsAuthoritative checks compiled atomic binding.
 func TestTensorCatalogProgramIsAuthoritative(t *testing.T) {
 	const (

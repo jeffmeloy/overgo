@@ -36,7 +36,7 @@ const (
 
 // WanVideoEncoder encodes a validated planar signed [-1, 1] video into a
 // normalized [16, F_lat, H/8, W/8] latent (implemented by both CPU
-// EncodeSourceVideo and GPU vaeEncoderCUDASession.Encode).
+// EncodeClipLatent and GPU vaeEncoderCUDASession.Encode).
 type WanVideoEncoder func(ctx context.Context, plan sourceCodecPlan, source []float32) ([]float32, error)
 
 // WanConditioningInput carries optional visual conditioning slots (start/end

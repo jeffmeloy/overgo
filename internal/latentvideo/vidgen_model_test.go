@@ -16,7 +16,7 @@ import (
 
 // TestDecodeClipSource pins the decode convention round-trip: solid
 // per-channel frames encoded to MP4 come back as planar [channel]
-// [frame][height][width] values in [0, 1] within codec tolerance, and that one
+// [frame][height][width] signed values in [-1, 1] within codec tolerance, and that one
 // stream gives the same values whatever place its tag gives its colour samples
 // (media.ResizeSiting).
 func TestDecodeClipSource(t *testing.T) {
@@ -49,7 +49,8 @@ func TestDecodeClipSource(t *testing.T) {
 				sum += float64(decoded[(channel*frames+f)*spatial+pixel])
 			}
 		}
-		mean := sum / float64(frames*spatial)
+		// A signed value's place in [0, 1], where the levels are written.
+		mean := (sum/float64(frames*spatial) + 1) / 2
 		if math.Abs(mean-float64(levels[channel])) > 0.05 {
 			t.Fatalf("channel %d mean %.4f, want %.2f within codec tolerance", channel, mean, levels[channel])
 		}

@@ -95,9 +95,9 @@ func ListCaptionedClips(root string, limit int) ([]captionedClip, error) {
 }
 
 // DecodeClipSource decodes one clip into the planar [channel][frame]
-// [height][width] source tensor in [0, 1] -- the exact convention the
-// adaptive causal encoder consumes -- scaled to the requested shape and
-// truncated to its frame count. A clip shorter than the requested
+// [height][width] source tensor in signed [-1, 1] -- what the Wan encoder
+// takes (WanVideoEncoder) and the DiT's latents decode to -- scaled to the
+// requested shape and truncated to its frame count. A clip shorter than the requested
 // frame count is refused rather than padded with invented frames.
 func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVideoShape) ([]float32, error) {
 	if !checked.Equal(shape.Channels, 3) || !checked.PositiveInts(shape.Frames, shape.Height, shape.Width) {
@@ -142,7 +142,7 @@ func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVide
 		}
 		for pixel := range spatial {
 			for channel := range 3 {
-				pixels[(channel*shape.Frames+frame)*spatial+pixel] = float32(frameBytes[3*pixel+channel]) / 255
+				pixels[(channel*shape.Frames+frame)*spatial+pixel] = media.U8ToSignedUnitF32(frameBytes[3*pixel+channel])
 			}
 		}
 	}
@@ -153,19 +153,4 @@ func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVide
 		return nil, fmt.Errorf("vidgen: decode %q exit %d: %v: %s", filepath.Base(path), receipt.ExitCode, err, strings.TrimSpace(stderr.Tail()))
 	}
 	return pixels, nil
-}
-
-// EncodeClipLatent runs one decoded clip through the checkpoint-derived
-// causal encoder and the profile's channel-wise affine, yielding the
-// normalized latent space the DiT trains in.
-func EncodeClipLatent(ctx context.Context, checkpoint string, graph vaeEncoderPlan, plan sourceCodecPlan, source []float32) ([]float32, error) {
-	meanLatent, err := EncodeSourceVideo(ctx, checkpoint, graph, plan, source)
-	if err != nil {
-		return nil, err
-	}
-	normalized := make([]float32, len(meanLatent))
-	if err := normalizeSourceLatent(normalized, meanLatent, plan); err != nil {
-		return nil, err
-	}
-	return normalized, nil
 }

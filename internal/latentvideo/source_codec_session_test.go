@@ -37,7 +37,7 @@ func TestLiveEditSourceCodec(t *testing.T) {
 	plan := testcheck.Must(CompileSourceCodecBoundary(profile, SourceVideoShape{Channels: 3, Frames: 5, Height: 32, Width: 32}))(t)
 	source := loadRealSourceCrops(t, plan.Source)
 	hostStarted := time.Now()
-	want := testcheck.Must(EncodeSourceVideo(t.Context(), checkpoint, graph, plan, source))(t)
+	want := testcheck.Must(EncodeClipLatent(t.Context(), checkpoint, graph, plan, source))(t)
 	hostWall := time.Since(hostStarted)
 	session := testcheck.Must(newVAEEncoderCUDASession(checkpoint, graph, 0))(t)
 	defer session.Close()

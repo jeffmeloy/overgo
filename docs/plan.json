@@ -6,6 +6,15 @@
       "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
       "steps": [
         {
+          "id": "own-targets-next-cycle",
+          "title": "Hold a publication to the cells its cycle chose, not to a target it filed itself.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestProposedGapVerifierReadsTheStore$'",
+          "files": [
+            "cmd/validate"
+          ],
+          "rationale": "The 12-24 cycle at 54e2162ff measured its 22 cells, published scorecard-20261225T045339Z and filed six declines; its own landing was then refused. The Un-0 video-gen load-time decline names a proof cell, markTimingTargets read it from the plan as a 23rd timing cell, and the check held the publication to 23 where its cycle chose 22. Any decline on a metric a proof cell answers does this to the cycle that finds it. A target marks cells for the cycles after the publication that filed it."
+        },
+        {
           "id": "scorecard",
           "title": "Measure the 22 closing cells at trunk and publish that cycle's scorecard.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
@@ -21,6 +30,40 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
+          "id": "one-sampling-report",
+          "title": "Report sampling settings on /props, /slots and /completion from the definition the sampler runs.",
+          "verify": "go test -count=1 ./internal/server -run '^TestPropsAndSlotsReportTheSamplersSettings$'",
+          "files": [
+            "internal/server",
+            "internal/sampling",
+            "internal/modelrecipe"
+          ],
+          "rationale": "SQA-1012: sampling settings are hand-copied into five definitions (sampling.Policy, sampling.Config, propertiesSamplingParams, slotStatusParams, /completion's generation_settings), and the copies disagree on live routes: /props answers no breakers where the policy applies four and omits adaptive and n-gram; /slots omits breakers, grammar and n-gram; /completion echoes the request's breakers and omits the rest. Derive the three from the definition the sampler runs. The reports change, sampling does not."
+        },
+        {
+          "id": "fold-family-checks",
+          "title": "Check every model family's weight reading through one table of what each family adds.",
+          "verify": "go test -count=1 ./internal/model",
+          "files": [
+            "internal/model"
+          ],
+          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted: one table for the 137 weight-reading tests, where a family's fixture is the expectation and its row names only what the family adds. The owner's test audit at 442a5f84b (outside the repo): 78 TestReadWeights tests caught no injected error alone. Its 17 uncaught errors sit in block builders and spec validators, which no weight reading reaches: not this row's. Drop no assertion."
+        },
+        {
+          "id": "retire-tombstones",
+          "title": "Delete the tests that only check deleted machinery stays deleted.",
+          "verify": "go test -count=1 ./cmd/gate ./internal/repoanalysis",
+          "files": [
+            "cmd/gate",
+            "cmd/loop",
+            "cmd/validate",
+            "cmd/train",
+            "internal/repoanalysis",
+            "skill.md"
+          ],
+          "rationale": "Read at 54e2162ff: 14 tests only stat paths or try flags deleted 2.5 to 3 months ago, and nothing in the tree names what they guard: the 11 Test*Gone of cmd/gate/machinery_gone_test.go, TestShareCardFlagRemoved, TestCompatibilityCommandIsGone, TestTrainRoutesEveryProbe. Three kept rules already refuse a package or command nothing reaches. Delete them with skill.md's citation of TestClosureLedgerGone and the held-read entries. About 9 KB and 14 tests; no new test."
+        },
+        {
           "id": "card-test-redraws",
           "title": "Cut the redraws and second opens confirmed by reading in the other card packages.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo ./internal/mediacapability ./internal/inference ./internal/sensenovarecipe -run '^(TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels|TestAServedRequestRedrawsAClipByItsDepth|TestHeldResidentReplay|TestFlashNextDecodeRoundIsStratas|TestFrozenSenseNovaGeneration)$'",
@@ -34,17 +77,6 @@
             "docs/image_video_protocol.json"
           ],
           "rationale": "About 8 min a sweep, read and not yet timed: the codec memory test's three repetitions to two; 2 steps on the depth redraw, which holds no ComfyUI bar; four Flash Next sittings into the two tests that open the same runner; SenseNova's full generation into the frozen case that draws it; paired fixtures on one runner. Only with an undo check on the card each: the camera latent floor and the guided picture-to-video cases, which served tests redraw (6.7). Not TabFM's cases, its statistical floor."
-        },
-        {
-          "id": "one-sampling-report",
-          "title": "Report sampling settings on /props and /slots from the definition the sampler runs.",
-          "verify": "go test -count=1 ./internal/server -run '^TestPropsAndSlotsReportTheSamplersSettings$'",
-          "files": [
-            "internal/server",
-            "internal/sampling",
-            "internal/modelrecipe"
-          ],
-          "rationale": "SQA-1012: sampling settings are hand-copied into four definitions (sampling.Policy, sampling.Config, propertiesSamplingParams, slotStatusParams), and the copies disagree on live routes: /props answers an empty dry_sequence_breakers where the runtime policy applies four and omits the adaptive and n-gram settings; /slots omits breakers, grammar and n-gram. Derive both reports from the one definition the sampler executes, so a new setting is written once. A defect fix: the reports change, sampling does not."
         },
         {
           "id": "release-without-context",
@@ -64,13 +96,15 @@
           "rationale": "SQA-1014: twelve Close or Release methods take a context they ignore (cuda device and executor, graphruntime, latentvideo, mediacapability, thoughtbank), and 273 context.WithoutCancel sites stand around them; modelartifact.FromGGUFPath and latentvideo.EncodeSourceVideo take none, so no caller can stop them; three video sessions keep a request's context on the struct. One wave: executor.go re-owes every card test, so land it beside card-test-overlap and pay one sweep. Count the wrappers before and after."
         },
         {
-          "id": "fold-family-checks",
-          "title": "Check every model family's weight reading through one table of what each family adds.",
-          "verify": "go test -count=1 ./internal/model",
+          "id": "delete-research-admission",
+          "title": "Delete the research admission study: its verbs, harness and tests.",
+          "verify": "go test -count=1 ./internal/pilot ./internal/repoanalysis",
           "files": [
-            "internal/model"
+            "internal/pilot",
+            "cmd/evaluate",
+            "docs"
           ],
-          "rationale": "The owner keeps all 137 registered architectures (12-23), so their checks are folded, not deleted: one table for the frame around 137 weight-reading tests, each family naming what it adds and what must be present or absent. The owner's test audit at 442a5f84b (outside the repo): 234 of the package's tests (308 KB), 78 of them TestReadWeights, caught no injected error alone, and nothing caught 17: the table asserts those. 35 tests elsewhere were sole catchers: merge, drop no assertion."
+          "rationale": "Split from graduate-or-delete: the one closed study nothing else in internal/pilot needs. Its admitted arm ran once (1dcdf0062, admission 394c98da), internal/evaluation replays that record from raw JSON without this code, and no step names the four arms left pending. Delete research_admission.go, pilottest, cmd/evaluate's research.go and the -admit-research and -research verbs with their tests: 39 KB of production, 41 KB of tests. cmd/evaluate re-owes its card tests: land beside release-without-context."
         },
         {
           "id": "fold-served-and-stored-checks",
@@ -81,20 +115,6 @@
             "internal/overgodb"
           ],
           "rationale": "The owner's test audit at 442a5f84b (outside the repo): 105 tests of internal/server (138 KB) and 55 of internal/overgodb (97 KB) each ran five or more injected errors and caught none alone, while nothing caught 14 and 10. Running the same code is not asserting the same thing: read the copies, merge where one fixture and one behaviour are written twice, and sharpen a merged check on the uncaught errors. Helpers stay package-local. Retire the row with its count if it folds under 20 KB."
-        },
-        {
-          "id": "graduate-or-delete",
-          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest, and share a fit kernel only if two fitters remain.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
-          "files": [
-            "internal/pilot",
-            "internal/trainingworkflow",
-            "cmd/evaluate",
-            "cmd/validate",
-            "cmd/gate",
-            "docs"
-          ],
-          "rationale": "internal/pilot is 398 KB of production and 28 test files, and open steps still list it: run this when they land. Only closed pilots, with no open step reusing code or captures and no receipt unverified: delete each one's verb, harness and tests in one change, keeping its verdict and receipt SHA-256 in one record. Preserve OvergoDB. The audit adds cmd/gate/machinery_gone_test.go's 11 Test*Gone tombstones: retire those whose machinery cannot return, and skill.md's mention of TestClosureLedgerGone with it."
         }
       ]
     },
@@ -308,6 +328,20 @@
           "rationale": "Require new unaided donor wins over cited receiver, compatible frozen table and reader, and cost recovery. Test native embeddings before projection or additive correction with zero injection. Freeze hashed rows and bind spans, roles, models, tokenizer, tap, mask, numerics and snapshot. Reject lookup, cited, shuffled or placebo ties, retention loss or excess cost. Test stale, revoked, collision, paraphrase, reload and rollback."
         },
         {
+          "id": "graduate-or-delete",
+          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest, and share a fit kernel only if two fitters remain.",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestClosedPilotReceiptsReplayAfterCleanup$'",
+          "files": [
+            "internal/pilot",
+            "internal/trainingworkflow",
+            "cmd/evaluate",
+            "cmd/validate",
+            "cmd/gate",
+            "docs"
+          ],
+          "rationale": "Read at 54e2162ff: 305 KB of internal/pilot's 395 KB of production is three closed studies (donor bridge 198, weight adapter 47, memory controls 60). They stay until matched-target-image and offline-donor-reader land, whose bridge, adapter and donor-value work plausibly builds on them. First move the adapter's two decoders the live audit supply reads to the foundation. Then delete each study's verbs, harness and tests in one change, verdict and receipt SHA-256 in one record. Preserve OvergoDB."
+        },
+        {
           "id": "consolidate-route",
           "title": "Qualify the smallest recurring route or edit fold with actual net savings and intact retention after quantized reload.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestConsolidatedRecipeBreakEvenAndReload$'",
@@ -478,6 +512,96 @@
           "depends_on": [
             "repair-memory/freeze-and-compound"
           ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-2521f5241b45be0e-20261225t045339z",
+      "title": "Restore Un-0 video-gen load-time to 0.457079 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 video-gen load-time to 0.457079 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2521f5241b45be0e -target 0.45707900000000007 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 0.246759 to 1.664354 (+1.417595, +574.5%, allowed 0.21032; load phase, the median of its run's attempts)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-64f6f8297abbe141",
+      "title": "Restore Qwen3.8 Flash Next inference first-output to 4878.09945 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.8 Flash Next inference first-output to 4878.09945 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-64f6f8297abbe141 -target 4878.099454999999 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.8 Flash Next first-output, {Metric:time to prefill, a fresh prompt of 16384 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 4834.76819 to 4885.54164 (+50.773446, +1.1%, allowed 43.33126; serving time to prefill a fresh prompt of 16384 tokens, its size read once before on the loaded m...\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-8f4328a062d02910",
+      "title": "Restore Qwen3.8 Flash Next inference first-output to 1445.02534 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.8 Flash Next inference first-output to 1445.02534 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-8f4328a062d02910 -target 1445.0253439999994 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.8 Flash Next first-output, {Metric:time to prefill, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 1419.81492 to 1448.05015 (+28.235225, +2.0%, allowed 25.21042; serving time to prefill a fresh prompt of 4096 tokens, its size read once before on the loaded mod...\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-94ded9a77924776c",
+      "title": "Restore Qwen3.5-4B inference peak-device-memory to 8.84565312e+09 bytes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.5-4B inference peak-device-memory to 8.84565312e+09 bytes",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-94ded9a77924776c -target 8.84565312e+09 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.5-4B peak-device-memory, {Metric:peak device memory Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c082e9148297ef469c688850984fe15cdc1bcb69c3c8199c1124d4f7295848fd}: 8.84565312e+09 to 8.99484224e+09 (+149189120, +1.7%, allowed 0; serving peak device memory, the newest measured attempt)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-aaf4acf860230f97",
+      "title": "Restore Qwen3.8 Flash Next inference load-time to 32576.8148 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.8 Flash Next inference load-time to 32576.8148 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-aaf4acf860230f97 -target 32576.814841999992 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.8 Flash Next load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 28015.5315 to 38984.0515 (+10968.5199, +39.2%, allowed 4561.28334; load phase, the median of its run's attempts)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-b889eaf432334c44",
+      "title": "Restore Qwen3.8-27B inference peak-device-memory to 2.27764221e+10 bytes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.8-27B inference peak-device-memory to 2.27764221e+10 bytes",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-b889eaf432334c44 -target 2.277642208e+10 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.8-27B peak-device-memory, {Metric:peak device memory Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:8c3e243a38d9f6f7bf91c9f125f0ca95501069a7fc6f05c1bb0282bc54999182}: 2.27764221e+10 to 2.3011299e+10 (+234876928, +1.0%, allowed 0; serving peak device memory, the newest measured attempt)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
         }
       ]
     }

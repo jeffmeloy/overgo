@@ -26,7 +26,7 @@
             "internal/tensor",
             "cmd/evaluate"
           ],
-          "rationale": "The owner put this in the v14 chain. The adapter (TE-PK-Minimax-H3 at 509844eb, Apache-2.0, staged) is applied by a GPL-3.0 node, run in place for the recording and never copied. Recorded: rows are the 32B's Qwen2.5 tokens, the LoRA is a BF16 forward hook (so the projection carries it), the map is F32, row 0 the pack's sink. Tokens, embedding and row 0 hold bit for bit; torch 2.14.1 no longer repeats the older stack, so each deeper state's median row is held within the farthest row of ComfyUI's own other arithmetics."
+          "rationale": "The adapter (TE-PK-Minimax-H3 at 509844eb, Apache-2.0, staged) is applied by a GPL-3.0 node, run in place to record and never copied. Recorded: rows are the 32B's Qwen2.5 tokens, the LoRA is a BF16 forward hook (so the projection carries it), the map is F32, row 0 the pack's sink. Tokens, embedding and row 0 hold bit for bit; torch 2.14.1 no longer repeats the older stack, so each deeper state's median row is held within the farthest row of ComfyUI's other arithmetics."
         },
         {
           "id": "platos-key-pictures",

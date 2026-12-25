@@ -2,31 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "trunk-faults",
-      "title": "Fix what trunk computes wrongly, ahead of new capability.",
-      "steps": [
-        {
-          "id": "run-sources-from-request",
-          "title": "Derive a run's sources on the server from the stored files its request names.",
-          "verify": "go test -count=1 ./internal/server -run '^(TestNativeAudioProtocolUsesActiveRecipeSession|TestBookStudioImageRequest|TestFantasiProjectedPreviewsAndVideo)$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "SQA-1024, read at e3b4432cb: a stored file in a request is a source of its run only in the list form. reference_1, and reference_audio on /v1/audio/speech, pass a check that only parses the id: no source is recorded, and an unstored id passes. BookStudio's port sends every spoken line's voice that way. All 3 submit paths call prepareWorkflowInput: derive sources there, in control order; refuse an id the store lacks. Do not spread the list form's media-type check: it refuses 142 of 172 stored requests."
-        },
-        {
-          "id": "dit-clip-latent-once",
-          "title": "Normalise a training clip's latent once.",
-          "verify": "go test -count=1 ./cmd/train -run '^TestDiTRouteRecordsItsProgram$'",
-          "files": [
-            "internal/latentvideo",
-            "cmd/train"
-          ],
-          "rationale": "Confirmed in the code: latentvideo's source encoder returns the latent already normalised by the profile's channel mean and std (source_codec.go), and EncodeClipLatent normalised it again (vidgen.go, since 9b0bc47db). Its one caller is cmd/train's DiT route, so a real clip trained as (z - m - m*s)/s^2. Delete EncodeClipLatent and call the encoder; no test, the second pass is gone. Read, not settled: the edit route feeds the encoder [0,1] pixels like this decode, Wan's conditioning [-1,1]."
-        }
-      ]
-    },
-    {
       "id": "pace",
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
@@ -129,6 +104,31 @@
             "docs"
           ],
           "rationale": "Split from card-test-redraws, about 115 s a sweep: TestSenseNovaFullGenerationLeadership draws the request that TestFrozenSenseNovaGeneration's case 2 draws, to the same picture (ae806765). Its name is in docs/image_video_protocol.json, whose digest cmd/validate pins beside four more documents. First ask whether the scorecard already holds the wall and peak claim it asserts (its wall bound failed on a busy host, 220.9 s over 206.0): if so delete the test, else fold its assertions into case 2."
+        }
+      ]
+    },
+    {
+      "id": "trunk-faults",
+      "title": "Fix what trunk computes wrongly, ahead of new capability.",
+      "steps": [
+        {
+          "id": "run-sources-from-request",
+          "title": "Derive a run's sources on the server from the stored files its request names.",
+          "verify": "go test -count=1 ./internal/server -run '^(TestNativeAudioProtocolUsesActiveRecipeSession|TestBookStudioImageRequest|TestFantasiProjectedPreviewsAndVideo)$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "SQA-1024, read at e3b4432cb: a stored file in a request is a source of its run only in the list form. reference_1, and reference_audio on /v1/audio/speech, pass a check that only parses the id: no source is recorded, and an unstored id passes. BookStudio's port sends every spoken line's voice that way. All 3 submit paths call prepareWorkflowInput: derive sources there, in control order; refuse an id the store lacks. Do not spread the list form's media-type check: it refuses 142 of 172 stored requests."
+        },
+        {
+          "id": "dit-clip-latent-once",
+          "title": "Normalise a training clip's latent once.",
+          "verify": "go test -count=1 ./cmd/train -run '^TestDiTRouteRecordsItsProgram$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/train"
+          ],
+          "rationale": "Confirmed in the code: latentvideo's source encoder returns the latent already normalised by the profile's channel mean and std (source_codec.go), and EncodeClipLatent normalised it again (vidgen.go, since 9b0bc47db). Its one caller is cmd/train's DiT route, so a real clip trained as (z - m - m*s)/s^2. Delete EncodeClipLatent and call the encoder; no test, the second pass is gone. Read, not settled: the edit route feeds the encoder [0,1] pixels like this decode, Wan's conditioning [-1,1]."
         }
       ]
     },

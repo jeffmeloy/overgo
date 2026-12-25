@@ -38,18 +38,7 @@
             "internal/server",
             "internal/mediacapability"
           ],
-          "rationale": "BookStudio's voices are its last binary besides ffmpeg: drama3 runs llama.cpp's llama-tts on drama3-4bpw-k256.gguf (17.3 GB, a qwen35moe backbone) and mmproj-drama3-q8_0.gguf (2.2 GB): text, acting tags, a reference WAV and its transcript in; ten codebooks at 21.5 Hz through a DAC to 44.1 kHz out. speechsynth holds PocketTTS alone, with reference-audio voices on /v1/audio/speech. Hold the codes, then the wave. Neither file nor llama-tts is on this machine: decision stage-drama3."
-        },
-        {
-          "id": "h3-refmod",
-          "title": "Attach BookStudio's 8 s joint video and audio reference on a chain's first hop at a returning location.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3RefMod$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "Counted 12-25: v14 attaches it only to a scene's first hop at a location an earlier scene used (no music-bed test). In the one staged v14 film that is 1 of 25 hops; no staged hop is stamped and no render here used it. It needs the MiniMaxH3Mod node pack (54f93eb, MIT, not on this machine) for a recording and a causal multi-frame H3 VAE encoder trunk lacks; its audio block fits a reference sound and its video rows the guide's packing. Decision build-refmod."
+          "rationale": "BookStudio's voices are its last binary besides ffmpeg: drama3 runs llama.cpp's llama-tts on drama3-4bpw-k256.gguf (17.3 GB, a qwen35moe backbone) and mmproj-drama3-q8_0.gguf (2.2 GB): text, acting tags, a reference WAV and its transcript in; ten codebooks at 21.5 Hz through a DAC to 44.1 kHz out. speechsynth holds PocketTTS alone. Hold the codes, then the wave. The pair is staged at models/Drama-3-GGUF (LattifAI/Drama-3-GGUF, licence other); llama-tts is built in place for the one recording."
         }
       ]
     },
@@ -57,6 +46,16 @@
       "id": "targeted-studies",
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [
+        {
+          "id": "retest-one-pass",
+          "title": "Run one lane pass for each ask: a finished re-test starts no successor by itself.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestARetestRunsOnePassForEachAsk$'",
+          "files": [
+            "cmd/loop",
+            "internal/landing"
+          ],
+          "rationale": "A re-test restarts at the newest commit after every yield. From 12-15 to 12-20, the runner always on, re-runs cost 10.6 process-minutes a code landing (289 landings) and found 8 failures; from 12-21 to 12-24, no runner on two of the days, 3.2 (258 landings) and 3. The owner's order puts development ahead of background verification, and the lanes share the card with every landing's check. A pass runs when asked (a cycle, a session's end, the lead after a batch) and the commit stays due between."
+        },
         {
           "id": "klein-prompt-product",
           "title": "Bring Klein's 512-row prompt encoder to sd-server's 30 ms.",
@@ -215,6 +214,17 @@
             "internal/latentvideo"
           ],
           "rationale": "Deferred by the owner (12-24): shared-seed Z-Image-Turbo single-subject cards already hold character and wardrobe identity without matting. Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict."
+        },
+        {
+          "id": "h3-refmod",
+          "title": "Attach BookStudio's 8 s joint video and audio reference on a chain's first hop at a returning location.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3RefMod$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "Deferred by count (12-25): v14 attaches the reference only to a scene's first hop at a location an earlier scene used (no music-bed test), 1 of 25 hops in the one staged v14 film; no staged hop is stamped and no render here used it. Building needs the MiniMaxH3Mod node pack (54f93eb, MIT) run in place for a recording and a causal multi-frame H3 VAE encoder trunk lacks. Build when a staged v14 film stamps several returning hops."
         }
       ]
     },
@@ -364,33 +374,6 @@
   ],
   "decisions": [
     {
-      "id": "stage-drama3",
-      "question": "drama3-speech needs drama3-4bpw-k256.gguf (17.3 GB), mmproj-drama3-q8_0.gguf (2.2 GB) and llama-tts for one reference take. None is on this machine. Stage them, or keep PocketTTS as the only native voice?",
-      "options": [
-        "stage the Drama 3 pair and llama-tts",
-        "keep PocketTTS as the only native voice"
-      ],
-      "recommendation": "stage the Drama 3 pair and llama-tts",
-      "blocks": [
-        "bookstudio-integration/drama3-speech"
-      ],
-      "asked": "2026-12-24"
-    },
-    {
-      "id": "build-refmod",
-      "question": "h3-refmod was counted before building: BookStudio v14 gives the 8 s reference to 1 of 25 hops in the one v14 film staged here (ch1-sc4-sh01, from ch1-sc1-sh02), no staged hop is stamped to take it and no render on this machine used it. Building it needs a recording with the MiniMaxH3Mod node pack (MIT, to be fetched and run in place) and a native multi-frame H3 video VAE encoder, the costly part, which nothing else queued needs. A hop without the reference is still a valid v14 render. Build it now, or wait for a film that uses it?",
-      "options": [
-        "wait until a staged v14 film stamps several returning hops",
-        "build it now",
-        "drop the row"
-      ],
-      "recommendation": "wait until a staged v14 film stamps several returning hops",
-      "blocks": [
-        "bookstudio-integration/h3-refmod"
-      ],
-      "asked": "2026-12-25"
-    },
-    {
       "id": "push-origin",
       "question": "Trunk is 546 commits ahead of origin's main, the default branch and the target of every earlier push; origin's master has not moved since 2026-09-18. go run ./cmd/loop -push refuses a worker's session. Once confidence/readme lands, who hands origin that commit, and to which branch? A local audit of the 546 found no credential, no new blob over 10 MB and one author identity. The repository is public (gh repo view, 12-24): a push publishes the whole range. SECURITY.md still calls it private and gives the owner's personal address; correcting it waits on this answer.",
       "options": [
@@ -401,16 +384,6 @@
       "recommendation": "the owner runs go run ./cmd/loop -push \u003ccommit\u003e -confirm-push, to main",
       "asked": "2026-12-24",
       "owners_act": "push"
-    },
-    {
-      "id": "retest-cadence",
-      "question": "A re-test restarts at the newest commit after every yield. From 12-15 to 12-20, the runner always on, re-runs cost 10.6 process-minutes a code landing (289 landings) and found 8 failures. From 12-21 to 12-24, with no runner on two of the days, they cost 3.2 (258 landings) and found 3, the latest 65 h after its landing. Should a re-test, once asked for, run one pass and stop, the next waiting for whoever asks (a measurement cycle, a session's end), or keep restarting after every landing?",
-      "options": [
-        "one pass for each ask",
-        "keep restarting after every yield"
-      ],
-      "recommendation": "one pass for each ask",
-      "asked": "2026-12-24"
     }
   ]
 }

@@ -49,9 +49,8 @@ func closingFixture(t *testing.T, _ string) (string, func(rows ...string) string
 // (verification/pause-and-batch). It had started after every landing, at each session, prompt and test run by hand, and
 // after each measurement, and no pause held it. Two landings under a pause start none and leave the later commit due; an
 // ask, a runner's own start and a runner already started are each refused. Resumed, one ask starts one runner, which
-// runs the later commit once in the lanes checkout; beside it a second runner runs nothing and an ask starts none. A
-// landing while it runs is handed to no runner under a pause recorded meanwhile, the run's own failure said, and the
-// first ask after the next resume starts the one that runs it.
+// runs the later commit once in the lanes checkout; beside it a second runner runs nothing and an ask starts none. The
+// run's own failure is said, and a commit landed while it runs waits for the first ask after the next resume.
 func TestAPauseKeepsTheLatestRetestDue(t *testing.T) {
 	t.Parallel()
 	root, commitPlan := closingFixture(t, "")
@@ -96,7 +95,7 @@ func TestAPauseKeepsTheLatestRetestDue(t *testing.T) {
 	land(first)
 	land(second)
 	askErr, startErr := ask(), startLanesRunner(t.Context(), trunk)
-	began := runLanesDue(t.Context(), trunk, io.Discard, runs(func() error { return nil }), start)
+	began := runLanesDue(t.Context(), trunk, io.Discard, runs(func() error { return nil }))
 	made := testcheck.Must(filepath.Glob(processlock.LanesRunner.Path(trunk, "*")))(t)
 	for name, err := range map[string]error{"an ask": askErr, "a runner's start": startErr, "a started runner": began} {
 		if err == nil || !strings.Contains(err.Error(), "the owner pauses the fixture") {
@@ -111,22 +110,22 @@ func TestAPauseKeepsTheLatestRetestDue(t *testing.T) {
 	testcheck.NoError(t, ask())
 	var output bytes.Buffer
 	testcheck.NoError(t, runLanesDue(t.Context(), trunk, &output, runs(func() error {
-		testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { return errors.New("a second runner ran the lanes") }, start))
+		testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { return errors.New("a second runner ran the lanes") }))
 		testcheck.NoError(t, ask())
 		land(third)
 		pause()
 		return errors.New("the cuda lane did not pass")
-	}), start))
+	})))
 	if starts != 1 || !slices.Equal(ran, []string{second}) {
 		t.Fatalf("after the resume %d runners started and the lanes ran at %q; want one, at %s alone, the later landing left due", starts, ran, second)
 	}
-	if said := output.String(); !strings.Contains(said, "did not pass: the cuda lane did not pass") || !strings.Contains(said, "the later commit stays due") {
-		t.Fatalf("the runner said:\n%s\nwant its run's failure and the later commit left due", said)
+	if said := output.String(); !strings.Contains(said, "did not pass: the cuda lane did not pass") {
+		t.Fatalf("the runner said:\n%s\nwant its run's failure", said)
 	}
 
 	resume()
 	testcheck.NoError(t, ask())
-	testcheck.NoError(t, runLanesDue(t.Context(), trunk, &output, runs(func() error { return nil }), start))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunk, &output, runs(func() error { return nil })))
 	testcheck.NoError(t, ask())
 	if starts != 2 || !slices.Equal(ran, []string{second, third}) {
 		t.Fatalf("after the second resume %d runners started in all and the lanes ran at %q; want the one ask's, at %s, and none once it passed", starts, ran, third)
@@ -140,7 +139,7 @@ func TestLanesYieldToAnExclusiveRestorationTurn(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "")
 	root, commit := closingFixture(t, "")
 	commit("kept", "closing")
-	trunk, next := trunkAt(t, root), func() error { return nil }
+	trunk := trunkAt(t, root)
 	testcheck.Must(lanesAfterLanding(trunk, "closing/do", commit("kept")))(t)
 	release := testcheck.Must(processcontrol.HoldResource(quietmachine.ExclusiveGate(quietmachine.Current())))(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -148,13 +147,13 @@ func TestLanesYieldToAnExclusiveRestorationTurn(t *testing.T) {
 	wait := &pushSaid{needle: "the lanes checkout: waiting", act: cancel}
 	runs := 0
 	run := func(string) error { runs++; return nil }
-	err := runLanesDue(ctx, trunk, wait, run, next)
+	err := runLanesDue(ctx, trunk, wait, run)
 	testcheck.NoError(t, release())
 	if !errors.Is(err, context.Canceled) || runs != 0 {
 		t.Fatalf("while restoring, ran %d times: %v, %s", runs, err, wait.said.String())
 	}
-	testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, run, next))
-	testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, run, next))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, run))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, run))
 	if runs != 1 {
 		t.Fatalf("ran %d times after release, want once", runs)
 	}
@@ -175,7 +174,7 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 		defer func() { panicked = recover() }()
 		_ = runLanesDue(t.Context(), trunkAt(t, root), io.Discard, func(string) error {
 			panic("simulated scope teardown")
-		}, func() error { return nil })
+		})
 	}()
 	if panicked == nil {
 		t.Fatal("simulated abort did not interrupt runLanesDue")
@@ -186,7 +185,7 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), io.Discard, func(string) error {
 		runs++
 		return nil
-	}, func() error { return nil }))
+	}))
 	if runs != 1 {
 		t.Fatalf("next runner ran %d times after interrupted run; want 1", runs)
 	}
@@ -195,7 +194,7 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), io.Discard, func(string) error {
 		runs++
 		return nil
-	}, func() error { return nil }))
+	}))
 	if runs != 1 {
 		t.Fatalf("runner reran commit %d times after verdict; want 1 total", runs)
 	}
@@ -203,8 +202,8 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 
 // TestADeadLanesRunIsRevivedOnce holds reviveLanes to SQA-926: a runner ended before its verdict, by the machine's stop
 // or a kill, leaves its commit due until the re-test is asked for again. Asked while the commit
-// is due with no runner left, reviveLanes starts one a call. It starts none while a process holds the lanes, whose end
-// starts the next runner; none while a runner is being started, which holds its own directory's lock from the
+// is due with no runner left, reviveLanes starts one a call. It starts none while a process holds the lanes;
+// none while a runner is being started, which holds its own directory's lock from the
 // directory's making; and none once the commit has its verdict.
 func TestADeadLanesRunIsRevivedOnce(t *testing.T) {
 	t.Parallel()
@@ -224,7 +223,7 @@ func TestADeadLanesRunIsRevivedOnce(t *testing.T) {
 	var panicked any
 	func() {
 		defer func() { panicked = recover() }()
-		_ = runLanesDue(t.Context(), trunk, io.Discard, func(string) error { panic("the runner is killed") }, func() error { return nil })
+		_ = runLanesDue(t.Context(), trunk, io.Discard, func(string) error { panic("the runner is killed") })
 	}()
 	if panicked == nil {
 		t.Fatal("the fixture's runner was not ended before its verdict")
@@ -245,7 +244,7 @@ func TestADeadLanesRunIsRevivedOnce(t *testing.T) {
 		t.Fatalf("the commit a killed runner left due was given %d runners; want one", starts)
 	}
 	runs := 0
-	testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { runs++; return nil }, func() error { return nil }))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { runs++; return nil }))
 	if starts := revived(); runs != 1 || starts != 0 {
 		t.Fatalf("the commit ran %d times, and with its verdict a runner was started %d times; want one run and no start", runs, starts)
 	}
@@ -253,7 +252,7 @@ func TestADeadLanesRunIsRevivedOnce(t *testing.T) {
 
 // handoffRunner is the program a fixture trunk's runner is built from: started, it waits while the test holds its
 // gate, then says whether its own program still stands and what git rev-parse HEAD says in its checkout, as the
-// lanes runner's first command in starting its successor asks git (buildChecker) through processcontrol, which stats
+// lanes runner's first command asks git through processcontrol, which stats
 // the running program before each command.
 const handoffRunner = `package main
 
@@ -294,7 +293,7 @@ func main() {
 // TestTheLanesRunnerSurvivesItsOwnHandoff holds each lanes runner's directory to the runner while it runs
 // (retest-progress/affected): a start had removed every runner's directory, the running runner's own among them, and its
 // successor's build failed at git rev-parse, processcontrol finding the program it ran gone. Two starts of a fixture
-// trunk's runner, the second while the first runs, as a runner hands off to its successor or two closes overlap, each
+// trunk's runner, the second while the first runs, as two asks overlap, each
 // leave the other's runner its program: each runner holds its directory from its start, though the start that made it
 // let it go, and each runs and asks git once the test lets them. A start whose context ended starts no runner. The
 // directory of a runner that ended, of the canceled start and of each ended runner are removed by the next start; one

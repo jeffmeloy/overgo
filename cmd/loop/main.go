@@ -101,7 +101,7 @@ func run(args []string) error {
 	withdrawRun := flags.String("withdraw", "", "with -leftovers: list the locations the store registers for the checkpoints in one run's output directory, which lies in the experiments folder and is named itself by a committed record, and print a token; withdraws nothing without -confirm, never a location of a model no checkpoint of the run produced, and nothing when a served model or such a model would be left a component with no location")
 	endSession := flags.String("end-session", "", "with -leftovers: record that the session of this id has ended, so its scratch folder can be checked for cleanup without removing it")
 	confirmToken := flags.String("confirm", "", "with -leftovers -delete or -withdraw: the token the listing printed; removes or withdraws exactly the entries that listing showed, a line each, appended to a receipt in the trunk checkout's process state, and is refused when the listing is no longer the same")
-	lanesDueRun := flags.Bool("lanes-due", false, "run the cycle's lanes at the newest commit that landed code, which its landing names due, in the lanes checkout under the trunk's process state, and again at the newest that landed while they ran, until none is newer; runs nothing where another run holds the lanes or a stop is recorded (-lanes-revive starts it)")
+	lanesDueRun := flags.Bool("lanes-due", false, "run the cycle's lanes at the newest commit that landed code, which its landing names due, in the lanes checkout under the trunk's process state, once: one that lands while they run stays due until asked for; runs nothing where another run holds the lanes or a stop is recorded (-lanes-revive starts it)")
 	lanesRevive := flags.Bool("lanes-revive", false, "ask for the re-test: start its runner where a commit is due, no runner runs or is being started and nothing holds the lanes; nothing where the re-test is caught up or runs, and refused under a recorded stop. Nothing else starts one, not a landing, a session, a prompt or -run-tests")
 	checkCampaign := flags.Bool("check-campaign", false, "report campaign history and check the plan's paired protocols and obligations. Without -preflight, check the closing timings, named targets and lane results. Read only")
 	campaignPreflight := flags.Bool("preflight", false, "with -check-campaign: check before a cycle that its criteria can be met, requiring no publication, no lanes and no measurement run of it")
@@ -197,7 +197,7 @@ func run(args []string) error {
 			env := append(lanesRun{}.watchEnvironment(trunk), processcontrol.BackgroundEnvironment+"="+landing.AttemptTurnsOf(loopWorktree))
 			ran := validateTo(signalled, os.Stdout, checkout, roots.Store, env, "-run", "-lanes", "-reached")
 			return errors.Join(ran, context.Cause(signalled))
-		}, func() error { return startLanesRunner(signalled, trunk) })
+		})
 		return errors.Join(ran, gateTemp.Release())
 	}
 	if *trainReference != "" {

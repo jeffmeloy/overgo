@@ -34,7 +34,7 @@ func TestALandingDuringAMeasurementStaysDue(t *testing.T) {
 		return runLanesDue(t.Context(), trunk, &output, func(string) error {
 			t.Error("a runner ran the lanes while a measurement held them")
 			return nil
-		}, func() error { return errors.New("a runner that ran nothing started another") })
+		})
 	}))
 	starts := 0
 	testcheck.NoError(t, reviveLanes(t.Context(), trunk, &output, func() error { starts++; return nil }))

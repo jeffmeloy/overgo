@@ -6,16 +6,6 @@
       "title": "Small host fixes first: each gives card time or a client back to everything below it.",
       "steps": [
         {
-          "id": "retest-one-pass",
-          "title": "Run one lane pass for each ask: a finished re-test starts no successor by itself.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestARetestRunsOnePassForEachAsk$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing"
-          ],
-          "rationale": "A re-test restarts at the newest commit after every yield. From 12-15 to 12-20, the runner always on, re-runs cost 10.6 process-minutes a code landing (289 landings) and found 8 failures; from 12-21 to 12-24, no runner on two of the days, 3.2 (258 landings) and 3. The owner's order puts development ahead of background verification, and the lanes share the card with every landing's check. A pass runs when asked (a cycle, a session's end, the lead after a batch) and the commit stays due between."
-        },
-        {
           "id": "run-tests-own-flags",
           "title": "A recorded test run compiles the commit it names: the caller's build flags make the run unkept.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestARunLikeALandingRecordsWhatItRan$'",

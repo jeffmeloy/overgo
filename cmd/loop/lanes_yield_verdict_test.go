@@ -18,20 +18,21 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestARunAfterAYieldYieldsAgain follows two runs that each yield to a landing, and the run after them, which passes
-// while another commit lands. The runner begins a run after a yield as it began the first: it tells the run's validate
-// its due file alone, by which the run yields (watchEnvironment), and the record it keeps of the run, which status and
-// the next runner read, differs by its commit and its beginning alone, so nothing of a yield keeps the next run from
-// yielding in its turn. Each yield starts one runner, which runs the newest commit due, a commit a later landing
-// overtook meanwhile is run by none, and the commit that landed during the run that passed is handed to a runner too.
-// A run after a yield had been pinned at its commit and run on through the landings that reached its tests, which the
-// run at the newest commit then owed again.
-func TestARunAfterAYieldYieldsAgain(t *testing.T) {
+// TestARetestRunsOnePassForEachAsk follows three passes, each asked for once. Two yield to a landing and one passes
+// while another commit lands: each runs once, at the newest commit due when it was asked for, and what landed meanwhile
+// stays due until the next ask, a commit a later landing overtook run by none. A run that ended had started the next
+// itself, so one ask kept the card for as long as landings came. A pass after a yield begins as the first did: it tells
+// its validate its due file alone, by which it yields (watchEnvironment), and its record, which status and the next
+// runner read, differs by its commit and its beginning alone, so nothing of a yield keeps the next pass from yielding.
+func TestARetestRunsOnePassForEachAsk(t *testing.T) {
 	t.Parallel()
 	root, commit := closingFixture(t, "")
 	trunk := trunkAt(t, root)
-	starts := 0
-	start := func() error { starts++; return nil }
+	asked := func() (starts int) {
+		t.Helper()
+		testcheck.NoError(t, reviveLanes(t.Context(), trunk, io.Discard, func() error { starts++; return nil }))
+		return starts
+	}
 	land := func(name string) string {
 		t.Helper()
 		head := commit(name)
@@ -42,6 +43,9 @@ func TestARunAfterAYieldYieldsAgain(t *testing.T) {
 	var begun []lanesRun
 	run := func(during func() error) {
 		t.Helper()
+		if starts := asked(); starts != 1 {
+			t.Fatalf("an ask with a commit due started %d runners; want one", starts)
+		}
 		testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(checkout string) error {
 			ran = append(ran, gitFixture(t, checkout, "rev-parse", "HEAD"))
 			current, found, err := lastLanesRun(trunk)
@@ -55,7 +59,7 @@ func TestARunAfterAYieldYieldsAgain(t *testing.T) {
 			current.Commit, current.Began = "", time.Time{}
 			begun = append(begun, current)
 			return during()
-		}, start))
+		}))
 	}
 	first := land("first")
 	var second, fourth string
@@ -70,8 +74,8 @@ func TestARunAfterAYieldYieldsAgain(t *testing.T) {
 	})
 	var fifth string
 	run(func() error { fifth = land("fifth"); return nil })
-	if !slices.Equal(ran, []string{first, second, fourth}) || starts != 3 {
-		t.Fatalf("the runs ran %v with %d runners started; want the first commit, the second and the fourth, and a runner started after each yield and for the commit that landed during the run that passed", ran, starts)
+	if !slices.Equal(ran, []string{first, second, fourth}) {
+		t.Fatalf("three asks ran the lanes at %v; want once each, at the first commit, the second and the fourth", ran)
 	}
 	if begun[1] != begun[0] || begun[2] != begun[0] {
 		t.Errorf("the runs after a yield began as %#v and %#v, the first as %#v; want the three alike but for their commits and beginnings", begun[1], begun[2], begun[0])
@@ -133,19 +137,12 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "closing/do", closed))(t)
 
 	var out bytes.Buffer
-	nextCalled := 0
 	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &out, func(string) error {
 		return incomplete
-	}, func() error {
-		nextCalled++
-		return nil
 	}))
 	due, completed, err := lanesRecords(trunkAt(t, root))
 	if err != nil || due.Commit != closed || completed.Commit == closed {
 		t.Fatalf("lanesRecords after incomplete run = due:%s completed:%s err:%v; want commit still due", due.Commit, completed.Commit, err)
-	}
-	if nextCalled != 1 {
-		t.Fatalf("laterDue next called %d times, want 1 so unfinished commit stays scheduled", nextCalled)
 	}
 
 	cycleRoot := t.TempDir()

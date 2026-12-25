@@ -70,13 +70,12 @@ func TestACommitWhoseSetupFailedRunsOnceRepaired(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(blocker, []byte("block worktree\n"), 0o600))
 	runs := 0
 	run := func(string) error { runs++; return nil }
-	none := func() error { return nil }
-	if err := runLanesDue(t.Context(), trunkAt(t, root), io.Discard, run, none); err == nil || runs != 0 {
+	if err := runLanesDue(t.Context(), trunkAt(t, root), io.Discard, run); err == nil || runs != 0 {
 		t.Fatalf("a runner whose checkout setup failed ended as %v after %d runs; want it to fail and run no lane", err, runs)
 	}
 	testcheck.NoError(t, os.Remove(blocker))
-	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), io.Discard, run, none))
-	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), io.Discard, run, none))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), io.Discard, run))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), io.Discard, run))
 	if runs != 1 {
 		t.Errorf("once the setup was repaired the lanes ran %d times at the commit due; want once", runs)
 	}

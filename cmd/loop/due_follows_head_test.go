@@ -33,7 +33,6 @@ func TestEveryCodeLandingMakesItsCommitDue(t *testing.T) {
 	metadata := gitFixture(t, root, "rev-parse", "HEAD")
 	second := commitPlan("kept", "x", "y")
 	third := commitPlan("kept", "x", "y", "z")
-	start := func() error { return nil }
 	trunk := trunkAt(t, root)
 	read := func() lanesDue {
 		t.Helper()
@@ -59,7 +58,7 @@ func TestEveryCodeLandingMakesItsCommitDue(t *testing.T) {
 	}
 
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module overgo\n"), 0o644))
-	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &bytes.Buffer{}, func(string) error { return nil }, start))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &bytes.Buffer{}, func(string) error { return nil }))
 	if said := testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", third))(t); !strings.Contains(said, "kept/do landed code") || read().Commit != third {
 		t.Fatalf("after a passing re-test a landing of code said %q and left %.12s due; want %.12s due", said, read().Commit, third)
 	}

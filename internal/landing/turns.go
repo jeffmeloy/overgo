@@ -225,7 +225,7 @@ const LanesRunnerLock = "runner.lock"
 
 // LanesStalled names the commit the re-test owes and nothing is left to run: a commit is due with no current verdict
 // (processlock.LanesDue, processlock.LanesRun), no runner runs or is being started (each holds the lock of its own
-// directory, LanesRunnerLock), and no process holds the lanes, whose end would start the next runner. It is empty where
+// directory, LanesRunnerLock), and no process holds the lanes. It is empty where
 // the re-test is caught up, runs, or waits on a holder. A runner the machine's stop or a kill ended left its commit due
 // with no runner until the next landing: 48 and 40 minutes on 2026-12-18 and 19, 199 tests owed (SQA-926). The locks
 // are asked for without waiting and let go at once, so the question changes nothing and starts no work.

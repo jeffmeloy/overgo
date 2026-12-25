@@ -52,9 +52,8 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 	t.Chdir(root)
 	commitPlan("kept", "other")
 	first := commitPlan("kept")
-	start := func() error { return nil }
 	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", first))(t)
-	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &bytes.Buffer{}, func(string) error { return errors.New("a lane failed") }, start))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &bytes.Buffer{}, func(string) error { return errors.New("a lane failed") }))
 	if run, found, err := lastLanesRun(trunkAt(t, root)); err != nil || !found || run.Commit != first || !strings.HasPrefix(run.How, "did not pass") || run.String() != "" {
 		t.Fatalf("a run that reached a verdict is recorded as %+v (%v), want its verdict and nothing said", run, err)
 	}
@@ -70,7 +69,7 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 	second := commitPlan("kept", "third")
 	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", second))(t)
 	said.Reset()
-	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &said, func(string) error { return nil }, start))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &said, func(string) error { return nil }))
 	if !strings.Contains(said.String(), "ended without a verdict: its process is gone") || !strings.Contains(said.String(), first[:12]+" stays due") {
 		t.Fatalf("the next runner says\n%s\nwant the run before it that ended without a verdict", said.String())
 	}
@@ -100,14 +99,13 @@ func TestStatusShowsTheTestsARetestOwes(t *testing.T) {
 	t.Chdir(root)
 	commitPlan("kept", "other")
 	closed := commitPlan("kept")
-	start := func() error { return nil }
 	testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", closed))(t)
 	var said bytes.Buffer
 	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
 	if want := "re-test owes what is not current: no re-test has read what the lanes owe; due at " + closed[:12]; !strings.Contains(said.String(), want) {
 		t.Fatalf("status with a re-test due says\n%s\nwant %q", said.String(), want)
 	}
-	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &bytes.Buffer{}, func(string) error { return nil }, start))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &bytes.Buffer{}, func(string) error { return nil }))
 	said.Reset()
 	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
 	if strings.Contains(said.String(), "re-test owes") {
@@ -149,41 +147,5 @@ func TestStatusReportsNewTestsInMixedLanes(t *testing.T) {
 	}
 	if plan.CompareWaited(plan.LaneOwed{Owed: 1, FailedDue: 1}, standings[0].owes()) >= 0 {
 		t.Fatal("a new check outranked a due failure")
-	}
-}
-
-// TestACanceledLanesRunStartsNoLaterRun holds a run of the lanes, and a measurement holding them, that a signal stops to
-// starting no runner for a commit a landing named due meanwhile (SQA-801): the commit stays due until the re-test is
-// asked for. The runner SIGTERM stopped at 11:48:32 on 2026-12-12 began building the next under its ended context.
-func TestACanceledLanesRunStartsNoLaterRun(t *testing.T) {
-	t.Parallel()
-	root, commitPlan := closingFixture(t, "")
-	commitPlan("kept", "other")
-	first := commitPlan("kept")
-	later := commitPlan("kept", "later")
-	trunk := trunkAt(t, root)
-	started := 0
-	next := func() error { started++; return nil }
-	testcheck.Must(lanesAfterLanding(trunk, "kept/do", first))(t)
-	// stopped is work a signal stops once a close has named later due beside it.
-	stopped := func(ctx context.Context, stop context.CancelCauseFunc) error {
-		testcheck.Must(lanesAfterLanding(trunk, "later/do", later))(t)
-		stop(processcontrol.SignalError{Signal: syscall.SIGTERM})
-		return context.Cause(ctx)
-	}
-	ctx, stop := context.WithCancelCause(t.Context())
-	defer stop(nil)
-	var said bytes.Buffer
-	testcheck.NoError(t, runLanesDue(ctx, trunk, &said, func(string) error { return stopped(ctx, stop) }, next))
-	if run, found, err := lastLanesRun(trunk); started != 0 || err != nil || !found || run.Commit != first || run.How != landing.RetestWithoutVerdict+": terminated" {
-		t.Fatalf("a run stopped by SIGTERM started %d runners and is recorded as %+v (%v); want none started, its run ended without a verdict\n%s", started, run, err, said.String())
-	}
-	measuring, stopMeasuring := context.WithCancelCause(t.Context())
-	defer stopMeasuring(nil)
-	if err := holdingTheLanes(measuring, trunk, &said, func() error { return stopped(measuring, stopMeasuring) }); started != 0 || err == nil {
-		t.Fatalf("a measurement stopped by SIGTERM ended %v and started %d runners; want its stop and none started\n%s", err, started, said.String())
-	}
-	if due, _, err := lanesRecords(trunk); err != nil || due.Commit != later {
-		t.Fatalf("the commit due after the stops is %+v (%v); want %.12s, still due", due, err, later)
 	}
 }

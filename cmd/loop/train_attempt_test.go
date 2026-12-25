@@ -223,7 +223,7 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 			t.Helper()
 			var starts, runs int
 			testcheck.NoError(t, reviveLanes(t.Context(), trunk, io.Discard, func() error { starts++; return nil }))
-			testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { runs++; return nil }, func() error { return errors.New("redundant handoff") }))
+			testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(string) error { runs++; return nil }))
 			if starts != want || runs != want {
 				t.Fatalf("re-test started %d and ran %d, want %d of each", starts, runs, want)
 			}

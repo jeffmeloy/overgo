@@ -138,6 +138,24 @@ Every change and every failure is judged through these five.
 - Reuse or extract common components rather than duplicating logic across models, pipelines, tools or
   tests: when two or more real callers need the same mechanism, factor one shared home for it (while
   avoiding premature abstractions for a single caller or hypothetical use).
+- Give each operation one authoritative implementation and one interface, which accepts only what it
+  uses. Derive callers, configurations and representations from it. Keep a separate interface only
+  where ownership, execution or compatibility differs, and state that reason where it is declared.
+  Reference calculations in tests stay independent.
+  - Requirements every consolidation must meet: preserve external behavior and numerical results
+    except for stated defect corrections (such as fixing wrong `/props` or `/slots` output), and
+    ensure shared code removes more work than it adds in widened test reruns.
+  - Measures of progress: concrete counts rather than vague "complexity" or raw source size (keep
+    the printed size balance, do not judge interface work by it)—fewer independent implementations,
+    fewer releases ignoring their context, fewer `WithoutCancel` wrappers around releases, fewer
+    multi-field hand copies (where not required by fixed record formats), consistent cancellation
+    and resource ownership, and fewer sites requiring coordinated edits.
+- Look past literal copy-paste in production code: track structural repetition in tests as well as
+  production and watch for parallel implementations expressing the same mechanism through
+  inconsistent interfaces. Consolidate incrementally—keeping fixture helpers package-local (so
+  shared helpers do not widen cross-lane executed reach) and keeping independent golden reference
+  calculations separate—because each cleanup pass exposes deeper interface drift underneath; use
+  similarity analysis as an occasional engineering diagnostic, never a permanent gate.
 - Size is reported against the campaign's baseline with the deletions made and the gap left, as
   pressure, never enforced by code. Git holds history; the tree need not.
 - Distinguish removing a bad pattern from adding a speculative framework: every new rule, check or
@@ -236,7 +254,11 @@ before environment-identity or leak fixes), over-engineered steps and diminishin
 caught before work lands. Whenever a review uncovers a defect or negative pattern (or a recent fix
 exposes a hidden assumption), sweep the rest of the codebase for sibling and analogous instances that
 could have slipped through earlier or become newly exposed, so the finding captures the full class
-rather than one site at a time.
+rather than one site at a time. Because commit-window reviews systematically miss slow-burn
+accumulation in untouched packages, also run a lightweight whole-tree structural awareness pass at
+campaign or item boundaries—and after major consolidation landings that expose deeper layers—to
+surface structural test/production repetition, cross-package interface drift, and closed-study
+harness leftovers without turning similarity into a permanent gate.
 
 **Order of attention.**
 1. Coverage: the last commit each group of tests ran on, in landings and in background runs, against

@@ -3,12 +3,12 @@
   "items": [
     {
       "id": "before-push",
-      "title": "What trunk needs before its last re-test and the push the owner approved: BookStudio's mend, runs the store holds, a true SECURITY.md.",
+      "title": "What trunk needs before its last re-test and the push the owner approved: runs the store holds, and a true SECURITY.md.",
       "steps": [
         {
           "id": "held-failed-runs",
           "title": "A failed or cancelled operation names a run only when the store holds it.",
-          "verify": "go test -count=1 ./internal/server ./internal/modelbuilder -run '^(TestModelBuilderWorkspaceUsesSharedCampaign|TestExportQuantizedGGUF|TestScratchBuilderPublishesCampaign)$'",
+          "verify": "go test -count=1 ./internal/server ./internal/modelbuilder -run '^(TestModelBuilderWorkspaceUsesSharedCampaign|TestRepeatExportKeepsItsOutput|TestScratchBuilderPublishesCampaign)$'",
           "files": [
             "internal/server",
             "internal/modelbuilder"
@@ -28,46 +28,35 @@
     },
     {
       "id": "bookstudio-integration",
-      "title": "Finish BookStudio's v14 natively, ffmpeg the only outside binary: Drama 3 speech in three rows. Keep editorial acceptance separate.",
+      "title": "The engine v14's films need natively, ffmpeg the only outside binary: Drama 3 speech, then a recording's voice. The port on trunk stays unextended until BookStudio's v14 version, approved by the owner, replaces it.",
       "steps": [
         {
-          "id": "drama3-wave",
-          "title": "Turn Drama 3's ten codes a frame into its 44.1 kHz wave natively.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/speechsynth -run '^TestDrama3WaveAgainstLlama$'",
+          "id": "drama3-speech",
+          "title": "Speak a line with Drama 3 natively and serve it: its backbone, its code tower and its codec.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/drama3 -run '^TestDrama3AgainstLlama$'",
           "files": [
-            "internal/speechsynth",
-            "internal/hostmath"
+            "internal/drama3",
+            "internal/hostmath",
+            "internal/inference",
+            "internal/mediacapability",
+            "internal/modelrecipe",
+            "internal/server"
           ],
-          "rationale": "BookStudio's voices are its last binary besides ffmpeg: llama-tts on Drama 3's pair (models/Drama-3-GGUF). First of three. The codec half of the mmproj: ten codebooks summed, eight windowed attention layers, two upsamplings and four DAC blocks, 2048 samples a frame. Held to llama.cpp b13584's recorded codes and wave (experiments/drama3), its card run and its host run the scale. Record the time per second of sound; llama-tts sets it."
-        },
-        {
-          "id": "drama3-codes",
-          "title": "Draw Drama 3's codes from a line of text natively: the main code from the backbone, nine more from its tower.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/speechsynth -run '^TestDrama3CodesAgainstLlama$'",
-          "files": [
-            "internal/speechsynth",
-            "internal/inference"
-          ],
-          "rationale": "The backbone is a qwen35moe GGUF of 17.3 GB, which inference opens today. Missing: a step that takes a row in place of a token and returns its hidden row and logits. A 13-layer tower of width 2048 keeps its own cache, reads that row and the main code, and draws the other nine; their embeddings make the next row. Held row by row to the recording with its codes forced, then its draws from its recorded uniforms. A code may part only at a near tie.",
-          "depends_on": [
-            "bookstudio-integration/drama3-wave"
-          ]
+          "rationale": "v14's narration and voices are its last binary besides ffmpeg: llama-tts on Drama 3's pair (models/Drama-3-GGUF). One row, since no command reaches a codec alone. The backbone is a qwen35moe GGUF inference opens; a step must take a row for a token and give back its hidden row. A 13-layer tower draws the nine other codes, a host codec 2048 samples a frame. Held to llama.cpp b13584's recorded rows, codes and wave (experiments/drama3), its host replay of them the scale."
         },
         {
           "id": "drama3-voice",
-          "title": "Speak a line after a reference recording with Drama 3, served where BookStudio asks for speech.",
+          "title": "Speak a line in the voice of a recording with Drama 3.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedDrama3Speech$'",
           "files": [
-            "internal/speechsynth",
+            "internal/drama3",
             "internal/mediacapability",
-            "internal/modelrecipe",
-            "internal/server",
-            "internal/bookstudio"
+            "internal/server"
           ],
-          "rationale": "BookStudio asks for a line in a voice's recording (reference_audio) with how to say it in brackets before it. The codec's encoder turns the recording into codes, which join the prompt with its words as reference frames. Held to the recording's reference codes, and the served line's words read back by the speech recognizer. Then BookStudio's request needs no llama-tts. The pair's licence is other (fish-audio-research), which the capability's listing says.",
           "depends_on": [
-            "bookstudio-integration/drama3-codes"
-          ]
+            "bookstudio-integration/drama3-speech"
+          ],
+          "rationale": "BookStudio asks for a line in a voice's recording (reference_audio) with how to say it in brackets before it. The codec's encoder turns the recording into codes, which join the prompt with its words as reference frames. Held to the recording's reference codes, and the served line's words read back by the speech recognizer. The pair's licence is other (fish-audio-research), which the capability's listing says."
         }
       ]
     },

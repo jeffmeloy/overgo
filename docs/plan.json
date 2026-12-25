@@ -7,18 +7,14 @@
       "steps": [
         {
           "id": "card-test-redraws",
-          "title": "Cut the redraws and second opens confirmed by reading in the other card packages.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo ./internal/mediacapability ./internal/inference ./internal/sensenovarecipe -run '^(TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels|TestAServedRequestRedrawsAClipByItsDepth|TestHeldResidentReplay|TestFlashNextDecodeRoundIsStratas|TestFrozenSenseNovaGeneration)$'",
+          "title": "Cut the card redraws that a timed run showed no check needs.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestTheCameraEmbeddingMatchesComfyUIs$'",
           "files": [
             "internal/latentvideo",
             "internal/mediacapability",
-            "internal/inference",
-            "internal/sensenovarecipe",
-            "cmd/evaluate",
-            "internal/repoanalysis",
-            "docs/image_video_protocol.json"
+            "internal/sensenovarecipe"
           ],
-          "rationale": "About 8 min a sweep, read and not yet timed: the codec memory test's three repetitions to two; 2 steps on the depth redraw, which holds no ComfyUI bar; four Flash Next sittings into the two tests that open the same runner; SenseNova's full generation into the frozen case that draws it; paired fixtures on one runner. Only with an undo check on the card each: the camera latent floor and the guided picture-to-video cases, which served tests redraw (6.7). Not TabFM's cases, its statistical floor."
+          "rationale": "Timed on the card at e3b4432cb, about 7 min a sweep: the codec memory test at two repetitions (-36 s); the depth redraw at 2 steps (-153 s, its 20-step Canny half unchanged at 33.96 dB over a 33.48 floor); two wrappers that only rerun other tests (-33 s); the camera latent floor (-195 s), which passes a 0.9 scale of the camera bias that the served camera test fails. Kept: the guided picture-to-video cases, whose undo run is not done. Dropped: the Flash Next folds, 10 s each, one failing when folded."
         },
         {
           "id": "loads-stop-with-their-caller",
@@ -37,9 +33,30 @@
             "cmd/benchmark",
             "cmd/seam-align",
             "cmd/validate",
-            "cmd/train"
+            "cmd/train",
+            "cmd/recipe"
           ],
-          "rationale": "SQA-1014's other half, read at 1764ec2f5: modelartifact.FromGGUFPath hashes under context.Background for six production callers, two of which hold a context, and a directory view's hash (identifyView) checks none even through FromGGUFContext. latentvideo.EncodeSourceVideo is a one-line wrapper passing Background to a function that already stops. A resident Generator keeps a request's context on its denoiser and decoder sessions. Pass the context per call; delete wrapper and fields. One kept test."
+          "rationale": "SQA-1014's other half, read at 1764ec2f5: modelartifact.FromGGUFPath hashes under context.Background for six production callers, two of which hold a context; a directory view's hash (identifyView) checks none even through FromGGUFContext; VerifyClaims hashes whole files with none for two callers that hold one. latentvideo.EncodeSourceVideo is a wrapper passing Background. A resident Generator keeps a request's context on its sessions. Pass the context per call; delete wrappers and fields. One kept test."
+        },
+        {
+          "id": "peak-after-refused-judgement",
+          "title": "Report the same peak memory whether an open judged its drafts or read the verdict.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestAJudgedRefusalHoldsWhatARecordedRefusalHolds$'",
+          "files": [
+            "internal/inference",
+            "internal/scorecard"
+          ],
+          "rationale": "SQA-1022: a new build's first open of a model judges its own drafts. judgeOwnDraftsBy releases the probe, but the worker's recorded maximum keeps it, so that open reads 149 MB (Qwen3.5-4B) or 235 MB (Qwen3.8-27B) above every later one: 38 attempts from 12-15 to 12-24 hold only those two values each, and a cycle takes the judging attempt. End the probe's maximum after releaseDraftProbe without losing a real load-time one, and compare PeakBytes in the existing test. Replaces cycle rows 94ded9a7 and b889eaf4."
+        },
+        {
+          "id": "declines-compare-like-code",
+          "title": "File a decline only where the reading's code contains its reference's.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestAReadingOfOlderCodeFilesNoDecline$'",
+          "files": [
+            "cmd/loop",
+            "internal/scorecard"
+          ],
+          "rationale": "SQA-1023: the 12-25 cycle filed Un-0's load time from a 12-21 reading of 12-15 code (2c807fd8b) against a reference read at later code (bdf56ceac). No change since the reference can have caused it, and 4c3a4defb had settled it by alternating runs (0.2207 ms before, 0.1579 after). 77 of 144 serving cells hold such a reading. Each cell records its commit and cmd/loop already asks git: file a decline only where the reading's commit contains the reference's. One unit case. Replaces cycle row 2521f524."
         },
         {
           "id": "delete-research-admission",
@@ -61,6 +78,17 @@
             "internal/overgodb"
           ],
           "rationale": "The owner's test audit at 442a5f84b (outside the repo): 105 tests of internal/server (138 KB) and 55 of internal/overgodb (97 KB) each ran five or more injected errors and caught none alone, while nothing caught 14 and 10. Running the same code is not asserting the same thing: read the copies, merge where one fixture and one behaviour are written twice, and sharpen a merged check on the uncaught errors. Helpers stay package-local. Retire the row with its count if it folds under 20 KB."
+        },
+        {
+          "id": "sensenova-one-generation",
+          "title": "Draw SenseNova's full generation once a sweep.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestMediaDocumentsKeepTheirPins$'",
+          "files": [
+            "internal/sensenovarecipe",
+            "cmd/validate",
+            "docs"
+          ],
+          "rationale": "Split from card-test-redraws, about 115 s a sweep: TestSenseNovaFullGenerationLeadership draws the request that TestFrozenSenseNovaGeneration's case 2 draws, to the same picture (ae806765). Its name is in docs/image_video_protocol.json, whose digest cmd/validate pins beside four more documents. First ask whether the scorecard already holds the wall and peak claim it asserts (its wall bound failed on a busy host, 220.9 s over 206.0): if so delete the test, else fold its assertions into case 2."
         }
       ]
     },
@@ -478,21 +506,6 @@
       ]
     },
     {
-      "id": "scorecard-regressed-2521f5241b45be0e-20261225t045339z",
-      "title": "Restore Un-0 video-gen load-time to 0.457079 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 video-gen load-time to 0.457079 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2521f5241b45be0e -target 0.45707900000000007 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 0.246759 to 1.664354 (+1.417595, +574.5%, allowed 0.21032; load phase, the median of its run's attempts)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-64f6f8297abbe141",
       "title": "Restore Qwen3.8 Flash Next inference first-output to 4878.09945 ms",
       "steps": [
@@ -523,21 +536,6 @@
       ]
     },
     {
-      "id": "scorecard-regressed-94ded9a77924776c",
-      "title": "Restore Qwen3.5-4B inference peak-device-memory to 8.84565312e+09 bytes",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Qwen3.5-4B inference peak-device-memory to 8.84565312e+09 bytes",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-94ded9a77924776c -target 8.84565312e+09 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.5-4B peak-device-memory, {Metric:peak device memory Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c082e9148297ef469c688850984fe15cdc1bcb69c3c8199c1124d4f7295848fd}: 8.84565312e+09 to 8.99484224e+09 (+149189120, +1.7%, allowed 0; serving peak device memory, the newest measured attempt)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-aaf4acf860230f97",
       "title": "Restore Qwen3.8 Flash Next inference load-time to 32576.8148 ms",
       "steps": [
@@ -549,21 +547,6 @@
             "docs/plan.json"
           ],
           "rationale": "- Qwen3.8 Flash Next load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 28015.5315 to 38984.0515 (+10968.5199, +39.2%, allowed 4561.28334; load phase, the median of its run's attempts)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-b889eaf432334c44",
-      "title": "Restore Qwen3.8-27B inference peak-device-memory to 2.27764221e+10 bytes",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Qwen3.8-27B inference peak-device-memory to 2.27764221e+10 bytes",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-b889eaf432334c44 -target 2.277642208e+10 -filed scorecard-20261225T045339Z.json@11e970ad3be50ad3d6098f96df85a15a7027b7238c9143f368bce0ccb67449d8",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.8-27B peak-device-memory, {Metric:peak device memory Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:8c3e243a38d9f6f7bf91c9f125f0ca95501069a7fc6f05c1bb0282bc54999182}: 2.27764221e+10 to 2.3011299e+10 (+234876928, +1.0%, allowed 0; serving peak device memory, the newest measured attempt)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
         }
       ]
     }
@@ -603,6 +586,20 @@
       ],
       "recommendation": "one pass for each ask",
       "asked": "2026-12-24"
+    }
+  ],
+  "retired": [
+    {
+      "row": "scorecard-regressed-94ded9a77924776c",
+      "reason": "No regression (SQA-1022): 8994842240 is the peak of the open that judged the model's own drafts, 8845653120 that of every later open of the same build; 38 attempts from 12-15 to 12-24 hold only those two values. pace/peak-after-refused-judgement makes both opens report the same peak."
+    },
+    {
+      "row": "scorecard-regressed-b889eaf432334c44",
+      "reason": "No regression (SQA-1022): 23011299008 is the peak of the open that judged the model's own drafts, 22776422080 that of every later open of the same build; 38 attempts from 12-15 to 12-24 hold only those two values. pace/peak-after-refused-judgement makes both opens report the same peak."
+    },
+    {
+      "row": "scorecard-regressed-2521f5241b45be0e-20261225t045339z",
+      "reason": "No regression (SQA-1023): the reading is of 12-15 code (2c807fd8b), taken 12-21, and its reference was read at later code (bdf56ceac); the 12-24 cycle did not measure the cell. 4c3a4defb settled the same decline by five alternating runs of each build: 0.220689 ms before, 0.157869 after. pace/declines-compare-like-code files a decline only from a reading of later code."
     }
   ]
 }

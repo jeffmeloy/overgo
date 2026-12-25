@@ -6,15 +6,6 @@
       "title": "Fix what trunk computes wrongly, ahead of new capability.",
       "steps": [
         {
-          "id": "joined-load-own-outcome",
-          "title": "Answer a request that joined a session's load by its own outcome, not the loader's cancellation.",
-          "verify": "go test -count=1 ./internal/capabilityruntime -run '^TestBoundedSessionAdmission$'",
-          "files": [
-            "internal/capabilityruntime"
-          ],
-          "rationale": "SQA-1026. leaseEntry runs a session's load under the first caller's context and stores its error on the entry; every request that waited for it returns that error. When the caller that started a load disconnects, each waiter is answered context canceled while its own context is live. Where the load ended with its starter's context error, a live waiter goes round the loop again and loads under its own context; an error of the load itself still reaches every waiter. A joined case fails on trunk."
-        },
-        {
           "id": "decline-at-the-levels-code",
           "title": "File a decline against the commit its reference level was read at.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestAReadingOfOlderCodeFilesNoDecline$'",

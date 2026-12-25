@@ -2,13 +2,77 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
+      "id": "trunk-faults",
+      "title": "Fix what trunk computes wrongly, ahead of new capability.",
+      "steps": [
+        {
+          "id": "joined-load-own-outcome",
+          "title": "Answer a request that joined a session's load by its own outcome, not the loader's cancellation.",
+          "verify": "go test -count=1 ./internal/capabilityruntime -run '^TestBoundedSessionAdmission$'",
+          "files": [
+            "internal/capabilityruntime"
+          ],
+          "rationale": "SQA-1026. leaseEntry runs a session's load under the first caller's context and stores its error on the entry; every request that waited for it returns that error. When the caller that started a load disconnects, each waiter is answered context canceled while its own context is live. Where the load ended with its starter's context error, a live waiter goes round the loop again and loads under its own context; an error of the load itself still reaches every waiter. A joined case fails on trunk."
+        },
+        {
+          "id": "decline-at-the-levels-code",
+          "title": "File a decline against the commit its reference level was read at.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestAReadingOfOlderCodeFilesNoDecline$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/loop"
+          ],
+          "rationale": "SQA-1023. 9821adc9c files no decline for a reading of code older than its reference's, but Gap.Code returns the commit of the carried cell, not of the reading that set the level: once a record carries an old reading forward both commits are one and the Un-0 decline is filed again. judged already knows which reading set the level; keep that reading's commit beside it. The unit case builds its reference by hand and passes with the fault; build it through scorecard.Reference so it fails on trunk."
+        },
+        {
+          "id": "peak-after-kept-drafting",
+          "title": "Report the same peak memory after a judged open that keeps drafting as after one that reads the verdict.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestAJudgedRefusalHoldsWhatARecordedRefusalHolds$'",
+          "files": [
+            "internal/inference"
+          ],
+          "rationale": "SQA-1022. 33c24ad66 ends the probe's maximum only where the judgement refuses drafting (Qwen3.5-4B). Where it keeps drafting (Qwen3.8-27B) judgeOwnDraftsBy returns before the release, and a new build's first open still reads 234,876,928 bytes above every later one; that model's cycle row was retired as fixed. End the plain probe's maximum before the drafted probe decodes, by the same release and conditional reset. The kept test opens the 4B alone: run it over both models of the drafting table."
+        },
+        {
+          "id": "card-wait-ends-with-its-run",
+          "title": "End a landing's wait for the card when its run's context ends, with its refusal recorded.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestALandingsTestsWaitOnNoLaneTest$'",
+          "files": [
+            "internal/landing",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-1025. A landing queued for the card reads no context: after an interrupt it stays queued, holding the quiet machine's shared side, until the holder gives the turn up, which a served model never does; a second signal ends it with no record. queueForCard already ends such a wait for loop -run-tests. Route holdCard, HoldLaneTurn and ShareLaneTurn through it. Proof on the host: a turn held from another process, the landing's context ended while it queues; it returns and records the refusal."
+        },
+        {
+          "id": "hold-close-and-load-behaviours",
+          "title": "Hold by existing host tests the three behaviours the close and load landings left unheld: a leased model stays open, a caller's generator is not closed, a stopped caller stops the hash.",
+          "verify": "go test -count=1 ./internal/capabilityruntime ./internal/server ./internal/modelartifact",
+          "files": [
+            "internal/capabilityruntime",
+            "internal/server",
+            "internal/modelartifact"
+          ],
+          "rationale": "SQA-1027. 64b8bc34b and 17bca1677 changed signatures, so their undo gave no evidence, and three behaviours have no failing test: a director's Close waits for its leases (the subtest that held it was deleted with a cancellation case), a served model closes only a generator it owns, VerifyClaims and FromGGUFPath stop with their caller. One assertion each in a test that exists, each shown to fail under its mutation; no test file and no rule added."
+        }
+      ]
+    },
+    {
       "id": "bookstudio-integration",
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio names as each starts, the SQA-1017 faults fixed, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
+          "id": "h3-fused-gate",
+          "title": "Feed an H3 block's second int8 projection the gated product unrounded, as ComfyUI's fused quantizer takes it.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestH3StagesAgainstComfy$'",
+          "files": [
+            "internal/latentimage"
+          ],
+          "rationale": "ComfyUI folds SwiGLU into fc2's quantizer, so silu(gate)*up is never rounded to BF16; Overgo rounds it twice. On the v14 refiner's first block, fed ComfyUI's own input, the unrounded product is ComfyUI's bit for bit on the 1,054 of 1,072 rows whose fc1 is, where the rounded one sits 5.2e-3 away on every row. A whole draw cannot tell them apart: an int8 row quantizer turns any difference into its own noise. Record the stage beside the two stages.safetensors holds and hold it there."
+        },
+        {
           "id": "h3-int8-dense",
           "title": "Attend in int8 in the H3 video transformer's dense steps, held to an attention captured from ComfyUI's v14 graph.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestTheInt8AttentionIsComfyKitchens$'",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor ./internal/latentimage -run '^(TestTheInt8AttentionIsComfyKitchens|TestH3AVPlacesTheReferencesAShotHas)$'",
           "files": [
             "internal/latentimage",
             "internal/cuda",
@@ -16,7 +80,10 @@
             "fixtures/comfy/int8-attention",
             "cmd/evaluate"
           ],
-          "rationale": "The long refinement's launch profile: attention is 187 of 261 s at 92,840 rows; ComfyUI's v14, in int8, takes 65 s in all. Overgo's int8 attention draws the short shot in 100 s where BF16 takes 128, but further from ComfyUI's recording: audio 0.32 against 0.11. comfy_kitchen 0.2.42 redraws the 0.2.40 fixture bit for bit, so the kernel has not moved. Capture the v14 graph's own calls (h3-video/ref2va-v14/attention.py: 56 heads, 5,816 rows), hold the launch to one, then switch the dense form."
+          "rationale": "Overgo's int8 kernel redraws three calls captured from the v14 graph bit for bit (41,689,088 values each). From ComfyUI's own condition the int8 form's first pass sits 0.088 (video) and 0.126 (audio) from its recording, BF16 0.208 and 0.179. The draw is chaotic: the plain switch rings the bell three ticks late, 0.58 tick for tick against a bar of 0.24, yet 0.105 in order of loudness where ComfyUI's two kernels sit 0.109. Hold the sound by its levels in order of loudness, add a captured call, switch.",
+          "depends_on": [
+            "bookstudio-integration/h3-fused-gate"
+          ]
         },
         {
           "id": "h3-int8-routed",

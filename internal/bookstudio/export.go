@@ -1,0 +1,156 @@
+package bookstudio
+
+import (
+	"archive/zip"
+	"context"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path"
+	"path/filepath"
+
+	"overgo/internal/artifact"
+)
+
+// The format Final Cut Pro 7 reads a timeline in, which Premiere and Resolve read too.
+type (
+	editRate struct {
+		Timebase int    `xml:"timebase"`
+		NTSC     string `xml:"ntsc"`
+	}
+	editFile struct {
+		ID   string   `xml:"id,attr"`
+		Name string   `xml:"name"`
+		Path string   `xml:"pathurl"`
+		Rate editRate `xml:"rate"`
+	}
+	editClip struct {
+		ID    string   `xml:"id,attr"`
+		Name  string   `xml:"name"`
+		Rate  editRate `xml:"rate"`
+		Start int      `xml:"start"`
+		End   int      `xml:"end"`
+		In    int      `xml:"in"`
+		Out   int      `xml:"out"`
+		File  editFile `xml:"file"`
+	}
+	editTrack struct {
+		Clips []editClip `xml:"clipitem"`
+	}
+	editList struct {
+		XMLName  xml.Name    `xml:"xmeml"`
+		Version  string      `xml:"version,attr"`
+		Name     string      `xml:"sequence>name"`
+		Duration int         `xml:"sequence>duration"`
+		Rate     editRate    `xml:"sequence>rate"`
+		Width    int         `xml:"sequence>media>video>format>samplecharacteristics>width"`
+		Height   int         `xml:"sequence>media>video>format>samplecharacteristics>height"`
+		Video    []editTrack `xml:"sequence>media>video>track"`
+		Audio    []editTrack `xml:"sequence>media>audio>track"`
+	}
+)
+
+// Give lets a film's file be used: the film, its subtitles, or an export of it, which is there only meanwhile.
+func (st *Studio) Give(ctx context.Context, id, part string, use func(path string)) error {
+	film, err := st.Film(ctx, id)
+	if err != nil {
+		return err
+	}
+	if part == "export" {
+		return st.stored(ctx, nil, func(folder string) error {
+			archive, err := os.Create(filepath.Join(folder, id+".zip"))
+			if err != nil {
+				return err
+			}
+			if err := errors.Join(st.Export(ctx, id, archive), archive.Close()); err != nil {
+				return err
+			}
+			use(archive.Name())
+			return nil
+		})
+	}
+	if film.Cut == nil {
+		return fmt.Errorf("%s is not put together yet", id)
+	}
+	name, given := map[string]string{"film": film.Cut.Film, "subtitles": film.Cut.Subtitles}[part]
+	if !given {
+		return fmt.Errorf("a film gives its film, its subtitles or its export, not %q", part)
+	}
+	use(filepath.Join(st.Folder, id, name))
+	return nil
+}
+
+// Export writes a film for an editing program: a zip archive with its timeline, its subtitles, its clips and its
+// recordings. A shot that is on screen together with the one before it is on another track.
+func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
+	film, err := st.Film(ctx, id)
+	if err != nil {
+		return err
+	}
+	parts, err := film.timeline()
+	if err != nil {
+		return err
+	}
+	now := limitsNow()
+	rate := editRate{Timebase: now.FramesPerSecond.count(), NTSC: "FALSE"}
+	const shotTracks = 2
+	list := editList{Version: "5", Name: film.Script.Title, Rate: rate, Width: now.Width.count(), Height: now.Height.count(),
+		Video: make([]editTrack, shotTracks), Audio: make([]editTrack, shotTracks+1)}
+	archive := zip.NewWriter(to)
+	add := func(name string, file artifact.ID, start, from, runs int, tracks ...*editTrack) error {
+		data, _, err := st.file(ctx, file)
+		if err != nil {
+			return err
+		}
+		into, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+		if err != nil {
+			return err
+		}
+		if _, err := into.Write(data); err != nil {
+			return err
+		}
+		item := editClip{Name: path.Base(name), Rate: rate, Start: start, End: start + runs, In: from, Out: from + runs,
+			File: editFile{ID: file.DigestHex(), Name: path.Base(name), Path: name, Rate: rate}}
+		for n, track := range tracks {
+			item.ID = fmt.Sprintf("%s-%d", path.Base(name), n+1)
+			track.Clips = append(track.Clips, item)
+		}
+		return nil
+	}
+	start, track := 0, 0
+	for _, each := range parts {
+		for _, shot := range each.shots {
+			if shot.over > 0 {
+				track = (track + 1) % shotTracks
+			}
+			if err := add("clips/"+shot.shot.ID+".mp4", shot.clip, start+shot.at, shot.from, shot.runs, &list.Video[track], &list.Audio[track]); err != nil {
+				return err
+			}
+			for n, line := range shot.lines {
+				at, runs := int(math.Round(line.at*now.FramesPerSecond.Value)), int(math.Ceil(line.runs*now.FramesPerSecond.Value))
+				if err := add(fmt.Sprintf("recordings/%s-%d.wav", shot.shot.ID, n+1), line.recording, start+at, 0, runs, &list.Audio[shotTracks]); err != nil {
+					return err
+				}
+			}
+		}
+		start += each.runs
+	}
+	list.Duration = start
+	timeline, err := xml.MarshalIndent(list, "", " ")
+	if err != nil {
+		return err
+	}
+	for name, text := range map[string]string{"timeline.xml": xml.Header + "<!DOCTYPE xmeml>\n" + string(timeline), "subtitles.srt": subtitles(cues(parts))} {
+		into, err := archive.Create(name)
+		if err != nil {
+			return err
+		}
+		if _, err := io.WriteString(into, text); err != nil {
+			return err
+		}
+	}
+	return errors.Join(archive.Close(), ctx.Err())
+}

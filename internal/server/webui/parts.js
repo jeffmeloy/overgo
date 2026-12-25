@@ -16,7 +16,7 @@
         if (name === "class") node.className = value;
         else if (name === "text") node.textContent = value;
         else if (name.startsWith("on") && typeof value === "function") node.addEventListener(name.slice(2), value);
-        else if ((name === "src" || name === "href") && String(value).startsWith("/artifacts/content?")) shell.resource(node, name, value);
+        else if ((name === "src" || name === "href") && /^\/(artifacts\/content|bookstudio\/file)\?/.test(value)) shell.resource(node, name, value);
         else node.setAttribute(name, value);
       }
     }

@@ -226,6 +226,11 @@ func (r Roots) Scratch() string {
 	return filepath.Join(filepath.Dir(r.Store), scratchTree)
 }
 
+// Films returns the directory beside the store where BookStudio puts films together, one folder for each.
+func (r Roots) Films() string {
+	return filepath.Join(filepath.Dir(r.Store), filmsTree)
+}
+
 // ResolveModelPath maps a model reference to a filesystem path: an absolute
 // path wins unchanged; otherwise a relative reference resolves under Models
 // then Checkpoints without consulting the working directory.

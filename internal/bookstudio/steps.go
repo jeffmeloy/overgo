@@ -1,0 +1,424 @@
+package bookstudio
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"hash/crc32"
+	"slices"
+	"strings"
+
+	"overgo/internal/media"
+)
+
+// What is made for a film.
+const (
+	Planning  = "script"   // who and what is in the film, and what happens in which shot
+	Writing   = "words"    // what happens in a shot
+	Drawing   = "pictures" // of a person in an outfit, of a place or of a prop
+	Recording = "voices"   // the recordings that everything a voice says is spoken after
+	Reading   = "lines"    // the lines that are heard while nobody on screen says them
+	Filming   = "shots"
+	Checking  = "checks" // of takes
+	Cutting   = "film"
+)
+
+// stages are in the order they are made in.
+var stages = []string{Planning, Writing, Drawing, Recording, Reading, Filming, Checking, Cutting}
+
+// stage is the number of a stage, of the last without a name.
+func stage(name string) (int, error) {
+	n := len(stages) - 1
+	if name != "" {
+		n = slices.Index(stages, name)
+	}
+	if n < 0 {
+		return n, fmt.Errorf("%q is no stage of a film: %s", name, strings.Join(stages, ", "))
+	}
+	return n, nil
+}
+
+// Step is one thing that a film needs and does not have.
+type Step struct {
+	Stage string `json:"stage"`
+	Name  string `json:"name"`           // for a person to read
+	Waits string `json:"waits,omitzero"` // why it cannot be made yet
+	key   string // other than that of every other step, also of the same one after a change of the script
+	// do makes it from a film that is its own to change, and gives how to record it in the film as it is by then.
+	do func(ctx context.Context, st *Studio, film *Film, say func(string)) (record func(*Film) error, err error)
+}
+
+// Steps lists what a film needs now, in the order it is made: all of it, or only what one shot needs. What a script or a
+// recording changes shows only once it is made, so the list grows on the way.
+func (f *Film) Steps(only string) ([]Step, error) {
+	var steps []Step
+	listed := map[[4]string]bool{}
+	add := func(each ...Step) {
+		for _, step := range each {
+			if id := [4]string{step.Stage, step.Name, step.Waits, step.key}; !listed[id] {
+				listed[id] = true
+				steps = append(steps, step)
+			}
+		}
+	}
+	stops := map[string]string{}
+	for _, finding := range Stops(f.Script.Review()) {
+		stops[finding.Shot] = finding.String()
+	}
+	if len(f.Script.Scenes) == 0 {
+		return []Step{f.planning()}, nil
+	}
+	for i := range f.Script.Scenes {
+		scene := &f.Script.Scenes[i]
+		for n := range scene.Shots {
+			shot := &scene.Shots[n]
+			if only != "" && only != shot.ID {
+				continue
+			}
+			if shot.Action == "" {
+				step, err := f.writing(shot)
+				if err != nil {
+					return nil, err
+				}
+				add(step)
+				continue
+			}
+			stop := stops[shot.ID]
+			if stop == "" {
+				stop = stops[""] // about the whole script
+			}
+			if stop != "" {
+				add(Step{Stage: Filming, Name: shot.ID, Waits: stop})
+				continue
+			}
+			for _, prepare := range []func(*Scene, int) ([]Step, error){f.drawing, f.recording, f.filming} {
+				needed, err := prepare(scene, n)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", shot.ID, err)
+				}
+				add(needed...)
+			}
+		}
+	}
+	slices.SortStableFunc(steps, func(a, b Step) int { return slices.Index(stages, a.Stage) - slices.Index(stages, b.Stage) })
+	if only != "" {
+		return steps, nil
+	}
+	cut, err := f.cutting(slices.ContainsFunc(steps, func(s Step) bool { return s.Stage != Checking }))
+	return append(steps, cut...), err
+}
+
+// planning is the step that makes a script of the film's book.
+func (f *Film) planning() Step {
+	if f.Models.Write == "" {
+		return Step{Stage: Planning, Name: f.Script.Title, Waits: noWriter}
+	}
+	return Step{Stage: Planning, Name: f.Script.Title, key: Planning, do: func(ctx context.Context, st *Studio, film *Film, say func(string)) (func(*Film) error, error) {
+		text, _, err := st.file(ctx, film.Book)
+		if err != nil {
+			return nil, err
+		}
+		book, err := ReadBook(string(text))
+		if err != nil {
+			return nil, err
+		}
+		wishes := Wishes{Title: film.Script.Title, Look: film.Script.Look, Notes: film.Script.Notes, Shots: film.Shots, Cuts: !shotsContinue}
+		script, err := Outline(ctx, book, wishes, st.Chat(film.Models.Write), say)
+		if err != nil {
+			return nil, err
+		}
+		return func(now *Film) error {
+			if len(now.Script.Scenes) > 0 {
+				return ErrChanged
+			}
+			planned := *script
+			planned.Title, planned.Look, planned.Notes = now.Script.Title, now.Script.Look, now.Script.Notes
+			now.Script = planned
+			return nil
+		}, nil
+	}}
+}
+
+const noWriter = "no model is chosen that writes"
+
+// writing is the step that writes a planned shot.
+func (f *Film) writing(shot *Shot) (Step, error) {
+	planned := *shot
+	if f.Models.Write == "" {
+		return Step{Stage: Writing, Name: shot.ID, Waits: noWriter}, nil
+	}
+	plan, err := digest(planned)
+	return Step{Stage: Writing, Name: shot.ID, key: Writing + plan, do: func(ctx context.Context, st *Studio, film *Film, say func(string)) (func(*Film) error, error) {
+		scene, n, err := film.Script.Shot(planned.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := film.Script.write(ctx, st.Chat(film.Models.Write), say, scene, n, ""); err != nil {
+			return nil, err
+		}
+		return rewritten(planned, scene.Shots[n]), nil
+	}}, err
+}
+
+// making is the step that makes a picture or a recording from a request, nothing when the film has it. An error is what
+// the request waits for.
+func (f *Film) making(stage, key, name string, request any, waits error, do func(context.Context, *Studio) (Made, error)) ([]Step, error) {
+	made := f.Made[key]
+	if made.given() {
+		return nil, nil
+	}
+	if waits != nil {
+		return []Step{{Stage: stage, Name: name, Waits: waits.Error()}}, nil
+	}
+	asked, err := digest(request)
+	if err != nil || made.Asked == asked {
+		return nil, err
+	}
+	return []Step{{Stage: stage, Name: name, key: key + asked, do: func(ctx context.Context, st *Studio, _ *Film, _ func(string)) (func(*Film) error, error) {
+		made, err := do(ctx, st)
+		if err != nil {
+			return nil, err
+		}
+		made.Asked = asked
+		return func(now *Film) error {
+			if now.Made[key].given() {
+				return ErrChanged
+			}
+			now.Made[key] = made
+			return nil
+		}, nil
+	}}}, nil
+}
+
+// drawing lists the pictures that shot n of a scene sends and the film does not have, none once a person chose its take.
+func (f *Film) drawing(scene *Scene, n int) ([]Step, error) {
+	if kept := f.kept(scene.Shots[n].ID); kept != nil {
+		return nil, nil
+	}
+	brief, err := f.Script.Brief(scene, n)
+	if err != nil {
+		return nil, err
+	}
+	var steps []Step
+	needed := brief.Pictures
+	for _, picture := range brief.Pictures {
+		if first := f.redrawnFrom(picture); first != (Picture{}) {
+			needed = append(needed, first)
+		}
+	}
+	for _, picture := range needed {
+		request, waits := f.pictureRequest(picture)
+		step, err := f.making(Drawing, picture.key(), f.Script.pictureName(picture), request, waits, func(ctx context.Context, st *Studio) (Made, error) {
+			return st.draw(ctx, request)
+		})
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, step...)
+	}
+	return steps, nil
+}
+
+// recording lists the voices and the lines that shot n of a scene needs recorded.
+func (f *Film) recording(scene *Scene, n int) ([]Step, error) {
+	brief, err := f.Script.Brief(scene, n)
+	if err != nil {
+		return nil, err
+	}
+	lines, err := f.narration(&scene.Shots[n])
+	if err != nil {
+		return nil, err
+	}
+	if kept := f.kept(scene.Shots[n].ID); kept != nil {
+		brief.Voices = nil
+	}
+	var voices []*Voice
+	for _, id := range brief.Voices {
+		voices = append(voices, f.Script.voice(id))
+	}
+	for _, line := range lines {
+		voices = append(voices, line.voice)
+	}
+	var steps []Step
+	record := func(stage, key, name string, request speechRequest, waits error) error {
+		step, err := f.making(stage, key, name, request, waits, func(ctx context.Context, st *Studio) (Made, error) {
+			return st.speak(ctx, request)
+		})
+		steps = append(steps, step...)
+		return err
+	}
+	for _, voice := range voices {
+		request, waits := f.voiceRequest(voice)
+		if err := record(Recording, voiceKey(voice.ID), voice.Name, request, waits); err != nil {
+			return nil, err
+		}
+	}
+	for _, line := range lines {
+		request, waits := f.lineRequest(line)
+		if err := record(Reading, line.key, fmt.Sprintf("%s: %q", scene.Shots[n].ID, line.beat.Line), request, waits); err != nil {
+			return nil, err
+		}
+	}
+	return steps, nil
+}
+
+// asked is the digest of how shot n of a scene is drawn. An error is what it waits for.
+func (f *Film) asked(scene *Scene, n int) (string, error) {
+	request, err := f.shotRequest(scene, n)
+	if err != nil {
+		return "", err
+	}
+	return digest(request)
+}
+
+// filming lists the take that shot n of a scene needs, or the checks of those it has. A take that a person chose is checked
+// only as long as it is one of the shot as it is now.
+func (f *Film) filming(scene *Scene, n int) ([]Step, error) {
+	shot := &scene.Shots[n]
+	if kept := f.kept(shot.ID); kept != nil {
+		if f.older(scene, n, kept) != "" {
+			return nil, nil
+		}
+		return f.checking(shot, kept), nil
+	}
+	asked, waits := f.asked(scene, n)
+	if waits != nil {
+		return []Step{{Stage: Filming, Name: shot.ID, Waits: waits.Error()}}, nil
+	}
+	var steps []Step
+	fitting, tried, faulty := f.fitting(shot.ID, asked), false, true
+	seed := f.seed(shot.ID)
+	for _, take := range fitting {
+		missing := f.checking(shot, take)
+		steps = append(steps, missing...)
+		tried = tried || take.Seed == seed
+		faulty = faulty && len(missing) == 0 && len(take.Found) > 0
+	}
+	switch {
+	case tried && (!faulty || len(fitting) > f.Retakes):
+		return steps, nil
+	case tried:
+		seed++ // something was found in every take, and more are allowed
+	}
+	return append(steps, Step{Stage: Filming, Name: shot.ID, key: fmt.Sprint(Filming, shot.ID, asked, seed), do: func(ctx context.Context, st *Studio, _ *Film, _ func(string)) (func(*Film) error, error) {
+		request, err := f.shotRequest(scene, n)
+		if err != nil {
+			return nil, err
+		}
+		request.Seed = seed
+		take, err := st.film(ctx, request)
+		if err != nil {
+			return nil, err
+		}
+		take.Asked, take.Says = asked, shot.says()
+		return func(now *Film) error {
+			now.Takes[shot.ID] = append(now.Takes[shot.ID], take)
+			now.Again[shot.ID] = max(now.Again[shot.ID], seed-int64(crc32.ChecksumIEEE([]byte(shot.ID))))
+			return nil
+		}, nil
+	}}), nil
+}
+
+// film has a shot drawn.
+func (st *Studio) film(ctx context.Context, request shotRequest) (Take, error) {
+	request.Voices = slices.Clone(request.Voices)
+	for i, voice := range request.Voices {
+		sent, err := st.voiceForH3(ctx, voice.SHA256)
+		if err != nil {
+			return Take{}, fmt.Errorf("the voice of %s: %w", voice.Label, err)
+		}
+		request.Voices[i].SHA256 = sent.DigestHex()
+	}
+	clip, err := st.generate(ctx, "/v1/videos/generations", request)
+	if err != nil {
+		return Take{}, err
+	}
+	data, _, err := st.file(ctx, clip)
+	if err != nil {
+		return Take{}, err
+	}
+	shape, err := media.DecodeMP4Shape(data)
+	return Take{Clip: clip, Seed: request.Seed, Prompt: request.Prompt, Frames: shape.Frames}, err
+}
+
+// checking lists the checks of a take that were not made.
+func (f *Film) checking(shot *Shot, take *Take) []Step {
+	var steps []Step
+	for _, name := range f.checks(shot) {
+		if slices.Contains(take.Checked, name) {
+			continue
+		}
+		clip, asked := take.Clip, take.Asked
+		steps = append(steps, Step{Stage: Checking, Name: shot.ID + ": " + checks[name].about, key: fmt.Sprint(Checking, name, shot.ID, clip, asked), do: func(ctx context.Context, st *Studio, film *Film, _ func(string)) (func(*Film) error, error) {
+			scene, n, err := film.Script.Shot(shot.ID)
+			if err != nil {
+				return nil, err
+			}
+			found, err := checks[name].make(ctx, st, film, scene, n, clip)
+			if err != nil {
+				return nil, err
+			}
+			return func(now *Film) error {
+				take := find(now.Takes[shot.ID], func(t *Take) bool { return t.Clip == clip && t.Asked == asked })
+				if take == nil {
+					return ErrChanged
+				}
+				take.Checked, take.Found = append(take.Checked, name), append(take.Found, found...)
+				return nil
+			}, nil
+		}})
+	}
+	return steps
+}
+
+// Run makes what a film needs up to a stage, all of it without one: of the whole film, or of one shot. What cannot be made
+// is left and the rest goes on; the error is all that is missing at the end. Everything is recorded in the film as soon as
+// it is made, and with what it was made from: a change of the script during a run is never lost, and only has its shot made
+// again.
+func (st *Studio) Run(ctx context.Context, id, shot, until string, say func(string)) error {
+	last, err := stage(until)
+	if err != nil {
+		return err
+	}
+	tried := map[string]error{}
+	for {
+		film, err := st.Film(ctx, id)
+		if err != nil {
+			return err
+		}
+		steps, err := film.Steps(shot)
+		if err != nil {
+			return err
+		}
+		steps = slices.DeleteFunc(steps, func(s Step) bool { return slices.Index(stages, s.Stage) > last })
+		next := find(steps, func(s *Step) bool {
+			_, was := tried[s.key]
+			return s.Waits == "" && !was
+		})
+		if next == nil {
+			var missing []error
+			for _, step := range steps {
+				reason := errors.New(step.Waits)
+				if step.Waits == "" {
+					reason = tried[step.key]
+				}
+				missing = append(missing, fmt.Errorf("%s: %s: %w", step.Stage, step.Name, reason))
+			}
+			return errors.Join(missing...)
+		}
+		say(next.Stage + ": " + next.Name)
+		record, err := next.do(ctx, st, film, say)
+		if err == nil {
+			err = st.record(ctx, id, record)
+		}
+		if ctx.Err() != nil {
+			return errors.Join(ctx.Err(), err)
+		}
+		if err == nil {
+			err = errors.New("it was made and then taken back")
+		} else {
+			say(fmt.Sprintf("%s: %s failed: %v", next.Stage, next.Name, err))
+		}
+		tried[next.key] = err
+	}
+}

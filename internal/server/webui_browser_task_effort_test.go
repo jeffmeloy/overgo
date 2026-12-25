@@ -57,8 +57,8 @@ var commonTasks = []effortTask{
 
 // navigationCeiling holds the entries a person scans in the navigation, its
 // places and their tabs: 30 before the analysis tabs became Inspect's views,
-// 25 before the automations and peers tabs went.
-const navigationCeiling = 23
+// 25 before the automations and peers tabs went, 23 before BookStudio's tab came.
+const navigationCeiling = 24
 
 // TestWebUIBrowserTaskEffort drives the workbench's common tasks by their
 // shortest paths in a real browser and counts what each costs: clicks,

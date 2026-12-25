@@ -141,6 +141,10 @@ var routeCatalog = sync.OnceValue(func() []routeDescriptor {
 		AgentApprovalPreview: agentRoute((*Handler).agentApprovalPreview),
 		AgentChat:            agentRoute((*Handler).agentChat),
 		AgentObservables:     agentRoute((*Handler).agentObservables),
+		StudioQuestion:       studioRoute((*Handler).studioQuestion),
+		StudioOperation:      studioRoute((*Handler).studioOperation),
+		StudioTools:          studioRoute((*Handler).studioTools),
+		StudioFile:           studioRoute((*Handler).studioFile),
 	})
 })
 

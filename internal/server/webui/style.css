@@ -412,6 +412,9 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
    between them); a workflow page's wide content scrolls inside its run's column instead. */
 .panel.active:has(> .workflow-columns) { overflow-x:clip; }
 .workflow-result { overflow-x:auto; }
+/* What a tab answers about a person's last action, in view wherever in a long tab they are. */
+.tab-answer { position:fixed; right:var(--s5); bottom:var(--s5); z-index:20; max-width:min(var(--measure), calc(100vw - 2 * var(--s5)));
+  padding:var(--s3) var(--s4); background:var(--bg0); border:1px solid var(--line); border-radius:var(--radius-m); }
 .workflow-actions { position:sticky; bottom:0; z-index:2; background:var(--bg0); padding:var(--s2) 0; border-top:1px solid var(--line-soft); }
 /* Simple mode keeps the live form and its result mounted. The drawer also
    reveals the comparison tools and saved settings of the full workbench. */

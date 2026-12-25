@@ -25,6 +25,7 @@ import (
 	"overgo/internal/agentloop"
 	"overgo/internal/apimanifest"
 	"overgo/internal/artifact"
+	"overgo/internal/bookstudio"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/checked"
 	"overgo/internal/devicestats"
@@ -321,6 +322,9 @@ type Config struct {
 	// read from the store, never from a filesystem manifest.
 	OvergoDBPath string
 	Repository   *overgodb.Store
+	// FilmModels answers what films ask of models: the model swapper, which runs whichever model is named. Nil is this
+	// server itself.
+	FilmModels http.Handler
 	// HubEndpoint and HubToken configure Hugging Face intake; an empty
 	// endpoint means the public hub. Downloads write into Repository's
 	// managed role folders (models or datasets).
@@ -542,6 +546,7 @@ type Handler struct {
 	observationErrors  atomic.Uint64
 	servingEvents      servingEvents
 	events             *eventHub
+	studio             *bookstudio.Studio // nil without a store
 	// templateReasoning: the chat template's reasoning control, found once by rendering.
 	templateReasoning func() *workspaceReasoning
 	servingWorkspace
@@ -742,6 +747,7 @@ func New(config Config, generator modelapi.Generator) (*Handler, error) {
 	handler.templateReasoning = sync.OnceValue(handler.probeTemplateReasoning)
 	handler.requests.changed = events.requestsMoved
 	handler.background, handler.stopBackground = context.WithCancelCause(context.Background())
+	handler.studio = newStudio(handler, repository)
 	if identity, ok := generator.(interface{ ModelID() artifact.ID }); ok {
 		handler.modelArtifact = identity.ModelID()
 	}
@@ -776,12 +782,23 @@ func New(config Config, generator modelapi.Generator) (*Handler, error) {
 // refuses new ones, and leaves every other request to finish. A held subscription ends only when its reader goes or the
 // event hub closes, so a server that drains its requests before it closes the handler calls this as the drain begins:
 // the drain otherwise waited on the page's activity stream for good (SQA-812). Close ends them too.
-func (h *Handler) EndHeldStreams() { h.events.close() }
+//
+// A film's run ends with them: whoever waits for its progress is answered, where a shot in the making had held the drain.
+func (h *Handler) EndHeldStreams() {
+	h.events.close()
+	if h.studio != nil {
+		h.studio.Close()
+	}
+}
 
 // Close: release serving session state.
 func (h *Handler) Close() error {
 	if h == nil {
 		return nil
+	}
+	// A film's run asks this handler for everything it makes, so it ends before anything it asks.
+	if h.studio != nil {
+		h.studio.Close()
 	}
 	h.inflight.shutdown()
 	// A background measurement or memo publication commits nothing once the

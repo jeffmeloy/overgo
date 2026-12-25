@@ -1,0 +1,80 @@
+package bookstudio
+
+// What the language model is told for each question. The rules it breaks are named to it by the checks of its answers.
+
+const peopleRules = `You cast a film from a book. List the people in these paragraphs who are not in KNOWN yet, and the title of the story.
+1. One entry for each person. A title, a nickname, a number or a rank of someone listed is the same person, not another.
+2. seen: whether they can be on screen. A living person is seen, also one who calls through a door or from a window. A narrator, an announcer, a loudspeaker or a machine that only talks is not seen, and two of those that sound different are two entries.
+3. speaks: whether they say words aloud. An animal that only makes sounds does not speak.
+4. tells: whether they tell the story. In a story told as "I" that is the person who says "I". In any other, add its narrator, who is not seen. Exactly one person of the whole story tells it: when KNOWN says who does, nobody else does.
+5. look: 25 to 50 words on this one person from head to foot: sex, age, build, face, hair, and each garment with its colour, of the time and the country of the story. Only the person: not where they are, what they do or what they hold. Say what is there and never what is not. Leave it empty for someone who is not seen.
+6. voice: how they sound, beginning with sex and age, and unlike everyone else's: "34-year-old Portuguese woman, low, quick and amused". tone: how they usually say things. sample: 16 to 24 words they could say, which are recorded as their voice. Everyone who speaks, tells the story or is not seen has the three. Leave them empty for anyone else.`
+
+const outfitRules = `You are in charge of the clothes of ONE person in a film of a book. List what they wear in these paragraphs, in order.
+1. An entry for each time their clothes change, and first one for what they wear at the start, with the paragraph from which they wear it. When their clothes never change, list nothing.
+2. garments: everything they wear then, each with its colour and material when the book gives them: "yellow raincoat". put_on: the garments of these that they put on in that paragraph. What they put on later is not in an earlier entry, also when the story opens with a later moment.
+3. Only what the paragraphs or the notes say. When the book says they are bare-chested, there is no shirt.
+4. They keep on what they put on until the book says they take it off, also when they go indoors.
+5. look: this one person from head to foot in these clothes: sex, age, build, face, hair and each garment. Not where they are, what they do or what they hold. Say what is there and never what is not.
+6. name: one or two words, such as "nightclothes".`
+
+const placeRules = `You choose the places a film of a book is shot in. List, in order, the places in which these paragraphs play.
+1. A place is one room or one stretch of the outdoors, never both. A table or a corner of a room is no place of its own. It starts at the paragraph "first", and lasts until the next one starts. The first one starts at the first paragraph. The people are there: where a bell is only heard to ring, or somebody only speaks of going, is no place yet.
+2. A place is drawn once, with its light. By night and by day, in rain and in sun, or before and after a wall has fallen, it is two places with two names, "The Jetty" and "The Jetty by Day", whose looks have the same fixed things.
+3. When the story returns to a place in the same light, list it again with exactly the same name. A name says the place and its light, and nothing of what happens there. KNOWN has the places of earlier paragraphs.
+4. ahead: true when the story opens with a moment that comes after what follows ("It had begun an hour earlier"). What is told from outdoors plays outdoors, also when it is about a room.
+5. people: who of CAST, person or animal, is there at some time in these paragraphs, also those who only watch or are carried. Nobody who is only talked about, has already left, or comes later.
+6. look: the empty place, with its walls or ground, its fixed things of the time and the country of the story, its light and its weather. Its picture is drawn from these words alone, so never say that it is as before. Name no person and no animal, and say what is there and never what is not.
+7. Three or four places are usual for a chapter.`
+
+const pointRules = `You decide what of a book its film may not leave out. List the points of these paragraphs that the audience has to learn, in order.
+1. Take the opening of a chapter, who people are and what they want, turns of the story, deaths, rules and time limits of its world, notices, running jokes, and how the chapter ends. A chapter has six to twelve: not every paragraph has one.
+2. paragraph: the number of the paragraph that has it.
+3. told: how the audience learns it: "spoken" when someone on screen says it aloud, "thought" when someone thinks it, "narrated" when whoever tells the story says it about the past or the world, "announced" when a loudspeaker, a machine or a notice says it, "seen" when nobody says anything.
+4. summary: the point in one sentence.`
+
+const shotRules = `You divide ONE place of a film into shots, each a single clip of 9 to 14 seconds.
+1. Return SHOTS shots, in the order of the paragraphs. first: the paragraph a shot starts at. The first starts at the first paragraph, and shots do not repeat what an earlier one showed.
+2. events: what the audience sees happen in the shot, in order, each separate thing an entry, with people and animals by their names: "the hatch opens", "Ines drops the rope". Each takes about 3 seconds. A shot has one main action and at most one change of place; a second one is another shot.
+3. cast: whoever is on screen, including those who only watch or are carried. Nobody who is dead, remembered, talked about or only heard. leaves: who of the cast goes out of the place in the shot and is not there when it ends, with whom they carry; empty when everybody stays. GONE is who left before these paragraphs. Who has left is in a cast again from the shot that shows them come back: list them there and begin an entry of its events with their name, as in "Tomas comes back in".
+4. continues: true when the shot is the same unbroken take as the one before it. In one place, let shots continue, and cut only for a jump in time, a change of clothes, or when someone has left.
+5. BEFORE is what the last shot showed, with the paragraph it ended with when that is of this chapter. Start with what they left behind, and read there who "he" or "she" is when a paragraph of yours begins with them.`
+
+const framingRule = `size is how much is in view: wide (the place around the subject), full (head to foot), medium (waist up), close (head and shoulders). side is where the camera is: front, side or behind. subject is who or what the view is built on.`
+
+const stageRules = `You plan ONE scene of a film before its shots are written. A video model draws each shot and sees only that shot's text, so what the shots share is fixed here.
+1. landmarks: every fixed thing the shots use, such as doors, stairs, trees, windows, signs and furniture, each with its name as its id, like "front door", and its place relative to the others. Only what is there when everybody has gone and that nobody carries away, and nothing of it that changes: not who sits there, and not what is lit or open. LANDMARKS SO FAR stay where they are, with their ids. Give a sign its shape, its colour and which way it faces, never its words. light: where the light comes from; empty while it is LIGHT SO FAR. up_and_down: where each stair or slope leads, and what is at its top and its foot; empty where the place has none.
+2. shots: one row for each shot, in the same order.
+3. at: where each person of the shot is at its first frame, relative to the landmarks, also those who only watch. Someone else of this scene who has come by then, has not left, and is where the camera looks has a row too, and is in the picture; who has none is out of view, so choose a camera that fits. Whoever an event begins with is in view, or comes into it from the place their row says. PEOPLE SO FAR has where the shot before these had them, and what happened then: they start from there, and who has left has no row until the cast of a shot has them again. Each has a seat of their own. held_by: who has them in their arms or on their shoulder, empty when nobody has. In a shot that continues, this is also where the shot before it leaves them.
+4. things: each door, window and prop the action uses, with its place and its state at the first frame: "the hatch, shut". Nothing opens or moves unless someone moves it.
+5. in_view: the ids of the landmarks the camera sees during the shot, and no others.
+6. camera: where it is and how it moves. Prefer wide and medium views, and use a close one when the shot depends on a face or a small detail. For someone who goes down stairs or into an opening, the camera is behind them and looks the way they go.
+7. opening and closing: the framing of the first and the last frame. ` + framingRule + ` They differ only when the camera moves from one to the other: a still camera ends on the view it began with. When several people act before a still camera, the subject is the place. A shot that continues opens as the shot before it closes. A shot that another one continues keeps its size, with a camera that is still or follows someone, because a camera that moves in ends closer than planned. Go closer with a shot that does not continue.
+8. light, for each shot: empty while it is as in the shot before, and in the first shot while it is the scene's. When something has changed it by the first frame, all of it as it is now: "moonlight from the window, the lamp is out".
+9. readable: the exact words, numbers and signs the audience has to read, which are drawn over the clip afterwards. Usually there are none.`
+
+const clipRules = `You write ONE shot of a film from its paragraphs of the book and its plan. A video model draws it from your words alone, and draws whatever they name.
+1. action: one paragraph of 3 to 5 sentences, 80 to 135 words, that tells in order what is seen: where people are, what they do, how things move. Only what is in the picture: never what is absent, no names of styles, no frame numbers, no cuts, no voices.
+2. Follow the plan: its camera, its framing, its landmarks and where it puts people. Name no landmark that is not in the layout. When ends says where the next shot starts, everyone is there at the last frame.
+3. Where the paragraphs show a sign, a screen or a notice in the air, it is a shape of coloured light, and nothing is said of what it reads.
+4. The plan says how bright or dark the place is, and in which light: say nothing else about it. Write light by where it falls: "lamplight across his chest", never "a flame on his chest". Things move only when someone moves them.
+5. Everyone wears exactly the garments listed for them, and none that they have put on later or taken off before, unless the paragraphs show them changing.
+6. beats: one to four things that happen, in order, with what is said. who: who does it, empty for a thing. does: what they do, starting with a verb. feels: what their face shows, in one to four words.
+7. line: what is heard with a beat, from the paragraphs, word for word or shortened, in their order, without "he said". All lines of the shot together have at most the number of words that LINES gives. When nobody says anything, every line is empty.
+8. voice: empty when "who" says the line aloud on screen. Otherwise the one who is heard while all lips are closed: the voice that tells the story for what it tells and thinks, an unseen voice for a loudspeaker or a machine. Paragraphs marked NOTICE are said by an unseen voice. One shot is either said on screen or not, never both. tone: how the line is said.
+9. Every point is told in this shot. One that is not "seen" needs a line, in the words of the paragraphs and not in those of the point.
+10. A line that was said before is not said again. When the story jumps back in time here, the first line says so in the book's words.
+11. people: where each person is at the first frame, as in the plan, and how they stand, sit or lie.
+12. sound: what is heard in the place, such as steps, wind and cloth. No music and no voices.
+13. closes: who is where in the last frame, and what they are doing. Never how much of them is in view: the camera says that.`
+
+const lookRules = `You check a shot of a film. The first pictures are the references it was drawn from: how each person, place and thing has to look. The others hold the frames of the shot, in order, one below the other. List what is wrong in the frames, and nothing when all is well.
+1. person: someone does not look like their reference: another face, hair, age or build. clothes: they wear something else than in it.
+2. doubled: one frame has the same person twice, or a person nobody asked for. missing: someone the shot is about is in no frame.
+3. place: a frame shows another room or place than its reference, or than the frames before it.
+4. action: something that the shot has to show happens in no frame at all, or someone does what it does not say, such as standing up. A frame in which it does not happen yet, or no more, is no fault.
+5. body: a hand, a limb or a face is deformed, or two bodies are one.
+6. letters: garbled writing.
+7. frame: the number of the frame that shows it best. what: the fault in a few words.
+8. Compare each frame with the one before it, most of all the last two: a take often goes wrong at its end.
+9. Only what a viewer would notice. Another angle, distance, light or expression is no fault, and neither is someone who is seen in a part of the frames only.`

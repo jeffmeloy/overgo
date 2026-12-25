@@ -91,6 +91,8 @@ func workspaceRefusal(capability string) (reason, action string) {
 		return "This server runs without a store, so it keeps no conversations, runs or operations.", "Restart the server over a store to keep them."
 	case "scorecard":
 		return "This server has no scorecard to read: it runs without a store or without the launcher's scorecard reader.", "Restart the server over a store to see what each model measures."
+	case "films":
+		return "This server runs without a store to keep films in.", "Restart the server over a store to make films."
 	case "embeddings":
 		return "The served model does not make embeddings.", "Serve a model activated for embedding."
 	case "rerank":
@@ -215,6 +217,8 @@ func (h *Handler) workspaceCapability(ctx context.Context, listing workspaceList
 		supported = h.repository != nil
 	case "scorecard":
 		supported = h.repository != nil && h.config.Scorecard != nil
+	case "films":
+		supported = h.studio != nil
 	case "embeddings":
 		supported = slices.Contains(h.modelCapabilities(), "embedding")
 	case "rerank":

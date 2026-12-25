@@ -1,0 +1,187 @@
+package bookstudio
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sync"
+
+	"overgo/internal/artifact"
+	"overgo/internal/media"
+	"overgo/internal/processcontrol"
+)
+
+// Studio makes films with the models that an Overgo server runs.
+type Studio struct {
+	Store  Store
+	Client *http.Client
+	Server string // the server's address
+	Key    string // its key, when it asks for one
+	Folder string // where finished films are kept
+	// Changed is called after a film changed or its run said something, nil for nobody.
+	Changed func()
+
+	changing sync.Mutex // held while a film's record is read, changed and kept
+	running  sync.Mutex // held while a run is read or told of
+	runs     map[string]*run
+	closed   bool
+	making   sync.WaitGroup // the runs that have not ended
+}
+
+// post asks the server for something. What it says when it refuses is the error.
+func (st *Studio) post(ctx context.Context, path string, body any) ([]byte, http.Header, error) {
+	sent, err := json.Marshal(body)
+	if err != nil {
+		return nil, nil, err
+	}
+	return st.send(ctx, path, "application/json", bytes.NewReader(sent))
+}
+
+func (st *Studio) send(ctx context.Context, path, contentType string, body io.Reader) ([]byte, http.Header, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, st.Server+path, body)
+	if err != nil {
+		return nil, nil, err
+	}
+	request.Header.Set("Content-Type", contentType)
+	if st.Key != "" {
+		request.Header.Set("Authorization", "Bearer "+st.Key)
+	}
+	response, err := st.Client.Do(request)
+	if err != nil {
+		return nil, nil, err
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, artifact.MaxContentBytes))
+	if err := errors.Join(err, response.Body.Close()); err != nil {
+		return nil, nil, err
+	}
+	if response.StatusCode != http.StatusOK {
+		return nil, nil, fmt.Errorf("%s answered %s: %s", path, response.Status, raw)
+	}
+	return raw, response.Header, nil
+}
+
+// reference names a stored file in a request.
+type reference struct {
+	Role   string `json:"role"`
+	Label  string `json:"label"`
+	SHA256 string `json:"sha256"`
+}
+
+type pictureRequest struct {
+	Model  string      `json:"model"`
+	Prompt string      `json:"prompt"`
+	Width  int         `json:"width"`
+	Height int         `json:"height"`
+	Seed   int64       `json:"seed"`
+	From   []reference `json:"reference_images,omitzero"`
+}
+
+type speechRequest struct {
+	Model string      `json:"model"`
+	Text  string      `json:"text"`
+	Voice string      `json:"voice,omitzero"`
+	As    artifact.ID `json:"reference_audio,omitzero"`
+	Seed  int64       `json:"seed"`
+}
+
+type shotRequest struct {
+	Model        string      `json:"model,omitzero"`
+	Engine       string      `json:"engine"`
+	Mode         string      `json:"mode"`
+	Prompt       string      `json:"prompt"`
+	Width        int         `json:"width"`
+	Height       int         `json:"height"`
+	RefineWidth  int         `json:"refine_width"`
+	RefineHeight int         `json:"refine_height"`
+	Frames       int         `json:"frames"`
+	FPS          int         `json:"fps"`
+	Seed         int64       `json:"seed"`
+	Format       string      `json:"format"`
+	Pictures     []reference `json:"reference_images"`
+	Voices       []reference `json:"reference_audios,omitzero"`
+}
+
+// generate has a picture or a clip drawn, and gives its name in the store.
+func (st *Studio) generate(ctx context.Context, path string, request any) (artifact.ID, error) {
+	raw, _, err := st.post(ctx, path, request)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	var answer struct {
+		Data []struct {
+			URL string `json:"url"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return artifact.ID{}, fmt.Errorf("the answer of %s: %w", path, err)
+	}
+	if len(answer.Data) != 1 {
+		return artifact.ID{}, fmt.Errorf("%s made %d files where one was asked for", path, len(answer.Data))
+	}
+	at, err := url.Parse(answer.Data[0].URL)
+	if err != nil {
+		return artifact.ID{}, fmt.Errorf("the answer of %s: %w", path, err)
+	}
+	return artifact.ParseID(at.Query().Get("id"))
+}
+
+// draw has a picture drawn and keeps it as a file, which is what a later request can name.
+func (st *Studio) draw(ctx context.Context, request pictureRequest) (Made, error) {
+	id, err := st.generate(ctx, "/v1/images/generations", request)
+	if err != nil {
+		return Made{}, err
+	}
+	data, mediaType, err := st.file(ctx, id)
+	if err != nil {
+		return Made{}, err
+	}
+	file, err := st.keepFile(ctx, data, mediaType)
+	return Made{File: file}, err
+}
+
+// speak has a text recorded.
+func (st *Studio) speak(ctx context.Context, request speechRequest) (Made, error) {
+	data, header, err := st.post(ctx, "/v1/audio/speech", request)
+	if err != nil {
+		return Made{}, err
+	}
+	runs, err := seconds(ctx, data)
+	if err != nil {
+		return Made{}, err
+	}
+	file, err := st.keepFile(ctx, data, header.Get("Content-Type"))
+	return Made{File: file, Seconds: runs}, err
+}
+
+// seconds is how long a WAV or FLAC file runs.
+func seconds(ctx context.Context, recording []byte) (float64, error) {
+	sound, _, err := media.DecodeAudio(ctx, recording, artifact.MaxContentBytes)
+	if err != nil {
+		return 0, err
+	}
+	return float64(len(sound.Samples)) / float64(sound.Format.SampleRate) / float64(sound.Format.Channels), nil
+}
+
+func dataURL(mediaType string, data []byte) string {
+	return "data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+// ffmpeg runs FFmpeg in a folder, and gives its log.
+func ffmpeg(ctx context.Context, folder string, args ...string) (string, error) {
+	path, err := media.FFmpeg()
+	if err != nil {
+		return "", err
+	}
+	said, err := processcontrol.CombinedOutput(ctx, processcontrol.Command{Path: path, Dir: folder, Args: append([]string{"-nostdin", "-hide_banner", "-nostats", "-y"}, args...)})
+	if err != nil {
+		tail := said[max(0, len(said)-processcontrol.DiagnosticTailBytes):]
+		return "", fmt.Errorf("ffmpeg: %w: %s", err, tail)
+	}
+	return string(said), nil
+}

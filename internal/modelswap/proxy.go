@@ -51,7 +51,13 @@ type Proxy struct {
 	// is set (the cold start: the shell, its boot routes, the catalog the
 	// picker chooses from). Nil refuses such a request instead.
 	Idle http.Handler
+	// Films answers for the films in this process, whatever child runs: a film is made with several models, each in a
+	// child of its own, and a run ends with the process it is in. Nil leaves them to the child.
+	Films http.Handler
 }
+
+// filmPaths are the server's routes for films.
+const filmPaths = "/bookstudio/"
 
 // errNothingServes: a model-less request with no child running and no default.
 var errNothingServes = errors.New("model swap: no model named, none running, and no default configured")
@@ -121,6 +127,10 @@ func (p *Proxy) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 		}
 		request.Body = io.NopCloser(bytes.NewReader(raw))
 		request.ContentLength = int64(len(raw))
+	}
+	if p.Films != nil && strings.HasPrefix(request.URL.Path, filmPaths) {
+		p.Films.ServeHTTP(response, request)
+		return
 	}
 	servable, err := p.routeServable(request)
 	if errors.Is(err, errNothingServes) && p.Idle != nil {

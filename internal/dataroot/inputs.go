@@ -14,11 +14,13 @@ import (
 )
 
 // The data root's directories, beside its store, that are no role a location names (Role): the libraries and runtimes
-// overgo loads code from where the machine holds them on no search path, and the scratch tests and runs write in.
+// overgo loads code from where the machine holds them on no search path, the scratch tests and runs write in, and the
+// films BookStudio put together.
 const (
 	librariesTree = "libraries"
 	runtimesTree  = "runtimes"
 	scratchTree   = "scratch"
+	filmsTree     = "films"
 )
 
 // WholeInputTrees names the trees read by native loaders outside the Go read log.
@@ -113,7 +115,7 @@ func ReadPath(path string) string {
 }
 
 // Inputs names the trees and files that can invalidate a test.
-// The store, scratch, experiments and scorecards contain run outputs.
+// The store, scratch, films, experiments and scorecards contain run outputs.
 func Inputs() (trees, files []string) {
 	tracked := []string{string(RoleModels), string(RoleDatasets), string(RoleCheckpoints), string(RoleReferences)}
 	return slices.Concat(tracked, WholeInputTrees()), slices.Clone(dataFileNames[:])

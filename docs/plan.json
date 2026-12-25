@@ -6,26 +6,6 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "integrate-bookstudio",
-          "title": "Copy BookStudio's port as it stands: a film from a book or a finished script by the stages a server runs, on the workbench's tab, a command and an MCP endpoint.",
-          "verify": "go test -count=1 ./internal/bookstudio/... ./cmd/bookstudio",
-          "files": [
-            "internal/bookstudio",
-            "cmd/bookstudio",
-            "internal/server",
-            "cmd/swap",
-            "internal/modelswap",
-            "internal/dataroot",
-            "internal/apimanifest",
-            "internal/commanddoc",
-            "internal/repoanalysis",
-            "colab",
-            "README.md",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "New SQA named f3bbba7b6 of bookstudio-port on 12-25: SQA-1017's faults cured under tests, a clean merge with trunk, 59 paths, 10,550 lines. Its root is one Go package that later commits rewrote across the four slices, so they cannot be cut apart by file: one row, not four. ffmpeg stays external; no lowvram, cudastream, bridge node or ComfyUI worker. It refuses a continued shot until h3-guide-served. The landing rules refuse five sites of the copy: mend those in it. Its known faults go to BookStudio after."
-        },
-        {
           "id": "h3-guide-placement",
           "title": "Place a previous hop's latent tail as an H3 shot's guide rows: lengths, order, positions, clocks and noise as SGUN's guide node and ComfyUI pack them.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestH3AVGuideAgainstComfy$'",

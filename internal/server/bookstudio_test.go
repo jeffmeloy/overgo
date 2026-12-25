@@ -1,0 +1,206 @@
+package server
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"overgo/internal/agenttool"
+	"overgo/internal/apimanifest"
+	"overgo/internal/artifact"
+	"overgo/internal/bookstudio"
+	"overgo/internal/dataroot"
+	"overgo/internal/media"
+	"overgo/internal/mediacapability"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/operation"
+	"overgo/internal/processcontrol"
+	"overgo/internal/recipe"
+	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
+)
+
+// ferry is a film of two shots, each a second long: a line that is spoken on screen, and a boy who stands up.
+const ferry = `{"title":"Crossing","titles":true,"models":{"write":"","draw":"%s","speak":"%s"},"script":{"title":"","look":{"medium":"ink drawing"},
+"characters":[{"id":"ines","name":"Ines","look":"a woman of 34","outfits":[{"name":"coat","garments":["green coat"],"look":"a woman in a green coat"}]},{"id":"tomas","name":"Tomas","look":"a boy of 12"}],
+"voices":[{"id":"ines","name":"Ines","of":"ines","sample":"I have crossed this river before."}],
+"places":[{"id":"jetty","name":"the jetty","look":"a jetty in fog","outdoors":true}],"chapters":["The bell"],
+"scenes":[{"id":"sc1","chapter":1,"place":"jetty","shots":[
+{"id":"a","opens":"cut","seconds":1,"cast":[{"who":"ines","outfit":"coat"}],"action":"Ines waits.","camera":"still camera","light":"pale fog","sound":"water","beats":[{"who":"ines","does":"lifts her head","line":"Nobody is coming back."}],
+ "places":[{"who":"ines","place":"beside the post"}],"opening":{"size":"medium","side":"front","subject":"ines"},"closing":{"size":"medium","side":"front","subject":"ines"},"closes":"Ines looks at the river"},
+{"id":"b","opens":"cut","seconds":1,"cast":[{"who":"tomas"}],"action":"Tomas waits.","camera":"still camera","light":"pale fog","sound":"water","beats":[{"who":"tomas","does":"stands up"}],
+ "places":[{"who":"tomas","place":"on the bench"}],"opening":{"size":"wide","side":"front","subject":"tomas"},"closing":{"size":"wide","side":"front","subject":"tomas"},"closes":"Tomas stands"}]}]}}`
+
+// studioFixture is a server that keeps films, and the request that starts one with its models. A shot is drawn through
+// the controls of H3's own recipe, as a clip of FFmpeg's with the frames that were asked for.
+func studioFixture(t *testing.T) (*Handler, string) {
+	t.Helper()
+	fixture, workspace, _, audio := nativeMediaProtocolFixture(t)
+	store := fixture.config.Repository
+	t.Setenv(dataroot.Env, filepath.Dir(workspace.root)) // where FFmpeg is looked up
+	filming, run := testutil.ArtifactID(t, artifact.KindRecipe, "studio-filming"), testutil.ArtifactID(t, artifact.KindRun, "studio-run")
+	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "studio/filming", Artifacts: []artifact.Descriptor{{ID: filming}, {ID: run}}}))(t)
+	model := t.TempDir()
+	testcheck.NoError(t, os.Mkdir(filepath.Join(model, "diffusion_models"), 0o700))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(model, "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors"), nil, 0o600))
+	controls, refusal := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent).Controls(modelrecipe.ModuleLatentVideoPrepare, model)
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	for _, name := range []string{"width", "height", "seed"} {
+		workspace.capabilities[0].Controls = append(workspace.capabilities[0].Controls, workflowControl{Name: name, Type: workflowControlInteger})
+	}
+	workspace.capabilities[1].Controls = []workflowControl{{Name: "text", Type: workflowControlText, Required: true}, {Name: "seed", Type: workflowControlInteger}}
+	workspace.capabilities = append(workspace.capabilities, WorkflowCapability{
+		Task: recipe.TaskVideoGen, Recipe: filming, Outputs: []recipe.Output{{Name: "clip", Data: recipe.DataVideo}},
+		Stages: []recipe.Stage{{Node: recipe.Node{ID: "generate", Module: "test.video"}}}, Controls: controls,
+	})
+	keep := func(data []byte, mediaType string) operation.Completion {
+		id := testutil.ArtifactBytesID(t, artifact.KindOutput, data)
+		testcheck.Must(artifact.Publish(t.Context(), store, artifact.Batch{Key: "studio/" + id.String(), Contents: []artifact.Content{
+			{Descriptor: artifact.Descriptor{ID: id, Size: uint64(len(data)), MediaType: mediaType}, Data: data},
+		}}))(t)
+		return operation.Completion{Run: run, Outputs: []artifact.ID{id}}
+	}
+	workspace.answer = func(capability WorkflowCapability, input json.RawMessage) (operation.Completion, bool) {
+		var asked struct {
+			Frames int   `json:"frames"`
+			Seed   int64 `json:"seed"`
+		}
+		testcheck.NoError(t, json.Unmarshal(input, &asked))
+		switch capability.Task {
+		case recipe.TaskImageGen:
+			return keep(tinyPNG(t).Data, "image/png"), true
+		case recipe.TaskSpeech:
+			return keep(audio, "audio/wav"), true
+		}
+		file := filepath.Join(t.TempDir(), "clip.mp4")
+		said, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: testcheck.Must(media.FFmpeg())(t), Args: []string{
+			"-f", "lavfi", "-i", "color=c=gray:s=224x128:r=24,noise=alls=12:allf=t:all_seed=" + fmt.Sprint(asked.Seed%1000), "-f", "lavfi", "-i", "sine=f=500:r=48000",
+			"-frames:v", fmt.Sprint(asked.Frames), "-t", fmt.Sprint(float64(asked.Frames) / 24), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", file,
+		}})
+		if err != nil {
+			t.Errorf("%v: %s", err, said)
+		}
+		return keep(testcheck.Must(os.ReadFile(file))(t), "video/mp4"), true
+	}
+	handler := testcheck.Must(New(Config{Repository: store, OvergoDBPath: workspace.root, Workflows: workspace}, workspace))(t)
+	t.Cleanup(func() { testcheck.NoError(t, handler.Close()) })
+	return handler, fmt.Sprintf(ferry, workspace.capabilities[0].Recipe, workspace.capabilities[1].Recipe)
+}
+
+// studioRun follows the film's run to its end, and gives what it left.
+func studioRun(t *testing.T, handler *Handler) string {
+	t.Helper()
+	run := bookstudio.Progress{Running: true}
+	for run.Running {
+		answer := serveTestRequest(handler, http.MethodGet, fmt.Sprintf("/bookstudio/progress?film=crossing&after=%d", run.Lines), "")
+		requireStatus(t, answer, http.StatusOK)
+		testcheck.NoError(t, json.Unmarshal(answer.Body.Bytes(), &run))
+	}
+	return run.Left
+}
+
+// TestBookStudioIntegratedSlices makes a film through the server's own routes, each of which asks the models that the
+// server runs: a script becomes pictures, a voice, two takes and a film with its subtitles and its export. Two callers
+// who change the same shot, a page of another site, and an agent through the MCP client that Overgo's agents have.
+func TestBookStudioIntegratedSlices(t *testing.T) {
+	// Serial: FFmpeg is looked up where the environment says the data root is.
+	handler, create := studioFixture(t)
+	post := func(path, body string) *httptest.ResponseRecorder {
+		return serveTestRequest(handler, http.MethodPost, "/bookstudio/"+path, body)
+	}
+	read := func(path string, into any) {
+		t.Helper()
+		answer := serveTestRequest(handler, http.MethodGet, "/bookstudio/"+path, "")
+		requireStatus(t, answer, http.StatusOK)
+		testcheck.NoError(t, json.Unmarshal(answer.Body.Bytes(), into))
+	}
+	requireStatus(t, post("create", create), http.StatusOK)
+	requireStatus(t, post("make", `{"film":"crossing"}`), http.StatusOK)
+	left := studioRun(t, handler)
+	var film bookstudio.State
+	read("film?film=crossing", &film)
+	if left != "" || film.Cut == nil || len(film.Takes["a"]) != 1 || !film.Shown["b"].Clip.Valid() || len(film.Needs) != 0 {
+		t.Fatalf("the run left %q, and the film is %+v, needing %v", left, film.Cut, film.Needs)
+	}
+
+	given := func(part string) []byte {
+		t.Helper()
+		answer := serveTestRequest(handler, http.MethodGet, "/bookstudio/file?film=crossing&part="+part, "")
+		requireStatus(t, answer, http.StatusOK)
+		return answer.Body.Bytes()
+	}
+	if !bytes.Contains(given("film")[:16], []byte("ftyp")) || !strings.Contains(string(given("subtitles")), "Nobody is coming back.") {
+		t.Error("the film or its subtitles are not what was put together")
+	}
+	export := given("export")
+	if files := testcheck.Must(zip.NewReader(bytes.NewReader(export), int64(len(export))))(t).File; len(files) != 4 {
+		t.Errorf("the export has %d files, want two clips, a timeline and subtitles", len(files))
+	}
+
+	// Two callers read a shot and change it: the second learns that it is no longer what was read.
+	const change = `{"film":"crossing","at":["script","scenes","sc1","shots","a","action"],"was":"Ines waits.","to":"%s"}`
+	requireStatus(t, post("edit", fmt.Sprintf(change, "Ines listens.")), http.StatusOK)
+	requireStatus(t, post("edit", fmt.Sprintf(change, "Ines sleeps.")), http.StatusConflict)
+	var action string
+	read("film?film=crossing&at=script&at=scenes&at=sc1&at=shots&at=a&at=action", &action)
+	if action != "Ines listens." {
+		t.Errorf("after two changes the shot says %q", action)
+	}
+
+	foreign := httptest.NewRequest(http.MethodPost, "/bookstudio/undo", strings.NewReader(`{"film":"crossing"}`))
+	foreign.Header.Set("Content-Type", "application/json")
+	foreign.Header.Set("Origin", "https://elsewhere.example")
+	refused := httptest.NewRecorder()
+	handler.ServeHTTP(refused, foreign)
+	requireStatus(t, refused, http.StatusForbidden)
+	for path, want := range map[string]int{
+		"film?film=crossing&colour=red": http.StatusUnprocessableEntity, "film?film=sea": http.StatusUnprocessableEntity,
+		"make?film=crossing": http.StatusMethodNotAllowed, "file?film=crossing&part=poster": http.StatusUnprocessableEntity,
+	} {
+		requireStatus(t, serveTestRequest(handler, http.MethodGet, "/bookstudio/"+path, ""), want)
+	}
+
+	routes := map[string]string{}
+	for _, route := range apimanifest.Routes() {
+		routes[route.Path] = route.Method
+	}
+	for _, operation := range bookstudio.Operations() {
+		want := http.MethodPost
+		if operation.Reads {
+			want = http.MethodGet
+		}
+		if method := routes["/bookstudio/"+operation.Name]; method != want {
+			t.Errorf("%s is served by %q, want %s", operation.Name, method, want)
+		}
+	}
+
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	tool := testcheck.Must(agenttool.NewManual(agenttool.Manual{
+		Name: "bookstudio.undo", Description: "Takes back a film's last change.", Effect: agenttool.EffectMutation,
+		Arguments: []agenttool.Field{{Name: "film", Kind: agenttool.FieldString, Required: true}},
+		Transport: agenttool.Transport{Kind: agenttool.TransportMCPHTTP, URL: server.URL + "/bookstudio/mcp", Target: "undo", Protocol: "2025-06-18"},
+	}))(t)
+	testcheck.Must(agenttool.NewOperatorExecutor().Invoke(t.Context(), tool, json.RawMessage(`{"film":"crossing"}`)))(t)
+	read("film?film=crossing&at=script&at=scenes&at=sc1&at=shots&at=a&at=action", &action)
+	if action != "Ines waits." {
+		t.Errorf("after an agent took the change back the shot says %q", action)
+	}
+
+	// Without a store there are no films, and a request that fails outright fails no more than itself.
+	without := testcheck.Must(New(Config{}, &fakeGenerator{}))(t)
+	defer without.Close()
+	requireStatus(t, serveTestRequest(without, http.MethodGet, "/bookstudio/films", ""), http.StatusServiceUnavailable)
+	if _, err := (ownRequests{}).RoundTrip(httptest.NewRequest(http.MethodGet, "/health", nil)); err == nil {
+		t.Error("a request that failed outright was answered")
+	}
+}

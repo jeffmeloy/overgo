@@ -87,5 +87,8 @@ var Declared = sync.OnceValue(func() map[string]Descriptor {
 			"a worker whose change moves the declared API surface"),
 		"swap": operator("swap", "serve every servable model in the store from one endpoint, swapping the running server",
 			"an operator serving several models"),
+		"bookstudio": {Classification: "both", Command: clioptions.Command{Name: "bookstudio",
+			Purpose:  "start, change, make and save films with a running server, one operation of BookStudio at a time",
+			Audience: "a person or a script that makes films without the workbench"}},
 	}
 })

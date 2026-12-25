@@ -1,0 +1,483 @@
+package bookstudio
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/crc32"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"overgo/internal/artifact"
+	"overgo/internal/overgodb"
+	"overgo/internal/strictjson"
+)
+
+// Film is a script, what was made for it, and what a person chose.
+type Film struct {
+	ID       string            `json:"id"`
+	Revision int               `json:"revision"`       // counts its changes
+	Book     artifact.ID       `json:"book,omitzero"`  // the text it was written from
+	Shots    int               `json:"shots,omitzero"` // about how many shots a person wants of the book, zero for as many as it needs
+	Script   Script            `json:"script"`         // before it is planned only its title, its look and its notes
+	Models   Models            `json:"models"`
+	Retakes  int               `json:"retakes,omitzero"` // how many more times a shot is drawn while something is found in all its takes
+	Titles   bool              `json:"titles,omitzero"`  // whether the film and its chapters open with their titles
+	Made     map[string]Made   `json:"made,omitzero"`    // pictures and recordings, by key
+	Takes    map[string][]Take `json:"takes,omitzero"`   // by shot
+	Keep     map[string]string `json:"keep,omitzero"`    // the take a person chose for a shot, by its clip
+	Again    map[string]int64  `json:"again,omitzero"`   // how many times something was asked for again, by key
+	Cut      *Cut              `json:"cut,omitzero"`     // the film as it was last put together
+	Before   artifact.ID       `json:"before,omitzero"`  // when a person's change made this record, the one it changed
+	Changed  artifact.ID       `json:"changed,omitzero"` // otherwise the record that a person's last change made
+}
+
+// Models name what a film is made with, as the server lists them. A check whose model is not named is not made.
+type Models struct {
+	Write    string `json:"write"`             // writes the script
+	Draw     string `json:"draw"`              // draws pictures
+	Redraw   string `json:"redraw,omitzero"`   // draws someone again from their first picture, in other clothes; without it every outfit is drawn from words alone
+	Speak    string `json:"speak"`             // records voices and narration
+	Directed bool   `json:"directed,omitzero"` // whether that model reads in square brackets how to speak, as Drama 3 does
+	Film     string `json:"film,omitzero"`     // draws shots
+	Look     string `json:"look,omitzero"`     // looks at finished takes
+	Listen   string `json:"listen,omitzero"`   // writes down what is said in them
+}
+
+// Made is a picture or a recording.
+type Made struct {
+	File    artifact.ID `json:"file"`
+	Asked   string      `json:"asked,omitzero"`   // the digest of what it was made from; empty for a person's own file, which stays
+	Seconds float64     `json:"seconds,omitzero"` // of a recording
+}
+
+// given reports whether a person gave the file, which nothing takes the place of.
+func (m Made) given() bool { return m.File.Valid() && m.Asked == "" }
+
+// Take is one drawing of a shot.
+type Take struct {
+	Clip    artifact.ID `json:"clip"`
+	Asked   string      `json:"asked"` // the digest of what it was drawn from, without its seed
+	Seed    int64       `json:"seed"`
+	Prompt  string      `json:"prompt"`
+	Says    []string    `json:"says,omitzero"`    // the lines that are spoken in it
+	Frames  int         `json:"frames"`           // at the film's rate
+	From    int         `json:"from,omitzero"`    // the first frame that is shown
+	To      int         `json:"to,omitzero"`      // the frame after the last that is shown, zero for the whole clip
+	Checked []string    `json:"checked,omitzero"` // the checks that were made of it: keys of checks
+	Found   []Finding   `json:"found,omitzero"`
+}
+
+// shown is the part of a take that is in the film, in frames.
+func (t *Take) shown() (from, frames int) {
+	to := t.To
+	if to == 0 {
+		to = t.Frames
+	}
+	return t.From, to - t.From
+}
+
+// digest identifies what something was made from.
+func digest(parts ...any) (string, error) {
+	data, err := json.Marshal(parts)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// seed is the noise something is made from: another one for everything in a film, and another one each time something
+// is asked for again.
+func (f *Film) seed(key string) int64 { return int64(crc32.ChecksumIEEE([]byte(key))) + f.Again[key] }
+
+// kept is the take a person chose for a shot, nil without one.
+func (f *Film) kept(shot string) *Take {
+	return find(f.Takes[shot], func(t *Take) bool { return f.Keep[shot] == t.Clip.String() })
+}
+
+// fitting are a shot's takes that were drawn from the shot as it is now. One whose seed is still to come was asked for by a
+// change that was taken back.
+func (f *Film) fitting(shot, asked string) []*Take {
+	var takes []*Take
+	for i := range f.Takes[shot] {
+		if each := &f.Takes[shot][i]; asked != "" && each.Asked == asked && each.Seed <= f.seed(shot) {
+			takes = append(takes, each)
+		}
+	}
+	return takes
+}
+
+// take is the one of a shot's takes that the film shows: the one a person chose, or of those that fit the newest in which
+// the least was found. A take that was not checked says nothing, so a checked one goes before it. Nil without one.
+func (f *Film) take(shot *Shot, asked string) *Take {
+	best := f.kept(shot.ID)
+	if best != nil {
+		return best
+	}
+	unknown := func(t *Take) int { return len(f.checking(shot, t)) }
+	for _, each := range f.fitting(shot.ID, asked) {
+		if best == nil || cmp.Or(unknown(each)-unknown(best), len(each.Found)-len(best.Found)) <= 0 {
+			best = each
+		}
+	}
+	return best
+}
+
+// older is why a take is not one of shot n of a scene as it is now, empty when it is.
+func (f *Film) older(scene *Scene, n int, take *Take) string {
+	asked, err := f.asked(scene, n)
+	switch {
+	case err != nil:
+		return err.Error()
+	case asked != take.Asked:
+		return "the shot, a picture or a recording was changed"
+	}
+	return ""
+}
+
+// Review is what the review of the script says, which voices sound the same, and what the shots no longer are that a
+// person chose takes of.
+func (f *Film) Review() []Finding {
+	found := f.Script.Review()
+	first := map[string]string{}
+	for _, voice := range f.Script.Voices {
+		// A model that reads how to speak makes a voice from its description. Any other has only its own voices.
+		if f.Models.Speak == "" || f.Models.Directed || f.Made[voiceKey(voice.ID)].given() {
+			continue
+		}
+		if other := first[voice.Preset]; other != "" {
+			found = append(found, Finding{Code: "voices_sound_alike", Detail: fmt.Sprintf("%s and %s are recorded in the same voice of the speaking model", other, voice.Name),
+				Fix: "Choose another of the model's own voices for one of them, or give a recording."})
+			continue
+		}
+		first[voice.Preset] = voice.Name
+	}
+	for i := range f.Script.Scenes {
+		scene := &f.Script.Scenes[i]
+		for n := range scene.Shots {
+			if kept := f.kept(scene.Shots[n].ID); kept != nil && kept.Asked != "" {
+				if older := f.older(scene, n, kept); older != "" {
+					scene.Shots[n].reporter(&found)("chosen_take_is_older", false, "Let BookStudio choose the take to have the shot drawn again, or leave it where it still fits.",
+						"The chosen take was not drawn from the shot as it is now: %s", older)
+				}
+			}
+		}
+	}
+	return found
+}
+
+// Store keeps films, and everything made for them.
+type Store interface {
+	Refresh(ctx context.Context) error // reads what other processes wrote
+	artifact.Repository
+	VisitAliases(ctx context.Context, prefix string, visit func(overgodb.AliasView) error) error
+}
+
+const filmAlias = "bookstudio/film/"
+
+var (
+	filmRecord = artifact.DocumentContract{Kind: artifact.KindCheckpoint, MediaType: artifact.JSONMediaType, Schema: "overgo/bookstudio-film/v1"}
+	bookText   = artifact.DocumentContract{Kind: artifact.KindFile, MediaType: "text/plain", Schema: "overgo/bookstudio-book/v1"}
+)
+
+// Films lists the films in a store by ID.
+func (st *Studio) Films(ctx context.Context) ([]string, error) {
+	if err := st.Store.Refresh(ctx); err != nil {
+		return nil, err
+	}
+	var ids []string
+	err := st.Store.VisitAliases(ctx, filmAlias, func(alias overgodb.AliasView) error {
+		ids = append(ids, strings.TrimPrefix(alias.Name, filmAlias))
+		return nil
+	})
+	return ids, err
+}
+
+// Film reads a film as it is now.
+func (st *Studio) Film(ctx context.Context, id string) (*Film, error) {
+	film, _, err := st.read(ctx, id)
+	return film, err
+}
+
+func (st *Studio) read(ctx context.Context, id string) (*Film, artifact.ID, error) {
+	if err := st.Store.Refresh(ctx); err != nil {
+		return nil, artifact.ID{}, err
+	}
+	at, found, err := st.Store.ResolveAlias(ctx, filmAlias+id)
+	if err != nil {
+		return nil, at, err
+	}
+	if !found {
+		return nil, at, fmt.Errorf("there is no film %q", id)
+	}
+	film, err := artifact.RequireJSON[Film](ctx, st.Store, filmRecord, at)
+	if err != nil {
+		return nil, at, err
+	}
+	film.fill()
+	if film.Cut != nil {
+		// Its file is no part of the store: when it is gone, the film has to be put together again.
+		if _, err := os.Stat(filepath.Join(st.Folder, id, film.Cut.Film)); errors.Is(err, fs.ErrNotExist) {
+			film.Cut = nil
+		}
+	}
+	return &film, at, nil
+}
+
+// fill gives a film the maps it does not have yet.
+func (f *Film) fill() {
+	if f.Made == nil {
+		f.Made = map[string]Made{}
+	}
+	if f.Takes == nil {
+		f.Takes = map[string][]Take{}
+	}
+	if f.Keep == nil {
+		f.Keep = map[string]string{}
+	}
+	if f.Again == nil {
+		f.Again = map[string]int64{}
+	}
+}
+
+// Create keeps a new film of a book or of a finished script, and names it after its title.
+func (st *Studio) Create(ctx context.Context, film Film, book string) (*Film, error) {
+	st.changing.Lock()
+	defer st.changing.Unlock()
+	taken, err := st.Films(ctx)
+	if err != nil {
+		return nil, err
+	}
+	base := slug(film.Script.Title)
+	if base == "" {
+		return nil, errors.New("the film has no title")
+	}
+	if len(film.Script.Scenes) == 0 && strings.TrimSpace(book) == "" {
+		return nil, errors.New("a film needs a book or a script")
+	}
+	film.fill()
+	film.ID = base
+	for n := 2; slices.Contains(taken, film.ID); n++ {
+		film.ID = fmt.Sprintf("%s-%d", base, n)
+	}
+	var contents []artifact.Content
+	if strings.TrimSpace(book) != "" {
+		text, err := bookText.ContentBytes([]byte(book))
+		if err != nil {
+			return nil, err
+		}
+		film.Book, contents = text.Descriptor.ID, append(contents, text)
+	}
+	return &film, st.write(ctx, &film, artifact.ID{}, contents...)
+}
+
+// Change makes a person's change to a film, which Undo takes back.
+func (st *Studio) Change(ctx context.Context, id string, change func(*Film) error) (*Film, error) {
+	return st.change(ctx, id, change, func(film *Film, at artifact.ID) { film.Before, film.Changed = at, artifact.ID{} })
+}
+
+// record keeps what a run made for a film. Undo leaves it there.
+func (st *Studio) record(ctx context.Context, id string, change func(*Film) error) error {
+	_, err := st.change(ctx, id, change, (*Film).follows)
+	return err
+}
+
+// follows has a record come after another without a person's change between them.
+func (f *Film) follows(at artifact.ID) {
+	if f.Before.Valid() {
+		f.Before, f.Changed = artifact.ID{}, at
+	}
+}
+
+// change makes a change to a film as it is at that moment, so that no change is lost to another, and keeps the result.
+func (st *Studio) change(ctx context.Context, id string, change func(*Film) error, link func(film *Film, at artifact.ID)) (*Film, error) {
+	st.changing.Lock()
+	defer st.changing.Unlock()
+	film, at, err := st.read(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	before, err := json.Marshal(film)
+	if err != nil {
+		return nil, err
+	}
+	if err := change(film); err != nil {
+		return nil, err
+	}
+	after, err := json.Marshal(film)
+	if err != nil || bytes.Equal(before, after) {
+		return film, err
+	}
+	link(film, at)
+	return film, st.write(ctx, film, at)
+}
+
+// Undo takes back the last change that a person made to a film. What runs made since then stays.
+func (st *Studio) Undo(ctx context.Context, id string) (*Film, error) {
+	st.changing.Lock()
+	defer st.changing.Unlock()
+	film, at, err := st.read(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	changed := *film
+	if film.Changed.Valid() {
+		if changed, err = artifact.RequireJSON[Film](ctx, st.Store, filmRecord, film.Changed); err != nil {
+			return nil, err
+		}
+	}
+	if !changed.Before.Valid() {
+		return nil, fmt.Errorf("%s has no change to take back", id)
+	}
+	before, err := artifact.RequireJSON[Film](ctx, st.Store, filmRecord, changed.Before)
+	if err != nil {
+		return nil, err
+	}
+	undone, err := film.without(&before, &changed)
+	if err != nil {
+		return nil, err
+	}
+	undone.Revision, undone.Before, undone.Changed = film.Revision, before.Before, before.Changed
+	undone.follows(changed.Before)
+	return undone, st.write(ctx, undone, at)
+}
+
+// without is a film with a change taken back that made one record of it from another.
+func (f *Film) without(before, changed *Film) (*Film, error) {
+	var parts [3]any
+	for i, film := range []*Film{before, changed, f} {
+		var err error
+		if parts[i], err = asJSON(film); err != nil {
+			return nil, err
+		}
+	}
+	raw, err := json.Marshal(restored(parts[0], parts[1], parts[2]))
+	if err != nil {
+		return nil, err
+	}
+	var film Film
+	if err := strictjson.DecodeBytes(raw, &film); err != nil {
+		return nil, err
+	}
+	film.fill()
+	for shot, now := range f.Takes {
+		film.Takes[shot] = takesWithout(before.Takes[shot], changed.Takes[shot], now)
+	}
+	// A picture or a recording of before the change is there again where it is what the film needs now.
+	for again := true; again; {
+		again = false
+		steps, err := film.Steps("")
+		if err != nil {
+			return nil, err
+		}
+		for key, made := range before.Made {
+			if !made.given() && slices.ContainsFunc(steps, func(s Step) bool { return s.key == key+made.Asked }) {
+				film.Made[key], again = made, true
+			}
+		}
+	}
+	return &film, nil
+}
+
+// takesWithout are a shot's takes with a change taken back. Those of before it are shown from where to where they were then,
+// and those drawn since stay after them.
+func takesWithout(before, changed, now []Take) []Take {
+	in := func(takes []Take, take Take) int {
+		return slices.IndexFunc(takes, func(t Take) bool { return t.Clip == take.Clip && t.Asked == take.Asked })
+	}
+	var takes []Take
+	for _, take := range before {
+		if n := in(now, take); n >= 0 {
+			from, to := take.From, take.To
+			take = now[n] // with the checks that were made of it since
+			take.From, take.To = from, to
+		}
+		takes = append(takes, take)
+	}
+	for _, take := range now {
+		if in(before, take) < 0 && in(changed, take) < 0 {
+			takes = append(takes, take)
+		}
+	}
+	return takes
+}
+
+// write keeps a film as the newest of its name. The record depends on every file it names, so that the store keeps them.
+func (st *Studio) write(ctx context.Context, film *Film, previous artifact.ID, contents ...artifact.Content) error {
+	if err := film.Script.named(); err != nil {
+		return err
+	}
+	film.Revision++
+	record, err := artifact.JSONContent(filmRecord, film)
+	if err != nil {
+		return err
+	}
+	id := record.Descriptor.ID
+	batch, err := artifact.NewDocumentBatch(filmAlias+film.ID+"/"+id.DigestHex(), append(contents, record),
+		artifact.UniqueDependencyLineage(id, film.files()...), []artifact.AliasBinding{artifact.AliasMove(filmAlias+film.ID, id, previous)})
+	if err != nil {
+		return err
+	}
+	if _, err = artifact.Publish(ctx, st.Store, batch); err != nil {
+		return err
+	}
+	st.changed()
+	return nil
+}
+
+// files are the artifacts a film's record names.
+func (f *Film) files() []artifact.ID {
+	files := []artifact.ID{f.Book, f.Before, f.Changed}
+	for _, made := range f.Made {
+		files = append(files, made.File)
+	}
+	for _, takes := range f.Takes {
+		for _, take := range takes {
+			files = append(files, take.Clip)
+		}
+	}
+	files = slices.DeleteFunc(files, func(id artifact.ID) bool { return !id.Valid() })
+	slices.SortFunc(files, artifact.CompareID)
+	return files
+}
+
+// keepFile keeps a file a person gave, or one that a request has to name.
+func (st *Studio) keepFile(ctx context.Context, data []byte, mediaType string) (artifact.ID, error) {
+	content, err := artifact.DocumentContract{Kind: artifact.KindFile, MediaType: mediaType, Schema: "overgo/attachment/v1"}.ContentBytes(data)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	id := content.Descriptor.ID
+	if known, found, err := st.Store.Artifact(ctx, id); err != nil {
+		return id, err
+	} else if found {
+		content.Descriptor = known
+	}
+	_, err = artifact.Publish(ctx, st.Store, artifact.Batch{Key: "artifact-intake/" + id.String(), Contents: []artifact.Content{content}})
+	return id, err
+}
+
+// file reads a file that a film names.
+func (st *Studio) file(ctx context.Context, id artifact.ID) ([]byte, string, error) {
+	// What a model made is written by the process that runs it.
+	if err := st.Store.Refresh(ctx); err != nil {
+		return nil, "", err
+	}
+	content, found, err := artifact.ReadContent(ctx, st.Store, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if !found {
+		return nil, "", fmt.Errorf("the store has no longer %s", id)
+	}
+	return content.Data, content.Descriptor.MediaType, nil
+}

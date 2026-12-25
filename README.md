@@ -585,6 +585,22 @@ See the [optimizer](internal/hostoptimizer/optimizer.go) and
 [training compatibility](docs/TRAINING_COMPATIBILITY.md) for implementation and
 recorded runs.
 
+## Films
+
+BookStudio makes a film of a book or of a finished script with the models a
+server runs: a chat model writes the script, others draw the characters and
+places, record the voices and draw the shots with MiniMax H3, and FFmpeg puts
+the film together with its subtitles. A person can stop after each stage, change
+any part and make only what depends on it again. The workbench's BookStudio tab,
+[cmd/bookstudio](cmd/bookstudio/main.go) and, for agents, the MCP endpoint
+`/bookstudio/mcp` do the same [operations](internal/bookstudio/operations.go).
+
+```powershell
+go run ./cmd/bookstudio create title=Crossing book=@crossing.txt models=@models.json
+go run ./cmd/bookstudio make film=crossing
+go run ./cmd/bookstudio save film=crossing part=film to=crossing.mp4
+```
+
 ## Agent tools
 
 A [tool manual](internal/agenttool/manual.go) declares a tool's arguments,

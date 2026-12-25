@@ -73,7 +73,34 @@ go build -o bin/overgo-recipe ./cmd/recipe
 go build -o bin/overgo-evaluate ./cmd/evaluate
 go build -o bin/overgo-loop ./cmd/loop
 
-echo "=== 5. Verifying CUDA driver & PTX kernel execution ==="
+echo "=== 5. Matching the CUDA driver library to Overgo's kernels ==="
+# A driver older than the CUDA release that compiled the kernels refuses them (CUDA_ERROR_UNSUPPORTED_PTX_VERSION), as a
+# 13.0 driver does kernels of 13.4. For the data-centre cards Colab has, NVIDIA's compatibility package brings that
+# release's driver library, which works over the older driver.
+KERNELS="$(sed -n 's|^// Cuda compilation tools, release \([0-9.]*\),.*|\1|p' internal/cuda/kernel/vector_add.ptx)"
+DRIVER="$(./bin/overgo-cuda-info | sed -n 's|.*"driverVersion": "\([0-9.]*\)".*|\1|p')"
+if [ "$(printf '%s\n' "$KERNELS" "$DRIVER" | sort -V | tail -n 1)" != "$DRIVER" ]; then
+  echo "The driver takes kernels of CUDA $DRIVER, Overgo's are of $KERNELS: installing cuda-compat-${KERNELS/./-}"
+  apt-get update -qq
+  apt-get install -y -qq "cuda-compat-${KERNELS/./-}"
+  export LD_LIBRARY_PATH="/usr/local/cuda-$KERNELS/compat${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+# The notebook's later cells start Overgo with it.
+printf '%s' "${LD_LIBRARY_PATH:-}" > bin/library-path
+
+echo "=== 6. Ensuring an FFmpeg that Overgo can use ==="
+# Overgo tells the scale filter where a clip's colour samples sit (media.ResizeSiting). FFmpeg 4.4 does not know that
+# option, so every frame that is read at another size than the clip's fails there.
+if ! ffmpeg -hide_banner -h filter=scale 2>/dev/null | grep in_chroma_loc >/dev/null; then
+  FFMPEG_RELEASE="${OVERGO_FFMPEG_RELEASE:-9.1}"
+  echo "Installing FFmpeg $FFMPEG_RELEASE to /usr/local/bin..."
+  curl -fsSL "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n${FFMPEG_RELEASE}-latest-linux64-gpl-${FFMPEG_RELEASE}.tar.xz" |
+    tar -C /usr/local/bin -xJ --strip-components=2 --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'
+  hash -r
+fi
+ffmpeg -version | head -n 1
+
+echo "=== 7. Verifying CUDA driver & PTX kernel execution ==="
 ./bin/overgo-cuda-info
 echo -n "cuda-smoke output: "
 ./bin/overgo-cuda-smoke

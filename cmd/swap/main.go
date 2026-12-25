@@ -77,18 +77,19 @@ func run() (err error) {
 		return err
 	}
 	intake.Validate = libraryintake.Validate
-	workbench, err := idleWorkbench(repository, intake, *catalogLimit)
+	proxy := &modelswap.Proxy{Supervisor: supervisor, Resolver: resolver, Keys: resolver}
+	workbench, err := idleWorkbench(repository, store, intake, *catalogLimit, proxy)
 	if err != nil {
 		return err
 	}
 	defer workbench.Close()
-	shell := &server.IdleShell{
+	proxy.Films = workbench
+	proxy.Idle = &server.IdleShell{
 		Catalog:    resolver.Catalog,
 		Repository: repository,
 		Intake:     intake,
 		Workbench:  workbench,
 	}
-	proxy := &modelswap.Proxy{Supervisor: supervisor, Resolver: resolver, Keys: resolver, Idle: shell}
 	if *defaultModel != "" {
 		if fileExists(*defaultModel) {
 			// An on-disk model file is launchable directly -- no store
@@ -114,8 +115,8 @@ func fileExists(path string) bool {
 
 // idleWorkbench opens the store's workbench for the cold proxy: hub
 // downloads into the data root's models directory, library validation
-// through the model intake, and the operations those produce.
-func idleWorkbench(repository *overgodb.Store, intake server.LibraryIntake, catalogLimit int) (*server.Handler, error) {
+// through the model intake, and the operations those produce. The films it makes ask models for what they need.
+func idleWorkbench(repository *overgodb.Store, store string, intake server.LibraryIntake, catalogLimit int, models http.Handler) (*server.Handler, error) {
 	policy, found, err := modelrecipe.CatalogRuntimePolicy(recipe.TaskInference)
 	if err != nil || !found {
 		return nil, fmt.Errorf("swap: inference runtime policy: %w", cmp.Or(err, errors.New("absent from the catalog")))
@@ -123,7 +124,7 @@ func idleWorkbench(repository *overgodb.Store, intake server.LibraryIntake, cata
 	// Media recipes execute through the existing store workspace without loading a chat model.
 	generation := server.NewStoreGenerationWorkspace(repository, server.BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), catalogLimit)
 	return server.New(server.Config{
-		RuntimePolicy: policy, Repository: repository, LibraryIntake: intake, Workflows: generation,
-		HubToken: os.Getenv("OVERGO_HF_TOKEN"),
+		RuntimePolicy: policy, Repository: repository, OvergoDBPath: store, LibraryIntake: intake, Workflows: generation,
+		HubToken: os.Getenv("OVERGO_HF_TOKEN"), FilmModels: models,
 	}, server.GenerationRefused{Reason: "Choose a chat model to send a conversation."})
 }

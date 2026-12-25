@@ -49,7 +49,7 @@ type Handlers[H any] struct {
 	Conversations, ConversationMessages, ConversationLabel, ConversationFollow                   H
 	ConversationCancel, ConversationInspect, OperationEvidence, AgentList, AgentSimpleCreate     H
 	AgentDefine, AgentActivate, AgentTransition, AgentStep, AgentApprovalPreview, AgentChat      H
-	AgentObservables                                                                             H
+	AgentObservables, StudioQuestion, StudioOperation, StudioTools, StudioFile                   H
 }
 
 // Catalog binds the HTTP interface to the supplied operations.
@@ -193,7 +193,17 @@ func Catalog[H any](h Handlers[H]) []Endpoint[H] {
 		{Path: "/agents/approval", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.AgentApprovalPreview},
 		{Path: "/agents/chat", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.AgentChat},
 		{Path: "/agents/evidence", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.AgentObservables},
+		{Path: "/bookstudio/mcp", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.StudioTools},
+		{Path: "/bookstudio/file", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.StudioFile},
 		{Path: "/local-ai/models.json", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.FantasiModels},
+	}
+	// What BookStudio does with films (bookstudio.Operations). A film changes in the background too, so BookStudio tells
+	// the event hub itself.
+	for _, question := range []string{"films", "film", "progress"} {
+		routes = append(routes, Endpoint[H]{Path: "/bookstudio/" + question, Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.StudioQuestion})
+	}
+	for _, operation := range []string{"create", "edit", "undo", "rewrite", "make", "stop"} {
+		routes = append(routes, Endpoint[H]{Path: "/bookstudio/" + operation, Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.StudioOperation})
 	}
 	for _, base := range []string{"/sdcpp/v1/", "/local-ai/{recipe}/sdcpp/v1/"} {
 		routes = append(routes,

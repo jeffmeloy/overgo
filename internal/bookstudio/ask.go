@@ -1,0 +1,269 @@
+package bookstudio
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"overgo/internal/strictjson"
+)
+
+// Ask puts a question to a language model, with pictures as data URLs. The reply is JSON of the shape the schema gives.
+type Ask func(ctx context.Context, system, question string, schema map[string]any, pictures ...string) (string, error)
+
+// Chat asks one of the server's models.
+func (st *Studio) Chat(model string) Ask {
+	return func(ctx context.Context, system, question string, schema map[string]any, pictures ...string) (string, error) {
+		var asked any = question
+		if len(pictures) > 0 {
+			parts := []map[string]any{{"type": "text", "text": question}}
+			for _, url := range pictures {
+				parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": url}})
+			}
+			asked = parts
+		}
+		raw, _, err := st.post(ctx, "/v1/chat/completions", map[string]any{
+			"model":    model,
+			"messages": []map[string]any{{"role": "system", "content": system}, {"role": "user", "content": asked}},
+			"response_format": map[string]any{
+				"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": schema},
+			},
+			"max_tokens": limitsNow().ReplyTokens.count(),
+			// The settings Qwen publishes for answering without thinking first. The presence penalty keeps a small model
+			// from repeating a list's last entry until its tokens run out.
+			"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5,
+			"chat_template_kwargs": map[string]any{"enable_thinking": false},
+		})
+		if err != nil {
+			return "", err
+		}
+		var reply struct {
+			Choices []struct {
+				FinishReason string `json:"finish_reason"`
+				Message      struct {
+					Content string `json:"content"`
+				} `json:"message"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			return "", fmt.Errorf("the reply of %s: %w", model, err)
+		}
+		if len(reply.Choices) == 0 {
+			return "", fmt.Errorf("%s gave no answer", model)
+		}
+		if reply.Choices[0].FinishReason == "length" {
+			return "", cutOff{limitsNow().ReplyTokens.count()}
+		}
+		return reply.Choices[0].Message.Content, nil
+	}
+}
+
+// cutOff is an answer that ran into the token limit.
+type cutOff struct{ tokens int }
+
+func (c cutOff) Error() string { return fmt.Sprintf("the answer was cut off at %d tokens", c.tokens) }
+
+// better is what could be better about an answer that can be used as it is.
+type better struct{ error }
+
+// question is one question to a language model whose answer is a T.
+type question[T any] struct {
+	rules, about string
+	choices      map[string][]string // the values a field tagged one:"name" can have
+	pictures     []string            // data URLs
+	check        func(*T) error      // what is wrong with an answer: the model is told, and asked again
+	last         *T                  // an answer to improve on, with what is wrong with it
+	wrong        string
+	say          func(string) // is told why it is asked again; nil when nobody listens
+}
+
+// put asks until an answer needs nothing more. When the last one still does, the newest that can be used as it is is taken.
+// Without one it begins anew, once: a book of many parts would have no script for want of one answer.
+func (q question[T]) put(ctx context.Context, ask Ask) (T, error) {
+	var none T
+	schema := shapeOf(reflect.TypeFor[T](), "", q.choices)
+	last, wrong := "", q.wrong
+	if q.last != nil {
+		raw, err := json.Marshal(q.last)
+		if err != nil {
+			return none, err
+		}
+		last = string(raw)
+	}
+	var usable *T
+	var reason error
+	begun, answers := last, limitsNow().Answers.count()
+	for n := range 2 * answers {
+		if n == answers && usable != nil {
+			break
+		}
+		if n > 0 && q.say != nil {
+			q.say("asked again: " + strings.ReplaceAll(wrong, "\n", "; "))
+		}
+		if n == answers {
+			last, wrong = begun, q.wrong
+		}
+		about := q.about
+		if wrong != "" {
+			about += "\n\nYOUR LAST ANSWER:\n" + last + "\n\nWHAT HAS TO CHANGE IN IT:\n" + wrong
+		}
+		raw, err := ask(ctx, q.rules, about, schema, q.pictures...)
+		if _, ok := errors.AsType[cutOff](err); ok {
+			reason, last, wrong = err, "", err.Error()+": say it in fewer words, and repeat nothing"
+			continue
+		}
+		if err != nil {
+			return none, err
+		}
+		answer := new(T)
+		reason = strictjson.DecodeBytes([]byte(raw), answer)
+		if reason == nil {
+			trim(reflect.ValueOf(answer), "")
+		}
+		if reason == nil && q.check != nil {
+			reason = q.check(answer)
+		}
+		if reason == nil {
+			return *answer, nil
+		}
+		if _, ok := errors.AsType[better](reason); ok {
+			usable = answer
+		}
+		last, wrong = raw, reason.Error()
+	}
+	if usable != nil {
+		return *usable, nil
+	}
+	return none, fmt.Errorf("no usable answer in %d: %w", 2*answers, reason)
+}
+
+// trim takes the torn end off every text that ran to the most letters its schema allows, back to its last clause, and
+// empties one that says "empty": a model that was told to leave it so writes that, and a shot was then lit by "the fire;
+// empty".
+func trim(v reflect.Value, tag reflect.StructTag) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			trim(v.Elem(), tag)
+		}
+	case reflect.Struct:
+		for field, value := range v.Fields() {
+			trim(value, field.Tag)
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			trim(v.Index(i), reflect.StructTag(fmt.Sprintf(`max:%q one:%q`, tag.Get("each"), tag.Get("one"))))
+		}
+	case reflect.String:
+		text := v.String()
+		if strings.Trim(text, ` .()"'`) == "empty" {
+			v.SetString("")
+			return
+		}
+		if most, err := strconv.Atoi(tag.Get("max")); err != nil || tag.Get("one") != "" || utf8.RuneCountInString(text) < most || strings.HasSuffix(text, ".") {
+			return
+		}
+		at := strings.LastIndexAny(text, ".;,")
+		for at > 0 && titleEnd.MatchString(text[:at+1]) {
+			at = strings.LastIndexAny(text[:at], ".;,")
+		}
+		if at > 0 {
+			v.SetString(text[:at])
+		} else if at := strings.LastIndex(text, " "); at > 0 {
+			v.SetString(text[:at])
+		}
+	}
+}
+
+// shapeOf is the JSON schema of a Go type. Its fields' tags bound it: max:"n" is the most letters of a string or entries
+// of a list, each:"n" the most letters of a list's entries, one:"name" the choices a string has, says:"..." what it is.
+// A field that is left out when it is empty does not have to be given.
+func shapeOf(t reflect.Type, tag reflect.StructTag, choices map[string][]string) map[string]any {
+	most, bounded := tag.Lookup("max")
+	limit := func(shape map[string]any, key string) map[string]any {
+		if !bounded || most == "" {
+			return shape
+		}
+		n, err := strconv.Atoi(most)
+		if err != nil {
+			panic(fmt.Errorf("a field's max tag: %w", err))
+		}
+		shape[key] = n
+		return shape
+	}
+	if t == reflect.TypeFor[json.RawMessage]() {
+		return map[string]any{}
+	}
+	switch t.Kind() {
+	case reflect.Pointer:
+		return shapeOf(t.Elem(), tag, choices)
+	case reflect.Struct:
+		var fields inOrder
+		names := []string{}
+		for field := range t.Fields() {
+			name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
+			shape := shapeOf(field.Type, field.Tag, choices)
+			if says := field.Tag.Get("says"); says != "" {
+				shape["description"] = says
+			}
+			fields = append(fields, Field{name, shape})
+			if options == "" {
+				names = append(names, name)
+			}
+		}
+		return map[string]any{"type": "object", "properties": fields, "required": names, "additionalProperties": false}
+	case reflect.Slice:
+		if set := tag.Get("one"); set != "" && len(choices[set]) == 0 {
+			// A choice of nothing would let any word through.
+			return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 0}
+		}
+		entry := reflect.StructTag(fmt.Sprintf(`one:%q max:%q`, tag.Get("one"), tag.Get("each")))
+		return limit(map[string]any{"type": "array", "items": shapeOf(t.Elem(), entry, choices)}, "maxItems")
+	case reflect.Bool:
+		return map[string]any{"type": "boolean"}
+	case reflect.Int:
+		return map[string]any{"type": "integer"}
+	case reflect.Float64:
+		return map[string]any{"type": "number"}
+	}
+	if set := tag.Get("one"); set != "" {
+		return map[string]any{"type": "string", "enum": slices.Compact(slices.Sorted(slices.Values(choices[set])))}
+	}
+	return limit(map[string]any{"type": "string"}, "maxLength")
+}
+
+// Field is a member of a JSON object, with the shape of its value.
+type Field struct {
+	Name  string
+	Shape map[string]any
+}
+
+// inOrder are the members of a JSON object in the order they are written in, which is the order a model answers in: a map's
+// would be the alphabet's, and have it describe someone before it says who they are.
+type inOrder []Field
+
+// MarshalJSON writes the members in their order.
+func (o inOrder) MarshalJSON() ([]byte, error) {
+	written := []byte{'{'}
+	for i, field := range o {
+		name, err := json.Marshal(field.Name)
+		if err != nil {
+			return nil, err
+		}
+		shape, err := json.Marshal(field.Shape)
+		if err != nil {
+			return nil, err
+		}
+		if i > 0 {
+			written = append(written, ',')
+		}
+		written = append(append(append(written, name...), ':'), shape...)
+	}
+	return append(written, '}'), nil
+}

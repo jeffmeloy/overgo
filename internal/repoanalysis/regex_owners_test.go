@@ -13,6 +13,8 @@ import (
 // grammar is a pattern language by nature, not structured data a typed
 // decoder owns. Removing the last regexp from a file removes it here.
 var regexOwners = map[string]string{
+	"internal/bookstudio/director/wording.go":  "a prompt's English is reviewed by phrase, and phrases are defined as patterns",
+	"internal/bookstudio/phrases.go":           "a book's headings, its quoted lines and what H3 draws wrongly are defined as patterns",
 	"internal/evaluation/ifeval_punkt.go":      "IFEval sentence rules are defined as patterns",
 	"internal/evaluation/ifeval_structure.go":  "IFEval structure rules are defined as patterns",
 	"internal/evaluation/ifeval_text.go":       "IFEval text rules are defined as patterns",

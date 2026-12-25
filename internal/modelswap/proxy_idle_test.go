@@ -53,6 +53,12 @@ func TestModelSwapProxyIdleHandlerAnswersColdStart(t *testing.T) {
 	if launched.StatusCode != http.StatusOK || launched.Header.Get("X-Overgo-Swap-Proxy") != "alpha" {
 		t.Fatalf("named swap = %d %q", launched.StatusCode, launched.Header.Get("X-Overgo-Swap-Proxy"))
 	}
+	proxy.Films = proxy.Idle
+	films := testcheck.Must(http.Get(front.URL + "/bookstudio/films"))(t)
+	films.Body.Close()
+	if films.Header.Get("X-Idle") != "/bookstudio/films" {
+		t.Fatalf("the films were asked of the child: %q", films.Header)
+	}
 	served := testcheck.Must(http.Get(front.URL + "/app.html"))(t)
 	served.Body.Close()
 	if served.Header.Get("X-Idle") != "" || served.Header.Get("X-Overgo-Swap-Proxy") != "alpha" {

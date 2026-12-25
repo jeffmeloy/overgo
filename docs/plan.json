@@ -6,15 +6,6 @@
       "title": "Fix faults in what trunk already serves that BookStudio met and fixed on its branch: copy each named commit, reproduce the fault here, verify the copy and keep one test.",
       "steps": [
         {
-          "id": "h3-shot-without-references",
-          "title": "Draw an H3 shot that has no reference sound or no reference picture, from BookStudio's 8a291b987.",
-          "verify": "go test -count=1 ./internal/latentimage -run '^TestH3AVPlacesTheReferencesAShotHas$'",
-          "files": [
-            "internal/latentimage"
-          ],
-          "rationale": "compileH3AV reads the shape of a nil tensor where a shot has no reference sound or picture: a slice of zero rows is nil (h3_av.go:225). New SQA reproduced the panic on 1db981597 on the CPU with a picture and no sound. The request passes Ref2VAShot.Validate and the step runs in a goroutine with no recover, so by reading it ends the server; 10 of v14's 15 single shots send no sound. 8a291b987 on bookstudio-port changes h3_av.go and one test. Reproduce it, verify the copy, keep one test."
-        },
-        {
           "id": "grammar-sampled-draw",
           "title": "Read each beginning that tokens share once when a sampled draw asks its grammar, from BookStudio's ad44bd13c.",
           "verify": "go test -count=1 ./internal/sampling -run '^TestASampledDrawUnderAGrammarCostsAboutWhatOneWithoutDoes$'",

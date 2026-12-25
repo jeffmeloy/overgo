@@ -218,12 +218,13 @@ func compileH3AV(p h3AVLayout, routed bool) (*h3Graph, error) {
 	video = g.round(dense("video_patch_proj", video, h3Hidden))
 	audio = g.round(dense("audio_patch_proj", audio, h3Hidden))
 	x := g.text
-	for _, rows := range []*tensor.Tensor{
-		b.FlatSlice(video, 0, h3Hidden, pictures), b.FlatSlice(audio, 0, h3Hidden, sounds),
-		b.FlatSlice(audio, sounds*h3Hidden, h3Hidden, uint64(p.audio)), b.FlatSlice(video, pictures*h3Hidden, h3Hidden, uint64(p.video)),
-	} {
-		if rows.Shape.RowCount() > 0 {
-			x = b.Concat(x, rows, 1)
+	for _, rows := range []struct {
+		stream      *tensor.Tensor
+		start, rows uint64
+	}{{video, 0, pictures}, {audio, 0, sounds}, {audio, sounds, uint64(p.audio)}, {video, pictures, uint64(p.video)}} {
+		// A shot without a reference picture or sound has no rows of it, and a slice has no zero dimension.
+		if rows.rows > 0 {
+			x = b.Concat(x, b.FlatSlice(rows.stream, rows.start*h3Hidden, h3Hidden, rows.rows), 1)
 		}
 	}
 	for i := range h3Layers {

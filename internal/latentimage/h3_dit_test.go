@@ -108,3 +108,28 @@ func TestH3DiTPartialRotation(t *testing.T) {
 		}
 	}
 }
+
+// A shot in which nobody speaks sends no sound, and one drawn from its words alone sends no picture either.
+func TestH3AVPlacesTheReferencesAShotHas(t *testing.T) {
+	t.Parallel()
+	const side, tokens = 2 * h3Patch, 3
+	picture := H3AVReference{Latent: make([]float32, h3Channels*side*side), Width: side, Height: side}
+	sound := make([]float32, h3AudioChannels*h3AudioStreams)
+	for name, shot := range map[string]H3AVRequest{
+		"words":              {},
+		"a picture":          {Pictures: []H3AVReference{picture}},
+		"a sound":            {Sounds: [][]float32{sound}},
+		"a picture, a sound": {Pictures: []H3AVReference{picture}, Sounds: [][]float32{sound}},
+	} {
+		shot.Hidden, shot.Tags = make([]float32, tokens*h3TextWidth), []int32{1, 1, 1}
+		shot.Width, shot.Height, shot.Frames, shot.Ticks = side, side, 1, 1
+		layout := testcheck.Must(packH3AV(shot, make([]float32, 16)))(t)
+		graph := testcheck.Must(compileH3AV(layout, false))(t)
+		if (graph.refs != nil) != (shot.Pictures != nil) || (graph.sounds != nil) != (shot.Sounds != nil) {
+			t.Errorf("%s: the graph takes pictures %v and sounds %v", name, graph.refs != nil, graph.sounds != nil)
+		}
+		if video, audio := graph.output.Shape.RowCount(), graph.audioOut.Shape.RowCount(); video != uint64(layout.video) || audio != uint64(layout.audio) {
+			t.Errorf("%s: draws %d rows of video and %d of audio, want %d and %d", name, video, audio, layout.video, layout.audio)
+		}
+	}
+}

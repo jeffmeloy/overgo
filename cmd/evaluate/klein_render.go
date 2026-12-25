@@ -37,15 +37,17 @@ import (
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-condition-ref2va|-render-ref2va|-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024|width=960,height=544,frames=22,refine_width=1344,refine_height=768] [-flow-sage] [-from PNG ...|-ref-image PNG ...|-ref-audio WAV ...|-init-image PNG|-bookstudio-z] [-seed N] [-cases 1|2] [-continue-tail tail.h3latent -drift drift.json] [-save-tail]"
+	const usage = "evaluate (-condition-ref2va|-render-ref2va|-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024|width=960,height=544,frames=22,refine_width=1344,refine_height=768] [-flow-sage] [-from PNG ...|-ref-image PNG ...|-ref-audio WAV ...|-init-image PNG|-bookstudio-z|-text-encoder platos-key-4b] [-seed N] [-cases 1|2] [-continue-tail tail.h3latent -drift drift.json] [-save-tail]"
 	turbo := given.Has("render-z-image")
 	flux := given.Has("render-flux-dev")
 	// A shot conditions as -condition-ref2va does, once for each of its two canvases.
 	shot := given.Has("render-ref2va")
 	condition := given.Has("condition-ref2va") || shot
 	h3 := given.Has("render-h3") || condition
+	platosKey := given.Has("text-encoder")
 	if condition && (given.Has("seed") != shot || given.Has("reference-render")) || !condition && given.Has("ref-audio") ||
-		(given.Has("continue-tail") || given.Has("save-tail")) && !shot || given.Has("drift") != (o.ref2vaTail != "") {
+		(given.Has("continue-tail") || given.Has("save-tail")) && !shot || given.Has("drift") != (o.ref2vaTail != "") ||
+		platosKey && (o.textEncoder != "platos-key-4b" || !given.Has("condition-ref2va") || len(o.refImages) != 0 || len(o.refAudio) != 0) {
 		return errors.New(usage)
 	}
 	modes := 0
@@ -73,7 +75,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	}
 	for name := range given {
 		switch name {
-		case "condition-ref2va", "render-ref2va", "from", "init-image", "flow-sage", "ref-image", "ref-audio", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases", "continue-tail", "drift", "save-tail":
+		case "condition-ref2va", "render-ref2va", "from", "init-image", "flow-sage", "ref-image", "ref-audio", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases", "continue-tail", "drift", "save-tail", "text-encoder":
 		default:
 			return errors.New(usage)
 		}

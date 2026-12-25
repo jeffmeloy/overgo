@@ -32,14 +32,20 @@ func planModelEncoder(catalog hfgguf.LanguageCatalog) (model.ModelPlan, error) {
 }
 
 // compileModelEncoderFrom builds the program of the encoder's layers from first to end for a prompt of tokens, from
-// the encoder's plan (planModelEncoder).
-func compileModelEncoderFrom(plan model.ModelPlan, catalog hfgguf.LanguageCatalog, tokens, first, end int) (*modelEncoderProgram, error) {
+// the encoder's plan (planModelEncoder). A weight adapters names takes its adapter's two factors as weights of the
+// program beside it, which its projection adds as a forward hook does (tensor.LowRankHook).
+func compileModelEncoderFrom(plan model.ModelPlan, catalog hfgguf.LanguageCatalog, tokens, first, end int, adapters map[string]encoderAdapter) (*modelEncoderProgram, error) {
 	comfy := catalog.Output == hfgguf.LanguageHiddenComfyUI && catalog.Spec.Arithmetic == model.ArithmeticComfyUIF32
 	if tokens <= 0 || first < 0 || end < first || end > plan.LayerCount() || first == end && end != plan.LayerCount() {
 		return nil, fmt.Errorf("model encoder refuses tokens=%d range=[%d,%d) for %d layers", tokens, first, end, plan.LayerCount())
 	}
+	if len(adapters) != 0 && catalog.Spec.Arithmetic != model.ArithmeticTransformersBF16 {
+		return nil, fmt.Errorf("model encoder: adapters are added only at Transformers' BF16 arithmetic, not %q", catalog.Spec.Arithmetic)
+	}
 	p := &modelEncoderProgram{boundaries: map[string]*tensor.Tensor{}, feeds: map[*tensor.Tensor]reference.Value{}}
 	b := tensor.NewBuilder()
+	hooks := map[string]tensor.LowRankHook{}
+	b.SetLowRankHooks(hooks)
 	bind := func(info *gguf.TensorInfo) (*tensor.Tensor, error) {
 		if info == nil || info.Name == "" {
 			return nil, nil
@@ -62,6 +68,11 @@ func compileModelEncoderFrom(plan model.ModelPlan, catalog hfgguf.LanguageCatalo
 		}
 		node := b.Input(info.Name, storage, shape)
 		p.weights = append(p.weights, node)
+		if adapter, held := adapters[info.Name]; held {
+			down, up := b.Input(adapter.down, dtype.BF16, adapter.downShape), b.Input(adapter.up, dtype.BF16, adapter.upShape)
+			p.weights = append(p.weights, down, up)
+			hooks[info.Name] = tensor.LowRankHook{Down: down, Up: up, Scale: adapter.scale}
+		}
 		return node, b.Err()
 	}
 	p.input = b.Input("conditioning.hidden", dtype.F32, tensor.MustShape(uint64(catalog.Spec.EmbeddingLength), uint64(tokens)))
@@ -114,6 +125,14 @@ func compileModelEncoderFrom(plan model.ModelPlan, catalog hfgguf.LanguageCatalo
 	}
 	p.output = current
 	return p, b.Err()
+}
+
+// encoderAdapter is a LoRA a projection of the encoder adds at run time: its factors' names among the program's
+// weights (Down, rank rows over the weight's inputs; Up, the weight's outputs over rank), their shapes and its scale.
+type encoderAdapter struct {
+	down, up           string
+	downShape, upShape tensor.Shape
+	scale              float32
 }
 
 // widenBF16 is BF16 values' little-endian bytes as the F32 values they are.

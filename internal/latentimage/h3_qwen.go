@@ -96,7 +96,8 @@ func h3Condition(ctx context.Context, path, tokenizerPath, prompt string, pictur
 	if err := ctx.Err(); err != nil {
 		return nil, nil, nil, err
 	}
-	vocab, err := h3QwenVocab(tokenizerPath, false)
+	// ComfyUI's minimax tokenizer adds these after the Qwen2.5 vocabulary.
+	vocab, err := h3QwenVocab(tokenizerPath, []string{"<d>", "</d>", "<|cutoff|>", "<|lyrics_start|>", "<|lyrics_end|>", "<|caption_start|>", "<|caption_end|>"})
 	if err != nil {
 		return nil, nil, nil, err
 	}

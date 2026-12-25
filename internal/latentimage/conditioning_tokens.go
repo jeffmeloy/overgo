@@ -139,7 +139,10 @@ func (c *ConditioningEncoder) Capture(ctx context.Context, sequences [][]int) (r
 		return nil, 0, 0, err
 	}
 	start := time.Now()
-	rows, err = c.model.encodeEach(ctx, session, c.inputs, embeddings)
+	tapped, err := c.model.encodeEach(ctx, session, c.inputs, embeddings, []int{int(c.model.catalog.Spec.BlockCount) - 1})
+	for _, taps := range tapped {
+		rows = append(rows, taps[0])
+	}
 	stats, readErr := session.Stats()
 	err = errors.Join(err, readErr, session.Close())
 	return rows, stats.Device.PeakBytes, time.Since(start), err

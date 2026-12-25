@@ -98,11 +98,11 @@ func TestTheUltraEncoderConditionsAsComfyUIDoes(t *testing.T) {
 	}
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
 	t.Cleanup(func() { testcheck.NoError(t, session.Close()) })
-	hidden := testcheck.Must(conditioner.encodeEach(ctx, session, texts, embeddings))(t)
+	hidden := testcheck.Must(conditioner.encodeEach(ctx, session, texts, embeddings, []int{int(conditioner.catalog.Spec.BlockCount) - 1}))(t)
 
 	encoded := make(map[string][]float32, len(golden.Cases))
 	for index, recorded := range golden.Cases {
-		encoded[recorded.Prompt] = hidden[index]
+		encoded[recorded.Prompt] = hidden[index][0]
 	}
 	holdToComfyEncoder(t, golden, encoded, int(conditioner.catalog.Spec.EmbeddingLength))
 }

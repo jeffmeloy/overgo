@@ -19,7 +19,7 @@ func compileModelEncoder(catalog hfgguf.LanguageCatalog, tokens, first, end int)
 	if err != nil {
 		return nil, err
 	}
-	return compileModelEncoderFrom(plan, catalog, tokens, first, end)
+	return compileModelEncoderFrom(plan, catalog, tokens, first, end, nil)
 }
 
 // TestAPromptEncodePlansTheModelOnceALoad holds the encoder to one model-wide plan a load: a guided request's two
@@ -52,7 +52,7 @@ func TestARecurrentLayerStartsFromZerosWithNoPayload(t *testing.T) {
 	plan := testcheck.Must(planModelEncoder(catalog))(t)
 	zeros := 0
 	for block := range int(catalog.Spec.BlockCount) {
-		p := testcheck.Must(compileModelEncoderFrom(plan, catalog, 9, block, block+1))(t)
+		p := testcheck.Must(compileModelEncoderFrom(plan, catalog, 9, block, block+1, nil))(t)
 		for node, value := range p.feeds {
 			if node == p.input {
 				continue

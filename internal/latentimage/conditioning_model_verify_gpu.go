@@ -72,7 +72,7 @@ func verifyMOSSConditioningModel(ctx context.Context, runtime *graphruntime.Resi
 		tokens := len(hidden) / int(catalog.Spec.EmbeddingLength)
 		for layer := range int(catalog.Spec.BlockCount) {
 			err := func() error {
-				p, err := compileModelEncoderFrom(plan, catalog, tokens, layer, layer+1)
+				p, err := compileModelEncoderFrom(plan, catalog, tokens, layer, layer+1, nil)
 				if err != nil {
 					return err
 				}
@@ -81,7 +81,7 @@ func verifyMOSSConditioningModel(ctx context.Context, runtime *graphruntime.Resi
 				for _, label := range names {
 					outputs = append(outputs, p.boundaries[label])
 				}
-				program, err := p.resident(ctx, runtime, catalog, modelRoot, nil, nil, outputs...)
+				program, err := p.resident(ctx, runtime, catalog, modelRoot, nil, nil, nil, outputs...)
 				if err != nil {
 					return err
 				}

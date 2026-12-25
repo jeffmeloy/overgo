@@ -335,13 +335,13 @@ func (g *Generator) prepareRotary(ctx context.Context, request Request, supplied
 		texts, embeddings, missing = append(texts, text), append(embeddings, embedding), append(missing, index)
 	}
 	if len(missing) != 0 {
-		encoded, err := g.rotary.conditioner.encodeEach(ctx, g.rotary.runtime, texts, embeddings)
+		encoded, err := g.rotary.conditioner.encodeEach(ctx, g.rotary.runtime, texts, embeddings, []int{int(g.rotary.conditioner.catalog.Spec.BlockCount) - 1})
 		if err = errors.Join(err, g.rotary.runtime.ReleaseStageMemory()); err != nil {
 			return nil, err
 		}
 		for position, index := range missing {
-			hidden[index] = encoded[position]
-			g.rotary.conditioned.Store("", prompts[index], encoded[position])
+			hidden[index] = encoded[position][0]
+			g.rotary.conditioned.Store("", prompts[index], encoded[position][0])
 			if g.observe == nil {
 				continue
 			}
@@ -352,7 +352,7 @@ func (g *Generator) prepareRotary(ctx context.Context, request Request, supplied
 			if err = g.observe(fmt.Sprintf("conditioning.%d.ids", index), ids); err != nil {
 				return nil, err
 			}
-			if err = g.observe(fmt.Sprintf("conditioning.%d.hidden", index), encoded[position]); err != nil {
+			if err = g.observe(fmt.Sprintf("conditioning.%d.hidden", index), encoded[position][0]); err != nil {
 				return nil, err
 			}
 		}

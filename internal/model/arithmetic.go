@@ -49,11 +49,23 @@ func (p ArithmeticPolicy) silu(b *tensor.Builder, x *tensor.Tensor) *tensor.Tens
 	return b.SiLU(x)
 }
 
+// project is w's product with x. At Transformers' BF16 a forward-hook adapter set for w (tensor.LowRankHook) adds its
+// own product to the rounded one, as PEFT's hook adds it to a BF16 Linear's output.
 func (p ArithmeticPolicy) project(b *tensor.Builder, w, x *tensor.Tensor) *tensor.Tensor {
-	if p == ArithmeticTransformersBF16 {
-		return b.BF16RoundNative(b.MulMatWithCompute(w, x, tensor.MulMatComputeNativeTensorCore))
+	if p != ArithmeticTransformersBF16 {
+		return b.MulMat(w, x)
 	}
-	return b.MulMat(w, x)
+	y := b.BF16RoundNative(b.MulMatWithCompute(w, x, tensor.MulMatComputeNativeTensorCore))
+	if w == nil {
+		return y
+	}
+	hook, held := b.Hook(w.Name)
+	if !held {
+		return y
+	}
+	down := b.BF16RoundNative(b.MulMatWithCompute(hook.Down, x, tensor.MulMatComputeNativeTensorCore))
+	up := b.BF16RoundNative(b.MulMatWithCompute(hook.Up, down, tensor.MulMatComputeNativeTensorCore))
+	return b.BF16RoundNative(b.Add(y, b.BF16RoundNative(b.Scale(up, hook.Scale))))
 }
 
 func (p ArithmeticPolicy) weightedRMS(b *tensor.Builder, x, w *tensor.Tensor, epsilon float32) *tensor.Tensor {

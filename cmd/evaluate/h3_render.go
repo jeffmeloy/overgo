@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
 	"overgo/internal/runrecord"
+	"overgo/internal/safetensors"
 	"overgo/internal/worklease"
 )
 
@@ -34,6 +36,7 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 	}
 	// The references a Ref2VA draw pins are encoded by the video model's two codecs, not the still's.
 	video, audible := filepath.Join(root, "vae", "minimax_h3_video_vae_fp16.safetensors"), filepath.Join(root, "vae", "minimax_h3_audio_vae_fp32.safetensors")
+	platosKey := latentimage.H3PlatosKeyFileset(root)
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -54,12 +57,27 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		if len(sounds) != 0 {
 			paths = append(paths, audible)
 		}
+		if o.textEncoder != "" {
+			donor, err := os.ReadDir(platosKey.Donor)
+			if err != nil {
+				return err
+			}
+			paths[0] = platosKey.Key
+			paths = append(paths, platosKey.Sink)
+			for _, entry := range donor {
+				paths = append(paths, filepath.Join(platosKey.Donor, entry.Name()))
+			}
+		}
 		for _, p := range paths {
 			id, _, err := m.Identify(ctx, p, artifact.KindFile)
 			if err != nil {
 				return err
 			}
-			inputs[filepath.Base(p)] = id
+			name := filepath.Base(p)
+			if filepath.Dir(p) == platosKey.Donor {
+				name = filepath.Join(filepath.Base(platosKey.Donor), name)
+			}
+			inputs[name] = id
 		}
 		return nil
 	})
@@ -72,7 +90,12 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		begin := time.Now()
 		// The file is what -sample-ref2va reads: the states, each token's modality and the numbered reference latents.
 		out := filepath.Join(o.mediaOut, "condition.safetensors")
-		ids, tags, err := latentvideo.WriteRef2VACondition(ctx, root, out, image.Pt(w, h), latentvideo.Ref2VAPrompt{Prompt: req.Prompt, Pictures: pictures, Labels: audio, Sounds: sounds})
+		var ids, tags []int32
+		if o.textEncoder != "" {
+			ids, tags, err = writePlatosKeyCondition(ctx, platosKey, req.Prompt, out)
+		} else {
+			ids, tags, err = latentvideo.WriteRef2VACondition(ctx, root, out, image.Pt(w, h), latentvideo.Ref2VAPrompt{Prompt: req.Prompt, Pictures: pictures, Labels: audio, Sounds: sounds})
+		}
 		if err != nil {
 			return err
 		}
@@ -82,7 +105,7 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 			return err
 		}
 		return jsonfile.Write(filepath.Join(o.mediaOut, "condition.json"), map[string]any{
-			"request": req, "inputs": inputs, "references": refs, "audio_labels": audio, "output": id,
+			"request": req, "text_encoder": o.textEncoder, "inputs": inputs, "references": refs, "audio_labels": audio, "output": id,
 			"binary": binaryID, "base": runrecord.RunningCommit(), "encode_ns": elapsed, "tokens": ids, "minimax_token_tags": tags,
 		}, 0644)
 	}
@@ -256,4 +279,25 @@ func (o *evaluationTools) checkH3(w, h int, refs []artifact.ID) error {
 		return errors.New("H3: changed output")
 	}
 	return nil
+}
+
+// writePlatosKeyCondition writes -condition-ref2va's file for a prompt without references through Qwen3.5-4B and the
+// Plato's Key adapter in place of the 32B (latentimage.H3PlatosKey): the conditioning and each row's tag, what
+// -sample-ref2va reads. It returns the rows' tokens and tags.
+func writePlatosKeyCondition(ctx context.Context, files latentimage.H3PlatosKeyFiles, prompt, out string) (_, _ []int32, err error) {
+	key, err := latentimage.OpenH3PlatosKey(files)
+	if err != nil {
+		return nil, nil, err
+	}
+	text, err := key.Encode(ctx, prompt)
+	if err = errors.Join(err, key.Close()); err != nil {
+		return nil, nil, err
+	}
+	tags := make([]float32, len(text.Tags))
+	for i, tag := range text.Tags {
+		tags[i] = float32(tag)
+	}
+	rows := len(text.Rows)
+	err = safetensors.Save(out, map[string][]float32{"conditioning": text.Hidden, "tags": tags}, map[string][]int{"conditioning": {1, rows, len(text.Hidden) / rows}, "tags": {rows}}, nil)
+	return text.Rows, text.Tags, err
 }

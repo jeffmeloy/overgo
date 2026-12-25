@@ -38,6 +38,10 @@ type modelConditioner struct {
 	// card decodes them from their int8 rows (convRot, moss-first-run).
 	stored  *safetensors.Source
 	decoded map[string]string
+	// adapters is the LoRA each projection adds at run time, by its weight's catalog name, and factors each adapter
+	// factor's BF16 bytes by its name; none for a bare encoder.
+	adapters map[string]encoderAdapter
+	factors  map[string][]byte
 	// planning guards kept, the encoder's plan once made (plan), and plans, how many times it was made.
 	planning sync.Mutex
 	kept     *model.ModelPlan
@@ -65,7 +69,7 @@ func (c *modelConditioner) program(tokens, first, end int) (*modelEncoderProgram
 	if err != nil {
 		return nil, err
 	}
-	return compileModelEncoderFrom(plan, c.catalog, tokens, first, end)
+	return compileModelEncoderFrom(plan, c.catalog, tokens, first, end, c.adapters)
 }
 
 func loadModelConditioner(root string, template textTemplate) (_ *modelConditioner, err error) {
@@ -216,7 +220,7 @@ func (c *modelConditioner) encodeHolding(ctx context.Context, session *graphrunt
 			outputs = append(outputs, p.boundaries[name])
 		}
 	}
-	program, err := p.resident(ctx, session, c.catalog, c.root, c.convRot, nil, outputs...)
+	program, err := p.resident(ctx, session, c.catalog, c.root, c.convRot, c.factors, nil, outputs...)
 	if err != nil {
 		return nil, err
 	}
@@ -259,10 +263,20 @@ func unpadded(text textInput) error {
 // its hidden rows kept on the device for the next block, and the block is
 // given back before the next is placed: the device holds one block of the
 // encoder and the prompts' rows, where a program of the whole encoder holds
-// all of it. The hidden states are the whole program's, bit for bit.
-func (c *modelConditioner) encodeEach(ctx context.Context, session *graphruntime.ResidentSession, texts []textInput, embeddings [][]float32) (_ [][]float32, err error) {
+// all of it. The hidden states are the whole program's, bit for bit. taps
+// names the blocks, in increasing order, whose output rows are copied to the
+// host, each prompt's in that order; no block after the last tap runs. The
+// last block's output is the final norm's.
+func (c *modelConditioner) encodeEach(ctx context.Context, session *graphruntime.ResidentSession, texts []textInput, embeddings [][]float32, taps []int) (_ [][][]float32, err error) {
 	if len(texts) != len(embeddings) {
 		return nil, fmt.Errorf("model conditioning has %d prompts and %d embeddings", len(texts), len(embeddings))
+	}
+	last := -1
+	for _, block := range taps {
+		if block <= last || block >= int(c.catalog.Spec.BlockCount) {
+			return nil, fmt.Errorf("model conditioning taps %v are not increasing blocks of %d", taps, c.catalog.Spec.BlockCount)
+		}
+		last = block
 	}
 	for _, text := range texts {
 		if err := unpadded(text); err != nil {
@@ -276,25 +290,26 @@ func (c *modelConditioner) encodeEach(ctx context.Context, session *graphruntime
 			err = errors.Join(err, retained.Release())
 		}
 	}()
-	for block := range int(c.catalog.Spec.BlockCount) {
+	hidden := make([][][]float32, len(texts))
+	for block := range last + 1 {
 		programs := make([]*graphruntime.ResidentProgram, 0, len(texts))
 		for index, text := range texts {
 			if err := c.encodeBlock(ctx, session, block, text, embeddings[index], &rows[index], &outputs[index], &programs); err != nil {
 				return nil, errors.Join(err, session.Release(programs...))
 			}
+			if !slices.Contains(taps, block) {
+				continue
+			}
+			value, err := rows[index].CopyToHost(ctx, outputs[index])
+			if err != nil {
+				return nil, errors.Join(err, session.Release(programs...))
+			}
+			hidden[index] = append(hidden[index], value.Data)
 		}
 		// The block's weights are given back before the next block's are placed.
 		if err := session.Release(programs...); err != nil {
 			return nil, err
 		}
-	}
-	hidden := make([][]float32, len(texts))
-	for index := range texts {
-		value, err := rows[index].CopyToHost(ctx, outputs[index])
-		if err != nil {
-			return nil, err
-		}
-		hidden[index] = value.Data
 	}
 	return hidden, nil
 }
@@ -319,7 +334,7 @@ func (c *modelConditioner) encodeBlock(ctx context.Context, session *graphruntim
 		}
 		dynamic, pointers = []*tensor.Tensor{p.input}, []driver.DevicePtr{previous.Pointer}
 	}
-	program, err := p.resident(ctx, session, c.catalog, c.root, c.convRot, dynamic, p.output)
+	program, err := p.resident(ctx, session, c.catalog, c.root, c.convRot, c.factors, dynamic, p.output)
 	if err != nil {
 		return err
 	}
@@ -340,8 +355,8 @@ func (c *modelConditioner) encodeBlock(ctx context.Context, session *graphruntim
 // host's float32 stages decode it (graphruntime.ResidentSession.BindDecoded, moss-first-run), the rest read from the
 // catalog, a BF16 one widened where the program reads it in F32 (ComfyUI's arithmetic, compileModelEncoder). The MOSS
 // Ultra encoder's weights had been decoded on the host, one core, as the first prompt's blocks were placed: 41 s of its
-// 51 s of preparation.
-func (p *modelEncoderProgram) resident(ctx context.Context, session *graphruntime.ResidentSession, catalog hfgguf.LanguageCatalog, sourceIdentity string, convRot func(name string) (comfyquant.Weight, bool, error), dynamic []*tensor.Tensor, outputs ...*tensor.Tensor) (_ *graphruntime.ResidentProgram, err error) {
+// 51 s of preparation. An adapter factor (encoderAdapter) is bound from its BF16 bytes in factors.
+func (p *modelEncoderProgram) resident(ctx context.Context, session *graphruntime.ResidentSession, catalog hfgguf.LanguageCatalog, sourceIdentity string, convRot func(name string) (comfyquant.Weight, bool, error), factors map[string][]byte, dynamic []*tensor.Tensor, outputs ...*tensor.Tensor) (_ *graphruntime.ResidentProgram, err error) {
 	if len(outputs) == 0 {
 		outputs = []*tensor.Tensor{p.output}
 	}
@@ -372,6 +387,9 @@ func (p *modelEncoderProgram) resident(ctx context.Context, session *graphruntim
 			})
 		} else {
 			err = session.Bind(ctx, program, sourceIdentity, node.Name, node, func() ([]byte, error) {
+				if factor, held := factors[node.Name]; held {
+					return factor, nil
+				}
 				payload, err := catalog.Payload(node.Name)
 				if err != nil {
 					return nil, err

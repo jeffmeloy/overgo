@@ -524,6 +524,14 @@ type LoRAMergeAttributes struct {
 	Scale float32
 }
 
+// LowRankHook is the adapter a projection of the weight it is set for adds to its output the way a PEFT forward hook
+// at BF16 does (model.ArithmeticTransformersBF16): Scale·Up(Down·x), its factors graph inputs at BF16, each product
+// rounded to BF16 before the next step and the sum rounded once more.
+type LowRankHook struct {
+	Down, Up *Tensor
+	Scale    float32
+}
+
 // Builder: graph constructor and validator.
 type Builder struct {
 	nextID           uint64
@@ -531,6 +539,7 @@ type Builder struct {
 	err              error
 	loras            map[string][]LoRADefinition
 	loraInputs       map[string]*Tensor
+	hooks            map[string]LowRankHook
 	cacheAppend      *CacheAppendPlan
 	mulMatCompute    MulMatCompute
 	promptExperts    bool
@@ -680,6 +689,17 @@ func (b *Builder) SetLoRA(bindings map[string][]LoRADefinition) {
 			b.loras[base] = append(b.loras[base], definition)
 		}
 	}
+}
+
+// SetLowRankHooks installs each weight's forward-hook adapter by the weight's name, in place of any set before.
+func (b *Builder) SetLowRankHooks(hooks map[string]LowRankHook) {
+	b.hooks = hooks
+}
+
+// Hook is the forward-hook adapter set for the weight named, and whether one is.
+func (b *Builder) Hook(name string) (LowRankHook, bool) {
+	hook, held := b.hooks[name]
+	return hook, held
 }
 
 func (b *Builder) loraInput(name string, shape Shape, data []float32) *Tensor {

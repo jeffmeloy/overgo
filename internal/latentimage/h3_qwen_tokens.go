@@ -25,8 +25,9 @@ const (
 	h3ImagePad    = 151655
 )
 
-// h3QwenVocab gives the shared Qwen2 BPE scanner the split Hugging Face vocabulary.
-func h3QwenVocab(dir string, video bool) (*tokens.Vocab, error) {
+// h3QwenVocab gives the shared Qwen2 BPE scanner the split Hugging Face vocabulary, extra control tokens following
+// its added ones.
+func h3QwenVocab(dir string, extra []string) (*tokens.Vocab, error) {
 	var base map[string]int
 	if err := jsonfile.Decode(filepath.Join(dir, "vocab.json"), &base); err != nil {
 		return nil, err
@@ -48,11 +49,6 @@ func h3QwenVocab(dir string, video bool) (*tokens.Vocab, error) {
 		merges = merges[1:]
 	}
 	const extraStart = 151669
-	extra := []string{"<d>", "</d>", "<|cutoff|>", "<|lyrics_start|>", "<|lyrics_end|>", "<|caption_start|>", "<|caption_end|>"}
-	if video {
-		// The built-in tokenizer in 532d2c15, tokenizers/qwen2_tokenizer.cpp.
-		extra = []string{"<|boi_token|>", "<|bor_token|>", "<|eor_token|>", "<|bot_token|>", "<|tms_token|>"}
-	}
 	words := make([]string, extraStart+len(extra))
 	types := make([]int32, len(words))
 	for word, id := range base {
@@ -110,7 +106,8 @@ type H3KeyframeTokenizer struct {
 
 func (t *H3KeyframeTokenizer) Encode(dir, prompt string, pictures []image.Image) (*H3QwenPrompt, error) {
 	if t.vocab == nil || t.dir != dir {
-		vocab, err := h3QwenVocab(dir, true)
+		// The built-in tokenizer in 532d2c15, tokenizers/qwen2_tokenizer.cpp.
+		vocab, err := h3QwenVocab(dir, []string{"<|boi_token|>", "<|bor_token|>", "<|eor_token|>", "<|bot_token|>", "<|tms_token|>"})
 		if err != nil {
 			return nil, err
 		}

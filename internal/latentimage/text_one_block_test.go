@@ -49,9 +49,9 @@ func TestATextEncoderHoldsOneBlockOnTheCard(t *testing.T) {
 		}
 	})
 	each := held(func() {
-		hidden := testcheck.Must(conditioner.encodeEach(t.Context(), session, texts, embeddings))(t)
+		hidden := testcheck.Must(conditioner.encodeEach(t.Context(), session, texts, embeddings, []int{int(catalog.Spec.BlockCount) - 1}))(t)
 		for index := range texts {
-			if _, unequal, _ := compareMOSSValues(hidden[index], want[index], mossStageTolerance{}); unequal != 0 {
+			if _, unequal, _ := compareMOSSValues(hidden[index][0], want[index], mossStageTolerance{}); unequal != 0 {
 				t.Fatalf("prompt %d: the encoder a block at a time differs from its reference in %d values", index, unequal)
 			}
 		}

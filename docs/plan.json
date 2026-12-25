@@ -6,18 +6,6 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "platos-key-text",
-          "title": "Encode an H3 text prompt with Qwen3.5-4B and the Plato's Key adapter: its tokens, six tapped layers, the text map and row 0, held to a ComfyUI recording of that encoder.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
-          "files": [
-            "internal/latentimage",
-            "internal/model",
-            "internal/tensor",
-            "cmd/evaluate"
-          ],
-          "rationale": "The adapter (TE-PK-Minimax-H3 at 509844eb, Apache-2.0, staged) is applied by a GPL-3.0 node, run in place to record and never copied. Recorded: rows are the 32B's Qwen2.5 tokens, the LoRA is a BF16 forward hook (so the projection carries it), the map is F32, row 0 the pack's sink. Tokens, embedding and row 0 hold bit for bit; torch 2.14.1 no longer repeats the older stack, so each deeper state's median row is held within the farthest row of ComfyUI's other arithmetics."
-        },
-        {
           "id": "platos-key-pictures",
           "title": "Take a shot's reference pictures through Qwen3.5-4B's vision tower with the adapter's vision LoRA and vision map.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
@@ -25,10 +13,7 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "The same test grows by the 1,072-row Ref2VA prompt at 960x544: merger rows and the whole conditioning against ComfyUI's 4B path, positions on the three-axis grid the 32B path already lays. It logs, without holding, how far ComfyUI's own 4B conditioning sits from its 32B one for text and for picture rows (the adapter's approximation, not Overgo's to mend) and, for the first time, Overgo's 32B conditioning against ComfyUI's.",
-          "depends_on": [
-            "bookstudio-integration/platos-key-text"
-          ]
+          "rationale": "The same test grows by the 1,072-row Ref2VA prompt at 960x544: merger rows and the whole conditioning against ComfyUI's 4B path, positions on the three-axis grid the 32B path already lays. It logs, without holding, how far ComfyUI's own 4B conditioning sits from its 32B one for text and for picture rows (the adapter's approximation, not Overgo's to mend) and, for the first time, Overgo's 32B conditioning against ComfyUI's."
         },
         {
           "id": "h3-platos-key-encoder",

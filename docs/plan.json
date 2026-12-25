@@ -17,13 +17,14 @@
           "verify": "go test -count=1 ./internal/capabilityruntime ./internal/latentimage ./internal/latentvideo -run '^(TestBoundedSessionAdmission|TestH3AVPlacesTheReferencesAShotHas|TestAServedShotNamesItsEncoder)$'",
           "files": [
             "cmd/evaluate/packed_heldout_model_test.go",
+            "cmd/recipe/naming_reads_no_weights_test.go",
             "internal/capabilityruntime/session_admission_test.go",
             "internal/capabilityruntime/session_director.go",
             "internal/capabilityruntime/session_refusal_test.go",
             "internal/latentimage/h3_dit_test.go",
             "internal/latentvideo/ref2va_shot_test.go"
           ],
-          "rationale": "SQA-1027 and SQA-1034, what was left. A failed load answered its requests before its entry was gone, and a branch existed for a request that met it: remove the entry first and drop the branch. The joined-load case hung a gate for 10 minutes when it failed. TestPackedHeldoutQuality ran a pinned program on pinned input, so its reads were not kept. Cases for the unrounded fc2 product and a refused shard. Not taken: a test that the lane turns call the wait holdCard already tests."
+          "rationale": "What SQA-1027 and SQA-1034 left. A failed load answered its requests before its entry was gone: remove the entry first and drop the branch for meeting it. Its test case hung a gate for 10 minutes. TestPackedHeldoutQuality ran a pinned program on pinned input. Cases for the unrounded fc2 product and a refused shard. Refused once, 12-25: TestNamingAModelReadsNoWeights takes its limit from the largest readahead of any attached drive, and one of 64 MB left none."
         }
       ]
     },

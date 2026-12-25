@@ -10,9 +10,10 @@
           "title": "Give the card up after every lane test, so a run that waits takes it when the running test ends.",
           "verify": "go test -count=1 ./cmd/validate -run '^TestACardLaneRunsInTheCardsTurn$'",
           "files": [
-            "cmd/validate"
+            "cmd/validate",
+            "internal/plan"
           ],
-          "rationale": "Since 004ac2bbe a lane that waited for the card keeps it as long as it waited, up to its longest test, 629 s. It was written for batches; on 12-24 it met runs by hand: one sweep waited on them 13 times, 106 min, and held the card as long through its next tests while hand runs waited 26 times, 57 min, five over 5 min (transcripts). A commit attempt ends the hold; a hand run cannot. Delete goesOn and the longest-test reading, about 100 lines. Beside a batch the re-test returns to one test an item."
+          "rationale": "Since 004ac2bbe a lane that waited for the card keeps it as long as it waited, up to its longest test, 629 s. It was written for batches; on 12-24 it met runs by hand: one sweep waited on them 13 times, 106 min, and held the card as long through its next tests while hand runs waited 26 times, 57 min, five over 5 min (transcripts). A commit attempt ends the hold; a hand run cannot. Delete goesOn and the longest-test reading. Beside a batch the re-test returns to one test an item."
         }
       ]
     },

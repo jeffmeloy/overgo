@@ -370,11 +370,11 @@ func (workspace *storeGenerationWorkspace) ExecuteWorkflow(ctx context.Context, 
 	} else if drawn {
 		published = append(published, used)
 	}
-	if saved, tailErr := savedTailContents(capabilityruntime.Unwrap(output)); tailErr != nil {
-		err = tailErr
-	} else {
-		published = append(published, saved...)
+	saved, tailErr := savedTailContents(capabilityruntime.Unwrap(output))
+	if tailErr == nil && saved == nil && recorded {
+		saved, tailErr = workspace.storedTail(ctx, recipeID, request.Descriptor.ID, content.Descriptor.ID)
 	}
+	published, err = append(published, saved...), errors.Join(err, tailErr)
 	outputs := make([]artifact.ID, len(published))
 	for index, output := range published {
 		outputs[index] = output.Descriptor.ID
@@ -596,6 +596,37 @@ func savedTailContents(output any) ([]artifact.Content, error) {
 		contents = append(contents, content)
 	}
 	return contents, err
+}
+
+// storedTail holds the tail and the drift numbers an earlier run of request published beside clip, none where it
+// published none: a request the store answers comes back as its clip alone, and a next hop continues from its tail.
+func (workspace *storeGenerationWorkspace) storedTail(ctx context.Context, recipeID, request, clip artifact.ID) (saved []artifact.Content, err error) {
+	producers, err := workspace.store.Parents(ctx, clip)
+	if err != nil {
+		return nil, err
+	}
+	for _, edge := range producers {
+		if edge.Relation != artifact.RelationProducedBy || edge.Parent.Kind() != artifact.KindRun {
+			continue
+		}
+		run, err := runrecord.RequireRun(ctx, workspace.store, edge.Parent)
+		if err != nil {
+			return nil, err
+		}
+		if run.Recipe != recipeID || run.Request != request {
+			continue
+		}
+		beside := slices.DeleteFunc(slices.Clone(run.Outputs), func(id artifact.ID) bool { return id == clip })
+		if err := artifact.ReadContents(ctx, workspace.store, beside, func(content artifact.Content) error {
+			if schema := content.Descriptor.Schema; schema == h3TailContract.Schema || schema == h3DriftContract.Schema {
+				saved = append(saved, content)
+			}
+			return nil
+		}); err != nil || len(saved) != 0 {
+			return saved, err
+		}
+	}
+	return nil, nil
 }
 
 // beforeFinishing is the picture output was before its finishing sharpened it, as its capability publishes a picture,

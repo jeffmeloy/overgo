@@ -101,10 +101,10 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 			made.TailLatent = id
 		}
 		if found && accept(descriptor.MediaType) {
-			// A shot the store answers from an earlier run comes back without the tail that run saved, and a next hop
-			// cannot continue from it.
+			// A shot the store answers comes back with the tail its first run published (storedTail). One whose draw ended
+			// before that run was recorded has none, and a next hop cannot continue from it.
 			if savesTail && !made.TailLatent.Valid() {
-				writeError(response, http.StatusConflict, "tail_unavailable", "the store answered this shot from an earlier run and holds no tail for it: draw it at another seed")
+				writeError(response, http.StatusConflict, "tail_unavailable", "the store holds this shot's clip and no tail for it, as its first run ended before it was recorded: draw it at another seed")
 				return
 			}
 			made.URL = "/artifacts/content?id=" + url.QueryEscape(id.String())

@@ -8,12 +8,12 @@
         {
           "id": "h3-one-pairing",
           "title": "Pair a shot's refined video with its first pass's audio in one place, for the verb and the served route.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestAShotSavesItsRefinedVideoWithItsFirstPassesSound$'",
           "files": [
             "internal/latentvideo",
             "cmd/evaluate"
           ],
-          "rationale": "New SQA, 12-25. The evaluate verb and the served route each choose which passes a shot saves, by position (latents[2], latents[0]); only the verb's choice has a check, the parity test's saved-sound line, which read the refinement's own audio at 4.6 of the bar's unit. Return from SampleRef2VAShot the pair a decode takes, so one place makes the choice and that line holds both routes. No new assertion: the served test still checks only that a sound stream exists."
+          "rationale": "New SQA, 12-25. The evaluate verb and the served route each choose which passes a shot saves, by position (latents[2], latents[0]); only the verb's choice has a check, the parity test's saved-sound line, and the served test checks only that a sound stream exists. Return named clips from SampleRef2VAShot and let one method name the pair a decode takes. The gate refused the row held by the parity test alone (it passes without the change), so one host assertion holds that method: no draw, no card."
         },
         {
           "id": "h3-int8-routed",

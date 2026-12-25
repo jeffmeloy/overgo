@@ -91,9 +91,9 @@ type Options struct {
 	// test of the gate is held to no floor of the machine it runs on.
 	Free func(directory string) (uint64, error)
 	// Dispatch holds the landing to what dispatch would give the role it names, under the plan the change carries: a
-	// recorded stop, a step that waits on a prerequisite or a decision, another lane's row, and, for a worker, any step
-	// but the dispatched one are refused (plan.AdmitLanding). The landing command sets it from its environment; a
-	// fixture that tests something else leaves it off.
+	// recorded stop, a step that waits on a prerequisite or a decision and another lane's row are refused
+	// (plan.AdmitLanding). The landing command sets it from its environment; a fixture that tests something else leaves
+	// it off.
 	Dispatch *plan.DispatchRequest
 	// HoldScope refuses a change that widens the plan's scope or loosens its bounds (plan.ScopeChanges), which the owner
 	// commits. The landing command sets it; a fixture that tests something else leaves it off.

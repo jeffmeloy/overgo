@@ -310,26 +310,11 @@ func besideThePlan(document Plan, trunk processlock.Trunk) (Plan, error) {
 }
 
 // AdmitLanding refuses refs, landed together on document in the worktree at root, that dispatch would not give the
-// request's role: any step while a recorded stop holds its mode, a step that waits on a prerequisite or a decision,
-// another lane's row, and, for a worker, any step but the one dispatch names, the batch's earlier steps having left.
-// It reads what dispatch reads beside the plan (besideThePlan).
+// request's role: any step while a recorded stop holds its mode, a step that waits on a prerequisite or a decision, the
+// batch's earlier steps having left, and another lane's row. A ready step need not be the first one: the plan's order
+// says what is begun next, and work done beside it lands when it is finished.
 func AdmitLanding(ctx context.Context, root string, document Plan, request DispatchRequest, refs []Ref) error {
-	repository, _, err := resolveRevision(ctx, root, gitHeadRevision)
-	if err != nil {
-		return err
-	}
-	trunk, err := processlock.TrunkOf(ctx, repository)
-	if err != nil {
-		return err
-	}
-	if document, err = besideThePlan(document, trunk); err != nil {
-		return err
-	}
 	role, err := AutomationRole(request.Role)
-	if err != nil {
-		return err
-	}
-	worker, err := dispatchWorker(request.Worker)
 	if err != nil {
 		return err
 	}
@@ -345,7 +330,7 @@ func AdmitLanding(ctx context.Context, root string, document Plan, request Dispa
 		if err := stop.RequireExecution(); err != nil {
 			return fmt.Errorf("plan: a recorded stop holds %s: %w", ref, err)
 		}
-		if err := admits(document, role, worker != "", ref); err != nil {
+		if err := admits(document, role, ref); err != nil {
 			return err
 		}
 		if document, err = advancePlan(document, ref.Item, ref.Step, ref.Step == "."); err != nil {
@@ -355,14 +340,13 @@ func AdmitLanding(ctx context.Context, root string, document Plan, request Dispa
 	return nil
 }
 
-// admits refuses ref unless dispatch gives it to role: for a worker, or a rung with no steps, the one step dispatch
-// names, and otherwise any step it would give.
-func admits(document Plan, role string, worker bool, ref Ref) error {
+// admits refuses ref unless it is a step dispatch would give role asked for by name, or the rung with no steps it names.
+func admits(document Plan, role string, ref Ref) error {
 	if other := otherLane(document, role); other != "" {
 		return errors.New("plan: " + other)
 	}
 	reference := ref.String()
-	if worker || ref.Step == "." {
+	if ref.Step == "." {
 		reference = ""
 	}
 	dispatch, err := selectDispatch(document, reference)
@@ -371,8 +355,6 @@ func admits(document Plan, role string, worker bool, ref Ref) error {
 		return err
 	case dispatch.Item == ref.Item && dispatch.Step == ref.Step:
 		return nil
-	case worker:
-		return fmt.Errorf("plan: a worker lands only the step dispatch gives it (%s), never %s", dispatch.Line, ref)
 	}
 	return fmt.Errorf("plan: %s %s to %s: %s", DispatchWithheld, ref, role, dispatch.Line)
 }

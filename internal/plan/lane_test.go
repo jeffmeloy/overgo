@@ -21,10 +21,10 @@ func TestLaneOwnedDispatch(t *testing.T) {
 	if other := otherLane(document, "master"); other == "" {
 		t.Fatal("another lane's role is given the plan's rows")
 	}
-	if err := admits(document, "master", true, Ref{Item: "gui-own", Step: "do"}); err == nil {
+	if err := admits(document, "master", Ref{Item: "gui-own", Step: "do"}); err == nil {
 		t.Fatal("another lane's role lands the plan's row")
 	}
-	if err := admits(document, "gui", true, Ref{Item: "gui-own", Step: "do"}); err != nil {
+	if err := admits(document, "gui", Ref{Item: "gui-own", Step: "do"}); err != nil {
 		t.Fatalf("the lane's role is refused its own row: %v", err)
 	}
 	if err := Validate(Plan{Lane: "bad\nlane", Items: document.Items}); err == nil {

@@ -168,10 +168,9 @@ func TestLiveWorkWithAHostCheckYieldsDuringMeasurement(t *testing.T) {
 // TestARecordedCardRunLetsHostWorkGoFirst holds dispatch to ready host work while the process a session named as a
 // card step's run lives (SQA-982): on 2026-12-23 the spent ladder's runs held the card for hours, dispatch still named
 // their step, and the ready host step behind it could be neither checked nor landed. Read from the record kept beside
-// the plan, a living process sends marked card work behind host work, which a worker's landing is then admitted for
-// and the card step's is not; with only card work left the first of it is given without waiting. No record, a process
-// that is gone and a living one that started at another time than the record says each leave the plan's order, so the
-// record needs no clearing; one that cannot be read is an error, not a free card.
+// the plan, a living process sends marked card work behind host work; with only card work left the first of it is given
+// without waiting. No record, a process that is gone and a living one that started at another time than the record says
+// each leave the plan's order, so the record needs no clearing; one that cannot be read is an error, not a free card.
 func TestARecordedCardRunLetsHostWorkGoFirst(t *testing.T) {
 	t.Parallel()
 	ladder := Item{ID: "ladder", Title: "ladder", Steps: []Step{{ID: "run", Title: "run", Verify: "go test ./internal/p -run '^TestTable$'", CardWork: true}}}
@@ -207,12 +206,6 @@ func TestARecordedCardRunLetsHostWorkGoFirst(t *testing.T) {
 		given := testcheck.Must(selectDispatch(document, ""))(t)
 		if given.Item+"/"+given.Step != reading.want || given.Waiting != "" {
 			t.Errorf("%s dispatch gave %s/%s (waiting %q, the card held by %q); want %s", reading.name, given.Item, given.Step, given.Waiting, document.cardHolder, reading.want)
-		}
-		// A worker lands the step dispatch gives and no other.
-		for _, ref := range []Ref{{Item: "ladder", Step: "run"}, {Item: "host", Step: "do"}} {
-			if err := admits(document, "", true, ref); (err == nil) != (ref.String() == reading.want) && len(reading.items) > 1 {
-				t.Errorf("%s a worker's landing of %s was answered %v; want only %s admitted", reading.name, ref, err, reading.want)
-			}
 		}
 	}
 }

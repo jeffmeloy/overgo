@@ -98,12 +98,10 @@ func TestAStepDecisionLeavesItsSiblingsRunnable(t *testing.T) {
 	if dispatch := testcheck.Must(selectDispatch(document, free.String()))(t); dispatch.Step != "free" {
 		t.Fatalf("pair/free asked for by name dispatched %+v; want it", dispatch)
 	}
-	for _, worker := range []bool{false, true} {
-		if err := admits(document, worklease.UnassignedRole, worker, held); err == nil {
-			t.Fatalf("worker=%v: a landing of pair/held was admitted while the owner's decision holds it", worker)
-		}
-		testcheck.NoError(t, admits(document, worklease.UnassignedRole, worker, free))
+	if err := admits(document, worklease.UnassignedRole, held); err == nil {
+		t.Fatal("a landing of pair/held was admitted while the owner's decision holds it")
 	}
+	testcheck.NoError(t, admits(document, worklease.UnassignedRole, free))
 	if _, err := Advance(document, held.Item, held.Step); err == nil || !strings.Contains(err.Error(), "pair/held is held by decision scope") {
 		t.Fatalf("pair/held advanced under the owner's decision: %v", err)
 	}

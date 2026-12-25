@@ -6,16 +6,6 @@
       "title": "Small host fixes first: each gives card time or a client back to everything below it.",
       "steps": [
         {
-          "id": "land-any-ready-row",
-          "title": "Land any ready row, first in the plan or not.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestALandingRefusesWhatDispatchWouldPass$'",
-          "files": [
-            "internal/plan",
-            "internal/landing"
-          ],
-          "rationale": "A session that counts as a worker may land only the step dispatch names, so finished work waits on whatever is first: 8 refusals between 12-24 10:14 and 12-25 02:27, and a plan commit to move the row each time. The rule replaced a sentence in the session text. Prerequisites, decisions, stops and lanes are checked beside it and stay. The plan's order says what is begun next, not what may land."
-        },
-        {
           "id": "retest-one-pass",
           "title": "Run one lane pass for each ask: a finished re-test starts no successor by itself.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestARetestRunsOnePassForEachAsk$'",

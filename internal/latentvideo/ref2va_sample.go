@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
@@ -27,6 +30,23 @@ const (
 	refCarry  = float32(latentimage.H3VideoShift) / latentimage.H3AudioShift
 )
 
+// BookStudio's hop overlap and SGUN b4330fd's drift correction (drift_correction.py) and saved tail (_copy_context_tail):
+// a hop shares 22 pixel frames, the 7 latents they make at each end of a clip are left out of the drifting body, a
+// body shorter than 3 latents is left alone, and a body's channel is rescaled by at most 0.8 to 1.25 and shifted by at
+// most half its deviation, lerped in by a weight that rises over 5 latents to 0.35; a channel whose deviation is at
+// most 1e-6 is left alone. A saved tail is the clip's last 39 frames, which SGUN keeps for any context up to them.
+const (
+	ref2vaContext    = 22
+	ref2vaEdge       = 2 + (ref2vaContext-fl2vaOverlap)/fl2vaKeep*fl2vaAdvance
+	ref2vaBodyMin    = 3
+	ref2vaGainLow    = 0.8
+	ref2vaGainHigh   = 1.25
+	ref2vaRamp       = 5
+	ref2vaWeight     = 0.35
+	ref2vaFlat       = 1e-6
+	ref2vaTailFrames = 39
+)
+
 // Ref2VASample is one sampling pass of the reference-to-video model.
 type Ref2VASample struct {
 	// Condition holds the Qwen3-VL states (conditioning [1,N,5120]), each token's modality (tags [N]) and the encoded
@@ -43,6 +63,9 @@ type Ref2VASample struct {
 	// Sigmas, where given, are the levels the pass steps through in place of the beta schedule's, Steps of them and a
 	// last (ComfyUI's ManualSigmas).
 	Sigmas []float32
+	// Drift, where given, is hop 1's channel means and deviations (ref2vaDriftReference) that this clip's body is
+	// pulled toward before it is saved.
+	Drift *[2][fl2vaChannels]float32
 }
 
 // refFirstOffset is how far along the model's schedule ComfyUI 892d255e7's er_sde moves a first level of 1, where a
@@ -108,6 +131,9 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 	}
 	for i := video; i < len(latent); i++ {
 		latent[i] /= refCarry
+	}
+	if s.Drift != nil {
+		ref2vaDrift(latent[:video], r.Frames, r.Height*r.Width, *s.Drift)
 	}
 	dir, err := os.MkdirTemp(filepath.Dir(output), ".sample-")
 	if err != nil {
@@ -263,4 +289,87 @@ func readRef2VALatents(path string) (video, audio []float32, grid [4]int, err er
 		return nil, nil, grid, errors.New("Ref2VA: nonfinite clip")
 	}
 	return video, audio, [4]int{int(v.Shape[2]), int(v.Shape[3]), int(v.Shape[4]), int(a.Shape[3])}, nil
+}
+
+// ref2vaChannelStats returns each channel's mean and population deviation over latent frames [start, end) of a planar
+// video [24,frames,cells], accumulated in float64 and rounded to float32 as torch's var_mean returns them.
+func ref2vaChannelStats(video []float32, frames, cells, start, end int) (stats [2][fl2vaChannels]float32) {
+	for c := range fl2vaChannels {
+		body := video[(c*frames+start)*cells : (c*frames+end)*cells]
+		var sum, squares float64
+		for _, x := range body {
+			sum += float64(x)
+		}
+		mean := sum / float64(len(body))
+		for _, x := range body {
+			squares += (float64(x) - mean) * (float64(x) - mean)
+		}
+		stats[0][c], stats[1][c] = float32(mean), float32(math.Sqrt(float64(float32(squares/float64(len(body))))))
+	}
+	return stats
+}
+
+// ref2vaDriftReference is a first hop's drift reference, SGUN's drift_reference: each channel's statistics over the
+// body between the edges, or over the whole clip where the edges leave none.
+func ref2vaDriftReference(video []float32, frames, cells int) [2][fl2vaChannels]float32 {
+	start, end := ref2vaEdge, frames-ref2vaEdge
+	if end <= start {
+		start, end = 0, frames
+	}
+	return ref2vaChannelStats(video, frames, cells, start, end)
+}
+
+// ref2vaDrift pulls a later hop's body toward the first hop's reference in place, as SGUN's correct_video_drift does
+// in float32: each channel's gain to the reference deviation and shift to its mean, clamped, are lerped into each body
+// frame by a weight that is zero at the body's ends and rises to ref2vaWeight; the edges are untouched.
+func ref2vaDrift(video []float32, frames, cells int, reference [2][fl2vaChannels]float32) {
+	start, length := ref2vaEdge, frames-2*ref2vaEdge
+	if length < ref2vaBodyMin {
+		return
+	}
+	stats := ref2vaChannelStats(video, frames, cells, start, start+length)
+	ramp := float32(min(ref2vaRamp, (length-1)/2))
+	for c := range fl2vaChannels {
+		// SGUN floors the deviation it divides by and keeps a channel whose deviation the floor replaced.
+		mean, deviation := stats[0][c], stats[1][c]
+		gain, shift := float32(1), float32(0)
+		if floor := max(deviation, ref2vaFlat); floor != ref2vaFlat {
+			gain = min(max(reference[1][c]/floor, ref2vaGainLow), ref2vaGainHigh)
+			shift = min(max(reference[0][c]-float32(mean*gain), -deviation/2), deviation/2)
+		}
+		for p := range length {
+			weight := float32(min(float32(min(p, length-1-p))/ramp, 1) * ref2vaWeight)
+			frame := video[(c*frames+start+p)*cells : (c*frames+start+p+1)*cells]
+			for i, x := range frame {
+				frame[i] = x + float32(weight*(float32(float32(x*gain)+shift)-x))
+			}
+		}
+	}
+}
+
+// writeRef2VATail saves a clip's last ref2vaTailFrames frames, its video [1,24,12,H,W] and audio [1,32,2,65], to
+// output as SGUN's latent_io.save_h3_latent writes a .h3latent: the overlap the hop was drawn with and the audio's
+// overhang past the whole clip's frames, printed as Python prints a float, beside the joint format's name.
+func writeRef2VATail(output string, video, audio []float32, grid [4]int, overlap int) error {
+	frames, cells := (grid[0]-2)/fl2vaAdvance*fl2vaKeep+fl2vaOverlap, grid[1]*grid[2]
+	// Audio ticks per frame, rounded once to float64 before it multiplies, as ComfyUI's FRAME_RESCALE is.
+	rescale := float64(audioRate/audioHop) / refFPS
+	overhang := strconv.FormatFloat(float64(grid[3])-float64(float64(frames)*rescale), 'g', -1, 64)
+	if !strings.ContainsAny(overhang, ".e") {
+		overhang += ".0"
+	}
+	keep, ticks := min(grid[0], fl2vaLatentFrames(ref2vaTailFrames)), min(grid[3], audioTicks(ref2vaTailFrames, refFPS))
+	tail := map[string][]float32{}
+	for c := range fl2vaChannels {
+		tail["video"] = append(tail["video"], video[((c+1)*grid[0]-keep)*cells:(c+1)*grid[0]*cells]...)
+	}
+	for row := range audioChannels * audioStreams {
+		tail["audio"] = append(tail["audio"], audio[(row+1)*grid[3]-ticks:(row+1)*grid[3]]...)
+	}
+	shapes := map[string][]int{"video": {1, fl2vaChannels, keep, grid[1], grid[2]}, "audio": {1, audioChannels, audioStreams, ticks}}
+	return safetensors.Save(output, tail, shapes, map[string]string{
+		"h3_latent_format":  "joint_av_v1",
+		"segment_info":      fmt.Sprintf(`{"context_frames": %d, "overlap_frames": %d}`, ref2vaContext, overlap),
+		"h3_audio_overhang": overhang,
+	})
 }

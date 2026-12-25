@@ -164,11 +164,15 @@ func WriteRef2VACondition(ctx context.Context, root, output string, canvas image
 }
 
 // Ref2VADraw is one two-pass shot: its prompt, seed, the first pass's canvas and the refinement's, and its frames.
+// Drift, where given, makes it a later hop whose first pass is pulled toward hop 1's numbers; SaveTail saves the
+// first pass's tail for the next hop.
 type Ref2VADraw struct {
 	Ref2VAPrompt
 	Seed     int64
 	Canvases [2]image.Point
 	Frames   int
+	Drift    *[2][fl2vaChannels]float32
+	SaveTail bool
 }
 
 // DecodeRef2VASound decodes one reference sound, a WAV or a FLAC, and refuses any not at the audio VAE's rate, which
@@ -206,7 +210,7 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 	}
 	files, upscaler := Ref2VAFiles(root)
 	passes := [2]Ref2VASample{
-		{Steps: len(p.Sigmas) - 1, Denoise: 1, Seed: shot.Seed, Sigmas: p.Sigmas},
+		{Steps: len(p.Sigmas) - 1, Denoise: 1, Seed: shot.Seed, Sigmas: p.Sigmas, Drift: shot.Drift},
 		{Steps: p.RefineSteps, Denoise: p.RefineDenoise, Seed: shot.Seed + p.RefineSeed},
 	}
 	var sounds []ref2vaSound
@@ -234,6 +238,11 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		}
 		clips.Refined = clip
 		if i == 0 {
+			if shot.SaveTail {
+				if clips, err = clips.saveTail(clip, dir, shot.Drift); err != nil {
+					return clips, err
+				}
+			}
 			clips.First, clips.Upscaled = clip, filepath.Join(dir, "upscaled.safetensors")
 			if err := ref2vaPart(ctx, "upscale", func(ctx context.Context) error {
 				return UpscaleRef2VA(ctx, upscaler, clip, clips.Upscaled, shot.Canvases[1].X, shot.Canvases[1].Y)
@@ -372,8 +381,29 @@ func (r *Ref2VARuntime) Close() error {
 }
 
 // Ref2VAClips are the latents a shot draws: its first pass, that pass resized to the second canvas, and the refined
-// clip.
-type Ref2VAClips struct{ First, Upscaled, Refined string }
+// clip; and, where the shot saves its tail, that tail and, for a first hop, the drift reference it computed.
+type Ref2VAClips struct {
+	First, Upscaled, Refined, Tail string
+	Reference                      *[2][fl2vaChannels]float32
+}
+
+// saveTail writes the tail of the first pass's clip into dir, drawn with overlap where drift made it a later hop, and
+// computes the drift reference of a first hop.
+func (c Ref2VAClips) saveTail(clip, dir string, drift *[2][fl2vaChannels]float32) (Ref2VAClips, error) {
+	video, audio, grid, err := readRef2VALatents(clip)
+	if err != nil {
+		return c, err
+	}
+	overlap := 0
+	if drift == nil {
+		reference := ref2vaDriftReference(video, grid[0], grid[1]*grid[2])
+		c.Reference = &reference
+	} else {
+		overlap = ref2vaContext
+	}
+	c.Tail = filepath.Join(dir, "tail.h3latent")
+	return c, writeRef2VATail(c.Tail, video, audio, grid, overlap)
+}
 
 // Saved are the two clips a shot's decode takes (DecodeRef2VA): the refined one, whose video it decodes, and the first
 // pass's, whose audio BookStudio's graph keeps (LTXVSeparateAVLatent).

@@ -6,15 +6,6 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-drift-tail",
-          "title": "Pull a hop's first-pass latent to hop 1's 48 channel numbers and save its tail, as SGUN's drift correction and BookStudio's bridge do.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestRef2VADriftAndTailAgainstComfy$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "Hop 1 writes 24 channel means and 24 deviations over latent frames 7 to T-7. A later hop moves that body toward them: gain clamped to 0.8..1.25, shift to half a deviation, weight ramped over 5 frames to 0.35; audio and the 7 latents at each end are untouched. The tail is the corrected latent's last 12 latents and 65 ticks with its overhang in metadata. Untouched parts and metadata bit for bit; the body within a bound derived from float32 reduction order."
-        },
-        {
           "id": "h3-guide-anchor",
           "title": "Continue an H3 shot from the previous hop's first-pass latent tail and drift numbers, as BookStudio v14 chains hops.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3GuidedShot$'",
@@ -22,10 +13,7 @@
             "internal/latentvideo",
             "cmd/evaluate"
           ],
-          "rationale": "v14 chains hops with no VAE round trip. The shot's first pass takes the previous hop's tail as guide rows and hop 1's drift numbers, corrects its latent before the upscale and saves its own tail; the second pass has no guide and audio stays the first pass's. Held in one call's velocity against ComfyUI's, then a 39-frame two-pass guided draw within a multiple of ComfyUI's own kernel spread. Limits: says nothing of seam quality, and the routed 362-frame hop with guide rows as sinks is not recorded.",
-          "depends_on": [
-            "bookstudio-integration/h3-drift-tail"
-          ]
+          "rationale": "v14 chains hops with no VAE round trip. The shot's first pass takes the previous hop's tail as guide rows and hop 1's drift numbers, corrects its latent before the upscale and saves its own tail; the second pass has no guide and audio stays the first pass's. Held in one call's velocity against ComfyUI's, then a 39-frame two-pass guided draw within a multiple of ComfyUI's own kernel spread. Limits: says nothing of seam quality, and the routed 362-frame hop with guide rows as sinks is not recorded."
         },
         {
           "id": "h3-guide-served",

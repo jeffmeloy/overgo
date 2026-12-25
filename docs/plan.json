@@ -6,6 +6,26 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
+          "id": "release-without-context",
+          "title": "Drop the context parameter no release reads.",
+          "verify": "go test -count=1 ./internal/inference -run '^TestAReleaseDropsACachesHolds$'",
+          "files": [
+            "internal/cuda",
+            "internal/graphruntime",
+            "internal/inference",
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/routedlm",
+            "internal/vqaserve",
+            "internal/diffusionimage",
+            "internal/mediacapability",
+            "internal/speechrecognition",
+            "internal/vitencoder",
+            "internal/scratchtrain"
+          ],
+          "rationale": "SQA-1014, counted at 1764ec2f5 by a typed scan, not the 273 first read: 162 production context.WithoutCancel sites, 70 functions that never read their context. The card's releases run under device.Worker.Cleanup and cannot be cancelled: 15 release methods no interface binds ignore the context, and removing it leaves their callers ignoring theirs, to a fixed point of 47 functions in 143 files. 44 wrappers go. The nine Close methods the session interface binds stay. Every removed parameter was unread."
+        },
+        {
           "id": "card-test-redraws",
           "title": "Cut the redraws and second opens confirmed by reading in the other card packages.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo ./internal/mediacapability ./internal/inference ./internal/sensenovarecipe -run '^(TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels|TestAServedRequestRedrawsAClipByItsDepth|TestHeldResidentReplay|TestFlashNextDecodeRoundIsStratas|TestFrozenSenseNovaGeneration)$'",
@@ -21,21 +41,25 @@
           "rationale": "About 8 min a sweep, read and not yet timed: the codec memory test's three repetitions to two; 2 steps on the depth redraw, which holds no ComfyUI bar; four Flash Next sittings into the two tests that open the same runner; SenseNova's full generation into the frozen case that draws it; paired fixtures on one runner. Only with an undo check on the card each: the camera latent floor and the guided picture-to-video cases, which served tests redraw (6.7). Not TabFM's cases, its statistical floor."
         },
         {
-          "id": "release-without-context",
-          "title": "Drop the context a release ignores, and give the caller's to the loads and encodes that outlive it.",
+          "id": "loads-stop-with-their-caller",
+          "title": "Give the caller's context to the loads and encodes that outlive it.",
           "verify": "go test -count=1 ./internal/modelartifact -run '^TestALoadStopsWhenItsCallerDoes$'",
           "files": [
-            "internal/cuda",
-            "internal/graphruntime",
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/thoughtbank",
             "internal/modelartifact",
+            "internal/latentvideo",
             "internal/server",
-            "cmd/evaluate",
+            "internal/trainingworkflow",
+            "internal/trainingprogram",
+            "internal/inference",
+            "internal/modelcli",
+            "internal/modelrecipe",
+            "internal/servingtest",
+            "cmd/benchmark",
+            "cmd/seam-align",
+            "cmd/validate",
             "cmd/train"
           ],
-          "rationale": "SQA-1014: twelve Close or Release methods take a context they ignore (cuda device and executor, graphruntime, latentvideo, mediacapability, thoughtbank), and 273 context.WithoutCancel sites stand around them; modelartifact.FromGGUFPath and latentvideo.EncodeSourceVideo take none, so no caller can stop them; three video sessions keep a request's context on the struct. One wave: executor.go re-owes every card test, so land it beside card-test-overlap and pay one sweep. Count the wrappers before and after."
+          "rationale": "SQA-1014's other half, read at 1764ec2f5: modelartifact.FromGGUFPath hashes under context.Background for six production callers, two of which hold a context, and a directory view's hash (identifyView) checks none even through FromGGUFContext. latentvideo.EncodeSourceVideo is a one-line wrapper passing Background to a function that already stops. A resident Generator keeps a request's context on its denoiser and decoder sessions. Pass the context per call; delete wrapper and fields. One kept test."
         },
         {
           "id": "delete-research-admission",
@@ -57,6 +81,22 @@
             "internal/overgodb"
           ],
           "rationale": "The owner's test audit at 442a5f84b (outside the repo): 105 tests of internal/server (138 KB) and 55 of internal/overgodb (97 KB) each ran five or more injected errors and caught none alone, while nothing caught 14 and 10. Running the same code is not asserting the same thing: read the copies, merge where one fixture and one behaviour are written twice, and sharpen a merged check on the uncaught errors. Helpers stay package-local. Retire the row with its count if it folds under 20 KB."
+        }
+      ]
+    },
+    {
+      "id": "trunk-faults",
+      "title": "Fix what trunk computes wrongly, ahead of new capability.",
+      "steps": [
+        {
+          "id": "dit-clip-latent-once",
+          "title": "Normalise a training clip's latent once.",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestAClipLatentIsNormalisedOnce$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/train"
+          ],
+          "rationale": "Found reading for SQA-1014, confirmed in the code: latentvideo's source encoder returns the latent already normalised by the profile's channel mean and std (source_codec.go), and EncodeClipLatent normalises it again (vidgen.go, since 9b0bc47db). Its one caller is cmd/train's DiT route, so every real clip trains on a twice-normalised latent. Delete EncodeClipLatent and call the encoder. Check DecodeClipSource's [0,1] pixels against the served encoder's input, and name any checkpoint trained through it."
         }
       ]
     },

@@ -54,15 +54,40 @@
           ]
         },
         {
-          "id": "h3-platos-key-encoder",
-          "title": "Encode H3 prompts with the Qwen3.5-4B Plato's Key encoder BookStudio v14 uses, held to the 32B encoder's conditioning.",
+          "id": "platos-key-text",
+          "title": "Encode an H3 text prompt with Qwen3.5-4B and the Plato's Key adapter: its tokens, six tapped layers, the text map and row 0, held to a ComfyUI recording of that encoder.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
           "files": [
             "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "The owner put this in the v14 chain. The adapter (TE-PK-Minimax-H3 at 509844eb, Apache-2.0, staged) holds a rank-32 LoRA on the text layers, a rank-16 one on the vision tower and two ridge maps from six concatenated layers, 15,360 wide, to the 32B encoder's 5,120. The node that applies it (alisson-anjos/ComfyUI-H3-Text-Encoders at 8a38d362, GPL-3.0) is not on this host: fetch it to its own directory and run it for the recording, copying nothing. The recording settles merge order, map precision and row 0."
+        },
+        {
+          "id": "platos-key-pictures",
+          "title": "Take a shot's reference pictures through Qwen3.5-4B's vision tower with the adapter's vision LoRA and vision map.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
+          "files": [
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "The same test grows by the 1,072-row Ref2VA prompt at 960x544: merger rows and the whole conditioning against ComfyUI's 4B path, positions on the three-axis grid the 32B path already lays. It logs, without holding, how far ComfyUI's own 4B conditioning sits from its 32B one for text and for picture rows (the adapter's approximation, not Overgo's to mend) and, for the first time, Overgo's 32B conditioning against ComfyUI's.",
+          "depends_on": [
+            "bookstudio-integration/platos-key-text"
+          ]
+        },
+        {
+          "id": "h3-platos-key-encoder",
+          "title": "Draw an H3 shot from the Plato's Key encoder's conditioning, chosen by the shot's request.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
+          "files": [
             "internal/latentvideo",
             "cmd/evaluate"
           ],
-          "rationale": "The owner put this in the v14 chain (12-24). BookStudio's v14 run encodes with Qwen/Qwen3.5-4B at bf16, its vision tower, the pk_lora_vision adapter and its map from six of the model's layers to the 32B encoder's 5120 states, reported to match it at 17 GB less host memory. Qwen3.5-4B is installed and the adapter staged on the owner's go-ahead: Alissonerdx/TE-PK-Minimax-H3 at 509844eb, Apache-2.0. Reuse the PlatoKeys path checked for Qwen3.5-2B. Hold the conditioning to the 32B encoder's, then one shot."
+          "rationale": "The test's rows come through the shot's own condition writer with the encoder chosen, so the selection is held by the rows already checked. One v14 shot is drawn by hand for its condition time, card peak and host peak against the 32B encoder's measured 24 s, 2.17 GiB and 1.83 GiB; the reported 17 GB saving has no source here. No draw parity is claimed: draws are chaotic and the two encoders differ by the adapter's own error. A served field waits for BookStudio to ask for it.",
+          "depends_on": [
+            "bookstudio-integration/platos-key-pictures"
+          ]
         },
         {
           "id": "drama3-speech",

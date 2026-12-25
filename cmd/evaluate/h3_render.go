@@ -144,7 +144,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 	}
 	seed := int64(o.captionSeed)
 	staged, ledger := processmeasure.WithDeviceStages(ctx, driver.StagePeakBytes, driver.ResetStagePeakBytes)
-	latents, err := latentvideo.SampleRef2VAShot(staged, o.modelPath, o.mediaOut, latentvideo.Ref2VADraw{
+	clips, err := latentvideo.SampleRef2VAShot(staged, o.modelPath, o.mediaOut, latentvideo.Ref2VADraw{
 		Ref2VAPrompt: latentvideo.Ref2VAPrompt{Prompt: o.h3Image, Pictures: pictures, Labels: audio, Sounds: sounds},
 		Seed:         seed, Canvases: canvases, Frames: frames,
 	})
@@ -152,7 +152,8 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		return err
 	}
 	out := filepath.Join(o.mediaOut, "clip.mp4")
-	if err := latentvideo.DecodeRef2VA(staged, o.modelPath, latents[2], latents[0], out); err != nil {
+	clip, sound := clips.Saved()
+	if err := latentvideo.DecodeRef2VA(staged, o.modelPath, clip, sound, out); err != nil {
 		return err
 	}
 	stages, err := ledger.Parts()
@@ -164,7 +165,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		return err
 	}
 	files := map[string]artifact.ID{}
-	for _, p := range append(latents[:], out) {
+	for _, p := range []string{clips.First, clips.Upscaled, clips.Refined, out} {
 		id, err := artifact.IdentifyFile(artifact.KindFile, p)
 		if err != nil {
 			return err

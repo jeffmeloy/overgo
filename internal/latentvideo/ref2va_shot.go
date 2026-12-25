@@ -194,17 +194,15 @@ func ref2vaPart(ctx context.Context, name string, part func(context.Context) err
 
 // SampleRef2VAShot draws a shot's latents with the fileset under root into dir, an existing directory: each pass's
 // condition and clip in a directory of its own (pass-one, refine) and the first pass resized to the second canvas
-// between them. It returns the first pass's clip, its upscale and the refined clip. BookStudio's graph decodes the
-// refined video with the first pass's audio (LTXVSeparateAVLatent), which DecodeRef2VA takes as its sound. The
-// reference sounds are encoded once for both passes, and the upscaler refuses bytes other than its bound ones where
-// it is opened.
-func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (latents [3]string, err error) {
+// between them. The reference sounds are encoded once for both passes, and the upscaler refuses bytes other than its
+// bound ones where it is opened.
+func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (clips Ref2VAClips, err error) {
 	p := Ref2VA()
 	if err := p.checkClip(shot.Canvases, shot.Frames); err != nil {
-		return latents, err
+		return clips, err
 	}
 	if shot.Seed < 0 || shot.Seed > math.MaxInt64-p.RefineSeed {
-		return latents, errors.New("Ref2VA: a shot's seed and its refinement's must be nonnegative")
+		return clips, errors.New("Ref2VA: a shot's seed and its refinement's must be nonnegative")
 	}
 	files, upscaler := Ref2VAFiles(root)
 	passes := [2]Ref2VASample{
@@ -215,10 +213,10 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (l
 	for i, name := range [2]string{"pass-one", "refine"} {
 		own := filepath.Join(dir, name)
 		if err := os.Mkdir(own, 0755); err != nil {
-			return latents, err
+			return clips, err
 		}
 		pass, canvas := passes[i], shot.Canvases[i]
-		pass.Condition, pass.Start, pass.Width, pass.Height, pass.Frames = filepath.Join(own, "condition.safetensors"), latents[1], canvas.X, canvas.Y, shot.Frames
+		pass.Condition, pass.Start, pass.Width, pass.Height, pass.Frames = filepath.Join(own, "condition.safetensors"), clips.Upscaled, canvas.X, canvas.Y, shot.Frames
 		if err := ref2vaPart(ctx, name+" condition", func(ctx context.Context) (err error) {
 			if i == 0 {
 				if sounds, err = shot.encodeSounds(ctx, root); err != nil {
@@ -228,23 +226,23 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (l
 			_, _, err = shot.write(ctx, files, pass.Condition, canvas, sounds)
 			return err
 		}); err != nil {
-			return latents, err
+			return clips, err
 		}
 		clip := filepath.Join(own, "clip.safetensors")
 		if err := ref2vaPart(ctx, name+" sample", func(ctx context.Context) error { return SampleRef2VA(ctx, files.Transformer, clip, pass) }); err != nil {
-			return latents, err
+			return clips, err
 		}
-		latents[2*i] = clip
+		clips.Refined = clip
 		if i == 0 {
-			latents[1] = filepath.Join(dir, "upscaled.safetensors")
+			clips.First, clips.Upscaled = clip, filepath.Join(dir, "upscaled.safetensors")
 			if err := ref2vaPart(ctx, "upscale", func(ctx context.Context) error {
-				return UpscaleRef2VA(ctx, upscaler, clip, latents[1], shot.Canvases[1].X, shot.Canvases[1].Y)
+				return UpscaleRef2VA(ctx, upscaler, clip, clips.Upscaled, shot.Canvases[1].X, shot.Canvases[1].Y)
 			}); err != nil {
-				return latents, err
+				return clips, err
 			}
 		}
 	}
-	return latents, nil
+	return clips, nil
 }
 
 // Ref2VAShot is the page request of a two-pass reference shot. Its reference slots are filled in order: the words
@@ -373,9 +371,13 @@ func (r *Ref2VARuntime) Close() error {
 	return os.RemoveAll(dir)
 }
 
-// ref2vaDrawn is a shot's two clips in latents: the refined one its video is decoded from and the first pass's, whose
-// audio it keeps.
-type ref2vaDrawn struct{ refined, first string }
+// Ref2VAClips are the latents a shot draws: its first pass, that pass resized to the second canvas, and the refined
+// clip.
+type Ref2VAClips struct{ First, Upscaled, Refined string }
+
+// Saved are the two clips a shot's decode takes (DecodeRef2VA): the refined one, whose video it decodes, and the first
+// pass's, whose audio BookStudio's graph keeps (LTXVSeparateAVLatent).
+func (c Ref2VAClips) Saved() (clip, sound string) { return c.Refined, c.First }
 
 // prepare reads the shot's stored references, refusing a sound the audio VAE does not read before anything is opened
 // on the card, and makes the request's directory.
@@ -408,13 +410,13 @@ func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADra
 	return draw, err
 }
 
-func (r *Ref2VARuntime) integrate(ctx context.Context, draw Ref2VADraw) (ref2vaDrawn, error) {
-	latents, err := SampleRef2VAShot(ctx, r.root, r.dir, draw)
-	return ref2vaDrawn{refined: latents[2], first: latents[0]}, err
+func (r *Ref2VARuntime) integrate(ctx context.Context, draw Ref2VADraw) (Ref2VAClips, error) {
+	return SampleRef2VAShot(ctx, r.root, r.dir, draw)
 }
 
-func (r *Ref2VARuntime) decode(ctx context.Context, drawn ref2vaDrawn) (EncodedVideo, error) {
-	return decodeRef2VA(ctx, r.root, drawn.refined, drawn.first)
+func (r *Ref2VARuntime) decode(ctx context.Context, drawn Ref2VAClips) (EncodedVideo, error) {
+	clip, sound := drawn.Saved()
+	return decodeRef2VA(ctx, r.root, clip, sound)
 }
 
 // RegisterRef2VAShot registers a shot's reading of its references, its two passes and its decode on the latent video

@@ -6,15 +6,6 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio names as each starts, the SQA-1017 faults fixed, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-fused-gate",
-          "title": "Feed an H3 block's second int8 projection the gated product unrounded, as ComfyUI's fused quantizer takes it.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestH3StagesAgainstComfy$'",
-          "files": [
-            "internal/latentimage"
-          ],
-          "rationale": "ComfyUI folds SwiGLU into fc2's quantizer, so silu(gate)*up is never rounded to BF16; Overgo rounds it twice. On the v14 refiner's first block, fed ComfyUI's own input, the unrounded product is ComfyUI's bit for bit on the 1,054 of 1,072 rows whose fc1 is, where the rounded one sits 5.2e-3 away on every row. A whole draw cannot tell them apart: an int8 row quantizer turns any difference into its own noise. Record the stage beside the two stages.safetensors holds and hold it there."
-        },
-        {
           "id": "h3-int8-dense",
           "title": "Attend in int8 in the H3 video transformer's dense steps, held to an attention captured from ComfyUI's v14 graph.",
           "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor ./internal/latentimage -run '^(TestTheInt8AttentionIsComfyKitchens|TestH3AVPlacesTheReferencesAShotHas)$'",
@@ -25,10 +16,7 @@
             "fixtures/comfy/int8-attention",
             "cmd/evaluate"
           ],
-          "rationale": "Overgo's int8 kernel redraws three calls captured from the v14 graph bit for bit (41,689,088 values each). From ComfyUI's own condition the int8 form's first pass sits 0.088 (video) and 0.126 (audio) from its recording, BF16 0.208 and 0.179. The draw is chaotic: the plain switch rings the bell three ticks late, 0.58 tick for tick against a bar of 0.24, yet 0.105 in order of loudness where ComfyUI's two kernels sit 0.109. Hold the sound by its levels in order of loudness, add a captured call, switch.",
-          "depends_on": [
-            "bookstudio-integration/h3-fused-gate"
-          ]
+          "rationale": "Overgo's int8 kernel redraws three calls captured from the v14 graph bit for bit (41,689,088 values each). From ComfyUI's own condition the int8 form's first pass sits 0.088 (video) and 0.126 (audio) from its recording, BF16 0.208 and 0.179. The draw is chaotic: the plain switch rings the bell three ticks late, 0.58 tick for tick against a bar of 0.24, yet 0.105 in order of loudness where ComfyUI's two kernels sit 0.109. Hold the sound by its levels in order of loudness, add a captured call, switch."
         },
         {
           "id": "h3-int8-routed",

@@ -181,9 +181,7 @@ func (g *h3Graph) block(prefix string, x *tensor.Tensor) *tensor.Tensor {
 	// quantizes a row by that row's own scale, so a run's rows come out bit for bit as the whole sequence's do.
 	norm, fc1, fc2 := weight("norm2"), project("mlp.fc1", h3Hidden, 2*h3Feed), project("mlp.fc2", h3Feed, h3Hidden)
 	feed := func(x *tensor.Tensor, rows []uint32) *tensor.Tensor {
-		ff := fc1(before(norm, x, rows, jointFeedShift))
-		gate, up := g.part(ff, 0, h3Feed), g.part(ff, h3Feed, h3Feed)
-		return after(x, fc2(g.round(b.Multiply(g.round(b.SiLU(gate)), up))), rows, jointFeedGate)
+		return after(x, fc2(g.gated(fc1(before(norm, x, rows, jointFeedShift)))), rows, jointFeedGate)
 	}
 	if !g.convRot || g.sequence <= h3FeedRows {
 		return feed(x, g.mod)
@@ -208,6 +206,17 @@ func (g *h3Graph) block(prefix string, x *tensor.Tensor) *tensor.Tensor {
 		runs = joined
 	}
 	return runs[0]
+}
+
+// gated is SwiGLU's product of a feed-forward row's two halves, as the row's second projection reads it. ComfyUI
+// 892d255e7 folds the activation into an int8 projection's quantizer, which takes the product as float32 makes it
+// from the BF16 halves; before a plain projection the activated half and the product are each rounded to BF16.
+func (g *h3Graph) gated(ff *tensor.Tensor) *tensor.Tensor {
+	gate, up := g.part(ff, 0, h3Feed), g.part(ff, h3Feed, h3Feed)
+	if g.convRot {
+		return g.b.Multiply(g.b.SiLU(gate), up)
+	}
+	return g.round(g.b.Multiply(g.round(g.b.SiLU(gate)), up))
 }
 
 // dense is a plain projection and its bias as ComfyUI 892d255e7's mixed-precision loader holds them: in BF16 whatever

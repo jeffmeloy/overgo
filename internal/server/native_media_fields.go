@@ -92,10 +92,10 @@ func (r *nativeReferences) store(fields map[string]json.RawMessage, name string,
 func (r *nativeReferences) visualFields(task recipe.Task, controls []workflowControl, fields map[string]json.RawMessage) error {
 	for _, c := range controls {
 		raw := fields[c.Name]
-		if c.fixed > 0 && strictjson.HasValue(raw) {
+		if c.Fixed > 0 && strictjson.HasValue(raw) {
 			var value float64
-			if err := json.Unmarshal(raw, &value); err != nil || value != c.fixed {
-				return errors.Join(err, fmt.Errorf("selected recipe requires %s %g", c.Name, c.fixed))
+			if err := json.Unmarshal(raw, &value); err != nil || value != c.Fixed {
+				return errors.Join(err, fmt.Errorf("selected recipe requires %s %g", c.Name, c.Fixed))
 			}
 		}
 		if c.Name == "seed" && strictjson.HasValue(raw) {
@@ -153,7 +153,7 @@ func (r *nativeReferences) videoFields(controls []workflowControl, fields map[st
 	frames := nativeControl(controls, "frames")
 	if fields["engine"] != nil {
 		engine, err := takeNativeString(fields, "engine")
-		if err != nil || engine != frames.nativeModel {
+		if err != nil || engine != frames.NativeModel {
 			return errors.Join(err, errors.New("shot engine differs from the selected recipe"))
 		}
 	}
@@ -164,7 +164,7 @@ func (r *nativeReferences) videoFields(controls []workflowControl, fields map[st
 	if raw := fields["silent_shot"]; raw != nil && strictjson.Kind(raw) != strictjson.KindBool {
 		return errors.New("silent_shot must be a boolean")
 	}
-	switch frames.nativeModel {
+	switch frames.NativeModel {
 	case "overgo-wan":
 		// Wan produces only video.
 		delete(fields, "silent_shot")
@@ -203,7 +203,7 @@ func (r *nativeReferences) videoFields(controls []workflowControl, fields map[st
 		return err
 	}
 	if audio := fields["guide_audio"]; audio != nil {
-		if string(fields["silent_shot"]) == "true" || frames.nativeModel == "overgo-wan" {
+		if string(fields["silent_shot"]) == "true" || frames.NativeModel == "overgo-wan" {
 			return errors.New("silent shot cannot take an audio guide")
 		}
 		if err := r.bind(fields, nativeControl(controls, "guide_audio"), audio, "audio", "guide_audio"); err != nil {

@@ -81,16 +81,16 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 		})
 		for i := range controls {
 			if controls[i].Name == "steps" {
-				controls[i].fixed = float64(packed.Sampling.DefaultSteps)
+				controls[i].Fixed = float64(packed.Sampling.DefaultSteps)
 			}
 			if controls[i].Name == "guidance_scale" {
 				controls[i].Help = fmt.Sprintf("This recipe uses fixed guidance %g.", packed.PackedGuidance())
-				controls[i].initial = packed.PackedGuidance()
-				controls[i].fixed = float64(packed.PackedGuidance())
+				controls[i].Default = packed.PackedGuidance()
+				controls[i].Fixed = float64(packed.PackedGuidance())
 				if packed.FluxDev != nil {
-					controls[i].nativeModel = "flux-krea-dev"
+					controls[i].NativeModel = "flux-krea-dev"
 					if packed.FluxDev.Kontext {
-						controls[i].nativeModel = "flux-kontext-dev"
+						controls[i].NativeModel = "flux-kontext-dev"
 					}
 				}
 			}
@@ -99,7 +99,7 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 			}
 			if controls[i].Name == "denoise" {
 				controls[i].With = "image"
-				controls[i].initial = latentimage.ZImageInitStrength
+				controls[i].Default = latentimage.ZImageInitStrength
 			}
 		}
 		applyBounds(controls, map[string]Bounds{"width": {Default: 1024, Step: 64}, "height": {Default: 1024, Step: 64}, "steps": {Default: packed.Sampling.DefaultSteps, Step: 1}})

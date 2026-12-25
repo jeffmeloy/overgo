@@ -6,18 +6,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "one-declaration-media-controls",
-          "title": "Declare a media page's controls once, in internal/media.",
-          "verify": "go test -count=1 ./internal/server -run '^TestObjectControlsAreTakenFieldByField$'",
-          "files": [
-            "internal/media",
-            "internal/speechrecognition",
-            "internal/mediacapability",
-            "internal/server"
-          ],
-          "rationale": "Read at e3b4432cb: mediacapability.Control (24 fields) and server.workflowControl (25, 22 shared) are joined by 17 one-line accessors, a 38-line generic constraint and a 27-line bind in BindGenerationCatalog; both repeat 7 type constants and a bounds type. internal/media, which both import, can hold one Control that both alias: about 190 production lines go and 20 come; the 22 BindGenerationCatalog calls keep their shape. Keep the lazy default at the server's call and crossing fields out of the page JSON."
-        },
-        {
           "id": "close-without-context",
           "title": "Make every resident release Close() error and drop the context its callers detach or ignore.",
           "verify": "go test -count=1 ./internal/capabilityruntime",

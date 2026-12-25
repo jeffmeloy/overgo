@@ -16,10 +16,10 @@ import (
 func TestBoundsBindToTheirControls(t *testing.T) {
 	controls := []Control{{Name: "width", Type: ControlInteger}, {Name: "prompt", Type: ControlText}}
 	applyBounds(controls, map[string]Bounds{"width": {Default: 832, Step: 16}, "frames": {Default: 81, Step: 4, Rate: 16}})
-	if defaultValue, step, rate, declared := controls[0].Bounded(); !declared || defaultValue != 832 || step != 16 || rate != 0 {
-		t.Fatalf("width bounds = %d %d %d %v", defaultValue, step, rate, declared)
+	if bounds := controls[0].Bounds; bounds == nil || *bounds != (Bounds{Default: 832, Step: 16}) {
+		t.Fatalf("width bounds = %+v", bounds)
 	}
-	if _, _, _, declared := controls[1].Bounded(); declared {
+	if controls[1].Bounds != nil {
 		t.Fatal("a text control took bounds")
 	}
 	plain, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, "")
@@ -47,10 +47,10 @@ func TestArtifactControlsDeclareTheirSlot(t *testing.T) {
 	if refusal != "" || len(controls) != 3 {
 		t.Fatalf("controls = %+v (%s)", controls, refusal)
 	}
-	if label, media := controls[0].Slot(); label != "first frame" || media != "image" || !controls[0].Required {
+	if controls[0].Label != "first frame" || controls[0].Media != "image" || !controls[0].Required {
 		t.Fatalf("first = %+v", controls[0])
 	}
-	if label, media := controls[1].Slot(); label != "" || media != "" || controls[1].Required {
+	if controls[1].Label != "" || controls[1].Media != "" || controls[1].Required {
 		t.Fatalf("plain = %+v", controls[1])
 	}
 	for _, shipped := range []struct {
@@ -63,7 +63,7 @@ func TestArtifactControlsDeclareTheirSlot(t *testing.T) {
 		}
 		found := false
 		for _, control := range controls {
-			if _, media := control.Slot(); control.Name == shipped.name && media == shipped.media && control.Label != "" {
+			if control.Name == shipped.name && control.Media == shipped.media && control.Label != "" {
 				found = true
 			}
 		}

@@ -21,6 +21,7 @@ import (
 	"overgo/internal/pathidentity"
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
+	"overgo/internal/recipecontract"
 	"overgo/internal/sampling"
 	"overgo/internal/sensenovarecipe"
 	"overgo/internal/speechactivity"
@@ -29,101 +30,12 @@ import (
 	"overgo/internal/vqaserve"
 )
 
-// Control is one typed field of a capability's request as a page can
-// offer it: the request struct's own JSON field names and Go types are the
-// declaration, so no capability lists its fields twice.
-type Control struct {
-	Name     string
-	Type     string
-	Required bool
-	// Advanced places optional tuning fields behind the page's disclosure.
-	Advanced bool
-	Help     string
-	// Choices are the values the model's own artifact exports for the
-	// field (a speech model's voices); empty when any value may be typed.
-	Choices []string
-	// Resolve the default only when a consumer needs it. A dynamic default
-	// can read data that is unrelated to the other controls, such as the
-	// machine's upscale measurement.
-	fill interface{ Default() string }
-	// With names the field the control applies with (the field's with tag: a clip's upscale level applies with its
-	// upscale), so a request is given its default only where it asks for that field; empty where it applies
-	// alone.
-	With string
-	// Label names an artifact slot the way a page shows it (the request
-	// field's label tag); Media is the kind of artifact it takes (the
-	// media tag: image, video or audio), so a page offers the right stored
-	// files and routes an attachment to the slot of its kind.
-	Label, Media string
-	// Bounds are a numeric field's declared default, step and rate (the
-	// model's profile and strides), from which a page derives its presets.
-	Bounds      *Bounds
-	shape       *media.FrameShape
-	initial     any
-	nativeModel string
-	fixed       float64
-	// Role is the common control the field is on every media page (its role tag, one of controlRoles), whatever its
-	// own JSON name: guidance strength is guidance_scale, cfg_scale or guide_scale by model, and "guidance" on each.
-	Role string
-	// Fields are an object control's own controls, as a request's fields are its controls (a MOSS section's schedule:
-	// its sampler and scheduler); Item is a list control's one item, a control a page repeats (an adapter of those a
-	// section stacks). Both are none for a scalar.
-	Fields []Control
-	Item   *Control
-	// Settings are what each of a preset control's choices fills in a request that sets nothing, each a JSON object of
-	// the request's fields (latentimage.PresetSettings), so a page choosing one shows what it fills.
-	Settings map[string]json.RawMessage
-	// Shows are, for each of a choice control's choices, the controls it shows (the field's type's Shows): a control one
-	// choice names is shown, and sent, only while a choice naming it is chosen, so a page offers the chosen mode's fields
-	// alone (a MOSS prompt mode, moss-prompt-mode); none where every choice shows every control.
-	Shows map[string][]string
-	// Names are the plain names a page offers a choice control's choices by (a MOSS Ultra section's, "Depth control
-	// (Turbo)"), each its value the choice; a choice with none is offered as written (moss-page/sections).
-	Names map[string]string
-	// Whole says the control's value is the whole request and no field of an object that holds it: a forecast's request
-	// is its series, a list of numbers. A page sets it as it sets any control, and the server gives the executor the
-	// value alone, so the request the model takes is the one it took before a page could make it.
-	Whole bool
-	// Group is the group of tuning a page shows the control in behind its disclosure (the field's group tag: a MOSS
-	// request's steps, seed, guidance and schedule are its sampling), none where it stands alone (moss-page/groups).
-	Group string
-	// Sound is the sound an audio control's model reads, where it reads one kind alone (an activity detector's
-	// reviewed frontend): a page records at its rate, and offers no file of another. Nil where the model declares none.
-	Sound *Sound
-}
+// Control is one typed field of a capability's request as a page can offer it: the request struct's own JSON field
+// names and Go types are the declaration, so no capability lists its fields twice.
+type Control = media.Control
 
-// Sound is the sound a model reads: its rate, channels and sample encoding as decoded, and the longest recording it
-// takes, in samples and in bytes of its file.
-type Sound struct {
-	SampleRate                          uint64
-	Channels                            uint32
-	Encoding                            string
-	MaximumSamples, MaximumEncodedBytes uint64
-}
-
-// Sounded reports the sound an audio control's model reads; a rate of zero says it declares none.
-func (control Control) Sounded() (rate uint64, channels uint32, encoding string, samples, size uint64) {
-	if control.Sound == nil {
-		return 0, 0, "", 0, 0
-	}
-	return control.Sound.SampleRate, control.Sound.Channels, control.Sound.Encoding, control.Sound.MaximumSamples, control.Sound.MaximumEncodedBytes
-}
-
-// Grouped reports the group of tuning a page shows the control in, none where it stands alone.
-func (control Control) Grouped() string { return control.Group }
-
-// ChoiceShows reports the controls each of the control's choices shows, none where its choices hide nothing.
-func (control Control) ChoiceShows() map[string][]string { return control.Shows }
-
-// ChoiceNames reports the plain name a page offers each of the control's choices by, none where it offers them as
-// written.
-func (control Control) ChoiceNames() map[string]string { return control.Names }
-
-// ChoiceSettings reports what each of the control's choices fills, none where its choices fill nothing.
-func (control Control) ChoiceSettings() map[string]json.RawMessage { return control.Settings }
-
-// Nested reports an object control's fields, a []Control, and a list control's item, a *Control, none for a scalar.
-func (control Control) Nested() (fields, item any) { return control.Fields, control.Item }
+// Bounds is a numeric control's declared default, step and rate.
+type Bounds = media.Bounds
 
 // controlRoles are the controls every media page offers under one name each, in the order a page lists them (the
 // owner's direction of 2026-11-16: one set of controls for every model); those from steps on are tuning, behind the
@@ -163,86 +75,14 @@ func byRole(controls []Control) []Control {
 	return controls
 }
 
-// Labelled reports the name a page shows a control by: its role where it has one, empty where the page names it.
-func (control Control) Labelled() string { return control.Role }
-
-// NativeBinding identifies the profile by its native client name and a
-// sampling value the executor fixes (zero for an adjustable setting).
-func (control Control) NativeBinding() (string, float64) { return control.nativeModel, control.fixed }
-
-// Bounds is a numeric control's declared default, the step a valid value
-// moves by (zero when any value is valid) and, for a frame count, the
-// frames one second holds.
-type Bounds struct {
-	Default, Step, Rate int
-}
-
-// FrameShape reports a native class output size or the geometry an editor fits its source clip to.
-func (control Control) FrameShape() *media.FrameShape { return control.shape }
-
-// Bounded reports a control's bounds as one tuple; declared is false for a
-// control without them.
-func (control Control) Bounded() (defaultValue, step, rate int, declared bool) {
-	if control.Bounds == nil {
-		var none Bounds
-		return none.Default, none.Step, none.Rate, false
-	}
-	return control.Bounds.Default, control.Bounds.Step, control.Bounds.Rate, true
-}
-
-// Declared reports the control's fields as one tuple, so a consumer with
-// its own control type binds the declaration without naming this one.
-func (control Control) Declared() (name, kind string, required bool, choices []string) {
-	return control.Name, control.Type, control.Required, control.Choices
-}
-
-// Entire reports whether the control's value is the whole request (Whole).
-func (control Control) Entire() bool { return control.Whole }
-
-// Defaulted reports the value a request taken in that leaves the field out is given, empty where none is declared.
-func (control Control) Defaulted() string {
-	if control.fill == nil {
-		return ""
-	}
-	return control.fill.Default()
-}
-
-// PageDefault reports the intake default or the value a page shows when a request omits this field.
-func (control Control) PageDefault() (value any, hint bool) {
-	if value := control.Defaulted(); value != "" {
-		return value, false
-	}
-	return control.initial, true
-}
-
-// Accompanies reports the field the control applies with, empty where it applies alone.
-func (control Control) Accompanies() string { return control.With }
-
-// Slot reports an artifact control's label and media kind (empty for a typed field).
-func (control Control) Slot() (label, media string) { return control.Label, control.Media }
-
-// Secondary reports whether a page should collapse this tuning control.
-func (control Control) Secondary() bool { return control.Advanced }
-
-// Guidance supplies explanatory text for an optional control.
-func (control Control) Guidance() string { return control.Help }
-
 const (
-	// ControlArtifact is a request field naming an artifact the store holds,
-	// which a page fills from a media card's stored id.
-	ControlArtifact = "artifact"
-	// ControlText is a request field a page types as free text.
-	ControlText = "text"
-	// ControlInteger is a request field a page types as a whole number.
-	ControlInteger = "integer"
-	// ControlNumber is a request field a page types as a real number.
-	ControlNumber = "number"
-	// ControlBoolean is a request field a page sets true or false.
-	ControlBoolean = "boolean"
-	// ControlObject is a request field whose own fields a page sets, each a control (Control.Fields).
-	ControlObject = "object"
-	// ControlList is a request field a page sets as items it adds and removes, each the one control Control.Item.
-	ControlList = "list"
+	ControlArtifact = media.ControlArtifact
+	ControlText     = media.ControlText
+	ControlInteger  = media.ControlInteger
+	ControlNumber   = media.ControlNumber
+	ControlBoolean  = media.ControlBoolean
+	ControlObject   = media.ControlObject
+	ControlList     = media.ControlList
 )
 
 // requestTypes binds each entry module to the zero value of the request its
@@ -310,7 +150,7 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		}
 		for i := range controls {
 			if controls[i].Name == "recording" {
-				controls[i].Sound = &Sound{SampleRate: uint64(frontend.SampleRate), Channels: 1, Encoding: "pcm-f32le",
+				controls[i].Audio = &media.AudioRequirements{Format: recipecontract.AudioFormat{SampleRate: uint64(frontend.SampleRate), Channels: 1, Encoding: "pcm-f32le"},
 					MaximumSamples: speechactivity.PageSamples, MaximumEncodedBytes: speechactivity.PageMemoryBytes}
 			}
 		}
@@ -367,7 +207,7 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		for i := range controls {
 			switch controls[i].Role {
 			case "source":
-				controls[i].shape = &shape
+				controls[i].Shape = &shape
 				controls[i].Required = true
 			case "prompt":
 				controls[i].Required = true
@@ -392,11 +232,11 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		for i := range controls {
 			c := &controls[i]
 			if c.Name == "frames" {
-				c.nativeModel = "overgo-wan"
+				c.NativeModel = "overgo-wan"
 			}
 			if b, ok := declared[c.Name]; ok {
 				if b.Text != "" {
-					c.initial = b.Text
+					c.Default = b.Text
 				} else {
 					c.Bounds = &Bounds{Default: b.Default, Step: b.Step, Rate: b.Rate}
 				}
@@ -464,7 +304,7 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 				control.Bounds = &Bounds{Default: 1}
 			case "camera_move":
 				control.Choices = latentvideo.WanCameraMoves()
-				control.initial = control.Choices[0]
+				control.Default = control.Choices[0]
 			case "sampler":
 				control.Choices = []string{latentvideo.WanSamplerFlowUniPC, latentvideo.WanSamplerComfyUniPC}
 			case "schedule":
@@ -563,7 +403,7 @@ func describe(request reflect.Type) ([]Control, string) {
 		if values, named := declared.(interface{ Choices() []string }); named {
 			control.Choices = values.Choices()
 		}
-		control.fill, _ = declared.(interface{ Default() string })
+		control.Fill, _ = declared.(interface{ Default() string })
 		if shows, named := declared.(interface{ Shows() map[string][]string }); named {
 			control.Shows = shows.Shows()
 		}
@@ -601,7 +441,7 @@ func describe(request reflect.Type) ([]Control, string) {
 }
 
 // scalar is the control a page types a value of the type as, empty for a type it cannot type.
-func scalar(typed reflect.Type) string {
+func scalar(typed reflect.Type) media.ControlType {
 	switch typed.Kind() {
 	case reflect.String:
 		return ControlText
@@ -642,7 +482,7 @@ func nested(typed reflect.Type) (Control, string) {
 func classShape(controls []Control, width, height int) {
 	for i := range controls {
 		if controls[i].Role == "class" {
-			controls[i].shape = &media.FrameShape{Width: width, Height: height}
+			controls[i].Shape = &media.FrameShape{Width: width, Height: height}
 		}
 	}
 }
@@ -669,10 +509,10 @@ func pageDefaults(controls []Control) {
 		if c.Item != nil {
 			pageDefaults(c.Item.Fields)
 		}
-		if c.Required || c.Bounds != nil || c.initial != nil {
+		if c.Required || c.Bounds != nil || c.Default != nil {
 			continue
 		}
 		// A missing override is distinct from an explicit zero or false.
-		c.initial = json.RawMessage("null")
+		c.Default = json.RawMessage("null")
 	}
 }

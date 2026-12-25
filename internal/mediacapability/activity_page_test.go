@@ -27,12 +27,8 @@ func TestAnActivityModelIsARequestAPageCanMake(t *testing.T) {
 	if recording.Name != "recording" || recording.Type != ControlArtifact || recording.Media != "audio" || recording.Label != "recording" || !recording.Required {
 		t.Fatalf("the detector's control is %+v, want a required stored recording", recording)
 	}
-	rate, channels, encoding, samples, size := recording.Sounded()
-	if rate != 16000 || channels != 1 || encoding != "pcm-f32le" || samples != speechactivity.PageSamples || size != speechactivity.PageMemoryBytes {
-		t.Fatalf("the recording's sound is %d Hz, %d channels of %s, at most %d samples in %d bytes; want 16 kHz in one channel within the page's bounds", rate, channels, encoding, samples, size)
-	}
-	if rate, _, _, _, _ := (Control{Name: "picture", Type: ControlArtifact, Media: "image"}).Sounded(); rate != 0 {
-		t.Fatalf("a control that declares no sound reports a rate of %d", rate)
+	if sound := recording.Audio; sound == nil || sound.Format != (recipecontract.AudioFormat{SampleRate: 16000, Channels: 1, Encoding: "pcm-f32le"}) || sound.MaximumSamples != speechactivity.PageSamples || sound.MaximumEncodedBytes != speechactivity.PageMemoryBytes {
+		t.Fatalf("the recording's sound is %+v; want 16 kHz in one channel within the page's bounds", sound)
 	}
 	heard := []recipecontract.ActivitySegment{{Span: recipecontract.SampleSpan{Start: 4320, End: 16000}, Confidence: 0.5}}
 	content, stored := testcheck.Must(OutputContent(heard))(t), testcheck.Must(speechactivity.SegmentsContent(heard))(t)

@@ -20,10 +20,8 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
-	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/servingattempt"
-	"overgo/internal/speechrecognition"
 )
 
 // generationCatalog is what the store generation workspace needs from the
@@ -45,9 +43,9 @@ type generationCatalog struct {
 // BindGenerationCatalog builds the catalog from a capability catalog's
 // executors, its control declarations and its output publisher, so the
 // launcher and the tests bind the same shape once while the catalog's own
-// types stay outside this package: a capability names its executor and a
-// control reports its declaration as one tuple, an object or a list control
-// its parts as controls of its own type.
+// types stay outside this package: a capability names its executor, and its
+// controls are the one declaration internal/media holds, their defaults
+// resolved only when the workspace asks for them.
 func BindGenerationCatalog[
 	Capability interface {
 		Executor() capabilityruntime.Executor
@@ -57,47 +55,9 @@ func BindGenerationCatalog[
 		// answer has none.
 		Leveller() func(directory string) ([]float64, error)
 	},
-	Control interface {
-		Declared() (name, kind string, required bool, choices []string)
-		// PageDefault reports a control's value when left unset.
-		PageDefault() (value any, hint bool)
-		NativeBinding() (model string, fixed float64)
-		// Accompanies reports the field the control applies with, empty where it applies alone.
-		Accompanies() string
-		// Slot reports an artifact control's label and media kind (empty for a typed field).
-		Slot() (label, media string)
-		// Bounded reports a numeric control's declared default, step and rate; declared is false without them.
-		Bounded() (defaultValue, step, rate int, declared bool)
-		FrameShape() *media.FrameShape
-		// Secondary reports whether the page should collapse an optional tuning control.
-		Secondary() bool
-		// Guidance describes the control's accepted input.
-		Guidance() string
-		// Labelled reports the common control a field is on every media page, the name a page shows it by; empty
-		// where the page names it from the field.
-		Labelled() string
-		// Nested reports an object control's fields and a list control's item as the catalog's own control types, a
-		// []Control and a *Control, none for a scalar: a constraint whose method named its own type parameter would hold
-		// no type, so the walk that reaches declarations (internal/repoanalysis) would find none implementing it.
-		Nested() (fields, item any)
-		// ChoiceSettings reports what each of the control's choices fills, none where its choices fill nothing.
-		ChoiceSettings() map[string]json.RawMessage
-		// ChoiceShows reports the controls each of a choice control's choices shows, none where they hide nothing.
-		ChoiceShows() map[string][]string
-		// Entire reports whether the control's value is the whole request, no field of an object that holds it.
-		Entire() bool
-		// ChoiceNames reports the plain name a page offers each of a choice control's choices by, none where it offers
-		// them as written.
-		ChoiceNames() map[string]string
-		// Grouped reports the group of tuning a page shows the control in, none where it stands alone.
-		Grouped() string
-		// Sounded reports the sound an audio control's model reads, its rate, channels and encoding as decoded and the
-		// longest recording it takes in samples and in bytes of its file; a rate of zero says it declares none.
-		Sounded() (rate uint64, channels uint32, encoding string, samples, size uint64)
-	},
 ](
 	catalog map[recipe.Task]Capability,
-	controls func(recipe.ModuleID, string) ([]Control, string),
+	controls func(recipe.ModuleID, string) ([]workflowControl, string),
 	output func(any) (artifact.Content, error),
 ) generationCatalog {
 	execute, preview := make(map[recipe.Task]capabilityruntime.Executor, len(catalog)), map[recipe.Task]capabilityruntime.Executor{}
@@ -111,40 +71,12 @@ func BindGenerationCatalog[
 			levels[task] = leveller
 		}
 	}
-	// bind is the controls as a page takes them, an object's fields and a list's item each bound as a control is.
-	var bind func([]Control) []workflowControl
-	bind = func(declared []Control) []workflowControl {
-		bound := make([]workflowControl, 0, len(declared))
-		for _, control := range declared {
-			name, kind, required, choices := control.Declared()
-			label, media := control.Slot()
-			wire := workflowControl{Name: name, Type: workflowControlType(kind), Required: required, Advanced: control.Secondary(), Choices: choices, Shape: control.FrameShape(), With: control.Accompanies(), Label: label, Media: media, Help: control.Guidance(), Role: control.Labelled(), Settings: control.ChoiceSettings(), Shows: control.ChoiceShows(), Names: control.ChoiceNames(), Group: control.Grouped()}
-			wire.Default, wire.hint = control.PageDefault()
-			wire.nativeModel, wire.fixed = control.NativeBinding()
-			if defaultValue, step, rate, declared := control.Bounded(); declared {
-				wire.Bounds = &workflowControlBounds{Default: defaultValue, Step: step, Rate: rate}
-			}
-			wire.Whole = control.Entire()
-			if rate, channels, encoding, samples, size := control.Sounded(); rate != 0 {
-				wire.Audio = &speechrecognition.InputRequirements{Format: recipecontract.AudioFormat{SampleRate: rate, Channels: channels, Encoding: encoding}, MaximumEncodedBytes: size, MaximumSamples: samples}
-			}
-			fields, item := control.Nested()
-			if parts, _ := fields.([]Control); len(parts) > 0 {
-				wire.Fields = bind(parts)
-			}
-			if part, _ := item.(*Control); part != nil {
-				wire.Item = &bind([]Control{*part})[0]
-			}
-			bound = append(bound, wire)
-		}
-		return bound
-	}
 	return generationCatalog{
 		Execute: execute,
 		Preview: preview,
 		Controls: func(entry recipe.ModuleID, directory string) ([]workflowControl, string) {
 			declared, refusal := controls(entry, directory)
-			return bind(declared), refusal
+			return media.Resolved(declared), refusal
 		},
 		OutputContent: output,
 		Levels:        levels,

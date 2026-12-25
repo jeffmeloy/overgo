@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/tabularicl"
 	"overgo/internal/testcheck"
@@ -23,14 +24,14 @@ func TestATableModelIsARequestAPageCanMake(t *testing.T) {
 	if refusal != "" {
 		t.Fatalf("the table model is listed with the reason %q, want none", refusal)
 	}
-	kinds := make([]string, len(controls))
+	kinds := make([]media.ControlType, len(controls))
 	for index, control := range controls {
-		kinds[index] = control.Name + ":" + control.Type
+		kinds[index] = media.ControlType(control.Name+":") + control.Type
 		if control.Item != nil {
 			kinds[index] += " of " + control.Item.Type
 		}
 	}
-	want := []string{"task:" + ControlText, "rows:" + ControlInteger, "cols:" + ControlInteger, "train_rows:" + ControlInteger,
+	want := []media.ControlType{"task:" + ControlText, "rows:" + ControlInteger, "cols:" + ControlInteger, "train_rows:" + ControlInteger,
 		"x:" + ControlList + " of " + ControlNumber, "y:" + ControlList + " of " + ControlNumber, "categorical_columns:" + ControlList + " of " + ControlInteger}
 	if !slices.Equal(kinds, want) {
 		t.Fatalf("the table model's controls are %q, want %q", kinds, want)

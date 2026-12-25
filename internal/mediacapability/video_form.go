@@ -86,14 +86,14 @@ func fl2vaControls(adapter string) ([]Control, error) {
 	for i := range controls {
 		switch c := &controls[i]; c.Name {
 		case "frames":
-			c.nativeModel = "minimax-h3-fl2va"
+			c.NativeModel = "minimax-h3-fl2va"
 		case "steps":
-			c.fixed = float64(p.Steps)
+			c.Fixed = float64(p.Steps)
 		case "output_format":
 			c.Choices = []string{"mp4", "webm"}
 		case "turbo_adapter":
 			c.Choices = []string{filepath.Base(adapter)}
-			c.initial = c.Choices[0]
+			c.Default = c.Choices[0]
 		}
 	}
 	return controls, nil
@@ -117,13 +117,13 @@ func ref2vaControls() ([]Control, error) {
 	for i := range controls {
 		switch c := &controls[i]; c.Name {
 		case "frames":
-			c.nativeModel = "minimax-h3-ref2va"
+			c.NativeModel = "minimax-h3-ref2va"
 		case "steps":
-			c.fixed = float64(steps)
+			c.Fixed = float64(steps)
 		case "refine_steps":
-			c.fixed = float64(p.RefineSteps)
+			c.Fixed = float64(p.RefineSteps)
 		case "refine_denoise":
-			c.fixed, c.initial = p.RefineDenoise, p.RefineDenoise
+			c.Fixed, c.Default = p.RefineDenoise, p.RefineDenoise
 		case "output_format":
 			c.Choices = []string{"mp4"}
 		}

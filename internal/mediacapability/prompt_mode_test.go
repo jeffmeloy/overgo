@@ -41,7 +41,7 @@ func TestMOSSOffersOnePromptModeShowingItsFields(t *testing.T) {
 	written := []string{"prompt", "negative_prompt"}
 	want := map[string][]string{"": written, "text": written, "layout": written, "enhanced": written, "builder": {"layout", "negative_prompt"}}
 	if !slices.Equal(mode.Choices, []string{"text", "layout", "enhanced", "builder"}) || mode.Defaulted() != "" ||
-		!maps.EqualFunc(mode.ChoiceShows(), want, slices.Equal[[]string]) {
+		!maps.EqualFunc(mode.Shows, want, slices.Equal[[]string]) {
 		t.Fatalf("MOSS's prompt mode offers %v (default %q) showing %v; want text, layout, enhanced and builder, none filled where none is chosen, showing %v", mode.Choices, mode.Defaulted(), mode.Shows, want)
 	}
 	for _, shown := range mode.Shows {

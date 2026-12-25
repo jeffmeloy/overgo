@@ -26,7 +26,7 @@ func TestVQAControlsDeclareImageQuestionAndBudget(t *testing.T) {
 	}
 	names := make([]string, 0, len(controls))
 	for _, control := range controls {
-		names = append(names, control.Name+":"+control.Type)
+		names = append(names, control.Name+":"+string(control.Type))
 		if required := control.Name != "max_tokens"; control.Required != required {
 			t.Errorf("control %s required=%v", control.Name, control.Required)
 		}

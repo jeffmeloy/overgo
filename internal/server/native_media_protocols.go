@@ -247,7 +247,7 @@ func (h *Handler) selectNativeWorkflowCapability(
 		if model == "" || model == capability.Recipe.String() || model == capability.model.String() {
 			return capability, nil
 		}
-		if slices.ContainsFunc(capability.Controls, func(c workflowControl) bool { return c.nativeModel == model }) {
+		if slices.ContainsFunc(capability.Controls, func(c workflowControl) bool { return c.NativeModel == model }) {
 			if match.Recipe.Valid() {
 				return WorkflowCapability{}, errors.New("multiple native media recipes match, specify a recipe ID")
 			}

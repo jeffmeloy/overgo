@@ -25,80 +25,24 @@ import (
 	"overgo/internal/strictjson"
 )
 
-type workflowControlType string
+type workflowControlType = media.ControlType
 
 const (
-	workflowControlText       workflowControlType = "text"
-	workflowControlInteger    workflowControlType = "integer"
-	workflowControlNumber     workflowControlType = "number"
-	workflowControlBoolean    workflowControlType = "boolean"
+	workflowControlText     = media.ControlText
+	workflowControlInteger  = media.ControlInteger
+	workflowControlNumber   = media.ControlNumber
+	workflowControlBoolean  = media.ControlBoolean
+	workflowControlArtifact = media.ControlArtifact
+	workflowControlObject   = media.ControlObject
+	workflowControlList     = media.ControlList
+	// The training workspaces' controls name a dataset, a checkpoint or an output the server manages.
 	workflowControlDataset    workflowControlType = "dataset"
 	workflowControlCheckpoint workflowControlType = "checkpoint"
 	workflowControlOutput     workflowControlType = "managed-output"
-	// workflowControlArtifact names an artifact the store holds; a page
-	// fills it from a media card's stored id rather than typing it.
-	workflowControlArtifact workflowControlType = "artifact"
-	// workflowControlObject is a setting a page sets field by field, each one of its Fields (a MOSS section's
-	// schedule); workflowControlList is one it sets as items, each its Item (the adapters a section stacks).
-	workflowControlObject workflowControlType = "object"
-	workflowControlList   workflowControlType = "list"
 )
 
-type workflowControl struct {
-	Name     string              `json:"name"`
-	Type     workflowControlType `json:"type"`
-	Required bool                `json:"required,omitzero"`
-	Advanced bool                `json:"advanced,omitzero"`
-	Help     string              `json:"help,omitzero"`
-	// Choices are the values the model's artifact exports for the field;
-	// a page offers them instead of a free input.
-	Choices []string `json:"choices,omitempty"`
-	// Default describes the field left unset. A hint shows a recipe default that a preset may override.
-	// A null default leaves the field to the model or selected preset.
-	Default     any `json:"default,omitempty"`
-	hint        bool
-	nativeModel string
-	fixed       float64
-	Shape       *media.FrameShape `json:"shape,omitempty"`
-	// With names the field the control applies with (a clip's upscale level, its upscale): a request is given Default
-	// only where it asks for that field, and a page may offer the control beside it.
-	With string `json:"with,omitzero"`
-	// Label and Media describe an artifact slot: what a page calls it and
-	// the kind of stored file it takes (image, video, audio), so the page
-	// lists matching intakes beside it and routes an attachment to it.
-	Label string `json:"label,omitzero"`
-	Media string `json:"media,omitzero"`
-	// Format is the catalog format a dataset control takes: a page offers the
-	// catalogued datasets that hold it by name. A dataset control with none
-	// takes an identity typed in, as a dataset the catalog does not hold needs.
-	Format string `json:"format,omitzero"`
-	// Bounds are a numeric control's declared default, step and rate, from
-	// which a page derives its presets (aspect ratios, durations).
-	Bounds *workflowControlBounds               `json:"bounds,omitempty"`
-	Audio  *speechrecognition.InputRequirements `json:"audio,omitempty"`
-	// Role is the common control the field is on every media page (guidance strength is "guidance" whatever the
-	// model's request calls it), the name a page shows it by where it has no label.
-	Role string `json:"role,omitzero"`
-	// Fields are an object control's own controls and Item a list control's one item, which a page sets as it sets a
-	// request's fields and which a value is validated by part by part.
-	Fields []workflowControl `json:"fields,omitempty"`
-	Item   *workflowControl  `json:"item,omitempty"`
-	// Settings are what each of the control's choices fills in a request that sets nothing (a preset's steps,
-	// schedule and size), each an object of the request's fields, which a page sets its controls to on the choice.
-	Settings map[string]json.RawMessage `json:"settings,omitempty"`
-	// Shows are, for each of a choice control's choices, the controls it shows: a control a choice names is shown and
-	// sent only while a choice naming it is chosen (a MOSS prompt mode's fields, moss-prompt-mode).
-	Shows map[string][]string `json:"shows,omitempty"`
-	// Whole says the control's value is the whole request (a forecast's series): a page sends it among its controls as
-	// any other, and the request the executor is given is the value alone (wholeRequest).
-	Whole bool `json:"whole,omitzero"`
-	// Names are the plain names a page offers a choice control's choices by (a MOSS Ultra section's), each its value the
-	// choice; a choice with none is offered as written (moss-page/sections).
-	Names map[string]string `json:"names,omitempty"`
-	// Group is the group of tuning a page shows the control in behind its disclosure (a MOSS request's sampling), none
-	// where it stands alone (moss-page/groups).
-	Group string `json:"group,omitzero"`
-}
+// workflowControl is a control as the page takes it, declared once in internal/media.
+type workflowControl = media.Control
 
 func audioFormatMessage(audio *speechrecognition.InputRequirements) string {
 	if audio == nil {
@@ -113,14 +57,7 @@ func audioFormatMessage(audio *speechrecognition.InputRequirements) string {
 	return fmt.Sprintf("This model needs %d Hz %s audio. Record in Transcribe or attach a compatible audio file.", audio.Format.SampleRate, channels)
 }
 
-// workflowControlBounds is a numeric control's declared default, the step a
-// valid value moves by (zero when any value is valid) and, for a frame
-// count, the frames one second holds.
-type workflowControlBounds struct {
-	Default int `json:"default"`
-	Step    int `json:"step,omitzero"`
-	Rate    int `json:"rate,omitzero"`
-}
+type workflowControlBounds = media.Bounds
 
 // slotMedia: the media kinds an artifact slot may declare.
 var slotMedia = map[string]bool{"": true, "image": true, "video": true, "audio": true}
@@ -759,7 +696,7 @@ func validateWorkflowControl(control workflowControl) error {
 		}
 	}
 	value, _ := control.Default.(string)
-	if !control.Type.valid() || !slotMedia[control.Media] ||
+	if !validControlType(control.Type) || !slotMedia[control.Media] ||
 		control.Format != "" && control.Type != workflowControlDataset ||
 		value != "" && len(control.Choices) > 0 && !slices.Contains(control.Choices, value) ||
 		control.Bounds != nil && (control.Bounds.Step < 0 || control.Bounds.Rate < 0) ||
@@ -791,7 +728,7 @@ func validateWorkflowControl(control workflowControl) error {
 	return nil
 }
 
-func (kind workflowControlType) valid() bool {
+func validControlType(kind workflowControlType) bool {
 	return kind == workflowControlText || kind == workflowControlInteger ||
 		kind == workflowControlNumber || kind == workflowControlBoolean ||
 		kind == workflowControlDataset || kind == workflowControlCheckpoint ||
@@ -883,7 +820,7 @@ func withDefaults(controls []workflowControl, input json.RawMessage) (json.RawMe
 	filled, preset := false, false
 	for _, control := range controls {
 		value := control.Default
-		if control.hint {
+		if control.Hint {
 			// Unconditional sampling defaults belong in the recorded request.
 			// Hints on optional modules (camera, adapter, etc.) would enable them.
 			switch cmp.Or(control.Role, control.Name) {
@@ -917,7 +854,7 @@ func withDefaults(controls []workflowControl, input json.RawMessage) (json.RawMe
 			continue
 		}
 		// A schedule alone can imply its own sampler.
-		if control.hint && (preset || control.Name == "sampler" && !unasked(fields["schedule"])) {
+		if control.Hint && (preset || control.Name == "sampler" && !unasked(fields["schedule"])) {
 			continue
 		}
 		// A control that applies with another field is given nothing where the request does not ask for that field:

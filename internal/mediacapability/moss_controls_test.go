@@ -44,7 +44,7 @@ func TestMOSSImageGenerationContract(t *testing.T) {
 	}
 	// The preset is MOSS's section, the control its page leads with, outside the disclosure, each choice by its plain
 	// name (moss-page/sections).
-	if section := controls[0]; section.Name != "preset" || section.Role != "section" || section.Secondary() || section.Required ||
+	if section := controls[0]; section.Name != "preset" || section.Role != "section" || section.Advanced || section.Required ||
 		len(section.Names) != len(section.Choices) || section.Names["comfy-tutorial"] != "ComfyUI tutorial settings" {
 		t.Fatal("MOSS's page does not lead with its section", controls[0])
 	}
@@ -66,11 +66,11 @@ func TestMOSSImageGenerationContract(t *testing.T) {
 	}
 	// Tuning sits behind the disclosure as on every page (common-controls/do), and the negative prompt beside the prompt.
 	for _, name := range []string{"steps", "seed", "guidance_scale"} {
-		if !held[name].Secondary() || held[name].Required {
+		if !held[name].Advanced || held[name].Required {
 			t.Fatal("optional tuning control is not secondary", name)
 		}
 	}
-	if held["negative_prompt"].Secondary() || held["negative_prompt"].Required {
+	if held["negative_prompt"].Advanced || held["negative_prompt"].Required {
 		t.Fatal("the negative prompt is behind the disclosure or required", held["negative_prompt"])
 	}
 	for name, want := range map[string]Bounds{"width": {Default: 1024, Step: 16}, "height": {Default: 1024, Step: 16}, "steps": {Default: 50, Step: 1}, "guidance_scale": {Default: 3}} {

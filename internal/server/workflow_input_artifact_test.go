@@ -13,7 +13,7 @@ import (
 // artifact id is refused before any run, while a well-formed id passes.
 func TestWorkflowInputArtifactControl(t *testing.T) {
 	t.Parallel()
-	if !workflowControlArtifact.valid() {
+	if !validControlType(workflowControlArtifact) {
 		t.Fatal("the artifact control type is not a valid capability control")
 	}
 	controls := []workflowControl{{Name: "source_artifact", Type: workflowControlArtifact}, {Name: "seed", Type: workflowControlInteger}}

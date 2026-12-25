@@ -9,6 +9,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/dataset"
+	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
@@ -26,11 +27,7 @@ type StreamRequest struct {
 
 // InputRequirements tells audio producers the selected recipe's decoded format
 // and the intake policy's existing bounds, before they record or submit audio.
-type InputRequirements struct {
-	Format              recipecontract.AudioFormat `json:"format"`
-	MaximumEncodedBytes uint64                     `json:"maximum_encoded_bytes"`
-	MaximumSamples      uint64                     `json:"maximum_samples"`
-}
+type InputRequirements = media.AudioRequirements
 
 // Session owns the compiled component lifetimes for one speech
 // recipe. Evaluation and serving share this owner, its exclusive workspaces and

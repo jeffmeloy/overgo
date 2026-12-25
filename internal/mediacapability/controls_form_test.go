@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/latentvideo"
+	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -51,7 +52,7 @@ func TestControlsDeclareTheWanPromptForm(t *testing.T) {
 	if got := byName["upscale_level"].Defaulted(); got != "high" {
 		t.Errorf("requested upscale default = %q, want high", got)
 	}
-	for name, kind := range map[string]string{
+	for name, kind := range map[string]media.ControlType{
 		"prompt": ControlText, "negative_prompt": ControlText, "seed": ControlInteger,
 		"frames": ControlInteger, "width": ControlInteger, "height": ControlInteger, "steps": ControlInteger,
 		"shift": ControlNumber, "guide_scale": ControlNumber, "camera_speed": ControlNumber,
@@ -72,7 +73,7 @@ func TestControlsDeclareTheWanPromptForm(t *testing.T) {
 	names := make([]string, 0, len(edit))
 	editByName := map[string]Control{}
 	for _, control := range edit {
-		names = append(names, control.Name+":"+control.Type)
+		names = append(names, control.Name+":"+string(control.Type))
 		editByName[control.Name] = control
 	}
 	// The page lists the common controls in their order, the source clip before the seed, and the clip's finish after

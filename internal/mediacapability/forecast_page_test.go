@@ -22,7 +22,7 @@ func TestAForecastIsARequestAPageCanMake(t *testing.T) {
 		t.Fatalf("the forecast's controls are %+v with the refusal %q, want one control and none", controls, refusal)
 	}
 	series := controls[0]
-	if series.Name != "series" || series.Type != ControlList || series.Item == nil || series.Item.Type != ControlNumber || !series.Required || !series.Whole || !series.Entire() {
+	if series.Name != "series" || series.Type != ControlList || series.Item == nil || series.Item.Type != ControlNumber || !series.Required || !series.Whole {
 		t.Fatalf("the forecast's control is %+v, want a required list of numbers named series that is the whole request", series)
 	}
 	forecast := seriesforecast.Forecast{1.5, 2, -3}

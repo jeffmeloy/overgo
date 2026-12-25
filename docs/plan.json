@@ -6,19 +6,9 @@
       "title": "Fix what trunk computes wrongly, ahead of new capability.",
       "steps": [
         {
-          "id": "dit-clip-latent-once",
-          "title": "Normalise a training clip's latent once.",
-          "verify": "go test -count=1 ./cmd/train -run '^TestDiTRouteRecordsItsProgram$'",
-          "files": [
-            "internal/latentvideo",
-            "cmd/train"
-          ],
-          "rationale": "Confirmed in the code: latentvideo's source encoder returns the latent already normalised by the profile's channel mean and std (source_codec.go), and EncodeClipLatent normalised it again (vidgen.go, since 9b0bc47db). Its one caller is cmd/train's DiT route, so a real clip trained as (z - m - m*s)/s^2. Delete EncodeClipLatent and call the encoder; no test, the second pass is gone. Read, not settled: the edit route feeds the encoder [0,1] pixels like this decode, Wan's conditioning [-1,1]."
-        },
-        {
           "id": "page-shows-a-picture-run-once",
           "title": "Make no card of a document a picture run publishes.",
-          "verify": "go test -count=1 ./internal/server -run '^TestWebUIBrowserGeneratedMedia$'",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserGeneratedMedia$'",
           "files": [
             "internal/server"
           ],
@@ -32,6 +22,16 @@
             "internal/server"
           ],
           "rationale": "SQA-1024, read at e3b4432cb: a stored file in a request is a source of its run only in the list form. reference_1, and reference_audio on /v1/audio/speech, pass a check that only parses the id: no source is recorded, and an unstored id passes. BookStudio's port sends every spoken line's voice that way. All 3 submit paths call prepareWorkflowInput: derive sources there, in control order; refuse an id the store lacks. Do not spread the list form's media-type check: it refuses 142 of 172 stored requests."
+        },
+        {
+          "id": "dit-clip-latent-once",
+          "title": "Normalise a training clip's latent once.",
+          "verify": "go test -count=1 ./cmd/train -run '^TestDiTRouteRecordsItsProgram$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/train"
+          ],
+          "rationale": "Confirmed in the code: latentvideo's source encoder returns the latent already normalised by the profile's channel mean and std (source_codec.go), and EncodeClipLatent normalised it again (vidgen.go, since 9b0bc47db). Its one caller is cmd/train's DiT route, so a real clip trained as (z - m - m*s)/s^2. Delete EncodeClipLatent and call the encoder; no test, the second pass is gone. Read, not settled: the edit route feeds the encoder [0,1] pixels like this decode, Wan's conditioning [-1,1]."
         }
       ]
     },

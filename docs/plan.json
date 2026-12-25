@@ -7,16 +7,16 @@
       "steps": [
         {
           "id": "h3-int8-dense",
-          "title": "Attend in int8 in the H3 video transformer's dense steps, held to an attention captured from ComfyUI's v14 graph.",
+          "title": "Attend in int8 in the H3 video transformer's dense steps, the kernel held at the shot's shape.",
           "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor ./internal/latentimage -run '^(TestTheInt8AttentionIsComfyKitchens|TestH3AVPlacesTheReferencesAShotHas)$'",
           "files": [
             "internal/latentimage",
             "internal/cuda",
-            "kernels",
             "fixtures/comfy/int8-attention",
+            "docs/verification",
             "cmd/evaluate"
           ],
-          "rationale": "Overgo's int8 kernel redraws three calls captured from the v14 graph bit for bit (41,689,088 values each). From ComfyUI's own condition the int8 form's first pass sits 0.088 (video) and 0.126 (audio) from its recording, BF16 0.208 and 0.179. The draw is chaotic: the plain switch rings the bell three ticks late, 0.58 tick for tick against a bar of 0.24, yet 0.105 in order of loudness where ComfyUI's two kernels sit 0.109. Hold the sound by its levels in order of loudness, add a captured call, switch."
+          "rationale": "Overgo's int8 kernel redraws three calls captured from the v14 graph bit for bit. From ComfyUI's own condition the int8 form's first pass sits 0.088 (video) and 0.126 (audio) from its recording, BF16 0.208 and 0.179. With h3-fused-gate landed the int8 shot passes the parity test as it stands, saved sound 0.104 tick for tick where ComfyUI's two kernels sit 0.118; the bell three ticks late was one draw's. So no bar moves: switch, and hold the kernel by a seeded case of 56 heads over 5,816 rows."
         },
         {
           "id": "h3-int8-routed",
@@ -33,6 +33,16 @@
           "depends_on": [
             "bookstudio-integration/h3-int8-dense"
           ]
+        },
+        {
+          "id": "h3-one-pairing",
+          "title": "Pair a shot's refined video with its first pass's audio in one place, for the verb and the served route.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "rationale": "New SQA, 12-25. The evaluate verb and the served route each choose which passes a shot saves, by position (latents[2], latents[0]); only the verb's choice has a check, the parity test's saved-sound line, which read the refinement's own audio at 4.6 of the bar's unit. Return from SampleRef2VAShot the pair a decode takes, so one place makes the choice and that line holds both routes. No new assertion: the served test still checks only that a sound stream exists."
         },
         {
           "id": "integrate-director",

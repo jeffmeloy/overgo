@@ -27,8 +27,10 @@ type strataTierTokensRun struct {
 // (flash-serving/restore): Flash-Next served as a request meets it, its experts moving, decodes one chat greedily on a
 // fresh load plainly, one token a window, through windows of six that keep every draft, and through windows of
 // changing sizes whose last draft is wrong every third time. A window is not cut for an adaptation, so the wide ones
-// hold tokens on both sides of a swap's moves, each computed where that token finds the expert: the three decodings
-// give the same tokens, leave the same experts on the card and the same counts, and the tier moved experts in each.
+// hold tokens on both sides of a swap's moves, each computed where that token finds the expert: decodings whose loads
+// placed the experts alike give the same tokens, leave the same experts on the card and the same counts, and the tier
+// moved experts in each. A load fills the card by its free memory at that instant, which moves by 64 KiB between loads
+// and so by one expert where the fill ends within that of the next one: of three loads two at least agree.
 // The host's check holds the places the pool plans (TestStrataAdaptFollowsCommittedTokensAlone); this one holds what
 // the card's slots give when a window reads them there.
 func TestFlashNextTierMovesItsExpertsAtTokens(t *testing.T) {
@@ -81,24 +83,33 @@ func TestFlashNextTierMovesItsExpertsAtTokens(t *testing.T) {
 		}
 	}
 	runs := []strataTierTokensRun{
+		plain,
 		decode("windows of six", known(func(int) int { return strataRoundMaxTokens }, func(int) bool { return false })),
 		decode("windows of changing sizes, a draft wrong every third", known(func(window int) int { return 2 + window%(strataRoundMaxTokens-1) },
 			func(window int) bool { return window%3 == 0 })),
 	}
-	for _, run := range runs {
-		if !slices.Equal(run.ids, plain.ids) {
-			at := 0
-			for at < min(len(run.ids), len(plain.ids)) && run.ids[at] == plain.ids[at] {
-				at++
+	compared := 0
+	for index, run := range runs {
+		for _, other := range runs[:index] {
+			if !slices.Equal(run.before, other.before) {
+				t.Logf("%s: its load placed the experts otherwise than that of %s", run.name, other.name)
+				continue
 			}
-			t.Errorf("%s gives other tokens than plain decoding from token %d of %d on", run.name, at, len(plain.ids))
+			compared++
+			if !slices.Equal(run.ids, other.ids) {
+				at := 0
+				for at < min(len(run.ids), len(other.ids)) && run.ids[at] == other.ids[at] {
+					at++
+				}
+				t.Errorf("%s gives other tokens than %s from token %d of %d on", run.name, other.name, at, len(other.ids))
+			}
+			if !slices.Equal(run.after, other.after) || !slices.Equal(run.usage, other.usage) || run.committed != other.committed {
+				t.Errorf("%s leaves other experts on the card (%t), other counts (%t) or other committed tokens (%d against %d) than %s",
+					run.name, !slices.Equal(run.after, other.after), !slices.Equal(run.usage, other.usage), run.committed, other.committed, other.name)
+			}
 		}
-		if !slices.Equal(run.after, plain.after) || !slices.Equal(run.usage, plain.usage) || run.committed != plain.committed {
-			t.Errorf("%s leaves other experts on the card (%t), other counts (%t) or other committed tokens (%d against %d) than plain decoding",
-				run.name, !slices.Equal(run.after, plain.after), !slices.Equal(run.usage, plain.usage), run.committed, plain.committed)
-		}
-		if !slices.Equal(run.before, plain.before) {
-			t.Logf("%s: its load placed the experts otherwise than plain decoding's", run.name)
-		}
+	}
+	if compared == 0 {
+		t.Fatal("the three loads placed the experts three ways, so no two decodings compare")
 	}
 }

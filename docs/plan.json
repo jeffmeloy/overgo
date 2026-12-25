@@ -10,12 +10,15 @@
           "title": "Speak a line with Drama 3 natively and serve it: its backbone, its code tower and its codec.",
           "verify": "go test -count=1 -tags=modeltest ./internal/drama3 -run '^TestDrama3AgainstLlama$'",
           "files": [
+            "go.mod",
             "internal/drama3",
+            "internal/enhancerchat",
             "internal/hostmath",
             "internal/inference",
+            "internal/latentvideo",
             "internal/mediacapability",
-            "internal/modelrecipe",
-            "internal/server"
+            "internal/model",
+            "internal/modelrecipe"
           ],
           "rationale": "v14's narration and voices are its last binary besides ffmpeg: llama-tts on Drama 3's pair (models/Drama-3-GGUF). One row, since no command reaches a codec alone. The backbone is a qwen35moe GGUF inference opens; a step must take a row for a token and give back its hidden row. A 13-layer tower draws the nine other codes, a host codec 2048 samples a frame. Held to llama.cpp b13584's recorded rows, codes and wave (experiments/drama3), its host replay of them the scale."
         },
@@ -24,11 +27,13 @@
           "title": "Speak a line in the voice of a recording with Drama 3.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedDrama3Speech$'",
           "files": [
+            "cmd/evaluate",
             "internal/drama3",
+            "internal/media",
             "internal/mediacapability",
             "internal/server"
           ],
-          "rationale": "BookStudio asks for a line in a voice's recording (reference_audio) with how to say it in brackets before it. The codec's encoder turns the recording into codes, which join the prompt with its words as reference frames. Held to the recording's reference codes, and the served line's words read back by the speech recognizer. The pair's licence is other (fish-audio-research), which the capability's listing says.",
+          "rationale": "BookStudio asks for a line in a voice's recording (reference_audio) with how to say it in brackets before it. The codec's encoder turns the recording into codes, which join the prompt with its words as reference frames. Held to the recording's reference codes, and the served line's words read back by the speech recognizer. The recording comes at any rate, so the evaluator's resampler moves where both call it. The pair's licence, fish-audio-research, stays in its source.tsv.",
           "depends_on": [
             "bookstudio-integration/drama3-speech"
           ]

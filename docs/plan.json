@@ -6,6 +6,16 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio names as each starts, the SQA-1017 faults fixed, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
+          "id": "h3-one-pairing",
+          "title": "Pair a shot's refined video with its first pass's audio in one place, for the verb and the served route.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "rationale": "New SQA, 12-25. The evaluate verb and the served route each choose which passes a shot saves, by position (latents[2], latents[0]); only the verb's choice has a check, the parity test's saved-sound line, which read the refinement's own audio at 4.6 of the bar's unit. Return from SampleRef2VAShot the pair a decode takes, so one place makes the choice and that line holds both routes. No new assertion: the served test still checks only that a sound stream exists."
+        },
+        {
           "id": "h3-int8-routed",
           "title": "Route the int8 attention's key tiles, so an H3 refinement's routed steps run on the INT8 tensor cores.",
           "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorFlashAttentionMatchesReference$'",
@@ -17,16 +27,6 @@
             "cmd/evaluate"
           ],
           "rationale": "Every step of a refinement is routed and three of a pass's five, and the routed kernel is BF16: 187 of the 294-frame refinement's 261 s. In the int8 kernel a query tile is two routed blocks and a key tile two key blocks: skip the key tiles neither block reads, mask the block one does not, and take the pooled keys as tiles of their own. Held to the routed reference inside the int8 kernel's own distance from BF16. Then read the 362-frame plan: BF16 holds a 25.1 GB arena at 113,000 rows beside 19 of weights."
-        },
-        {
-          "id": "h3-one-pairing",
-          "title": "Pair a shot's refined video with its first pass's audio in one place, for the verb and the served route.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
-          "files": [
-            "internal/latentvideo",
-            "cmd/evaluate"
-          ],
-          "rationale": "New SQA, 12-25. The evaluate verb and the served route each choose which passes a shot saves, by position (latents[2], latents[0]); only the verb's choice has a check, the parity test's saved-sound line, which read the refinement's own audio at 4.6 of the bar's unit. Return from SampleRef2VAShot the pair a decode takes, so one place makes the choice and that line holds both routes. No new assertion: the served test still checks only that a sound stream exists."
         },
         {
           "id": "integrate-director",

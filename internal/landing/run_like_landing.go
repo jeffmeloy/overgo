@@ -842,7 +842,7 @@ func queueForCard(ctx context.Context, turn CardTurn, purpose string, output io.
 			return
 		}
 		if err := took.release(); err != nil {
-			fmt.Fprintf(output, "run-tests: giving the card's turn back: %v\n", err)
+			fmt.Fprintf(output, "%s: giving the card's turn back: %v\n", purpose, err)
 		}
 	}
 	select {

@@ -859,7 +859,10 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			if !usesCard(steps[next]) || stopped(next) != nil {
 				return ahead()
 			}
-			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: func() error { return stopped(next) }}
+			// The step is read here, as the queue for the card asks BeforeQueue on a wait of its own, which the run's stop
+			// leaves behind while the lane moves on (landing.ShareLaneTurn).
+			step := next
+			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: func() error { return stopped(step) }}
 			err := selected.HoldsCard(request, ahead)
 			if errors.Is(err, errYielded) || errors.Is(err, errInterrupted) {
 				// Admission stopped before taking the turn: the step keeps its verdict, and the stop those of the rest.
@@ -1144,7 +1147,8 @@ func (plan Plan) untimedCell(ctx context.Context, purpose string, work func() er
 }
 
 // shareCardTurn runs a lane's work of the run under ctx in the card's turn for purpose (landing.ShareLaneTurn): a cycle
-// lane on the card (Plan.HoldsCard).
+// lane on the card (Plan.HoldsCard). The run's stop ends the lane's wait for the turn at once, the work never started,
+// with an error that names the turn's holders.
 func shareCardTurn(ctx context.Context) func(processcontrol.TurnRequest, func() error) error {
 	return func(request processcontrol.TurnRequest, work func() error) error {
 		return landing.ShareLaneTurn(ctx, request, work)

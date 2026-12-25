@@ -6,16 +6,6 @@
       "title": "Fix what trunk computes wrongly, ahead of new capability.",
       "steps": [
         {
-          "id": "card-wait-ends-with-its-run",
-          "title": "End a landing's wait for the card when its run's context ends, with its refusal recorded.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestALandingsTestsWaitOnNoLaneTest$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate"
-          ],
-          "rationale": "SQA-1025. A landing queued for the card reads no context: after an interrupt it stays queued, holding the quiet machine's shared side, until the holder gives the turn up, which a served model never does; a second signal ends it with no record. queueForCard already ends such a wait for loop -run-tests. Route holdCard, HoldLaneTurn and ShareLaneTurn through it. Proof on the host: a turn held from another process, the landing's context ended while it queues; it returns and records the refusal."
-        },
-        {
           "id": "hold-close-and-load-behaviours",
           "title": "Hold by existing host tests the three behaviours the close and load landings left unheld: a leased model stays open, a caller's generator is not closed, a stopped caller stops the hash.",
           "verify": "go test -count=1 ./internal/capabilityruntime ./internal/server ./internal/modelartifact",

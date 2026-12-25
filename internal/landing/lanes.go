@@ -538,7 +538,7 @@ func takeLaneTurn(ctx context.Context, request processcontrol.TurnRequest, share
 // measurement run's phases that use the device hold it, so a landing beside the run runs its host stages and its lanes
 // wait for the device in code, where every build, test and commit was once held for the run by a written rule.
 func HoldLaneTurn(ctx context.Context, purpose string, work func() error) error {
-	release, err := laneCardTurn(ctx).Take(purpose, os.Stderr)
+	release, _, err := queueForCard(ctx, laneCardTurn(ctx), purpose, os.Stderr)
 	if err != nil {
 		return err
 	}
@@ -566,7 +566,7 @@ func laneCardTurn(ctx context.Context) CardTurn {
 // of the work can then be refused memory that another run holds, which says nothing of what the work checks: where
 // one was, the work runs again holding the whole card, and that run is its answer.
 func ShareLaneTurn(ctx context.Context, request processcontrol.TurnRequest, work func() error) error {
-	release, shared, err := takeLaneTurn(ctx, request, true)
+	release, _, shared, err := queueLaneTurn(ctx, request, true)
 	if err != nil {
 		return err
 	}
@@ -583,11 +583,28 @@ func ShareLaneTurn(ctx context.Context, request processcontrol.TurnRequest, work
 		return ran
 	}
 	fmt.Fprintf(os.Stderr, "%s was refused memory of the card that other runs held: it runs again with the whole card\n", request.Purpose)
-	release, _, err = takeLaneTurn(ctx, request, false)
+	release, _, _, err = queueLaneTurn(ctx, request, false)
 	if err != nil {
 		return err
 	}
 	return errors.Join(work(), release())
+}
+
+// queueLaneTurn takes the lane turn of the run under ctx for request as takeLaneTurn does, through queueForCard, so the
+// wait ends when the run's context ends, naming the turn's holders, and the turn taken after it is given back.
+func queueLaneTurn(ctx context.Context, request processcontrol.TurnRequest, share bool) (release func() error, queued time.Duration, shared bool, err error) {
+	var took bool
+	turn := laneCardTurn(ctx)
+	turn.Take = func(string, io.Writer) (func() error, error) {
+		release, shared, err := takeLaneTurn(ctx, request, share)
+		took = shared
+		return release, err
+	}
+	release, queued, err = queueForCard(ctx, turn, request.Purpose, request.Output)
+	if err != nil {
+		return nil, queued, false, err
+	}
+	return release, queued, took, nil
 }
 
 // readLaneTurn reads, of the lane turn of the run under ctx (laneTurn), what read reads of a turn by its name: whether a
@@ -647,19 +664,19 @@ func (l *landing) takeTurnBack(ctx context.Context) error {
 // holdCard keeps the landing's shared machine turn while it queues for the device.
 // Every timed holder must take the machine first. Reversing those turns here could
 // leave a benchmark waiting for the card while the landing waited for the benchmark.
-// The checkout still goes free for the wait.
+// The checkout still goes free for the wait, and the wait ends when the run's context ends (queueLaneTurn), which
+// refuses the landing.
 func (l *landing) holdCard(ctx context.Context) error {
 	freed, err := l.letGo()
 	if err != nil {
 		return err
 	}
-	waiting := time.Now()
-	release, _, err := takeLaneTurn(ctx, processcontrol.TurnRequest{Purpose: "the commit checks of " + l.Ref, Output: l.Log}, false)
+	release, queued, _, err := queueLaneTurn(ctx, processcontrol.TurnRequest{Purpose: "the commit checks of " + l.Ref, Output: l.Log}, false)
 	if err != nil {
 		return err
 	}
 	l.card = release
-	l.spent.Turn += time.Since(waiting).Round(time.Millisecond)
+	l.spent.Turn += queued.Round(time.Millisecond)
 	// The commit turn is taken back once the card is the landing's, so the checkout is free for the wait alone: a
 	// commit another session made while the landing ran its stages refused it after them, 30 minutes of checks in
 	// (process-identity/start, 2026-11-12), where one made during the wait refuses it now, before them.

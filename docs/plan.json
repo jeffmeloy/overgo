@@ -43,6 +43,16 @@
           "depends_on": [
             "bookstudio-integration/drama3-speech"
           ]
+        },
+        {
+          "id": "platos-key-served",
+          "title": "A served H3 shot asks for the Plato's Key encoder v14 conditions its films through.",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestAServedShotNamesItsEncoder$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/server"
+          ],
+          "rationale": "BookStudio asked for it on 12-25: the encoder is on trunk, held to ComfyUI's node, and only the command's -text-encoder reaches it. One field on the shot, platos_key, left out for the 32B so kept requests keep their run keys. No recipe binds the key's four weight files, so the code refuses other bytes, by the loop FL2VA's tokenizer files are refused by. The served card test's continued hop takes it, at no further draw."
         }
       ]
     },

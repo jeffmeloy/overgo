@@ -56,7 +56,6 @@ var unsoundCitations = []struct{ rule, test string }{
 	{"missing resource => explicit resume condition and continue independent work", "TestDispatchPassesRowsAwaitingADecision"},
 	{"missing resource => explicit resume condition and continue independent work", "TestALandingWaitingOnARunLeavesTheCheckoutFree"},
 	{"preflight first = `go run ./cmd/gate -plan <item>/<step> -message-file - -preflight`", "TestPreflightRunsTheCheapStagesOnly"},
-	{"native `go test` selects", "TestSelectionAnalyzersGone"},
 	{"an A/B => its failed requests counted beside its rates", "TestServingCountsWhatUsersHit"},
 	{"scale up <=> measured benefit", "TestDispatchSchedulingPreservesResults"},
 }

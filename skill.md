@@ -74,7 +74,7 @@ Notation: `A => B` (if A then B), `A <=> B` (A iff B), `A -> B` (A then B), `A =
 
 ## Training
 
-- derive optimizer rates and momentum from `internal/trainingprogram/optimizer_policy.json` (`P^-0.6` fine-tuning, `P^-0.5` from init, momentum from N=30), keep optimizer math on device with only scalars crossing to host, and enter training through `cmd/train` (`-route`, `-objective`) (check: internal/trainingprogram TestBuiltinOptimizerPolicyDerivesConfig, internal/scratchtrain TestScratchResidentTrajectoryParity, cmd/train TestTrainRoutesEveryProbe)
+- derive optimizer rates and momentum from `internal/trainingprogram/optimizer_policy.json` (`P^-0.6` fine-tuning, `P^-0.5` from init, momentum from N=30), keep optimizer math on device with only scalars crossing to host, and enter training through `cmd/train` (`-route`, `-objective`) (check: internal/trainingprogram TestBuiltinOptimizerPolicyDerivesConfig, internal/scratchtrain TestScratchResidentTrajectoryParity, cmd/train TestTrainRoutesFoldedProbes)
 - prefer native quantized fast paths guarded by held-out quality on the scorecard (check: internal/evaluation TestBBHAndMuSRPinnedOracleParity, internal/landing TestReachInvariants)
 
 ## Implementation and cleanup
@@ -96,7 +96,7 @@ Notation: `A => B` (if A then B), `A <=> B` (A iff B), `A -> B` (A then B), `A =
 | [kernels/manifest.json](kernels/manifest.json) | Kernel ABI, source and binary identities |
 | [API manifest](docs/api_manifest.json) | Public commands, routes, document contracts |
 
-- use existing homes only with contracts in docs, measurements in the store and history in Git, and never build parallel plans, ledgers, schedulers or recovery paths (check: internal/repoanalysis TestAliasMovesHaveOneOwner, internal/plan TestSinglePlanAuthority, cmd/gate TestClosureLedgerGone)
+- use existing homes only with contracts in docs, measurements in the store and history in Git, and never build parallel plans, ledgers, schedulers or recovery paths (check: internal/repoanalysis TestAliasMovesHaveOneOwner, internal/plan TestSinglePlanAuthority)
 
 ## Judgement
 

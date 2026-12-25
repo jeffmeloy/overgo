@@ -6,20 +6,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "retire-tombstones",
-          "title": "Delete the tests that only check deleted machinery stays deleted.",
-          "verify": "go test -count=1 ./cmd/gate ./internal/repoanalysis",
-          "files": [
-            "cmd/gate",
-            "cmd/loop",
-            "cmd/validate",
-            "cmd/train",
-            "internal/repoanalysis",
-            "skill.md"
-          ],
-          "rationale": "Read at 54e2162ff: 14 tests only stat paths or try flags deleted 2.5 to 3 months ago, and nothing in the tree names what they guard: the 11 Test*Gone of cmd/gate/machinery_gone_test.go, TestShareCardFlagRemoved, TestCompatibilityCommandIsGone, TestTrainRoutesEveryProbe. Three kept rules already refuse a package or command nothing reaches. Delete them with skill.md's citation of TestClosureLedgerGone and the held-read entries. About 9 KB and 14 tests; no new test."
-        },
-        {
           "id": "card-test-redraws",
           "title": "Cut the redraws and second opens confirmed by reading in the other card packages.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo ./internal/mediacapability ./internal/inference ./internal/sensenovarecipe -run '^(TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels|TestAServedRequestRedrawsAClipByItsDepth|TestHeldResidentReplay|TestFlashNextDecodeRoundIsStratas|TestFrozenSenseNovaGeneration)$'",

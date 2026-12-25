@@ -129,52 +129,74 @@ func TestBoundedSessionAdmission(t *testing.T) {
 		}
 	})
 	// A request that joined a session's load is answered by its own outcome: when the request that started the load
-	// is cancelled during it, the joined request, whose context is live, loads the session under its own context.
-	t.Run("a joined load outlives its starter's cancellation", func(t *testing.T) {
-		director := testcheck.Must(NewComponentSessionDirector[countedModel]("test", "host", 2))(t)
-		defer director.Close()
-		component := modelrecipe.ComponentSession{
-			Identity: testutil.ArtifactID(t, artifact.KindProfile, "joined-resources"),
-			Node:     "stage", Module: "test.stage",
-			Model: testutil.ArtifactID(t, artifact.KindModel, "joined"), Session: recipe.SessionCapacity,
-		}
-		var closed atomic.Int32
-		entered := make(chan struct{})
-		first, cancel := context.WithCancel(t.Context())
-		firstErr := make(chan error, 1)
-		go func() {
-			_, err := director.LeaseComponent(first, component, func(ctx context.Context) (countedModel, error) {
-				close(entered)
-				<-ctx.Done()
-				return countedModel{&closed}, ctx.Err()
-			})
-			firstErr <- err
-		}()
-		<-entered
-		var ownLoads atomic.Int32
-		type outcome struct {
-			lease *SessionLease[countedModel]
-			err   error
-		}
-		second := make(chan outcome, 1)
-		go func() {
-			lease, err := director.LeaseComponent(t.Context(), component, func(context.Context) (countedModel, error) {
-				ownLoads.Add(1)
-				return countedModel{&closed}, nil
-			})
-			second <- outcome{lease, err}
-		}()
-		waitForParkedSession(t, director)
-		cancel()
-		if err := <-firstErr; !errors.Is(err, context.Canceled) {
-			t.Fatalf("the cancelled request that started the load = %v, want its cancellation", err)
-		}
-		joined := <-second
-		if joined.err != nil || ownLoads.Load() != 1 {
-			t.Fatalf("the joined request = %v with its own load run %d times, want a lease from one load of its own", joined.err, ownLoads.Load())
-		}
-		testcheck.NoError(t, joined.lease.Release())
-	})
+	// is cancelled during it, the joined request, whose context is live, loads the session under its own context. A load
+	// that fails of itself is the outcome of both.
+	for name, own := range map[string]struct {
+		loads int32
+		err   error
+	}{
+		"a joined load outlives its starter's cancellation": {1, nil},
+		"a joined load's own failure is every request's":    {0, errors.New("the weights are refused")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			director := testcheck.Must(NewComponentSessionDirector[countedModel]("test", "host", 2))(t)
+			defer director.Close()
+			component := modelrecipe.ComponentSession{
+				Identity: testutil.ArtifactID(t, artifact.KindProfile, "joined-resources"),
+				Node:     "stage", Module: "test.stage",
+				Model: testutil.ArtifactID(t, artifact.KindModel, "joined"), Session: recipe.SessionCapacity,
+			}
+			var closed atomic.Int32
+			entered, failed := make(chan struct{}), make(chan struct{})
+			first, cancel := context.WithCancel(t.Context())
+			firstErr := make(chan error, 1)
+			go func() {
+				_, err := director.LeaseComponent(first, component, func(ctx context.Context) (countedModel, error) {
+					close(entered)
+					select {
+					case <-ctx.Done():
+						return countedModel{&closed}, ctx.Err()
+					case <-failed:
+						return countedModel{&closed}, own.err
+					}
+				})
+				firstErr <- err
+			}()
+			<-entered
+			var ownLoads atomic.Int32
+			type outcome struct {
+				lease *SessionLease[countedModel]
+				err   error
+			}
+			second := make(chan outcome, 1)
+			go func() {
+				lease, err := director.LeaseComponent(t.Context(), component, func(context.Context) (countedModel, error) {
+					ownLoads.Add(1)
+					return countedModel{&closed}, nil
+				})
+				second <- outcome{lease, err}
+			}()
+			waitForParkedSession(t, director)
+			started := own.err
+			if own.err == nil {
+				started = context.Canceled
+				cancel()
+			} else {
+				close(failed)
+			}
+			if err := <-firstErr; !errors.Is(err, started) {
+				t.Fatalf("the request that started the load = %v, want %v", err, started)
+			}
+			joined := <-second
+			if !errors.Is(joined.err, own.err) || ownLoads.Load() != own.loads {
+				t.Fatalf("the joined request = %v with its own load run %d times, want %v and %d", joined.err, ownLoads.Load(), own.err, own.loads)
+			}
+			if joined.err == nil {
+				testcheck.NoError(t, joined.lease.Release())
+			}
+			cancel()
+		})
+	}
 }
 
 // gatedSessionModel is a model whose close says it has begun, waits to be let

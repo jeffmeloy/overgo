@@ -163,6 +163,11 @@ func TestRepeatExportKeepsItsOutput(t *testing.T) {
 		t.Fatalf("the refused export ended with %v", err)
 	}
 	testcheck.Must(runrecord.RequireRun(ctx, store, refused.Run))(t)
+	// A run the store refuses, for an input it does not hold, is not named.
+	unheld := []artifact.ID{testutil.ArtifactID(t, artifact.KindModel, "unheld")}
+	if unnamed, err := failWorkflow(ctx, store, capabilities[0].Recipe, unheld, "execution_failed", os.ErrExist); !errors.Is(err, os.ErrExist) || unnamed.Run != (artifact.ID{}) {
+		t.Fatalf("a run the store refused is named %s, with %v", unnamed.Run, err)
+	}
 	var outputs []artifact.ID
 	for _, name := range []string{"first", "second"} {
 		completion, err := workspace.ExecuteWorkflow(ctx, workflowExport, capabilities[0],

@@ -22,7 +22,23 @@
             "internal/bookstudio/pictures.go",
             "internal/bookstudio/steps.go"
           ],
-          "rationale": "Owner's order, group 2. The server draws a continued hop (bc0b2ae52), takes Plato's Key (a31baca07) and a recording's words (623fa9a3e), and the port asks for none: its planner is told to cut every shot. Each take keeps its tail and the take's drift numbers; a shot that goes on is drawn from those of the take the film shows and is shown after the 22 frames it repeats. Checked on the card by one continued pair. outline.go, write.go and rules.go stay for v14."
+          "rationale": "Owner's order, group 2. The server draws a continued hop (bc0b2ae52), takes Plato's Key (a31baca07) and a recording's words (623fa9a3e), and the port asks for none: its planner is told to cut every shot. Each take keeps its tail and the take's drift numbers; a shot that goes on is drawn from those of the take the film shows and is shown after the 22 frames it repeats. The join is held-join's, which draws a pair on the card. outline.go, write.go and rules.go stay for v14."
+        },
+        {
+          "id": "held-join",
+          "title": "Hold the frames a continued shot carries over in both of its passes, so that a join does not show them drawn again.",
+          "verify": "go test -count=1 ./internal/latentimage ./internal/latentvideo -run '^(TestH3AVPlacesTheReferencesAShotHas|TestATailKeepsTheEndOfBothPasses)$'",
+          "files": [
+            "cmd/evaluate/h3_shot_model_test.go",
+            "internal/latentimage/h3_av.go",
+            "internal/latentimage/h3_dit_test.go",
+            "internal/latentvideo/ref2va_drift_model_test.go",
+            "internal/latentvideo/ref2va_sample.go",
+            "internal/latentvideo/ref2va_shot.go",
+            "internal/latentvideo/ref2va_shot_test.go",
+            "internal/server/h3_served_shot_model_test.go"
+          ],
+          "rationale": "Owner's order, group 2. Measured by BookStudio on two joins of its v14 films: the carried frames lie 29 and 42 of 255 from the end of the take before them, and 2.3 and 2.1 once both passes hold them. Overgo's second pass redraws them too: it is given neither guide nor tail. A saved tail also keeps the finished pass's end, and each pass holds its own on the pinned pictures' clock. Requests and answers stay as they are. The served pair test measures it on the card."
         }
       ]
     },

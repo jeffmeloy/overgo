@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 
 	"overgo/internal/checked"
@@ -77,4 +78,47 @@ func ResamplePoly(ctx context.Context, destination, x []float32, up, down int, t
 		}
 	}
 	return destination, nil
+}
+
+// resampleHalfWidth is how many zero crossings of the low-pass each side of a
+// tap's centre the resampler's filter keeps: more is a sharper cut-off.
+const resampleHalfWidth = 16
+
+// nyquistFraction is the highest frequency a sample rate can hold, as a fraction of the rate.
+const nyquistFraction = 0.5
+
+// fullTurn is the radians in one cycle.
+const fullTurn = math.Pi + math.Pi
+
+// ResampleTo converts samples from one rate to another through a polyphase
+// windowed-sinc filter that cuts off at the lower of the two rates' Nyquist
+// frequencies, so a model hears a recording at the rate it declares.
+func ResampleTo(ctx context.Context, samples []float32, from, to int) ([]float32, error) {
+	if from <= 0 || to <= 0 {
+		return nil, fmt.Errorf("audio resample: from %d Hz to %d Hz", from, to)
+	}
+	if from == to {
+		return samples, nil
+	}
+	divisor, remainder := from, to
+	for remainder != 0 {
+		divisor, remainder = remainder, divisor%remainder
+	}
+	up, down := to/divisor, from/divisor
+	half := resampleHalfWidth * max(up, down)
+	taps := make([]float64, half+half+1)
+	cutoff := nyquistFraction / float64(max(up, down))
+	// The window reaches its zero one tap past each end of the filter, twice the half-width plus two taps across.
+	span := float64(half + half + 1 + 1)
+	for index := range taps {
+		offset := float64(index - half)
+		sinc := cutoff + cutoff
+		if offset != 0 {
+			sinc = math.Sin(fullTurn*cutoff*offset) / (math.Pi * offset)
+		}
+		// The Hann window over the filter's support, written as the square of a cosine.
+		cosine := math.Cos(math.Pi * offset / span)
+		taps[index] = float64(up) * sinc * cosine * cosine
+	}
+	return ResamplePoly(ctx, nil, samples, up, down, taps)
 }

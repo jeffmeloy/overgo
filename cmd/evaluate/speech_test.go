@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"overgo/internal/media"
 	"overgo/internal/testcheck"
 )
 
@@ -24,7 +25,7 @@ func tone(frequency float64, rate, n int) []float32 {
 func TestResamplingKeepsATonesFrequencyAndLevelAndDropsWhatTheLowerRateCannotHold(t *testing.T) {
 	t.Parallel()
 	const from, to, samples = 24000, 16000, 24000
-	converted := testcheck.Must(resampleTo(t.Context(), tone(1000, from, samples), from, to))(t)
+	converted := testcheck.Must(media.ResampleTo(t.Context(), tone(1000, from, samples), from, to))(t)
 	if want := samples * to / from; len(converted) != want {
 		t.Fatalf("converted %d samples to %d, want %d", samples, len(converted), want)
 	}
@@ -37,7 +38,7 @@ func TestResamplingKeepsATonesFrequencyAndLevelAndDropsWhatTheLowerRateCannotHol
 	if worst > 0.02 {
 		t.Fatalf("a 1 kHz tone differs from the same tone at %d Hz by %.4f at most, want under 0.02", to, worst)
 	}
-	above := testcheck.Must(resampleTo(t.Context(), tone(11000, from, samples), from, to))(t)
+	above := testcheck.Must(media.ResampleTo(t.Context(), tone(11000, from, samples), from, to))(t)
 	var peak float64
 	for index := len(above) / 4; index < 3*len(above)/4; index++ {
 		peak = math.Max(peak, math.Abs(float64(above[index])))
@@ -53,12 +54,12 @@ func TestResamplingKeepsATonesFrequencyAndLevelAndDropsWhatTheLowerRateCannotHol
 func TestResamplingToTheSameRateIsTheSamplesAndAnInvalidRateIsRefused(t *testing.T) {
 	t.Parallel()
 	samples := tone(440, 16000, 100)
-	same, err := resampleTo(t.Context(), samples, 16000, 16000)
+	same, err := media.ResampleTo(t.Context(), samples, 16000, 16000)
 	if err != nil || len(same) != len(samples) || &same[0] != &samples[0] {
 		t.Fatalf("same rate returned %d samples (%v), want the samples themselves", len(same), err)
 	}
 	for _, rates := range [][2]int{{0, 16000}, {24000, 0}, {-1, 16000}} {
-		if _, err := resampleTo(t.Context(), samples, rates[0], rates[1]); err == nil {
+		if _, err := media.ResampleTo(t.Context(), samples, rates[0], rates[1]); err == nil {
 			t.Errorf("a resample from %d Hz to %d Hz was accepted", rates[0], rates[1])
 		}
 	}

@@ -514,7 +514,7 @@ func heldClaim(path string) (modelartifact.Claimer, error) {
 
 // dramaExecutor keeps Drama 3 loaded between requests, until another model asks for the card.
 func dramaExecutor() capabilityruntime.Executor {
-	return sessionExecutor(capabilityruntime.NewModelSessionDirector[drama3.Request, *drama3.Speaker, speechsynth.Audio](
+	director, err := capabilityruntime.NewModelSessionDirector[drama3.Request, *drama3.Speaker, speechsynth.Audio](
 		"speech", imageDevice, recipe.SessionRequestCapacity,
 		drama3.Request.Validate,
 		func(ctx context.Context, store artifact.Repository, path string, _ recipe.Program, _ drama3.Request) (*drama3.Speaker, error) {
@@ -534,7 +534,13 @@ func dramaExecutor() capabilityruntime.Executor {
 		},
 		func(context.Context, *drama3.Speaker, drama3.Request) error { return nil },
 		drama3.RegisterRuntime,
-	))
+	)
+	if err != nil {
+		return sessionExecutor(director, err)
+	}
+	return director.ReadsOnMiss(func(ctx context.Context, store artifact.Repository, _ string, request drama3.Request) (drama3.Request, error) {
+		return request.Read(ctx, store)
+	}).Executor()
 }
 
 func defaultSpeechExecutor() capabilityruntime.Executor {

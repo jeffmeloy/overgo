@@ -12,19 +12,6 @@
       "title": "The engine v14's films need natively, ffmpeg the only outside binary: Drama 3 speech, then a recording's voice. The port on trunk stays unextended until BookStudio's v14 version, approved by the owner, replaces it.",
       "steps": [
         {
-          "id": "drama3-voice",
-          "title": "Speak a line in the voice of a recording with Drama 3.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/drama3 ./internal/server -run '^(TestDrama3AgainstLlama|TestServedDrama3Speech)$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/drama3",
-            "internal/media",
-            "internal/mediacapability",
-            "internal/server"
-          ],
-          "rationale": "BookStudio asks for a line in a voice's recording (reference_audio) with how to say it in brackets before it. The codec's encoder turns the recording into codes, which join the prompt with its words as reference frames. Held to the recording's reference codes, and the served line's words read back by the speech recognizer. The recording comes at any rate, so the evaluator's resampler moves where both call it. The pair's licence, fish-audio-research, stays in its source.tsv."
-        },
-        {
           "id": "platos-key-served",
           "title": "A served H3 shot asks for the Plato's Key encoder v14 conditions its films through.",
           "verify": "go test -count=1 ./internal/latentvideo -run '^TestAServedShotNamesItsEncoder$'",

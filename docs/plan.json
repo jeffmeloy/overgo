@@ -6,16 +6,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "peak-after-refused-judgement",
-          "title": "Report the same peak memory whether an open judged its drafts or read the verdict.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestAJudgedRefusalHoldsWhatARecordedRefusalHolds$'",
-          "files": [
-            "internal/inference",
-            "internal/scorecard"
-          ],
-          "rationale": "SQA-1022: a new build's first open of a model judges its own drafts. judgeOwnDraftsBy releases the probe, but the worker's recorded maximum keeps it, so that open reads 149 MB (Qwen3.5-4B) or 235 MB (Qwen3.8-27B) above every later one: 38 attempts from 12-15 to 12-24 hold only those two values each, and a cycle takes the judging attempt. End the probe's maximum after releaseDraftProbe without losing a real load-time one, and compare PeakBytes in the existing test. Replaces cycle rows 94ded9a7 and b889eaf4."
-        },
-        {
           "id": "declines-compare-like-code",
           "title": "File a decline only where the reading's code contains its reference's.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestAReadingOfOlderCodeFilesNoDecline$'",
@@ -27,14 +17,72 @@
         },
         {
           "id": "delete-research-admission",
-          "title": "Delete the research admission study: its verbs, harness and tests.",
-          "verify": "go test -count=1 ./internal/pilot ./internal/repoanalysis",
+          "title": "Delete the research admission study and the refusals evaluation.Runtime forces on cmd/evaluate.",
+          "verify": "go test -count=1 ./internal/evaluation ./internal/pilot ./internal/repoanalysis",
           "files": [
             "internal/pilot",
             "cmd/evaluate",
+            "internal/evaluation",
+            "internal/server",
+            "internal/repoanalysis",
             "docs"
           ],
-          "rationale": "Split from graduate-or-delete: the one closed study nothing else in internal/pilot needs. Its admitted arm ran once (1dcdf0062, admission 394c98da), internal/evaluation replays that record from raw JSON without this code, and no step names the four arms left pending. Delete research_admission.go, pilottest, cmd/evaluate's research.go and the -admit-research and -research verbs with their tests: 39 KB of production, 41 KB of tests. cmd/evaluate re-owes its card tests: land beside release-without-context."
+          "rationale": "Read at e3b4432cb. The study is closed: response-attribution ran once (1dcdf0062), its model test reads that record as raw JSON; six arms stay pending on inputs nobody plans. Delete research_admission.go, pilottest, research.go and both verbs: 42 KB of production, 41 KB of tests. evaluation.Runtime demands generation and scoring of every model, so cmd/evaluate keeps 14 methods that only refuse: ask for both by assertion and delete them. One landing: both re-owe cmd/evaluate's card tests."
+        },
+        {
+          "id": "close-without-context",
+          "title": "Make every resident release Close() error and drop the context its callers detach or ignore.",
+          "verify": "go test -count=1 ./internal/capabilityruntime",
+          "files": [
+            "cmd/benchmark",
+            "cmd/evaluate",
+            "cmd/server",
+            "cmd/train",
+            "cmd/validate",
+            "internal/audioparity",
+            "internal/capabilityruntime",
+            "internal/cuda/device",
+            "internal/devicemath",
+            "internal/diffusionimage",
+            "internal/evaluation",
+            "internal/graphruntime",
+            "internal/inference",
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/routedlm",
+            "internal/sensenovarecipe",
+            "internal/server",
+            "internal/speechrecognition",
+            "internal/testutil",
+            "internal/thoughtbank",
+            "internal/trainingworkflow",
+            "internal/vitencoder",
+            "internal/vqaserve"
+          ],
+          "rationale": "What release-without-context left, by a typed trace at e3b4432cb: 41 methods take Close(ctx), bound by 8 interfaces. 34 never read it, 1 detaches it, 3 forward and 3 wait (the director, ContinuousGenerator, AudioStreamSession). Every close the director makes on a model passes WithoutCancel or Background, and the 4 live contexts reach a director with no users: no wait is cut. Close() error drops 38 WithoutCancel wraps; 2 tests of a cancelled close go. About 180 files, signatures only."
+        },
+        {
+          "id": "one-declaration-media-controls",
+          "title": "Declare a media page's controls once, in internal/media.",
+          "verify": "go test -count=1 ./internal/server -run '^TestObjectControlsAreTakenFieldByField$'",
+          "files": [
+            "internal/media",
+            "internal/speechrecognition",
+            "internal/mediacapability",
+            "internal/server"
+          ],
+          "rationale": "Read at e3b4432cb: mediacapability.Control (24 fields) and server.workflowControl (25, 22 shared) are joined by 17 one-line accessors, a 38-line generic constraint and a 27-line bind in BindGenerationCatalog; both repeat 7 type constants and a bounds type. internal/media, which both import, can hold one Control that both alias: about 190 production lines go and 20 come; the 22 BindGenerationCatalog calls keep their shape. Keep the lazy default at the server's call and crossing fields out of the page JSON."
+        },
+        {
+          "id": "peak-after-refused-judgement",
+          "title": "Report the same peak memory whether an open judged its drafts or read the verdict.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestAJudgedRefusalHoldsWhatARecordedRefusalHolds$'",
+          "files": [
+            "internal/inference",
+            "internal/scorecard"
+          ],
+          "rationale": "SQA-1022: a new build's first open of a model judges its own drafts. judgeOwnDraftsBy releases the probe, but the worker's recorded maximum keeps it, so that open reads 149 MB (Qwen3.5-4B) or 235 MB (Qwen3.8-27B) above every later one: 38 attempts from 12-15 to 12-24 hold only those two values each, and a cycle takes the judging attempt. End the probe's maximum after releaseDraftProbe without losing a real load-time one, and compare PeakBytes in the existing test. Replaces cycle rows 94ded9a7 and b889eaf4."
         },
         {
           "id": "fold-served-and-stored-checks",
@@ -63,6 +111,24 @@
       "id": "trunk-faults",
       "title": "Fix what trunk computes wrongly, ahead of new capability.",
       "steps": [
+        {
+          "id": "run-sources-from-request",
+          "title": "Derive a run's sources on the server from the stored files its request names.",
+          "verify": "go test -count=1 ./internal/server -run '^(TestNativeAudioProtocolUsesActiveRecipeSession|TestBookStudioImageRequest|TestFantasiProjectedPreviewsAndVideo)$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "SQA-1024, read at e3b4432cb: a stored file in a request is a source of its run only in the list form. reference_1, and reference_audio on /v1/audio/speech, pass a check that only parses the id: no source is recorded, and an unstored id passes. BookStudio's port sends every spoken line's voice that way. All 3 submit paths call prepareWorkflowInput: derive sources there, in control order; refuse an id the store lacks. Do not spread the list form's media-type check: it refuses 142 of 172 stored requests."
+        },
+        {
+          "id": "page-shows-a-picture-run-once",
+          "title": "Make no card of a document a picture run publishes.",
+          "verify": "go test -count=1 ./internal/server -run '^TestWebUIBrowserGeneratedMedia$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "SQA-1020: since 2e62ba15d a picture run publishes a JSON document of its prompt after the picture, and the chat page's composer makes a card of every output, so it shows a second card that cannot be drawn and offers it as input. media() asks an output's stored type only for clips: ask for every kind and pass over a document. c1903c705 fixed the same assumption in the routes. Proof by publishing that document in TestWebUIBrowserGeneratedMedia; no new test."
+        },
         {
           "id": "dit-clip-latent-once",
           "title": "Normalise a training clip's latent once.",

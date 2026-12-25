@@ -256,7 +256,7 @@ func (s *DeviceGenerationSession) run(
 			if selected[layer] || layer == s.cfg.NumHiddenLayers-1 {
 				value, err := retained.CopyToHost(ctx, branch.graph.Output)
 				if err != nil {
-					return nil, stats, errors.Join(fmt.Errorf("routed lm generation stack: branch=%d layer=%d copy: %w", index, layer, err), retained.Release(context.WithoutCancel(ctx)))
+					return nil, stats, errors.Join(fmt.Errorf("routed lm generation stack: branch=%d layer=%d copy: %w", index, layer, err), retained.Release())
 				}
 				stats.DeviceToHost += uint64(len(value.Data)) * 4
 				if selected[layer] {
@@ -266,7 +266,7 @@ func (s *DeviceGenerationSession) run(
 					out[index] = value.Data
 				}
 			}
-			if err := retained.Release(context.WithoutCancel(ctx)); err != nil {
+			if err := retained.Release(); err != nil {
 				return nil, stats, err
 			}
 		}

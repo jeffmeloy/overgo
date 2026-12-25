@@ -104,11 +104,11 @@ func declaredInt8(directory string, layers int, projections, attention bool) (he
 // handOver releases the programs a session's last sampling left it (previous); they stay previous's, which the sampling
 // releases as it ends, until their release has run: cleared before it, a release that failed had left them on the
 // card until the session closed (SQA-782).
-func handOver(ctx context.Context, runtime *graphruntime.ResidentSession, previous *[]*graphruntime.ResidentProgram) error {
+func handOver(runtime *graphruntime.ResidentSession, previous *[]*graphruntime.ResidentProgram) error {
 	if len(*previous) == 0 {
 		return nil
 	}
-	if err := runtime.Release(ctx, *previous...); err != nil {
+	if err := runtime.Release(*previous...); err != nil {
 		return err
 	}
 	*previous = nil
@@ -144,9 +144,9 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 		} else {
 			*kept = programs
 		}
-		err = errors.Join(err, runtime.Release(ctx, released...))
+		err = errors.Join(err, runtime.Release(released...))
 		if err != nil && result != nil {
-			err = errors.Join(err, result.outputs.Release(ctx))
+			err = errors.Join(err, result.outputs.Release())
 			result = nil
 		}
 	}()
@@ -202,7 +202,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 			}
 		}
 		// The last sampling's programs go once this one holds the transformer's weights, before its adapters are read.
-		if e := handOver(ctx, runtime, &previous); e != nil {
+		if e := handOver(runtime, &previous); e != nil {
 			return branch{}, e
 		}
 		for index, adapter := range settings.adapters {
@@ -231,7 +231,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 			if e == nil && refiner.probe != nil {
 				e = refiner.readProjection(ctx, runtime, refining, out)
 			}
-			e = errors.Join(e, out.Release(ctx))
+			e = errors.Join(e, out.Release())
 			if e != nil {
 				return branch{}, e
 			}
@@ -322,7 +322,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 			}
 			value, ok := out.Value(held)
 			if !ok {
-				out.Release(ctx)
+				out.Release()
 				return nil, errors.New("rotary sampling: held value missing")
 			}
 			return &residentLatent{outputs: out, node: held, value: value}, nil
@@ -377,7 +377,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 	defer func() {
 		for _, value := range held {
 			if value != nil {
-				err = errors.Join(err, value.outputs.Release(ctx))
+				err = errors.Join(err, value.outputs.Release())
 			}
 		}
 	}()
@@ -421,7 +421,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 		}
 		released := lastPrediction
 		lastPrediction = nil
-		return released.outputs.Release(ctx)
+		return released.outputs.Release()
 	}
 	// buffer is a device value of the latent's shape the step writes into, made once from the current latent.
 	buffer := func(value **residentLatent) error {
@@ -437,7 +437,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 	stepped := func(prediction *residentLatent) (*residentLatent, error) {
 		plan, e := solver.Plan()
 		if e != nil {
-			return nil, errors.Join(e, prediction.outputs.Release(ctx))
+			return nil, errors.Join(e, prediction.outputs.Release())
 		}
 		if plan.ToZero {
 			return prediction, forget()
@@ -448,9 +448,9 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 		}
 		if e != nil {
 			if next != nil {
-				e = errors.Join(e, next.outputs.Release(ctx))
+				e = errors.Join(e, next.outputs.Release())
 			}
-			return nil, errors.Join(e, prediction.outputs.Release(ctx))
+			return nil, errors.Join(e, prediction.outputs.Release())
 		}
 		var last driver.DevicePtr
 		if lastPrediction != nil {
@@ -469,13 +469,13 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 		e = errors.Join(e, forget())
 		lastPrediction = prediction
 		if e != nil {
-			return nil, errors.Join(e, next.outputs.Release(ctx))
+			return nil, errors.Join(e, next.outputs.Release())
 		}
 		return next, nil
 	}
 	defer func() {
 		if current != nil {
-			err = errors.Join(err, current.outputs.Release(ctx))
+			err = errors.Join(err, current.outputs.Release())
 		}
 	}()
 	if observe != nil {
@@ -548,7 +548,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 				}
 				value, ok := out.Value(v.plan.output)
 				if !ok {
-					out.Release(ctx)
+					out.Release()
 					return nil, errors.New("rotary sampling: prediction missing")
 				}
 				if observe != nil {
@@ -557,7 +557,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 						e = observe(fmt.Sprintf("prediction.%d", forwardIndex), host.Data)
 					}
 					if e != nil {
-						out.Release(ctx)
+						out.Release()
 						return nil, e
 					}
 				}
@@ -568,7 +568,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 			if e != nil {
 				return e
 			}
-			defer pos.outputs.Release(ctx)
+			defer pos.outputs.Release()
 			// Outside the guidance interval the step steps by the conditioned prediction alone.
 			step, pointers := plain, []driver.DevicePtr{current.value.Pointer, pos.value.Pointer}
 			if at.Unconditional() {
@@ -584,14 +584,14 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 				if e != nil {
 					return e
 				}
-				defer neg.outputs.Release(ctx)
+				defer neg.outputs.Release()
 				step, pointers = guided, append(pointers, neg.value.Pointer)
 				if at.Guidance.Projected || at.Guidance.Adaptive.On() {
 					velocity, e := hosted(at, settings.schedule.Sigmas[index], pos, neg)
 					if e != nil {
 						return e
 					}
-					defer velocity.outputs.Release(ctx)
+					defer velocity.outputs.Release()
 					step, pointers = plain, []driver.DevicePtr{current.value.Pointer, velocity.value.Pointer}
 				}
 			}
@@ -606,7 +606,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 			}
 			value, ok := next.Value(step.plan.next)
 			if !ok {
-				next.Release(ctx)
+				next.Release()
 				return errors.New("rotary sampling: next latent missing")
 			}
 			if observe != nil {
@@ -619,7 +619,7 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 						e = observe(item.name, host.Data)
 					}
 					if e != nil {
-						next.Release(ctx)
+						next.Release()
 						return e
 					}
 				}
@@ -630,8 +630,8 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 					return e
 				}
 			}
-			if e := current.outputs.Release(ctx); e != nil {
-				following.outputs.Release(ctx)
+			if e := current.outputs.Release(); e != nil {
+				following.outputs.Release()
 				return e
 			}
 			current = following

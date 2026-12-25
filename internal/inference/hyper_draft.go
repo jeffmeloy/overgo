@@ -75,7 +75,7 @@ func (r heldRunner) promptStreamsLocked(ctx context.Context, shape tensor.Shape)
 	}
 	bytes, err := shape.Bytes(dtype.F32)
 	if *buffer != nil {
-		err = errors.Join(err, (*buffer).Release(ctx))
+		err = errors.Join(err, (*buffer).Release())
 		*buffer = nil
 	}
 	if err != nil {
@@ -88,11 +88,11 @@ func (r heldRunner) promptStreamsLocked(ctx context.Context, shape tensor.Shape)
 }
 
 // releaseStreams frees the prompt's streams buffer, once the prompt is read.
-func (p *hyperDraftPrompt) releaseStreams(ctx context.Context) error {
+func (p *hyperDraftPrompt) releaseStreams() error {
 	if p == nil || p.streams == nil {
 		return nil
 	}
-	err := p.streams.Release(ctx)
+	err := p.streams.Release()
 	p.streams = nil
 	return err
 }
@@ -279,7 +279,7 @@ func (r heldRunner) ensureHyperDraftHistory(ctx context.Context, cells uint32) e
 		history.start, history.cells = 0, 0
 		return nil
 	}
-	if err := r.releaseHyperDraftHistory(ctx); err != nil {
+	if err := r.releaseHyperDraftHistory(); err != nil {
 		return err
 	}
 	keyShape := tensor.MustShape(uint64(r.spec.KeyLength), uint64(r.spec.HeadCountKV), uint64(capacity))
@@ -304,15 +304,15 @@ func (r heldRunner) ensureHyperDraftHistory(ctx context.Context, cells uint32) e
 			return nil
 		}
 	}
-	return errors.Join(err, buffer.Release(ctx))
+	return errors.Join(err, buffer.Release())
 }
 
 // releaseHyperDraftHistory frees the draft's history and the rounds compiled over it.
-func (r *Runner) releaseHyperDraftHistory(ctx context.Context) error {
+func (r *Runner) releaseHyperDraftHistory() error {
 	if r.hyperDraft == nil || r.hyperDraft.history == nil {
 		return nil
 	}
-	err := r.hyperDraft.history.buffer.Release(ctx)
+	err := r.hyperDraft.history.buffer.Release()
 	r.hyperDraft.history, r.hyperDraft.steps, r.hyperDraft.writes = nil, nil, nil
 	return err
 }
@@ -491,7 +491,7 @@ func (r heldRunner) draftHyperFromHistoryLocked(
 	}
 	draft := r.hyperDraft
 	selection, err := retained.CopyToHost(ctx, step.selection)
-	if err = errors.Join(err, retained.Release(context.Background())); err != nil {
+	if err = errors.Join(err, retained.Release()); err != nil {
 		draft.history.cells = 0
 		return 0, err
 	}
@@ -627,7 +627,7 @@ func (r heldRunner) recordHyperDraftPromptLocked(ctx context.Context, streams ex
 		if err != nil {
 			return err
 		}
-		if err := retained.Release(context.Background()); err != nil {
+		if err := retained.Release(); err != nil {
 			return err
 		}
 		cells, position, row = cells[round:], position+uint32(round), row+uint64(round)

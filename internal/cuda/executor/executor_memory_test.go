@@ -81,11 +81,9 @@ func TestExecutorRetainedOutputLifetime(t *testing.T) {
 			t.Fatal("retained input has no independent storage")
 		}
 	}
-	// A cancelled context releases as any does (device.Worker.Cleanup), and a second release releases nothing again.
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-	testcheck.NoError(t, retained.Release(canceled))
-	testcheck.NoError(t, retained.Release(t.Context()))
+	// A second release releases nothing again.
+	testcheck.NoError(t, retained.Release())
+	testcheck.NoError(t, retained.Release())
 	after, err := cuda.worker.MemoryStats()
 	testcheck.NoError(t, err)
 	if after.CurrentBytes != during.CurrentBytes {
@@ -106,7 +104,7 @@ func TestExecutorRetainedOutputLifetime(t *testing.T) {
 	if reusedStats.Allocations != after.Allocations || reusedStats.CurrentBytes != after.CurrentBytes {
 		t.Fatalf("retained pool did not reuse allocation: before=%+v after=%+v", after, reusedStats)
 	}
-	testcheck.NoError(t, reused.Release(t.Context()))
+	testcheck.NoError(t, reused.Release())
 }
 
 func TestExecutorRetainedOnceBypassesGraphCache(t *testing.T) {
@@ -126,7 +124,7 @@ func TestExecutorRetainedOnceBypassesGraphCache(t *testing.T) {
 	if metrics.ArenaRequiredBytes != 0 || metrics.ArenaCommittedBytes != 0 {
 		t.Fatalf("retained output duplicated in arena: %+v", metrics)
 	}
-	testcheck.NoError(t, retained.Release(t.Context()))
+	testcheck.NoError(t, retained.Release())
 	after := testcheck.Must(cuda.worker.ExecutionStats())(t)
 	if after.GraphInstantiations != before.GraphInstantiations || after.GraphLaunches != before.GraphLaunches {
 		t.Fatalf("one-shot retained execution mutated graph cache: before=%+v after=%+v", before, after)
@@ -156,7 +154,7 @@ func TestExecutorRetainedFlatSlicesShareProducerStorage(t *testing.T) {
 		nil,
 	))(t)
 	fixtureCleanup(t, "release retained fixture slices", func() error {
-		return retained.Release(t.Context())
+		return retained.Release()
 	})
 	firstValue, firstOK := retained.Value(first)
 	secondValue, secondOK := retained.Value(second)
@@ -185,13 +183,13 @@ func TestExecutorMixedRetainedSliceAndWholeTarget(t *testing.T) {
 	compiled := testcheck.Must(Compile(slice, whole))(t)
 	cuda := newFixtureExecutor(t)
 	buffer := testcheck.Must(cuda.AllocateDeviceBuffer(t.Context(), fixtureShapeBytes(t, whole.Shape, dtype.F32)))(t)
-	fixtureCleanup(t, "release whole target", func() error { return buffer.Release(t.Context()) })
+	fixtureCleanup(t, "release whole target", func() error { return buffer.Release() })
 	value := testcheck.Must(buffer.Value(whole.Shape))(t)
 	targets := compiled.NewRetainedTargets()
 	testcheck.NoError(t, targets.Set(whole, value))
 	retained := testcheck.Must(cuda.ExecuteRetainedCompiledOnce(t.Context(), compiled,
 		map[*tensor.Tensor]reference.Value{input: {Shape: shape, Data: []float32{1, 2, 3, 4, 5, 6, 7, 8}}}, nil, targets, nil))(t)
-	fixtureCleanup(t, "release mixed outputs", func() error { return retained.Release(t.Context()) })
+	fixtureCleanup(t, "release mixed outputs", func() error { return retained.Release() })
 	for output, want := range map[*tensor.Tensor][]float32{slice: {4, 6, 8}, whole: {3, 6, 9, 12, 15, 18, 21, 24}} {
 		got := testcheck.Must(retained.CopyToHost(t.Context(), output))(t)
 		compare(t, got.Data, want, accuracyExact)
@@ -209,7 +207,7 @@ func TestExecutorStableTargetAppendsWithoutPrefixCopy(t *testing.T) {
 		context.WithoutCancel(t.Context()), fixtureShapeBytes(t, capacityShape, dtype.F32),
 	))(t)
 	fixtureCleanup(t, "release append fixture buffer", func() error {
-		return buffer.Release(t.Context())
+		return buffer.Release()
 	})
 
 	initialBuilder := tensor.NewBuilder()
@@ -228,7 +226,7 @@ func TestExecutorStableTargetAppendsWithoutPrefixCopy(t *testing.T) {
 		},
 		nil, initialTargets, nil,
 	))(t)
-	testcheck.NoError(t, initial.Release(t.Context()))
+	testcheck.NoError(t, initial.Release())
 
 	appendBuilder := tensor.NewBuilder()
 	past := appendBuilder.Input("past", dtype.F32, initialShape)
@@ -250,7 +248,7 @@ func TestExecutorStableTargetAppendsWithoutPrefixCopy(t *testing.T) {
 		appendInputs, appendTargets, nil,
 	))(t)
 	fixtureCleanup(t, "release appended fixture output", func() error {
-		return retained.Release(t.Context())
+		return retained.Release()
 	})
 	got := testcheck.Must(retained.CopyToHost(t.Context(), joined))(t)
 	compare(t, got.Data, []float32{1, 2, 3, 4, 5}, accuracyExact)
@@ -264,7 +262,7 @@ func TestExecutorRejectsUndeclaredRetainedTargetAlias(t *testing.T) {
 	)
 	testcheck.NoError(t, err)
 	fixtureCleanup(t, "release alias fixture buffer", func() error {
-		return buffer.Release(t.Context())
+		return buffer.Release()
 	})
 	value, err := buffer.Value(shape)
 	testcheck.NoError(t, err)
@@ -283,18 +281,15 @@ func TestExecutorRejectsUndeclaredRetainedTargetAlias(t *testing.T) {
 	}
 }
 
-// TestReleaseDeviceBuffersIsAtomicAndRetryable releases a group under a cancelled context, as any (device.Worker.Cleanup),
-// and a retry releases nothing again.
+// TestReleaseDeviceBuffersIsAtomicAndRetryable releases a group, and a retry releases nothing again.
 func TestReleaseDeviceBuffersIsAtomicAndRetryable(t *testing.T) {
 	cuda := newFixtureExecutor(t)
 	shape := tensor.MustShape(4)
 	bufferBytes := fixtureShapeBytes(t, shape, dtype.F32)
 	first := testcheck.Must(cuda.AllocateDeviceBuffer(context.WithoutCancel(t.Context()), bufferBytes))(t)
 	second := testcheck.Must(cuda.AllocateDeviceBuffer(context.WithoutCancel(t.Context()), bufferBytes))(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	testcheck.NoError(t, ReleaseDeviceBuffers(ctx, first, second))
-	testcheck.NoError(t, ReleaseDeviceBuffers(t.Context(), first, second))
+	testcheck.NoError(t, ReleaseDeviceBuffers(first, second))
+	testcheck.NoError(t, ReleaseDeviceBuffers(first, second))
 	if _, err := first.Value(shape); err == nil {
 		t.Fatal("released first buffer remains accessible")
 	}
@@ -318,7 +313,7 @@ func TestExecutorCopyDeviceValuesConcatenatesSegments(t *testing.T) {
 	)
 	testcheck.NoError(t, err)
 	fixtureCleanup(t, "release copied fixture source", func() error {
-		return retained.Release(t.Context())
+		return retained.Release()
 	})
 	source, ok := retained.Value(output)
 	if !ok {
@@ -338,7 +333,7 @@ func TestExecutorCopyDeviceValuesConcatenatesSegments(t *testing.T) {
 	)
 	testcheck.NoError(t, err)
 	fixtureCleanup(t, "release copied fixture owner", func() error {
-		return copiedOwner.Release(t.Context())
+		return copiedOwner.Release()
 	})
 	data := make([]float32, 4)
 	err = cuda.worker.Do(t.Context(), func(state *device.State) error {

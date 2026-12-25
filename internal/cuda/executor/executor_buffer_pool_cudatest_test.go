@@ -24,7 +24,7 @@ func TestDeviceBufferPoolReusesClasses(t *testing.T) {
 		for index := range 200 {
 			size := uint64(1<<20) + uint64(100_000+index*9_500)
 			buffer := testcheck.Must(cuda.AllocateDeviceBuffer(ctx, size))(t)
-			testcheck.NoError(t, buffer.Release(ctx))
+			testcheck.NoError(t, buffer.Release())
 		}
 		cuda.mu.RLock()
 		allocations := len(cuda.resources.buffers.allocations)
@@ -119,6 +119,6 @@ func TestFixedDeviceBufferKeepsItsSize(t *testing.T) {
 		if buffer.lease.size != testCase.want {
 			t.Errorf("a request of %d bytes took %d, want %d", request, buffer.lease.size, testCase.want)
 		}
-		testcheck.NoError(t, buffer.Release(ctx))
+		testcheck.NoError(t, buffer.Release())
 	}
 }

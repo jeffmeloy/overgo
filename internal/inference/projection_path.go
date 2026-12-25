@@ -245,7 +245,7 @@ func (r *Runner) ServeProjections(ctx context.Context, path ProjectionPath) erro
 		return err
 	}
 	defer r.mu.Unlock()
-	if _, err := releasePromptCaches(ctx, held.detachPromptCaches()); err != nil {
+	if _, err := releasePromptCaches(held.detachPromptCaches()); err != nil {
 		return err
 	}
 	held.card.projections = path

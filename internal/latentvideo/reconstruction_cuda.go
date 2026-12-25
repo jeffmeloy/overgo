@@ -133,7 +133,7 @@ func (r *AutoencoderRuntime) Reconstruct(ctx context.Context, request Reconstruc
 
 // Reset readies the resident autoencoder for the next request; it holds
 // nothing of the last one.
-func (r *AutoencoderRuntime) Reset(context.Context, ReconstructionRequest) error {
+func (r *AutoencoderRuntime) Reset(ReconstructionRequest) error {
 	if r == nil || r.encoder == nil || r.decoder == nil {
 		return errors.New("latent video: the autoencoder runtime is closed")
 	}

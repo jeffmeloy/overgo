@@ -351,7 +351,7 @@ func (e *Executor) AllocatePinnedHost(ctx context.Context, bytes uint64) (*Pinne
 
 // Release unpins the buffer once the device is done with it, whatever the context says (device.Worker.Cleanup); a
 // released buffer releases nothing again.
-func (b *PinnedHostBuffer) Release(context.Context) error {
+func (b *PinnedHostBuffer) Release() error {
 	if b == nil || b.Host == nil {
 		return nil
 	}

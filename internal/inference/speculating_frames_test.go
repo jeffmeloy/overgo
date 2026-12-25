@@ -139,17 +139,17 @@ func TestSpeculatingSessionReplaysItsFrames(t *testing.T) {
 						if keep {
 							correction := result.SpanSelected[len(pending)]
 							text = append(text, draft, correction)
-							testcheck.NoError(t, boundary.Release(ctx))
+							testcheck.NoError(t, boundary.Release())
 							boundary, pending = result, []tokenizer.TokenID{correction}
 							continue
 						}
 						correction := result.SpanSelected[len(pending)-1]
 						text = append(text, correction)
-						testcheck.NoError(t, result.Release(ctx))
+						testcheck.NoError(t, result.Release())
 						pending = append(pending, correction)
 					}
 					after := testcheck.Must(heldForTest(runner).cuda.Metrics(ctx))(t)
-					testcheck.NoError(t, boundary.Release(ctx))
+					testcheck.NoError(t, boundary.Release())
 					return spans, after.GraphCaptures - before.GraphCaptures, text
 				}
 				first, _, firstText := pass()

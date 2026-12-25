@@ -61,7 +61,7 @@ func TestAnUnkeptSourceFreesWhatNoProgramBinds(t *testing.T) {
 		t.Fatalf("keeping a bound input and two others read %d payloads into %d bytes; want the two others alone, packed together, %d bytes in all",
 			reads, session.StaticBytes(), 2*pairBytes+wideBytes)
 	}
-	testcheck.NoError(t, session.Unkeep(ctx, "old"))
+	testcheck.NoError(t, session.Unkeep("old"))
 	if session.StaticBytes() != 2*pairBytes {
 		t.Errorf("unkeeping a source left %d bytes; want its input no program binds freed, %d", session.StaticBytes(), 2*pairBytes)
 	}
@@ -70,8 +70,8 @@ func TestAnUnkeptSourceFreesWhatNoProgramBinds(t *testing.T) {
 		t.Errorf("a program binding an unkept input reads %v; want %v", result[output].Data, want)
 	}
 	lies(other, 5, 6)
-	testcheck.NoError(t, session.Release(ctx, program))
-	testcheck.NoError(t, session.Unkeep(ctx, "new"))
+	testcheck.NoError(t, session.Release(program))
+	testcheck.NoError(t, session.Unkeep("new"))
 	if session.StaticBytes() != 0 || len(session.allocations) != 0 {
 		t.Errorf("a session holding nothing keeps %d bytes in %d records", session.StaticBytes(), len(session.allocations))
 	}

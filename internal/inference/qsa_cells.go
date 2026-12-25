@@ -153,14 +153,14 @@ func (r heldRunner) qsaRopeTable(ctx context.Context) (*qsaRope, error) {
 	}
 	whole, err := buffer.Value(tensor.MustShape(tensor.PairedExtent * half * uint64(rows)))
 	if err != nil {
-		return nil, errors.Join(err, buffer.Release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, buffer.Release())
 	}
 	rope := &qsaRope{buffer: buffer, cos: whole.Pointer, sin: whole.Pointer + driver.DevicePtr(half*uint64(rows)*f32Bytes), rows: rows}
 	err = r.cuda.WriteDeviceValues(ctx, []executor.DeviceValue{
 		{Pointer: rope.cos, Shape: shape}, {Pointer: rope.sin, Shape: shape},
 	}, [][]float32{cosines, sines})
 	if err != nil {
-		return nil, errors.Join(err, buffer.Release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, buffer.Release())
 	}
 	r.qsaRope = rope
 	return rope, nil

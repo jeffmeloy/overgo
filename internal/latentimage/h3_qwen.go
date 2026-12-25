@@ -196,7 +196,7 @@ func (s *h3QwenStream) bind(ctx context.Context, weights tensor.WeightBindings, 
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, s.session.Release(ctx, program))
+			err = errors.Join(err, s.session.Release(program))
 		}
 	}()
 	reader := zImageTextWeights{s.source}
@@ -271,7 +271,7 @@ func (p *H3QwenPrompt) Block(w tensor.WeightInputs, prefix string, input *tensor
 func (s *h3QwenStream) language(ctx context.Context, p *H3QwenPrompt, embedding []float32, deep [3][]float32) (_ []float32, err error) {
 	var rows *executor.RetainedOutputs
 	var output *tensor.Tensor
-	defer func() { err = errors.Join(err, rows.Release(ctx)) }()
+	defer func() { err = errors.Join(err, rows.Release()) }()
 	layers := countBlocks(s.source, "model.layers.")
 	if layers != h3QwenLayers {
 		return nil, fmt.Errorf("H3: expected %d Qwen layers, found %d", h3QwenLayers, layers)
@@ -301,7 +301,7 @@ func (s *h3QwenStream) language(ctx context.Context, p *H3QwenPrompt, embedding 
 			return nil, err
 		}
 		next, runErr := s.session.Retain(ctx, program, g.feeds, pointers)
-		err = errors.Join(runErr, s.session.Release(ctx, program), rows.Release(ctx))
+		err = errors.Join(runErr, s.session.Release(program), rows.Release())
 		rows, output = next, g.output
 		if err != nil {
 			return nil, err

@@ -69,7 +69,7 @@ func verifyMOSSConditioningL2(ctx context.Context, runtime *graphruntime.Residen
 			if err != nil {
 				return err
 			}
-			defer runtime.Release(ctx, program)
+			defer runtime.Release(program)
 			var previous [sha256.Size]byte
 			for pass := range tensor.PairedExtent {
 				actual, err := runtime.Execute(ctx, program, feeds)

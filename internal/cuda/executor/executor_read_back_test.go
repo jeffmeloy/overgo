@@ -45,7 +45,7 @@ func TestRetainedRunReadsBackItsNamedOutputs(t *testing.T) {
 		if after := copies(); otherErr != nil || after == before {
 			t.Fatalf("run %d: the output not read back came down with no copy (%v)", run, otherErr)
 		}
-		testcheck.NoError(t, retained.Release(ctx))
+		testcheck.NoError(t, retained.Release())
 		for index, value := range data {
 			if read.Data[index] != 2*value || other.Data[index] != 3*value {
 				t.Fatalf("run %d: read %v and %v, want twice and three times %v", run, read.Data, other.Data, data)

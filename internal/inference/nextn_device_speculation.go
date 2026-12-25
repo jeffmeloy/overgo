@@ -113,7 +113,7 @@ func (r *Runner) JudgeOwnDrafts(ctx context.Context, recorded *bool) (refused, j
 	if !r.ownDraftLayer() {
 		return false, false, nil
 	}
-	return r.judgeOwnDraftsBy(ctx, recorded, func(held heldRunner, plain bool) (float64, bool, error) { return held.probeDecodeRate(ctx, plain) })
+	return r.judgeOwnDraftsBy(recorded, func(held heldRunner, plain bool) (float64, bool, error) { return held.probeDecodeRate(ctx, plain) })
 }
 
 // holdForProbes holds the runner for the open's trial decodes with its route accounting suspended (BeginExpertProbe),
@@ -178,7 +178,7 @@ var errDraftProbeRelease = errors.New("inference: a refused judgement could not 
 //     earlier open recorded: Qwen3.5-4B's drafted probe had left about 149 MB in 9 allocations for the runner's life,
 //     its first open reading 9905024640 bytes at a 4096-token request's peak and every later one 9762234880
 //   - a judgement that keeps drafting keeps its drafted probe's state, through which its first request drafts
-func (r *Runner) judgeOwnDraftsBy(ctx context.Context, recorded *bool, decode func(heldRunner, bool) (float64, bool, error)) (refused, judged bool, err error) {
+func (r *Runner) judgeOwnDraftsBy(recorded *bool, decode func(heldRunner, bool) (float64, bool, error)) (refused, judged bool, err error) {
 	held, release, err := r.holdForProbes()
 	if err != nil {
 		return false, false, err
@@ -193,7 +193,7 @@ func (r *Runner) judgeOwnDraftsBy(ctx context.Context, recorded *bool, decode fu
 	if !judged {
 		return refused, judged, err
 	}
-	if err = held.releaseDraftProbe(ctx); err != nil {
+	if err = held.releaseDraftProbe(); err != nil {
 		return refused, judged, errors.Join(errDraftProbeRelease, err)
 	}
 	_, _, err = probe(true)
@@ -203,8 +203,8 @@ func (r *Runner) judgeOwnDraftsBy(ctx context.Context, recorded *bool, decode fu
 // releaseDraftProbe gives back what a judgement's probes made the runner hold: the drafted probe's speculation
 // (stopSpeculatingLocked) and what both probes' runs left the executor, its arena, staging and idle buffers
 // (ReleaseStageMemory); the compiled programs stay. It runs whatever ctx says, as every release does.
-func (r heldRunner) releaseDraftProbe(ctx context.Context) error {
-	return errors.Join(r.stopSpeculatingLocked(ctx), r.cuda.ReleaseStageMemory(ctx))
+func (r heldRunner) releaseDraftProbe() error {
+	return errors.Join(r.stopSpeculatingLocked(), r.cuda.ReleaseStageMemory())
 }
 
 // judgeDrafts reaches the verdict on a model's own drafting from probe, a decode of the probe text plainly or drafted
@@ -412,8 +412,8 @@ func (r heldRunner) generateDeviceSpeculative(
 			return ids, boundary, false, "", err
 		}
 		if live != boundary && !r.ownsDevicePromptCache(boundary) {
-			if err := boundary.Release(ctx); err != nil {
-				return ids, boundary, false, "", errors.Join(err, live.Release(context.Background()))
+			if err := boundary.Release(); err != nil {
+				return ids, boundary, false, "", errors.Join(err, live.Release())
 			}
 		}
 		boundary = live
@@ -520,7 +520,7 @@ func (r heldRunner) generateDeviceSpeculative(
 		var correction tokenizer.TokenID
 		if drawing {
 			if len(span.SpanLogits)+len(span.SpanCandidates) != len(spanTokens) {
-				return ids, boundary, false, "", errors.Join(errors.New("inference: span logits are incomplete"), span.Release(context.Background()))
+				return ids, boundary, false, "", errors.Join(errors.New("inference: span logits are incomplete"), span.Release())
 			}
 			// Each row is drawn after the ones before it, at its own position; a draft is kept while it equals its row's
 			// draw, and the first row that differs, or the last, gives the correction.
@@ -530,7 +530,7 @@ func (r heldRunner) generateDeviceSpeculative(
 					drawErr = deliver(event)
 				}
 				if drawErr != nil {
-					return ids, boundary, false, "", errors.Join(drawErr, span.Release(context.Background()))
+					return ids, boundary, false, "", errors.Join(drawErr, span.Release())
 				}
 				// A draw that triggers the grammar ends the window: the rows after it came down as their top K, which
 				// the grammar now masks; the drawn token is the correction the next window reads.
@@ -551,7 +551,7 @@ func (r heldRunner) generateDeviceSpeculative(
 		} else {
 			selections := span.SpanSelected
 			if len(selections) != len(spanTokens) {
-				releaseErr := span.Release(context.Background())
+				releaseErr := span.Release()
 				return ids, boundary, false, "", errors.Join(
 					errors.New("inference: span selections are incomplete"), releaseErr,
 				)
@@ -565,7 +565,7 @@ func (r heldRunner) generateDeviceSpeculative(
 			correction = selections[base+accepted]
 			for index := 0; index < accepted && !stopped; index++ {
 				if err := emit(drafts[index]); err != nil {
-					return ids, boundary, false, "", errors.Join(err, span.Release(context.Background()))
+					return ids, boundary, false, "", errors.Join(err, span.Release())
 				}
 				if triggered && !ended {
 					// The span keeps its state before the draft that triggered the grammar, which is all that is pending.
@@ -574,14 +574,14 @@ func (r heldRunner) generateDeviceSpeculative(
 			}
 			if !stopped {
 				if err := emit(correction); err != nil {
-					return ids, boundary, false, "", errors.Join(err, span.Release(context.Background()))
+					return ids, boundary, false, "", errors.Join(err, span.Release())
 				}
 			}
 		}
 		spanStart := span.Position - uint32(len(spanTokens))
 		seedHidden, err = spanHiddenRow(span.SpanHidden, width, base+accepted)
 		if err != nil {
-			return ids, boundary, false, "", errors.Join(err, span.Release(context.Background()))
+			return ids, boundary, false, "", errors.Join(err, span.Release())
 		}
 		seedPosition = spanStart + uint32(base+accepted) + 1
 		haveSeed = true
@@ -607,7 +607,7 @@ func (r heldRunner) generateDeviceSpeculative(
 				deferred = func() error { return r.commitWindowLocked(ctx, storage, pastTokens, tokens, kept) }
 			}
 			if err := r.followNGramHistory(ctx, span, boundary, spanTokens[:kept]); err != nil {
-				return ids, boundary, false, "", errors.Join(err, span.Release(context.Background()))
+				return ids, boundary, false, "", errors.Join(err, span.Release())
 			}
 			span.Tokens, span.Position = boundary.Tokens+uint32(kept), boundary.Position+uint32(kept)
 			span.Selection = executor.DeviceValue{}
@@ -615,7 +615,7 @@ func (r heldRunner) generateDeviceSpeculative(
 		} else if !committed && len(span.checkpoints) != 0 {
 			kept := append(slices.Clone(pending), drafts[:accepted]...)
 			if err := r.commitSpanCheckpoint(ctx, span, boundary, kept); err != nil {
-				return ids, boundary, false, "", errors.Join(err, span.Release(context.Background()))
+				return ids, boundary, false, "", errors.Join(err, span.Release())
 			}
 			committed = true
 		}
@@ -624,13 +624,13 @@ func (r heldRunner) generateDeviceSpeculative(
 			boundary = span
 			// A boundary the prompt cache holds stays its entry.
 			if !r.ownsDevicePromptCache(previous) {
-				if err := previous.Release(ctx); err != nil {
+				if err := previous.Release(); err != nil {
 					return ids, boundary, false, "", err
 				}
 			}
 			pending = []tokenizer.TokenID{correction}
 		} else {
-			if err := span.Release(ctx); err != nil {
+			if err := span.Release(); err != nil {
 				return ids, boundary, false, "", err
 			}
 			pending = append(append(pending, drafts[:accepted]...), correction)

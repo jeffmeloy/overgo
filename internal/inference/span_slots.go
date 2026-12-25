@@ -149,7 +149,7 @@ func (r heldRunner) bindSpanSlot(
 	}
 	if chosen.bytes < bytes {
 		if chosen.buffer != nil {
-			if err := chosen.buffer.Release(ctx); err != nil {
+			if err := chosen.buffer.Release(); err != nil {
 				return nil, err
 			}
 		}
@@ -189,12 +189,12 @@ func holdSpanSlot(caches []*deviceKVCache, slot *spanSlot) {
 }
 
 // releaseSpanSlots returns the slot buffers to the pool once no cache holds them.
-func (r heldRunner) releaseSpanSlots(ctx context.Context) error {
+func (r heldRunner) releaseSpanSlots() error {
 	var errs []error
 	for index, slot := range r.spanSlots {
 		if slot != nil && slot.refs == 0 {
 			if slot.buffer != nil {
-				errs = append(errs, slot.buffer.Release(ctx))
+				errs = append(errs, slot.buffer.Release())
 			}
 			r.spanSlots[index] = nil
 		}
@@ -211,7 +211,7 @@ var errSpanSlotHeld = errors.New("inference: a cache holds a span slot past the 
 // (qsaWindowControl) with the commits compiled over them, and the executor's kept frames and their
 // staging buffer, so a runner that no longer drafts holds what one that never drafted holds once its executor's pool is
 // trimmed. A later request that drafts starts speculating again through startSpeculatingLocked.
-func (r heldRunner) stopSpeculatingLocked(ctx context.Context) error {
+func (r heldRunner) stopSpeculatingLocked() error {
 	if !r.speculating {
 		return nil
 	}
@@ -223,7 +223,7 @@ func (r heldRunner) stopSpeculatingLocked(ctx context.Context) error {
 	}
 	// The kept frames go first: a captured span names its slot and its window's rows. The compiled commits go with the
 	// window, whose rows and words their feeds name (buildWindowCommit).
-	err := errors.Join(r.cuda.StopKeepingFrames(ctx), r.releaseSpanSlots(ctx), r.qsaWindow.release(ctx))
+	err := errors.Join(r.cuda.StopKeepingFrames(), r.releaseSpanSlots(), r.qsaWindow.release())
 	r.qsaWindow, r.qsaCommits = nil, nil
 	if slices.ContainsFunc(r.spanSlots[:], func(slot *spanSlot) bool { return slot != nil }) {
 		err = errors.Join(err, errSpanSlotHeld)

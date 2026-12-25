@@ -401,7 +401,7 @@ func checkQwen4CausalPass(t *testing.T, r *Runner, histories []qwen4History, q8 
 		ids := slices.Concat(c.Prompt, c.Tokens[:len(c.Tokens)-1])
 		cache := testcheck.Must(h.forwardDeviceCachedModeLocked(t.Context(), deviceOutputGreedySpan, ids, nil, nil))(t)
 		picks := cache.SpanSelected
-		testcheck.NoError(t, cache.Release(t.Context()))
+		testcheck.NoError(t, cache.Release())
 		if len(picks) != len(ids) {
 			t.Fatalf("case %d: got %d selections for %d inputs", i, len(picks), len(ids))
 		}
@@ -599,7 +599,7 @@ func checkQwen4Splits(t *testing.T, r *Runner, index int, prompt []tokenizer.Tok
 		var past *deviceKVCache
 		defer func() {
 			if past != nil {
-				testcheck.NoError(t, past.Release(ctx))
+				testcheck.NoError(t, past.Release())
 			}
 		}()
 		appendRows := func(tokens []tokenizer.TokenID) {
@@ -609,7 +609,7 @@ func checkQwen4Splits(t *testing.T, r *Runner, index int, prompt []tokenizer.Tok
 				Tokens: tokens, Past: previous, Reserve: uint32(len(prompt) + len(want)),
 			}}, h.promptReadPlan(out, len(tokens))))(t)[0]
 			if previous != nil {
-				testcheck.NoError(t, previous.Release(ctx))
+				testcheck.NoError(t, previous.Release())
 			}
 		}
 		if width == 0 {
@@ -674,7 +674,7 @@ func checkQwen4Batch(t *testing.T, r *Runner, pair [2]qwen4Reply, rows [2][][]fl
 		for row := range 2 {
 			next := testcheck.Must(h.forwardDeviceCachedBatchLocked(ctx, appends[:], plan))(t)
 			for _, state := range next {
-				defer func() { testcheck.NoError(t, state.Release(ctx)) }()
+				defer func() { testcheck.NoError(t, state.Release()) }()
 			}
 			if len(next) != len(order) {
 				t.Fatalf("got %d batch outputs for %d inputs", len(next), len(order))

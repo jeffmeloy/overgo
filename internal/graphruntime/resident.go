@@ -451,7 +451,7 @@ func (s *ResidentSession) Retain(
 }
 
 // Release drops program references and frees unshared inputs, whatever the context says (device.Worker.Cleanup).
-func (s *ResidentSession) Release(_ context.Context, programs ...*ResidentProgram) error {
+func (s *ResidentSession) Release(programs ...*ResidentProgram) error {
 	if s == nil || s.worker == nil {
 		return errors.New("resident session is unavailable")
 	}
@@ -478,7 +478,7 @@ func (s *ResidentSession) Release(_ context.Context, programs ...*ResidentProgra
 // source whose inputs are no longer asked for, an adapter file replaced under its name, whose pairs had stayed on the
 // card under its earlier content until the session closed (moss-merge-compute). It frees them whatever the context
 // says (device.Worker.Cleanup).
-func (s *ResidentSession) Unkeep(_ context.Context, source string) error {
+func (s *ResidentSession) Unkeep(source string) error {
 	if s == nil || s.worker == nil {
 		return errors.New("resident session is unavailable")
 	}
@@ -534,11 +534,11 @@ func (s *ResidentSession) trim() {
 // next run, for a session whose next stage places other weights. Bound inputs,
 // compiled programs and retained outputs stay. It frees them whatever the
 // context says (executor.Executor.ReleaseStageMemory).
-func (s *ResidentSession) ReleaseStageMemory(ctx context.Context) error {
+func (s *ResidentSession) ReleaseStageMemory() error {
 	if s == nil || s.executor == nil {
 		return errors.New("resident session is unavailable")
 	}
-	return s.executor.ReleaseStageMemory(ctx)
+	return s.executor.ReleaseStageMemory()
 }
 
 // Seal drops deduplication metadata after all programs bind.

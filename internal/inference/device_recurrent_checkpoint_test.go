@@ -182,7 +182,7 @@ func TestRecurrentCheckpoint(t *testing.T) {
 	runner.mu.Lock()
 	defer runner.mu.Unlock()
 	release := func(cache *deviceKVCache) {
-		testcheck.NoError(t, cache.Release(t.Context()))
+		testcheck.NoError(t, cache.Release())
 	}
 
 	// Boundary: committed prefix with live recurrent state.

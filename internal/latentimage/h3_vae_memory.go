@@ -115,7 +115,7 @@ func (codec H3VAEOptions) prepare(ctx context.Context, session *graphruntime.Res
 		if _, refused := errors.AsType[*executor.MemoryCapacityError](err); !refused || side <= minimum {
 			return nil, nil, 0, fmt.Errorf("H3 VAE: %w", err)
 		}
-		if err := session.ReleaseStageMemory(ctx); err != nil {
+		if err := session.ReleaseStageMemory(); err != nil {
 			return nil, nil, 0, err
 		}
 	}

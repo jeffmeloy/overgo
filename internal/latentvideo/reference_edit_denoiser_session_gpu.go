@@ -182,7 +182,7 @@ func (s *referenceEditDenoiserCUDASession) prepareHistoryCache(totalFrames int) 
 		}
 		value, err := s.cuda.AllocateDeviceBuffer(s.ctx, cacheBytes)
 		if err != nil {
-			return errors.Join(err, key.Release(s.ctx))
+			return errors.Join(err, key.Release())
 		}
 		s.cacheKeys = append(s.cacheKeys, key)
 		s.cacheValues = append(s.cacheValues, value)
@@ -325,7 +325,7 @@ func (s *referenceEditDenoiserCUDASession) projectContexts(textContext, negative
 	var negative *executor.RetainedOutputs
 	if guided {
 		if negative, err = project(negativeContext); err != nil {
-			return errors.Join(err, text.Release(s.ctx))
+			return errors.Join(err, text.Release())
 		}
 	}
 	previous := []*executor.RetainedOutputs{s.contextRetained, s.negativeRetained}
@@ -333,7 +333,7 @@ func (s *referenceEditDenoiserCUDASession) projectContexts(textContext, negative
 	defer func() {
 		for _, held := range previous {
 			if held != nil {
-				err = errors.Join(err, held.Release(s.ctx))
+				err = errors.Join(err, held.Release())
 			}
 		}
 	}()
@@ -423,13 +423,13 @@ func (s *referenceEditDenoiserCUDASession) RunChunk(ctx context.Context, patchTo
 	}
 	head, err := next.CopyToHost(ctx, program.Head)
 	if err != nil {
-		return nil, errors.Join(err, next.Release(ctx))
+		return nil, errors.Join(err, next.Release())
 	}
 	if commitHistory {
 		s.historyFrames += program.Geometry.LatentFrames
 		s.historyProgram = program
 	}
-	if err := next.Release(ctx); err != nil {
+	if err := next.Release(); err != nil {
 		return nil, err
 	}
 	s.stats.Runs++
@@ -466,14 +466,14 @@ func (s *referenceEditDenoiserCUDASession) Close() error {
 	var errs []error
 	for _, held := range []*executor.RetainedOutputs{s.contextRetained, s.negativeRetained} {
 		if held != nil {
-			errs = append(errs, held.Release(s.ctx))
+			errs = append(errs, held.Release())
 		}
 	}
 	s.contextRetained, s.negativeRetained = nil, nil
-	errs = append(errs, executor.ReleaseDeviceBuffers(s.ctx, append(s.cacheKeys, s.cacheValues...)...))
+	errs = append(errs, executor.ReleaseDeviceBuffers(append(s.cacheKeys, s.cacheValues...)...))
 	s.cacheKeys, s.cacheValues = nil, nil
 	if s.headBuffer != nil {
-		errs = append(errs, s.headBuffer.Release(s.ctx))
+		errs = append(errs, s.headBuffer.Release())
 		s.headBuffer = nil
 	}
 	errs = append(errs, s.allocs.Close(s.ctx))

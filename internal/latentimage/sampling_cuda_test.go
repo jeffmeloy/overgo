@@ -114,7 +114,7 @@ func TestMOSSSamplingCancellationRecovers(t *testing.T) {
 				t.Fatal(e)
 			}
 			compareRefinement(t, value.Data, refinementValues(t, oracle, prefix+"output"), 1.3e-6)
-			if e := result.outputs.Release(t.Context()); e != nil {
+			if e := result.outputs.Release(); e != nil {
 				t.Fatal(e)
 			}
 		})
@@ -161,7 +161,7 @@ func TestMOSSSamplingCUDAGolden(t *testing.T) {
 					t.Fatal(e)
 				}
 				compareRefinement(t, value.Data, refinementValues(t, oracle, prefix+"output"), 1.3e-6)
-				if e := result.outputs.Release(t.Context()); e != nil {
+				if e := result.outputs.Release(); e != nil {
 					t.Fatal(e)
 				}
 				if runtime.StaticBytes() != 0 {
@@ -195,7 +195,7 @@ func TestTheRotarySamplersNegativePassWeighsItsPrompt(t *testing.T) {
 		t.Helper()
 		settings := rotarySamplingSpec{schedule: samplingSettings(t, c).schedule, guidance: guidance, weights: weights, negativeWeights: negativeWeights}
 		result := testcheck.Must(runRotarySampling(t.Context(), runtime, nil, root, denoiserSpec(), 2, 3, initial, prompt, prompt, settings, nil))(t)
-		defer result.outputs.Release(t.Context())
+		defer result.outputs.Release()
 		return testcheck.Must(result.outputs.CopyToHost(t.Context(), result.node))(t).Data
 	}
 	if !slices.Equal(sample(3, weights), sample(5, weights)) {

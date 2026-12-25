@@ -76,11 +76,11 @@ func (c *deviceKVCache) staleLive() bool {
 }
 
 // release frees the live state's buffer.
-func (l *qsaLive) release(ctx context.Context) error {
+func (l *qsaLive) release() error {
 	if l == nil || l.buffer == nil {
 		return nil
 	}
-	err := l.buffer.Release(ctx)
+	err := l.buffer.Release()
 	if err == nil {
 		l.buffer = nil
 	}
@@ -153,7 +153,7 @@ func (r heldRunner) liveDeviceCache(ctx context.Context, past *deviceKVCache) (*
 		}
 	}
 	if err := rebuildDeviceCachePages(next, r.program.Decode.Session, r.cacheType); err != nil {
-		return nil, errors.Join(err, next.Release(context.Background()))
+		return nil, errors.Join(err, next.Release())
 	}
 	return next, nil
 }
@@ -219,13 +219,13 @@ func (r heldRunner) newQSALive(ctx context.Context, past *deviceKVCache) (*qsaLi
 	live.buffer = buffer
 	whole, err := buffer.Value(tensor.MustShape(max(total, f32Bytes) / f32Bytes))
 	if err != nil {
-		return nil, errors.Join(err, live.release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, live.release())
 	}
 	place := qsaRegions(whole)
 	for _, region := range regions {
 		bytes, err := region.shape.Bytes(dtype.F32)
 		if err != nil {
-			return nil, errors.Join(err, live.release(context.WithoutCancel(ctx)))
+			return nil, errors.Join(err, live.release())
 		}
 		*region.into = place(region.shape, bytes)
 	}
@@ -281,11 +281,11 @@ func (r heldRunner) qsaWindowControl(ctx context.Context) (*qsaWindowScratch, er
 	}
 	scratch := &qsaWindowScratch{control: buffer, snapshots: make([]executor.DeviceValue, len(r.qsaLayers))}
 	if scratch.words, err = r.cuda.AllocatePinnedHost(ctx, words*i32Bytes); err != nil {
-		return nil, errors.Join(fmt.Errorf("pinning the QSA window's %d control words: %w", words, err), buffer.Release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(fmt.Errorf("pinning the QSA window's %d control words: %w", words, err), buffer.Release())
 	}
 	whole, err := buffer.Value(tensor.MustShape(total / f32Bytes))
 	if err != nil {
-		return nil, errors.Join(err, scratch.release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, scratch.release())
 	}
 	place := qsaRegions(whole)
 	scratch.one = place(tensor.MustShape(tensor.SingletonExtent), i32Bytes)
@@ -296,7 +296,7 @@ func (r heldRunner) qsaWindowControl(ctx context.Context) (*qsaWindowScratch, er
 	}
 	one := []byte{1, 0, 0, 0}
 	if err := r.cuda.WriteDeviceBytes(ctx, []executor.DeviceBytes{{Pointer: scratch.one.Pointer, Data: one}}); err != nil {
-		return nil, errors.Join(err, scratch.release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, scratch.release())
 	}
 	r.qsaWindow = scratch
 	return scratch, nil
@@ -381,7 +381,7 @@ func (r heldRunner) ensureWindowRows(ctx context.Context, graph deviceBatchGraph
 	}
 	whole, err := buffer.Value(tensor.MustShape(max(total, f32Bytes) / f32Bytes))
 	if err != nil {
-		return errors.Join(err, buffer.Release(context.WithoutCancel(ctx)))
+		return errors.Join(err, buffer.Release())
 	}
 	scratch.rows, scratch.parts = buffer, make([][qsaWindowParts]executor.DeviceValue, len(graph.window))
 	place := qsaRegions(whole)
@@ -396,16 +396,16 @@ func (r heldRunner) ensureWindowRows(ctx context.Context, graph deviceBatchGraph
 }
 
 // release frees the runner's window rows and control.
-func (s *qsaWindowScratch) release(ctx context.Context) error {
+func (s *qsaWindowScratch) release() error {
 	if s == nil {
 		return nil
 	}
-	errs := []error{s.words.Release(ctx)}
+	errs := []error{s.words.Release()}
 	if s.rows != nil {
-		errs = append(errs, s.rows.Release(ctx))
+		errs = append(errs, s.rows.Release())
 	}
 	if s.control != nil {
-		errs = append(errs, s.control.Release(ctx))
+		errs = append(errs, s.control.Release())
 	}
 	return errors.Join(errs...)
 }
@@ -512,7 +512,7 @@ func (r heldRunner) commitWindowLocked(ctx context.Context, storage *deviceCache
 	if err != nil {
 		return err
 	}
-	if err := retained.Release(ctx); err != nil {
+	if err := retained.Release(); err != nil {
 		return err
 	}
 	live.tokens = pastTokens + uint32(kept)

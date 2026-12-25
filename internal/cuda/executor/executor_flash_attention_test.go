@@ -277,7 +277,7 @@ func TestAttentionChoiceReplay(t *testing.T) {
 		before := testcheck.Must(cuda.worker.ExecutionStats())(t)
 		out := testcheck.Must(cuda.ExecuteRetainedCompiled(t.Context(), graph, nil, inputs, nil, override))(t)
 		got, err := out.CopyToHost(t.Context(), node)
-		testcheck.NoError(t, out.Release(t.Context()))
+		testcheck.NoError(t, out.Release())
 		testcheck.NoError(t, err)
 		after := testcheck.Must(cuda.worker.ExecutionStats())(t)
 		if launches := after.GraphLaunches - before.GraphLaunches; (launches == 1) != (step.start+2 == step.keys) || launches > 1 {
@@ -287,7 +287,7 @@ func TestAttentionChoiceReplay(t *testing.T) {
 	}
 	live.KeyValueTokens++
 	if out, err := cuda.ExecuteRetainedCompiled(t.Context(), graph, nil, inputs, nil, override); err == nil {
-		testcheck.NoError(t, out.Release(t.Context()))
+		testcheck.NoError(t, out.Release())
 		t.Fatal("a changed key count past capacity reached replay")
 	}
 }

@@ -235,7 +235,7 @@ func (b *ContinuousBatch) step(
 	b.mu.Lock()
 	for id, candidate := range candidates {
 		if current := b.sequences[id]; current != nil && current.device != nil {
-			b.deferCleanup(current.device, current.device.Release(context.Background()))
+			b.deferCleanup(current.device, current.device.Release())
 		}
 		b.sequences[id] = candidate
 	}
@@ -256,7 +256,7 @@ func (b *ContinuousBatch) stepDeviceLocked(
 		for index, cache := range working {
 			current := b.sequences[inputs[index].ID]
 			if cache != nil && (current == nil || cache != current.device) {
-				if err := cache.Release(context.Background()); err != nil {
+				if err := cache.Release(); err != nil {
 					errs = append(errs, err)
 					b.deferred = append(b.deferred, cache)
 				}
@@ -304,7 +304,7 @@ func (b *ContinuousBatch) stepDeviceLocked(
 	b.cleanupErr = errors.Join(b.cleanupErr, cleanupErr)
 	for index, input := range inputs {
 		if current := b.sequences[input.ID]; current != nil && current.device != nil {
-			b.deferCleanup(current.device, current.device.Release(context.Background()))
+			b.deferCleanup(current.device, current.device.Release())
 		}
 		b.sequences[input.ID] = &continuousSequence{device: next[index]}
 	}
@@ -331,7 +331,7 @@ func (b *ContinuousBatch) Remove(ctx context.Context, id SequenceID) error {
 	if sequence.device == nil {
 		return nil
 	}
-	if err := sequence.device.Release(ctx); err != nil {
+	if err := sequence.device.Release(); err != nil {
 		b.mu.Lock()
 		closed := b.closed
 		if !closed {
@@ -339,7 +339,7 @@ func (b *ContinuousBatch) Remove(ctx context.Context, id SequenceID) error {
 		}
 		b.mu.Unlock()
 		if closed {
-			err = errors.Join(err, sequence.device.Release(context.Background()))
+			err = errors.Join(err, sequence.device.Release())
 		}
 		return err
 	}
@@ -370,7 +370,7 @@ func (b *ContinuousBatch) ReleaseDevice(ctx context.Context) (restore func(conte
 	failed := deferred[:0]
 	var errs []error
 	for _, cache := range deferred {
-		if err := cache.Release(ctx); err != nil {
+		if err := cache.Release(); err != nil {
 			errs = append(errs, err)
 			failed = append(failed, cache)
 		}
@@ -407,14 +407,14 @@ func (b *ContinuousBatch) Close(ctx context.Context) error {
 	b.operation.Unlock()
 	remaining := deferred[:0]
 	for _, cache := range deferred {
-		if err := cache.Release(ctx); err != nil {
+		if err := cache.Release(); err != nil {
 			errs = append(errs, err)
 			remaining = append(remaining, cache)
 		}
 	}
 	for _, sequence := range sequences {
 		if sequence.device != nil {
-			if err := sequence.device.Release(ctx); err != nil {
+			if err := sequence.device.Release(); err != nil {
 				errs = append(errs, err)
 				remaining = append(remaining, sequence.device)
 				continue

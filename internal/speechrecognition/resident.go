@@ -111,12 +111,12 @@ func (d *residentEncoder) compile(ctx context.Context, e *Encoder, block *reside
 	}
 	for node, values := range bindings {
 		if err := d.session.BindF32(ctx, program, "encoder", node, values); err != nil {
-			return errors.Join(err, d.session.Release(context.WithoutCancel(ctx), program))
+			return errors.Join(err, d.session.Release(program))
 		}
 	}
 	// Bind the replacement before releasing its predecessor so weights stay resident.
-	if err := d.session.Release(context.WithoutCancel(ctx), block.program); err != nil {
-		return errors.Join(err, d.session.Release(context.WithoutCancel(ctx), program))
+	if err := d.session.Release(block.program); err != nil {
+		return errors.Join(err, d.session.Release(program))
 	}
 	block.program, block.input, block.output, block.rows = program, input, y, rows
 	return nil

@@ -210,7 +210,7 @@ func checkWanBlocks(t *testing.T, replay *wanAttentionReplay) {
 				requested = []*tensor.Tensor{res.SelfQueryRotated, res.SelfKeyRotated, res.SelfValue, res.SelfAttention}
 			}
 			prog := testcheck.Must(session.Compile(ctx, "wan-block-"+tc.workflow, nil, requested...))(t)
-			t.Cleanup(func() { testcheck.NoError(t, session.Release(ctx, prog)) })
+			t.Cleanup(func() { testcheck.NoError(t, session.Release(prog)) })
 			for _, node := range weightBindings {
 				if _, used := prog.Graph.InputSlot(node); replay != nil && !used {
 					continue

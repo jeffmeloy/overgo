@@ -39,7 +39,7 @@ func testConditioningModelGolden(t *testing.T, fixture, digest string, cases []s
 				outputs = append(outputs, p.boundaries[label])
 			}
 			program := testcheck.Must(p.resident(t.Context(), session, catalog, root, nil, nil, outputs...))(t)
-			defer session.Release(context.Background(), program)
+			defer session.Release(program)
 			p.feeds[p.input] = reference.Value{Shape: p.input.Shape, Data: hidden}
 			var previous map[*tensor.Tensor]reference.Value
 			for pass := range 2 {

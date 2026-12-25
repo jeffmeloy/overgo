@@ -40,7 +40,7 @@ func TestAPanicWhileCapturingEndsTheCapture(t *testing.T) {
 	compiled.nodes[launched].launcher = sound
 	retained := testcheck.Must(cuda.ExecuteRetainedCompiled(ctx, compiled, feeds, nil, nil, nil))(t)
 	got := testcheck.Must(retained.CopyToHost(ctx, output))(t)
-	testcheck.NoError(t, retained.Release(ctx))
+	testcheck.NoError(t, retained.Release())
 	if want := []float32{2, 4, 6, 8, 10, 12, 14, 16}; !slices.Equal(got.Data, want) {
 		t.Fatalf("after the panic the graph gives %v, want %v", got.Data, want)
 	}

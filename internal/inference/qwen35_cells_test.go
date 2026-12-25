@@ -53,7 +53,7 @@ func TestQwen35CellsMatchF32Decoding(t *testing.T) {
 		var past *deviceKVCache
 		defer func() {
 			if past != nil {
-				_ = past.Release(ctx)
+				_ = past.Release()
 			}
 		}()
 		tokens := prompt
@@ -64,7 +64,7 @@ func TestQwen35CellsMatchF32Decoding(t *testing.T) {
 				t.Fatalf("step %d: %v", step, err)
 			}
 			if past != nil {
-				_ = past.Release(ctx)
+				_ = past.Release()
 			}
 			past = next
 			logits = append(logits, slices.Clone(next.Logits))

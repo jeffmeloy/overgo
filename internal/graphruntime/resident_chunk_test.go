@@ -57,8 +57,8 @@ func TestAResidentProgramHoldsItsWeightsInOneAllocation(t *testing.T) {
 		}
 	}
 	// The run's own execution memory goes first, so what release returns is the weights' alone.
-	testcheck.NoError(t, session.ReleaseStageMemory(ctx))
-	testcheck.NoError(t, session.Release(ctx, program))
+	testcheck.NoError(t, session.ReleaseStageMemory())
+	testcheck.NoError(t, session.Release(program))
 	released := testcheck.Must(session.Stats())(t)
 	if released.Device.CurrentBytes > before.Device.CurrentBytes || session.StaticBytes() != 0 {
 		t.Fatalf("after release the session holds %d bytes (%d before) and %d static", released.Device.CurrentBytes, before.Device.CurrentBytes, session.StaticBytes())
@@ -92,6 +92,6 @@ func TestAResidentProgramTakesNoMoreThanItsInputs(t *testing.T) {
 		if took := after.Device.CurrentBytes - before.Device.CurrentBytes; took != weight.takes {
 			t.Fatalf("binding a weight of %d bytes took %d bytes of the card, want %d", 4*weight.elements, took, weight.takes)
 		}
-		testcheck.NoError(t, session.Release(ctx, program))
+		testcheck.NoError(t, session.Release(program))
 	}
 }

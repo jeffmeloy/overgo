@@ -27,7 +27,7 @@ func TestGatedDeltaChunkLifetime(t *testing.T) {
 			t.Fatal("canceled execution", err)
 		}
 		first := testcheck.Must(cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds))(t)
-		testcheck.NoError(t, cuda.ReleaseWeightStaging(t.Context()))
+		testcheck.NoError(t, cuda.ReleaseWeightStaging())
 		if cuda.resources.blas.stagingBytes != 0 {
 			t.Fatal("phase release retains chunk workspace")
 		}

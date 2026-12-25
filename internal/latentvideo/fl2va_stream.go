@@ -126,7 +126,7 @@ func (d *fl2vaDiT) execute(ctx context.Context, inputs map[*tensor.Tensor]refere
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, previous.Release(ctx)) }()
+	defer func() { err = errors.Join(err, previous.Release()) }()
 	row, ok := previous.Value(p.joint)
 	if !ok {
 		return nil, errors.New("FL2VA: missing joint embedding")
@@ -135,7 +135,7 @@ func (d *fl2vaDiT) execute(ctx context.Context, inputs map[*tensor.Tensor]refere
 	err = p.blocks.ForEachBlock(ctx, func(i int, weights []driver.DevicePtr) error {
 		copy(ptrs[1:], weights)
 		next, runErr := s.Retain(ctx, p.layers[i], time, ptrs)
-		releaseErr := previous.Release(ctx)
+		releaseErr := previous.Release()
 		previous = next
 		if err := errors.Join(runErr, releaseErr); err != nil {
 			return err

@@ -169,7 +169,7 @@ func (p *rotaryTextProgram) compileResident(ctx context.Context, runtime *graphr
 		return program, err
 	}
 	if err = p.bindProjection(ctx, runtime, program, path); err != nil {
-		return nil, errors.Join(err, runtime.Release(ctx, program))
+		return nil, errors.Join(err, runtime.Release(program))
 	}
 	return program, nil
 }

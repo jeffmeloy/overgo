@@ -138,7 +138,7 @@ func (g *Generator) configureRotary(ctx context.Context, request Request) error 
 		}
 		// A file replaced under its name leaves the pairs the session keeps under its earlier content unasked for.
 		if before != nil && before.content != adapter.content {
-			if err := g.rotary.runtime.Unkeep(ctx, before.content); err != nil {
+			if err := g.rotary.runtime.Unkeep(before.content); err != nil {
 				return err
 			}
 		}
@@ -336,7 +336,7 @@ func (g *Generator) prepareRotary(ctx context.Context, request Request, supplied
 	}
 	if len(missing) != 0 {
 		encoded, err := g.rotary.conditioner.encodeEach(ctx, g.rotary.runtime, texts, embeddings)
-		if err = errors.Join(err, g.rotary.runtime.ReleaseStageMemory(ctx)); err != nil {
+		if err = errors.Join(err, g.rotary.runtime.ReleaseStageMemory()); err != nil {
 			return nil, err
 		}
 		for position, index := range missing {
@@ -440,7 +440,7 @@ func (g *Generator) integrateRotary(ctx context.Context, probe *projectionProbe)
 	g.rotary.latent = result
 	g.rotary.positive, g.rotary.negative = nil, nil
 	g.integrated = true
-	return g, g.rotary.runtime.ReleaseStageMemory(ctx)
+	return g, g.rotary.runtime.ReleaseStageMemory()
 }
 
 func (g *Generator) decodeRotary(ctx context.Context) (result EncodedImage, err error) {
@@ -449,7 +449,7 @@ func (g *Generator) decodeRotary(ctx context.Context) (result EncodedImage, err 
 		return result, errors.New("rotary image: decoded latent is unavailable")
 	}
 	defer func() {
-		err = errors.Join(err, state.latent.outputs.Release(ctx))
+		err = errors.Join(err, state.latent.outputs.Release())
 		state.latent = nil
 	}()
 	p := state.decoder
@@ -468,7 +468,7 @@ func (g *Generator) decodeRotary(ctx context.Context) (result EncodedImage, err 
 	}
 	program := state.decoding
 	defer func() {
-		err = errors.Join(err, state.runtime.ReleaseStageMemory(ctx))
+		err = errors.Join(err, state.runtime.ReleaseStageMemory())
 	}()
 	decoding := processmeasure.Stage(ctx, "decoded on the card")
 	output, err := state.runtime.ExecuteDevice(ctx, program, nil, []driver.DevicePtr{state.latent.value.Pointer})
@@ -527,7 +527,7 @@ func (g *Generator) closeRotary(ctx context.Context) error {
 	g.rotary = nil
 	var err error
 	if state.latent != nil {
-		err = state.latent.outputs.Release(ctx)
+		err = state.latent.outputs.Release()
 	}
 	return errors.Join(err, state.runtime.Close(ctx), state.conditioner.close())
 }

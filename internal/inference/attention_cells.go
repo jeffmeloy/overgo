@@ -172,7 +172,7 @@ func (r heldRunner) newAttentionCells(ctx context.Context, capacity uint32) (*at
 	cells := &attentionCells{buffer: buffer, capacity: capacity, layers: make([]attentionLayerCells, len(r.cellLayers))}
 	whole, err := buffer.Value(tensor.MustShape(total / f32Bytes))
 	if err != nil {
-		return nil, errors.Join(err, cells.release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, cells.release())
 	}
 	next := qsaRegions(whole)
 	for layer, holds := range r.cellLayers {
@@ -206,7 +206,7 @@ func (r heldRunner) newAttentionCells(ctx context.Context, capacity uint32) (*at
 	if err := r.cuda.WriteDeviceBytes(ctx, []executor.DeviceBytes{
 		{Pointer: cells.pageTable.Pointer, Data: int32Bytes(identity)}, {Pointer: cells.ringTable.Pointer, Data: int32Bytes(ring)},
 	}); err != nil {
-		return nil, errors.Join(err, cells.release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, cells.release())
 	}
 	return cells, nil
 }
@@ -280,7 +280,7 @@ func (r heldRunner) forkAttentionCells(ctx context.Context, source *attentionCel
 		}
 	}
 	if err := r.cuda.CopyDeviceRanges(ctx, copies); err != nil {
-		return nil, errors.Join(err, cells.release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, cells.release())
 	}
 	return cells, nil
 }
@@ -294,14 +294,14 @@ func (c *attentionCells) poolPages(layer int) uint64 {
 }
 
 // release frees the cells' buffer.
-func (c *attentionCells) release(ctx context.Context) error {
+func (c *attentionCells) release() error {
 	if c == nil || c.buffer == nil {
 		return nil
 	}
-	if err := c.live.release(ctx); err != nil {
+	if err := c.live.release(); err != nil {
 		return err
 	}
-	err := c.buffer.Release(ctx)
+	err := c.buffer.Release()
 	if err == nil {
 		c.buffer = nil
 	}

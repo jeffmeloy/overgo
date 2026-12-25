@@ -282,7 +282,7 @@ func (r *referenceEditRuntime) RunGuided(ctx context.Context, textContext, negat
 	}
 	// The denoiser's run memory is given back before the decode grows the autoencoder's workspace beside it, and on
 	// every exit of the denoise, a cancelled one among them.
-	if err = errors.Join(err, r.denoiser.cuda.ReleaseStageMemory(ctx)); err != nil {
+	if err = errors.Join(err, r.denoiser.cuda.ReleaseStageMemory()); err != nil {
 		return result, err
 	}
 	decoded := processmeasure.Stage(ctx, "clip decoded")

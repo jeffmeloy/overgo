@@ -6,26 +6,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "release-without-context",
-          "title": "Drop the context parameter no release reads.",
-          "verify": "go test -count=1 ./internal/inference -run '^TestAReleaseDropsACachesHolds$'",
-          "files": [
-            "internal/cuda",
-            "internal/graphruntime",
-            "internal/inference",
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/routedlm",
-            "internal/vqaserve",
-            "internal/diffusionimage",
-            "internal/mediacapability",
-            "internal/speechrecognition",
-            "internal/vitencoder",
-            "internal/scratchtrain"
-          ],
-          "rationale": "SQA-1014, counted at 1764ec2f5 by a typed scan, not the 273 first read: 162 production context.WithoutCancel sites, 70 functions that never read their context. The card's releases run under device.Worker.Cleanup and cannot be cancelled: 15 release methods no interface binds ignore the context, and removing it leaves their callers ignoring theirs, to a fixed point of 47 functions in 143 files. 44 wrappers go. The nine Close methods the session interface binds stay. Every removed parameter was unread."
-        },
-        {
           "id": "card-test-redraws",
           "title": "Cut the redraws and second opens confirmed by reading in the other card packages.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo ./internal/mediacapability ./internal/inference ./internal/sensenovarecipe -run '^(TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels|TestAServedRequestRedrawsAClipByItsDepth|TestHeldResidentReplay|TestFlashNextDecodeRoundIsStratas|TestFrozenSenseNovaGeneration)$'",

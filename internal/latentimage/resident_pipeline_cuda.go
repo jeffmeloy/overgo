@@ -167,7 +167,7 @@ func (p *ResidentImagePipeline) bindDenoiser(ctx context.Context, replaced *grap
 	if err != nil {
 		return program, err
 	}
-	if err := p.runtime.Release(ctx, replaced); err != nil {
+	if err := p.runtime.Release(replaced); err != nil {
 		return program, err
 	}
 	for _, row := range denoiser.staticRows() {
@@ -343,16 +343,16 @@ func (p *ResidentImagePipeline) Condition(
 		return nil, err
 	}
 	if err := p.prepareGeneration(ctx); err != nil {
-		return nil, errors.Join(fmt.Errorf("resident image pipeline: prepare generation: %w", err), conditioning.outputs.Release(ctx))
+		return nil, errors.Join(fmt.Errorf("resident image pipeline: prepare generation: %w", err), conditioning.outputs.Release())
 	}
-	return conditioning, p.retain(ctx, conditioning)
+	return conditioning, p.retain(conditioning)
 }
 
 // retain retires the fusion once a prompt's conditioning is made and what it
 // conditions is bound, and keeps the conditioning as the pipeline's.
-func (p *ResidentImagePipeline) retain(ctx context.Context, conditioning *ResidentConditioning) error {
-	if err := p.runtime.Release(ctx, p.fusion); err != nil {
-		return errors.Join(fmt.Errorf("resident image pipeline: retire fusion graph: %w", err), conditioning.outputs.Release(ctx))
+func (p *ResidentImagePipeline) retain(conditioning *ResidentConditioning) error {
+	if err := p.runtime.Release(p.fusion); err != nil {
+		return errors.Join(fmt.Errorf("resident image pipeline: retire fusion graph: %w", err), conditioning.outputs.Release())
 	}
 	p.fusion = nil
 	p.residentBytes = p.runtime.StaticBytes()
@@ -387,7 +387,7 @@ func (p *ResidentImagePipeline) Recondition(
 		denoiser.GH != p.Denoiser.GH || denoiser.GW != p.Denoiser.GW {
 		return errors.New("resident image pipeline: the prompt's programs are of another shape than the session's")
 	}
-	if err := errors.Join(p.conditioning.release(ctx), p.negative.release(ctx)); err != nil {
+	if err := errors.Join(p.conditioning.release(), p.negative.release()); err != nil {
 		return fmt.Errorf("resident image pipeline: release conditioning: %w", err)
 	}
 	p.conditioning, p.negative = nil, nil
@@ -397,9 +397,9 @@ func (p *ResidentImagePipeline) Recondition(
 		return err
 	}
 	if p.denoiser, err = p.bindDenoiser(ctx, p.denoiser); err != nil {
-		return errors.Join(fmt.Errorf("resident image pipeline: another prompt's denoiser: %w", err), conditioning.outputs.Release(ctx))
+		return errors.Join(fmt.Errorf("resident image pipeline: another prompt's denoiser: %w", err), conditioning.outputs.Release())
 	}
-	return p.retain(ctx, conditioning)
+	return p.retain(conditioning)
 }
 
 // Guide gives a pipeline whose denoiser guides by a negative prompt (NegativeGuide) that prompt's
@@ -423,11 +423,11 @@ func (p *ResidentImagePipeline) Guide(ctx context.Context, prompt string, encode
 	conditioning, err := p.recall(ctx, prompt, embedRows)
 	p.Encoder, p.Fusion = held, heldFusion
 	if err == nil && p.fusion != nil {
-		err = p.runtime.Release(ctx, p.fusion)
+		err = p.runtime.Release(p.fusion)
 		p.fusion = nil
 	}
 	if err != nil {
-		return errors.Join(fmt.Errorf("resident image pipeline: negative prompt: %w", err), conditioning.release(ctx))
+		return errors.Join(fmt.Errorf("resident image pipeline: negative prompt: %w", err), conditioning.release())
 	}
 	p.residentBytes = p.runtime.StaticBytes()
 	p.negative = conditioning
@@ -435,11 +435,11 @@ func (p *ResidentImagePipeline) Guide(ctx context.Context, prompt string, encode
 }
 
 // release gives back a conditioning's device values; a nil one holds none.
-func (c *ResidentConditioning) release(ctx context.Context) error {
+func (c *ResidentConditioning) release() error {
 	if c == nil {
 		return nil
 	}
-	err := c.outputs.Release(ctx)
+	err := c.outputs.Release()
 	c.outputs, c.value, c.pipeline = nil, executor.DeviceValue{}, nil
 	return err
 }
@@ -457,7 +457,7 @@ func (p *ResidentImagePipeline) recall(ctx context.Context, prompt string, embed
 		}
 		value, ok := outputs.Value(p.conditioningOutput)
 		if !ok {
-			return nil, errors.Join(errors.New("resident image pipeline: kept conditioning is unavailable"), outputs.Release(ctx))
+			return nil, errors.Join(errors.New("resident image pipeline: kept conditioning is unavailable"), outputs.Release())
 		}
 		return &ResidentConditioning{pipeline: p, outputs: outputs, value: value}, nil
 	}
@@ -476,7 +476,7 @@ func (p *ResidentImagePipeline) recall(ctx context.Context, prompt string, embed
 func (p *ResidentImagePipeline) keep(ctx context.Context, prompt string, conditioning *ResidentConditioning) error {
 	fused, err := conditioning.outputs.CopyToHost(ctx, p.Fusion.Fused)
 	if err != nil {
-		return errors.Join(fmt.Errorf("resident image pipeline: keep conditioning: %w", err), conditioning.outputs.Release(ctx))
+		return errors.Join(fmt.Errorf("resident image pipeline: keep conditioning: %w", err), conditioning.outputs.Release())
 	}
 	p.conditioned.Store("", prompt, fused.Data)
 	return nil
@@ -510,7 +510,7 @@ func (p *ResidentImagePipeline) fuse(ctx context.Context, embedRows []float32) (
 	encoded := func() error {
 		var errs []error
 		for _, rows := range selected {
-			errs = append(errs, rows.outputs.Release(ctx))
+			errs = append(errs, rows.outputs.Release())
 		}
 		return errors.Join(errs...)
 	}
@@ -526,22 +526,22 @@ func (p *ResidentImagePipeline) fuse(ctx context.Context, embedRows []float32) (
 		return nil, errors.Join(fmt.Errorf("resident image pipeline: bridge: %w", err), encoded())
 	}
 	if err := encoded(); err != nil {
-		return nil, errors.Join(fmt.Errorf("resident image pipeline: release encoded text: %w", err), bridged.Release(ctx))
+		return nil, errors.Join(fmt.Errorf("resident image pipeline: release encoded text: %w", err), bridged.Release())
 	}
 	bridgeValue, ok := bridged.Value(p.bridgeOutput)
 	if !ok {
-		return nil, errors.Join(errors.New("resident image pipeline: bridged text is unavailable"), bridged.Release(ctx))
+		return nil, errors.Join(errors.New("resident image pipeline: bridged text is unavailable"), bridged.Release())
 	}
 	fused, err := p.runtime.Retain(ctx, p.fusion, nil, []driver.DevicePtr{bridgeValue.Pointer})
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("resident image pipeline: fuse: %w", err), bridged.Release(ctx))
+		return nil, errors.Join(fmt.Errorf("resident image pipeline: fuse: %w", err), bridged.Release())
 	}
-	if err := bridged.Release(ctx); err != nil {
-		return nil, errors.Join(fmt.Errorf("resident image pipeline: release bridged text: %w", err), fused.Release(ctx))
+	if err := bridged.Release(); err != nil {
+		return nil, errors.Join(fmt.Errorf("resident image pipeline: release bridged text: %w", err), fused.Release())
 	}
 	fusedValue, ok := fused.Value(p.Fusion.Fused)
 	if !ok {
-		return nil, errors.Join(errors.New("resident image pipeline: fused text is unavailable"), fused.Release(ctx))
+		return nil, errors.Join(errors.New("resident image pipeline: fused text is unavailable"), fused.Release())
 	}
 	p.residentBytes = p.runtime.StaticBytes()
 	return &ResidentConditioning{pipeline: p, outputs: fused, value: fusedValue}, nil
@@ -575,10 +575,10 @@ func (p *ResidentImagePipeline) encodeBlocks(ctx context.Context, embed referenc
 			return
 		}
 		if !kept(rows) {
-			err = errors.Join(err, rows.outputs.Release(ctx))
+			err = errors.Join(err, rows.outputs.Release())
 		}
 		for _, held := range selected {
-			err = errors.Join(err, held.outputs.Release(ctx))
+			err = errors.Join(err, held.outputs.Release())
 		}
 	}()
 	for layer := range p.Encoder.E.SelectLayers[len(p.Encoder.E.SelectLayers)-1] {
@@ -624,11 +624,11 @@ func (p *ResidentImagePipeline) encodeLayer(ctx context.Context, layer int, embe
 		return rows, err
 	}
 	retained, err := p.runtime.Retain(ctx, program, feeds, pointers)
-	if err = errors.Join(err, p.runtime.Release(ctx, program)); err != nil {
-		return rows, errors.Join(err, retained.Release(ctx))
+	if err = errors.Join(err, p.runtime.Release(program)); err != nil {
+		return rows, errors.Join(err, retained.Release())
 	}
 	if !kept {
-		err = rows.outputs.Release(ctx)
+		err = rows.outputs.Release()
 	}
 	return encodedRows{outputs: retained, node: block.Output}, err
 }
@@ -653,7 +653,7 @@ func (p *ResidentImagePipeline) Begin(ctx context.Context, latentPatches []float
 	}
 	value, ok := outputs.Value(p.uploadOutput)
 	if !ok {
-		return errors.Join(errors.New("resident image pipeline: uploaded latent is unavailable"), outputs.Release(ctx))
+		return errors.Join(errors.New("resident image pipeline: uploaded latent is unavailable"), outputs.Release())
 	}
 	p.latent = &residentLatent{outputs: outputs, node: p.uploadOutput, value: value}
 	return nil
@@ -681,7 +681,7 @@ func (p *ResidentImagePipeline) Advance(ctx context.Context, sigma, delta float6
 	embedding, embeddingOK := step.Value(p.timestepPlan.Embedding)
 	modulation, modulationOK := step.Value(p.timestepPlan.Modulation)
 	if !embeddingOK || !modulationOK {
-		return errors.Join(errors.New("resident image pipeline: timestep outputs are unavailable"), step.Release(ctx))
+		return errors.Join(errors.New("resident image pipeline: timestep outputs are unavailable"), step.Release())
 	}
 	program := p.Denoiser
 	p.denoiserInputs = append(p.denoiserInputs[:0], p.latent.value.Pointer, p.conditioning.value.Pointer, embedding.Pointer, modulation.Pointer)
@@ -696,17 +696,17 @@ func (p *ResidentImagePipeline) Advance(ctx context.Context, sigma, delta float6
 		p.denoiserInputs,
 	)
 	if err != nil {
-		return errors.Join(fmt.Errorf("resident image pipeline: denoise: %w", err), step.Release(ctx))
+		return errors.Join(fmt.Errorf("resident image pipeline: denoise: %w", err), step.Release())
 	}
 	nextValue, ok := next.Value(program.NextLatent)
 	if !ok {
-		return errors.Join(errors.New("resident image pipeline: next latent is unavailable"), next.Release(ctx), step.Release(ctx))
+		return errors.Join(errors.New("resident image pipeline: next latent is unavailable"), next.Release(), step.Release())
 	}
-	if err := step.Release(ctx); err != nil {
-		return errors.Join(fmt.Errorf("resident image pipeline: release timestep: %w", err), next.Release(ctx))
+	if err := step.Release(); err != nil {
+		return errors.Join(fmt.Errorf("resident image pipeline: release timestep: %w", err), next.Release())
 	}
-	if err := p.latent.outputs.Release(ctx); err != nil {
-		return errors.Join(fmt.Errorf("resident image pipeline: release prior latent: %w", err), next.Release(ctx))
+	if err := p.latent.outputs.Release(); err != nil {
+		return errors.Join(fmt.Errorf("resident image pipeline: release prior latent: %w", err), next.Release())
 	}
 	p.latent = &residentLatent{outputs: next, node: program.NextLatent, value: nextValue}
 	return nil
@@ -728,10 +728,10 @@ func (p *ResidentImagePipeline) DecodeHWC(ctx context.Context) ([]float32, int, 
 	}
 	value, ok := bridged.Value(p.vaeOutput)
 	if !ok {
-		return nil, 0, 0, errors.Join(errors.New("resident image pipeline: VAE latent is unavailable"), bridged.Release(ctx))
+		return nil, 0, 0, errors.Join(errors.New("resident image pipeline: VAE latent is unavailable"), bridged.Release())
 	}
 	results, err := p.runtime.ExecuteDevice(ctx, p.vae, nil, []driver.DevicePtr{value.Pointer})
-	releaseErr := bridged.Release(ctx)
+	releaseErr := bridged.Release()
 	if err != nil || releaseErr != nil {
 		return nil, 0, 0, errors.Join(err, releaseErr)
 	}
@@ -739,7 +739,7 @@ func (p *ResidentImagePipeline) DecodeHWC(ctx context.Context) ([]float32, int, 
 }
 
 // Finish releases request-local latent state; compiled graphs remain resident.
-func (p *ResidentImagePipeline) Finish(ctx context.Context) error {
+func (p *ResidentImagePipeline) Finish() error {
 	if p == nil {
 		return errors.New("resident image pipeline: unavailable")
 	}
@@ -748,12 +748,12 @@ func (p *ResidentImagePipeline) Finish(ctx context.Context) error {
 	if p.runtime == nil || p.latent == nil {
 		return errors.New("resident image pipeline: generation is unavailable")
 	}
-	err := p.latent.outputs.Release(ctx)
+	err := p.latent.outputs.Release()
 	p.latent = nil
 	return err
 }
 
-func (c *ResidentConditioning) Release(ctx context.Context) error {
+func (c *ResidentConditioning) Release() error {
 	if c == nil || c.pipeline == nil {
 		return nil
 	}
@@ -765,7 +765,7 @@ func (c *ResidentConditioning) Release(ctx context.Context) error {
 	}
 	// A release gives the outputs back whatever it reports (executor.RetainedOutputs.Release).
 	pipeline.conditioning = nil
-	return c.release(ctx)
+	return c.release()
 }
 
 func (p *ResidentImagePipeline) Close(ctx context.Context) error {
@@ -779,10 +779,10 @@ func (p *ResidentImagePipeline) Close(ctx context.Context) error {
 	}
 	var releaseErr error
 	if p.latent != nil {
-		releaseErr = p.latent.outputs.Release(ctx)
+		releaseErr = p.latent.outputs.Release()
 		p.latent = nil
 	}
-	releaseErr = errors.Join(releaseErr, p.conditioning.release(ctx), p.negative.release(ctx))
+	releaseErr = errors.Join(releaseErr, p.conditioning.release(), p.negative.release())
 	p.conditioning, p.negative = nil, nil
 	err := errors.Join(releaseErr, p.runtime.Close(ctx))
 	p.runtime = nil

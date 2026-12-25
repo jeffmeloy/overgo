@@ -84,7 +84,7 @@ func (c *DepthCard) program(ctx context.Context, height, width int) (*depthProgr
 	}
 	for node, values := range weights {
 		if err := c.session.BindF32(ctx, program.resident, label, node, values); err != nil {
-			return nil, errors.Join(fmt.Errorf("vitencoder depth card: %s: %w", node.Name, err), c.session.Release(context.WithoutCancel(ctx), program.resident))
+			return nil, errors.Join(fmt.Errorf("vitencoder depth card: %s: %w", node.Name, err), c.session.Release(program.resident))
 		}
 	}
 	c.programs[[2]int{height, width}] = program
@@ -100,7 +100,7 @@ func (c *DepthCard) Close(ctx context.Context) error {
 		programs = append(programs, program.resident)
 	}
 	clear(c.programs)
-	return c.session.Release(context.WithoutCancel(ctx), programs...)
+	return c.session.Release(programs...)
 }
 
 // cardGraph is the graph of the depth of an input of height by width, the embedded rows it reads and the depth it

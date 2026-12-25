@@ -223,7 +223,7 @@ func (c *modelConditioner) encodeHolding(ctx context.Context, session *graphrunt
 	if held != nil {
 		*held = append(*held, program)
 	} else {
-		defer func() { err = errors.Join(err, session.Release(ctx, program)) }()
+		defer func() { err = errors.Join(err, session.Release(program)) }()
 	}
 	p.feeds[p.input] = reference.Value{Shape: p.input.Shape, Data: embedding}
 	result, err := session.Execute(ctx, program, p.feeds)
@@ -273,18 +273,18 @@ func (c *modelConditioner) encodeEach(ctx context.Context, session *graphruntime
 	outputs := make([]*tensor.Tensor, len(texts))
 	defer func() {
 		for _, retained := range rows {
-			err = errors.Join(err, retained.Release(ctx))
+			err = errors.Join(err, retained.Release())
 		}
 	}()
 	for block := range int(c.catalog.Spec.BlockCount) {
 		programs := make([]*graphruntime.ResidentProgram, 0, len(texts))
 		for index, text := range texts {
 			if err := c.encodeBlock(ctx, session, block, text, embeddings[index], &rows[index], &outputs[index], &programs); err != nil {
-				return nil, errors.Join(err, session.Release(ctx, programs...))
+				return nil, errors.Join(err, session.Release(programs...))
 			}
 		}
 		// The block's weights are given back before the next block's are placed.
-		if err := session.Release(ctx, programs...); err != nil {
+		if err := session.Release(programs...); err != nil {
 			return nil, err
 		}
 	}
@@ -330,7 +330,7 @@ func (c *modelConditioner) encodeBlock(ctx context.Context, session *graphruntim
 	}
 	// The memory the prompt ran in is given back before the next prompt runs: two prompts' at once would hold more
 	// than the whole encoder's program, which runs one prompt at a time.
-	err = errors.Join((*rows).Release(ctx), session.ReleaseStageMemory(ctx))
+	err = errors.Join((*rows).Release(), session.ReleaseStageMemory())
 	*rows, *output = retained, p.output
 	return err
 }
@@ -351,7 +351,7 @@ func (p *modelEncoderProgram) resident(ctx context.Context, session *graphruntim
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, session.Release(ctx, program))
+			err = errors.Join(err, session.Release(program))
 		}
 	}()
 	for _, node := range p.weights {

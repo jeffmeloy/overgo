@@ -319,7 +319,7 @@ func (o FL2VAOutput) decodeVideo(ctx context.Context, clip FL2VAClip, budgetByte
 	keep := o.weights != nil && o.weights.transformer.session != nil && budgetBytes == 0
 	defer func() {
 		if err == nil && keep {
-			err = d.session.ReleaseStageMemory(ctx)
+			err = d.session.ReleaseStageMemory()
 			if err == nil {
 				keep, err = fl2vaRoom(ctx, d.session, o.weights.transformer.session.StaticBytes())
 			}

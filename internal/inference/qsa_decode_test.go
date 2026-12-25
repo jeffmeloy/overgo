@@ -77,7 +77,7 @@ func int8KVDecoding(t *testing.T, path string, promptTokens int, ring uint32) {
 	var qsaPast, plainPast *deviceKVCache
 	defer func() {
 		for _, cache := range []*deviceKVCache{qsaPast, plainPast} {
-			if err := cache.Release(context.Background()); err != nil {
+			if err := cache.Release(); err != nil {
 				t.Error(err)
 			}
 		}
@@ -85,7 +85,7 @@ func int8KVDecoding(t *testing.T, path string, promptTokens int, ring uint32) {
 	step := func(runner *Runner, tokens []tokenizer.TokenID, past **deviceKVCache) {
 		t.Helper()
 		next := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, tokens, *past, nil))(t)
-		testcheck.NoError(t, (*past).Release(ctx))
+		testcheck.NoError(t, (*past).Release())
 		*past = next
 	}
 	argmax := func(logits []float32) (int, float64) {
@@ -274,11 +274,11 @@ func TestQSAAdaptiveSessionReplay(t *testing.T) {
 	run := func(change bool) []float32 {
 		t.Helper()
 		base := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, tokens, nil, nil))(t)
-		defer func() { testcheck.NoError(t, base.Release(ctx)) }()
+		defer func() { testcheck.NoError(t, base.Release()) }()
 		if base.storage.qsa != h.qsaSession || h.qsaSession.slots == 0 {
 			t.Fatal("expected a streamed session")
 		}
-		testcheck.NoError(t, h.releaseQSAStage(ctx))
+		testcheck.NoError(t, h.releaseQSAStage())
 		if change {
 			cancelled, cancel := context.WithCancel(ctx)
 			cancel()
@@ -286,12 +286,12 @@ func TestQSAAdaptiveSessionReplay(t *testing.T) {
 				t.Fatalf("cancelled continuation: %v", err)
 			}
 			discard := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{9, 8}, base, nil))(t)
-			testcheck.NoError(t, discard.Release(ctx))
+			testcheck.NoError(t, discard.Release())
 		}
 		chunk := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{4, 5}, base, nil))(t)
-		defer func() { testcheck.NoError(t, chunk.Release(ctx)) }()
+		defer func() { testcheck.NoError(t, chunk.Release()) }()
 		next := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{6}, chunk, nil))(t)
-		defer func() { testcheck.NoError(t, next.Release(ctx)) }()
+		defer func() { testcheck.NoError(t, next.Release()) }()
 		if h.qsaStage != nil || len(next.Logits) == 0 {
 			t.Fatal("short continuation staged or returned no logits")
 		}

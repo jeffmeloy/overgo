@@ -56,7 +56,7 @@ func verifyMOSSConditioningAttention(ctx context.Context, runtime *graphruntime.
 			if err != nil {
 				return err
 			}
-			defer runtime.Release(ctx, program)
+			defer runtime.Release(program)
 			_, want, err := mossAttentionValues(source.Tensors[name+".sdpa.output"])
 			if err != nil {
 				return err

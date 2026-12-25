@@ -185,10 +185,9 @@ func (forward *ResidentForward) Sample(ctx context.Context, steps int, seed int6
 	if err != nil {
 		return nil, err
 	}
-	cleanup := context.WithoutCancel(ctx)
 	var current *executor.RetainedOutputs
 	defer func() {
-		err = errors.Join(err, current.Release(cleanup), initial.Release(cleanup))
+		err = errors.Join(err, current.Release(), initial.Release())
 	}()
 	state, stateOK := initial.Value(forward.initial)
 	interval, intervalOK := initial.Value(forward.interval)
@@ -202,10 +201,10 @@ func (forward *ResidentForward) Sample(ctx context.Context, steps int, seed int6
 		}
 		value, ok := next.Value(forward.next)
 		if !ok {
-			return nil, errors.Join(errors.New("diffusionimage: sampling output is unavailable"), next.Release(cleanup))
+			return nil, errors.Join(errors.New("diffusionimage: sampling output is unavailable"), next.Release())
 		}
-		if err := current.Release(cleanup); err != nil {
-			return nil, errors.Join(err, next.Release(cleanup))
+		if err := current.Release(); err != nil {
+			return nil, errors.Join(err, next.Release())
 		}
 		current, state = next, value
 	}

@@ -44,7 +44,7 @@ func TestResidentSessionReclaimsReleasedRecords(t *testing.T) {
 	}
 	release := func(records int, programs ...*ResidentProgram) {
 		t.Helper()
-		testcheck.NoError(t, session.Release(ctx, programs...))
+		testcheck.NoError(t, session.Release(programs...))
 		if len(session.allocations) != records {
 			t.Fatalf("%d records after release, want %d", len(session.allocations), records)
 		}

@@ -163,7 +163,7 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 						if wan != nil {
 							// A request of another checkpoint variant, geometry or attention needs a runtime loaded for it
 							// (WanRuntime.Reset, capabilityruntime.ErrResidentRefuses); any other refusal is a failure.
-							if err := wan.Reset(t.Context(), request); err != nil {
+							if err := wan.Reset(request); err != nil {
 								if !errors.Is(err, capabilityruntime.ErrResidentRefuses) {
 									t.Fatalf("the resident Wan runtime refused a request it should take: %v", err)
 								}

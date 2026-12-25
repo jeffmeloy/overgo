@@ -43,7 +43,7 @@ func TestResidentImagePipelineRetainsTextAndLatentOnDevice(t *testing.T) {
 	defer closeReporting(t, ctx, pipeline)
 	embed := f32slice(syntheticEncoderEmbed(fixtureSeq, encoderSpec.Hidden))
 	conditioning := testcheck.Must(pipeline.Condition(ctx, "a fixture", embed))(t)
-	defer conditioning.Release(ctx)
+	defer conditioning.Release()
 	initial := make([]float32, transformerSpec.InChannels)
 	for index := range initial {
 		initial[index] = float32(index+1) / float32(len(initial))

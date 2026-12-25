@@ -32,7 +32,7 @@ func TestExecutorDropsGraphExecsBeforeFreedMemoryReplays(t *testing.T) {
 		if executeErr != nil {
 			t.Fatal(executeErr)
 		}
-		if releaseErr := retained.Release(ctx); releaseErr != nil {
+		if releaseErr := retained.Release(); releaseErr != nil {
 			t.Fatal(releaseErr)
 		}
 	}

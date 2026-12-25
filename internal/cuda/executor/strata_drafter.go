@@ -441,7 +441,7 @@ func (d *StrataDrafter) release(state *device.State) error {
 
 // CloseStrataDrafter releases the drafter on the executor's worker once the card has finished with it, whatever the
 // context says (device.Worker.Cleanup).
-func (e *Executor) CloseStrataDrafter(_ context.Context, d *StrataDrafter) error {
+func (e *Executor) CloseStrataDrafter(d *StrataDrafter) error {
 	if d == nil {
 		return nil
 	}

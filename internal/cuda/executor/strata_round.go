@@ -456,7 +456,7 @@ func (r *StrataRound) release(state *device.State) error {
 
 // CloseStrataRound releases the round on the executor's worker once the card has finished with it, whatever the
 // context says (device.Worker.Cleanup).
-func (e *Executor) CloseStrataRound(_ context.Context, r *StrataRound) error {
+func (e *Executor) CloseStrataRound(r *StrataRound) error {
 	if r == nil {
 		return nil
 	}

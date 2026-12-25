@@ -2,7 +2,6 @@ package inference
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -110,7 +109,7 @@ func TestContinuousBatchCloseReportsDeferredCleanup(t *testing.T) {
 
 func TestContinuousBatchCloseRetriesDeferredDeviceCleanup(t *testing.T) {
 	cache := &deviceKVCache{owner: newDeviceCacheOwner(&executor.RetainedOutputs{}, 1)}
-	firstErr := cache.Release(t.Context())
+	firstErr := cache.Release()
 	if firstErr == nil {
 		t.Fatal("invalid retained owner cleanup succeeded")
 	}
@@ -130,19 +129,17 @@ func TestContinuousBatchCloseRetriesDeferredDeviceCleanup(t *testing.T) {
 	}
 }
 
-// A release is how a holder frees what it has let go of, and a holder that has let go cannot ask again. So a
-// cancelled context releases as a live one does: the cache drops its hold on its owner, and storage its last reference.
-func TestACancelledContextStillReleasesACache(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+// A release is how a holder frees what it has let go of, and a holder that has let go cannot ask again. So a release
+// takes no context to be cancelled by: the cache drops its hold on its owner, and storage its last reference.
+func TestAReleaseDropsACachesHolds(t *testing.T) {
 	owner := newDeviceCacheOwner(&executor.RetainedOutputs{}, 2)
 	storage := &deviceCacheStorage{refs: 1}
 	cache := &deviceKVCache{owner: owner, storage: storage}
-	if err := cache.Release(ctx); err != nil {
-		t.Fatalf("a release under a cancelled context refused: %v", err)
+	if err := cache.Release(); err != nil {
+		t.Fatalf("a release refused: %v", err)
 	}
 	if cache.owner != nil || owner.refs != 1 || cache.storage != nil || storage.refs != 0 || storage.releasing {
-		t.Fatalf("a release under a cancelled context kept its hold: owner %v at %d references, storage %v at %d", cache.owner, owner.refs, cache.storage, storage.refs)
+		t.Fatalf("a release kept its hold: owner %v at %d references, storage %v at %d", cache.owner, owner.refs, cache.storage, storage.refs)
 	}
 }
 

@@ -125,7 +125,7 @@ func (r heldRunner) restorePromptStateHeld(ctx context.Context, data []byte) (in
 		}
 		entry.Cache = nil
 	}
-	return len(tokens), r.storePromptCache(ctx, entry)
+	return len(tokens), r.storePromptCache(entry)
 }
 
 // decodePromptState checks a SavePromptState payload against the runner and answers its tokens and cache.
@@ -283,7 +283,7 @@ const promptBoundaryTokens = 1024
 
 // devicePromptPrefix returns a prefix the request can continue, including
 // its final selection or logits when no prompt tokens remain to read.
-func (r heldRunner) devicePromptPrefix(ctx context.Context, read []tokenizer.TokenID, options modelapi.GenerateOptions, greedy, needLogits bool) (*deviceKVCache, int, error) {
+func (r heldRunner) devicePromptPrefix(read []tokenizer.TokenID, options modelapi.GenerateOptions, greedy, needLogits bool) (*deviceKVCache, int, error) {
 	entry, common := r.selectPromptCache(read, options.MinCacheReuse, true)
 	if entry == nil {
 		return nil, 0, nil
@@ -324,7 +324,7 @@ func (r heldRunner) devicePromptPrefix(ctx context.Context, read []tokenizer.Tok
 			entry.Tokens, entry.Hidden, entry.Decoded = slices.Clone(entry.Tokens[:boundary.Tokens]), reference.Value{}, false
 			var err error
 			for _, cache := range longer {
-				err = errors.Join(err, cache.Release(context.WithoutCancel(ctx)))
+				err = errors.Join(err, cache.Release())
 			}
 			return boundary, int(boundary.Tokens), err
 		}
@@ -384,7 +384,7 @@ func (r *Runner) inheritPromptBoundaries(next, replaced *cachedPrompt) []*device
 
 // yieldPromptCaches releases the device entries that hold none of keep's storage, for a request whose memory was
 // refused, and reports whether it released any.
-func (r heldRunner) yieldPromptCaches(ctx context.Context, keep *deviceKVCache) (bool, error) {
+func (r heldRunner) yieldPromptCaches(keep *deviceKVCache) (bool, error) {
 	var kept, released []*cachedPrompt
 	for _, entry := range r.promptCaches {
 		if entry == nil || entry.Device == nil || keep != nil && entry.Device.storage == keep.storage {
@@ -396,7 +396,7 @@ func (r heldRunner) yieldPromptCaches(ctx context.Context, keep *deviceKVCache) 
 	if len(released) == 0 {
 		return false, nil
 	}
-	failed, err := releasePromptCaches(context.WithoutCancel(ctx), released)
+	failed, err := releasePromptCaches(released)
 	r.promptCaches = append(kept, failed...)
 	return len(failed) < len(released), err
 }
@@ -405,20 +405,19 @@ func (r heldRunner) yieldPromptCaches(ctx context.Context, keep *deviceKVCache) 
 // so the read's storage takes the memory they held: a Flash-Next request's storage then sits where the last one's did,
 // and its spans replay the graphs that request captured (beside the entry, each storage was new and a request
 // recaptured four to eight).
-func (r heldRunner) releaseEvictedPromptCaches(ctx context.Context) error {
+func (r heldRunner) releaseEvictedPromptCaches() error {
 	kept := max(r.promptCacheCapacity, 1) - 1
 	if len(r.promptCaches) <= kept {
 		return nil
 	}
 	evicted := slices.Clone(r.promptCaches[kept:])
 	r.promptCaches = slices.Delete(r.promptCaches, kept, len(r.promptCaches))
-	failed, err := releasePromptCaches(context.WithoutCancel(ctx), evicted)
+	failed, err := releasePromptCaches(evicted)
 	r.promptCaches = append(r.promptCaches, failed...)
 	return err
 }
 
 func (r heldRunner) storePromptCache(
-	ctx context.Context,
 	next *cachedPrompt,
 ) error {
 	capacity := r.promptCacheCapacity
@@ -461,10 +460,10 @@ func (r heldRunner) storePromptCache(
 	}
 	// The request that stores the prompt may be cancelled, but the evicted caches' memory is released
 	// regardless; a release that still fails keeps its owner listed, so a later eviction or Close retries it.
-	failed, err := releasePromptCaches(context.WithoutCancel(ctx), evicted)
+	failed, err := releasePromptCaches(evicted)
 	r.promptCaches = append(r.promptCaches, failed...)
 	for _, cache := range dropped {
-		err = errors.Join(err, cache.Release(context.WithoutCancel(ctx)))
+		err = errors.Join(err, cache.Release())
 	}
 	return err
 }
@@ -559,7 +558,6 @@ func (r *Runner) trimHostPromptKV(cache *KVCache, keep uint32) (*KVCache, error)
 // so a continuation forwards only that token. A cache holding other than
 // those tokens (a context shift) is not kept.
 func (r heldRunner) retainDecodedPromptCache(
-	ctx context.Context,
 	ids []tokenizer.TokenID,
 	hidden reference.Value,
 	host *KVCache,
@@ -574,7 +572,7 @@ func (r heldRunner) retainDecodedPromptCache(
 	case device == nil && (host == nil || host.Tokens != uint32(decoded)):
 		return nil
 	}
-	return r.storePromptCache(ctx, &cachedPrompt{
+	return r.storePromptCache(&cachedPrompt{
 		Tokens: slices.Clone(ids[:decoded]), Hidden: hidden, Cache: host, Device: device,
 		LoRASignature: r.currentLoRASignature(), Decoded: true,
 	})

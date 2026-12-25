@@ -162,7 +162,7 @@ func TestDrafterPromptKVBatchedAsItsRows(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		for _, d := range []*StrataDrafter{groups, batched} {
-			if err := e.CloseStrataDrafter(context.Background(), d); err != nil {
+			if err := e.CloseStrataDrafter(d); err != nil {
 				t.Error(err)
 			}
 		}

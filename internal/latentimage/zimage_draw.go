@@ -108,7 +108,7 @@ func (s *turboSession) prepareFlow(ctx context.Context, r Request) (out flowStag
 	if d := s.denoiser; d != nil && d.blocks != nil {
 		reuse := d.keep && s.prompt == r.Prompt
 		if reuse {
-			if err := d.session.ReleaseStageMemory(ctx); err != nil {
+			if err := d.session.ReleaseStageMemory(); err != nil {
 				return out, err
 			}
 			p := d.graph

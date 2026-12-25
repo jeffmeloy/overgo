@@ -282,7 +282,7 @@ func (r heldRunner) scoreContinuationsDeviceLocked(
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = prompt.Release(context.Background()) }()
+	defer func() { _ = prompt.Release() }()
 	if len(prompt.Logits) == 0 {
 		return nil, errors.New("inference: device continuation prompt returned no logits")
 	}
@@ -308,25 +308,25 @@ func (r heldRunner) scoreContinuationsDeviceLocked(
 			for index, token := range continuation[:len(continuation)-1] {
 				next, stepErr := r.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{token}, cache, nil)
 				if cache != prompt {
-					stepErr = errors.Join(stepErr, cache.Release(context.Background()))
+					stepErr = errors.Join(stepErr, cache.Release())
 				}
 				if stepErr != nil {
 					if next != nil {
-						stepErr = errors.Join(stepErr, next.Release(context.Background()))
+						stepErr = errors.Join(stepErr, next.Release())
 					}
 					return nil, stepErr
 				}
 				cache = next
 				value, err := negativeLogProbability(cache.Logits, int(continuation[index+1]))
 				if err != nil {
-					return nil, errors.Join(err, cache.Release(context.Background()))
+					return nil, errors.Join(err, cache.Release())
 				}
 				if err := score.Observe(-value); err != nil {
-					return nil, errors.Join(err, cache.Release(context.Background()))
+					return nil, errors.Join(err, cache.Release())
 				}
 			}
 			if cache != prompt {
-				if err := cache.Release(context.Background()); err != nil {
+				if err := cache.Release(); err != nil {
 					return nil, err
 				}
 			}

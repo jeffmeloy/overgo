@@ -1,7 +1,6 @@
 package inference
 
 import (
-	"context"
 	"errors"
 	"reflect"
 	"runtime"
@@ -79,36 +78,33 @@ func TestMultiplePromptCacheSelectionAndEviction(t *testing.T) {
 		Tokens: []tokenizer.TokenID{6, 7},
 		Cache:  &KVCache{},
 	}
-	testcheck.NoError(t, heldForTest(runner).storePromptCache(t.Context(), third))
+	testcheck.NoError(t, heldForTest(runner).storePromptCache(third))
 	if len(heldForTest(runner).promptCaches) != 2 ||
 		heldForTest(runner).promptCaches[0] != third ||
 		heldForTest(runner).promptCaches[1] != second {
 		t.Fatalf("cache order after eviction = %+v", heldForTest(runner).promptCaches)
 	}
-	// A cancelled request still releases the device cache it evicts, once, and never the one it shares
-	// with the cache it stores.
+	// A store releases the device cache it evicts, once, and never the one it shares with the cache it stores.
 	evictedOwner, sharedOwner := newDeviceCacheOwner(&executor.RetainedOutputs{}, 2), newDeviceCacheOwner(&executor.RetainedOutputs{}, 2)
 	shared := &deviceKVCache{owner: sharedOwner}
 	second.Device, third.Device = &deviceKVCache{owner: evictedOwner}, shared
 	fourth := &cachedPrompt{Tokens: []tokenizer.TokenID{6, 7}, Cache: &KVCache{}, Device: shared}
 	runner.promptCacheCapacity = 1
-	cancelled, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := heldForTest(runner).storePromptCache(cancelled, fourth); err != nil {
-		t.Fatalf("eviction under a cancelled request = %v", err)
+	if err := heldForTest(runner).storePromptCache(fourth); err != nil {
+		t.Fatalf("eviction = %v", err)
 	}
 	if len(heldForTest(runner).promptCaches) != 1 || heldForTest(runner).promptCaches[0] != fourth || second.Device != nil || evictedOwner.refs != 1 ||
 		third.Device != shared || sharedOwner.refs != 2 {
-		t.Fatalf("after eviction under a cancelled request: caches %+v, evicted device %v with %d refs, shared device %v with %d refs",
+		t.Fatalf("after eviction: caches %+v, evicted device %v with %d refs, shared device %v with %d refs",
 			heldForTest(runner).promptCaches, second.Device, evictedOwner.refs, third.Device, sharedOwner.refs)
 	}
 	// An evicted entry's host rows go with it while the runner serves on.
 	rows := func() weak.Pointer[float32] {
 		evicted := &cachedPrompt{Tokens: []tokenizer.TokenID{8}, Cache: &KVCache{}, Hidden: reference.Value{Data: make([]float32, 4)}}
-		testcheck.NoError(t, heldForTest(runner).storePromptCache(t.Context(), evicted))
+		testcheck.NoError(t, heldForTest(runner).storePromptCache(evicted))
 		return weak.Make(&evicted.Hidden.Data[0])
 	}()
-	testcheck.NoError(t, heldForTest(runner).storePromptCache(t.Context(), &cachedPrompt{Tokens: []tokenizer.TokenID{9}, Cache: &KVCache{}}))
+	testcheck.NoError(t, heldForTest(runner).storePromptCache(&cachedPrompt{Tokens: []tokenizer.TokenID{9}, Cache: &KVCache{}}))
 	runtime.GC()
 	if rows.Value() != nil {
 		t.Fatal("an evicted entry's host rows are still held")

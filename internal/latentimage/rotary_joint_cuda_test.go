@@ -26,7 +26,7 @@ func TestMOSSRotaryJointCUDAGolden(t *testing.T) {
 				p := testcheck.Must(compileRotaryJointProgram(spec, 1e-6, length+6, block, dtype.BF16, rotaryOptions{}))(t)
 				prefix := fmt.Sprintf("cuda-bf16.%d.block.%d.", length, block)
 				program := testcheck.Must(runtime.Compile(t.Context(), "joint block", nil, p.output))(t)
-				defer runtime.Release(t.Context(), program)
+				defer runtime.Release(program)
 				feeds := jointFeeds(t, p, oracle, prefix, dtype.BF16)
 				for _, node := range p.weightInputs {
 					values := feeds[node].Data
@@ -57,7 +57,7 @@ func TestMOSSRotaryJointRMSBoundary(t *testing.T) {
 	x := b.Input("x", dtype.F32, tensor.MustShape(3072))
 	y := b.BF16Round(b.RMSNorm(x, 1e-6))
 	program := testcheck.Must(runtime.Compile(t.Context(), "native joint RMS", nil, y))(t)
-	defer runtime.Release(t.Context(), program)
+	defer runtime.Release(program)
 	got := testcheck.Must(runtime.Execute(t.Context(), program, map[*tensor.Tensor]reference.Value{x: {Shape: x.Shape, Data: refinementValues(t, source, "input")}}))(t)
 	want := refinementValues(t, source, "rounded")
 	for i, value := range got[y].Data {

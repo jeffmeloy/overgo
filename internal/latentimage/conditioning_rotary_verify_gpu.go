@@ -60,7 +60,7 @@ func verifyMOSSConditioningRotary(ctx context.Context, runtime *graphruntime.Res
 				if err != nil {
 					return err
 				}
-				defer runtime.Release(ctx, program)
+				defer runtime.Release(program)
 				_, want, err := mossAttentionValues(source.Tensors[name+".rope."+label+".output"])
 				if err != nil {
 					return err

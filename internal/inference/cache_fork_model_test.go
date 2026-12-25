@@ -39,7 +39,7 @@ func TestSealedCachePagesPreserveAppendAndDecodeParity(t *testing.T) {
 	testcheck.Must(h.worker.ResetPeakBytes())(t)
 	start := time.Now()
 	base := read(ids, nil)
-	defer func() { testcheck.NoError(t, base.Release(ctx)) }()
+	defer func() { testcheck.NoError(t, base.Release()) }()
 	first := time.Since(start)
 	cells := base.storage.cells
 	if cells == nil || cells.ringPages != ring || !cells.stale(1) || base.staleCells() {
@@ -77,21 +77,21 @@ func TestSealedCachePagesPreserveAppendAndDecodeParity(t *testing.T) {
 	if copies == 0 || copies > pools || copied != bytes {
 		t.Errorf("fork made %d copies of %d bytes, want at most %d contiguous pools and exactly %d bytes", copies, copied, pools, bytes)
 	}
-	testcheck.NoError(t, fork.release(ctx))
+	testcheck.NoError(t, fork.release())
 
 	// Keep the first branch live, forcing the second to fork. Write a
 	// different tail, trim it and replay across the same page boundary.
 	tail := []tokenizer.TokenID{53, 37}
 	one := read(tail, base)
-	defer func() { testcheck.NoError(t, one.Release(ctx)) }()
+	defer func() { testcheck.NoError(t, one.Release()) }()
 	two := read([]tokenizer.TokenID{97, 61}, base)
 	if two.storage == one.storage || two.storage.cells == one.storage.cells || slices.Equal(one.Logits, two.Logits) {
 		t.Fatal("expected separate writable tails with different outputs")
 	}
 	testcheck.NoError(t, trimDeviceCacheSuffix(two, base.Tokens, r.program.Decode.Session, r.cacheType))
 	replay := read(tail, two)
-	testcheck.NoError(t, two.Release(ctx))
-	defer func() { testcheck.NoError(t, replay.Release(ctx)) }()
+	testcheck.NoError(t, two.Release())
+	defer func() { testcheck.NoError(t, replay.Release()) }()
 	match := func(a, b *deviceKVCache) {
 		t.Helper()
 		if a.Tokens != b.Tokens || len(a.Logits) != int(r.spec.VocabularySize) || len(a.Logits) != len(b.Logits) {
@@ -107,9 +107,9 @@ func TestSealedCachePagesPreserveAppendAndDecodeParity(t *testing.T) {
 	start = time.Now()
 	forced := []tokenizer.TokenID{41}
 	next := read(forced, one)
-	defer func() { testcheck.NoError(t, next.Release(ctx)) }()
+	defer func() { testcheck.NoError(t, next.Release()) }()
 	again := read(forced, replay)
-	defer func() { testcheck.NoError(t, again.Release(ctx)) }()
+	defer func() { testcheck.NoError(t, again.Release()) }()
 	decode := time.Since(start)
 	match(next, again)
 	stats := testcheck.Must(h.worker.MemoryStats())(t)

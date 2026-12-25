@@ -321,7 +321,7 @@ func OpenH3AV(ctx context.Context, path string, r H3AVRequest) (d *H3AV, err err
 	if err != nil {
 		return nil, err
 	}
-	if err = session.Release(ctx, text); err != nil {
+	if err = session.Release(text); err != nil {
 		return nil, err
 	}
 	d = &H3AV{session: session, layout: layout, table: table}

@@ -37,7 +37,7 @@ func TestSpanDecodeSession(t *testing.T) {
 	runner.mu.Lock()
 	defer runner.mu.Unlock()
 	release := func(cache *deviceKVCache) {
-		testcheck.NoError(t, cache.Release(t.Context()))
+		testcheck.NoError(t, cache.Release())
 	}
 	boundary := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(
 		ctx, deviceOutputGreedySpan, tokens[:2], nil, nil,

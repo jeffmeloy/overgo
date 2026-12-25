@@ -34,7 +34,7 @@ func TestATextEncoderHoldsOneBlockOnTheCard(t *testing.T) {
 	before := session.StaticBytes()
 	held := func(encode func()) uint64 {
 		t.Helper()
-		testcheck.NoError(t, session.ReleaseStageMemory(t.Context()))
+		testcheck.NoError(t, session.ReleaseStageMemory())
 		base := driver.ProcessCurrentBytes()
 		driver.ResetStagePeakBytes()
 		encode()

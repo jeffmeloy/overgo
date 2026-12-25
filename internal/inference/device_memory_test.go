@@ -82,7 +82,7 @@ func TestAcceleratorTeardownReclaimsPromptLoans(t *testing.T) {
 		input: {Shape: input.Shape, Data: make([]float32, 64)},
 	}, nil, nil, nil)
 	if err == nil {
-		err = retained.Release(ctx)
+		err = retained.Release()
 	}
 	if err == nil {
 		err = cuda.ReleasePromptMemory(ctx)

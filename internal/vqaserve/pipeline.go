@@ -54,13 +54,13 @@ type DeviceKV struct {
 }
 
 // ReleaseDeviceKV gives back the device buffers of each layer's cache, those allocated, once a decode is done with them.
-func ReleaseDeviceKV(ctx context.Context, caches []DeviceKV) {
+func ReleaseDeviceKV(caches []DeviceKV) {
 	for _, kv := range caches {
 		if kv.Key != nil {
-			_ = kv.Key.Release(ctx)
+			_ = kv.Key.Release()
 		}
 		if kv.Value != nil {
-			_ = kv.Value.Release(ctx)
+			_ = kv.Value.Release()
 		}
 	}
 }
@@ -261,7 +261,7 @@ func RunPipeline(
 	}
 	caches := make([]DeviceKV, cfg.NumHiddenLayers)
 	targets := dCompiled.NewRetainedTargets()
-	defer ReleaseDeviceKV(ctx, caches)
+	defer ReleaseDeviceKV(caches)
 	for layer := range cfg.NumHiddenLayers {
 		kb, e := exe.AllocateDeviceBuffer(ctx, kvBytes)
 		if e != nil {
@@ -324,7 +324,7 @@ func RunPipeline(
 			return res, fmt.Errorf("device full decode step %d: %w", step, err)
 		}
 		logitsVal, err := retained.CopyToHost(ctx, dgraph.Logits)
-		if err = errors.Join(err, retained.Release(ctx)); err != nil {
+		if err = errors.Join(err, retained.Release()); err != nil {
 			return res, err
 		}
 		devTop := ArgmaxF32(logitsVal.Data)

@@ -68,7 +68,7 @@ func decodePagePairOnce(t *testing.T, runner *Runner, length int) tokenizer.Toke
 	if err != nil {
 		t.Fatalf("prefill of %d tokens: %v", length, err)
 	}
-	defer past.Release(ctx)
+	defer past.Release()
 	if past.Tokens != uint32(length) {
 		t.Fatalf("prefill of %d tokens left %d in the cache", length, past.Tokens)
 	}
@@ -76,6 +76,6 @@ func decodePagePairOnce(t *testing.T, runner *Runner, length int) tokenizer.Toke
 	if err != nil {
 		t.Fatalf("decode step after %d tokens: %v", length, err)
 	}
-	defer next.Release(ctx)
+	defer next.Release()
 	return next.Selected
 }

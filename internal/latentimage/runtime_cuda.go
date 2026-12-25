@@ -761,7 +761,7 @@ func (g *Generator) decode(ctx context.Context, session *Generator) (EncodedImag
 	if err != nil {
 		return EncodedImage{}, err
 	}
-	if err := g.pipeline.Finish(ctx); err != nil {
+	if err := g.pipeline.Finish(); err != nil {
 		return EncodedImage{}, err
 	}
 	g.completed = true

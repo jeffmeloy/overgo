@@ -205,7 +205,7 @@ func (r *Runner) loadCard(ctx context.Context) error {
 	held := r.lockCard()
 	err := held.loadCardLocked(ctx)
 	if err != nil {
-		err = errors.Join(err, held.releaseCardLocked(context.WithoutCancel(ctx)))
+		err = errors.Join(err, held.releaseCardLocked())
 	} else {
 		r.parked = false
 	}
@@ -216,7 +216,7 @@ func (r *Runner) loadCard(ctx context.Context) error {
 	if err := r.readyCard(ctx); err != nil {
 		held := r.lockCard()
 		r.parked = true
-		err = errors.Join(err, held.releaseCardLocked(context.WithoutCancel(ctx)))
+		err = errors.Join(err, held.releaseCardLocked())
 		r.mu.Unlock()
 		return err
 	}
@@ -384,7 +384,7 @@ func (r *Runner) ReleaseDevice(ctx context.Context) (restore func(context.Contex
 	r.parked = true
 	// A parked runner keeps nothing of its card state to release later, so a cancelled park must still free it, as a
 	// failed load and a close do.
-	return r.restoreDevice, held.releaseCardLocked(context.WithoutCancel(ctx))
+	return r.restoreDevice, held.releaseCardLocked()
 }
 
 // restoreDevice loads the card state of a parked runner back through the open's load (loadCard), from the model the
@@ -678,7 +678,7 @@ func (r *Runner) Close() error {
 		return nil
 	}
 	r.closed, r.parked = true, true
-	cardErr := held.releaseCardLocked(context.Background())
+	cardErr := held.releaseCardLocked()
 	host := r.preparedModel.detachHost()
 	r.mu.Unlock()
 	return errors.Join(cardErr, host.close())
@@ -686,21 +686,21 @@ func (r *Runner) Close() error {
 
 // releaseCardLocked gives back the card state, its prompt caches and what requests made on the card first and the
 // weight stores, executor and device worker last, and leaves the runner the zero cardState it had before its load.
-func (r heldRunner) releaseCardLocked(ctx context.Context) error {
+func (r heldRunner) releaseCardLocked() error {
 	r.reading.Lock()
 	defer r.reading.Unlock()
 	caches := r.detachPromptCaches()
-	_, cacheErr := releasePromptCaches(ctx, caches)
+	_, cacheErr := releasePromptCaches(caches)
 	err := errors.Join(
 		cacheErr,
-		r.releaseSpanSlots(ctx),
-		r.releaseHyperDraftHistory(ctx),
-		releaseKept(&r.qsaRope, func(rope *qsaRope) error { return rope.buffer.Release(ctx) }),
-		r.releaseQSAStage(ctx),
-		r.freeQSASession(ctx),
-		r.qsaWindow.release(ctx),
-		r.strata.close(ctx, r.cuda),
-		r.strataDraft.close(ctx),
+		r.releaseSpanSlots(),
+		r.releaseHyperDraftHistory(),
+		releaseKept(&r.qsaRope, func(rope *qsaRope) error { return rope.buffer.Release() }),
+		r.releaseQSAStage(),
+		r.freeQSASession(),
+		r.qsaWindow.release(),
+		r.strata.close(r.cuda),
+		r.strataDraft.close(),
 		closeAcceleratorResources(r.decodeWeights, r.rawWeights, r.deviceWeights, r.cuda, r.worker),
 	)
 	*r.cardState = cardState{}
@@ -724,20 +724,20 @@ func (s *cardState) detachPromptCaches() []*cachedPrompt {
 	return caches
 }
 
-func releasePromptCaches(ctx context.Context, caches []*cachedPrompt) ([]*cachedPrompt, error) {
+func releasePromptCaches(caches []*cachedPrompt) ([]*cachedPrompt, error) {
 	var errs []error
 	failed := caches[:0]
 	for _, promptCache := range caches {
 		held := promptCache.Boundaries[:0]
 		for _, boundary := range promptCache.Boundaries {
-			if err := boundary.Release(ctx); err != nil {
+			if err := boundary.Release(); err != nil {
 				errs = append(errs, err)
 				held = append(held, boundary)
 			}
 		}
 		promptCache.Boundaries = held
 		if promptCache.Device != nil {
-			if err := promptCache.Device.Release(ctx); err != nil {
+			if err := promptCache.Device.Release(); err != nil {
 				errs = append(errs, err)
 				failed = append(failed, promptCache)
 				continue

@@ -168,7 +168,7 @@ func (e *Executor) SetGraphExecCapacity(capacity int) error {
 // it kept, whose frames may name the staging buffer, and gives that buffer back to the pool, so it holds what an executor
 // never raised holds, once the pool trims (ReleaseStageMemory). It runs whatever the caller's context says
 // (device.Worker.Cleanup).
-func (e *Executor) StopKeepingFrames(context.Context) error {
+func (e *Executor) StopKeepingFrames() error {
 	if e == nil {
 		return nil
 	}

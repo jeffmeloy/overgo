@@ -3,7 +3,6 @@
 package inference
 
 import (
-	"context"
 	"math"
 	"slices"
 	"testing"
@@ -35,7 +34,7 @@ func TestSpanCheckpointKeepsThePendingTokens(t *testing.T) {
 		t.Helper()
 		cache := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, tokens, past, nil, checkpoints...))(t)
 		t.Cleanup(func() {
-			if err := cache.Release(context.Background()); err != nil {
+			if err := cache.Release(); err != nil {
 				t.Error(err)
 			}
 		})

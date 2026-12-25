@@ -29,7 +29,7 @@ func compileResidentWeights(
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, session.Release(ctx, program))
+			err = errors.Join(err, session.Release(program))
 		}
 	}()
 	source, err := safetensors.OpenSource(sourcePath)
@@ -167,7 +167,7 @@ func compileResidentStatic(
 	defer processmeasure.Stage(ctx, label+"'s static inputs bound")()
 	for node, values := range inputs {
 		if err := session.BindF32(ctx, program, "static:"+label, node, values); err != nil {
-			return nil, errors.Join(fmt.Errorf("%s: tensor %s: %w", label, node.Name, err), session.Release(context.Background(), program))
+			return nil, errors.Join(fmt.Errorf("%s: tensor %s: %w", label, node.Name, err), session.Release(program))
 		}
 	}
 	return program, nil

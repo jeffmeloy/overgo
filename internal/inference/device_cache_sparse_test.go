@@ -48,7 +48,7 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 	past := testcheck.Must(heldForTest(r).uploadDeviceCache(t.Context(), expected))(t)
 	defer func() {
 		if past != nil {
-			if err := past.Release(context.Background()); err != nil {
+			if err := past.Release(); err != nil {
 				t.Error(err)
 			}
 		}
@@ -110,7 +110,7 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 				t.Fatalf("canceled append error=%v", err)
 			}
 			for _, storage := range storages {
-				testcheck.NoError(t, storage.release(context.Background()))
+				testcheck.NoError(t, storage.release())
 			}
 			if past.storage.refs != before {
 				t.Fatalf("canceled append retained storage refs=%d want=%d", past.storage.refs, before)
@@ -136,7 +136,7 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 		}
 		if total == 6 {
 			check(past, expected)
-			testcheck.NoError(t, past.storage.release(t.Context()))
+			testcheck.NoError(t, past.storage.release())
 		}
 		advance := func(value reference.Value) reference.Value {
 			shape, _ := tensor.WithTrailingExtent(value.Shape, uint64(total))
@@ -159,7 +159,7 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 			expected.Layers[0].States[name] = state
 		}
 		check(next, expected)
-		testcheck.NoError(t, past.Release(t.Context()))
+		testcheck.NoError(t, past.Release())
 		past = next
 	}
 }

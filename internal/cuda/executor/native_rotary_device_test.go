@@ -32,7 +32,7 @@ func TestNativeRotaryLifetime(t *testing.T) {
 			t.Fatal("canceled execution", err)
 		}
 		first := testcheck.Must(cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds))(t)
-		testcheck.NoError(t, cuda.ReleaseWeightStaging(t.Context()))
+		testcheck.NoError(t, cuda.ReleaseWeightStaging())
 		again := testcheck.Must(cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds))(t)
 		compare(t, again[out].Data, first[out].Data, accuracyExact)
 	}

@@ -187,8 +187,8 @@ func (r heldRunner) generateStrataRound(
 		return ids, nil, false, err
 	}
 	if live != past && !r.ownsDevicePromptCache(past) {
-		if err := past.Release(ctx); err != nil {
-			return ids, nil, false, errors.Join(err, live.Release(context.Background()))
+		if err := past.Release(); err != nil {
+			return ids, nil, false, errors.Join(err, live.Release())
 		}
 	}
 	// The first window reads the prompt's last token, or the token a prompt read whole gave.
@@ -441,7 +441,7 @@ func (r heldRunner) generateStrataRound(
 	}
 	next, endErr := r.endStrataRound(ctx, round, live, fed, ids[len(ids)-1])
 	if endErr == nil && !r.ownsDevicePromptCache(live) {
-		endErr = live.Release(ctx)
+		endErr = live.Release()
 	}
 	return ids, next, triggered, errors.Join(loopErr, endErr)
 }

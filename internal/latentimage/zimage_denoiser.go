@@ -375,7 +375,7 @@ func (d *ZImageDenoiser) execute(ctx context.Context, inputs map[*tensor.Tensor]
 		return nil, err
 	}
 	var previous *executor.RetainedOutputs
-	defer func() { err = errors.Join(err, previous.Release(ctx), fixed.Release(ctx)) }()
+	defer func() { err = errors.Join(err, previous.Release(), fixed.Release()) }()
 	joint, ok := fixed.Value(p.joint)
 	embedding, valid := fixed.Value(p.embedding)
 	if !ok || !valid {
@@ -386,7 +386,7 @@ func (d *ZImageDenoiser) execute(ctx context.Context, inputs map[*tensor.Tensor]
 	err = d.blocks.ForEachBlock(ctx, func(_ int, weights []driver.DevicePtr) error {
 		copy(ptrs[2:], weights)
 		next, runErr := d.session.Retain(ctx, d.layer, nil, ptrs)
-		releaseErr := previous.Release(ctx)
+		releaseErr := previous.Release()
 		previous = next
 		if err := errors.Join(runErr, releaseErr); err != nil {
 			return err

@@ -197,7 +197,7 @@ func wanSessions() (*wanDirector, error) {
 			return latentvideo.LoadWanRuntime(ctx, store, path, program, request)
 		},
 		func(ctx context.Context, runtime *latentvideo.WanRuntime, request latentvideo.WanRequest) error {
-			return runtime.Reset(ctx, request)
+			return runtime.Reset(request)
 		},
 		latentvideo.RegisterWanRuntime,
 	)
@@ -225,7 +225,7 @@ func studentSessions() (*studentDirector, error) {
 		latentvideo.ValidateWanRequestForm,
 		latentvideo.LoadWanStudentRuntime,
 		func(ctx context.Context, runtime *latentvideo.WanStudentRuntime, request latentvideo.WanRequest) error {
-			return runtime.Reset(ctx, request)
+			return runtime.Reset(request)
 		},
 		latentvideo.RegisterWanStudentRuntime,
 	)
@@ -245,7 +245,7 @@ func editSessions() (*editDirector, error) {
 			return latentvideo.LoadLiveEditRuntime(ctx, store, path, program, request)
 		},
 		func(ctx context.Context, runtime *latentvideo.LiveEditRuntime, request latentvideo.ReferenceEditRequest) error {
-			return runtime.Reset(ctx, request)
+			return runtime.Reset(request)
 		},
 		latentvideo.RegisterLiveEditRuntime,
 		func(request latentvideo.ReferenceEditRequest) (map[recipe.PortName]capabilityruntime.MappedInput, error) {
@@ -389,7 +389,7 @@ func deviceReconstruction() capabilityruntime.Executor {
 		latentvideo.ValidateReconstructionRequest,
 		capabilityruntime.IgnoreInput[latentvideo.ReconstructionRequest](latentvideo.LoadAutoencoderRuntime),
 		func(ctx context.Context, runtime *latentvideo.AutoencoderRuntime, request latentvideo.ReconstructionRequest) error {
-			return runtime.Reset(ctx, request)
+			return runtime.Reset(request)
 		},
 		latentvideo.RegisterAutoencoderRuntime,
 	)

@@ -42,7 +42,7 @@ func TestFlashNextMTPHistoryDraftsAsOneRead(t *testing.T) {
 	defer runner.mu.Unlock()
 	ctx := t.Context()
 	span := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, ids, nil, nil))(t)
-	defer span.Release(context.Background())
+	defer span.Release()
 	first, cells := len(prompt)-1, len(ids)-1
 	whole, wholeKeys, err := runner.draftOverCells(ctx, span.SpanHidden, ids, first, cells)
 	testcheck.NoError(t, err)
@@ -125,7 +125,7 @@ func TestFlashNextMTPHistoryHoldsThePrompt(t *testing.T) {
 	defer runner.mu.Unlock()
 	ctx := t.Context()
 	span := testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, ids, nil, nil))(t)
-	defer span.Release(context.Background())
+	defer span.Release()
 	_, wholeKeys, err := runner.draftOverCells(ctx, span.SpanHidden, ids, 0, len(ids)-1)
 	testcheck.NoError(t, err)
 	history := runner.hyperDraft.history
@@ -228,7 +228,7 @@ func (r *Runner) draftOverCells(ctx context.Context, hidden reference.Value, ids
 	values, err := retained.CopyToHost(ctx, selection)
 	keys, keysErr := retained.CopyToHost(ctx, block.Key)
 	err = errors.Join(err, keysErr)
-	if err = errors.Join(err, retained.Release(ctx)); err != nil {
+	if err = errors.Join(err, retained.Release()); err != nil {
 		return nil, reference.Value{}, err
 	}
 	drafts := make([]tokenizer.TokenID, cells)

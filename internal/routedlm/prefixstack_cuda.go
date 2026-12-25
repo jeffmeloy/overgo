@@ -100,7 +100,7 @@ func RunDevicePrefixStacks(
 	uploads := device.NewAllocationSet(worker)
 	cleanup := context.WithoutCancel(ctx)
 	defer func() {
-		result = errors.Join(result, cuda.ReleaseWeightStaging(cleanup), uploads.Close(cleanup))
+		result = errors.Join(result, cuda.ReleaseWeightStaging(), uploads.Close(cleanup))
 	}()
 	for layer := 0; layer < cfg.NumHiddenLayers; layer++ {
 		// Branch 0's layer is read and uploaded here unless the caller lends it resident (DeviceBranchWeights).
@@ -122,17 +122,17 @@ func RunDevicePrefixStacks(
 			}
 			hiddenValue, err := retained.CopyToHost(ctx, branch.graph.Output)
 			if err != nil {
-				return nil, stats, errors.Join(err, retained.Release(cleanup))
+				return nil, stats, errors.Join(err, retained.Release())
 			}
 			keyValue, err := retained.CopyToHost(ctx, branch.graph.KeyKV)
 			if err != nil {
-				return nil, stats, errors.Join(err, retained.Release(cleanup))
+				return nil, stats, errors.Join(err, retained.Release())
 			}
 			valueValue, err := retained.CopyToHost(ctx, branch.graph.ValueKV)
 			if err != nil {
-				return nil, stats, errors.Join(err, retained.Release(cleanup))
+				return nil, stats, errors.Join(err, retained.Release())
 			}
-			if err := retained.Release(cleanup); err != nil {
+			if err := retained.Release(); err != nil {
 				return nil, stats, err
 			}
 			branch.hidden = hiddenValue.Data

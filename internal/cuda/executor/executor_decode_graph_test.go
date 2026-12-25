@@ -138,7 +138,7 @@ func decodeLogits(t *testing.T, retained *RetainedOutputs, err error, output *te
 	t.Helper()
 	testcheck.NoError(t, err)
 	host, copyErr := retained.CopyToHost(t.Context(), output)
-	testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
+	testcheck.NoError(t, errors.Join(copyErr, retained.Release()))
 	return bytes.Clone(driver.Bytes(host.Data))
 }
 

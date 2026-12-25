@@ -372,7 +372,7 @@ func assertCanceledDecodeStorage(t *testing.T, pipeline *ResidentImagePipeline) 
 	var bridgeChecks atomic.Int64
 	control := lifetimeContext{Context: t.Context(), onCheck: func() { bridgeChecks.Add(1) }}
 	probe := testcheck.Must(pipeline.runtime.Retain(control, pipeline.vaeBridge, nil, []driver.DevicePtr{pipeline.latent.value.Pointer}))(t)
-	testcheck.NoError(t, probe.Release(t.Context()))
+	testcheck.NoError(t, probe.Release())
 	if bridgeChecks.Load() == 0 {
 		t.Fatal("bridge did not exercise cancellation checks")
 	}

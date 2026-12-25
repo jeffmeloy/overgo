@@ -218,7 +218,7 @@ func (r heldRunner) newQSACells(ctx context.Context, capacity uint32) (*qsaCells
 	}
 	if session := r.matchingQSASession(capacity); session != nil && session.holders.CompareAndSwap(0, 1) {
 		if err := r.cuda.WriteDeviceBytes(ctx, qsaResetWrites(session, r.qsaLayers)); err != nil {
-			return nil, errors.Join(err, session.release(context.WithoutCancel(ctx)))
+			return nil, errors.Join(err, session.release())
 		}
 		return session, nil
 	}
@@ -251,7 +251,7 @@ func (r heldRunner) allocateQSACells(ctx context.Context, capacity uint32) (*qsa
 	}
 	cells := &qsaCells{buffer: buffer, capacity: capacity, slots: slots, layers: make([]qsaLayerCells, len(r.qsaLayers))}
 	fail := func(cause error) (*qsaCells, error) {
-		return nil, errors.Join(cause, cells.release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(cause, cells.release())
 	}
 	whole, err := buffer.Value(tensor.MustShape(layout.total / f32Bytes))
 	if err != nil {
@@ -395,7 +395,7 @@ func (r heldRunner) forkQSACells(ctx context.Context, source *qsaCells, count, c
 		// streamed state's slots start empty, as a fork's do.
 		source.holders.Add(1)
 		if err := r.cuda.WriteDeviceBytes(ctx, qsaEvictWrites(source, r.qsaLayers)); err != nil {
-			return nil, errors.Join(err, source.release(context.WithoutCancel(ctx)))
+			return nil, errors.Join(err, source.release())
 		}
 		return source, nil
 	}
@@ -404,7 +404,7 @@ func (r heldRunner) forkQSACells(ctx context.Context, source *qsaCells, count, c
 		return cells, err
 	}
 	if cells.slots == 0 && source.slots > 0 {
-		return nil, errors.Join(errors.New("inference: QSA cells do not move from streamed to resident"), cells.release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(errors.New("inference: QSA cells do not move from streamed to resident"), cells.release())
 	}
 	pages := uint64(count+tensor.QSABlockCells-1) / tensor.QSABlockCells
 	pooled := min(uint64(count)/tensor.QSABlockCells+tensor.QSAPooledSpare, uint64(source.capacity)/tensor.QSABlockCells+tensor.QSAPooledSpare)
@@ -442,7 +442,7 @@ func (r heldRunner) forkQSACells(ctx context.Context, source *qsaCells, count, c
 		err = r.cuda.ReadDeviceBytes(ctx, reads)
 	}
 	if err != nil {
-		return nil, errors.Join(err, cells.release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, cells.release())
 	}
 	return cells, nil
 }
@@ -464,7 +464,7 @@ func (r heldRunner) qsaSessionKeeps(source *qsaCells, count, capacity uint32) bo
 }
 
 // release frees the cells, or drops a holder of the session's, which the runner frees at its close (freeQSASession).
-func (c *qsaCells) release(ctx context.Context) error {
+func (c *qsaCells) release() error {
 	if c == nil {
 		return nil
 	}
@@ -472,36 +472,36 @@ func (c *qsaCells) release(ctx context.Context) error {
 		c.holders.Add(-1)
 		return nil
 	}
-	return c.free(ctx)
+	return c.free()
 }
 
 // freeQSASession frees the runner's session cells.
-func (r heldRunner) freeQSASession(ctx context.Context) error {
+func (r heldRunner) freeQSASession() error {
 	if r.qsaSession == nil {
 		return nil
 	}
-	err := r.qsaSession.free(ctx)
+	err := r.qsaSession.free()
 	if err == nil {
 		r.qsaSession = nil
 	}
 	return err
 }
 
-func (c *qsaCells) free(ctx context.Context) error {
+func (c *qsaCells) free() error {
 	var errs []error
 	if c.buffer != nil {
-		if err := c.buffer.Release(ctx); err != nil {
+		if err := c.buffer.Release(); err != nil {
 			errs = append(errs, err)
 		} else {
 			c.buffer = nil
 		}
 	}
-	if err := c.host.Release(ctx); err != nil {
+	if err := c.host.Release(); err != nil {
 		errs = append(errs, err)
 	} else {
 		c.host = nil
 	}
-	if err := c.live.release(ctx); err != nil {
+	if err := c.live.release(); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
@@ -528,7 +528,7 @@ func (r heldRunner) qsaStagePool(ctx context.Context, capacity uint32) (*qsaStag
 	if r.qsaStage != nil && r.qsaStage.capacity >= capacity {
 		return r.qsaStage, nil
 	}
-	if err := r.releaseQSAStage(ctx); err != nil {
+	if err := r.releaseQSAStage(); err != nil {
 		return nil, err
 	}
 	bytes := qsaStageBytes(capacity)
@@ -538,7 +538,7 @@ func (r heldRunner) qsaStagePool(ctx context.Context, capacity uint32) (*qsaStag
 	}
 	whole, err := buffer.Value(tensor.MustShape(bytes / f32Bytes))
 	if err != nil {
-		return nil, errors.Join(err, buffer.Release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, buffer.Release())
 	}
 	pages := uint64(capacity) / tensor.QSABlockCells
 	stage := &qsaStage{buffer: buffer, capacity: capacity}
@@ -557,13 +557,13 @@ func (r heldRunner) qsaStagePool(ctx context.Context, capacity uint32) (*qsaStag
 		identity[page] = int32(page)
 	}
 	if err := r.cuda.WriteDeviceBytes(ctx, []executor.DeviceBytes{{Pointer: stage.table.Pointer, Data: int32Bytes(identity)}}); err != nil {
-		return nil, errors.Join(err, buffer.Release(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, buffer.Release())
 	}
 	r.qsaStage = stage
 	return stage, nil
 }
 
 // releaseQSAStage releases the runner's staging pool.
-func (r heldRunner) releaseQSAStage(ctx context.Context) error {
-	return releaseKept(&r.qsaStage, func(stage *qsaStage) error { return stage.buffer.Release(ctx) })
+func (r heldRunner) releaseQSAStage() error {
+	return releaseKept(&r.qsaStage, func(stage *qsaStage) error { return stage.buffer.Release() })
 }

@@ -85,7 +85,7 @@ func verifyMOSSConditioningModel(ctx context.Context, runtime *graphruntime.Resi
 				if err != nil {
 					return err
 				}
-				defer runtime.Release(ctx, program)
+				defer runtime.Release(program)
 				p.feeds[p.input] = reference.Value{Shape: p.input.Shape, Data: hidden}
 				previous := map[string][sha256.Size]byte{}
 				for pass := range tensor.PairedExtent {

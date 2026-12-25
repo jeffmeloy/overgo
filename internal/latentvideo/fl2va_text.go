@@ -98,7 +98,7 @@ func encodeFL2VAText(ctx context.Context, encoderPath string, p *latentimage.H3Q
 		return nil, nil, nil, errors.New("FL2VA: invalid text connector result")
 	}
 	if stream.keep {
-		if err = session.ReleaseStageMemory(ctx); err != nil {
+		if err = session.ReleaseStageMemory(); err != nil {
 			return nil, nil, nil, err
 		}
 		weights.text, session = session, nil
@@ -267,7 +267,7 @@ func (s *fl2vaTextStream) bind(ctx context.Context, g *fl2vaTextGraph, keep bool
 			err = s.session.Bind(ctx, program, s.path, node.Name, node, payload)
 		}
 		if err != nil {
-			return nil, errors.Join(fmt.Errorf("FL2VA text %s: %w", node.Name, err), s.session.Release(ctx, program))
+			return nil, errors.Join(fmt.Errorf("FL2VA text %s: %w", node.Name, err), s.session.Release(program))
 		}
 	}
 	return program, nil
@@ -284,7 +284,7 @@ func (s *fl2vaTextStream) encode(ctx context.Context, p *latentimage.H3QwenPromp
 	var retained []*executor.RetainedOutputs
 	defer func() {
 		for _, rows := range retained {
-			err = errors.Join(err, rows.Release(ctx))
+			err = errors.Join(err, rows.Release())
 		}
 	}()
 	var pointers []driver.DevicePtr
@@ -301,7 +301,7 @@ func (s *fl2vaTextStream) encode(ctx context.Context, p *latentimage.H3QwenPromp
 		}
 		rows, runErr := s.session.Retain(ctx, program, g.feeds, pointers[max(0, i-1):])
 		retained = append(retained, rows)
-		if err := errors.Join(runErr, s.session.Release(ctx, program)); err != nil {
+		if err := errors.Join(runErr, s.session.Release(program)); err != nil {
 			return nil, err
 		}
 		value, ok := rows.Value(g.output)
@@ -315,7 +315,7 @@ func (s *fl2vaTextStream) encode(ctx context.Context, p *latentimage.H3QwenPromp
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, s.session.Release(ctx, program)) }()
+	defer func() { err = errors.Join(err, s.session.Release(program)) }()
 	results, err := s.session.ExecuteDevice(ctx, program, nil, pointers)
 	if err != nil {
 		return nil, err

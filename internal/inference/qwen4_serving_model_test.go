@@ -186,7 +186,7 @@ func TestQwen4DraftAndRollbackMatchOrdinaryDecode(t *testing.T) {
 	ctx := t.Context()
 	clearCache := func() {
 		t.Helper()
-		_, err := h.yieldPromptCaches(ctx, nil)
+		_, err := h.yieldPromptCaches(nil)
 		testcheck.NoError(t, err)
 	}
 	type result struct {
@@ -308,9 +308,9 @@ func checkQwen4RejectedState(t *testing.T, r *Runner, c qwen4History) {
 	read := func(rejected tokenizer.TokenID) *KVCache {
 		t.Helper()
 		base := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, c.Prompt, nil, nil))(t)
-		defer func() { testcheck.NoError(t, base.Release(ctx)) }()
+		defer func() { testcheck.NoError(t, base.Release()) }()
 		span := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedySpan, []tokenizer.TokenID{c.Tokens[0], rejected}, base, nil, 1))(t)
-		defer func() { testcheck.NoError(t, span.Release(ctx)) }()
+		defer func() { testcheck.NoError(t, span.Release()) }()
 		if span.SpanSelected[0] == rejected {
 			t.Fatal("expected a wrong proposal")
 		}

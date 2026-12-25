@@ -133,7 +133,7 @@ func (r heldRunner) readyQSASession(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return cells.release(ctx)
+	return cells.release()
 }
 
 // planQSASession leaves room for the persistent parts of all three phases.
@@ -203,7 +203,7 @@ func (r heldRunner) openStrataRound(ctx context.Context) (*strataRound, error) {
 		err = loader.Load(ctx, nil)
 	}
 	if err != nil {
-		return nil, errors.Join(err, round.close(context.WithoutCancel(ctx), r.cuda))
+		return nil, errors.Join(err, round.close(r.cuda))
 	}
 	round.cpu = hostexpert.NewCorePool()
 	r.strata = round
@@ -211,19 +211,19 @@ func (r heldRunner) openStrataRound(ctx context.Context) (*strataRound, error) {
 }
 
 // close releases the round.
-func (s *strataRound) close(ctx context.Context, cuda *executor.Executor) error {
+func (s *strataRound) close(cuda *executor.Executor) error {
 	if s == nil {
 		return nil
 	}
 	var errs []error
 	if s.round != nil {
-		errs = append(errs, cuda.CloseStrataRound(ctx, s.round))
+		errs = append(errs, cuda.CloseStrataRound(s.round))
 	}
 	if s.drafter != nil {
-		errs = append(errs, cuda.CloseStrataDrafter(ctx, s.drafter))
+		errs = append(errs, cuda.CloseStrataDrafter(s.drafter))
 	}
 	if s.promptLast != nil {
-		errs = append(errs, s.promptLast.Release(ctx))
+		errs = append(errs, s.promptLast.Release())
 	}
 	for _, store := range []*modeldevice.DeviceConvertedWeights{s.bf16, s.f16} {
 		if store != nil {
@@ -422,7 +422,7 @@ func (r heldRunner) beginStrataRound(ctx context.Context, past *deviceKVCache, f
 	}
 	if round.round == nil || !strataRoundSame(round.spec, spec) {
 		if round.round != nil {
-			if err := r.cuda.CloseStrataRound(ctx, round.round); err != nil {
+			if err := r.cuda.CloseStrataRound(round.round); err != nil {
 				return nil, err
 			}
 			round.round = nil
@@ -616,7 +616,7 @@ func (r heldRunner) endStrataRound(ctx context.Context, round *strataRound, past
 		}
 	}
 	if err := rebuildDeviceCachePages(next, r.program.Decode.Session, r.cacheType); err != nil {
-		return nil, errors.Join(err, next.Release(context.Background()))
+		return nil, errors.Join(err, next.Release())
 	}
 	return next, nil
 }

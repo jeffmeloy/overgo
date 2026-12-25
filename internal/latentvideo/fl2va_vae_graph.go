@@ -243,7 +243,7 @@ func (profile FL2VAProfile) prepareFL2VAVAE(ctx context.Context, s *graphruntime
 		if side <= minimum {
 			return nil, nil, fmt.Errorf("FL2VA video VAE after graph allocation: %w", &executor.MemoryCapacityError{Required: need, Available: available})
 		}
-		if err := s.ReleaseStageMemory(ctx); err != nil {
+		if err := s.ReleaseStageMemory(); err != nil {
 			return nil, nil, err
 		}
 	}

@@ -405,7 +405,7 @@ func TestWanContextLifetime(t *testing.T) {
 		project := func(branch, source int) {
 			t.Helper()
 			if retained[branch] != nil {
-				testcheck.NoError(t, retained[branch].Release(ctx))
+				testcheck.NoError(t, retained[branch].Release())
 			}
 			testcheck.NoError(t, feeds.Set(input, sources[source]))
 			values := testcheck.Must(cuda.ExecuteRetainedCompiled(ctx, graph, nil, feeds, nil, nil))(t)
@@ -417,7 +417,7 @@ func TestWanContextLifetime(t *testing.T) {
 			d.run(t, func(s *device.State, f functionSet) error {
 				return packNodes(s, f, values, projected, packs[branch])
 			})
-			testcheck.NoError(t, values.Release(ctx))
+			testcheck.NoError(t, values.Release())
 			if _, ok := values.Value(projected[0]); ok {
 				t.Fatal("packed branch still owns F32 context")
 			}
@@ -487,7 +487,7 @@ func TestWanContextLifetime(t *testing.T) {
 		t.Logf("peak through unrounded switch %d B", testcheck.Must(cuda.worker.MemoryStats())(t).PeakBytes)
 		for _, held := range retained {
 			if held != nil {
-				testcheck.NoError(t, held.Release(ctx))
+				testcheck.NoError(t, held.Release())
 			}
 		}
 		if control[0] == control[1] || end.PeakBytes < start.CurrentBytes+uint64(2*branchBytes) {

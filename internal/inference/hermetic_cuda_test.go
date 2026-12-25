@@ -231,7 +231,7 @@ func deviceCacheRoundTrip(t *testing.T, runner *Runner, prompt, appended []token
 			if next[index], err = heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{token}, past, nil); err != nil {
 				t.Fatalf("append %d: %v", step, err)
 			}
-			_ = past.Release(ctx)
+			_ = past.Release()
 		}
 		original, uploaded = next[0], next[1]
 		if !slices.EqualFunc(original.Logits, uploaded.Logits, func(left, right float32) bool {
@@ -243,8 +243,8 @@ func deviceCacheRoundTrip(t *testing.T, runner *Runner, prompt, appended []token
 	if original.Tokens <= uint32(capacity) {
 		t.Fatalf("the appends end at %d tokens, inside the %d-token page", original.Tokens, capacity)
 	}
-	_ = original.Release(ctx)
-	_ = uploaded.Release(ctx)
+	_ = original.Release()
+	_ = uploaded.Release()
 }
 
 // TestHermeticCUDACapacityCachePageBoundary drives the capacity decode session

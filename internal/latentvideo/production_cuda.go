@@ -231,7 +231,7 @@ func (r *WanRuntime) estimateClipDepth(ctx context.Context, frames []image.Image
 	done := processmeasure.Stage(ctx, "depth read")
 	defer done()
 	// The depth reads' run memory goes back on every exit, a cancelled read among them.
-	defer func() { err = errors.Join(err, r.depthSession.ReleaseStageMemory(ctx)) }()
+	defer func() { err = errors.Join(err, r.depthSession.ReleaseStageMemory()) }()
 	out := make([]image.Image, len(frames))
 	for i, frame := range frames {
 		if err := ctx.Err(); err != nil {
@@ -371,7 +371,7 @@ func (r *WanRuntime) resolve(ctx context.Context, request WanRequest) (WanReques
 	return request, validateWanRequest(request)
 }
 
-func (r *WanRuntime) Reset(_ context.Context, request WanRequest) error {
+func (r *WanRuntime) Reset(request WanRequest) error {
 	if r == nil || r.generator == nil {
 		return errors.New("latent video: Wan runtime is closed")
 	}
@@ -654,7 +654,7 @@ func LoadLiveEditRuntime(ctx context.Context, store artifact.Reader, path string
 	return &LiveEditRuntime{runtime: runtime, profile: profile, held: release}, nil
 }
 
-func (r *LiveEditRuntime) Reset(context.Context, ReferenceEditRequest) error {
+func (r *LiveEditRuntime) Reset(ReferenceEditRequest) error {
 	if r == nil || r.runtime == nil {
 		return errors.New("latent video: LiveEdit runtime is closed")
 	}

@@ -270,7 +270,7 @@ func h3Denoise(ctx context.Context, path string, hidden []float32, tags []int32,
 	if err != nil {
 		return out, err
 	}
-	if err = session.Release(ctx, text); err != nil {
+	if err = session.Release(text); err != nil {
 		return out, err
 	}
 	static := map[*tensor.Tensor][]float32{dit.text: result[refiner.output].Data, dit.rope: layout.rope}

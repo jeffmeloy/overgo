@@ -45,10 +45,7 @@ func TestWeightStagingPhaseRelease(t *testing.T) {
 	}); err != nil || staging == 0 {
 		t.Fatalf("staging acquisition: bytes=%d err=%v", staging, err)
 	}
-	canceled, cancel := context.WithCancelCause(t.Context())
-	cancel(context.Canceled)
-	// A cancelled phase releases its staging as any does (device.Worker.Cleanup).
-	testcheck.NoError(t, cuda.ReleaseWeightStaging(canceled))
+	testcheck.NoError(t, cuda.ReleaseWeightStaging())
 	testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error {
 		if got := state.Driver.MemoryStats().CurrentBytes; got != before-staging {
 			t.Errorf("phase release retained bytes=%d want=%d", got, before-staging)
@@ -62,12 +59,12 @@ func TestWeightStagingPhaseRelease(t *testing.T) {
 	got, err := first.CopyToHost(t.Context(), output)
 	testcheck.NoError(t, err)
 	compare(t, got.Data, want.Data, accuracyExact)
-	testcheck.NoError(t, first.Release(t.Context()))
+	testcheck.NoError(t, first.Release())
 	second, err := cuda.ExecuteRetainedCompiled(t.Context(), graph, feeds, inputs, nil, nil)
 	testcheck.NoError(t, err)
 	got = testcheck.Must(second.CopyToHost(t.Context(), output))(t)
 	compare(t, got.Data, want.Data, accuracyExact)
-	testcheck.NoError(t, second.Release(t.Context()))
+	testcheck.NoError(t, second.Release())
 	t.Logf("released staging bytes=%d; retained output and recaptured execution are exact", staging)
 }
 
@@ -161,7 +158,7 @@ func TestPromptMemoryGivesBackItsLoan(t *testing.T) {
 		testcheck.NoError(t, err)
 		value, err := retained.CopyToHost(t.Context(), output)
 		if err == nil {
-			err = retained.Release(t.Context())
+			err = retained.Release()
 		}
 		testcheck.NoError(t, err)
 		return value.Data

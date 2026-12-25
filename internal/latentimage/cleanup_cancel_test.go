@@ -52,7 +52,7 @@ func TestCancelledImageCleanupReturnsToBaseline(t *testing.T) {
 		defer func() { testcheck.NoError(t, session.Close(t.Context())) }()
 		programs := hostPrograms(t, 2)
 		previous := append([]*graphruntime.ResidentProgram(nil), programs...)
-		testcheck.NoError(t, handOver(canceled, session, &previous))
+		testcheck.NoError(t, handOver(session, &previous))
 		if len(previous) != 0 || held(programs) != 0 {
 			t.Fatalf("a cancelled hand-over left %d programs to release and %d holding their graphs; want none", len(previous), held(programs))
 		}
@@ -63,7 +63,7 @@ func TestCancelledImageCleanupReturnsToBaseline(t *testing.T) {
 		testcheck.NoError(t, worker.Close())
 		programs := hostPrograms(t, 2)
 		previous := append([]*graphruntime.ResidentProgram(nil), programs...)
-		if err := handOver(t.Context(), session, &previous); err == nil {
+		if err := handOver(session, &previous); err == nil {
 			t.Fatal("a hand-over on a stopped worker succeeded")
 		}
 		if len(previous) != len(programs) || held(programs) != len(programs) {

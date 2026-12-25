@@ -100,7 +100,7 @@ func TestPrefillStrataDrafterWritesEveryCell(t *testing.T) {
 		}); err != nil {
 			t.Error(err)
 		}
-		if err := e.CloseStrataDrafter(context.Background(), d); err != nil {
+		if err := e.CloseStrataDrafter(d); err != nil {
 			t.Error(err)
 		}
 	})

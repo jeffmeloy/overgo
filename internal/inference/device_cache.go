@@ -139,7 +139,7 @@ func (s *deviceCacheStorage) aliases(cache *deviceKVCache) bool {
 	return true
 }
 
-func (s *deviceCacheStorage) release(ctx context.Context) error {
+func (s *deviceCacheStorage) release() error {
 	if s == nil {
 		return nil
 	}
@@ -166,13 +166,13 @@ func (s *deviceCacheStorage) release(ctx context.Context) error {
 
 	var err error
 	if buffer != nil {
-		err = buffer.Release(context.Background())
+		err = buffer.Release()
 	}
 	if err == nil {
-		err = qsa.release(context.Background())
+		err = qsa.release()
 	}
 	if err == nil {
-		err = cells.release(context.Background())
+		err = cells.release()
 	}
 
 	s.mu.Lock()
@@ -206,7 +206,7 @@ func newDeviceCacheOwner(outputs *executor.RetainedOutputs, refs int) *deviceCac
 	return &deviceCacheOwner{outputs: outputs, refs: refs}
 }
 
-func (o *deviceCacheOwner) release(ctx context.Context) error {
+func (o *deviceCacheOwner) release() error {
 	if o == nil {
 		return nil
 	}
@@ -224,7 +224,7 @@ func (o *deviceCacheOwner) release(ctx context.Context) error {
 	o.outputs = nil
 	o.mu.Unlock()
 
-	if err := outputs.Release(ctx); err != nil {
+	if err := outputs.Release(); err != nil {
 		o.mu.Lock()
 		if o.refs == 0 && o.outputs == nil {
 			o.refs = 1
@@ -249,15 +249,15 @@ type deviceKVPage struct {
 // let go of the cache then stranded it for the runner's life: about 3 GiB of the repair worker's 64k-token context
 // at every wall limit (the qualification's tenth attempt, receipt f43d72a1), and after that a measured pass, a
 // projection switch, a park and an adapter rescale, found one at a time.
-func (c *deviceKVCache) Release(ctx context.Context) error {
+func (c *deviceKVCache) Release() error {
 	if c == nil {
 		return nil
 	}
-	if err := c.owner.release(ctx); err != nil {
+	if err := c.owner.release(); err != nil {
 		return err
 	}
 	c.owner = nil
-	if err := c.storage.release(ctx); err != nil {
+	if err := c.storage.release(); err != nil {
 		return err
 	}
 	c.storage = nil
@@ -457,7 +457,7 @@ func (r heldRunner) compactDeviceCacheForAppend(
 		}
 	}
 	if err := rebuildDeviceCachePages(next, r.program.Decode.Session, r.cacheType); err != nil {
-		return nil, errors.Join(err, next.Release(context.Background()))
+		return nil, errors.Join(err, next.Release())
 	}
 	return next, nil
 }
@@ -482,7 +482,7 @@ func (r heldRunner) forwardDeviceWindowLocked(
 	}
 	if len(tokenIDs) == tensor.SingletonExtent {
 		if err := r.commitWindowLocked(ctx, past.storage, past.Tokens, len(tokenIDs), len(tokenIDs)); err != nil {
-			return nil, errors.Join(err, next[0].Release(context.Background()))
+			return nil, errors.Join(err, next[0].Release())
 		}
 	}
 	return next[0], nil
@@ -1210,7 +1210,7 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 	}
 	if plan.encoder != nil {
 		err := plan.encoder.collect(ctx, retained)
-		return nil, errors.Join(err, retained.Release(context.WithoutCancel(ctx)), releaseStorages(storages))
+		return nil, errors.Join(err, retained.Release(), releaseStorages(storages))
 	}
 	next, err := r.assembleDeviceBatchCaches(
 		ctx, retained, storages, graphs, appends, targetPlans, sessions, hostFeeds, plan,
@@ -1224,7 +1224,7 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 			record = r.recordStrataDraftPromptLocked
 		}
 		if err = record(ctx, streams, graphs[0].hidden.Type, appends[0].Tokens, first); err != nil {
-			return nil, errors.Join(err, next[0].Release(context.Background()))
+			return nil, errors.Join(err, next[0].Release())
 		}
 	}
 	return next, err
@@ -1242,7 +1242,7 @@ func (r heldRunner) assembleDeviceBatchCaches(
 	plan deviceOutputPlan,
 ) ([]*deviceKVCache, error) {
 	fail := func(cause error) ([]*deviceKVCache, error) {
-		return nil, errors.Join(cause, retained.Release(context.Background()), releaseStorages(storages))
+		return nil, errors.Join(cause, retained.Release(), releaseStorages(storages))
 	}
 	if retained == nil || len(storages) != len(graphs) || len(appends) != len(graphs) ||
 		len(targetPlans) != len(graphs) {
@@ -2339,7 +2339,7 @@ func (r heldRunner) uploadDeviceCache(ctx context.Context, host *KVCache) (*devi
 		err = r.cuda.WriteDeviceValuesAs(ctx, writes, data, stored)
 	}
 	if err != nil {
-		return nil, errors.Join(err, cache.Release(context.Background()))
+		return nil, errors.Join(err, cache.Release())
 	}
 	for layer := range cache.Keys {
 		if plan := r.layerProgram(layer).Layer(); plan.SharedKV {
@@ -2347,7 +2347,7 @@ func (r heldRunner) uploadDeviceCache(ctx context.Context, host *KVCache) (*devi
 		}
 	}
 	if err := rebuildDeviceCachePages(cache, r.program.Decode.Session, r.cacheType); err != nil {
-		return nil, errors.Join(err, cache.Release(context.Background()))
+		return nil, errors.Join(err, cache.Release())
 	}
 	return cache, nil
 }
@@ -2362,9 +2362,9 @@ func resizeDeviceValues(values []executor.DeviceValue, count int) []executor.Dev
 // releaseStorages releases each of a failed step's cache storages, after the context that ran it, and joins what
 // their releases answer.
 func releaseStorages(storages []*deviceCacheStorage) error {
-	var errs []error
-	for _, storage := range storages {
-		errs = append(errs, storage.release(context.Background()))
+	errs := make([]error, len(storages))
+	for i, storage := range storages {
+		errs[i] = storage.release()
 	}
 	return errors.Join(errs...)
 }

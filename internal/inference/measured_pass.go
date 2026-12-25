@@ -59,7 +59,7 @@ func (r *Runner) MeasurePass(ctx context.Context, prompt, forced []tokenizer.Tok
 		if !r.persistentDeviceCache() || held.cuda == nil || held.worker == nil {
 			return errors.New("inference: a measured pass reads its prompt into the card's cache")
 		}
-		if err := held.cuda.ReleaseStageMemory(ctx); err != nil {
+		if err := held.cuda.ReleaseStageMemory(); err != nil {
 			return err
 		}
 		if _, err := held.worker.ResetPeakBytes(); err != nil {
@@ -89,7 +89,7 @@ func (r heldRunner) measurePassLocked(ctx context.Context, plan deviceOutputPlan
 	if err != nil {
 		return pass, err
 	}
-	defer func() { err = errors.Join(err, past.Release(context.WithoutCancel(ctx))) }()
+	defer func() { err = errors.Join(err, past.Release()) }()
 	read, err := processmeasure.Counter()
 	if err != nil {
 		return pass, err
@@ -120,7 +120,7 @@ func (r heldRunner) measurePassLocked(ctx context.Context, plan deviceOutputPlan
 			previous := past
 			past = next
 			// The pass has let go of the cache it replaced, so a cancelled measurement must still free it.
-			if err := previous.Release(ctx); err != nil {
+			if err := previous.Release(); err != nil {
 				return err
 			}
 			pass.Selected = append(pass.Selected, past.Selected)

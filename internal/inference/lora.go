@@ -283,7 +283,7 @@ func (r *Runner) SetLoRAScales(ctx context.Context, scales []modelapi.LoRAScale)
 	}
 	caches := held.detachPromptCaches()
 	r.mu.Unlock()
-	failed, releaseErr := releasePromptCaches(ctx, caches)
+	failed, releaseErr := releasePromptCaches(caches)
 	if len(failed) > 0 {
 		held := r.lockCard()
 		closed := r.closed
@@ -292,7 +292,7 @@ func (r *Runner) SetLoRAScales(ctx context.Context, scales []modelapi.LoRAScale)
 		}
 		r.mu.Unlock()
 		if closed {
-			_, retryErr := releasePromptCaches(context.Background(), failed)
+			_, retryErr := releasePromptCaches(failed)
 			releaseErr = errors.Join(releaseErr, retryErr)
 		}
 	}

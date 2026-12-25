@@ -26,7 +26,7 @@ func TestMOSSRotaryDenoiserCUDAGolden(t *testing.T) {
 				p := testcheck.Must(compileRotaryDenoiserProgram(denoiserSpec(), 1e-6, 2, 3, length, variant.skip, dtype.BF16, rotaryOptions{}))(t)
 				outputs, named := denoiserOutputs(p)
 				program := testcheck.Must(runtime.Compile(t.Context(), "native complete denoiser", nil, outputs...))(t)
-				defer runtime.Release(t.Context(), program)
+				defer runtime.Release(program)
 				feeds := denoiserFeeds(t, p, index, dtype.BF16)
 				for _, node := range p.weightInputs {
 					values := feeds[node].Data

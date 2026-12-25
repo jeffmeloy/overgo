@@ -409,7 +409,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 					if err != nil {
 						return workflowclock.SectionResult{}, err
 					}
-					if err := session.cuda.ReleaseStageMemory(staged); err != nil {
+					if err := session.cuda.ReleaseStageMemory(); err != nil {
 						return workflowclock.SectionResult{}, err
 					}
 					afterStats, err := session.ExecutionStats()

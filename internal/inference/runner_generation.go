@@ -126,7 +126,7 @@ func (r heldRunner) generateHeld(
 	defer func() {
 		if deviceCache != nil &&
 			!r.ownsDevicePromptCache(deviceCache) {
-			_ = deviceCache.Release(context.Background())
+			_ = deviceCache.Release()
 		}
 	}()
 	// A request Strata's round decodes reads its prompt but the last token, which the round's first window reads alone
@@ -148,7 +148,7 @@ func (r heldRunner) generateHeld(
 		cached := 0
 		if useDeviceCache {
 			if options.CachePrompt {
-				deviceCache, cached, err = r.devicePromptPrefix(ctx, read, options, deviceGreedy, needLogits)
+				deviceCache, cached, err = r.devicePromptPrefix(read, options, deviceGreedy, needLogits)
 				if err != nil {
 					return nil, "", err
 				}
@@ -164,7 +164,7 @@ func (r heldRunner) generateHeld(
 					return nil, "", planErr
 				}
 				if deviceCache == nil && options.CachePrompt {
-					if err := r.releaseEvictedPromptCaches(ctx); err != nil {
+					if err := r.releaseEvictedPromptCaches(); err != nil {
 						return nil, "", err
 					}
 				}
@@ -184,10 +184,10 @@ func (r heldRunner) generateHeld(
 				}
 				nextDevice, boundary, err = r.readDevicePromptLocked(ctx, plan, read, cached, options.MaxNewTokens, deviceCache, projected, options.CachePrompt)
 				if r.hyperDraft != nil {
-					err = errors.Join(err, r.hyperDraft.prompt.releaseStreams(context.WithoutCancel(ctx)))
+					err = errors.Join(err, r.hyperDraft.prompt.releaseStreams())
 				}
 				if r.strataPrompt != nil && r.strataPrompt.streams != nil {
-					err = errors.Join(err, r.strataPrompt.streams.Release(context.WithoutCancel(ctx)))
+					err = errors.Join(err, r.strataPrompt.streams.Release())
 					r.strataPrompt.streams = nil
 				}
 				// The read lends the card memory it borrowed to the experts, which fill it while the request decodes.
@@ -282,7 +282,6 @@ func (r heldRunner) generateHeld(
 				nextPromptCache.Boundaries = []*deviceKVCache{boundary}
 			}
 			if storeErr := r.storePromptCache(
-				ctx,
 				nextPromptCache,
 			); storeErr != nil {
 				return nil, "", storeErr
@@ -317,7 +316,7 @@ func (r heldRunner) generateHeld(
 			ctx, ids, hidden, cache, options, false, keepTokens, options.DiscardTokens,
 		)
 		if options.CachePrompt && options.ProjectedInputs == nil {
-			err = errors.Join(err, r.retainDecodedPromptCache(context.WithoutCancel(ctx), ids, hidden, cache, nil))
+			err = errors.Join(err, r.retainDecodedPromptCache(ids, hidden, cache, nil))
 		}
 		if err != nil {
 			return ids, "", err
@@ -336,7 +335,7 @@ func (r heldRunner) generateHeld(
 		ids, deviceCache, triggered, err = r.generateStrataRound(ctx, ids, deviceCache, options, promptEvaluated)
 		if !triggered || err != nil {
 			if options.CachePrompt && deviceCache != nil {
-				err = errors.Join(err, r.retainDecodedPromptCache(context.WithoutCancel(ctx), ids[:deviceCache.Tokens+1], reference.Value{}, nil, deviceCache))
+				err = errors.Join(err, r.retainDecodedPromptCache(ids[:deviceCache.Tokens+1], reference.Value{}, nil, deviceCache))
 			}
 			if err != nil {
 				return ids, "", err
@@ -353,7 +352,7 @@ func (r heldRunner) generateHeld(
 		previous := deviceCache
 		deviceCache, deviceGreedy, start = next, false, len(ids)-promptTokens
 		if !r.ownsDevicePromptCache(previous) {
-			if err := previous.Release(ctx); err != nil {
+			if err := previous.Release(); err != nil {
 				return ids, "", err
 			}
 		}
@@ -375,7 +374,7 @@ func (r heldRunner) generateHeld(
 		if !sampled {
 			// The last boundary holds every id before its pending ones, which a continuation forwards again.
 			if options.CachePrompt && deviceCache != nil && int(deviceCache.Tokens) < len(ids) {
-				err = r.retainDecodedPromptCache(context.WithoutCancel(ctx), ids[:deviceCache.Tokens+1], reference.Value{}, nil, deviceCache)
+				err = r.retainDecodedPromptCache(ids[:deviceCache.Tokens+1], reference.Value{}, nil, deviceCache)
 			}
 			return ids, speculatedText, err
 		}
@@ -387,7 +386,7 @@ func (r heldRunner) generateHeld(
 		previous := deviceCache
 		deviceCache, deviceGreedy, start = next, false, len(ids)-promptTokens
 		if !r.ownsDevicePromptCache(previous) {
-			if err := previous.Release(ctx); err != nil {
+			if err := previous.Release(); err != nil {
 				return ids, "", err
 			}
 		}
@@ -401,8 +400,8 @@ func (r heldRunner) generateHeld(
 			return ids, "", liveErr
 		}
 		if live != deviceCache && !r.ownsDevicePromptCache(deviceCache) {
-			if err := deviceCache.Release(ctx); err != nil {
-				return ids, "", errors.Join(err, live.Release(context.Background()))
+			if err := deviceCache.Release(); err != nil {
+				return ids, "", errors.Join(err, live.Release())
 			}
 		}
 		deviceCache = live
@@ -430,7 +429,7 @@ func (r heldRunner) generateHeld(
 					oldDeviceCache := deviceCache
 					deviceCache = shiftedDeviceCache
 					if !r.ownsDevicePromptCache(oldDeviceCache) {
-						if releaseErr := oldDeviceCache.Release(ctx); releaseErr != nil {
+						if releaseErr := oldDeviceCache.Release(); releaseErr != nil {
 							loopErr = releaseErr
 							break
 						}
@@ -458,10 +457,10 @@ func (r heldRunner) generateHeld(
 				oldDeviceCache := deviceCache
 				deviceCache = nextDeviceCache
 				if !r.ownsDevicePromptCache(oldDeviceCache) {
-					err = oldDeviceCache.Release(ctx)
+					err = oldDeviceCache.Release()
 				}
 			} else if nextDeviceCache != nil {
-				err = errors.Join(err, nextDeviceCache.Release(context.Background()))
+				err = errors.Join(err, nextDeviceCache.Release())
 			}
 			if err != nil {
 				loopErr = err
@@ -500,7 +499,7 @@ func (r heldRunner) generateHeld(
 	}
 	if options.CachePrompt {
 		// A stopped generation keeps its state too, so a continuation resumes it.
-		loopErr = errors.Join(loopErr, r.retainDecodedPromptCache(context.WithoutCancel(ctx), ids, reference.Value{}, nil, deviceCache))
+		loopErr = errors.Join(loopErr, r.retainDecodedPromptCache(ids, reference.Value{}, nil, deviceCache))
 	}
 	if loopErr != nil {
 		return ids, "", loopErr

@@ -91,7 +91,7 @@ type residentTrainingState struct {
 
 func (s *residentTrainingState) release() {
 	if s != nil && s.retained != nil {
-		s.retained.Release(context.Background())
+		s.retained.Release()
 		s.retained = nil
 	}
 }

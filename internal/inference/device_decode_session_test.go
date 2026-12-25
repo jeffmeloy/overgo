@@ -38,8 +38,8 @@ func TestBranchAppendProtectsSharedPrefixes(t *testing.T) {
 	if decode.storage != base.storage || r.reusableDeviceCacheStorage(branch, plan) != nil || r.reusableDeviceCacheStorage(base, plan) != nil {
 		t.Fatal("append must preserve the longest live reader")
 	}
-	testcheck.NoError(t, decode.Release(t.Context()))
-	testcheck.NoError(t, branch.Release(t.Context()))
+	testcheck.NoError(t, decode.Release())
+	testcheck.NoError(t, branch.Release())
 	if r.reusableDeviceCacheStorage(base, plan) != base.storage {
 		t.Fatal("released branches kept the prefix pinned")
 	}
@@ -51,12 +51,12 @@ func TestBranchAppendProtectsSharedPrefixes(t *testing.T) {
 	if r.reusableDeviceCacheStorage(branch, plan) != nil {
 		t.Fatal("counting the same prompt twice hid an unknown reader")
 	}
-	testcheck.NoError(t, branch.storage.release(t.Context()))
+	testcheck.NoError(t, branch.storage.release())
 	if r.reusableDeviceCacheStorage(branch, plan) != base.storage || r.reusableDeviceCacheStorage(base, plan) != nil {
 		t.Fatal("a known prompt boundary was treated as longer than its own suffix")
 	}
-	testcheck.NoError(t, branch.Release(t.Context()))
-	testcheck.NoError(t, base.Release(t.Context()))
+	testcheck.NoError(t, branch.Release())
+	testcheck.NoError(t, base.Release())
 }
 
 func TestDecodeStateOutputsDoNotRetainLayerHistories(t *testing.T) {

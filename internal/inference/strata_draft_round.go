@@ -131,7 +131,7 @@ func (r heldRunner) openStrataDrafter(ctx context.Context) (*strataRound, error)
 	}
 	// a session of another context: the K/V's cells (the ring's page table) are its own
 	if round.drafter != nil {
-		if err := r.cuda.CloseStrataDrafter(ctx, round.drafter); err != nil {
+		if err := r.cuda.CloseStrataDrafter(round.drafter); err != nil {
 			return nil, err
 		}
 		round.drafter = nil

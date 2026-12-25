@@ -35,7 +35,7 @@ func TestArenaMetrics(t *testing.T) {
 	retained := testcheck.Must(cuda.ExecuteRetainedCompiledOnce(ctx, huge, map[*tensor.Tensor]reference.Value{
 		input: {Shape: input.Shape, Data: make([]float32, input.Shape.Dims[0])},
 	}, nil, nil, nil))(t)
-	testcheck.NoError(t, retained.Release(ctx))
+	testcheck.NoError(t, retained.Release())
 	metrics := testcheck.Must(cuda.Metrics(ctx))(t)
 	if metrics.ArenaRequiredBytes <= large.memory.ArenaSize || metrics.ArenaPeakRequiredBytes != metrics.ArenaRequiredBytes ||
 		metrics.ArenaCommittedBytes != arenaBytes(metrics.ArenaRequiredBytes) || metrics.ArenaGrowths != 3 {
@@ -83,7 +83,7 @@ func TestExecutorReplayMatchesReference(t *testing.T) {
 			t.Fatal(copyErr)
 		}
 		compare(t, got.Data, want[output].Data, accuracyExact)
-		if releaseErr := retained.Release(ctx); releaseErr != nil {
+		if releaseErr := retained.Release(); releaseErr != nil {
 			t.Fatal(releaseErr)
 		}
 	}

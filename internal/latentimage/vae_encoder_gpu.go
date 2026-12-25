@@ -100,5 +100,5 @@ func (e *PictureEncoder) Close(ctx context.Context) error {
 	if e.owned {
 		return session.Close(ctx)
 	}
-	return session.Release(ctx, e.program)
+	return session.Release(e.program)
 }

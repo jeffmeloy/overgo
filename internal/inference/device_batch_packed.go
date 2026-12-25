@@ -41,7 +41,7 @@ func (r heldRunner) forwardPackedDeviceCohortsLocked(
 	fail := func(cause error) ([]*deviceKVCache, bool, error) {
 		for _, cache := range next {
 			if cache != nil {
-				cause = errors.Join(cause, cache.Release(context.Background()))
+				cause = errors.Join(cause, cache.Release())
 			}
 		}
 		return nil, true, cause
@@ -65,7 +65,7 @@ func (r heldRunner) forwardPackedDeviceCohortsLocked(
 			differs := errors.New("inference: device cohort result count differs")
 			for _, cache := range caches {
 				if cache != nil {
-					differs = errors.Join(differs, cache.Release(context.Background()))
+					differs = errors.Join(differs, cache.Release())
 				}
 			}
 			return differs
@@ -131,7 +131,7 @@ func (r heldRunner) forwardPackedDeviceBatchLocked(
 		return nil, err
 	}
 	if packedOwner != nil {
-		defer packedOwner.Release(context.Background())
+		defer packedOwner.Release()
 	}
 	tokens := make([]tokenizer.TokenID, len(appends))
 	for index, item := range appends {
@@ -166,7 +166,7 @@ func (r heldRunner) forwardPackedDeviceBatchLocked(
 		return nil, err
 	}
 	fail := func(cause error) ([]*deviceKVCache, error) {
-		return nil, errors.Join(cause, retained.Release(context.Background()))
+		return nil, errors.Join(cause, retained.Release())
 	}
 	packedKeys := make([]executor.DeviceValue, len(graph.keys))
 	packedValues := make([]executor.DeviceValue, len(graph.values))

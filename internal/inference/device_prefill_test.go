@@ -48,7 +48,7 @@ func TestHeldPrefixRefusesBeforeReading(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return rows[0].Release(ctx)
+		return rows[0].Release()
 	}
 	testcheck.NoError(t, read())
 	owner.refuse = errors.New("no room beside the prefix")
@@ -74,7 +74,7 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 			plan := testcheck.Must(compileDeviceOutputPlan(deviceOutputGreedy, 0, runner.spec.VocabularySize))(t)
 			tokens := []tokenizer.TokenID{1, 4, 5, 6, 7}
 			whole := testcheck.Must(heldForTest(runner).forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens}}, plan))(t)
-			defer whole[0].Release(context.Background())
+			defer whole[0].Release()
 			// A prompt's read appends at most the runner's chunk bound a chunk: three chunks launch more than one, to
 			// the same state.
 			launches := func(chunk int) (*deviceKVCache, uint64) {
@@ -86,7 +86,7 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 				return read[0], after.KernelLaunches + after.GraphLaunches - before.KernelLaunches - before.GraphLaunches
 			}
 			split, chunked := launches(2)
-			defer split.Release(context.Background())
+			defer split.Release()
 			compare := func(left, right *deviceKVCache) {
 				t.Helper()
 				if left.Tokens != right.Tokens || left.Position != right.Position {
@@ -111,7 +111,7 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 				t.Fatalf("split selection = %d, whole = %d", split.Selected, whole[0].Selected)
 			}
 			unbounded, once := launches(len(tokens))
-			defer unbounded.Release(context.Background())
+			defer unbounded.Release()
 			compare(split, unbounded)
 			if chunked <= once || split.Selected != unbounded.Selected {
 				t.Fatalf("a bound of two read in %d launches against %d whole, selecting %d against %d", chunked, once, split.Selected, unbounded.Selected)
@@ -120,9 +120,9 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 			// writes into it rather than into a new storage beside it.
 			reserve := uint32(len(tokens))
 			first := testcheck.Must(heldForTest(runner).forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens[:2], Reserve: reserve}}, plan))(t)
-			defer first[0].Release(context.Background())
+			defer first[0].Release()
 			second := testcheck.Must(heldForTest(runner).forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens[2:4], Past: first[0], Reserve: reserve}}, plan))(t)
-			defer second[0].Release(context.Background())
+			defer second[0].Release()
 			if first[0].storedCapacity() < reserve || second[0].storage != first[0].storage {
 				t.Fatalf("the first chunk holds %d tokens and the second chunk shares its storage: %t", first[0].storedCapacity(), second[0].storage == first[0].storage)
 			}
@@ -141,7 +141,7 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 			var continued [2]*deviceKVCache
 			for i, past := range []*deviceKVCache{split, whole[0]} {
 				continued[i] = testcheck.Must(heldForTest(runner).forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{3}, past, nil))(t)
-				defer continued[i].Release(context.Background())
+				defer continued[i].Release()
 			}
 			compare(continued[0], continued[1])
 			if !slices.EqualFunc(continued[0].Logits, continued[1].Logits, func(a, b float32) bool { return math.Abs(float64(a-b)) <= 2e-4 }) {
@@ -182,7 +182,7 @@ func TestQSAStageReservationOnDevice(t *testing.T) {
 			return next
 		}
 		base := step(tokens, nil)
-		defer base.Release(context.Background())
+		defer base.Release()
 		if (base.storage.qsa.slots != 0) != stream || (h.qsaStage != nil) != stream {
 			t.Fatal("the initial dense prompt must stage exactly when streamed")
 		}
@@ -194,7 +194,7 @@ func TestQSAStageReservationOnDevice(t *testing.T) {
 				t.Fatalf("stage holds %d B, charged %d B", region.CapacityBytes, bytes)
 			}
 			before := testcheck.Must(h.worker.MemoryStats())(t)
-			testcheck.NoError(t, h.releaseQSAStage(ctx))
+			testcheck.NoError(t, h.releaseQSAStage())
 			if _, err := stage.Value(shape); err == nil || h.qsaStage != nil {
 				t.Fatal("stage lease survived release")
 			}
@@ -212,8 +212,8 @@ func TestQSAStageReservationOnDevice(t *testing.T) {
 			if h.qsaStage != held {
 				t.Fatal("decode allocated staging")
 			}
-			testcheck.NoError(t, next.Release(ctx))
-			testcheck.NoError(t, chunk.Release(ctx))
+			testcheck.NoError(t, next.Release())
+			testcheck.NoError(t, chunk.Release())
 		}
 		return results
 	}

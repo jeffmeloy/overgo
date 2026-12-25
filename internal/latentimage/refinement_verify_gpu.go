@@ -279,7 +279,7 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 			if err != nil {
 				return err
 			}
-			defer runtime.Release(ctx, program)
+			defer runtime.Release(program)
 			for name, node := range inputs {
 				values, err := safetensors.ReadF32(source.Tensors[name])
 				if err != nil {

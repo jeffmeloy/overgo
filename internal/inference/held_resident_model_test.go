@@ -62,7 +62,7 @@ func replayResidentBranches(t *testing.T, r *Runner, compareStream bool) {
 	var placed []bool
 	read := func(turn int, stream, reverse bool) [][]float32 {
 		t.Helper()
-		_, err := releasePromptCaches(ctx, h.detachPromptCaches())
+		_, err := releasePromptCaches(h.detachPromptCaches())
 		testcheck.NoError(t, err)
 		if compareStream {
 			h.qsaRing = capacity
@@ -84,8 +84,8 @@ func replayResidentBranches(t *testing.T, r *Runner, compareStream bool) {
 			}
 		}
 		defer func() {
-			testcheck.NoError(t, h.releaseQSAStage(ctx))
-			testcheck.NoError(t, h.freeQSASession(ctx))
+			testcheck.NoError(t, h.releaseQSAStage())
+			testcheck.NoError(t, h.freeQSASession())
 		}()
 		var logits [][]float32
 		step := func(tokens []tokenizer.TokenID, past *deviceKVCache) *deviceKVCache {
@@ -111,7 +111,7 @@ func replayResidentBranches(t *testing.T, r *Runner, compareStream bool) {
 			return next
 		}
 		base := step(prefix, nil)
-		defer func() { testcheck.NoError(t, base.Release(ctx)) }()
+		defer func() { testcheck.NoError(t, base.Release()) }()
 		if base.storage.qsa == nil || base.storage.qsa.capacity != expected || (base.storage.qsa.slots != 0) != stream ||
 			(h.qsaStage != nil) != stream || compareStream && h.qsaSession != base.storage.qsa {
 			t.Fatalf("expected %d cells, streamed %t", expected, stream)
@@ -121,14 +121,14 @@ func replayResidentBranches(t *testing.T, r *Runner, compareStream bool) {
 			slices.Reverse(suffixes)
 		}
 		for _, suffix := range suffixes {
-			testcheck.NoError(t, h.releaseQSAStage(ctx))
+			testcheck.NoError(t, h.releaseQSAStage())
 			chunk := step(suffix, base)
 			if (h.qsaStage != nil) != (stream && len(suffix) == 3) {
 				t.Fatalf("unexpected staging for %d rows, streamed %t", len(suffix), stream)
 			}
 			next := step([]tokenizer.TokenID{41}, chunk)
-			testcheck.NoError(t, next.Release(ctx))
-			testcheck.NoError(t, chunk.Release(ctx))
+			testcheck.NoError(t, next.Release())
+			testcheck.NoError(t, chunk.Release())
 		}
 		if reverse {
 			logits[1], logits[2], logits[3], logits[4] = logits[3], logits[4], logits[1], logits[2]

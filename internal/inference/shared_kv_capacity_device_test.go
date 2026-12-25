@@ -65,7 +65,7 @@ func stepSharedKVLogits(t *testing.T, path string, session modelrecipe.DecodeSes
 	var past *deviceKVCache
 	defer func() {
 		if past != nil {
-			_ = past.Release(ctx)
+			_ = past.Release()
 		}
 	}()
 	tokens := slices.Clone(sharedKVPrompt)
@@ -76,7 +76,7 @@ func stepSharedKVLogits(t *testing.T, path string, session modelrecipe.DecodeSes
 			t.Fatalf("%s session step %d: %v", session, len(steps), err)
 		}
 		if past != nil {
-			_ = past.Release(ctx)
+			_ = past.Release()
 		}
 		past = next
 		steps = append(steps, slices.Clone(next.Logits))

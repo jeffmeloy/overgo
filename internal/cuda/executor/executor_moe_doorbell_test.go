@@ -80,7 +80,7 @@ func TestDecodeHostExpertsRingTheDoorbell(t *testing.T) {
 				}
 				retained := testcheck.Must(cuda.ExecuteRetainedCompiled(t.Context(), compiled, host, inputs, nil, nil))(t)
 				value, copyErr := retained.CopyToHost(t.Context(), output)
-				testcheck.NoError(t, retained.Release(t.Context()))
+				testcheck.NoError(t, retained.Release())
 				if copyErr != nil {
 					t.Fatal(copyErr)
 				}

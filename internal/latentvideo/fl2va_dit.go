@@ -240,7 +240,7 @@ func openFL2VADiT(ctx context.Context, weights *FL2VAWeights, path string, c lat
 	if err != nil {
 		return nil, err
 	}
-	if err := d.session.Release(ctx, refiner.program); err != nil {
+	if err := d.session.Release(refiner.program); err != nil {
 		return nil, err
 	}
 	var capped bool
@@ -268,7 +268,7 @@ func openFL2VADiT(ctx context.Context, weights *FL2VAWeights, path string, c lat
 		return nil, err
 	}
 	if prior != nil {
-		if err := d.session.Release(ctx, prior); err != nil {
+		if err := d.session.Release(prior); err != nil {
 			return nil, err
 		}
 	}
@@ -291,10 +291,10 @@ func (d *fl2vaDiT) finish(ctx context.Context, w *FL2VAWeights, success bool) er
 	}
 	// Release also clears the shared slots. Only weight references are
 	// handed off, never an executable graph.
-	if err := d.session.Release(ctx, d.request); err != nil {
+	if err := d.session.Release(d.request); err != nil {
 		return errors.Join(err, d.close(ctx))
 	}
-	if err := d.session.ReleaseStageMemory(ctx); err != nil {
+	if err := d.session.ReleaseStageMemory(); err != nil {
 		return errors.Join(err, d.close(ctx))
 	}
 	// The decoder and next prompt need room beside the retained weights.

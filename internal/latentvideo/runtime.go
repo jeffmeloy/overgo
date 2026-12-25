@@ -175,7 +175,7 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 		clear(g.branches)
 		err = errors.Join(err, g.denoiser.ReleaseRequestResources())
 	}
-	if err = errors.Join(err, g.denoiser.cuda.ReleaseStageMemory(ctx)); err != nil {
+	if err = errors.Join(err, g.denoiser.cuda.ReleaseStageMemory()); err != nil {
 		return result, err
 	}
 	decoded := processmeasure.Stage(ctx, "clip decoded")

@@ -282,7 +282,7 @@ func TestGreedySessionReplaysAcrossCapacityClasses(t *testing.T) {
 				token = forced[step]
 			}
 			next, err := heldForTest(runner).forwardDeviceCachedModeLocked(ctx, mode, []tokenizer.TokenID{token}, past, nil)
-			if releaseErr := past.Release(ctx); err != nil || releaseErr != nil {
+			if releaseErr := past.Release(); err != nil || releaseErr != nil {
 				t.Fatalf("decode step %d: %v %v", step, err, releaseErr)
 			}
 			past = next
@@ -292,7 +292,7 @@ func TestGreedySessionReplaysAcrossCapacityClasses(t *testing.T) {
 		if result.cache, err = heldForTest(runner).downloadDeviceCache(ctx, past); err != nil {
 			t.Fatal(err)
 		}
-		testcheck.NoError(t, past.Release(ctx))
+		testcheck.NoError(t, past.Release())
 		return result
 	}
 	// replay generates afresh, then twice from the kept sessions, and holds the second, which compiles nothing, to the fresh one.

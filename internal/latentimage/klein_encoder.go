@@ -108,7 +108,7 @@ func (c qwen3Conditioning) run(ctx context.Context, path string, ids []int32, sc
 	// too, including when a Z-Image caption changes length.
 	if c.decoder != nil {
 		session = c.decoder.session
-		if err = session.ReleaseStageMemory(ctx); err != nil {
+		if err = session.ReleaseStageMemory(); err != nil {
 			return nil, nil, err
 		}
 		if c.encoder.program == nil {
@@ -133,9 +133,9 @@ func (c qwen3Conditioning) run(ctx context.Context, path string, ids []int32, sc
 	if c.session != nil || c.decoder != nil {
 		defer func() {
 			if program != nil {
-				err = errors.Join(err, session.Release(ctx, program))
+				err = errors.Join(err, session.Release(program))
 			}
-			err = errors.Join(err, session.ReleaseStageMemory(ctx))
+			err = errors.Join(err, session.ReleaseStageMemory())
 		}()
 	}
 	var buf weightBuffer

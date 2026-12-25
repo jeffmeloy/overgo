@@ -23,7 +23,7 @@ func (r heldRunner) prefillDeviceCachedLocked(ctx context.Context, appendInput d
 	past := appendInput.Past
 	defer func() {
 		if err != nil && past != appendInput.Past {
-			err = errors.Join(err, past.Release(context.Background()))
+			err = errors.Join(err, past.Release())
 		}
 	}()
 	// The prompt's cache is sized for the whole prompt at its first chunk: a later chunk that outgrew its page would
@@ -46,7 +46,7 @@ func (r heldRunner) prefillDeviceCachedLocked(ctx context.Context, appendInput d
 		if errors.As(runErr, &refused) {
 			// The prompt cache yields before the chunk shrinks: an entry the prompt does not extend holds a whole
 			// storage, which no chunk size frees (14 GiB beside a new 240,000-token prompt).
-			yielded, yieldErr := r.yieldPromptCaches(ctx, past)
+			yielded, yieldErr := r.yieldPromptCaches(past)
 			if yieldErr != nil {
 				return nil, errors.Join(runErr, yieldErr)
 			}
@@ -68,7 +68,7 @@ func (r heldRunner) prefillDeviceCachedLocked(ctx context.Context, appendInput d
 		previous := past
 		past = next[0]
 		if previous != appendInput.Past {
-			if err := previous.Release(context.Background()); err != nil {
+			if err := previous.Release(); err != nil {
 				return nil, err
 			}
 		}
@@ -162,7 +162,7 @@ func (r heldRunner) readDevicePromptLocked(
 	plan.promptExperts = len(ids)-turn > 1 && r.offloadsExperts()
 	end, err := read(ids[turn:], boundary)
 	if err != nil {
-		return nil, nil, errors.Join(err, boundary.Release(context.Background()))
+		return nil, nil, errors.Join(err, boundary.Release())
 	}
 	return end, boundary, nil
 }

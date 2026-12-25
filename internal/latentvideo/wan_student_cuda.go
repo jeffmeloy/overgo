@@ -132,7 +132,7 @@ func resolveStudentRequest(profile Profile, request WanRequest) (WanRequest, err
 }
 
 // Reset admits a request of the geometry and the NAG the runtime was compiled for.
-func (r *WanStudentRuntime) Reset(_ context.Context, request WanRequest) error {
+func (r *WanStudentRuntime) Reset(request WanRequest) error {
 	if r == nil || r.runtime == nil {
 		return errors.New("latent video: student runtime is closed")
 	}

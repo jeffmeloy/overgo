@@ -85,13 +85,13 @@ func TestARefusedDraftLeavesNothingOnTheDevice(t *testing.T) {
 	}
 
 	judgedRunner := &Runner{}
-	refused, judged, err := judgedRunner.judgeOwnDraftsBy(t.Context(), nil, probe(95, 57))
+	refused, judged, err := judgedRunner.judgeOwnDraftsBy(nil, probe(95, 57))
 	if err != nil || !refused || !judged {
 		t.Fatalf("a judgement of 57 tok/s drafted against 95 plainly: refused %t, judged %t, %v; want a refusal it judged", refused, judged, err)
 	}
 	recordedRunner := &Runner{}
 	refusal := true
-	refused, judged, err = recordedRunner.judgeOwnDraftsBy(t.Context(), &refusal, probe(95, 57))
+	refused, judged, err = recordedRunner.judgeOwnDraftsBy(&refusal, probe(95, 57))
 	if err != nil || !refused || judged {
 		t.Fatalf("a recorded refusal: refused %t, judged %t, %v; want it standing unjudged", refused, judged, err)
 	}
@@ -103,7 +103,7 @@ func TestARefusedDraftLeavesNothingOnTheDevice(t *testing.T) {
 	}
 
 	keptRunner := &Runner{}
-	refused, judged, err = keptRunner.judgeOwnDraftsBy(t.Context(), nil, probe(37, 48))
+	refused, judged, err = keptRunner.judgeOwnDraftsBy(nil, probe(37, 48))
 	if err != nil || refused || !judged {
 		t.Fatalf("a judgement of 48 tok/s drafted against 37 plainly: refused %t, judged %t, %v; want drafting kept", refused, judged, err)
 	}
@@ -115,7 +115,7 @@ func TestARefusedDraftLeavesNothingOnTheDevice(t *testing.T) {
 	// A cache that still holds a slot when the runner stops speculating keeps it, and the judgement says so.
 	busy := &Runner{}
 	drafted := probe(95, 57)
-	_, _, err = busy.judgeOwnDraftsBy(t.Context(), nil, func(held heldRunner, plain bool) (float64, bool, error) {
+	_, _, err = busy.judgeOwnDraftsBy(nil, func(held heldRunner, plain bool) (float64, bool, error) {
 		rate, windowed, probeErr := drafted(held, plain)
 		if !plain {
 			held.spanSlots[0].refs++
@@ -132,7 +132,7 @@ func TestDraftProbesRestorePlacementPolicy(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		runner := &Runner{}
 		calls := 0
-		_, _, err := runner.judgeOwnDraftsBy(t.Context(), nil, func(held heldRunner, plain bool) (float64, bool, error) {
+		_, _, err := runner.judgeOwnDraftsBy(nil, func(held heldRunner, plain bool) (float64, bool, error) {
 			calls++
 			if runner.mu.TryLock() {
 				runner.mu.Unlock()

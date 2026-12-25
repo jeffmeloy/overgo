@@ -103,7 +103,7 @@ func holdInt8Layers(t *testing.T, transformer string) {
 				product = append(product, got[node].Data[row*int(part):(row+1)*int(part)]...)
 			}
 		}
-		testcheck.NoError(t, runtime.Release(ctx, program))
+		testcheck.NoError(t, runtime.Release(program))
 		// A value whose low 16 bits are set is no BF16 value the next node reads as one, and bf16Bits would digest its
 		// rounding (SQA-420).
 		if index := slices.IndexFunc(product, func(value float32) bool { return math.Float32bits(value)&0xffff != 0 }); index >= 0 {

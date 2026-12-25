@@ -47,12 +47,12 @@ func replayFirstWindowFeedback(t *testing.T, r *Runner) {
 	prompt := testcheck.Must(r.promptTokenIDs(text, modelapi.GenerateOptions{}))(t)
 	h := testcheck.Must(r.lockOpen())(t)
 	defer r.mu.Unlock()
-	_, err := releasePromptCaches(ctx, h.detachPromptCaches())
+	_, err := releasePromptCaches(h.detachPromptCaches())
 	testcheck.NoError(t, err)
 	plan := testcheck.Must(r.decodeStepPlan(true, 0))(t)
 	plan.rows = true
 	buffer := testcheck.Must(h.cuda.AllocateFixedDeviceBuffer(ctx, f32Bytes+uint64(r.spec.ExpertCount)))(t)
-	defer func() { testcheck.NoError(t, buffer.Release(ctx)) }()
+	defer func() { testcheck.NoError(t, buffer.Release()) }()
 	pick := testcheck.Must(buffer.Value(tensor.MustShape(1)))(t)
 	mask := pick.Pointer + f32Bytes
 	testcheck.NoError(t, h.cuda.WriteDeviceBytes(ctx, []executor.DeviceBytes{{Pointer: mask, Data: make([]byte, r.spec.ExpertCount)}}))
@@ -70,7 +70,7 @@ func replayFirstWindowFeedback(t *testing.T, r *Runner) {
 		testcheck.NoError(t, err)
 		testcheck.NoError(t, h.cuda.ReleasePromptMemory(ctx))
 		live := testcheck.Must(h.liveDeviceCache(ctx, past))(t)
-		defer func() { testcheck.NoError(t, live.Release(ctx)) }()
+		defer func() { testcheck.NoError(t, live.Release()) }()
 		if live == past || past.Selection.Pointer == 0 || live.Selection.Pointer != 0 {
 			t.Fatal("expected a prompt pick and a fresh lookup window")
 		}
@@ -78,7 +78,7 @@ func replayFirstWindowFeedback(t *testing.T, r *Runner) {
 			live.Selection = pick
 			testcheck.NoError(t, h.cuda.CopyDeviceRanges(ctx, []executor.DeviceRangeCopy{{Source: past.Selection.Pointer, Target: pick.Pointer, Bytes: f32Bytes}}))
 		}
-		testcheck.NoError(t, past.Release(ctx))
+		testcheck.NoError(t, past.Release())
 		if placed == nil {
 			placed = strataPlacement(r)
 			if !slices.Contains(placed, true) || !slices.Contains(placed, false) {
@@ -114,7 +114,7 @@ func replayFirstWindowFeedback(t *testing.T, r *Runner) {
 					return testcheck.Must(h.forwardDeviceWindowLocked(ctx, plan, []tokenizer.TokenID{control.tokens[step-1]}, previous))(t)
 				}()
 				live = next
-				testcheck.NoError(t, previous.Release(ctx))
+				testcheck.NoError(t, previous.Release())
 			}
 			if len(live.Logits) != int(r.spec.VocabularySize) || live.Selected != greedyTokenID(live.Logits) {
 				t.Fatalf("%s step %d: incomplete logits or wrong pick", name, step)

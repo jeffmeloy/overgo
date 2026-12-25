@@ -272,7 +272,7 @@ func openStrataDraftPack(ctx context.Context, cuda *executor.Executor, file *ggu
 		pack.vocabulary[index] = int32(id)
 	}
 	fail := func(err error) (*strataDraftPack, error) {
-		return nil, errors.Join(err, pack.close(context.WithoutCancel(ctx)))
+		return nil, errors.Join(err, pack.close())
 	}
 	if pack.dense, pack.denseBase, err = strataDraftBuffer(ctx, cuda, uint64(len(dense))); err != nil {
 		return fail(err)
@@ -319,17 +319,17 @@ func strataDraftBuffer(ctx context.Context, cuda *executor.Executor, bytes uint6
 	}
 	value, err := buffer.Value(tensor.MustShape((bytes + strataDraftF32Bytes - 1) / strataDraftF32Bytes))
 	if err != nil {
-		return nil, 0, errors.Join(err, buffer.Release(context.Background()))
+		return nil, 0, errors.Join(err, buffer.Release())
 	}
 	return buffer, value.Pointer, nil
 }
 
 // close releases the pack's card memory.
-func (p *strataDraftPack) close(ctx context.Context) error {
+func (p *strataDraftPack) close() error {
 	if p == nil {
 		return nil
 	}
-	return executor.ReleaseDeviceBuffers(ctx, p.dense, p.experts)
+	return executor.ReleaseDeviceBuffers(p.dense, p.experts)
 }
 
 // weight is a dense tensor's address, refused where it is missing or not of kind.

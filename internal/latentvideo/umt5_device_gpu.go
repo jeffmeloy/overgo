@@ -113,10 +113,10 @@ func (d *umt5Device) programFor(ctx context.Context, reader wanCheckpoint, seq i
 	for _, node := range graph.weights {
 		binding, named := d.byName[node.Name]
 		if !named {
-			return umt5Resident{}, errors.Join(fmt.Errorf("umt5 device: the checkpoint binds no %s", node.Name), d.session.Release(ctx, program))
+			return umt5Resident{}, errors.Join(fmt.Errorf("umt5 device: the checkpoint binds no %s", node.Name), d.session.Release(program))
 		}
 		if err := d.session.Bind(ctx, program, d.checkpoint, node.Name, node, func() ([]byte, error) { return umt5Payload(reader, binding, node.Type) }); err != nil {
-			return umt5Resident{}, errors.Join(fmt.Errorf("umt5 device: %s: %w", node.Name, err), d.session.Release(ctx, program))
+			return umt5Resident{}, errors.Join(fmt.Errorf("umt5 device: %s: %w", node.Name, err), d.session.Release(program))
 		}
 	}
 	resident := umt5Resident{program: program, graph: graph}
@@ -126,7 +126,7 @@ func (d *umt5Device) programFor(ctx context.Context, reader wanCheckpoint, seq i
 			err = d.placeBlocks(ctx, reader, resident)
 		}
 		if err != nil {
-			return umt5Resident{}, errors.Join(err, d.session.Release(ctx, program, resident.block))
+			return umt5Resident{}, errors.Join(err, d.session.Release(program, resident.block))
 		}
 	}
 	d.programs[seq] = resident
@@ -155,7 +155,7 @@ func (d *umt5Device) execute(ctx context.Context, r umt5Resident, host map[*tens
 	}
 	var previous *executor.RetainedOutputs
 	defer func() {
-		err = errors.Join(err, previous.Release(ctx), r.block.Inputs.Set(r.graph.Embed, 0))
+		err = errors.Join(err, previous.Release(), r.block.Inputs.Set(r.graph.Embed, 0))
 	}()
 	var rows driver.DevicePtr
 	err = d.blocks.ForEachBlock(ctx, func(_ int, weights []driver.DevicePtr) error {
@@ -163,7 +163,7 @@ func (d *umt5Device) execute(ctx context.Context, r umt5Resident, host map[*tens
 			return err
 		}
 		next, runErr := d.session.Retain(ctx, r.block, host, weights)
-		releaseErr := previous.Release(ctx)
+		releaseErr := previous.Release()
 		previous, host = next, nil
 		if err := errors.Join(runErr, releaseErr); err != nil {
 			return err

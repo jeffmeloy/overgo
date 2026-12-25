@@ -3,7 +3,6 @@
 package executor
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -50,20 +49,17 @@ func TestDeviceBufferPoolReleaseBound(t *testing.T) {
 					buffer := testcheck.Must(cuda.AllocateDeviceBuffer(t.Context(), deviceAllocationAlignment))(t)
 					buffers = append(buffers, buffer)
 				}
-				// A cancelled context releases as any does (device.Worker.Cleanup).
-				canceled, cancel := context.WithCancelCause(t.Context())
-				cancel(context.Canceled)
 				if retained {
-					testcheck.NoError(t, outputs[0].Release(canceled))
+					testcheck.NoError(t, outputs[0].Release())
 					for _, result := range outputs {
 						for range 2 { // A retry after release must not return the same lease twice.
-							testcheck.NoError(t, result.Release(t.Context()))
+							testcheck.NoError(t, result.Release())
 						}
 					}
 				} else {
-					testcheck.NoError(t, ReleaseDeviceBuffers(canceled, buffers...))
+					testcheck.NoError(t, ReleaseDeviceBuffers(buffers...))
 					for range 2 {
-						testcheck.NoError(t, ReleaseDeviceBuffers(t.Context(), buffers...))
+						testcheck.NoError(t, ReleaseDeviceBuffers(buffers...))
 					}
 				}
 				testcheck.NoError(t, cuda.worker.Do(t.Context(), func(*device.State) error {

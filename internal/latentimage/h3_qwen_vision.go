@@ -203,7 +203,7 @@ func (s *h3QwenStream) visionGrid(ctx context.Context, pictures []image.Image, s
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, s.session.Release(ctx, program), s.session.ReleaseStageMemory(ctx)) }()
+	defer func() { err = errors.Join(err, s.session.Release(program), s.session.ReleaseStageMemory()) }()
 	for i, span := range spans {
 		pixels, positions, err := v.patches(pictures[i], span, table)
 		if err != nil {

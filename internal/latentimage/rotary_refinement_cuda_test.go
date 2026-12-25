@@ -33,7 +33,7 @@ func TestMOSSRotaryRefinementCUDAGolden(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			defer runtime.Release(t.Context(), program)
+			defer runtime.Release(program)
 			feeds := refinementFeeds(t, p, oracle, prefix, dtype.BF16)
 			for _, node := range p.weightInputs {
 				values := feeds[node].Data
@@ -65,7 +65,7 @@ func TestMOSSRotaryRefinementRMSBoundary(t *testing.T) {
 	x := b.Input("x", dtype.F32, tensor.MustShape(128))
 	y := b.BF16Round(b.RMSNormNativeMean(x, 1e-6))
 	program := testcheck.Must(runtime.Compile(t.Context(), "native RMS boundary", nil, y))(t)
-	defer runtime.Release(t.Context(), program)
+	defer runtime.Release(program)
 	got := testcheck.Must(runtime.Execute(t.Context(), program, map[*tensor.Tensor]reference.Value{x: {Shape: x.Shape, Data: refinementValues(t, source, "input")}}))(t)
 	want := refinementValues(t, source, "raw")
 	dtype.RoundBF16Slice(want)

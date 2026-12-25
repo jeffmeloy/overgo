@@ -55,10 +55,10 @@ func TestCellAttentionMatchesReference(t *testing.T) {
 		live.Reach = slices.Clone(live.Reach)
 		testcheck.NoError(t, override.Set(node, live))
 		out := testcheck.Must(cuda.ExecuteRetainedCompiled(t.Context(), graph, feeds, inputs, nil, override))(t)
-		testcheck.NoError(t, out.Release(t.Context()))
+		testcheck.NoError(t, out.Release())
 		live.Reach[0] = live.Cells[len(live.Cells)-1] + 1
 		if out, err := cuda.ExecuteRetainedCompiled(t.Context(), graph, feeds, inputs, nil, override); err == nil {
-			testcheck.NoError(t, out.Release(t.Context()))
+			testcheck.NoError(t, out.Release())
 			t.Fatal("a mutated block read past the appended cells")
 		} else if !strings.Contains(err.Error(), "cell attention reaches") {
 			t.Fatalf("unexpected replay error: %v", err)

@@ -246,7 +246,7 @@ func clearPromptCaches(t *testing.T, runner *Runner) {
 	held := testcheck.Must(runner.lockOpen())(t)
 	caches := held.detachPromptCaches()
 	runner.mu.Unlock()
-	failed, err := releasePromptCaches(t.Context(), caches)
+	failed, err := releasePromptCaches(caches)
 	if err != nil {
 		runner.mu.Lock()
 		held.promptCaches = append(held.promptCaches, failed...)

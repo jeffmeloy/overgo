@@ -124,7 +124,7 @@ func TestTheKeyValueCacheIsStoredInBF16(t *testing.T) {
 		var past *deviceKVCache
 		defer func() {
 			if past != nil {
-				_ = past.Release(ctx)
+				_ = past.Release()
 			}
 		}()
 		var result run
@@ -135,7 +135,7 @@ func TestTheKeyValueCacheIsStoredInBF16(t *testing.T) {
 				t.Fatalf("step %d: %v", step, err)
 			}
 			if past != nil {
-				_ = past.Release(ctx)
+				_ = past.Release()
 			}
 			past = next
 			if step == 0 {
@@ -146,7 +146,7 @@ func TestTheKeyValueCacheIsStoredInBF16(t *testing.T) {
 				result.first = append(slices.Clone(host.Layers[0].Key.Data), host.Layers[0].Value.Data...)
 				uploaded := testcheck.Must(heldForTest(runner).uploadDeviceCache(ctx, host))(t)
 				back, err := heldForTest(runner).downloadDeviceCache(ctx, uploaded)
-				_ = uploaded.Release(ctx)
+				_ = uploaded.Release()
 				testcheck.NoError(t, err)
 				if !slices.Equal(append(slices.Clone(back.Layers[0].Key.Data), back.Layers[0].Value.Data...), result.first) {
 					t.Fatal("the cache moved to host memory and back holds other values")

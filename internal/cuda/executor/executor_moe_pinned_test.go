@@ -239,7 +239,7 @@ func (c moePinnedCase) run(t *testing.T, cuda *Executor, bankType dtype.Type) (g
 			t.Fatal(runErr)
 		}
 		value, copyErr := retained.CopyToHost(t.Context(), output)
-		if releaseErr := retained.Release(t.Context()); releaseErr != nil {
+		if releaseErr := retained.Release(); releaseErr != nil {
 			t.Fatal(releaseErr)
 		}
 		if copyErr != nil {
@@ -530,7 +530,7 @@ func TestExecutorMoEExpertsUseBlockDots(t *testing.T) {
 				}
 				retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, feeds, pointers))(t)
 				value, copyErr := retained.CopyToHost(t.Context(), output)
-				testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
+				testcheck.NoError(t, errors.Join(copyErr, retained.Release()))
 				raw := trace.Data
 				inputs, hidden := raw[moeDecodeRecords:], raw[moeDecodeRecords+moeQuantizeRecord:]
 				activations, down := hidden[hiddenRecord:], hidden[hiddenRecord+moeQuantizeRecord:]
@@ -593,7 +593,7 @@ func TestExecutorMoESpanRepeatedRoutes(t *testing.T) {
 	host[input] = reference.Value{Shape: input.Shape, Data: moeFullMantissas(host[input].Data)}
 	retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers))(t)
 	value, copyErr := retained.CopyToHost(t.Context(), output)
-	testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
+	testcheck.NoError(t, errors.Join(copyErr, retained.Release()))
 	if kernel := binary.LittleEndian.Uint64(trace.Data[moeDecodeRecords+moeQuantizeRecord:]); kernel != uint64(kernelMoeHiddenSpanQ8F32) {
 		t.Fatalf("hidden launch %d, want the span kernel %d", kernel, kernelMoeHiddenSpanQ8F32)
 	}
@@ -696,7 +696,7 @@ func moeTokensAlone(t *testing.T, c moePinnedCase, span map[string][]float32) []
 		}
 		retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers))(t)
 		value, copyErr := retained.CopyToHost(t.Context(), output)
-		testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
+		testcheck.NoError(t, errors.Join(copyErr, retained.Release()))
 		outputs = append(outputs, driver.Bytes(value.Data)...)
 	}
 	return outputs
@@ -944,7 +944,7 @@ func TestPromptGroupMarksItsRoutedExperts(t *testing.T) {
 			cuda := newFixtureExecutor(t)
 			output, host, pointers, _ := c.prepare(t, cuda, dtype.F32)
 			retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers))(t)
-			testcheck.NoError(t, retained.Release(t.Context()))
+			testcheck.NoError(t, retained.Release())
 			var flags []byte
 			banks := output.Inputs[moeFirstBankInput : moeFirstBankInput+3]
 			testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error {
@@ -1169,7 +1169,7 @@ func moeRunOnce(t *testing.T, cuda *Executor, output *tensor.Tensor, host map[*t
 	before := testcheck.Must(cuda.worker.ExecutionStats())(t)
 	retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers))(t)
 	value, copyErr := retained.CopyToHost(t.Context(), output)
-	testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
+	testcheck.NoError(t, errors.Join(copyErr, retained.Release()))
 	after := testcheck.Must(cuda.worker.ExecutionStats())(t)
 	return bytes.Clone(driver.Bytes(value.Data)), devicestats.ExecutionStats{
 		StreamSynchronizations: after.StreamSynchronizations - before.StreamSynchronizations,

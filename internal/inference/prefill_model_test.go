@@ -60,7 +60,7 @@ func TestPrefillEvidenceBindsPromptMaskCacheAndPrecision(t *testing.T) {
 	}
 	var placement []bool
 	var boundary *deviceKVCache
-	defer func() { testcheck.NoError(t, boundary.Release(ctx)) }()
+	defer func() { testcheck.NoError(t, boundary.Release()) }()
 	read := func(ids []tokenizer.TokenID, width int, keep bool, past *deviceKVCache) reading {
 		t.Helper()
 		h.promptChunkTokens = width
@@ -73,7 +73,7 @@ func TestPrefillEvidenceBindsPromptMaskCacheAndPrecision(t *testing.T) {
 		prompt, history, err := h.readDevicePromptLocked(ctx, output, ids, cached, 1, past, nil, keep)
 		first := time.Since(start)
 		testcheck.NoError(t, err)
-		defer func() { testcheck.NoError(t, prompt.Release(ctx)) }()
+		defer func() { testcheck.NoError(t, prompt.Release()) }()
 		if history != nil {
 			boundary = history
 		}
@@ -89,7 +89,7 @@ func TestPrefillEvidenceBindsPromptMaskCacheAndPrecision(t *testing.T) {
 		start = time.Now()
 		next := testcheck.Must(h.forwardDeviceCachedBatchLocked(ctx, []deviceBatchAppend{{Tokens: []tokenizer.TokenID{41}, Past: prompt}}, output))(t)[0]
 		elapsed := time.Since(start)
-		defer func() { testcheck.NoError(t, next.Release(ctx)) }()
+		defer func() { testcheck.NoError(t, next.Release()) }()
 		got.rows[1] = slices.Clone(next.Logits)
 		stats := testcheck.Must(h.worker.MemoryStats())(t)
 		t.Logf("width %d cached %d keep %t to logits %s (%.1f input tokens/s) forced decode %s peak-device-memory %d", width, cached, keep, first, float64(len(ids)-cached)/first.Seconds(), elapsed, stats.PeakBytes)

@@ -111,7 +111,7 @@ func (workspace *SFTWorkspace) WorkflowCapabilities(_ context.Context, kind Work
 			workflowControl{Name: "resume", Type: workflowControlOutput},
 			workflowControl{Name: "output", Type: workflowControlOutput, Required: true})
 		capabilities = append(capabilities, WorkflowCapability{
-			Task: recipe.TaskTraining, Recipe: program.ID, Model: workspace.trainer.Model,
+			Task: recipe.TaskTraining, Recipe: program, Model: workspace.trainer.Model,
 			Name: filepath.Base(workspace.trainer.File) + method.name, Location: workspace.trainer.File,
 			Host:     trainsOnHost,
 			Note:     method.note,
@@ -124,17 +124,17 @@ func (workspace *SFTWorkspace) WorkflowCapabilities(_ context.Context, kind Work
 }
 
 // method is the fine-tuning the recipe names for the served model, with its program.
-func (workspace *SFTWorkspace) method(recipeID artifact.ID) (sftMethod, artifact.Descriptor, error) {
+func (workspace *SFTWorkspace) method(recipeID artifact.ID) (sftMethod, artifact.ID, error) {
 	for _, method := range sftMethods {
 		program, err := ggufProgram(method.runtime, workspace.trainer.Model)
 		if err != nil {
-			return sftMethod{}, artifact.Descriptor{}, err
+			return sftMethod{}, artifact.ID{}, err
 		}
-		if program.ID == recipeID {
+		if program == recipeID {
 			return method, program, nil
 		}
 	}
-	return sftMethod{}, artifact.Descriptor{}, errors.New("sft workspace: workflow is not admitted")
+	return sftMethod{}, artifact.ID{}, errors.New("sft workspace: workflow is not admitted")
 }
 
 type sftInput struct {
@@ -200,7 +200,7 @@ func (workspace *SFTWorkspace) ExecuteWorkflow(ctx context.Context, kind Workflo
 		resume, err = outputDirectory(workspace.roots.Checkpoints, input.Resume)
 	}
 	if err != nil {
-		return failWorkflow(ctx, workspace.store, program.ID, inputs, "training_failed", err)
+		return failWorkflow(ctx, workspace.store, program, inputs, "training_failed", err)
 	}
 	total := uint64(input.Steps)
 	reporter.Progress(0, &total)
@@ -215,7 +215,7 @@ func (workspace *SFTWorkspace) ExecuteWorkflow(ctx context.Context, kind Workflo
 		},
 	})
 	if err != nil {
-		return failWorkflow(ctx, workspace.store, program.ID, inputs, "training_failed", err)
+		return failWorkflow(ctx, workspace.store, program, inputs, "training_failed", err)
 	}
 	if len(result.Skipped) > 0 {
 		reporter.Metric(operation.Metric{Name: "skipped_conversations", Value: float64(len(result.Skipped))})
@@ -225,16 +225,11 @@ func (workspace *SFTWorkspace) ExecuteWorkflow(ctx context.Context, kind Workflo
 	if result.Samples.Valid() {
 		outputs = append(outputs, result.Samples)
 	}
-	run, err := runrecord.NewRun(program.ID, runrecord.OutcomeSucceeded, inputs, outputs, "")
+	run, err := runrecord.NewRun(program, runrecord.OutcomeSucceeded, inputs, outputs, "")
 	if err != nil {
 		return operation.Completion{}, err
 	}
-	batch, err := run.Batch("sft/run/" + run.ID.String())
-	if err != nil {
-		return operation.Completion{}, err
-	}
-	batch.Artifacts = append(batch.Artifacts, program)
-	if _, err := artifact.CommitBatch(ctx, workspace.store, batch); err != nil {
+	if err := publishRun(ctx, workspace.store, run); err != nil {
 		return operation.Completion{}, err
 	}
 	return operation.Completion{Run: run.ID, Outputs: outputs}, nil

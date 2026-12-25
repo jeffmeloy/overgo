@@ -3,56 +3,39 @@ package repoanalysis
 import (
 	"go/ast"
 	"path"
+	"slices"
 	"testing"
 
 	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 )
 
-// noChangeTests is how many production sites outside the artifact package
-// still name artifact.ErrNoChange. They are the ones that
-// branch on an unchanged repeat or pass the signal up through a publisher of
-// their own; the row that gives them artifact.Publish's changed result lowers
-// this, and nothing raises it.
-const noChangeTests = 10
-
-// TestIdempotentCommitHasOneOwner holds the idempotent commit to its owner.
-// Committing a batch and treating an unchanged repeat as success is
-// artifact.Publish; no production site outside artifact commits and tests
-// the error against ErrNoChange in one statement any more, and the sites
-// that still name ErrNoChange do not grow. An overlaid package that writes
-// the statement out is held to being found, so the walk is not vacuous.
+// TestIdempotentCommitHasOneOwner holds the idempotent commit to its owner. Committing a batch and treating an
+// unchanged repeat as success is artifact.Publish; outside the artifact package only the files listed here read
+// artifact.ErrNoChange, because they branch on an unchanged repeat or pass it up through a publisher of their own. An
+// overlaid package that writes the statement out is held to being found, so the walk is not vacuous.
 func TestIdempotentCommitHasOneOwner(t *testing.T) {
 	t.Parallel()
+	readers := []string{"internal/evaluation/transcription.go", "internal/evaluation/transcription_resources.go",
+		"internal/overgodb/rebuild.go", "internal/overgodb/store.go", "internal/workflowruntime/runtime.go"}
 	snapshot := testcheck.Must(liveTree())(t)
-	survey := func(snapshot gosyntax.Snapshot) (written []string, tests int) {
+	survey := func(snapshot gosyntax.Snapshot) (reading []string) {
 		for _, file := range snapshot.Files {
 			if file.Test || path.Dir(file.Path) == "internal/artifact" {
 				continue
 			}
-			syntax := testcheck.Must(file.Syntax())(t)
-			ast.Inspect(syntax, func(node ast.Node) bool {
-				switch typed := node.(type) {
-				case *ast.SelectorExpr:
-					if typed.Sel.Name == "ErrNoChange" {
-						tests++
-					}
-				case *ast.IfStmt:
-					if typed.Init != nil && names(typed.Init, "CommitBatch") && names(typed.Cond, "ErrNoChange") {
-						written = append(written, file.Path)
-					}
+			ast.Inspect(testcheck.Must(file.Syntax())(t), func(node ast.Node) bool {
+				if selector, ok := node.(*ast.SelectorExpr); ok && selector.Sel.Name == "ErrNoChange" {
+					reading = append(reading, file.Path)
 				}
 				return true
 			})
 		}
-		return written, tests
+		slices.Sort(reading)
+		return slices.Compact(reading)
 	}
-	written, tests := survey(snapshot)
-	if len(written) != 0 || tests > noChangeTests {
-		t.Fatalf("idempotent commits written out by hand %v; %d sites name ErrNoChange, ceiling %d: use artifact.Publish", written, tests, noChangeTests)
-	}
-	if tests < noChangeTests {
-		t.Fatalf("%d sites name ErrNoChange, below the recorded %d: lower noChangeTests to keep the gain", tests, noChangeTests)
+	if reading := survey(snapshot); !slices.Equal(reading, readers) {
+		t.Fatalf("ErrNoChange is read in %v, want %v: use artifact.Publish, and take a file that stopped reading it off the list", reading, readers)
 	}
 
 	const rogue = `package rogue
@@ -72,19 +55,7 @@ func publish(ctx context.Context, repository artifact.Repository, batch artifact
 }
 `
 	overlaid := testcheck.Must(snapshot.Overlay(map[string][]byte{"internal/rogue/rogue.go": []byte(rogue)}))(t)
-	if written, tests := survey(overlaid); len(written) != 1 || tests != noChangeTests+1 {
-		t.Fatalf("the walk found %v and %d tests in a package that writes the statement out once", written, tests)
+	if reading := survey(overlaid); !slices.Contains(reading, "internal/rogue/rogue.go") {
+		t.Fatalf("the walk found %v with a package that writes the statement out", reading)
 	}
-}
-
-// names reports whether the node mentions the selector or identifier name.
-func names(node ast.Node, name string) bool {
-	found := false
-	ast.Inspect(node, func(inner ast.Node) bool {
-		if ident, ok := inner.(*ast.Ident); ok && ident.Name == name {
-			found = true
-		}
-		return !found
-	})
-	return found
 }

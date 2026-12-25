@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -143,7 +144,8 @@ func TestGGUFRunsBindTheirSource(t *testing.T) {
 // TestRepeatExportKeepsItsOutput holds an export of bytes already exported
 // under another name to a second location of the same model: the run, which
 // without a bound commit is the same record, is not a conflict, and neither
-// finished export is removed for the other.
+// finished export is removed for the other. Nor is the run of an export that
+// was refused before them.
 func TestRepeatExportKeepsItsOutput(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -155,6 +157,12 @@ func TestRepeatExportKeepsItsOutput(t *testing.T) {
 	if err != nil || len(capabilities) != 1 {
 		t.Fatalf("export capabilities = %+v, %v", capabilities, err)
 	}
+	// An export that was refused before any succeeded has its run in the store, and keeps none of the later ones out.
+	refused, err := failWorkflow(ctx, store, capabilities[0].Recipe, nil, "execution_failed", os.ErrExist)
+	if !errors.Is(err, os.ErrExist) {
+		t.Fatalf("the refused export ended with %v", err)
+	}
+	testcheck.Must(runrecord.RequireRun(ctx, store, refused.Run))(t)
 	var outputs []artifact.ID
 	for _, name := range []string{"first", "second"} {
 		completion, err := workspace.ExecuteWorkflow(ctx, workflowExport, capabilities[0],

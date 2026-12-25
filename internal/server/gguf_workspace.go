@@ -68,18 +68,12 @@ const (
 )
 
 // ggufProgram is a program's recipe for one model (none for the adapter
-// fold): the identity of its declaration and the declaration's size a run's
-// batch records it with.
-func ggufProgram(runtime string, model artifact.ID) (artifact.Descriptor, error) {
-	declaration, err := json.Marshal(struct {
+// fold): the identity of its declaration.
+func ggufProgram(runtime string, model artifact.ID) (artifact.ID, error) {
+	return artifact.JSONID(artifact.KindRecipe, struct {
 		Runtime string      `json:"runtime"`
 		Model   artifact.ID `json:"model,omitzero"`
 	}{Runtime: runtime, Model: model})
-	if err != nil {
-		return artifact.Descriptor{}, err
-	}
-	id, err := artifact.IdentifyBytes(artifact.KindRecipe, declaration)
-	return artifact.Descriptor{ID: id, Size: uint64(len(declaration))}, err
 }
 
 // catalogued is the store's inference models whose GGUF file is present.
@@ -131,7 +125,7 @@ func (workspace *GGUFWorkspace) WorkflowCapabilities(ctx context.Context, kind W
 		if err != nil {
 			return nil, err
 		}
-		capabilities = append(capabilities, WorkflowCapability{Task: recipe.TaskMerge, Recipe: fold.ID, Name: "an adapter into its base",
+		capabilities = append(capabilities, WorkflowCapability{Task: recipe.TaskMerge, Recipe: fold, Name: "an adapter into its base",
 			Stages:   []recipe.Stage{{Node: recipe.Node{ID: "fold", Module: adapterFoldRecipeRuntime}}},
 			Controls: []workflowControl{}, Refusal: "folding a trained GGUF adapter into its base has no implementation yet"})
 	}
@@ -161,8 +155,8 @@ func (workspace *GGUFWorkspace) capability(kind WorkflowKind, entry discovery.Ca
 	}
 	capability.Controls = append(capability.Controls, workflowControl{Name: "output", Type: workflowControlOutput, Required: true})
 	capability.Stages = []recipe.Stage{{Node: recipe.Node{ID: "write", Module: recipe.ModuleID(runtime)}}}
-	program, err := ggufProgram(runtime, entry.Model)
-	capability.Recipe = program.ID
+	var err error
+	capability.Recipe, err = ggufProgram(runtime, entry.Model)
 	return capability, err
 }
 
@@ -321,7 +315,7 @@ func (workspace *GGUFWorkspace) hostEnvironment(ctx context.Context) (runrecord.
 // the program's recipe. The model's batch is keyed by where it sits, so the
 // same bytes written under another name are another location of one model and
 // not a conflict, and each batch is a publication, whose repeat is success.
-func (workspace *GGUFWorkspace) record(ctx context.Context, program artifact.Descriptor, inputs []artifact.ID, file string, measured uint64) (operation.Completion, error) {
+func (workspace *GGUFWorkspace) record(ctx context.Context, program artifact.ID, inputs []artifact.ID, file string, measured uint64) (operation.Completion, error) {
 	inventory, err := modelartifact.FromGGUFPath(ctx, file, nil)
 	if err != nil {
 		return operation.Completion{}, err
@@ -341,23 +335,18 @@ func (workspace *GGUFWorkspace) record(ctx context.Context, program artifact.Des
 	if _, err := artifact.Publish(ctx, workspace.store, model); err != nil {
 		return operation.Completion{}, err
 	}
-	run, err := runrecord.NewRun(program.ID, runrecord.OutcomeSucceeded, inputs, []artifact.ID{output}, "")
+	run, err := runrecord.NewRun(program, runrecord.OutcomeSucceeded, inputs, []artifact.ID{output}, "")
 	if workspace.commit != "" {
 		// A known source binds the run to it, to this host and to its measured wall.
 		var environment runrecord.Environment
 		if environment, err = workspace.hostEnvironment(ctx); err == nil {
-			run, err = runrecord.NewBoundRun(program.ID, runrecord.OutcomeSucceeded, inputs, []artifact.ID{output}, "", workspace.commit, environment.ID, measured, nil)
+			run, err = runrecord.NewBoundRun(program, runrecord.OutcomeSucceeded, inputs, []artifact.ID{output}, "", workspace.commit, environment.ID, measured, nil)
 		}
 	}
 	if err != nil {
 		return operation.Completion{}, err
 	}
-	batch, err := run.Batch("gguf/run/" + run.ID.String())
-	if err != nil {
-		return operation.Completion{}, err
-	}
-	batch.Artifacts = append(batch.Artifacts, program)
-	if _, err := artifact.Publish(ctx, workspace.store, batch); err != nil {
+	if err := publishRun(ctx, workspace.store, run); err != nil {
 		return operation.Completion{}, err
 	}
 	return operation.Completion{Run: run.ID, Outputs: []artifact.ID{output}}, nil

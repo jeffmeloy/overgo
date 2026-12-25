@@ -51,6 +51,11 @@ func TestScratchBuilderPublishesCampaign(t *testing.T) {
 	if result.DerivationProfile.Kind() != artifact.KindProfile {
 		t.Fatal("model build omitted derivation profile authority")
 	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := session.Train(cancelled, result); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled build trained to its end: %v", err)
+	}
 	for _, id := range []artifact.ID{result.Evaluation, result.Evidence, result.Decision} {
 		if _, found, err := artifact.ReadContent(t.Context(), store, id); err != nil || !found {
 			t.Fatalf("published artifact %s found=%t err=%v", id, found, err)

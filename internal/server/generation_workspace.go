@@ -169,6 +169,20 @@ func previewWorkflowIn(ctx context.Context, workspace WorkflowWorkspaceAPI, kind
 	return previewer.PreviewWorkflow(ctx, kind, task, recipeID, raw, position, limit)
 }
 
+// publishRun commits a run with the recipe it ran under declared: a workspace whose program is an identity it computes
+// from its declaration stores no recipe document, and the store refuses a run whose recipe it does not know.
+func publishRun(ctx context.Context, store artifact.Repository, run runrecord.Run) error {
+	batch, err := run.Batch("workflow/run/" + run.ID.String())
+	if err != nil {
+		return err
+	}
+	batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: run.Recipe})
+	_, err = artifact.Publish(ctx, store, batch)
+	return err
+}
+
+// failWorkflow records the failed or cancelled run of a recipe, and answers it with cause. A run the store refused is
+// not named: a cancelled model build named one that no reader could open, and nothing said so (SQA-1033).
 func failWorkflow(ctx context.Context, store artifact.Repository, recipeID artifact.ID, inputs []artifact.ID, failure string, cause error) (operation.Completion, error) {
 	outcome := runrecord.OutcomeFailed
 	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
@@ -176,16 +190,12 @@ func failWorkflow(ctx context.Context, store artifact.Repository, recipeID artif
 	}
 	run, err := runrecord.NewRun(recipeID, outcome, inputs, nil, failure)
 	if err == nil {
-		batch, batchErr := run.Batch("workflow/failed-run/" + run.ID.String())
-		if batchErr == nil {
-			_, batchErr = artifact.CommitBatch(context.WithoutCancel(ctx), store, batch)
-			if errors.Is(batchErr, artifact.ErrNoChange) {
-				batchErr = nil
-			}
-		}
-		err = batchErr
+		err = publishRun(context.WithoutCancel(ctx), store, run)
 	}
-	return operation.Completion{Run: run.ID}, errors.Join(cause, err)
+	if err != nil {
+		return operation.Completion{}, errors.Join(cause, err)
+	}
+	return operation.Completion{Run: run.ID}, cause
 }
 
 func (set WorkflowWorkspaceSet) WorkflowCapabilities(ctx context.Context, kind WorkflowKind) ([]WorkflowCapability, error) {

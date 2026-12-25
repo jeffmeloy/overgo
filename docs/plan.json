@@ -6,17 +6,6 @@
       "title": "What trunk needs before its last re-test and the push the owner approved: runs the store holds, and a true SECURITY.md.",
       "steps": [
         {
-          "id": "held-failed-runs",
-          "title": "A failed or cancelled operation names a run only when the store holds it.",
-          "verify": "go test -count=1 ./internal/server ./internal/modelbuilder -run '^(TestModelBuilderWorkspaceUsesSharedCampaign|TestRepeatExportKeepsItsOutput|TestScratchBuilderPublishesCampaign)$'",
-          "files": [
-            "internal/modelbuilder",
-            "internal/repoanalysis/idempotent_commit_owner_test.go",
-            "internal/server"
-          ],
-          "rationale": "SQA-1033, a fault of my builder-cancel. failWorkflow names the run whatever its commit said, and the store refuses a run whose recipe it does not hold: the builder's recipe is only computed, a merge's until the first one succeeds. A cancelled operation shows no failure, so nothing reports it. Commit the failed run with its recipe, and name none when the commit fails. Hold also that a cancel reaches the builder's training: ignoring it passes every test today."
-        },
-        {
           "id": "security-public",
           "title": "SECURITY.md says the repository is public and how to report a fault.",
           "verify": "go test -count=1 ./internal/repoanalysis",
@@ -54,10 +43,10 @@
             "internal/mediacapability",
             "internal/server"
           ],
+          "rationale": "BookStudio asks for a line in a voice's recording (reference_audio) with how to say it in brackets before it. The codec's encoder turns the recording into codes, which join the prompt with its words as reference frames. Held to the recording's reference codes, and the served line's words read back by the speech recognizer. The pair's licence is other (fish-audio-research), which the capability's listing says.",
           "depends_on": [
             "bookstudio-integration/drama3-speech"
-          ],
-          "rationale": "BookStudio asks for a line in a voice's recording (reference_audio) with how to say it in brackets before it. The codec's encoder turns the recording into codes, which join the prompt with its words as reference frames. Held to the recording's reference codes, and the served line's words read back by the speech recognizer. The pair's licence is other (fish-audio-research), which the capability's listing says."
+          ]
         }
       ]
     },

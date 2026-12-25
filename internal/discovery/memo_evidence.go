@@ -165,12 +165,12 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 // statMatches says the file or model directory at candidate carries the file version entry was hashed
 // under, a directory by its signature (Memo.Claim); one that cannot be read carries none.
 func statMatches(candidate string, entry memoEntry) bool {
-	v, err := ModelVersion(candidate)
+	v, err := modelartifact.ModelVersion(candidate)
 	return err == nil && v != "" && v == entry.version
 }
 
 // RememberInventory publishes the identities an open already hashed, so the next open of these files claims them and
-// reads nothing.
+// reads nothing. A file that no longer stands at the version it was read under is not remembered.
 func RememberInventory(ctx context.Context, repository artifact.Repository, inventory modelartifact.Inventory) error {
 	memo := LoadMemo(ctx, repository)
 	for _, location := range inventory.Locations {
@@ -183,10 +183,16 @@ func RememberInventory(ctx context.Context, repository artifact.Repository, inve
 			}
 			info, err := os.Stat(location.Value)
 			if err == nil && info.IsDir() {
-				info, err = directorySignature(location.Value)
+				info, err = modelartifact.DirectorySignature(location.Value)
 			}
 			if err != nil {
 				return err
+			}
+			version := modelartifact.SourceVersion(info)
+			if slices.ContainsFunc(inventory.Claims, func(claim modelartifact.SourceClaim) bool {
+				return claim.ID == component.ID && claim.Version != version
+			}) {
+				continue
 			}
 			memo.record(location.Value+"\x00"+component.ID.Kind().String(), info, fileIdentity{id: component.ID, size: component.Size, present: true})
 		}

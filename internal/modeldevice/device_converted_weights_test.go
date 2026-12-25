@@ -36,7 +36,7 @@ func convertAll(ctx context.Context, file *gguf.File, chunk uint64, device *fake
 	for _, store := range stores {
 		loader.Converted(store, file.Tensors)
 	}
-	return stores, loader.Load(ctx, nil)
+	return stores, loader.Load(ctx)
 }
 
 // TestConvertedUploadsBoundScratchAndMatchWholeTensors holds a converting

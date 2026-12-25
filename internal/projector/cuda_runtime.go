@@ -80,7 +80,7 @@ func openProjectorCUDA(
 		}
 		loader.Raw(state.matrices, native)
 	}
-	if err := loader.Load(ctx, nil); err != nil {
+	if err := loader.Load(ctx); err != nil {
 		return fail(err)
 	}
 	return state, nil

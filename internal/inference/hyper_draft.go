@@ -259,7 +259,7 @@ func loadHyperDraft(
 		loader.Raw(raw, native)
 	}
 	loader.Converted(converted, f32)
-	return loader.Load(ctx, nil)
+	return loader.Load(ctx)
 }
 
 // hyperDraftWidth is the trunk residual row a hyper draft reads: every stream of one position.

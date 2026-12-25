@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 
-	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
@@ -111,17 +110,10 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 		}
 		expertProfile = &profile
 	}
-	// Claimed shard identities are proved by the pass that uploads the weights.
-	// A residency that uploads none proves them by hashing before it serves.
-	if len(claims) != 0 && !residency.deviceF32 && !residency.deviceNative {
-		if err := modelartifact.VerifyClaims(ctx, file, claims); err != nil {
-			return fail(err)
-		}
-	}
 	// The parts of the open name themselves to a request that keeps a ledger of
 	// them (processmeasure): the tokenizer here, and in the card's load the
 	// device worker with its context, the executor, and the one pass that
-	// reads, proves and uploads the weights.
+	// reads and uploads the weights.
 	tokenized := processmeasure.Stage(ctx, "tokenizer")
 	vocab, err := tokenizer.Load(file)
 	tokenized()
@@ -183,7 +175,7 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 type cardLoad struct {
 	residency     residencyBinding
 	deviceOrdinal int
-	claims        []artifact.ID
+	claims        []modelartifact.SourceClaim
 	expertProfile *modeldevice.ExpertProfile
 	// strataRound: the runner is opened for Strata's round, its drafter on the card while it is loaded (strataDraft): a
 	// fact of the open that declarations read without the lock (SpeculativeDraftTokens).
@@ -229,7 +221,7 @@ func (r heldRunner) loadCardLocked(ctx context.Context) error {
 	r.reading.Lock()
 	defer r.reading.Unlock()
 	plan := &r.card
-	residency, file, weights, program, claims := plan.residency, r.file, r.weights, r.program, plan.claims
+	residency, file, weights, program := plan.residency, r.file, r.weights, r.program
 	var err error
 	recovered := false
 	if residency.deviceF32 || residency.deviceNative {
@@ -267,7 +259,7 @@ func (r heldRunner) loadCardLocked(ctx context.Context) error {
 		uploaded := processmeasure.Stage(ctx, "weights")
 		recovered, err = loadWithHostRecovery(residency.hostRecovery, plan.strataRound, func() error {
 			return loadResidentWeights(
-				ctx, file, weights, outputProjection, r.loraAdapters, residency, r.worker, claims, r.hyperDraft, plan.expertProfile,
+				ctx, file, weights, outputProjection, r.loraAdapters, residency, r.worker, r.hyperDraft, plan.expertProfile,
 				plan.strataRound, &r.deviceWeights, &r.rawWeights, &r.decodeWeights,
 			)
 		}, func() error {
@@ -287,17 +279,14 @@ func (r heldRunner) loadCardLocked(ctx context.Context) error {
 				r.rawWeights.OrderTierByRoutes()
 			}
 		}
-		// The pass that fell back to streaming stopped before it hashed the whole file.
-		if recovered && len(claims) != 0 {
-			if err := modelartifact.VerifyClaims(ctx, file, claims); err != nil {
-				return err
-			}
-		}
 	} else if !residency.hostReference {
 		r.cuda, err = executor.New(plan.deviceOrdinal)
 		if err != nil {
 			return err
 		}
+	}
+	if err := modelartifact.VerifyClaims(ctx, file, plan.claims); err != nil {
+		return err
 	}
 	if plan.spanKernels && r.cuda != nil {
 		if err := r.cuda.KeepSpanKernels(); err != nil {
@@ -518,8 +507,6 @@ func realizedResidencyForOpen(policy recipe.ResidencyPolicy, resident, recovered
 
 // loadResidentWeights: uploads the resident weight stores for a preload open in
 // one pass over the file; the stores stay owned by the caller on failure.
-// claims, when present, are the shard identities the pass must find by hashing
-// what it uploads, and the stores hold nothing unless they match.
 func loadResidentWeights(
 	ctx context.Context,
 	file *gguf.File,
@@ -528,7 +515,6 @@ func loadResidentWeights(
 	loraAdapters []loadedLoRA,
 	residency residencyBinding,
 	worker *device.Worker,
-	claims []artifact.ID,
 	draft *hyperDraft,
 	expertProfile *modeldevice.ExpertProfile,
 	mappedEmbedding bool,
@@ -630,7 +616,7 @@ func loadResidentWeights(
 		}
 		loader.Raw(*rawWeights, quantized)
 		if len(fileBackedExperts) != 0 {
-			// The pass that reads, and with claims hashes, the file fills the experts.
+			// The pass that reads the file fills the experts.
 			loader.Experts(*rawWeights, fileBackedExperts, 0)
 			if expertProfile != nil {
 				loader.RankExperts(*expertProfile)
@@ -665,7 +651,7 @@ func loadResidentWeights(
 		}
 	}
 	loader.Converted(*deviceWeights, f32Tensors)
-	return loader.Load(ctx, claims)
+	return loader.Load(ctx)
 }
 
 func (r *Runner) Close() error {

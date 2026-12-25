@@ -11,7 +11,6 @@ import (
 	"slices"
 	"testing"
 
-	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/devicestats"
@@ -174,13 +173,13 @@ func (d *fakeExpertDevice) weights() *DeviceWeights {
 	return weights
 }
 
-// loadExperts fills a residency of every bank of the file through a load pass on the fake, verifying expect when
-// given, and gives its card experts their host copies as the fake's commit allows, as an open does.
-func (d *fakeExpertDevice) loadExperts(ctx context.Context, file *gguf.File, limit uint64, expect []artifact.ID) (*DeviceWeights, error) {
+// loadExperts fills a residency of every bank of the file through a load pass on the fake, and gives its card
+// experts their host copies as the fake's commit allows, as an open does.
+func (d *fakeExpertDevice) loadExperts(ctx context.Context, file *gguf.File, limit uint64) (*DeviceWeights, error) {
 	weights := d.weights()
 	loader := NewLoader(file)
 	loader.Experts(weights, file.Tensors, limit)
-	if err := loader.Load(ctx, expect); err != nil {
+	if err := loader.Load(ctx); err != nil {
 		return weights, err
 	}
 	_, err := weights.HomeExperts(ctx, nil)
@@ -219,7 +218,7 @@ func TestFlashNextExpertResidency(t *testing.T) {
 	open := func(t *testing.T, limit uint64) (*expertResidency, *fakeExpertDevice) {
 		t.Helper()
 		mem := newFakeExpertDevice()
-		weights := testcheck.Must(mem.loadExperts(t.Context(), file, limit, nil))(t)
+		weights := testcheck.Must(mem.loadExperts(t.Context(), file, limit))(t)
 		cache := weights.experts
 		t.Cleanup(func() {
 			if err := cache.close(); err != nil {
@@ -538,7 +537,7 @@ func TestFlashNextExpertResidency(t *testing.T) {
 			case "cancel":
 				mem.onWrite = cancel
 			}
-			weights, err := mem.loadExperts(ctx, file, oneEach, nil)
+			weights, err := mem.loadExperts(ctx, file, oneEach)
 			if err == nil || weights.HasExpertResidency() {
 				t.Fatalf("%s: a failed fill was accepted", fail)
 			}
@@ -597,7 +596,7 @@ func TestExpertAdmissionTakesTheMostUsed(t *testing.T) {
 	f := writeFixture(t, rand.New(rand.NewPCG(5, 7)), []fixtureTensor{{name: "gate", shape: []uint64{2, 2, 3}, kind: dtype.BF16}}, 0, 0)
 	file := f.parse(t)
 	mem := newFakeExpertDevice()
-	weights := testcheck.Must(mem.loadExperts(t.Context(), file, 3*8+3*256, nil))(t)
+	weights := testcheck.Must(mem.loadExperts(t.Context(), file, 3*8+3*256))(t)
 	cache := weights.experts
 	defer cache.close()
 	node := tensor.NewBuilder().Input("gate", file.Tensors[0].Type, tensor.MustShape(file.Tensors[0].Shape[:file.Tensors[0].Dimensions]...))
@@ -658,7 +657,7 @@ func TestExpertResidencyFillsTheCardWhenItFrees(t *testing.T) {
 		t.Helper()
 		mem := newFakeExpertDevice()
 		mem.freeBytes = held
-		weights := testcheck.Must(mem.loadExperts(t.Context(), file, limit, nil))(t)
+		weights := testcheck.Must(mem.loadExperts(t.Context(), file, limit))(t)
 		cache := weights.experts
 		t.Cleanup(residencyClosed(t, cache, mem))
 		return cache, mem
@@ -812,7 +811,7 @@ func TestReleaseKeepsTheHottestExperts(t *testing.T) {
 	for _, hot := range []string{"up", "gate"} {
 		t.Run("hot="+hot, func(t *testing.T) {
 			mem := newFakeExpertDevice()
-			weights := testcheck.Must(mem.loadExperts(t.Context(), file, twoEach, nil))(t)
+			weights := testcheck.Must(mem.loadExperts(t.Context(), file, twoEach))(t)
 			cache := weights.experts
 			t.Cleanup(residencyClosed(t, cache, mem))
 			placed := map[string][]uint32{"gate": onCard(cache, "gate"), "up": onCard(cache, "up")}
@@ -857,7 +856,7 @@ func TestExpertReclaimFollowsRoutesAlone(t *testing.T) {
 	for _, rejected := range []int{0, 1} {
 		mem := newFakeExpertDevice()
 		mem.freeBytes = expertFillHeadroomBytes + budget
-		weights := testcheck.Must(mem.loadExperts(t.Context(), file, 0, nil))(t)
+		weights := testcheck.Must(mem.loadExperts(t.Context(), file, 0))(t)
 		cache := weights.experts
 		t.Cleanup(residencyClosed(t, cache, mem))
 		weights.TierExperts()
@@ -938,7 +937,7 @@ func TestATierReclaimFollowsTheBudgetAlone(t *testing.T) {
 		weights := mem.weights()
 		loader := NewLoader(file)
 		loader.Experts(weights, file.Tensors, layers*experts*8+layers*perLayer*stride)
-		testcheck.NoError(t, loader.Load(t.Context(), nil))
+		testcheck.NoError(t, loader.Load(t.Context()))
 		cache := weights.experts
 		t.Cleanup(residencyClosed(t, cache, mem))
 		weights.HoldExperts()
@@ -974,7 +973,7 @@ func TestRefillKeepsWhatItCannotPlace(t *testing.T) {
 	}, 0, 0)
 	file := f.parse(t)
 	mem := newFakeExpertDevice()
-	weights := testcheck.Must(mem.loadExperts(t.Context(), file, experts*8+experts*stride, nil))(t)
+	weights := testcheck.Must(mem.loadExperts(t.Context(), file, experts*8+experts*stride))(t)
 	cache := weights.experts
 	t.Cleanup(residencyClosed(t, cache, mem))
 	copy(cache.banks["gate"].usage, []float32{3, 0, 5})
@@ -1019,7 +1018,7 @@ func TestReleaseFreesTheColdestClass(t *testing.T) {
 	for _, hot := range []string{"up", "gate"} {
 		t.Run("hot="+hot, func(t *testing.T) {
 			mem := newFakeExpertDevice()
-			weights := testcheck.Must(mem.loadExperts(t.Context(), file, twoEach, nil))(t)
+			weights := testcheck.Must(mem.loadExperts(t.Context(), file, twoEach))(t)
 			cache := weights.experts
 			t.Cleanup(residencyClosed(t, cache, mem))
 			placed := map[string][]uint32{"gate": onCard(cache, "gate"), "up": onCard(cache, "up")}
@@ -1060,7 +1059,7 @@ func TestPublishQueuesBehindTheRun(t *testing.T) {
 		oneEach                = tableBytes + gateStride + downStride
 	)
 	mem := newFakeExpertDevice()
-	weights := testcheck.Must(mem.loadExperts(t.Context(), file, oneEach, nil))(t)
+	weights := testcheck.Must(mem.loadExperts(t.Context(), file, oneEach))(t)
 	cache := weights.experts
 	t.Cleanup(residencyClosed(t, cache, mem))
 	builder := tensor.NewBuilder()
@@ -1106,7 +1105,7 @@ func TestALayersBanksShareOneBlob(t *testing.T) {
 	)
 	names := []string{"blk.0.ffn_gate_exps.weight", "blk.0.ffn_up_exps.weight", "blk.0.ffn_down_exps.weight"}
 	mem := newFakeExpertDevice()
-	weights := testcheck.Must(mem.loadExperts(t.Context(), file, tableBytes+stride, nil))(t)
+	weights := testcheck.Must(mem.loadExperts(t.Context(), file, tableBytes+stride))(t)
 	cache := weights.experts
 	t.Cleanup(func() {
 		if err := cache.close(); err != nil {
@@ -1185,7 +1184,7 @@ func TestReserveExpertMemoryPreservesSpareHeadroom(t *testing.T) {
 	)
 	mem := newFakeExpertDevice()
 	mem.trackFreeCard = true
-	weights := testcheck.Must(mem.loadExperts(t.Context(), file, twoEach, nil))(t)
+	weights := testcheck.Must(mem.loadExperts(t.Context(), file, twoEach))(t)
 	cache := weights.experts
 	t.Cleanup(residencyClosed(t, cache, mem))
 	// Start with enough free bytes for required alone, but short of expertSpareHeadroomBytes.
@@ -1223,7 +1222,7 @@ func TestDraftProbesLeaveExpertRoutesAlone(t *testing.T) {
 	replay := func(probes int) [][]uint32 {
 		t.Helper()
 		mem := newFakeExpertDevice()
-		weights := testcheck.Must(mem.loadExperts(t.Context(), file, experts*8+slots*stride, nil))(t)
+		weights := testcheck.Must(mem.loadExperts(t.Context(), file, experts*8+slots*stride))(t)
 		cache := weights.experts
 		t.Cleanup(residencyClosed(t, cache, mem))
 		_, flags, err := weights.ExpertRoutes(nil, []*tensor.Tensor{node})

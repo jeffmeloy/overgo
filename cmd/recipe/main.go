@@ -922,8 +922,8 @@ func ensurePolicy(repository, path string, task recipe.Task, reason string) erro
 
 // taskModelInventory shares task-specific identity resolution between status, policy and measurement operations
 // through the existing capability source owners, over store's own digest memo, kept (discovery.Remembered): weights
-// unchanged since a judging of them are named by what it read, a GGUF's shards by the claims the memo makes of them,
-// which a runner that serves them proves (modelartifact.FromGGUFClaimed). Each had read the model's weights whole, a
+// unchanged since a judging of them are named by what it read, a GGUF's shards by the claims the memo makes of them
+// (modelartifact.FromGGUFClaimed). Each had read the model's weights whole, a
 // measurement's preflight over every inference model some 200 GB (SQA-756).
 func taskModelInventory(ctx context.Context, store *overgodb.Store, path string, task recipe.Task) (inventory modelartifact.Inventory, err error) {
 	if capability, known := mediacapability.Catalog()[task]; known && capability.Resolve != nil {

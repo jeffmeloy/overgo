@@ -11,7 +11,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
-	"overgo/internal/discovery"
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
 	"overgo/internal/modelartifact"
@@ -269,7 +268,7 @@ func (h *Handler) servedTensorModel() (string, error) {
 // the file only when its identity on disk changed; a nil file is opened only
 // when the inventory must be built.
 func (w *workbenchWorkspace) servedTensorInventory(ctx context.Context, path string, file *gguf.File) (modelartifact.TensorInventoryDocument, error) {
-	version, err := discovery.ModelVersion(path)
+	version, err := modelartifact.ModelVersion(path)
 	if err != nil {
 		return modelartifact.TensorInventoryDocument{}, err
 	}
@@ -287,7 +286,7 @@ func (w *workbenchWorkspace) servedTensorInventory(ctx context.Context, path str
 	if err != nil {
 		return modelartifact.TensorInventoryDocument{}, err
 	}
-	after, err := discovery.ModelVersion(path)
+	after, err := modelartifact.ModelVersion(path)
 	if err != nil || version == "" || version != after {
 		return modelartifact.TensorInventoryDocument{}, errors.Join(err, errors.New("model changed during tensor inventory"))
 	}

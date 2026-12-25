@@ -8,7 +8,6 @@ package discovery
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -19,13 +18,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
-	"overgo/internal/fsatomic"
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
+	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/pathidentity"
@@ -449,11 +447,11 @@ var errNoView = errors.New("discovery: the converter serves no such view of the 
 
 // identifyDirectory names a model directory as the image it serves as a GGUF of kind (hfconvert.OpenDirectory's view of
 // it, or hfconvert.OpenProjectorDirectory's for a projector), through the memo under the signature of the files
-// it holds (directorySignature), hashing the image only when they changed. A
+// it holds (modelartifact.DirectorySignature), hashing the image only when they changed. A
 // directory the converter does not serve as a view names nothing (errNoView), one gone names no present bytes, and one
 // that changed while it was read names none either; a reading that fails is an error.
 func identifyDirectory(path, key string, kind artifact.Kind, view directoryView, memo *Memo) (fileIdentity, error) {
-	before, err := directorySignature(path)
+	before, err := modelartifact.DirectorySignature(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return fileIdentity{}, nil
 	}
@@ -471,88 +469,20 @@ func identifyDirectory(path, key string, kind artifact.Kind, view directoryView,
 	id, size, identifyErr := artifact.Identify(kind, io.NewSectionReader(shard.Source, 0, int64(shard.Size)))
 	viewed := file.ViewDirectory() != ""
 	closeErr := file.Close()
-	after, statErr := directorySignature(path)
+	after, statErr := modelartifact.DirectorySignature(path)
 	if err := errors.Join(identifyErr, closeErr, statErr); err != nil {
 		return fileIdentity{}, fmt.Errorf("discovery: the directory %s read as its image: %w", path, err)
 	}
 	if !viewed {
 		return fileIdentity{}, fmt.Errorf("%w: %s opened as no view", errNoView, path)
 	}
-	if version(before) != version(after) || size != shard.Size {
+	if modelartifact.SourceVersion(before) != modelartifact.SourceVersion(after) || size != shard.Size {
 		return fileIdentity{}, nil
 	}
 	identity := fileIdentity{id: id, size: size, present: true}
 	memo.record(key, after, identity)
 	return identity, nil
 }
-
-// ModelVersion is the version a served tensor inventory can reuse. A
-// directory view changes with any component, including older files.
-func ModelVersion(path string) (string, error) {
-	info, err := os.Stat(path)
-	if err == nil && info.IsDir() {
-		info, err = directorySignature(path)
-	}
-	if err != nil {
-		return "", err
-	}
-	return version(info), nil
-}
-
-// directorySignature includes each member name and version in ReadDir order.
-func directorySignature(path string) (os.FileInfo, error) {
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return nil, err
-	}
-	hash := sha256.New()
-	signature := directoryInfo{name: filepath.Base(path)}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		info, present, err := pathidentity.Present(filepath.Join(path, entry.Name()))
-		if err != nil {
-			return nil, err
-		}
-		if !present || !info.Mode().IsRegular() {
-			continue
-		}
-		fmt.Fprintf(hash, "%s\x00%s\x00", entry.Name(), fsatomic.FileVersion(info))
-		signature.size += info.Size()
-		if info.ModTime().After(signature.modified) {
-			signature.modified = info.ModTime()
-		}
-	}
-	signature.version = fmt.Sprintf("dir:%x", hash.Sum(nil))
-	return signature, nil
-}
-
-// directoryInfo is a directory's signature as a file stat (directorySignature).
-type directoryInfo struct {
-	version  string
-	name     string
-	size     int64
-	modified time.Time
-}
-
-// Name is the directory's base name.
-func (info directoryInfo) Name() string { return info.name }
-
-// Size is the sum of its files' sizes.
-func (info directoryInfo) Size() int64 { return info.size }
-
-// Mode says it is a directory.
-func (info directoryInfo) Mode() fs.FileMode { return fs.ModeDir }
-
-// ModTime is its newest file's time.
-func (info directoryInfo) ModTime() time.Time { return info.modified }
-
-// IsDir is true.
-func (info directoryInfo) IsDir() bool { return true }
-
-// Sys is nil: the signature has no system stat.
-func (info directoryInfo) Sys() any { return nil }
 
 // SizedEntry reports the total bytes of a local model's distinct weight artifacts.
 type SizedEntry struct {

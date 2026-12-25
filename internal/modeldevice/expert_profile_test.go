@@ -75,7 +75,7 @@ func TestExpertProfile(t *testing.T) {
 		loader := NewLoader(file)
 		loader.Experts(weights, file.Tensors, limit)
 		loader.RankExperts(profile)
-		if err := loader.Load(t.Context(), nil); err != nil {
+		if err := loader.Load(t.Context()); err != nil {
 			return nil, mem, err
 		}
 		t.Cleanup(func() {

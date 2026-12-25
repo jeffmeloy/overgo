@@ -83,26 +83,17 @@ func (m *Memo) lookup(key string, info os.FileInfo) (fileIdentity, bool) {
 }
 
 func (e memoEntry) matches(info os.FileInfo) bool {
-	return e.version != "" && e.size == info.Size() && e.modified.Equal(info.ModTime()) && e.version == version(info)
+	return e.version != "" && e.size == info.Size() && e.modified.Equal(info.ModTime()) && e.version == modelartifact.SourceVersion(info)
 }
 
-func version(info os.FileInfo) string {
-	if dir, ok := info.(directoryInfo); ok {
-		return dir.version
-	}
-	return fsatomic.FileVersion(info)
-}
-
-// Claim is the identity remembered for the weights file at path, and the size
-// it had, while the file version still matches what was
-// hashed. It never reads the file: whoever reads the bytes next must prove the
-// claim, and a claim they do not carry must fail that read. An absent file has none; one that cannot be stat'ed has
-// none either, said here, and the read of its bytes that follows meets the same failure (modelartifact.Claimer).
+// Claim is the identity remembered for the weights file at path, and the size it had, while the file's version is the
+// one that was hashed. It never reads the file. An absent file has none; one that cannot be stat'ed has none either,
+// said here, and the read of its bytes that follows meets the same failure (modelartifact.Claimer).
 func (m *Memo) Claim(path string) (artifact.ID, uint64, bool) {
 	info, err := os.Stat(path)
 	if err == nil && info.IsDir() {
 		// A model served from its own files is claimed by its directory's signature.
-		info, err = directorySignature(path)
+		info, err = modelartifact.DirectorySignature(path)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return artifact.ID{}, 0, false
@@ -210,6 +201,6 @@ func (m *Memo) record(key string, info os.FileInfo, identity fileIdentity) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.entries[key] = memoEntry{identity: identity, size: info.Size(), modified: info.ModTime(), version: version(info)}
+	m.entries[key] = memoEntry{identity: identity, size: info.Size(), modified: info.ModTime(), version: modelartifact.SourceVersion(info)}
 	m.dirty = true
 }

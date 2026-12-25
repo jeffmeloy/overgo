@@ -38,7 +38,7 @@ func TestACardExpertWithoutAHostCopyStaysOnTheCard(t *testing.T) {
 	loader.Experts(weights, file.Tensors, twoEach)
 	// A machine whose commit holds no copy of a card expert at the load: the copies wait for the homing.
 	mem.commitLeft = 0
-	testcheck.NoError(t, loader.Load(t.Context(), nil))
+	testcheck.NoError(t, loader.Load(t.Context()))
 	cache := weights.experts
 	t.Cleanup(residencyClosed(t, cache, mem))
 	if !slices.Equal(onCard(cache, gate), []uint32{0, 1}) || !slices.Equal(onCard(cache, down), []uint32{0, 1}) {

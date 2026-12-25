@@ -217,7 +217,7 @@ func TestDecodeStepReplaysAsOneGraph(t *testing.T) {
 	}
 	loader := modeldevice.NewLoader(parsed)
 	loader.Experts(weights, parsed.Tensors, limit)
-	testcheck.NoError(t, loader.Load(t.Context(), nil))
+	testcheck.NoError(t, loader.Load(t.Context()))
 	homeFixtureExperts(t, replayed.worker, weights)
 	testcheck.NoError(t, replayed.SetExpertBanks(weights))
 	for name := range encoded {

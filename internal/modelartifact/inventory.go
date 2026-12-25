@@ -33,6 +33,16 @@ type Inventory struct {
 	TensorInventory TensorInventoryDocument
 	Components      []artifact.Descriptor
 	Locations       []artifact.Location
+	// Claims name the files of a GGUF in shard order, or the directory it is viewed from.
+	Claims []SourceClaim
+}
+
+// SourceClaim is the identity and size of the file or directory view at an absolute path, while it stands at the
+// version (ModelVersion) it was named under.
+type SourceClaim struct {
+	Path, Version string
+	ID            artifact.ID
+	Size          uint64
 }
 
 // FromHFPath inventories one Hugging Face repository directory, reading each file whole.
@@ -90,8 +100,7 @@ func FromGGUFPath(ctx context.Context, path string, directory gguf.DirectoryOpen
 }
 
 // FromGGUFContext inventories GGUF sources with cancellation between hash reads.
-// An optional claimer supplies previously checked file identities for intake.
-// Serving must still prove those identities when opening the model.
+// An optional claimer supplies the identities of files it knows.
 func FromGGUFContext(ctx context.Context, file *gguf.File, kind artifact.Kind, claims ...Claimer) (Inventory, error) {
 	if ctx == nil {
 		return Inventory{}, errors.New("model artifact: inventory requires a context")
@@ -112,63 +121,60 @@ func FromGGUFContext(ctx context.Context, file *gguf.File, kind artifact.Kind, c
 }
 
 // Claimer reports the identity remembered for the file at an absolute path and
-// the size it had, without reading the file.
+// the size it had, without reading the file, while the file's version is the
+// one that was hashed (ModelVersion).
 type Claimer func(path string) (artifact.ID, uint64, bool)
 
-// Claim is a Claimer over the inventory: the identity and size it recorded
-// for the component file or directory view at an absolute path. Its reader
-// must prove the claim before serving.
+// Claim is a Claimer over the inventory. A file whose version cannot be read
+// is not claimed, and the read of its bytes that follows says why.
 func (i Inventory) Claim(path string) (artifact.ID, uint64, bool) {
-	for _, location := range i.Locations {
-		if location.Value != path || (location.Kind != artifact.LocationFile && location.Kind != artifact.LocationDirectory) {
+	for _, claim := range i.Claims {
+		if claim.Path != path {
 			continue
 		}
-		for _, component := range i.Components {
-			if component.ID == location.Artifact {
-				return component.ID, component.Size, true
-			}
-		}
+		version, err := ModelVersion(path)
+		return claim.ID, claim.Size, err == nil && version == claim.Version
 	}
 	return artifact.ID{}, 0, false
 }
 
-// describeShard names a shard's identity from the claimer when it has one of
-// the size the parsed file has, and by hashing the file otherwise.
-func describeShard(ctx context.Context, path string, size uint64, claimer Claimer) (descriptor artifact.Descriptor, absolute string, claimed bool, err error) {
+// claimSource names the source at path, of the size the parsed file has: as
+// the claimer does where it knows it, and by hashing it (identify) otherwise.
+func claimSource(path string, size uint64, claimer Claimer, identify func() (artifact.ID, error)) (claim SourceClaim, hashed bool, err error) {
+	claim = SourceClaim{Path: path, Size: size}
+	if claim.Version, err = ModelVersion(path); err != nil {
+		return claim, false, err
+	}
 	if claimer != nil {
-		if absolute, err = pathidentity.Canonical(path); err == nil {
-			if id, remembered, ok := claimer(absolute); ok && remembered == size && id.Kind() == artifact.KindTensorSet {
-				return artifact.Descriptor{ID: id, Size: size, MediaType: ggufMediaType}, absolute, true, nil
-			}
+		if id, remembered, ok := claimer(path); ok && remembered == size && id.Kind() == artifact.KindTensorSet {
+			claim.ID = id
+			return claim, false, nil
 		}
 	}
-	descriptor, absolute, err = identifyFileContext(ctx, path, artifact.KindTensorSet, ggufMediaType, nil)
-	return descriptor, absolute, false, err
+	claim.ID, err = identify()
+	return claim, true, err
 }
 
-// FromGGUFClaimed is FromGGUFContext where a shard the claimer knows is not read: its
-// identity is a claim, and when any shard is claimed the shard identities are
-// returned in shard order as claims the bytes have not yet proved. The caller
-// must prove them before the model serves, by VerifyClaims or by a pass that
-// hashes the bytes it uploads. The claims are nil when every shard was hashed.
-func FromGGUFClaimed(file *gguf.File, kind artifact.Kind, claimer Claimer) (Inventory, []artifact.ID, error) {
+// FromGGUFClaimed is FromGGUFContext where a shard the claimer knows is not
+// read; hashed says that a shard it does not know was.
+func FromGGUFClaimed(file *gguf.File, kind artifact.Kind, claimer Claimer) (inventory Inventory, hashed bool, err error) {
 	return FromGGUFClaimedContext(context.Background(), file, kind, claimer)
 }
 
 // FromGGUFClaimedContext is FromGGUFClaimed with cancellation between hash reads.
-func FromGGUFClaimedContext(ctx context.Context, file *gguf.File, kind artifact.Kind, claimer Claimer) (Inventory, []artifact.ID, error) {
+func FromGGUFClaimedContext(ctx context.Context, file *gguf.File, kind artifact.Kind, claimer Claimer) (inventory Inventory, hashed bool, err error) {
 	if file == nil {
-		return Inventory{}, nil, errors.New("model artifact: nil GGUF")
+		return Inventory{}, false, errors.New("model artifact: nil GGUF")
 	}
 	if !tensorBearingKind(kind) {
-		return Inventory{}, nil, errors.New("model artifact: GGUF logical kind must be model or projector")
+		return Inventory{}, false, errors.New("model artifact: GGUF logical kind must be model or projector")
 	}
 	paths := file.SourcePaths()
 	if len(paths) == 0 && file.ViewDirectory() != "" {
 		return fromView(ctx, file, kind, claimer)
 	}
 	if len(paths) == 0 {
-		return Inventory{}, nil, errors.New("model artifact: GGUF has no physical source paths")
+		return Inventory{}, false, errors.New("model artifact: GGUF has no physical source paths")
 	}
 	components := make([]artifact.Component, 0, len(paths))
 	descriptors := make([]artifact.Descriptor, 0, len(paths))
@@ -179,15 +185,18 @@ func FromGGUFClaimedContext(ctx context.Context, file *gguf.File, kind artifact.
 		role = artifact.ComponentWeightsShard
 	}
 	shards := file.Shards()
-	var claims []artifact.ID
-	anyClaimed := false
+	claims := make([]SourceClaim, 0, len(paths))
 	for index, path := range paths {
-		descriptor, absolute, claimed, err := describeShard(ctx, path, shards[index].Size, claimer)
+		absolute, err := pathidentity.Canonical(path)
 		if err != nil {
-			return Inventory{}, nil, fmt.Errorf("model artifact: GGUF component %d: %w", index, err)
+			return Inventory{}, false, fmt.Errorf("model artifact: GGUF component %d: %w", index, err)
 		}
-		anyClaimed = anyClaimed || claimed
-		claims = append(claims, descriptor.ID)
+		claim, read, err := claimSource(absolute, shards[index].Size, claimer, func() (artifact.ID, error) { return identifyShard(ctx, absolute) })
+		if err != nil {
+			return Inventory{}, false, fmt.Errorf("model artifact: GGUF component %d: %w", index, err)
+		}
+		claims, hashed = append(claims, claim), hashed || read
+		descriptor := artifact.Descriptor{ID: claim.ID, Size: claim.Size, MediaType: ggufMediaType}
 		name := "weights"
 		if sharded {
 			name = indexedName("weights", index)
@@ -200,69 +209,58 @@ func FromGGUFClaimedContext(ctx context.Context, file *gguf.File, kind artifact.
 	}
 	manifest, err := artifact.NewManifest(kind, components)
 	if err != nil {
-		return Inventory{}, nil, err
+		return Inventory{}, false, err
 	}
 	root := filepath.Dir(locations[0].Value)
 	for _, location := range locations[1:] {
 		if filepath.Dir(location.Value) != root {
-			return Inventory{}, nil, errors.New("model artifact: GGUF shards span directories")
+			return Inventory{}, false, errors.New("model artifact: GGUF shards span directories")
 		}
 	}
 	manifestLocation, err := artifact.CanonicalLocalLocation(manifest.ID, artifact.LocationDirectory, root)
 	if err != nil {
-		return Inventory{}, nil, err
+		return Inventory{}, false, err
 	}
 	locations = append(locations, manifestLocation)
 	tensors, err := NewGGUFTensorInventory(manifest.ID, file)
 	if err != nil {
-		return Inventory{}, nil, err
+		return Inventory{}, false, err
 	}
-	if !anyClaimed {
-		claims = nil
-	}
-	return Inventory{Manifest: manifest, TensorInventory: tensors, Components: descriptors, Locations: locations}, claims, nil
+	return Inventory{Manifest: manifest, TensorInventory: tensors, Components: descriptors, Locations: locations, Claims: claims}, hashed, nil
 }
 
 // fromView is FromGGUFClaimed for a view (gguf.View), a model served from the
 // files it was converted from: one component, the image the view serves,
 // identified as a written conversion's bytes are and located at the directory
 // it reads from, which locates the manifest too. A claimer's identity for the
-// directory, of the image's size, is a claim as a shard's is. The image's hash
-// stops between reads once ctx ends.
-func fromView(ctx context.Context, file *gguf.File, kind artifact.Kind, claimer Claimer) (Inventory, []artifact.ID, error) {
+// directory, of the image's size, names it unread, as a shard's does. The
+// image's hash stops between reads once ctx ends.
+func fromView(ctx context.Context, file *gguf.File, kind artifact.Kind, claimer Claimer) (Inventory, bool, error) {
 	directory := file.ViewDirectory()
 	size := file.Shards()[0].Size
-	descriptor := artifact.Descriptor{Size: size, MediaType: ggufMediaType}
-	var claims []artifact.ID
-	if claimer != nil {
-		if id, remembered, ok := claimer(directory); ok && remembered == size && id.Kind() == artifact.KindTensorSet {
-			descriptor.ID, claims = id, []artifact.ID{id}
-		}
+	claim, hashed, err := claimSource(directory, size, claimer, func() (artifact.ID, error) { return identifyView(ctx, file) })
+	if err != nil {
+		return Inventory{}, false, err
 	}
-	if claims == nil {
-		id, err := identifyView(ctx, file)
-		if err != nil {
-			return Inventory{}, nil, err
-		}
-		descriptor.ID = id
-	}
+	descriptor := artifact.Descriptor{ID: claim.ID, Size: size, MediaType: ggufMediaType}
 	manifest, err := artifact.NewManifest(kind, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: descriptor.ID}})
 	if err != nil {
-		return Inventory{}, nil, err
+		return Inventory{}, false, err
 	}
 	var locations []artifact.Location
 	for _, id := range []artifact.ID{descriptor.ID, manifest.ID} {
 		location, err := artifact.CanonicalLocalLocation(id, artifact.LocationDirectory, directory)
 		if err != nil {
-			return Inventory{}, nil, err
+			return Inventory{}, false, err
 		}
 		locations = append(locations, location)
 	}
 	tensors, err := NewGGUFTensorInventory(manifest.ID, file)
 	if err != nil {
-		return Inventory{}, nil, err
+		return Inventory{}, false, err
 	}
-	return Inventory{Manifest: manifest, TensorInventory: tensors, Components: []artifact.Descriptor{descriptor}, Locations: locations}, claims, nil
+	return Inventory{Manifest: manifest, TensorInventory: tensors, Components: []artifact.Descriptor{descriptor}, Locations: locations,
+		Claims: []SourceClaim{claim}}, hashed, nil
 }
 
 // identifyView is the identity of the image a view serves, as a component of
@@ -273,31 +271,36 @@ func identifyView(ctx context.Context, file *gguf.File) (artifact.ID, error) {
 	return id, err
 }
 
-// VerifyClaims proves claimed shard identities the way FromGGUFContext would have
-// found them: by hashing each file, or a view's image. It is the whole-file
-// pass a claim is spared when a load hashes the bytes it uploads.
-func VerifyClaims(ctx context.Context, file *gguf.File, claims []artifact.ID) error {
-	if file.ViewDirectory() != "" && len(file.SourcePaths()) == 0 {
-		id, err := identifyView(ctx, file)
+// identifyShard is the identity of the GGUF file at path, hashed with
+// cancellation between reads.
+func identifyShard(ctx context.Context, path string) (artifact.ID, error) {
+	descriptor, _, err := identifyFileContext(ctx, path, artifact.KindTensorSet, ggufMediaType, nil)
+	return descriptor.ID, err
+}
+
+// VerifyClaims hashes each source of file that no longer stands at the version
+// it was named under, as one another process links to does not, and refuses a
+// source that holds other bytes: what was read of it may be neither model's.
+func VerifyClaims(ctx context.Context, file *gguf.File, claims []SourceClaim) error {
+	for _, claim := range claims {
+		version, err := ModelVersion(claim.Path)
 		if err != nil {
 			return err
 		}
-		if len(claims) != 1 || id != claims[0] {
-			return fmt.Errorf("%w: %s is %s, claimed %v", artifact.ErrContentMismatch, file.ViewDirectory(), id, claims)
+		if version == claim.Version {
+			continue
 		}
-		return nil
-	}
-	paths := file.SourcePaths()
-	if len(paths) != len(claims) {
-		return fmt.Errorf("model artifact: %d claimed identities for %d shards", len(claims), len(paths))
-	}
-	for index, path := range paths {
-		descriptor, _, err := identifyFileContext(ctx, path, claims[index].Kind(), ggufMediaType, nil)
+		id := artifact.ID{}
+		if file.ViewDirectory() != "" {
+			id, err = identifyView(ctx, file)
+		} else {
+			id, err = identifyShard(ctx, claim.Path)
+		}
 		if err != nil {
-			return fmt.Errorf("model artifact: GGUF component %d: %w", index, err)
+			return err
 		}
-		if descriptor.ID != claims[index] {
-			return fmt.Errorf("%w: %s is %s, claimed %s", artifact.ErrContentMismatch, path, descriptor.ID, claims[index])
+		if id != claim.ID {
+			return fmt.Errorf("%w: %s holds %s, and was named %s", artifact.ErrContentMismatch, claim.Path, id, claim.ID)
 		}
 	}
 	return nil

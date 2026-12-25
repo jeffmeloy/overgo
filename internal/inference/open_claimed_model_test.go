@@ -60,9 +60,9 @@ func residentDigests(t *testing.T, loaded modelrecipe.LoadedProgram) map[string]
 }
 
 // TestOpenWithProgramClaimedLoadMatchesTheVerifiedLoad opens one real model
-// twice, once resolved by hashing its file and once from its claimed identity
-// proved by the load itself, and finds the same bytes resident. The same model
-// with a byte changed after its claim is refused.
+// twice, once resolved by hashing its file and once from the inventory that
+// hash gave, and finds the same bytes resident. The same model with a byte
+// changed between its resolution and its load is refused.
 func TestOpenWithProgramClaimedLoadMatchesTheVerifiedLoad(t *testing.T) {
 	// The smallest registered Qwen2 GGUF, copied first into the private root's models dir so the original is never written.
 	original := modeltest.GGUF(t, "qwen2")
@@ -79,23 +79,14 @@ func TestOpenWithProgramClaimedLoadMatchesTheVerifiedLoad(t *testing.T) {
 	)
 	testcheck.NoError(t, err)
 	inventory := testcheck.Must(modelartifact.FromGGUFPath(t.Context(), path, nil))(t)
-	remembered := modelartifact.Claimer(func(candidate string) (artifact.ID, uint64, bool) {
-		for index, component := range inventory.Components {
-			if inventory.Locations[index].Value == candidate {
-				return component.ID, component.Size, true
-			}
-		}
-		return artifact.ID{}, 0, false
-	})
-
 	verified := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path, nil))(t)
 	want := residentDigests(t, verified)
-	claimed := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, path, nil, remembered))(t)
+	claimed := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, path, nil, inventory.Claim))(t)
 	if got := residentDigests(t, claimed); !maps.Equal(got, want) {
 		t.Fatalf("the claimed load holds %d tensors that differ from the verified load's %d", len(got), len(want))
 	}
 
-	claimed = testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, path, nil, remembered))(t)
+	claimed = testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, path, nil, inventory.Claim))(t)
 	file := testcheck.Must(os.OpenFile(path, os.O_RDWR, 0))(t)
 	info := testcheck.Must(file.Stat())(t)
 	last := make([]byte, 1)

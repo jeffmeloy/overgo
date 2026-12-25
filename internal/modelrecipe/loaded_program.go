@@ -29,12 +29,10 @@ type loadedProgramState struct {
 	Derived   *Derivation
 	Program   Plan
 	Policy    RuntimePolicy
-	// Claims are shard identities taken on trust from a claimer: the bytes
-	// have not been hashed, and the program may not serve before they are
-	// proved. Empty when every shard was hashed.
-	Claims []artifact.ID
-	// Hashed is the inventory the resolution proved by hashing every shard, which the open remembers; empty where it
-	// claimed any.
+	// Claims name the model's sources, each at the version it was read or remembered under.
+	Claims []modelartifact.SourceClaim
+	// Hashed is the inventory whose resolution read a shard no claimer knew, which the open remembers; empty where a
+	// claimer knew them all.
 	Hashed modelartifact.Inventory
 }
 
@@ -50,10 +48,8 @@ func ResolveActiveGGUF(
 }
 
 // ResolveClaimedGGUF is ResolveActiveGGUF for a file whose identity the
-// claimer remembers: shards it claims are not hashed to find the recipe, so
-// the program carries their identities as claims, which Take returns and its
-// taker must prove before serving. A claimer that claims nothing, or nil,
-// hashes every shard and leaves no claims.
+// claimer remembers: shards it knows are not hashed to find the recipe. A
+// claimer that knows nothing, or nil, hashes every shard.
 func ResolveClaimedGGUF(
 	ctx context.Context,
 	store artifact.Reader,
@@ -73,8 +69,7 @@ func ResolveClaimedGGUF(
 		return fail(err)
 	}
 	loaded.state.State = state
-	// A claim is proved by the open, which hashes and comes back here on a mismatch: only bytes hashed can be refused.
-	if state.Verification == StateNotVerified && len(loaded.state.Claims) == 0 {
+	if state.Verification == StateNotVerified {
 		if err := loaded.refuseReplaced(ctx, store); err != nil {
 			return fail(err)
 		}
@@ -162,8 +157,7 @@ func (l *LoadedProgram) declarePolicy(ctx context.Context, store artifact.Reader
 }
 
 // ResolveCandidateGGUF verifies one explicit candidate before promotion, under the policy the store binds to it, which is
-// the one it will serve. Shards the claimer knows are claimed as ResolveClaimedGGUF claims them: not hashed here, and
-// proved by whoever takes the program.
+// the one it will serve. Shards the claimer knows are not hashed.
 func ResolveCandidateGGUF(
 	ctx context.Context,
 	store artifact.Reader,
@@ -242,12 +236,14 @@ func loadGGUFFacts(ctx context.Context, path string, directory gguf.DirectoryOpe
 	fail := func(cause error) (LoadedProgram, error) {
 		return LoadedProgram{}, errors.Join(cause, file.Close())
 	}
-	loaded.state.Inventory, loaded.state.Claims, err = modelartifact.FromGGUFClaimedContext(ctx, file, artifact.KindModel, claimer)
-	if err == nil && len(loaded.state.Claims) == 0 {
-		loaded.state.Hashed = loaded.state.Inventory
-	}
+	var hashed bool
+	loaded.state.Inventory, hashed, err = modelartifact.FromGGUFClaimedContext(ctx, file, artifact.KindModel, claimer)
 	if err != nil {
 		return fail(err)
+	}
+	loaded.state.Claims = loaded.state.Inventory.Claims
+	if hashed {
+		loaded.state.Hashed = loaded.state.Inventory
 	}
 	return loaded, nil
 }
@@ -288,12 +284,11 @@ func (l *LoadedProgram) bindResolved(
 	return nil
 }
 
-// Take transfers resolved serving ownership exactly once, with the shard
-// identities the bytes have not yet proved, in shard order: empty when every
-// shard was hashed. The taker must prove each before serving, and refuse with
-// artifact.ErrContentMismatch when a shard carries another identity.
+// Take transfers resolved serving ownership exactly once, with the claims the
+// program was resolved under, which the taker verifies once it has read the
+// weights (modelartifact.VerifyClaims).
 func (l *LoadedProgram) Take() (
-	*gguf.File, string, model.Spec, model.Weights, Plan, []artifact.ID, error,
+	*gguf.File, string, model.Spec, model.Weights, Plan, []modelartifact.SourceClaim, error,
 ) {
 	if l == nil || l.state == nil || l.state.File == nil {
 		return nil, "", model.Spec{}, model.Weights{}, Plan{}, nil,

@@ -190,36 +190,36 @@ func TestFromGGUFClaimedTakesFreshClaimsWithoutReadingTheFile(t *testing.T) {
 			}
 			same := func(_ string, descriptor artifact.Descriptor) (artifact.Descriptor, bool) { return descriptor, true }
 
-			inventory, claims, err := FromGGUFClaimed(file, artifact.KindModel, claimerFor(same))
+			inventory, read, err := FromGGUFClaimed(file, artifact.KindModel, claimerFor(same))
 			testcheck.NoError(t, err)
-			if inventory.Manifest.ID != hashed.Manifest.ID || len(claims) != len(hashed.Components) ||
+			if read || inventory.Manifest.ID != hashed.Manifest.ID || !slices.Equal(inventory.Claims, hashed.Claims) ||
 				!slices.Equal(inventory.Components, hashed.Components) || !slices.Equal(inventory.Locations, hashed.Locations) {
 				t.Fatalf("claimed inventory differs from the hashed one: %+v vs %+v", inventory, hashed)
 			}
 			for index, component := range hashed.Components {
-				if claims[index] != component.ID {
-					t.Fatalf("claim %d = %s, want %s", index, claims[index], component.ID)
+				if claim := inventory.Claims[index]; claim.ID != component.ID || claim.Size != component.Size {
+					t.Fatalf("claim %d = %+v, want %+v", index, claim, component)
 				}
 			}
 
 			invented, _ := artifact.IdentifyBytes(artifact.KindTensorSet, []byte("not these bytes"))
-			followed, followedClaims, err := FromGGUFClaimed(file, artifact.KindModel, claimerFor(
+			followed, read, err := FromGGUFClaimed(file, artifact.KindModel, claimerFor(
 				func(_ string, descriptor artifact.Descriptor) (artifact.Descriptor, bool) {
 					descriptor.ID = invented
 					return descriptor, true
 				}))
-			if err != nil || followed.Manifest.ID == hashed.Manifest.ID || followedClaims[0] != invented {
-				t.Fatalf("an invented claim was not followed: manifest %s, claims %v, err %v", followed.Manifest.ID, followedClaims, err)
+			if err != nil || read || followed.Manifest.ID == hashed.Manifest.ID || followed.Claims[0].ID != invented {
+				t.Fatalf("an invented claim was not followed: manifest %s, claims %v, err %v", followed.Manifest.ID, followed.Claims, err)
 			}
 
 			// A claim for the first shard only: the others are hashed, and every
-			// shard's identity is returned for the load to prove.
-			partial, partialClaims, err := FromGGUFClaimed(file, artifact.KindModel, claimerFor(
+			// shard's identity is returned with the version it was named under.
+			partial, read, err := FromGGUFClaimed(file, artifact.KindModel, claimerFor(
 				func(candidate string, descriptor artifact.Descriptor) (artifact.Descriptor, bool) {
 					return descriptor, candidate == hashed.Locations[0].Value
 				}))
-			if err != nil || partial.Manifest.ID != hashed.Manifest.ID || len(partialClaims) != len(hashed.Components) {
-				t.Fatalf("partial claim: claims %v, manifest %s, err %v", partialClaims, partial.Manifest.ID, err)
+			if err != nil || read != (len(hashed.Components) > 1) || partial.Manifest.ID != hashed.Manifest.ID || !slices.Equal(partial.Claims, hashed.Claims) {
+				t.Fatalf("partial claim: claims %v, manifest %s, err %v", partial.Claims, partial.Manifest.ID, err)
 			}
 
 			model, _ := artifact.IdentifyBytes(artifact.KindModel, []byte("kind"))
@@ -236,44 +236,37 @@ func TestFromGGUFClaimedTakesFreshClaimsWithoutReadingTheFile(t *testing.T) {
 				}),
 			}
 			for label, claimer := range refused {
-				inventory, claims, err := FromGGUFClaimed(file, artifact.KindModel, claimer)
-				if err != nil || claims != nil || inventory.Manifest.ID != hashed.Manifest.ID {
-					t.Fatalf("%s: claims %v, manifest %s, err %v; want the hashed inventory", label, claims, inventory.Manifest.ID, err)
+				inventory, read, err := FromGGUFClaimed(file, artifact.KindModel, claimer)
+				if err != nil || !read || inventory.Manifest.ID != hashed.Manifest.ID {
+					t.Fatalf("%s: hashed %t, manifest %s, err %v; want the hashed inventory", label, read, inventory.Manifest.ID, err)
 				}
 			}
 		})
 	}
 }
 
-// TestVerifyClaimsHashesEveryShard proves true claims and refuses a false one,
-// a claim for the wrong number of shards, and a changed file. A caller that
-// has stopped stops the hash of the file and of its inventory from its path.
-func TestVerifyClaimsHashesEveryShard(t *testing.T) {
+// TestVerifyClaimsHashesOnlyMovedShards leaves a shard that stands at the
+// version it was named under unread, and hashes one that moved: a shard linked
+// to since holds its bytes, and one whose bytes changed is refused. A caller
+// that has stopped stops the hash of a shard and of the inventory of its path.
+func TestVerifyClaimsHashesOnlyMovedShards(t *testing.T) {
 	path := writeSplitGGUFFixture(t)
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
-	inventory := testcheck.Must(FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
-	var claims []artifact.ID
-	for _, component := range inventory.Components {
-		claims = append(claims, component.ID)
-	}
-	testcheck.NoError(t, VerifyClaims(t.Context(), file, claims))
+	claims := testcheck.Must(FromGGUFContext(t.Context(), file, artifact.KindModel))(t).Claims
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
-	if err := VerifyClaims(stopped, file, claims); !errors.Is(err, context.Canceled) {
-		t.Fatalf("verified claims for a stopped caller: %v", err)
-	}
+	// A stopped caller would hear of any read.
+	testcheck.NoError(t, VerifyClaims(stopped, file, claims))
 	if _, err := FromGGUFPath(stopped, path, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("inventoried the path for a stopped caller: %v", err)
 	}
-	if err := VerifyClaims(t.Context(), file, claims[:1]); err == nil {
-		t.Fatal("verified one claim for two shards")
-	}
-	swapped := []artifact.ID{claims[1], claims[0]}
-	if err := VerifyClaims(t.Context(), file, swapped); !errors.Is(err, artifact.ErrContentMismatch) {
-		t.Fatalf("verified swapped claims: %v", err)
-	}
 	second := file.SourcePaths()[1]
+	testcheck.NoError(t, os.Link(second, second+".link"))
+	if err := VerifyClaims(stopped, file, claims); !errors.Is(err, context.Canceled) {
+		t.Fatalf("verified a moved shard for a stopped caller: %v", err)
+	}
+	testcheck.NoError(t, VerifyClaims(t.Context(), file, claims))
 	data := testcheck.Must(os.ReadFile(second))(t)
 	data[len(data)-1] ^= 1
 	testcheck.NoError(t, os.WriteFile(second, data, 0o600))

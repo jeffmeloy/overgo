@@ -78,12 +78,12 @@ func capturedStderr(t *testing.T, open func()) string {
 	return string(text)
 }
 
-// TestOpenRunnerProvesTheRememberedIdentity opens host-served models whose
+// TestOpenRunnerNeverServesUnderAStaleIdentity opens host-served models whose
 // weights the identity memo remembers. A true memo opens through its claim; a
-// stale one, naming bytes the file no longer holds, never serves them under
-// that identity: the open refuses, hashes the file, and serves it under the
-// identity it has now, or refuses it when no recipe names that identity.
-func TestOpenRunnerProvesTheRememberedIdentity(t *testing.T) {
+// stale one, naming bytes the file no longer holds, does not claim them: the
+// open hashes the file and serves it under the identity it has now, or
+// refuses it when no recipe names that identity.
+func TestOpenRunnerNeverServesUnderAStaleIdentity(t *testing.T) {
 	roots, store := overgodbtest.DataRoot(t)
 	storeRoot := roots.Store
 	path := filepath.Join(roots.Models, "model.gguf")
@@ -138,8 +138,8 @@ func TestOpenRunnerProvesTheRememberedIdentity(t *testing.T) {
 	replaceInPlace(rewritten)
 	runner, err, stderr = open(path)
 	testcheck.NoError(t, err)
-	if runner.ModelID() != replacement || strings.Contains(stderr, "remembered identity") {
-		t.Fatalf("stale memo: opened %s with stderr %q, want %s without a stale claim", runner.ModelID(), stderr, replacement)
+	if runner.ModelID() != replacement || stderr != "" {
+		t.Fatalf("stale memo: opened %s with stderr %q, want %s and none", runner.ModelID(), stderr, replacement)
 	}
 	testcheck.NoError(t, runner.Close())
 

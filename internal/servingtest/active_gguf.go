@@ -81,8 +81,7 @@ func ResolveActiveGGUFWithPolicy(
 	if err != nil {
 		return modelrecipe.LoadedProgram{}, err
 	}
-	// Resolve with the published inventory. The loader proves the claims
-	// before serving (modelrecipe.LoadedProgram.Take).
+	// Resolve with the published inventory, which has just read the file or knew it.
 	return modelrecipe.ResolveClaimedGGUF(ctx, store, staged, hfconvert.OpenDirectory, inventory.Claim)
 }
 

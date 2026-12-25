@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,8 +18,8 @@ import (
 // TestADirectoryModelIsItsViewsIdentity holds a model registered from its own files to the identity its conversion's
 // bytes would have: a view of a directory (gguf.View) is one component, the view's image identified as a written
 // conversion's bytes are, located at the directory with its manifest. A claim the directory's memo makes stands in for
-// the hash until the bytes are read, as a file's does, and the image's hash proves a true claim and refuses another,
-// and stops for a caller that has stopped.
+// the hash while the directory is unchanged, as a file's does. Once a file in it changes, the image's hash proves a
+// true claim and refuses another, and stops for a caller that has stopped.
 func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 	t.Parallel()
 	directory := t.TempDir()
@@ -34,30 +35,32 @@ func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 	}
 	want, _, err := artifact.Identify(artifact.KindTensorSet, bytes.NewReader(image))
 	testcheck.NoError(t, err)
-	inventory, claims, err := FromGGUFClaimed(file, artifact.KindModel, nil)
+	inventory, hashed, err := FromGGUFClaimed(file, artifact.KindModel, nil)
 	testcheck.NoError(t, err)
 	if len(inventory.Components) != 1 || inventory.Components[0].ID != want || inventory.Components[0].Size != shard.Size ||
-		len(inventory.Manifest.Components) != 1 || inventory.Manifest.Components[0].Artifact != want || claims != nil {
-		t.Fatalf("the directory's inventory = %+v with claims %v, want its view's image %s as its one hashed component", inventory, claims, want)
+		len(inventory.Manifest.Components) != 1 || inventory.Manifest.Components[0].Artifact != want || !hashed {
+		t.Fatalf("the directory's inventory = %+v, hashed %t; want its view's image %s as its one hashed component", inventory, hashed, want)
 	}
 	for _, location := range inventory.Locations {
 		if location.Kind != artifact.LocationDirectory || !strings.EqualFold(filepath.Clean(location.Value), filepath.Clean(directory)) {
 			t.Errorf("a location of the directory's model is %+v, want the directory %s", location, directory)
 		}
 	}
-	if _, claimed, err := FromGGUFClaimed(file, artifact.KindModel, inventory.Claim); err != nil || len(claimed) != 1 || claimed[0] != want {
-		t.Errorf("the claimed inventory's claims = %v, %v; want the remembered identity", claimed, err)
+	claimed, hashed, err := FromGGUFClaimed(file, artifact.KindModel, inventory.Claim)
+	if err != nil || hashed || len(claimed.Claims) != 1 || claimed.Claims[0].ID != want {
+		t.Fatalf("the claimed inventory's claims = %v, hashed %t, %v; want the remembered identity", claimed.Claims, hashed, err)
 	}
-	if err := VerifyClaims(t.Context(), file, []artifact.ID{want}); err != nil {
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "notes.txt"), []byte("no weights"), 0o600))
+	if err := VerifyClaims(t.Context(), file, claimed.Claims); err != nil {
 		t.Errorf("the view's true claim was refused: %v", err)
 	}
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
-	if err := VerifyClaims(stopped, file, []artifact.ID{want}); !errors.Is(err, context.Canceled) {
+	if err := VerifyClaims(stopped, file, claimed.Claims); !errors.Is(err, context.Canceled) {
 		t.Errorf("the view's claim for a stopped caller = %v, want its cancellation", err)
 	}
-	other := testutil.ArtifactID(t, artifact.KindTensorSet, "another image")
-	if err := VerifyClaims(t.Context(), file, []artifact.ID{other}); !errors.Is(err, artifact.ErrContentMismatch) {
+	claimed.Claims[0].ID = testutil.ArtifactID(t, artifact.KindTensorSet, "another image")
+	if err := VerifyClaims(t.Context(), file, claimed.Claims); !errors.Is(err, artifact.ErrContentMismatch) {
 		t.Errorf("another claim on the view = %v, want a content mismatch", err)
 	}
 }

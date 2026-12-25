@@ -405,7 +405,7 @@ func (c moePinnedCase) prepare(t testing.TB, cuda *Executor, bankType dtype.Type
 		})
 		loader := modeldevice.NewLoader(file)
 		loader.Experts(weights, file.Tensors, c.limit)
-		testcheck.NoError(t, loader.Load(t.Context(), nil))
+		testcheck.NoError(t, loader.Load(t.Context()))
 		homeFixtureExperts(t, cuda.worker, weights)
 		testcheck.NoError(t, cuda.SetExpertBanks(weights))
 		for _, bank := range []*tensor.Tensor{options.Gate, up, down} {

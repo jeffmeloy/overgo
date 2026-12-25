@@ -37,7 +37,7 @@ func TestExpertPromotionsCopyBesideTheRunsOnTheCard(t *testing.T) {
 	weights := testcheck.Must(NewDeviceWeights(worker))(t)
 	loader := NewLoader(file)
 	loader.Experts(weights, file.Tensors, tableBytes+2*(gateStride+downStride))
-	testcheck.NoError(t, loader.Load(t.Context(), nil))
+	testcheck.NoError(t, loader.Load(t.Context()))
 	defer weights.Close()
 	// The card experts get their host copies, as an open gives them.
 	testcheck.NoError(t, worker.Do(t.Context(), func(state *device.State) error {

@@ -94,7 +94,7 @@ func TestAPromptReadCopiesTheNextGroupsExpertsAhead(t *testing.T) {
 		}()
 		loader := modeldevice.NewLoader(parsed)
 		loader.Experts(weights, parsed.Tensors, limit)
-		testcheck.NoError(t, loader.Load(ctx, nil))
+		testcheck.NoError(t, loader.Load(ctx))
 		testcheck.NoError(t, cuda.SetExpertBanks(weights))
 		graph := testcheck.Must(executor.CompileIndexed(output))(t)
 		var bindings []tensor.InputBinding[driver.DevicePtr]

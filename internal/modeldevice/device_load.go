@@ -9,7 +9,6 @@ import (
 	"slices"
 	"sync"
 
-	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
@@ -27,17 +26,14 @@ const (
 	// queued, and one handle serializes them.
 	loadReaders = 4
 	// loadReaderBuffers is the blocks one reader holds: the one it fills while
-	// the hash or the upload holds the one it filled before.
+	// the upload holds the one it filled before.
 	loadReaderBuffers = 2
 )
 
 // Loader reads a model file once and uploads each routed tensor to the stores
 // it is routed to. Shards are read concurrently, each in file order through
-// its own readers, hasher and uploader. Given the identity every shard must
-// carry, the same pass feeds every byte of every shard, header, padding and
-// unrouted tensors included, to that shard's hasher before the byte is
-// uploaded, converted or placed in the expert residency; it publishes nothing,
-// and frees every allocation, unless every digest matches. A Loader runs once.
+// its own readers and uploader, and nothing is published unless every byte
+// arrived. A Loader runs once.
 type Loader struct {
 	file       *gguf.File
 	chunkBytes uint64
@@ -115,7 +111,7 @@ func (l *Loader) Converted(store *DeviceConvertedWeights, infos []gguf.TensorInf
 }
 
 // Experts routes routed-expert banks into the store's expert residency: the
-// pass copies each expert, from the bytes it reads and hashes, to a card slot
+// pass copies each expert, from the bytes it reads, to a card slot
 // while limit allows and to pinned host memory the card maps otherwise, and
 // the store serves the banks from the tables the pass publishes.
 func (l *Loader) Experts(store *DeviceWeights, infos []gguf.TensorInfo, limit uint64) {
@@ -158,28 +154,16 @@ func (s *segment) converts() bool {
 	return slices.ContainsFunc(s.routes, func(r route) bool { return r.encode != nil })
 }
 
-// Load runs the pass. expect is the identity of each shard in file order, or
-// empty to load without verifying; a shard that carries another identity
-// fails the load with artifact.ErrContentMismatch.
-func (l *Loader) Load(ctx context.Context, expect []artifact.ID) error {
+// Load runs the pass.
+func (l *Loader) Load(ctx context.Context) error {
 	if l.err != nil {
 		return l.err
 	}
 	shards := l.file.Shards()
-	if len(expect) != 0 && len(expect) != len(shards) {
-		return fmt.Errorf("model load: %d claimed identities for %d shards", len(expect), len(shards))
-	}
 	run := &loadRun{shards: shards, paths: l.file.SourcePaths(), open: l.open}
 	var err error
 	if run.segments, err = l.segments(shards); err != nil {
 		return err
-	}
-	for _, id := range expect {
-		hasher, err := artifact.NewHasher(id.Kind())
-		if err != nil {
-			return err
-		}
-		run.hashers = append(run.hashers, hasher)
 	}
 	err = run.allocate(ctx)
 	if err == nil && l.experts != nil {
@@ -187,9 +171,6 @@ func (l *Loader) Load(ctx context.Context, expect []artifact.ID) error {
 	}
 	if err == nil {
 		err = run.pipeline(ctx, l.chunkBytes)
-	}
-	if err == nil {
-		err = run.verify(expect)
 	}
 	if err == nil {
 		err = run.publish(ctx)
@@ -262,7 +243,6 @@ type loadRun struct {
 	paths    []string
 	open     func(path string) (shardFile, uint64, error)
 	segments [][]*segment
-	hashers  []*artifact.Hasher
 	held     []heldTensor
 	pools    []heldBlock
 	// experts is the residency the pass fills, owned by expertStore until it publishes.
@@ -381,9 +361,6 @@ type block struct {
 	reader                  int
 }
 
-// bytes are the block's bytes that belong to the pass.
-func (b block) bytes() []byte { return b.buffer[b.from-b.start : b.to-b.start] }
-
 // pipeline runs every shard's pass concurrently. The first stage to fail
 // stops the others and names the error; a caller's cancellation returns the
 // caller's own error.
@@ -402,14 +379,11 @@ func (r *loadRun) pipeline(parent context.Context, blockBytes uint64) error {
 	return context.Cause(ctx)
 }
 
-// pass reads one shard in blocks, loadReaders at a time, hashes the blocks
-// in file order and hands each routed tensor's bytes in them to its routes.
-// It reads the whole shard when it hashes, and only the routed tensors
-// otherwise.
+// pass reads the routed tensors of one shard in blocks, loadReaders at a time,
+// and hands each tensor's bytes in them, in file order, to its routes.
 func (r *loadRun) pass(parent context.Context, shard int, blockBytes uint64) error {
 	routed := r.segments[shard]
-	hashing := len(r.hashers) != 0
-	if !hashing && len(routed) == 0 {
+	if len(routed) == 0 {
 		return nil
 	}
 	files, align, err := r.openShard(shard)
@@ -439,7 +413,7 @@ func (r *loadRun) pass(parent context.Context, shard int, blockBytes uint64) err
 	ordered := make(chan block, loadReaderBuffers)
 	stages.Go(func() {
 		defer close(ordered)
-		r.order(ctx, shard, len(blocks), filled, ordered)
+		inOrder(ctx, len(blocks), filled, ordered)
 	})
 	// A conversion decodes at most a block's bytes of F32 at once.
 	cursor, scratch := 0, conversion{limit: blockBytes / binaryschema.Uint32Bytes}
@@ -482,31 +456,21 @@ func closeShard(files []shardFile) error {
 	return errors.Join(errs...)
 }
 
-// byteRange is the bytes from start up to end of a shard.
-type byteRange struct{ start, end uint64 }
-
 // blocks cuts the ranges of the shard the pass reads into aligned reads of
-// at most blockBytes: the whole shard when it hashes, else each routed
-// tensor. It returns the longest read.
+// at most blockBytes. It returns the longest read.
 func (r *loadRun) blocks(shard int, blockBytes, align uint64) ([]block, uint64, error) {
-	extents := []byteRange{{0, r.shards[shard].Size}}
-	if len(r.hashers) == 0 {
-		extents = nil
-		for _, piece := range r.segments[shard] {
-			extents = append(extents, byteRange{piece.offset, piece.offset + piece.length})
-		}
-	}
 	step, ok := checked.RoundUpMultiple(blockBytes, align)
 	var blocks []block
 	var largest uint64
-	for _, extent := range extents {
-		end, fits := checked.RoundUpMultiple(extent.end, align)
+	for _, piece := range r.segments[shard] {
+		start, stop := piece.offset, piece.offset+piece.length
+		end, fits := checked.RoundUpMultiple(stop, align)
 		if !ok || !fits {
 			return nil, 0, errors.New("model load: shard read range overflows")
 		}
-		for at := extent.start - extent.start%align; at < end; at += step {
+		for at := start - start%align; at < end; at += step {
 			length := min(step, end-at)
-			blocks = append(blocks, block{start: at, length: length, from: max(at, extent.start), to: min(at+length, extent.end)})
+			blocks = append(blocks, block{start: at, length: length, from: max(at, start), to: min(at+length, stop)})
 			largest = max(largest, length)
 		}
 	}
@@ -540,18 +504,14 @@ func (r *loadRun) read(ctx context.Context, shard int, file shardFile, blocks []
 	return nil
 }
 
-// order passes the blocks on in file order, each through its shard's hasher
-// first.
-func (r *loadRun) order(ctx context.Context, shard, count int, filled []chan block, out chan<- block) {
+// inOrder passes the blocks on in file order.
+func inOrder(ctx context.Context, count int, filled []chan block, out chan<- block) {
 	for index := range count {
 		var next block
 		select {
 		case next = <-filled[index%len(filled)]:
 		case <-ctx.Done():
 			return
-		}
-		if len(r.hashers) != 0 {
-			_, _ = r.hashers[shard].Write(next.bytes())
 		}
 		select {
 		case out <- next:
@@ -673,17 +633,6 @@ func (r *loadRun) convertBlocks(ctx context.Context, piece *segment, traits dtyp
 		encoded := destination.encode(&scratch.encoded, values)
 		if err := store.mem.write(ctx, piece.pointers[index]+driver.DevicePtr(element*destination.bytesPerValue), encoded); err != nil {
 			return fmt.Errorf("upload %s tensor %q at element %d: %w", store.kind, info.Name, element, err)
-		}
-	}
-	return nil
-}
-
-// verify compares what each shard hashed to with the identity it was claimed under.
-func (r *loadRun) verify(expect []artifact.ID) error {
-	for index, hasher := range r.hashers {
-		id, count := hasher.ID()
-		if id != expect[index] || count != r.shards[index].Size {
-			return fmt.Errorf("%w: shard %d is %s over %d bytes, claimed %s", artifact.ErrContentMismatch, index, id, count, expect[index])
 		}
 	}
 	return nil

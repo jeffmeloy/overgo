@@ -70,90 +70,43 @@ func splitServingFixture(t *testing.T) string {
 	return name(0, 2)
 }
 
-// TestFixtureReusesShardClaimsWithoutSkippingVerification resolves a split fixture through its staged links.
-// Publication reuses a known shard and resolution carries each identity that publication found, in
-// shard order, so a resolved program carries one claim per shard for its taker to prove before serving. The proof
-// (modelartifact.VerifyClaims, the host's and the fallback's pass) reads each shard once and refuses a shard tampered in
-// place, replaced by other bytes or exchanged with its neighbour after resolution.
-func TestFixtureReusesShardClaimsWithoutSkippingVerification(t *testing.T) {
-	resolve := func(t *testing.T) (*gguf.File, []artifact.ID) {
-		t.Helper()
-		path := splitServingFixture(t)
-		hashed := testcheck.Must(modelartifact.FromGGUFPath(t.Context(), path, nil))(t)
-		loaded := testcheck.Must(ResolveActiveGGUFWithPolicy(
-			t, path, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference,
-		))(t)
-		file, _, _, _, _, claims, err := loaded.Take()
-		testcheck.NoError(t, err)
-		t.Cleanup(func() { testcheck.NoError(t, file.Close()) })
-		var published []artifact.ID
-		for _, component := range hashed.Components {
-			published = append(published, component.ID)
-		}
-		if len(file.SourcePaths()) != len(published) || !slices.Equal(claims, published) {
-			t.Fatalf("resolution of %d shards claimed %v, want publication's identities %v", len(file.SourcePaths()), claims, published)
-		}
-		return file, claims
+// TestFixtureCarriesPublicationsClaims resolves a split fixture in place and staged outside the declared source root.
+// Publication reads each shard, or knows it, and the resolved program names every shard as publication did, in shard
+// order, without reading it again: its taker's check finds shards exchanged after resolution.
+func TestFixtureCarriesPublicationsClaims(t *testing.T) {
+	for name, held := range map[string]bool{"in place": true, "staged": false} {
+		t.Run(name, func(t *testing.T) {
+			path := splitServingFixture(t)
+			hashed := testcheck.Must(modelartifact.FromGGUFPath(t.Context(), path, nil))(t)
+			if !held {
+				t.Setenv(dataroot.Env, "")
+			}
+			loaded := testcheck.Must(ResolveActiveGGUFWithPolicy(
+				t, path, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference,
+			))(t)
+			if _, read := loaded.Hashed(); read {
+				t.Fatal("resolution read a shard publication had read")
+			}
+			file, _, _, _, _, claims, err := loaded.Take()
+			testcheck.NoError(t, err)
+			defer file.Close()
+			paths := file.SourcePaths()
+			if len(claims) != len(paths) || len(claims) != len(hashed.Components) {
+				t.Fatalf("resolution of %d shards claimed %v, want publication's %v", len(paths), claims, hashed.Components)
+			}
+			for index, claim := range claims {
+				if claim.ID != hashed.Components[index].ID || claim.Path != paths[index] {
+					t.Fatalf("claim %d = %+v, want %s at %s", index, claim, hashed.Components[index].ID, paths[index])
+				}
+			}
+			testcheck.NoError(t, modelartifact.VerifyClaims(t.Context(), file, claims))
+			aside := paths[0] + ".held"
+			testcheck.NoError(t, os.Rename(paths[0], aside))
+			testcheck.NoError(t, os.Rename(paths[1], paths[0]))
+			testcheck.NoError(t, os.Rename(aside, paths[1]))
+			if err := modelartifact.VerifyClaims(t.Context(), file, claims); !errors.Is(err, artifact.ErrContentMismatch) {
+				t.Fatalf("the check of exchanged shards returned %v, want %v", err, artifact.ErrContentMismatch)
+			}
+		})
 	}
-	refused := func(t *testing.T, file *gguf.File, claims []artifact.ID) {
-		t.Helper()
-		if err := modelartifact.VerifyClaims(t.Context(), file, claims); !errors.Is(err, artifact.ErrContentMismatch) {
-			t.Fatalf("the proof of changed shards returned %v, want %v", err, artifact.ErrContentMismatch)
-		}
-	}
-	t.Run("staged claim still needs proof", func(t *testing.T) {
-		path := splitServingFixture(t)
-		t.Setenv(dataroot.Env, "") // Exercise staging a model outside the declared source root.
-		memo := testcheck.Must(ModelMemo())(t)
-		id, _, err := memo.Identify(t.Context(), path, artifact.KindTensorSet)
-		testcheck.NoError(t, err)
-		loaded := testcheck.Must(ResolveActiveGGUFWithPolicy(
-			t, path, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference,
-		))(t)
-		file, _, _, _, _, claims, err := loaded.Take()
-		testcheck.NoError(t, err)
-		defer file.Close()
-		if len(claims) == 0 || claims[0] != id {
-			t.Fatalf("staged shard lost the source claim %v: %v", id, claims)
-		}
-		// Change the staged bytes after claiming them, before the load proves them.
-		path = file.SourcePaths()[0]
-		info := testcheck.Must(os.Stat(path))(t)
-		data := testcheck.Must(os.ReadFile(path))(t)
-		data[len(data)-1] ^= 1
-		testcheck.NoError(t, os.WriteFile(path, data, info.Mode()))
-		testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
-		refused(t, file, claims)
-	})
-	t.Run("intact", func(t *testing.T) {
-		file, claims := resolve(t)
-		testcheck.NoError(t, modelartifact.VerifyClaims(t.Context(), file, claims))
-	})
-	t.Run("tampered", func(t *testing.T) {
-		file, claims := resolve(t)
-		shard := file.SourcePaths()[1]
-		data := testcheck.Must(os.ReadFile(shard))(t)
-		data[len(data)-1] ^= 1
-		testcheck.NoError(t, os.WriteFile(shard, data, 0o600))
-		refused(t, file, claims)
-	})
-	t.Run("replaced", func(t *testing.T) {
-		file, claims := resolve(t)
-		shard := file.SourcePaths()[1]
-		data := testcheck.Must(os.ReadFile(shard))(t)
-		data[len(data)-1] ^= 1
-		replacement := shard + ".new"
-		testcheck.NoError(t, os.WriteFile(replacement, data, 0o600))
-		testcheck.NoError(t, os.Rename(replacement, shard))
-		refused(t, file, claims)
-	})
-	t.Run("reordered", func(t *testing.T) {
-		file, claims := resolve(t)
-		paths := file.SourcePaths()
-		held := paths[0] + ".held"
-		testcheck.NoError(t, os.Rename(paths[0], held))
-		testcheck.NoError(t, os.Rename(paths[1], paths[0]))
-		testcheck.NoError(t, os.Rename(held, paths[1]))
-		refused(t, file, claims)
-	})
 }

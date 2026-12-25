@@ -200,7 +200,7 @@ func (r heldRunner) openStrataRound(ctx context.Context) (*strataRound, error) {
 		loader := modeldevice.NewLoader(r.file)
 		loader.Converted(round.bf16, bf16Tensors)
 		loader.Converted(round.f16, f16Tensors)
-		err = loader.Load(ctx, nil)
+		err = loader.Load(ctx)
 	}
 	if err != nil {
 		return nil, errors.Join(err, round.close(r.cuda))

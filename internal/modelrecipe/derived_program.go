@@ -199,8 +199,7 @@ func recordsPath(ctx context.Context, store artifact.Reader, modelID artifact.ID
 	return false, nil
 }
 
-// Hashed returns the inventory the program's resolution proved by hashing every shard, and whether it did: a program
-// resolved on a claimer's claims proves them as it loads instead.
+// Hashed returns the inventory of a program whose resolution read a shard no claimer knew, and whether it did.
 func (l *LoadedProgram) Hashed() (modelartifact.Inventory, bool) {
 	if l == nil || l.state == nil || len(l.state.Hashed.Locations) == 0 {
 		return modelartifact.Inventory{}, false

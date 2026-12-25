@@ -122,7 +122,7 @@ func OpenTower(ctx context.Context, file *gguf.File) (_ *Tower, err error) {
 	}
 	loader := modeldevice.NewLoader(file)
 	loader.Raw(t.weights, raw)
-	if err = loader.Load(ctx, nil); err != nil {
+	if err = loader.Load(ctx); err != nil {
 		return nil, err
 	}
 	t.heads, _ = t.weights.Lookup(towerRoot + "head.weight")

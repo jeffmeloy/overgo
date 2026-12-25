@@ -50,7 +50,7 @@ func TestDeviceWeightsIntegration(t *testing.T) {
 	weights := testcheck.Must(NewDeviceWeights(worker))(t)
 	loader := NewLoader(file)
 	loader.Raw(weights, file.Tensors)
-	testcheck.NoError(t, loader.Load(t.Context(), nil))
+	testcheck.NoError(t, loader.Load(t.Context()))
 	if _, loaded := weights.Lookup("weight"); !loaded {
 		t.Fatal("weight was not loaded")
 	}

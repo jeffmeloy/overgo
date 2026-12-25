@@ -11,8 +11,9 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestACompositeIsPublishedUnderTheModelIdentityItsBytesHold holds a composite to its text model's bytes (SQA-331):
-// Give the store an explicitly stale inventory, as a publication racing a write could.
+// TestACompositeIsPublishedUnderTheModelIdentityItsBytesHold holds a composite to its text model's bytes (SQA-331),
+// and the store's memo with it: an inventory read before the file changed, published after, as an open racing a write
+// publishes it, does not name the changed file.
 func TestACompositeIsPublishedUnderTheModelIdentityItsBytesHold(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -28,8 +29,8 @@ func TestACompositeIsPublishedUnderTheModelIdentityItsBytesHold(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(text, data, info.Mode()))
 	testcheck.NoError(t, os.Chtimes(text, info.ModTime(), info.ModTime()))
 	testcheck.NoError(t, discovery.RememberInventory(ctx, store, old))
-	if _, _, remembered := discovery.LoadMemo(ctx, store).Claim(text); !remembered {
-		t.Fatal("the fixture's memo does not claim the changed file, so it shows nothing")
+	if id, _, remembered := discovery.LoadMemo(ctx, store).Claim(text); remembered {
+		t.Fatalf("the changed file is remembered as the %s it held", id)
 	}
 	after, _, _, err := textModel(ctx, store, text)
 	testcheck.NoError(t, err)

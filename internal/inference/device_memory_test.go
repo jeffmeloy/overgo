@@ -70,7 +70,7 @@ func TestAcceleratorTeardownReclaimsPromptLoans(t *testing.T) {
 	}
 	loader := modeldevice.NewLoader(file)
 	loader.Experts(weights, banks, 0)
-	testcheck.NoError(t, loader.Load(ctx, nil))
+	testcheck.NoError(t, loader.Load(ctx))
 	if cuda, err = executor.NewWithWorker(worker); err != nil {
 		t.Fatal(err)
 	}

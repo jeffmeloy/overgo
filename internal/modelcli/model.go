@@ -115,9 +115,9 @@ func (flags *ModelFlags) RepositoryPath() (string, error) {
 }
 
 // OpenRunner resolves storage inputs and opens the compiled inference program.
-// A weights file the store's identity memo remembers is not hashed before the
-// open: its remembered identity finds the recipe, and the open proves that
-// identity against the bytes it uploads, in the same pass.
+// A weights file the store's identity memo remembers is not hashed: its
+// remembered identity finds the recipe while the file stands at the version
+// that was hashed, which the open checks again once it has read the weights.
 func OpenRunner(
 	ctx context.Context,
 	repository, path string,
@@ -155,26 +155,6 @@ func open(
 	if _, err := capabilityruntime.ReleaseIdleSessions(ctx); err != nil {
 		return nil, errors.Join(err, store.Close())
 	}
-	runner, err := openRunner(ctx, repository, store, path, options, true, served)
-	if errors.Is(err, artifact.ErrContentMismatch) {
-		// The memo was stale: the file changed without a new size or modification
-		// time, and nothing was served. Resolve it again by hashing, under the
-		// identity its bytes have now.
-		fmt.Fprintf(os.Stderr, "model %s: its remembered identity does not match its bytes; hashing the file\n", path)
-		return openRunner(ctx, repository, nil, path, options, false, served)
-	}
-	return runner, err
-}
-
-// openRunner opens the runner over store, closing it once the recipe is resolved; a nil store is opened here.
-func openRunner(
-	ctx context.Context,
-	repository string,
-	store *overgodb.Store,
-	path string,
-	options inference.OpenOptions,
-	remembered, served bool,
-) (*inference.Runner, error) {
 	// Serving only READS the store (recipe resolution); a writer open here
 	// starved concurrent serves and self-deadlocked the smoke lane against
 	// its own child process.
@@ -189,15 +169,8 @@ func openRunner(
 		}
 	}
 	resolved := processmeasure.Stage(ctx, "recipe resolve")
-	var memo *discovery.Memo
-	var claimer modelartifact.Claimer
-	if remembered || served {
-		memo = discovery.LoadMemo(ctx, store)
-	}
-	if remembered {
-		claimer = memo.Claim
-	}
-	loaded, resolveErr := modelrecipe.ResolveClaimedGGUF(ctx, store, path, hfconvert.OpenDirectory, claimer)
+	memo := discovery.LoadMemo(ctx, store)
+	loaded, resolveErr := modelrecipe.ResolveClaimedGGUF(ctx, store, path, hfconvert.OpenDirectory, memo.Claim)
 	// A served model decodes through Strata's round where its facts are the round's (inference.OpenOptions.StrataRound),
 	// and drafts through its own next-token layer by default only where drafting is faster, by the verdict the store
 	// records for its model, build and card where one is (judgeServedDrafts), never at the runner's own open.
@@ -249,7 +222,7 @@ func openRunner(
 	return runner, nil
 }
 
-// rememberHashed keeps the identities an open proved by hashing its model's files, so the next open claims them.
+// rememberHashed keeps the identities an open found by hashing its model's files, so the next open claims them.
 func rememberHashed(ctx context.Context, repository string, inventory modelartifact.Inventory) error {
 	store, err := overgodb.Open(repository)
 	if err != nil {
@@ -260,7 +233,7 @@ func rememberHashed(ctx context.Context, repository string, inventory modelartif
 }
 
 // registerDerived publishes what the records of a derived run name, the model's facts and its recipe, as a candidate and
-// no more, and the identities the open already proved, so the next open claims them. The open has proved them by now.
+// no more, and the identities the open found, so the next open claims them.
 func registerDerived(ctx context.Context, repository string, derivation modelrecipe.Derivation) error {
 	store, err := overgodb.Open(repository)
 	if err != nil {

@@ -20,7 +20,7 @@ func TestAStoreHoldsItsTensorsInOneAllocation(t *testing.T) {
 	file := source.parse(t)
 	loader := NewLoader(file)
 	source.route(loader, loaded.stores, file)
-	testcheck.NoError(t, loader.Load(t.Context(), nil))
+	testcheck.NoError(t, loader.Load(t.Context()))
 	after := testcheck.Must(loaded.worker.MemoryStats())(t)
 	if routed := source.check(t, file, loaded.stores, loaded.download); routed != loaded.loaded() {
 		t.Fatalf("stores hold %d tensors, want the %d routed", loaded.loaded(), routed)

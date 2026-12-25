@@ -79,7 +79,7 @@ func TestResolveActiveGGUFProducesIdentityBoundProgram(t *testing.T) {
 		t.Fatalf("program identity = %+v", identity)
 	}
 	file, _, _, _, _, claims, err := loaded.Take()
-	if err != nil || len(claims) != 0 {
+	if err != nil || len(claims) != 1 || claims[0].ID != inventory.Components[0].ID {
 		t.Fatal(claims, err)
 	}
 	defer file.Close()
@@ -89,9 +89,9 @@ func TestResolveActiveGGUFProducesIdentityBoundProgram(t *testing.T) {
 }
 
 // TestResolveClaimedGGUFLooksTheRecipeUpByTheClaim resolves a program from a
-// remembered identity without hashing: the program carries the claim, Take
-// hands it over with the claim, and a claim for other bytes finds no recipe, so it derives, the claim still there for
-// its taker to prove.
+// remembered identity without hashing: the program carries the claim and Take hands it over. A claim for other
+// bytes at the recorded path is refused, as their hash is. A file whose claimer knows nothing is hashed, which the open
+// remembers.
 func TestResolveClaimedGGUFLooksTheRecipeUpByTheClaim(t *testing.T) {
 	store := openProgramStore(t)
 	defer store.Close()
@@ -106,29 +106,26 @@ func TestResolveClaimedGGUFLooksTheRecipeUpByTheClaim(t *testing.T) {
 	loaded := testcheck.Must(ResolveClaimedGGUF(t.Context(), store, path, nil, claimTrue))(t)
 	defer loaded.Close()
 	if loaded.state.Program.Identity.Model != inventory.Manifest.ID ||
-		len(loaded.state.Claims) != 1 || loaded.state.Claims[0] != inventory.Components[0].ID {
-		t.Fatalf("claimed program = %+v, claims %v", loaded.state.Program.Identity, loaded.state.Claims)
+		len(loaded.state.Hashed.Locations) != 0 {
+		t.Fatalf("claimed program = %+v, hashed %v", loaded.state.Program.Identity, loaded.state.Hashed)
 	}
 	file, _, _, _, _, claims, err := loaded.Take()
-	if err != nil || len(claims) != 1 || claims[0] != inventory.Components[0].ID {
+	if err != nil || len(claims) != 1 || claims[0].ID != inventory.Components[0].ID {
 		t.Fatalf("Take = claims %v, %v", claims, err)
 	}
 	defer file.Close()
 
 	other := testcheck.Must(artifact.IdentifyBytes(artifact.KindTensorSet, []byte("other bytes")))(t)
-	derived := testcheck.Must(ResolveClaimedGGUF(t.Context(), store, path, nil, func(string) (artifact.ID, uint64, bool) {
+	_, err = ResolveClaimedGGUF(t.Context(), store, path, nil, func(string) (artifact.ID, uint64, bool) {
 		return other, inventory.Components[0].Size, true
-	}))(t)
-	defer derived.Close()
-	if derived.state.State.Verification != StateNotVerified || len(derived.state.Claims) != 1 || derived.state.Claims[0] != other {
-		t.Fatalf("a claim no recipe names = state %+v, claims %v", derived.state.State, derived.state.Claims)
-	}
+	})
+	assertProgramError(t, err, "is recorded as "+inventory.Manifest.ID.String())
 
 	hashed := testcheck.Must(ResolveClaimedGGUF(t.Context(), store, path, nil, func(string) (artifact.ID, uint64, bool) {
 		return artifact.ID{}, 0, false
 	}))(t)
-	if len(hashed.state.Claims) != 0 {
-		t.Fatalf("an unclaimed program carries claims %v", hashed.state.Claims)
+	if len(hashed.state.Hashed.Locations) == 0 {
+		t.Fatal("an unclaimed program does not say it was hashed")
 	}
 	kept, _, _, _, _, _, err := hashed.Take()
 	testcheck.NoError(t, err)
@@ -147,15 +144,14 @@ func TestResolveCandidateGGUFRequiresExactDefinition(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer loaded.Close()
 	if loaded.state.Program.Identity.Recipe != definition.ID ||
-		loaded.state.State.Verification != StateNotVerified || len(loaded.state.Claims) != 0 {
-		t.Fatalf("candidate program = %+v state=%+v claims %v", loaded.state.Program.Identity, loaded.state.State, loaded.state.Claims)
+		loaded.state.State.Verification != StateNotVerified || len(loaded.state.Hashed.Locations) == 0 {
+		t.Fatalf("candidate program = %+v state=%+v hashed %v", loaded.state.Program.Identity, loaded.state.State, loaded.state.Hashed)
 	}
-	// The candidate's own inventory claims its shard: the program carries the
-	// claim for the open to prove.
+	// The candidate's own inventory knows its shard, which is not hashed again.
 	claimed := testcheck.Must(ResolveCandidateGGUF(t.Context(), store, path, nil, definition, resolved, inventory.Claim))(t)
 	defer claimed.Close()
-	if len(claimed.state.Claims) != 1 || claimed.state.Claims[0] != inventory.Components[0].ID {
-		t.Fatalf("claimed candidate carries claims %v", claimed.state.Claims)
+	if len(claimed.state.Hashed.Locations) != 0 {
+		t.Fatalf("a claimed candidate was hashed: %v", claimed.state.Hashed)
 	}
 
 	otherPath := filepath.Join(store.DataRoots().Models, "other.gguf")

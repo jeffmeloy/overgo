@@ -8,33 +8,6 @@
   },
   "items": [
     {
-      "id": "load-rate",
-      "title": "Load a model at the rate its file is read, as pictures already do.",
-      "steps": [
-        {
-          "id": "known-file",
-          "title": "Load a model file the memo knows by its version without hashing its bytes again.",
-          "verify": "go test -count=1 ./cmd/seam-align -run '^TestACompositeIsPublishedUnderTheModelIdentityItsBytesHold$'",
-          "files": [
-            "cmd/recipe",
-            "cmd/seam-align",
-            "internal/cuda/executor",
-            "internal/discovery",
-            "internal/drama3",
-            "internal/inference",
-            "internal/modelartifact",
-            "internal/modelcli",
-            "internal/modeldevice",
-            "internal/modelrecipe",
-            "internal/projector",
-            "internal/server",
-            "internal/servingtest"
-          ],
-          "rationale": "Every text model load reads at 2.7 GB/s, the rate one core hashes: it proves a claim whose size, times and inode already match the version hashed. Pictures and video trust that since SQA-968. Without the proof: Qwen3.8-27B 8.1 to 4.0 s from disk and 2.7 s from memory, Flash Next 27-54 to 20 s. The version is read again after the load; a file changed meanwhile is refused, and no longer remembered under what it held. Deletes the loader's hash pass, the claim proofs and the retry."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-aaf4acf860230f97",
       "title": "Restore Qwen3.8 Flash Next inference load-time to 32576.8148 ms",
       "steps": [

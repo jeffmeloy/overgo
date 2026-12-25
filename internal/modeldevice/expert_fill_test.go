@@ -13,7 +13,6 @@ import (
 	"sync"
 	"testing"
 
-	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/gguf"
 	"overgo/internal/tensor/dtype"
@@ -64,15 +63,12 @@ func (f countedFile) readAt(buffer []byte, offset uint64) (int, error) {
 	return n, err
 }
 
-// TestExpertFillReadsEachRangeOnce follows the claimed open of a model with
-// routed experts: resolution parses the directory and claims the file's
-// identity without reading tensor bytes, and the open's one pass hashes the
-// file, uploads the other weights and fills the experts' card and pinned host
-// slots from the bytes it hashes. Every byte of every expert bank is read
-// once across both, whether the pass reads the file from memory or opens the
-// shard itself, and every slot holds the file's bytes. A byte changed under
-// the claim, on the card's share or the host's, leaves no residency, no
-// weight and no allocation.
+// TestExpertFillReadsEachRangeOnce follows the open of a model with routed
+// experts: resolution parses the directory without reading tensor bytes, and
+// the open's one pass uploads the other weights and fills the experts' card
+// and pinned host slots. Every byte of every expert bank is read once across
+// both, whether the pass reads the file from memory or opens the shard itself,
+// no byte is read twice, and every slot holds the file's bytes.
 func TestExpertFillReadsEachRangeOnce(t *testing.T) {
 	random := rand.New(rand.NewPCG(23, 29))
 	source := writeFixture(t, random, []fixtureTensor{
@@ -97,13 +93,12 @@ func TestExpertFillReadsEachRangeOnce(t *testing.T) {
 		chunk = 100
 	)
 	card := map[string][]uint32{"gate": {0, 1}, "down": {0}, "up": {0}}
-	claim := []artifact.ID{identity(t, source.data)}
-	// pass resolves the file the way a claimed open does and runs the open's
+	// pass resolves the file the way an open does and runs the open's
 	// pass over data, in memory or from a file the pass opens itself. It
 	// returns the reads of each byte by resolution and by both together.
-	pass := func(t *testing.T, fromFile bool, change func(data []byte)) (resolution, total []int, mem *fakeExpertDevice, s stores, err error) {
+	pass := func(t *testing.T, fromFile bool) (resolution, total []int, mem *fakeExpertDevice, s stores, err error) {
 		t.Helper()
-		data := slices.Clone(source.data)
+		data := source.data
 		reads := &byteReads{counts: make([]int, len(data))}
 		var file *gguf.File
 		path := filepath.Join(t.TempDir(), "experts.gguf")
@@ -116,12 +111,6 @@ func TestExpertFillReadsEachRangeOnce(t *testing.T) {
 		testcheck.NoError(t, err)
 		t.Cleanup(func() { _ = file.Close() })
 		resolution = reads.snapshot()
-		if change != nil {
-			change(data)
-			if fromFile {
-				testcheck.NoError(t, os.WriteFile(path, data, 0o600))
-			}
-		}
 		mem = newFakeExpertDevice()
 		s = newStores(mem)
 		s.raw = mem.weights()
@@ -138,7 +127,7 @@ func TestExpertFillReadsEachRangeOnce(t *testing.T) {
 			infos = append(infos, info)
 		}
 		loader.Experts(s.raw, infos, limit)
-		err = loader.Load(t.Context(), claim)
+		err = loader.Load(t.Context())
 		return resolution, reads.snapshot(), mem, s, err
 	}
 	parsed := source.parse(t)
@@ -149,7 +138,7 @@ func TestExpertFillReadsEachRangeOnce(t *testing.T) {
 	}
 	for _, fromFile := range []bool{false, true} {
 		t.Run(fmt.Sprintf("from-file=%t", fromFile), func(t *testing.T) {
-			resolution, total, mem, s, err := pass(t, fromFile, nil)
+			resolution, total, mem, s, err := pass(t, fromFile)
 			testcheck.NoError(t, err)
 			for _, name := range banks {
 				start, end := bankRange(name)
@@ -160,8 +149,8 @@ func TestExpertFillReadsEachRangeOnce(t *testing.T) {
 				}
 			}
 			for position, count := range total {
-				if count-resolution[position] != 1 {
-					t.Fatalf("the pass read byte %d %d times; it hashes each byte once", position, count-resolution[position])
+				if count-resolution[position] > 1 {
+					t.Fatalf("the pass read byte %d %d times", position, count-resolution[position])
 				}
 			}
 			cache := s.raw.experts
@@ -190,24 +179,5 @@ func TestExpertFillReadsEachRangeOnce(t *testing.T) {
 				t.Fatalf("close = %v with %d allocations live", err, mem.liveCount())
 			}
 		})
-		for _, side := range []string{"card", "host"} {
-			t.Run(fmt.Sprintf("from-file=%t changed-%s-expert", fromFile, side), func(t *testing.T) {
-				// Expert 0 of the down bank is on the card; expert 2 of the gate bank in host memory.
-				name, index := "down", uint64(0)
-				if side == "host" {
-					name, index = "gate", 2
-				}
-				start, _ := bankRange(name)
-				info, _ := parsed.Tensor(name)
-				position := start + index*info.Size/experts + 1
-				_, _, mem, s, err := pass(t, fromFile, func(data []byte) { data[position] ^= 0x20 })
-				if !errors.Is(err, artifact.ErrContentMismatch) {
-					t.Fatalf("pass over a changed %s expert = %v, want a content mismatch", side, err)
-				}
-				if s.raw.HasExpertResidency() || s.loaded() != 0 || mem.liveCount() != 0 {
-					t.Fatalf("after the refusal: residency %t, %d weights stored, %d allocations live", s.raw.HasExpertResidency(), s.loaded(), mem.liveCount())
-				}
-			})
-		}
 	}
 }

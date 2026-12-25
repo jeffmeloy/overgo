@@ -29,7 +29,7 @@ func TestDeviceConvertedWeightsFeedExecutor(t *testing.T) {
 	defer weights.Close()
 	loader := NewLoader(file)
 	loader.Converted(weights, file.Tensors)
-	testcheck.NoError(t, loader.Load(t.Context(), nil))
+	testcheck.NoError(t, loader.Load(t.Context()))
 	builder := tensor.NewBuilder()
 	input, pointer, err := weights.Input(builder, info.Name)
 	testcheck.NoError(t, err)

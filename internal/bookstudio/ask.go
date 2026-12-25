@@ -76,6 +76,7 @@ type better struct{ error }
 type question[T any] struct {
 	rules, about string
 	choices      map[string][]string // the values a field tagged one:"name" can have
+	spans        map[string][2]int   // the least and the most that a number tagged in:"name" can be
 	pictures     []string            // data URLs
 	check        func(*T) error      // what is wrong with an answer: the model is told, and asked again
 	last         *T                  // an answer to improve on, with what is wrong with it
@@ -87,7 +88,7 @@ type question[T any] struct {
 // Without one it begins anew, once: a book of many parts would have no script for want of one answer.
 func (q question[T]) put(ctx context.Context, ask Ask) (T, error) {
 	var none T
-	schema := shapeOf(reflect.TypeFor[T](), "", q.choices)
+	schema := shapeOf(reflect.TypeFor[T](), "", q.choices, q.spans)
 	last, wrong := "", q.wrong
 	if q.last != nil {
 		raw, err := json.Marshal(q.last)
@@ -97,7 +98,7 @@ func (q question[T]) put(ctx context.Context, ask Ask) (T, error) {
 		last = string(raw)
 	}
 	var usable *T
-	var reason error
+	var reason, faulty error
 	begun, answers := last, limitsNow().Answers.count()
 	for n := range 2 * answers {
 		if n == answers && usable != nil {
@@ -133,11 +134,14 @@ func (q question[T]) put(ctx context.Context, ask Ask) (T, error) {
 			return *answer, nil
 		}
 		if _, ok := errors.AsType[better](reason); ok {
-			usable = answer
+			usable, faulty = answer, reason
 		}
 		last, wrong = raw, reason.Error()
 	}
 	if usable != nil {
+		if q.say != nil {
+			q.say("taken as it is: " + strings.ReplaceAll(faulty.Error(), "\n", "; "))
+		}
 		return *usable, nil
 	}
 	return none, fmt.Errorf("no usable answer in %d: %w", 2*answers, reason)
@@ -182,9 +186,9 @@ func trim(v reflect.Value, tag reflect.StructTag) {
 }
 
 // shapeOf is the JSON schema of a Go type. Its fields' tags bound it: max:"n" is the most letters of a string or entries
-// of a list, each:"n" the most letters of a list's entries, one:"name" the choices a string has, says:"..." what it is.
-// A field that is left out when it is empty does not have to be given.
-func shapeOf(t reflect.Type, tag reflect.StructTag, choices map[string][]string) map[string]any {
+// of a list, each:"n" the most letters of a list's entries, one:"name" the choices a string has, in:"name" the span a
+// number is in, says:"..." what it is. A field that is left out when it is empty does not have to be given.
+func shapeOf(t reflect.Type, tag reflect.StructTag, choices map[string][]string, spans map[string][2]int) map[string]any {
 	most, bounded := tag.Lookup("max")
 	limit := func(shape map[string]any, key string) map[string]any {
 		if !bounded || most == "" {
@@ -202,13 +206,13 @@ func shapeOf(t reflect.Type, tag reflect.StructTag, choices map[string][]string)
 	}
 	switch t.Kind() {
 	case reflect.Pointer:
-		return shapeOf(t.Elem(), tag, choices)
+		return shapeOf(t.Elem(), tag, choices, spans)
 	case reflect.Struct:
 		var fields inOrder
 		names := []string{}
 		for field := range t.Fields() {
 			name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
-			shape := shapeOf(field.Type, field.Tag, choices)
+			shape := shapeOf(field.Type, field.Tag, choices, spans)
 			if says := field.Tag.Get("says"); says != "" {
 				shape["description"] = says
 			}
@@ -224,10 +228,13 @@ func shapeOf(t reflect.Type, tag reflect.StructTag, choices map[string][]string)
 			return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 0}
 		}
 		entry := reflect.StructTag(fmt.Sprintf(`one:%q max:%q`, tag.Get("one"), tag.Get("each")))
-		return limit(map[string]any{"type": "array", "items": shapeOf(t.Elem(), entry, choices)}, "maxItems")
+		return limit(map[string]any{"type": "array", "items": shapeOf(t.Elem(), entry, choices, spans)}, "maxItems")
 	case reflect.Bool:
 		return map[string]any{"type": "boolean"}
 	case reflect.Int:
+		if span, bounded := spans[tag.Get("in")]; bounded {
+			return map[string]any{"type": "integer", "minimum": span[0], "maximum": span[1]}
+		}
 		return map[string]any{"type": "integer"}
 	case reflect.Float64:
 		return map[string]any{"type": "number"}

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
 )
@@ -34,6 +35,21 @@ func filmed(m *served) *Film {
 	film.Made["voice/speaker"] = Made{File: m.keep(testcheck.Must(media.EncodeWAVPCM16(tone(1), 44100))(m.t), "audio/wav"), Seconds: 1}
 	film.Made["line/b/2"] = film.Made["voice/speaker"]
 	return m.create(film)
+}
+
+// loudness reads the sound of a file in a film's folder, and gives how loud each of its frames is.
+func (m *served) loudness(film, file string) func(frame int) float64 {
+	home := filepath.Join(m.Folder, film)
+	testcheck.Must(ffmpeg(context.Background(), home, "-i", file, "-ac", "1", "-ar", "2400", "-c:a", "pcm_s16le", "sound.wav"))(m.t)
+	sound, _, err := media.DecodeAudio(context.Background(), testcheck.Must(os.ReadFile(filepath.Join(home, "sound.wav")))(m.t), 1<<20)
+	testcheck.NoError(m.t, err)
+	return func(frame int) float64 {
+		sum := 0.0
+		for _, v := range sound.Samples[frame*100 : (frame+1)*100] {
+			sum += math.Abs(float64(v))
+		}
+		return sum / 100
+	}
 }
 
 func TestTheFilmKeepsPictureAndSoundTogether(t *testing.T) {
@@ -57,16 +73,7 @@ func TestTheFilmKeepsPictureAndSoundTogether(t *testing.T) {
 	if len(frames) != whole {
 		t.Errorf("the film has %d frames, want %d", len(frames), whole)
 	}
-	testcheck.Must(ffmpeg(context.Background(), home, "-i", film.Cut.Film, "-ac", "1", "-ar", "2400", "-c:a", "pcm_s16le", "sound.wav"))(t)
-	sound, _, err := media.DecodeAudio(context.Background(), testcheck.Must(os.ReadFile(filepath.Join(home, "sound.wav")))(t), 1<<20)
-	testcheck.NoError(t, err)
-	loud := func(frame int) float64 {
-		sum := 0.0
-		for _, v := range sound.Samples[frame*100 : (frame+1)*100] {
-			sum += math.Abs(float64(v))
-		}
-		return sum / 100
-	}
+	loud := m.loudness(id, film.Cut.Film)
 	bright := func(frame int) float64 {
 		y := color.GrayModel.Convert(frames[frame].At(4, 9)).(color.Gray).Y
 		return float64(y) / math.MaxUint8
@@ -92,18 +99,41 @@ func TestTheFilmKeepsPictureAndSoundTogether(t *testing.T) {
 			t.Errorf("%s turns bright at %d and loud at %d, want %d and %d", name, light, heard, at.light, at.sound)
 		}
 	}
+	// The sound dissolves with the picture. The first clip's falls evenly over the frames the two shots share, here before
+	// the loudspeaker is heard; the second's, which the loudspeaker covers where it turns loud, ends with its chapter, over
+	// the 14.4 frames in which the picture goes into black. Joined without the dissolve it would be 13 frames late. Each is
+	// held to within what the sound falls in one frame: a dissolve that is a frame off is not told from the loudness
+	// FFmpeg evens the film to, and one that is two frames off is.
+	const closing = 14.4
+	ends := b + 60
+	for name, at := range map[string]struct {
+		frame, full int
+		left, of    float64 // the frames of its fade that are left in the middle of the frame, and all of them
+	}{
+		"a, before the dissolve": {b - 1, b - shared, shared, shared}, "a, early in the dissolve": {b + 2, b - shared, shared - 2.5, shared},
+		"a, half through the dissolve": {b + 6, b - shared, shared - 6.5, shared}, "b, half into black": {ends - 8, ends - 16, 7.5, closing},
+	} {
+		if got, want := loud(at.frame)/loud(at.full), at.left/at.of; math.Abs(got-want) > 1/at.of {
+			t.Errorf("%s, at frame %d, the sound is %.2f of what it was at %d, want %.2f", name, at.frame, got, at.full, want)
+		}
+	}
 	text := string(testcheck.Must(os.ReadFile(filepath.Join(home, film.Cut.Subtitles)))(t))
 	if want := "2\n00:00:05,517 --> 00:00:06,517\nThe last ferry leaves at nine.\n"; !strings.Contains(text, want) || !strings.HasPrefix(text, "1\n00:00:03,208 --> 00:00:05,517\nNobody is coming back.\n") {
 		t.Errorf("the subtitles are:\n%s", text)
 	}
 	// Changing one chapter leaves the other's file as it is, and what is of no more use is gone.
 	before := testcheck.Must(filepath.Glob(filepath.Join(home, "*.mov")))(t)
+	var put []os.FileInfo
+	for _, file := range before {
+		put = append(put, testcheck.Must(os.Stat(file))(t))
+	}
 	testcheck.Must(m.Change(context.Background(), id, func(f *Film) error { f.Takes["c"][0].From = 12; return nil }))(t)
 	testcheck.NoError(t, m.run(id, ""))
 	after := testcheck.Must(filepath.Glob(filepath.Join(home, "*")))(t)
 	kept := 0
-	for _, file := range before {
-		if _, err := os.Stat(file); err == nil {
+	for n, file := range before {
+		// A chapter that is put together again has the same name, and is another file.
+		if now, err := os.Stat(file); err == nil && os.SameFile(now, put[n]) {
 			kept++
 		}
 	}
@@ -114,6 +144,118 @@ func TestTheFilmKeepsPictureAndSoundTogether(t *testing.T) {
 	testcheck.NoError(t, os.Remove(filepath.Join(home, film.Cut.Film)))
 	testcheck.NoError(t, m.run(id, ""))
 	testcheck.Must(os.Stat(filepath.Join(home, film.Cut.Film)))(t)
+	// The subtitles are those of the film that is there. With a line changed and no room for the new film, the change is
+	// taken back: the film is the one of before it, and its subtitles had been the new ones.
+	words := string(testcheck.Must(os.ReadFile(filepath.Join(home, film.Cut.Subtitles)))(t))
+	testcheck.NoError(t, os.Mkdir(filepath.Join(home, "unfinished.mp4"), 0o700))
+	testcheck.Must(m.Change(context.Background(), id, func(f *Film) error {
+		f.Script.Scenes[0].Shots[0].Beats[0].Line = "Somebody is coming back."
+		return nil
+	}))(t)
+	if err := m.run(id, ""); err == nil || !strings.Contains(err.Error(), "unfinished.mp4") {
+		t.Fatalf("a film is put together where there is no room for it: %v", err)
+	}
+	testcheck.Must(m.Undo(context.Background(), id))(t)
+	if now := string(testcheck.Must(os.ReadFile(filepath.Join(home, m.film(id).Cut.Subtitles)))(t)); now != words {
+		t.Errorf("the subtitles of the film that stayed are now\n%s", now)
+	}
+}
+
+// A shot that a person has open with a fade comes out of black within its chapter: the shot before it goes into black over
+// half of the frames that the two share, and it comes out of it over the other half. Both clips are bright all through, so
+// that a dissolve of the two would show no dark frame.
+func TestAShotComesThroughBlack(t *testing.T) {
+	m := newServed(t)
+	id := filmed(m).ID
+	bright := m.keep(clip(t, 60, 0, 0), "video/mp4")
+	film := testcheck.Must(m.Change(context.Background(), id, func(f *Film) error {
+		for _, shot := range []string{"a", "b"} {
+			f.Takes[shot], f.Keep[shot] = []Take{{Clip: bright, Frames: 60}}, bright.String()
+		}
+		f.Script.Scenes[0].Shots[1].Opens, f.Script.Scenes[0].Shots[1].Readable = ByFade, nil
+		return nil
+	}))(t)
+	testcheck.NoError(t, m.run(id, ""))
+	chapter := testcheck.Must(film.timeline())(t)[0]
+	const shared = 15 // a quarter of 60, where the 1.2 seconds of a fade are 28
+	frames := testcheck.Must(media.DecodeVideoFileAt(context.Background(), filepath.Join(m.Folder, id, testcheck.Must(chapter.name())(t)), "", 24, 2*chapter.runs, 32, 18))(t)
+	b := chapter.shots[1].at
+	if len(frames) != 120-shared || b != 60-shared {
+		t.Fatalf("two shots of 60 frames that share %d are %d frames, the second from %d", shared, len(frames), b)
+	}
+	of := func(frame int) float64 {
+		return float64(color.GrayModel.Convert(frames[frame].At(4, 9)).(color.Gray).Y) / math.MaxUint8
+	}
+	if before, middle, after := of(b-1), of(b+shared/2), of(b+shared); before == 0 || shared*middle > min(before, after) {
+		t.Errorf("before the frames they share the picture is %.2f bright, in the middle of them %.2f, after them %.2f", before, middle, after)
+	}
+}
+
+// A chapter goes into black over 0.6 seconds. Its last shot can be cut shorter than that, down to one frame, and the film is
+// put together all the same: the picture and the sound then go out over the whole shot. The fade used to start before the
+// shot did, which FFmpeg refuses.
+func TestAChapterEndsWithAShotShorterThanItsFade(t *testing.T) {
+	m := newServed(t)
+	id := filmed(m).ID
+	for _, cut := range []struct {
+		shot     string
+		from, to int
+	}{{"c", 0, 1}, {"b", 0, 1}, {"b", 59, 0}, {"b", 0, 4}, {"b", 0, 14}} {
+		testcheck.NoError(t, m.whole(id, cut.shot, 0, func(take *Take) { take.From, take.To = cut.from, cut.to }))
+		err := m.run(id, "")
+		film := m.film(id)
+		frames := 0
+		for _, chapter := range testcheck.Must(film.timeline())(t) {
+			frames += chapter.runs
+		}
+		if err != nil || film.Cut == nil || film.Cut.Seconds != float64(frames)/24 {
+			t.Errorf("%s is shown from frame %d to frame %d, and no film of %d frames is put together: %.300v", cut.shot, cut.from, cut.to, frames, err)
+		}
+	}
+}
+
+// The sound of a shot comes in evenly over the frames it has for that. Here the clips are silent or loud from their first
+// frame to their last, the recorded lines are silent and nobody speaks on screen, so that nothing covers a clip, turns it
+// down or brings it to the loudness of a voice. The sound is that of the chapter's own file: the film's loudness is evened
+// out after it, which raises what follows a silence.
+func TestTheSoundOfAShotComesInEvenly(t *testing.T) {
+	m := newServed(t)
+	id := filmed(m).ID
+	silent, loud := m.keep(clip(t, 60, 0, 60), "video/mp4"), m.keep(clip(t, 60, 0, 0), "video/mp4")
+	unheard := Made{File: m.keep(testcheck.Must(media.EncodeWAVPCM16(make([]float32, 44100), 44100))(t), "audio/wav"), Seconds: 1}
+	// heard gives a another clip, shown from one of its frames on, before b's loud one, and puts the film together. It gives
+	// how loud a frame of the first chapter is, of what the chapter is 20 frames into b, and where b starts.
+	heard := func(a artifact.ID, from int) (func(frame int) float64, int) {
+		film := testcheck.Must(m.Change(context.Background(), id, func(f *Film) error {
+			for shot, take := range map[string]Take{"a": {Clip: a, Frames: 60, From: from}, "b": {Clip: loud, Frames: 60}} {
+				f.Takes[shot], f.Keep[shot] = []Take{take}, take.Clip.String()
+			}
+			f.Made["voice/speaker"], f.Made["line/b/2"], f.Script.Scenes[0].Shots[0].Beats[0].Line = unheard, unheard, ""
+			return nil
+		}))(t)
+		testcheck.NoError(t, m.run(id, ""))
+		chapter := testcheck.Must(film.timeline())(t)[0]
+		sound, b := m.loudness(id, testcheck.Must(chapter.name())(t)), chapter.shots[1].at
+		return func(frame int) float64 { return sound(frame) / sound(b+20) }, b
+	}
+	// After a silent shot, the second shot's sound dissolves in with its picture, over the 13 frames the two share. A
+	// chapter's first shot that is shorter than the 0.6 seconds a chapter comes out of black in, here of 4 frames, comes in
+	// over its own length. Each is held to within what the sound rises in one frame.
+	const shared, short = 13, 4
+	second, b := heard(silent, 0)
+	first, _ := heard(loud, 60-short)
+	for name, at := range map[string]struct {
+		level  func(frame int) float64
+		frame  int
+		in, of float64 // the frames of its fade that have passed in the middle of the frame, and all of them
+	}{
+		"b, early in the dissolve": {second, b + 2, 2.5, shared}, "b, half through the dissolve": {second, b + 6, 6.5, shared},
+		"b, late in the dissolve": {second, b + 10, 10.5, shared}, "a first shot of 4 frames, in its third": {first, 2, 2.5, short},
+	} {
+		if got, want := at.level(at.frame), at.in/at.of; math.Abs(got-want) > 1/at.of {
+			t.Errorf("%s, at frame %d, the sound is %.2f of what it is after the fade, want %.2f", name, at.frame, got, want)
+		}
+	}
 }
 
 func TestAFilmGoesToAnEditingProgram(t *testing.T) {
@@ -136,6 +278,47 @@ func TestAFilmGoesToAnEditingProgram(t *testing.T) {
 	}
 	if line := list.Audio[2].Clips[0]; line.Start != 55 || line.Out != 24 || files["recordings/b-1.wav"] == "" || files["subtitles.srt"] == "" {
 		t.Errorf("the recorded line is %+v of %d files", line, len(files))
+	}
+}
+
+// lost is a store that no longer holds one of its files.
+type lost struct {
+	Store
+	file artifact.ID
+}
+
+func (l lost) OpenContent(ctx context.Context, id artifact.ID) (artifact.Descriptor, io.Reader, bool, error) {
+	if id == l.file {
+		return artifact.Descriptor{}, nil, false, nil
+	}
+	return l.Store.OpenContent(ctx, id)
+}
+
+func TestAFileTheStoreDoesNotHoldIsNamed(t *testing.T) {
+	m := newServed(t)
+	id := filmed(m).ID
+	film, held := m.film(id), m.Store
+	for name, file := range map[string]artifact.ID{"a recording": film.Made["line/b/2"].File, "a clip": film.Takes["a"][0].Clip} {
+		m.Store = lost{held, file}
+		if err := m.run(id, ""); err == nil || !strings.Contains(err.Error(), "film: Crossing: the store has no longer "+file.String()) || m.film(id).Cut != nil {
+			t.Errorf("without %s the film is put together: %v", name, err)
+		}
+		if err := m.Export(context.Background(), id, io.Discard); err == nil || !strings.Contains(err.Error(), file.String()) {
+			t.Errorf("without %s the film is exported: %v", name, err)
+		}
+	}
+	// A film is not kept with a file that the store never held.
+	m.Store = held
+	never := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("never kept")))(t)
+	for name, change := range map[string]func(f *Film){
+		"a recording": func(f *Film) { f.Made["line/b/2"] = Made{File: never, Seconds: 1} }, "a clip": func(f *Film) { f.Takes["a"][0].Clip = never },
+	} {
+		if _, err := m.Change(context.Background(), id, func(f *Film) error { change(f); return nil }); err == nil || !strings.Contains(err.Error(), never.String()) {
+			t.Errorf("a film is kept with %s that the store never held: %v", name, err)
+		}
+	}
+	if now := m.film(id); now.Revision != film.Revision {
+		t.Errorf("the film is changed: revision %d, was %d", now.Revision, film.Revision)
 	}
 }
 

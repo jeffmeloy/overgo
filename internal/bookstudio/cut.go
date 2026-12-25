@@ -124,15 +124,16 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 				return made, err
 			}
 		}
-		// The chapter opens out of black and closes into it. At a cut the sound fades for a moment, so that nothing clicks.
+		// The chapter opens out of black and closes into it, over the whole of a shot that is shorter than that. At a cut the
+		// sound fades for a moment, so that nothing clicks.
 		black, opens, closes := "", now.EdgeSeconds.Value, now.EdgeSeconds.Value
 		if i == 0 {
-			opens = fade
-			black += fmt.Sprintf(",fade=t=in:d=%.3f", fade)
+			opens = min(fade, seconds)
+			black += fmt.Sprintf(",fade=t=in:d=%.3f", opens)
 		}
 		if i == len(p.shots)-1 {
-			closes = fade
-			black += fmt.Sprintf(",fade=t=out:st=%.3f:d=%.3f", seconds-fade, fade)
+			closes = min(fade, seconds)
+			black += fmt.Sprintf(",fade=t=out:st=%.3f:d=%.3f", seconds-closes, closes)
 		}
 		add("[%d:v]fps=%g,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,scale=%s:force_original_aspect_ratio=decrease,pad=%s:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p%s%s,settb=AVTB[c%d]",
 			in, rate, shot.from, shot.from+shot.runs, frame, frame, words, black, i)
@@ -316,21 +317,24 @@ func (st *Studio) cut(ctx context.Context, film *Film, parts []part) (Cut, error
 		}
 	}
 	shown := cues(parts)
-	const chapters = "chapters.txt"
+	// The subtitles come to their name with the film: written there first, they were another film's when it could not be put
+	// together and the change was taken back.
+	const chapters, unfinishedWords = "chapters.txt", "unfinished.srt"
 	if err := errors.Join(os.WriteFile(filepath.Join(home, chapters), []byte(list.String()), 0o600),
-		os.WriteFile(filepath.Join(home, cut.Subtitles), []byte(subtitles(shown)), 0o600)); err != nil {
+		os.WriteFile(filepath.Join(home, unfinishedWords), []byte(subtitles(shown)), 0o600)); err != nil {
 		return cut, err
 	}
 	const unfinished = "unfinished.mp4"
 	args, streams := []string{"-f", "concat", "-i", chapters}, []string{"-map", "0:v", "-map", "0:a"}
 	if len(shown) > 0 {
-		args, streams = append(args, "-i", cut.Subtitles), append(streams, "-map", "1:s", "-c:s", "mov_text")
+		args, streams = append(args, "-i", unfinishedWords), append(streams, "-map", "1:s", "-c:s", "mov_text")
 	}
 	args = append(append(args, streams...), "-c:v", "copy", "-af", fmt.Sprintf("loudnorm=I=%g:TP=%g:LRA=11", now.Loudness.Value, now.LoudestPeak.Value))
 	if _, err := ffmpeg(ctx, home, append(args, "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", "-movflags", "+faststart", unfinished)...); err != nil {
 		return cut, err
 	}
-	if err := fsatomic.Replace(filepath.Join(home, unfinished), filepath.Join(home, cut.Film)); err != nil {
+	if err := errors.Join(fsatomic.Replace(filepath.Join(home, unfinished), filepath.Join(home, cut.Film)),
+		fsatomic.Replace(filepath.Join(home, unfinishedWords), filepath.Join(home, cut.Subtitles))); err != nil {
 		return cut, err
 	}
 	cut.Seconds = float64(frames) / now.FramesPerSecond.Value

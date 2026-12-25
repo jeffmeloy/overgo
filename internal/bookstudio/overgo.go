@@ -147,6 +147,13 @@ func (st *Studio) draw(ctx context.Context, request pictureRequest) (Made, error
 
 // speak has a text recorded.
 func (st *Studio) speak(ctx context.Context, request speechRequest) (Made, error) {
+	if request.As.Valid() {
+		sent, err := st.voice(ctx, request.As.DigestHex())
+		if err != nil {
+			return Made{}, err
+		}
+		request.As = sent
+	}
 	data, header, err := st.post(ctx, "/v1/audio/speech", request)
 	if err != nil {
 		return Made{}, err

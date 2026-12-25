@@ -6,17 +6,6 @@
       "title": "What trunk needs before its last re-test and the push the owner approved: BookStudio's mend, runs the store holds, a true SECURITY.md.",
       "steps": [
         {
-          "id": "bookstudio-mend",
-          "title": "Merge BookStudio's mended port: every answer checked before it is cut, and the page leaves the video model to the server.",
-          "verify": "go test -count=1 ./internal/bookstudio ./internal/server",
-          "files": [
-            "docs/api_manifest.json",
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "The owner's 12-25 word: highest priority, and write none of its cures again. Take commit 2f34226c8 of bookstudio-mend, squashed; it holds SQA-1032's bounds check. Only docs/api_manifest.json conflicts: take trunk's and regenerate. New SQA merged it onto 30e37d40c: CPU suites, race, wholetree and browser pass, and undoing its cures fails its tests. Known: a landmark named for a person called only Visitor is nobody's; no cure has met a real model yet."
-        },
-        {
           "id": "held-failed-runs",
           "title": "A failed or cancelled operation names a run only when the store holds it.",
           "verify": "go test -count=1 ./internal/server ./internal/modelbuilder -run '^(TestModelBuilderWorkspaceUsesSharedCampaign|TestExportQuantizedGGUF|TestScratchBuilderPublishesCampaign)$'",
@@ -59,10 +48,10 @@
             "internal/speechsynth",
             "internal/inference"
           ],
+          "rationale": "The backbone is a qwen35moe GGUF of 17.3 GB, which inference opens today. Missing: a step that takes a row in place of a token and returns its hidden row and logits. A 13-layer tower of width 2048 keeps its own cache, reads that row and the main code, and draws the other nine; their embeddings make the next row. Held row by row to the recording with its codes forced, then its draws from its recorded uniforms. A code may part only at a near tie.",
           "depends_on": [
             "bookstudio-integration/drama3-wave"
-          ],
-          "rationale": "The backbone is a qwen35moe GGUF of 17.3 GB, which inference opens today. Missing: a step that takes a row in place of a token and returns its hidden row and logits. A 13-layer tower of width 2048 keeps its own cache, reads that row and the main code, and draws the other nine; their embeddings make the next row. Held row by row to the recording with its codes forced, then its draws from its recorded uniforms. A code may part only at a near tie."
+          ]
         },
         {
           "id": "drama3-voice",
@@ -75,10 +64,10 @@
             "internal/server",
             "internal/bookstudio"
           ],
+          "rationale": "BookStudio asks for a line in a voice's recording (reference_audio) with how to say it in brackets before it. The codec's encoder turns the recording into codes, which join the prompt with its words as reference frames. Held to the recording's reference codes, and the served line's words read back by the speech recognizer. Then BookStudio's request needs no llama-tts. The pair's licence is other (fish-audio-research), which the capability's listing says.",
           "depends_on": [
             "bookstudio-integration/drama3-codes"
-          ],
-          "rationale": "BookStudio asks for a line in a voice's recording (reference_audio) with how to say it in brackets before it. The codec's encoder turns the recording into codes, which join the prompt with its words as reference frames. Held to the recording's reference codes, and the served line's words read back by the speech recognizer. Then BookStudio's request needs no llama-tts. The pair's licence is other (fish-audio-research), which the capability's listing says."
+          ]
         }
       ]
     },
@@ -406,6 +395,5 @@
         }
       ]
     }
-  ],
-  "decisions": []
+  ]
 }

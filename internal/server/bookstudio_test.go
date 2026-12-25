@@ -23,45 +23,58 @@ import (
 	"overgo/internal/operation"
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
+	"overgo/internal/speechsynth"
+	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
-// ferry is a film of two shots, each a second long: a line that is spoken on screen, and a boy who stands up.
+// ferry is a film of two shots, each a second long: a line that is spoken on screen before one that the same voice tells
+// afterwards, which is recorded after the voice's own recording, and a boy who stands up.
 const ferry = `{"title":"Crossing","titles":true,"models":{"write":"","draw":"%s","speak":"%s"},"script":{"title":"","look":{"medium":"ink drawing"},
 "characters":[{"id":"ines","name":"Ines","look":"a woman of 34","outfits":[{"name":"coat","garments":["green coat"],"look":"a woman in a green coat"}]},{"id":"tomas","name":"Tomas","look":"a boy of 12"}],
 "voices":[{"id":"ines","name":"Ines","of":"ines","sample":"I have crossed this river before."}],
 "places":[{"id":"jetty","name":"the jetty","look":"a jetty in fog","outdoors":true}],"chapters":["The bell"],
 "scenes":[{"id":"sc1","chapter":1,"place":"jetty","shots":[
-{"id":"a","opens":"cut","seconds":1,"cast":[{"who":"ines","outfit":"coat"}],"action":"Ines waits.","camera":"still camera","light":"pale fog","sound":"water","beats":[{"who":"ines","does":"lifts her head","line":"Nobody is coming back."}],
+{"id":"a","opens":"cut","seconds":1,"cast":[{"who":"ines","outfit":"coat"}],"action":"Ines waits.","camera":"still camera","light":"pale fog","sound":"water","beats":[{"who":"ines","does":"lifts her head","line":"Nobody is coming back."},{"voice":"ines","line":"I was wrong."}],
  "places":[{"who":"ines","place":"beside the post"}],"opening":{"size":"medium","side":"front","subject":"ines"},"closing":{"size":"medium","side":"front","subject":"ines"},"closes":"Ines looks at the river"},
 {"id":"b","opens":"cut","seconds":1,"cast":[{"who":"tomas"}],"action":"Tomas waits.","camera":"still camera","light":"pale fog","sound":"water","beats":[{"who":"tomas","does":"stands up"}],
  "places":[{"who":"tomas","place":"on the bench"}],"opening":{"size":"wide","side":"front","subject":"tomas"},"closing":{"size":"wide","side":"front","subject":"tomas"},"closes":"Tomas stands"}]}]}}`
 
-// studioFixture is a server that keeps films, and the request that starts one with its models. A shot is drawn through
-// the controls of H3's own recipe, as a clip of FFmpeg's with the frames that were asked for.
+// studioFixture is a server that keeps films, and the request that starts one with its models. A line is recorded and a
+// shot is drawn through the controls of the speech model's and H3's own recipes. What the speech model refuses fails the
+// test, and a shot is a clip of FFmpeg's with the frames that were asked for. Another recipe that draws videos is listed
+// before H3's.
 func studioFixture(t *testing.T) (*Handler, string) {
 	t.Helper()
 	fixture, workspace, _, audio := nativeMediaProtocolFixture(t)
 	store := fixture.config.Repository
 	t.Setenv(dataroot.Env, filepath.Dir(workspace.root)) // where FFmpeg is looked up
 	filming, run := testutil.ArtifactID(t, artifact.KindRecipe, "studio-filming"), testutil.ArtifactID(t, artifact.KindRun, "studio-run")
-	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "studio/filming", Artifacts: []artifact.Descriptor{{ID: filming}, {ID: run}}}))(t)
+	other := testutil.ArtifactID(t, artifact.KindRecipe, "studio-other")
+	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "studio/filming", Artifacts: []artifact.Descriptor{{ID: filming}, {ID: other}, {ID: run}}}))(t)
 	model := t.TempDir()
 	testcheck.NoError(t, os.Mkdir(filepath.Join(model, "diffusion_models"), 0o700))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(model, "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors"), nil, 0o600))
-	controls, refusal := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent).Controls(modelrecipe.ModuleLatentVideoPrepare, model)
-	if refusal != "" {
-		t.Fatal(refusal)
+	controls := func(module recipe.ModuleID, folder string) []workflowControl {
+		declared, refusal := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent).Controls(module, folder)
+		if refusal != "" {
+			t.Fatal(refusal)
+		}
+		return declared
 	}
 	for _, name := range []string{"width", "height", "seed"} {
 		workspace.capabilities[0].Controls = append(workspace.capabilities[0].Controls, workflowControl{Name: name, Type: workflowControlInteger})
 	}
-	workspace.capabilities[1].Controls = []workflowControl{{Name: "text", Type: workflowControlText, Required: true}, {Name: "seed", Type: workflowControlInteger}}
-	workspace.capabilities = append(workspace.capabilities, WorkflowCapability{
-		Task: recipe.TaskVideoGen, Recipe: filming, Outputs: []recipe.Output{{Name: "clip", Data: recipe.DataVideo}},
-		Stages: []recipe.Stage{{Node: recipe.Node{ID: "generate", Module: "test.video"}}}, Controls: controls,
-	})
+	workspace.capabilities[1].Controls = controls(modelrecipe.ModuleSpeechTokenize, "")
+	draws := WorkflowCapability{
+		Task: recipe.TaskVideoGen, Recipe: other, Outputs: []recipe.Output{{Name: "clip", Data: recipe.DataVideo}},
+		Stages:   []recipe.Stage{{Node: recipe.Node{ID: "generate", Module: "test.video"}}},
+		Controls: []workflowControl{{Name: "prompt", Type: workflowControlText, Required: true}, {Name: "frames", Type: workflowControlInteger}},
+	}
+	workspace.capabilities = append(workspace.capabilities, draws)
+	draws.Recipe, draws.Controls = filming, controls(modelrecipe.ModuleLatentVideoPrepare, model)
+	workspace.capabilities = append(workspace.capabilities, draws)
 	keep := func(data []byte, mediaType string) operation.Completion {
 		id := testutil.ArtifactBytesID(t, artifact.KindOutput, data)
 		testcheck.Must(artifact.Publish(t.Context(), store, artifact.Batch{Key: "studio/" + id.String(), Contents: []artifact.Content{
@@ -79,6 +92,12 @@ func studioFixture(t *testing.T) (*Handler, string) {
 		case recipe.TaskImageGen:
 			return keep(tinyPNG(t).Data, "image/png"), true
 		case recipe.TaskSpeech:
+			var line speechsynth.SynthesisRequest
+			testcheck.NoError(t, strictjson.DecodeBytes(input, &line))
+			if line.Voice == "" && !line.ReferenceAudio.Valid() {
+				line.Voice = "the model's default voice" // which its executor names
+			}
+			testcheck.NoError(t, speechsynth.ValidateSynthesisRequest(line))
 			return keep(audio, "audio/wav"), true
 		}
 		file := filepath.Join(t.TempDir(), "clip.mp4")
@@ -142,8 +161,8 @@ func TestBookStudioIntegratedSlices(t *testing.T) {
 		t.Error("the film or its subtitles are not what was put together")
 	}
 	export := given("export")
-	if files := testcheck.Must(zip.NewReader(bytes.NewReader(export), int64(len(export))))(t).File; len(files) != 4 {
-		t.Errorf("the export has %d files, want two clips, a timeline and subtitles", len(files))
+	if files := testcheck.Must(zip.NewReader(bytes.NewReader(export), int64(len(export))))(t).File; len(files) != 5 {
+		t.Errorf("the export has %d files, want two clips, a recorded line, a timeline and subtitles", len(files))
 	}
 
 	// Two callers read a shot and change it: the second learns that it is no longer what was read.

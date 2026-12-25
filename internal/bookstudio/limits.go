@@ -65,6 +65,7 @@ type limits struct {
 	LookedWidth            limit `json:"looked_width"`
 	LookedHeight           limit `json:"looked_height"`
 	ReferenceRate          limit `json:"reference_rate"`
+	VoiceSeconds           limit `json:"voice_seconds"`
 	ListenedRate           limit `json:"listened_rate"`
 	WordsHeard             limit `json:"words_heard"`
 	WordsOfTheBook         limit `json:"words_of_the_book"`

@@ -63,9 +63,12 @@ func (st *Studio) Edit(ctx context.Context, edit Edit) (*Film, error) {
 		*film = changed
 		switch edit.At[0] {
 		case "made":
-			return st.measure(ctx, film)
+			return st.measure(ctx, film, before.Made)
 		case "takes":
-			return st.takeIn(ctx, film, before.Takes)
+			if err := st.takeIn(ctx, film, before.Takes); err != nil {
+				return err
+			}
+			return film.cutWithin()
 		}
 		return nil
 	})
@@ -77,7 +80,19 @@ func (st *Studio) takeIn(ctx context.Context, film *Film, before map[string][]Ta
 	for shot, takes := range film.Takes {
 		for i := range takes {
 			given := &takes[i]
-			if given.Asked != "" || slices.ContainsFunc(before[shot], func(t Take) bool { return t.Clip == given.Clip }) {
+			// A clip is as long as it was measured, whatever an edit says: one the shot had, as its take of before, and one
+			// that a model drew, as the store holds it. A record can hold a take of 0 frames, of a clip that was given again
+			// without its length, and every edit of a take was refused for it: it is measured too.
+			was := slices.IndexFunc(before[shot], func(t Take) bool { return t.Clip == given.Clip })
+			if was >= 0 && before[shot][was].Frames > 0 {
+				given.Frames = before[shot][was].Frames
+				continue
+			}
+			if was >= 0 || given.Asked != "" {
+				var err error
+				if given.Frames, err = st.framesOf(ctx, given.Clip); err != nil {
+					return fmt.Errorf("the clip of %s: %w", shot, err)
+				}
 				continue
 			}
 			err := st.stored(ctx, []artifact.ID{given.Clip}, func(folder string) error {
@@ -107,10 +122,11 @@ func (st *Studio) takeIn(ctx context.Context, film *Film, before map[string][]Ta
 	return nil
 }
 
-// measure checks the files a person gave, and says how long the recordings among them are.
-func (st *Studio) measure(ctx context.Context, film *Film) error {
+// measure checks the files that an edit gave, and says how long the recordings among them are, whatever the edit says: one of a
+// second that was said to run 1e300 had its shot asked for with less than no frames.
+func (st *Studio) measure(ctx context.Context, film *Film, before map[string]Made) error {
 	for key, made := range film.Made {
-		if !made.given() || made.Seconds > 0 {
+		if !made.File.Valid() || made == before[key] {
 			continue
 		}
 		data, mediaType, err := st.file(ctx, made.File)
@@ -195,21 +211,59 @@ func restored(before, changed, now any) any {
 		}
 		return is
 	}
-	list, _ := before.([]any)
-	after, _ := changed.([]any)
-	current, _ := now.([]any)
-	if len(list) == 0 || len(list) != len(after) || len(list) != len(current) {
+	list, wasList := before.([]any)
+	after, toList := changed.([]any)
+	current, nowList := now.([]any)
+	if !nowList || !wasList && before != nil || !toList && changed != nil {
 		return before
 	}
-	for n := range list {
-		if nameOf(list[n]) != nameOf(after[n]) || nameOf(list[n]) != nameOf(current[n]) {
+	then, made, since := byName(list), byName(after), byName(current)
+	if then == nil || made == nil || since == nil {
+		same := func(one, other any) bool { return nameOf(one) == nameOf(other) }
+		if len(list) == 0 || !slices.EqualFunc(list, after, same) || !slices.EqualFunc(list, current, same) {
 			return before
 		}
+		for n := range list {
+			current[n] = restored(list[n], after[n], current[n])
+		}
+		return current
 	}
-	for n := range list {
-		current[n] = restored(list[n], after[n], current[n])
+	// Entries with names are the same entry wherever they stand: a shot was taken away, a run wrote the others, and with the
+	// list put back as it was all of them were unwritten again.
+	var entries []any
+	for _, was := range list {
+		to, stayed := made[nameOf(was)]
+		is, there := since[nameOf(was)]
+		switch {
+		case !stayed:
+			entries = append(entries, was)
+		case there:
+			entries = append(entries, restored(was, to, is))
+		}
 	}
-	return current
+	for _, is := range current {
+		if then[nameOf(is)] == nil && made[nameOf(is)] == nil {
+			entries = append(entries, is)
+		}
+	}
+	if len(entries) == 0 {
+		return before
+	}
+	return entries
+}
+
+// byName are the entries of a list by their names, nil when one has none or shares it.
+func byName(list []any) map[any]any {
+	named := map[any]any{}
+	for _, each := range list {
+		if name := nameOf(each); name != nil {
+			named[name] = each
+		}
+	}
+	if len(named) < len(list) {
+		return nil
+	}
+	return named
 }
 
 // found is what the names lead to, nil for nothing.

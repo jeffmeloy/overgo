@@ -275,7 +275,7 @@ func TestATextThatRanOutOfLettersEndsAtAClause(t *testing.T) {
 func TestAStoryWithoutPeopleCastsNobody(t *testing.T) {
 	t.Parallel()
 	for ids, want := range map[string]string{"ines": `"cast":{"items":{"enum":["ines"],"type":"string"},"maxItems":6`, "": `"cast":{"items":{"type":"string"},"maxItems":0`} {
-		schema := string(testcheck.Must(json.Marshal(shapeOf(reflect.TypeFor[shotAnswer](), "", map[string][]string{"cast": strings.Fields(ids)})))(t))
+		schema := string(testcheck.Must(json.Marshal(shapeOf(reflect.TypeFor[shotAnswer](), "", map[string][]string{"cast": strings.Fields(ids)}, nil)))(t))
 		if !strings.Contains(schema, want) {
 			t.Errorf("with the characters %q the schema lacks %s: %s", ids, want, schema)
 		}
@@ -305,7 +305,7 @@ func TestAServersModelIsAskedForJSON(t *testing.T) {
 	defer server.Close()
 	st := Studio{Client: server.Client(), Server: server.URL, Key: "key"}
 	ask := st.Chat("qwen")
-	schema := shapeOf(reflect.TypeFor[framingAnswer](), "", map[string][]string{"sizes": {"wide"}, "sides": {"front"}, "subjects": {"b", "a", "b"}})
+	schema := shapeOf(reflect.TypeFor[framingAnswer](), "", map[string][]string{"sizes": {"wide"}, "sides": {"front"}, "subjects": {"b", "a", "b"}}, nil)
 	if answer := testcheck.Must(ask(context.Background(), "rules", "about", schema))(t); answer != "{}" || got.Model != "qwen" {
 		t.Errorf("answered %q as %+v", answer, got)
 	}

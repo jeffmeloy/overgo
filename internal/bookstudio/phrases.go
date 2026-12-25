@@ -54,7 +54,9 @@ var (
 	bracketed = regexp.MustCompile(`\s*\([^)]*\)$`)
 	wrecked   = regexp.MustCompile(`(?i)\b(ruin|collaps|destr[ou]|wreck|burn|flood|broken|explo|damag|rubble)`)
 	// inALight ends the name of a place that is drawn again in another light: "The Jetty by Day".
-	inALight  = regexp.MustCompile(`(?i)[\s,(]+((by|at|in|before|after)\s+(the\s+)?)?(day(light|time|break)?|night(fall|time)?|dawn|dusk|sunrise|sunset|noon|morning|evening|afternoon|twilight|moonlight|lamplight|firelight|sun(light|shine)?|rain|snow|fog|storm|darkness|dark)\)?$`)
+	inALight = regexp.MustCompile(`(?i)[\s,(]+((by|at|in|before|after)\s+(the\s+)?)?(day(light|time|break)?|night(fall|time)?|dawn|dusk|sunrise|sunset|noon|morning|evening|afternoon|twilight|moonlight|lamplight|firelight|sun(light|shine)?|rain|snow|fog|storm|darkness|dark)\)?$`)
+	// wentDark ends the name of a place whose light has gone out: "The Jetty in the Dark".
+	wentDark  = regexp.MustCompile(`(?i)\bdark(ness)?\)?$`)
 	dressing  = regexp.MustCompile(`(?i)\b(grab(s|bing)?|snatch(es|ing)?|(put|putt|pull|slip|shrug|throw)(s|ing|ping|ging)?\s+(on|off|into)|slid(es|ing)\s+into|squeez(es|ing)\s+into|tak(es|ing)\s+off|undress(es|ing)?|dress(es|ing))\b`)
 	leaves    = regexp.MustCompile(`(?i)\b(leav(es|ing)|exit(s|ing)?|depart(s|ing)?|walk(s|ing)? (out|away|off)|run(s|ning)? (out|away|off|from)|disappear(s|ing)?|vanish(es|ing)?|out of (sight|frame|view)|gone|falls? away|clos(es|ing) the door behind)\b`)
 	mouth     = regexp.MustCompile(`(?i)\b(lips?|mouths?)\b`)

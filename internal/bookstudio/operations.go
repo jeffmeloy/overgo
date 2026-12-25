@@ -55,7 +55,7 @@ func (o Operation) Asked(given url.Values) ([]byte, error) {
 func (o Operation) Fields() []Field { return o.Asks["properties"].(inOrder) }
 
 func operation[T any](name, says string, reads bool, do func(context.Context, *Studio, T) (any, error)) Operation {
-	return Operation{Name: name, Says: says, Reads: reads, Asks: shapeOf(reflect.TypeFor[T](), "", map[string][]string{"stages": stages}),
+	return Operation{Name: name, Says: says, Reads: reads, Asks: shapeOf(reflect.TypeFor[T](), "", map[string][]string{"stages": stages}, nil),
 		do: func(ctx context.Context, st *Studio, raw []byte) (any, error) {
 			var asked T
 			if err := strictjson.DecodeBytes(raw, &asked); err != nil {

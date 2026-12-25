@@ -42,6 +42,7 @@
   "looked_width": {"value": 672, "why": "The width in pixels of the frames that a language model looks at: half the film's."},
   "looked_height": {"value": 384, "why": "The height in pixels of the frames that a language model looks at: half the film's."},
   "reference_rate": {"value": 32000, "why": "The samples per second of H3's sound model, and so of the voice recordings it takes."},
+  "voice_seconds": {"value": 27, "why": "How much of a recording a model is sent for a voice. The served PocketTTS was measured to take 27.3 seconds and refuses more: what it prepares from them is as much as the store keeps."},
   "listened_rate": {"value": 16000, "why": "The samples per second that speech recognisers are trained on."},
   "words_heard": {"value": 0.75, "why": "The share of a line's words that a speech recogniser has to hear. Decided, not measured: a recogniser misses a word or two of a line that is said well."},
   "words_of_the_book": {"value": 0.6, "why": "The share of a line's words that its paragraphs have to have. Of the 166 lines of four words or more that a 27B model wrote for two stories, the two it made up had 0.27 and 0.45, and the others 0.60 or more."},

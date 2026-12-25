@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/strictjson"
 )
@@ -83,6 +85,26 @@ func (t *Take) shown() (from, frames int) {
 		to = t.Frames
 	}
 	return t.From, to - t.From
+}
+
+// within reports whether a take is shown only where its clip has frames.
+func (t *Take) within() bool {
+	from, frames := t.shown()
+	return from >= 0 && frames > 0 && from+frames <= t.Frames
+}
+
+// cutWithin refuses a take that is shown from or to a frame its clip does not have. The timeline counts what a take shows:
+// of a take of 73 frames shown to frame 200 it counted 200, and its chapter was put together with 74 frames of picture and
+// 260 of sound.
+func (f *Film) cutWithin() error {
+	for _, shot := range slices.Sorted(maps.Keys(f.Takes)) {
+		for _, take := range f.Takes[shot] {
+			if from, frames := take.shown(); !take.within() {
+				return fmt.Errorf("%s: a take of %d frames cannot be shown from frame %d to frame %d", shot, take.Frames, from, from+frames)
+			}
+		}
+	}
+	return nil
 }
 
 // digest identifies what something was made from.
@@ -224,6 +246,14 @@ func (st *Studio) read(ctx context.Context, id string) (*Film, artifact.ID, erro
 		return nil, at, err
 	}
 	film.fill()
+	// A record of before cuts were held to their clips can hold a take that is not. It is shown whole.
+	for _, takes := range film.Takes {
+		for i := range takes {
+			if !takes[i].within() {
+				takes[i].From, takes[i].To = 0, 0
+			}
+		}
+	}
 	if film.Cut != nil {
 		// Its file is no part of the store: when it is gone, the film has to be put together again.
 		if _, err := os.Stat(filepath.Join(st.Folder, id, film.Cut.Film)); errors.Is(err, fs.ErrNotExist) {
@@ -480,4 +510,14 @@ func (st *Studio) file(ctx context.Context, id artifact.ID) ([]byte, string, err
 		return nil, "", fmt.Errorf("the store has no longer %s", id)
 	}
 	return content.Data, content.Descriptor.MediaType, nil
+}
+
+// framesOf is how many frames a clip in the store has.
+func (st *Studio) framesOf(ctx context.Context, clip artifact.ID) (int, error) {
+	data, _, err := st.file(ctx, clip)
+	if err != nil {
+		return 0, err
+	}
+	shape, err := media.DecodeMP4Shape(data)
+	return shape.Frames, err
 }

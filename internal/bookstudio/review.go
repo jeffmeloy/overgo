@@ -138,7 +138,7 @@ func (s *Script) reviewShot(sc *Scene, n int) []Finding {
 			l := find(other.Landmarks, func(l *Landmark) bool {
 				return strings.Contains(". "+shot.Layout, ". "+strings.ReplaceAll(l.ID, "_", " ")+": ") && !slices.ContainsFunc(place.Landmarks, func(own Landmark) bool { return sameLandmark(own.ID, l.ID) })
 			})
-			if other.ID != place.ID && l != nil && slug(inALight.ReplaceAllString(other.Name, "")) != slug(inALight.ReplaceAllString(place.Name, "")) {
+			if other.ID != place.ID && l != nil && other.unlit() != place.unlit() {
 				found = append(found, Finding{Shot: shot.ID, Code: "layout_of_another_place", Fix: "Write what is where for the place the scene is in.",
 					Detail: fmt.Sprintf("What is where names %q, which is in %s, and the scene is in %s", l.ID, other.Name, place.Name)})
 				break
@@ -176,7 +176,7 @@ func (s *Script) reviewPlan(sc *Scene, n int) []Finding {
 	s.reviewWords(shot, report, shot.Light, shot.Camera, shot.Layout)
 	seats := map[string]string{}
 	for _, at := range shot.Places {
-		if _, acts := s.part(shot, at.Who); acts && unseen(at.Place) {
+		if _, acts, _ := s.part(shot, at.Who); acts && unseen(at.Place) {
 			report("acts_out_of_view", false, "Say where in the picture they are, or from where they come into it.", "%s does something and is %q", s.name(at.Who), at.Place)
 		}
 		if in := seat.FindString(at.Place); in != "" && !strings.Contains(at.Place, " lap") {

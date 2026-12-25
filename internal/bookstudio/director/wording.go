@@ -122,11 +122,11 @@ func SteadyLight(text string) string {
 	for before := ""; text != before; {
 		before = text
 		for _, only := range []*regexp.Regexp{absent, absentEnd} {
-			text = only.ReplaceAllStringFunc(text, func(part string) string {
-				if allowedNegative.MatchString(part) || exception.MatchString(part) {
-					return part
+			text = rewritten(only, text, func(match []string) string {
+				if allowedNegative.MatchString(match[0]) || exception.MatchString(match[0]) {
+					return match[0]
 				}
-				return only.FindStringSubmatch(part)[1]
+				return match[1]
 			})
 		}
 	}
@@ -153,6 +153,27 @@ var lightText = sync.OnceValue(func() []*regexp.Regexp {
 	return surfaces
 })
 
+// rewritten is a text with each match of a pattern replaced by what comes of its groups, as the text gave them. A pattern
+// that is run again on the words of a match alone can miss them: in "aſoft tooltip", with the long s of an old book, a
+// word begins at that letter only while there is another before it, and the panic ended the server.
+func rewritten(pattern *regexp.Regexp, text string, to func(match []string) string) string {
+	var out strings.Builder
+	from := 0
+	for _, at := range pattern.FindAllStringSubmatchIndex(text, -1) {
+		match := make([]string, len(at)/2)
+		for i := range match {
+			if at[2*i] >= 0 {
+				match[i] = text[at[2*i]:at[2*i+1]]
+			}
+		}
+		out.WriteString(text[from:at[0]])
+		out.WriteString(to(match))
+		from = at[1]
+	}
+	out.WriteString(text[from:])
+	return out.String()
+}
+
 // withoutUnreadableText replaces lettering made of light with plain frames of light: H3 writes garbled letters on every
 // surface it is told carries text, and the words are drawn over the finished clip instead. Spoken lines are left alone.
 func withoutUnreadableText(text string) string {
@@ -161,8 +182,7 @@ func withoutUnreadableText(text string) string {
 	replace := func(part string) {
 		part = lettered.ReplaceAllString(part, "$1$2")
 		for _, surface := range lightText() {
-			part = surface.ReplaceAllStringFunc(part, func(words string) string {
-				match := surface.FindStringSubmatch(words)
+			part = rewritten(surface, part, func(match []string) string {
 				frame := "light frame"
 				if match[2] != "" || match[3] != "" {
 					frame = "light frames"

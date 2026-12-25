@@ -253,6 +253,15 @@ func (s *Script) place(id string) *Place {
 	return find(s.Places, func(p *Place) bool { return p.ID == id })
 }
 
+// unlit is the name of a place without its light: "The Jetty by Day" is where "The Jetty" is. A name that is its light or
+// its weather and nothing else stays whole: "The Storm" is not where "The Fog" is.
+func (p *Place) unlit() string {
+	if name := slug(inALight.ReplaceAllString(p.Name, "")); name != "" && name != "the" {
+		return name
+	}
+	return slug(p.Name)
+}
+
 func (s *Script) prop(id string) *Prop {
 	return find(s.Props, func(p *Prop) bool { return p.ID == id })
 }

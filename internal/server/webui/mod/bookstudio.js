@@ -73,6 +73,24 @@
       const prose = { type: "prose", rows: 2 }, lines = { type: "prose", rows: 2, lines: true }, number = { type: "number" };
       const pick = (values, none) => ({ type: "pick", options: [...(none ? [["", none]] : []), ...values.map((value) => Array.isArray(value) ? value : [value, value])] });
       const button = (text, onclick, kind = "secondary") => action(kind, { text, onclick });
+      // ends: the first frame of a take that the film shows and the one after its last, each sent with the other as one
+      // change of the take, from the take a person saw. A part of the clip that lies past either end of the part before
+      // it is reached by no change of one number: the server takes no take that ends before it starts.
+      function ends(path) {
+        let now = at(film, path);
+        const both = [["from", "From frame"], ["to", "To frame"]].map(([end, label]) => ({ end, label, input: overgo.controlInput({ label, ...number }) }));
+        const change = async () => {
+          const to = { ...now };
+          // A record leaves out an end that is 0, which is the clip's own.
+          for (const { end, input } of both) { if (Number(input.value)) to[end] = Number(input.value); else delete to[end]; }
+          if (await edit(path, to, now)) now = to;
+        };
+        return both.map(({ end, label, input }) => {
+          input.value = now[end] ?? "";
+          input.addEventListener("change", change);
+          return overgo.field(label, input);
+        });
+      }
 
       // own: a file of a person's own in the place of a made one, and back.
       function own(key, noun, accept) {
@@ -124,11 +142,13 @@
       });
       const modelFields = [["write", "Writes the script", "chat"], ["draw", "Draws pictures", "image-gen"], ["redraw", "Draws someone in other clothes", "image-gen"], ["speak", "Records voices", "speech"],
         ["film", "Draws shots", "video-gen"], ["look", "Looks at takes", "chat"], ["listen", "Writes down what takes say", "transcription"]];
-      const offered = (task, now) => pick([...(models[task] || []), ...(now && !(models[task] || []).some(([id]) => id === now) ? [[now, overgo.fmt.shortID(now)]] : [])], "none");
+      // Without a choice of what draws, speaks or films, the server takes a model it has. Nothing else is done without one.
+      const offered = (key, task, now) => pick([...(models[task] || []), ...(now && !(models[task] || []).some(([id]) => id === now) ? [[now, overgo.fmt.shortID(now)]] : [])],
+        ["draw", "speak", "film"].includes(key) && models[task] ? "the server chooses" : "none");
       const settings = part((script, used) => [
         grid(field("Title", ["script", "title"]), field("Notes to the writing model", ["script", "notes"], prose),
           ...["medium", "materials", "light", "lens", "details", "people"].map((of) => field("Look: " + of, ["script", "look", of], prose))),
-        grid(...modelFields.map(([key, label, task]) => field(label, ["models", key], offered(task, used[key]))), field("The voice model reads directions in [brackets]", ["models", "directed"], { type: "check" }),
+        grid(...modelFields.map(([key, label, task]) => field(label, ["models", key], offered(key, task, used[key]))), field("The voice model reads directions in [brackets]", ["models", "directed"], { type: "check" }),
           field("Retakes while something is found", ["retakes"], number), field("Open with titles", ["titles"], { type: "check" }))]);
       const cast = part((script) => el("div", { class: "artifact-gallery" },
         ...(script.characters || []).map((who) => card(who.name, field("Look", ["script", "characters", who.id, "look"], prose),
@@ -152,7 +172,7 @@
           el("div", { class: "row my-s2" }, ...(taken || []).map((each, n) => action("chip", { text: "Take " + (n + 1) + " · " + each.frames + " frames" + (each.clip === kept ? " · kept" : "") + ((each.found || []).length ? " · " + each.found.length + " found" : ""),
             "aria-pressed": String(each.clip === clip), onclick: () => { watched = each.clip; showShot(); } }))),
           take ? el("div", { class: "row my-s2" }, take.clip === kept ? button("Let BookStudio choose the take", () => edit(["keep", id], null)) : button("Keep this take", () => edit(["keep", id], take.clip)),
-            field("From frame", ["takes", id, take.clip, "from"], number), field("To frame", ["takes", id, take.clip, "to"], number)) : null,
+            ...ends(["takes", id, take.clip])) : null,
           el("div", { class: "row my-s2" }, button("Draw another take", () => again(id)), button("Make only this shot", () => ask("/bookstudio/make", { film: film.id, shot: id }))),
           found(take && take.found), found(findings)];
       });
@@ -242,9 +262,10 @@
         const file = overgo.controlInput({ type: "file", label: "Text file of the book", accept: "text/plain,text/markdown,.txt,.md" });
         file.addEventListener("change", () => act(async () => { if (file.files[0]) book.value = await file.files[0].text(); }));
         const used = modelFields.map(([key, label, task]) => {
-          const input = overgo.controlInput({ label, ...offered(task) });
-          // A film is written, drawn, spoken and filmed by the first model there is for it. What checks it is a choice.
-          if (["write", "draw", "speak", "film"].includes(key)) input.value = ((models[task] || [])[0] || [""])[0];
+          const input = overgo.controlInput({ label, ...offered(key, task) });
+          // A film is written, drawn and spoken by the first model there is for it. What films it is found by the engine that
+          // its shots name: the first is not always one that draws them. What checks it is a choice.
+          if (["write", "draw", "speak"].includes(key)) input.value = ((models[task] || [])[0] || [""])[0];
           return { key, label, input };
         });
         const start = button("Start the film", async () => {

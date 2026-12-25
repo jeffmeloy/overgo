@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"hash/crc32"
 	"slices"
+	"strconv"
 	"strings"
-
-	"overgo/internal/media"
 )
 
 // What is made for a film.
@@ -323,7 +322,7 @@ func (f *Film) filming(scene *Scene, n int) ([]Step, error) {
 func (st *Studio) film(ctx context.Context, request shotRequest) (Take, error) {
 	request.Voices = slices.Clone(request.Voices)
 	for i, voice := range request.Voices {
-		sent, err := st.voiceForH3(ctx, voice.SHA256)
+		sent, err := st.voice(ctx, voice.SHA256, "-ar", strconv.Itoa(limitsNow().ReferenceRate.count()))
 		if err != nil {
 			return Take{}, fmt.Errorf("the voice of %s: %w", voice.Label, err)
 		}
@@ -333,12 +332,8 @@ func (st *Studio) film(ctx context.Context, request shotRequest) (Take, error) {
 	if err != nil {
 		return Take{}, err
 	}
-	data, _, err := st.file(ctx, clip)
-	if err != nil {
-		return Take{}, err
-	}
-	shape, err := media.DecodeMP4Shape(data)
-	return Take{Clip: clip, Seed: request.Seed, Prompt: request.Prompt, Frames: shape.Frames}, err
+	frames, err := st.framesOf(ctx, clip)
+	return Take{Clip: clip, Seed: request.Seed, Prompt: request.Prompt, Frames: frames}, err
 }
 
 // checking lists the checks of a take that were not made.

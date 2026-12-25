@@ -3,6 +3,9 @@ package bookstudio
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
+	"runtime/debug"
 	"slices"
 )
 
@@ -64,8 +67,10 @@ func (st *Studio) Start(ctx context.Context, id, shot, until string) error {
 	st.making.Go(func() {
 		defer stop()
 		st.changed()
-		err := st.Run(ctx, id, shot, until, func(line string) {
-			st.tell(r, func() { r.said = append(r.said, line) })
+		err := unbroken(id, func() error {
+			return st.Run(ctx, id, shot, until, func(line string) {
+				st.tell(r, func() { r.said = append(r.said, line) })
+			})
 		})
 		if ctx.Err() != nil {
 			err = errors.New("it was stopped")
@@ -73,6 +78,18 @@ func (st *Studio) Start(ctx context.Context, id, shot, until string) error {
 		st.tell(r, func() { r.ended, r.left = true, err })
 	})
 	return nil
+}
+
+// unbroken gives a panic as an error. A run in the background has nothing above it: what panicked in one ended the server,
+// with every request it held. The run ends instead, after the line that says what it was making, and what it made stays.
+func unbroken(id string, run func() error) (err error) {
+	defer func() {
+		if broke := recover(); broke != nil {
+			log.Printf("bookstudio: the making of %s broke: %v\n%s", id, broke, debug.Stack())
+			err = fmt.Errorf("it broke, which is a fault of BookStudio: %v", broke)
+		}
+	}()
+	return run()
 }
 
 // Progress waits until a film's newest run said more than some lines, or has ended, or the question is given up.

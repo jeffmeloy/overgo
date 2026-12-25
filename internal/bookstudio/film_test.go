@@ -28,6 +28,8 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/speechsynth"
+	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 )
 
@@ -35,14 +37,15 @@ import (
 // a process of its own, as the model swapper's children are.
 type served struct {
 	*Studio
-	child  *Studio
-	t      *testing.T
-	asked  []string // the paths and what was asked of them
-	filmed []shotRequest
-	heard  string                       // what the speech recogniser writes down
-	looked func(question string) string // the answer about a take
-	refuse func(path, body string) bool
-	during func() // called while a clip is drawn
+	child   *Studio
+	t       *testing.T
+	asked   []string // the paths and what was asked of them
+	filmed  []shotRequest
+	heard   string                       // what the speech recogniser writes down
+	looked  func(question string) string // the answer about a take
+	refuse  func(path, body string) bool
+	garbled string // the path that answers words that are no JSON
+	during  func() // called while a clip is drawn
 }
 
 func newServed(t *testing.T) *served {
@@ -68,6 +71,10 @@ func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "out of memory", http.StatusInternalServerError)
 		return
 	}
+	if r.URL.Path == m.garbled {
+		testcheck.Must(io.WriteString(w, "The model is loading."))(m.t)
+		return
+	}
 	var request struct {
 		Prompt string `json:"prompt"`
 		Text   string `json:"text"`
@@ -88,6 +95,10 @@ func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		testcheck.NoError(m.t, png.Encode(&data, picture))
 		made(data.Bytes(), "image/png")
 	case "/v1/audio/speech":
+		if err := m.speakable(body); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "audio/wav")
 		testcheck.Must(w.Write(testcheck.Must(media.EncodeWAVPCM16(tone(float64(len(strings.Fields(request.Text)))/4), 44100))(m.t)))(m.t)
 	case "/v1/videos/generations":
@@ -97,7 +108,12 @@ func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if m.during != nil {
 			m.during()
 		}
-		made(clip(m.t, shot.Frames, int(shot.Seed%100), 0), "video/mp4")
+		// Another prompt or seed is another clip: after the clip comes a box that readers of MP4 skip, its length in four
+		// bytes before its name, with both in it. Two takes of one seed and length were one file, as were those of the seeds
+		// 11 and 12 of a hundred, whose greys FFmpeg draws alike, and no test could tell which of them a film showed.
+		told := fmt.Sprint("free", shot.Seed, shot.Prompt)
+		drawn := binary.BigEndian.AppendUint32(clip(m.t, shot.Frames, int(shot.Seed%100), 0), uint32(4+len(told)))
+		made(append(drawn, told...), "video/mp4")
 	case "/v1/audio/transcriptions":
 		testcheck.NoError(m.t, json.NewEncoder(w).Encode(map[string]string{"text": m.heard}))
 	case "/v1/chat/completions":
@@ -105,6 +121,34 @@ func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// speakable is why the server's speech model refuses a request, by the rules that the model itself holds requests to. It
+// took anything once, and every narrated line of a film was refused where a real model spoke.
+func (m *served) speakable(body string) error {
+	var asked struct {
+		Model string `json:"model"`
+		speechsynth.SynthesisRequest
+	}
+	if err := strictjson.DecodeBytes([]byte(body), &asked); err != nil {
+		return err
+	}
+	if asked.Voice == "" && !asked.ReferenceAudio.Valid() {
+		asked.Voice = "the model's default voice" // which the server names before the model is asked
+	}
+	if err := speechsynth.ValidateSynthesisRequest(asked.SynthesisRequest); err != nil || !asked.ReferenceAudio.Valid() {
+		return err
+	}
+	data, _, err := m.file(context.Background(), asked.ReferenceAudio)
+	if err != nil {
+		return err
+	}
+	voice, _, err := media.DecodeAudio(context.Background(), data, artifact.MaxContentBytes)
+	const longest = 27.3 // seconds, measured on the served PocketTTS
+	if err == nil && (voice.Format.Channels != 1 || float64(len(voice.Samples)) > longest*float64(voice.Format.SampleRate)) {
+		err = fmt.Errorf("a voice of %d channels and %d samples", voice.Format.Channels, len(voice.Samples))
+	}
+	return err
 }
 
 // count is how often a path was asked since the last count.
@@ -256,6 +300,36 @@ func TestAFilmIsMadeOfWhatItNeeds(t *testing.T) {
 	}
 }
 
+// A model speaks after half a minute of one channel, and refuses more of either. A person may give a longer recording, of
+// two channels. One that the model made fits, and is sent as it is.
+func TestAModelTakesTheVoiceItIsSent(t *testing.T) {
+	m := newServed(t)
+	id := m.create(river()).ID
+	testcheck.NoError(t, m.run(id, Reading))
+	made := m.film(id).Made["voice/speaker"].File
+	if asked := m.asked[len(m.asked)-1]; !strings.Contains(asked, made.String()) {
+		t.Errorf("the voice %s was not sent as it is: %s", made, asked)
+	}
+	// The samples of a minute and a half, taken by turns for the left and the right.
+	stereo := testcheck.Must(media.EncodeWAVPCM16(tone(90), 44100))(t)
+	binary.LittleEndian.PutUint16(stereo[22:], 2)
+	binary.LittleEndian.PutUint32(stereo[28:], 2*binary.LittleEndian.Uint32(stereo[28:]))
+	binary.LittleEndian.PutUint16(stereo[32:], 2*binary.LittleEndian.Uint16(stereo[32:]))
+	given := m.keep(stereo, "audio/wav")
+	testcheck.Must(m.Change(t.Context(), id, func(f *Film) error { f.Made["voice/speaker"] = Made{File: given}; return nil }))(t)
+	spoken := m.film(id).Made["line/b/2"]
+	testcheck.NoError(t, m.run(id, Reading))
+	film := m.film(id)
+	if voice, line := film.Made["voice/speaker"], film.Made["line/b/2"]; voice.File != given || line.Asked == spoken.Asked {
+		t.Errorf("the voice is %+v, the line %+v", voice, line)
+	}
+	m.asked = nil
+	testcheck.NoError(t, m.run(id, Reading))
+	if len(m.asked) != 0 {
+		t.Errorf("a line that is recorded was recorded again: %v", m.asked)
+	}
+}
+
 // A run used to save the film as it was when the run began, over what a person had changed since.
 func TestAChangeDuringARunIsKept(t *testing.T) {
 	m := newServed(t)
@@ -272,6 +346,9 @@ func TestAChangeDuringARunIsKept(t *testing.T) {
 	takes := film.Takes["a"]
 	if len(takes) != 2 || !strings.Contains(takes[1].Prompt, "over the water") || strings.Contains(takes[0].Prompt, "over the water") {
 		t.Fatalf("the shot that was changed while it was drawn has %d takes", len(takes))
+	}
+	if takes[0].Clip == takes[1].Clip {
+		t.Fatal("both takes are one clip, so nothing tells which of them the film shows")
 	}
 	if shown := testcheck.Must(film.placed(&film.Script.Scenes[0], 0))(t); shown.clip != takes[1].Clip {
 		t.Error("the film shows the shot as it was before the change")
@@ -303,6 +380,33 @@ func TestWhatCannotBeMadeIsLeftAndNamed(t *testing.T) {
 	}
 	if err := m.Run(context.Background(), id, "", "music", func(string) {}); err == nil {
 		t.Error("a stage that is none was run")
+	}
+}
+
+func TestARunAfterOneThatFailedMakesWhatIsMissing(t *testing.T) {
+	m := newServed(t)
+	id := m.create(river()).ID
+	m.refuse = func(path, body string) bool {
+		return path == "/v1/videos/generations" && strings.Contains(body, "turns. No one speaks.")
+	}
+	err := m.run(id, "")
+	for _, want := range []string{"shots: b: /v1/videos/generations answered 500 Internal Server Error: out of memory", "film: Crossing: it waits for its shots"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("the run does not say %q: %v", want, err)
+		}
+	}
+	// The shot after the one that failed is drawn all the same.
+	if m.count("/v1/images/") != 4 || m.count("/v1/audio/speech") != 3 || m.count("/v1/videos/") != 3 || len(m.filmed) != 2 {
+		t.Errorf("%d shots are drawn; asked: %v", len(m.filmed), m.asked)
+	}
+	m.refuse = nil
+	testcheck.NoError(t, m.run(id, ""))
+	if len(m.asked) != 1 || len(m.filmed) != 1 || !strings.Contains(m.filmed[0].Prompt, "turns. No one speaks.") {
+		t.Errorf("after a run that failed, more is made than the shot that was missing: %v", m.asked)
+	}
+	film := m.film(id)
+	if left := testcheck.Must(film.Steps(""))(t); len(left) > 0 || film.Cut == nil || len(film.Takes["a"]) != 1 || len(film.Takes["b"]) != 1 || len(film.Takes["c"]) != 1 {
+		t.Errorf("the film is not finished: it needs %+v, its takes are %v, the film %v", left, film.Takes, film.Cut)
 	}
 }
 
@@ -346,6 +450,22 @@ func TestTakesWithFaultsAreDrawnAgain(t *testing.T) {
 	testcheck.NoError(t, m.run(id, Checking))
 	if takes = m.film(id).Takes["a"]; len(takes) != 6 || !strings.Contains(takes[5].Found[0].Detail, "only 25% is heard") {
 		t.Errorf("%d takes: %+v", len(takes), takes[len(takes)-1])
+	}
+	// A recogniser that refuses, or answers what is no JSON, has heard nothing: its take is neither one without a fault
+	// nor one in which no word was heard.
+	testcheck.Must(m.Change(context.Background(), id, func(f *Film) error { f.Again["a"]++; return nil }))(t)
+	const listening = "/v1/audio/transcriptions"
+	for want, answer := range map[string]func(){
+		listening + " answered 500":             func() { m.refuse = func(path, _ string) bool { return path == listening } },
+		"the answer of ears: invalid character": func() { m.refuse, m.garbled = nil, listening },
+	} {
+		answer()
+		if err := m.run(id, Checking); err == nil || !strings.Contains(err.Error(), "a: what is said in it: "+want) {
+			t.Errorf("the check that failed is not named with %q: %v", want, err)
+		}
+		if takes = m.film(id).Takes["a"]; len(takes) != 7 || !slices.Equal(takes[6].Checked, []string{"frames", "look"}) || len(takes[6].Found) > 0 {
+			t.Errorf("after %q the shot has %d takes, the last checked for %q, with %v found", want, len(takes), takes[len(takes)-1].Checked, takes[len(takes)-1].Found)
+		}
 	}
 }
 
@@ -494,6 +614,52 @@ func TestAPersonChoosesATake(t *testing.T) {
 	if shown := subtitles(cues(testcheck.Must(m.film(id).timeline())(t))); !strings.Contains(shown, "Nobody is coming back.") || strings.Contains(shown, "without us") {
 		t.Errorf("the subtitles are not what is heard:\n%s", shown)
 	}
+	// A take is shown only where its clip has frames. A cut to frame 200 of a take of 73 used to be taken: the timeline counted
+	// 200 frames of it, and its chapter was put together with 74 frames of picture and 260 of sound, without the picture of
+	// the next shot. The same holds of a later take of a later shot, which is the one a film with retakes shows: c was drawn
+	// again when the look changed.
+	if err := m.whole(id, "c", 1, func(take *Take) { take.To = take.Frames + 1 }); err == nil || !strings.Contains(err.Error(), "c: a take of 39 frames") {
+		t.Errorf("the second take of c, of 39 frames, is shown to frame 40: %v", err)
+	}
+	for name, cut := range map[string][2]int{"past its end": {0, 200}, "before its start": {-1, 0}, "after its end": {73, 0}, "of nothing": {20, 20}, "backwards": {30, 20}} {
+		before := m.film(id)
+		err := m.whole(id, "a", 0, func(take *Take) { take.From, take.To = cut[0], cut[1] })
+		now := m.film(id)
+		if shown := testcheck.Must(now.placed(&now.Script.Scenes[0], 0))(t); err == nil || !strings.Contains(err.Error(), "a: a take of 73 frames") || now.Revision != before.Revision {
+			t.Errorf("a cut %s, from %d to %d of %d frames: %v; the timeline shows %d frames from %d", name, cut[0], cut[1], before.Takes["a"][0].Frames, err, shown.runs, shown.from)
+		}
+	}
+	// A clip is as long as it was measured, whatever an edit says: an edit that says c's clip has 500 frames does not show it to
+	// frame 500, and b, of 107 frames and shown from 5 to 65, does not take c's clip of 39.
+	if err := m.whole(id, "c", 0, func(take *Take) { take.Frames, take.To = 500, 500 }); err == nil || !strings.Contains(err.Error(), "c: a take of 39 frames") {
+		t.Errorf("a take of 39 frames is said to have 500 and shown to frame 500: %v", err)
+	}
+	short := m.film(id).Takes["c"][0].Clip
+	if err := m.whole(id, "b", 0, func(take *Take) { take.Clip = short }); err == nil || !strings.Contains(err.Error(), "b: a take of 39 frames") {
+		t.Errorf("a take shown from 5 to 65 is given a clip of 39 frames: %v", err)
+	}
+	// Both ends of what a take shows go in one edit, as the tab sends them: a take shown from 10 to 40 comes to show 45 to 58.
+	// An edit of one end is refused first, since from 45 to 40 a clip shows nothing.
+	testcheck.NoError(t, m.whole(id, "a", 0, func(take *Take) { take.From, take.To = 10, 40 }))
+	testcheck.NoError(t, m.whole(id, "a", 0, func(take *Take) { take.From, take.To = 45, 58 }))
+	if now := m.film(id).Takes["a"][0]; now.From != 45 || now.To != 58 {
+		t.Errorf("a take shown from 10 to 40 and then from 45 to 58 is shown from %d to %d", now.From, now.To)
+	}
+	// A record of before cuts were held to their clips can show a take from 80 to 200 of its 73 frames. It is read as showing
+	// the whole take, so that a cut of another shot is taken.
+	testcheck.Must(m.Change(context.Background(), id, func(f *Film) error { f.Takes["a"][0].From, f.Takes["a"][0].To = 80, 200; return nil }))(t)
+	film = m.film(id)
+	if shown := testcheck.Must(film.placed(&film.Script.Scenes[0], 0))(t); shown.from != 0 || shown.runs != 73 {
+		t.Errorf("a take of 73 frames that a record shows from 80 to 200 is shown from %d for %d frames", shown.from, shown.runs)
+	}
+	if err := m.whole(id, "b", 0, func(take *Take) { take.From = 4 }); err != nil {
+		t.Errorf("a cut of b is refused for the take of a: %v", err)
+	}
+	// One that a record gives no frames is measured by the next edit.
+	testcheck.Must(m.Change(context.Background(), id, func(f *Film) error { f.Takes["a"][0].Frames = 0; return nil }))(t)
+	if err := m.whole(id, "b", 0, func(take *Take) { take.From = 6 }); err != nil || m.film(id).Takes["a"][0].Frames != 73 {
+		t.Errorf("a cut of b, with a take of a that has no frames in the record: %v; it has %d frames", err, m.film(id).Takes["a"][0].Frames)
+	}
 }
 
 func TestAFilmIsPlannedFromItsBook(t *testing.T) {
@@ -518,7 +684,23 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 	if err := m.run(film.ID, Writing); err == nil || !strings.Contains(err.Error(), "script: Ferry: no model is chosen that writes") {
 		t.Errorf("without a model: %v", err)
 	}
-	testcheck.Must(m.Change(context.Background(), film.ID, func(f *Film) error { f.Models.Write = "qwen"; return nil }))(t)
+	write := func(model string) {
+		testcheck.Must(m.Change(context.Background(), film.ID, func(f *Film) error { f.Models.Write = model; return nil }))(t)
+	}
+	write("qwen")
+	// Between the plan and the writing a person takes a shot away. Undo brings it back, and the others stay written.
+	testcheck.NoError(t, m.run(film.ID, Planning))
+	planned := m.film(film.ID).Script.Scenes[1].Shots
+	testcheck.Must(m.Change(context.Background(), film.ID, func(f *Film) error {
+		f.Script.Scenes[1].Shots = f.Script.Scenes[1].Shots[:len(planned)-1]
+		return nil
+	}))(t)
+	testcheck.NoError(t, m.run(film.ID, Writing))
+	for n, shot := range testcheck.Must(m.Undo(context.Background(), film.ID))(t).Script.Scenes[1].Shots {
+		if shot.ID != planned[n].ID || (shot.Action == "") != (n == len(planned)-1) {
+			t.Errorf("with the last of %d shots back, shot %d is %s, and says %q", len(planned), n+1, shot.ID, shot.Action)
+		}
+	}
 	testcheck.NoError(t, m.run(film.ID, Writing))
 	film = m.film(film.ID)
 	shots := 0
@@ -530,11 +712,12 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 			}
 		}
 	}
+	write("gemma")
 	if shots != 6 || film.Script.Title != "Ferry" || film.Script.Look.Medium != "ink drawing" {
 		t.Errorf("%d shots of %q", shots, film.Script.Title)
 	}
-	if undone := testcheck.Must(m.Undo(context.Background(), film.ID))(t); undone.Models.Write != "" || !reflect.DeepEqual(undone.Script, film.Script) {
-		t.Errorf("with the model that wrote it the script was taken back: %+v", undone.Script)
+	if undone := testcheck.Must(m.Undo(context.Background(), film.ID))(t); undone.Models.Write != "qwen" || !reflect.DeepEqual(undone.Script, film.Script) {
+		t.Errorf("with the model that writes it the script was taken back: %+v", undone.Script)
 	}
 }
 

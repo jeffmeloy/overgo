@@ -28,13 +28,24 @@ type stretch struct {
 	people     []string // who is there in person
 	paragraphs []Paragraph
 	ahead      int  // the last paragraph of the part it opens, when it is told ahead of what follows
-	shots      int  // how many it is divided into
+	shots      int  // how many it is asked to be divided into
 	goesOn     bool // whether it goes on where the scene before it stops
 	follows    bool // whether it plays right after the scene before it, also in another place
 }
 
-// carry is somebody whom another one has in their arms.
-type carry struct{ who, by string }
+// carry is somebody whom another one has in their arms, or an animal that goes out of a place with them.
+type carry struct {
+	who, by string
+	with    bool // beside them, in nobody's arms
+}
+
+// comes is what the plan of the next place is told of a carry.
+func (c carry) comes() string {
+	if c.with {
+		return c.who + " comes with " + c.by
+	}
+	return c.who + " comes carried by " + c.by
+}
 
 // change is a character putting on another outfit.
 type change struct {
@@ -49,7 +60,7 @@ type outliner struct {
 	cuts    bool
 	script  *Script
 	changes map[string][]change // by character, in the order of the book
-	carried []carry             // whom somebody holds at the end of the scene before
+	carried []carry             // whom somebody holds or has with them at the end of the scene before
 	anew    map[string]bool     // the scenes that do not play right after the one before them
 }
 
@@ -93,13 +104,17 @@ func Outline(ctx context.Context, book Book, wishes Wishes, ask Ask, say func(st
 			if each.follows = each.goesOn || i > 0 && stretches[i-1].ahead == whole.ahead; each.follows {
 				each.people = o.held(each)
 			}
-			scene, err := o.divide(ctx, each, points)
+			scenes, err := o.divide(ctx, each, points)
 			if err != nil {
 				return nil, err
 			}
-			o.anew[scene.ID] = !each.follows
-			if err := o.stage(ctx, scene, each); err != nil {
-				return nil, err
+			// stage plans the last scene of the script, so each is planned before the next is added.
+			for _, made := range scenes {
+				o.script.Scenes = append(o.script.Scenes, made.scene)
+				o.anew[made.scene.ID] = !made.follows
+				if err := o.stage(ctx, &o.script.Scenes[len(o.script.Scenes)-1], made.stretch); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -234,7 +249,7 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 type outfitAnswer struct {
 	Outfits []struct {
 		Name      string   `json:"name" max:"40"`
-		Paragraph int      `json:"paragraph"`
+		Paragraph int      `json:"paragraph" in:"paragraphs"`
 		Garments  []string `json:"garments" max:"12" each:"60"`
 		PutOn     []string `json:"put_on" max:"12" each:"60"`
 		Look      string   `json:"look" max:"600"`
@@ -262,6 +277,7 @@ func (o *outliner) dress(ctx context.Context, part []Paragraph) error {
 		answer, err := put(ctx, o, question[outfitAnswer]{
 			rules: outfitRules,
 			about: fmt.Sprintf("THE PERSON: %s: %s\nBEFORE THESE PARAGRAPHS THEY WORE: %s\n\nPARAGRAPHS:\n%s", c.Name, c.Description, cmp.Or(wore, "not known"), numbered(part)),
+			spans: map[string][2]int{"paragraphs": {part[0].Number, part[len(part)-1].Number}},
 			check: func(a *outfitAnswer) error {
 				var looks []error
 				for i := range a.Outfits {
@@ -276,7 +292,7 @@ func (o *outliner) dress(ctx context.Context, part []Paragraph) error {
 					for _, later := range a.Outfits[i+1:] {
 						for _, new := range later.PutOn {
 							if noun := garment(new); noun != "" && slices.ContainsFunc(each.Garments, func(g string) bool { return garment(g) == noun }) {
-								return better{fmt.Errorf("%q has the %s, which is put on later, in paragraph %d: leave it out of its garments and its look", each.Name, noun, later.Paragraph)}
+								looks = append(looks, fmt.Errorf("%q has the %s, which is put on later, in paragraph %d: leave it out of its garments and its look", each.Name, noun, later.Paragraph))
 							}
 						}
 					}
@@ -337,49 +353,104 @@ func named(text, name string) bool {
 	})
 }
 
-// calls are what a character is called by: the whole name, the first one, and the last when nobody else has it.
-func (s *Script) calls(c *Character) []string {
-	names := []string{onlyWords(c.Name)}
+// alone are the first word of a name and the last one where nobody else has them, and "" where somebody does or the first
+// is a title or says what they are like. With Captain Stone and Captain Reis in a cast, "Captain Reis nods" named them
+// both, and "Old newspapers lie on the table" named Old Tomas.
+func (s *Script) alone(c *Character) (first, last string) {
 	first, rest, _ := strings.Cut(c.Name, " ")
-	if !title.MatchString(first) {
-		names = append(names, onlyWords(first))
-		// "the visitor" is Visitor from the Harbour, as every event of a plan called him, and "the captain" is Captain
-		// Stone. "the old" is not Old Tomas.
-		if rest != "" && !describes.MatchString(first) {
-			names = append(names, "the "+onlyWords(first))
+	first, last = onlyWords(first), onlyWords(rest[strings.LastIndex(rest, " ")+1:])
+	if title.MatchString(first) || describes.MatchString(first) {
+		first = ""
+	}
+	for _, other := range s.Characters {
+		if other.ID == c.ID {
+			continue
+		}
+		if strings.HasPrefix(plainWords(other.Name)+" ", strings.ToLower(first)+" ") {
+			first = ""
+		}
+		if nameAt(other.Name, last) >= 0 {
+			last = ""
 		}
 	}
-	last := onlyWords(rest[strings.LastIndex(rest, " ")+1:])
-	if last != "" && !slices.ContainsFunc(s.Characters, func(other Character) bool { return other.ID != c.ID && nameAt(other.Name, last) >= 0 }) {
-		names = append(names, last)
-	}
-	return names
+	return first, last
+}
+
+// calls are what a character is called by: the whole name, and the first word and the last when nobody else has them.
+func (s *Script) calls(c *Character) []string {
+	first, last := s.alone(c)
+	return slices.DeleteFunc([]string{onlyWords(c.Name), first, last}, func(name string) bool { return name == "" })
 }
 
 // nameAt is where a text has a name, given as onlyWords gives it, and -1 where it has none. A name of one word has its
-// capital: "gray walls" are not Mr. Gray's.
+// capital: "gray walls" are not Mr. Gray's. One of several words is read in small letters, so that the first place is
+// found whatever its capitals: in "The Harbour-Master comes back in and Mr. Gray looks at the Harbour-Master" the name was
+// found where it is written like the cast's, and the event did not begin with it.
 func nameAt(text, name string) int {
-	at := strings.Index(" "+onlyWords(text)+" ", " "+name+" ")
-	if at < 0 && strings.Contains(name, " ") {
-		at = strings.Index(" "+plainWords(text)+" ", " "+strings.ToLower(name)+" ")
+	if strings.Contains(name, " ") {
+		return strings.Index(" "+plainWords(text)+" ", " "+strings.ToLower(name)+" ")
 	}
-	return at
+	return strings.Index(" "+onlyWords(text)+" ", " "+name+" ")
 }
 
 // part is what someone has to do with what happens in a shot: whether it names them, as "Tomas pulls Ines's sleeve" does
-// both, and whether they do some of it, as Tomas does.
-func (s *Script) part(shot *Shot, who string) (named, acts bool) {
+// both, and whether they do some of it, as Tomas does. article is that somebody of a one-word name does it only as "The
+// visitor": "The rose wilts on the sill" begins like that with a Rose in the cast.
+func (s *Script) part(shot *Shot, who string) (named, acts, article bool) {
 	c := s.character(who)
 	if c == nil {
-		return false, false
+		return false, false, false
 	}
-	for _, name := range s.calls(c) {
-		for _, event := range shot.Events {
-			named = named || nameAt(possessive.ReplaceAllString(event, " "), name) >= 0
-			acts = acts || nameAt(event, name) == 0
+	whole, names := onlyWords(c.Name), s.calls(c)
+	// Somebody else's name that holds one of theirs is not theirs: "Visitor from the Harbour nods" named a cast of the one
+	// word "Visitor". It is read as a figure, which is nobody's name and keeps what follows it from beginning the event.
+	var theirs []string
+	for _, other := range s.Characters {
+		holds := func(name string) bool { return name != onlyWords(other.Name) && nameAt(other.Name, name) >= 0 }
+		if other.ID != c.ID && slices.ContainsFunc(names, holds) {
+			theirs = append(theirs, other.Name, "0")
 		}
 	}
-	return named, acts
+	others := strings.NewReplacer(theirs...)
+	// "The visitor takes the cup" is what Visitor from the Harbour does, as every event of a plan called him, and a cast
+	// of the one word "Visitor" too; "The captain nods" is Captain Stone's. Later in an event it is them where an event of
+	// the script's scenes begins with it: "Tomas asks the visitor if he has brought bad news" is said to the man whom the
+	// plan calls "The visitor", and "Ines puts the rose in a vase" named a Rose Gray whom no event called so.
+	the := ""
+	if first, _ := s.alone(c); first != "" {
+		the = "the " + first
+	}
+	begins := func(event string) bool { return nameAt(possessive.ReplaceAllString(event, " "), the) == 0 }
+	calledSo := func() bool {
+		for _, scene := range s.Scenes {
+			for _, told := range scene.Shots {
+				if slices.ContainsFunc(told.Events, begins) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, event := range shot.Events {
+		event = others.Replace(event)
+		// A name that has a possessive in it is in the event as it is written: "Tomas's mother calls him" named Tomas alone.
+		owned := possessive.ReplaceAllString(event, " ")
+		for _, name := range names {
+			named = named || nameAt(owned, name) >= 0 || nameAt(event, name) >= 0
+			acts = acts || nameAt(event, name) == 0
+		}
+		// "The old man comes back in" is what a cast "Old Man" does.
+		if strings.Contains(whole, " ") {
+			acts = acts || nameAt(event, "the "+whole) == 0
+		}
+		if the != "" {
+			at := nameAt(owned, the)
+			named = named || at == 0 || at > 0 && calledSo()
+			begun, several := nameAt(event, the) == 0, strings.Contains(whole, " ")
+			acts, article = acts || begun && several, article || begun && !several
+		}
+	}
+	return named, acts || article, article && !acts
 }
 
 // wears is the outfit someone has on at a paragraph: the last one they put on by then. Empty when the book
@@ -397,7 +468,7 @@ func (o *outliner) wears(who string, paragraph int) string {
 type placeAnswer struct {
 	Places []struct {
 		Name     string   `json:"name" max:"60"`
-		First    int      `json:"first"`
+		First    int      `json:"first" in:"paragraphs"`
 		Outdoors bool     `json:"outdoors"`
 		Ahead    bool     `json:"ahead"`
 		People   []string `json:"people" max:"12" one:"cast"`
@@ -451,12 +522,20 @@ func (o *outliner) places(ctx context.Context, chapter int, part []Paragraph) ([
 		rules:   placeRules,
 		about:   fmt.Sprintf("KNOWN:\n%s\nCAST:\n%s\n%s\nPARAGRAPHS:\n%s", known.String(), cast, hints.String(), numbered(part)),
 		choices: map[string][]string{"cast": ids},
+		spans:   map[string][2]int{"paragraphs": {first, last}},
 		check: func(a *placeAnswer) error {
 			if len(a.Places) == 0 {
 				return errors.New("there are no places")
 			}
 			// What comes before the first place the model names plays there too.
 			a.Places[0].First = first
+			// Before places are joined: of two entries of the jetty, the second at an earlier paragraph than the place before
+			// it, one was left, and that place had no paragraph.
+			for i, each := range a.Places {
+				if i > 0 && each.First < a.Places[i-1].First || each.First > last {
+					return fmt.Errorf("%q starts at paragraph %d: places are in the order of the paragraphs, %d to %d", each.Name, each.First, first, last)
+				}
+			}
 			var names []string
 			for _, each := range a.Places {
 				names = append(names, each.Name)
@@ -486,9 +565,6 @@ func (o *outliner) places(ctx context.Context, chapter int, part []Paragraph) ([
 			for i := range a.Places {
 				each := &a.Places[i]
 				each.Look = director.Steady(each.Look)
-				if i > 0 && each.First < a.Places[i-1].First || each.First > last {
-					return fmt.Errorf("%q starts at paragraph %d: places are in the order of the paragraphs, %d to %d", each.Name, each.First, first, last)
-				}
 				if slug(each.Name) == "" || each.Look == "" {
 					return fmt.Errorf("the place at paragraph %d needs a name and a look", each.First)
 				}
@@ -545,7 +621,7 @@ func (o *outliner) places(ctx context.Context, chapter int, part []Paragraph) ([
 
 type pointAnswer struct {
 	Points []struct {
-		Paragraph int    `json:"paragraph"`
+		Paragraph int    `json:"paragraph" in:"paragraphs"`
 		Told      string `json:"told" one:"tellings"`
 		Summary   string `json:"summary" max:"200"`
 	} `json:"points" max:"16"`
@@ -558,6 +634,7 @@ func (o *outliner) points(ctx context.Context, part []Paragraph, at map[int][]st
 		rules:   pointRules,
 		about:   "PARAGRAPHS:\n" + numbered(part),
 		choices: map[string][]string{"tellings": keys(tellings)},
+		spans:   map[string][2]int{"paragraphs": {first, last}},
 		check: func(a *pointAnswer) error {
 			if len(a.Points) == 0 {
 				return errors.New("there are no points")
@@ -637,7 +714,7 @@ func (each stretch) scenes(shots int) []stretch {
 type shotAnswer struct {
 	Title string `json:"title" max:"60"`
 	Shots []struct {
-		First     int      `json:"first"`
+		First     int      `json:"first" in:"paragraphs"`
 		Events    []string `json:"events" max:"8" each:"100"`
 		Cast      []string `json:"cast" max:"6" one:"cast"`
 		Continues bool     `json:"continues"`
@@ -657,8 +734,8 @@ func (s *Script) castList(only []string) (list string, ids []string) {
 	return lines.String(), ids
 }
 
-// held are the people of a stretch, and whom one of them has in their arms at the end of the scene before it: the next
-// paragraphs need not name a cat that is carried through them.
+// held are the people of a stretch, and whom one of them has in their arms or with them at the end of the scene before it:
+// the next paragraphs need not name a cat that is carried through them.
 func (o *outliner) held(each stretch) []string {
 	people := slices.Clip(each.people)
 	if n := len(o.script.Scenes); n > 0 && o.script.Scenes[n-1].Chapter == each.chapter {
@@ -691,7 +768,10 @@ func (s *Script) shows(shot *Shot, listed, people []string, away map[string]bool
 		ids = append(ids, c.ID)
 	}
 	for _, who := range ids {
-		named, acts := s.part(shot, who)
+		named, acts, article := s.part(shot, who)
+		// A Rose who has left and is not listed does not come back by "The rose wilts on the sill": it brought her into that
+		// shot and the next, without a question. "The captain comes back in" is Captain Stone's, listed or not.
+		acts = acts && !(article && away[who] && !slices.Contains(listed, who))
 		if shot.has(who) || !acts && !slices.Contains(listed, who) && !(named && !away[who] && slices.Contains(people, who)) {
 			continue
 		}
@@ -703,17 +783,27 @@ func (s *Script) shows(shot *Shot, listed, people []string, away map[string]bool
 	return unsure
 }
 
-// gone replays the scenes that play in a stretch's place right before it: where each of its people was last, and who has
-// left. Without such a scene nobody was anywhere. A guest who had left stood by the door through the two scenes after it,
-// with all of the room's people in the cast of each.
+// oneRoom reports whether the second place goes on from the first: it is the same place, or the same room after its light
+// went out. The rules of the places make a second place of a room in another light, and a model named "The Parlour by
+// Night" and, when the lamp went out, "The Parlour in Darkness". The room by day is another time than the room by night:
+// who went to bed there had left the room of the morning, and was in none of its shots.
+func (s *Script) oneRoom(a, b string) bool {
+	one, other := s.place(a), s.place(b)
+	return a == b || one != nil && other != nil && one.unlit() == other.unlit() && wentDark.MatchString(other.Name)
+}
+
+// gone replays the scenes that play in a stretch's place right before it, also those before its light went out: where each
+// of its people was last, and who has left. Without such a scene nobody was anywhere. A guest who had left stood by the
+// door through the two scenes after it, with all of the room's people in the cast of each, and again in every shot after
+// the lamp went out.
 func (o *outliner) gone(before []Scene, each stretch) (last map[string]string, away map[string]bool) {
 	away = map[string]bool{}
 	n := len(before) - 1
-	if !each.follows || n < 0 || before[n].Chapter != each.chapter || before[n].Place != each.place {
+	if !each.follows || n < 0 || before[n].Chapter != each.chapter || !o.script.oneRoom(before[n].Place, each.place) {
 		return nil, away
 	}
 	from := n
-	for from > 0 && !o.anew[before[from].ID] && before[from-1].Chapter == each.chapter && before[from-1].Place == each.place {
+	for from > 0 && !o.anew[before[from].ID] && before[from-1].Chapter == each.chapter && o.script.oneRoom(before[from-1].Place, each.place) {
 		from--
 	}
 	last = map[string]string{}
@@ -732,8 +822,17 @@ func (o *outliner) gone(before []Scene, each stretch) (last map[string]string, a
 	return last, away
 }
 
-// divide makes a scene of a stretch of the book: its shots, with who is in them and what happens.
-func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]string) (*Scene, error) {
+// division is one scene that a stretch was divided into, with the paragraphs and the people its plan is made from.
+type division struct {
+	stretch
+	scene Scene
+}
+
+// divide makes the scenes of a stretch of the book: their shots, with who is in them and what happens. It is one scene
+// unless the answer has more shots than a scene holds. A scene that was asked for five shots came back with ten, and the
+// plan of the ten was cut off at the most tokens a reply has: such an answer is several scenes with about as many shots
+// each, which go on from one another by a cut as those of a long stretch do. The script has none of them yet.
+func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]string) ([]division, error) {
 	s := o.script
 	place := s.place(each.place)
 	number := 1
@@ -760,36 +859,77 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 	_, away := o.gone(s.Scenes, each)
 	first, last := each.paragraphs[0].Number, each.paragraphs[len(each.paragraphs)-1].Number
 	o.say(fmt.Sprintf("%s, %s: %d shots", scene.ID, place.Name, each.shots))
-	asked := false
+	// Each of them is asked about once, and an answer that stays as it is after that says how it is. Asked once for the whole
+	// scene, a later answer that listed somebody else who had left was taken without a question. spoken are those in the
+	// leaves of a shot whom an event of a later one names while they are not in it: shot 2 had Tomas in its leaves though he
+	// stayed, shot 3 had "Ines hands Tomas the lamp", and he was in no shot from there on. Who left before these paragraphs
+	// is not among them: a guest who has gone is talked about in every scene after.
+	asked, spoken := map[string]bool{}, map[string]bool{}
+	// with is the script with an answer's shots as its last scene: "Ines turns to the visitor" is about him where another
+	// shot of the answer begins with "The visitor", as it is once the answer is in the script.
+	with := func(a *shotAnswer) *Script {
+		read, told := *s, Scene{}
+		for _, shot := range a.Shots {
+			told.Shots = append(told.Shots, Shot{Events: shot.Events})
+		}
+		read.Scenes = append(slices.Clip(s.Scenes), told)
+		return &read
+	}
 	answer, err := put(ctx, o, question[shotAnswer]{
 		rules:   shotRules,
 		about:   fmt.Sprintf("PLACE: %s: %s\nSHOTS: %d\nBEFORE: %s\nGONE: %s\nCAST:\n%s\nPARAGRAPHS:\n%s", place.Name, place.Look, each.shots, before, cmp.Or(strings.Join(slices.Sorted(maps.Keys(away)), ", "), "nobody"), cast, numbered(each.paragraphs)),
 		choices: map[string][]string{"cast": ids},
+		spans:   map[string][2]int{"paragraphs": {first, last}},
 		check: func(a *shotAnswer) error {
 			if len(a.Shots) == 0 {
 				return errors.New("there are no shots")
 			}
 			a.Shots[0].First = first
+			// Before anything is read by these numbers: a next shot at paragraph 5000 was the end of a slice of the scene's
+			// seven, and the panic ended the server with every request it held.
+			for i, shot := range a.Shots {
+				if i > 0 && shot.First < a.Shots[i-1].First || shot.First > last {
+					return fmt.Errorf("shot %d starts at paragraph %d: shots are in the order of the paragraphs, %d to %d", i+1, shot.First, first, last)
+				}
+			}
 			var crowded []error
-			share := weight(each.paragraphs) / float64(len(a.Shots))
-			// Asked once: an answer that stays as it is says that they are there.
+			// Of the shots asked for: told that its fifth shot held 3.0 times its share, a model answered ten shots for five,
+			// and was told that the ninth held 2.6 times a tenth. With every shot it added the share was smaller.
+			share := weight(each.paragraphs) / float64(each.shots)
+			// Whom this answer is asked about has been asked when the question is put. They stay away through the rest of it, so that every shot that only lists them
+			// has its line: asked about the first alone, an answer with Tomas out of that one cast was taken with him in the
+			// four after it. was is who was away before a shot: a guest who had gone, in the leaves of a shot without them,
+			// has not left in it.
 			var unsure []error
+			read := with(a)
+			listed, talked := map[string]bool{}, map[string]bool{}
 			still, since := maps.Clone(away), map[string]int{}
 			for i, shot := range a.Shots {
 				told := Shot{Events: shot.Events, Leaves: shot.Leaves}
-				for _, who := range s.shows(&told, shot.Cast, each.people, still) {
-					name := s.name(who)
-					if n := since[who]; n > 0 {
+				was := maps.Clone(still)
+				for _, who := range read.shows(&told, shot.Cast, each.people, still) {
+					name, n := s.name(who), since[who]
+					switch listed[who] = true; {
+					case asked[who]:
+						continue
+					case n > 0:
 						unsure = append(unsure, fmt.Errorf("shot %d has %s in its cast, and shot %d has them in its leaves. When they come back, begin an entry of the events of shot %d with %q; when they have gone, leave them out of its cast; when they stayed, take them out of those leaves", i+1, name, n, i+1, name))
-					} else {
+					default:
 						unsure = append(unsure, fmt.Errorf("shot %d has %s in its cast, who left before these paragraphs. When they are there again, begin an entry of its events with %q; when they are not, leave them out of its cast", i+1, name, name))
+					}
+					still[who] = true
+				}
+				for _, who := range ids {
+					name, n := s.name(who), since[who]
+					if in, _, _ := read.part(&told, who); n > 0 && in && !told.has(who) && !spoken[who] && !talked[who] {
+						talked[who] = true
+						unsure = append(unsure, fmt.Errorf("shot %d has %s in its leaves, and an event of shot %d names them. When they have gone and are only talked about, leave both as they are; when they are still there, take them out of the leaves of shot %d; when they come back, begin an entry of the events of shot %d with %q; when they go out in shot %d, list them in its cast and its leaves, and take them out of the leaves of shot %d", n, name, i+1, n, i+1, name, i+1, n))
 					}
 				}
 				for _, who := range shot.Leaves {
-					since[who] = i + 1
-				}
-				if i > 0 && shot.First < a.Shots[i-1].First || shot.First > last {
-					return fmt.Errorf("shot %d starts at paragraph %d: shots are in the order of the paragraphs, %d to %d", i+1, shot.First, first, last)
+					if told.has(who) || !was[who] {
+						since[who] = i + 1
+					}
 				}
 				if now := limitsNow(); float64(len(shot.Events))*now.SecondsPerEvent.Value > now.room(shot.Continues) {
 					crowded = append(crowded, fmt.Errorf("shot %d shows %d events, and a clip has time for %d: divide it", i+1, len(shot.Events), int(now.room(shot.Continues)/now.SecondsPerEvent.Value)))
@@ -799,13 +939,21 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 					to = max(a.Shots[i+1].First-1, shot.First)
 				}
 				if holds := weight(each.paragraphs[shot.First-first : to-first+1]); to > shot.First && holds > share*limitsNow().ShareOfAShot.Value {
-					crowded = append(crowded, fmt.Errorf("shot %d has paragraphs %d to %d, %.1f times its share: let the shots after it start earlier", i+1, shot.First, to, holds/share))
+					// What it is told can be done with the shots asked for. Told to let the shots after it start earlier, a last
+					// shot has none, and an answer with fewer shots than were asked for cannot bring a share down that way.
+					mend := "let the shots after it start earlier"
+					switch {
+					case len(a.Shots) < each.shots:
+						mend = fmt.Sprintf("there are %d shots and %d were asked for: divide it", len(a.Shots), each.shots)
+					case i+1 == len(a.Shots):
+						mend = fmt.Sprintf("it is the last, and %d were asked for: let it and the shots before it start later", each.shots)
+					}
+					crowded = append(crowded, fmt.Errorf("shot %d has paragraphs %d to %d, %.1f times its share: %s", i+1, shot.First, to, holds/share, mend))
 				}
 			}
-			if !asked && len(unsure) > 0 {
-				asked, crowded = true, append(crowded, unsure...)
-			}
-			if len(crowded) > 0 {
+			maps.Copy(asked, listed)
+			maps.Copy(spoken, talked)
+			if crowded = append(crowded, unsure...); len(crowded) > 0 {
 				return better{errors.Join(crowded...)}
 			}
 			return nil
@@ -815,14 +963,27 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 		return nil, fmt.Errorf("the shots of %s: %w", scene.ID, err)
 	}
 	scene.Title = cmp.Or(answer.Title, place.Name)
-	still := maps.Clone(away)
+	most := limitsNow().ShotsPerScene.count()
+	scenes := make([]division, (len(answer.Shots)+most-1)/most)
+	still, read := maps.Clone(away), with(&answer)
+	from := 0 // where the scene begins that the shot is in
 	for i, planned := range answer.Shots {
 		to := last + 1
 		if i+1 < len(answer.Shots) {
 			to = max(answer.Shots[i+1].First, planned.First+1)
 		}
+		later := i * len(scenes) / len(answer.Shots)
+		in := &scenes[later]
+		at := len(in.scene.Shots)
+		if at == 0 {
+			from = planned.First - first
+			in.stretch, in.scene = each, scene
+			in.scene.ID = fmt.Sprintf("ch%d-sc%d", each.chapter, number+later)
+			in.goesOn, in.follows = each.goesOn || later > 0, each.follows || later > 0
+		}
+		in.paragraphs = each.paragraphs[from : to-first]
 		paragraphs := each.paragraphs[planned.First-first : to-first]
-		shot := Shot{ID: fmt.Sprintf("%s-sh%02d", scene.ID, i+1), Events: planned.Events, Leaves: planned.Leaves}
+		shot := Shot{ID: fmt.Sprintf("%s-sh%02d", in.scene.ID, at+1), Events: planned.Events, Leaves: planned.Leaves}
 		var source []string
 		for _, p := range paragraphs {
 			source = append(source, p.Text)
@@ -830,15 +991,14 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 			delete(points, p.Number)
 		}
 		shot.Source = strings.Join(source, "\n\n")
-		s.shows(&shot, planned.Cast, each.people, still)
+		read.shows(&shot, planned.Cast, each.people, still)
 		for n := range shot.Cast {
 			shot.Cast[n].Outfit = o.wears(shot.Cast[n].Who, max(each.ahead, to-1))
 		}
-		scene.Shots = append(scene.Shots, shot)
-		scene.Shots[i].Opens = scene.opens(i, planned.Continues && !o.cuts, number == 1, each.goesOn)
+		in.scene.Shots = append(in.scene.Shots, shot)
+		in.scene.Shots[at].Opens = in.scene.opens(at, planned.Continues && !o.cuts, number == 1, in.goesOn)
 	}
-	s.Scenes = append(s.Scenes, scene)
-	return &s.Scenes[len(s.Scenes)-1], nil
+	return scenes, nil
 }
 
 // opens decides how a new shot follows the one before it. A take ends when someone in it changes clothes or is gone, and
@@ -924,14 +1084,19 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 		before := s.Scenes[len(s.Scenes)-2]
 		were = cmp.Or(strings.Join(slices.Sorted(maps.Values(was)), "; "), "nobody") + ". Then: " + strings.Join(before.Shots[len(before.Shots)-1].Events, "; ")
 	}
-	// A cat that was carried out of a room was given no row in the street, and was in none of its shots.
+	// A cat that was carried out of a room was given no row in the street, and was in none of its shots. One that went out
+	// with two people who are both here is told to come with the first of them, and its place is asked for when either has
+	// a row in shot 1: asked for with the first alone, it was in no shot of a jetty whose first row had the second. In the
+	// room it was in, also after its light went out, it does not come when the last shot gives it a place: where it was is
+	// told already. In arms out of view it has none there, and the plan was told nothing of it, or where it was picked up.
 	var comes []carry
 	if n := len(s.Scenes) - 2; each.follows && n >= 0 && s.Scenes[n].Chapter == scene.Chapter {
+		end := s.Scenes[n].Shots[len(s.Scenes[n].Shots)-1]
 		for _, c := range o.carried {
 			if slices.Contains(each.people, c.by) && slices.Contains(each.people, c.who) && !away[c.who] {
-				comes = append(comes, c)
-				if s.Scenes[n].Place != scene.Place {
-					were += "; " + c.who + " comes carried by " + c.by
+				again := slices.ContainsFunc(comes, func(told carry) bool { return told.who == c.who })
+				if comes = append(comes, c); !again && (was == nil || find(end.Places, func(at *Position) bool { return at.Who == c.who }) == nil) {
+					were += "; " + c.comes()
 				}
 			}
 		}
@@ -963,7 +1128,8 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 		}
 		earlier = strings.Join(landmarks, "; ")
 	}
-	// A room that needs several scenes was lit anew by each, though one follows the other by a cut.
+	// A room that needs several scenes was lit anew by each, though one follows the other by a cut. The same room as
+	// another place is lit anew: its other light is why it is one.
 	light := ""
 	for _, before := range s.Scenes[:len(s.Scenes)-1] {
 		if before.Chapter == scene.Chapter && before.Place == scene.Place {
@@ -997,14 +1163,16 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 			}
 			for i, row := range a.Shots {
 				for _, member := range scene.Shots[i].Cast {
-					if named, _ := s.part(&scene.Shots[i], member.Who); named && row.where(member.Who) == "" {
+					if named, _, _ := s.part(&scene.Shots[i], member.Who); named && row.where(member.Who) == "" {
 						wrong = append(wrong, fmt.Errorf("shot %d does not say where %s is", i+1, member.Who))
 					}
 				}
 			}
+			missed := map[string]bool{}
 			for _, c := range comes {
-				if a.Shots[0].where(c.by) != "" && a.Shots[0].where(c.who) == "" {
-					wrong = append(wrong, fmt.Errorf("shot 1 does not say where %s is, whom %s carried at the end of the scene before", c.who, c.by))
+				if a.Shots[0].where(c.by) != "" && a.Shots[0].where(c.who) == "" && !missed[c.who] {
+					missed[c.who] = true
+					wrong = append(wrong, fmt.Errorf("shot 1 does not say where %s is: %s from the scene before", c.who, c.comes()))
 				}
 			}
 			planned := a.apply(s, scene, here, light, absent)
@@ -1023,11 +1191,35 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 		return fmt.Errorf("the plan of %s: %w", scene.ID, err)
 	}
 	*scene = *answer.apply(s, scene, here, light, absent)
+	// A row has who is in arms at the first frame of a shot, and its leaves have who goes out in it. A cat that was picked up
+	// later in the last shot and carried out was missing from the next place, and one that was set down before its holder
+	// went out alone had to be given a place there. Who is in arms out of view is not in the shot's cast, and is carried on;
+	// who had left when the shot began and is not back in it is not. A row without a who carries nobody: the plan of the next
+	// place was asked where nobody is, which no answer says. Who went out together in an earlier shot goes on together when
+	// both are still away as the scene ends, which away has: a cat that was carried out a shot before the last was in no
+	// shot of the next place.
 	o.carried = nil
-	end := &scene.Shots[len(scene.Shots)-1]
-	for _, at := range answer.Shots[len(answer.Shots)-1].At {
-		if at.HeldBy != "" && at.HeldBy != at.Who && end.has(at.Who) {
-			o.carried = append(o.carried, carry{who: at.Who, by: at.HeldBy})
+	n := len(scene.Shots) - 1
+	animal := func(who string) bool {
+		c := s.character(who)
+		return c != nil && c.Animal
+	}
+	for i := range scene.Shots {
+		end := &scene.Shots[i]
+		held := map[string]bool{}
+		for _, at := range answer.Shots[i].At {
+			out := slices.Contains(end.Leaves, at.Who)
+			if at.Who != "" && at.HeldBy != "" && at.HeldBy != at.Who && (end.has(at.Who) || !absent[i][at.Who]) && out == slices.Contains(end.Leaves, at.HeldBy) && (out && away[at.Who] && away[at.HeldBy] || !out && i == n) {
+				o.carried, held[at.Who] = append(o.carried, carry{who: at.Who, by: at.HeldBy}), true
+			}
+		}
+		// An animal that goes out in nobody's arms goes with the people who go out in the shot.
+		for _, who := range end.Leaves {
+			for _, by := range end.Leaves {
+				if animal(who) && !held[who] && !animal(by) && away[who] && away[by] {
+					o.carried = append(o.carried, carry{who: who, by: by, with: true})
+				}
+			}
 		}
 	}
 	for _, l := range known {
@@ -1044,14 +1236,15 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 // and every shot of the room was told so.
 func (s *Script) sitter(id string) string {
 	for _, c := range s.Characters {
-		// A name of one word is a person's where the thing is theirs or named before them: "stone-steps" are no captain's.
+		// A name of one word is a person's where the thing is theirs or named before them: "stone-steps" are no captain's,
+		// and neither is "the-stone".
 		if slices.ContainsFunc(s.calls(&c), func(name string) bool {
 			name = slug(name)
 			owned := slug(possessive.ReplaceAllString(id, " "))
 			if strings.Contains(name, "-") {
 				return strings.Contains("-"+slug(id)+"-", "-"+name+"-") || strings.Contains("-"+owned+"-", "-"+name+"-")
 			}
-			return possessive.MatchString(id) && strings.Contains("-"+owned+"-", "-"+name+"-") || strings.HasSuffix(slug(id), "-"+name)
+			return possessive.MatchString(id) && strings.Contains("-"+owned+"-", "-"+name+"-") || strings.HasSuffix(slug(id), "-"+name) && !strings.HasSuffix("-"+slug(id), "-the-"+name)
 		}) {
 			return c.Name
 		}
@@ -1085,9 +1278,8 @@ func (o *outliner) laidOut(place *Place) []Landmark {
 	if place.Landmarks != nil {
 		return place.Landmarks
 	}
-	name := func(p *Place) string { return slug(inALight.ReplaceAllString(p.Name, "")) }
 	for _, p := range slices.Backward(o.script.Places) {
-		if p.Landmarks != nil && name(&p) == name(place) {
+		if p.Landmarks != nil && p.unlit() == place.unlit() {
 			return p.Landmarks
 		}
 	}
@@ -1106,7 +1298,7 @@ func (a *stageAnswer) apply(s *Script, divided *Scene, here []Cast, light string
 		shot := &scene.Shots[i]
 		shot.Cast = slices.DeleteFunc(slices.Clone(shot.Cast), func(member Cast) bool {
 			at := row.where(member.Who)
-			named, acts := s.part(shot, member.Who)
+			named, acts, _ := s.part(shot, member.Who)
 			return at == "" && !named || unseen(at) && !acts
 		})
 		// A take does not go on without someone who was in it.

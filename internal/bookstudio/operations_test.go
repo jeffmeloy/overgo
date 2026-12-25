@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +27,14 @@ func (m *served) do(name string, asked any) (string, error) {
 func (m *served) edit(film string, at []string, was, to string) error {
 	_, err := m.do("edit", Edit{Film: film, At: at, Was: json.RawMessage(was), To: json.RawMessage(to)})
 	return err
+}
+
+// whole changes one of a shot's takes in one edit, from what the film holds of it.
+func (m *served) whole(film, shot string, n int, change func(*Take)) error {
+	was := m.film(film).Takes[shot][n]
+	to := was
+	change(&to)
+	return m.edit(film, []string{"takes", shot, was.Clip.String()}, string(testcheck.Must(json.Marshal(was))(m.t)), string(testcheck.Must(json.Marshal(to))(m.t)))
 }
 
 func TestAChangeIsMadeFromWhatThePartWas(t *testing.T) {
@@ -63,6 +73,9 @@ func TestAChangeIsMadeFromWhatThePartWas(t *testing.T) {
 		t.Error("a refused change was kept")
 	}
 	testcheck.Must(m.do("undo", askFilm{Film: id}))(t)
+	if now := m.film(id); now.Keep["a"] != "chosen" {
+		t.Errorf("with the last change taken back the film keeps %v of a, want the one chosen before it", now.Keep)
+	}
 	testcheck.Must(m.do("undo", askFilm{Film: id}))(t)
 	if now := m.film(id); now.Script.Scenes[0].Shots[0].Beats[0].Tone != "hoarse" || len(now.Keep) != 0 {
 		t.Errorf("after two changes were taken back: %+v", now.Script.Scenes[0].Shots[0].Beats[0])
@@ -79,6 +92,13 @@ func TestAPersonGivesTheirOwnFiles(t *testing.T) {
 	testcheck.NoError(t, m.edit(id, []string{"made", "line/b/2"}, `null`, recording))
 	if made := m.film(id).Made["line/b/2"]; !made.given() || made.Seconds != 1.5 {
 		t.Errorf("the line is %+v", made)
+	}
+	// It runs as long as it does, whatever is said beside it.
+	made := testcheck.Must(json.Marshal(m.film(id).Made["line/b/2"]))(t)
+	testcheck.NoError(t, m.edit(id, []string{"made", "line/b/2"}, string(made), strings.Replace(recording, "}", `,"seconds":1e300}`, 1)))
+	testcheck.NoError(t, m.edit(id, []string{"made", "line/b/2", "seconds"}, `1.5`, `4`))
+	if made := m.film(id).Made["line/b/2"]; made.Seconds != 1.5 {
+		t.Errorf("a recording of 1.5 seconds that is said to run longer is %+v", made)
 	}
 	for at, file := range map[string]string{"picture/jetty": recording, "voice/ines": given([]byte("a photograph"), "image/png")} {
 		if err := m.edit(id, []string{"made", at}, `null`, file); err == nil {
@@ -103,13 +123,76 @@ func TestAPersonGivesTheirOwnFiles(t *testing.T) {
 	if err := m.edit(id, []string{"takes", "c"}, `null`, "["+strings.Replace(recording, "file", "clip", 1)+"]"); err == nil {
 		t.Error("a recording was taken for a clip")
 	}
+	// Where a clip may be cut is known once it is measured: it is given unmeasured.
+	if err := m.edit(id, []string{"takes", "c"}, `null`, `[{"clip":"`+own+`","to":61}]`); err == nil || !strings.Contains(err.Error(), "c: a take of 60 frames") {
+		t.Errorf("a clip of 60 frames is given as shown to frame 61: %v", err)
+	}
 	testcheck.NoError(t, m.edit(id, []string{"takes", "c"}, `null`, `[{"clip":"`+own+`"}]`))
 	take := m.film(id).Takes["c"][0]
+	// Given again without its length, it is as long as it was measured.
+	if err := m.edit(id, []string{"takes", "c"}, string(testcheck.Must(json.Marshal([]Take{take}))(t)), `[{"clip":"`+take.Clip.String()+`"}]`); err != nil || m.film(id).Takes["c"][0].Frames != 60 {
+		t.Errorf("a clip of 60 frames that the shot has is given again by its ID alone: %v; it has %d frames", err, m.film(id).Takes["c"][0].Frames)
+	}
 	testcheck.NoError(t, m.edit(id, []string{"takes", "c", take.Clip.String(), "from"}, `null`, `4`))
 	testcheck.NoError(t, m.edit(id, []string{"keep", "c"}, `null`, `"`+take.Clip.String()+`"`))
 	testcheck.NoError(t, m.run(id, ""))
 	if film := m.film(id); film.Cut == nil || take.Frames != 60 || film.Takes["c"][0].Clip != take.Clip || film.Takes["c"][0].From != 4 || len(film.Takes["c"]) != 1 {
 		t.Errorf("their clip is %+v, in the film %+v", take, film.Takes["c"])
+	}
+}
+
+// breaks is a way to the models that breaks where it is taken, as a fault of this program would.
+type breaks struct{}
+
+func (breaks) RoundTrip(*http.Request) (*http.Response, error) {
+	var shots []Shot
+	return nil, errors.New(shots[len(shots)].ID)
+}
+
+// A panic in a run used to end the server, with every request it held.
+func TestARunThatBreaksEndsWithItsReason(t *testing.T) {
+	m := newServed(t)
+	id, client := m.create(river()).ID, m.Client
+	m.Client = &http.Client{Transport: breaks{}}
+	ended := func() Progress {
+		testcheck.NoError(t, m.Start(context.Background(), id, "a", Filming))
+		now := Progress{Running: true}
+		for now.Running {
+			now = testcheck.Must(m.Progress(context.Background(), id, now.Lines))(t)
+		}
+		return now
+	}
+	if now := ended(); now.Lines != 1 || !strings.Contains(now.Left, "it broke, which is a fault of BookStudio: runtime error: index out of range") {
+		t.Errorf("the run said %d lines and left %q", now.Lines, now.Left)
+	}
+	// Nothing of it is left running or held: the film can be changed, and the next run makes it.
+	testcheck.Must(m.Change(context.Background(), id, func(f *Film) error { f.Script.Scenes[0].Shots[0].Light = "dusk"; return nil }))(t)
+	m.Client = client
+	if now := ended(); now.Left != "" || len(m.film(id).Takes["a"]) != 1 {
+		t.Errorf("the next run left %q, and a has %d takes", now.Left, len(m.film(id).Takes["a"]))
+	}
+}
+
+// Undo takes back what a change did to a list, entry by entry, and what came into the list since then stays.
+func TestAListIsTakenBackByItsEntries(t *testing.T) {
+	t.Parallel()
+	for name, list := range map[string][4]string{
+		"one taken away":      {`[{"id":"a"},{"id":"b"}]`, `[{"id":"a"}]`, `[{"id":"a","action":"waits"}]`, `[{"id":"a","action":"waits"},{"id":"b"}]`},
+		"one added":           {`[{"id":"a"}]`, `[{"id":"b"},{"id":"a"}]`, `[{"id":"b","action":"nods"},{"id":"a","action":"waits"}]`, `[{"id":"a","action":"waits"}]`},
+		"the first one":       {`null`, `[{"id":"a"}]`, `[{"id":"a"},{"id":"c"}]`, `[{"id":"c"}]`},
+		"another order":       {`[{"id":"a"},{"id":"b"}]`, `[{"id":"b"},{"id":"a"}]`, `[{"id":"b","action":"nods"},{"id":"a"}]`, `[{"id":"a"},{"id":"b","action":"nods"}]`},
+		"one that came since": {`[{"id":"a","light":"dim"}]`, `[{"id":"a","light":"dusk"}]`, `[{"id":"a","light":"dusk"},{"id":"c"}]`, `[{"id":"a","light":"dim"},{"id":"c"}]`},
+		"one gone since":      {`[{"id":"a","light":"dim"},{"id":"b"}]`, `[{"id":"a","light":"dusk"},{"id":"b"}]`, `[{"id":"a","light":"dusk"}]`, `[{"id":"a","light":"dim"}]`},
+		"words":               {`["Ines waits"]`, `["Ines waits","Tomas nods"]`, `["Ines waits","Tomas nods"]`, `["Ines waits"]`},
+		"two of one name":     {`[{"who":"a"},{"who":"a"}]`, `[{"who":"a"}]`, `[{"who":"a","does":"nods"}]`, `[{"who":"a"},{"who":"a"}]`},
+	} {
+		var parts [4]any
+		for i, part := range list {
+			testcheck.NoError(t, json.Unmarshal([]byte(part), &parts[i]))
+		}
+		if got := restored(parts[0], parts[1], parts[2]); !reflect.DeepEqual(got, parts[3]) {
+			t.Errorf("%s: the list is %v, want %v", name, got, parts[3])
+		}
 	}
 }
 

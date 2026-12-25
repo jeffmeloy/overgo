@@ -28,6 +28,22 @@ func ferry() Shot {
 	}
 }
 
+// Books of before 1800 have a long s, which a pattern takes for an s in any letter case. Where a word begins right before
+// it only because a letter stands there, the pattern was run again on the word alone, found nothing, and the server ended.
+func TestALongSIsReadLikeAnyLetter(t *testing.T) {
+	t.Parallel()
+	const light = " with abstract glowing bars and no legible text or letters"
+	for given, want := range map[string]string{
+		"a\u017foft tooltip":        "a\u017foft light frame" + light,
+		"Two floating windows open": "Two floating light frames" + light + " open",
+		"A translucent message box": "A translucent light frame" + light,
+	} {
+		if got := withoutUnreadableText(given); got != want {
+			t.Errorf("%q becomes %q, want %q", given, got, want)
+		}
+	}
+}
+
 func TestComposeWritesTheShotInH3sSixSections(t *testing.T) {
 	t.Parallel()
 	const want = `subject_definitions:

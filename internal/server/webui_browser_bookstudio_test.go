@@ -1,18 +1,23 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
+	"overgo/internal/bookstudio"
+	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
 )
 
 // TestWebUIBrowserBookStudioMakesAFilm drives the BookStudio tab in a real browser. A film that another caller starts
 // shows there by itself; the person has it made, looks at its shots, keeps a take, changes what happens in a shot, and
 // plays the film. When somebody else changed the words that the person is writing over, the person's change is refused
-// in words, and the other's stays.
+// in words, and the other's stays. A take comes to show frames past the ones it showed by writing its two fields in
+// their order.
 func TestWebUIBrowserBookStudioMakesAFilm(t *testing.T) {
 	// Serial: FFmpeg is looked up where the environment says the data root is.
 	requireWebUILane(t, "the BookStudio leg uses Chromium through cmd/webui-lane")
@@ -25,13 +30,20 @@ func TestWebUIBrowserBookStudioMakesAFilm(t *testing.T) {
 	check(`(() => {
   window.studio = document.querySelector('#panel-bookstudio');
   window.studioButton = (text) => [...studio.querySelectorAll('button')].find((button) => button.textContent.startsWith(text) && laneShown(button));
-  window.studioField = (label) => studio.querySelector('[aria-label="' + label + '"]');
+  // A number has its name from the label it stands in.
+  window.studioField = (label) => studio.querySelector('[aria-label="' + label + '"]') ||
+    [...studio.querySelectorAll('label.control')].find((each) => each.firstChild.textContent === label)?.querySelector('input');
   window.studioWrite = (label, text) => { const field = studioField(label); field.focus(); field.value = text; field.dispatchEvent(new Event('change', { bubbles: true })); };
   window.studioGoes = () => studioField('how the film goes').textContent;
   return true;
 })()`)
 	settle(`studio.textContent.includes('There are no films yet') && laneShown(studioField('Text of the book')) && studioField('Look').options.length > 1`)
 
+	// The film's shots are drawn by what the page's form has for a new film while nobody chooses there. It was the first
+	// recipe that draws videos, which refused them.
+	var draws string
+	testcheck.NoError(t, browser.Evaluate(ctx, `studioField('Draws shots').value`, &draws))
+	create = strings.Replace(create, `"models":{`, `"models":{"film":"`+draws+`",`, 1)
 	requireStatus(t, serveTestRequest(handler, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
 	settle(`studioField('Film').value === 'crossing' && studioGoes().startsWith('Still to be made: pictures 3')`)
 	check(`(() => { studioButton('Make the film').click(); return true; })()`)
@@ -67,6 +79,31 @@ func TestWebUIBrowserBookStudioMakesAFilm(t *testing.T) {
 	settle(`!studio.querySelector('.err-banner') && studioField('The scene is in').value === 'quay' && studioGoes().startsWith('Still to be made')`)
 	check(`(() => { studioField('The scene is in').blur(); studioButton('Undo the last change').click(); return true; })()`)
 	settle(`studioField('The scene is in').value === 'jetty'`)
+	// Somebody else has b's take, of 39 frames, shown to frame 20. The person wants it from 25 to 35, and writes the two
+	// fields in their order: From 25 is refused in words while To is 20, and stays written; with To 35 both are sent, and
+	// taken. Then from 36 to the clip's end: an emptied field is that end, and the next change is made from it.
+	const shown = `{"film":"crossing","at":["takes","b","0","to"],"was":null,"to":20}`
+	requireStatus(t, serveTestRequest(handler, http.MethodPost, "/bookstudio/edit", shown), http.StatusOK)
+	settle(`studioField('To frame').value === '20'`)
+	for _, written := range []struct {
+		field, value, refused string
+		from, to              int // what the film shows of the take after it
+	}{
+		{"From frame", "25", "from frame 25 to frame 20", 0, 20}, {"To frame", "35", "", 25, 35},
+		{"From frame", "36", "from frame 36 to frame 35", 25, 35}, {"To frame", "", "", 36, 0}, {"From frame", "50", "from frame 50 to frame 39", 36, 0},
+	} {
+		check(`(() => { studioWrite('` + written.field + `', '` + written.value + `'); return true; })()`)
+		if written.refused == "" {
+			settle(`!laneShown(studioField("BookStudio's answer"))`)
+		} else {
+			settle(`studioField("BookStudio's answer").textContent.includes('cannot be shown ` + written.refused + `')`)
+		}
+		var held bookstudio.Take
+		testcheck.NoError(t, json.Unmarshal(serveTestRequest(handler, http.MethodGet, "/bookstudio/film?film=crossing&at=takes&at=b&at=0", "").Body.Bytes(), &held))
+		if held.From != written.from || held.To != written.to {
+			t.Errorf("after %q was written in %s, the film shows the take from %d to %d, want %d to %d", written.value, written.field, held.From, held.To, written.from, written.to)
+		}
+	}
 	for _, viewport := range webuilane.ScreenViewports {
 		findings, err := webuilane.CaptureState(ctx, browser, os.Getenv("OVERGO_WEBUI_LANE_SCREENS"), viewport, "bookstudio")
 		if err != nil || len(findings) != 0 {

@@ -185,7 +185,7 @@ var faults = map[string]string{
 type lookAnswer struct {
 	Faults []struct {
 		Kind  string `json:"kind" one:"faults"`
-		Frame int    `json:"frame"`
+		Frame int    `json:"frame" in:"frames"`
 		What  string `json:"what" max:"160"`
 	} `json:"faults" max:"8"`
 }
@@ -260,6 +260,7 @@ func checkLook(ctx context.Context, st *Studio, film *Film, scene *Scene, n int,
 	}
 	q.about = fmt.Sprintf("REFERENCES\n%s\n\nFRAMES, from the top of a picture to its bottom: %s.\n\nTHE SHOT\n%s\nIt shows, in order: %s\nIt ends with: %s",
 		strings.Join(shows, "\n"), strings.Join(holds, ", "), shot.Action, strings.Join(shot.Events, "; "), shot.Closes)
+	q.spans = map[string][2]int{"frames": {1, len(shown)}}
 	q.check = func(a *lookAnswer) error {
 		for _, fault := range a.Faults {
 			if fault.Frame < 1 || fault.Frame > len(shown) {
@@ -279,7 +280,7 @@ func checkLook(ctx context.Context, st *Studio, film *Film, scene *Scene, n int,
 // checkWords has a speech recogniser write down what is said in a take, and compares it with the shot's lines.
 func checkWords(ctx context.Context, st *Studio, film *Film, scene *Scene, n int, clip artifact.ID) ([]Finding, error) {
 	now := limitsNow()
-	sound, err := st.sound(ctx, clip, now.ListenedRate.count())
+	sound, err := st.sound(ctx, clip, "-ar", strconv.Itoa(now.ListenedRate.count()))
 	if err != nil {
 		return nil, err
 	}
@@ -359,12 +360,13 @@ func timesHeard(line, heard string) int {
 	return strings.Count(apart(heard), apart(line))
 }
 
-// sound is what is heard in a stored clip or recording, as a WAV file of one channel.
-func (st *Studio) sound(ctx context.Context, of artifact.ID, rate int) (data []byte, err error) {
+// sound is what is heard in a stored clip or recording, as a WAV file of one channel, made with more of FFmpeg's options.
+func (st *Studio) sound(ctx context.Context, of artifact.ID, options ...string) (data []byte, err error) {
 	err = st.stored(ctx, []artifact.ID{of}, func(folder string) error {
 		const wav = "sound.wav"
 		// Without the date and the encoder's name in it, the same sound is the same file.
-		if _, err := ffmpeg(ctx, folder, "-i", of.DigestHex(), "-vn", "-ac", "1", "-ar", strconv.Itoa(rate), "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", wav); err != nil {
+		args := append([]string{"-i", of.DigestHex(), "-vn", "-ac", "1", "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact"}, options...)
+		if _, err := ffmpeg(ctx, folder, append(args, wav)...); err != nil {
 			return err
 		}
 		data, err = os.ReadFile(filepath.Join(folder, wav))
@@ -373,13 +375,14 @@ func (st *Studio) sound(ctx context.Context, of artifact.ID, rate int) (data []b
 	return data, err
 }
 
-// voiceForH3 is a stored recording in the form that H3's sound model takes.
-func (st *Studio) voiceForH3(ctx context.Context, sha256 string) (artifact.ID, error) {
+// voice is as much of a stored recording as a model takes for a voice, with one channel, since a model refuses two. A
+// recording that has no more is sent as it is: the WAV file made of it is the same file.
+func (st *Studio) voice(ctx context.Context, sha256 string, options ...string) (artifact.ID, error) {
 	recording, err := artifact.ParseID("file:sha256:" + sha256)
 	if err != nil {
 		return recording, err
 	}
-	data, err := st.sound(ctx, recording, limitsNow().ReferenceRate.count())
+	data, err := st.sound(ctx, recording, append(options, "-t", fmt.Sprint(limitsNow().VoiceSeconds.Value))...)
 	if err != nil {
 		return recording, err
 	}

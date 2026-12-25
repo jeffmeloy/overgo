@@ -6,15 +6,6 @@
       "title": "Fix what trunk computes wrongly, ahead of new capability.",
       "steps": [
         {
-          "id": "peak-after-kept-drafting",
-          "title": "Report the same peak memory after a judged open that keeps drafting as after one that reads the verdict.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestAJudgedRefusalHoldsWhatARecordedRefusalHolds$'",
-          "files": [
-            "internal/inference"
-          ],
-          "rationale": "SQA-1022. 33c24ad66 ends the probe's maximum only where the judgement refuses drafting (Qwen3.5-4B). Where it keeps drafting (Qwen3.8-27B) judgeOwnDraftsBy returns before the release, and a new build's first open still reads 234,876,928 bytes above every later one; that model's cycle row was retired as fixed. End the plain probe's maximum before the drafted probe decodes, by the same release and conditional reset. The kept test opens the 4B alone: run it over both models of the drafting table."
-        },
-        {
           "id": "card-wait-ends-with-its-run",
           "title": "End a landing's wait for the card when its run's context ends, with its refusal recorded.",
           "verify": "go test -count=1 ./internal/landing -run '^TestALandingsTestsWaitOnNoLaneTest$'",

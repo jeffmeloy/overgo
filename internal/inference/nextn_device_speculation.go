@@ -169,14 +169,17 @@ func (r *Runner) readyHeldDecode(ctx context.Context) error {
 	return nil
 }
 
-// errDraftProbeRelease: a judgement refused drafting and could not give back what its probes made (releaseDraftProbe).
-var errDraftProbeRelease = errors.New("inference: a refused judgement could not give back its drafted probe")
+// errDraftProbeRelease: a judgement could not give back what its probes made (releaseDraftProbe).
+var errDraftProbeRelease = errors.New("inference: a judgement could not give back its probe")
 
 // judgeOwnDraftsBy is JudgeOwnDrafts with probe, a decode of the probe text plainly or drafted (judgeDrafts).
-//   - a judgement that refuses drafting gives back what its probes made (releaseDraftProbe) and decodes the probe plainly
-//     once more, as an open given the recorded refusal decodes it, so the runner holds what that open holds whatever an
-//     earlier open recorded: Qwen3.5-4B's drafted probe had left about 149 MB in 9 allocations for the runner's life,
-//     its first open reading 9905024640 bytes at a 4096-token request's peak and every later one 9762234880
+//   - a judgement gives back what its plain probe made (releaseDraftProbe) before its drafted probe decodes, so the
+//     drafted probe starts from what an open given a recorded verdict to draft starts from and the open's recorded
+//     maximum is the drafted probe's: Qwen3.8-27B's first open had read 235 MB above every later one
+//   - a judgement that refuses drafting gives back what its probes made and decodes the probe plainly once more, as an
+//     open given the recorded refusal decodes it, so the runner holds what that open holds whatever an earlier open
+//     recorded: Qwen3.5-4B's drafted probe had left about 149 MB in 9 allocations for the runner's life, its first open
+//     reading 9905024640 bytes at a 4096-token request's peak and every later one 9762234880
 //   - a judgement that keeps drafting keeps its drafted probe's state, through which its first request drafts
 func (r *Runner) judgeOwnDraftsBy(recorded *bool, decode func(heldRunner, bool) (float64, bool, error)) (refused, judged bool, err error) {
 	held, release, err := r.holdForProbes()
@@ -189,7 +192,18 @@ func (r *Runner) judgeOwnDraftsBy(recorded *bool, decode func(heldRunner, bool) 
 		return false, false, err
 	}
 	probe := func(plain bool) (float64, bool, error) { return decode(held, plain) }
-	refused, judged, err = judgeDrafts(recorded, probe)
+	judge := probe
+	if recorded == nil {
+		judge = func(plain bool) (float64, bool, error) {
+			if !plain {
+				if err := held.releaseDraftProbe(loaded); err != nil {
+					return 0, false, errors.Join(errDraftProbeRelease, err)
+				}
+			}
+			return probe(plain)
+		}
+	}
+	refused, judged, err = judgeDrafts(recorded, judge)
 	if !refused {
 		return refused, judged, err
 	}
@@ -207,8 +221,8 @@ func (r *Runner) judgeOwnDraftsBy(recorded *bool, decode func(heldRunner, bool) 
 // releaseDraftProbe gives back what a judgement's probes made the runner hold: the drafted probe's speculation
 // (stopSpeculatingLocked) and what both probes' runs left the executor, its arena, staging and idle buffers
 // (ReleaseStageMemory); the compiled programs stay. It runs whatever ctx says, as every release does. The worker's
-// recorded maximum goes with them: the drafted probe's is no part of what the open holds, and an open that judged
-// read 149 MB (Qwen3.5-4B) or 235 MB (Qwen3.8-27B) above every later one for it (SQA-1022). It falls to what the runner
+// recorded maximum goes with them: a probe's is no part of what the open holds, and an open that judged read 149 MB
+// (Qwen3.5-4B) or 235 MB (Qwen3.8-27B) above every later one for it (SQA-1022). It falls to what the runner
 // holds now (ResetPeakBytes) unless the load before the probes reached higher than that, loaded, which stays.
 func (r heldRunner) releaseDraftProbe(loaded uint64) error {
 	err := errors.Join(r.stopSpeculatingLocked(), r.cuda.ReleaseStageMemory())

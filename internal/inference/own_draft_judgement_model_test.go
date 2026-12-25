@@ -53,13 +53,15 @@ func TestAServedModelDraftsOnlyWhereDraftingIsFaster(t *testing.T) {
 	}
 }
 
-// TestAJudgedRefusalHoldsWhatARecordedRefusalHolds: Qwen3.5-4B, whose drafting a judgement refuses, holds the same card
-// memory after an open that judged it as after one given the recorded refusal, as a served open reaches either
-// (modelcli's judgeServedDrafts), and the same again after the same 4096-token request (draft-probe-release): the
-// drafted probe's speculation, about 149 MB in 9 allocations, had stayed for the judged runner's life, its request's
-// peak 9905024640 bytes against 9762234880. Each runner decodes the request plainly, to the same tokens.
+// TestAJudgedRefusalHoldsWhatARecordedRefusalHolds: a model holds the same card memory, at the same recorded maximum,
+// after an open that judged its drafting as after one given the recorded verdict, as a served open reaches either
+// (modelcli's judgeServedDrafts), and the same again after the same 4096-token request (draft-probe-release), for
+// Qwen3.5-4B, whose drafting a judgement refuses, and Qwen3.8-27B, whose drafting it keeps. Qwen3.5-4B's drafted
+// probe's speculation, about 149 MB in 9 allocations, had stayed for the judged runner's life, its request's peak
+// 9905024640 bytes against 9762234880; Qwen3.8-27B's judged open had kept its plain probe's maximum, a peak of
+// 23011299008 bytes after the open against 22742863552 for an open given the verdict (SQA-1022). Each pair of runners
+// decodes the request in its served mode, to the same tokens.
 func TestAJudgedRefusalHoldsWhatARecordedRefusalHolds(t *testing.T) {
-	directory := modeltest.Directory(t, "Qwen3.5-4B")
 	prompt := make([]tokenizer.TokenID, 4096)
 	for index := range prompt {
 		prompt[index] = tokenizer.TokenID(1000 + index%5000)
@@ -69,48 +71,60 @@ func TestAJudgedRefusalHoldsWhatARecordedRefusalHolds(t *testing.T) {
 		capacity       uint64
 		decoded        []tokenizer.TokenID
 	}
-	read := func(recorded *bool) reading {
-		t.Helper()
-		ctx := t.Context()
-		runner := testcheck.Must(openNativeFixtureRunner(t, directory, OpenOptions{}))(t)
-		defer func() { testcheck.NoError(t, runner.Close()) }()
-		refused, judged, err := runner.JudgeOwnDrafts(ctx, recorded)
-		testcheck.NoError(t, err)
-		if !refused || judged != (recorded == nil) || runner.SpeculatesByDefault() || heldForTest(runner).speculating {
-			t.Fatalf("Qwen3.5-4B's verdict (recorded %v): refused %t, judged %t, drafts by default %t, speculating %t; want a refusal",
-				recorded, refused, judged, runner.SpeculatesByDefault(), heldForTest(runner).speculating)
-		}
-		var held reading
-		held.opened = testcheck.Must(runner.DeviceMemoryStats())(t)
-		held.capacity = testcheck.Must(heldForTest(runner).cuda.Metrics(ctx))(t).GraphCacheCapacity
-		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-		ids, _, err := runner.Generate(ctx, "", modelapi.GenerateOptions{MaxNewTokens: 8, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt})
-		testcheck.NoError(t, err)
-		held.decoded = ids[len(prompt):]
-		held.served = testcheck.Must(runner.DeviceMemoryStats())(t)
-		return held
-	}
-	judged := read(nil)
-	refusal := true
-	recorded := read(&refusal)
-	t.Logf("judged: %d bytes in %d allocations after the open, %d after the request; recorded: %d in %d, %d",
-		judged.opened.CurrentBytes, judged.opened.Allocations, judged.served.CurrentBytes,
-		recorded.opened.CurrentBytes, recorded.opened.Allocations, recorded.served.CurrentBytes)
-	for _, compared := range []struct {
-		when             string
-		judged, recorded devicestats.MemoryStats
-	}{{"open", judged.opened, recorded.opened}, {"request", judged.served, recorded.served}} {
-		if compared.judged.CurrentBytes != compared.recorded.CurrentBytes || compared.judged.Allocations != compared.recorded.Allocations ||
-			compared.judged.PeakBytes != compared.recorded.PeakBytes {
-			t.Errorf("after the %s, the judged refusal holds %d bytes in %d allocations at a peak of %d, the recorded one %d in %d at %d", compared.when,
-				compared.judged.CurrentBytes, compared.judged.Allocations, compared.judged.PeakBytes,
-				compared.recorded.CurrentBytes, compared.recorded.Allocations, compared.recorded.PeakBytes)
-		}
-	}
-	if judged.capacity != recorded.capacity {
-		t.Errorf("the judged refusal's executor keeps %d captured graphs, the recorded one's %d", judged.capacity, recorded.capacity)
-	}
-	if !slices.Equal(judged.decoded, recorded.decoded) {
-		t.Errorf("the judged refusal decoded %v, the recorded one %v", judged.decoded, recorded.decoded)
+	for _, test := range []struct {
+		name    string
+		refused bool
+	}{
+		{"Qwen3.5-4B", true},
+		{"Qwen3.8-27B-UD-Q6_K/Qwen3.8-27B-UD-Q6_K.gguf", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			directory := modeltest.Directory(t, test.name)
+			read := func(recorded *bool) reading {
+				t.Helper()
+				ctx := t.Context()
+				runner := testcheck.Must(openNativeFixtureRunner(t, directory, OpenOptions{}))(t)
+				defer func() { testcheck.NoError(t, runner.Close()) }()
+				refused, judged, err := runner.JudgeOwnDrafts(ctx, recorded)
+				testcheck.NoError(t, err)
+				drafts := !test.refused
+				if refused != test.refused || judged != (recorded == nil) || runner.SpeculatesByDefault() != drafts || heldForTest(runner).speculating != drafts {
+					t.Fatalf("%s's verdict (recorded %v): refused %t, judged %t, drafts by default %t, speculating %t; want refused %t",
+						test.name, recorded, refused, judged, runner.SpeculatesByDefault(), heldForTest(runner).speculating, test.refused)
+				}
+				var held reading
+				held.opened = testcheck.Must(runner.DeviceMemoryStats())(t)
+				held.capacity = testcheck.Must(heldForTest(runner).cuda.Metrics(ctx))(t).GraphCacheCapacity
+				greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
+				ids, _, err := runner.Generate(ctx, "", modelapi.GenerateOptions{MaxNewTokens: 8, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt})
+				testcheck.NoError(t, err)
+				held.decoded = ids[len(prompt):]
+				held.served = testcheck.Must(runner.DeviceMemoryStats())(t)
+				return held
+			}
+			judged := read(nil)
+			verdict := test.refused
+			recorded := read(&verdict)
+			t.Logf("judged: %d bytes in %d allocations at a peak of %d after the open, %d at %d after the request; recorded: %d in %d at %d, %d at %d",
+				judged.opened.CurrentBytes, judged.opened.Allocations, judged.opened.PeakBytes, judged.served.CurrentBytes, judged.served.PeakBytes,
+				recorded.opened.CurrentBytes, recorded.opened.Allocations, recorded.opened.PeakBytes, recorded.served.CurrentBytes, recorded.served.PeakBytes)
+			for _, compared := range []struct {
+				when             string
+				judged, recorded devicestats.MemoryStats
+			}{{"open", judged.opened, recorded.opened}, {"request", judged.served, recorded.served}} {
+				if compared.judged.CurrentBytes != compared.recorded.CurrentBytes || compared.judged.Allocations != compared.recorded.Allocations ||
+					compared.judged.PeakBytes != compared.recorded.PeakBytes {
+					t.Errorf("after the %s, the judged verdict holds %d bytes in %d allocations at a peak of %d, the recorded one %d in %d at %d", compared.when,
+						compared.judged.CurrentBytes, compared.judged.Allocations, compared.judged.PeakBytes,
+						compared.recorded.CurrentBytes, compared.recorded.Allocations, compared.recorded.PeakBytes)
+				}
+			}
+			if judged.capacity != recorded.capacity {
+				t.Errorf("the judged verdict's executor keeps %d captured graphs, the recorded one's %d", judged.capacity, recorded.capacity)
+			}
+			if !slices.Equal(judged.decoded, recorded.decoded) {
+				t.Errorf("the judged verdict decoded %v, the recorded one %v", judged.decoded, recorded.decoded)
+			}
+		})
 	}
 }

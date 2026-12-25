@@ -146,31 +146,6 @@
           "rationale": "internal/pilot is 395 KB of production and 250 KB of tests, and cmd/evaluate holds its verbs. The studies it served are closed, and the rows it waited for have no input to start on (12-25). Live code reads two things: the held-out TIFA sample and the count of unspent families. Move those to internal/auditsupply with the same inventory, then delete the verbs, harness, study files and tests in one change. docs/verification/closed-pilots.txt keeps each verdict, its receipt and the last commit with the code."
         },
         {
-          "id": "post-ref-wan-attention",
-          "title": "Verify an Ada Wan speedup on paired whole clips within quality and memory bounds or keep the restored kernel.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanPostRefAttentionPairedClips$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/cuda",
-            "cmd/validate"
-          ],
-          "rationale": "Quantify the accepted 5–14% gap. Optimize when fresh Ada profiling justifies attention or FFN work. Isolate packing and text KV reuse, split queries and overlapped loads, Sage2++ FP16 P/V partial accumulation, and empirical centering and scales. Combine only individual wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
-        },
-        {
-          "id": "klein-prompt-product",
-          "title": "Bring Klein's 512-row prompt encoder to sd-server's 30 ms.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestFlowQwen3Conditioning$'",
-          "files": [
-            "internal/latentimage",
-            "cmd/evaluate",
-            "internal/scorecard",
-            "internal/cuda",
-            "kernels/cuda",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Decides no cell: Klein's changing draws are 1353-1378 ms against 1395-1453. The encoder is 48 ms of kernels against sd-server's 30, 38-41 in mmq_product_f32 with more blocks than multiprocessors. More warps a block was slower: the device's work bounds it. sd-server stages a tile's operands in shared memory. The check runs the live encoder: rows equal to the capture keep the kept picture evidence, and it reports kernel time against 30 ms. Read the launch profile first."
-        },
-        {
           "id": "dead-roots",
           "title": "Decide with the owner whether commands and verifier stages nothing invokes are deleted, and delete what then goes unreached.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
@@ -243,6 +218,17 @@
             "cmd/validate"
           ],
           "rationale": "Start only if the stage grows: 17 to 37 s of gates of 31 to 149 s over five landings on 12-25. It reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit, while lanes hold results by function-level executed reach. Two mechanisms for one question: hold the test stage by the lanes' reach and delete the byte path."
+        },
+        {
+          "id": "post-ref-wan-attention",
+          "title": "Verify an Ada Wan speedup on paired whole clips within quality and memory bounds or keep the restored kernel.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanPostRefAttentionPairedClips$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/cuda",
+            "cmd/validate"
+          ],
+          "rationale": "Its condition from the master plan was lost in the 12-22 restore: the owner accepted the 5-14% gap to ComfyUI when the references closed (3d1d6517c, 0e9dba5ba), so it starts when the owner asks for more Wan speed and a fresh Ada profile names attention or FFN. Then isolate packing and text KV reuse, split queries and overlapped loads, FP16 P/V partial sums and measured centering. Combine only single wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
         },
         {
           "id": "matched-target-image",

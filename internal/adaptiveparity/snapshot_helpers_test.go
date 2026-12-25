@@ -10,6 +10,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipecontract"
@@ -94,30 +95,32 @@ type Snapshot struct {
 	ID           artifact.ID  `json:"-"`
 }
 
-var codec = artifact.DocumentCodec[Snapshot]{
-	Name: "adaptive parity snapshot",
-	Contract: artifact.DocumentContract{
-		Kind: artifact.KindEvidence, MediaType: MediaType, Schema: Schema,
-	},
-	Decode: func(data []byte, snapshot *Snapshot) error { return strictjson.DecodeBytes(data, snapshot) },
-	Encode: func(snapshot Snapshot) ([]byte, error) {
-		snapshot.ID = artifact.ID{}
-		return json.Marshal(snapshot)
-	},
-	Canonicalize: canonicalize,
-	Clone:        artifact.DeepCopy[Snapshot](),
-	Identity:     func(snapshot Snapshot) artifact.ID { return snapshot.ID },
-	SetIdentity:  func(snapshot *Snapshot, id artifact.ID) { snapshot.ID = id },
-}
+var codec = sync.OnceValue(func() artifact.DocumentCodec[Snapshot] {
+	return artifact.DocumentCodec[Snapshot]{
+		Name: "adaptive parity snapshot",
+		Contract: artifact.DocumentContract{
+			Kind: artifact.KindEvidence, MediaType: MediaType, Schema: Schema,
+		},
+		Decode: func(data []byte, snapshot *Snapshot) error { return strictjson.DecodeBytes(data, snapshot) },
+		Encode: func(snapshot Snapshot) ([]byte, error) {
+			snapshot.ID = artifact.ID{}
+			return json.Marshal(snapshot)
+		},
+		Canonicalize: canonicalize,
+		Clone:        artifact.DeepCopy[Snapshot](),
+		Identity:     func(snapshot Snapshot) artifact.ID { return snapshot.ID },
+		SetIdentity:  func(snapshot *Snapshot, id artifact.ID) { snapshot.ID = id },
+	}
+})
 
 func New(sources []Source, capabilities []Capability) (Snapshot, error) {
-	return codec.New(Snapshot{Version: Version, Sources: slices.Clone(sources), Capabilities: slices.Clone(capabilities)})
+	return codec().New(Snapshot{Version: Version, Sources: slices.Clone(sources), Capabilities: slices.Clone(capabilities)})
 }
 
-func Parse(data []byte) (Snapshot, error)             { return codec.Parse(data) }
-func Normalize(data []byte) (Snapshot, []byte, error) { return codec.Normalize(data) }
-func (s Snapshot) Content() (artifact.Content, error) { return codec.Content(s) }
-func (s Snapshot) ValidateIdentity() error            { return codec.ValidateIdentity(s) }
+func Parse(data []byte) (Snapshot, error)             { return codec().Parse(data) }
+func Normalize(data []byte) (Snapshot, []byte, error) { return codec().Normalize(data) }
+func (s Snapshot) Content() (artifact.Content, error) { return codec().Content(s) }
+func (s Snapshot) ValidateIdentity() error            { return codec().ValidateIdentity(s) }
 
 // Import admits one bounded snapshot and returns its canonical stored bytes.
 func Import(reader io.Reader) (Snapshot, []byte, error) {

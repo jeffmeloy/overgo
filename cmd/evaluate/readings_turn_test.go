@@ -21,7 +21,7 @@ const readingWaiterEnvironment = "OVERGO_TEST_READING_WAITER"
 
 // readingTurn is the turn the readings' tests hold as a model's session holds the card's: one name for every run, so
 // its files beside the resource admissions are written again rather than left behind.
-var readingTurn = testcheck.MachineName("reading-turn")
+func readingTurn() string { return testcheck.MachineName("reading-turn") }
 
 // readingWaiter starts a waiter for the reading's turn, a process another started, as a landing's tests are, and not
 // the reading's child, which would ride its place; it returns the waiter, once it says it waits for the reading, and its
@@ -33,13 +33,13 @@ func readingWaiter(t *testing.T, background bool) (*exec.Cmd, func() string) {
 		prefix = testcheck.MachineName("unrelated-attempt")
 	}
 	waiter := exec.Command(os.Args[0], "-test.run=^TestAReadingGivesTheCardUpBetweenPicturesToAWaiter$", "-test.timeout=0")
-	waiter.Env = append(os.Environ(), envsetting.TurnEnvironment+"=", processcontrol.BackgroundEnvironment+"="+prefix, readingWaiterEnvironment+"="+readingTurn)
+	waiter.Env = append(os.Environ(), envsetting.TurnEnvironment+"=", processcontrol.BackgroundEnvironment+"="+prefix, readingWaiterEnvironment+"="+readingTurn())
 	output := bufio.NewReader(testcheck.Must(waiter.StdoutPipe())(t))
 	waiter.Stderr = os.Stderr
 	testcheck.NoError(t, waiter.Start())
 	t.Cleanup(func() { _ = waiter.Process.Kill(); _ = waiter.Wait() })
 	line := func() string { t.Helper(); return strings.TrimSpace(testcheck.Must(output.ReadString('\n'))(t)) }
-	if waits := line(); !strings.Contains(waits, "waits for the turn "+readingTurn) || !strings.Contains(waits, "for the reading since") {
+	if waits := line(); !strings.Contains(waits, "waits for the turn "+readingTurn()) || !strings.Contains(waits, "for the reading since") {
 		t.Fatalf("the waiter said %q, want it to wait for the reading", waits)
 	}
 	return waiter, line
@@ -48,7 +48,7 @@ func readingWaiter(t *testing.T, background bool) (*exec.Cmd, func() string) {
 // waiterTook reads that the waiter took the turn the reading gave up, and ended.
 func waiterTook(t *testing.T, waiter *exec.Cmd, line func() string) {
 	t.Helper()
-	if took := line(); !strings.Contains(took, "took the turn "+readingTurn) {
+	if took := line(); !strings.Contains(took, "took the turn "+readingTurn()) {
 		t.Fatalf("the waiter said %q, want it to take the turn the reading gave up", took)
 	}
 	if said := line(); said != "taken" {
@@ -78,7 +78,7 @@ func checkReadingLoads(t *testing.T, background bool, wantLoads int) {
 	draw := func() {
 		t.Helper()
 		if session == nil {
-			session = testcheck.Must(processcontrol.TakeTurn(readingTurn, "the reading", io.Discard))(t)
+			session = testcheck.Must(processcontrol.TakeTurn(readingTurn(), "the reading", io.Discard))(t)
 			loads++
 		}
 	}
@@ -121,7 +121,7 @@ func checkReadingLoads(t *testing.T, background bool, wantLoads int) {
 // refuses, naming the turn it kept, where it had said it gave the card to the waiter; once its session closes the
 // waiter takes the turn.
 func TestAReadingThatKeepsTheCardSaysSo(t *testing.T) {
-	session := testcheck.Must(processcontrol.TakeTurn(readingTurn, "the reading", io.Discard))(t)
+	session := testcheck.Must(processcontrol.TakeTurn(readingTurn(), "the reading", io.Discard))(t)
 	waiter, line := readingWaiter(t, false)
 	keeps := func(context.Context) (int, error) { return 0, nil }
 	if gave, err := giveTheCardToAWaiter(t.Context(), keeps); gave || err == nil || !strings.Contains(err.Error(), "left this render holding its turn") {

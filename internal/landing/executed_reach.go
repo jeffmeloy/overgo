@@ -989,13 +989,16 @@ func specsKeyedAlone(general *ast.GenDecl) []*ast.GenDecl {
 }
 
 // pureConstructors are the calls, by import path and name, that a variable's initializer makes acting on nothing as its
-// package initializes: a sentinel error, a value made once, at its first use, whose users read it by name, and the
-// standard library's functions that compute a value from their arguments alone. Code of the module's own runs at every
-// test binary's start, so every test is recorded executing it and an edit to it owes them all (lazy-package-state).
+// package initializes: a sentinel error, a value made once, at its first use, whose users read it by name, the
+// standard library's functions that compute a value from their arguments alone, and a command-line flag's declaration,
+// which the standard library keeps and whose value is read through the variable, by name. Code of the module's own
+// runs at every test binary's start, so every test is recorded executing it and an edit to it owes them all
+// (lazy-package-state); in a test file it makes any change it names owe its whole test package.
 var pureConstructors = map[string][]string{
-	"errors": {"New"}, "fmt": {"Errorf"}, "hash/crc32": {"MakeTable"}, "math": {"Erfc", "Sqrt"},
-	"net/netip": {"MustParsePrefix"}, "path/filepath": {"FromSlash"}, "reflect": {"TypeFor", "TypeOf"},
-	"regexp": {"MustCompile"}, "slices": {"Index"}, "strings": {"Fields", "NewReplacer", "Split"},
+	"errors": {"New"}, "flag": {"Bool", "Duration", "Int", "String"}, "fmt": {"Errorf"},
+	"hash/crc32": {"MakeTable"}, "math": {"Erfc", "Sqrt"},
+	"net/netip": {"MustParsePrefix"}, "path/filepath": {"FromSlash", "Join"}, "reflect": {"TypeFor", "TypeOf"},
+	"regexp": {"MustCompile"}, "slices": {"Index"}, "strings": {"Fields", "NewReplacer", "Repeat", "Split"},
 	"sync": {"OnceFunc", "OnceValue", "OnceValues"},
 }
 

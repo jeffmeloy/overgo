@@ -6,23 +6,6 @@
       "title": "Stop paying again for confidence already earned: re-tests of commits a landing has superseded, whole packages owed by one test variable, a README that waits on a full remeasurement, a card kept from the run that waits. Each row is counted from the records and deletes more than it adds.",
       "steps": [
         {
-          "id": "lazy-test-state",
-          "title": "Make the nine test variables that run module code as a lane package starts lazy, and count flag and path constructors as running none.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAValueMadeAtItsFirstUseActsOnNothingAsItsPackageInitializes$'",
-          "files": [
-            "internal/landing",
-            "cmd/evaluate",
-            "cmd/validate",
-            "internal/inference",
-            "internal/cuda/executor",
-            "internal/evaluation",
-            "internal/adaptiveparity",
-            "internal/modelrecipe",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "A test variable whose initializer calls a function makes any change it names owe its whole test package. Replayed over the 60 landings to 6845ee222, 11 owed a whole package, 898 tests and 243 min: cmd/evaluate ten times (60 tests, 21 min), by a new matched-set name reaching matchedCells through matchedSide, or by a flag.Bool. Of 50 such variables 30 call only flag, filepath.Join or strings.Repeat. Sweeps batch landings, so the log shows less: 177 re-runs and 23 min in ten days owed this way alone."
-        },
-        {
           "id": "retest-unpinned",
           "title": "Run every re-test oldest pass first, passing over a test a newer landing reaches, and delete the pin.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestARunAfterAYieldYieldsAgain$'",

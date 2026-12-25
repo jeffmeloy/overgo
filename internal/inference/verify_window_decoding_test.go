@@ -16,11 +16,11 @@ import (
 // strataFlashNextWindows is strataFlashNext with its gated-delta layers at the geometry Strata's verify kernels are
 // compiled for - a state 128 wide over two key heads and four value heads - so the runner decodes through Strata's
 // verifier.
-var strataFlashNextWindows = func() flashNextGeometry {
+func strataFlashNextWindows() flashNextGeometry {
 	geometry := strataFlashNext
 	geometry.ssmState, geometry.ssmGroups, geometry.ssmValueHeads = 128, 2, 4
 	return geometry
-}()
+}
 
 // TestVerifyWindowsMatchPlainDecoding holds Strata's verifier (src/core/verify.cpp) to plain decoding: on the
 // Flash-Next fixture at Strata's geometry, its gated-delta, QSA and lexical layers' fixed state where it sits, a greedy
@@ -30,7 +30,7 @@ var strataFlashNextWindows = func() flashNextGeometry {
 // states written out a step.
 func TestVerifyWindowsMatchPlainDecoding(t *testing.T) {
 	const generated = 24
-	trunk := writeFlashNextFixture(t, strataFlashNextWindows)
+	trunk := writeFlashNextFixture(t, strataFlashNextWindows())
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	prompt := make([]tokenizer.TokenID, 40)
 	for index := range prompt {
@@ -61,7 +61,7 @@ func TestVerifyWindowsMatchPlainDecoding(t *testing.T) {
 	keptOverall := 0
 	for _, copyTrunk := range []bool{false, true} {
 		runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk,
-			OpenOptions{Draft: writeFlashNextMTPFixture(t, trunk, copyTrunk, strataFlashNextWindows)}, recipe.ResidencyDeviceNative))(t)
+			OpenOptions{Draft: writeFlashNextMTPFixture(t, trunk, copyTrunk, strataFlashNextWindows())}, recipe.ResidencyDeviceNative))(t)
 		if !runner.windowsDecode() {
 			_ = runner.Close()
 			t.Fatal("the fixture at Strata's geometry does not decode through the verifier")

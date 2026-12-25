@@ -222,7 +222,7 @@ func TestQSACellsHoldOneCapacity(t *testing.T) {
 // its sequence's live state and stays a boundary of the entries after it; the next turn's decode moves that state on.
 func TestQSABranchReadsOnFromAHeldBoundary(t *testing.T) {
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-	runner := testcheck.Must(openFixtureRunnerWithResidency(t, writeFlashNextFixture(t, strataFlashNextWindows), OpenOptions{PromptCacheEntries: 1},
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, writeFlashNextFixture(t, strataFlashNextWindows()), OpenOptions{PromptCacheEntries: 1},
 		recipe.ResidencyDeviceNative))(t)
 	t.Cleanup(func() {
 		if err := runner.Close(); err != nil {

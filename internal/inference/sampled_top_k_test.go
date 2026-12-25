@@ -28,13 +28,13 @@ func TestCardTopKDrawsAsTheHostSampler(t *testing.T) {
 	const seeds, generated = 8, 24
 	prompt := []tokenizer.TokenID{4, 9, 17}
 	hermetic := writeHermeticFlashNextGGUF(t)
-	windows := writeFlashNextFixture(t, strataFlashNextWindows)
+	windows := writeFlashNextFixture(t, strataFlashNextWindows())
 	for _, fixture := range []struct {
 		name, trunk, draft string
 		windows            bool
 	}{
 		{"hermetic", hermetic, writeHermeticFlashNextMTPGGUF(t, hermetic, false), false},
-		{"windows", windows, writeFlashNextMTPFixture(t, windows, false, strataFlashNextWindows), true},
+		{"windows", windows, writeFlashNextMTPFixture(t, windows, false, strataFlashNextWindows()), true},
 	} {
 		runner := testcheck.Must(openFixtureRunnerWithResidency(t, fixture.trunk, OpenOptions{Draft: fixture.draft}, recipe.ResidencyDeviceNative))(t)
 		if runner.windowsDecode() != fixture.windows {
@@ -155,10 +155,10 @@ func TestSampledToolRequestTriggersOnAnAcceptedDraft(t *testing.T) {
 	const generated, seeds = 24, 128
 	prompt := []tokenizer.TokenID{4, 9, 17}
 	hermetic := writeHermeticFlashNextGGUF(t)
-	windows := writeFlashNextFixture(t, strataFlashNextWindows)
+	windows := writeFlashNextFixture(t, strataFlashNextWindows())
 	for _, fixture := range []struct{ name, trunk, draft string }{
 		{"hermetic", hermetic, writeHermeticFlashNextMTPGGUF(t, hermetic, true)},
-		{"windows", windows, writeFlashNextMTPFixture(t, windows, true, strataFlashNextWindows)},
+		{"windows", windows, writeFlashNextMTPFixture(t, windows, true, strataFlashNextWindows())},
 	} {
 		runner := testcheck.Must(openFixtureRunnerWithResidency(t, fixture.trunk, OpenOptions{Draft: fixture.draft}, recipe.ResidencyDeviceNative))(t)
 		text := func(ids []tokenizer.TokenID) string {

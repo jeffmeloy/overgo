@@ -35,7 +35,7 @@ func TestChangeProposalRecordIsTheJudgmentItNames(t *testing.T) {
 	named := testcheck.Must(artifact.ParseID(record["judgment"]))(t)
 	var judgment changeJudgment
 	testcheck.NoError(t, strictjson.DecodeBytes([]byte(record["document"]), &judgment))
-	canonical, err := changeJudgmentCodec.New(judgment)
+	canonical, err := changeJudgmentCodec().New(judgment)
 	if err != nil || canonical.ID != named {
 		t.Fatalf("the record's document is judgment %s (%v), and the record names %s", canonical.ID, err, named)
 	}

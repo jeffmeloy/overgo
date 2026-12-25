@@ -48,7 +48,7 @@ func TestEvidenceConditioningRecordIsOfItsJudgments(t *testing.T) {
 		if err := strictjson.DecodeBytes([]byte(record["document-"+arm]), &judgment); err != nil {
 			t.Fatalf("%s: %v", arm, err)
 		}
-		canonical, err := changeJudgmentCodec.New(judgment)
+		canonical, err := changeJudgmentCodec().New(judgment)
 		if err != nil || canonical.ID != named {
 			t.Fatalf("%s: the record's document is judgment %s (%v), and the record names %s", arm, canonical.ID, err, named)
 		}

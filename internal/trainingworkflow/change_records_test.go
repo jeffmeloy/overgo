@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -115,12 +116,14 @@ type changeJudgment struct {
 	EvidenceUpper      float64       `json:"evidence_upper,omitzero"`
 }
 
-var changeJudgmentCodec = artifact.JSONDocumentCodec(
-	"change judgment", artifact.KindEvaluation, changeJudgmentMediaType, changeJudgmentSchema,
-	canonicalizeChangeJudgment,
-	func(value changeJudgment) artifact.ID { return value.ID },
-	func(value *changeJudgment, id artifact.ID) { value.ID = id },
-)
+var changeJudgmentCodec = sync.OnceValue(func() artifact.DocumentCodec[changeJudgment] {
+	return artifact.JSONDocumentCodec(
+		"change judgment", artifact.KindEvaluation, changeJudgmentMediaType, changeJudgmentSchema,
+		canonicalizeChangeJudgment,
+		func(value changeJudgment) artifact.ID { return value.ID },
+		func(value *changeJudgment, id artifact.ID) { value.ID = id },
+	)
+})
 
 // canonicalizeChangeJudgment refuses a judgment without its proposal, its
 // control or their reports, and recomputes whether the proposal is kept from

@@ -50,7 +50,7 @@ func TestPortedMechanismsFollowModelFacts(t *testing.T) {
 			OpenOptions{}, facts{}},
 		{"llama", func(t *testing.T) string { return testutil.HermeticLlamaGGUF(t, hermeticContext) }, OpenOptions{}, facts{}},
 		{"qwen4exp's block-sparse attention, its gated-delta layers at Strata's verify geometry",
-			func(t *testing.T) string { return writeFlashNextFixture(t, strataFlashNextWindows) }, OpenOptions{}, facts{qsa: true, windows: true}},
+			func(t *testing.T) string { return writeFlashNextFixture(t, strataFlashNextWindows()) }, OpenOptions{}, facts{qsa: true, windows: true}},
 		{"qwen4exp's block-sparse attention, its gated-delta layers at another state width",
 			func(t *testing.T) string { return writeFlashNextFixture(t, strataFlashNext) }, OpenOptions{}, facts{qsa: true}},
 	} {

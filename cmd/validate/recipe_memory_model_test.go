@@ -17,8 +17,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-var budgetContract = artifact.JSONContract(artifact.KindEvidence, "overgo/recipe-memory-budgets/v1")
-
 type signedBudgets struct {
 	Table     json.RawMessage
 	Signature []byte
@@ -133,6 +131,7 @@ func TestCompositeRecipeMemoryBudgets(t *testing.T) {
 	key := testcheck.Must(hex.DecodeString("5c28de0dc5d886a756aef618347fae7896c5ba36e31d9dfa78d62f0e605cff77"))(t)
 	// The exported document must have the identity read back from OvergoDB.
 	path := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "packed-http", "tiers", "summary.json")
+	budgetContract := artifact.JSONContract(artifact.KindEvidence, "overgo/recipe-memory-budgets/v1")
 	content := testcheck.Must(budgetContract.ContentBytes(testcheck.Must(artifact.ReadContentFile(path))(t)))(t)
 	doc := testcheck.Must(artifact.DecodeJSON[signedBudgets](budgetContract, content, id))(t)
 	if !ed25519.Verify(key, doc.Table, doc.Signature) || !bytes.Equal(doc.Table, budgetTable(t, roots)) {

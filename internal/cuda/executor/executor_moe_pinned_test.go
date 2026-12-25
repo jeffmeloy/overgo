@@ -40,7 +40,7 @@ import (
 // real geometry or quantized banks, has no pin: none is recorded without parity.
 func TestExecutorMoEOutputBitsArePinned(t *testing.T) {
 	cuda := newFixtureExecutor(t)
-	for _, pinned := range moePinnedCases {
+	for _, pinned := range moePinnedCases() {
 		t.Run(pinned.name, func(t *testing.T) {
 			bankTypes := []dtype.Type{dtype.F32, dtype.BF16}
 			if pinned.storage != dtype.F32 || pinned.banks != [3]dtype.Type{} {
@@ -112,60 +112,64 @@ type moePinnedCase struct {
 	prompt bool
 }
 
-var moePinnedCases = []moePinnedCase{
-	// Unlimited-OCR's routed layer: 64 experts, top-6, 896 wide, hidden 1280.
-	{name: "ocr", hidden: 1280, routerHidden: 1280, intermediate: 896, experts: 64, tokens: 5, divisor: 1, topK: 6,
-		routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, scale: 1},
-	// 600 intermediate rows end the down projection on a partial tile.
-	{name: "normalized-scaled", hidden: 24, routerHidden: 24, intermediate: 600, experts: 8, tokens: 4, divisor: 1, topK: 3,
-		routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1.25,
-		expertScale: true, reference: true},
-	{name: "sigmoid-fused-biased", hidden: 24, routerHidden: 24, intermediate: 600, experts: 8, tokens: 4, divisor: 1, topK: 3,
-		routing: tensor.MoERoutingSigmoid, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1.5,
-		fused: true, selectionBias: true, reference: true},
-	{name: "selected-clamped", hidden: 24, routerHidden: 24, intermediate: 256, experts: 8, tokens: 4, divisor: 1, topK: 3,
-		routing: tensor.MoERoutingSqrtSoftplus, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1,
-		clamp: 0.15, selected: true, reference: true},
-	{name: "openai", hidden: 24, routerHidden: 24, intermediate: 300, experts: 8, tokens: 4, divisor: 1, topK: 3,
-		routing: tensor.MoERoutingSelectedSoftmax, activation: tensor.MoEActivationSwiGLUOAI, scale: 1,
-		biases: true, reference: true},
-	{name: "grouped-relu-squared", hidden: 24, routerHidden: 40, intermediate: 300, experts: 8, tokens: 4, divisor: 2, topK: 3,
-		routing: tensor.MoERoutingSigmoid, activation: tensor.MoEActivationReLUSquared, normalize: true, scale: 1.25,
-		ungated: true, selectionBias: true, reference: true},
-	{name: "gelu", hidden: 24, routerHidden: 24, intermediate: 300, experts: 8, tokens: 4, divisor: 1, topK: 3,
-		routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationGELU, normalize: true, scale: 1,
-		expertScale: true, reference: true},
-	{name: "relu", hidden: 24, routerHidden: 24, intermediate: 300, experts: 8, tokens: 4, divisor: 1, topK: 3,
-		routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationReLU, scale: 0.75, reference: true},
-	{name: "ungated", hidden: 24, routerHidden: 24, intermediate: 300, experts: 8, tokens: 4, divisor: 1, topK: 3,
-		routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1,
-		ungated: true, reference: true},
-	// More experts than one block has threads.
-	{name: "many-experts", hidden: 16, routerHidden: 16, intermediate: 8, experts: 300, tokens: 3, divisor: 1, topK: 4,
-		routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1, reference: true},
-	// Seventy tokens of sixteen 8192-wide experts need more scratch than one
-	// launch group holds.
-	{name: "token-groups", hidden: 8, routerHidden: 8, intermediate: 8192, experts: 16, tokens: 70, divisor: 1, topK: 16,
-		routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1, reference: true},
-	moePinnedQuantizedCase(dtype.Q8_0),
-	moePinnedQuantizedCase(dtype.Q4_0),
-	moePinnedQuantizedCase(dtype.Q4K),
-	moePinnedQuantizedCase(dtype.IQ4XS),
-	moePinnedQuantizedCase(dtype.TQ2_0),
-	moePinnedQuantizedCase(dtype.MXFP4),
-	moePinnedQuantizedCase(dtype.Q1_0),
-	{name: "mixed-iq", hidden: 256, routerHidden: 256, intermediate: 640, experts: 4, tokens: 3, divisor: 1, topK: 2,
-		routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1.25,
-		banks: [3]dtype.Type{dtype.IQ3S, dtype.IQ4XS, dtype.IQ4NL}, reference: true},
-	{name: "mixed-tail", hidden: 25, routerHidden: 25, intermediate: 17, experts: 4, tokens: 3, divisor: 1, topK: 3,
-		routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1,
-		banks: [3]dtype.Type{dtype.BF16, dtype.F32, dtype.F32}, reference: true},
-	{name: "mixed-float", hidden: 32, routerHidden: 32, intermediate: 320, experts: 4, tokens: 3, divisor: 1, topK: 2,
-		routing: tensor.MoERoutingSigmoid, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1,
-		banks: [3]dtype.Type{dtype.BF16, dtype.F32, dtype.Q8_0}, reference: true},
-	{name: "mixed-fused", hidden: 256, routerHidden: 256, intermediate: 640, experts: 4, tokens: 3, divisor: 1, topK: 2,
-		routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1,
-		banks: [3]dtype.Type{dtype.IQ4XS, dtype.IQ4XS, dtype.IQ4NL}, fused: true, reference: true},
+// moePinnedCases are the cases, built when a test asks for them. The quantized ones read their storage type's block
+// size, and a table built as the package started made any change it named owe every test of the package.
+func moePinnedCases() []moePinnedCase {
+	return []moePinnedCase{
+		// Unlimited-OCR's routed layer: 64 experts, top-6, 896 wide, hidden 1280.
+		{name: "ocr", hidden: 1280, routerHidden: 1280, intermediate: 896, experts: 64, tokens: 5, divisor: 1, topK: 6,
+			routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, scale: 1},
+		// 600 intermediate rows end the down projection on a partial tile.
+		{name: "normalized-scaled", hidden: 24, routerHidden: 24, intermediate: 600, experts: 8, tokens: 4, divisor: 1, topK: 3,
+			routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1.25,
+			expertScale: true, reference: true},
+		{name: "sigmoid-fused-biased", hidden: 24, routerHidden: 24, intermediate: 600, experts: 8, tokens: 4, divisor: 1, topK: 3,
+			routing: tensor.MoERoutingSigmoid, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1.5,
+			fused: true, selectionBias: true, reference: true},
+		{name: "selected-clamped", hidden: 24, routerHidden: 24, intermediate: 256, experts: 8, tokens: 4, divisor: 1, topK: 3,
+			routing: tensor.MoERoutingSqrtSoftplus, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1,
+			clamp: 0.15, selected: true, reference: true},
+		{name: "openai", hidden: 24, routerHidden: 24, intermediate: 300, experts: 8, tokens: 4, divisor: 1, topK: 3,
+			routing: tensor.MoERoutingSelectedSoftmax, activation: tensor.MoEActivationSwiGLUOAI, scale: 1,
+			biases: true, reference: true},
+		{name: "grouped-relu-squared", hidden: 24, routerHidden: 40, intermediate: 300, experts: 8, tokens: 4, divisor: 2, topK: 3,
+			routing: tensor.MoERoutingSigmoid, activation: tensor.MoEActivationReLUSquared, normalize: true, scale: 1.25,
+			ungated: true, selectionBias: true, reference: true},
+		{name: "gelu", hidden: 24, routerHidden: 24, intermediate: 300, experts: 8, tokens: 4, divisor: 1, topK: 3,
+			routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationGELU, normalize: true, scale: 1,
+			expertScale: true, reference: true},
+		{name: "relu", hidden: 24, routerHidden: 24, intermediate: 300, experts: 8, tokens: 4, divisor: 1, topK: 3,
+			routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationReLU, scale: 0.75, reference: true},
+		{name: "ungated", hidden: 24, routerHidden: 24, intermediate: 300, experts: 8, tokens: 4, divisor: 1, topK: 3,
+			routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1,
+			ungated: true, reference: true},
+		// More experts than one block has threads.
+		{name: "many-experts", hidden: 16, routerHidden: 16, intermediate: 8, experts: 300, tokens: 3, divisor: 1, topK: 4,
+			routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1, reference: true},
+		// Seventy tokens of sixteen 8192-wide experts need more scratch than one
+		// launch group holds.
+		{name: "token-groups", hidden: 8, routerHidden: 8, intermediate: 8192, experts: 16, tokens: 70, divisor: 1, topK: 16,
+			routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1, reference: true},
+		moePinnedQuantizedCase(dtype.Q8_0),
+		moePinnedQuantizedCase(dtype.Q4_0),
+		moePinnedQuantizedCase(dtype.Q4K),
+		moePinnedQuantizedCase(dtype.IQ4XS),
+		moePinnedQuantizedCase(dtype.TQ2_0),
+		moePinnedQuantizedCase(dtype.MXFP4),
+		moePinnedQuantizedCase(dtype.Q1_0),
+		{name: "mixed-iq", hidden: 256, routerHidden: 256, intermediate: 640, experts: 4, tokens: 3, divisor: 1, topK: 2,
+			routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1.25,
+			banks: [3]dtype.Type{dtype.IQ3S, dtype.IQ4XS, dtype.IQ4NL}, reference: true},
+		{name: "mixed-tail", hidden: 25, routerHidden: 25, intermediate: 17, experts: 4, tokens: 3, divisor: 1, topK: 3,
+			routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1,
+			banks: [3]dtype.Type{dtype.BF16, dtype.F32, dtype.F32}, reference: true},
+		{name: "mixed-float", hidden: 32, routerHidden: 32, intermediate: 320, experts: 4, tokens: 3, divisor: 1, topK: 2,
+			routing: tensor.MoERoutingSigmoid, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1,
+			banks: [3]dtype.Type{dtype.BF16, dtype.F32, dtype.Q8_0}, reference: true},
+		{name: "mixed-fused", hidden: 256, routerHidden: 256, intermediate: 640, experts: 4, tokens: 3, divisor: 1, topK: 2,
+			routing: tensor.MoERoutingSoftmax, activation: tensor.MoEActivationSiLU, normalize: true, scale: 1,
+			banks: [3]dtype.Type{dtype.IQ4XS, dtype.IQ4XS, dtype.IQ4NL}, fused: true, reference: true},
+	}
 }
 
 // moePinnedQuantizedCase: a block-aligned node whose intermediate width spans
@@ -417,7 +421,7 @@ func (c moePinnedCase) prepare(t testing.TB, cuda *Executor, bankType dtype.Type
 }
 
 func TestExecutorMoENativeCompute(t *testing.T) {
-	for _, c := range moePinnedCases {
+	for _, c := range moePinnedCases() {
 		if !c.reference {
 			continue
 		}
@@ -1182,7 +1186,7 @@ func BenchmarkMoEGroupedMatrices(b *testing.B) {
 	for _, tokens := range []uint64{1, 4, 128} {
 		b.Run(fmt.Sprintf("tokens=%d", tokens), func(b *testing.B) {
 			var c moePinnedCase
-			for _, fixture := range moePinnedCases {
+			for _, fixture := range moePinnedCases() {
 				if fixture.name == "mixed-iq" {
 					c = fixture
 				}

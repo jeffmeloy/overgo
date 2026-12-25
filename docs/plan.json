@@ -80,16 +80,52 @@
           ]
         },
         {
+          "id": "h3-guide-placement",
+          "title": "Place a previous hop's latent tail as an H3 shot's guide rows: lengths, order, positions, clocks and noise as SGUN's guide node and ComfyUI pack them.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestH3AVGuideAgainstComfy$'",
+          "files": [
+            "internal/latentimage"
+          ],
+          "rationale": "9 of 27 pinned shots anchor a guide (SQA-997). v14's guide is condition rows, not a start latent or a mask: of a 12-latent tail the last 7 latents (3,570 rows, picture clock, 0.999 of the row plus 0.001 seeded noise) and the last 36 or 37 audio ticks by the tail's overhang (sound clock), packed between the text and the pictures at the target's own first positions. One recording serves all four guide rows: placement for both overhang signs, one velocity, drift and a 39-frame two-pass shot."
+        },
+        {
+          "id": "h3-drift-tail",
+          "title": "Pull a hop's first-pass latent to hop 1's 48 channel numbers and save its tail, as SGUN's drift correction and BookStudio's bridge do.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestRef2VADriftAndTailAgainstComfy$'",
+          "files": [
+            "internal/latentvideo"
+          ],
+          "rationale": "Hop 1 writes 24 channel means and 24 deviations over latent frames 7 to T-7. A later hop moves that body toward them: gain clamped to 0.8..1.25, shift to half a deviation, weight ramped over 5 frames to 0.35; audio and the 7 latents at each end are untouched. The tail is the corrected latent's last 12 latents and 65 ticks with its overhang in metadata. Untouched parts and metadata bit for bit; the body within a bound derived from float32 reduction order.",
+          "depends_on": [
+            "bookstudio-integration/h3-guide-placement"
+          ]
+        },
+        {
           "id": "h3-guide-anchor",
           "title": "Continue an H3 shot from the previous hop's first-pass latent tail and drift numbers, as BookStudio v14 chains hops.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3GuidedShot$'",
           "files": [
             "internal/latentvideo",
-            "internal/server",
-            "internal/mediacapability",
             "cmd/evaluate"
           ],
-          "rationale": "9 of 27 pinned shots anchor a guide (SQA-997). v14 chains hops with no VAE round trip: the 22-frame tail of the 960x544 pass's latent, video and end-aligned audio with its overhang, is taken before the upscale and set at frame 0 of the next hop, and 48 numbers (24 channel means, 24 deviations) pull each hop to hop 1's. Audio stays the first pass's. Served as continuation_latent_id, overlap_frames, drift_stats, save_tail. A tail with its drift numbers is staged: bookstudio/dcc_v14_painterly/seam_test."
+          "rationale": "v14 chains hops with no VAE round trip. The shot's first pass takes the previous hop's tail as guide rows and hop 1's drift numbers, corrects its latent before the upscale and saves its own tail; the second pass has no guide and audio stays the first pass's. Held in one call's velocity against ComfyUI's, then a 39-frame two-pass guided draw within a multiple of ComfyUI's own kernel spread. Limits: says nothing of seam quality, and the routed 362-frame hop with guide rows as sinks is not recorded.",
+          "depends_on": [
+            "bookstudio-integration/h3-drift-tail"
+          ]
+        },
+        {
+          "id": "h3-guide-served",
+          "title": "Serve a continued H3 shot: a stored tail in, the hop's tail and hop 1's drift numbers out.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedH3Ref2VAShot$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/server",
+            "internal/mediacapability"
+          ],
+          "rationale": "Fields continuation_latent_id, overlap_frames (22 with a continuation, else 0), drift_stats (2 by 24, required with a continuation, as v14 refuses a hop with no drift file) and save_tail; the response carries tail_latent_id and hop 1's drift_stats. No new test: one continued 39-frame case in the served shot test. Open: how the workflow runtime stores a second output artifact. BookStudio confirms the names, then lifts its refusal of continued ref2va requests on its side.",
+          "depends_on": [
+            "bookstudio-integration/h3-guide-anchor"
+          ]
         },
         {
           "id": "h3-platos-key-encoder",

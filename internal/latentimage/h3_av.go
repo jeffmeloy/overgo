@@ -21,10 +21,10 @@ import (
 
 // The audio-video model is the H3 image stack with an audio stream beside the video one. ComfyUI 892d255e7,
 // comfy/ldm/minimax/model.py and the MiniMaxH3 entry of comfy/supported_models.py: the packed sequence is
-// [text | reference pictures | reference audio | audio | video], an audio tick is 32 channels on each of two stereo
-// rows, the video stream samples at flow shift 12 and the audio stream at 3, a latent frame spans 5/3 of an audio
-// tick for each of its 1, 4, 4, 4, 4 pixel frames, and a reference audio is pinned clean at time 1 where a reference
-// picture is pinned at h3Augment.
+// [text | guide video | guide audio | reference pictures | reference audio | audio | video], an audio tick is 32
+// channels on each of two stereo rows, the video stream samples at flow shift 12 and the audio stream at 3, a latent
+// frame spans 5/3 of an audio tick for each of its 1, 4, 4, 4, 4 pixel frames, and a reference audio is pinned clean
+// at time 1 where a reference picture is pinned at h3Augment.
 const (
 	h3AudioChannels = 32
 	h3AudioStreams  = 2
@@ -45,6 +45,13 @@ const (
 	h3RoutedRows = 12288
 	h3RoutedTau  = 1.3
 	h3RoutedFrom = 0.2
+)
+
+// A clip's latent grid, ComfyUI's MiniMaxH3 temporal shape (comfy_extras/nodes_minimax_h3.py): its first 5 pixel
+// frames are 2 latent frames, and each 17 pixel frames after them are 5 more.
+const (
+	h3HeadFrames, h3HeadLatents = 5, 2
+	h3RunFrames, h3RunLatents   = 17, 5
 )
 
 // A row's modulation is its clock's row of three modalities: video 0, text 1, audio 2. The clocks are the video
@@ -76,6 +83,52 @@ type H3AVRequest struct {
 	Width, Height, Frames, Ticks int
 	// Seed is the sampler's, which restarts the noise mixed into each pinned picture.
 	Seed int64
+	// Guide, where set, is a previous clip's end the clip continues from.
+	Guide *H3AVTail
+}
+
+// H3AVTail is a previous clip's end, whose last Context pixel frames a clip repeats as condition rows ahead of its
+// references, at its own first positions (ComfyUI's minimax_keyframes at frame 0): Frames latent frames of video,
+// planar [24,Frames,Height,Width] on the clip's grid, their audio planar [32,2,ticks], and Overhang, the ticks that
+// audio ran past its pixel frames.
+type H3AVTail struct {
+	Video    []float32
+	Frames   int
+	Audio    []float32
+	Overhang float64
+	Context  int
+}
+
+// guide is what SGUN's MiniMaxH3LatentContinuationGuide (ComfyUI-H3-Latent-Guide-SGUN b4330fd) makes of the tail for
+// the clip r draws: the video of its last Context pixel frames, pinned as a reference picture is, and as much of its
+// audio as ends where that video ends on the clip's 40 Hz grid, pinned clean as a reference sound is. A context the
+// tail cannot give whole, and audio that would start after the clip's first frame, are refused where SGUN would
+// shorten the context or move the audio.
+func (t H3AVTail) guide(r H3AVRequest) (video, audio []float32, frames int, err error) {
+	cells, ticks := r.Height*r.Width, len(t.Audio)/(h3AudioChannels*h3AudioStreams)
+	held := (t.Frames-h3HeadLatents)/h3RunLatents*h3RunFrames + h3HeadFrames
+	if t.Frames < h3HeadLatents || (t.Frames-h3HeadLatents)%h3RunLatents != 0 || len(t.Video) != h3Channels*t.Frames*cells ||
+		ticks != int(math.RoundToEven(float64(held)*h3FrameRescale)) || len(t.Audio) != ticks*h3AudioChannels*h3AudioStreams || !(math.Abs(t.Overhang) < float64(ticks)) {
+		return nil, nil, 0, errors.New("H3 AV guide: the tail is not a clip's video [24,5k+2,height,width] on the clip's grid, its audio [32,2,ticks] and an overhang within them")
+	}
+	frames = (t.Context-h3HeadFrames)/h3RunFrames*h3RunLatents + h3HeadLatents
+	if t.Context < h3HeadFrames || (t.Context-h3HeadFrames)%h3RunFrames != 0 || t.Context > held || frames >= r.Frames {
+		return nil, nil, 0, fmt.Errorf("H3 AV guide: %d frames of context are not whole latent frames of a %d-frame tail short of the clip's %d latent frames", t.Context, held, r.Frames)
+	}
+	for c := range h3Channels {
+		video = append(video, t.Video[((c+1)*t.Frames-frames)*cells:(c+1)*t.Frames*cells]...)
+	}
+	// Python rounds half to even, and SGUN anchors the audio (end-n)/(5/3) frames into the clip.
+	span := float64(t.Context) * h3FrameRescale
+	end := max(1, int(math.RoundToEven(span+t.Overhang)))
+	n := min(ticks, end, int(math.RoundToEven(span)))
+	if n != end {
+		return nil, nil, 0, fmt.Errorf("H3 AV guide: the tail's audio would start %d ticks into the clip", end-n)
+	}
+	for row := range h3AudioChannels * h3AudioStreams {
+		audio = append(audio, t.Audio[(row+1)*ticks-n:(row+1)*ticks]...)
+	}
+	return video, audio, frames, nil
 }
 
 type h3AVLayout struct {
@@ -83,6 +136,22 @@ type h3AVLayout struct {
 	sounds       []float32
 	audio, video int
 	gridH, gridW int
+	// guideVideo and guideAudio are a guide's rows at the head of refs and sounds.
+	guideVideo, guideAudio int
+}
+
+// h3AVRun is a run of one stream's rows in the packed sequence.
+type h3AVRun struct {
+	audio       bool
+	start, rows int
+}
+
+// runs are the streams' rows after the text in the packed sequence's order: a guide's video and audio, the reference
+// pictures and sounds, then the clip's audio and video. Each stream holds its condition rows ahead of its own.
+func (p h3AVLayout) runs() []h3AVRun {
+	pictures, sounds := len(p.refs)/h3Features, len(p.sounds)/h3AudioChannels
+	return []h3AVRun{{false, 0, p.guideVideo}, {true, 0, p.guideAudio}, {false, p.guideVideo, pictures - p.guideVideo},
+		{true, p.guideAudio, sounds - p.guideAudio}, {true, sounds, p.audio}, {false, pictures, p.video}}
 }
 
 func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
@@ -103,7 +172,66 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 		}
 		p.row(freq, uint32(tag), float32(i), 0, 0)
 	}
-	// References take the time axis ahead of the clip: one unit a picture, one a tick of audio.
+	// References take the time axis ahead of the clip: one unit a picture, one a tick of audio. The clip's time, and a
+	// guide's, starts after them.
+	origin := float64(p.text + len(r.Pictures))
+	for _, sound := range r.Sounds {
+		origin += float64(len(sound) / (h3AudioChannels * h3AudioStreams))
+	}
+	// Each stereo row runs along time from start at one edge of the clip's own columns.
+	stereo := func(mod uint32, start float64, ticks int) {
+		for _, edge := range [h3AudioStreams]int{0, p.gridW - 1} {
+			for i := range ticks {
+				p.row(freq, mod, float32(start+float64(i)), 0, h3Axis(edge, p.gridW, area))
+			}
+		}
+	}
+	// A clip's latent frames advance from its start by their 1, 4, 4, 4, 4 pixel frames.
+	clip := func(mod uint32, frames int) {
+		var elapsed float64
+		for i := range frames {
+			p.frame(freq, mod, float32(origin+elapsed), p.gridH, p.gridW)
+			span := 4 * h3FrameRescale
+			if i%h3RunLatents == 0 {
+				span = h3FrameRescale
+			}
+			elapsed += span
+		}
+	}
+	// Every pinned picture restarts the generator, after patchification.
+	pin := func(rows []float32) error {
+		noise, err := torchrng.CPUNormal(r.Seed, len(rows))
+		if err != nil {
+			return err
+		}
+		for j := range rows {
+			rows[j] = h3Augment*rows[j] + (1-h3Augment)*noise[j]
+		}
+		p.refs = append(p.refs, rows...)
+		return nil
+	}
+	// A guide's rows come first, at the clip's own first positions on the pinned pictures' and sounds' clocks.
+	if r.Guide != nil {
+		video, audio, frames, err := r.Guide.guide(r)
+		if err != nil {
+			return p, err
+		}
+		ticks := len(audio) / (h3AudioChannels * h3AudioStreams)
+		if frames > (maxRows-len(p.mod))/area || ticks > (maxRows-len(p.mod))/h3AudioStreams {
+			return p, errors.New("H3 AV: packed sequence exceeds CUDA geometry")
+		}
+		rows, _, _, err := media.PackPlanar(video, h3Channels, frames*r.Height, r.Width, h3Patch, media.PatchChannelsFirst)
+		if err != nil {
+			return p, fmt.Errorf("H3 AV guide: %w", err)
+		}
+		if err := pin(rows); err != nil {
+			return p, err
+		}
+		clip(h3PictureClock*3, frames)
+		p.sounds = append(p.sounds, packH3Audio(audio)...)
+		stereo(h3SoundClock*3+h3AudioModality, origin, ticks)
+		p.guideVideo, p.guideAudio = len(rows)/h3Features, h3AudioStreams*ticks
+	}
 	cursor := float64(p.text)
 	for i, pic := range r.Pictures {
 		rows, gh, gw, err := media.PackPlanar(pic.Latent, h3Channels, pic.Height, pic.Width, h3Patch, media.PatchChannelsFirst)
@@ -113,25 +241,11 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 		if gh*gw > maxRows-len(p.mod) {
 			return p, errors.New("H3 AV: packed sequence exceeds CUDA geometry")
 		}
-		// Every reference restarts the generator, after patchification.
-		noise, err := torchrng.CPUNormal(r.Seed, len(rows))
-		if err != nil {
+		if err := pin(rows); err != nil {
 			return p, err
 		}
-		for j := range rows {
-			rows[j] = h3Augment*rows[j] + (1-h3Augment)*noise[j]
-		}
-		p.refs = append(p.refs, rows...)
 		p.frame(freq, h3PictureClock*3, float32(cursor), gh, gw)
 		cursor++
-	}
-	// Each stereo row runs along time at one edge of the clip's own columns.
-	stereo := func(mod uint32, ticks int) {
-		for _, edge := range [h3AudioStreams]int{0, p.gridW - 1} {
-			for i := range ticks {
-				p.row(freq, mod, float32(cursor+float64(i)), 0, h3Axis(edge, p.gridW, area))
-			}
-		}
 	}
 	for i, sound := range r.Sounds {
 		ticks := len(sound) / (h3AudioChannels * h3AudioStreams)
@@ -139,22 +253,14 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 			return p, fmt.Errorf("H3 AV: reference audio %d is not [32,2,ticks] within CUDA geometry", i+1)
 		}
 		p.sounds = append(p.sounds, packH3Audio(sound)...)
-		stereo(h3SoundClock*3+h3AudioModality, ticks)
+		stereo(h3SoundClock*3+h3AudioModality, cursor, ticks)
 		cursor += float64(ticks)
 	}
 	if p.audio+p.video > maxRows-len(p.mod) {
 		return p, errors.New("H3 AV: packed sequence exceeds CUDA geometry")
 	}
-	stereo(h3AudioClock*3+h3AudioModality, r.Ticks)
-	var elapsed float64
-	for i := range r.Frames {
-		p.frame(freq, h3VideoClock*3, float32(cursor+elapsed), p.gridH, p.gridW)
-		span := 4 * h3FrameRescale
-		if i%5 == 0 {
-			span = h3FrameRescale
-		}
-		elapsed += span
-	}
+	stereo(h3AudioClock*3+h3AudioModality, origin, r.Ticks)
+	clip(h3VideoClock*3, r.Frames)
 	return p, nil
 }
 
@@ -219,13 +325,14 @@ func compileH3AV(p h3AVLayout, routed bool) (*h3Graph, error) {
 	video = g.round(dense("video_patch_proj", video, h3Hidden))
 	audio = g.round(dense("audio_patch_proj", audio, h3Hidden))
 	x := g.text
-	for _, rows := range []struct {
-		stream      *tensor.Tensor
-		start, rows uint64
-	}{{video, 0, pictures}, {audio, 0, sounds}, {audio, sounds, uint64(p.audio)}, {video, pictures, uint64(p.video)}} {
-		// A shot without a reference picture or sound has no rows of it, and a slice has no zero dimension.
-		if rows.rows > 0 {
-			x = b.Concat(x, b.FlatSlice(rows.stream, rows.start*h3Hidden, h3Hidden, rows.rows), 1)
+	for _, run := range p.runs() {
+		// A shot without a guide, a reference picture or a sound has no rows of it, and a slice has no zero dimension.
+		if run.rows > 0 {
+			stream := video
+			if run.audio {
+				stream = audio
+			}
+			x = b.Concat(x, b.FlatSlice(stream, uint64(run.start)*h3Hidden, h3Hidden, uint64(run.rows)), 1)
 		}
 	}
 	for i := range h3Layers {

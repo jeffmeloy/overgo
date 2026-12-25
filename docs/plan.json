@@ -6,25 +6,13 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-guide-placement",
-          "title": "Place a previous hop's latent tail as an H3 shot's guide rows: lengths, order, positions, clocks and noise as SGUN's guide node and ComfyUI pack them.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestH3AVGuideAgainstComfy$'",
-          "files": [
-            "internal/latentimage"
-          ],
-          "rationale": "9 of 27 pinned shots anchor a guide (SQA-997). v14's guide is condition rows, not a start latent or a mask: of a 12-latent tail the last 7 latents (3,570 rows, picture clock, 0.999 of the row plus 0.001 seeded noise) and the last 36 or 37 audio ticks by the tail's overhang (sound clock), packed between the text and the pictures at the target's own first positions. One recording serves all four guide rows: placement for both overhang signs, one velocity, drift and a 39-frame two-pass shot."
-        },
-        {
           "id": "h3-drift-tail",
           "title": "Pull a hop's first-pass latent to hop 1's 48 channel numbers and save its tail, as SGUN's drift correction and BookStudio's bridge do.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestRef2VADriftAndTailAgainstComfy$'",
           "files": [
             "internal/latentvideo"
           ],
-          "rationale": "Hop 1 writes 24 channel means and 24 deviations over latent frames 7 to T-7. A later hop moves that body toward them: gain clamped to 0.8..1.25, shift to half a deviation, weight ramped over 5 frames to 0.35; audio and the 7 latents at each end are untouched. The tail is the corrected latent's last 12 latents and 65 ticks with its overhang in metadata. Untouched parts and metadata bit for bit; the body within a bound derived from float32 reduction order.",
-          "depends_on": [
-            "bookstudio-integration/h3-guide-placement"
-          ]
+          "rationale": "Hop 1 writes 24 channel means and 24 deviations over latent frames 7 to T-7. A later hop moves that body toward them: gain clamped to 0.8..1.25, shift to half a deviation, weight ramped over 5 frames to 0.35; audio and the 7 latents at each end are untouched. The tail is the corrected latent's last 12 latents and 65 ticks with its overhang in metadata. Untouched parts and metadata bit for bit; the body within a bound derived from float32 reduction order."
         },
         {
           "id": "h3-guide-anchor",

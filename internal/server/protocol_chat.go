@@ -32,10 +32,12 @@ type chatCompletionRequest struct {
 	AddPrompt      *bool                  `json:"add_generation_prompt"`
 	TemplateKwargs map[string]any         `json:"chat_template_kwargs"`
 	MaxTokens      *int                   `json:"max_tokens"`
-	Stop           json.RawMessage        `json:"stop"`
-	N              int                    `json:"n"`
-	JSONSchema     json.RawMessage        `json:"json_schema"`
-	ResponseFormat json.RawMessage        `json:"response_format"`
+	// MaxCompletionTokens is OpenAI's newer name for max_tokens; a request may give either, or both when they agree.
+	MaxCompletionTokens *int            `json:"max_completion_tokens"`
+	Stop                json.RawMessage `json:"stop"`
+	N                   int             `json:"n"`
+	JSONSchema          json.RawMessage `json:"json_schema"`
+	ResponseFormat      json.RawMessage `json:"response_format"`
 	samplingParameters
 	Stream        bool               `json:"stream"`
 	StreamOptions *chatStreamOptions `json:"stream_options"`
@@ -431,8 +433,16 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 			return
 		}
 	}
+	requestedTokens, tokensField := body.MaxTokens, "max_tokens"
+	if body.MaxCompletionTokens != nil {
+		if body.MaxTokens != nil && *body.MaxTokens != *body.MaxCompletionTokens {
+			writeInvalidRequest(response, errors.New("max_tokens and max_completion_tokens disagree"))
+			return
+		}
+		requestedTokens, tokensField = body.MaxCompletionTokens, "max_completion_tokens"
+	}
 	maxTokens, err := boundedProtocolTokens(
-		body.MaxTokens, h.defaultOutputTokens, h.config.MaxTokens, "max_tokens", false,
+		requestedTokens, h.defaultOutputTokens, h.config.MaxTokens, tokensField, false,
 	)
 	if err != nil {
 		writeInvalidRequest(response, err)

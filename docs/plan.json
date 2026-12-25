@@ -6,16 +6,6 @@
       "title": "Small host fixes first: each gives card time or a client back to everything below it.",
       "steps": [
         {
-          "id": "chat-openai-fields",
-          "title": "Accept OpenAI's max_completion_tokens and a tool's strict flag on the chat route.",
-          "verify": "go test -count=1 ./internal/modelapi ./internal/server -run '^(TestChatToolAcceptsStrict|TestChatCompletionMaxCompletionTokens)$'",
-          "files": [
-            "internal/modelapi",
-            "internal/server"
-          ],
-          "rationale": "The owner's own change, written against a coding client whose requests trunk refuses: max_completion_tokens is an unknown field and so is strict, which OpenAI clients put on every tool. Both names for the limit are read, and a request that gives two different limits is refused. strict is accepted and not enforced, as the Responses route does."
-        },
-        {
           "id": "retest-one-pass",
           "title": "Run one lane pass for each ask: a finished re-test starts no successor by itself.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestARetestRunsOnePassForEachAsk$'",

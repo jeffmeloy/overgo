@@ -964,6 +964,24 @@ func TestChatCompletionRejectsInvalidStructuredResponseFormats(t *testing.T) {
 	}
 }
 
+// max_completion_tokens is OpenAI's newer name for max_tokens: either is accepted, and both only when they agree.
+func TestChatCompletionMaxCompletionTokens(t *testing.T) {
+	t.Parallel()
+	handler := newTestHandler(t, &fakeGenerator{})
+	for fields, want := range map[string]int{
+		`"max_completion_tokens":1`:                http.StatusOK,
+		`"max_completion_tokens":1,"max_tokens":1`: http.StatusOK,
+		`"max_completion_tokens":1,"max_tokens":2`: http.StatusBadRequest,
+		`"max_completion_tokens":-1`:               http.StatusBadRequest,
+	} {
+		response := serveTestRequest(handler, http.MethodPost, "/v1/chat/completions",
+			`{"messages":[{"role":"user","content":"hi"}],`+fields+`}`)
+		if response.Code != want {
+			t.Fatalf("fields %s status = %d response=%s", fields, response.Code, response.Body.String())
+		}
+	}
+}
+
 func TestChatCompletionAliasAndInputTokens(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})

@@ -142,6 +142,9 @@ type ChatToolDefinition struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description,omitzero"`
 	Parameters  map[string]any `json:"parameters"`
+	// Strict is OpenAI's request that arguments follow the schema exactly; it is accepted and not enforced, as the
+	// Responses protocol does, so clients that mark every tool strict reach the model.
+	Strict *bool `json:"strict,omitzero"`
 }
 
 // ChatFormatOptions are how a chat template renders a conversation: its tools, the generation prompt, thinking and the

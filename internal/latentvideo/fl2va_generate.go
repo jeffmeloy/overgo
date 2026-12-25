@@ -38,20 +38,25 @@ func fl2vaTokenizer() (string, error) {
 		return "", err
 	}
 	dir := roots.References("Qwen3-VL-Embedding-2B")
-	for name, want := range map[string]string{
-		"merges.txt":            "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
-		"tokenizer_config.json": "355f2b4e5bad7b01f11ef6cb68ebc176f61b95c3276092ea225b1bea0e01e95c",
-		"vocab.json":            "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
-	} {
-		id, err := heldfile.Session.Identity(filepath.Join(dir, name))
+	return dir, boundFiles(map[string]string{
+		filepath.Join(dir, "merges.txt"):            "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+		filepath.Join(dir, "tokenizer_config.json"): "355f2b4e5bad7b01f11ef6cb68ebc176f61b95c3276092ea225b1bea0e01e95c",
+		filepath.Join(dir, "vocab.json"):            "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+	})
+}
+
+// boundFiles refuses a file whose bytes have another digest than the one its path is given with.
+func boundFiles(files map[string]string) error {
+	for path, want := range files {
+		id, err := heldfile.Session.Identity(path)
 		if err != nil {
-			return "", err
+			return err
 		}
 		if id.DigestHex() != want {
-			return "", fmt.Errorf("FL2VA: unexpected tokenizer file %s", name)
+			return fmt.Errorf("H3: %s is not the file this code reads", path)
 		}
 	}
-	return dir, nil
+	return nil
 }
 
 func (o *FL2VAOutput) bindPrompt(ctx context.Context, store artifact.Repository, root string, def recipe.Definition) error {

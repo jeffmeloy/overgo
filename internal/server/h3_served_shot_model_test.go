@@ -32,10 +32,11 @@ import (
 // at the refinement's canvas, which only the upscale and the second pass reach, of the frames asked for, moving,
 // with sound, whose run records the references sent as its sources. The shot saves its tail, and the same request asked
 // again is answered with the same clip, tail and drift numbers. A hop of 56 frames, the fewest that leave a body for
-// the drift correction, continued from that stored tail and those numbers is drawn whole, its tail saved as an
-// overlapping hop's; a continuation without the numbers or of another overlap is refused. The hop opens on the first
-// hop's 22 frames in their order: measured in levels of 255, it sits 4.1 from them, 8.5 from them in reverse and,
-// drawn with no continuation, 21.7. How near the clip lies to ComfyUI's is the parity test's to hold, on the same
+// the drift correction, continued from that stored tail and those numbers and conditioned through the Plato's Key
+// (platos_key), as v14's hops are, is drawn whole, its tail saved as an overlapping hop's; a continuation without the
+// numbers or of another overlap is refused. The hop opens on the first hop's 22 frames in their order: measured in
+// levels of 255, it sits 4.2 from them and 8.5 from them in reverse, and 21.7 where the 32B's was drawn with no
+// continuation. How near the clip lies to ComfyUI's is the parity test's to hold, on the same
 // passes, and a continued hop's TestMiniMaxH3GuidedShot's; what else the route refuses is the protocol test's, with no
 // card.
 func TestServedH3Ref2VAShot(t *testing.T) {
@@ -162,7 +163,7 @@ func TestServedH3Ref2VAShot(t *testing.T) {
 			t.Fatalf("a continuation of %s answered %d: %s", refused, drawn.Code, drawn.Body.String())
 		}
 	}
-	continued, opens := drawnClip(shot("continue", hop, continuation+`"overlap_frames":22,"drift_stats":`+string(first.DriftStats)+`,`), hop)
+	continued, opens := drawnClip(shot("continue", hop, continuation+`"platos_key":true,"overlap_frames":22,"drift_stats":`+string(first.DriftStats)+`,`), hop)
 	if seg := segment(continued); seg != `{"context_frames": 22, "overlap_frames": 22}` || continued.DriftStats != nil {
 		t.Fatalf("the continued hop saved a tail of %s with drift numbers %s", seg, continued.DriftStats)
 	}

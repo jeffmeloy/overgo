@@ -127,13 +127,23 @@ func (p Ref2VAPrompt) encodeSounds(ctx context.Context, root string) ([]ref2vaSo
 	return sounds, nil
 }
 
-// encode is the prompt's tokens, states and each token's modality from the encoder it names under root.
+// encode is the prompt's tokens, states and each token's modality from the encoder it names under root. No recipe binds
+// the Plato's Key files, so weights other than those TestMiniMaxH3PlatosKeyEncoder holds to ComfyUI are refused.
 func (p Ref2VAPrompt) encode(ctx context.Context, root string, request latentimage.Request) (tokens []int32, hidden []float32, tags []int32, err error) {
 	if !p.PlatosKey {
 		files, _ := Ref2VAFiles(root)
 		return latentimage.H3Ref2VACondition(ctx, files, request, p.Pictures, p.Labels)
 	}
-	key, err := latentimage.OpenH3PlatosKey(latentimage.H3PlatosKeyFileset(root))
+	files := latentimage.H3PlatosKeyFileset(root)
+	if err := boundFiles(map[string]string{
+		files.Key:  "87b74623938878cdeb1f8dfbc47fa1daf6b803e101eb7627f81a9a3ec771670e",
+		files.Sink: "164b7dff19ba643afe45664960770e197c39639c29a758d77d1e6df27736f285",
+		filepath.Join(files.Donor, "model.safetensors-00001-of-00002.safetensors"): "26a93f066e1916adb13453dae5a0c707c0fbc71299ed98779571a907b8e74c61",
+		filepath.Join(files.Donor, "model.safetensors-00002-of-00002.safetensors"): "cb544bd9bfae93dc59b0f22b292f5933573854a7f9b97835c67060d7d910e188",
+	}); err != nil {
+		return nil, nil, nil, err
+	}
+	key, err := latentimage.OpenH3PlatosKey(files)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -294,7 +304,8 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 // reference sound, as BookStudio's graph wires none for it: its clip keeps the audio track the model draws, as that
 // graph decodes one for every shot. A continued hop names the stored tail a previous hop saved (save_tail, its
 // tail_latent_id) and hop 1's drift numbers, as BookStudio's v14 chains hops; its clip opens with that hop's last 22
-// frames, and all of its frames are returned for the caller to trim, as BookStudio trims ComfyUI's.
+// frames, and all of its frames are returned for the caller to trim, as BookStudio trims ComfyUI's. PlatosKey asks for
+// the encoder v14 conditions its films through (Ref2VAPrompt), and a shot that does not name it takes the 32B.
 type Ref2VAShot struct {
 	Prompt        string      `json:"prompt" role:"prompt"`
 	Width         int         `json:"width,omitempty" role:"width"`
@@ -324,6 +335,7 @@ type Ref2VAShot struct {
 	Overlap       int         `json:"overlap_frames,omitempty"`
 	DriftStats    [][]float64 `json:"drift_stats,omitempty" controls:"fields" label:"drift numbers"`
 	SaveTail      bool        `json:"save_tail,omitempty"`
+	PlatosKey     bool        `json:"platos_key,omitempty" label:"Plato's Key encoder"`
 }
 
 // references are a shot's pictures and sounds, each list its leading filled slots; ordered is false where a slot is
@@ -466,7 +478,7 @@ func (c Ref2VAClips) Saved() (clip, sound string) { return c.Refined, c.First }
 func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADraw, error) {
 	p := Ref2VA()
 	draw := Ref2VADraw{Seed: shot.Seed, Canvases: shot.canvases(p), Frames: cmp.Or(shot.Frames, p.Frames), SaveTail: shot.SaveTail}
-	draw.Prompt = shot.Prompt
+	draw.Prompt, draw.PlatosKey = shot.Prompt, shot.PlatosKey
 	pictures, sounds, _ := shot.references()
 	for _, id := range pictures {
 		picture, _, err := readStoredPicture(ctx, r.store, id)

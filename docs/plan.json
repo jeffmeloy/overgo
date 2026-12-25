@@ -6,16 +6,6 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-platos-key-encoder",
-          "title": "Draw an H3 shot from the Plato's Key encoder's conditioning, chosen by the shot's request.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
-          "files": [
-            "internal/latentvideo",
-            "cmd/evaluate"
-          ],
-          "rationale": "The test's rows come through the shot's own condition writer with the encoder chosen, so the selection is held by rows already checked; the evaluation verb's copy of that writer goes, and with it the refusal of reference sounds. One v14 shot is drawn by hand for its condition time, card peak and host peak against the 32B encoder's 24 s, 2.17 GiB and 1.83 GiB. No draw parity is claimed: draws are chaotic and the encoders differ by the adapter's own error. A served field waits for BookStudio to ask."
-        },
-        {
           "id": "h3-tail-replay",
           "title": "Answer a repeated save-tail shot with its stored tail and drift numbers, and hold the continued hop to the first hop's frames.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedH3Ref2VAShot$'",

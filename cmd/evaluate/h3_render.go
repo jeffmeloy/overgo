@@ -22,7 +22,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
 	"overgo/internal/runrecord"
-	"overgo/internal/safetensors"
 	"overgo/internal/worklease"
 )
 
@@ -36,7 +35,6 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 	}
 	// The references a Ref2VA draw pins are encoded by the video model's two codecs, not the still's.
 	video, audible := filepath.Join(root, "vae", "minimax_h3_video_vae_fp16.safetensors"), filepath.Join(root, "vae", "minimax_h3_audio_vae_fp32.safetensors")
-	platosKey := latentimage.H3PlatosKeyFileset(root)
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -47,7 +45,10 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 	}
 	inputs := map[string]artifact.ID{}
 	err = discovery.Remembered(ctx, db, func(m *discovery.Memo) error {
-		paths := []string{files.TextEncoder, filepath.Join(files.Tokenizer, "merges.txt"), filepath.Join(files.Tokenizer, "vocab.json"), filepath.Join(files.Tokenizer, "tokenizer_config.json")}
+		paths, err := o.encoderInputs(files)
+		if err != nil {
+			return err
+		}
 		if !condition {
 			paths = append(paths, files.Transformer, files.VAE)
 		}
@@ -57,29 +58,7 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		if len(sounds) != 0 {
 			paths = append(paths, audible)
 		}
-		if o.textEncoder != "" {
-			donor, err := os.ReadDir(platosKey.Donor)
-			if err != nil {
-				return err
-			}
-			paths[0] = platosKey.Key
-			paths = append(paths, platosKey.Sink)
-			for _, entry := range donor {
-				paths = append(paths, filepath.Join(platosKey.Donor, entry.Name()))
-			}
-		}
-		for _, p := range paths {
-			id, _, err := m.Identify(ctx, p, artifact.KindFile)
-			if err != nil {
-				return err
-			}
-			name := filepath.Base(p)
-			if filepath.Dir(p) == platosKey.Donor {
-				name = filepath.Join(filepath.Base(platosKey.Donor), name)
-			}
-			inputs[name] = id
-		}
-		return nil
+		return identifyInputs(ctx, m, inputs, paths)
 	})
 	if err = errors.Join(err, db.Close()); err != nil {
 		return err
@@ -90,12 +69,7 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		begin := time.Now()
 		// The file is what -sample-ref2va reads: the states, each token's modality and the numbered reference latents.
 		out := filepath.Join(o.mediaOut, "condition.safetensors")
-		var ids, tags []int32
-		if o.textEncoder != "" {
-			ids, tags, err = writePlatosKeyCondition(ctx, platosKey, video, req, pictures, audio, out)
-		} else {
-			ids, tags, err = latentvideo.WriteRef2VACondition(ctx, root, out, image.Pt(w, h), latentvideo.Ref2VAPrompt{Prompt: req.Prompt, Pictures: pictures, Labels: audio, Sounds: sounds})
-		}
+		ids, tags, err := latentvideo.WriteRef2VACondition(ctx, root, out, image.Pt(w, h), latentvideo.Ref2VAPrompt{Prompt: req.Prompt, Pictures: pictures, Labels: audio, Sounds: sounds, PlatosKey: o.textEncoder != ""})
 		if err != nil {
 			return err
 		}
@@ -132,6 +106,40 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 	return nil
 }
 
+// encoderInputs are the files the prompt's encoder reads: the 32B and its tokenizer, or with -text-encoder the Plato's
+// Key adapter, its sink and every file of its donor's folder beside that tokenizer.
+func (o *evaluationTools) encoderInputs(files latentimage.PackedFiles) ([]string, error) {
+	paths := []string{files.TextEncoder, filepath.Join(files.Tokenizer, "merges.txt"), filepath.Join(files.Tokenizer, "vocab.json"), filepath.Join(files.Tokenizer, "tokenizer_config.json")}
+	if o.textEncoder == "" {
+		return paths, nil
+	}
+	key := latentimage.H3PlatosKeyFileset(o.modelPath)
+	donor, err := os.ReadDir(key.Donor)
+	paths[0] = key.Key
+	paths = append(paths, key.Sink)
+	for _, entry := range donor {
+		paths = append(paths, filepath.Join(key.Donor, entry.Name()))
+	}
+	return paths, err
+}
+
+// identifyInputs records each file's identity in inputs under its name, a file of the Plato's Key donor's folder under
+// the folder's name too, whose tokenizer files share their names with the 32B's.
+func identifyInputs(ctx context.Context, m *discovery.Memo, inputs map[string]artifact.ID, paths []string) error {
+	for _, p := range paths {
+		id, _, err := m.Identify(ctx, p, artifact.KindFile)
+		if err != nil {
+			return err
+		}
+		name := filepath.Base(p)
+		if _, held := inputs[name]; held {
+			name = filepath.Join(filepath.Base(filepath.Dir(p)), name)
+		}
+		inputs[name] = id
+	}
+	return nil
+}
+
 // renderRef2VA draws BookStudio's two-pass shot (latentvideo.Ref2VA) under -media-out: each pass's condition and clip
 // latent in its own directory, the first pass resized to the second canvas between them, and clip.mp4, the refined
 // video with the first pass's audio; a later hop continues from -continue-tail pulled toward -drift's numbers, and
@@ -149,15 +157,11 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 	}
 	inputs := map[string]artifact.ID{}
 	err = discovery.Remembered(ctx, db, func(m *discovery.Memo) error {
-		tokenizer := []string{filepath.Join(packed.Tokenizer, "merges.txt"), filepath.Join(packed.Tokenizer, "vocab.json"), filepath.Join(packed.Tokenizer, "tokenizer_config.json")}
-		for _, p := range append(tokenizer, packed.TextEncoder, packed.Transformer, packed.VAE, latentvideo.FL2VAAudioPath(o.modelPath), upscaler) {
-			id, _, err := m.Identify(ctx, p, artifact.KindFile)
-			if err != nil {
-				return err
-			}
-			inputs[filepath.Base(p)] = id
+		paths, err := o.encoderInputs(packed)
+		if err != nil {
+			return err
 		}
-		return nil
+		return identifyInputs(ctx, m, inputs, append(paths, packed.Transformer, packed.VAE, latentvideo.FL2VAAudioPath(o.modelPath), upscaler))
 	})
 	if err = errors.Join(err, db.Close()); err != nil {
 		return err
@@ -168,7 +172,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 	}
 	seed, out := int64(o.captionSeed), filepath.Join(o.mediaOut, "clip.mp4")
 	draw := latentvideo.Ref2VADraw{
-		Ref2VAPrompt: latentvideo.Ref2VAPrompt{Prompt: o.h3Image, Pictures: pictures, Labels: audio, Sounds: sounds},
+		Ref2VAPrompt: latentvideo.Ref2VAPrompt{Prompt: o.h3Image, Pictures: pictures, Labels: audio, Sounds: sounds, PlatosKey: o.textEncoder != ""},
 		Seed:         seed, Canvases: canvases, Frames: frames, Continuation: o.ref2vaTail, SaveTail: o.saveTail,
 	}
 	for _, p := range []string{o.ref2vaTail, o.ref2vaDrift} {
@@ -230,7 +234,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		}
 		files[name] = id
 	}
-	receipt := map[string]any{"prompt": o.h3Image, "seed": seed, "canvases": canvases, "frames": frames, "steps": [2]int{len(profile.Sigmas) - 1, profile.RefineSteps}, "refine_denoise": profile.RefineDenoise, "refine_seed": seed + profile.RefineSeed, "inputs": inputs, "references": refs, "files": files, "binary": binaryID, "base": runrecord.RunningCommit(), "stages": stages, "peak_resident_bytes": resident}
+	receipt := map[string]any{"prompt": o.h3Image, "text_encoder": o.textEncoder, "seed": seed, "canvases": canvases, "frames": frames, "steps": [2]int{len(profile.Sigmas) - 1, profile.RefineSteps}, "refine_denoise": profile.RefineDenoise, "refine_seed": seed + profile.RefineSeed, "inputs": inputs, "references": refs, "files": files, "binary": binaryID, "base": runrecord.RunningCommit(), "stages": stages, "peak_resident_bytes": resident}
 	if err := jsonfile.Write(filepath.Join(o.mediaOut, "shot.json"), receipt, 0644); err != nil {
 		return err
 	}
@@ -279,34 +283,4 @@ func (o *evaluationTools) checkH3(w, h int, refs []artifact.ID) error {
 		return errors.New("H3: changed output")
 	}
 	return nil
-}
-
-// writePlatosKeyCondition writes -condition-ref2va's file for a prompt, its pictures and audio labels through
-// Qwen3.5-4B and the Plato's Key adapter in place of the 32B (latentimage.H3PlatosKey): the conditioning, each row's tag
-// and each picture's latent from the video VAE at path video, what -sample-ref2va reads. It returns the rows' tokens and
-// tags.
-func writePlatosKeyCondition(ctx context.Context, files latentimage.H3PlatosKeyFiles, video string, req latentimage.Request, pictures []image.Image, audio int, out string) (_, _ []int32, err error) {
-	key, err := latentimage.OpenH3PlatosKey(files)
-	if err != nil {
-		return nil, nil, err
-	}
-	text, err := key.Encode(ctx, req, pictures, audio)
-	if err = errors.Join(err, key.Close()); err != nil {
-		return nil, nil, err
-	}
-	rows := len(text.Rows)
-	tensors := map[string][]float32{"conditioning": text.Hidden, "tags": make([]float32, rows)}
-	shapes := map[string][]int{"conditioning": {1, rows, len(text.Hidden) / rows}, "tags": {rows}}
-	for i, tag := range text.Tags {
-		tensors["tags"][i] = float32(tag)
-	}
-	latents, err := latentimage.H3Ref2VAPictures(ctx, video, req, pictures)
-	if err != nil {
-		return nil, nil, err
-	}
-	for i, latent := range latents {
-		name := fmt.Sprintf("picture.%d", i+1)
-		tensors[name], shapes[name] = latent.Latent, []int{len(latent.Latent) / (latent.Height * latent.Width), 1, latent.Height, latent.Width}
-	}
-	return text.Rows, text.Tags, safetensors.Save(out, tensors, shapes, nil)
 }

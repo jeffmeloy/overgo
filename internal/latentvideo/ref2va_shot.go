@@ -99,12 +99,14 @@ func IsRef2VA(root string) bool {
 
 // Ref2VAPrompt is what a shot is conditioned on at each of its canvases: its words, up to nine pictures in the
 // order the words number them, and its reference sounds. Labels is how many sounds the words are tokenized with,
-// which a condition exported without waveforms states alone.
+// which a condition exported without waveforms states alone. PlatosKey conditions it through Qwen3.5-4B and the Plato's
+// Key adapter under the fileset (latentimage.H3PlatosKeyFileset) in place of the 32B.
 type Ref2VAPrompt struct {
-	Prompt   string
-	Pictures []image.Image
-	Labels   int
-	Sounds   []media.DecodedAudio
+	Prompt    string
+	Pictures  []image.Image
+	Labels    int
+	Sounds    []media.DecodedAudio
+	PlatosKey bool
 }
 
 // ref2vaSound is one reference waveform as the transformer pins it.
@@ -125,11 +127,25 @@ func (p Ref2VAPrompt) encodeSounds(ctx context.Context, root string) ([]ref2vaSo
 	return sounds, nil
 }
 
-// write conditions the prompt on one canvas and saves the file a sampling pass reads: the states, each token's
-// modality and the numbered reference latents.
-func (p Ref2VAPrompt) write(ctx context.Context, files latentimage.PackedFiles, output string, canvas image.Point, sounds []ref2vaSound) (tokens, tags []int32, err error) {
+// encode is the prompt's tokens, states and each token's modality from the encoder it names under root.
+func (p Ref2VAPrompt) encode(ctx context.Context, root string, request latentimage.Request) (tokens []int32, hidden []float32, tags []int32, err error) {
+	if !p.PlatosKey {
+		files, _ := Ref2VAFiles(root)
+		return latentimage.H3Ref2VACondition(ctx, files, request, p.Pictures, p.Labels)
+	}
+	key, err := latentimage.OpenH3PlatosKey(latentimage.H3PlatosKeyFileset(root))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	text, err := key.Encode(ctx, request, p.Pictures, p.Labels)
+	return text.Rows, text.Hidden, text.Tags, errors.Join(err, key.Close())
+}
+
+// write conditions the prompt on one canvas with the fileset under root and saves the file a sampling pass reads: the
+// states, each token's modality and the numbered reference latents.
+func (p Ref2VAPrompt) write(ctx context.Context, root, output string, canvas image.Point, sounds []ref2vaSound) (tokens, tags []int32, err error) {
 	request := latentimage.Request{Prompt: p.Prompt, Width: canvas.X, Height: canvas.Y}
-	tokens, hidden, tags, err := latentimage.H3Ref2VACondition(ctx, files, request, p.Pictures, p.Labels)
+	tokens, hidden, tags, err := p.encode(ctx, root, request)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -138,7 +154,7 @@ func (p Ref2VAPrompt) write(ctx context.Context, files latentimage.PackedFiles, 
 	for i, tag := range tags {
 		tensors["tags"][i] = float32(tag)
 	}
-	latents, err := latentimage.H3Ref2VAPictures(ctx, files.VAE, request, p.Pictures)
+	latents, err := latentimage.H3Ref2VAPictures(ctx, FL2VAVideoPath(root), request, p.Pictures)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -160,8 +176,7 @@ func WriteRef2VACondition(ctx context.Context, root, output string, canvas image
 	if err != nil {
 		return nil, nil, err
 	}
-	files, _ := Ref2VAFiles(root)
-	return prompt.write(ctx, files, output, canvas, sounds)
+	return prompt.write(ctx, root, output, canvas, sounds)
 }
 
 // Ref2VADraw is one two-pass shot: its prompt, seed, the first pass's canvas and the refinement's, and its frames.
@@ -246,7 +261,7 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 					return err
 				}
 			}
-			_, _, err = shot.write(ctx, files, pass.Condition, canvas, sounds)
+			_, _, err = shot.write(ctx, root, pass.Condition, canvas, sounds)
 			return err
 		}); err != nil {
 			return clips, err

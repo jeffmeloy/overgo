@@ -22,11 +22,11 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/latentimage"
+	"overgo/internal/latentvideo"
 	"overgo/internal/roundoff"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestMiniMaxH3PlatosKeyEncoder holds the Plato's Key encoder to ComfyUI-H3-Text-Encoders 8a38d362's recording of the
@@ -70,12 +70,7 @@ func TestMiniMaxH3PlatosKeyEncoder(t *testing.T) {
 		return values
 	}
 	bookstudio := roots.References("bookstudio")
-	files := latentimage.H3PlatosKeyFiles{
-		Donor:     testutil.ModelArtifactDir(t, "Qwen3.5-4B"),
-		Key:       filepath.Join(bookstudio, "text_encoders", "minimax_h3_32b_pk_lora_vision_qwen3.5_4b.safetensors"),
-		Sink:      filepath.Join(bookstudio, "nodes", "ComfyUI-H3-Text-Encoders", "keys", "h3_qwen32b_token0_sink.safetensors"),
-		Tokenizer: filepath.Join(bookstudio, "tokenizers", "qwen25_tokenizer"),
-	}
+	files := latentimage.H3PlatosKeyFileset(bookstudio)
 	// Each file the encoder reads is one the recorder hashed; the donor's weights are held by the states they give.
 	stills := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-still")
 	read := map[string]string{"key": files.Key, "pack/keys/h3_qwen32b_token0_sink.safetensors": files.Sink,
@@ -163,6 +158,19 @@ func TestMiniMaxH3PlatosKeyEncoder(t *testing.T) {
 		}
 		if !slices.Equal(got.Hidden[:target], conditioning[:target]) {
 			t.Fatalf("prompt %s: row 0 differs", p)
+		}
+		// A shot conditioned on b through this encoder reads the rows held here.
+		if p == "b" {
+			path := filepath.Join(t.TempDir(), "condition.safetensors")
+			prompt := latentvideo.Ref2VAPrompt{Prompt: request.Prompt, Pictures: refs, Labels: labels, PlatosKey: true}
+			ids, modalities, err := latentvideo.WriteRef2VACondition(t.Context(), bookstudio, path, image.Pt(request.Width, request.Height), prompt)
+			testcheck.NoError(t, err)
+			written := testcheck.Must(safetensors.OpenFile(path))(t)
+			hidden := testcheck.Must(safetensors.ReadF32(written.Tensors["conditioning"]))(t)
+			testcheck.NoError(t, written.Close())
+			if !slices.Equal(ids, got.Rows) || !slices.Equal(modalities, got.Tags) || !slices.Equal(hidden, got.Hidden) || len(written.Tensors) != 2+len(refs) {
+				t.Fatal("the shot's condition differs from the encoder's rows")
+			}
 		}
 		// Two independent arithmetics, each as far from the default as a sibling, compose to root two of it.
 		natives, names := slices.Concat(got.Taps[1:], [][]float32{got.Mapped}), []string{"tap.1", "tap.2", "tap.3", "tap.4", "tap.5", "mapped"}

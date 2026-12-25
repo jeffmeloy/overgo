@@ -44,10 +44,9 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	shot := given.Has("render-ref2va")
 	condition := given.Has("condition-ref2va") || shot
 	h3 := given.Has("render-h3") || condition
-	platosKey := given.Has("text-encoder")
 	if condition && (given.Has("seed") != shot || given.Has("reference-render")) || !condition && given.Has("ref-audio") ||
 		(given.Has("continue-tail") || given.Has("save-tail")) && !shot || given.Has("drift") != (o.ref2vaTail != "") ||
-		platosKey && (o.textEncoder != "platos-key-4b" || !given.Has("condition-ref2va") || len(o.refAudio) != 0) {
+		given.Has("text-encoder") && (o.textEncoder != "platos-key-4b" || !condition) {
 		return errors.New(usage)
 	}
 	modes := 0

@@ -6,6 +6,16 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
+          "id": "voice-reference-alone",
+          "title": "Speak a line from a reference recording given alone: the whole recording, within the server's own preparation budget.",
+          "verify": "go test -count=1 ./internal/mediacapability -run '^TestAClipsSizeAndASpeechsVoiceAreDeclaredWithDefaults$'",
+          "files": [
+            "internal/speechsynth",
+            "internal/mediacapability"
+          ],
+          "rationale": "The trunk port sends a narrated line as model, text, voice, reference_audio and seed. speechsynth refuses a recording without reference_end_sample and voice_memory_bytes and nothing fills either, so every narrated line of a film whose voices have no preset answers 500 (SQA's clone run at 118101387). An end of 0 reads as the whole recording and an absent budget as the speech capability's declared default: a client never states the server's memory. BookStudio sends the recording mono."
+        },
+        {
           "id": "platos-key-pictures",
           "title": "Take a shot's reference pictures through Qwen3.5-4B's vision tower with the adapter's vision LoRA and vision map.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",
@@ -27,6 +37,25 @@
           "depends_on": [
             "bookstudio-integration/platos-key-pictures"
           ]
+        },
+        {
+          "id": "h3-tail-replay",
+          "title": "Answer a repeated save-tail shot with its stored tail and drift numbers, and hold the continued hop to the first hop's frames.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedH3Ref2VAShot$'",
+          "files": [
+            "internal/server",
+            "internal/latentvideo"
+          ],
+          "rationale": "A replayed save-tail answer is refused 409: the tail rides the decode's memory. The port repeats identical bodies (its seed counter rises only after a take is recorded): a run stopped between draw and record, a removed take. Store the tail and hop 1's numbers as outputs of the run. Same test: the request again returns the same tail id with no draw, and the continued clip's first 22 frames sit nearer the first hop's last 22 than an unrelated pair. The continued hop is long enough for the drift to act."
+        },
+        {
+          "id": "h3-refine-bar",
+          "title": "A shot comparison refuses a bar that an empty latent meets, and the guided shot's refinement is held by what it adds.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3GuidedShot$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "TestMiniMaxH3GuidedShot holds the refined latent within 4 times ComfyUI's sibling distance, 1.43 of the recording's own norm, so a refined latent of zeros passes (SQA-1031). shotApart refuses any bar at or past the recording's norm, which covers every test that calls it. The refinement is then held as the parity test holds it (detail, saved frames, saved sound) or the pass is cut from the guided draw: a second pass that holds nothing is card time for no evidence."
         },
         {
           "id": "drama3-speech",
@@ -55,6 +84,27 @@
             "internal/landing"
           ],
           "rationale": "A re-test restarts at the newest commit after every yield. From 12-15 to 12-20, the runner always on, re-runs cost 10.6 process-minutes a code landing (289 landings) and found 8 failures; from 12-21 to 12-24, no runner on two of the days, 3.2 (258 landings) and 3. The owner's order puts development ahead of background verification, and the lanes share the card with every landing's check. A pass runs when asked (a cycle, a session's end, the lead after a batch) and the commit stays due between."
+        },
+        {
+          "id": "run-tests-own-flags",
+          "title": "A recorded test run compiles the commit it names: the caller's build flags make the run unkept.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestARunLikeALandingRecordsWhatItRan$'",
+          "files": [
+            "cmd/loop",
+            "internal/landing"
+          ],
+          "rationale": "loop -run-tests in a clean checkout records its result under HEAD while the caller's GOFLAGS decide what is compiled: a failing overlay recorded a failure at the commit and an overlay asserting nothing then recorded a pass there (SQA-1030, by experiment). No kept record is affected yet: the overlay runs so far were in worktrees with uncommitted changes. A run whose GOFLAGS carry more than the gate's own trim flags is unkept, as an uncommitted one already is."
+        },
+        {
+          "id": "builder-cancel",
+          "title": "A cancelled model build stops at its next step.",
+          "verify": "go test -count=1 ./internal/scratchmodel -run '^TestScratchSharedHostRuntimeParity$'",
+          "files": [
+            "internal/modelbuilder",
+            "internal/scratchmodel",
+            "internal/server"
+          ],
+          "rationale": "ScratchSession.Train discards its context and the shared trainer reads each document under Background, so a cancelled build runs every remaining step, and the step count has no upper bound: the card stays held after the person let go. Pass the caller's context to both. Beside it, a cancelled or failed build ends as 'completion lacks durable run' because the workspace returns an empty completion on every error; it should carry the build's error."
         },
         {
           "id": "klein-prompt-product",

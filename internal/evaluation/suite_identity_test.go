@@ -198,7 +198,7 @@ func boundIdentities(t *testing.T, document string) (string, [6]string, error) {
 	if err != nil {
 		return "", [6]string{}, err
 	}
-	plan := suite.Plan()
+	plan := suite.plan
 	comparison := testcheck.Must(plan.comparisonIdentity())(t)
 	bound := [6]string{}
 	for index, id := range [6]fmt.Stringer{plan.Identity(), comparison, plan.body.Dataset, plan.body.Split, plan.body.CaseProfile, plan.body.Scorer} {
@@ -239,7 +239,7 @@ func evaluatedTwice(t *testing.T, campaign *Campaign, store artifact.Reader, sui
 	if err != nil {
 		t.Fatalf("a second evaluation of an unchanged suite at the same commit: %v", err)
 	}
-	bound, found, err := artifact.ResolveAlias(t.Context(), store, campaignAlias(suite.Plan().Identity()))
+	bound, found, err := artifact.ResolveAlias(t.Context(), store, campaignAlias(suite.plan.Identity()))
 	if err != nil || !found || bound != first {
 		t.Errorf("the plan's campaign is bound to %s (found %t, %v), want the first evaluation's report %s", bound, found, err, first)
 	}

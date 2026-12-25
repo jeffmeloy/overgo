@@ -123,7 +123,7 @@ func TestResourceFitnessContract(t *testing.T) {
 				t.Fatalf("terminal run = %+v, err %v", storedRun, err)
 			}
 			wall, observed := result.Resources.Measure(runrecord.ResourceWallNS)
-			if !observed || wall == 0 || result.Resources.Scope.Workload != suite.Plan().Identity() ||
+			if !observed || wall == 0 || result.Resources.Scope.Workload != suite.plan.Identity() ||
 				result.Resources.Scope.Attempt != result.Run {
 				t.Fatalf("terminal resources = %+v", result.Resources)
 			}

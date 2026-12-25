@@ -275,13 +275,13 @@ func TestEvaluationProtocolCapturesAllPolicyInputs(t *testing.T) {
 		!strings.HasSuffix(model.shaped[0], exploratoryWording) || model.options[0].Sampler == nil || model.options[0].DeviceGreedy || model.options[0].MaxNewTokens != exploratoryMaxTokens {
 		t.Fatalf("the model was asked %q with thinking %v under %d generations; want each question with the wording and thinking on, sampled up to %d tokens", model.shaped, model.thinking, len(model.options), exploratoryMaxTokens)
 	}
-	recorded, err := ReadExecutionPolicy(ctx, store, evaluated.Plan().Execution())
+	recorded, err := ReadExecutionPolicy(ctx, store, evaluated.plan.Execution())
 	want := exploratoryReasoning()
 	want.Parser = ""
 	if err != nil || recorded.Prompting != PromptingReasoning || recorded.Reasoning != want {
 		t.Fatalf("the store records execution %+v (%v), want every setting but the parser %+v", recorded, err, want)
 	}
-	scorer, _, err := artifact.ReadContent(ctx, store, evaluated.Plan().body.Scorer)
+	scorer, _, err := artifact.ReadContent(ctx, store, evaluated.plan.body.Scorer)
 	if err != nil || !strings.Contains(string(scorer.Data), `"method":"`+reasonedAnswerIs+`"`) {
 		t.Fatalf("the store records scorer %s (%v), want the parser %s as its method", scorer.Data, err, reasonedAnswerIs)
 	}

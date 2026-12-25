@@ -31,7 +31,6 @@ var capabilityInvocationBoundaries = []invocationBoundary{
 var directGoOrchestrationPackages = map[string]bool{
 	"internal/composition":      true,
 	"internal/evaluation":       true,
-	"internal/pilot":            true,
 	"internal/loop":             true,
 	"internal/modelrecipe":      true,
 	"internal/operation":        true,
@@ -107,7 +106,6 @@ var goOnlyRuntimePackages = map[string]bool{
 	"internal/capabilityruntime": true,
 	"internal/composition":       true,
 	"internal/evaluation":        true,
-	"internal/pilot":             true,
 	"internal/invocation":        true,
 	"internal/loop":              true,
 	"internal/modelrecipe":       true,

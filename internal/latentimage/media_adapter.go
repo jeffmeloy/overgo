@@ -103,14 +103,6 @@ func (patch lowRankPatch) factor(strength float32) float32 {
 	return float32(float64(strength) * patch.scale)
 }
 
-// readMediaAdapter reads the patches of the adapter file at path, refusing a tensor no format above names, a pair
-// missing a half, halves whose shapes do not compose, and a full difference of a matrix, which no projection applies:
-// the graph adds a difference to a norm's weight or a bias alone (rotaryGraph.patched), and a matrix's had been
-// accepted and left out of its projection, the request drawn as at strength 0 (SQA-440).
-func readMediaAdapter(path string) (*mediaAdapter, error) {
-	return adapterCatalog(path, nil)
-}
-
 // adapterCatalog keeps the verified shapes and scales alongside the resident
 // weights. A cache hit must never read a new scale under the old identity.
 func adapterCatalog(path string, previous *mediaAdapter) (*mediaAdapter, error) {
@@ -145,6 +137,10 @@ func openMediaAdapter(path, content string, verified *safetensors.FileCheck) (*m
 	return adapter, nil
 }
 
+// readPatches refuses a tensor no format above names, a pair missing a half, halves whose shapes do not compose, and a
+// full difference of a matrix, which no projection applies: the graph adds a difference to a norm's weight or a bias
+// alone (rotaryGraph.patched), and a matrix's had been accepted and left out, the request drawn as at strength 0
+// (SQA-440).
 func (a *mediaAdapter) readPatches(source *safetensors.Source) error {
 	path := a.path
 	downs, ups := map[string]string{}, map[string]string{}

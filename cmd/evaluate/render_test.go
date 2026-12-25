@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"image"
 	"image/png"
 	"math"
@@ -272,25 +271,11 @@ func TestAJudgedRuntimeAnswersOnlyAboutAVerifiedPicture(t *testing.T) {
 	}
 }
 
-// A lost source must leave the design visible, never turn the requested
-// count into available families or start a draw. Quadrupling independent
-// families halves the detectable difference.
+// TestAuditPowerMDEAndSupplyInventory keeps the power of the recorded cells readable when the supply is unknown, and
+// refuses to spend families it cannot count.
 func TestAuditPowerMDEAndSupplyInventory(t *testing.T) {
 	roots, _ := overgodbtest.DataRoot(t)
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
-	args := []string{"-heldout-tifa", "klein-power", "-render-tifa", filepath.Join(t.TempDir(), "missing.json")}
-	for cases, want := range map[string]string{"64": "53.02 pp", "256": "26.51 pp"} {
-		err := runEvaluationCommand(append(args, "-cases", cases)...)
-		if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "supply unknown") || !strings.Contains(err.Error(), want) {
-			t.Fatalf("missing source for %s families: want unknown supply and %s, got %v", cases, want, err)
-		}
-	}
-	for _, extra := range [][]string{{"-cases", "0"}, {"-seed", "1"}, {"-model-path", "native"}, {"-weight-panel", "pack"}} {
-		if err := runEvaluationCommand(append(args, extra...)...); err == nil || !strings.Contains(err.Error(), "usage:") {
-			t.Fatalf("invalid power request %v reached source or generator: %v", extra, err)
-		}
-	}
-
 	// A missing sealed manifest must not hide the measured cells or give
 	// the proposed sample any supply. Five trials require unanimity, so
 	// at 80% power the alternative win probability is the fifth root of .8.
@@ -355,9 +340,6 @@ func TestHeldoutTIFARequiresAnIsolatedSelection(t *testing.T) {
 	for _, args := range [][]string{
 		{"-heldout-tifa", "selection", "-render-tifa", "file", "-reference-render", "kept", "-judge", "judge", "-suite-out", "out", "-model-path", "model"},
 		{"-heldout-tifa", "prepare"},
-		{"-weight-panel", "pack", "-render-tifa", "file"},
-		{"-heldout-tifa", "prepare", "-render-tifa", "file", "-weight-panel", "pack"},
-		{"-heldout-tifa", "selection", "-render-tifa", "file", "-weight-panel", "pack", "-model-path", "model"},
 		{"-heldout-tifa=", "-render-tifa", "file"},
 		{"-heldout-tifa", "prepare", "-render-tifa", "file", "-model-path", "model"},
 		{"-heldout-tifa", "prepare", "-render-tifa", "file", "-render-vidgen", "clips"},

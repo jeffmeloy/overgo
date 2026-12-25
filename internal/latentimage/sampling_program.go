@@ -9,7 +9,6 @@ import (
 )
 
 type rotarySamplingSpec struct {
-	probe    *projectionProbe
 	schedule FlowSchedule
 	guidance float32
 	// varies is how the guidance varies over the steps (sampling.Guider.At); its zero value guides every step alike.

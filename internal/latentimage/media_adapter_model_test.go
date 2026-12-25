@@ -40,7 +40,7 @@ func TestAnUnmergedAdapterMatchesItsMergedWeight(t *testing.T) {
 	moss := testutil.ModelArtifactDir(t, "MOSS-Image-SFT-797fa8e678b4f")
 	transformer := filepath.Join(moss, "transformer")
 	spec := testcheck.Must(ReadRotaryTransformer(moss))(t)
-	adapter := testcheck.Must(readMediaAdapter(filepath.Join(testutil.ModelArtifactDir(t, "moss-ultra"), "adapters", "8-steps-dmd2-lora.safetensors")))(t)
+	adapter := testcheck.Must(adapterCatalog(filepath.Join(testutil.ModelArtifactDir(t, "moss-ultra"), "adapters", "8-steps-dmd2-lora.safetensors"), nil))(t)
 	t.Cleanup(func() { testcheck.NoError(t, adapter.release()) })
 	const tokens, block = 64, 0
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)

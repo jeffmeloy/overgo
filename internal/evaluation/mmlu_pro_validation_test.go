@@ -61,7 +61,7 @@ func TestMMLUProImportsItsValidationSplit(t *testing.T) {
 		if err != nil || len(suites) != 1 {
 			t.Fatalf("the catalog of %d entries derives %d MMLU-Pro suites: %v", len(declarations), len(suites), err)
 		}
-		return suites[0].Plan().Identity()
+		return suites[0].plan.Identity()
 	}
 	if alone, beside := plan(test), plan(test, validation); alone != beside {
 		t.Fatalf("with the validation split beside it, the MMLU-Pro suite binds plan %s, where the test split alone binds %s", beside, alone)

@@ -20,7 +20,6 @@ const (
 )
 
 type rotaryGraph struct {
-	probe                                           *projectionNodes
 	b                                               *tensor.Builder
 	bind                                            tensor.WeightInputs
 	storage                                         dtype.Type
@@ -70,7 +69,6 @@ type mergedPair struct {
 // scores in registers, the joint layers whose attention is comfy_kitchen's int8 attention, its joint projections in int8
 // as an int8 ConvRot file holds them, and its adapters, in the order a request names them.
 type rotaryOptions struct {
-	probe               *projectionProbe
 	eightBit, registers bool
 	int8                map[string]bool
 	int8Attention       map[int]bool
@@ -232,27 +230,13 @@ func (g *rotaryGraph) linear(name string, x *tensor.Tensor, in, out uint64, bias
 	if bias {
 		y = g.b.Add(y, g.round(g.patched(name+".bias", g.weight(name+".bias", out), out)))
 	}
-	y = g.round(y)
-	if p := g.probe; p != nil && name == p.Site {
-		if p.donorOutput != nil && y != nil {
-			p.nativeOutput = y
-			y = g.b.GetRows(g.b.Concat(y, p.donorOutput, 1), p.gather)
-		} else if len(p.Activation) != 0 && y != nil {
-			p.delta = g.b.Input(name+".delta", dtype.F32, y.Shape)
-			y = g.round(g.b.Add(y, p.delta))
-		}
-		p.input, p.weight, p.output = x, weight, y
-	}
-	return y
+	return g.round(y)
 }
 
 // weight is the graph input of a weight or bias: the replacement of the adapter that names one, read from its file in
 // the model's own storage, since it stands in the model's weight's place, else the model's. At most one adapter
 // replaces a weight (replacedTwice).
 func (g *rotaryGraph) weight(name string, dimensions ...uint64) *tensor.Tensor {
-	if g.probe != nil && g.probe.donorOutput != nil {
-		return g.bind.Bindings.Node(name)
-	}
 	for _, applied := range g.adapters {
 		if replaced, held := applied.adapter.replaced[name]; held {
 			stored := replaced.tensor + applied.place
@@ -377,7 +361,6 @@ func (g *rotaryGraph) textRows(t TransformerSpec, context *tensor.Tensor, image,
 // denoiser's up to the refinement, its adapters patching the refiner's weights as the pass patched them, so its rows are
 // the pass's bit for bit.
 type rotaryTextProgram struct {
-	probe                 *projectionNodes
 	context, rope, output *tensor.Tensor
 	weightInputs          tensor.WeightBindings
 	adapterInputs         []tensor.WeightBindings
@@ -404,41 +387,21 @@ func compileRotaryTextProgram(t TransformerSpec, epsilon float32, height, width,
 	if err != nil {
 		return nil, err
 	}
-	if options.probe != nil {
-		if len(options.adapters) != 0 || storage != dtype.BF16 {
-			return nil, errors.New("rotary text: projection readback requires native BF16 weights without adapters")
-		}
-		p.probe = &projectionNodes{projectionProbe: options.probe}
-		g.probe = p.probe
-	}
 	p.adapterInputs = make([]tensor.WeightBindings, len(options.adapters))
 	p.strengths = g.use(options, p.adapterInputs)
 	p.context = g.b.Input("context", dtype.F32, tensor.MustShape(uint64(t.TextHidden), uint64(text)))
 	p.rope = g.rotaryInput("rotary")
-	if p.probe != nil && len(p.probe.positions) > 0 {
-		if err := p.probe.transferSource(g, t, p.context.Shape, image, text); err != nil {
-			return nil, err
-		}
-	}
 	p.output = g.textRows(t, p.context, uint64(image), uint64(text))
 	p.merged = *g.merged
 	if err := g.b.Err(); err != nil {
 		return nil, fmt.Errorf("rotary text: %w", err)
 	}
-	if p.probe != nil {
-		if err := p.probe.check(); err != nil {
-			return nil, err
-		}
-	}
 	return p, nil
 }
 
-// RotaryTextProjection names the first linear map after the frozen text encoder.
-const RotaryTextProjection = "text_embedder.proj"
-
 func (g *rotaryGraph) refine(t TransformerSpec, input *tensor.Tensor) (*tensor.Tensor, []*tensor.Tensor) {
 	b := g.b
-	hidden := g.linear(RotaryTextProjection, g.round(input), uint64(t.TextHidden), g.width, true)
+	hidden := g.linear("text_embedder.proj", g.round(input), uint64(t.TextHidden), g.width, true)
 	var outputs []*tensor.Tensor
 	for index := range t.RefinerTextBlocks {
 		prefix := fmt.Sprintf("text_embedder.blocks.%d.", index)

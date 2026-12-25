@@ -57,29 +57,6 @@
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [
         {
-          "id": "graduate-or-delete",
-          "title": "Delete the code of closed pilots, keeping each verdict by receipt digest.",
-          "verify": "go test -count=1 ./internal/auditsupply -run '^TestAuditPanelsUseOnlyUnspentFamilies$'",
-          "files": [
-            "cmd/evaluate",
-            "cmd/seam-align",
-            "docs",
-            "internal/auditsupply",
-            "internal/composition",
-            "internal/cuda/cudnn",
-            "internal/curation",
-            "internal/dataset",
-            "internal/evaluation",
-            "internal/landing",
-            "internal/latentimage",
-            "internal/modelrecipe",
-            "internal/pilot",
-            "internal/repoanalysis",
-            "internal/representation"
-          ],
-          "rationale": "internal/pilot is 395 KB of production and 250 KB of tests, and cmd/evaluate holds its verbs. The studies it served are closed, and the rows it waited for have no input to start on (12-25). Live code reads two things: the held-out TIFA sample and the count of unspent families. Move those to internal/auditsupply with the same inventory, then delete the verbs, harness, study files and tests in one change. docs/verification/closed-pilots.txt keeps each verdict, its receipt and the last commit with the code."
-        },
-        {
           "id": "dead-roots",
           "title": "Decide with the owner whether commands and verifier stages nothing invokes are deleted, and delete what then goes unreached.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",

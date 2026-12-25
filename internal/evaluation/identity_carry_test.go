@@ -96,8 +96,8 @@ func TestAnswersOutliveOnlyTheCommitsThatLeaveTheirCodeUnchanged(t *testing.T) {
 	if asked != 0 || !slices.Equal(second.Metrics, first.Metrics) {
 		t.Fatalf("a commit that left the identity where it was put %d cases to the model and read %v; want none, and the first evaluation's %v", asked, second.Metrics, first.Metrics)
 	}
-	if secondSuite.Plan().Identity() == firstSuite.Plan().Identity() || second.Report == first.Report || second.Run == first.Run {
-		t.Fatalf("the second commit's evaluation is the first's: plan %s, report %s, run %s", secondSuite.Plan().Identity(), second.Report, second.Run)
+	if secondSuite.plan.Identity() == firstSuite.plan.Identity() || second.Report == first.Report || second.Run == first.Run {
+		t.Fatalf("the second commit's evaluation is the first's: plan %s, report %s, run %s", secondSuite.plan.Identity(), second.Report, second.Run)
 	}
 	run, err := runrecord.RequireRun(ctx, store, second.Run)
 	if err != nil || run.CodeCommit != strings.Repeat("b", 40) || run.Outcome != runrecord.OutcomeSucceeded || !slices.Equal(run.Outputs, []artifact.ID{second.Report}) {

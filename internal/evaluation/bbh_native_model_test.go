@@ -149,7 +149,7 @@ func TestBBHNativeProtocolAcceptance(t *testing.T) {
 		if err != nil || len(derived) != 1 || len(dropped) != 0 || derived[0].Descriptor().Cases != uint64(len(cases)) {
 			t.Fatalf("BBH protocol dispatch failed under %s: %v drops=%v", prompting.Label(), err, dropped)
 		}
-		if derived[0].Plan().body.CaseProfile != want {
+		if derived[0].plan.body.CaseProfile != want {
 			t.Errorf("under %s the BBH family is asked by the other protocol", prompting.Label())
 		}
 	}

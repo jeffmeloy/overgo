@@ -34,7 +34,6 @@ import (
 	"overgo/internal/latentvideo"
 	"overgo/internal/overgodb"
 	"overgo/internal/pathidentity"
-	"overgo/internal/pilot"
 	"overgo/internal/processcontrol"
 	"overgo/internal/quietmachine"
 	"overgo/internal/runrecord"
@@ -167,16 +166,16 @@ type evaluationTools struct {
 	*evaluationOptions
 	workerPresence                                                           bool
 	checkBookStudio, bookStudioRelease, spliceBookStudio, subtitleBookStudio string
-	exportPath, probeProjection, repairs, replayRepairs                      string
+	exportPath, repairs, replayRepairs                                       string
 	dnaLimit                                                                 int
 
-	shuffleSources, captionClips, captionSource, framesOut, speechParquet      string
-	transcriptionParquet, speechJudge, tifaQuestions, heldoutTIFA, weightPanel string
-	development, vidgenCaptions, editClips, renderPreset, renderNegative       string
-	klein, zImage, h3Image, fluxDev, renderSet, mediaOut, suiteOut             string
-	captionCases                                                               int
-	captionSeed                                                                uint64
-	editOneThing, drawnText                                                    bool
+	shuffleSources, captionClips, captionSource, framesOut, speechParquet string
+	transcriptionParquet, speechJudge, tifaQuestions, heldoutTIFA         string
+	vidgenCaptions, editClips, renderPreset, renderNegative               string
+	klein, zImage, h3Image, fluxDev, renderSet, mediaOut, suiteOut        string
+	captionCases                                                          int
+	captionSeed                                                           uint64
+	editOneThing, drawnText                                               bool
 
 	admitPreset, referenceRender, presetEvaluation, referenceEvaluation       string
 	pairwisePreset, pairwiseEvaluation, judgeCalibration, judgeProjector      string
@@ -192,14 +191,7 @@ type evaluationTools struct {
 	reconstructionHeight, seriesContext, seriesHorizon                       int
 	reconstructionCrop                                                       bool
 
-	bridgePath, fitOut, sealPath, controlMembership, contextMeasure string
-	qualifyRelease, memoryLayout, memoryResults, panelPath          string
-	releaseRetrieval, publishRelease                                bool
-
-	bindPilots, pilotBaseline, pilotDonor, solvePilots, valuePilots            string
-	conditionPilots, replayTemplate, templatePilots, drawTemplate              string
-	judgeTemplate, calibratePilots, packagePilots, replayWeights, weightInputs string
-	compilePilots, judgePilots, searchPilots, comparePilots, replayComparison  string
+	fitOut, panelPath string
 }
 
 // toolFlags binds the additional options and selects their dispatcher for mixed requests.
@@ -218,7 +210,6 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.bookStudioRelease, "replay-bookstudio", "", "read a stored replay evidence ID, or decode the release under -reference-render pinned by manifest SHA-256")
 	flags.StringVar(&tools.subtitleBookStudio, "subtitle-bookstudio", "", "write cinema SRT to stdout from the screenplay and cut audit under -reference-render, pinned by manifest SHA-256")
 	flags.StringVar(&tools.spliceBookStudio, "splice-bookstudio", "", "replace frames [in,out) of -reference-render with the full take or window in -media, keeping source audio in a new -media-out MP4")
-	flags.StringVar(&tools.probeProjection, "probe-projection", "", "with -model-path, read a positive text projection for one JSON request and optional edit, printing its tensors and completed PNG")
 	flags.BoolVar(&tools.workerPresence, "worker-presence", false, "calibrate on twelve spent repairs once and export the receipt (append original for the first spent set, and output or tests to widen what the judge shows the worker); fresh freezes the 24 fresh repairs and prints them, fresh1 or fresh2 with tests scores a frozen stage")
 	flags.StringVar(&tools.repairs, "repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
 	flags.StringVar(&tools.replayRepairs, "replay-repairs", "", "reconstruct a frozen repair panel from its evidence ID and immutable history")
@@ -262,9 +253,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.BoolVar(&tools.auditPower, "audit-power", false, "report scorecard power and confirmed sealed family counts without opening an audit")
 	flags.StringVar(&tools.auditTask, "audit-task", "", "with -audit-power, check this task's sealed supply for -cases independent families")
 	flags.Float64Var(&tools.auditEffect, "audit-effect", 0, "predeclared excess probability of a strict paired win above 0.5")
-	flags.StringVar(&tools.heldoutTIFA, "heldout-tifa", "", "with -render-tifa, prepare prints the sample identity and coverage. Pass its selection ID and -audit-effect for a fresh draw. klein-power reports the quality limit for -cases families without selecting or drawing them")
-	flags.StringVar(&tools.weightPanel, "weight-panel", "", "with -render-tifa and -heldout-tifa <selection>, freeze separate depth and retention requests for this assembled weight package without rendering")
-	flags.StringVar(&tools.development, "moss-development", "", "check the pinned TIFA file and write the native development panel to -suite-out. With -model-path, -media-out and -judge, draw the matched pairs and write their question suite instead. With -model-path, -reference-render and -reference-evaluation, verify the answers against the draws and publish the native receipt")
+	flags.StringVar(&tools.heldoutTIFA, "heldout-tifa", "", "with -render-tifa, prepare prints the sample identity and coverage. Pass its selection ID and -audit-effect for a fresh draw")
 	flags.StringVar(&tools.vidgenCaptions, "render-vidgen", "", "draw a clip of each of -cases VidGen captions with the video model -model-path names, and write the suite that asks the judge which of four captions each shows to -suite-out, the clips to -media-out: the argument is VidGen's caption file")
 	flags.StringVar(&tools.editClips, "render-edits", "", "change each of -cases captioned clips of this directory with the video editor -model-path names, by an instruction from a fixed list, and write the suite that asks the judge one question about each edited clip, whether it shows what it showed with the change made, to -suite-out, the edited clips to -media-out; -captions names the caption file")
 	flags.BoolVar(&tools.editOneThing, "one-thing", false, "with -render-edits: tell the editor to change the colour of one worn thing each clip's caption names, and nothing else, where the fixed list changes the whole clip; a clip whose caption names no such thing is passed over")
@@ -273,7 +262,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.renderNegative, "render-negative", "", "with -render-preset: the negative prompt each request of the preset's arm asks with, beside a preset that guides away from one (NAG); a reading pairs its draws with the reference's alike but the preset and it")
 	flags.StringVar(&tools.renderSet, "render-set", "", "with -render-tifa, -render-drawn-text or -render-vidgen: comma-separated name=number settings that replace fields of the request the model's verification ran, such as width=416,height=240")
 	flags.StringVar(&tools.mediaOut, "media-out", "", "with -render-tifa, -render-vidgen, -build-scene-retrieval or -build-judge-calibration: the directory the pictures, clips or frames are written to, with the render manifest of a generator or the judge's calibration suites")
-	flags.StringVar(&tools.suiteOut, "suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
+	flags.StringVar(&tools.suiteOut, "suite-out", "", "with a -build- flag: the suite or report file to write")
 
 	flags.StringVar(&tools.admitPreset, "admit-preset", "", "a preset's render directory, read against -reference-render, its model's reference, on their judged evaluations -preset-evaluation and -reference-evaluation, at the size a person asks for from the page of the model -model-path: prints whether the preset is admitted")
 	flags.StringVar(&tools.referenceRender, "reference-render", "", "with -admit-preset: the render directory of the model's reference. With -heldout-tifa: reuse these pictures and permute choices without rendering")
@@ -317,37 +306,8 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.tabularParquet, "build-tabular-requests", "", "write the held-out classification requests of this credit-g parquet table to the directory -requests-out names: disjoint requests of context rows with their classes and query rows to answer; with -suite-out instead, the one suite that asks a tabular model for the class of each of those query rows")
 	flags.StringVar(&tools.requestsOut, "requests-out", "", "with -build-tabular-requests: the directory the request files are written to")
 
-	flags.StringVar(&tools.bridgePath, "replay-bridges", "", "replay paired development scores and charged attempts on a frozen control slice, writing the offline report to -suite-out")
 	flags.StringVar(&tools.fitOut, "fit-out", "", "with -build-panel: write one private generation of the verified fit membership below this directory and bind it in the panel report")
-	flags.StringVar(&tools.sealPath, "seal-panel", "", "derive an unpublished candidate split from the pinned text sources and exclusions in this JSON file, writing identities and counts to -suite-out")
-	flags.StringVar(&tools.controlMembership, "context-membership", "", "with -seal-panel, write the matched lookup questions of this exact development membership to -suite-out")
-	flags.StringVar(&tools.contextMeasure, "context-measure", "", "with -context-membership, write continuation, greedy, retrieval, recall or attribution controls for the same development questions. Attribution names the activations each answer rests on. Recall ranks whole answers with and without supplied facts. With -qualify-release, memory freezes the target at -model-path with the released donor")
-	flags.BoolVar(&tools.releaseRetrieval, "release-retrieval", false, "with -seal-panel and -context-membership, measure native text and image retrieval against the exact judged development inputs without activation")
-	flags.StringVar(&tools.qualifyRelease, "qualify-release", "", "check a mixed release request against its stored native and text runs, printing immutable proof IDs")
-	flags.StringVar(&tools.memoryLayout, "memory-layout", "", "with -qualify-release, measure shared memory addresses on the current fit and development views using this layout JSON")
-	flags.StringVar(&tools.memoryResults, "memory-results", "", "with -qualify-release, score the frozen memory profile and two evaluation IDs in this JSON file")
-	flags.BoolVar(&tools.publishRelease, "publish-release", false, "with -qualify-release, atomically publish both qualified composition aliases")
 	flags.StringVar(&tools.panelPath, "build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
-
-	flags.StringVar(&tools.bindPilots, "bind-pilots", "", "with -qualify-release and -model-path, freeze the current handoff ID and local generator for composition")
-	flags.StringVar(&tools.pilotBaseline, "pilot-baseline", "", "with -bind-pilots, require the exact previously frozen profile ID")
-	flags.StringVar(&tools.pilotDonor, "pilot-donor", "", "with -pilot-baseline, pair open prompts with the local donor's token sequences")
-	flags.StringVar(&tools.solvePilots, "solve-pilots", "", "with -pilot-donor, freeze the control pool on the host from the recorded pair of conditioning captures")
-	flags.StringVar(&tools.valuePilots, "pilot-values", "", "with -pilot-donor, measure native and donor value reconstruction on the host from a frozen pool input ID")
-	flags.StringVar(&tools.conditionPilots, "condition-pilots", "", "with -pilot-donor, prepare complete development matrices from the frozen pool input ID")
-	flags.StringVar(&tools.replayTemplate, "replay-pilot-calibration", "", "with -pilot-donor, replay a calibration result from its stored draws and answers without a live judge")
-	flags.StringVar(&tools.templatePilots, "prepare-pilot-calibration", "", "with -pilot-donor, prepare controls from a search, match donors from a calibration or cross frozen keys from a repeated panel result")
-	flags.StringVar(&tools.drawTemplate, "draw-pilot-calibration", "", "with -pilot-donor, draw a prepared calibration receipt on the original development requests")
-	flags.StringVar(&tools.judgeTemplate, "judge-pilot-calibration", "", "with -pilot-donor, -judge and -projector, judge the recorded calibration draws")
-	flags.StringVar(&tools.calibratePilots, "calibrate-pilots", "", "with -pilot-donor, recheck all development matrices and freeze the native fallback if no bridge qualified")
-	flags.StringVar(&tools.packagePilots, "package-pilots", "", "with -pilot-donor, verify and assemble the complete control adapter from a frozen weight fit receipt")
-	flags.StringVar(&tools.replayWeights, "replay-weights", "", "with -check-weight-inputs, replay a weight judgment receipt on the host")
-	flags.StringVar(&tools.weightInputs, "check-weight-inputs", "", "with -pilot-baseline, verify a frozen adapter package, its parent and depth estimator on the native layout without rendering")
-	flags.StringVar(&tools.compilePilots, "compile-pilots", "", "with -pilot-donor, compile the local control teacher's attention patch from a development probe receipt")
-	flags.StringVar(&tools.judgePilots, "judge-pilots", "", "with -pilot-donor and -search-pilots, the recorded development draws whose judgments are replayed")
-	flags.StringVar(&tools.searchPilots, "search-pilots", "", "with -judge-pilots, replay the recorded judgments on the host and freeze both search choices")
-	flags.StringVar(&tools.comparePilots, "compare-pilots", "", "with -pilot-donor, bind fresh paired comparison inputs to a frozen search receipt")
-	flags.StringVar(&tools.replayComparison, "replay-comparison", "", "with -pilot-donor, rebuild the comparison receipt from immutable draws and judgments without loading either model")
 	return tools.evaluate
 }
 
@@ -466,17 +426,14 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 	if given.Has("audit-power") || given.Has("audit-task") || given.Has("audit-effect") && !given.Has("heldout-tifa") {
 		return o.audit(ctx, given)
 	}
-	if given.Has("heldout-tifa") || given.Has("weight-panel") {
-		return runHeldoutImages(ctx, given, o.tifaQuestions, o.heldoutTIFA, o.captionCases, o.captionSeed, o.modelPath, o.speechJudge, o.mediaOut, o.suiteOut, o.weightPanel, o.referenceRender, o.auditEffect)
+	if given.Has("heldout-tifa") {
+		return runHeldoutImages(ctx, given, o.tifaQuestions, o.heldoutTIFA, o.captionCases, o.captionSeed, o.modelPath, o.speechJudge, o.mediaOut, o.suiteOut, o.referenceRender, o.auditEffect)
 	}
 	if given.Has("condition-ref2va") || given.Has("render-ref2va") || given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("ref-audio") || given.Has("from") || given.Has("flow-sage") || given.Has("bookstudio-z") {
 		return o.renderFlow(ctx, given)
 	}
 	if o.workerPresence || o.repairs != "" || o.replayRepairs != "" {
 		return o.repair(ctx)
-	}
-	if o.probeProjection != "" {
-		return o.projection(ctx)
 	}
 	if o.exportPath != "" {
 		return replayExports(ctx, o.exportPath)
@@ -554,144 +511,12 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 	return repairPanel(ctx, o.repairs, o.replayRepairs)
 }
 
-// projection runs a single projection probe.
-func (o *evaluationTools) projection(ctx context.Context) error {
-	if o.modelPath == "" || flag.NFlag() != 2 || flag.NArg() != 0 {
-		return errors.New("evaluate: use -probe-projection with -model-path alone")
-	}
-	return drawProjectionProbe(ctx, o.modelPath, o.probeProjection)
-}
-
-// prepare routes frozen controls, releases and development panels.
+// prepare routes development panels.
 func (o *evaluationTools) prepare(ctx context.Context, roots dataroot.Roots) error {
-	if o.weightInputs != "" || o.replayWeights != "" {
-		return o.weights(ctx, roots)
-	}
-	operation := o.replayTemplate != "" || o.templatePilots != "" || o.drawTemplate != "" || o.judgeTemplate != "" || o.packagePilots != "" || o.compilePilots != "" || o.calibratePilots != "" || o.solvePilots != "" || o.valuePilots != "" || o.conditionPilots != "" || o.judgePilots != "" || o.comparePilots != "" || o.replayComparison != ""
-	if o.bindPilots != "" || o.pilotBaseline != "" || o.pilotDonor != "" || operation || o.searchPilots != "" {
-		return o.pilots(ctx, roots, operation)
-	}
-	if o.contextMeasure == "memory" {
-		return o.memoryControls(ctx, roots)
-	}
-	if o.memoryLayout != "" || o.memoryResults != "" {
-		return o.memory(ctx, roots)
-	}
-	if o.qualifyRelease != "" || o.publishRelease {
-		return o.release(ctx, roots)
-	}
-	if o.releaseRetrieval {
-		return o.retrieval(ctx, roots)
-	}
-	if o.development != "" {
-		return o.moss(ctx, roots)
-	}
-	if o.sealPath != "" || o.panelPath != "" || o.bridgePath != "" || o.fitOut != "" || o.controlMembership != "" || o.contextMeasure != "" {
-		return writeDevelopmentReport(ctx, roots.Store, o.sealPath, o.panelPath, o.bridgePath, o.suiteOut, o.fitOut, o.controlMembership, o.contextMeasure)
+	if o.panelPath != "" || o.fitOut != "" {
+		return writeDevelopmentReport(ctx, roots.Store, o.panelPath, o.suiteOut, o.fitOut)
 	}
 	return o.score(ctx, roots, o.visual)
-}
-
-// weights checks the inputs of a frozen weight package.
-func (o *evaluationTools) weights(ctx context.Context, roots dataroot.Roots) error {
-	count := 5
-	if o.replayWeights != "" {
-		count++
-	}
-	if o.weightInputs == "" || o.qualifyRelease == "" || o.modelPath == "" || o.bindPilots == "" || o.pilotBaseline == "" || flag.NArg() != 0 || flag.NFlag() != count {
-		return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> -pilot-baseline <profile id> -check-weight-inputs <package id> [-replay-weights <receipt id>]")
-	}
-	options := pilotOptions{bind: o.bindPilots, model: o.modelPath, baseline: o.pilotBaseline, weightInputs: o.weightInputs}
-	if o.replayWeights != "" {
-		var err error
-		options.weightReceipt, err = artifact.ParseID(o.replayWeights)
-		if err != nil || options.weightReceipt.Kind() != artifact.KindEvidence {
-			return errors.Join(err, errors.New("evaluate: expected a weight judgment receipt"))
-		}
-	}
-	return qualifyReleaseRequest(ctx, roots, o.qualifyRelease, false, options)
-}
-
-// pilots checks that a pilot operation names its prerequisites.
-func (o *evaluationTools) pilots(ctx context.Context, roots dataroot.Roots, operation bool) error {
-	count := 3
-	if o.pilotBaseline != "" {
-		count++
-		if o.pilotDonor != "" {
-			count++
-			if operation {
-				count++
-			}
-		}
-	}
-	if o.searchPilots != "" {
-		if o.judgePilots == "" || o.speechJudge != "" || o.judgeProjector != "" {
-			return errors.New("usage: -search-pilots requires -judge-pilots without a live judge or projector")
-		}
-		count++
-	} else if o.judgePilots != "" {
-		return errors.New("usage: -judge-pilots names the recorded draws -search-pilots reads")
-	} else if o.judgeTemplate != "" {
-		if o.speechJudge == "" || o.judgeProjector == "" {
-			return errors.New("usage: judging a calibration requires -judge and -projector")
-		}
-		count += 2
-	}
-	if o.qualifyRelease == "" || o.modelPath == "" || o.bindPilots == "" || flag.NArg() != 0 || flag.NFlag() != count {
-		return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-solve-pilots <capture.json> | -pilot-values <pool input id> | -condition-pilots <pool input id> | -replay-pilot-calibration <result receipt> | -prepare-pilot-calibration <search, calibration or repeated panel receipt> | -draw-pilot-calibration <calibration receipt> | -judge-pilot-calibration <draws.json> -judge <model> -projector <file> | -calibrate-pilots <search receipt> | -compile-pilots <probe receipt> | -package-pilots <fit receipt> | -judge-pilots <draws.json> -search-pilots <judgments.json> | -compare-pilots <search receipt> | -replay-comparison <comparison receipt>]]]")
-	}
-	return qualifyReleaseRequest(ctx, roots, o.qualifyRelease, false, pilotOptions{
-		bind: o.bindPilots, model: o.modelPath, baseline: o.pilotBaseline, donor: o.pilotDonor,
-		solve: o.solvePilots, condition: o.conditionPilots, panel: o.judgePilots,
-		judge: o.speechJudge, projector: o.judgeProjector, search: o.searchPilots, compare: o.comparePilots,
-		replayComparison: o.replayComparison,
-		replayTemplate:   o.replayTemplate, template: o.templatePilots, drawTemplate: o.drawTemplate, judgeTemplate: o.judgeTemplate,
-		values: o.valuePilots, calibrate: o.calibratePilots, compile: o.compilePilots, pack: o.packagePilots,
-	})
-}
-
-// memoryControls checks the target for memory controls.
-func (o *evaluationTools) memoryControls(ctx context.Context, roots dataroot.Roots) error {
-	if o.qualifyRelease == "" || o.modelPath == "" || flag.NArg() != 0 || flag.NFlag() != 3 {
-		return errors.New("usage: evaluate -qualify-release <request.json> -context-measure memory -model-path <target>")
-	}
-	return qualifyReleaseRequest(ctx, roots, o.qualifyRelease, false, pilotOptions{memoryControls: true, model: o.modelPath})
-}
-
-// memory selects one memory layout or result.
-func (o *evaluationTools) memory(ctx context.Context, roots dataroot.Roots) error {
-	if o.qualifyRelease == "" || flag.NArg() != 0 || flag.NFlag() != 2 {
-		return errors.New("usage: evaluate -qualify-release <request.json> (-memory-layout <layout.json> | -memory-results <records.json>)")
-	}
-	return qualifyReleaseRequest(ctx, roots, o.qualifyRelease, false, pilotOptions{memory: o.memoryLayout, memoryResults: o.memoryResults})
-}
-
-// release qualifies or publishes a mixed release.
-func (o *evaluationTools) release(ctx context.Context, roots dataroot.Roots) error {
-	if o.qualifyRelease == "" || flag.NArg() != 0 || (!o.publishRelease && flag.NFlag() != 1) || (o.publishRelease && flag.NFlag() != 2) {
-		return errors.New("usage: evaluate -qualify-release <request.json> [-publish-release]")
-	}
-	return qualifyReleaseRequest(ctx, roots, o.qualifyRelease, o.publishRelease, pilotOptions{})
-}
-
-// retrieval checks membership for native retrieval.
-func (o *evaluationTools) retrieval(ctx context.Context, roots dataroot.Roots) error {
-	if o.sealPath == "" || o.controlMembership == "" || flag.NFlag() != 3 || flag.NArg() != 0 {
-		return errors.New("usage: evaluate -release-retrieval -seal-panel <sources.json> -context-membership <development id>")
-	}
-	return runReleaseRetrieval(ctx, roots, o.sealPath, o.controlMembership)
-}
-
-// moss records or draws the development panel.
-func (o *evaluationTools) moss(ctx context.Context, roots dataroot.Roots) error {
-	if o.referenceRender != "" && o.referenceEvaluation != "" && o.modelPath != "" && flag.NFlag() == 4 && flag.NArg() == 0 {
-		return recordMOSSDevelopment(ctx, roots, o.development, o.modelPath, o.referenceRender, o.referenceEvaluation)
-	}
-	draw := o.modelPath != "" && o.mediaOut != "" && o.speechJudge != ""
-	if o.suiteOut == "" || flag.NArg() != 0 || draw && flag.NFlag() != 5 || !draw && flag.NFlag() != 2 {
-		return errors.New("usage: evaluate -moss-development <TIFA questions> -suite-out <output> [-model-path <native> -media-out <directory> -judge <model>]")
-	}
-	return writeMOSSDevelopment(ctx, roots, o.development, o.suiteOut, o.modelPath, o.mediaOut, o.speechJudge)
 }
 
 // score keeps profiling active for the whole selected request.
@@ -1343,30 +1168,18 @@ func protectPanelSource(root, path, suiteOut string) error {
 	return nil
 }
 
-func writeDevelopmentReport(ctx context.Context, repository, sealPath, panelPath, bridgePath, suiteOut, fitOut, controlMembership, contextMeasure string) error {
+func writeDevelopmentReport(ctx context.Context, repository, panelPath, suiteOut, fitOut string) error {
 	required := 2
-	if contextMeasure != "" {
-		if controlMembership == "" {
-			return errors.New("evaluate: -context-measure requires -context-membership")
-		}
-		required++
-	}
-	if controlMembership != "" {
-		if sealPath == "" {
-			return errors.New("evaluate: -context-membership requires -seal-panel")
-		}
-		required++
-	}
 	if fitOut != "" {
-		if panelPath == "" || bridgePath != "" || sealPath != "" {
-			return errors.New("evaluate: -fit-out requires -build-panel alone")
+		if panelPath == "" {
+			return errors.New("evaluate: -fit-out requires -build-panel")
 		}
 		required++
 	}
 	if flag.NArg() != 0 || flag.NFlag() != required || suiteOut == "" {
-		return errors.New("usage: evaluate -seal-panel, -build-panel or -replay-bridges <request.json> -suite-out <report.json>")
+		return errors.New("usage: evaluate -build-panel <request.json> -suite-out <report.json>")
 	}
-	same, err := pathidentity.Same(cmp.Or(sealPath, panelPath, bridgePath), suiteOut)
+	same, err := pathidentity.Same(panelPath, suiteOut)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -1374,57 +1187,6 @@ func writeDevelopmentReport(ctx context.Context, repository, sealPath, panelPath
 		return errors.New("evaluate: report would replace its input")
 	}
 
-	if sealPath != "" {
-		var request curation.CandidateSources
-		if err := jsonfile.DecodeStrict(dataroot.ReadPath(sealPath), &request); err != nil {
-			return err
-		}
-		root := filepath.Dir(sealPath)
-		for path := range request.References {
-			if err := protectPanelSource(root, path, suiteOut); err != nil {
-				return err
-			}
-		}
-		for _, source := range request.Sources {
-			if err := protectPanelSource(root, source.Path, suiteOut); err != nil {
-				return err
-			}
-		}
-		panel, err := request.Seal(root)
-		if err != nil {
-			return err
-		}
-		if controlMembership != "" {
-			membership, err := artifact.ParseID(controlMembership)
-			if err != nil {
-				return err
-			}
-			controls, err := panel.DevelopmentControls(membership)
-			if err != nil {
-				return err
-			}
-			if contextMeasure != "" {
-				suite, err := pilot.ContextSuite(controls, contextMeasure)
-				if err != nil {
-					return err
-				}
-				return jsonfile.Write(suiteOut, suite, 0600)
-			}
-			return jsonfile.Write(suiteOut, controls, 0600)
-		}
-		return jsonfile.Write(suiteOut, panel, 0600)
-	}
-	if bridgePath != "" {
-		var request pilot.BridgeStudy
-		if err := jsonfile.DecodeStrict(dataroot.ReadPath(bridgePath), &request); err != nil {
-			return err
-		}
-		report, err := request.ReplayDevelopment()
-		if err != nil {
-			return err
-		}
-		return jsonfile.Write(suiteOut, report, 0600)
-	}
 	var request curation.PanelRequest
 	if err := jsonfile.DecodeStrict(dataroot.ReadPath(panelPath), &request); err != nil {
 		return err
@@ -1600,39 +1362,29 @@ func transcriptionFlagsRefused(transcription, transcriptionResource, cpuProfile 
 }
 
 // runHeldoutImages checks the flags for a single held-out image operation.
-func runHeldoutImages(ctx context.Context, given clioptions.Overrides, questions, selection string, count int, seed uint64, model, judge, directory, out, weight, reference string, effect float64) error {
+func runHeldoutImages(ctx context.Context, given clioptions.Overrides, questions, selection string, count int, seed uint64, model, judge, directory, out, reference string, effect float64) error {
 	var renderArgs, unrelated bool
 	for name := range given {
 		switch name {
-		case "heldout-tifa", "weight-panel", "render-tifa", "cases", "seed":
+		case "heldout-tifa", "render-tifa", "cases", "seed":
 		case "audit-effect":
-			unrelated = unrelated || selection == "prepare" || selection == "klein-power" || reference != ""
+			unrelated = unrelated || selection == "prepare" || reference != ""
 		case "model-path", "media-out", "judge", "suite-out", "reference-render":
 			renderArgs = true
 		default:
 			unrelated = true
 		}
 	}
-	var valid bool
-	switch {
-	case selection == "klein-power":
-		valid = !renderArgs && !given.Has("weight-panel") && !given.Has("seed") && count > 0
-	case selection == "prepare":
-		valid = !renderArgs && !given.Has("weight-panel")
-	case given.Has("weight-panel"):
-		valid = !renderArgs && weight != ""
-	default:
+	valid := !renderArgs
+	if selection != "prepare" {
 		valid = judge != "" && out != "" && (reference != "" && model == "" && directory == "" || reference == "" && model != "" && directory != "")
 	}
 	if !valid || selection == "" || questions == "" || flag.NArg() != 0 || unrelated {
-		return errors.New("usage: evaluate -render-tifa <questions> [-cases N] [-seed N] [-audit-effect <excess win probability>] -heldout-tifa prepare | -heldout-tifa klein-power (no seed) | -heldout-tifa <selection ID> {-weight-panel <package ID> | {-model-path <generator> -media-out <directory> | -reference-render <directory>} -judge <model> -suite-out <suite>}")
+		return errors.New("usage: evaluate -render-tifa <questions> [-cases N] [-seed N] [-audit-effect <excess win probability>] -heldout-tifa prepare | -heldout-tifa <selection ID> {-model-path <generator> -media-out <directory> | -reference-render <directory>} -judge <model> -suite-out <suite>")
 	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	if selection == "klein-power" {
-		return kleinPower(roots, questions, count)
-	}
-	return heldoutImages(ctx, roots, questions, selection, count, seed, model, judge, directory, out, weight, reference, effect)
+	return heldoutImages(ctx, roots, questions, selection, count, seed, model, judge, directory, out, reference, effect)
 }

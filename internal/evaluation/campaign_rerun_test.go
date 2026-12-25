@@ -40,7 +40,7 @@ func TestEvaluationAtAnUnchangedPlanReusesItsCampaign(t *testing.T) {
 	if runtime.generateCalls != calls || again.Report != first.Report {
 		t.Errorf("the second evaluation generated %d more times and reported %s, want it to reuse the first's %s", runtime.generateCalls-calls, again.Report, first.Report)
 	}
-	bound, found, err := artifact.ResolveAlias(ctx, store, campaignAlias(suite.Plan().Identity()))
+	bound, found, err := artifact.ResolveAlias(ctx, store, campaignAlias(suite.plan.Identity()))
 	if err != nil || !found || bound != first.Report {
 		t.Errorf("the plan's campaign is bound to %s (found %t, %v), want the first evaluation's report %s", bound, found, err, first.Report)
 	}

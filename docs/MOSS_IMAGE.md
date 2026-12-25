@@ -56,6 +56,7 @@ The trained pictures keep the base's colour and contrast and read somewhat more 
 - Training the text encoder, the VAE or the timestep path.
 - Loading an adapter at serving time: a trained model is served merged.
 - The MOSS-Image Base checkpoint.
+- A text encoder other than its own. Every bridge tried in its place lost spatial answers or gained too little to audit: [the closed pilots](verification/closed-pilots.txt).
 
 ## Sources
 

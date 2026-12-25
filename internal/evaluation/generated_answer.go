@@ -283,8 +283,3 @@ func NormalizeAnswer[T ~string](value string, operations []T) string {
 	}
 	return value
 }
-
-// RequireGeneratedAnswerReport reads the scored observations under their original contract.
-func RequireGeneratedAnswerReport(ctx context.Context, reader artifact.Reader, id artifact.ID) (GeneratedAnswerReport, error) {
-	return artifact.RequireJSON[GeneratedAnswerReport](ctx, reader, generatedAnswerReportContract, id)
-}

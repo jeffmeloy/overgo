@@ -96,7 +96,7 @@ func TestMMLUProIsReadAsLeaderboardMMLUProReadsIt(t *testing.T) {
 		shots.WriteString(docToText(shot) + " " + string(rune('A'+shot.answer)) + "\n\n")
 	}
 	suite, store := derive(PromptingRawCompletion, both)
-	publishPlanFixtureAuthorities(t, store, suite.Plan())
+	publishPlanFixtureAuthorities(t, store, suite.plan)
 	model := &askedContexts{}
 	testcheck.Must(executeSuite(t.Context(), store, model, suite))(t)
 	if len(model.contexts) != len(test) {
@@ -116,7 +116,7 @@ func TestMMLUProIsReadAsLeaderboardMMLUProReadsIt(t *testing.T) {
 	}
 	chat, _ := derive(PromptingChatTemplate, both)
 	alone, _ := derive(PromptingChatTemplate, both[:1])
-	if chat.Plan().Identity() != alone.Plan().Identity() {
-		t.Errorf("asked through the chat template, the suite binds plan %s beside the validation split and %s without it; want it asked alone", chat.Plan().Identity(), alone.Plan().Identity())
+	if chat.plan.Identity() != alone.plan.Identity() {
+		t.Errorf("asked through the chat template, the suite binds plan %s beside the validation split and %s without it; want it asked alone", chat.plan.Identity(), alone.plan.Identity())
 	}
 }

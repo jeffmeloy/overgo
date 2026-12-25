@@ -379,19 +379,3 @@ func (campaign *Campaign) preparePublication(
 	}
 	return batch, observation, nil
 }
-
-// Repository returns the store used by this campaign.
-func (campaign *Campaign) Repository() artifact.Repository { return campaign.repository }
-
-// Model returns the model bound to the campaign.
-func (campaign *Campaign) Model() artifact.ID { return campaign.identity.Model }
-
-// JudgeMedia answers resolved media questions without filing a serving evaluation.
-func (campaign *Campaign) JudgeMedia(ctx context.Context, suite CompiledSuite) (artifact.ID, error) {
-	b := suite.plan.body
-	if campaign.runtime == nil || b.Media == nil || suite.descriptor.Kind != GeneratedAnswerKind || b.ModelDefinition != campaign.identity.Definition || b.RuntimeRecipe != campaign.identity.Recipe || b.Environment != campaign.environment.ID || b.CodeCommit != campaign.commit {
-		return artifact.ID{}, errors.New("evaluation: unbound media judgment")
-	}
-	result, err := executeSuite(ctx, campaign.repository, campaign.runtime, suite)
-	return result.Report, err
-}

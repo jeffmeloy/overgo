@@ -187,13 +187,10 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 		var refiner *rotaryTextProgram
 		var refining *graphruntime.ResidentProgram
 		if p.refined != nil {
-			if name == "positive" {
-				options.probe = settings.probe
-			}
 			if refiner, e = compileRotaryTextProgram(spec, mossRefinementEpsilon, height, width, text, dtype.BF16, options); e != nil {
 				return branch{}, e
 			}
-			if refining, e = refiner.compileResident(ctx, runtime, "rotary text "+name, modelRoot); e != nil {
+			if refining, e = compileResidentWeights(ctx, runtime, "rotary text "+name, filepath.Join(modelRoot, "transformer"), refiner.weightInputs, nil, refiner.output); e != nil {
 				return branch{}, e
 			}
 			programs = append(programs, refining)
@@ -222,15 +219,11 @@ func runRotarySampling(ctx context.Context, runtime *graphruntime.ResidentSessio
 			for index, strength := range refiner.strengths {
 				inputs[strength] = feeds[p.strengths[index]]
 			}
-			refiner.projectionFeeds(inputs)
 			out, e := runtime.Retain(ctx, refining, inputs, nil)
 			if e != nil {
 				return branch{}, e
 			}
 			rows, e := out.CopyToHost(ctx, refiner.output)
-			if e == nil && refiner.probe != nil {
-				e = refiner.readProjection(ctx, runtime, refining, out)
-			}
 			e = errors.Join(e, out.Release())
 			if e != nil {
 				return branch{}, e

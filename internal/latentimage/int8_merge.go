@@ -1,9 +1,11 @@
 package latentimage
 
 import (
+	"errors"
 	"fmt"
 	"hash/crc32"
 
+	"overgo/internal/artifact"
 	"overgo/internal/comfyquant"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
@@ -120,4 +122,21 @@ func (a *mediaAdapter) release() (err error) {
 	}
 	a.source = nil
 	return err
+}
+
+// checkedSource binds the exact handles used for reading to the parsed adapter.
+func (a *mediaAdapter) checkedSource() (*safetensors.Source, error) {
+	id, err := artifact.ParseID(a.content)
+	if err != nil {
+		return nil, err
+	}
+	src, err := safetensors.OpenFile(a.path)
+	if err != nil {
+		return nil, err
+	}
+	matched, err := a.verified.Matches(src, id.Digest())
+	if err != nil || !matched {
+		return nil, errors.Join(err, src.Close(), errors.New("media adapter: source bytes changed"))
+	}
+	return src, nil
 }

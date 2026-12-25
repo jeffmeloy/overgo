@@ -185,7 +185,7 @@ func mmluProIdentities(t *testing.T, cases []storeCase, authorities ExactAuthori
 	compiled := testcheck.Must(CompileGroupedChoice(assembled.(GroupedChoiceSuite)))(t)
 	plan := testcheck.Must(BindMultipleChoice(compiled.Choice, authorities))(t)
 	document := testcheck.Must(json.Marshal(assembled))(t)
-	if derived, err := CompileSuite(document, authorities); err != nil || derived.Plan().Identity() != plan.Identity() {
+	if derived, err := CompileSuite(document, authorities); err != nil || derived.plan.Identity() != plan.Identity() {
 		t.Fatalf("the suite compiled from its document binds another plan: %v", err)
 	}
 	comparison := testcheck.Must(plan.comparisonIdentity())(t)

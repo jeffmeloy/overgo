@@ -467,8 +467,3 @@ func (p Plan) Bindings() PlanBindings {
 	}
 	return result
 }
-
-// MatchesGeneratedAnswer checks the exact dataset, cases and split against a compiled suite.
-func (p Plan) MatchesGeneratedAnswer(c generatedAnswerPlan) bool {
-	return c.dataset == p.body.Dataset && c.identity == p.body.CaseProfile && c.split == p.body.Split
-}

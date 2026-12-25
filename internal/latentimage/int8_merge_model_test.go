@@ -153,7 +153,7 @@ func holdLoRAMerge(t *testing.T, root string) {
 	if len(capture.Weights) == 0 {
 		t.Fatal("the capture holds no merged weight")
 	}
-	adapter := testcheck.Must(readMediaAdapter(testcheck.Must(adapterPath(root, capture.Adapter))(t)))(t)
+	adapter := testcheck.Must(adapterCatalog(testcheck.Must(adapterPath(root, capture.Adapter))(t), nil))(t)
 	source := testcheck.Must(safetensors.OpenSource(filepath.Join(root, "transformer")))(t)
 	defer func() { testcheck.NoError(t, source.Close()) }()
 	worker := testcheck.Must(device.New(0))(t)

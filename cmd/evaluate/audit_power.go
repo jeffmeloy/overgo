@@ -9,11 +9,11 @@ import (
 	"os"
 
 	"overgo/internal/artifact"
+	"overgo/internal/auditsupply"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodb"
-	"overgo/internal/pilot"
 	"overgo/internal/recipe"
 	"overgo/internal/scorecard"
 )
@@ -23,14 +23,14 @@ type auditReport struct {
 	Registry artifact.ID           `json:"registry"`
 	Design   string                `json:"design"`
 	Unknown  string                `json:"supply_unknown,omitempty"`
-	Supply   pilot.AuditSupply     `json:"inventory"`
+	Supply   auditsupply.Inventory `json:"inventory"`
 	Unspent  map[recipe.Task]int   `json:"confirmed_unspent_sealed"`
 	Cells    []scorecard.CellPower `json:"cells"`
 }
 
 // priorTIFA reconstructs the shared scorecard cohort without selecting a new panel.
-func priorTIFA(path string, roots dataroot.Roots) (pilot.TIFASample, error) {
-	prior, err := pilot.HeldoutTIFA(path, roots, 64, 17)
+func priorTIFA(path string, roots dataroot.Roots) (auditsupply.Sample, error) {
+	prior, err := auditsupply.Heldout(path, roots, 64, 17)
 	if err == nil && prior.Selection.String() != "profile:sha256:5842ea86171de7e3943965e6a8c4eba91cd7ae430b0a17a01c95e82192640457" {
 		err = errors.New("evaluate: prior TIFA exposure changed")
 	}
@@ -60,11 +60,11 @@ func readAuditReport(ctx context.Context, roots dataroot.Roots) (r auditReport, 
 	}
 	sample, err := priorTIFA(roots.Dataset("tifa_v1.0", "tifa_v1.0_question_answers.json"), roots)
 	if err == nil {
-		r.Supply, err = sample.AuditSupply(ctx, store)
+		r.Supply, err = sample.Inventory(ctx, store)
 	}
 	if err != nil {
 		r.Unknown = err.Error()
-		r.Supply = pilot.AuditSupply{}
+		r.Supply = auditsupply.Inventory{}
 	}
 	r.Unspent = map[recipe.Task]int{}
 	for _, row := range record.Rows {

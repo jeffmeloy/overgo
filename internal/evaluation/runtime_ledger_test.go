@@ -166,7 +166,7 @@ func testCampaignPublication(t *testing.T, lifecycle lifecycle, failPublication 
 	_, gpuObserved := result.Resources.Measure(runrecord.ResourceGPUNS)
 	if !wallObserved || wall == 0 || gpuObserved ||
 		result.Resources.Scope.Model != identity.Model || result.Resources.Scope.Hardware != environment.ID ||
-		result.Resources.Scope.Workload != suite.Plan().Identity() || result.Resources.Scope.Attempt != result.Run {
+		result.Resources.Scope.Workload != suite.plan.Identity() || result.Resources.Scope.Attempt != result.Run {
 		t.Fatalf("isolated resource evidence = %+v; bundle = %+v", result.Resources, evidence)
 	}
 	if lifecycle == LifecycleIsolated {

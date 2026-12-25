@@ -24,12 +24,8 @@ func TestRepairPanelRejectsUnboundHistory(t *testing.T) {
 			t.Fatalf("repair panel must require an immutable history boundary for %q, got %v", arg, err)
 		}
 	}
-	for _, extra := range []string{"-model-path", "-judge", "-publish-release=true", "-replay-repairs"} {
-		args := []string{"-repair-panel", strings.Repeat("a", 40), extra}
-		if !strings.Contains(extra, "=") {
-			args = append(args, "other")
-		}
-		if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "usage:") {
+	for _, extra := range []string{"-model-path", "-judge", "-replay-repairs"} {
+		if err := runEvaluationCommand("-repair-panel", strings.Repeat("a", 40), extra, "other"); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("accepted unrelated mode %s: %v", extra, err)
 		}
 	}

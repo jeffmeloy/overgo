@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,6 +17,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/atomicfile"
+	"overgo/internal/auditsupply"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/cuda/device"
 	"overgo/internal/dataroot"
@@ -29,7 +29,6 @@ import (
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
-	"overgo/internal/pilot"
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -55,12 +54,11 @@ var drawnExtensions = map[string]string{media.PNGMediaType: ".png", media.GIFMed
 
 // renderManifest binds full requests to their producing runs and content-addressed files.
 type renderManifest struct {
-	Development artifact.ID        `json:"development,omitzero"`
-	Model       artifact.ID        `json:"model"`
-	Recipe      artifact.ID        `json:"recipe"`
-	Task        recipe.Task        `json:"task"`
-	CodeCommit  string             `json:"code_commit"`
-	Settings    map[string]float64 `json:"settings,omitempty"`
+	Model      artifact.ID        `json:"model"`
+	Recipe     artifact.ID        `json:"recipe"`
+	Task       recipe.Task        `json:"task"`
+	CodeCommit string             `json:"code_commit"`
+	Settings   map[string]float64 `json:"settings,omitempty"`
 	// Preset is the preset of its model the media were drawn with, none for its reference, the authors' recipe
 	// (judge-calibration/user-size): a preset's arm and its reference's are drawn into directories of their own.
 	Preset string `json:"preset,omitempty"`
@@ -122,9 +120,6 @@ func alreadyDrawn(directory string, want renderManifest) (renderManifest, error)
 		return renderManifest{}, fmt.Errorf("evaluate: %s holds media drawn with preset %q and negative prompt %q, and this render draws with %q and %q: draw into another directory",
 			directory, held.Preset, held.Negative, want.Preset, want.Negative)
 	}
-	if held.Development != want.Development || want.Development.Valid() && held.CodeCommit != want.CodeCommit {
-		return renderManifest{}, errors.New("evaluate: native development panel or build changed")
-	}
 	if held.clipFormat() != want.clipFormat() {
 		return renderManifest{}, fmt.Errorf("evaluate: %s holds clips written as %s, and this render writes %s: draw into another directory", directory, held.clipFormat(), want.clipFormat())
 	}
@@ -139,14 +134,12 @@ func alreadyDrawn(directory string, want renderManifest) (renderManifest, error)
 // (-render-negative).
 type renderArm struct {
 	preset, negative string
-	development      *pilot.MOSSDevelopment
 }
 
 // renderPrompt is one caption to draw and the identity the suite refers to it by.
 type renderPrompt struct {
 	ID     string
 	Prompt string
-	Seed   *uint64
 	// Source is the clip an editor is given to change; a generator draws from the prompt alone.
 	Source artifact.ID
 }
@@ -161,9 +154,7 @@ func renderRequest(template map[string]any, settings map[string]float64, item re
 	if item.Source.Valid() {
 		request["source_artifact"] = item.Source
 	}
-	if item.Seed != nil {
-		request["seed"] = *item.Seed
-	} else if seed, seeded := request["seed"].(float64); seeded {
+	if seed, seeded := request["seed"].(float64); seeded {
 		request["seed"] = seed + float64(index)
 	}
 	encoded, err := json.Marshal(request)
@@ -291,9 +282,6 @@ func renderMedia(ctx context.Context, repository, path string, task recipe.Task,
 	if err != nil {
 		return nil, err
 	}
-	if p := arm.development; p != nil && (modelID != p.Native.Model || selected.Activation.Definition.ID != p.Native.Recipe || task != recipe.TaskImageGen || arm.preset != "" || arm.negative != "" || len(settings) != 0) {
-		return nil, errors.New("evaluate: development requires the pinned native model, recipe and request")
-	}
 	template, err := renderTemplate(ctx, store, selected, path, settings)
 	if err != nil {
 		return nil, err
@@ -313,9 +301,6 @@ func renderMedia(ctx context.Context, repository, path string, task recipe.Task,
 	want := renderManifest{
 		Model: modelID, Recipe: selected.Activation.Definition.ID, Task: task, CodeCommit: commit, Settings: settings,
 		Preset: arm.preset, Negative: arm.negative, Draws: map[string]renderedMedia{},
-	}
-	if arm.development != nil {
-		want.Development = arm.development.ID
 	}
 	if format, named := template["format"].(string); named && task == recipe.TaskVideoGen {
 		want.Format = format
@@ -498,56 +483,17 @@ func writeTIFAImages(ctx context.Context, questions, model, repository, judge, d
 	return renderTIFA(ctx, append(items, composed...), model, repository, judge, directory, out, changes, arm)
 }
 
-// kleinPower sizes one fixed comparison. Each independent family contributes
-// a difference in [-1,1], regardless of how many questions its picture has.
-// Hoeffding gives a one-sided radius sqrt(2 log(1/error)/n). Adding the
-// rejection and power radii gives a sufficient separation from the null
-// boundary, not an estimate of the actual variance of two unseen engines.
-func kleinPower(roots dataroot.Roots, path string, count int) error {
-	const margin, alpha, beta = 0.05, 0.05, 0.20
-	scale := math.Sqrt(2*math.Log(1/alpha)) + math.Sqrt(2*math.Log(1/beta))
-	mde := scale / math.Sqrt(float64(count))
-	needed := int(math.Ceil(scale * scale / (margin * margin)))
-	design := fmt.Sprintf("Klein vs Fantasi: mean native minus reference fraction correct, equal weight per TIFA family, same permuted questions and judge. "+
-		"Planning margin %.1f pp, one-sided alpha %.2f, power %.2f. At %d families the conservative detectable difference from the margin is %.2f pp. "+
-		"At equality the bound requires %d families. One fixed look, no top-ups. Missing pairs are inconclusive.\n",
-		100*margin, alpha, 1-beta, count, 100*mde, needed)
-
-	prior, err := priorTIFA(path, roots)
-	if err != nil {
-		return fmt.Errorf("%ssupply unknown, no audit: %w", design, err)
-	}
-	supply, err := tifaSupply(context.Background(), roots, prior)
-	if err != nil {
-		return fmt.Errorf("%ssupply unknown, no audit: %w", design, err)
-	}
-	left := supply.Eligible - supply.Spent - supply.Reserved
-	fmt.Print(design)
-	if left > 0 {
-		fmt.Printf("Best conservative bound %.2f pp. ", 100*scale/math.Sqrt(float64(left)))
-	}
-	fmt.Printf("%d eligible families, %d spent including %d weight families, %d reserved. At most %d remain. General TIFA sealed membership and matched Klein variance unknown. Manifest %s.\n", supply.Eligible, supply.Spent, supply.Weight, supply.Reserved, left, supply.Manifest)
-	if left < needed {
-		fmt.Printf("inapplicable: fixed Hoeffding audit needs %d families, at most %d remain for %s. Verify native output and applicable comparisons.\n", needed, left, prior.Selection)
-	} else if count < needed || count > left {
-		fmt.Println("Inconclusive: proposed panel exceeds supply or cannot certify planned power. Do not spend sealed families. Timing may proceed.")
-	} else {
-		fmt.Println("Confirm sealed membership before any audit. No families spent.")
-	}
-	return nil
-}
-
-func tifaSupply(ctx context.Context, roots dataroot.Roots, sample pilot.TIFASample) (pilot.AuditSupply, error) {
+func tifaSupply(ctx context.Context, roots dataroot.Roots, sample auditsupply.Sample) (auditsupply.Inventory, error) {
 	store, err := overgodb.OpenReadOnly(roots.Store)
 	if err != nil {
-		return pilot.AuditSupply{}, err
+		return auditsupply.Inventory{}, err
 	}
-	supply, err := sample.AuditSupply(ctx, store)
+	supply, err := sample.Inventory(ctx, store)
 	return supply, errors.Join(err, store.Close())
 }
 
-func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out, weight, reference string, effect float64) error {
-	sample, err := pilot.HeldoutTIFA(path, roots, count, seed)
+func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out, reference string, effect float64) error {
+	sample, err := auditsupply.Heldout(path, roots, count, seed)
 	if err != nil {
 		return err
 	}
@@ -575,27 +521,8 @@ func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection st
 	if err != nil {
 		return fmt.Errorf("evaluate: supply unknown, no audit: %w", err)
 	}
-	if err := sample.CheckPanels(os.Stderr, supply, weight != "", effect); err != nil {
+	if err := sample.Check(os.Stderr, supply, effect); err != nil {
 		return err
-	}
-	if weight != "" {
-		id, err := artifact.ParseID(weight)
-		if err != nil || id.Kind() != artifact.KindEvidence {
-			return errors.Join(err, errors.New("evaluate: expected a weight package receipt"))
-		}
-		build, err := runrecord.ExecutableCodeCommit(".")
-		if err != nil {
-			return err
-		}
-		store, err := overgodb.OpenContext(ctx, roots.Store)
-		if err != nil {
-			return err
-		}
-		panel, err := sample.FreezeWeightPanel(ctx, store, id, build)
-		if err = errors.Join(err, store.Close()); err != nil {
-			return err
-		}
-		return json.NewEncoder(os.Stdout).Encode(panel)
 	}
 	return renderTIFA(ctx, sample.Items, model, roots.Store, judge, directory, out, nil, renderArm{})
 }
@@ -607,7 +534,7 @@ func referenceTIFA(ctx context.Context, store artifact.Reader, items []evaluatio
 	if err != nil {
 		return evaluation.GeneratedAnswerSuite{}, err
 	}
-	if drawn.Task != recipe.TaskImageGen || len(drawn.Draws) != len(items) || len(drawn.Settings) != 0 || drawn.Preset != "" || drawn.Negative != "" || drawn.Development.Valid() {
+	if drawn.Task != recipe.TaskImageGen || len(drawn.Draws) != len(items) || len(drawn.Settings) != 0 || drawn.Preset != "" || drawn.Negative != "" {
 		return evaluation.GeneratedAnswerSuite{}, errors.New("evaluate: expected one reference picture for every held-out family")
 	}
 	byCaption := make(map[string]string, len(items))
@@ -895,111 +822,4 @@ func verifyRendered(ctx context.Context, store artifact.Reader, directory string
 		return renderedMedia{}, errors.New("evaluate: complete producing request differs")
 	}
 	return held, nil
-}
-
-// writeMOSSDevelopment derives both the inspection report and native draws from the same pinned questions.
-func writeMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, out, model, directory, judge string) error {
-	panel, err := pilot.PrepareMOSSDevelopment(path, roots)
-	if err != nil {
-		return err
-	}
-	if err := protectPanelSource(filepath.Dir(path), filepath.Base(path), out); err != nil {
-		return err
-	}
-	if model == "" {
-		return jsonfile.Write(out, panel, renderFileMode)
-	}
-	commit, err := runrecord.ExecutableCodeCommit(".")
-	if err != nil {
-		return err
-	}
-	prompts := make([]renderPrompt, len(panel.Draws))
-	items := make([]evaluation.TIFAItem, len(prompts))
-	for i, d := range panel.Draws {
-		prompts[i] = renderPrompt{ID: d.Item.ID, Prompt: d.Item.Caption, Seed: &d.Seed}
-		items[i] = d.Item
-	}
-	names, err := renderMedia(ctx, roots.Store, model, recipe.TaskImageGen, directory, prompts, nil, renderArm{development: &panel}, commit)
-	if err != nil {
-		return err
-	}
-	suite, err := evaluation.BuildTIFAQuestions(items, names, filepath.Base(judge))
-	if err != nil {
-		return err
-	}
-	return writeSuite(out, suite, len(suite.Cases), "MOSS native development")
-}
-
-// recordMOSSDevelopment verifies every stored picture against the pinned panel before binding its judged record.
-func recordMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, model, directory, record string) (err error) {
-	panel, err := pilot.PrepareMOSSDevelopment(path, roots)
-	if err != nil {
-		return err
-	}
-	id, err := artifact.ParseID(record)
-	if err != nil || id.Kind() != artifact.KindEvaluation {
-		return errors.New("evaluate: expected a native evaluation identity")
-	}
-	manifest, err := readRender(directory)
-	if err != nil {
-		return err
-	}
-	if manifest.Model != panel.Native.Model || manifest.Recipe != panel.Native.Recipe || manifest.Task != recipe.TaskImageGen || manifest.Development != panel.ID || len(manifest.Draws) != len(panel.Draws) || len(manifest.Settings) != 0 || manifest.Preset != "" || manifest.Negative != "" {
-		return errors.New("evaluate: incomplete or incompatible native render")
-	}
-	store, err := overgodb.OpenContext(ctx, roots.Store)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, store.Close()) }()
-	source, err := discovery.Identified(ctx, store, model, mediacapability.Catalog()[manifest.Task].Resolve)
-	if err != nil {
-		return err
-	}
-	selected, err := modelrecipe.ResolveActiveExecution(ctx, store, source.Inventory.Manifest.ID, manifest.Task, modelrecipe.SessionWarm)
-	if err != nil {
-		return err
-	}
-	if selected.Activation.Definition.ID != manifest.Recipe || source.Inventory.Manifest.ID != manifest.Model {
-		return errors.New("evaluate: native generator changed")
-	}
-	template, err := renderTemplate(ctx, store, selected, model, nil)
-	if err != nil {
-		return err
-	}
-	inputs, scorer, err := evaluation.JudgedMedia(ctx, store, id)
-	if err != nil {
-		return err
-	}
-	var judge judging
-	if err := judgedRender(id, inputs, scorer, manifest, &judge); err != nil {
-		return err
-	}
-	receipt := pilot.MOSSReceipt{Panel: panel.ID, Evaluation: id, Build: manifest.CodeCommit, Judge: judge.runtime}
-	for i, d := range panel.Draws {
-		_, key, err := renderRequest(template, nil, renderPrompt{ID: d.Item.ID, Prompt: d.Item.Caption, Seed: &d.Seed}, i)
-		if err != nil {
-			return err
-		}
-		media, err := verifyRendered(ctx, store, directory, manifest.Model, manifest.Recipe, key)
-		if err != nil {
-			return err
-		}
-		if i == 0 {
-			receipt.Environment = media.Environment
-		}
-		if media.Build != receipt.Build || media.Environment != receipt.Environment || !media.Environment.Valid() {
-			return errors.New("evaluate: native render mixes builds or environments")
-		}
-		receipt.Producers = append(receipt.Producers, media.Run)
-	}
-	saved, difficulty, err := pilot.RecordMOSSDevelopment(ctx, store, panel, receipt)
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(os.Stdout).Encode(struct {
-		Receipt    artifact.ID          `json:"native_receipt"`
-		Evaluation artifact.ID          `json:"native_development"`
-		Difficulty pilot.MOSSDifficulty `json:"difficulty"`
-	}{saved, id, difficulty})
 }

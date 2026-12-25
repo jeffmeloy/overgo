@@ -40,7 +40,7 @@ var freeClosures = []freeClosure{
 	{of: "overgo/internal/clioptions",
 		free: "overgo/internal/cuda/driver",
 		cost: "the generic command helpers would build the CUDA driver"},
-	{of: "overgo/internal/pilot overgo/cmd/seam-align",
+	{of: "overgo/cmd/seam-align",
 		free: "overgo/internal/landing overgo/internal/repoanalysis",
 		cost: "a study would build the gate"},
 }
@@ -48,15 +48,11 @@ var freeClosures = []freeClosure{
 // The boundaries no list of closures says.
 //   - leafHelper may reach its own package and roundoffHome alone, so no test's checks import the module
 //   - modelOpener must reach modelRuntime, the implementation the generic commands leave to it
-//   - studyPackage is imported by studyCommands alone, so no other command reaches the study code
 const (
 	leafHelper   = "overgo/internal/testcheck"
 	modelOpener  = "overgo/internal/modelcli"
 	modelRuntime = "overgo/internal/inference"
-	studyPackage = "overgo/internal/pilot"
 )
-
-var studyCommands = []string{"overgo/cmd/evaluate", "overgo/cmd/seam-align"}
 
 // importClosure is what a package reaches of the module through production imports, each reached package keyed to the
 // one that first imports it, nearest first, and the package itself to "". With tests, its own tests' imports open the
@@ -117,11 +113,6 @@ func brokenBoundaries(packages map[string]*testedPackage) []string {
 	}
 	if _, opens := importClosure(packages, modelOpener, false)[modelRuntime]; !opens && packages[modelOpener] != nil {
 		broken = append(broken, importChain(map[string]string{modelOpener: ""}, modelOpener)+" no longer imports "+importChain(map[string]string{modelRuntime: ""}, modelRuntime)+": the model opener lost the runtime the generic commands leave to it")
-	}
-	for importPath, tested := range packages {
-		if tested.production[studyPackage] && !slices.Contains(studyCommands, importPath) {
-			broken = append(broken, importChain(map[string]string{importPath: "", studyPackage: importPath}, studyPackage)+": no command but the study's own may reach the study code")
-		}
 	}
 	slices.Sort(broken)
 	return broken

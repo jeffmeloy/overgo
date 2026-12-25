@@ -292,7 +292,7 @@ func TestBFCLFunctionCallsReadTheLeaderboardsFiles(t *testing.T) {
 		textGenerator: `[{"name":"calculate_triangle_area","arguments":{"base":10,"unit":"units"}}]`, written: len(suite.Cases), requests: &requests,
 	})
 	described, earlier := campaignSuite(t, campaign, suite), campaignSuite(t, campaign, typed)
-	if described.Plan().Identity() == earlier.Plan().Identity() || described.Plan().Dataset() == earlier.Plan().Dataset() {
+	if described.plan.Identity() == earlier.plan.Identity() || described.plan.Dataset() == earlier.plan.Dataset() {
 		t.Fatal("the described suite and the one of the same case names built before it are one plan or one set")
 	}
 	first, again := evaluatedTwice(t, campaign, store, described)

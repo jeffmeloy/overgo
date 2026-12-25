@@ -42,18 +42,11 @@ func TestAnImportAcrossABoundaryIsRefusedWithItsChain(t *testing.T) {
 		// The checks' helper reaches the rounding home and one package more.
 		"internal/testcheck/check.go": imports("testcheck", "internal/roundoff", "internal/helper"),
 		// The model opener holds no runtime.
-		"internal/modelcli/open.go": imports("modelcli"),
-		// A third command imports the study package, and a test of a fourth.
-		"cmd/evaluate/main.go":        imports("main", "internal/pilot"),
-		"cmd/third/main.go":           imports("main", "internal/pilot"),
-		"cmd/fourth/main.go":          imports("main"),
-		"cmd/fourth/main_test.go":     imports("main", "internal/pilot"),
-		"internal/pilot/pilot.go":     imports("pilot"),
+		"internal/modelcli/open.go":   imports("modelcli"),
 		"internal/sampling/sample.go": imports("sampling"),
 	}
 	got := brokenBoundaries(testcheck.Must(testLayers(fixtureSnapshot(t, files)))(t))
 	want := []string{
-		"cmd/third imports internal/pilot: no command but the study's own may reach the study code",
 		"internal/clioptions imports internal/frames imports internal/inference: a generic command would build the model runtime",
 		"internal/cuda/device imports internal/model imports internal/helper imports internal/runrecord: a change to a run record, a sampler, a model or a command helper would run the kernel packages' cuda lane (SQA-588)",
 		"internal/cuda/device imports internal/model: a change to a run record, a sampler, a model or a command helper would run the kernel packages' cuda lane (SQA-588)",

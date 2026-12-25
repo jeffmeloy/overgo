@@ -496,6 +496,3 @@ func accuracyMetricContract(groups []string) []runrecord.Metric {
 	}
 	return metrics
 }
-
-// Plan returns the bound plan of a compiled suite.
-func (suite CompiledSuite) Plan() Plan { return suite.plan }

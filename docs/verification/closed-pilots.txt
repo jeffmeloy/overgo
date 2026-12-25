@@ -1,0 +1,33 @@
+Closed composition and memory pilots
+====================================
+
+The code that drew, judged and replayed these studies was internal/pilot, the pilot verbs of cmd/evaluate and
+seam-align, and the study files of internal/composition, internal/evaluation, internal/curation and
+internal/latentimage. targeted-studies/graduate-or-delete deleted it. The last commit that holds it is 8d469be5b: check
+that commit out to replay a receipt, to open the sealed text view, or to open the ten sealed MOSS families, none of
+which has been spent. The receipts, draws and judgments stay in OvergoDB and in the data root.
+
+What live code still reads is in internal/auditsupply: the held-out TIFA sample and the count of families nobody has
+spent, which includes the families these studies used. On 2026-12-25 the deleted code and that package gave the same
+inventory, evidence:sha256:c9d9c1e7499e8670717e14999232823fbcd3425e8ea2c617e1cc326a5ecf1182.
+
+Study                                   Verdict                                             Receipt (evidence:sha256:)
+MOSS key bridges, development search    native kept: spatial 7 of 10, five others 3 to 6    e122eab1b4d710d7780cc69a282f2f982e1610dc191631a707b24f00cb0ef13f
+MOSS search on fresh families           keep fixed: 12 ties on 6 families                   5b3860612c34bba26f927e1fc3b100fffc522589288bbe30bfefd2cc0031086d
+MOSS bridge calibration                 native fallback, audit families left sealed         d14c32677af2b2cdfc7a0b02f06e43451db6b53c16cc4dabf9e85ce7e75b711d
+Prompt-format and cached-row controls   spatial 6, 7, 7, 4 and 8 of 10 beside native's 7    0f26a417f1a4255189d16215c3565a07c44d02aa35f0487d60cc6e3a0df75db8
+Published 2B, matched 2B, matched 4B    spatial 4, 9, 7 and photo 5, 0, 0: a trade          549516c4a36778224c53151d8eaf83529cad78b4ae5455c423d9437c5adb6e26
+Crossed 2B keys                         the positive prompt's key decides that trade        398bfc24700b7633a64ae2f09f5355e5814f8812dae9fd9cc22bbb0cc5cd7173
+Qwen4 bridge                            may not audit: spatial 7 of 10, as native           bb71cec7c7d9579d5ad9eb00053c768d02e409a56440d9e3d871378d28ae19aa
+Two-site attention weight               inconclusive: 3 wins, 2 losses, 34 answers tied     e3e9bbe19bb2d2bd6205e346a0e93f286fe71ab1ec33d6a4397d19476d6fd954
+Three smaller donors, Klein, Z-Image    native kept: every arm lost 3 or more of 8 spatial  404880cdc3e509583ef938801d06b4b60432c8db6cab53947f8a80f6cd769c4b
+Memory baseline, 0.5B and 4B            no unaided donor win over the cited receiver        d429f5b9657c1b7efafb8868881ecee80c1f28dc8f8cd57095ebae1b57068a44
+
+Memory reader: commit 1dda32bfe stopped at exact lookup. The released reader's maps have 2560 channels and the proposed
+target takes 896, so no compatible frozen table and reader exists.
+
+Klein against Fantasi: inapplicable. A fixed comparison within 5 percentage points at one-sided alpha 0.05 and power
+0.80 needs 7198 independent TIFA families by Hoeffding's bound; 3474 eligible families are unspent.
+
+The studies themselves are not retired. targeted-studies/matched-target-image, matched-target-motion and
+offline-donor-reader keep their questions in docs/plan.json and say what input starts them.

@@ -123,7 +123,7 @@ func TestScoringFixRunsNoCaseAgain(t *testing.T) {
 		for index, testCase := range suite.Cases {
 			asked[index] = askedChoice{Name: testCase.Name, Prompt: testCase.Prompt, Candidates: testCase.Candidates}
 		}
-		observed := testcheck.Must(compiled.Plan().observed(asked))(t)
+		observed := testcheck.Must(compiled.plan.observed(asked))(t)
 		edges := testcheck.Must(store.Children(ctx, observed))(t)
 		var records []artifact.ID
 		for _, edge := range edges {
@@ -228,7 +228,7 @@ func TestScoringFixRunsNoCaseAgain(t *testing.T) {
 		for index, testCase := range suite.Cases {
 			asked[index] = askedChoice{Name: testCase.Name, Prompt: testCase.Prompt, Candidates: testCase.Candidates}
 		}
-		observed := testcheck.Must(compiled.Plan().observed(asked))(t)
+		observed := testcheck.Must(compiled.plan.observed(asked))(t)
 		written := func() int {
 			count := 0
 			for _, edge := range testcheck.Must(store.Children(t.Context(), observed))(t) {

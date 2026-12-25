@@ -671,7 +671,7 @@ func (g *Generator) prepare(ctx context.Context, request Request) (*Generator, e
 		return g.preparePacked(ctx, request)
 	}
 	if g.rotary != nil {
-		return g.prepareRotary(ctx, request, nil)
+		return g.prepareRotary(ctx, request)
 	}
 	if g == nil || g.pipeline == nil || request.withPolicy(g.profile.Sampling, g.pipeline.Denoiser.GH*g.pipeline.Denoiser.GW, g.spec.Distilled) != g.request || g.prepared {
 		return nil, errors.New("latent image: generation session is unavailable")
@@ -727,7 +727,7 @@ func (g *Generator) integrate(ctx context.Context, session *Generator) (*Generat
 		return g, nil
 	}
 	if g.rotary != nil {
-		return g.integrateRotary(ctx, nil)
+		return g.integrateRotary(ctx)
 	}
 	// The device runs each Euler update itself, so it is given the walk's knot and delta.
 	sampler, err := g.schedule.sampler()

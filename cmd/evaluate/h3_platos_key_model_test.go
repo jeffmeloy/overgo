@@ -93,7 +93,7 @@ func TestMiniMaxH3PlatosKeyEncoder(t *testing.T) {
 	key := testcheck.Must(latentimage.OpenH3PlatosKey(files))(t)
 	t.Cleanup(func() { testcheck.NoError(t, key.Close()) })
 	// The map's bound: one F32 rounding per level of its balanced 15,360-term sum, plus centering, product and the
-	// target mean (TestPublishedPlatoKeysMatchReferenceConditioning).
+	// target mean.
 	limit := roundoff.F32Epsilon * float64(bits.Len(6*width-1)+3)
 	var pictures []image.Image
 	for _, name := range []string{"picture1", "picture2"} {

@@ -13,13 +13,13 @@ import (
 	"unicode"
 
 	"overgo/internal/artifact"
+	"overgo/internal/auditsupply"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
-	"overgo/internal/pilot"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -29,46 +29,13 @@ import (
 
 const (
 	// heldoutTIFASelection is the sample of families no earlier picture, pilot or control was drawn from
-	// (pilot.HeldoutTIFA), at heldoutTIFAFamilies families picked by heldoutTIFASeed and asked heldoutTIFAQuestions.
+	// (auditsupply.Heldout), at heldoutTIFAFamilies families picked by heldoutTIFASeed and asked heldoutTIFAQuestions.
 	heldoutTIFASelection = "profile:sha256:5842ea86171de7e3943965e6a8c4eba91cd7ae430b0a17a01c95e82192640457"
 	heldoutTIFAFamilies  = 64
 	heldoutTIFAQuestions = 402
 	heldoutTIFASeed      = 17
 	kreaPermuted         = "23a4e66d59703f99ab5a86c3924495f50e66325bc10a9ebbe9c4936aa7daf77b"
 )
-
-// TestKleinAuditSupply replays the pinned exclusions without drawing or judging.
-func TestKleinAuditSupply(t *testing.T) {
-	t.Chdir(testcheck.RepoRoot(t))
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	path := roots.Dataset("tifa_v1.0", "tifa_v1.0_question_answers.json")
-	// Replay the exported requests and weight receipt in a private store.
-	local, store := overgodbtest.DataRoot(t)
-	testcheck.NoError(t, os.CopyFS(local.References("tifa"), os.DirFS(roots.References("tifa"))))
-	var batch artifact.Batch
-	testcheck.NoError(t, jsonfile.DecodeStrict(roots.References("heldout-readings", kreaPermuted+".json"), &batch))
-	testcheck.Must(store.Commit(t.Context(), batch))(t)
-	var audit pilot.WeightAudit
-	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "control-study", "a6d3f3b506edc67c", "weight-1c4c6dda", "result.json"), &audit))
-	receipt := audit.Receipt
-	audit.Receipt = artifact.ID{}
-	content := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/pilot-weight-audit/v1"), audit))(t)
-	if content.Descriptor.ID != receipt {
-		t.Fatal("changed weight receipt")
-	}
-	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "weight-audit", Contents: []artifact.Content{content}}))(t)
-	out := testcheck.Must(os.CreateTemp(t.TempDir(), "power"))(t)
-	stdout := os.Stdout
-	os.Stdout = out
-	err := kleinPower(local, path, 7198)
-	os.Stdout = stdout
-	testcheck.NoError(t, out.Close())
-	testcheck.NoError(t, err)
-	report := testcheck.Must(os.ReadFile(out.Name()))(t)
-	if !strings.Contains(string(report), "inapplicable: fixed Hoeffding audit needs 7198 families, at most 3657 remain for "+heldoutTIFASelection) {
-		t.Fatalf("missing pinned audit disposition in %s", report)
-	}
-}
 
 // TestHeldoutTIFAReceiptCoversAllThreeGenerators holds the image models' held-out reading to the records the store
 // exported of it and the render directories, drawing and asking nothing. Krea, SenseNova and native MOSS each drew the
@@ -80,7 +47,7 @@ func TestHeldoutTIFAReceiptCoversAllThreeGenerators(t *testing.T) {
 	// The sample's control inputs name the checkout's own files.
 	t.Chdir(testcheck.RepoRoot(t))
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	sample := testcheck.Must(pilot.HeldoutTIFA(roots.Dataset("tifa_v1.0", "tifa_v1.0_question_answers.json"), roots, heldoutTIFAFamilies, heldoutTIFASeed))(t)
+	sample := testcheck.Must(auditsupply.Heldout(roots.Dataset("tifa_v1.0", "tifa_v1.0_question_answers.json"), roots, heldoutTIFAFamilies, heldoutTIFASeed))(t)
 	if sample.Selection.String() != heldoutTIFASelection || sample.Cases != heldoutTIFAFamilies || sample.Questions != heldoutTIFAQuestions {
 		t.Fatalf("the held-out sample is %s of %d families and %d questions, want %s of %d and %d",
 			sample.Selection, sample.Cases, sample.Questions, heldoutTIFASelection, heldoutTIFAFamilies, heldoutTIFAQuestions)
@@ -95,7 +62,7 @@ func TestHeldoutTIFAReceiptCoversAllThreeGenerators(t *testing.T) {
 		name := generator.name
 		directory := roots.Dataset("tifa_v1.0", name+"-heldout-5842ea86")
 		drawn := testcheck.Must(readRender(directory))(t)
-		if drawn.Task != recipe.TaskImageGen || len(drawn.Draws) != heldoutTIFAFamilies || len(drawn.Settings) != 0 || drawn.Preset != "" || drawn.Negative != "" || drawn.Development.Valid() {
+		if drawn.Task != recipe.TaskImageGen || len(drawn.Draws) != heldoutTIFAFamilies || len(drawn.Settings) != 0 || drawn.Preset != "" || drawn.Negative != "" {
 			t.Errorf("%s drew %d pictures with settings %v, preset %q and negative %q; want each family once at the recipe's own request", name, len(drawn.Draws), drawn.Settings, drawn.Preset, drawn.Negative)
 		}
 		// A render keeps each picture under its request, which the suite names it by; the prompt asked says whose it is.
@@ -152,7 +119,12 @@ func TestHeldoutTIFAReceiptCoversAllThreeGenerators(t *testing.T) {
 			if !reflect.DeepEqual(controls, panel.constants) {
 				t.Errorf("%s %s constant answers score %v, want %v", name, panel.order, controls, panel.constants)
 			}
-			report := testcheck.Must(evaluation.RequireGeneratedAnswerReport(t.Context(), store, e.Report))(t)
+			held, found, err := artifact.ReadContent(t.Context(), store, e.Report)
+			if err != nil || !found {
+				t.Fatalf("%s has no report: %v", name, err)
+			}
+			var report evaluation.GeneratedAnswerReport
+			testcheck.NoError(t, json.Unmarshal(held.Data, &report))
 			count := checkHeldoutAnswers(t, panel.questions, report)
 			if report.Plan != e.Plan || report.Dataset != e.Dataset || len(e.Metrics) == 0 || e.Metrics[0].Name != "accuracy" || e.Metrics[0].Value != report.Accuracy {
 				t.Fatalf("%s reported accuracy %v under %s, expected %v under %s", name, report.Accuracy, report.Plan, e.Metrics, e.Plan)
@@ -197,8 +169,8 @@ func heldoutReading(t *testing.T, digest, root string, raw []byte) (*overgodb.St
 		campaign = keepJudgedAnswers(campaign)
 	}
 	compiled := testcheck.Must(campaign.CompileSuite(ctx, raw))(t)
-	if compiled.Plan().Identity() != e.Plan {
-		t.Fatalf("suite, split, scorer or media differ from %s (got %s)", e.Plan, compiled.Plan().Identity())
+	if compiled.Descriptor().Plan != e.Plan {
+		t.Fatalf("suite, split, scorer or media differ from %s (got %s)", e.Plan, compiled.Descriptor().Plan)
 	}
 	return store, e, b
 }

@@ -164,7 +164,7 @@ func TestNoTrackedFileCitesUnversionedScratch(t *testing.T) {
 	added := readAddedLines(t, root)
 	for _, name := range append(retainedDocuments, "docs/verification/test-data-origins.json",
 		"internal/composition/testdata/moss_donor_requests.json", "internal/inference/testdata/qwen4_ngram.json",
-		"internal/composition/grouped_capture_test.go", "internal/inference/qwen4_ngram_test.go") {
+		"internal/inference/qwen4_ngram_test.go") {
 		added[name] = fileAddedLines{all: true}
 	}
 	for path := range added {

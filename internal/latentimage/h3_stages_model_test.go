@@ -80,7 +80,7 @@ func TestH3StagesAgainstComfy(t *testing.T) {
 	second := testcheck.Must(feed.load(ctx, session, "H3 feed-forward", checkpoint, held, map[*tensor.Tensor][]float32{row: gates}, stages["gated"]))(t)
 	result[stages["gated"]] = testcheck.Must(session.Execute(ctx, second, nil))(t)[stages["gated"]]
 	for name, stage := range stages {
-		if apart := platoRelativeL2(result[stage].Data, read(name)); !(apart < reach) {
+		if apart, _ := attentionAgreement(result[stage].Data, read(name)); !(apart < reach) {
 			t.Errorf("%s sits %.3g from ComfyUI's; want under %g", name, apart, reach)
 		} else {
 			t.Logf("%s sits %.3g from ComfyUI's", name, apart)

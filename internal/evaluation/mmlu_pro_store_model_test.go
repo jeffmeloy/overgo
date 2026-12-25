@@ -75,7 +75,7 @@ func TestTheStoresMMLUProCasesKeepTheirIdentities(t *testing.T) {
 		{name: "mmlu-pro/default/test", split: "test", rows: wholeRows}, {name: "mmlu-pro/default/validation", split: "validation", rows: shotRows},
 	})
 	suites, _, err := DeriveStoreSuiteFamily(t.Context(), store, raw, "mmlu-pro")
-	if err != nil || len(suites) != 1 || suites[0].Plan().Identity() != sharePlan || suites[0].Descriptor().Kind != GroupedChoiceKind {
+	if err != nil || len(suites) != 1 || suites[0].plan.Identity() != sharePlan || suites[0].Descriptor().Kind != GroupedChoiceKind {
 		t.Fatalf("the derived MMLU-Pro family is %d suites, the first binding another plan than %s or of another kind: %v", len(suites), sharePlan, err)
 	}
 }

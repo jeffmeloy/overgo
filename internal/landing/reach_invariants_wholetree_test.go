@@ -484,8 +484,8 @@ func TestCommandModesReachOnlyTheirCallers(t *testing.T) {
 		unrelated, reached []string
 	}{
 		{"evaluate", []string{"-alignment-manifest", "missing-alignment.json"}, "missing-alignment.json",
-			[]string{"with -model-path, read a positive text projection", "evaluate: use -probe-projection",
-				"curation.BuildPanel", "trainingworkflow.ExportReplay", "request.ReplayDevelopment"},
+			[]string{"with -build-panel: write one private generation", "evaluate: -fit-out requires -build-panel",
+				"curation.BuildPanel", "trainingworkflow.ExportReplay"},
 			[]string{".Parse(", "evaluateAlignmentManifest", "evaluate: select one speech analysis manifest"}},
 		{"recipe", []string{"measure", "-task", "unknown", "unavailable"}, "has no registered runtime",
 			[]string{"activation reason recorded in the decision event", "activate requires -reason"},

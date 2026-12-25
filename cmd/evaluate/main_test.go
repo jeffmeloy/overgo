@@ -206,7 +206,7 @@ func TestEvaluationFlagErrorsShowAllModes(t *testing.T) {
 		return output.String()
 	}
 	help := usage("-help")
-	if !strings.Contains(help, "-probe-projection") || !strings.HasSuffix(usage("-device", "invalid"), help) {
+	if !strings.Contains(help, "-build-panel") || !strings.HasSuffix(usage("-device", "invalid"), help) {
 		t.Fatal("a malformed value must print the same full option list as -help")
 	}
 }

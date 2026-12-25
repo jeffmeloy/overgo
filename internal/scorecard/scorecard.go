@@ -192,8 +192,10 @@ type Cell struct {
 	allowed  float64
 	unjudged string
 	readFrom []artifact.ID
-	// levelSource is the median observation of the first winning reference window.
+	// levelSource is the median observation of the first winning reference window, and levelCommit the commit of the
+	// code it was read at (Cell.CodeCommit).
 	levelSource artifact.ID
+	levelCommit string
 	// workingReference holds the separately judged level and allowance when both readings exclude filling slots.
 	workingReference       *Cell
 	excludesFillingExperts bool

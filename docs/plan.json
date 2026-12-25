@@ -6,16 +6,6 @@
       "title": "Fix what trunk computes wrongly, ahead of new capability.",
       "steps": [
         {
-          "id": "decline-at-the-levels-code",
-          "title": "File a decline against the commit its reference level was read at.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestAReadingOfOlderCodeFilesNoDecline$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/loop"
-          ],
-          "rationale": "SQA-1023. 9821adc9c files no decline for a reading of code older than its reference's, but Gap.Code returns the commit of the carried cell, not of the reading that set the level: once a record carries an old reading forward both commits are one and the Un-0 decline is filed again. judged already knows which reading set the level; keep that reading's commit beside it. The unit case builds its reference by hand and passes with the fault; build it through scorecard.Reference so it fails on trunk."
-        },
-        {
           "id": "peak-after-kept-drafting",
           "title": "Report the same peak memory after a judged open that keeps drafting as after one that reads the verdict.",
           "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestAJudgedRefusalHoldsWhatARecordedRefusalHolds$'",

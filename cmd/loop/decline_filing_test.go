@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,9 +77,11 @@ func TestDeclineFilingPreservesItsReferenceAcrossRepublication(t *testing.T) {
 	}
 }
 
-// TestAReadingOfOlderCodeFilesNoDecline files a decline only where the reading's code contains the code its reference
-// was read at: a held-out accuracy read 0.5 at one commit and kept at 0.4 from a commit before it files no row, since no
-// change since the reference can have caused it, and the same 0.4 read at a commit after it files one.
+// TestAReadingOfOlderCodeFilesNoDecline files a decline only where the reading's code contains the code its reference's
+// level was read at. Five load times near 1 s read at one commit set the level; a 3 s reading taken at a commit before
+// it, published and then carried forward by the next record, files no row, since no change since the level can have
+// caused it, and the same 3 s read at a commit after it files one. The reference is the history's (scorecard.Reference),
+// whose carried cell holds the old reading's commit and the level's value.
 func TestAReadingOfOlderCodeFilesNoDecline(t *testing.T) {
 	t.Parallel()
 	repository := t.TempDir()
@@ -89,22 +92,32 @@ func TestAReadingOfOlderCodeFilesNoDecline(t *testing.T) {
 		commits = append(commits, gitFixture(t, repository, "rev-parse", "HEAD"))
 	}
 	source := testutil.ArtifactID(t, artifact.KindEvidence, "loop-older-code")
-	read := func(accuracy float64, commit string) scorecard.Record {
-		row := scoredRow(t, source, "alpha", recipe.TaskInference, accuracy, 0, scorecard.Cell{Value: 1, Source: source})
-		cell := row.Cells[metric.Quality]
-		cell.CodeCommit = commit
-		row.Cells[metric.Quality] = cell
-		return scorecard.Record{Commit: commits[2], Name: "scorecard-20261225T000000Z.json", Digest: "d0", Rows: []scorecard.Row{row}}
+	load := func(seconds float64, commit, attempt string) scorecard.Cell {
+		return scorecard.Cell{Value: seconds, Unit: "s", CodeCommit: commit, Source: testutil.ArtifactID(t, artifact.KindEvidence, attempt),
+			Contract: scorecard.Contract{Metric: "load phase", Origin: "serving"}}
 	}
-	reference := read(0.5, commits[1])
 	for _, reading := range []struct {
 		commit string
 		rows   int
 	}{{commits[0], 0}, {commits[2], 1}} {
+		store := judgingStore(t)
+		published := time.Date(2026, time.December, 25, 0, 0, 0, 0, time.UTC)
+		publish := func(cell scorecard.Cell) {
+			published = published.Add(time.Hour)
+			record := scorecard.Record{Commit: commits[2], Rows: []scorecard.Row{scoredRow(t, source, "alpha", recipe.TaskInference, 0.5, 0, cell)}}
+			testcheck.Must(scorecard.Publish(scorecard.Directory(store), published, record))(t)
+		}
+		for index, seconds := range []float64{1, 1.01, 0.99, 1, 1.02} {
+			publish(load(seconds, commits[1], fmt.Sprintf("loop-older-code-level-%d", index)))
+		}
+		late := load(3, reading.commit, "loop-older-code-late")
+		publish(late)
+		publish(late)
+		history := testcheck.Must(scorecard.OpenHistory(t.Context(), store))(t)
+		newest, _ := history.Newest()
 		improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t)}
-		published := read(0.4, reading.commit)
-		if added := testcheck.Must(improver.Propose(published, published.Gaps(&reference)))(t); added != reading.rows {
-			t.Errorf("0.4 read at %.12s against 0.5 read at %.12s filed %d rows; want %d", reading.commit, commits[1], added, reading.rows)
+		if added := testcheck.Must(improver.Propose(newest, newest.Gaps(scorecard.Reference(history))))(t); added != reading.rows {
+			t.Errorf("a 3 s load read at %.12s and carried forward, against a level near 1 s read at %.12s, filed %d rows; want %d", reading.commit, commits[1], added, reading.rows)
 		}
 	}
 }

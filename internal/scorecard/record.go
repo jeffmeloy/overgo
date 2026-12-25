@@ -278,6 +278,7 @@ func (record *Record) judge(earlier []Record, frozen bool) {
 func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(Row) Cell) Cell {
 	var readings []float64
 	var readFrom, levels []artifact.ID
+	var commits []string
 	// A zero timing sampled nothing, and is no reading. A zero peak memory is one: a model whose device memory was
 	// sampled and never rose above zero runs on the host (peakMemoryCell), and every one of the 644 such cells of the 61
 	// records published to 2026-12-12 says so. Read as none, a host model's peak memory had no readings, and stood
@@ -285,6 +286,7 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 	for _, one := range readingsOf(earlier, row, cell, read, func(reading Cell) bool { return column == metric.PeakMemory || reading.Value != 0 }) {
 		readings, readFrom = append(readings, one.Value), append(readFrom, one.runAttempts()...)
 		levels = append(levels, one.Source)
+		commits = append(commits, one.CodeCommit)
 	}
 	if len(readings) < fewestReadings {
 		if len(cell.Repeats) < fewestReadings {
@@ -298,6 +300,7 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 		slices.Reverse(readings)
 		levels = slices.Clone(readFrom)
 		slices.Reverse(levels)
+		commits = slices.Repeat([]string{cell.CodeCommit}, len(levels))
 	}
 	cell.readFrom = readFrom
 	direction := cmp.Or(cell.Direction, columnDirections[column])
@@ -313,6 +316,7 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 		}
 		slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(readings[a], readings[b]) })
 		cell.levelSource = levels[order[levelReadings/2]]
+		cell.levelCommit = commits[order[levelReadings/2]]
 	}
 	return cell
 }
@@ -1492,12 +1496,14 @@ func (gap Gap) quality() *Comparison {
 }
 
 // Code is the commit of the code a decline's reference was read at and of the code of the reading that declined from it
-// (Cell.CodeCommit), each none where its cell records none; both none for any other gap.
+// (Cell.CodeCommit), each none where its cell records none; both none for any other gap. A reference's level was read
+// at the commit of the reading that set it (judged), which a later record that carries an older reading forward does
+// not hold, so the cell's own commit stands only where no level was set.
 func (gap Gap) Code() (reference, reading string) {
 	if gap.filed == nil {
 		return "", ""
 	}
-	return gap.filed.Then.CodeCommit, gap.filed.Now.CodeCommit
+	return cmp.Or(gap.filed.Then.levelCommit, gap.filed.Then.CodeCommit), gap.filed.Now.CodeCommit
 }
 
 // bar is the worst value in direction that holds a reference's cell: its value,

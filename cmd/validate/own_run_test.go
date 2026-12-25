@@ -32,8 +32,9 @@ import (
 )
 
 // TestAReadingIsItsOwnRunsMedian checks the acquisition decision through the
-// same path as a run. Old timings span 98..102 ms. Only an ambiguous first
-// reading needs a median. A proof needs one complete attempt even at the boundary.
+// same path as a run. Old timings span 98..102 ms. A first reading at the
+// allowance or past it needs a median, since one disturbed attempt reads as a
+// loss of any size. A proof needs one complete attempt even at the boundary.
 func TestAReadingIsItsOwnRunsMedian(t *testing.T) {
 	t.Parallel()
 	names := []string{"fresh", "steady", "border", "loss", "sized", "failing", "targeted-proof", trainingProof, "image-proof", "video-proof", "speech-proof", "specialized-proof", "vqa-proof"}
@@ -100,7 +101,7 @@ func TestAReadingIsItsOwnRunsMedian(t *testing.T) {
 		}
 		return err != nil
 	}))
-	want := map[string]int{"border": 2, "sized": 2, "failing": 1, "targeted-proof": 2}
+	want := map[string]int{"border": 2, "loss": 2, "sized": 2, "failing": 1, "targeted-proof": 2}
 	if !maps.Equal(counts, want) || !slices.Equal(failures, []string{"failing, measured again"}) || len(acquired) != len(names)-1 {
 		t.Errorf("extra attempts %v, failures %v, acquired %d, want %v with only the failed repeat outstanding", counts, failures, len(acquired), want)
 	}

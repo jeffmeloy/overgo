@@ -1082,26 +1082,28 @@ type servingSample struct {
 	lost []string
 }
 
-// runAttempts asks for the shortest outlier-resistant median only when a
-// timing could cross its loss threshold within the observed noise. An initial
-// reading under a new environment establishes an anchor, not a noise estimate.
+// runAttempts asks for the shortest outlier-resistant median where one
+// reading would file a decline, or come within the observed noise of one: the
+// same code read Flash Next's 16384 token prompt at 4835, 4872 and 4932 ms in
+// one hour, 97 ms apart under an allowance of 43. An initial reading under a
+// new environment establishes an anchor, not a noise estimate.
 func (summary *servingSummary) runAttempts() int {
 	commit := summary.window[0].commit
-	if summary.nearLimit(commit) || summary.warm.nearLimit(commit) {
+	if summary.reachesLimit(commit) || summary.warm.reachesLimit(commit) {
 		return levelReadings
 	}
 	for _, prompt := range summary.lengths {
-		if prompt.nearLimit(commit) {
+		if prompt.reachesLimit(commit) {
 			return levelReadings
 		}
 	}
 	return 1
 }
 
-// nearLimit compares the first complete reading of this run with earlier
+// reachesLimit compares the first complete reading of this run with earlier
 // compatible attempts alone. Freeze both sides through the median and on
 // resume. A later good or bad reading cannot change the stopping rule.
-func (summary *servingSummary) nearLimit(commit string) bool {
+func (summary *servingSummary) reachesLimit(commit string) bool {
 	if summary == nil || len(summary.window) == 0 || summary.window[0].commit != commit {
 		return false
 	}
@@ -1137,7 +1139,7 @@ func (summary *servingSummary) nearLimit(commit string) bool {
 		level, _ := bestLevel(previous, direction)
 		loss, _ := direction.Advantage(level, value)
 		margin := ReadingAllowance(previous)
-		if margin > 0 && math.Abs(loss-margin) <= margin/noiseMultiple {
+		if margin > 0 && loss >= margin-margin/noiseMultiple {
 			return true
 		}
 	}

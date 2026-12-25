@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "one-reading-declines",
-      "title": "A regression row is filed from a median, not from one disturbed attempt.",
-      "steps": [
-        {
-          "id": "median-first",
-          "title": "Read a timing past its allowance three times before it files a decline.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestAReadingIsItsOwnRunsMedian$'",
-          "files": [
-            "cmd/validate",
-            "internal/scorecard"
-          ],
-          "rationale": "A reading beside its allowance is repeated to a median, and one far past it files a row at once. All six rows of the 12-24 cycle came from one attempt each. Five are closed: three had other causes, one went with the load change, one read inside its target on a quiet host. Flash Next's 16384 token prompt read 4872, 4835 and 4932 ms on the same code in one hour, under an allowance of 43. Two more attempts of a declining cell cost less than its row."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-64f6f8297abbe141",
       "title": "Restore Qwen3.8 Flash Next inference first-output to 4878.09945 ms",
       "steps": [
@@ -34,10 +18,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Read at the same code on 12-25: 4872, 4835 and 4932 ms against 4878, the last beside a slow load. One more attempt would pick from noise, so the median of three decides, taken by the rule of the row above.\n- Qwen3.8 Flash Next first-output: filed at 4834.76819 to 4885.54164 (Scorecard scorecard-20261225T045339Z.json).",
-          "depends_on": [
-            "one-reading-declines/median-first"
-          ]
+          "rationale": "Read at the same code on 12-25: 4872, 4835 and 4932 ms against 4878, the last beside a slow load. One more attempt would pick from noise, so the median of three decides, taken by the rule of the row above.\n- Qwen3.8 Flash Next first-output: filed at 4834.76819 to 4885.54164 (Scorecard scorecard-20261225T045339Z.json)."
         }
       ]
     },

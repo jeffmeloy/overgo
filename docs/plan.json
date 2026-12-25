@@ -6,16 +6,43 @@
       "title": "Finish BookStudio's v14 natively, ffmpeg the only outside binary: repeatable continued shots, a tighter shot check, then Drama 3 speech. Its mend branch joins when new SQA names the commit. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "drama3-speech",
-          "title": "Synthesize Fish Audio Drama 3 speech natively in internal/speechsynth: a cloned voice from one reference WAV, with acting tags.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/speechsynth -run '^TestDrama3SpeechParity$'",
+          "id": "drama3-wave",
+          "title": "Turn Drama 3's ten codes a frame into its 44.1 kHz wave natively.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/speechsynth -run '^TestDrama3WaveAgainstLlama$'",
           "files": [
             "internal/speechsynth",
-            "internal/model",
-            "internal/server",
-            "internal/mediacapability"
+            "internal/hostmath"
           ],
-          "rationale": "BookStudio's voices are its last binary besides ffmpeg: drama3 runs llama.cpp's llama-tts on drama3-4bpw-k256.gguf (17.3 GB, a qwen35moe backbone) and mmproj-drama3-q8_0.gguf (2.2 GB): text, acting tags, a reference WAV and its transcript in; ten codebooks at 21.5 Hz through a DAC to 44.1 kHz out. speechsynth holds PocketTTS alone. Hold the codes, then the wave. The pair is staged at models/Drama-3-GGUF (LattifAI/Drama-3-GGUF, licence other); llama-tts is built in place for the one recording."
+          "rationale": "BookStudio's voices are its last binary besides ffmpeg: llama-tts on Drama 3's pair (models/Drama-3-GGUF). First of three. The codec half of the mmproj: ten codebooks summed, eight windowed attention layers, two upsamplings and four DAC blocks, 2048 samples a frame. Held to llama.cpp b13584's recorded codes and wave (experiments/drama3), its card run and its host run the scale. Record the time per second of sound; llama-tts sets it."
+        },
+        {
+          "id": "drama3-codes",
+          "title": "Draw Drama 3's codes from a line of text natively: the main code from the backbone, nine more from its tower.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/speechsynth -run '^TestDrama3CodesAgainstLlama$'",
+          "files": [
+            "internal/speechsynth",
+            "internal/inference"
+          ],
+          "depends_on": [
+            "bookstudio-integration/drama3-wave"
+          ],
+          "rationale": "The backbone is a qwen35moe GGUF of 17.3 GB, which inference opens today. Missing: a step that takes a row in place of a token and returns its hidden row and logits. A 13-layer tower of width 2048 keeps its own cache, reads that row and the main code, and draws the other nine; their embeddings make the next row. Held row by row to the recording with its codes forced, then its draws from its recorded uniforms. A code may part only at a near tie."
+        },
+        {
+          "id": "drama3-voice",
+          "title": "Speak a line after a reference recording with Drama 3, served where BookStudio asks for speech.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedDrama3Speech$'",
+          "files": [
+            "internal/speechsynth",
+            "internal/mediacapability",
+            "internal/modelrecipe",
+            "internal/server",
+            "internal/bookstudio"
+          ],
+          "depends_on": [
+            "bookstudio-integration/drama3-codes"
+          ],
+          "rationale": "BookStudio asks for a line in a voice's recording (reference_audio) with how to say it in brackets before it. The codec's encoder turns the recording into codes, which join the prompt with its words as reference frames. Held to the recording's reference codes, and the served line's words read back by the speech recognizer. Then BookStudio's request needs no llama-tts. The pair's licence is other (fish-audio-research), which the capability's listing says."
         }
       ]
     },

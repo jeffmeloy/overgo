@@ -19,6 +19,7 @@
             "cmd/evaluate/packed_heldout_model_test.go",
             "internal/capabilityruntime/session_admission_test.go",
             "internal/capabilityruntime/session_director.go",
+            "internal/capabilityruntime/session_refusal_test.go",
             "internal/latentimage/h3_dit_test.go",
             "internal/latentvideo/ref2va_shot_test.go"
           ],

@@ -5,14 +5,11 @@ package latentvideo
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	"overgo/internal/dataroot"
 	"overgo/internal/devicestats"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -186,18 +183,6 @@ func TestWanDecodeCancellation(t *testing.T) {
 	}
 	requireParity(t, "decode cancellation recovery latent", got.Denoise.Latent, want, goldenFinalTolerance)
 	t.Logf("canceled after %d frame; recovered all %d frames exactly", frames, len(after))
-}
-
-func TestWanLifecycleAcceptance(t *testing.T) {
-	// Native parity and session residency do not require device exclusivity.
-	if os.Getenv("OVERGO_WAN_MODEL") == "" {
-		roots := testcheck.Must(dataroot.Resolve())(t)
-		t.Setenv("OVERGO_WAN_MODEL", filepath.Join(roots.Models, "Wan2.1-T2V-1.3B"))
-	}
-	t.Run("partial-initialization", TestWanPartialInitialization)
-	t.Run("production-reference", TestWanProductionRuntime)
-	t.Run("changed-negative-and-close", TestWanChangedNegativeConditioning)
-	t.Run("decode-cancellation-and-recovery", TestWanDecodeCancellation)
 }
 
 func TestWanContextHandleOwnership(t *testing.T) {

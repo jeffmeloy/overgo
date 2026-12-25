@@ -17,14 +17,6 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-// Run both fixed-output references under one exclusive measurement owner.
-// The references cover the production device peripherals and the independent
-// host-peripheral trajectory, including its native intermediate comparisons.
-func TestSenseNovaOutputReferenceAcceptance(t *testing.T) {
-	t.Run("production", TestSenseNovaProductionImageGeneration)
-	t.Run("native", TestSenseNovaGenerationLeadership)
-}
-
 func TestSenseNovaProductionImageGeneration(t *testing.T) {
 	var oracle generationLeadershipOracle
 	testcheck.NoError(t, jsonfile.Decode(senseNovaGenerationGold, &oracle))

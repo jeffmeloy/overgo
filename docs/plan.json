@@ -6,17 +6,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "card-test-redraws",
-          "title": "Cut the card redraws that a timed run showed no check needs.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestEveryToleranceSaysWhereItComesFrom|TestRootDocumentsNameOnlyWhatTheTreeHolds)$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/sensenovarecipe"
-          ],
-          "rationale": "Timed on the card at e3b4432cb, about 7 min a sweep: the codec memory test at two repetitions (-36 s); the depth redraw at 2 steps (-153 s, its 20-step Canny half unchanged at 33.96 dB over a 33.48 floor); two wrappers that only rerun other tests (-33 s); the camera latent floor (-195 s), which passes a 0.9 scale of the camera bias that the served camera test fails. Kept: the guided picture-to-video cases, whose undo run is not done. Dropped: the Flash Next folds, 10 s each, one failing when folded."
-        },
-        {
           "id": "loads-stop-with-their-caller",
           "title": "Give the caller's context to the loads and encodes that outlive it.",
           "verify": "go test -count=1 ./internal/modelartifact -run '^TestALoadStopsWhenItsCallerDoes$'",
@@ -586,20 +575,6 @@
       ],
       "recommendation": "one pass for each ask",
       "asked": "2026-12-24"
-    }
-  ],
-  "retired": [
-    {
-      "row": "scorecard-regressed-94ded9a77924776c",
-      "reason": "No regression (SQA-1022): 8994842240 is the peak of the open that judged the model's own drafts, 8845653120 that of every later open of the same build; 38 attempts from 12-15 to 12-24 hold only those two values. pace/peak-after-refused-judgement makes both opens report the same peak."
-    },
-    {
-      "row": "scorecard-regressed-b889eaf432334c44",
-      "reason": "No regression (SQA-1022): 23011299008 is the peak of the open that judged the model's own drafts, 22776422080 that of every later open of the same build; 38 attempts from 12-15 to 12-24 hold only those two values. pace/peak-after-refused-judgement makes both opens report the same peak."
-    },
-    {
-      "row": "scorecard-regressed-2521f5241b45be0e-20261225t045339z",
-      "reason": "No regression (SQA-1023): the reading is of 12-15 code (2c807fd8b), taken 12-21, and its reference was read at later code (bdf56ceac); the 12-24 cycle did not measure the cell. 4c3a4defb settled the same decline by five alternating runs of each build: 0.220689 ms before, 0.157869 after. pace/declines-compare-like-code files a decline only from a reading of later code."
     }
   ]
 }

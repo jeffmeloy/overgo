@@ -4,6 +4,7 @@ package mediacapability
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"image/png"
 	"math"
@@ -172,13 +173,14 @@ func (s *wanServed) execute(req latentvideo.WanRequest) (latentvideo.EncodedVide
 	return video, report.String(), nil
 }
 
-// first sends the request that loads the model and holds that it made the preset's clip with the preset's settings.
+// first sends the request that loads the model and holds that it made the preset's clip with the preset's settings,
+// at the steps the request states where it states them.
 func (s *wanServed) first(req latentvideo.WanRequest, shift float64) (latentvideo.EncodedVideo, string) {
 	s.t.Helper()
 	video, report, err := s.execute(req)
 	testcheck.NoError(s.t, err)
 	if video.ResidentRun != 1 || video.Frames != s.frames || video.Width != s.width || video.Height != s.height ||
-		video.Preset.Steps != 20 || video.Preset.Shift != shift || video.Preset.Guidance != 6 || video.Preset.Sampler != "uni_pc / simple" {
+		video.Preset.Steps != cmp.Or(req.Steps, 20) || video.Preset.Shift != shift || video.Preset.Guidance != 6 || video.Preset.Sampler != "uni_pc / simple" {
 		s.t.Fatalf("request 1 metadata = {run:%d frames:%d %dx%d} preset=%+v", video.ResidentRun, video.Frames, video.Width, video.Height, video.Preset)
 	}
 	s.firstOpens = s.heldOpens
@@ -253,7 +255,7 @@ func TestAServedRequestMakesAClipFromAPicture(t *testing.T) {
 }
 
 // TestAServedRequestRedrawsAClipByItsDepth serves Wan2.1-Fun-1.3B-Control:
-//  1. Serving a held source clip reads its depth frame-by-frame via the shared
+//  1. Serving a held source clip, at two steps, reads its depth frame-by-frame via the shared
 //     Depth Anything V2 Small model (vitencoder.DepthCard), binds the depth
 //     checkpoint through Beside, and records the source clip and depth reading.
 //  2. Serving ComfyUI's recorded Canny control frames on the same resident
@@ -276,6 +278,8 @@ func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
 	// The held source clip, redrawn by its Depth Anything V2 Small depth.
 	bySource := request
 	bySource.SourceClip = source.Descriptor.ID
+	// The redraw is held to no ComfyUI bar: its depth read, its record and a moving clip are the same at two steps.
+	bySource.Steps = 2
 	redrawn, report := wan.first(bySource, 5)
 	if redrawn.ChangedPixels <= 0 || redrawn.SourceClip != source.Descriptor.ID {
 		t.Fatalf("depth redraw changed %d pixels of source clip %s, want some of %s", redrawn.ChangedPixels, redrawn.SourceClip, source.Descriptor.ID)
@@ -291,6 +295,9 @@ func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
 	byControl := request
 	byControl.ControlClip = canny.Descriptor.ID
 	controlled := wan.second(byControl, "depth read")
+	if controlled.Preset.Steps != 20 {
+		t.Errorf("the Canny request ran %d steps, want the preset's 20", controlled.Preset.Steps)
+	}
 	if controlled.SourceClip != (artifact.ID{}) || controlled.DepthReading != "" {
 		t.Errorf("direct control_clip unexpectedly recorded SourceClip=%s DepthReading=%q", controlled.SourceClip, controlled.DepthReading)
 	}

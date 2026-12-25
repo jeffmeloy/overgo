@@ -238,7 +238,7 @@ type codecRun struct {
 
 // TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels runs the autoencoder
 // over clips of the sizes a served request carries, 21 frames and 81 at 832
-// by 480, by the kernels and by the library, three times each, and holds what
+// by 480, by the kernels and by the library, twice each, and holds what
 // adopting the library was bound by that is no time: the library's clip
 // stands within two of 255 levels of the kernels', which the host reference
 // holds, neither half holds more of its own allocations than under the
@@ -265,7 +265,7 @@ func TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels(t *testing.T) {
 	if absent {
 		testskip.NotApplicable(t, noCodecLibrary)
 	}
-	const height, width, repetitions = 480, 832, 3
+	const height, width, repetitions = 480, 832, 2
 	for _, frames := range []int{21, 81} {
 		t.Run(fmt.Sprintf("%d frames", frames), func(t *testing.T) {
 			plan := testcheck.Must(CompileSourceCodecBoundary(SourceCodecProfile{

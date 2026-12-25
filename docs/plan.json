@@ -16,15 +16,6 @@
           "rationale": "A replayed save-tail answer is refused 409: the tail rides the decode's memory. The port repeats identical bodies (its seed counter rises only after a take is recorded): a run stopped between draw and record, a removed take. Store the tail and hop 1's numbers as outputs of the run. Same test: the request again returns the same tail id with no draw, and the continued clip's first 22 frames sit nearer the first hop's last 22 than an unrelated pair. The continued hop is long enough for the drift to act."
         },
         {
-          "id": "h3-refine-bar",
-          "title": "A shot comparison refuses a bar that an empty latent meets, and the guided shot's refinement is held by what it adds.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3GuidedShot$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "TestMiniMaxH3GuidedShot holds the refined latent within 4 times ComfyUI's sibling distance, 1.43 of the recording's own norm, so a refined latent of zeros passes (SQA-1031). shotApart refuses any bar at or past the recording's norm, which covers every test that calls it. The refinement is then held as the parity test holds it (detail, saved frames, saved sound) or the pass is cut from the guided draw: a second pass that holds nothing is card time for no evidence."
-        },
-        {
           "id": "drama3-speech",
           "title": "Synthesize Fish Audio Drama 3 speech natively in internal/speechsynth: a cloned voice from one reference WAV, with acting tags.",
           "verify": "go test -count=1 -tags=modeltest ./internal/speechsynth -run '^TestDrama3SpeechParity$'",

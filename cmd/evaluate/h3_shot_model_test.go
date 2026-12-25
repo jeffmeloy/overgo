@@ -179,7 +179,7 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 			got, plain, tokens []float32
 		}{{clip.name + " video", gotVideo, plainVideo, extraVideo}, {clip.name + " audio", gotAudio, plainAudio, extraAudio}}
 		for _, stream := range streams[:clip.kept] {
-			if native, comfy := shotDistances(t, stream.name, stream.got, stream.plain, stream.tokens); !(native <= comfy) {
+			if native, comfy, _ := shotDistances(t, stream.name, stream.got, stream.plain, stream.tokens); !(native <= comfy) {
 				t.Fatalf("%s sits further from comfy_kitchen's routing than its routing with extra tokens does", stream.name)
 			}
 		}
@@ -229,10 +229,12 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 // continued shot through the verb then lands within its sibling's spread on both passes, and the tail it saves holds
 // the first pass's last 12 latents and 65 ticks with SGUN's metadata. A 12-latent clip leaves a drift body shorter
 // than three latents, so the correction keeps the clip as it is, as ComfyUI's did; TestRef2VADriftAndTailAgainstComfy
-// holds the correction itself. Limits: the refinement's sibling attends densely where the refinement is routed, so
-// its distance is a kernel's and a routing's and its bar is looser than a routed sibling's would be; a draw is
-// chaotic, so landing in the spread says nothing of the seam's quality; and the 362-frame hop, routed with the guide
-// rows among the sinks, is not recorded.
+// holds the correction itself. The refinement's sibling attends densely where the refinement is routed and lies 0.36 of
+// the recording from it, so four times that is a bar zeros meet; the refinement is held to root two of it, two
+// independent arithmetics' distance. Measured as multiples of the sibling's distance, video and audio: the native
+// refinement at 0.78 and 0.82, no refinement at 1.55 and 3.67, a refinement from the first pass's seed at 1.63 and
+// 4.19. Limits: a draw is chaotic, so landing in the spread says nothing of the seam's quality; and the 362-frame hop,
+// routed with the guide rows among the sinks, is not recorded.
 func TestMiniMaxH3GuidedShot(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-video", "ref2va-guide")
@@ -282,15 +284,16 @@ func TestMiniMaxH3GuidedShot(t *testing.T) {
 	for _, pass := range []struct {
 		name, native, comfy, sibling string
 		height, width                uint64
+		reach                        float64
 	}{
-		{"first pass", first, in("golden.safetensors"), in("sibling.safetensors"), height, width},
-		{"refinement", filepath.Join(out, "refine", "clip.safetensors"), in("golden-refined.safetensors"), in("sibling-refined.safetensors"), 48, 84},
+		{"first pass", first, in("golden.safetensors"), in("sibling.safetensors"), height, width, shotDrawReach},
+		{"refinement", filepath.Join(out, "refine", "clip.safetensors"), in("golden-refined.safetensors"), in("sibling-refined.safetensors"), 48, 84, math.Sqrt2},
 	} {
 		video, audio := readShotClip(t, pass.native, latents, pass.height, pass.width, ticks)
 		wantVideo, wantAudio := readShotClip(t, pass.comfy, latents, pass.height, pass.width, ticks)
 		ownVideo, ownAudio := readShotClip(t, pass.sibling, latents, pass.height, pass.width, ticks)
-		shotApart(t, pass.name+" video", video, wantVideo, ownVideo, shotDrawReach)
-		shotApart(t, pass.name+" audio", audio, wantAudio, ownAudio, shotDrawReach)
+		shotApart(t, pass.name+" video", video, wantVideo, ownVideo, pass.reach)
+		shotApart(t, pass.name+" audio", audio, wantAudio, ownAudio, pass.reach)
 	}
 
 	// The first pass is the tail's length, so its saved tail is the whole pass.
@@ -318,25 +321,29 @@ func pinShotFixtures(t *testing.T, digests map[string]string) {
 	}
 }
 
-// shotDistances are a native value's and ComfyUI's other value's squared distances from a recording.
-func shotDistances(t *testing.T, what string, got, want, own []float32) (native, comfy float64) {
+// shotDistances are a native value's and ComfyUI's other value's squared distances from a recording, and its squared size.
+func shotDistances(t *testing.T, what string, got, want, own []float32) (native, comfy, size float64) {
 	t.Helper()
 	if len(got) != len(want) || len(own) != len(want) {
 		t.Fatalf("%s: %d native values and %d of ComfyUI's other against the recording's %d", what, len(got), len(own), len(want))
 	}
-	var size float64
 	for i, v := range want {
 		d, s := float64(got[i])-float64(v), float64(own[i])-float64(v)
 		native, comfy, size = native+d*d, comfy+s*s, size+float64(v)*float64(v)
 	}
 	t.Logf("%s: native %.4f of the recording, ComfyUI's other %.4f", what, math.Sqrt(native/size), math.Sqrt(comfy/size))
-	return native, comfy
+	return native, comfy, size
 }
 
-// shotApart refuses a native value further from the recording than reach times ComfyUI's other value.
+// shotApart refuses a native value further from the recording than reach times ComfyUI's other value, and a bar as far
+// as the recording's own size, which an empty value meets.
 func shotApart(t *testing.T, what string, got, want, own []float32, reach float64) {
 	t.Helper()
-	if native, comfy := shotDistances(t, what, got, want, own); !(native <= reach*reach*comfy) {
+	native, comfy, size := shotDistances(t, what, got, want, own)
+	if !(reach*reach*comfy < size) {
+		t.Fatalf("%s: %g times ComfyUI's other value is a bar that zeros meet", what, reach)
+	}
+	if !(native <= reach*reach*comfy) {
 		t.Fatalf("%s diverged from ComfyUI's recording", what)
 	}
 }

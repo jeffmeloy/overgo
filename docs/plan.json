@@ -8,6 +8,25 @@
   },
   "items": [
     {
+      "id": "review-ends",
+      "title": "Remove a failed load before its requests hear of it, and compare a pinned comparison without running its program.",
+      "steps": [
+        {
+          "id": "failed-load",
+          "title": "Remove a failed load before its requests hear of it, and compare a pinned comparison without running its program.",
+          "verify": "go test -count=1 ./internal/capabilityruntime ./internal/latentimage ./internal/latentvideo -run '^(TestBoundedSessionAdmission|TestH3AVPlacesTheReferencesAShotHas|TestAServedShotNamesItsEncoder)$'",
+          "files": [
+            "cmd/evaluate/packed_heldout_model_test.go",
+            "internal/capabilityruntime/session_admission_test.go",
+            "internal/capabilityruntime/session_director.go",
+            "internal/latentimage/h3_dit_test.go",
+            "internal/latentvideo/ref2va_shot_test.go"
+          ],
+          "rationale": "SQA-1027 and SQA-1034, what was left. A failed load answered its requests before its entry was gone, and a branch existed for a request that met it: remove the entry first and drop the branch. The joined-load case hung a gate for 10 minutes when it failed. TestPackedHeldoutQuality ran a pinned program on pinned input, so its reads were not kept. Cases for the unrounded fc2 product and a refused shard. Not taken: a test that the lane turns call the wait holdCard already tests."
+        }
+      ]
+    },
+    {
       "id": "targeted-studies",
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,14 +14,19 @@ import (
 	"strings"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/operation"
 	"overgo/internal/recipe"
 	"overgo/internal/strictjson"
 )
 
+// nativeImageData is one picture or clip a route made and, for a reference shot that saved its tail, that tail's
+// identity a continued hop names and a first hop's drift numbers.
 type nativeImageData struct {
-	URL string `json:"url"`
+	URL        string          `json:"url"`
+	TailLatent artifact.ID     `json:"tail_latent_id,omitzero"`
+	DriftStats json.RawMessage `json:"drift_stats,omitempty"`
 }
 
 type nativeImageResponse struct {
@@ -68,6 +74,7 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 		writeInvalidRequest(response, err)
 		return
 	}
+	savesTail := string(bytes.TrimSpace(fields["save_tail"])) == "true"
 	status, ok := h.runNativeWorkflow(response, request, capability, input)
 	if !ok {
 		return
@@ -76,16 +83,32 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 	if !ok {
 		return
 	}
-	// Beside the picture a run publishes what it was drawn from, and before it the picture its finishing began with.
+	// Beside the picture a run publishes what it was drawn from, and before it the picture its finishing began with;
+	// beside a clip, the tail it saved and its drift numbers.
+	var made nativeImageData
 	for _, id := range slices.Backward(status.Outputs) {
 		descriptor, found, err := store.Artifact(request.Context(), id)
+		if err == nil && found && descriptor.Schema == h3DriftContract.Schema {
+			var drift artifact.Content
+			drift, found, err = artifact.ReadContent(request.Context(), store, id)
+			made.DriftStats = drift.Data
+		}
 		if err != nil {
 			writeError(response, http.StatusInternalServerError, "overgodb_error", err.Error())
 			return
 		}
+		if found && descriptor.Schema == h3TailContract.Schema {
+			made.TailLatent = id
+		}
 		if found && accept(descriptor.MediaType) {
-			made := []nativeImageData{{URL: "/artifacts/content?id=" + url.QueryEscape(id.String())}}
-			writeJSON(response, http.StatusOK, nativeImageResponse{Created: started.Unix(), Data: made})
+			// A shot the store answers from an earlier run comes back without the tail that run saved, and a next hop
+			// cannot continue from it.
+			if savesTail && !made.TailLatent.Valid() {
+				writeError(response, http.StatusConflict, "tail_unavailable", "the store answered this shot from an earlier run and holds no tail for it: draw it at another seed")
+				return
+			}
+			made.URL = "/artifacts/content?id=" + url.QueryEscape(id.String())
+			writeJSON(response, http.StatusOK, nativeImageResponse{Created: started.Unix(), Data: []nativeImageData{made}})
 			return
 		}
 	}

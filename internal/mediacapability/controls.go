@@ -457,7 +457,7 @@ func scalar(typed reflect.Type) media.ControlType {
 }
 
 // nested is the control of a field a page sets part by part: an object of a struct's fields, each a control as a
-// request's field is, or a list of a slice's items, each a scalar or an object of a struct's fields.
+// request's field is, or a list of a slice's items, each a scalar, a list or an object of a struct's fields.
 func nested(typed reflect.Type) (Control, string) {
 	switch typed.Kind() {
 	case reflect.Struct:
@@ -468,7 +468,7 @@ func nested(typed reflect.Type) (Control, string) {
 		if element.Kind() == reflect.Pointer {
 			element = element.Elem()
 		}
-		if element.Kind() == reflect.Struct {
+		if element.Kind() == reflect.Struct || element.Kind() == reflect.Slice {
 			item, refusal := nested(element)
 			return Control{Type: ControlList, Item: &item}, refusal
 		}

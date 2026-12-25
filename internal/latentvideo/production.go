@@ -380,6 +380,16 @@ type EncodedVideo struct {
 	SourceClip artifact.ID `json:"source_clip,omitzero"`
 	// DepthReading records the depth estimator and frame count when a held clip's depth guided this run.
 	DepthReading string `json:"depth_reading,omitzero"`
+	// tail is the first-pass tail a reference shot saved for its next hop and drift a first hop's drift numbers
+	// (Ref2VAClips), which its decode holds beside the clip.
+	tail  []byte
+	drift [][]float32
+}
+
+// SavedTail is the .h3latent tail a reference shot saved for its next hop and, for a first hop, its drift numbers as
+// [[24 means],[24 deviations]]; nil where the shot saved none.
+func (video EncodedVideo) SavedTail() (tail []byte, drift [][]float32) {
+	return video.tail, video.drift
 }
 
 // RanPreset is the preset the clip was made at (media.PresetOf).

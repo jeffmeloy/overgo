@@ -196,8 +196,9 @@ func (r *nativeReferences) videoFields(controls []workflowControl, fields map[st
 			}
 		}
 	}
-	if mode != "continue" && fields["tail_state"] != nil {
-		return errors.New("tail_state requires a continuation")
+	continued := strictjson.HasValue(fields["tail_state"]) || strictjson.HasValue(fields["continuation_latent_id"])
+	if mode != "continue" && (fields["tail_state"] != nil || fields["continuation_latent_id"] != nil) {
+		return errors.New("tail_state and continuation_latent_id require a continuation")
 	}
 	if err := r.document(fields, controls, "tail_state", artifact.JSONMediaType); err != nil {
 		return err
@@ -249,7 +250,7 @@ func (r *nativeReferences) videoFields(controls []workflowControl, fields map[st
 			return errors.New("shot mode and endpoint pictures disagree")
 		}
 	case "continue":
-		if guide == nil && !strictjson.HasValue(fields["tail_state"]) {
+		if guide == nil && !continued {
 			return errors.New("continuation requires a guide or tail")
 		}
 	case "range_patch", "face_refine":

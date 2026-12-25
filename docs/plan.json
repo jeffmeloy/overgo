@@ -6,17 +6,6 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-guide-served",
-          "title": "Serve a continued H3 shot: a stored tail in, the hop's tail and hop 1's drift numbers out.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedH3Ref2VAShot$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/server",
-            "internal/mediacapability"
-          ],
-          "rationale": "Fields continuation_latent_id, overlap_frames (22 with a continuation, else 0), drift_stats (2 by 24, required with a continuation, as v14 refuses a hop with no drift file) and save_tail; the response carries tail_latent_id and hop 1's drift_stats. No new test: one continued 39-frame case in the served shot test. Open: how the workflow runtime stores a second output artifact. BookStudio confirms the names, then lifts its refusal of continued ref2va requests on its side."
-        },
-        {
           "id": "platos-key-text",
           "title": "Encode an H3 text prompt with Qwen3.5-4B and the Plato's Key adapter: its tokens, six tapped layers, the text map and row 0, held to a ComfyUI recording of that encoder.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3PlatosKeyEncoder$'",

@@ -370,6 +370,11 @@ func (workspace *storeGenerationWorkspace) ExecuteWorkflow(ctx context.Context, 
 	} else if drawn {
 		published = append(published, used)
 	}
+	if saved, tailErr := savedTailContents(capabilityruntime.Unwrap(output)); tailErr != nil {
+		err = tailErr
+	} else {
+		published = append(published, saved...)
+	}
 	outputs := make([]artifact.ID, len(published))
 	for index, output := range published {
 		outputs[index] = output.Descriptor.ID
@@ -563,6 +568,34 @@ func promptsUsedContent(output any) (artifact.Content, bool, error) {
 	}
 	content, err := artifact.JSONContent(promptsUsedContract, promptsUsed{Prompt: prompt, NegativePrompt: negative})
 	return content, err == nil, err
+}
+
+// h3TailContract is the tail a reference shot saved for its next hop, the .h3latent a continued hop names
+// (continuation_latent_id), and h3DriftContract a first hop's drift numbers, each published beside its clip as an output
+// of its run.
+var (
+	h3TailContract  = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: "application/octet-stream", Schema: "overgo.h3latent.v1"}
+	h3DriftContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.h3-drift.v1"}
+)
+
+// savedTailContents are the tail output saved and its drift numbers, where it says so (latentvideo
+// EncodedVideo.SavedTail), and none where it saved no tail.
+func savedTailContents(output any) ([]artifact.Content, error) {
+	saved, says := output.(interface{ SavedTail() ([]byte, [][]float32) })
+	if !says {
+		return nil, nil
+	}
+	tail, drift := saved.SavedTail()
+	if tail == nil {
+		return nil, nil
+	}
+	content, err := h3TailContract.OwnedContentBytes(tail)
+	contents := []artifact.Content{content}
+	if err == nil && drift != nil {
+		content, err = artifact.JSONContent(h3DriftContract, drift)
+		contents = append(contents, content)
+	}
+	return contents, err
 }
 
 // beforeFinishing is the picture output was before its finishing sharpened it, as its capability publishes a picture,

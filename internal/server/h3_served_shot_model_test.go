@@ -4,8 +4,11 @@ package server
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"image"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -25,8 +28,11 @@ import (
 // ComfyUI's recording, asked with the fields the route takes, with its two pictures and its bell taken in as
 // attachments. The route is held to what a client sees of it: the recipe listed under the engine's name, and a clip
 // at the refinement's canvas, which only the upscale and the second pass reach, of the frames asked for, moving,
-// with sound, whose run records the references sent as its sources. How near the clip lies to ComfyUI's is the
-// parity test's to hold, on the same passes; what the route refuses is the protocol test's, with no card.
+// with sound, whose run records the references sent as its sources. The shot saves its tail, and a 39-frame hop
+// continued from that stored tail and its drift numbers is drawn whole, its tail saved as an overlapping hop's; a
+// continuation without the numbers or of another overlap is refused. How near the clip lies to ComfyUI's is the
+// parity test's to hold, on the same passes, and a continued hop's TestMiniMaxH3GuidedShot's; what else the route
+// refuses is the protocol test's, with no card.
 func TestServedH3Ref2VAShot(t *testing.T) {
 	// Serial: one shot's refinement fills the card, and no other model's test may hold it meanwhile.
 	const (
@@ -63,33 +69,51 @@ func TestServedH3Ref2VAShot(t *testing.T) {
 		sent = append(sent, content.Descriptor.ID)
 		return `{"role":"` + role + `","label":"reference","path":"` + path[len(path)-1] + `","sha256":"` + content.Descriptor.ID.DigestHex() + `"}`
 	}
-	body := `{"engine":"minimax-h3-ref2va","mode":"t2v","prompt":"The teapot in <Picture 1> slowly turns blue like the one in <Picture 2>. A bell rings as in <Audio 1>.",` +
-		`"width":` + strconv.Itoa(width) + `,"height":` + strconv.Itoa(height) + `,"frames":` + strconv.Itoa(frames) + `,"fps":` + strconv.Itoa(fps) + `,"seed":42,"format":"mp4",` +
-		`"refine_width":` + strconv.Itoa(refineWidth) + `,"refine_height":` + strconv.Itoa(refineHeight) + `,` +
-		`"reference_images":[` + reference("character", pictureKind, "h3-still", "red", "output.png") + "," + reference("prop", pictureKind, "h3-still", "separate-seed", "output.png") + `],` +
-		`"reference_audios":[` + reference("reference_audio", soundKind, "h3-video", "ref2va-sample", "bell.wav") + `]}`
+	references := `"reference_images":[` + reference("character", pictureKind, "h3-still", "red", "output.png") + "," + reference("prop", pictureKind, "h3-still", "separate-seed", "output.png") + `],` +
+		`"reference_audios":[` + reference("reference_audio", soundKind, "h3-video", "ref2va-sample", "bell.wav") + `]`
+	shot := func(mode string, frames int, continued string) *httptest.ResponseRecorder {
+		return serveTestRequest(h, http.MethodPost, route, `{"engine":"minimax-h3-ref2va","mode":"`+mode+`","prompt":"The teapot in <Picture 1> slowly turns blue like the one in <Picture 2>. A bell rings as in <Audio 1>.",`+
+			`"width":`+strconv.Itoa(width)+`,"height":`+strconv.Itoa(height)+`,"frames":`+strconv.Itoa(frames)+`,"fps":`+strconv.Itoa(fps)+`,"seed":42,"format":"mp4",`+
+			`"refine_width":`+strconv.Itoa(refineWidth)+`,"refine_height":`+strconv.Itoa(refineHeight)+`,"save_tail":true,`+continued+references+`}`)
+	}
+	// drawnClip is a shot's one clip as the route answers it, decoded at most to twice the frames asked for, which
+	// leaves room for a clip that holds more to be seen holding more.
+	drawnClip := func(drawn *httptest.ResponseRecorder, frames int) (nativeImageData, []image.Image) {
+		t.Helper()
+		requireStatus(t, drawn, http.StatusOK)
+		var answer nativeImageResponse
+		testcheck.NoError(t, json.Unmarshal(drawn.Body.Bytes(), &answer))
+		if len(answer.Data) != 1 {
+			t.Fatalf("the shot answered %d clips: %s", len(answer.Data), drawn.Body.String())
+		}
+		clip := serveTestRequest(h, http.MethodGet, answer.Data[0].URL, "")
+		requireStatus(t, clip, http.StatusOK)
+		if kind := clip.Header().Get("Content-Type"); kind != media.MP4MediaType {
+			t.Fatalf("the clip is served as %q", kind)
+		}
+		pictures := testcheck.Must(media.DecodeEncodedVideo(t.Context(), clip.Body.Bytes(), "", fps, 2*frames))(t)
+		if len(pictures) != frames || pictures[0].Bounds().Dx() != refineWidth || pictures[0].Bounds().Dy() != refineHeight {
+			t.Fatalf("the clip holds %d frames of %v, not %d of %dx%d", len(pictures), pictures[0].Bounds().Size(), frames, refineWidth, refineHeight)
+		}
+		if !bytes.Contains(clip.Body.Bytes(), []byte(mp4as)) {
+			t.Fatal("the clip holds no AAC audio track")
+		}
+		return answer.Data[0], pictures
+	}
+	// segment is what the stored tail a shot answered says of its hop, as SGUN's latent_io writes it.
+	segment := func(made nativeImageData) string {
+		t.Helper()
+		tail := serveTestRequest(h, http.MethodGet, "/artifacts/content?id="+made.TailLatent.String(), "")
+		requireStatus(t, tail, http.StatusOK)
+		raw := tail.Body.Bytes()
+		var header struct {
+			Metadata map[string]string `json:"__metadata__"`
+		}
+		testcheck.NoError(t, json.Unmarshal(raw[8:8+binary.LittleEndian.Uint64(raw)], &header))
+		return header.Metadata["segment_info"]
+	}
 
-	drawn := serveTestRequest(h, http.MethodPost, route, body)
-	requireStatus(t, drawn, http.StatusOK)
-	var answer nativeImageResponse
-	testcheck.NoError(t, json.Unmarshal(drawn.Body.Bytes(), &answer))
-	if len(answer.Data) != 1 {
-		t.Fatalf("the shot answered %d clips: %s", len(answer.Data), drawn.Body.String())
-	}
-	clip := serveTestRequest(h, http.MethodGet, answer.Data[0].URL, "")
-	requireStatus(t, clip, http.StatusOK)
-	if kind := clip.Header().Get("Content-Type"); kind != media.MP4MediaType {
-		t.Fatalf("the clip is served as %q", kind)
-	}
-
-	// Twice the frames asked for leaves room for a clip that holds more to be seen holding more.
-	pictures := testcheck.Must(media.DecodeEncodedVideo(t.Context(), clip.Body.Bytes(), "", fps, 2*frames))(t)
-	if len(pictures) != frames || pictures[0].Bounds().Dx() != refineWidth || pictures[0].Bounds().Dy() != refineHeight {
-		t.Fatalf("the clip holds %d frames of %v, not %d of %dx%d", len(pictures), pictures[0].Bounds().Size(), frames, refineWidth, refineHeight)
-	}
-	if !bytes.Contains(clip.Body.Bytes(), []byte(mp4as)) {
-		t.Fatal("the clip holds no AAC audio track")
-	}
+	first, pictures := drawnClip(shot("t2v", frames, ""), frames)
 	moved := false
 	for y := range refineHeight {
 		for x := range refineWidth {
@@ -100,7 +124,7 @@ func TestServedH3Ref2VAShot(t *testing.T) {
 		t.Fatal("the clip's last frame is its first")
 	}
 
-	output := strings.TrimPrefix(answer.Data[0].URL, "/artifacts/content?id=")
+	output := strings.TrimPrefix(first.URL, "/artifacts/content?id=")
 	page := serveTestRequest(h, http.MethodGet, "/artifacts/lineage?id="+output, "")
 	requireStatus(t, page, http.StatusOK)
 	var lineage artifactLineageResponse
@@ -115,5 +139,22 @@ func TestServedH3Ref2VAShot(t *testing.T) {
 		if !read[id] {
 			t.Fatalf("the clip's runs do not name the reference %s among what they read: %+v", id, lineage.Producers)
 		}
+	}
+
+	// A continued hop of 39 frames from the first hop's stored tail and drift numbers, as BookStudio's v14 chains
+	// them; one without the numbers, or of another overlap, is refused before the card is taken.
+	if seg := segment(first); seg != `{"context_frames": 22, "overlap_frames": 0}` {
+		t.Fatalf("the first hop saved a tail of %s", seg)
+	}
+	const hop = 39
+	continuation := `"continuation_latent_id":"` + first.TailLatent.String() + `",`
+	for _, refused := range []string{continuation + `"overlap_frames":22,`, continuation + `"overlap_frames":21,"drift_stats":` + string(first.DriftStats) + `,`} {
+		if drawn := shot("continue", hop, refused); drawn.Code == http.StatusOK || !strings.Contains(drawn.Body.String(), "overlap_frames 22") {
+			t.Fatalf("a continuation of %s answered %d: %s", refused, drawn.Code, drawn.Body.String())
+		}
+	}
+	continued, _ := drawnClip(shot("continue", hop, continuation+`"overlap_frames":22,"drift_stats":`+string(first.DriftStats)+`,`), hop)
+	if seg := segment(continued); seg != `{"context_frames": 22, "overlap_frames": 22}` || continued.DriftStats != nil {
+		t.Fatalf("the continued hop saved a tail of %s with drift numbers %s", seg, continued.DriftStats)
 	}
 }

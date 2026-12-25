@@ -277,7 +277,9 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 // number the pictures (<Picture 1>) and the sounds (<Audio 1>) as the slots do. The step counts and the refinement's
 // strength are the recipe's own, which a request may state and may not change. A silent shot is one that takes no
 // reference sound, as BookStudio's graph wires none for it: its clip keeps the audio track the model draws, as that
-// graph decodes one for every shot.
+// graph decodes one for every shot. A continued hop names the stored tail a previous hop saved (save_tail, its
+// tail_latent_id) and hop 1's drift numbers, as BookStudio's v14 chains hops; its clip opens with that hop's last 22
+// frames, and all of its frames are returned for the caller to trim, as BookStudio trims ComfyUI's.
 type Ref2VAShot struct {
 	Prompt        string      `json:"prompt" role:"prompt"`
 	Width         int         `json:"width,omitempty" role:"width"`
@@ -303,6 +305,10 @@ type Ref2VAShot struct {
 	Sound1        artifact.ID `json:"reference_audio_1,omitzero" label:"reference sound 1" media:"audio"`
 	Sound2        artifact.ID `json:"reference_audio_2,omitzero" label:"reference sound 2" media:"audio"`
 	Sound3        artifact.ID `json:"reference_audio_3,omitzero" label:"reference sound 3" media:"audio"`
+	Continuation  artifact.ID `json:"continuation_latent_id,omitzero" label:"continuation latent"`
+	Overlap       int         `json:"overlap_frames,omitempty"`
+	DriftStats    [][]float64 `json:"drift_stats,omitempty" controls:"fields" label:"drift numbers"`
+	SaveTail      bool        `json:"save_tail,omitempty"`
 }
 
 // references are a shot's pictures and sounds, each list its leading filled slots; ordered is false where a slot is
@@ -334,7 +340,8 @@ func (shot Ref2VAShot) canvases(p Ref2VAProfile) [2]image.Point {
 
 // Validate checks a shot before any weight is opened: its words, its canvases and frames on the profile's grid, a
 // seed whose refinement's is one too, the recipe's own steps and strength where stated, an MP4, references in slot
-// order, and no reference sound for a silent shot.
+// order, no reference sound for a silent shot, and a continuation with hop 1's drift numbers, the model's 22 frames of
+// overlap and more frames than those, as v14 refuses a continued hop without its drift file.
 func (shot Ref2VAShot) Validate() error {
 	p := Ref2VA()
 	if strings.TrimSpace(shot.Prompt) == "" || shot.Seed < 0 || shot.Seed > math.MaxInt64-p.RefineSeed {
@@ -356,7 +363,18 @@ func (shot Ref2VAShot) Validate() error {
 	if shot.Silent && len(sounds) != 0 {
 		return errors.New("Ref2VA: a silent shot takes no reference sound")
 	}
-	return nil
+	overlap := 0
+	if shot.Continuation.Valid() {
+		overlap = ref2vaContext
+	}
+	if shot.Overlap != overlap || shot.Continuation.Valid() != (shot.DriftStats != nil) || overlap >= cmp.Or(shot.Frames, p.Frames) {
+		return fmt.Errorf("Ref2VA: a continued shot takes drift_stats, overlap_frames %d and more frames than those; another takes neither", ref2vaContext)
+	}
+	if shot.DriftStats == nil {
+		return nil
+	}
+	_, err := Ref2VADrift(shot.DriftStats)
+	return err
 }
 
 // Ref2VARuntime serves shots from one fileset. It keeps nothing on the card: each part of a shot opens what it reads
@@ -429,10 +447,10 @@ func (c Ref2VAClips) saveTail(clip, dir string, continued bool) (Ref2VAClips, er
 func (c Ref2VAClips) Saved() (clip, sound string) { return c.Refined, c.First }
 
 // prepare reads the shot's stored references, refusing a sound the audio VAE does not read before anything is opened
-// on the card, and makes the request's directory.
+// on the card, makes the request's directory and writes there the stored tail a continued hop reads.
 func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADraw, error) {
 	p := Ref2VA()
-	draw := Ref2VADraw{Seed: shot.Seed, Canvases: shot.canvases(p), Frames: cmp.Or(shot.Frames, p.Frames)}
+	draw := Ref2VADraw{Seed: shot.Seed, Canvases: shot.canvases(p), Frames: cmp.Or(shot.Frames, p.Frames), SaveTail: shot.SaveTail}
 	draw.Prompt = shot.Prompt
 	pictures, sounds, _ := shot.references()
 	for _, id := range pictures {
@@ -455,17 +473,37 @@ func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADra
 	}
 	draw.Labels = len(sounds)
 	var err error
-	r.dir, err = os.MkdirTemp("", "overgo-ref2va-*")
-	return draw, err
+	if r.dir, err = os.MkdirTemp("", "overgo-ref2va-*"); err != nil || !shot.Continuation.Valid() {
+		return draw, err
+	}
+	raw, err := readStoredBytes(ctx, r.store, shot.Continuation, "continuation latent")
+	if err != nil {
+		return draw, err
+	}
+	if draw.Drift, err = Ref2VADrift(shot.DriftStats); err != nil {
+		return draw, err
+	}
+	draw.Continuation = filepath.Join(r.dir, "continuation.h3latent")
+	return draw, os.WriteFile(draw.Continuation, raw, 0644)
 }
 
 func (r *Ref2VARuntime) integrate(ctx context.Context, draw Ref2VADraw) (Ref2VAClips, error) {
 	return SampleRef2VAShot(ctx, r.root, r.dir, draw)
 }
 
+// decode decodes the shot's clip and holds beside it the tail it saved, read before Close removes the request's
+// directory, with a first hop's drift numbers.
 func (r *Ref2VARuntime) decode(ctx context.Context, drawn Ref2VAClips) (EncodedVideo, error) {
 	clip, sound := drawn.Saved()
-	return decodeRef2VA(ctx, r.root, clip, sound)
+	video, err := decodeRef2VA(ctx, r.root, clip, sound)
+	if err != nil || drawn.Tail == "" {
+		return video, err
+	}
+	if drawn.Reference != nil {
+		video.drift = [][]float32{drawn.Reference[0][:], drawn.Reference[1][:]}
+	}
+	video.tail, err = os.ReadFile(drawn.Tail)
+	return video, err
 }
 
 // RegisterRef2VAShot registers a shot's reading of its references, its two passes and its decode on the latent video

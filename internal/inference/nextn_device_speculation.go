@@ -184,6 +184,10 @@ func (r *Runner) judgeOwnDraftsBy(recorded *bool, decode func(heldRunner, bool) 
 		return false, false, err
 	}
 	defer release()
+	loaded, err := held.peakBytes()
+	if err != nil {
+		return false, false, err
+	}
 	probe := func(plain bool) (float64, bool, error) { return decode(held, plain) }
 	refused, judged, err = judgeDrafts(recorded, probe)
 	if !refused {
@@ -193,7 +197,7 @@ func (r *Runner) judgeOwnDraftsBy(recorded *bool, decode func(heldRunner, bool) 
 	if !judged {
 		return refused, judged, err
 	}
-	if err = held.releaseDraftProbe(); err != nil {
+	if err = held.releaseDraftProbe(loaded); err != nil {
 		return refused, judged, errors.Join(errDraftProbeRelease, err)
 	}
 	_, _, err = probe(true)
@@ -202,9 +206,30 @@ func (r *Runner) judgeOwnDraftsBy(recorded *bool, decode func(heldRunner, bool) 
 
 // releaseDraftProbe gives back what a judgement's probes made the runner hold: the drafted probe's speculation
 // (stopSpeculatingLocked) and what both probes' runs left the executor, its arena, staging and idle buffers
-// (ReleaseStageMemory); the compiled programs stay. It runs whatever ctx says, as every release does.
-func (r heldRunner) releaseDraftProbe() error {
-	return errors.Join(r.stopSpeculatingLocked(), r.cuda.ReleaseStageMemory())
+// (ReleaseStageMemory); the compiled programs stay. It runs whatever ctx says, as every release does. The worker's
+// recorded maximum goes with them: the drafted probe's is no part of what the open holds, and an open that judged
+// read 149 MB (Qwen3.5-4B) or 235 MB (Qwen3.8-27B) above every later one for it (SQA-1022). It falls to what the runner
+// holds now (ResetPeakBytes) unless the load before the probes reached higher than that, loaded, which stays.
+func (r heldRunner) releaseDraftProbe(loaded uint64) error {
+	err := errors.Join(r.stopSpeculatingLocked(), r.cuda.ReleaseStageMemory())
+	if err != nil || r.worker == nil {
+		return err
+	}
+	held, err := r.worker.MemoryStats()
+	if err != nil || loaded > held.CurrentBytes {
+		return err
+	}
+	_, err = r.worker.ResetPeakBytes()
+	return err
+}
+
+// peakBytes is the worker's recorded maximum, none where the runner has no card.
+func (r heldRunner) peakBytes() (uint64, error) {
+	if r.worker == nil {
+		return 0, nil
+	}
+	stats, err := r.worker.MemoryStats()
+	return stats.PeakBytes, err
 }
 
 // judgeDrafts reaches the verdict on a model's own drafting from probe, a decode of the probe text plainly or drafted

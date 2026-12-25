@@ -100,9 +100,11 @@ func TestAJudgedRefusalHoldsWhatARecordedRefusalHolds(t *testing.T) {
 		when             string
 		judged, recorded devicestats.MemoryStats
 	}{{"open", judged.opened, recorded.opened}, {"request", judged.served, recorded.served}} {
-		if compared.judged.CurrentBytes != compared.recorded.CurrentBytes || compared.judged.Allocations != compared.recorded.Allocations {
-			t.Errorf("after the %s, the judged refusal holds %d bytes in %d allocations, the recorded one %d in %d", compared.when,
-				compared.judged.CurrentBytes, compared.judged.Allocations, compared.recorded.CurrentBytes, compared.recorded.Allocations)
+		if compared.judged.CurrentBytes != compared.recorded.CurrentBytes || compared.judged.Allocations != compared.recorded.Allocations ||
+			compared.judged.PeakBytes != compared.recorded.PeakBytes {
+			t.Errorf("after the %s, the judged refusal holds %d bytes in %d allocations at a peak of %d, the recorded one %d in %d at %d", compared.when,
+				compared.judged.CurrentBytes, compared.judged.Allocations, compared.judged.PeakBytes,
+				compared.recorded.CurrentBytes, compared.recorded.Allocations, compared.recorded.PeakBytes)
 		}
 	}
 	if judged.capacity != recorded.capacity {

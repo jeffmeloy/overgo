@@ -68,15 +68,6 @@ type servingRuntimePolicy struct {
 	Limits      requestLimitPolicy `json:"limits"`
 }
 
-// SamplingFor is the sampling a request is served in its mode: the thinking-off set for a request with thinking off
-// where the model declares one, else the one set.
-func (policy RuntimePolicy) SamplingFor(thinking bool) sampling.Policy {
-	if !thinking && policy.Serving.ThinkingOff != nil {
-		return *policy.Serving.ThinkingOff
-	}
-	return policy.Serving.Sampling
-}
-
 // RuntimePolicy binds request defaults to supported recipe tasks.
 type RuntimePolicy struct {
 	ID          artifact.ID              `json:"-"`

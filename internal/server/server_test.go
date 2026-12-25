@@ -104,6 +104,7 @@ type fakeGenerator struct {
 	started         chan struct{}
 	release         chan struct{}
 	grammar         []string
+	dryBreakers     []string
 	contextShift    bool
 	gbnfSource      string
 	gbnfRoot        string
@@ -798,6 +799,18 @@ func (f *fakeGenerator) ChatToolGrammar(
 	return `root ::= "a"`, "root", []string{`(<tool_call>)`}, nil
 }
 
+// TokenizeDryBreakers keeps the breakers a sampler was made with and answers a token a breaker.
+func (f *fakeGenerator) TokenizeDryBreakers(breakers []string) ([][]int, error) {
+	f.mu.Lock()
+	f.dryBreakers = slices.Clone(breakers)
+	f.mu.Unlock()
+	tokens := make([][]int, len(breakers))
+	for index := range breakers {
+		tokens[index] = []int{index + 1}
+	}
+	return tokens, nil
+}
+
 func (f *fakeGenerator) TokenizeGrammarChoices(choices []string) (*sampling.TokenGrammar, error) {
 	f.mu.Lock()
 	f.grammar = append([]string(nil), choices...)
@@ -1210,8 +1223,6 @@ func TestProperties(t *testing.T) {
 		result.ModelPath != "fixture.gguf" ||
 		result.ModelMetadata.Architecture != "qwen3" ||
 		result.DefaultGenerationSettings.NCtx != 32768 ||
-		result.DefaultGenerationSettings.Params.NPredict != testRuntimePolicy().Serving.OutputTokens ||
-		result.DefaultGenerationSettings.Params.TopP != 1 ||
 		result.BOSToken != "<bos>" ||
 		result.EOSToken != "<eos>" ||
 		result.ChatTemplate != "{{ messages }}" ||
@@ -1943,9 +1954,7 @@ func TestNativeCompletionPromptCacheAccounting(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{promptCached: 1}
 	handler := newTestHandler(t, generator)
-	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":[4,5],"n_predict":1,"cache_prompt":true,"n_cache_reuse":1,`+
-		`"temperature":0.25,"top_k":7,"top_p":0.75,"min_p":0.05,`+
-		`"repeat_penalty":1.1,"stop":["done"]}`)
+	response := serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":[4,5],"n_predict":1,"cache_prompt":true,"n_cache_reuse":1}`)
 	requireStatus(t, response, http.StatusOK)
 	var result nativeCompletionResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
@@ -1967,14 +1976,6 @@ func TestNativeCompletionPromptCacheAccounting(t *testing.T) {
 		slots[0].NPromptTokensCache != 1 ||
 		slots[0].Generated != "" ||
 		slots[0].Params == nil ||
-		slots[0].Params.MaxTokens != 1 ||
-		slots[0].Params.NPredict != 1 ||
-		slots[0].Params.Temperature != 0.25 ||
-		slots[0].Params.TopK != 7 ||
-		slots[0].Params.TopP != 0.75 ||
-		slots[0].Params.MinP != 0.05 ||
-		slots[0].Params.RepeatPenalty != 1.1 ||
-		!slices.Equal(slots[0].Params.Stop, []string{"done"}) ||
 		!slots[0].Params.CachePrompt ||
 		slots[0].Params.NCacheReuse != 1 ||
 		slots[0].NextToken == nil ||

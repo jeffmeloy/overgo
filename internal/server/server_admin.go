@@ -10,7 +10,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -31,38 +30,15 @@ import (
 	"overgo/internal/tokenizer"
 )
 
+// propertiesSamplingParams is the generation defaults /props and the workspace capability document answer: the
+// settings a request naming none is served, in the sampler's own definition, and the output limit beside them.
 type propertiesSamplingParams struct {
-	NPredict         int                     `json:"n_predict"`
-	Seed             int64                   `json:"seed"`
-	Temperature      float32                 `json:"temperature"`
-	DynatempRange    float32                 `json:"dynatemp_range"`
-	DynatempExponent float32                 `json:"dynatemp_exponent"`
-	TopK             int                     `json:"top_k"`
-	TopP             float32                 `json:"top_p"`
-	MinP             float32                 `json:"min_p"`
-	TopNSigma        float32                 `json:"top_n_sigma"`
-	XTCProbability   float32                 `json:"xtc_probability"`
-	XTCThreshold     float32                 `json:"xtc_threshold"`
-	TypicalP         float32                 `json:"typical_p"`
-	RepeatLastN      int                     `json:"repeat_last_n"`
-	RepeatPenalty    float32                 `json:"repeat_penalty"`
-	PresencePenalty  float32                 `json:"presence_penalty"`
-	FrequencyPenalty float32                 `json:"frequency_penalty"`
-	DryMultiplier    float32                 `json:"dry_multiplier"`
-	DryBase          float32                 `json:"dry_base"`
-	DryAllowedLength int                     `json:"dry_allowed_length"`
-	DryPenaltyLastN  int                     `json:"dry_penalty_last_n"`
-	DryBreakers      []string                `json:"dry_sequence_breakers"`
-	Mirostat         int                     `json:"mirostat"`
-	MirostatTau      float32                 `json:"mirostat_tau"`
-	MirostatEta      float32                 `json:"mirostat_eta"`
-	Stop             []string                `json:"stop"`
-	MaxTokens        int                     `json:"max_tokens"`
-	IgnoreEOS        bool                    `json:"ignore_eos"`
-	Stream           bool                    `json:"stream"`
-	MinKeep          int                     `json:"min_keep"`
-	Grammar          string                  `json:"grammar"`
-	Samplers         []sampling.SamplerStage `json:"samplers"`
+	sampling.Config
+	NPredict  int      `json:"n_predict"`
+	MaxTokens int      `json:"max_tokens"`
+	Stop      []string `json:"stop"`
+	IgnoreEOS bool     `json:"ignore_eos"`
+	Stream    bool     `json:"stream"`
 }
 
 type propertiesModelMetadata struct {
@@ -151,39 +127,8 @@ func (h *Handler) properties(response http.ResponseWriter, request *http.Request
 // defaultSamplingParams is the served model's generation defaults as the
 // API and the workspace capability document both publish them.
 func (h *Handler) defaultSamplingParams() propertiesSamplingParams {
-	samplingConfig := h.defaultSampling
 	return propertiesSamplingParams{
-		NPredict:         h.defaultOutputTokens,
-		Seed:             samplingConfig.Seed,
-		Temperature:      samplingConfig.Temperature,
-		DynatempRange:    samplingConfig.DynatempRange,
-		DynatempExponent: samplingConfig.DynatempExponent,
-		TopK:             samplingConfig.TopK,
-		TopP:             samplingConfig.TopP,
-		MinP:             samplingConfig.MinP,
-		TopNSigma:        samplingConfig.TopNSigma,
-		XTCProbability:   samplingConfig.XTCProbability,
-		XTCThreshold:     samplingConfig.XTCThreshold,
-		TypicalP:         samplingConfig.TypicalP,
-		RepeatLastN:      samplingConfig.RepeatLastN,
-		RepeatPenalty:    samplingConfig.RepeatPenalty,
-		PresencePenalty:  samplingConfig.PresencePenalty,
-		FrequencyPenalty: samplingConfig.FrequencyPenalty,
-		DryMultiplier:    samplingConfig.DryMultiplier,
-		DryBase:          samplingConfig.DryBase,
-		DryAllowedLength: samplingConfig.DryAllowedLength,
-		DryPenaltyLastN:  samplingConfig.DryPenaltyLastN,
-		DryBreakers:      []string{},
-		Mirostat:         samplingConfig.Mirostat,
-		MirostatTau:      samplingConfig.MirostatTau,
-		MirostatEta:      samplingConfig.MirostatEta,
-		Stop:             []string{},
-		MaxTokens:        h.defaultOutputTokens,
-		IgnoreEOS:        false,
-		Stream:           false,
-		MinKeep:          samplingConfig.MinKeep,
-		Grammar:          "",
-		Samplers:         slices.Clone(samplingConfig.Samplers),
+		Config: h.defaultSampling, NPredict: h.defaultOutputTokens, MaxTokens: h.defaultOutputTokens, Stop: []string{},
 	}
 }
 
@@ -210,41 +155,18 @@ type slotNextToken struct {
 	NDecoded     uint64 `json:"n_decoded"`
 }
 
+// slotStatusParams is what /slots answers of a slot's last generation: the settings its sampler ran, in the sampler's
+// own definition, and the generation's limits and cache options beside them.
 type slotStatusParams struct {
-	Seed             int64                   `json:"seed"`
-	Temperature      float32                 `json:"temperature"`
-	DynatempRange    float32                 `json:"dynatemp_range"`
-	DynatempExponent float32                 `json:"dynatemp_exponent"`
-	TopK             int                     `json:"top_k"`
-	TopP             float32                 `json:"top_p"`
-	MinP             float32                 `json:"min_p"`
-	TypicalP         float32                 `json:"typical_p"`
-	TopNSigma        float32                 `json:"top_n_sigma"`
-	XTCProbability   float32                 `json:"xtc_probability"`
-	XTCThreshold     float32                 `json:"xtc_threshold"`
-	MinKeep          int                     `json:"min_keep"`
-	AdaptiveTarget   float32                 `json:"adaptive_target"`
-	AdaptiveDecay    float32                 `json:"adaptive_decay"`
-	RepeatLastN      int                     `json:"repeat_last_n"`
-	RepeatPenalty    float32                 `json:"repeat_penalty"`
-	PresencePenalty  float32                 `json:"presence_penalty"`
-	FrequencyPenalty float32                 `json:"frequency_penalty"`
-	DryMultiplier    float32                 `json:"dry_multiplier"`
-	DryBase          float32                 `json:"dry_base"`
-	DryAllowedLength int                     `json:"dry_allowed_length"`
-	DryPenaltyLastN  int                     `json:"dry_penalty_last_n"`
-	Mirostat         int                     `json:"mirostat"`
-	MirostatTau      float32                 `json:"mirostat_tau"`
-	MirostatEta      float32                 `json:"mirostat_eta"`
-	MaxTokens        int                     `json:"max_tokens"`
-	NPredict         int                     `json:"n_predict"`
-	Stop             []string                `json:"stop"`
-	Samplers         []sampling.SamplerStage `json:"samplers"`
-	CachePrompt      bool                    `json:"cache_prompt"`
-	NKeep            int                     `json:"n_keep"`
-	NDiscard         int                     `json:"n_discard"`
-	NCacheReuse      int                     `json:"n_cache_reuse"`
-	ContextShift     bool                    `json:"context_shift"`
+	sampling.Config
+	MaxTokens    int      `json:"max_tokens"`
+	NPredict     int      `json:"n_predict"`
+	Stop         []string `json:"stop"`
+	CachePrompt  bool     `json:"cache_prompt"`
+	NKeep        int      `json:"n_keep"`
+	NDiscard     int      `json:"n_discard"`
+	NCacheReuse  int      `json:"n_cache_reuse"`
+	ContextShift bool     `json:"context_shift"`
 }
 
 type slotStatusTimings struct {

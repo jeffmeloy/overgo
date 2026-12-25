@@ -6,17 +6,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "one-sampling-report",
-          "title": "Report sampling settings on /props, /slots and /completion from the definition the sampler runs.",
-          "verify": "go test -count=1 ./internal/server -run '^TestPropsAndSlotsReportTheSamplersSettings$'",
-          "files": [
-            "internal/server",
-            "internal/sampling",
-            "internal/modelrecipe"
-          ],
-          "rationale": "SQA-1012: sampling settings are hand-copied into five definitions (sampling.Policy, sampling.Config, propertiesSamplingParams, slotStatusParams, /completion's generation_settings), and the copies disagree on live routes: /props answers no breakers where the policy applies four and omits adaptive and n-gram; /slots omits breakers, grammar and n-gram; /completion echoes the request's breakers and omits the rest. Derive the three from the definition the sampler runs. The reports change, sampling does not."
-        },
-        {
           "id": "fold-family-checks",
           "title": "Check every model family's weight reading through one table of what each family adds.",
           "verify": "go test -count=1 ./internal/model",

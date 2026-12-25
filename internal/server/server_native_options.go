@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -263,59 +264,43 @@ func lookupNativeField(current any, component string) (any, bool) {
 	return nil, false
 }
 
+// nativeGenerationSettings is what /completion answers a request ran with: the request's own options, and each setting of
+// its sampler under the key the sampler's definition gives it (sampling.Config), as /props and /slots answer them.
 func (h *Handler) nativeGenerationSettings(
 	body nativeCompletionRequest,
 	config sampling.Config,
 	maxTokens int,
 	stops []string,
 ) map[string]any {
-	contextLength := h.host.properties().ContextLength
-	return map[string]any{
-		"model":                 h.config.ModelID,
-		"n_ctx":                 contextLength,
-		"n_predict":             maxTokens,
-		"n_cmpl":                body.NCmpl,
-		"seed":                  config.Seed,
-		"temperature":           config.Temperature,
-		"dynatemp_range":        config.DynatempRange,
-		"dynatemp_exponent":     config.DynatempExponent,
-		"top_k":                 config.TopK,
-		"top_p":                 config.TopP,
-		"min_p":                 config.MinP,
-		"typical_p":             config.TypicalP,
-		"top_n_sigma":           config.TopNSigma,
-		"xtc_probability":       config.XTCProbability,
-		"xtc_threshold":         config.XTCThreshold,
-		"min_keep":              config.MinKeep,
-		"repeat_last_n":         config.RepeatLastN,
-		"repeat_penalty":        config.RepeatPenalty,
-		"presence_penalty":      config.PresencePenalty,
-		"frequency_penalty":     config.FrequencyPenalty,
-		"dry_multiplier":        config.DryMultiplier,
-		"dry_base":              config.DryBase,
-		"dry_allowed_length":    config.DryAllowedLength,
-		"dry_penalty_last_n":    config.DryPenaltyLastN,
-		"dry_sequence_breakers": slices.Clone(body.DryBreakers),
-		"mirostat":              config.Mirostat,
-		"mirostat_tau":          config.MirostatTau,
-		"mirostat_eta":          config.MirostatEta,
-		"samplers":              slices.Clone(config.Samplers),
-		"stop":                  slices.Clone(stops),
-		"ignore_eos":            body.IgnoreEOS,
-		"stream":                body.Stream,
-		"return_tokens":         body.ReturnTokens,
-		"return_progress":       body.ReturnProgress,
-		"timings_per_token":     body.TimingsPerToken,
-		"t_max_predict_ms":      body.TMaxPredictMS,
-		"n_indent":              body.NIndent,
-		"n_probs":               body.NProbs,
-		"post_sampling_probs":   body.PostSamplingProbs,
-		"n_keep":                body.NKeep,
-		"n_discard":             body.NDiscard,
-		"cache_prompt":          body.CachePrompt != nil && *body.CachePrompt,
-		"projected_inputs":      body.ProjectedInputs != nil,
-		"sse_ping_interval":     nativeSSEPingInterval(body),
+	settings := map[string]any{
+		"model":               h.config.ModelID,
+		"n_ctx":               h.host.properties().ContextLength,
+		"n_predict":           maxTokens,
+		"max_tokens":          maxTokens,
+		"n_cmpl":              body.NCmpl,
+		"stop":                slices.Clone(stops),
+		"ignore_eos":          body.IgnoreEOS,
+		"stream":              body.Stream,
+		"return_tokens":       body.ReturnTokens,
+		"return_progress":     body.ReturnProgress,
+		"timings_per_token":   body.TimingsPerToken,
+		"t_max_predict_ms":    body.TMaxPredictMS,
+		"n_indent":            body.NIndent,
+		"n_probs":             body.NProbs,
+		"post_sampling_probs": body.PostSamplingProbs,
+		"n_keep":              body.NKeep,
+		"n_discard":           body.NDiscard,
+		"cache_prompt":        body.CachePrompt != nil && *body.CachePrompt,
+		"projected_inputs":    body.ProjectedInputs != nil,
+		"sse_ping_interval":   nativeSSEPingInterval(body),
 	}
+	fields := reflect.ValueOf(config)
+	for index := range fields.NumField() {
+		if key := fields.Type().Field(index).Tag.Get("json"); key != "-" {
+			settings[key] = fields.Field(index).Interface()
+		}
+	}
+	return settings
 }
 
 func nativeSSEPingInterval(body nativeCompletionRequest) int {

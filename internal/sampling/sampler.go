@@ -47,40 +47,48 @@ type InfillVocabulary struct {
 	signature uint64
 }
 
+// Config is the settings one sampler runs, and the one definition the server answers them from: a field's tag is its
+// key on /props, /slots and /completion, which keep no list of their own, so a setting written here is reported there.
+//   - a key llama.cpp's server reports keeps llama.cpp's name, and a setting of Overgo's own takes its policy key
+//   - DryBreakers, Grammar, GBNF, LogitBiases and Infill are made against a vocabulary and are not reported
+//   - DryBreakerText is the breakers a served request ran, as text, and GBNFSource the text its GBNF was compiled
+//     from; no draw reads either
 type Config struct {
-	Temperature       float32
-	DynatempRange     float32
-	DynatempExponent  float32
-	TopK              int
-	TopP              float32
-	MinP              float32
-	TypicalP          float32
-	TopNSigma         float32
-	XTCProbability    float32
-	XTCThreshold      float32
-	MinKeep           int
-	AdaptiveTarget    float32
-	AdaptiveDecay     float32
-	RepeatLastN       int
-	RepeatPenalty     float32
-	PresencePenalty   float32
-	FrequencyPenalty  float32
-	NoRepeatNgramSize int
-	NgramWindow       int
-	DryMultiplier     float32
-	DryBase           float32
-	DryAllowedLength  int
-	DryPenaltyLastN   int
-	DryBreakers       [][]int
-	Mirostat          int
-	MirostatTau       float32
-	MirostatEta       float32
-	Seed              int64
-	Grammar           *TokenGrammar
-	GBNF              *GBNFGrammar
-	Samplers          []SamplerStage
-	LogitBiases       []LogitBias
-	Infill            *InfillVocabulary
+	Temperature       float32           `json:"temperature"`
+	DynatempRange     float32           `json:"dynatemp_range"`
+	DynatempExponent  float32           `json:"dynatemp_exponent"`
+	TopK              int               `json:"top_k"`
+	TopP              float32           `json:"top_p"`
+	MinP              float32           `json:"min_p"`
+	TypicalP          float32           `json:"typical_p"`
+	TopNSigma         float32           `json:"top_n_sigma"`
+	XTCProbability    float32           `json:"xtc_probability"`
+	XTCThreshold      float32           `json:"xtc_threshold"`
+	MinKeep           int               `json:"min_keep"`
+	AdaptiveTarget    float32           `json:"adaptive_target"`
+	AdaptiveDecay     float32           `json:"adaptive_decay"`
+	RepeatLastN       int               `json:"repeat_last_n"`
+	RepeatPenalty     float32           `json:"repeat_penalty"`
+	PresencePenalty   float32           `json:"presence_penalty"`
+	FrequencyPenalty  float32           `json:"frequency_penalty"`
+	NoRepeatNgramSize int               `json:"no_repeat_ngram_size"`
+	NgramWindow       int               `json:"ngram_window"`
+	DryMultiplier     float32           `json:"dry_multiplier"`
+	DryBase           float32           `json:"dry_base"`
+	DryAllowedLength  int               `json:"dry_allowed_length"`
+	DryPenaltyLastN   int               `json:"dry_penalty_last_n"`
+	DryBreakers       [][]int           `json:"-"`
+	DryBreakerText    []string          `json:"dry_sequence_breakers"`
+	Mirostat          int               `json:"mirostat"`
+	MirostatTau       float32           `json:"mirostat_tau"`
+	MirostatEta       float32           `json:"mirostat_eta"`
+	Seed              int64             `json:"seed"`
+	Grammar           *TokenGrammar     `json:"-"`
+	GBNF              *GBNFGrammar      `json:"-"`
+	GBNFSource        string            `json:"grammar"`
+	Samplers          []SamplerStage    `json:"samplers"`
+	LogitBiases       []LogitBias       `json:"-"`
+	Infill            *InfillVocabulary `json:"-"`
 }
 
 type Sampler struct {
@@ -299,6 +307,7 @@ func (s *Sampler) Config() Config {
 	}
 	result := s.config
 	result.DryBreakers = cloneBreakers(result.DryBreakers)
+	result.DryBreakerText = slices.Clone(result.DryBreakerText)
 	result.Grammar = cloneGrammar(result.Grammar)
 	result.Samplers = slices.Clone(result.Samplers)
 	result.LogitBiases = slices.Clone(result.LogitBiases)

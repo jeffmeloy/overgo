@@ -405,42 +405,11 @@ func (stats *slotRuntimeStats) beginGeneration(
 	stats.textMu.Lock()
 	stats.prompt = prompt
 	if options.Sampler != nil {
-		config := options.Sampler.Config()
 		stats.params = slotStatusParams{
-			Seed:             config.Seed,
-			Temperature:      config.Temperature,
-			DynatempRange:    config.DynatempRange,
-			DynatempExponent: config.DynatempExponent,
-			TopK:             config.TopK,
-			TopP:             config.TopP,
-			MinP:             config.MinP,
-			TypicalP:         config.TypicalP,
-			TopNSigma:        config.TopNSigma,
-			XTCProbability:   config.XTCProbability,
-			XTCThreshold:     config.XTCThreshold,
-			MinKeep:          config.MinKeep,
-			AdaptiveTarget:   config.AdaptiveTarget,
-			AdaptiveDecay:    config.AdaptiveDecay,
-			RepeatLastN:      config.RepeatLastN,
-			RepeatPenalty:    config.RepeatPenalty,
-			PresencePenalty:  config.PresencePenalty,
-			FrequencyPenalty: config.FrequencyPenalty,
-			DryMultiplier:    config.DryMultiplier,
-			DryBase:          config.DryBase,
-			DryAllowedLength: config.DryAllowedLength,
-			DryPenaltyLastN:  config.DryPenaltyLastN,
-			Mirostat:         config.Mirostat,
-			MirostatTau:      config.MirostatTau,
-			MirostatEta:      config.MirostatEta,
-			MaxTokens:        options.MaxNewTokens,
-			NPredict:         options.MaxNewTokens,
-			Stop:             slices.Clone(options.StopSequences),
-			Samplers:         slices.Clone(config.Samplers),
-			CachePrompt:      options.CachePrompt,
-			NKeep:            options.KeepTokens,
-			NDiscard:         options.DiscardTokens,
-			NCacheReuse:      options.MinCacheReuse,
-			ContextShift:     options.ContextShift,
+			Config:    options.Sampler.Config(),
+			MaxTokens: options.MaxNewTokens, NPredict: options.MaxNewTokens, Stop: slices.Clone(options.StopSequences),
+			CachePrompt: options.CachePrompt, NKeep: options.KeepTokens, NDiscard: options.DiscardTokens,
+			NCacheReuse: options.MinCacheReuse, ContextShift: options.ContextShift,
 		}
 	}
 	stats.textMu.Unlock()
@@ -988,12 +957,13 @@ func (h *Handler) newSampler(body samplingParameters, thinking bool) (*sampling.
 		declared = *h.thinkingOffSampling
 	}
 	dryMultiplier := *cmp.Or(body.DryMultiplier, &declared.DryMultiplier)
+	// A request that names no breakers is served the declared ones, which are tokenized where it turns DRY on.
 	var dryBreakers [][]int
 	breakerStrings := body.DryBreakers
-	if dryMultiplier != 0 && breakerStrings == nil {
-		breakerStrings = h.config.RuntimePolicy.SamplingFor(thinking).DryBreakers
+	if breakerStrings == nil {
+		breakerStrings = declared.DryBreakerText
 	}
-	if len(breakerStrings) > 0 {
+	if len(breakerStrings) > 0 && (dryMultiplier != 0 || body.DryBreakers != nil) {
 		if h.host.tokenizeDryBreakers == nil {
 			return nil, errors.New("server: generator does not support DRY string breakers")
 		}
@@ -1112,6 +1082,7 @@ func (h *Handler) newSampler(body samplingParameters, thinking bool) (*sampling.
 		DryAllowedLength:  *cmp.Or(body.DryAllowedLength, &declared.DryAllowedLength),
 		DryPenaltyLastN:   *cmp.Or(body.DryPenaltyLastN, &declared.DryPenaltyLastN),
 		DryBreakers:       dryBreakers,
+		DryBreakerText:    breakerStrings,
 		NoRepeatNgramSize: declared.NoRepeatNgramSize,
 		NgramWindow:       declared.NgramWindow,
 		Mirostat:          *cmp.Or(body.Mirostat, &declared.Mirostat),
@@ -1120,6 +1091,7 @@ func (h *Handler) newSampler(body samplingParameters, thinking bool) (*sampling.
 		Seed:              *cmp.Or(body.Seed, &declared.Seed),
 		Grammar:           grammar,
 		GBNF:              gbnf,
+		GBNFSource:        body.Grammar,
 		Samplers:          samplerOrder,
 		LogitBiases:       logitBiases,
 		Infill:            infillVocabulary,

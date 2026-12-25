@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"regexp"
@@ -151,4 +152,74 @@ func TestRequestSamplingPresence(t *testing.T) {
 			t.Fatal("explicit invalid zero was replaced by a valid default")
 		}
 	})
+}
+
+// TestPropsAndSlotsReportTheSamplersSettings: /props, /slots and /completion answer each sampling setting under the key
+// the policy declares it by, at the value the sampler runs (SQA-1012: /props answered no breakers and neither the
+// adaptive nor the n-gram settings, /slots no breakers, grammar or n-gram settings, and /completion the request's
+// breakers for the served ones and neither grammar, adaptive nor n-gram settings).
+//   - /props answers what a request naming nothing is served
+//   - /completion and /slots answer the request: its own values over the declared ones, its grammar, and the breakers
+//     its sampler was made with
+func TestPropsAndSlotsReportTheSamplersSettings(t *testing.T) {
+	t.Parallel()
+	generator := &fakeGenerator{}
+	handler := newTestHandler(t, generator)
+	serving := testRuntimePolicy().Serving
+	declared := serving.Sampling
+	// The settings the reports had left out are served apart from their catalog values, so that a report answering each
+	// at its default does not pass.
+	declared.AdaptiveDecay, declared.NoRepeatNgramSize, declared.NgramWindow = .5, 3, 64
+	handler.defaultSampling.AdaptiveDecay, handler.defaultSampling.NoRepeatNgramSize, handler.defaultSampling.NgramWindow = .5, 3, 64
+	want := map[string]json.RawMessage{}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(declared))(t), &want))
+	want["dry_sequence_breakers"] = want["dry_breakers"]
+	delete(want, "dry_breakers")
+	limit := json.RawMessage(fmt.Sprint(serving.OutputTokens))
+	want["n_predict"], want["max_tokens"], want["stop"], want["grammar"] = limit, limit, json.RawMessage(`[]`), json.RawMessage(`""`)
+	check := func(route string, got map[string]json.RawMessage) {
+		t.Helper()
+		for _, key := range slices.Sorted(maps.Keys(want)) {
+			if string(got[key]) != string(want[key]) {
+				t.Errorf("%s answers %s = %s, want %s as the sampler runs it", route, key, got[key], want[key])
+			}
+		}
+	}
+	var props struct {
+		Settings struct {
+			Params map[string]json.RawMessage `json:"params"`
+		} `json:"default_generation_settings"`
+	}
+	response := serveTestRequest(handler, http.MethodGet, "/props", "")
+	requireStatus(t, response, http.StatusOK)
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &props))
+	check("/props", props.Settings.Params)
+
+	const named = `"n_predict":1,"stop":["done"],"temperature":0.25,"top_k":7,"top_p":0.75,"min_p":0.05,` +
+		`"repeat_penalty":1.1,"dry_multiplier":0.5,"grammar":"root ::= \"a\""`
+	testcheck.NoError(t, json.Unmarshal([]byte(`{`+named+`}`), &want))
+	want["max_tokens"] = want["n_predict"]
+	response = serveTestRequest(handler, http.MethodPost, "/completion", `{"prompt":[4,5],`+named+`}`)
+	requireStatus(t, response, http.StatusOK)
+	var completion struct {
+		Settings map[string]json.RawMessage `json:"generation_settings"`
+	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &completion))
+	check("/completion", completion.Settings)
+	generator.mu.Lock()
+	tokenized := generator.dryBreakers
+	generator.mu.Unlock()
+	if !slices.Equal(tokenized, declared.DryBreakers) {
+		t.Fatalf("a request with DRY on that names no breakers tokenized %q, want the declared %q", tokenized, declared.DryBreakers)
+	}
+	var slots []struct {
+		Params map[string]json.RawMessage `json:"params"`
+	}
+	response = serveTestRequest(handler, http.MethodGet, "/slots", "")
+	requireStatus(t, response, http.StatusOK)
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &slots))
+	if len(slots) != 1 {
+		t.Fatalf("/slots answers %d slots, want the one", len(slots))
+	}
+	check("/slots", slots[0].Params)
 }

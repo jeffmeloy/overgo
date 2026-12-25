@@ -100,7 +100,7 @@ func BindServingPolicy(ctx context.Context, store artifact.Repository, observati
 // is the fallback for models that ship none.
 // The derived policy receives its own content identity; the catalog stays intact.
 // A model whose maker recommends a set apart with thinking off has it overlaid on the catalog's serving sampling as the
-// set a request with thinking off is served (RuntimePolicy.SamplingFor); one set serves both modes.
+// set a request with thinking off is served (the server's newSampler); one set serves both modes.
 func withDeclaredSampling(policy RuntimePolicy, declared, thinkingOff *modelartifact.GenerationSampling) (RuntimePolicy, error) {
 	if err := policy.ValidateIdentity(); err != nil {
 		return RuntimePolicy{}, err

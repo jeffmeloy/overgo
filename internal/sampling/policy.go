@@ -3,7 +3,8 @@ package sampling
 import "slices"
 
 // Policy defines recipe-owned sampler defaults. Request-only grammar, bias,
-// infill, and tokenized DRY state remain explicit inputs.
+// infill, and tokenized DRY state remain explicit inputs: Config carries the
+// breakers as text, which a request that turns DRY on tokenizes.
 type Policy struct {
 	Temperature       float32        `json:"temperature"`
 	DynatempRange     float32        `json:"dynatemp_range"`
@@ -46,7 +47,7 @@ func (p Policy) Config() Config {
 		RepeatLastN: p.RepeatLastN, RepeatPenalty: p.RepeatPenalty,
 		PresencePenalty: p.PresencePenalty, FrequencyPenalty: p.FrequencyPenalty,
 		NoRepeatNgramSize: p.NoRepeatNgramSize, NgramWindow: p.NgramWindow,
-		DryMultiplier: p.DryMultiplier, DryBase: p.DryBase,
+		DryMultiplier: p.DryMultiplier, DryBase: p.DryBase, DryBreakerText: append([]string{}, p.DryBreakers...),
 		DryAllowedLength: p.DryAllowedLength, DryPenaltyLastN: p.DryPenaltyLastN,
 		Mirostat: p.Mirostat, MirostatTau: p.MirostatTau, MirostatEta: p.MirostatEta,
 		Seed: p.Seed, Samplers: slices.Clone(p.Samplers),

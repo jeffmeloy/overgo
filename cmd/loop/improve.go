@@ -431,7 +431,10 @@ func gitWrite(ctx context.Context, directory string, arguments ...string) error 
 // record it was filed from, whatever record is published after. A
 // decline of a held-out quality its readings' cases do not support is
 // printed and not filed (scorecard.Supported), and so is a gap the plan's
-// campaign does not take (leftBecause).
+// campaign does not take (leftBecause), and so is a decline whose reading is of
+// code that does not contain the code its reference was read at: no change
+// since the reference can have caused it. A decline either of whose commits is
+// unrecorded, or that git cannot place, is filed as before.
 func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (added int, err error) {
 	gaps, dropped := scorecard.Supported(w.ctx, w.store, gaps)
 	for _, line := range dropped {
@@ -451,6 +454,12 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 			return item.ID == gap.Key || slices.Contains(gap.Aliases, item.ID) || slices.ContainsFunc(item.Steps, func(step plan.Step) bool { return verifiesGap(step.Verify, gap.Key) })
 		}) {
 			continue
+		}
+		if reference, reading := gap.Code(); reference != "" && reading != "" {
+			if _, err := gitRead(w.ctx, w.root, "merge-base", "--is-ancestor", reference, reading); errors.Is(err, noAnswer) {
+				fmt.Printf("loop: %s (%s) is not filed: its reading is of %.12s, which does not contain %.12s, its reference's code\n", gap.Key, gap.Title, reading, reference)
+				continue
+			}
 		}
 		if why := leftBecause(document, gap); why != "" {
 			fmt.Printf("loop: %s (%s) is not filed: %s\n", gap.Key, gap.Title, why)

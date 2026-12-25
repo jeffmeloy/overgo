@@ -1491,6 +1491,15 @@ func (gap Gap) quality() *Comparison {
 	return &gap.filed.Comparison
 }
 
+// Code is the commit of the code a decline's reference was read at and of the code of the reading that declined from it
+// (Cell.CodeCommit), each none where its cell records none; both none for any other gap.
+func (gap Gap) Code() (reference, reading string) {
+	if gap.filed == nil {
+		return "", ""
+	}
+	return gap.filed.Then.CodeCommit, gap.filed.Now.CodeCommit
+}
+
 // bar is the worst value in direction that holds a reference's cell: its value,
 // worse by what it allows.
 func (c Cell) bar(direction runrecord.Direction) float64 {

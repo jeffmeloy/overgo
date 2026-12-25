@@ -6,16 +6,6 @@
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
         {
-          "id": "declines-compare-like-code",
-          "title": "File a decline only where the reading's code contains its reference's.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestAReadingOfOlderCodeFilesNoDecline$'",
-          "files": [
-            "cmd/loop",
-            "internal/scorecard"
-          ],
-          "rationale": "SQA-1023: the 12-25 cycle filed Un-0's load time from a 12-21 reading of 12-15 code (2c807fd8b) against a reference read at later code (bdf56ceac). No change since the reference can have caused it, and 4c3a4defb had settled it by alternating runs (0.2207 ms before, 0.1579 after). 77 of 144 serving cells hold such a reading. Each cell records its commit and cmd/loop already asks git: file a decline only where the reading's commit contains the reference's. One unit case. Replaces cycle row 2521f524."
-        },
-        {
           "id": "delete-research-admission",
           "title": "Delete the research admission study and the refusals evaluation.Runtime forces on cmd/evaluate.",
           "verify": "go test -count=1 ./internal/evaluation ./internal/pilot ./internal/repoanalysis",

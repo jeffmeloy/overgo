@@ -75,3 +75,36 @@ func TestDeclineFilingPreservesItsReferenceAcrossRepublication(t *testing.T) {
 		}
 	}
 }
+
+// TestAReadingOfOlderCodeFilesNoDecline files a decline only where the reading's code contains the code its reference
+// was read at: a held-out accuracy read 0.5 at one commit and kept at 0.4 from a commit before it files no row, since no
+// change since the reference can have caused it, and the same 0.4 read at a commit after it files one.
+func TestAReadingOfOlderCodeFilesNoDecline(t *testing.T) {
+	t.Parallel()
+	repository := t.TempDir()
+	gitFixture(t, repository, "init", "-q", "-b", "master")
+	var commits []string
+	for _, message := range []string{"before", "reference", "after"} {
+		gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", message)
+		commits = append(commits, gitFixture(t, repository, "rev-parse", "HEAD"))
+	}
+	source := testutil.ArtifactID(t, artifact.KindEvidence, "loop-older-code")
+	read := func(accuracy float64, commit string) scorecard.Record {
+		row := scoredRow(t, source, "alpha", recipe.TaskInference, accuracy, 0, scorecard.Cell{Value: 1, Source: source})
+		cell := row.Cells[metric.Quality]
+		cell.CodeCommit = commit
+		row.Cells[metric.Quality] = cell
+		return scorecard.Record{Commit: commits[2], Name: "scorecard-20261225T000000Z.json", Digest: "d0", Rows: []scorecard.Row{row}}
+	}
+	reference := read(0.5, commits[1])
+	for _, reading := range []struct {
+		commit string
+		rows   int
+	}{{commits[0], 0}, {commits[2], 1}} {
+		improver := improvement{ctx: t.Context(), root: repository, trunk: trunkAt(t, repository), plan: emptyPlan(t)}
+		published := read(0.4, reading.commit)
+		if added := testcheck.Must(improver.Propose(published, published.Gaps(&reference)))(t); added != reading.rows {
+			t.Errorf("0.4 read at %.12s against 0.5 read at %.12s filed %d rows; want %d", reading.commit, commits[1], added, reading.rows)
+		}
+	}
+}

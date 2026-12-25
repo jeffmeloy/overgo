@@ -200,13 +200,13 @@ func runInt8Attention(t *testing.T, heads3 [3][]float32, heads, length int, scal
 	}))
 	geometry := eightBitGeometry{queryHeads: uint32(heads), keyValueHeads: uint32(heads), queryTokens: uint32(length),
 		keyValueTokens: uint32(length), sequences: 1}
-	parts := geometry.int8StagingParts()
+	parts := geometry.int8StagingParts(false)
 	stages := make([][]byte, len(parts))
 	testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error {
 		if cuda.resources.blas.scores == 0 {
 			return fmt.Errorf("the executor holds no staging after the run")
 		}
-		offsets, _ := alignedParts(cuda.resources.blas.scores, parts[:])
+		offsets, _ := alignedParts(cuda.resources.blas.scores, parts)
 		for index, bytes := range parts {
 			stages[index] = make([]byte, bytes)
 			if err := state.Driver.MemcpyDtoH(stages[index], offsets[index]); err != nil {

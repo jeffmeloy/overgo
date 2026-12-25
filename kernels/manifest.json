@@ -88,7 +88,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_attention_tensor.cuh",
-          "sha256": "1b0b9cbcf0486d445878668f60266bebb9facd17f4969ccc566853c30d6d557d"
+          "sha256": "24ca07ff471c9c214de116ca22cbdfb295fd53cb633f58d4c5c4987e539f324f"
         },
         {
           "path": "kernels/cuda/ops_f32_common.cuh",
@@ -104,7 +104,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_int8_attention.cuh",
-          "sha256": "99c1abfb431b5779630b7a383e96165194c9ea654671a5ddfd8ac9ec569a9fcd"
+          "sha256": "342bbdee296d75669eb6b7099156a6261a3760967867d3a1afbe3511a6042418"
         },
         {
           "path": "kernels/cuda/ops_f32_int8_product.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "e8d2949e4398c0793add602a9d52b0bf051ed5bd90d3ad5bd6693278cde67ea6",
+      "assetSha256": "30d86935615742c877454928518f82f139e5218c5694305917d4e49aaeebabf2",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -303,9 +303,11 @@
         "indexer_score_f32",
         "int8_attention_anchor_f32",
         "int8_attention_bf16_f32",
+        "int8_attention_quantize_qk_centered_f32",
         "int8_attention_quantize_qk_f32",
         "int8_attention_quantize_v_f32",
         "int8_attention_quantize_v_short_f32",
+        "int8_attention_routed_bf16_f32",
         "int8_convrot_product_bf16_f32",
         "int8_convrot_product_gated_add_bf16_f32",
         "int8_convrot_product_norm_rotate_bf16_f32",
@@ -427,6 +429,7 @@
         "routed_attention_blocks_f32",
         "routed_attention_center_f32",
         "routed_attention_f32",
+        "routed_attention_plan_f32",
         "rwkv6_f32",
         "rwkv7_f32",
         "sage_block_stats_f32",
@@ -1487,6 +1490,35 @@
             ".u32",
             ".u32",
             ".u32",
+            ".u32",
+            ".u32"
+          ],
+          "functions": [
+            "int8_attention_quantize_qk_centered_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
             ".u32"
           ],
           "functions": [
@@ -1510,6 +1542,38 @@
             "int8_attention_quantize_v_f32",
             "int8_attention_quantize_v_short_f32",
             "vae_temporal_cache_update_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".f32"
+          ],
+          "functions": [
+            "int8_attention_routed_bf16_f32"
           ]
         },
         {
@@ -2251,6 +2315,22 @@
           ],
           "functions": [
             "routed_attention_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".f32",
+            ".f32",
+            ".u32",
+            ".u32",
+            ".u32"
+          ],
+          "functions": [
+            "routed_attention_plan_f32"
           ]
         },
         {

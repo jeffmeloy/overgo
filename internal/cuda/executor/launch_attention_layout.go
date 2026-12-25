@@ -106,7 +106,7 @@ func configureLargeSharedKernels(lib *driver.Library, functions functionSet) err
 // allocation).
 func blasBF16AttentionStagingBytes(fusion bf16AttentionFusion) (uint64, bool) {
 	if fusion.int8 {
-		return fusionGeometry(fusion).int8StagingBytes(), true
+		return fusionGeometry(fusion).int8StagingBytes(false), true
 	}
 	elements, err := fusion.key.Shape.Elements()
 	if err != nil || elements == 0 || elements > math.MaxUint64/4 {
@@ -182,7 +182,7 @@ func launchBF16Attention(
 		if fusion.keyBias != nil || keyWidth != int8AttentionWidth || keyValueHeads == 0 || queryHeads%keyValueHeads != 0 {
 			return errors.New("int8 attention requires heads of 128 channels in whole groups, with no key bias")
 		}
-		return launchInt8Attention(state, functions, blas, query, key, value, output, fusionGeometry(fusion), scale)
+		return launchInt8Attention(state, functions, blas, query, key, value, output, fusionGeometry(fusion), scale, tensor.RoutedAttention{})
 	}
 	stagingBytes, ok := blasBF16AttentionStagingBytes(fusion)
 	if !ok || blas == nil || blas.scores == 0 || stagingBytes > blas.scoreBytes {
@@ -488,10 +488,10 @@ func bindDenseAttention(node *tensor.Tensor, a tensor.AttentionAttributes) atten
 	q, k, v := node.Inputs[0].Shape, node.Inputs[1].Shape, node.Inputs[2].Shape
 	g := headsGeometry(q, k)
 	switch {
+	case a.Int8:
+		binding.scores = g.int8StagingBytes(a.Routed != (tensor.RoutedAttention{}))
 	case a.Routed != (tensor.RoutedAttention{}):
 		binding.scores = g.routedStagingBytes()
-	case a.Int8:
-		binding.scores = g.int8StagingBytes()
 	case decodeCandidate(node, a):
 		binding.splits = decodeSplits(g.keyValueTokens, v.Dims[0])
 		rows := uint64(g.queryHeads) * uint64(g.queryTokens) * uint64(g.sequences)
@@ -806,16 +806,16 @@ func (binding attentionBinding) launch(state *device.State, functions functionSe
 				keyBias, output, blas.scores, eightBitGeometryOf(node), attributes.Scale)
 		}
 	}
-	if attributes.Routed != (tensor.RoutedAttention{}) {
-		return launchRoutedAttention(state, functions, blas, pointers.input(0), pointers.input(1), pointers.input(2), output,
-			eightBitGeometryOf(node), attributes.Scale, attributes.Routed)
-	}
 	if attributes.Int8 {
 		if !int8AttentionNode(node, attributes) {
 			return errors.New("int8 attention requires heads of 128 channels in whole groups, with no key bias")
 		}
 		return launchInt8Attention(state, functions, blas, pointers.input(0), pointers.input(1), pointers.input(2), output,
-			eightBitGeometryOf(node), attributes.Scale)
+			eightBitGeometryOf(node), attributes.Scale, attributes.Routed)
+	}
+	if attributes.Routed != (tensor.RoutedAttention{}) {
+		return launchRoutedAttention(state, functions, blas, pointers.input(0), pointers.input(1), pointers.input(2), output,
+			eightBitGeometryOf(node), attributes.Scale, attributes.Routed)
 	}
 	count := shapeCount32(node.Shape)
 	queryNode := node.Inputs[0]

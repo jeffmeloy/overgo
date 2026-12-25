@@ -18,7 +18,12 @@
 // 128, int8, per-thread scales, F32 accumulation, BF16 output, the denominator on CUDA cores, no mask, V's scale fused,
 // the F32 probabilities fused> with its Ada query cache), so their dead branches are gone; the inputs are F32 rounded
 // to BF16 as they load, the values comfy_kitchen reads from its BF16 tensors; the output's BF16 values are written as
-// F32; and the names are in a namespace of their own.
+// F32; and the names are in a namespace of their own. Additions for a routed attention (tensor.RoutedAttention), each
+// behind an entry of its own: quant_qk_fused's body as a template whose keys may be taken less a given F32 centre in
+// place of an anchor key (int8_attention_quantize_qk_centered_f32); and qk_int_sv_i8_attn_kernel's body as a template
+// whose routed form reads only the key tiles a list gives it, each at its own place, skips or masks in each warp the
+// 64-key blocks of a tile its query block does not read (update_mdo_i32_u8's and the last tile's mask taking those
+// blocks), and adds each query block's pooled term in F32 after the tiles (int8_attention_routed_bf16_f32).
 
 namespace kitchen_attention {
 
@@ -320,9 +325,12 @@ __forceinline__ __device__ void process_q(const float * __restrict__ in, int8_t 
 }
 
 // process_k: an anchor_index of zero or more subtracts that key from every key before the maximum, the rotation and
-// the quantization, which shifts every score of a query alike.
+// the quantization, which shifts every score of a query alike; CENTERED subtracts the F32 vector center instead, as
+// it is, unrounded.
+template <bool CENTERED = false>
 __forceinline__ __device__ void process_k(const float * __restrict__ in, int8_t * __restrict__ out, float * __restrict__ sc_buf,
-                                          const int oblk, const int L, const int C, const int anchor_index, const int64_t stride_n) {
+                                          const int oblk, const int L, const int C, const int anchor_index, const int64_t stride_n,
+                                          const float * __restrict__ center = nullptr) {
     const int lane = threadIdx.x & 31;
     const int wid = threadIdx.x >> 5;
     const int otld = wid;
@@ -331,7 +339,11 @@ __forceinline__ __device__ void process_k(const float * __restrict__ in, int8_t 
     for (int i = 0; i < 4; ++i)
         bias[i] = 0.f;
     const int ch = lane << 2;
-    if (anchor_index >= 0) {
+    if constexpr (CENTERED) {
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+            bias[i] = __ldg(&center[ch + i]);
+    } else if (anchor_index >= 0) {
         const int64_t anchor_offset = (int64_t)anchor_index * stride_n + ch;
         load4(&in[anchor_offset], &bias[0]);
     }
@@ -638,8 +650,10 @@ __device__ __forceinline__ void compute_int_qk_cached(const smem_qk & smem_K, in
     offset_K -= (2 * num_tiles_qk_inner);
 }
 
+// apply_out_of_bound_mask masks the keys past kv_len and, of a routed tile, those of a key block its row's query block
+// does not read: read holds a bit for each of the tile's two 64-key blocks.
 __device__ __forceinline__ void apply_out_of_bound_mask(const uint32_t & K_idx_lane_base, float RS[][num_tiles_k][8],
-                                                        const uint32_t & kv_len, const float mask_value) {
+                                                        const uint32_t & kv_len, const float mask_value, const uint32_t read = 3u) {
 #pragma unroll
     for (uint32_t fq = 0; fq < num_tiles_q; fq++) {
 #pragma unroll
@@ -647,7 +661,7 @@ __device__ __forceinline__ void apply_out_of_bound_mask(const uint32_t & K_idx_l
 #pragma unroll
             for (uint32_t k = 0; k < 8; k++) {
                 const uint32_t kv_idx = K_idx_lane_base + fk * 16 + 8 * (k / 4) + k % 2;
-                const bool out_of_boundary = (kv_idx >= kv_len);
+                const bool out_of_boundary = (kv_idx >= kv_len) || ((read >> (fk / 4)) & 1u) == 0u;
                 if (out_of_boundary) {
                     RS[fq][fk][k] = mask_value;
                 }
@@ -717,9 +731,11 @@ __device__ __forceinline__ PackedU8RowSum pack_scaled_exp2_u8x4(const int32_t a,
 }
 
 // update_mdo_i32_u8: the softmax step of a whole tile from its INT32 scores, the probabilities packed to U8 as they
-// are made and summed from their U8 values; the tile's probability scale left in RS[fq][0][k].
+// are made and summed from their U8 values; the tile's probability scale left in RS[fq][0][k]. Of a routed tile only
+// the 64-key blocks with their bit in read count, the others' probabilities zero.
 __device__ __forceinline__ void update_mdo_i32_u8(int32_t RS[][num_tiles_k][8], float RO[][num_tiles_v][8], float m[][2], float d[][2],
-                                                  const float sm_scale, const float exp_offset_value, uint32_t RS_u8[][num_tiles_k / 2][4]) {
+                                                  const float sm_scale, const float exp_offset_value, uint32_t RS_u8[][num_tiles_k / 2][4],
+                                                  const uint32_t read = 3u) {
 #pragma unroll
     for (uint32_t fq = 0; fq < num_tiles_q; fq++) {
 #pragma unroll
@@ -728,6 +744,8 @@ __device__ __forceinline__ void update_mdo_i32_u8(int32_t RS[][num_tiles_k][8], 
             int32_t m_temp_i32 = -2147483647 - 1;
 #pragma unroll
             for (uint32_t fk = 0; fk < num_tiles_k; fk++) {
+                if (((read >> (fk / 4)) & 1u) == 0u)
+                    continue;
                 const int32_t m_local = max(max(RS[fq][fk][k * 2], RS[fq][fk][k * 2 + 1]), max(RS[fq][fk][k * 2 + 4], RS[fq][fk][k * 2 + 5]));
                 m_temp_i32 = max(m_temp_i32, m_local);
             }
@@ -750,6 +768,11 @@ __device__ __forceinline__ void update_mdo_i32_u8(int32_t RS[][num_tiles_k][8], 
             const float negative_m = -tile_m;
 #pragma unroll
             for (uint32_t fk = 0; fk < num_tiles_k / 2; fk++) {
+                if (((read >> (fk / 2)) & 1u) == 0u) {
+                    RS_u8[fq][fk][k] = 0u;
+                    RS_u8[fq][fk][k + 2] = 0u;
+                    continue;
+                }
                 const PackedU8RowSum probabilities_0 = pack_scaled_exp2_u8x4(
                     RS[fq][fk * 2][k * 2], RS[fq][fk * 2][k * 2 + 1], RS[fq][fk * 2][k * 2 + 4], RS[fq][fk * 2][k * 2 + 5], sm_scale, negative_m);
                 const PackedU8RowSum probabilities_1 = pack_scaled_exp2_u8x4(
@@ -856,11 +879,12 @@ __device__ __forceinline__ void normalize_d(float RO[][num_tiles_v][8], float m[
     }
 }
 
-// The last tile's softmax: its scores past kv_len masked, the generic F32 step, its probabilities packed to U8 and
-// summed in F32, and the tile's probability scale left in RS[fq][0][k].
+// The last tile's softmax: its scores past kv_len masked, as are a routed tile's in the 64-key blocks read leaves out,
+// the generic F32 step, its probabilities packed to U8 and summed in F32, and the tile's probability scale left in
+// RS[fq][0][k].
 __device__ __forceinline__ void last_tile_softmax(int32_t RS[][num_tiles_k][8], float RO[][num_tiles_v][8], float m[][2], float d[][2],
                                                   uint32_t RS_u8[][num_tiles_k / 2][4], const uint32_t K_idx_lane_base,
-                                                  const uint32_t kv_len, const float sm_scale) {
+                                                  const uint32_t kv_len, const float sm_scale, const uint32_t read = 3u) {
     float RS_soft[num_tiles_q][num_tiles_k][8];
     float pv_scale[num_tiles_q][2];
 #pragma unroll
@@ -873,7 +897,7 @@ __device__ __forceinline__ void last_tile_softmax(int32_t RS[][num_tiles_k][8], 
             }
         }
     }
-    apply_out_of_bound_mask(K_idx_lane_base, RS_soft, kv_len, -1.0e30f);
+    apply_out_of_bound_mask(K_idx_lane_base, RS_soft, kv_len, -1.0e30f, read);
     update_mdo(RS_soft, RO, m, d, pv_scale, sm_scale, s_u8_offset);
     RS_to_u8(RS_soft, RS_u8);
     accumulate_d(RS_soft, d, pv_scale);
@@ -887,6 +911,11 @@ __device__ __forceinline__ void last_tile_softmax(int32_t RS[][num_tiles_k][8], 
 
 // attention: qk_int_sv_i8_attn_body at the fixed configuration on sm_89, which caches each warp's query fragments in
 // registers and keeps two key tiles in shared memory. A block takes CTA_Q query rows of one head of one sequence.
+// ROUTED is a routed attention (tensor.RoutedAttention) of one sequence, its keys quantized less their centre: a block's
+// rows are two 64-row query blocks, warps 0-3 the first and 4-7 the second, and it reads only the key tiles tiles lists
+// for it (routed_attention_plan_f32), a warp the 64-key blocks of each that its query block reads, then adds its query
+// block's pooled term from pool before the normalization.
+template <bool ROUTED = false>
 __device__ __forceinline__ void attention(
         int8_t * __restrict__ Q, int8_t * __restrict__ K, int8_t * __restrict__ V, float * __restrict__ O,
         const float * __restrict__ Q_scale, const float * __restrict__ K_scale, const float * __restrict__ V_scale,
@@ -894,7 +923,8 @@ __device__ __forceinline__ void attention(
         const uint32_t stride_bz_q, const uint32_t stride_seq_q, const uint32_t stride_h_q,
         const uint32_t stride_bz_k, const uint32_t stride_seq_k, const uint32_t stride_h_k,
         const uint32_t stride_bz_v, const uint32_t stride_h_v, const uint32_t stride_d_v,
-        const uint32_t stride_bz_o, const uint32_t stride_seq_o, const uint32_t stride_h_o, float sm_scale) {
+        const uint32_t stride_bz_o, const uint32_t stride_seq_o, const uint32_t stride_h_o, float sm_scale,
+        const uint32_t * __restrict__ tiles = nullptr, const float * __restrict__ pool = nullptr) {
     extern __shared__ __align__(16) int8_t kitchen_attention_smem[];
     int8_t * smem = kitchen_attention_smem;
     const uint32_t lane_id = get_lane_id();
@@ -959,7 +989,32 @@ __device__ __forceinline__ void attention(
     uint32_t K_idx_lane_base = get_warp_idx_k() * WARP_K + 2 * (lane_id % 4);
     uint32_t K_load_idx_lane_base = CTA_K / num_warps * warp_id + lane_id / line_lanes;
 
-    const uint32_t num_iterations = div_ceil(kv_len, CTA_K);
+    // A routed block's list: its count of key tiles, then each tile's index under its four bits of blocks read.
+    const uint32_t * listed = ROUTED ? tiles + ((size_t)head_id * gridDim.x + bx) * (1u + div_ceil(kv_len, CTA_K)) : nullptr;
+    const uint32_t num_iterations = ROUTED ? __ldg(listed) : div_ceil(kv_len, CTA_K);
+    // key_tile is an iteration's key tile; reads, the 64-key blocks of it the warp's query block reads.
+    const auto key_tile = [&](const uint32_t iteration) -> uint32_t {
+        return ROUTED ? __ldg(listed + 1u + iteration) & 0x0fffffffu : iteration;
+    };
+    const auto reads = [&](const uint32_t iteration) -> uint32_t {
+        return ROUTED ? (__ldg(listed + 1u + iteration) >> (28u + 2u * (get_warp_idx_q() / 4u))) & 3u : 3u;
+    };
+    // A routed block's copies start at their tile's rows rather than after the last tile's.
+    int8_t * const K_lane_start = K_lane_base_ptr;
+    int8_t * const V_lane_start = V_lane_base_ptr;
+    const uint32_t K_load_idx_lane_start = K_load_idx_lane_base;
+    const uint32_t K_idx_lane_start = K_idx_lane_base;
+    const auto position_K = [&](const uint32_t iteration) {
+        if constexpr (ROUTED) {
+            K_lane_base_ptr = K_lane_start + key_tile(iteration) * CTA_K * stride_seq_k;
+            K_load_idx_lane_base = K_load_idx_lane_start + key_tile(iteration) * CTA_K;
+        }
+    };
+    const auto position_V = [&](const uint32_t iteration) {
+        if constexpr (ROUTED) {
+            V_lane_base_ptr = V_lane_start + key_tile(iteration) * CTA_K;
+        }
+    };
 
     // Each warp's query fragments, read once into registers.
     uint32_t RQ_cached[num_tiles_q][num_tiles_qk_inner][4];
@@ -979,16 +1034,18 @@ __device__ __forceinline__ void attention(
         }
     }
 
+    position_K(0);
     load_global_to_share<QK_smem_iters_row, K_smem_iters_col, QK_SMEM_STRIDE / PACK_SIZE_QK, CTA_K>(
         &K_lane_base_ptr, K_smem_offset_load, stride_seq_k, smem_K, K_load_idx_lane_base, kv_len);
     commit_group();
 
     const float q_scale = Q_scale[q_scale_idx];
     const float original_sm_scale = sm_scale;
-    float dequant_scale = q_scale * K_scale[k_scale_idx + 0 * k_scale_advance_offset];
+    float dequant_scale = q_scale * K_scale[k_scale_idx + key_tile(0) * k_scale_advance_offset];
     sm_scale = original_sm_scale * dequant_scale;
 
     // V is padded to a whole CTA_K tile by its quantizer.
+    position_V(0);
     load_int8_V_global_to_share(&V_lane_base_ptr, V_smem_offset_load, stride_d_v, smem_V);
     commit_group();
 
@@ -1001,18 +1058,25 @@ __device__ __forceinline__ void attention(
         uint32_t RS_u8[num_tiles_q][num_tiles_k / 2][4];
         {
             smem_qk next_K(smem + ((iter & 1) * CTA_K) * QK_SMEM_STRIDE);
+            position_K(iter);
             load_global_to_share<QK_smem_iters_row, K_smem_iters_col, QK_SMEM_STRIDE / PACK_SIZE_QK, CTA_K>(
                 &K_lane_base_ptr, K_smem_offset_load, stride_seq_k, next_K);
             commit_group();
         }
-        compute_int_qk_cached(smem_K, RS, RQ_cached, K_smem_offset_mma);
-        update_mdo_i32_u8(RS, RO, m, d, sm_scale, s_u8_offset, RS_u8);
+        const uint32_t read = reads(iter - 1);
+        if (read != 0u) {
+            compute_int_qk_cached(smem_K, RS, RQ_cached, K_smem_offset_mma);
+            update_mdo_i32_u8(RS, RO, m, d, sm_scale, s_u8_offset, RS_u8, read);
+        }
         K_idx_lane_base += CTA_K;
-        dequant_scale = q_scale * K_scale[k_scale_idx + iter * k_scale_advance_offset];
+        dequant_scale = q_scale * K_scale[k_scale_idx + key_tile(iter) * k_scale_advance_offset];
         sm_scale = original_sm_scale * dequant_scale;
-        compute_int8_sv(smem_V, RS, RS_u8, RO);
+        if (read != 0u) {
+            compute_int8_sv(smem_V, RS, RS_u8, RO);
+        }
         __syncthreads();
         smem_K.base = reinterpret_cast<uint4 *>(smem + ((iter & 1) * CTA_K) * QK_SMEM_STRIDE);
+        position_V(iter);
         load_int8_V_global_to_share(&V_lane_base_ptr, V_smem_offset_load, stride_d_v, smem_V);
         commit_group();
         K_load_idx_lane_base += CTA_K;
@@ -1025,18 +1089,25 @@ __device__ __forceinline__ void attention(
         uint32_t RS_u8[num_tiles_q][num_tiles_k / 2][4];
         {
             smem_qk next_K(smem + (((num_iterations - 1) & 1) * CTA_K) * QK_SMEM_STRIDE);
+            position_K(num_iterations - 1);
             load_global_to_share<QK_smem_iters_row, K_smem_iters_col, QK_SMEM_STRIDE / PACK_SIZE_QK, CTA_K>(
                 &K_lane_base_ptr, K_smem_offset_load, stride_seq_k, next_K, K_load_idx_lane_base, kv_len);
             commit_group();
         }
-        compute_int_qk_cached(smem_K, RS, RQ_cached, K_smem_offset_mma);
-        update_mdo_i32_u8(RS, RO, m, d, sm_scale, s_u8_offset, RS_u8);
+        const uint32_t read = reads(num_iterations - 2);
+        if (read != 0u) {
+            compute_int_qk_cached(smem_K, RS, RQ_cached, K_smem_offset_mma);
+            update_mdo_i32_u8(RS, RO, m, d, sm_scale, s_u8_offset, RS_u8, read);
+        }
         K_idx_lane_base += CTA_K;
-        dequant_scale = q_scale * K_scale[k_scale_idx + (num_iterations - 1) * k_scale_advance_offset];
+        dequant_scale = q_scale * K_scale[k_scale_idx + key_tile(num_iterations - 1) * k_scale_advance_offset];
         sm_scale = original_sm_scale * dequant_scale;
-        compute_int8_sv(smem_V, RS, RS_u8, RO);
+        if (read != 0u) {
+            compute_int8_sv(smem_V, RS, RS_u8, RO);
+        }
         __syncthreads();
         smem_K.base = reinterpret_cast<uint4 *>(smem + (((num_iterations - 1) & 1) * CTA_K) * QK_SMEM_STRIDE);
+        position_V(num_iterations - 1);
         load_int8_V_global_to_share(&V_lane_base_ptr, V_smem_offset_load, stride_d_v, smem_V);
         commit_group();
         K_load_idx_lane_base += CTA_K;
@@ -1047,11 +1118,54 @@ __device__ __forceinline__ void attention(
         wait_group<0>();
         __syncthreads();
         uint32_t RS_u8[num_tiles_q][num_tiles_k / 2][4];
-        compute_int_qk_cached(smem_K, RS, RQ_cached, K_smem_offset_mma);
-        last_tile_softmax(RS, RO, m, d, RS_u8, K_idx_lane_base, kv_len, sm_scale);
+        if constexpr (ROUTED) {
+            K_idx_lane_base = K_idx_lane_start + key_tile(num_iterations - 1) * CTA_K;
+        }
+        const uint32_t read = reads(num_iterations - 1);
+        if (read != 0u) {
+            compute_int_qk_cached(smem_K, RS, RQ_cached, K_smem_offset_mma);
+            last_tile_softmax(RS, RO, m, d, RS_u8, K_idx_lane_base, kv_len, sm_scale, read);
+        }
         K_idx_lane_base += CTA_K;
-        compute_int8_sv(smem_V, RS, RS_u8, RO);
+        if (read != 0u) {
+            compute_int8_sv(smem_V, RS, RS_u8, RO);
+        }
         __syncthreads();
+    }
+
+    // A routed row's pooled term, its last tile in the tiles' frame: its score in bits against the running maximum,
+    // which sits s_u8_offset below the largest score, its values in V's codes, and its sum once a quad, as normalize_d
+    // gathers a row's sum over its quad. The keys' centre is out of the exact scores, as it is out of the pooled one.
+    if constexpr (ROUTED) {
+        const uint32_t blocks = div_ceil(kv_len, 64u);
+        const uint32_t query_block = bx * 2u + get_warp_idx_q() / 4u;
+        const float * term = pool + ((size_t)head_id * blocks + query_block) * (head_dim + 2u);
+        if (query_block < blocks && term[0] != -INFINITY) {
+            const float level = term[0] * log2e;
+            const float * values = term + 2;
+            const float * V_scale_head = V_scale + (head_id / num_kv_groups) * head_dim + (lane_id % 4) * 2;
+#pragma unroll
+            for (uint32_t fq = 0; fq < num_tiles_q; fq++) {
+#pragma unroll
+                for (uint32_t k = 0; k < 2; k++) {
+                    const float next = max(m[fq][k], level - s_u8_offset);
+                    const float kept = ptx_exp2(m[fq][k] - next);
+                    const float pooled = ptx_exp2(level - next);
+                    m[fq][k] = next;
+                    d[fq][k] = d[fq][k] * kept + (lane_id % 4 == 0 ? pooled * term[1] : 0.0f);
+#pragma unroll
+                    for (uint32_t fv = 0; fv < num_tiles_v; fv++) {
+#pragma unroll
+                        for (uint32_t r = 0; r < 8; r++) {
+                            if ((r % 4) / 2 != k)
+                                continue;
+                            const uint32_t channel = fv * 16 + 8 * (r / 4) + r % 2;
+                            RO[fq][fv][r] = RO[fq][fv][r] * kept + pooled * values[(lane_id % 4) * 2 + channel] / V_scale_head[channel];
+                        }
+                    }
+                }
+            }
+        }
     }
 
     normalize_d(RO, m, d);
@@ -1122,6 +1236,38 @@ __device__ __forceinline__ void attention(
         offset_O = smem_O.template advance_offset_by_row<copy_lines_per_warp>(offset_O - (O_smem_iters_row * line_lanes));
         O_lane_ptr += ((copy_lines_per_warp * stride_seq_o) - (O_smem_iters_row * line_lanes * PACK_SIZE_O));
         O_load_idx_lane_base += copy_lines_per_warp;
+    }
+}
+
+// quantize_qk: quant_qk_fused's body, each key head less its anchor key or, CENTERED, less its centre.
+template <bool CENTERED>
+__device__ __forceinline__ void quantize_qk(
+        const float * q_in, signed char * q_out, float * q_sb, const float * k_in, signed char * k_out, float * k_sb,
+        const int * anchor_indices, const float * centers, unsigned int center_stride, int Lq, int Lk, int C, int q_oblk_count,
+        int H_q, int H_kv, int q_sc_per_h, int k_sc_per_h, unsigned int q_stride_b, unsigned int q_stride_h, unsigned int q_stride_n,
+        unsigned int k_stride_b, unsigned int k_stride_h, unsigned int k_stride_n) {
+    const int h = blockIdx.y, b = blockIdx.z;
+    if (blockIdx.x < (unsigned)q_oblk_count) {
+        if (h >= H_q)
+            return;
+        const int64_t in_bh = (int64_t)b * q_stride_b + (int64_t)h * q_stride_h;
+        const int64_t out_bh = ((int64_t)b * H_q + h) * Lq * C;
+        const int64_t sbh = ((int64_t)b * H_q + h) * q_sc_per_h;
+        process_q(q_in + in_bh, reinterpret_cast<int8_t *>(q_out) + out_bh, q_sb + sbh, blockIdx.x, Lq, C, q_stride_n);
+    } else {
+        if (h >= H_kv)
+            return;
+        const int64_t in_bh = (int64_t)b * k_stride_b + (int64_t)h * k_stride_h;
+        const int64_t out_bh = ((int64_t)b * H_kv + h) * Lk * C;
+        const int64_t sbh = ((int64_t)b * H_kv + h) * k_sc_per_h;
+        if constexpr (CENTERED) {
+            process_k<true>(k_in + in_bh, reinterpret_cast<int8_t *>(k_out) + out_bh, k_sb + sbh, (int)blockIdx.x - q_oblk_count, Lk, C,
+                            -1, k_stride_n, centers + (size_t)(b * H_kv + h) * center_stride);
+        } else {
+            const int anchor_index = __ldg(&anchor_indices[b * H_kv + h]);
+            process_k(k_in + in_bh, reinterpret_cast<int8_t *>(k_out) + out_bh, k_sb + sbh, (int)blockIdx.x - q_oblk_count, Lk, C,
+                      anchor_index, k_stride_n);
+        }
     }
 }
 
@@ -1260,25 +1406,20 @@ extern "C" __global__ void __launch_bounds__(128, 3) int8_attention_quantize_qk_
         const int * anchor_indices, int Lq, int Lk, int C, int q_oblk_count, int H_q, int H_kv, int q_sc_per_h, int k_sc_per_h,
         unsigned int q_stride_b, unsigned int q_stride_h, unsigned int q_stride_n,
         unsigned int k_stride_b, unsigned int k_stride_h, unsigned int k_stride_n) {
-    using namespace kitchen_attention;
-    const int h = blockIdx.y, b = blockIdx.z;
-    if (blockIdx.x < (unsigned)q_oblk_count) {
-        if (h >= H_q)
-            return;
-        const int64_t in_bh = (int64_t)b * q_stride_b + (int64_t)h * q_stride_h;
-        const int64_t out_bh = ((int64_t)b * H_q + h) * Lq * C;
-        const int64_t sbh = ((int64_t)b * H_q + h) * q_sc_per_h;
-        process_q(q_in + in_bh, reinterpret_cast<int8_t *>(q_out) + out_bh, q_sb + sbh, blockIdx.x, Lq, C, q_stride_n);
-    } else {
-        if (h >= H_kv)
-            return;
-        const int64_t in_bh = (int64_t)b * k_stride_b + (int64_t)h * k_stride_h;
-        const int64_t out_bh = ((int64_t)b * H_kv + h) * Lk * C;
-        const int64_t sbh = ((int64_t)b * H_kv + h) * k_sc_per_h;
-        const int anchor_index = __ldg(&anchor_indices[b * H_kv + h]);
-        process_k(k_in + in_bh, reinterpret_cast<int8_t *>(k_out) + out_bh, k_sb + sbh, (int)blockIdx.x - q_oblk_count, Lk, C, anchor_index,
-                  k_stride_n);
-    }
+    kitchen_attention::quantize_qk<false>(q_in, q_out, q_sb, k_in, k_out, k_sb, anchor_indices, nullptr, 0u, Lq, Lk, C, q_oblk_count,
+        H_q, H_kv, q_sc_per_h, k_sc_per_h, q_stride_b, q_stride_h, q_stride_n, k_stride_b, k_stride_h, k_stride_n);
+}
+
+// int8_attention_quantize_qk_centered_f32 is the same with each key head less its F32 centre, at centers plus the
+// head's index times center_stride floats, in place of an anchor key: a routed attention's mean of its block means, so
+// its exact scores are of keys less that mean, as its pooled ones are.
+extern "C" __global__ void __launch_bounds__(128, 3) int8_attention_quantize_qk_centered_f32(
+        const float * q_in, signed char * q_out, float * q_sb, const float * k_in, signed char * k_out, float * k_sb,
+        const float * centers, unsigned int center_stride, int Lq, int Lk, int C, int q_oblk_count, int H_q, int H_kv,
+        int q_sc_per_h, int k_sc_per_h, unsigned int q_stride_b, unsigned int q_stride_h, unsigned int q_stride_n,
+        unsigned int k_stride_b, unsigned int k_stride_h, unsigned int k_stride_n) {
+    kitchen_attention::quantize_qk<true>(q_in, q_out, q_sb, k_in, k_out, k_sb, nullptr, centers, center_stride, Lq, Lk, C,
+        q_oblk_count, H_q, H_kv, q_sc_per_h, k_sc_per_h, q_stride_b, q_stride_h, q_stride_n, k_stride_b, k_stride_h, k_stride_n);
 }
 
 // int8_attention_quantize_v_f32 (quant_v_int8_kernel<512>, for more than 256 keys): V to INT8 per channel, written
@@ -1314,4 +1455,22 @@ extern "C" __global__ void int8_attention_bf16_f32(
         const_cast<int8_t *>(reinterpret_cast<const int8_t *>(V)), O, Q_scale, K_scale, V_scale, qo_len, kv_len, num_kv_groups,
         stride_bz_q, stride_seq_q, stride_h_q, stride_bz_k, stride_seq_k, stride_h_k, stride_bz_v, stride_h_v, stride_d_v,
         stride_bz_o, stride_seq_o, stride_h_o, sm_scale);
+}
+
+// int8_attention_routed_bf16_f32 is the same over a routed attention's heads (tensor.RoutedAttention), the keys
+// quantized less their centre (int8_attention_quantize_qk_centered_f32): a block reads the key tiles tiles lists for its
+// two query blocks and adds each one's pooled term from pool (routed_attention_plan_f32).
+extern "C" __global__ void int8_attention_routed_bf16_f32(
+        const signed char * Q, const signed char * K, const signed char * V, float * O,
+        const float * Q_scale, const float * K_scale, const float * V_scale, const unsigned int * tiles, const float * pool,
+        unsigned int qo_len, unsigned int kv_len, unsigned int num_kv_groups,
+        unsigned int stride_bz_q, unsigned int stride_seq_q, unsigned int stride_h_q,
+        unsigned int stride_bz_k, unsigned int stride_seq_k, unsigned int stride_h_k,
+        unsigned int stride_bz_v, unsigned int stride_h_v, unsigned int stride_d_v,
+        unsigned int stride_bz_o, unsigned int stride_seq_o, unsigned int stride_h_o, float sm_scale) {
+    kitchen_attention::attention<true>(
+        const_cast<int8_t *>(reinterpret_cast<const int8_t *>(Q)), const_cast<int8_t *>(reinterpret_cast<const int8_t *>(K)),
+        const_cast<int8_t *>(reinterpret_cast<const int8_t *>(V)), O, Q_scale, K_scale, V_scale, qo_len, kv_len, num_kv_groups,
+        stride_bz_q, stride_seq_q, stride_h_q, stride_bz_k, stride_seq_k, stride_h_k, stride_bz_v, stride_h_v, stride_d_v,
+        stride_bz_o, stride_seq_o, stride_h_o, sm_scale, tiles, pool);
 }

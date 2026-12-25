@@ -43,7 +43,14 @@ const prefillAttentionTolerance = 5e-5
 // routes and a term a pooled key block, to its definition: with and without sinks, whole blocks and a ragged last one,
 // and over heads the graph rounds to BF16 first, which a dense attention would take fused and a routed one must not.
 // On these inputs the definition moves by 1e-2 or more for a threshold 0.3 spreads either way, a sink dropped or every
-// key read, a thousand tolerances.
+// key read, a thousand tolerances. The int8 row routes the int8 attention (tensor.AttentionAttributes.Int8) on the
+// ragged row's heads and routing and holds it to the routed definition by the RMS of its difference, within a dense
+// int8 attention's on the same heads from the dense definition. A routed attention's int8 terms are some of the dense
+// one's and its pooled terms are F32, so it is no noisier: 1.12e-3 within 1.36e-3, and between 0.98e-3 and 1.18e-3 for
+// thresholds from 0.5 to 1000 spreads, with the sinks and without. Their largest differences, 5.3e-3 and 4.6e-3, are a
+// few BF16 steps of single outputs in other rows, where the RMS weighs every row. By that measure the routed definition
+// moves by 1.0e-2 and 8.7e-3 for a threshold 0.3 spreads either way, 7.7e-3 for either sink dropped and 4.1e-2 for
+// every key read, five bars or more.
 func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 	cases := []struct {
 		name                    string
@@ -59,6 +66,8 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 		routed tensor.RoutedAttention
 		// rounded rounds the heads to BF16 in the graph.
 		rounded bool
+		// int8 runs the row in the int8 attention, beside a dense one on the same heads that gives its bar.
+		int8 bool
 	}{
 		{name: "noncausal_mha_64", width: 64, queryHeads: 4, keyValHeads: 4, queryTokens: 69},
 		{name: "causal_mha_64", width: 64, queryHeads: 4, keyValHeads: 4, queryTokens: 96, causal: true},
@@ -76,6 +85,8 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 		{name: "routed_sinks_ragged_128", width: 128, queryHeads: 2, keyValHeads: 2, queryTokens: 1288,
 			routed: tensor.RoutedAttention{Tau: 1.3, SinkKeyBlocks: 1, SinkQueryBlocks: [2]uint32{1, 2}}},
 		{name: "routed_rounded_128", width: 128, queryHeads: 3, keyValHeads: 3, queryTokens: 1024, routed: tensor.RoutedAttention{Tau: 1}, rounded: true},
+		{name: "int8_routed_sinks_ragged_128", width: 128, queryHeads: 2, keyValHeads: 2, queryTokens: 1288,
+			routed: tensor.RoutedAttention{Tau: 1.3, SinkKeyBlocks: 1, SinkQueryBlocks: [2]uint32{1, 2}}, int8: true},
 		{name: "f32_causal_mha_96", width: 96, queryHeads: 4, keyValHeads: 4, queryTokens: 96, causal: true, f32: true},
 		{name: "f32_causal_gqa_96", width: 96, queryHeads: 4, keyValHeads: 2, queryTokens: 100, causal: true, f32: true},
 		{name: "f32_causal_past_80", width: 80, queryHeads: 6, keyValHeads: 3, queryTokens: 64, pastTokens: 40, causal: true, f32: true},
@@ -120,7 +131,8 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 				feeds[pastValue] = patternedValue(pastValue.Shape, 3, 0.07, 0)
 				feeds[newValue] = patternedValue(newValue.Shape, 5, 0.07, 0)
 			}
-			options := tensor.AttentionOptions{Scale: 0.0883883, Causal: testCase.causal, Window: testCase.window, Softcap: testCase.softcap, Routed: testCase.routed}
+			options := tensor.AttentionOptions{Scale: 0.0883883, Causal: testCase.causal, Window: testCase.window, Softcap: testCase.softcap,
+				Routed: testCase.routed, Int8: testCase.int8}
 			routed := testCase.routed != (tensor.RoutedAttention{})
 			if testCase.causal {
 				options.QueryStart = uint32(testCase.pastTokens)
@@ -141,15 +153,21 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 				query, key, value = builder.BF16RoundNative(query), builder.BF16RoundNative(key), builder.BF16RoundNative(value)
 			}
 			attention := builder.AttentionWithOptions(query, key, value, options)
+			outputs := []*tensor.Tensor{attention}
+			if testCase.int8 {
+				dense := options
+				dense.Routed = tensor.RoutedAttention{}
+				outputs = append(outputs, builder.AttentionWithOptions(query, key, value, dense))
+			}
 			testcheck.NoError(t, builder.Err())
-			compiled := testcheck.Must(Compile(attention))(t)
+			compiled := testcheck.Must(Compile(outputs...))(t)
 			if testCase.f32 && !compiled.needBlas {
 				t.Fatal("causal prefill attention did not request BLAS")
 			}
 			if !testCase.f32 && (compiled.attentionScoreBytes != 0) != routed {
 				t.Fatalf("attention on tensor cores reserved %d bytes of score staging; only a routed one keeps its key blocks there", compiled.attentionScoreBytes)
 			}
-			want := testcheck.Must(reference.Execute([]*tensor.Tensor{attention}, feeds))(t)
+			want := testcheck.Must(reference.Execute(outputs, feeds))(t)
 			got := testcheck.Must(cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil))(t)
 			tolerance := prefillAttentionTolerance
 			if !testCase.f32 {
@@ -161,6 +179,26 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 			}
 			worst, at := maxAbsDifference(t, got[attention].Data, want[attention].Data)
 			t.Logf("%s max_abs_diff=%.6g at=%d", testCase.name, worst, at)
+			if testCase.int8 {
+				// The int8 kernel writes BF16 values, where the routed F32 kernel would not.
+				if index := slices.IndexFunc(got[attention].Data, notBF16); index >= 0 {
+					t.Fatalf("output element %d holds %v, no BF16 value", index, got[attention].Data[index])
+				}
+				// noise is the RMS of an output's difference from its definition.
+				noise := func(output *tensor.Tensor) float64 {
+					squares := 0.0
+					for index, value := range got[output].Data {
+						squares += math.Pow(float64(value)-float64(want[output].Data[index]), 2)
+					}
+					return math.Sqrt(squares / float64(len(got[output].Data)))
+				}
+				distance, bar := noise(attention), noise(outputs[1])
+				t.Logf("%s RMS difference %.6g, the dense int8 attention's %.6g", testCase.name, distance, bar)
+				if !(distance <= bar) {
+					t.Fatalf("RMS difference %.6g > the dense int8 attention's %.6g", distance, bar)
+				}
+				return
+			}
 			if worst > tolerance {
 				t.Fatalf("max abs diff %.6g > %.6g", worst, tolerance)
 			}

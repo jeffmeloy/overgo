@@ -578,7 +578,7 @@ func (b *Builder) buildAttention(
 			uint64(routed.SinkKeyBlocks) > blocks || routed.SinkQueryBlocks[0] > routed.SinkQueryBlocks[1] || uint64(routed.SinkQueryBlocks[1]) > blocks ||
 			query.Type != dtype.F32 || key.Type != dtype.F32 || value.Type != dtype.F32 || query.Shape.Rank != 3 ||
 			query.Shape != key.Shape || query.Shape != value.Shape || query.Shape.Dims[0] != EightBitAttentionWidth ||
-			options.int8 || options.eightBit || options.scoresInRegisters ||
+			options.eightBit || options.scoresInRegisters ||
 			options.causal || options.symmetricWindow || options.chunkedWindow || options.queryStart != 0 || options.window != 0 ||
 			options.softcap != 0 || options.maxALiBiBias != 0 || options.bias != nil || options.sinks != nil ||
 			options.blockIDs != nil || options.keyBias != nil || options.naiveF32 || options.memoryEfficientF32 ||

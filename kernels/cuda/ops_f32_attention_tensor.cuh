@@ -1075,6 +1075,65 @@ __device__ __forceinline__ void attention_flash_stage(
 // The reference adds 1e-6 to the squared spread of scores it holds in bits; this holds them in nats, 1e-6 / log2(e)^2.
 #define ROUTED_ATTENTION_FLOOR 4.804530139182014e-7f
 
+// routed_attention_pool decides which key blocks query_block's rows read and sums the rest's one term, over a block of
+// ATTENTION_FLASH_THREADS threads: routed gets a float a key block in shared memory, minus infinity where the rows read
+// the block's keys and the centroid's score of its mean key where they do not; pooled_maximum is the largest of those
+// scores, pooled_sum their probabilities relative to it, each counting its block's rows, and values the thread's
+// channels of the blocks' summed values by those probabilities. Scores are in nats.
+template <unsigned int WIDTH>
+__device__ __forceinline__ void routed_attention_pool(
+        const float * head_route, unsigned int key_blocks, unsigned int key_value_tokens, unsigned int query_block, float scale,
+        float tau, unsigned int sink_keys, unsigned int sink_query_first, unsigned int sink_query_end, float * routed,
+        float & pooled_maximum, float & pooled_sum, float (&values)[WIDTH / ATTENTION_FLASH_THREADS + 1u]) {
+    const float * means = head_route;
+    const float * sums = means + (size_t) key_blocks * WIDTH;
+    const float * centroid = sums + (size_t) key_blocks * WIDTH + (size_t) query_block * WIDTH;
+    const float * spread = head_route + ((size_t) ROUTED_ATTENTION_PARTS * key_blocks + 1u) * WIDTH;
+    float variance = 0.0f;
+    for (unsigned int channel = 0; channel < WIDTH; ++channel) {
+        variance += centroid[channel] * centroid[channel] * spread[channel];
+    }
+    const float threshold = tau * sqrtf(variance * scale * scale + ROUTED_ATTENTION_FLOOR);
+    const bool reads_all = query_block >= sink_query_first && query_block < sink_query_end;
+    for (unsigned int key_block = threadIdx.x; key_block < key_blocks; key_block += ATTENTION_FLASH_THREADS) {
+        const float * mean = means + (size_t) key_block * WIDTH;
+        float score = 0.0f;
+        for (unsigned int channel = 0; channel < WIDTH; ++channel) {
+            score += centroid[channel] * mean[channel];
+        }
+        score *= scale;
+        const bool exact = reads_all || score > threshold || key_block < sink_keys ||
+            (key_block + 1u >= query_block && key_block <= query_block + 1u);
+        routed[key_block] = exact ? -INFINITY : score;
+    }
+    __syncthreads();
+    pooled_maximum = -INFINITY;
+    pooled_sum = 0.0f;
+    for (unsigned int key_block = 0; key_block < key_blocks; ++key_block) {
+        pooled_maximum = fmaxf(pooled_maximum, routed[key_block]);
+    }
+#pragma unroll
+    for (unsigned int index = 0; index < WIDTH / ATTENTION_FLASH_THREADS + 1u; ++index) {
+        values[index] = 0.0f;
+    }
+    for (unsigned int key_block = 0; key_block < key_blocks; ++key_block) {
+        const float score = routed[key_block];
+        if (score == -INFINITY) {
+            continue;
+        }
+        const float probability = expf(score - pooled_maximum);
+        // A pooled block counts its rows in the sum, its values being their sum.
+        pooled_sum += probability * (float) (min(key_value_tokens, (key_block + 1u) * ROUTED_ATTENTION_BLOCK) - key_block * ROUTED_ATTENTION_BLOCK);
+#pragma unroll
+        for (unsigned int index = 0; index < WIDTH / ATTENTION_FLASH_THREADS + 1u; ++index) {
+            const unsigned int channel = threadIdx.x + index * ATTENTION_FLASH_THREADS;
+            if (channel < WIDTH) {
+                values[index] += probability * sums[(size_t) key_block * WIDTH + channel];
+            }
+        }
+    }
+}
+
 template <unsigned int WIDTH, unsigned int KEYS, bool MMQ = false, bool ROUTED = false, typename KV>
 __device__ __forceinline__ void attention_flash(
         const float * query,
@@ -1208,53 +1267,9 @@ __device__ __forceinline__ void attention_flash(
             mean_score[half] += __shfl_xor_sync(0xffffffffu, mean_score[half], 2);
             mean_score[half] *= scale;
         }
-        const unsigned int query_block = blockIdx.x;
-        const float * means = head_route;
-        const float * sums = means + (size_t) key_blocks * WIDTH;
-        const float * centroid = sums + (size_t) key_blocks * WIDTH + (size_t) query_block * WIDTH;
-        const float * spread = center + WIDTH;
-        float variance = 0.0f;
-        for (unsigned int channel = 0; channel < WIDTH; ++channel) {
-            variance += centroid[channel] * centroid[channel] * spread[channel];
-        }
-        const float threshold = tau * sqrtf(variance * scale * scale + ROUTED_ATTENTION_FLOOR);
-        const bool reads_all = query_block >= sink_query_first && query_block < sink_query_end;
-        for (unsigned int key_block = threadIdx.x; key_block < key_blocks; key_block += ATTENTION_FLASH_THREADS) {
-            const float * mean = means + (size_t) key_block * WIDTH;
-            float score = 0.0f;
-            for (unsigned int channel = 0; channel < WIDTH; ++channel) {
-                score += centroid[channel] * mean[channel];
-            }
-            score *= scale;
-            const bool exact = reads_all || score > threshold || key_block < sink_keys ||
-                (key_block + 1u >= query_block && key_block <= query_block + 1u);
-            routed[key_block] = exact ? -INFINITY : score;
-        }
-        __syncthreads();
-        for (unsigned int key_block = 0; key_block < key_blocks; ++key_block) {
-            pooled_maximum = fmaxf(pooled_maximum, routed[key_block]);
-        }
         float values[WIDTH / ATTENTION_FLASH_THREADS + 1u];
-#pragma unroll
-        for (unsigned int index = 0; index < WIDTH / ATTENTION_FLASH_THREADS + 1u; ++index) {
-            values[index] = 0.0f;
-        }
-        for (unsigned int key_block = 0; key_block < key_blocks; ++key_block) {
-            const float score = routed[key_block];
-            if (score == -INFINITY) {
-                continue;
-            }
-            const float probability = expf(score - pooled_maximum);
-            // A pooled block counts its rows in the sum, its values being their sum.
-            pooled_sum += probability * (float) (min(key_value_tokens, (key_block + 1u) * ROUTED_ATTENTION_BLOCK) - key_block * ROUTED_ATTENTION_BLOCK);
-#pragma unroll
-            for (unsigned int index = 0; index < WIDTH / ATTENTION_FLASH_THREADS + 1u; ++index) {
-                const unsigned int channel = threadIdx.x + index * ATTENTION_FLASH_THREADS;
-                if (channel < WIDTH) {
-                    values[index] += probability * sums[(size_t) key_block * WIDTH + channel];
-                }
-            }
-        }
+        routed_attention_pool<WIDTH>(head_route, key_blocks, key_value_tokens, blockIdx.x, scale, tau, sink_keys, sink_query_first,
+            sink_query_end, routed, pooled_maximum, pooled_sum, values);
 #pragma unroll
         for (unsigned int index = 0; index < WIDTH / ATTENTION_FLASH_THREADS + 1u; ++index) {
             const unsigned int channel = threadIdx.x + index * ATTENTION_FLASH_THREADS;
@@ -1521,6 +1536,61 @@ extern "C" __global__ void __launch_bounds__(128) routed_attention_center_f32(fl
     }
     means[(size_t) ROUTED_ATTENTION_PARTS * blocks * WIDTH + channel] = center;
     means[((size_t) ROUTED_ATTENTION_PARTS * blocks + 1u) * WIDTH + channel] = variance / (float) blocks;
+}
+
+// routed_attention_plan_f32 plans a routed attention for the int8 kernel (int8_attention_routed_bf16_f32), whose query
+// and key tiles each hold two blocks: a block a query tile of one head, a thread a channel, and shared memory a float a
+// key block for each of the tile's two query blocks. For each query block it writes into pool the pooled term, its
+// score's maximum, its sum and its WIDTH summed values (routed_attention_pool); for the tile, into tiles, the count of
+// key tiles its rows read, then each of them in ascending order, its index in the low 28 bits and above them four bits
+// a query block and a key block of the tile: whether the first query block reads the first key block, the second key
+// block, then the same for the second query block.
+extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) routed_attention_plan_f32(
+        const float * route, float * pool, unsigned int * tiles, unsigned int tokens, float scale, float tau,
+        unsigned int sink_keys, unsigned int sink_query_first, unsigned int sink_query_end) {
+    constexpr unsigned int WIDTH = 128u;
+    extern __shared__ float routed_attention_plan_shared[];
+    const unsigned int blocks = (tokens + ROUTED_ATTENTION_BLOCK - 1u) / ROUTED_ATTENTION_BLOCK;
+    const unsigned int key_tiles = (blocks + 1u) / 2u;
+    const unsigned int tile = blockIdx.x, head = blockIdx.y;
+    const float * head_route = route + (size_t) head * (ROUTED_ATTENTION_PARTS * blocks + 2u) * WIDTH;
+    for (unsigned int half = 0; half < 2u && 2u * tile + half < blocks; ++half) {
+        const unsigned int query_block = 2u * tile + half;
+        float pooled_maximum, pooled_sum, values[WIDTH / ATTENTION_FLASH_THREADS + 1u];
+        routed_attention_pool<WIDTH>(head_route, blocks, tokens, query_block, scale, tau, sink_keys, sink_query_first, sink_query_end,
+            routed_attention_plan_shared + half * blocks, pooled_maximum, pooled_sum, values);
+        float * term = pool + ((size_t) head * blocks + query_block) * (WIDTH + 2u);
+        if (threadIdx.x == 0) {
+            term[0] = pooled_maximum;
+            term[1] = pooled_sum;
+        }
+        term[2u + threadIdx.x] = values[0];
+    }
+    // routed_attention_pool's barrier follows its scores, so the first warp reads both query blocks' decisions.
+    if (threadIdx.x >= CUDA_WARP_WIDTH) {
+        return;
+    }
+    const auto exact = [&](unsigned int half, unsigned int key_block) {
+        return 2u * tile + half < blocks && key_block < blocks && routed_attention_plan_shared[half * blocks + key_block] == -INFINITY;
+    };
+    unsigned int * list = tiles + ((size_t) head * gridDim.x + tile) * (1u + key_tiles);
+    unsigned int count = 0;
+    for (unsigned int first = 0; first < key_tiles; first += CUDA_WARP_WIDTH) {
+        const unsigned int key_tile = first + threadIdx.x;
+        unsigned int reads = 0;
+        if (key_tile < key_tiles) {
+            reads = exact(0u, 2u * key_tile) | exact(0u, 2u * key_tile + 1u) << 1 | exact(1u, 2u * key_tile) << 2 |
+                exact(1u, 2u * key_tile + 1u) << 3;
+        }
+        const unsigned int ballot = __ballot_sync(0xffffffffu, reads != 0u);
+        if (reads != 0u) {
+            list[1u + count + __popc(ballot & ((1u << threadIdx.x) - 1u))] = key_tile | reads << 28;
+        }
+        count += __popc(ballot);
+    }
+    if (threadIdx.x == 0) {
+        list[0] = count;
+    }
 }
 
 extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) attention_flash_64_bf16_cache_f32(

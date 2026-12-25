@@ -136,9 +136,11 @@ const (
 	kernelIndexerScoreF32
 	kernelInt8AttentionAnchorF32
 	kernelInt8AttentionBf16F32
+	kernelInt8AttentionQuantizeQkCenteredF32
 	kernelInt8AttentionQuantizeQkF32
 	kernelInt8AttentionQuantizeVF32
 	kernelInt8AttentionQuantizeVShortF32
+	kernelInt8AttentionRoutedBf16F32
 	kernelInt8ConvrotProductBf16F32
 	kernelInt8ConvrotProductGatedAddBf16F32
 	kernelInt8ConvrotProductNormRotateBf16F32
@@ -260,6 +262,7 @@ const (
 	kernelRoutedAttentionBlocksF32
 	kernelRoutedAttentionCenterF32
 	kernelRoutedAttentionF32
+	kernelRoutedAttentionPlanF32
 	kernelRwkv6F32
 	kernelRwkv7F32
 	kernelSageBlockStatsF32
@@ -669,9 +672,11 @@ var kernelFunctionNames = [...]string{
 	"indexer_score_f32",
 	"int8_attention_anchor_f32",
 	"int8_attention_bf16_f32",
+	"int8_attention_quantize_qk_centered_f32",
 	"int8_attention_quantize_qk_f32",
 	"int8_attention_quantize_v_f32",
 	"int8_attention_quantize_v_short_f32",
+	"int8_attention_routed_bf16_f32",
 	"int8_convrot_product_bf16_f32",
 	"int8_convrot_product_gated_add_bf16_f32",
 	"int8_convrot_product_norm_rotate_bf16_f32",
@@ -793,6 +798,7 @@ var kernelFunctionNames = [...]string{
 	"routed_attention_blocks_f32",
 	"routed_attention_center_f32",
 	"routed_attention_f32",
+	"routed_attention_plan_f32",
 	"rwkv6_f32",
 	"rwkv7_f32",
 	"sage_block_stats_f32",
@@ -1201,9 +1207,11 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	11,
 	8,
 	23,
+	22,
 	21,
 	10,
 	10,
+	25,
 	8,
 	10,
 	15,
@@ -1325,6 +1333,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	6,
 	2,
 	12,
+	9,
 	11,
 	12,
 	7,
@@ -1734,9 +1743,11 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
+	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
+	{8, 8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 4, 4, 8, 8, 8, 4, 4, 4},
@@ -1858,6 +1869,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 4, 4},
 	{8, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
+	{8, 8, 8, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4},
@@ -2141,6 +2153,9 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
+	0,
+	0,
 	0,
 	0,
 	0,

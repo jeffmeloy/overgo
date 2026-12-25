@@ -284,7 +284,8 @@ type AttentionAttributes struct {
 	// Q and K rotated by a signed H128 and quantized to INT8 a scale per small group of rows, K first less a sampled
 	// anchor key where that narrows its range, V in INT8 per channel, the probabilities in U8, both products on the
 	// INT8 tensor cores, and the output rounded to BF16. ComfyUI's arithmetic, held to comfy_kitchen's bit for bit
-	// (moss-attention-pass).
+	// (moss-attention-pass). With Routed set, the int8 kernel routes: K less the routed centre in place of an anchor,
+	// each exact key block scored in INT8, each pooled one's term in F32 as Routed defines it.
 	Int8 bool
 	// Routed attends through routed key blocks where its Tau is set (RoutedAttention).
 	Routed RoutedAttention

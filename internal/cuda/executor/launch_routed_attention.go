@@ -32,6 +32,17 @@ func (geometry eightBitGeometry) routedStagingBytes() uint64 {
 	return uint64(geometry.keyValueHeads) * rows * uint64(attentionFlashMiddleWidth) * f32ScalarBytes()
 }
 
+// launchRoutedBlocks writes each head's key blocks into route, then takes their centre out of its mean keys
+// (routed_attention_blocks_f32, routed_attention_center_f32).
+func launchRoutedBlocks(state *device.State, functions functionSet, query, key, value, route driver.DevicePtr, heads, tokens uint32) error {
+	channels := driver.Dim3{X: attentionFlashMiddleWidth, Y: 1, Z: 1}
+	if err := launchGridABI(state, functions[kernelRoutedAttentionBlocksF32], driver.Dim3{X: routedAttentionBlocks(tokens), Y: heads, Z: 1},
+		channels, &query, &key, &value, &route, &heads, &tokens); err != nil {
+		return err
+	}
+	return launchGridABI(state, functions[kernelRoutedAttentionCenterF32], driver.Dim3{X: heads, Y: 1, Z: 1}, channels, &route, &tokens)
+}
+
 // launchRoutedAttention runs the routed attention's three launches over the F32 heads query, key and value, writing
 // output in the query's layout, its staging the score staging.
 func launchRoutedAttention(state *device.State, functions functionSet, blas *blasState, query, key, value, output driver.DevicePtr,
@@ -41,13 +52,7 @@ func launchRoutedAttention(state *device.State, functions functionSet, blas *bla
 	}
 	route, heads, tokens := blas.scores, geometry.keyValueHeads, geometry.keyValueTokens
 	blocks, width := routedAttentionBlocks(tokens), attentionFlashMiddleWidth
-	channels := driver.Dim3{X: width, Y: 1, Z: 1}
-	if err := launchGridABI(state, functions[kernelRoutedAttentionBlocksF32], driver.Dim3{X: blocks, Y: heads, Z: 1}, channels,
-		&query, &key, &value, &route, &heads, &tokens); err != nil {
-		return err
-	}
-	if err := launchGridABI(state, functions[kernelRoutedAttentionCenterF32], driver.Dim3{X: heads, Y: 1, Z: 1}, channels,
-		&route, &tokens); err != nil {
+	if err := launchRoutedBlocks(state, functions, query, key, value, route, heads, tokens); err != nil {
 		return err
 	}
 	// The tiles, then a score a key block and the pooled terms' values.

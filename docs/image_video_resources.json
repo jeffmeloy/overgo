@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "quality_protocol_sha256": "9a270a1847acc8b478fb2b7595fb254f9d89d315bf0dfc23e6a0d97a9ceb3eb2",
+  "quality_protocol_sha256": "cc9d4851180760a931b9fa79418dac7f7f74dff99d8feb6595cf84f7e243008e",
   "admission": [
     "Read current available host RAM, logical CPU capacity and load, free disk, GPU UUID, driver/kernel identity, free VRAM and current ownership before each acquisition group. Recheck after waiting. Installed capacity and earlier discovery are not an allocation grant.",
     "Use processcontrol shared admission for correctness and exclusive physical-device admission for measurements. Resource names remain hardware identities across worktrees.",

@@ -104,10 +104,15 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 		},
 		latentimage.PNGContent,
 	))
-	for index, tc := range []struct{ input, name string }{
-		{"818cf1f980c17a498039c0efa4f007e630877424592b5c2013255c36f0223f43", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/1"},
-		{"f3caa7db1e6aef43ec9a0caddff9971ab23e94a6e9a8b316eea6d2debcc59e10", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/2"},
-		{"44ae255ebc22b8ab3adea63bde557ce5b85b6020aa993a015c411dd06b18fc42", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/3"},
+	// reviewed marks the full 1536x2720, 50-step request, whose picture is also held to its reviewed signature
+	// (holdFullGenerationQuality); its wall and peak memory are the scorecard's, at the size a person asks for.
+	for index, tc := range []struct {
+		input, name string
+		reviewed    bool
+	}{
+		{"818cf1f980c17a498039c0efa4f007e630877424592b5c2013255c36f0223f43", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/1", false},
+		{"f3caa7db1e6aef43ec9a0caddff9971ab23e94a6e9a8b316eea6d2debcc59e10", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/2", true},
+		{"44ae255ebc22b8ab3adea63bde557ce5b85b6020aa993a015c411dd06b18fc42", "SenseNova-U1-8B-MoT-Infographic-V3/image-gen/3", false},
 	} {
 		t.Run(fmt.Sprintf("case-%d", index+1), func(t *testing.T) {
 			inputID, err := artifact.ParseID("file:sha256:" + tc.input)
@@ -158,6 +163,9 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			after := library.ExecutionStats()
 			if after.KernelLaunches <= before.KernelLaunches || after.DeviceToHostBytes <= before.DeviceToHostBytes {
 				t.Fatal("request performed no GPU work")
+			}
+			if tc.reviewed {
+				holdFullGenerationQuality(t, request, image.Data)
 			}
 			holdNativePicture(t, "sensenovarecipe/"+t.Name(), "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
 				latent, held.Steps[len(held.Steps)-1].NextZ, senseNovaPicture(t, image.Data))

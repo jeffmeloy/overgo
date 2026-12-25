@@ -18,9 +18,9 @@ import (
 // type names, and stood stale until a whole lanes run met it.
 const (
 	// The criteria and retained requests, frozen before implementation changes.
-	imageVideoProtocolSHA256 = "9a270a1847acc8b478fb2b7595fb254f9d89d315bf0dfc23e6a0d97a9ceb3eb2"
+	imageVideoProtocolSHA256 = "cc9d4851180760a931b9fa79418dac7f7f74dff99d8feb6595cf84f7e243008e"
 	// The resource criteria, fixed while later steps collect measurements.
-	imageVideoResourceProtocolSHA256 = "99aa71da1b35079bb6fd35d108f7c51c553a8df4b4e1c8c07788a77dcfa94b7c"
+	imageVideoResourceProtocolSHA256 = "033506ac842b5eb764da1558f27f23ed442a928ffb1c838a71dc0dfbcf4c10dc"
 	// The completed acquisition, frozen before the decoder migration.
 	imageVideoBaselineSHA256 = "d652708aa03884476c4cdc8a7e37d56780394bc001db90eeb5150397a5a0e124"
 	// The historical declaration, kept without activating retired task kinds.
@@ -30,7 +30,7 @@ const (
 	imageVideoCapacitySHA256         = "517a6f7db31f78634eae6a71ca61ff00daa48f1c62b1cac285cc47509b42f27f"
 	imageVideoCompositionSHA256      = "6974a8c383d7a64cc0a02d79b41d2303ccea7760e0fa097572e013209e26461a"
 	imageVideoConditionedSHA256      = "35dfb03e6fc433e4c3b04ddbedcc85cfe46e4513d21f4e0e1dc74e81c3086589"
-	imageVideoCostProfileSHA256      = "79c1f821828ca442e9eb028c8e1510385816026969bd7367b140ec4c9170bcac"
+	imageVideoCostProfileSHA256      = "b3a88897bf8afe8aa1dbb9225c2fba4c87335f975aefa1f837e8e3d51433b2ef"
 	imageVideoLatentImagesSHA256     = "8d600c3ab06f7531bef85d5d45a077e079efb8e31f550b7081f6db3268a4a77f"
 	imageVideoLifecycleSHA256        = "3c61e885b7c979140ffdcb8956e26836d9223cfd4dc3779ef8d137cc1e718159"
 	imageVideoMemorySHA256           = "5c62c46d0f730731a5f1bf199491da557fe3b5295891188a429381fb060006f6"

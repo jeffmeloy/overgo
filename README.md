@@ -19,14 +19,13 @@ verification, and activation.
 ## At a glance
 
 <!-- summary: go run ./cmd/validate -readme writes it from the newest scorecard record -->
-Derived from `scorecard-20261206T210651Z` (commit `948e194a4082`, Ryzen 9 9950X + NVIDIA RTX 4090 D 48 GiB, Linux; Windows last tested 2026-12-05):
+Derived from `scorecard-20261221T162730Z` (commit `eaefb0dd6183`, measured on linux (linux/amd64) alone):
 
-- **Active coverage:** 38 served models across 14 tasks, plus 10 active training recipes.
-- **Reliability:** 49 of 49 measured rows recorded 0% failures across their newest window.
-- **Text throughput (warm):** up to 548 tok/s decode (`Qwen2.5-0.5B`); up to 66,978 tok/s 4K prompt processing (`Qwen2.5-0.5B`).
-- **Top text quality:** `MMLU-Pro` 0.682 (`Qwen3.8 Flash Next`).
-- **Top text-to-image quality:** 0.924 TIFA image-question accuracy (`Krea-2-Turbo`).
-- **Fastest user-size video clip:** 18.2 s (`LiveEdit`).
+- **Active coverage:** 39 served models across 14 tasks, plus 10 active training recipes.
+- **Reliability:** 50 of 50 measured rows recorded 0% failures across their newest window.
+- **Text throughput (warm):** up to 550 tok/s decode (`Qwen2.5-0.5B`); up to 67,908 tok/s 4K prompt processing (`Qwen2.5-0.5B`).
+- **Top text quality:** `MMLU-Pro` 0.681 (`Qwen3.8 Flash Next`).
+- **Fastest user-size video clip:** 16.5 s (`LiveEdit`).
 <!-- end of the summary -->
 
 ## Capabilities
@@ -145,73 +144,73 @@ measurement.
 
 Every model with an active recipe, as the newest scorecard record measured it on
 the reference PC (Ryzen 9 9950X, NVIDIA RTX 4090 D 48 GiB, Linux; see Quick
-start for Windows status), every row served and scored locally. All 33 chosen
-models' serving speeds, generation times, and peak device memory in the tables
-below come from the Linux run at `948e194a4`; five carried unchosen or
-measured-once rows (`Qwen3.5-9B`, `gemma-4-12B-it` bf16, `Self-Forcing`,
-`qwen25-05b-judged-proof`, and `qwen25-05b-order-25`) were measured on Windows
-11 on the same PC. Held-out quality scores carried forward by content identity
-were measured on Windows 11 on the same PC, except `gemma-4-12B-it` IFEval
-(measured on Linux). Modality is the
+start for Windows status), every row served and scored locally. Each part
+`go run ./cmd/validate -readme` writes names the record it is read from and the
+commit that record was published at. A record holds only readings its own
+machine took, each cell's newest, which can be older than the record; its file,
+under `scorecards` in the data root, keeps the commit and environment each
+serving reading was taken under. Modality is the
 kind of data a model works in; input → output is what a request gives it and
 what it answers. Held-out quality is each reading the scorecard shows first for
 one of the model's tasks, with its standard error, the cases it rests on, the
-answers it counted wrong because they named no option, and where it does not
-clear what a constant answer scores. Peak device memory is the most a measured
+answers it counted wrong because they named no option, what a constant answer
+scores on a TIFA reading, where a reading does not clear a constant answer, and
+where it is not a measure of what the model is for (the scorecard says what it
+measures instead). Peak device memory is the most a measured
 attempt held on the card; "host" marks a model that runs on the CPU, and — a
-cell this record did not measure, whose reason the scorecard gives. Speed is
-reported warm and follows the table. The full scorecard, with failure rate, load
-time and setup steps, is `go run ./cmd/validate -scorecard`; beyond these active
-models, registered architecture profiles are listed by
-`go run ./cmd/validate -models`.
+cell this record did not measure, whose reason the scorecard gives. Speed
+follows the table. The full scorecard, with failure rate, load time and setup
+steps, is `go run ./cmd/validate -scorecard`; beyond these active models,
+registered architecture profiles are listed by `go run ./cmd/validate -models`.
 
 <!-- served-model table: go run ./cmd/validate -readme writes it from the newest scorecard record -->
-Read from the record `scorecard-20261206T210651Z`.
+Read from the record `scorecard-20261221T162730Z`, published at commit `eaefb0dd6183`.
 
 | Model | Modality | Input → output | Held-out quality | Peak device memory |
 | --- | --- | --- | --- | --- |
-| Qwen3.8 Flash-Next (80B MoE, UD-IQ4_XS) | text, vision-language | text → text; image → text | MMLU-Pro 0.682 ±0.013 on 1,209 cases; image questions 0.469 ±0.062 on 64 cases | 46.6 GiB |
-| Qwen3.8-27B (Q6_K) | text, vision-language, video-language | text → text; image or video → text | MMLU-Pro 0.629 ±0.014 on 1,209 cases; image questions 0.484 ±0.031 on 256 cases | 25.4 GiB |
-| Qwen3.5-9B (Q8_0) | text | text → text | BBH 0.624 ±0.02 on 577 cases | 11.6 GiB |
+| Qwen3.8 Flash-Next (80B MoE, UD-IQ4_XS) | text, vision-language | text → text; image → text | MMLU-Pro 0.681 ±0.013 on 1,209 cases; video caption matching 0.906 ±0.036 on 64 cases | 46.6 GiB |
+| Qwen3.8-27B (Q6_K) | text, vision-language, video-language | text → text; image or video → text | MMLU-Pro 0.629 ±0.014 on 1,209 cases; video caption matching 0.922 ±0.034 on 64 cases | 25.4 GiB |
+| Qwen3.5-9B (Q8_0) | text | text → text | — | 11.6 GiB |
 | Qwen3.5-4B | text | text → text | MMLU-Pro 0.501 ±0.014 on 1,209 cases | 10.3 GiB |
 | gemma-4-12B-it (fp8, its own files) | text | text → text | MMLU-Pro 0.485 ±0.014 on 1,209 cases | 18.2 GiB |
 | gemma-4-12B-it (bf16, its published files) | text, vision-language | text → text; image → text | IFEval 0.891 on 55 cases | 26.3 GiB |
-| gemma-4-E4B-it | text, vision-language, audio-language | text → text; audio or image → text | MMLU-Pro 0.413 ±0.014 on 1,209 cases; word error rate 0.0191 ±0.005 on 32 cases | 19.6 GiB |
+| gemma-4-E4B-it | text, vision-language, audio-language | text → text; audio or image → text | MMLU-Pro 0.413 ±0.014 on 1,209 cases; image caption matching 0.859 ±0.043 on 64 cases | 19.6 GiB |
 | Bonsai-27B (Q1_0) | text | text → text | MMLU-Pro 0.393 ±0.014 on 1,209 cases | 8.5 GiB |
 | MiniCPM5-1B | text | text → text | MMLU-Pro 0.285 ±0.013 on 1,209 cases | 3.5 GiB |
 | Qwen2.5-0.5B (f16) | text | text → text | MMLU-Pro 0.182 ±0.011 on 1,209 cases | 2.0 GiB |
-| qwen25-05b-judged-proof (trained from Qwen2.5-0.5B) | text | text → text | BBH 0.326 ±0.02 on 577 cases, within its noise of a constant answer | 2.9 GiB |
-| qwen25-05b-order-25 (trained from Qwen2.5-0.5B) | text | text → text | BBH 0.303 ±0.019 on 577 cases, within its noise of a constant answer | 2.9 GiB |
+| qwen25-05b-judged-proof (trained from Qwen2.5-0.5B) | text | text → text | MMLU-Pro 0.17 ±0.011 on 1,209 cases | 2.9 GiB |
+| qwen25-05b-linux-abf3e440cf2c66e0 (local checkpoint from Qwen2.5-0.5B) | text | text → text | MMLU-Pro 0.172 ±0.011 on 1,209 cases | 2.0 GiB |
+| qwen25-05b-order-25 (trained from Qwen2.5-0.5B) | text | text → text | MMLU-Pro 0.176 ±0.011 on 1,209 cases | 2.9 GiB |
 | Unlimited-OCR (bf16) | text, vision-language | text → text; image → text, row by row | BBH 0.3 ±0.019 on 577 cases, within its noise of a constant answer | 8.9 GiB |
 | Carbon-500M (f16) | genomic | DNA sequence → DNA sequence | DNA perplexity 910 on 128 cases | 1.7 GiB |
-| Fractale-350M-base | text | text → text, carrying notes between chunks | carried gain (WikiText-2) 5.64 on 37 cases | host |
+| Fractale-350M-base | text | text → text, carrying notes between chunks | WikiText-2 perplexity 119 on 64 cases, not a measure of what the model is for | host |
 | needle | function calling | text → function call | BFCL simple calls 0.255 ±0.022 on 400 cases | host |
-| Hy-Embodied-RxBrain-1.0 | vision-language | image + question → answer | image questions 0.625 ±0.061 on 64 cases, not a measure of what the model is for | 3.5 GiB |
-| Krea-2-Turbo | text-to-image | text → image | questions about the drawn picture 0.924 ±0.012 on 524 cases | 30.9 GiB |
-| SenseNova-U1-8B-MoT-Infographic-V3 | text-to-image | text → image (infographics) | drawn text 1 on 100 cases | 31.9 GiB |
+| Hy-Embodied-RxBrain-1.0 | vision-language | image + question → answer | frame description matching 0.633 ±0.03 on 256 cases, not a measure of what the model is for | 3.5 GiB |
+| Krea-2-Turbo | text-to-image | text → image | TIFA (reordered choices) 0.908 ±0.014 on 402 cases, a constant answer scores 0.4478 | 30.9 GiB |
+| SenseNova-U1-8B-MoT-Infographic-V3 | text-to-image | text → image (infographics) | TIFA (reordered choices) 0.913 ±0.014 on 402 cases, a constant answer scores 0.4478, not a measure of what the model is for | 31.9 GiB |
 | SimpleDiffusion-TensorProductAttentionRope | image generation | noise → image, no caption | no held-out measure applies | 0.6 GiB |
-| MOSS-Image-SFT | text-to-image | text → image; [trains adapters](docs/MOSS_IMAGE.md) | questions about the drawn picture 0.922 ±0.012 on 524 cases | 13.9 GiB |
+| MOSS-Image-SFT | text-to-image | text → image; [trains adapters](docs/MOSS_IMAGE.md) | TIFA (reordered choices) 0.923 ±0.013 on 402 cases, a constant answer scores 0.4478 | 13.9 GiB |
 | Un-0 | image generation, video generation | class → 8×8 picture or 12-frame clip (a 120 kB toy model) | no held-out measure applies | host |
-| Wan2.1-T2V 1.3B | text-to-video | text → video | questions about the caption 0.914 ±0.025 on 128 cases | 9.6 GiB |
-| Wan2.1-Fun-1.3B-InP | video generation | start/end image + text → video | no held-out measure applies | 12.7 GiB |
-| Wan2.1-Fun-1.3B-Control | video generation | video + text → video (depth-guided redraw) | no held-out measure applies | 15.3 GiB |
-| Wan2.1-Fun-1.3B-Camera | video generation | image + camera move + text → video | no held-out measure applies | 13.4 GiB |
-| Self-Forcing (Wan2.1-T2V 1.3B, distilled) | text-to-video | text → video | questions about the caption 0.814 ±0.025 on 237 cases | 29.1 GiB |
-| LiveEdit | video editing | video + instruction → video | questions about the edit 0.844 ±0.045 on 64 cases | 23.9 GiB |
-| Wan2.1 VAE | video autoencoder | video frame → frame (reconstruction) | PSNR (dB, 480 × 832) 41.4 on 128 cases | 2.8 GiB |
-| ViTXL_n08 | image autoencoder | image → image (reconstruction) | PSNR (dB, 256 × 256) 20.5 on 128 cases | host |
+| Wan2.1-T2V 1.3B | text-to-video | text → video | questions about the caption 0.814 ±0.025 on 237 cases | 9.6 GiB |
+| Wan2.1-Fun-1.3B-InP | video generation | start/end image + text → video | no held-out measure applies | 10.3 GiB |
+| Wan2.1-Fun-1.3B-Control | video generation | video + text → video (depth-guided redraw) | no held-out measure applies | 12.9 GiB |
+| Wan2.1-Fun-1.3B-Camera | video generation | image + camera move + text → video | no held-out measure applies | 11.0 GiB |
+| Self-Forcing (Wan2.1-T2V 1.3B, distilled) | text-to-video | text → video | no held-out measure applies | 29.2 GiB |
+| LiveEdit | video editing | video + instruction → video | questions about the edit 0.844 ±0.045 on 64 cases | 15.2 GiB |
+| Wan2.1 VAE | video autoencoder | video frame → frame (reconstruction) | mean squared pixel error (8-bit levels, 480 × 832) 8.43 on 128 cases | 2.8 GiB |
+| ViTXL_n08 | image autoencoder | image → image (reconstruction) | mean squared pixel error (8-bit levels, 256 × 256) 763 on 128 cases | host |
 | webssl-dino300m-full2b-224 | image embedding | image → embedding | scene retrieval 0.458 ±0.023 on 483 cases | host |
-| webssl-dino-to-rae-bridge | image autoencoder | image → image through a fitted bridge | PSNR (dB, 256 × 256) 18.2 on 128 cases | host |
-| granite-speech 470M | speech recognition | speech → text | word error rate 0.00889 ±0.0035 on 32 cases | 1.0 GiB |
-| nemotron-3.5-asr-streaming-0.6b | speech recognition | speech → text, streaming | word error rate 0.0305 ±0.0092 on 32 cases | host |
+| webssl-dino-to-rae-bridge | image autoencoder | image → image through a fitted bridge | mean squared pixel error (8-bit levels, 256 × 256) 1,197 on 128 cases | host |
+| granite-speech 470M | speech recognition | speech → text | LibriSpeech test-clean word error rate 0.00908 ±0.004 on 64 cases | 1.0 GiB |
+| nemotron-3.5-asr-streaming-0.6b | speech recognition | speech → text, streaming | LibriSpeech test-clean word error rate 0.0193 ±0.0054 on 64 cases | host |
 | pocket-tts | speech synthesis | text → speech | word error rate (re-transcribed) 0.0216 on 64 cases | host |
-| timesfm-2.5-200m | time series | numeric series → forecast | mean absolute error 2.24 ±0.22 on 11 cases | host |
+| timesfm-2.5-200m | time series | numeric series → forecast | mean absolute error 2.47 on 30 cases | host |
 | timesfm-3.0 | time series | numeric series → forecast | mean absolute error 2.18 on 30 cases | host |
-| tabfm-1.0.0 | tabular | table → class | table accuracy 0.724 ±0.023 on 7 cases, within its noise of a constant answer | host |
+| tabfm-1.0.0 | tabular | table → class | Credit-G accuracy 0.756 ±0.02 on 480 cases | host |
 <!-- end of the served-model table -->
 
 <!-- training line: go run ./cmd/validate -readme writes it from the training specifications and the newest scorecard record -->
-Training, by the strongest tier of each recipe's evidence in the [training report](docs/TRAINING_COMPATIBILITY.md): `capability-measured`, a held-out measure of what training changed, for MOSS-Image-SFT; `real-artifact-smoke`, a bounded run on the real model, of 1 to 200 steps, which shows the route runs and not that training converges, for Bonsai-27B-Q1, Carbon-500M, Fractale-350M, gemma-4-12B-it-fp8, gemma-4-E4B-it-bf16-GGUF, Hy-Embodied-RxBrain-1.0, Krea-2-Turbo, LiveEdit, Needle-seq2seq, Pocket-TTS, Qwen3.5-4B, Qwen3.5-9B-Q8, SenseNova-U1-8B-MoT, SimpleDiffusion-TPA-Rope, TabFM-1.0-classification, TabFM-1.0-regression, TimesFM-2.5-200M, Un-0, Unlimited-OCR, Wan2.1-T2V-1.3B. Held-out verdicts in the record: Qwen2.5-0.5B, token accuracy 0.517 ±0.0078 against its base's 0.5 on 24 cases; tabfm-1.0.0-pytorch, table accuracy 0.729 ±0.021 against its base's 0.724 on 7 cases, within its noise of a constant answer.
+Training, by the strongest tier of each recipe's evidence in the [training report](docs/TRAINING_COMPATIBILITY.md): `capability-measured`, a held-out measure of what training changed, for MOSS-Image-SFT; `real-artifact-smoke`, a bounded run on the real model, of 1 to 200 steps, which shows the route runs and not that training converges, for Bonsai-27B-Q1, Carbon-500M, Fractale-350M, gemma-4-12B-it-fp8, gemma-4-E4B-it-bf16-GGUF, Hy-Embodied-RxBrain-1.0, Krea-2-Turbo, LiveEdit, Needle-seq2seq, Pocket-TTS, Qwen3.5-4B, Qwen3.5-9B-Q8, SenseNova-U1-8B-MoT, SimpleDiffusion-TPA-Rope, TabFM-1.0-classification, TabFM-1.0-regression, TimesFM-2.5-200M, Un-0, Unlimited-OCR, Wan2.1-T2V-1.3B. Held-out verdicts in the record `scorecard-20261221T162730Z`, published at commit `eaefb0dd6183`: Qwen2.5-0.5B, token accuracy 0.516 ±0.0078 against its base's 0.5 on 24 cases.
 <!-- end of the training line -->
 
 ### Speed
@@ -221,45 +220,56 @@ token, read on a model already loaded after one unmeasured prompt of that size,
 so it includes each request's fixed costs; token generation (tg) is generated
 tokens over decode time on a request again on the loaded model.
 
+A picture or clip time in the second table is one whole request in a new
+process, so it includes loading the model. From dropped files means the model's
+files were dropped from the file cache first, so the weights are read from
+disk; a time that names no start comes from an attempt that recorded none. The
+time is the median of the cell's newest attempts, three at most. The last
+column is the newest attempt alone; its own time can be several times the
+median, and it is the time `go run ./cmd/validate -scorecard` prints where the
+newest run took one attempt.
+
 <!-- speed table: go run ./cmd/validate -readme writes it from the newest scorecard record -->
+Read from the record `scorecard-20261221T162730Z`, published at commit `eaefb0dd6183`.
+
 | Model | pp, about 4,096 tokens | pp, about 16,384 tokens | tg |
 | --- | --- | --- | --- |
-| Bonsai-27B-Q1_0 | 1,869 tok/s, 4,096 tokens in 2.19 s | 1,517 tok/s, 16,384 tokens in 10.80 s | 55 tok/s |
-| Carbon-500M | 60,890 tok/s, 4,096 tokens in 0.07 s | — | 519 tok/s |
-| MiniCPM5-1B | 39,632 tok/s, 4,097 tokens in 0.10 s | 18,504 tok/s, 16,385 tokens in 0.89 s | 360 tok/s |
-| Qwen2.5-0.5B | 66,978 tok/s, 4,096 tokens in 0.06 s | 36,668 tok/s, 16,384 tokens in 0.45 s | 548 tok/s |
-| Qwen3.5-4B | 10,216 tok/s, 4,096 tokens in 0.40 s | 6,050 tok/s, 16,384 tokens in 2.71 s | 100 tok/s |
-| Qwen3.5-9B | 5,854 tok/s, 4,096 tokens in 0.70 s | 4,310 tok/s, 16,384 tokens in 3.80 s | 98 tok/s |
-| Qwen3.8 Flash Next | 2,714 tok/s, 4,096 tokens in 1.51 s | 3,314 tok/s, 16,384 tokens in 4.94 s | 159 tok/s |
-| Qwen3.8-27B | 1,831 tok/s, 4,096 tokens in 2.24 s | 1,497 tok/s, 16,384 tokens in 10.94 s | 49 tok/s |
-| Unlimited-OCR-bf16 | 24,224 tok/s, 4,096 tokens in 0.17 s | 20,526 tok/s, 16,385 tokens in 0.80 s | 474 tok/s |
-| gemma-4-12B-it | 3,110 tok/s, 4,097 tokens in 1.32 s | 2,780 tok/s, 16,385 tokens in 5.89 s | 36 tok/s |
-| gemma-4-12B-it-fp8 | 3,718 tok/s, 4,097 tokens in 1.10 s | 3,158 tok/s, 16,385 tokens in 5.19 s | 49 tok/s |
-| gemma-4-E4B-it | 9,510 tok/s, 4,097 tokens in 0.43 s | 7,381 tok/s, 16,385 tokens in 2.22 s | 69 tok/s |
-| qwen25-05b-judged-proof | 36,198 tok/s, 4,096 tokens in 0.11 s | 25,247 tok/s, 16,384 tokens in 0.65 s | 326 tok/s |
-| qwen25-05b-order-25 | 36,308 tok/s, 4,096 tokens in 0.11 s | 25,258 tok/s, 16,384 tokens in 0.65 s | 331 tok/s |
+| Bonsai-27B-Q1_0 | 1,887 tok/s, 4,096 tokens in 2.17 s | 1,530 tok/s, 16,384 tokens in 10.71 s | 56 tok/s |
+| Carbon-500M | 58,336 tok/s, 4,096 tokens in 0.07 s | — | 519 tok/s |
+| MiniCPM5-1B | 39,637 tok/s, 4,097 tokens in 0.10 s | 18,442 tok/s, 16,385 tokens in 0.89 s | 361 tok/s |
+| Qwen2.5-0.5B | 67,908 tok/s, 4,096 tokens in 0.06 s | 36,624 tok/s, 16,384 tokens in 0.45 s | 550 tok/s |
+| Qwen3.5-4B | 10,043 tok/s, 4,096 tokens in 0.41 s | 5,959 tok/s, 16,384 tokens in 2.75 s | 100 tok/s |
+| Qwen3.5-9B | 5,668 tok/s, 4,096 tokens in 0.72 s | 4,125 tok/s, 16,384 tokens in 3.97 s | 99 tok/s |
+| Qwen3.8 Flash Next | 2,920 tok/s, 4,096 tokens in 1.40 s | 3,370 tok/s, 16,384 tokens in 4.86 s | 169 tok/s |
+| Qwen3.8-27B | 1,839 tok/s, 4,096 tokens in 2.23 s | 1,505 tok/s, 16,384 tokens in 10.89 s | 49 tok/s |
+| Unlimited-OCR-bf16 | 24,398 tok/s, 4,096 tokens in 0.17 s | 20,484 tok/s, 16,385 tokens in 0.80 s | 470 tok/s |
+| gemma-4-12B-it | 3,061 tok/s, 4,097 tokens in 1.34 s | 2,675 tok/s, 16,385 tokens in 6.13 s | 36 tok/s |
+| gemma-4-12B-it-fp8 | 3,643 tok/s, 4,097 tokens in 1.12 s | 3,101 tok/s, 16,385 tokens in 5.28 s | 49 tok/s |
+| gemma-4-E4B-it | 9,542 tok/s, 4,097 tokens in 0.43 s | 7,452 tok/s, 16,385 tokens in 2.20 s | 69 tok/s |
+| qwen25-05b-judged-proof | 34,836 tok/s, 4,096 tokens in 0.12 s | 24,020 tok/s, 16,384 tokens in 0.68 s | 340 tok/s |
+| qwen25-05b-linux-abf3e440cf2c66e0 | 64,022 tok/s, 4,096 tokens in 0.06 s | 36,749 tok/s, 16,384 tokens in 0.45 s | 547 tok/s |
+| qwen25-05b-order-25 | 33,744 tok/s, 4,096 tokens in 0.12 s | 23,539 tok/s, 16,384 tokens in 0.70 s | 341 tok/s |
 
-| Model | time at the size a person asks for | time of the scorecard's timing request | where its newest attempt at a person's size went |
-| --- | --- | --- | --- |
-| Krea-2-Turbo | 57.9 s (2048 x 2048, 8 steps, flow Euler, shift 3.158) | 13.5 s (512 x 512, 4 steps, flow Euler, shift 3.158) | 57.9 s: picture prompt encoded 6.2 s, picture denoised 49.0 s |
-| LiveEdit | 18.2 s (832 x 480, 33 frames, 4 steps, chunk-causal flow) | 18.3 s (832 x 480, 21 frames, 4 steps, chunk-causal flow) | 17.5 s: files beside the model named 4.3 s, text encoder run 4.1 s, model session leased 1.9 s, source clip encoded 1.3 s, denoising pass 2.7 s, clip decoded 1.8 s |
-| MOSS-Image-SFT-797fa8e678b4f | 57.5 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 57.9 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 56.0 s: picture prompt encoded 3.9 s, picture denoised 51.1 s |
-| Self-Forcing | 30.1 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | 30.0 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | 30.1 s: model session leased 3.6 s, text encoder run 5.1 s, denoising pass 11.3 s, clip decoded 8.0 s |
-| SenseNova-U1-8B-MoT-Infographic-V3 | 125.8 s (2048 x 2048, 50 steps, flow Euler, guidance 4.5, shift 3) | 11.1 s (512 x 512, 4 steps, flow Euler, guidance 4.5, shift 3) | 132.1 s: model session leased 12.4 s, model.routed-image-integrate 118.7 s |
-| SimpleDiffusion-TensorProductAttentionRope | — | 0.7 s (256 x 256, 8 steps, Euler) | — |
-| Un-0 | — | 0.1 s (8 x 8, 4 steps, Kuramoto Euler) | — |
-| Un-0 | 0.1 s (16 x 16, 8 frames, 4 steps, Kuramoto Euler) | 0.1 s (16 x 16, 12 frames, 4 steps, Kuramoto Euler) | 0.1 s: model.oscillator-video-decode 0.0 s, (no part names) 0.1 s |
-| Wan2.1-Fun-1.3B-Camera | 112.4 s (832 x 480, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 8) | 12.4 s (64 x 64, 5 frames, 2 steps, uni_pc / simple, guidance 6, shift 8) | 112.4 s: clip denoised 92.7 s |
-| Wan2.1-Fun-1.3B-Control | 197.8 s (960 x 544, 77 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 12.2 s (64 x 64, 5 frames, 2 steps, uni_pc / simple, guidance 6, shift 5) | 198.5 s: clip denoised 168.0 s |
-| Wan2.1-Fun-1.3B-InP | 120.7 s (480 x 768, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 11.8 s (64 x 64, 5 frames, 2 steps, uni_pc / simple, guidance 6, shift 5) | 120.7 s: clip denoised 101.2 s |
-| Wan2.1-T2V-1.3B | 244.5 s (832 x 480, 81 frames, 50 steps, flow UniPC, guidance 6, shift 5) | 13.1 s (32 x 16, 21 frames, 2 steps, flow UniPC, guidance 6, shift 5) | 244.4 s: clip denoised 228.1 s |
+| Model | time at the size a person asks for | where its newest attempt at a person's size went, after that attempt's own time |
+| --- | --- | --- |
+| Krea-2-Turbo | 63.8 s, median of 3 attempts from dropped files (2048 x 2048, 8 steps, flow Euler, shift 3.158) | 292.9 s: picture prompt encoded 241.5 s, picture denoised 48.5 s |
+| LiveEdit | 16.5 s, median of 3 attempts from dropped files (832 x 480, 33 frames, 4 steps, chunk-causal flow) | 93.7 s: files beside the model named 81.7 s |
+| MOSS-Image-SFT-797fa8e678b4f | 60.4 s, median of 3 attempts from dropped files (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 203.6 s: picture prompt encoded 79.4 s, picture denoised 123.4 s |
+| Self-Forcing | 25.5 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | 25.5 s: files beside the model named 4.8 s, model session leased 2.2 s, text encoder run 3.9 s, denoising pass 8.7 s, clip decoded 4.4 s |
+| SenseNova-U1-8B-MoT-Infographic-V3 | 110.2 s, median of 3 attempts from dropped files (2048 x 2048, 50 steps, flow Euler, guidance 4.5, shift 3) | 156.0 s: model session leased 58.3 s, model.routed-image-integrate 96.7 s |
+| SimpleDiffusion-TensorProductAttentionRope | 0.9 s from dropped files (256 x 256, 8 steps, Euler) | 0.9 s: model session leased 0.4 s, model.diffusion-image-integrate 0.4 s, run recorded 0.1 s |
+| Un-0 | 0.1 s from dropped files (8 x 8, 4 steps, Kuramoto Euler) | 0.1 s: model.oscillator-image-decode 0.0 s, (no part names) 0.1 s |
+| Un-0 | 0.1 s, median of 3 attempts from dropped files (16 x 16, 8 frames, 4 steps, Kuramoto Euler) | 0.1 s: model.oscillator-video-decode 0.0 s, (no part names) 0.1 s |
+| Wan2.1-Fun-1.3B-Camera | 111.9 s, median of 3 attempts from dropped files (832 x 480, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 8) | 111.2 s: files beside the model named 5.6 s, clip denoised 91.5 s |
+| Wan2.1-Fun-1.3B-Control | 195.9 s, median of 3 attempts from dropped files (960 x 544, 77 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 195.8 s: clip denoised 166.0 s |
+| Wan2.1-Fun-1.3B-InP | 120.4 s, median of 3 attempts from dropped files (480 x 768, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 119.9 s: clip denoised 100.7 s |
+| Wan2.1-T2V-1.3B | 241.8 s, median of 3 attempts from dropped files (832 x 480, 81 frames, 50 steps, flow UniPC, guidance 6, shift 5) | 241.8 s: clip denoised 226.5 s |
 <!-- end of the speed table -->
 
-### FLUX.2 Klein 4B generation candidate
+### Matched draws against stable-diffusion.cpp
 
-Overgo rendered the requested red cup at both sizes. **Performance fell short
-of stable-diffusion.cpp, and quality parity remains inconclusive.** This
-candidate runs independently of active recipes. To draw from the
+FLUX.2 Klein 4B and Z-Image-Turbo are candidates that run independently of
+active recipes, so neither is in the tables above. To draw Klein from the
 [pinned Omarchy fileset](internal/scorecard/workflow_references.json), set
 `FILESET` to its `004c5cd45fc1b6f0` directory and choose a new output directory.
 
@@ -268,79 +278,93 @@ go run ./cmd/evaluate -model-path "$FILESET" -render-klein 'A red cup on the tab
   -render-set width=1344,height=768 -seed 42 -cases 2 -media-out "$OVERGO_DATA_ROOT/experiments/klein-example"
 ```
 
-Both engines used the same Q8_0 transformer and Qwen3 encoder, Flux2 VAE,
-four Euler steps and CFG 1. Each ran alone on the RTX 4090 D with Linux
-driver 620.85.02. These are single observations with a fresh process and
-the OS file cache retained. The two requests used the same prompt.
+That command draws pictures and times no comparison. For the comparison one
+client sends Overgo's HTTP handler and stable-diffusion.cpp's `sd-server` the
+same bytes of four 1024 × 1024 requests and times each from a server that
+reports ready, so start-up is not compared. Overgo's handler runs inside the
+client's test process and `sd-server` in its pinned container. Both read the
+same files (Klein's Q8_0 weights in 4 steps, Z-Image-Turbo's int8 weights in 8,
+each with a Q8_0 Qwen3-4B encoder) on the RTX 4090 D under driver 620.85.02.
+The requests keep one prompt or change it at each draw; a session's first draw
+loads the model and its other three are warm. Each cell is the lowest and
+highest reading, Overgo's before `sd-server` `532d2c15c430`'s. From dropped
+files each side ran four sessions; the other columns set four Overgo sessions
+beside one `sd-server` session. Overgo drew at `ea4967506457`, and at
+`ca85230aef41` from dropped files, single draw commits whose serving code is
+trunk's at `2f702f7db` and `7c8df2d08`.
 
-| 1344×768 | Overgo `8b4ee55c7` | sd-server `532d2c15c4` |
-| --- | ---: | ---: |
-| Setup | 5.019 s | 0.603 s |
-| First request, seed 42 | 4.833 s | 2.785 s |
-| Setup through first PNG | 9.852 s | 3.388 s |
-| Warm request, seed 43 | 4.699 s | 1.399 s |
-| Peak card use sampled every 100 ms | 12,303 MiB | 11,062 MiB |
+| Requests | First result from dropped files, ms | First result, files cached, ms | Warm, ms | Card memory, MiB | Host memory, GiB |
+| --- | --- | --- | --- | --- | --- |
+| Klein, one prompt | 3,147–3,322 / 3,184–3,226 | 2,523–2,567 / 2,736 | 1,295–1,345 / 1,401–1,451 | 7,662–7,851 / 11,114 | 1.5–1.6 / 2.5 |
+| Klein, changing prompts | — | 2,532–2,585 / 2,792 | 1,354–1,760 / 1,396–1,472 | 10,474–10,480 / 11,114 | 1.5–1.6 / 2.4 |
+| Z-Image-Turbo, one prompt | 4,473–4,632 / 4,519–4,539 | 3,680–3,773 / 3,929 | 2,163–2,184 / 2,233–2,251 | 9,372 / 13,744 | 1.2–1.4 / 1.7 |
+| Z-Image-Turbo, one prompt, Overgo held to 7 GiB of card | 4,671–4,856 / 6,081–6,141 | 3,964–4,040 / 5,268 | 2,588–2,606 / 2,750–2,766 | 6,596–6,598 / 7,364 | 8.4–8.5 / 10.8 |
+| Z-Image-Turbo, changing prompts | — | 3,682–3,772 / 3,927 | 2,211–2,673 / 2,248–2,284 | 13,202 / 13,744 | 1.3–1.4 / 1.7 |
 
-Native setup includes fileset verification. Requests end at PNG encoding,
-before evidence writes. Only the transformer stays resident. The encoder
-and VAE reload for the warm request. Server setup includes container launch
-through readiness. HTTP times include polling and base64 decoding. Server
-jobs took 2.734 s and 1.365 s, with a conditioning cache hit on the second.
-Fantasi UI latency and run-to-run variation remain unmeasured.
+Against that one `sd-server` session, every Overgo reading is better on the
+first result with the files cached, on warm draws of one prompt, and on card
+and host memory; so is every reading of the row that holds Overgo to 7 GiB of
+card, where `sd-server` runs with `--offload-to-cpu` under no such limit and
+peaks at 7,364 MiB. The readings overlap on the first result from dropped files
+in the other rows, which the kept file puts down to the disk's first read and
+the card's link, and on warm draws of changing prompts, where a session's first
+changed prompt uploads the encoder again and is behind every `sd-server` draw
+(1,739–1,760 ms for Klein, 2,649–2,673 ms for Z-Image-Turbo). The one save
+timed through a desktop client, one reading a side with Overgo at `933d1f6a3`,
+took Overgo 1,602 ms and `sd-server` 1,560 ms, which says nothing either way.
+The two engines' pictures differ, so a judge model answered the same held-out
+TIFA questions about each side's: 911 of 1,024 correct for Overgo's Klein
+pictures and 910 for `sd-server`'s (164 families), 1,029 of 1,150 and 1,019 for
+Z-Image-Turbo (183 families). Each pair is within the five-point margin its one
+fixed look tests, and neither is a tested gain. No request failed on either
+side.
 
-At seed 42 the instrumented upstream build matched the stock server's wide
-image pixel for pixel. Native token IDs and sigma values matched upstream
-at both sizes. Relative L2 errors for square (1024×1024) and wide were
-about 5×10⁻⁸ for noise and 3.36% for hidden states, then 6.88% and 4.59%
-for first velocity and 22.74% and 17.31% for the packed VAE input.
-
-The local Qwen3.8-27B judge identified the red cup in the external square
-image. This checks one question. The existing `-heldout-tifa klein-power`
-design needs 7,198 independent families to certify 80% power at a five-point
-margin under its conservative bound. At most 3,657 remain. No sealed cases
-were spent, so neither overall quality nor family-specific harms are known.
-
-With the retained data root, replay the comparison without a GPU draw using
-`go test -v -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFlux2Klein4BMatchedVerdict$'`.
-The receipts, HTTP client, jobs and images live under `experiments/klein-4b`
-and the independent tensors under `references/flux2-klein-4b/532d2c15c4`.
+`workflow_references.json` keeps every reading with the digests of its requests,
+files, outputs and scores. Under "Workflow references",
+`go run ./cmd/validate -scorecard` prints the readings of each measure where
+every Overgo reading is at least as good as every `sd-server` one, and names the
+others as still owed with the reason on record. With the retained data root,
+`go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'`
+checks the file against the kept draws without a GPU draw.
 
 ### ComfyUI workflow reference parity
 
-Overgo's warm user-size wall time and peak device memory are compared with an
-external workflow reference only on the machine the reference was measured on:
-each reference in
+Overgo's time and peak device memory at the size a person asks for are compared
+with an external workflow reference only where the reference stands. Each
+reference in
 [workflow_references.json](internal/scorecard/workflow_references.json) names
-its machine (host, operating system and architecture, as a run's environment
-names one), and a scorecard compares only the readings of its own machine with
-it, saying so where no reference stands on its machine. The official Wan 2.1
-1.3B workflow recordings (`ComfyUI 0.46.0`) were measured on Windows 11 (`AI`,
-on the same Ryzen 9 9950X + NVIDIA RTX 4090 D 48 GiB), so no Linux reading is
-compared with them; functional frame-floor parity is held in
+the machine it was measured on (`AI` is the reference PC under Windows 11) and
+the GPU driver where its recording names one. It stands for a record of that
+machine read under that driver, and judges
+only readings taken under it. A time from dropped files is compared with the
+reference's own time from dropped files, never its warm one. Functional
+frame-floor parity is held in
 [path_comparisons.json](internal/scorecard/path_comparisons.json):
 
 <!-- workflow-parity: go run ./cmd/validate -readme writes it from the newest scorecard record and internal/scorecard/workflow_references.json -->
-| Model | Workflow | Reference | Measured on | Overgo warm time | Reference warm time | Overgo peak memory | Reference peak memory |
+Overgo's columns are read from the record `scorecard-20261221T162730Z`, published at commit `eaefb0dd6183`; each reference's columns are its own measurement.
+
+| Model | Workflow | Reference | Measured on | Overgo time | Reference warm time | Overgo peak memory | Reference peak memory |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Wan2.1-T2V-1.3B | `t2v-81f` | ComfyUI 0.46.0 | AI (windows/amd64) | — | 229.2 s | — | 12.6 GiB |
 | Wan2.1-Fun-1.3B-InP | `inp-published` | ComfyUI 0.46.0 | AI (windows/amd64) | — | 103.5 s | — | 13.7 GiB |
 | Wan2.1-Fun-1.3B-Control | `control-published` | ComfyUI 0.46.0 | AI (windows/amd64) | — | 169.8 s | — | 14.7 GiB |
 | Wan2.1-Fun-1.3B-Camera | `camera-zoom-in` | ComfyUI 0.46.0 | AI (windows/amd64) | — | 93.2 s | — | 13.8 GiB |
+| Wan2.1-T2V-1.3B | `t2v-81f` | ComfyUI 0.46.0 | linux (linux/amd64) under driver 615.78.08 | — | 224.6 s | — | 12.0 GiB |
+| Wan2.1-Fun-1.3B-InP | `inp-published` | ComfyUI 0.46.0 | linux (linux/amd64) under driver 615.78.08 | — | 109.8 s | — | 13.5 GiB |
+| Wan2.1-Fun-1.3B-Control | `control-published` | ComfyUI 0.46.0 | linux (linux/amd64) under driver 615.78.08 | — | 179.5 s | — | 14.4 GiB |
+| Wan2.1-Fun-1.3B-Camera | `camera-zoom-in` | ComfyUI 0.46.0 | linux (linux/amd64) under driver 615.78.08 | — | 98.5 s | — | 14.2 GiB |
 
 Workflow references:
-- Wan2.1-T2V-1.3B video-gen: no reference stands on the machine this record does not name, so none of its readings is compared with one; ComfyUI 0.46.0's (t2v-81f) was measured on AI (windows/amd64).
-- Wan2.1-Fun-1.3B-InP video-gen: no reference stands on the machine this record does not name, so none of its readings is compared with one; ComfyUI 0.46.0's (inp-published) was measured on AI (windows/amd64).
-- Wan2.1-Fun-1.3B-Control video-gen: no reference stands on the machine this record does not name, so none of its readings is compared with one; ComfyUI 0.46.0's (control-published) was measured on AI (windows/amd64).
-- Wan2.1-Fun-1.3B-Camera video-gen: no reference stands on the machine this record does not name, so none of its readings is compared with one; ComfyUI 0.46.0's (camera-zoom-in) was measured on AI (windows/amd64).
+- Wan2.1-T2V-1.3B video-gen: no reference stands on linux (linux/amd64), so none of its readings is compared with one; ComfyUI 0.46.0's (t2v-81f) was measured on AI (windows/amd64).
+- Wan2.1-Fun-1.3B-InP video-gen: no reference stands on linux (linux/amd64), so none of its readings is compared with one; ComfyUI 0.46.0's (inp-published) was measured on AI (windows/amd64).
+- Wan2.1-Fun-1.3B-Control video-gen: no reference stands on linux (linux/amd64), so none of its readings is compared with one; ComfyUI 0.46.0's (control-published) was measured on AI (windows/amd64).
+- Wan2.1-Fun-1.3B-Camera video-gen: no reference stands on linux (linux/amd64), so none of its readings is compared with one; ComfyUI 0.46.0's (camera-zoom-in) was measured on AI (windows/amd64).
+- Wan2.1-T2V-1.3B video-gen: no reference stands on linux (linux/amd64), so none of its readings is compared with one; ComfyUI 0.46.0's (t2v-81f) was measured on linux (linux/amd64) under driver 615.78.08.
+- Wan2.1-Fun-1.3B-InP video-gen: no reference stands on linux (linux/amd64), so none of its readings is compared with one; ComfyUI 0.46.0's (inp-published) was measured on linux (linux/amd64) under driver 615.78.08.
+- Wan2.1-Fun-1.3B-Control video-gen: no reference stands on linux (linux/amd64), so none of its readings is compared with one; ComfyUI 0.46.0's (control-published) was measured on linux (linux/amd64) under driver 615.78.08.
+- Wan2.1-Fun-1.3B-Camera video-gen: no reference stands on linux (linux/amd64), so none of its readings is compared with one; ComfyUI 0.46.0's (camera-zoom-in) was measured on linux (linux/amd64) under driver 615.78.08.
 <!-- end of the workflow-parity -->
-
-Strata, on the same PC and model (measured on Windows 11, Ryzen 9 9950X + RTX
-4090 D 48 GiB), processes Flash-Next's 4,096-token prompt at 1,850 tok/s and its
-16,384-token prompt at 3,290 tok/s, and generates 135 tok/s on its own bench's
-short chat and 145 tok/s on agent turns. A conversation of 237,290 tokens is
-read in 2m16s, every later question answered in about 0.8 s, and a question that
-branches off an earlier turn of such a conversation is answered from the
-context already read, in about 1.3 s.
 
 ### Sample outputs
 
@@ -348,7 +372,7 @@ Each sample is named by the SHA-256 of its bytes, so it is checkable against
 the run that produced it. A timing request is an output of the attempts the
 scorecard reads, exported from the store into [assets](assets) by
 `go run ./cmd/validate -export-samples -media-scope measured`; its
-time and memory are in the tables above, written from the scorecard. A sample
+time and memory are in `go run ./cmd/validate -scorecard`. A sample
 drawn at its developer's recommended settings says so, with its whole request,
 and was drawn by `go run ./cmd/recipe run -fresh` on the date and commit it
 names, in the time it gives.
@@ -481,8 +505,7 @@ cc361cff3 through `go run ./cmd/recipe run -fresh` in 2 min 52 s.
 developers' settings, with Wan's own model-card example prompt, "Two
 anthropomorphic cats in comfy boxing gear and bright gloves fight intensely on
 a spotlighted stage.", and seed 2026: 81 frames at 832 × 480, 4 steps, chunk-causal flow, guidance 1,
-shift 5, seed 2026, drawn on Windows 11 on 2026-11-13 at eb197def6 in 36 s. The scorecard's
-timing request has the same settings.
+shift 5, seed 2026, drawn on Windows 11 on 2026-11-13 at eb197def6 in 36 s.
 
 ![Self-Forcing at its developers' settings: two cats in boxing gear fight on a spotlighted stage, 81 frames at 832 by 480 in 4 steps](assets/ac25d26eaddd2097b828047aafe04ffebd87231fb87532faf36734d9ee2ef519.gif)
 
@@ -501,12 +524,11 @@ the clip back nearly as it was.
 
 **pocket-tts, text → speech.** "Once upon a time, in a quiet valley, a small
 fox learned to sing.", voice alba: 5.4 s of 24 kHz audio in 2.6 s on the host
-(Windows 11; 2.5 s on Linux in `scorecard-20261206T210651Z`;
+(Windows 11;
 [WAV](assets/e845e24c17cae1270136a1aac2feb680c79e81c842a243ef2e69def47db8bc4a.wav)).
 
 **granite-speech 470M and nemotron, speech → text.** The same held-out
-LibriSpeech clip (2.6 s for granite and 4.1 s on host for nemotron on Linux in
-`scorecard-20261206T210651Z`; transcripts from the Windows 11 sample run).
+LibriSpeech clip (transcripts from the Windows 11 sample run).
 granite: "my 1st and principal reason was
 that they enforced beyond all resistance on any student who might attempt to
 copy them this method of laying portions of distinct hue side by side".
@@ -517,7 +539,7 @@ this method of laying portions of distinct hue side by side."
 **Hy-Embodied-RxBrain-1.0, image + question → answer.** On the model's own
 demonstration picture, "What objects are on the stovetop, and where is the
 green toy?" → "The stovetop holds a metal pot on the left burner", the
-request's 12-token budget (7.5 s on Linux in `scorecard-20261206T210651Z`).
+request's 12-token budget.
 
 **Un-0, class → picture or clip.** A 120 kB toy model of 8 × 8 pictures:
 its three classes (a row each) by seeds 1 to 8 (a column each), each picture
@@ -589,9 +611,9 @@ holds priorities, dependencies, owners, and acceptance.
 3. The improvement cycle measures the scorecard and files each decline as a row.
 4. Scorecard gaps become the next rows.
 
-The gate runs cheap, deterministic checks (format, fix, Linux/Windows vet,
-rules, form, verify, invariants, reached unit tests, and directly edited GPU
-packages) before committing, and runs remaining reached slow/GPU suites
+The gate runs cheap, deterministic checks (format, fix, rules, form,
+Linux/Windows vet, derive, verify, invariants, reached unit tests, and directly
+edited GPU packages) before committing, and runs remaining reached slow/GPU suites
 post-commit as the commit's recorded re-test; a red re-test blocks unrelated
 landings until fixed. Priorities are fewer components, facts classified once
 through existing owners, and less repeated work; rules that matter are enforced

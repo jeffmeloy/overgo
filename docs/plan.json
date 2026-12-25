@@ -6,15 +6,6 @@
       "title": "Stop paying again for confidence already earned: re-tests of commits a landing has superseded, whole packages owed by one test variable, a README that waits on a full remeasurement, a card kept from the run that waits. Each row is counted from the records and deletes more than it adds.",
       "steps": [
         {
-          "id": "readme",
-          "title": "Rebuild the README's generated parts from the newest record and retype the lines that cite the old one.",
-          "verify": "go run ./cmd/validate -readme -check",
-          "files": [
-            "README.md"
-          ],
-          "rationale": "README.md reads scorecard-20261206T210651Z, 17 records old. go run ./cmd/validate -readme rewrites its five marked parts from scorecard-20261221T162730Z with no cycle, and this check holds the text to that record. Retype by hand what cites the old record as current (the run under Served models, three Linux timings), the three lines that call picture and clip speed warm, which no record holds, and the Klein section, which the kept matched rows now read level or ahead. The push is decision push-origin."
-        },
-        {
           "id": "retest-unpinned",
           "title": "Run every re-test oldest pass first, passing over a test a newer landing reaches, and delete the pin.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestARunAfterAYieldYieldsAgain$'",

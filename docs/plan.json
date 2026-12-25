@@ -119,20 +119,25 @@
         {
           "id": "graduate-or-delete",
           "title": "Delete the code of closed pilots, keeping each verdict by receipt digest.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestAuditPowerMDEAndSupplyInventory$'",
+          "verify": "go test -count=1 ./internal/auditsupply -run '^TestAuditPanelsUseOnlyUnspentFamilies$'",
           "files": [
             "cmd/evaluate",
             "cmd/seam-align",
             "docs",
+            "internal/auditsupply",
             "internal/composition",
+            "internal/cuda/cudnn",
             "internal/curation",
+            "internal/dataset",
             "internal/evaluation",
+            "internal/landing",
             "internal/latentimage",
             "internal/modelrecipe",
             "internal/pilot",
-            "internal/repoanalysis"
+            "internal/repoanalysis",
+            "internal/representation"
           ],
-          "rationale": "internal/pilot is 395 KB of production and 250 KB of tests, and cmd/evaluate holds its verbs. The studies it served are closed, and the two rows it waited for have no input to start on (12-25). First move what live code reads: the audit supply with both weight schemas, the held-out TIFA sample and seam-align's MOSS levels. Then delete verbs, harness and tests in one change, with each verdict, its full receipt digest and the last commit that holds the code in one record. Preserve OvergoDB."
+          "rationale": "internal/pilot is 395 KB of production and 250 KB of tests, and cmd/evaluate holds its verbs. The studies it served are closed, and the rows it waited for have no input to start on (12-25). Live code reads two things: the held-out TIFA sample and the count of unspent families. Move those to internal/auditsupply with the same inventory, then delete the verbs, harness, study files and tests in one change. docs/verification/closed-pilots.txt keeps each verdict, its receipt and the last commit with the code."
         },
         {
           "id": "corpus-draft",
@@ -260,10 +265,9 @@
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetImageIntervention$'",
           "files": [
             "cmd/evaluate",
-            "internal/latentimage",
-            "internal/pilot"
+            "internal/latentimage"
           ],
-          "rationale": "No input to start on. The image and bridge verdicts are negative (evidence bb71cec7 and e3e9bbe1, commit ec2aacff9). Ten sealed MOSS families remain, native answers 7 of 10 spatial requests, and the sign test at ten pairs needs nine wins. It starts when a second image recipe wins an open panel and fresh families are sealed to its MDE. Pin MOSS, judge and VidGen by video, noise and schedule. Beat native and best-of-k at matched cost. Report protected regions, failures and latency."
+          "rationale": "No input to start on. The image and bridge verdicts are negative (bb71cec7, e3e9bbe1, code last at 8d469be5b). Ten sealed MOSS families remain, native answers 7 of 10 spatial requests, and the sign test at ten pairs needs nine wins. It starts when a second image recipe wins an open panel and fresh families are sealed to its MDE. Pin MOSS, judge and VidGen by video, noise and schedule. Beat native and best-of-k at matched cost. Report protected regions, failures and latency."
         },
         {
           "id": "matched-target-motion",
@@ -271,10 +275,9 @@
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetWanMotion$'",
           "files": [
             "cmd/evaluate",
-            "internal/latentvideo",
-            "internal/pilot"
+            "internal/latentvideo"
           ],
-          "rationale": "Require a sound image method and independent complementary VidGen scenes sized by MDE. Verify visible actions. Separate phase from timestep. Pair seed, noise, conditioning, camera and timing. Contrast correct, changed and omitted instructions and reversible edits against native and selection. Require clip gains with worst-frame, order, identity, motion and continuity intact. Key model, family split and judge.",
+          "rationale": "Closed pilots' code is at 8d469be5b. Require a sound image method and independent complementary VidGen scenes sized by MDE. Verify visible actions. Separate phase from timestep. Pair seed, noise, conditioning, camera and timing. Contrast correct, changed and omitted instructions and reversible edits against native and selection. Require clip gains with worst-frame, order, identity, motion and continuity intact. Key model, family split and judge.",
           "depends_on": [
             "targeted-studies/matched-target-image"
           ]
@@ -285,10 +288,9 @@
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestOfflineDonorReaderPresenceAndControls$'",
           "files": [
             "cmd/evaluate",
-            "internal/inference",
-            "internal/pilot"
+            "internal/inference"
           ],
-          "rationale": "No input to start on. 1dda32bfe found no unaided donor win over the cited receiver and no compatible frozen table and reader: the released one has 2560 channels, the target 896. It starts when both exist and pay their cost. Inject native embeddings before projection, or a correction that starts at zero. Freeze hashed rows, spans and models. Reject lookup, cited, shuffled or placebo ties and retention loss. Test stale, revoked, collision, paraphrase, reload and rollback."
+          "rationale": "No input to start on. 1dda32bfe (code last at 8d469be5b) found no unaided donor win over the cited receiver and no frozen table and reader that fit: 2560 channels against 896. It starts when both exist and pay their cost. Inject native embeddings before projection, or a correction that starts at zero. Freeze hashed rows, spans and models. Reject lookup, cited, shuffled or placebo ties and retention loss. Test stale, revoked, collision, paraphrase, reload and rollback."
         }
       ]
     },
@@ -311,8 +313,7 @@
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1Retrieval$'",
           "files": [
             "cmd/evaluate",
-            "internal/agentloop",
-            "internal/pilot"
+            "internal/agentloop"
           ],
           "rationale": "Its command reads wave 1's receipt and refuses the sealed wave unless cited gained four more than it lost. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p\u003c0.05. Report the 18 local-credit lessons (SQA-998) apart. Repeat the search.",
           "depends_on": [
@@ -325,7 +326,6 @@
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPrefixFeedbackLocalizationAndControls$'",
           "files": [
             "cmd/evaluate",
-            "internal/pilot",
             "internal/trainingworkflow"
           ],
           "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol."
@@ -337,7 +337,6 @@
           "files": [
             "cmd/evaluate",
             "internal/agentloop",
-            "internal/pilot",
             "internal/landing"
           ],
           "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
@@ -351,7 +350,6 @@
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage3Compounding$'",
           "files": [
             "cmd/evaluate",
-            "internal/pilot",
             "internal/agentloop"
           ],
           "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
@@ -380,7 +378,6 @@
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage5BasePortability$'",
           "files": [
             "cmd/evaluate",
-            "internal/pilot",
             "internal/agentloop"
           ],
           "rationale": "Requires an installed newer base, independent of live trials. Compare new base with and without the table against old base. Cut after panel 2 for panel 3 or after panel 3 for panel 4. Reject same-panel leakage and stale base_commit or model_digest bindings. Revalidate changed knowledge and preserve valid lessons. Key by model, serving policy and prior snapshot.",

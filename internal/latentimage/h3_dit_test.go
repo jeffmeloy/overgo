@@ -131,17 +131,22 @@ func TestH3AVPlacesTheReferencesAShotHas(t *testing.T) {
 		if video, audio := graph.output.Shape.RowCount(), graph.audioOut.Shape.RowCount(); video != uint64(layout.video) || audio != uint64(layout.audio) {
 			t.Errorf("%s: draws %d rows of video and %d of audio, want %d and %d", name, video, audio, layout.video, layout.audio)
 		}
-		// Every block of the dense form attends in comfy_kitchen's int8, as v14's attention node sets the transformer.
-		attended := 0
-		for _, node := range testcheck.Must(tensor.Topological(graph.output, graph.audioOut))(t) {
-			if attention, is := node.Attrs.(tensor.AttentionAttributes); is && attention.Int8 {
-				attended++
-			} else if is {
-				t.Fatalf("%s: a block of the dense form attends outside the int8 kernels", name)
+		// Every block of both forms attends in comfy_kitchen's int8, as v14's attention node sets the transformer, and
+		// only the routed form's routes.
+		for _, form := range []*h3Graph{graph, testcheck.Must(compileH3AV(layout, true))(t)} {
+			routed, attended := form != graph, 0
+			for _, node := range testcheck.Must(tensor.Topological(form.output, form.audioOut))(t) {
+				attention, is := node.Attrs.(tensor.AttentionAttributes)
+				if is && (!attention.Int8 || (attention.Routed != tensor.RoutedAttention{}) != routed) {
+					t.Fatalf("%s, routed %v: a block attends %+v", name, routed, attention)
+				}
+				if is {
+					attended++
+				}
 			}
-		}
-		if attended == 0 {
-			t.Fatalf("%s: the dense form attends nowhere", name)
+			if attended == 0 {
+				t.Fatalf("%s, routed %v: the form attends nowhere", name, routed)
+			}
 		}
 	}
 }

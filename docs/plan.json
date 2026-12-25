@@ -6,16 +6,6 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-int8-routed",
-          "title": "Attend in int8 in the H3 video transformer's routed steps, where ComfyUI's v14 graph routes in INT8 too.",
-          "verify": "go test -count=1 ./internal/latentimage -run '^TestH3AVPlacesTheReferencesAShotHas$'",
-          "files": [
-            "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "With int8-routed-kernel landed, compileH3AV's routed form attends through it. The host assertion that holds the dense form's attention holds the routed form's. By hand on the card: the parity test's routed tail and long step stay nearer ComfyUI's plain routing than its extra tokens sit, the refinement's sample time from the shot's receipt, and the share of key tiles a query tile reads at 16,242 and 92,840 rows. Then read the 362-frame plan: BF16 holds a 25.1 GB arena at 113,000 rows beside 19 of weights."
-        },
-        {
           "id": "integrate-bookstudio",
           "title": "Copy BookStudio's port as it stands: a film from a book or a finished script by the stages a server runs, on the workbench's tab, a command and an MCP endpoint.",
           "verify": "go test -count=1 ./internal/bookstudio/... ./cmd/bookstudio",

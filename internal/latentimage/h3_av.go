@@ -184,11 +184,10 @@ func unpackH3Audio(rows []float32) []float32 {
 
 // compileH3AV builds the audio-video transformer over a packed layout, its attention routed where routed says so: the
 // key blocks ahead of the clip's video are sinks, and the query blocks from the clip's audio up to them read every key.
-// The dense form attends in comfy_kitchen's int8, as v14's ModelAttentionBackend node sets the transformer to; the
-// routed kernel is BF16.
+// Both forms attend in comfy_kitchen's int8, as v14's ModelAttentionBackend node sets the transformer to.
 func compileH3AV(p h3AVLayout, routed bool) (*h3Graph, error) {
 	g := newH3Graph(len(p.mod), dtype.F32)
-	g.convRot, g.attend8 = true, !routed
+	g.convRot, g.attend8 = true, true
 	if routed {
 		ahead := len(p.mod) - p.video
 		sinks := uint32((ahead + tensor.RoutedAttentionBlock - 1) / tensor.RoutedAttentionBlock)

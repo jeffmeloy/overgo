@@ -18,7 +18,8 @@ import (
 // TestWebUIBrowserGeneratedMedia drives the front page's generation modes
 // over declared image, speech and video workflows: a speech run lands as a
 // media card stored as its artifact, whose operation's live events the
-// activity dialog lists; an image run's output, used as input while a
+// activity dialog lists; an image run's picture makes the one card, and the
+// document of its prompt beside it none; that output, used as input while a
 // capability with an image slot is selected, fills that slot with the
 // artifact; a video run's GIF lands as a picture the browser draws, since a
 // video element does not play a GIF; and an embeddings and a rerank turn
@@ -47,6 +48,12 @@ func TestWebUIBrowserGeneratedMedia(t *testing.T) {
 		Controls: []workflowControl{{Name: "prompt", Type: workflowControlText, Required: true}},
 	})
 	workspace.completion[recipe.TaskVideoGen] = operation.Completion{Run: clipRun, Outputs: []artifact.ID{clipID}}
+	// The picture run publishes the document of the prompt it was drawn from after its picture.
+	prompts := testcheck.Must(artifact.JSONContent(promptsUsedContract, promptsUsed{Prompt: "a picture"}))(t)
+	testcheck.Must(handler.config.Repository.Commit(t.Context(), artifact.Batch{Key: "native/media/prompts", Contents: []artifact.Content{prompts}}))(t)
+	picture := workspace.completion[recipe.TaskImageGen]
+	picture.Outputs = append(picture.Outputs, prompts.Descriptor.ID)
+	workspace.completion[recipe.TaskImageGen] = picture
 	// An image capability with an image slot, which a reused output fills.
 	editRecipe := testutil.ArtifactID(t, artifact.KindRecipe, "native-image-edit-recipe")
 	workspace.capabilities = append(workspace.capabilities, WorkflowCapability{
@@ -102,7 +109,7 @@ func TestWebUIBrowserGeneratedMedia(t *testing.T) {
 	check(`(() => { mediaMode('video-gen'); return true; })()`)
 	settle(`!(document.querySelector('select[aria-label="generation model"]') || { disabled: true }).disabled && !document.querySelector('.send-button').disabled`)
 	check(`(() => { mediaSend('a clip'); return true; })()`)
-	settle(`mediaCards('img').some(card => card.textContent.includes('image/gif') && card.querySelector('img').naturalWidth === 2) && mediaCards('video').length === 0`)
+	settle(`mediaCards('img').some(card => card.textContent.includes('image/gif') && card.querySelector('img').naturalWidth === 2) && mediaCards('video').length === 0 && mediaCards('img').length === 2`)
 
 	// Embeddings and rerank turns answer in the thread.
 	check(`(() => { mediaMode('embeddings'); mediaSend('embed me'); return true; })()`)

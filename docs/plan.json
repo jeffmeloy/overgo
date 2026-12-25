@@ -6,15 +6,6 @@
       "title": "Fix what trunk computes wrongly, ahead of new capability.",
       "steps": [
         {
-          "id": "page-shows-a-picture-run-once",
-          "title": "Make no card of a document a picture run publishes.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserGeneratedMedia$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "SQA-1020: since 2e62ba15d a picture run publishes a JSON document of its prompt after the picture, and the chat page's composer makes a card of every output, so it shows a second card that cannot be drawn and offers it as input. media() asks an output's stored type only for clips: ask for every kind and pass over a document. c1903c705 fixed the same assumption in the routes. Proof by publishing that document in TestWebUIBrowserGeneratedMedia; no new test."
-        },
-        {
           "id": "run-sources-from-request",
           "title": "Derive a run's sources on the server from the stored files its request names.",
           "verify": "go test -count=1 ./internal/server -run '^(TestNativeAudioProtocolUsesActiveRecipeSession|TestBookStudioImageRequest|TestFantasiProjectedPreviewsAndVideo)$'",

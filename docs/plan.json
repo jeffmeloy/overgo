@@ -86,7 +86,7 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Lowest of the engine gaps (the owner's checklist, 12-24): v14 omits the reference inside a zero-VAE chain and attaches it only where a scene cuts back to a location or music bed seen before. ComfyUI extracts it from about 8 s of 4 fps video and 32 kHz stereo (MiniMaxH3RefModMasterExtract, about 640 audio tokens at strength 0.85) and applies it to the model. Count the pinned shots that take it before building, then hook the extract and the apply stage by stage.",
+          "rationale": "Counted 12-25: v14 attaches it only to a scene's first hop at a location an earlier scene used (no music-bed test). In the one staged v14 film that is 1 of 25 hops; no staged hop is stamped and no render here used it. It needs the MiniMaxH3Mod node pack (54f93eb, MIT, not on this machine) for a recording and a causal multi-frame H3 VAE encoder trunk lacks; its audio block fits a reference sound and its video rows the guide's packing. Decision build-refmod.",
           "depends_on": [
             "bookstudio-integration/h3-guide-anchor"
           ]
@@ -415,6 +415,20 @@
         "bookstudio-integration/drama3-speech"
       ],
       "asked": "2026-12-24"
+    },
+    {
+      "id": "build-refmod",
+      "question": "h3-refmod was counted before building: BookStudio v14 gives the 8 s reference to 1 of 25 hops in the one v14 film staged here (ch1-sc4-sh01, from ch1-sc1-sh02), no staged hop is stamped to take it and no render on this machine used it. Building it needs a recording with the MiniMaxH3Mod node pack (MIT, to be fetched and run in place) and a native multi-frame H3 video VAE encoder, the costly part, which nothing else queued needs. A hop without the reference is still a valid v14 render. Build it now, or wait for a film that uses it?",
+      "options": [
+        "wait until a staged v14 film stamps several returning hops",
+        "build it now",
+        "drop the row"
+      ],
+      "recommendation": "wait until a staged v14 film stamps several returning hops",
+      "blocks": [
+        "bookstudio-integration/h3-refmod"
+      ],
+      "asked": "2026-12-25"
     },
     {
       "id": "push-origin",

@@ -41,7 +41,8 @@
           "title": "Read a picture's or clip's README time from its three newest attempts started alike, say how each started, and delete the timing-request column.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestAPersonsTimeIsTheMedianOfItsNewestAttempts$'",
           "files": [
-            "internal/scorecard"
+            "internal/scorecard",
+            "cmd/validate"
           ],
           "rationale": "In scorecard-20261221T162730Z all 12 picture and clip rows read their time at a person's size from one attempt. Four stand 1.4x to 5.7x over the five before them in the same cell (Krea 292.9 s beside 62.5-65.1 s), all of it wall in stages that read weights. -readme would print them as the models' speed. The timing-request column is the first output the README's test says it leaves out; Krea's reads 290.6 s at 512 x 512. The scorecard's own reading stays its run's."
         },
@@ -169,6 +170,15 @@
       "id": "bookstudio-integration",
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio names as each starts, the SQA-1017 faults fixed, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
+        {
+          "id": "h3-shot-without-references",
+          "title": "Draw an H3 shot that has no reference sound or no reference picture, from BookStudio's 8a291b987.",
+          "verify": "go test -count=1 ./internal/latentimage -run '^TestH3AVPlacesTheReferencesAShotHas$'",
+          "files": [
+            "internal/latentimage"
+          ],
+          "rationale": "compileH3AV reads the shape of a nil tensor where a shot has no reference sound or picture: a slice of zero rows is nil (h3_av.go:225). New SQA reproduced the panic on 1db981597 on the CPU with a picture and no sound. The request passes Ref2VAShot.Validate and the step runs in a goroutine with no recover, so by reading it ends the server; 10 of v14's 15 single shots send no sound. 8a291b987 on bookstudio-port changes h3_av.go and one test. Reproduce it, verify the copy, keep one test."
+        },
         {
           "id": "grammar-sampled-draw",
           "title": "Read each beginning that tokens share once when a sampled draw asks its grammar, from BookStudio's ad44bd13c.",

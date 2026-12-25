@@ -2,10 +2,10 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
@@ -14,61 +14,43 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// oneTestATurn is a turn of the card that goes on to no further test, as one nobody had to wait for (goesOn).
-func oneTestATurn(time.Duration) bool { return false }
-
 // TestACardLaneRunsInTheCardsTurn holds a run of the cycle's lanes to holding the card's turn while a lane on the card
 // runs, and only then (cycle-lanes/lane-turn): a direct run of the lanes beside a Wan render held none, so each of its
 // card tests created its context in the turn alone and waited out one of the render's pictures, every diffusionimage
-// test about four minutes of it, where a landing's lanes hold the turn once.
+// test about four minutes of it. The turn is one test's (card-after-each-test): a lane with a second card test owed
+// gives it up as its first test ends, where a run that waits takes it.
 func TestACardLaneRunsInTheCardsTurn(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	passingPackages(t, root, "card", "host")
+	root, _ := fixtureRepository(t)
+	passingPackages(t, root, "card", "again", "host")
+	commitFixture(t, root, "the fixture's packages")
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
+	var out bytes.Buffer
 	var held []string
 	lanes := Plan{
+		LanesKept: trunk,
+		Standing:  func(_, _, _ string) landing.Standing { return landing.Standing{} },
 		Suites: []landing.CycleLane{
-			{Name: "card", Command: []string{"test", "-count=1"}, Packages: []string{"./card"}, Environment: []string{"OVERGO_CUDA_TEST=1"}},
+			{Name: "card", Command: []string{"test", "-count=1"}, Packages: []string{"./card", "./again"}, Environment: []string{"OVERGO_CUDA_TEST=1"}},
 			{Name: "host", Command: []string{"test", "-count=1"}, Packages: []string{"./host"}},
 		},
-		HoldsCard: func(request processcontrol.TurnRequest, work func(func(time.Duration) bool) error) error {
-			held = append(held, request.Purpose)
-			return work(oneTestATurn)
+		HoldsCard: func(request processcontrol.TurnRequest, work func() error) error {
+			err := work()
+			held = append(held, fmt.Sprintf("%s until %d of its tests passed", request.Purpose, strings.Count(out.String(), "pass\t")))
+			return err
 		},
 	}
-	var out bytes.Buffer
 	testcheck.NoError(t, executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes))
-	if !slices.Equal(held, []string{"the cycle lane card"}) {
-		t.Fatalf("the run held the card's turn for %q; want the card lane's alone", held)
+	want := []string{"the cycle lane card until 1 of its tests passed", "the cycle lane card until 2 of its tests passed"}
+	if !slices.Equal(held, want) {
+		t.Fatalf("the card was held by %q; want %q: the card lane's turn alone, given up after each test\n%s", held, want, out.String())
 	}
 }
 
 // TestCycleCardTurnFollowsExecutedWork checks a mixed package in a clean re-test.
-// Each turn still takes the machine, including the one of the step that used only the CPU. A turn that may go on runs
-// the card's steps that follow in it, up to the step that uses only the CPU, and every step runs once either way
-// (SQA-935). It goes on until it has held the card as long as it waited, and never past the lane's
-// longest test on record.
+// Each step takes the machine and, but for the step that used only the CPU, a turn of the card, and every step runs
+// once.
 func TestCycleCardTurnFollowsExecutedWork(t *testing.T) {
-	t.Parallel()
-	const longest = 5 * time.Minute
-	if goesOn(time.Hour, 0, 0) {
-		t.Error("a turn of a lane with no test on record goes on")
-	}
-	for _, tc := range []struct {
-		waited, held time.Duration
-		goes         bool
-	}{{0, time.Millisecond, false}, {time.Minute, time.Second, true}, {time.Minute, time.Minute, false}, {time.Hour, longest - 1, true}, {time.Hour, longest, false}} {
-		if goesOn(tc.waited, tc.held, longest) != tc.goes {
-			t.Errorf("a turn held %v after a wait of %v goes on: %t, want %t", tc.held, tc.waited, !tc.goes, tc.goes)
-		}
-	}
-	t.Run("one test a turn", func(t *testing.T) { cardTurns(t, oneTestATurn, []bool{true, false, true, true, true, true, true}) })
-	t.Run("a turn goes on", func(t *testing.T) { cardTurns(t, func(time.Duration) bool { return true }, []bool{true, false, true}) })
-}
-
-// cardTurns runs the mixed package's lane with a turn of the card that goes on as more says, and checks which turns of
-// the machine took the card.
-func cardTurns(t *testing.T, more func(time.Duration) bool, want []bool) {
 	t.Parallel()
 	root, previous := fixtureRepository(t)
 	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
@@ -116,14 +98,14 @@ func cardTurns(t *testing.T, more func(time.Duration) bool, want []bool) {
 			turns = append(turns, false)
 			return work()
 		},
-		HoldsCard: func(_ processcontrol.TurnRequest, work func(func(time.Duration) bool) error) error {
+		HoldsCard: func(_ processcontrol.TurnRequest, work func() error) error {
 			turns[len(turns)-1] = true
-			return work(more)
+			return work()
 		},
 	}
 	var out bytes.Buffer
 	testcheck.NoError(t, executeRun(t.Context(), &out, root, "", nil, selected, scopeLanes))
-	if !slices.Equal(turns, want) {
+	if want := []bool{true, false, true, true, true, true, true}; !slices.Equal(turns, want) {
 		t.Fatalf("card turns = %v, want %v: every step except TestHost on the card\n%s", turns, want, out.String())
 	}
 	// go test names a package by its import path, and the results set above stand under the lane's own spelling.

@@ -840,14 +840,6 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			return last.Lane != suite.Name || step.fallback != "" ||
 				!landing.RanOnHost(reaches.known[testKey(step.path, step.test)], last, machine())
 		}
-		// longest is the longest test on the lane's record. A waiter for the card waits out the running test as it is, so a
-		// turn that goes on no longer than this one test lasts keeps none waiting longer than it already could.
-		longest := time.Duration(0)
-		for _, result := range owedBefore {
-			if result.Lane == suite.Name {
-				longest = max(longest, result.Wall)
-			}
-		}
 		// next is the step the lane comes to; ahead runs it and moves past it where it did not end the lane.
 		next := 0
 		ahead := func() error {
@@ -857,22 +849,18 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			}
 			return err
 		}
-		// turn runs the next step, on the card in the card's turn, and in the same turn the steps after it that use the
-		// card, as long as the turn may go on (shareCardTurn). It had been given up after each test, so beside a batch
-		// that takes it for minutes at a time every test waited out an item: 25 tests in 5 h 25 min on 2026-12-19, and
-		// 5968 min of waiting to 390 of work over the re-test's log (SQA-935).
+		// turn runs the next step, on the card in a turn of the card taken for that step alone and given up as its test
+		// ends, so a run that waits takes the card then. A lane that had waited kept the turn through its next tests for
+		// as long as it had waited, up to its longest test on record, 629 s in the models lane (004ac2bbe). Written for a
+		// batch beside the lane, on 2026-12-24 that met runs by hand: one sweep waited on them 13 times, 106 min, and
+		// held the card as long while they waited 26 times, 57 min, five of them over 5 min. Beside a batch that takes
+		// the card an item at a time each test waits out an item again: 25 tests in 5 h 25 min on 2026-12-19 (SQA-935).
 		turn := func() error {
 			if !usesCard(steps[next]) || stopped(next) != nil {
 				return ahead()
 			}
 			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: func() error { return stopped(next) }}
-			err := selected.HoldsCard(request, func(more func(longest time.Duration) bool) error {
-				for {
-					if err := ahead(); err != nil || next == len(steps) || !usesCard(steps[next]) || !more(longest) {
-						return err
-					}
-				}
-			})
+			err := selected.HoldsCard(request, ahead)
 			if errors.Is(err, errYielded) || errors.Is(err, errInterrupted) {
 				// Admission stopped before taking the turn: the step keeps its verdict, and the stop those of the rest.
 				return ahead()
@@ -982,7 +970,7 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 				return nil
 			}
 		}
-		// The machine's turn is taken for each turn's first step, so it is asked of that step.
+		// The machine's turn is taken for each step, so it is asked of the step the lane comes to.
 		outer := func(work func() error) error {
 			if selected.SharesMachine == nil || stopped(next) != nil {
 				return work()
@@ -1157,31 +1145,10 @@ func (plan Plan) untimedCell(ctx context.Context, purpose string, work func() er
 
 // shareCardTurn runs a lane's work of the run under ctx in the card's turn for purpose (landing.ShareLaneTurn): a cycle
 // lane on the card (Plan.HoldsCard).
-func shareCardTurn(ctx context.Context) func(processcontrol.TurnRequest, func(more func(longest time.Duration) bool) error) error {
-	return func(request processcontrol.TurnRequest, work func(more func(longest time.Duration) bool) error) error {
-		asked, again := time.Now(), false
-		return landing.ShareLaneTurn(ctx, request, func() error {
-			taken, refused := time.Now(), again
-			again = true
-			return work(func(longest time.Duration) bool {
-				// A step run again with the whole card, its share refused memory, holds the whole for itself alone. A commit
-				// attempt is let through after the running test, as before a turn is taken (processcontrol.BackgroundEnvironment).
-				if refused || !goesOn(taken.Sub(asked), time.Since(taken), longest) {
-					return false
-				}
-				attempts, err := processcontrol.TurnsHeld(processcontrol.AttemptTurnPrefix)
-				return err == nil && len(attempts) == 0
-			})
-		})
+func shareCardTurn(ctx context.Context) func(processcontrol.TurnRequest, func() error) error {
+	return func(request processcontrol.TurnRequest, work func() error) error {
+		return landing.ShareLaneTurn(ctx, request, work)
 	}
-}
-
-// goesOn says a lane's turn of the card, held so long after so long a wait, goes on to its next test: until it has held
-// the card as long as it waited for it, so beside a batch that always wants it the lane has the card about half the
-// time, and with no one waiting it gives the card up between tests as it always did; and never longer than the lane's
-// longest test, whose record is empty on a first run.
-func goesOn(waited, held, longest time.Duration) bool {
-	return held < min(waited, longest)
 }
 
 // shareQuietMachine runs a lane's work of the run under ctx on the quiet machine's shared side for purpose, as overgo's

@@ -2,22 +2,6 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "confidence",
-      "title": "Stop paying again for confidence already earned: re-tests of commits a landing has superseded, whole packages owed by one test variable, a README that waits on a full remeasurement, a card kept from the run that waits. Each row is counted from the records and deletes more than it adds.",
-      "steps": [
-        {
-          "id": "card-after-each-test",
-          "title": "Give the card up after every lane test, so a run that waits takes it when the running test ends.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestACardLaneRunsInTheCardsTurn$'",
-          "files": [
-            "cmd/validate",
-            "internal/plan"
-          ],
-          "rationale": "Since 004ac2bbe a lane that waited for the card keeps it as long as it waited, up to its longest test, 629 s. It was written for batches; on 12-24 it met runs by hand: one sweep waited on them 13 times, 106 min, and held the card as long through its next tests while hand runs waited 26 times, 57 min, five over 5 min (transcripts). A commit attempt ends the hold; a hand run cannot. Delete goesOn and the longest-test reading. Beside a batch the re-test returns to one test an item."
-        }
-      ]
-    },
-    {
       "id": "publish",
       "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
       "steps": [

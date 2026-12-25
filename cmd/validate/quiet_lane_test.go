@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"overgo/internal/landing"
 	"overgo/internal/overgodbtest"
@@ -37,9 +36,9 @@ func TestALaneStepSharesTheQuietMachineBeforeTheCard(t *testing.T) {
 			{Name: "card", Command: []string{"test", "-count=1"}, Packages: []string{"./card"}, Environment: []string{"OVERGO_CUDA_TEST=1"}},
 			{Name: "host", Command: []string{"test", "-count=1"}, Packages: []string{"./host"}},
 		},
-		HoldsCard: func(request processcontrol.TurnRequest, work func(func(time.Duration) bool) error) error {
+		HoldsCard: func(request processcontrol.TurnRequest, work func() error) error {
 			held = append(held, "card for "+request.Purpose)
-			return work(oneTestATurn)
+			return work()
 		},
 		SharesMachine: func(purpose string, work func() error) error {
 			held = append(held, "machine for "+purpose)

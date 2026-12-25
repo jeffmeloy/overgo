@@ -102,8 +102,8 @@ func (session *ScratchSession) Initialize(context.Context) (workflowruntime.Mode
 	}, nil
 }
 
-func (session *ScratchSession) Train(_ context.Context, state workflowruntime.ModelBuildState) (workflowruntime.ModelBuildState, error) {
-	training, err := session.construction.TrainShared(session.request.Steps, session.optimizer)
+func (session *ScratchSession) Train(ctx context.Context, state workflowruntime.ModelBuildState) (workflowruntime.ModelBuildState, error) {
+	training, err := session.construction.TrainShared(ctx, session.request.Steps, session.optimizer)
 	if err != nil {
 		return state, err
 	}

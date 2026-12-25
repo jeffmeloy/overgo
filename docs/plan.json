@@ -6,17 +6,6 @@
       "title": "Small host fixes first: each gives card time or a client back to everything below it.",
       "steps": [
         {
-          "id": "builder-cancel",
-          "title": "A cancelled model build stops at its next step.",
-          "verify": "go test -count=1 ./internal/scratchmodel -run '^TestScratchSharedHostRuntimeParity$'",
-          "files": [
-            "internal/modelbuilder",
-            "internal/scratchmodel",
-            "internal/server"
-          ],
-          "rationale": "ScratchSession.Train discards its context and the shared trainer reads each document under Background, so a cancelled build runs every remaining step, and the step count has no upper bound: the card stays held after the person let go. Pass the caller's context to both. Beside it, a cancelled or failed build ends as 'completion lacks durable run' because the workspace returns an empty completion on every error; it should carry the build's error."
-        },
-        {
           "id": "tier-loads-alike",
           "title": "The Flash Next tier test compares every windowed decoding with the plain one, its loads placed alike by construction.",
           "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestFlashNextTierMovesItsExpertsAtTokens$'",

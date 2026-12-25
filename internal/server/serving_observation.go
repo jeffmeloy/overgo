@@ -140,7 +140,8 @@ var errOperationStoreUnavailable = errors.New("server: an operation needs the st
 
 // executeObservedOperation is the one way the server runs an operation: execute's completion must name a run and
 // outputs the store holds (operation.ExecuteHeld), or the operation fails, and a served model's attempt is observed
-// with that outcome.
+// with that outcome. One that ends in an error before it recorded a run has its failed or cancelled run recorded here:
+// a cancelled model build had read as failed, "completion lacks durable run".
 func (h *Handler) executeObservedOperation(
 	ctx context.Context,
 	reporter operation.Reporter,
@@ -160,6 +161,9 @@ func (h *Handler) executeObservedOperation(
 	completion, err := operation.ExecuteHeld(ctx, h.repository, func(ctx context.Context) (operation.Completion, error) {
 		return execute(ctx, reporter)
 	})
+	if err != nil && completion.Run.Kind() != artifact.KindRun {
+		completion, err = failWorkflow(ctx, h.repository, recipeID, nil, "execution_failed", err)
+	}
 	if modelID.Kind() != artifact.KindModel || recipeID.Kind() != artifact.KindRecipe {
 		return completion, err
 	}

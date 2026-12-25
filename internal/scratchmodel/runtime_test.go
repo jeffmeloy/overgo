@@ -1,6 +1,8 @@
 package scratchmodel
 
 import (
+	"context"
+	"errors"
 	"math"
 	"testing"
 
@@ -12,7 +14,12 @@ import (
 func TestScratchSharedHostRuntimeParity(t *testing.T) {
 	oracle := loadOracle(t)
 	construction := testcheck.Must(Compile(CorpusFacts{Documents: oracle.Documents, Seed: oracle.Seed, Steps: oracle.Steps}, testDerivationProfile(t)))(t)
-	result := testcheck.Must(construction.TrainShared(oracle.Steps, trainingprogram.BuiltinOptimizerPolicy()))(t)
+	result := testcheck.Must(construction.TrainShared(t.Context(), oracle.Steps, trainingprogram.BuiltinOptimizerPolicy()))(t)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := construction.TrainShared(cancelled, oracle.Steps, trainingprogram.BuiltinOptimizerPolicy()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled training ended %v; want it stopped at its next step", err)
+	}
 	if len(result.Losses) != len(oracle.LossHistory) {
 		t.Fatalf("shared trajectory length=%d want=%d", len(result.Losses), len(oracle.LossHistory))
 	}

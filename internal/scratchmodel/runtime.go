@@ -28,8 +28,9 @@ type sharedTrainingState struct {
 	loss   float64
 }
 
-// TrainShared executes the compiled scratch program through hostmath and Muon.
-func (c Construction) TrainShared(totalSteps int, policy trainingprogram.OptimizerPolicy) (TrainingResult, error) {
+// TrainShared executes the compiled scratch program through hostmath and Muon, until ctx ends: each step begins by
+// reading its document under it.
+func (c Construction) TrainShared(ctx context.Context, totalSteps int, policy trainingprogram.OptimizerPolicy) (TrainingResult, error) {
 	if totalSteps <= 0 || len(c.split.Train) == 0 || len(c.split.Validation) == 0 {
 		return TrainingResult{}, errors.New("scratch model: invalid shared training run")
 	}
@@ -64,7 +65,7 @@ func (c Construction) TrainShared(totalSteps int, policy trainingprogram.Optimiz
 	state := sharedTrainingState{}
 	execution, err := trainingprogram.Bind(c.Program(), []trainingprogram.Binding[sharedTrainingState]{
 		{Operator: ScratchOperatorBatch, Execute: func(state *sharedTrainingState) error {
-			document, err := nextDocument(context.Background(), batcher)
+			document, err := nextDocument(ctx, batcher)
 			if err == nil {
 				state.tokens, err = c.Tokens(document)
 			}

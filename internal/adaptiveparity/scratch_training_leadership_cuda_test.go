@@ -103,7 +103,7 @@ func TestScratchTrainingLeadership(t *testing.T) {
 	))(t)
 	compileWall := time.Since(compileStarted)
 	policy := trainingprogram.BuiltinOptimizerPolicy()
-	host := testcheck.Must(construction.TrainShared(oracle.Steps, policy))(t)
+	host := testcheck.Must(construction.TrainShared(t.Context(), oracle.Steps, policy))(t)
 	initStarted := time.Now()
 	trainer := testcheck.Must(scratchtrain.NewResidentTrainer(construction, oracle.Steps, policy))(t)
 	defer trainer.Close()

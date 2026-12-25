@@ -22,7 +22,7 @@ func TestScratchResidentTrajectoryParity(t *testing.T) {
 	construction := testcheck.Must(scratchmodel.Compile(scratchmodel.CorpusFacts{Documents: oracle.Documents, Seed: oracle.Seed, Steps: oracle.Steps}, scratchmodeltest.Profile(t)))(t)
 	const steps = 3
 	policy := trainingprogram.BuiltinOptimizerPolicy()
-	host := testcheck.Must(construction.TrainShared(steps, policy))(t)
+	host := testcheck.Must(construction.TrainShared(t.Context(), steps, policy))(t)
 	initializedAt := time.Now()
 	trainer := testcheck.Must(NewResidentTrainer(construction, steps, policy))(t)
 	defer trainer.Close()

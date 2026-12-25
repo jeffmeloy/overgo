@@ -177,20 +177,28 @@ func TestMOSSImageGenerationContract(t *testing.T) {
 	if !receipt.Recipe.Valid() {
 		t.Fatal("registered recipe missing")
 	}
-	t.Run("cancel-before-prepare", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		called := false
-		completion, err := handler.executeObservedOperation(ctx, &recordingReporter{}, recipe.TaskImageGen, receipt.Recipe, artifact.ID{}, func(context.Context, operation.Reporter) (operation.Completion, error) {
-			called = true
-			return operation.Completion{}, nil
-		})
-		if called || !errors.Is(err, context.Canceled) {
-			t.Fatal("cancelled preparation executed", called, err)
-		}
-		run, err := runrecord.RequireExactRun(t.Context(), store, completion.Run)
-		if err != nil || run.Outcome != runrecord.OutcomeCancelled {
-			t.Fatal("cancelled preparation lacks durable run", run, err)
+	// An operation cancelled before it is prepared does not execute; one cancelled as it executes returns no run of its
+	// own. Each keeps a cancelled run.
+	t.Run("cancelled", func(t *testing.T) {
+		for _, prepared := range []bool{false, true} {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if !prepared {
+				cancel()
+			}
+			called := false
+			completion, err := handler.executeObservedOperation(ctx, &recordingReporter{}, recipe.TaskImageGen, receipt.Recipe, artifact.ID{}, func(ctx context.Context, _ operation.Reporter) (operation.Completion, error) {
+				called = true
+				cancel()
+				return operation.Completion{}, ctx.Err()
+			})
+			if called != prepared || !errors.Is(err, context.Canceled) {
+				t.Fatalf("a cancelled operation, prepared %t, executed %t and ended %v", prepared, called, err)
+			}
+			run, err := runrecord.RequireExactRun(t.Context(), store, completion.Run)
+			if err != nil || run.Outcome != runrecord.OutcomeCancelled {
+				t.Fatalf("a cancelled operation, prepared %t, keeps the run %+v: %v", prepared, run, err)
+			}
 		}
 	})
 	listed, err := workspace.WorkflowCapabilities(t.Context(), workflowGeneration)

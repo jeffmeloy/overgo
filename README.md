@@ -19,13 +19,13 @@ verification, and activation.
 ## At a glance
 
 <!-- summary: go run ./cmd/validate -readme writes it from the newest scorecard record -->
-Derived from `scorecard-20261221T162730Z` (commit `eaefb0dd6183`, measured on linux (linux/amd64) alone):
+Derived from `scorecard-20261225T045339Z` (commit `54e2162ff0f1`, measured on linux (linux/amd64) alone):
 
 - **Active coverage:** 39 served models across 14 tasks, plus 10 active training recipes.
 - **Reliability:** 50 of 50 measured rows recorded 0% failures across their newest window.
-- **Text throughput (warm):** up to 550 tok/s decode (`Qwen2.5-0.5B`); up to 67,908 tok/s 4K prompt processing (`Qwen2.5-0.5B`).
+- **Text throughput (warm):** up to 548 tok/s decode (`Qwen2.5-0.5B`); up to 64,588 tok/s 4K prompt processing (`Qwen2.5-0.5B`).
 - **Top text quality:** `MMLU-Pro` 0.681 (`Qwen3.8 Flash Next`).
-- **Fastest user-size video clip:** 16.5 s (`LiveEdit`).
+- **Fastest user-size video clip:** 16.4 s (`LiveEdit`).
 <!-- end of the summary -->
 
 ## Capabilities
@@ -164,7 +164,7 @@ steps, is `go run ./cmd/validate -scorecard`; beyond these active models,
 registered architecture profiles are listed by `go run ./cmd/validate -models`.
 
 <!-- served-model table: go run ./cmd/validate -readme writes it from the newest scorecard record -->
-Read from the record `scorecard-20261221T162730Z`, published at commit `eaefb0dd6183`.
+Read from the record `scorecard-20261225T045339Z`, published at commit `54e2162ff0f1`.
 
 | Model | Modality | Input → output | Held-out quality | Peak device memory |
 | --- | --- | --- | --- | --- |
@@ -210,7 +210,7 @@ Read from the record `scorecard-20261221T162730Z`, published at commit `eaefb0dd
 <!-- end of the served-model table -->
 
 <!-- training line: go run ./cmd/validate -readme writes it from the training specifications and the newest scorecard record -->
-Training, by the strongest tier of each recipe's evidence in the [training report](docs/TRAINING_COMPATIBILITY.md): `capability-measured`, a held-out measure of what training changed, for MOSS-Image-SFT; `real-artifact-smoke`, a bounded run on the real model, of 1 to 200 steps, which shows the route runs and not that training converges, for Bonsai-27B-Q1, Carbon-500M, Fractale-350M, gemma-4-12B-it-fp8, gemma-4-E4B-it-bf16-GGUF, Hy-Embodied-RxBrain-1.0, Krea-2-Turbo, LiveEdit, Needle-seq2seq, Pocket-TTS, Qwen3.5-4B, Qwen3.5-9B-Q8, SenseNova-U1-8B-MoT, SimpleDiffusion-TPA-Rope, TabFM-1.0-classification, TabFM-1.0-regression, TimesFM-2.5-200M, Un-0, Unlimited-OCR, Wan2.1-T2V-1.3B. Held-out verdicts in the record `scorecard-20261221T162730Z`, published at commit `eaefb0dd6183`: Qwen2.5-0.5B, token accuracy 0.516 ±0.0078 against its base's 0.5 on 24 cases.
+Training, by the strongest tier of each recipe's evidence in the [training report](docs/TRAINING_COMPATIBILITY.md): `capability-measured`, a held-out measure of what training changed, for MOSS-Image-SFT; `real-artifact-smoke`, a bounded run on the real model, of 1 to 200 steps, which shows the route runs and not that training converges, for Bonsai-27B-Q1, Carbon-500M, Fractale-350M, gemma-4-12B-it-fp8, gemma-4-E4B-it-bf16-GGUF, Hy-Embodied-RxBrain-1.0, Krea-2-Turbo, LiveEdit, Needle-seq2seq, Pocket-TTS, Qwen3.5-4B, Qwen3.5-9B-Q8, SenseNova-U1-8B-MoT, SimpleDiffusion-TPA-Rope, TabFM-1.0-classification, TabFM-1.0-regression, TimesFM-2.5-200M, Un-0, Unlimited-OCR, Wan2.1-T2V-1.3B. Held-out verdicts in the record `scorecard-20261225T045339Z`, published at commit `54e2162ff0f1`: Qwen2.5-0.5B, token accuracy 0.516 ±0.0078 against its base's 0.5 on 24 cases.
 <!-- end of the training line -->
 
 ### Speed
@@ -230,40 +230,40 @@ median, and it is the time `go run ./cmd/validate -scorecard` prints where the
 newest run took one attempt.
 
 <!-- speed table: go run ./cmd/validate -readme writes it from the newest scorecard record -->
-Read from the record `scorecard-20261221T162730Z`, published at commit `eaefb0dd6183`.
+Read from the record `scorecard-20261225T045339Z`, published at commit `54e2162ff0f1`.
 
 | Model | pp, about 4,096 tokens | pp, about 16,384 tokens | tg |
 | --- | --- | --- | --- |
-| Bonsai-27B-Q1_0 | 1,887 tok/s, 4,096 tokens in 2.17 s | 1,530 tok/s, 16,384 tokens in 10.71 s | 56 tok/s |
-| Carbon-500M | 58,336 tok/s, 4,096 tokens in 0.07 s | — | 519 tok/s |
-| MiniCPM5-1B | 39,637 tok/s, 4,097 tokens in 0.10 s | 18,442 tok/s, 16,385 tokens in 0.89 s | 361 tok/s |
-| Qwen2.5-0.5B | 67,908 tok/s, 4,096 tokens in 0.06 s | 36,624 tok/s, 16,384 tokens in 0.45 s | 550 tok/s |
-| Qwen3.5-4B | 10,043 tok/s, 4,096 tokens in 0.41 s | 5,959 tok/s, 16,384 tokens in 2.75 s | 100 tok/s |
+| Bonsai-27B-Q1_0 | 1,869 tok/s, 4,096 tokens in 2.19 s | 1,527 tok/s, 16,384 tokens in 10.73 s | 56 tok/s |
+| Carbon-500M | 58,723 tok/s, 4,096 tokens in 0.07 s | — | 518 tok/s |
+| MiniCPM5-1B | 38,577 tok/s, 4,097 tokens in 0.11 s | 18,145 tok/s, 16,385 tokens in 0.90 s | 361 tok/s |
+| Qwen2.5-0.5B | 64,588 tok/s, 4,096 tokens in 0.06 s | 36,362 tok/s, 16,384 tokens in 0.45 s | 548 tok/s |
+| Qwen3.5-4B | 10,070 tok/s, 4,096 tokens in 0.41 s | 5,958 tok/s, 16,384 tokens in 2.75 s | 100 tok/s |
 | Qwen3.5-9B | 5,668 tok/s, 4,096 tokens in 0.72 s | 4,125 tok/s, 16,384 tokens in 3.97 s | 99 tok/s |
-| Qwen3.8 Flash Next | 2,920 tok/s, 4,096 tokens in 1.40 s | 3,370 tok/s, 16,384 tokens in 4.86 s | 169 tok/s |
-| Qwen3.8-27B | 1,839 tok/s, 4,096 tokens in 2.23 s | 1,505 tok/s, 16,384 tokens in 10.89 s | 49 tok/s |
-| Unlimited-OCR-bf16 | 24,398 tok/s, 4,096 tokens in 0.17 s | 20,484 tok/s, 16,385 tokens in 0.80 s | 470 tok/s |
+| Qwen3.8 Flash Next | 2,829 tok/s, 4,096 tokens in 1.45 s | 3,354 tok/s, 16,384 tokens in 4.89 s | 166 tok/s |
+| Qwen3.8-27B | 1,837 tok/s, 4,096 tokens in 2.23 s | 1,503 tok/s, 16,384 tokens in 10.90 s | 49 tok/s |
+| Unlimited-OCR-bf16 | 24,270 tok/s, 4,096 tokens in 0.17 s | 20,421 tok/s, 16,385 tokens in 0.80 s | 471 tok/s |
 | gemma-4-12B-it | 3,061 tok/s, 4,097 tokens in 1.34 s | 2,675 tok/s, 16,385 tokens in 6.13 s | 36 tok/s |
-| gemma-4-12B-it-fp8 | 3,643 tok/s, 4,097 tokens in 1.12 s | 3,101 tok/s, 16,385 tokens in 5.28 s | 49 tok/s |
-| gemma-4-E4B-it | 9,542 tok/s, 4,097 tokens in 0.43 s | 7,452 tok/s, 16,385 tokens in 2.20 s | 69 tok/s |
-| qwen25-05b-judged-proof | 34,836 tok/s, 4,096 tokens in 0.12 s | 24,020 tok/s, 16,384 tokens in 0.68 s | 340 tok/s |
+| gemma-4-12B-it-fp8 | 3,619 tok/s, 4,097 tokens in 1.13 s | 3,089 tok/s, 16,385 tokens in 5.30 s | 49 tok/s |
+| gemma-4-E4B-it | 9,492 tok/s, 4,097 tokens in 0.43 s | 7,382 tok/s, 16,385 tokens in 2.22 s | 69 tok/s |
+| qwen25-05b-judged-proof | 35,440 tok/s, 4,096 tokens in 0.12 s | 24,264 tok/s, 16,384 tokens in 0.68 s | 340 tok/s |
 | qwen25-05b-linux-abf3e440cf2c66e0 | 64,022 tok/s, 4,096 tokens in 0.06 s | 36,749 tok/s, 16,384 tokens in 0.45 s | 547 tok/s |
 | qwen25-05b-order-25 | 33,744 tok/s, 4,096 tokens in 0.12 s | 23,539 tok/s, 16,384 tokens in 0.70 s | 341 tok/s |
 
 | Model | time at the size a person asks for | where its newest attempt at a person's size went, after that attempt's own time |
 | --- | --- | --- |
-| Krea-2-Turbo | 63.8 s, median of 3 attempts from dropped files (2048 x 2048, 8 steps, flow Euler, shift 3.158) | 292.9 s: picture prompt encoded 241.5 s, picture denoised 48.5 s |
-| LiveEdit | 16.5 s, median of 3 attempts from dropped files (832 x 480, 33 frames, 4 steps, chunk-causal flow) | 93.7 s: files beside the model named 81.7 s |
-| MOSS-Image-SFT-797fa8e678b4f | 60.4 s, median of 3 attempts from dropped files (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 203.6 s: picture prompt encoded 79.4 s, picture denoised 123.4 s |
+| Krea-2-Turbo | 63.8 s, median of 3 attempts from dropped files (2048 x 2048, 8 steps, flow Euler, shift 3.158) | 60.5 s: picture prompt encoded 9.2 s, picture denoised 49.0 s |
+| LiveEdit | 16.4 s, median of 3 attempts from dropped files (832 x 480, 33 frames, 4 steps, chunk-causal flow) | 12.0 s: text encoder run 1.6 s, model session leased 3.4 s, source clip encoded 1.3 s, denoising pass 2.8 s, clip decoded 1.8 s |
+| MOSS-Image-SFT-797fa8e678b4f | 59.9 s, median of 3 attempts from dropped files (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 54.7 s: picture prompt encoded 6.4 s, picture denoised 47.6 s |
 | Self-Forcing | 25.5 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | 25.5 s: files beside the model named 4.8 s, model session leased 2.2 s, text encoder run 3.9 s, denoising pass 8.7 s, clip decoded 4.4 s |
-| SenseNova-U1-8B-MoT-Infographic-V3 | 110.2 s, median of 3 attempts from dropped files (2048 x 2048, 50 steps, flow Euler, guidance 4.5, shift 3) | 156.0 s: model session leased 58.3 s, model.routed-image-integrate 96.7 s |
-| SimpleDiffusion-TensorProductAttentionRope | 0.9 s from dropped files (256 x 256, 8 steps, Euler) | 0.9 s: model session leased 0.4 s, model.diffusion-image-integrate 0.4 s, run recorded 0.1 s |
-| Un-0 | 0.1 s from dropped files (8 x 8, 4 steps, Kuramoto Euler) | 0.1 s: model.oscillator-image-decode 0.0 s, (no part names) 0.1 s |
-| Un-0 | 0.1 s, median of 3 attempts from dropped files (16 x 16, 8 frames, 4 steps, Kuramoto Euler) | 0.1 s: model.oscillator-video-decode 0.0 s, (no part names) 0.1 s |
-| Wan2.1-Fun-1.3B-Camera | 111.9 s, median of 3 attempts from dropped files (832 x 480, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 8) | 111.2 s: files beside the model named 5.6 s, clip denoised 91.5 s |
-| Wan2.1-Fun-1.3B-Control | 195.9 s, median of 3 attempts from dropped files (960 x 544, 77 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 195.8 s: clip denoised 166.0 s |
-| Wan2.1-Fun-1.3B-InP | 120.4 s, median of 3 attempts from dropped files (480 x 768, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 119.9 s: clip denoised 100.7 s |
-| Wan2.1-T2V-1.3B | 241.8 s, median of 3 attempts from dropped files (832 x 480, 81 frames, 50 steps, flow UniPC, guidance 6, shift 5) | 241.8 s: clip denoised 226.5 s |
+| SenseNova-U1-8B-MoT-Infographic-V3 | 110.2 s, median of 3 attempts from dropped files (2048 x 2048, 50 steps, flow Euler, guidance 4.5, shift 3) | 106.3 s: model session leased 7.6 s, model.routed-image-integrate 97.7 s |
+| SimpleDiffusion-TensorProductAttentionRope | 2.6 s from dropped files (256 x 256, 50 steps, Euler) | 2.6 s: model session leased 0.3 s, model.diffusion-image-integrate 2.3 s |
+| Un-0 | 0.0 s, median of 2 attempts from dropped files (8 x 8, 4 steps, Kuramoto Euler) | 0.0 s: model.oscillator-image-decode 0.0 s, (no part names) 0.0 s |
+| Un-0 | 0.1 s, median of 3 attempts from dropped files (16 x 16, 8 frames, 4 steps, Kuramoto Euler) | 0.0 s: model loaded 0.0 s, model.oscillator-video-decode 0.0 s, (no part names) 0.0 s |
+| Wan2.1-Fun-1.3B-Camera | 111.2 s, median of 3 attempts from dropped files (832 x 480, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 8) | 107.7 s: clip denoised 92.5 s |
+| Wan2.1-Fun-1.3B-Control | 195.8 s, median of 3 attempts from dropped files (960 x 544, 77 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 191.5 s: clip denoised 166.0 s |
+| Wan2.1-Fun-1.3B-InP | 119.9 s, median of 3 attempts from dropped files (480 x 768, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 116.3 s: clip denoised 101.0 s |
+| Wan2.1-T2V-1.3B | 241.8 s, median of 3 attempts from dropped files (832 x 480, 81 frames, 50 steps, flow UniPC, guidance 6, shift 5) | 236.7 s: clip denoised 226.7 s |
 <!-- end of the speed table -->
 
 ### Matched draws against stable-diffusion.cpp
@@ -342,7 +342,7 @@ frame-floor parity is held in
 [path_comparisons.json](internal/scorecard/path_comparisons.json):
 
 <!-- workflow-parity: go run ./cmd/validate -readme writes it from the newest scorecard record and internal/scorecard/workflow_references.json -->
-Overgo's columns are read from the record `scorecard-20261221T162730Z`, published at commit `eaefb0dd6183`; each reference's columns are its own measurement.
+Overgo's columns are read from the record `scorecard-20261225T045339Z`, published at commit `54e2162ff0f1`; each reference's columns are its own measurement.
 
 | Model | Workflow | Reference | Measured on | Overgo time | Reference warm time | Overgo peak memory | Reference peak memory |
 | --- | --- | --- | --- | --- | --- | --- | --- |

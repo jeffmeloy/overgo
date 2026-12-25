@@ -24,13 +24,13 @@ const (
 // openRef2VADecode binds the decoders under root's vae directory to the video latent of clip and the audio latent of
 // sound, a clip on the same grid, or of clip itself where sound is empty.
 func openRef2VADecode(ctx context.Context, root, clip, sound string) (o FL2VAOutput, tracks fl2vaTracks, err error) {
-	video, audio, grid, err := readRef2VALatents(clip)
+	video, audio, grid, _, err := readRef2VALatents(clip)
 	if err != nil {
 		return o, tracks, err
 	}
 	if sound != "" {
 		var other [4]int
-		if _, audio, other, err = readRef2VALatents(sound); err != nil {
+		if _, audio, other, _, err = readRef2VALatents(sound); err != nil {
 			return o, tracks, err
 		}
 		if other[3] != grid[3] {

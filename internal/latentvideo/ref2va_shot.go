@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/checked"
 	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/heldfile"
 	"overgo/internal/latentimage"
@@ -164,15 +165,33 @@ func WriteRef2VACondition(ctx context.Context, root, output string, canvas image
 }
 
 // Ref2VADraw is one two-pass shot: its prompt, seed, the first pass's canvas and the refinement's, and its frames.
-// Drift, where given, makes it a later hop whose first pass is pulled toward hop 1's numbers; SaveTail saves the
-// first pass's tail for the next hop.
+// Continuation, where given, makes it a later hop whose first pass continues from the previous hop's saved tail, and
+// Drift pulls that pass toward hop 1's numbers; SaveTail saves the first pass's tail for the next hop.
 type Ref2VADraw struct {
 	Ref2VAPrompt
-	Seed     int64
-	Canvases [2]image.Point
-	Frames   int
-	Drift    *[2][fl2vaChannels]float32
-	SaveTail bool
+	Seed         int64
+	Canvases     [2]image.Point
+	Frames       int
+	Continuation string
+	Drift        *[2][fl2vaChannels]float32
+	SaveTail     bool
+}
+
+// Ref2VADrift is hop 1's drift numbers as BookStudio's drift file holds them, [[24 means],[24 deviations]], each
+// rounded to float32 from the float64 it is read as, as torch takes them.
+func Ref2VADrift(stats [][]float64) (*[2][fl2vaChannels]float32, error) {
+	var drift [2][fl2vaChannels]float32
+	if len(stats) != len(drift) || len(stats[0]) != fl2vaChannels || len(stats[1]) != fl2vaChannels {
+		return nil, errors.New("Ref2VA: drift numbers are [[24 means],[24 deviations]]")
+	}
+	for i, row := range stats {
+		for c, x := range row {
+			if drift[i][c] = float32(x); !checked.Finite32(drift[i][c]) {
+				return nil, errors.New("Ref2VA: nonfinite drift numbers")
+			}
+		}
+	}
+	return &drift, nil
 }
 
 // DecodeRef2VASound decodes one reference sound, a WAV or a FLAC, and refuses any not at the audio VAE's rate, which
@@ -210,7 +229,7 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 	}
 	files, upscaler := Ref2VAFiles(root)
 	passes := [2]Ref2VASample{
-		{Steps: len(p.Sigmas) - 1, Denoise: 1, Seed: shot.Seed, Sigmas: p.Sigmas, Drift: shot.Drift},
+		{Steps: len(p.Sigmas) - 1, Denoise: 1, Seed: shot.Seed, Sigmas: p.Sigmas, Drift: shot.Drift, Continuation: shot.Continuation},
 		{Steps: p.RefineSteps, Denoise: p.RefineDenoise, Seed: shot.Seed + p.RefineSeed},
 	}
 	var sounds []ref2vaSound
@@ -239,7 +258,7 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		clips.Refined = clip
 		if i == 0 {
 			if shot.SaveTail {
-				if clips, err = clips.saveTail(clip, dir, shot.Drift); err != nil {
+				if clips, err = clips.saveTail(clip, dir, shot.Continuation != ""); err != nil {
 					return clips, err
 				}
 			}
@@ -387,19 +406,19 @@ type Ref2VAClips struct {
 	Reference                      *[2][fl2vaChannels]float32
 }
 
-// saveTail writes the tail of the first pass's clip into dir, drawn with overlap where drift made it a later hop, and
+// saveTail writes the tail of the first pass's clip into dir, drawn with overlap where it continued a previous hop, and
 // computes the drift reference of a first hop.
-func (c Ref2VAClips) saveTail(clip, dir string, drift *[2][fl2vaChannels]float32) (Ref2VAClips, error) {
-	video, audio, grid, err := readRef2VALatents(clip)
+func (c Ref2VAClips) saveTail(clip, dir string, continued bool) (Ref2VAClips, error) {
+	video, audio, grid, _, err := readRef2VALatents(clip)
 	if err != nil {
 		return c, err
 	}
 	overlap := 0
-	if drift == nil {
+	if continued {
+		overlap = ref2vaContext
+	} else {
 		reference := ref2vaDriftReference(video, grid[0], grid[1]*grid[2])
 		c.Reference = &reference
-	} else {
-		overlap = ref2vaContext
 	}
 	c.Tail = filepath.Join(dir, "tail.h3latent")
 	return c, writeRef2VATail(c.Tail, video, audio, grid, overlap)

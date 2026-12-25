@@ -111,8 +111,9 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 
 // renderRef2VA draws BookStudio's two-pass shot (latentvideo.Ref2VA) under -media-out: each pass's condition and clip
 // latent in its own directory, the first pass resized to the second canvas between them, and clip.mp4, the refined
-// video with the first pass's audio. Each part of the shot is timed, and the device memory it held read, on one
-// ledger.
+// video with the first pass's audio; a later hop continues from -continue-tail pulled toward -drift's numbers, and
+// -save-tail keeps tail.h3latent and, for a first hop, its drift numbers in drift.json. Each part of the shot is
+// timed, and the device memory it held read, on one ledger.
 func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Point, frames int, pictures []image.Image, refs []artifact.ID, binaryID artifact.ID, audio int, sounds []media.DecodedAudio) error {
 	packed, upscaler := latentvideo.Ref2VAFiles(o.modelPath)
 	roots, err := dataroot.Resolve()
@@ -142,16 +143,46 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 	if inputs[filepath.Base(packed.Transformer)].DigestHex() != profile.Transformer {
 		return errors.New("Ref2VA: expected the PRISM DMAD/PDMD int8 transformer")
 	}
-	seed := int64(o.captionSeed)
-	staged, ledger := processmeasure.WithDeviceStages(ctx, driver.StagePeakBytes, driver.ResetStagePeakBytes)
-	clips, err := latentvideo.SampleRef2VAShot(staged, o.modelPath, o.mediaOut, latentvideo.Ref2VADraw{
+	seed, out := int64(o.captionSeed), filepath.Join(o.mediaOut, "clip.mp4")
+	draw := latentvideo.Ref2VADraw{
 		Ref2VAPrompt: latentvideo.Ref2VAPrompt{Prompt: o.h3Image, Pictures: pictures, Labels: audio, Sounds: sounds},
-		Seed:         seed, Canvases: canvases, Frames: frames,
-	})
+		Seed:         seed, Canvases: canvases, Frames: frames, Continuation: o.ref2vaTail, SaveTail: o.saveTail,
+	}
+	for _, p := range []string{o.ref2vaTail, o.ref2vaDrift} {
+		if p == "" {
+			continue
+		}
+		id, err := artifact.IdentifyFile(artifact.KindFile, p)
+		if err != nil {
+			return err
+		}
+		inputs[filepath.Base(p)] = id
+	}
+	if o.ref2vaDrift != "" {
+		var stats [][]float64
+		if err := jsonfile.Decode(o.ref2vaDrift, &stats); err != nil {
+			return err
+		}
+		if draw.Drift, err = latentvideo.Ref2VADrift(stats); err != nil {
+			return err
+		}
+	}
+	staged, ledger := processmeasure.WithDeviceStages(ctx, driver.StagePeakBytes, driver.ResetStagePeakBytes)
+	clips, err := latentvideo.SampleRef2VAShot(staged, o.modelPath, o.mediaOut, draw)
 	if err != nil {
 		return err
 	}
-	out := filepath.Join(o.mediaOut, "clip.mp4")
+	saved := []string{clips.First, clips.Upscaled, clips.Refined, out}
+	if clips.Tail != "" {
+		saved = append(saved, clips.Tail)
+	}
+	if clips.Reference != nil {
+		reference := filepath.Join(o.mediaOut, "drift.json")
+		if err := jsonfile.Write(reference, clips.Reference, 0644); err != nil {
+			return err
+		}
+		saved = append(saved, reference)
+	}
 	clip, sound := clips.Saved()
 	if err := latentvideo.DecodeRef2VA(staged, o.modelPath, clip, sound, out); err != nil {
 		return err
@@ -165,7 +196,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		return err
 	}
 	files := map[string]artifact.ID{}
-	for _, p := range []string{clips.First, clips.Upscaled, clips.Refined, out} {
+	for _, p := range saved {
 		id, err := artifact.IdentifyFile(artifact.KindFile, p)
 		if err != nil {
 			return err

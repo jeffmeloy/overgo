@@ -6,16 +6,6 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its port copied whole from the commit new SQA named, the hop chain, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-guide-anchor",
-          "title": "Continue an H3 shot from the previous hop's first-pass latent tail and drift numbers, as BookStudio v14 chains hops.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3GuidedShot$'",
-          "files": [
-            "internal/latentvideo",
-            "cmd/evaluate"
-          ],
-          "rationale": "v14 chains hops with no VAE round trip. The shot's first pass takes the previous hop's tail as guide rows and hop 1's drift numbers, corrects its latent before the upscale and saves its own tail; the second pass has no guide and audio stays the first pass's. Held in one call's velocity against ComfyUI's, then a 39-frame two-pass guided draw within a multiple of ComfyUI's own kernel spread. Limits: says nothing of seam quality, and the routed 362-frame hop with guide rows as sinks is not recorded."
-        },
-        {
           "id": "h3-guide-served",
           "title": "Serve a continued H3 shot: a stored tail in, the hop's tail and hop 1's drift numbers out.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedH3Ref2VAShot$'",
@@ -24,10 +14,7 @@
             "internal/server",
             "internal/mediacapability"
           ],
-          "rationale": "Fields continuation_latent_id, overlap_frames (22 with a continuation, else 0), drift_stats (2 by 24, required with a continuation, as v14 refuses a hop with no drift file) and save_tail; the response carries tail_latent_id and hop 1's drift_stats. No new test: one continued 39-frame case in the served shot test. Open: how the workflow runtime stores a second output artifact. BookStudio confirms the names, then lifts its refusal of continued ref2va requests on its side.",
-          "depends_on": [
-            "bookstudio-integration/h3-guide-anchor"
-          ]
+          "rationale": "Fields continuation_latent_id, overlap_frames (22 with a continuation, else 0), drift_stats (2 by 24, required with a continuation, as v14 refuses a hop with no drift file) and save_tail; the response carries tail_latent_id and hop 1's drift_stats. No new test: one continued 39-frame case in the served shot test. Open: how the workflow runtime stores a second output artifact. BookStudio confirms the names, then lifts its refusal of continued ref2va requests on its side."
         },
         {
           "id": "platos-key-text",
@@ -86,10 +73,7 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Counted 12-25: v14 attaches it only to a scene's first hop at a location an earlier scene used (no music-bed test). In the one staged v14 film that is 1 of 25 hops; no staged hop is stamped and no render here used it. It needs the MiniMaxH3Mod node pack (54f93eb, MIT, not on this machine) for a recording and a causal multi-frame H3 VAE encoder trunk lacks; its audio block fits a reference sound and its video rows the guide's packing. Decision build-refmod.",
-          "depends_on": [
-            "bookstudio-integration/h3-guide-anchor"
-          ]
+          "rationale": "Counted 12-25: v14 attaches it only to a scene's first hop at a location an earlier scene used (no music-bed test). In the one staged v14 film that is 1 of 25 hops; no staged hop is stamped and no render here used it. It needs the MiniMaxH3Mod node pack (54f93eb, MIT, not on this machine) for a recording and a causal multi-frame H3 VAE encoder trunk lacks; its audio block fits a reference sound and its video rows the guide's packing. Decision build-refmod."
         }
       ]
     },

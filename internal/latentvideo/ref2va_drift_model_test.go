@@ -56,7 +56,7 @@ func TestRef2VADriftAndTailAgainstComfy(t *testing.T) {
 			}
 		}
 	}
-	video, audio, grid, err := readRef2VALatents(filepath.Join(dir, "long-routed.safetensors"))
+	video, audio, grid, _, err := readRef2VALatents(filepath.Join(dir, "long-routed.safetensors"))
 	testcheck.NoError(t, err)
 	frames, cells := grid[0], grid[1]*grid[2]
 	var staged [2][fl2vaChannels]float32

@@ -66,6 +66,9 @@ type Ref2VASample struct {
 	// Drift, where given, is hop 1's channel means and deviations (ref2vaDriftReference) that this clip's body is
 	// pulled toward before it is saved.
 	Drift *[2][fl2vaChannels]float32
+	// Continuation, where given, is a previous hop's saved tail (writeRef2VATail) whose last ref2vaContext frames the
+	// clip continues from.
+	Continuation string
 }
 
 // refFirstOffset is how far along the model's schedule ComfyUI 892d255e7's er_sde moves a first level of 1, where a
@@ -88,6 +91,11 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 	r := latentimage.H3AVRequest{Width: s.Width / fl2vaStride, Height: s.Height / fl2vaStride, Frames: fl2vaLatentFrames(s.Frames), Ticks: audioTicks(s.Frames, refFPS), Seed: s.Seed}
 	if err := readRef2VACondition(s.Condition, &r); err != nil {
 		return err
+	}
+	if s.Continuation != "" {
+		if r.Guide, err = readRef2VATail(s.Continuation, r); err != nil {
+			return err
+		}
 	}
 	table, err := sampling.ShiftedFlowTable(refLevels, latentimage.H3VideoShift)
 	if err != nil {
@@ -250,7 +258,7 @@ func readRef2VACondition(path string, r *latentimage.H3AVRequest) (err error) {
 
 // readRef2VAClip reads the clip a refinement starts from into the sampler's carrier, video then audio.
 func readRef2VAClip(path string, r latentimage.H3AVRequest, carrier []float32) error {
-	video, audio, grid, err := readRef2VALatents(path)
+	video, audio, grid, _, err := readRef2VALatents(path)
 	if err != nil {
 		return err
 	}
@@ -264,31 +272,52 @@ func readRef2VAClip(path string, r latentimage.H3AVRequest, carrier []float32) e
 	return nil
 }
 
-// readRef2VALatents reads a sampled clip, its video [1,24,T,H,W] and audio [1,32,2,t], and their grid T, H, W and t.
-func readRef2VALatents(path string) (video, audio []float32, grid [4]int, err error) {
+// readRef2VATail reads a previous hop's saved tail as the guide of the clip r draws, with BookStudio's context, and
+// refuses one off the clip's grid, as SGUN refuses a resolution change. A tail whose metadata gives no overhang has
+// the one its own frames leave, as SGUN's guide takes it.
+func readRef2VATail(path string, r latentimage.H3AVRequest) (*latentimage.H3AVTail, error) {
+	video, audio, grid, metadata, err := readRef2VALatents(path)
+	if err != nil {
+		return nil, err
+	}
+	if grid[1] != r.Height || grid[2] != r.Width {
+		return nil, fmt.Errorf("Ref2VA: the tail's grid is %dx%d, the clip's %dx%d", grid[2], grid[1], r.Width, r.Height)
+	}
+	overhang := ref2vaOverhang(grid)
+	if saved, ok := metadata["h3_audio_overhang"]; ok {
+		if overhang, err = strconv.ParseFloat(saved, 64); err != nil {
+			return nil, err
+		}
+	}
+	return &latentimage.H3AVTail{Video: video, Frames: grid[0], Audio: audio, Overhang: overhang, Context: ref2vaContext}, nil
+}
+
+// readRef2VALatents reads a sampled clip, its video [1,24,T,H,W] and audio [1,32,2,t], their grid T, H, W and t, and
+// the file's metadata.
+func readRef2VALatents(path string) (video, audio []float32, grid [4]int, metadata map[string]string, err error) {
 	clip, err := safetensors.OpenFile(path)
 	if err != nil {
-		return nil, nil, grid, err
+		return nil, nil, grid, nil, err
 	}
 	defer func() { err = errors.Join(err, clip.Close()) }()
 	if _, ok := clip.Tensors["noise_mask"]; ok {
-		return nil, nil, grid, errors.New("Ref2VA sampling would discard the motion noise_mask")
+		return nil, nil, grid, nil, errors.New("Ref2VA sampling would discard the motion noise_mask")
 	}
 	v, a := clip.Tensors["video"], clip.Tensors["audio"]
 	if len(clip.Tensors) != 2 || v.DType != "F32" || a.DType != "F32" || len(v.Shape) != 5 || len(a.Shape) != 4 ||
 		!slices.Equal(v.Shape[:2], []uint64{1, fl2vaChannels}) || !slices.Equal(a.Shape[:3], []uint64{1, audioChannels, audioStreams}) {
-		return nil, nil, grid, errors.New("Ref2VA: the clip is not an F32 video [1,24,T,H,W] and audio [1,32,2,t]")
+		return nil, nil, grid, nil, errors.New("Ref2VA: the clip is not an F32 video [1,24,T,H,W] and audio [1,32,2,t]")
 	}
 	if video, err = safetensors.ReadF32(v); err != nil {
-		return nil, nil, grid, err
+		return nil, nil, grid, nil, err
 	}
 	if audio, err = safetensors.ReadF32(a); err != nil {
-		return nil, nil, grid, err
+		return nil, nil, grid, nil, err
 	}
 	if !checked.AllFinite32(video) || !checked.AllFinite32(audio) {
-		return nil, nil, grid, errors.New("Ref2VA: nonfinite clip")
+		return nil, nil, grid, nil, errors.New("Ref2VA: nonfinite clip")
 	}
-	return video, audio, [4]int{int(v.Shape[2]), int(v.Shape[3]), int(v.Shape[4]), int(a.Shape[3])}, nil
+	return video, audio, [4]int{int(v.Shape[2]), int(v.Shape[3]), int(v.Shape[4]), int(a.Shape[3])}, clip.Metadata[filepath.Base(path)], nil
 }
 
 // ref2vaChannelStats returns each channel's mean and population deviation over latent frames [start, end) of a planar
@@ -351,10 +380,8 @@ func ref2vaDrift(video []float32, frames, cells int, reference [2][fl2vaChannels
 // output as SGUN's latent_io.save_h3_latent writes a .h3latent: the overlap the hop was drawn with and the audio's
 // overhang past the whole clip's frames, printed as Python prints a float, beside the joint format's name.
 func writeRef2VATail(output string, video, audio []float32, grid [4]int, overlap int) error {
-	frames, cells := (grid[0]-2)/fl2vaAdvance*fl2vaKeep+fl2vaOverlap, grid[1]*grid[2]
-	// Audio ticks per frame, rounded once to float64 before it multiplies, as ComfyUI's FRAME_RESCALE is.
-	rescale := float64(audioRate/audioHop) / refFPS
-	overhang := strconv.FormatFloat(float64(grid[3])-float64(float64(frames)*rescale), 'g', -1, 64)
+	cells := grid[1] * grid[2]
+	overhang := strconv.FormatFloat(ref2vaOverhang(grid), 'g', -1, 64)
 	if !strings.ContainsAny(overhang, ".e") {
 		overhang += ".0"
 	}
@@ -372,4 +399,12 @@ func writeRef2VATail(output string, video, audio []float32, grid [4]int, overlap
 		"segment_info":      fmt.Sprintf(`{"context_frames": %d, "overlap_frames": %d}`, ref2vaContext, overlap),
 		"h3_audio_overhang": overhang,
 	})
+}
+
+// ref2vaOverhang is how many ticks a clip's audio runs past its pixel frames.
+func ref2vaOverhang(grid [4]int) float64 {
+	frames := (grid[0]-2)/fl2vaAdvance*fl2vaKeep + fl2vaOverlap
+	// Audio ticks per frame, rounded once to float64 before it multiplies, as ComfyUI's FRAME_RESCALE is.
+	rescale := float64(audioRate/audioHop) / refFPS
+	return float64(grid[3]) - float64(float64(frames)*rescale)
 }

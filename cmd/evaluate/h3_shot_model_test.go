@@ -3,6 +3,8 @@
 package main
 
 import (
+	"errors"
+	"maps"
 	"math"
 	"path/filepath"
 	"slices"
@@ -11,6 +13,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
+	"overgo/internal/latentimage"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/overgodbtest"
@@ -18,6 +21,7 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
+	"overgo/internal/torchrng"
 )
 
 // ComfyUI 892d255e7's recording of BookStudio v14's two-pass Ref2VA graph on PRISM (golden.py beside the fixtures):
@@ -65,16 +69,12 @@ import (
 // experiments/h3-video/ref2va-long/native (shot/shot.json's receipt and measured.log), and the host's peak moved with
 // the collector's pace, 6.0, 7.1, 7.3 and 10.6 GiB over four runs of the one shot.
 func TestMiniMaxH3Ref2VAParity(t *testing.T) {
-	const drawReach, soundReach, frameReach, latentDetail, frameDetail = 4, 2, 3, 0.03, 0.15
+	const soundReach, frameReach, latentDetail, frameDetail = 2, 3, 0.03, 0.15
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	experiments := roots.RoleRoot(dataroot.RoleExperiments)
 	sample, recorded := filepath.Join(experiments, "h3-video", "ref2va-sample"), filepath.Join(experiments, "h3-video", "ref2va-v14")
 	long, wide := filepath.Join(experiments, "h3-video", "ref2va-long"), filepath.Join(experiments, "h3-video", "ref2va-two-pass", "wide.safetensors")
-	pictures := []string{filepath.Join(experiments, "h3-still", "red", "output.png"), filepath.Join(experiments, "h3-still", "separate-seed", "output.png")}
-	for path, digest := range map[string]string{
-		pictures[0]:                       "fa55ce4ab82386be44557f42dec440596f28dcc4a047cda81e0b32305d82e684",
-		pictures[1]:                       "a2d9a13bc944dbf6c25f93cf414eb1c8db647edc028a58850663af26cc1350ba",
-		filepath.Join(sample, "bell.wav"): "2183f7dfd7ef3ab59a986fed7a77780b86265eb21932b696e7351d0728d20720",
+	pinShotFixtures(t, map[string]string{
 		filepath.Join(sample, "condition.safetensors"):           "d3eacdc2cbd7faff095a8f13ea5afa93eb31b091f45eca89c8cc2f8ae848a36d",
 		filepath.Join(recorded, "golden.safetensors"):            "b76c34ba048ef3260d920e8361275186c62033858f867bc465e4f33b15deb8d1",
 		filepath.Join(recorded, "sibling.safetensors"):           "1ad5aedebe937fb7e267f3b9555fb5792776c28d086d204e9f02862af5980e9d",
@@ -89,34 +89,7 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 		filepath.Join(long, "refined.safetensors"):           "2cc36522d46885e21edc6ab37370890d8830e37a1b7d7c1370cba6a117cc0f9b",
 		filepath.Join(long, "step-routed.safetensors"):       "3951684115039f1fbb36108496a28c16ef422e3fa3caef58e2ce9adb3840bd1d",
 		filepath.Join(long, "step-routed-plain.safetensors"): "88039c043beddab883330b891f8db509a26d46b293d1dcfc4d407ff8914fa6ea",
-	} {
-		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t).DigestHex() != digest {
-			t.Fatalf("unexpected fixture %s", path)
-		}
-	}
-	// The verb remembers what it identified in the store, so it runs against one of the test's own.
-	private, _ := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
-	t.Setenv(dataroot.Env, filepath.Dir(private.Store))
-
-	// distances are a native value's and ComfyUI's other value's squared distances from a recording.
-	distances := func(what string, got, want, own []float32) (native, comfy float64) {
-		if len(got) != len(want) || len(own) != len(want) {
-			t.Fatalf("%s: %d native values and %d of ComfyUI's other against the recording's %d", what, len(got), len(own), len(want))
-		}
-		var size float64
-		for i, v := range want {
-			d, s := float64(got[i])-float64(v), float64(own[i])-float64(v)
-			native, comfy, size = native+d*d, comfy+s*s, size+float64(v)*float64(v)
-		}
-		t.Logf("%s: native %.4f of the recording, ComfyUI's other %.4f", what, math.Sqrt(native/size), math.Sqrt(comfy/size))
-		return native, comfy
-	}
-	apart := func(what string, got, want, own []float32, reach float64) {
-		t.Helper()
-		if native, comfy := distances(what, got, want, own); !(native <= reach*reach*comfy) {
-			t.Fatalf("%s diverged from ComfyUI's recording", what)
-		}
-	}
+	})
 	// detail sums the squared differences between neighbours along each row and column of a stack of pictures whose
 	// rows hold row values, a pixel's step apart.
 	detail := func(at func(int) float64, values, rows, row, step int) (energy float64) {
@@ -138,15 +111,6 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 		if !(math.Abs(native/comfy-1) <= reach) {
 			t.Fatalf("%s holds other detail than ComfyUI's recording", what)
 		}
-	}
-	read := func(path string, frames, height, width, ticks uint64) (video, audio []float32) {
-		source := testcheck.Must(safetensors.OpenFile(path))(t)
-		defer func() { testcheck.NoError(t, source.Close()) }()
-		v, a := source.Tensors["video"], source.Tensors["audio"]
-		if len(source.Tensors) != 2 || v.DType != "F32" || a.DType != "F32" || !slices.Equal(v.Shape, []uint64{1, 24, frames, height, width}) || !slices.Equal(a.Shape, []uint64{1, 32, 2, ticks}) {
-			t.Fatalf("%s changed shape or precision", path)
-		}
-		return testcheck.Must(safetensors.ReadF32(v))(t), testcheck.Must(safetensors.ReadF32(a))(t)
 	}
 	tool := testcheck.Must(media.FFmpeg())(t)
 	decode := func(path string, stream ...string) []byte {
@@ -207,36 +171,26 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 		testcheck.NoError(t, latentvideo.SampleRef2VA(t.Context(), filepath.Join(roots.References("bookstudio"), "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors"), routed, latentvideo.Ref2VASample{
 			Condition: clip.condition, Start: clip.start, Width: clip.width, Height: clip.height, Frames: clip.frames,
 			Steps: len(clip.sigmas) - 1, Denoise: 1, Seed: 42 + profile.RefineSeed, Sigmas: clip.sigmas}))
-		gotVideo, gotAudio := read(routed, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
-		plainVideo, plainAudio := read(clip.plain, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
-		extraVideo, extraAudio := read(clip.tokens, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
+		gotVideo, gotAudio := readShotClip(t, routed, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
+		plainVideo, plainAudio := readShotClip(t, clip.plain, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
+		extraVideo, extraAudio := readShotClip(t, clip.tokens, clip.shape[0], clip.shape[1], clip.shape[2], clip.shape[3])
 		streams := []struct {
 			name               string
 			got, plain, tokens []float32
 		}{{clip.name + " video", gotVideo, plainVideo, extraVideo}, {clip.name + " audio", gotAudio, plainAudio, extraAudio}}
 		for _, stream := range streams[:clip.kept] {
-			if native, comfy := distances(stream.name, stream.got, stream.plain, stream.tokens); !(native <= comfy) {
+			if native, comfy := shotDistances(t, stream.name, stream.got, stream.plain, stream.tokens); !(native <= comfy) {
 				t.Fatalf("%s sits further from comfy_kitchen's routing than its routing with extra tokens does", stream.name)
 			}
 		}
 	}
 
 	// The shot is drawn from its prompt and held to ComfyUI's recording of its length.
-	out := filepath.Join(t.TempDir(), "shot")
-	testcheck.NoError(t, runEvaluationCommand("-render-ref2va", "The teapot in <Picture 1> slowly turns blue like the one in <Picture 2>. A bell rings as in <Audio 1>.",
-		"-model-path", roots.References("bookstudio"), "-media-out", out, "-ref-image", pictures[0], "-ref-image", pictures[1], "-ref-audio", filepath.Join(sample, "bell.wav"),
-		"-seed", "42", "-render-set", "width=960,height=544,frames=22,refine_width=1344,refine_height=768"))
-	var receipt struct {
-		Stages   []processmeasure.Part `json:"stages"`
-		Resident uint64                `json:"peak_resident_bytes"`
-	}
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(out, "shot.json"), &receipt))
+	out, receipt := drawRef2VASample(t, roots, "-seed", "42", "-render-set", "width=960,height=544,frames=22,refine_width=1344,refine_height=768")
 	var parts []string
 	for _, part := range receipt.Stages {
 		parts = append(parts, part.Name)
-		t.Logf("%s: %.1f s, %.2f GiB of the card at most", part.Name, part.Wall.Seconds(), float64(part.PeakDeviceBytes)/(1<<30))
 	}
-	t.Logf("shot: %.2f GiB of host memory at most", float64(receipt.Resident)/(1<<30))
 	if !slices.Equal(parts, []string{"pass-one condition", "pass-one sample", "upscale", "refine condition", "refine sample", "decode"}) || receipt.Resident == 0 ||
 		slices.ContainsFunc(receipt.Stages, func(part processmeasure.Part) bool { return part.Wall <= 0 || part.PeakDeviceBytes == 0 }) {
 		t.Fatal("shot's receipt does not name what each of its parts took")
@@ -248,11 +202,11 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 		{"first pass", filepath.Join(out, "pass-one", "clip.safetensors"), filepath.Join(recorded, "golden.safetensors"), filepath.Join(recorded, "sibling.safetensors"), 34, 60},
 		{"refinement", filepath.Join(out, "refine", "clip.safetensors"), filepath.Join(recorded, "golden-refined.safetensors"), filepath.Join(recorded, "sibling-refined.safetensors"), 48, 84},
 	} {
-		video, audio := read(pass.native, 7, pass.height, pass.width, 37)
-		wantVideo, wantAudio := read(pass.comfy, 7, pass.height, pass.width, 37)
-		ownVideo, ownAudio := read(pass.sibling, 7, pass.height, pass.width, 37)
-		apart(pass.name+" video", video, wantVideo, ownVideo, drawReach)
-		apart(pass.name+" audio", audio, wantAudio, ownAudio, drawReach)
+		video, audio := readShotClip(t, pass.native, 7, pass.height, pass.width, 37)
+		wantVideo, wantAudio := readShotClip(t, pass.comfy, 7, pass.height, pass.width, 37)
+		ownVideo, ownAudio := readShotClip(t, pass.sibling, 7, pass.height, pass.width, 37)
+		shotApart(t, pass.name+" video", video, wantVideo, ownVideo, shotDrawReach)
+		shotApart(t, pass.name+" audio", audio, wantAudio, ownAudio, shotDrawReach)
 		if pass.height == 48 {
 			energy := func(clip []float32) float64 {
 				return detail(func(i int) float64 { return float64(clip[i]) }, len(clip), int(pass.height), int(pass.width), 1)
@@ -262,6 +216,172 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 	}
 	native, comfy := video(filepath.Join(out, "clip.mp4")), video(filepath.Join(recorded, "recording.mp4"))
 	detailed("saved frames", energy(native), energy(comfy), frameDetail)
-	apart("saved frames", pooled(native), pooled(comfy), pooled(video(filepath.Join(recorded, "sibling.mp4"))), frameReach)
-	apart("saved sound", level(filepath.Join(out, "clip.mp4")), level(filepath.Join(recorded, "recording.mp4")), level(filepath.Join(recorded, "sibling.mp4")), soundReach)
+	shotApart(t, "saved frames", pooled(native), pooled(comfy), pooled(video(filepath.Join(recorded, "sibling.mp4"))), frameReach)
+	shotApart(t, "saved sound", level(filepath.Join(out, "clip.mp4")), level(filepath.Join(recorded, "recording.mp4")), level(filepath.Join(recorded, "sibling.mp4")), soundReach)
+}
+
+// ComfyUI 892d255e7's recording of a continued hop as BookStudio v14 chains them (experiments/h3-video/ref2va-guide's
+// golden.py): ref2va-sample's condition, SGUN b4330fd's continuation guide of a staged hop's tail (tail-sh01) with
+// 22 frames of context, a 39-frame first pass from seed 7034, the drift correction toward that hop's numbers
+// (drift-sh01.json), the saved tail, and the refinement with no guide, each attending through comfy_kitchen's int8
+// kernel and again through torch's (the sibling). The guide enters the network as rows ahead of the references, which
+// one model call at the first level shows: the native velocity at ComfyUI's first input against its recording. The
+// continued shot through the verb then lands within its sibling's spread on both passes, and the tail it saves holds
+// the first pass's last 12 latents and 65 ticks with SGUN's metadata. A 12-latent clip leaves a drift body shorter
+// than three latents, so the correction keeps the clip as it is, as ComfyUI's did; TestRef2VADriftAndTailAgainstComfy
+// holds the correction itself. Limits: the refinement's sibling attends densely where the refinement is routed, so
+// its distance is a kernel's and a routing's and its bar is looser than a routed sibling's would be; a draw is
+// chaotic, so landing in the spread says nothing of the seam's quality; and the 362-frame hop, routed with the guide
+// rows among the sinks, is not recorded.
+func TestMiniMaxH3GuidedShot(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-video", "ref2va-guide")
+	in := func(name string) string { return filepath.Join(dir, name) }
+	pinShotFixtures(t, map[string]string{
+		in("condition.safetensors"):       "d3eacdc2cbd7faff095a8f13ea5afa93eb31b091f45eca89c8cc2f8ae848a36d",
+		in("tail-sh01.h3latent"):          "70be47cb0cba09de777ee53a1db48984f15d719fc6fc170faaac65052a710a3a",
+		in("drift-sh01.json"):             "7d83f28acc9ccfb45915cd4d2d35ebce601dd171759cc27bdf875237adc9202b",
+		in("velocity.safetensors"):        "3eaf8554db91218ad00a39ebda2338e89dd21c43e0fe97456a8339f167b32d77",
+		in("golden.safetensors"):          "f902496bb004679df03d7807c5e694dc52e8c959e9dcfe120bd5fbd247c316a2",
+		in("sibling.safetensors"):         "501b4c7ccb79aeafd8fb8fc89cce1b7a9eed688193c432d856c876175a36f3da",
+		in("golden-refined.safetensors"):  "57283dac278ac69705ed7765a1beb23e63fe9bc7db80c7965c65d9e8120ccc28",
+		in("sibling-refined.safetensors"): "e3b54197337685c9651119185fb939da11048cd45f8f6a9ece048ccd5501f3c7",
+		in("shot-tail.h3latent"):          "06c8770f46bccd27c47b67f2c32f4ddb1ade91fffe1c1d55fc61ff8befa602fc",
+	})
+	const seed, frames, latents, height, width, ticks = 7034, 39, 12, 34, 60, 65
+
+	// One step from full strength to none returns the latent less its level times the velocity, so the velocity is
+	// what the step took away over the level; ComfyUI's timestep is that level over its 1000 levels. The audio the
+	// pass carries is the stream's own scaled by H3VideoShift/H3AudioShift, which at this level rounds the model's
+	// own carry and the audio's level to one: the carried velocity is (1-k)x+kv of the stream's own latent x and
+	// velocity v that ComfyUI's hook records, with k that ratio, and taking it back leaves BF16 roundings of those
+	// terms far inside the bar.
+	step := filepath.Join(t.TempDir(), "step.safetensors")
+	testcheck.NoError(t, latentvideo.SampleRef2VA(t.Context(), filepath.Join(roots.References("bookstudio"), "diffusion_models", "PRISM_DMAD_PDMD_int8.safetensors"), step, latentvideo.Ref2VASample{
+		Condition: in("condition.safetensors"), Continuation: in("tail-sh01.h3latent"), Width: 960, Height: 544, Frames: frames,
+		Steps: 1, Denoise: 1, Seed: seed, Sigmas: []float32{1, 0}}))
+	video, audio := readShotClip(t, step, latents, height, width, ticks)
+	recorded := testcheck.Must(safetensors.OpenFile(in("velocity.safetensors")))(t)
+	defer func() { testcheck.NoError(t, recorded.Close()) }()
+	tensor := func(name string) []float32 { return testcheck.Must(safetensors.ReadF32(recorded.Tensors[name]))(t) }
+	noise := testcheck.Must(torchrng.CPUNormal(seed, len(video)+len(audio)))(t)
+	level, carry, own := float64(tensor("timestep")[0])/1000, float64(latentimage.H3VideoShift)/latentimage.H3AudioShift, tensor("audio")
+	for i, x := range video {
+		video[i] = float32((float64(noise[i]) - float64(x)) / level)
+	}
+	for i, x := range audio {
+		carried := (float64(noise[len(video)+i]) - float64(x)*carry) / level
+		audio[i] = float32((carried + (carry-1)*float64(own[i])) / carry)
+	}
+	shotApart(t, "first velocity video", video, tensor("video_velocity"), tensor("sibling_video_velocity"), shotDrawReach)
+	shotApart(t, "first velocity audio", audio, tensor("audio_velocity"), tensor("sibling_audio_velocity"), shotDrawReach)
+
+	out, _ := drawRef2VASample(t, roots, "-seed", "7034", "-render-set", "width=960,height=544,frames=39,refine_width=1344,refine_height=768",
+		"-continue-tail", in("tail-sh01.h3latent"), "-drift", in("drift-sh01.json"), "-save-tail")
+	first := filepath.Join(out, "pass-one", "clip.safetensors")
+	for _, pass := range []struct {
+		name, native, comfy, sibling string
+		height, width                uint64
+	}{
+		{"first pass", first, in("golden.safetensors"), in("sibling.safetensors"), height, width},
+		{"refinement", filepath.Join(out, "refine", "clip.safetensors"), in("golden-refined.safetensors"), in("sibling-refined.safetensors"), 48, 84},
+	} {
+		video, audio := readShotClip(t, pass.native, latents, pass.height, pass.width, ticks)
+		wantVideo, wantAudio := readShotClip(t, pass.comfy, latents, pass.height, pass.width, ticks)
+		ownVideo, ownAudio := readShotClip(t, pass.sibling, latents, pass.height, pass.width, ticks)
+		shotApart(t, pass.name+" video", video, wantVideo, ownVideo, shotDrawReach)
+		shotApart(t, pass.name+" audio", audio, wantAudio, ownAudio, shotDrawReach)
+	}
+
+	// The first pass is the tail's length, so its saved tail is the whole pass.
+	tail := filepath.Join(out, "tail.h3latent")
+	firstVideo, firstAudio := readShotClip(t, first, latents, height, width, ticks)
+	tailVideo, tailAudio := readShotClip(t, tail, latents, height, width, ticks)
+	saved, want := testcheck.Must(safetensors.OpenFile(tail))(t), testcheck.Must(safetensors.OpenFile(in("shot-tail.h3latent")))(t)
+	defer func() { testcheck.NoError(t, errors.Join(saved.Close(), want.Close())) }()
+	if !slices.Equal(tailVideo, firstVideo) || !slices.Equal(tailAudio, firstAudio) || !maps.Equal(saved.Metadata["tail.h3latent"], want.Metadata["shot-tail.h3latent"]) {
+		t.Fatalf("the saved tail is not the first pass with SGUN's metadata %v: %v", want.Metadata["shot-tail.h3latent"], saved.Metadata["tail.h3latent"])
+	}
+}
+
+// shotDrawReach is how many times its sibling's distance from ComfyUI's recording a native draw may sit at, as
+// TestMiniMaxH3Ref2VAParity's measurements set it.
+const shotDrawReach = 4
+
+// pinShotFixtures refuses a fixture other than the pinned one.
+func pinShotFixtures(t *testing.T, digests map[string]string) {
+	t.Helper()
+	for path, digest := range digests {
+		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t).DigestHex() != digest {
+			t.Fatalf("unexpected fixture %s", path)
+		}
+	}
+}
+
+// shotDistances are a native value's and ComfyUI's other value's squared distances from a recording.
+func shotDistances(t *testing.T, what string, got, want, own []float32) (native, comfy float64) {
+	t.Helper()
+	if len(got) != len(want) || len(own) != len(want) {
+		t.Fatalf("%s: %d native values and %d of ComfyUI's other against the recording's %d", what, len(got), len(own), len(want))
+	}
+	var size float64
+	for i, v := range want {
+		d, s := float64(got[i])-float64(v), float64(own[i])-float64(v)
+		native, comfy, size = native+d*d, comfy+s*s, size+float64(v)*float64(v)
+	}
+	t.Logf("%s: native %.4f of the recording, ComfyUI's other %.4f", what, math.Sqrt(native/size), math.Sqrt(comfy/size))
+	return native, comfy
+}
+
+// shotApart refuses a native value further from the recording than reach times ComfyUI's other value.
+func shotApart(t *testing.T, what string, got, want, own []float32, reach float64) {
+	t.Helper()
+	if native, comfy := shotDistances(t, what, got, want, own); !(native <= reach*reach*comfy) {
+		t.Fatalf("%s diverged from ComfyUI's recording", what)
+	}
+}
+
+// readShotClip reads a clip's F32 video [1,24,frames,height,width] and audio [1,32,2,ticks].
+func readShotClip(t *testing.T, path string, frames, height, width, ticks uint64) (video, audio []float32) {
+	t.Helper()
+	source := testcheck.Must(safetensors.OpenFile(path))(t)
+	defer func() { testcheck.NoError(t, source.Close()) }()
+	v, a := source.Tensors["video"], source.Tensors["audio"]
+	if len(source.Tensors) != 2 || v.DType != "F32" || a.DType != "F32" || !slices.Equal(v.Shape, []uint64{1, 24, frames, height, width}) || !slices.Equal(a.Shape, []uint64{1, 32, 2, ticks}) {
+		t.Fatalf("%s changed shape or precision", path)
+	}
+	return testcheck.Must(safetensors.ReadF32(v))(t), testcheck.Must(safetensors.ReadF32(a))(t)
+}
+
+// shotReceipt is what a shot's shot.json says each of its parts took.
+type shotReceipt struct {
+	Stages   []processmeasure.Part `json:"stages"`
+	Resident uint64                `json:"peak_resident_bytes"`
+}
+
+// drawRef2VASample draws the shot of ref2va-sample's condition, its prompt and its references, through the verb with
+// the given options, and logs what each part of it took. The verb remembers what it identified in the store, so it
+// runs against one of the test's own.
+func drawRef2VASample(t *testing.T, roots dataroot.Roots, options ...string) (string, shotReceipt) {
+	t.Helper()
+	experiments := roots.RoleRoot(dataroot.RoleExperiments)
+	pictures := []string{filepath.Join(experiments, "h3-still", "red", "output.png"), filepath.Join(experiments, "h3-still", "separate-seed", "output.png")}
+	bell := filepath.Join(experiments, "h3-video", "ref2va-sample", "bell.wav")
+	pinShotFixtures(t, map[string]string{
+		pictures[0]: "fa55ce4ab82386be44557f42dec440596f28dcc4a047cda81e0b32305d82e684",
+		pictures[1]: "a2d9a13bc944dbf6c25f93cf414eb1c8db647edc028a58850663af26cc1350ba",
+		bell:        "2183f7dfd7ef3ab59a986fed7a77780b86265eb21932b696e7351d0728d20720",
+	})
+	private, _ := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+	t.Setenv(dataroot.Env, filepath.Dir(private.Store))
+	out := filepath.Join(t.TempDir(), "shot")
+	testcheck.NoError(t, runEvaluationCommand(append([]string{"-render-ref2va", "The teapot in <Picture 1> slowly turns blue like the one in <Picture 2>. A bell rings as in <Audio 1>.",
+		"-model-path", roots.References("bookstudio"), "-media-out", out, "-ref-image", pictures[0], "-ref-image", pictures[1], "-ref-audio", bell}, options...)...))
+	var receipt shotReceipt
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(out, "shot.json"), &receipt))
+	for _, part := range receipt.Stages {
+		t.Logf("%s: %.1f s, %.2f GiB of the card at most", part.Name, part.Wall.Seconds(), float64(part.PeakDeviceBytes)/(1<<30))
+	}
+	t.Logf("shot: %.2f GiB of host memory at most", float64(receipt.Resident)/(1<<30))
+	return out, receipt
 }

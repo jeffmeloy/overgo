@@ -160,6 +160,9 @@ type evaluationTools struct {
 	ref2vaUpscale    string
 	ref2vaSample     string
 	ref2vaDecode     string
+	ref2vaTail       string
+	ref2vaDrift      string
+	saveTail         bool
 	*evaluationOptions
 	workerPresence                                                           bool
 	checkBookStudio, bookStudioRelease, spliceBookStudio, subtitleBookStudio string
@@ -231,6 +234,9 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.h3Image, "render-h3", "", "draw a MiniMax-H3-Image still at BookStudio settings, with up to six ordered -ref-image PNGs")
 	flags.StringVar(&tools.h3Image, "condition-ref2va", "", "export MiniMax H3 Ref2VA conditioning for -sample-ref2va: 32B prompt states with up to nine ordered -ref-image PNGs and up to three -ref-audio waveforms as the latents the transformer pins, or -render-set width=960,height=544,audio=0 (0-3 audio labels without waveforms)")
 	flags.StringVar(&tools.h3Image, "render-ref2va", "", "draw BookStudio's two-pass MiniMax H3 Ref2VA shot for this prompt from -model-path fileset into -media-out new directory: -condition-ref2va's references, -seed N and -render-set width=960,height=544,frames=22,refine_width=1344,refine_height=768")
+	flags.StringVar(&tools.ref2vaTail, "continue-tail", "", "with -render-ref2va, continue the previous hop whose -save-tail wrote this tail.h3latent")
+	flags.StringVar(&tools.ref2vaDrift, "drift", "", "with -render-ref2va and -continue-tail, pull the first pass toward hop 1's drift numbers, a JSON [[24 means],[24 deviations]] as hop 1's -save-tail writes drift.json")
+	flags.BoolVar(&tools.saveTail, "save-tail", false, "with -render-ref2va, save the first pass's tail.h3latent for the next hop, and a first hop's drift.json")
 	flags.StringVar(&tools.ref2vaSample, "sample-ref2va", "", "sample one MiniMax H3 Ref2VA pass from this condition file with -model-path transformer.safetensors -render-set width=960,height=544,frames=22,steps=8[,denoise=0.45] -seed N -media-out new.safetensors [-init-image clip.safetensors]")
 	flags.StringVar(&tools.ref2vaDecode, "decode-ref2va", "", "decode an H3 audio/video latent to an MP4 with the two VAEs under -model-path fileset -media-out new.mp4 [-init-image clip.safetensors whose audio is decoded in its place]")
 	flags.StringVar(&tools.ref2vaUpscale, "upscale-ref2va", "", "resize an H3 audio/video latent with -model-path upscaler.safetensors -render-set width=1344,height=768 -media-out new.safetensors")

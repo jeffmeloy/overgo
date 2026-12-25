@@ -2,25 +2,21 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
-      "id": "trunk-faults",
-      "title": "Fix what trunk computes wrongly, ahead of new capability.",
-      "steps": [
-        {
-          "id": "dit-clip-latent-once",
-          "title": "Normalise a training clip's latent once.",
-          "verify": "go test -count=1 ./cmd/train -run '^TestDiTRouteRecordsItsProgram$'",
-          "files": [
-            "internal/latentvideo",
-            "cmd/train"
-          ],
-          "rationale": "Confirmed in the code: latentvideo's source encoder returns the latent already normalised by the profile's channel mean and std (source_codec.go), and EncodeClipLatent normalised it again (vidgen.go, since 9b0bc47db). Its one caller is cmd/train's DiT route, so a real clip trained as (z - m - m*s)/s^2. Delete EncodeClipLatent and call the encoder; no test, the second pass is gone. Read, not settled: the edit route feeds the encoder [0,1] pixels like this decode, Wan's conditioning [-1,1]."
-        }
-      ]
-    },
-    {
       "id": "pace",
       "title": "Take out what every later landing pays for: tests that catch nothing alone, a card sweep of hours, one setting written four times, closed studies' code. Judge each by its count before and after, and add no gate.",
       "steps": [
+        {
+          "id": "one-declaration-media-controls",
+          "title": "Declare a media page's controls once, in internal/media.",
+          "verify": "go test -count=1 ./internal/server -run '^TestObjectControlsAreTakenFieldByField$'",
+          "files": [
+            "internal/media",
+            "internal/speechrecognition",
+            "internal/mediacapability",
+            "internal/server"
+          ],
+          "rationale": "Read at e3b4432cb: mediacapability.Control (24 fields) and server.workflowControl (25, 22 shared) are joined by 17 one-line accessors, a 38-line generic constraint and a 27-line bind in BindGenerationCatalog; both repeat 7 type constants and a bounds type. internal/media, which both import, can hold one Control that both alias: about 190 production lines go and 20 come; the 22 BindGenerationCatalog calls keep their shape. Keep the lazy default at the server's call and crossing fields out of the page JSON."
+        },
         {
           "id": "close-without-context",
           "title": "Make every resident release Close() error and drop the context its callers detach or ignore.",
@@ -55,18 +51,6 @@
           "rationale": "What release-without-context left, by a typed trace at e3b4432cb: 41 methods take Close(ctx), bound by 8 interfaces. 34 never read it, 1 detaches it, 3 forward and 3 wait (the director, ContinuousGenerator, AudioStreamSession). Every close the director makes on a model passes WithoutCancel or Background, and the 4 live contexts reach a director with no users: no wait is cut. Close() error drops 38 WithoutCancel wraps; 2 tests of a cancelled close go. About 180 files, signatures only."
         },
         {
-          "id": "one-declaration-media-controls",
-          "title": "Declare a media page's controls once, in internal/media.",
-          "verify": "go test -count=1 ./internal/server -run '^TestObjectControlsAreTakenFieldByField$'",
-          "files": [
-            "internal/media",
-            "internal/speechrecognition",
-            "internal/mediacapability",
-            "internal/server"
-          ],
-          "rationale": "Read at e3b4432cb: mediacapability.Control (24 fields) and server.workflowControl (25, 22 shared) are joined by 17 one-line accessors, a 38-line generic constraint and a 27-line bind in BindGenerationCatalog; both repeat 7 type constants and a bounds type. internal/media, which both import, can hold one Control that both alias: about 190 production lines go and 20 come; the 22 BindGenerationCatalog calls keep their shape. Keep the lazy default at the server's call and crossing fields out of the page JSON."
-        },
-        {
           "id": "peak-after-refused-judgement",
           "title": "Report the same peak memory whether an open judged its drafts or read the verdict.",
           "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestAJudgedRefusalHoldsWhatARecordedRefusalHolds$'",
@@ -96,6 +80,22 @@
             "docs"
           ],
           "rationale": "Split from card-test-redraws, about 115 s a sweep: TestSenseNovaFullGenerationLeadership draws the request that TestFrozenSenseNovaGeneration's case 2 draws, to the same picture (ae806765). Its name is in docs/image_video_protocol.json, whose digest cmd/validate pins beside four more documents. First ask whether the scorecard already holds the wall and peak claim it asserts (its wall bound failed on a busy host, 220.9 s over 206.0): if so delete the test, else fold its assertions into case 2."
+        }
+      ]
+    },
+    {
+      "id": "trunk-faults",
+      "title": "Fix what trunk computes wrongly, ahead of new capability.",
+      "steps": [
+        {
+          "id": "dit-clip-latent-once",
+          "title": "Normalise a training clip's latent once.",
+          "verify": "go test -count=1 ./cmd/train -run '^TestDiTRouteRecordsItsProgram$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/train"
+          ],
+          "rationale": "Confirmed in the code: latentvideo's source encoder returns the latent already normalised by the profile's channel mean and std (source_codec.go), and EncodeClipLatent normalised it again (vidgen.go, since 9b0bc47db). Its one caller is cmd/train's DiT route, so a real clip trained as (z - m - m*s)/s^2. Delete EncodeClipLatent and call the encoder; no test, the second pass is gone. Read, not settled: the edit route feeds the encoder [0,1] pixels like this decode, Wan's conditioning [-1,1]."
         }
       ]
     },

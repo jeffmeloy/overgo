@@ -32,7 +32,7 @@ type h3Graph struct {
 	audio, sounds, audioOut *tensor.Tensor
 	mod                     []uint32
 	// convRot multiplies a block's four projections in int8 as the checkpoint holds them, and attend8 attends in int8
-	// where the checkpoint declares comfy_kitchen's attention.
+	// where the checkpoint declares comfy_kitchen's attention or the workflow sets it.
 	convRot, attend8 bool
 	// routed attends through routed key blocks where its Tau is set (compileH3AV).
 	routed tensor.RoutedAttention

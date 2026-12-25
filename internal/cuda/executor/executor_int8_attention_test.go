@@ -69,7 +69,9 @@ var int8AttentionKernels = []string{
 // MOSS's shapes (fixtures/comfy/int8-attention/golden.json): from the capture's seeded heads, interleaved as overgo
 // holds them, each stage's bytes are the capture's, Q's, K's and V's INT8 codes and scales, and so are the output's BF16
 // bits, through the four kernels, and again where the graph rounds the heads, which the attention reads before their
-// rounds, as MOSS's blocks feed it; the case whose keys carry an offset takes an anchor key in some head.
+// rounds, as MOSS's blocks feed it; the case whose keys carry an offset takes an anchor key in some head. The case of
+// 2,200 keys has an even count of key tiles, 18, as the 46 of a BookStudio v14 shot's 5,816 rows are, so its last tile
+// loads into the kernel's other tile buffer, where the cases of 19 tiles end in the first.
 func TestTheInt8AttentionIsComfyKitchens(t *testing.T) {
 	var capture int8AttentionCapture
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "comfy", "int8-attention", "golden.json")))(t), &capture))

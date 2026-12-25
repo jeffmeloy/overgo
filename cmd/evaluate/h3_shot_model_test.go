@@ -100,8 +100,11 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 
 	// distances are a native value's and ComfyUI's other value's squared distances from a recording.
 	distances := func(what string, got, want, own []float32) (native, comfy float64) {
+		if len(got) != len(want) || len(own) != len(want) {
+			t.Fatalf("%s: %d native values and %d of ComfyUI's other against the recording's %d", what, len(got), len(own), len(want))
+		}
 		var size float64
-		for i, v := range want[:min(len(got), len(want), len(own))] {
+		for i, v := range want {
 			d, s := float64(got[i])-float64(v), float64(own[i])-float64(v)
 			native, comfy, size = native+d*d, comfy+s*s, size+float64(v)*float64(v)
 		}

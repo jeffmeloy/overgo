@@ -6,18 +6,6 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio names as each starts, the SQA-1017 faults fixed, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-int8-dense",
-          "title": "Attend in int8 in the H3 video transformer's dense steps, the kernel held at an even count of key tiles as the shot's is.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor ./internal/latentimage -run '^(TestTheInt8AttentionIsComfyKitchens|TestH3AVPlacesTheReferencesAShotHas)$'",
-          "files": [
-            "internal/latentimage",
-            "internal/cuda",
-            "fixtures/comfy/int8-attention",
-            "cmd/evaluate"
-          ],
-          "rationale": "Overgo's int8 kernel redraws three calls captured from the v14 graph bit for bit. With h3-fused-gate landed the int8 shot passes the parity test as it stands, saved sound 0.104 tick for tick where ComfyUI's two kernels sit 0.118; the late bell was one draw's. So no bar moves. A shot's 5,816 rows are 46 key tiles and every kept case has 19: add a seeded case of 18. A 56-head case cannot be seeded: past 21.8M values Go's torch draw and this host's torch part in BF16 (6 of 41.7M), noted, not fixed here."
-        },
-        {
           "id": "h3-int8-routed",
           "title": "Route the int8 attention's key tiles, so an H3 refinement's routed steps run on the INT8 tensor cores.",
           "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorFlashAttentionMatchesReference$'",
@@ -28,10 +16,7 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Every step of a refinement is routed and three of a pass's five, and the routed kernel is BF16: 187 of the 294-frame refinement's 261 s. In the int8 kernel a query tile is two routed blocks and a key tile two key blocks: skip the key tiles neither block reads, mask the block one does not, and take the pooled keys as tiles of their own. Held to the routed reference inside the int8 kernel's own distance from BF16. Then read the 362-frame plan: BF16 holds a 25.1 GB arena at 113,000 rows beside 19 of weights.",
-          "depends_on": [
-            "bookstudio-integration/h3-int8-dense"
-          ]
+          "rationale": "Every step of a refinement is routed and three of a pass's five, and the routed kernel is BF16: 187 of the 294-frame refinement's 261 s. In the int8 kernel a query tile is two routed blocks and a key tile two key blocks: skip the key tiles neither block reads, mask the block one does not, and take the pooled keys as tiles of their own. Held to the routed reference inside the int8 kernel's own distance from BF16. Then read the 362-frame plan: BF16 holds a 25.1 GB arena at 113,000 rows beside 19 of weights."
         },
         {
           "id": "h3-one-pairing",

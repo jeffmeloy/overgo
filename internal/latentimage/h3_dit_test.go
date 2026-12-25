@@ -131,5 +131,17 @@ func TestH3AVPlacesTheReferencesAShotHas(t *testing.T) {
 		if video, audio := graph.output.Shape.RowCount(), graph.audioOut.Shape.RowCount(); video != uint64(layout.video) || audio != uint64(layout.audio) {
 			t.Errorf("%s: draws %d rows of video and %d of audio, want %d and %d", name, video, audio, layout.video, layout.audio)
 		}
+		// Every block of the dense form attends in comfy_kitchen's int8, as v14's attention node sets the transformer.
+		attended := 0
+		for _, node := range testcheck.Must(tensor.Topological(graph.output, graph.audioOut))(t) {
+			if attention, is := node.Attrs.(tensor.AttentionAttributes); is && attention.Int8 {
+				attended++
+			} else if is {
+				t.Fatalf("%s: a block of the dense form attends outside the int8 kernels", name)
+			}
+		}
+		if attended == 0 {
+			t.Fatalf("%s: the dense form attends nowhere", name)
+		}
 	}
 }

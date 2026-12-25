@@ -7,16 +7,15 @@
       "steps": [
         {
           "id": "h3-int8-dense",
-          "title": "Attend in int8 in the H3 video transformer's dense steps, the kernel held at the shot's shape.",
+          "title": "Attend in int8 in the H3 video transformer's dense steps, the kernel held at an even count of key tiles as the shot's is.",
           "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor ./internal/latentimage -run '^(TestTheInt8AttentionIsComfyKitchens|TestH3AVPlacesTheReferencesAShotHas)$'",
           "files": [
             "internal/latentimage",
             "internal/cuda",
             "fixtures/comfy/int8-attention",
-            "docs/verification",
             "cmd/evaluate"
           ],
-          "rationale": "Overgo's int8 kernel redraws three calls captured from the v14 graph bit for bit. From ComfyUI's own condition the int8 form's first pass sits 0.088 (video) and 0.126 (audio) from its recording, BF16 0.208 and 0.179. With h3-fused-gate landed the int8 shot passes the parity test as it stands, saved sound 0.104 tick for tick where ComfyUI's two kernels sit 0.118; the bell three ticks late was one draw's. So no bar moves: switch, and hold the kernel by a seeded case of 56 heads over 5,816 rows."
+          "rationale": "Overgo's int8 kernel redraws three calls captured from the v14 graph bit for bit. With h3-fused-gate landed the int8 shot passes the parity test as it stands, saved sound 0.104 tick for tick where ComfyUI's two kernels sit 0.118; the late bell was one draw's. So no bar moves. A shot's 5,816 rows are 46 key tiles and every kept case has 19: add a seeded case of 18. A 56-head case cannot be seeded: past 21.8M values Go's torch draw and this host's torch part in BF16 (6 of 41.7M), noted, not fixed here."
         },
         {
           "id": "h3-int8-routed",

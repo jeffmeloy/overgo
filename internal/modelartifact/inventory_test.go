@@ -2,6 +2,7 @@ package modelartifact
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -245,7 +246,8 @@ func TestFromGGUFClaimedTakesFreshClaimsWithoutReadingTheFile(t *testing.T) {
 }
 
 // TestVerifyClaimsHashesEveryShard proves true claims and refuses a false one,
-// a claim for the wrong number of shards, and a changed file.
+// a claim for the wrong number of shards, and a changed file. A caller that
+// has stopped stops the hash of the file and of its inventory from its path.
 func TestVerifyClaimsHashesEveryShard(t *testing.T) {
 	path := writeSplitGGUFFixture(t)
 	file := testcheck.Must(gguf.Open(path))(t)
@@ -256,6 +258,14 @@ func TestVerifyClaimsHashesEveryShard(t *testing.T) {
 		claims = append(claims, component.ID)
 	}
 	testcheck.NoError(t, VerifyClaims(t.Context(), file, claims))
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	if err := VerifyClaims(stopped, file, claims); !errors.Is(err, context.Canceled) {
+		t.Fatalf("verified claims for a stopped caller: %v", err)
+	}
+	if _, err := FromGGUFPath(stopped, path, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("inventoried the path for a stopped caller: %v", err)
+	}
 	if err := VerifyClaims(t.Context(), file, claims[:1]); err == nil {
 		t.Fatal("verified one claim for two shards")
 	}

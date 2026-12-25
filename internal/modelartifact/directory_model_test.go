@@ -2,6 +2,7 @@ package modelartifact
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,8 @@ import (
 // TestADirectoryModelIsItsViewsIdentity holds a model registered from its own files to the identity its conversion's
 // bytes would have: a view of a directory (gguf.View) is one component, the view's image identified as a written
 // conversion's bytes are, located at the directory with its manifest. A claim the directory's memo makes stands in for
-// the hash until the bytes are read, as a file's does, and the image's hash proves a true claim and refuses another.
+// the hash until the bytes are read, as a file's does, and the image's hash proves a true claim and refuses another,
+// and stops for a caller that has stopped.
 func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 	t.Parallel()
 	directory := t.TempDir()
@@ -48,6 +50,11 @@ func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 	}
 	if err := VerifyClaims(t.Context(), file, []artifact.ID{want}); err != nil {
 		t.Errorf("the view's true claim was refused: %v", err)
+	}
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	if err := VerifyClaims(stopped, file, []artifact.ID{want}); !errors.Is(err, context.Canceled) {
+		t.Errorf("the view's claim for a stopped caller = %v, want its cancellation", err)
 	}
 	other := testutil.ArtifactID(t, artifact.KindTensorSet, "another image")
 	if err := VerifyClaims(t.Context(), file, []artifact.ID{other}); !errors.Is(err, artifact.ErrContentMismatch) {

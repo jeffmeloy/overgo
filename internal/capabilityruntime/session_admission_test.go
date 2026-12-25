@@ -76,8 +76,11 @@ func TestBoundedSessionAdmission(t *testing.T) {
 		}
 	})
 
+	// Close wakes a parked request at once and leaves the model open until the
+	// lease out returns, then closes it once.
 	t.Run("shutdown wakes parked request", func(t *testing.T) {
-		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, struct{}{}))(t)
+		trail := &parkTrail{}
+		director := testcheck.Must(NewResidentModelSessionDirector("test", "host", 1, trailModel{trail: trail}))(t)
 		held, ok := director.TryLease(-1)
 		if !ok {
 			t.Fatal("initial lease was not admitted")
@@ -93,9 +96,18 @@ func TestBoundedSessionAdmission(t *testing.T) {
 		if err := <-parked; !errors.Is(err, ErrSessionUnavailable) {
 			t.Fatalf("shutdown waiter error = %v", err)
 		}
+		select {
+		case err := <-closed:
+			t.Fatalf("Close returned (%v) with the model's steps %v while a lease was out", err, trail.Items())
+		default:
+		}
+		if steps := trail.Items(); len(steps) != 0 {
+			t.Fatalf("steps = %v while a lease was out, want the model open", steps)
+		}
 		testcheck.NoError(t, held.Release())
-		if err := <-closed; err != nil {
-			t.Fatal(err)
+		testcheck.NoError(t, <-closed)
+		if steps := trail.Items(); !slices.Equal(steps, []string{"close"}) {
+			t.Fatalf("steps = %v after the lease returned, want the model closed once", steps)
 		}
 	})
 

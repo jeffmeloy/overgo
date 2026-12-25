@@ -6,15 +6,6 @@
       "title": "Bring what the repository shows up to what it holds: the scorecard, the README and origin.",
       "steps": [
         {
-          "id": "own-targets-next-cycle",
-          "title": "Hold a publication to the cells its cycle chose, not to a target it filed itself.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestProposedGapVerifierReadsTheStore$'",
-          "files": [
-            "cmd/validate"
-          ],
-          "rationale": "The 12-24 cycle at 54e2162ff measured its 22 cells, published scorecard-20261225T045339Z and filed six declines; its own landing was then refused. The Un-0 video-gen load-time decline names a proof cell, markTimingTargets read it from the plan as a 23rd timing cell, and the check held the publication to 23 where its cycle chose 22. Any decline on a metric a proof cell answers does this to the cycle that finds it. A target marks cells for the cycles after the publication that filed it."
-        },
-        {
           "id": "scorecard",
           "title": "Measure the 22 closing cells at trunk and publish that cycle's scorecard.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",

@@ -24,6 +24,7 @@ import (
 	"overgo/internal/processlock"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
+	"overgo/internal/scorecard/publication"
 	"overgo/internal/verifycmd"
 )
 
@@ -469,11 +470,16 @@ func restorationTargets(ctx context.Context, root, pinned string) (map[string]sc
 }
 
 // markTimingTargets keeps an explicitly protected request on the timing
-// path even when a functional proof produces its serving observation.
+// path even when a functional proof produces its serving observation. A
+// target filed by a publication later than compared marks nothing: the
+// cycle that compares with compared chose its cells before that
+// publication filed it, and the publication is held to the cells chosen
+// (coverage), so the target's cell is first measured by the next cycle.
 func markTimingTargets(root string, compared *scorecard.Record, cells []Selected) error {
 	if compared == nil {
 		return nil
 	}
+	before, dated := compared.Published()
 	data, err := os.ReadFile(filepath.Join(root, plan.Path))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -485,7 +491,10 @@ func markTimingTargets(root string, compared *scorecard.Record, cells []Selected
 	if err != nil {
 		return err
 	}
-	for key := range targets {
+	for key, target := range targets {
+		if filed, known := publication.Published(target.Record); dated && known && filed.After(before) {
+			continue
+		}
 		model, task, sized := compared.ComparisonRequest(key)
 		for i, sel := range cells {
 			if model.Valid() && sel.Model == model && sel.Kind == task && userSizeValidation(sel.Validation) == sized {

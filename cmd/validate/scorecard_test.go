@@ -27,6 +27,7 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/scorecard/publication"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -173,6 +174,13 @@ func TestProposedGapVerifierReadsTheStore(t *testing.T) {
 		testcheck.NoError(t, markTimingTargets(decline.repo, &now, selected.Run))
 		if selected.Run[0].targeted || !selected.Run[1].targeted {
 			t.Fatal("the current acquisition must protect the same forecast timing alone")
+		}
+		published, _ := now.Published()
+		selected.Run[1].targeted = false
+		testcheck.WriteTextFile(t, decline.repo, plan.Path, `{"items":[{"steps":[{"verify":"`+verify+` -filed `+publication.Name(published.Add(time.Hour))+`@later"}]}]}`)
+		testcheck.NoError(t, markTimingTargets(decline.repo, &now, selected.Run))
+		if selected.Run[1].targeted {
+			t.Fatal("a target a later publication filed marks a cell of the cycle that compared with this record, which chose its cells before it")
 		}
 		rows := baselineRows(now, []string{choiceOf(cell.Model, cell.Kind, false)})
 		if len(rows) != 1 || rows[0].Model != cell.Model || rows[0].Cells[metric.FirstOutput].Value != 200 || rows[0].Cells[metric.Quality].Measured() {

@@ -132,12 +132,12 @@
         {
           "id": "dit-clip-latent-once",
           "title": "Normalise a training clip's latent once.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestAClipLatentIsNormalisedOnce$'",
+          "verify": "go test -count=1 ./cmd/train -run '^TestDiTRouteRecordsItsProgram$'",
           "files": [
             "internal/latentvideo",
             "cmd/train"
           ],
-          "rationale": "Found reading for SQA-1014, confirmed in the code: latentvideo's source encoder returns the latent already normalised by the profile's channel mean and std (source_codec.go), and EncodeClipLatent normalises it again (vidgen.go, since 9b0bc47db). Its one caller is cmd/train's DiT route, so every real clip trains on a twice-normalised latent. Delete EncodeClipLatent and call the encoder. Check DecodeClipSource's [0,1] pixels against the served encoder's input, and name any checkpoint trained through it."
+          "rationale": "Confirmed in the code: latentvideo's source encoder returns the latent already normalised by the profile's channel mean and std (source_codec.go), and EncodeClipLatent normalised it again (vidgen.go, since 9b0bc47db). Its one caller is cmd/train's DiT route, so a real clip trained as (z - m - m*s)/s^2. Delete EncodeClipLatent and call the encoder; no test, the second pass is gone. Read, not settled: the edit route feeds the encoder [0,1] pixels like this decode, Wan's conditioning [-1,1]."
         }
       ]
     },

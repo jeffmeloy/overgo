@@ -24,16 +24,17 @@
         },
         {
           "id": "retest-unpinned",
-          "title": "Run every re-test oldest pass first, yielding before a test a newer landing reaches, and delete the pin.",
+          "title": "Run every re-test oldest pass first, passing over a test a newer landing reaches, and delete the pin.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestARunAfterAYieldYieldsAgain$'",
           "files": [
             "cmd/loop",
             "cmd/validate",
             "internal/plan",
             "internal/lanerunner",
-            "internal/landing"
+            "internal/landing",
+            "internal/repoanalysis"
           ],
-          "rationale": "A run after a yield is pinned: it runs on through landings that reach its tests. Replayed 12-15 to 12-24, pinned sweeps ran 920 tests and 487 process-min a landed commit already owed again, and held dispatch. The pin offsets a yielding run's order, edited packages and fast tests first: in a probe five landings in one package ran its fast test five times, no older debt (SQA-808). Oldest pass first drains that stream and reruns no test before older ones; a direct break (SQA-710) waits behind the backlog."
+          "rationale": "A run after a yield is pinned: it runs on through landings that reach its tests. Replayed 12-15 to 12-24, pinned sweeps ran 920 tests and 487 process-min a landed commit already owed again, and held dispatch. The pin offsets a yielding run's order, edited packages first, and a yield that ends the run: in probes 8 of 8 runs ran one new test and no old debt. Oldest pass first, in a run that passes over only what a landing reaches, drains both; a direct break (SQA-710) waits behind the backlog."
         },
         {
           "id": "readme-picture-time",

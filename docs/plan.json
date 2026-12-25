@@ -18,7 +18,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "One measurement at trunk and at the earlier commit answers all three Flash rows, this one first. Each keeps its own verdict.\n- Qwen3.8 Flash Next load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 28015.5315 to 38984.0515 (+10968.5199, +39.2%, allowed 4561.28334; load phase, the median of its run's attempts)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+          "rationale": "Measured at 73d59741b, loads no longer hashing a known file: 22143 and 23153 ms. Closes on a run of its own commit, since a baseline run at the same one keeps no evidence.\n- Qwen3.8 Flash Next load-time: filed at 28015.5315 to 38984.0515 (Scorecard scorecard-20261225T045339Z.json)."
         }
       ]
     },
@@ -33,7 +33,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Qwen3.8 Flash Next first-output, {Metric:time to prefill, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 1419.81492 to 1448.05015 (+28.235225, +2.0%, allowed 25.21042; serving time to prefill a fresh prompt of 4096 tokens, its size read once before on the loaded mod...\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+          "rationale": "Measured twice at 73d59741b on a quiet host: 1437 ms, then a median of 1441 of both. The filed reading was taken beside other work.\n- Qwen3.8 Flash Next first-output: filed at 1419.81492 to 1448.05015 (Scorecard scorecard-20261225T045339Z.json)."
         }
       ]
     },
@@ -48,7 +48,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Qwen3.8 Flash Next first-output, {Metric:time to prefill, a fresh prompt of 16384 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 4834.76819 to 4885.54164 (+50.773446, +1.1%, allowed 43.33126; serving time to prefill a fresh prompt of 16384 tokens, its size read once before on the loaded m...\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+          "rationale": "Measured twice at 73d59741b on a quiet host: 4872 ms, then a median of 4854 of both. The filed reading was taken beside other work.\n- Qwen3.8 Flash Next first-output: filed at 4834.76819 to 4885.54164 (Scorecard scorecard-20261225T045339Z.json)."
         }
       ]
     },

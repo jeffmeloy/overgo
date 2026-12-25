@@ -6,17 +6,28 @@
       "title": "Run the rest of BookStudio's v14 natively, ffmpeg the only outside binary: int8 attention, its Go packages in four slices from the commit BookStudio names as each starts, the SQA-1017 faults fixed, then what waits on files only the owner can stage. Keep editorial acceptance separate.",
       "steps": [
         {
-          "id": "h3-int8-routed",
-          "title": "Route the int8 attention's key tiles, so an H3 refinement's routed steps run on the INT8 tensor cores.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorFlashAttentionMatchesReference$'",
+          "id": "int8-routed-kernel",
+          "title": "Route the int8 attention's key tiles: an attention both int8 and routed, held to the routed reference within the dense int8 attention's own distance from its reference.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestExecutorFlashAttentionMatchesReference|TestTheInt8AttentionIsComfyKitchens)$'",
           "files": [
             "internal/tensor",
             "internal/cuda",
-            "kernels",
+            "kernels"
+          ],
+          "rationale": "A refinement's every step is routed and the routed kernel multiplies in FP16 pairs: 187 of the 294-frame refinement's 261 s. Keep the routing decision and each pooled block's one F32 term (centroid score, row count, summed values); quantize K less the routed centre, so an exact score is the reference's own; in the int8 kernel read only the key tiles a query tile's two blocks route, mask the half one block does not read, and merge the pooled term after the tiles. The plain int8 entries stay bit for bit."
+        },
+        {
+          "id": "h3-int8-routed",
+          "title": "Attend in int8 in the H3 video transformer's routed steps, where ComfyUI's v14 graph routes in INT8 too.",
+          "verify": "go test -count=1 ./internal/latentimage -run '^TestH3AVPlacesTheReferencesAShotHas$'",
+          "files": [
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Every step of a refinement is routed and three of a pass's five, and the routed kernel is BF16: 187 of the 294-frame refinement's 261 s. In the int8 kernel a query tile is two routed blocks and a key tile two key blocks: skip the key tiles neither block reads, mask the block one does not, and take the pooled keys as tiles of their own. Held to the routed reference inside the int8 kernel's own distance from BF16. Then read the 362-frame plan: BF16 holds a 25.1 GB arena at 113,000 rows beside 19 of weights."
+          "rationale": "With int8-routed-kernel landed, compileH3AV's routed form attends through it. The host assertion that holds the dense form's attention holds the routed form's. By hand on the card: the parity test's routed tail and long step stay nearer ComfyUI's plain routing than its extra tokens sit, the refinement's sample time from the shot's receipt, and the share of key tiles a query tile reads at 16,242 and 92,840 rows. Then read the 362-frame plan: BF16 holds a 25.1 GB arena at 113,000 rows beside 19 of weights.",
+          "depends_on": [
+            "bookstudio-integration/int8-routed-kernel"
+          ]
         },
         {
           "id": "integrate-director",

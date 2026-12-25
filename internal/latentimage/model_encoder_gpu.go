@@ -63,13 +63,14 @@ func (c *modelConditioner) plan() (model.ModelPlan, error) {
 	return *c.kept, nil
 }
 
-// program builds the encoder's layers from first to end for a prompt of tokens from its kept plan.
-func (c *modelConditioner) program(tokens, first, end int) (*modelEncoderProgram, error) {
+// program builds the encoder's layers from first to end for a prompt of tokens at positions (compileModelEncoderFrom)
+// from its kept plan.
+func (c *modelConditioner) program(tokens, first, end int, positions *[tensor.MaxDimensions][]uint32) (*modelEncoderProgram, error) {
 	plan, err := c.plan()
 	if err != nil {
 		return nil, err
 	}
-	return compileModelEncoderFrom(plan, c.catalog, tokens, first, end, c.adapters)
+	return compileModelEncoderFrom(plan, c.catalog, tokens, first, end, positions, c.adapters)
 }
 
 func loadModelConditioner(root string, template textTemplate) (_ *modelConditioner, err error) {
@@ -208,7 +209,7 @@ func (c *modelConditioner) encodeHolding(ctx context.Context, session *graphrunt
 	if err := unpadded(text); err != nil {
 		return nil, err
 	}
-	p, err := c.program(len(text.IDs), 0, int(c.catalog.Spec.BlockCount))
+	p, err := c.program(len(text.IDs), 0, int(c.catalog.Spec.BlockCount), text.Positions)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +320,7 @@ func (c *modelConditioner) encodeEach(ctx context.Context, session *graphruntime
 // the device after it, which it replaces with its own. The block's program
 // joins programs, which hold its weights until the caller releases them.
 func (c *modelConditioner) encodeBlock(ctx context.Context, session *graphruntime.ResidentSession, block int, text textInput, embedding []float32, rows **executor.RetainedOutputs, output **tensor.Tensor, programs *[]*graphruntime.ResidentProgram) error {
-	p, err := c.program(len(text.IDs), block, block+1)
+	p, err := c.program(len(text.IDs), block, block+1, text.Positions)
 	if err != nil {
 		return err
 	}

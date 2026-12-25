@@ -79,11 +79,12 @@ func executeCompiledLayer(options blockDispatchOptions) (DenseBlockResult, error
 		return DenseBlockResult{}, errors.New("compiled layer plan differs from dispatch context")
 	}
 	if options.Spec.Arithmetic.native() {
-		if context.CurrentPositions != nil || context.MultiPositions != nil || context.Sequences != tensor.SingletonExtent || len(context.Positions) == 0 {
-			return DenseBlockResult{}, errors.New("native conditioning requires one unpadded prompt with static text positions")
+		if context.CurrentPositions != nil || context.Sequences != tensor.SingletonExtent || len(context.Positions) == 0 {
+			return DenseBlockResult{}, errors.New("native conditioning requires one unpadded prompt with static positions")
 		}
+		// A prompt with pictures lays its rows on the three-axis grid; one of text alone sits at its indices.
 		for i, position := range context.Positions {
-			if position != uint32(i) {
+			if context.MultiPositions == nil && position != uint32(i) {
 				return DenseBlockResult{}, errors.New("native conditioning requires contiguous positions starting at zero")
 			}
 		}

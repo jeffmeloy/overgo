@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"math"
 	"path/filepath"
 	"slices"
@@ -51,33 +52,38 @@ const h3SinkRMS = 50
 // character: past it the piece is encoded with the replacement character it decodes to.
 const h3PieceTokens = 4
 
-// H3PlatosKey is the donor with the key's text LoRA added to its projections, the hidden states the key reads and its
-// text map, opened to encode prompts.
+// H3PlatosKey is the donor with the key's LoRA added to the projections of its language model and of its vision tower,
+// the hidden states the key reads and its two maps, opened to encode prompts.
 type H3PlatosKey struct {
 	donor modelConditioner
 	rows  *tokens.Vocab
 	// taps are the donor blocks whose outputs the map reads, in increasing order, and order where each of the map's
 	// inputs comes from: -1 for the embedding, else its index in taps.
 	taps, order []int
-	project     representation.CenteredProjection
-	sink        []float32
+	// project maps text rows and vision the rows of pictures.
+	project, vision representation.CenteredProjection
+	sink            []float32
 }
 
-// H3PlatosKeyText is one prompt through the encoder: the 32B's tokens of it (Rows, one conditioning row each), the
-// donor's tokens (each row's text encoded alone and joined) and which of them each row reads (Last), the map's inputs
-// over every donor token in the key's order (Taps, the embedding first), the map's rows (Mapped), the conditioning
-// (Hidden: Mapped with row 0 replaced) and each row's tag, 1 for text. CardPeak is the card's peak while the donor ran.
+// H3PlatosKeyText is one prompt through the encoder: its rows' tokens (Rows: the 32B's tokens of a text prompt, the
+// donor's own of a prompt with pictures), the donor's tokens (for a text prompt each row's text encoded alone and
+// joined) and which of them each row reads (Last), the map's inputs over every donor token in the key's order (Taps, the
+// embedding first, the vision tower's rows in it where pictures are), the map's rows (Mapped), the conditioning
+// (Hidden: Mapped with row 0 replaced), each row's tag, 0 for a picture's, 1 for text, and with pictures each row's
+// rotary position on each axis (Positions). CardPeak is the card's peak while the donor ran.
 type H3PlatosKeyText struct {
 	Rows, Donor, Tags []int32
 	Last              []int
+	Positions         [tensor.MaxDimensions][]uint32
 	Taps              [][]float32
 	Mapped, Hidden    []float32
 	CardPeak          uint64
 }
 
-// OpenH3PlatosKey opens the donor's language model at Transformers' BF16 arithmetic with the key's text LoRA, the key's
-// text map and the sink. It refuses a key that reads other states than the donor's residual stream, aligns its rows
-// otherwise than on the 32B's tokens, holds a LoRA pair the donor has no projection for, or scales its map.
+// OpenH3PlatosKey opens the donor's language model at Transformers' BF16 arithmetic and its vision tower with the key's
+// two LoRAs, the key's two maps and the sink. It refuses a key that reads other states than the donor's residual
+// stream, aligns its rows otherwise than on the 32B's tokens, lacks a LoRA or a map for either side, holds a LoRA pair
+// the donor has no projection for, or scales its maps.
 func OpenH3PlatosKey(files H3PlatosKeyFiles) (_ *H3PlatosKey, err error) {
 	source, err := hfrepo.Open(files.Donor)
 	if err != nil {
@@ -110,8 +116,8 @@ func OpenH3PlatosKey(files H3PlatosKeyFiles) (_ *H3PlatosKey, err error) {
 	for _, m := range key.Metadata {
 		meta = m
 	}
-	if meta["alignment"] != "forced_qwen_seg" || meta["has_te_lora"] != "true" {
-		return nil, fmt.Errorf("H3 Plato's Key: the key aligns %q with text LoRA %q, not the 32B's tokens with one", meta["alignment"], meta["has_te_lora"])
+	if meta["alignment"] != "forced_qwen_seg" || meta["has_te_lora"] != "true" || meta["has_vis_lora"] != "true" || meta["has_vision_proj"] != "true" {
+		return nil, fmt.Errorf("H3 Plato's Key: the key aligns %q with text LoRA %q, vision LoRA %q and vision map %q, not the 32B's tokens with all three", meta["alignment"], meta["has_te_lora"], meta["has_vis_lora"], meta["has_vision_proj"])
 	}
 	if err := k.readTaps(meta["donor_layers"]); err != nil {
 		return nil, err
@@ -119,7 +125,10 @@ func OpenH3PlatosKey(files H3PlatosKeyFiles) (_ *H3PlatosKey, err error) {
 	if err := k.readLoRA(key, meta); err != nil {
 		return nil, err
 	}
-	if err := k.readMap(key); err != nil {
+	if k.project, err = k.readMap(key, ""); err != nil {
+		return nil, err
+	}
+	if k.vision, err = k.readMap(key, "vision_"); err != nil {
 		return nil, err
 	}
 	sink, err := safetensors.OpenFile(files.Sink)
@@ -167,30 +176,40 @@ func (k *H3PlatosKey) readTaps(text string) error {
 	return nil
 }
 
-// readLoRA reads the key's text LoRA as the donor's adapters: each te_lora.<module> pair adds scale·B(A·x) to the
-// projection of the language model's <module> at run time, its F16 factors bound at BF16, the precision the hook casts
-// them to, scale the key's alpha over its rank.
+// readLoRA reads the key's two LoRAs as the donor's adapters: each te_lora.<module> pair adds scale·B(A·x) to the
+// projection of the language model's <module> at run time, each vis_lora.visual.<module> pair to that of the vision
+// tower's, their F16 factors bound at BF16, the precision the hook casts them to, scale each side's alpha over its rank.
 func (k *H3PlatosKey) readLoRA(key *safetensors.Source, meta map[string]string) error {
-	rank, rankErr := strconv.ParseFloat(meta["lora_rank"], 64)
-	alpha, alphaErr := strconv.ParseFloat(meta["lora_alpha"], 64)
-	if err := errors.Join(rankErr, alphaErr); err != nil || !(rank >= 1) || !(math.Abs(alpha) <= math.MaxFloat64) {
-		return errors.Join(err, errors.New("H3 Plato's Key: unreadable LoRA rank or alpha"))
+	scales := map[string]float32{}
+	for side, field := range map[string]string{"te_lora.": "", "vis_lora.": "vis_"} {
+		rank, rankErr := strconv.ParseFloat(meta[field+"lora_rank"], 64)
+		alpha, alphaErr := strconv.ParseFloat(meta[field+"lora_alpha"], 64)
+		if err := errors.Join(rankErr, alphaErr); err != nil || !(rank >= 1) || !(math.Abs(alpha) <= math.MaxFloat64) {
+			return errors.Join(err, fmt.Errorf("H3 Plato's Key: unreadable %sLoRA rank or alpha", field))
+		}
+		scales[side] = float32(alpha / rank)
 	}
 	targets := map[string]string{}
 	for _, binding := range k.donor.catalog.Bindings() {
 		if module, held := strings.CutPrefix(binding.Source, "model.language_model."); held && len(binding.Transforms) == 0 {
-			targets[strings.TrimSuffix(module, ".weight")] = binding.Target
+			targets["te_lora."+strings.TrimSuffix(module, ".weight")] = binding.Target
+		}
+	}
+	for name := range k.donor.source.Tensors.Tensors {
+		if module, held := strings.CutPrefix(name, "model."); held && strings.HasPrefix(module, "visual.") {
+			targets["vis_lora."+strings.TrimSuffix(module, ".weight")] = name
 		}
 	}
 	k.donor.adapters, k.donor.factors = map[string]encoderAdapter{}, map[string][]byte{}
 	for name := range key.Tensors {
-		module, held := strings.CutPrefix(name, "te_lora.")
-		if !held || !strings.HasSuffix(module, ".lora_A") {
+		module, held := strings.CutSuffix(name, ".lora_A")
+		side, _, _ := strings.Cut(module, ".")
+		scale, sided := scales[side+"."]
+		if !held || !sided {
 			continue
 		}
-		module = strings.TrimSuffix(module, ".lora_A")
 		target, bound := targets[module]
-		up := "te_lora." + module + ".lora_B"
+		up := module + ".lora_B"
 		a, b := key.Tensors[name], key.Tensors[up]
 		if !bound || len(a.Shape) != 2 || len(b.Shape) != 2 || a.Shape[0] != b.Shape[1] {
 			return fmt.Errorf("H3 Plato's Key: LoRA %s binds no donor projection", module)
@@ -206,60 +225,79 @@ func (k *H3PlatosKey) readLoRA(key *safetensors.Source, meta map[string]string) 
 			}
 			k.donor.factors[factor.Name] = stored
 		}
-		k.donor.adapters[target] = encoderAdapter{down: name, up: up, scale: float32(alpha / rank),
+		k.donor.adapters[target] = encoderAdapter{down: name, up: up, scale: scale,
 			downShape: tensor.MustShape(a.Shape[1], a.Shape[0]), upShape: tensor.MustShape(b.Shape[1], b.Shape[0])}
 	}
 	if len(k.donor.adapters) == 0 {
-		return errors.New("H3 Plato's Key: the key holds no text LoRA")
+		return errors.New("H3 Plato's Key: the key holds no LoRA")
 	}
 	return nil
 }
 
-// readMap reads the key's text map y = (x - donor_mean)·R·scale + target_mean, R stored inputs by outputs, into the
-// centered projection's outputs-by-inputs weight. The projection has no scale, so a key whose scale is not 1 is refused.
-func (k *H3PlatosKey) readMap(key *safetensors.Source) error {
+// readMap reads the key's map named by prefix, y = (x - <prefix>donor_mean)·<prefix>R·scale + <prefix>target_mean,
+// R stored inputs by outputs, into a centered projection's outputs-by-inputs weight: the text map with no prefix, the
+// vision map with vision_. The projection has no scale, so a key whose scale is not 1 is refused.
+func (k *H3PlatosKey) readMap(key *safetensors.Source, prefix string) (project representation.CenteredProjection, err error) {
 	width := int(k.donor.catalog.Spec.EmbeddingLength)
 	inputs := len(k.order) * width
-	r, mean, target, scale := key.Tensors["R"], key.Tensors["donor_mean"], key.Tensors["target_mean"], key.Tensors["scale"]
+	r, mean, target, scale := key.Tensors[prefix+"R"], key.Tensors[prefix+"donor_mean"], key.Tensors[prefix+"target_mean"], key.Tensors["scale"]
 	if !slices.Equal(r.Shape, []uint64{uint64(inputs), h3QwenWidth}) || !slices.Equal(mean.Shape, []uint64{uint64(inputs)}) || !slices.Equal(target.Shape, []uint64{h3QwenWidth}) {
-		return fmt.Errorf("H3 Plato's Key: the text map is not %d by %d", inputs, h3QwenWidth)
+		return project, fmt.Errorf("H3 Plato's Key: the %smap is not %d by %d", prefix, inputs, h3QwenWidth)
 	}
 	factor, err := safetensors.ReadF32(scale)
 	if err != nil || len(factor) != 1 || factor[0] != 1 {
-		return errors.Join(err, errors.New("H3 Plato's Key: the map's scale is not 1"))
+		return project, errors.Join(err, errors.New("H3 Plato's Key: the map's scale is not 1"))
 	}
 	stored, err := safetensors.ReadF32(r)
 	if err != nil {
-		return err
+		return project, err
 	}
-	weight := make([]float32, len(stored))
+	project.Weight = make([]float32, len(stored))
 	for in := range inputs {
 		for out, v := range stored[in*h3QwenWidth : (in+1)*h3QwenWidth] {
-			weight[out*inputs+in] = v
+			project.Weight[out*inputs+in] = v
 		}
 	}
-	k.project.Weight = weight
-	if k.project.Source, err = safetensors.ReadF32(mean); err != nil {
-		return err
+	if project.Source, err = safetensors.ReadF32(mean); err != nil {
+		return project, err
 	}
-	k.project.Target, err = safetensors.ReadF32(target)
-	return err
+	project.Target, err = safetensors.ReadF32(target)
+	return project, err
 }
 
 // Close closes the donor's files.
 func (k *H3PlatosKey) Close() error { return k.donor.close() }
 
-// Encode encodes a text prompt as ComfyUI-H3-Text-Encoders' Plato's Key loader does without reference pictures: the
-// donor reads the 32B's tokens of the prompt, each encoded alone, and the conditioning has one row per 32B token, the
-// map of the donor's states at the last donor token of its text, with row 0 replaced by the sink where its root mean
-// square is under h3SinkRMS. The prompt is read as it is: no weighting syntax, no escapes.
-func (k *H3PlatosKey) Encode(ctx context.Context, prompt string) (H3PlatosKeyText, error) {
+// Encode encodes a prompt as ComfyUI-H3-Text-Encoders' Plato's Key loader does. Without pictures the donor reads the
+// 32B's tokens of the prompt, each encoded alone, the conditioning has one row per 32B token, the map of the donor's
+// states at the last donor token of its text, and audio labels are not read. With pictures, each matched to r's canvas
+// (h3MatchPictures), the donor reads its own tokens of the H3 presentation (h3QwenTokens), each picture's rows the
+// vision tower's at its grid's positions, and every row is mapped, a picture's from its vision start to its vision end
+// by the vision map. Row 0 is replaced by the sink where its root mean square is under h3SinkRMS. The prompt is read
+// as it is: no weighting syntax, no escapes.
+func (k *H3PlatosKey) Encode(ctx context.Context, r Request, pictures []image.Image, audio int) (H3PlatosKeyText, error) {
 	var out H3PlatosKeyText
-	donor, err := k.present(prompt, &out)
+	var donor []int
+	var matched []image.Image
+	var prompt *H3QwenPrompt
+	var err error
+	if len(pictures) == 0 {
+		donor, err = k.present(r.Prompt, &out)
+	} else if matched, err = h3MatchPictures(r, pictures); err == nil {
+		prompt, err = h3QwenTokens(nil, r.Prompt, matched, h3Presentation{ref2va: true, audio: audio, donor: k.donor.tokenizer})
+	}
 	if err != nil {
 		return out, err
 	}
-	text := textInput{IDs: donor, Mask: make([]bool, len(donor)), PromptRows: len(donor)}
+	text := textInput{IDs: donor, PromptRows: len(donor)}
+	if prompt != nil {
+		out.Rows, out.Donor, out.Tags, out.Positions, text.Positions = prompt.IDs, prompt.IDs, prompt.Tags, prompt.Positions, &prompt.Positions
+		for i, id := range prompt.IDs {
+			text.IDs, out.Last = append(text.IDs, int(id)), append(out.Last, i)
+		}
+		text.PromptRows = len(text.IDs)
+	}
+	text.Mask = make([]bool, len(text.IDs))
 	for i := range text.Mask {
 		text.Mask[i] = true
 	}
@@ -271,7 +309,18 @@ func (k *H3PlatosKey) Encode(ctx context.Context, prompt string) (H3PlatosKeyTex
 	if err != nil {
 		return out, err
 	}
-	tapped, err := k.donor.encodeEach(ctx, session, []textInput{text}, [][]float32{embedding}, k.taps)
+	if prompt != nil {
+		stream := h3QwenStream{session: session, source: k.donor.source.Tensors, path: k.donor.root, adapters: k.donor.adapters, factors: k.donor.factors}
+		err = stream.vision(ctx, matched, prompt.images, embedding, nil, h3DonorVision)
+		// The language model reads the tower's rows at BF16, as Transformers hands them on; the token rows are BF16.
+		for i, v := range embedding {
+			embedding[i] = dtype.RoundBF16(v)
+		}
+	}
+	var tapped [][][]float32
+	if err == nil {
+		tapped, err = k.donor.encodeEach(ctx, session, []textInput{text}, [][]float32{embedding}, k.taps)
+	}
 	stats, statsErr := session.Stats()
 	if err = errors.Join(err, statsErr, session.Close()); err != nil {
 		return out, err
@@ -284,7 +333,13 @@ func (k *H3PlatosKey) Encode(ctx context.Context, prompt string) (H3PlatosKeyTex
 			out.Taps = append(out.Taps, tapped[0][from])
 		}
 	}
-	if out.Mapped, err = k.Map(out.Taps, out.Last); err != nil {
+	if prompt == nil {
+		out.Tags = make([]int32, len(out.Rows))
+		for i := range out.Tags {
+			out.Tags[i] = 1
+		}
+	}
+	if out.Mapped, err = k.Map(out.Taps, out.Last, out.Tags); err != nil {
 		return out, err
 	}
 	out.Hidden = slices.Clone(out.Mapped)
@@ -294,10 +349,6 @@ func (k *H3PlatosKey) Encode(ctx context.Context, prompt string) (H3PlatosKeyTex
 	}
 	if len(out.Rows) > 1 && math.Sqrt(energy/h3QwenWidth) < h3SinkRMS {
 		copy(out.Hidden, k.sink)
-	}
-	out.Tags = make([]int32, len(out.Rows))
-	for i := range out.Tags {
-		out.Tags[i] = 1
 	}
 	return out, nil
 }
@@ -401,21 +452,39 @@ func h3LossyText(b []byte) string {
 	return text.String()
 }
 
-// Map is the key's text map of each row's inputs: for row i, the taps' values at donor token last[i], joined in the
-// key's order, centered on the key's donor mean, projected in F64 and rounded once to F32 with the target mean added.
-func (k *H3PlatosKey) Map(taps [][]float32, last []int) ([]float32, error) {
+// Map is the key's maps of each row's inputs: for row i, the taps' values at donor token last[i], joined in the key's
+// order, centered on the map's donor mean, projected in F64 and rounded once to F32 with its target mean added; the
+// vision map for a row tagged 0, the text map for any other.
+func (k *H3PlatosKey) Map(taps [][]float32, last []int, tags []int32) ([]float32, error) {
 	width := int(k.donor.catalog.Spec.EmbeddingLength)
-	if len(taps) != len(k.order) {
-		return nil, fmt.Errorf("H3 Plato's Key: %d taps for a map of %d", len(taps), len(k.order))
+	if len(taps) != len(k.order) || len(tags) != len(last) {
+		return nil, fmt.Errorf("H3 Plato's Key: %d taps and %d tags for a map of %d and %d rows", len(taps), len(tags), len(k.order), len(last))
 	}
-	inputs := make([]float32, 0, len(last)*len(taps)*width)
-	for _, token := range last {
+	sides := make([]int, len(last))
+	var inputs, mapped [2][]float32
+	for i, token := range last {
+		if tags[i] != 0 {
+			sides[i] = 1
+		}
 		for _, tap := range taps {
 			if token < 0 || (token+1)*width > len(tap) {
 				return nil, errors.New("H3 Plato's Key: a row reads past the donor's tokens")
 			}
-			inputs = append(inputs, tap[token*width:(token+1)*width]...)
+			inputs[sides[i]] = append(inputs[sides[i]], tap[token*width:(token+1)*width]...)
 		}
 	}
-	return k.project.Project(inputs)
+	for side, project := range []representation.CenteredProjection{k.vision, k.project} {
+		if len(inputs[side]) == 0 {
+			continue
+		}
+		var err error
+		if mapped[side], err = project.Project(inputs[side]); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]float32, 0, len(last)*h3QwenWidth)
+	for _, side := range sides {
+		out, mapped[side] = append(out, mapped[side][:h3QwenWidth]...), mapped[side][h3QwenWidth:]
+	}
+	return out, nil
 }

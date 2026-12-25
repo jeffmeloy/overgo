@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
+	"overgo/internal/hfbpe"
 	"overgo/internal/jsonfile"
 	"overgo/internal/media"
 	"overgo/internal/tensor"
@@ -121,13 +122,50 @@ func (t *H3KeyframeTokenizer) Encode(dir, prompt string, pictures []image.Image)
 type h3Presentation struct {
 	keyframes, ref2va bool
 	audio             int
+	// donor, where set, presents the prompt as ComfyUI-H3-Text-Encoders' Plato's Key loader presents it to Qwen3.5-4B
+	// (H3PlatosKey.Encode): the donor's tokenizer reads each text between two pictures' marks whole, so the audio labels
+	// and the prompt are one text read as written, its own ids mark the pictures and its processor's pixel bounds size
+	// them.
+	donor *hfbpe.Tokenizer
 }
+
+// The least and most pixels Qwen3.5-4B's processor sizes a picture to: its preprocessor_config.json's
+// size.shortest_edge and size.longest_edge.
+const (
+	h3DonorLeastPixels = 65536
+	h3DonorMostPixels  = 16777216
+)
 
 func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, format h3Presentation) (*H3QwenPrompt, error) {
 	if !utf8.ValidString(prompt) {
 		return nil, errors.New("H3: invalid UTF-8 prompt")
 	}
+	if format.audio < 0 || format.audio > H3Ref2VASounds {
+		return nil, fmt.Errorf("H3 Ref2VA: %d audio labels, not 0 to %d", format.audio, H3Ref2VASounds)
+	}
 	p := &H3QwenPrompt{}
+	encode := func(s string) ([]tokens.TokenID, error) {
+		return vocab.Encode(s, tokens.EncodeOptions{ParseSpecial: true})
+	}
+	marks, least, most := [3]int32{h3VisionStart, h3ImagePad, h3VisionEnd}, 3136, 12845056
+	if format.donor != nil {
+		least, most = h3DonorLeastPixels, h3DonorMostPixels
+		encode = func(s string) ([]tokens.TokenID, error) {
+			ids, err := format.donor.Encode(s)
+			read := make([]tokens.TokenID, len(ids))
+			for i, id := range ids {
+				read[i] = tokens.TokenID(id)
+			}
+			return read, err
+		}
+		for i, mark := range []string{"<|vision_start|>", "<|image_pad|>", "<|vision_end|>"} {
+			id, held := format.donor.SpecialID(mark)
+			if !held {
+				return nil, fmt.Errorf("H3: the donor's tokenizer holds no %s", mark)
+			}
+			marks[i] = int32(id)
+		}
+	}
 	position := uint32(0)
 	appendRow := func(id, tag int32, y, x int) {
 		p.IDs = append(p.IDs, id)
@@ -140,7 +178,7 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, fo
 		if !format.keyframes {
 			s = unicodenorm.NFC(s)
 		}
-		ids, err := vocab.Encode(s, tokens.EncodeOptions{ParseSpecial: true})
+		ids, err := encode(s)
 		if err != nil {
 			return err
 		}
@@ -154,7 +192,7 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, fo
 	if format.keyframes || format.ref2va {
 		label = "<Picture %d>: "
 	}
-	if !format.keyframes {
+	if !format.keyframes && format.donor == nil {
 		prompt = strings.NewReplacer(`\(`, "(", `\)`, ")").Replace(prompt)
 	}
 	for i, pic := range pictures {
@@ -162,31 +200,38 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, fo
 			return nil, errors.New("H3: missing picture")
 		}
 		size := pic.Bounds().Size()
-		h, w, err := media.ResizeAligned(size.Y, size.X, 32, 3136, 12845056)
+		h, w, err := media.ResizeAligned(size.Y, size.X, 32, least, most)
 		if err != nil {
 			return nil, err
 		}
 		if err := text(fmt.Sprintf(label, i+1)); err != nil {
 			return nil, err
 		}
-		appendRow(h3VisionStart, 0, 0, 0)
+		appendRow(marks[0], 0, 0, 0)
 		position++
 		span := h3QwenSpan{len(p.IDs), h / 32, w / 32}
 		p.images = append(p.images, span)
 		for y := range span.height {
 			for x := range span.width {
-				appendRow(h3ImagePad, 0, y, x)
+				appendRow(marks[1], 0, y, x)
 			}
 		}
 		position += uint32(max(span.height, span.width))
-		appendRow(h3VisionEnd, 0, 0, 0)
+		appendRow(marks[2], 0, 0, 0)
 		position++
 	}
+	labels := ""
 	for i := range format.audio {
-		if err := text(fmt.Sprintf("<Audio %d>: ", i+1)); err != nil {
+		labels += fmt.Sprintf("<Audio %d>: ", i+1)
+		if format.donor != nil {
+			continue
+		}
+		if err := text(labels); err != nil {
 			return nil, err
 		}
+		labels = ""
 	}
+	prompt = labels + prompt
 	if err := text(prompt); err != nil {
 		return nil, err
 	}

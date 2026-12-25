@@ -8,7 +8,7 @@ import (
 
 // TestNativeArithmeticAdmission holds each native conditioning policy, Transformers' BF16 and ComfyUI's F32
 // (moss-encoder-own), to the dense separate-projection gated-delta topology without prediction layers, and to one
-// unpadded prompt at static positions from zero.
+// unpadded prompt at static positions, its indices where it has one axis.
 func TestNativeArithmeticAdmission(t *testing.T) {
 	profile, ok := LookupArchitecture("qwen35")
 	if !ok {
@@ -36,7 +36,7 @@ func TestNativeArithmeticAdmission(t *testing.T) {
 				}
 			})
 		}
-		for _, fault := range []string{"dynamic", "offset", "empty", "multiple", "axes"} {
+		for _, fault := range []string{"dynamic", "offset", "empty", "multiple"} {
 			t.Run(string(policy)+"/"+fault, func(t *testing.T) {
 				b := tensor.NewBuilder()
 				context := CachedBlockContext{Builder: b, Positions: []uint32{0}, Sequences: 1}
@@ -49,9 +49,6 @@ func TestNativeArithmeticAdmission(t *testing.T) {
 					context.Positions = nil
 				case "multiple":
 					context.Sequences = 2
-				case "axes":
-					axes := [tensor.MaxDimensions][]uint32{{0}, {0}, {0}}
-					context.MultiPositions = &axes
 				}
 				_, err := executeCompiledLayer(blockDispatchOptions{Context: context, Spec: Spec{CommonSpec: CommonSpec{Arithmetic: policy}}, Plan: &LayerPlan{MultiAxis: true}})
 				if err == nil || !strings.Contains(err.Error(), "native conditioning") {

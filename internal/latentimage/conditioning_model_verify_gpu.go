@@ -72,7 +72,7 @@ func verifyMOSSConditioningModel(ctx context.Context, runtime *graphruntime.Resi
 		tokens := len(hidden) / int(catalog.Spec.EmbeddingLength)
 		for layer := range int(catalog.Spec.BlockCount) {
 			err := func() error {
-				p, err := compileModelEncoderFrom(plan, catalog, tokens, layer, layer+1, nil)
+				p, err := compileModelEncoderFrom(plan, catalog, tokens, layer, layer+1, nil, nil)
 				if err != nil {
 					return err
 				}

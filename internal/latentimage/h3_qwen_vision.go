@@ -25,17 +25,22 @@ type h3VisionSpec struct {
 	prefix                      string
 	width, intermediate, output uint64
 	layers                      int
-	taps                        [3]int
-	ggml                        bool
+	// taps are the blocks, in increasing order, whose rows DeepStack merges into the decoder's first layers.
+	taps []int
+	ggml bool
 }
 
-var h3ImageVision = h3VisionSpec{"visual.", h3VisionWidth, 4304, h3QwenWidth, 27, [3]int{8, 16, 24}, false}
-var h3VideoVision = h3VisionSpec{"model.visual.", 1024, 4096, 2560, 24, [3]int{5, 11, 17}, true}
+var h3ImageVision = h3VisionSpec{"visual.", h3VisionWidth, 4304, h3QwenWidth, 27, []int{8, 16, 24}, false}
+var h3VideoVision = h3VisionSpec{"model.visual.", 1024, 4096, 2560, 24, []int{5, 11, 17}, true}
+
+// h3DonorVision is Qwen3.5-4B's tower, the Plato's Key donor's: the 4B keyframe tower's geometry without DeepStack.
+var h3DonorVision = h3VisionSpec{"model.visual.", 1024, 4096, 2560, 24, nil, true}
 
 type h3QwenVision struct {
 	weights           tensor.WeightBindings
 	patches, position *tensor.Tensor
-	outputs           [4]*tensor.Tensor
+	// outputs are the merger's rows, then each tap's DeepStack rows.
+	outputs []*tensor.Tensor
 }
 
 // h3PatchGrid lists the four patches of each merged token consecutively.
@@ -124,7 +129,8 @@ func h3VisionRoPE(b *tensor.Builder, x *tensor.Tensor, ys, xs []uint32) *tensor.
 	return b.Reshape(b.Concat(axis(0, ys), axis(quarter, xs), 0), 4*quarter, 16, rows)
 }
 
-func (v h3VisionSpec) graph(span h3QwenSpan) (*h3QwenVision, error) {
+// graph builds the tower for one grid. A projection adapters names adds its LoRA's scale·Up(Down·x) in F32.
+func (v h3VisionSpec) graph(span h3QwenSpan, adapters map[string]encoderAdapter) (*h3QwenVision, error) {
 	width, head := v.width, v.width/16
 	g := &h3QwenVision{}
 	b := tensor.NewBuilder()
@@ -133,7 +139,17 @@ func (v h3VisionSpec) graph(span h3QwenSpan) (*h3QwenVision, error) {
 	norm := func(x *tensor.Tensor, key string, size uint64) *tensor.Tensor {
 		return b.AffineLayerNorm(x, w.Input(key+".weight", size), w.Input(key+".bias", size), 1e-6)
 	}
-	linear := flowDense(w)
+	dense := flowDense(w)
+	linear := func(name string, x *tensor.Tensor, out uint64) *tensor.Tensor {
+		y := dense(name, x, out)
+		adapter, held := adapters[name+".weight"]
+		if !held {
+			return y
+		}
+		down := w.InputOf(dtype.BF16, adapter.down, adapter.downShape.Dims[:2]...)
+		up := w.InputOf(dtype.BF16, adapter.up, adapter.upShape.Dims[:2]...)
+		return b.Add(y, b.Scale(b.MulMat(up, b.MulMat(down, x)), adapter.scale))
+	}
 	ys, xs := h3PatchGrid(span)
 	rows := uint64(len(ys))
 	g.patches = b.Input("patches", dtype.F32, tensor.MustShape(h3VisionPatch, rows))
@@ -161,11 +177,11 @@ func (v h3VisionSpec) graph(span h3QwenSpan) (*h3QwenVision, error) {
 		n = norm(x, key+"norm2", width)
 		up := b.GELUTanhExact(linear(key+"mlp.linear_fc1", n, v.intermediate))
 		x = b.Add(x, linear(key+"mlp.linear_fc2", up, width))
-		if i := slices.Index(v.taps[:], layer); i >= 0 {
-			g.outputs[i+1] = merge(fmt.Sprintf("%sdeepstack_merger_list.%d", v.prefix, i), true)
+		if i := slices.Index(v.taps, layer); i >= 0 {
+			g.outputs = append(g.outputs, merge(fmt.Sprintf("%sdeepstack_merger_list.%d", v.prefix, i), true))
 		}
 	}
-	g.outputs[0] = merge(v.prefix+"merger", false)
+	g.outputs = slices.Insert(g.outputs, 0, merge(v.prefix+"merger", false))
 	return g, b.Err()
 }
 
@@ -195,11 +211,11 @@ func (s *h3QwenStream) visionGrid(ctx context.Context, pictures []image.Image, s
 	if err != nil {
 		return err
 	}
-	g, err := v.graph(spans[0])
+	g, err := v.graph(spans[0], s.adapters)
 	if err != nil {
 		return err
 	}
-	program, err := s.bind(ctx, g.weights, nil, g.outputs[:]...)
+	program, err := s.bind(ctx, g.weights, nil, g.outputs...)
 	if err != nil {
 		return err
 	}
@@ -218,11 +234,11 @@ func (s *h3QwenStream) visionGrid(ctx context.Context, pictures []image.Image, s
 		}
 		start := span.start * int(v.output)
 		copy(embedding[start:], results[g.outputs[0]].Data)
-		for i := range deep {
+		for i, output := range g.outputs[1:] {
 			if deep[i] == nil {
 				deep[i] = make([]float32, len(embedding))
 			}
-			copy(deep[i][start:], results[g.outputs[i+1]].Data)
+			copy(deep[i][start:], results[output].Data)
 		}
 	}
 	return nil

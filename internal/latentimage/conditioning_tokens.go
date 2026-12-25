@@ -94,7 +94,7 @@ func (c *ConditioningEncoder) Tokenize(prompt string) (string, []int, []int, err
 	if rows := len(input.IDs); !c.checked[rows] {
 		spec := m.catalog.Spec
 		for block := range int(spec.BlockCount) {
-			program, err := m.program(rows, block, block+1)
+			program, err := m.program(rows, block, block+1, nil)
 			if err != nil {
 				return "", nil, nil, err
 			}

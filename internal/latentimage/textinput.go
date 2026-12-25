@@ -7,6 +7,7 @@ import (
 	"overgo/internal/hfbpe"
 	"overgo/internal/jinja"
 	"overgo/internal/representation"
+	"overgo/internal/tensor"
 )
 
 // Profile-driven text conditioning: template, fixed rows, pad mask.
@@ -52,6 +53,8 @@ type textInput struct {
 	PromptRows int
 	// Weights are each row's attention-value weight (weightedSpans), none for a prompt that weights nothing.
 	Weights []float32
+	// Positions are each row's rotary position on each axis, nil for rows at their indices.
+	Positions *[tensor.MaxDimensions][]uint32
 }
 
 // renderTextInput builds templated ids plus the attention mask.

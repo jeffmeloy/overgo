@@ -109,8 +109,8 @@ func TestH3QwenVisionPatches(t *testing.T) {
 }
 
 func TestH3QwenKeyframeGraph(t *testing.T) {
-	g := testcheck.Must(h3VideoVision.graph(h3QwenSpan{height: 24, width: 42}))(t)
-	testcheck.Must(graphruntime.CompileResidentProgram("FL2VA vision", nil, g.outputs[:]))(t)
+	g := testcheck.Must(h3VideoVision.graph(h3QwenSpan{height: 24, width: 42}, nil))(t)
+	testcheck.Must(graphruntime.CompileResidentProgram("FL2VA vision", nil, g.outputs))(t)
 	if len(g.weights) != 314 || g.weights.Node("model.visual.blocks.23.attn.qkv.weight").Shape != tensor.MustShape(1024, 3072) {
 		t.Fatal("expected the 24-layer 4B vision tower")
 	}
@@ -122,8 +122,8 @@ func TestH3QwenKeyframeGraph(t *testing.T) {
 }
 
 func TestH3QwenGraphs(t *testing.T) {
-	vision := testcheck.Must(h3ImageVision.graph(h3QwenSpan{height: 32, width: 48}))(t)
-	testcheck.Must(graphruntime.CompileResidentProgram("H3 vision", nil, vision.outputs[:]))(t)
+	vision := testcheck.Must(h3ImageVision.graph(h3QwenSpan{height: 32, width: 48}, nil))(t)
+	testcheck.Must(graphruntime.CompileResidentProgram("H3 vision", nil, vision.outputs))(t)
 	for _, out := range vision.outputs {
 		if out.Shape != tensor.MustShape(5120, 32*48) {
 			t.Fatal(out.Shape)

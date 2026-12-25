@@ -92,7 +92,7 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		out := filepath.Join(o.mediaOut, "condition.safetensors")
 		var ids, tags []int32
 		if o.textEncoder != "" {
-			ids, tags, err = writePlatosKeyCondition(ctx, platosKey, req.Prompt, out)
+			ids, tags, err = writePlatosKeyCondition(ctx, platosKey, video, req, pictures, audio, out)
 		} else {
 			ids, tags, err = latentvideo.WriteRef2VACondition(ctx, root, out, image.Pt(w, h), latentvideo.Ref2VAPrompt{Prompt: req.Prompt, Pictures: pictures, Labels: audio, Sounds: sounds})
 		}
@@ -281,23 +281,32 @@ func (o *evaluationTools) checkH3(w, h int, refs []artifact.ID) error {
 	return nil
 }
 
-// writePlatosKeyCondition writes -condition-ref2va's file for a prompt without references through Qwen3.5-4B and the
-// Plato's Key adapter in place of the 32B (latentimage.H3PlatosKey): the conditioning and each row's tag, what
-// -sample-ref2va reads. It returns the rows' tokens and tags.
-func writePlatosKeyCondition(ctx context.Context, files latentimage.H3PlatosKeyFiles, prompt, out string) (_, _ []int32, err error) {
+// writePlatosKeyCondition writes -condition-ref2va's file for a prompt, its pictures and audio labels through
+// Qwen3.5-4B and the Plato's Key adapter in place of the 32B (latentimage.H3PlatosKey): the conditioning, each row's tag
+// and each picture's latent from the video VAE at path video, what -sample-ref2va reads. It returns the rows' tokens and
+// tags.
+func writePlatosKeyCondition(ctx context.Context, files latentimage.H3PlatosKeyFiles, video string, req latentimage.Request, pictures []image.Image, audio int, out string) (_, _ []int32, err error) {
 	key, err := latentimage.OpenH3PlatosKey(files)
 	if err != nil {
 		return nil, nil, err
 	}
-	text, err := key.Encode(ctx, prompt)
+	text, err := key.Encode(ctx, req, pictures, audio)
 	if err = errors.Join(err, key.Close()); err != nil {
 		return nil, nil, err
 	}
-	tags := make([]float32, len(text.Tags))
-	for i, tag := range text.Tags {
-		tags[i] = float32(tag)
-	}
 	rows := len(text.Rows)
-	err = safetensors.Save(out, map[string][]float32{"conditioning": text.Hidden, "tags": tags}, map[string][]int{"conditioning": {1, rows, len(text.Hidden) / rows}, "tags": {rows}}, nil)
-	return text.Rows, text.Tags, err
+	tensors := map[string][]float32{"conditioning": text.Hidden, "tags": make([]float32, rows)}
+	shapes := map[string][]int{"conditioning": {1, rows, len(text.Hidden) / rows}, "tags": {rows}}
+	for i, tag := range text.Tags {
+		tensors["tags"][i] = float32(tag)
+	}
+	latents, err := latentimage.H3Ref2VAPictures(ctx, video, req, pictures)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, latent := range latents {
+		name := fmt.Sprintf("picture.%d", i+1)
+		tensors[name], shapes[name] = latent.Latent, []int{len(latent.Latent) / (latent.Height * latent.Width), 1, latent.Height, latent.Width}
+	}
+	return text.Rows, text.Tags, safetensors.Save(out, tensors, shapes, nil)
 }

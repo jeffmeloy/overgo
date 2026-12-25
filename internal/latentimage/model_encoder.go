@@ -32,9 +32,10 @@ func planModelEncoder(catalog hfgguf.LanguageCatalog) (model.ModelPlan, error) {
 }
 
 // compileModelEncoderFrom builds the program of the encoder's layers from first to end for a prompt of tokens, from
-// the encoder's plan (planModelEncoder). A weight adapters names takes its adapter's two factors as weights of the
-// program beside it, which its projection adds as a forward hook does (tensor.LowRankHook).
-func compileModelEncoderFrom(plan model.ModelPlan, catalog hfgguf.LanguageCatalog, tokens, first, end int, adapters map[string]encoderAdapter) (*modelEncoderProgram, error) {
+// the encoder's plan (planModelEncoder), at the tokens' rotary positions on each axis, or at their indices where
+// positions is nil. A weight adapters names takes its adapter's two factors as weights of the program beside it, which
+// its projection adds as a forward hook does (tensor.LowRankHook).
+func compileModelEncoderFrom(plan model.ModelPlan, catalog hfgguf.LanguageCatalog, tokens, first, end int, positions *[tensor.MaxDimensions][]uint32, adapters map[string]encoderAdapter) (*modelEncoderProgram, error) {
 	comfy := catalog.Output == hfgguf.LanguageHiddenComfyUI && catalog.Spec.Arithmetic == model.ArithmeticComfyUIF32
 	if tokens <= 0 || first < 0 || end < first || end > plan.LayerCount() || first == end && end != plan.LayerCount() {
 		return nil, fmt.Errorf("model encoder refuses tokens=%d range=[%d,%d) for %d layers", tokens, first, end, plan.LayerCount())
@@ -77,9 +78,9 @@ func compileModelEncoderFrom(plan model.ModelPlan, catalog hfgguf.LanguageCatalo
 	}
 	p.input = b.Input("conditioning.hidden", dtype.F32, tensor.MustShape(uint64(catalog.Spec.EmbeddingLength), uint64(tokens)))
 	current := p.input
-	positions := make([]uint32, tokens)
-	for i := range positions {
-		positions[i] = uint32(i)
+	indices := make([]uint32, tokens)
+	for i := range indices {
+		indices[i] = uint32(i)
 	}
 	for layer := first; layer < end; layer++ {
 		info := catalog.Weights.Layers[layer]
@@ -87,7 +88,7 @@ func compileModelEncoderFrom(plan model.ModelPlan, catalog hfgguf.LanguageCatalo
 		if err := model.BindLayerGraphInventory(&info, &weights, func(_ model.LayerBindingSlot, info *gguf.TensorInfo) (*tensor.Tensor, error) { return bind(info) }); err != nil {
 			return nil, err
 		}
-		context := model.CachedBlockContext{Builder: b, Input: current, Positions: positions, Layer: uint32(layer), Recurrent: info.Recurrent, CacheWrite: tensor.CacheWriteConcat, Sequences: 1}
+		context := model.CachedBlockContext{Builder: b, Input: current, Positions: indices, MultiPositions: positions, Layer: uint32(layer), Recurrent: info.Recurrent, CacheWrite: tensor.CacheWriteConcat, Sequences: 1}
 		if info.Recurrent {
 			schema, err := plan.CacheSchema(uint32(layer), 1)
 			if err != nil {

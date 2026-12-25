@@ -30,9 +30,6 @@ const H3Ref2VASounds = 3
 // H3Ref2VACondition encodes BookStudio's ordered pictures followed by
 // standalone audio labels. Only the audio VAE consumes the waveforms.
 func H3Ref2VACondition(ctx context.Context, files PackedFiles, r Request, pictures []image.Image, audio int) ([]int32, []float32, []int32, error) {
-	if audio < 0 || audio > H3Ref2VASounds {
-		return nil, nil, nil, errors.New("H3 Ref2VA: invalid canvas or reference count")
-	}
 	vision, err := h3MatchPictures(r, pictures)
 	if err != nil {
 		return nil, nil, nil, err
@@ -166,12 +163,16 @@ func (p *H3QwenPrompt) Embedding(source *safetensors.Source, name string, width 
 	return data, nil
 }
 
-// h3QwenStream shares one upload buffer across the vision tower and all decoder layers.
+// h3QwenStream shares one upload buffer across the vision tower and all decoder layers. adapters is the LoRA each of
+// the tower's projections adds (h3VisionSpec.graph), by its weight's name, and factors each adapter factor's BF16 bytes
+// by its name; none for a bare tower.
 type h3QwenStream struct {
-	session *graphruntime.ResidentSession
-	source  *safetensors.Source
-	path    string
-	buf     weightBuffer
+	session  *graphruntime.ResidentSession
+	source   *safetensors.Source
+	path     string
+	buf      weightBuffer
+	adapters map[string]encoderAdapter
+	factors  map[string][]byte
 }
 
 func h3QwenWeightShape(node *tensor.Tensor, stored safetensors.Tensor) error {
@@ -202,10 +203,16 @@ func (s *h3QwenStream) bind(ctx context.Context, weights tensor.WeightBindings, 
 	}()
 	reader := zImageTextWeights{s.source}
 	for _, node := range weights {
-		if err := h3QwenWeightShape(node, s.source.Tensors[node.Name]); err != nil {
-			return nil, err
+		factor, held := s.factors[node.Name]
+		if !held {
+			if err := h3QwenWeightShape(node, s.source.Tensors[node.Name]); err != nil {
+				return nil, err
+			}
 		}
 		if err := s.session.Bind(ctx, program, s.path, node.Name, node, func() ([]byte, error) {
+			if held {
+				return factor, nil
+			}
 			return reader.read(&s.buf, node)
 		}); err != nil {
 			return nil, fmt.Errorf("H3: %s: %w", node.Name, err)

@@ -6,17 +6,6 @@
       "title": "Let no recorded pass stand for something it did not check.",
       "steps": [
         {
-          "id": "held-passes",
-          "title": "Hold a pass by the recordings it read, and a run to the commit's own build.",
-          "verify": "go test -count=1 ./internal/plan ./internal/landing -run '^(TestDataDigestTracksExternalDataChangesOnly|TestAPassHoldsADataReadByItsSizeAndTime|TestTheGateWorksOnTheDataRootsFilesystem)$'",
-          "files": [
-            "internal/dataroot",
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "SQA-1034 and SQA-1030. The passes left the experiments tree out as run outputs, where the ComfyUI and llama.cpp recordings are kept: a pass stood after its recording changed or was removed. And a build setting from the file GOENV names or a GOWORK workspace changed what a kept run compiled, unseen. One predicate and one environment. It lands before the rows below, whose lane tests then keep the recordings they read."
-        },
-        {
           "id": "stated-behaviours",
           "title": "Fail a test when a joined load hides its own failure, or a run the store refused is named.",
           "verify": "go test -count=1 ./internal/capabilityruntime ./internal/server -run '^(TestBoundedSessionAdmission|TestRepeatExportKeepsItsOutput)$'",

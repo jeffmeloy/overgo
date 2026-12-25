@@ -15,7 +15,7 @@ import (
 // TestDataDigestTracksExternalDataChangesOnly verifies that DataDigest changes, and IsDataRead holds the path, when a
 // file a test reads from the data root changes: its models, datasets, references, checkpoints, libraries and runtimes,
 // and the records and readings beside its store. What runs write, scratch, scorecards, experiments and the store, and
-// what no reader reads changes neither: the Video Effects runtime, clip-runtimes.json and upscale-reading.json had been
+// what no reader reads changes no digest, and of these only a recording under experiments is held by a pass that read it: the Video Effects runtime, clip-runtimes.json and upscale-reading.json had been
 // held by no pass that read them (SQA-734).
 func TestDataDigestTracksExternalDataChangesOnly(t *testing.T) {
 	t.Parallel()
@@ -46,8 +46,8 @@ func TestDataDigestTracksExternalDataChangesOnly(t *testing.T) {
 		if after := testcheck.Must(DataDigest(root))(t); after != first {
 			t.Errorf("DataDigest changed after %s was written: %q != %q", written, after, first)
 		}
-		if IsDataRead(root, filepath.Join(root, filepath.FromSlash(written))) {
-			t.Errorf("IsDataRead holds %s, which no test's pass depends on", written)
+		if held, want := IsDataRead(root, filepath.Join(root, filepath.FromSlash(written))), strings.HasPrefix(written, "experiments/"); held != want {
+			t.Errorf("IsDataRead holds %s: %t, want %t", written, held, want)
 		}
 	}
 

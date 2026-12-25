@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -91,8 +92,8 @@ func TestARealDataPassFollowsTheFilesItRead(t *testing.T) {
 // TestAPassHoldsADataReadByItsSizeAndTime holds what a lane test read of the data root to each path's size and time
 // (SQA-718): its content is read by neither the recording nor a check, a model of gigabytes as a file none may read
 // alike, where each run had hashed hundreds of gigabytes of models, and each new process hashed them again; a path
-// outside the data root's data, the test's scratch among it, is not kept; a path looked at and not there is kept
-// absent; and the digest moves with the file's time.
+// outside the data root's data, the test's scratch among it, is not kept; a recording under experiments is, as a model
+// is (SQA-1034); a path looked at and not there is kept absent; and the digest moves with the file's time.
 func TestAPassHoldsADataReadByItsSizeAndTime(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()
@@ -102,17 +103,19 @@ func TestAPassHoldsADataReadByItsSizeAndTime(t *testing.T) {
 	scratch := filepath.Join(data, "scratch", "link.bin")
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(scratch), 0o700))
 	testcheck.NoError(t, os.WriteFile(scratch, []byte("scratch"), 0o600))
+	recording := filepath.Join(data, "experiments", "h3", "reference.f32")
+	testcheck.WriteTextFile(t, data, "experiments/h3/reference.f32", "recorded")
 	absent := filepath.Join(data, "models", "absent", "config.json")
 	testLog := filepath.Join(t.TempDir(), "test.log")
-	testcheck.NoError(t, os.WriteFile(testLog, []byte("open "+model+"\nopen "+scratch+"\nstat "+absent+"\n"), 0o600))
+	testcheck.NoError(t, os.WriteFile(testLog, []byte("open "+model+"\nopen "+recording+"\nopen "+scratch+"\nstat "+absent+"\n"), 0o600))
 	reads := testcheck.Must(dataReads(data, t.TempDir(), testLog))(t)
-	if len(reads) != 2 || reads[absent] != "absent" || reads[model] == "" || strings.HasPrefix(reads[model], "unreadable") {
-		t.Fatalf("the test kept %v; want the model by its size and time, though none may read it, and the absent path, and not the scratch", reads)
+	if len(reads) != 3 || reads[absent] != "absent" || reads[recording] == "" || reads[model] == "" || strings.HasPrefix(reads[model], "unreadable") {
+		t.Fatalf("the test kept %v; want the model by its size and time, though none may read it, the recording and the absent path, and not the scratch", reads)
 	}
 	later := time.Now().Add(time.Hour)
-	testcheck.NoError(t, os.Chtimes(model, later, later))
-	if again := testcheck.Must(dataReads(data, t.TempDir(), testLog))(t); again[model] == reads[model] {
-		t.Fatalf("the model's digest stayed %s once its time moved", reads[model])
+	testcheck.NoError(t, errors.Join(os.Chtimes(model, later, later), os.Remove(recording)))
+	if again := testcheck.Must(dataReads(data, t.TempDir(), testLog))(t); again[model] == reads[model] || again[recording] == reads[recording] {
+		t.Fatalf("the digests stayed %v once the model's time moved and the recording was removed", again)
 	}
 }
 

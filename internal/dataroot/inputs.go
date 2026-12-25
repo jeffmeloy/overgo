@@ -116,6 +116,8 @@ func ReadPath(path string) string {
 
 // Inputs names the trees and files that can invalidate a test.
 // The store, scratch, films, experiments and scorecards contain run outputs.
+// A recording kept under experiments invalidates the tests that opened it
+// alone (plan.IsDataRead).
 func Inputs() (trees, files []string) {
 	tracked := []string{string(RoleModels), string(RoleDatasets), string(RoleCheckpoints), string(RoleReferences)}
 	return slices.Concat(tracked, WholeInputTrees()), slices.Clone(dataFileNames[:])

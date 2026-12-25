@@ -164,7 +164,8 @@ func CurrentDataDigest() (string, error) {
 }
 
 // IsDataRead says path, absolute, is a file or folder of the data root at base that a test's pass depends on: under one
-// of its input trees or one of its input files (dataroot.Inputs); a test's scratch, the store, what the system holds
+// of its input trees or one of its input files (dataroot.Inputs), or under the experiments, where the recordings tests
+// compare with are kept beside what runs write (SQA-1034); a test's scratch, the store, what the system holds
 // and a checkout's administration under the trees (dataroot.IsAdmin) are none.
 func IsDataRead(base, path string) bool {
 	if base == "" {
@@ -176,6 +177,7 @@ func IsDataRead(base, path string) bool {
 	}
 	segments := strings.Split(filepath.ToSlash(relative), "/")
 	trees, files := dataroot.Inputs()
+	trees = append(trees, string(dataroot.RoleExperiments))
 	return !slices.ContainsFunc(segments, dataroot.IsAdmin) && (slices.Contains(trees, segments[0]) || slices.Contains(files, strings.Join(segments, "/")))
 }
 

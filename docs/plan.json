@@ -2,8 +2,44 @@
   "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
   "items": [
     {
+      "id": "before-push",
+      "title": "What trunk needs before its last re-test and the push the owner approved: BookStudio's mend, runs the store holds, a true SECURITY.md.",
+      "steps": [
+        {
+          "id": "bookstudio-mend",
+          "title": "Merge BookStudio's mended port: every answer checked before it is cut, and the page leaves the video model to the server.",
+          "verify": "go test -count=1 ./internal/bookstudio ./internal/server",
+          "files": [
+            "docs/api_manifest.json",
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "The owner's 12-25 word: highest priority, and write none of its cures again. Take commit 2f34226c8 of bookstudio-mend, squashed; it holds SQA-1032's bounds check. Only docs/api_manifest.json conflicts: take trunk's and regenerate. New SQA merged it onto 30e37d40c: CPU suites, race, wholetree and browser pass, and undoing its cures fails its tests. Known: a landmark named for a person called only Visitor is nobody's; no cure has met a real model yet."
+        },
+        {
+          "id": "held-failed-runs",
+          "title": "A failed or cancelled operation names a run only when the store holds it.",
+          "verify": "go test -count=1 ./internal/server ./internal/modelbuilder -run '^(TestModelBuilderWorkspaceUsesSharedCampaign|TestExportQuantizedGGUF|TestScratchBuilderPublishesCampaign)$'",
+          "files": [
+            "internal/server",
+            "internal/modelbuilder"
+          ],
+          "rationale": "SQA-1033, a fault of my builder-cancel. failWorkflow names the run whatever its commit said, and the store refuses a run whose recipe it does not hold: the builder's recipe is only computed, a merge's until the first one succeeds. A cancelled operation shows no failure, so nothing reports it. Commit the failed run with its recipe, and name none when the commit fails. Hold also that a cancel reaches the builder's training: ignoring it passes every test today."
+        },
+        {
+          "id": "security-public",
+          "title": "SECURITY.md says the repository is public and how to report a fault.",
+          "verify": "go test -count=1 ./internal/repoanalysis",
+          "files": [
+            "SECURITY.md"
+          ],
+          "rationale": "Lines 66 to 68 say the repository is private. It is public (gh repo view, 12-24), and the owner approved the push on 12-25. The address there is already in the public history. Private reporting is off on GitHub, so mail stays the way to report."
+        }
+      ]
+    },
+    {
       "id": "bookstudio-integration",
-      "title": "Finish BookStudio's v14 natively, ffmpeg the only outside binary: repeatable continued shots, a tighter shot check, then Drama 3 speech. Its mend branch joins when new SQA names the commit. Keep editorial acceptance separate.",
+      "title": "Finish BookStudio's v14 natively, ffmpeg the only outside binary: Drama 3 speech in three rows. Keep editorial acceptance separate.",
       "steps": [
         {
           "id": "drama3-wave",
@@ -57,7 +93,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Qwen3.8 Flash Next load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 28015.5315 to 38984.0515 (+10968.5199, +39.2%, allowed 4561.28334; load phase, the median of its run's attempts)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
+          "rationale": "One measurement at trunk and at the earlier commit answers all three Flash rows, this one first. Each keeps its own verdict.\n- Qwen3.8 Flash Next load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 28015.5315 to 38984.0515 (+10968.5199, +39.2%, allowed 4561.28334; load phase, the median of its run's attempts)\nScorecard scorecard-20261225T045339Z.json; verifier reads the stored scorecard."
         }
       ]
     },
@@ -171,15 +207,16 @@
         {
           "id": "klein-prompt-product",
           "title": "Bring Klein's 512-row prompt encoder to sd-server's 30 ms.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^(TestFlux2Klein4BReferenceAndQualityVerdict|TestZImageTurboReferenceParity)$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestFlowQwen3Conditioning$'",
           "files": [
+            "internal/latentimage",
             "cmd/evaluate",
             "internal/scorecard",
             "internal/cuda",
             "kernels/cuda",
             "kernels/manifest.json"
           ],
-          "rationale": "Decides no cell: Klein's steady changing draws are 1353-1378 ms against 1395-1453. The encoder is 48 ms of kernels against sd-server's 30 whole, 38-41 in mmq_product_f32 with more blocks than multiprocessors: gate and up 7 each, down 11-13, q and o 4-5. More warps a block was slower (sixteen-row strips 80 ms, pieces everywhere 45): the device's work bounds it, not a warp's wait. sd-server stages a tile's operands in shared memory. Read the launch profile before choosing."
+          "rationale": "Decides no cell: Klein's changing draws are 1353-1378 ms against 1395-1453. The encoder is 48 ms of kernels against sd-server's 30, 38-41 in mmq_product_f32 with more blocks than multiprocessors. More warps a block was slower: the device's work bounds it. sd-server stages a tile's operands in shared memory. The check runs the live encoder: rows equal to the capture keep the kept picture evidence, and it reports kernel time against 30 ms. Read the launch profile first."
         },
         {
           "id": "matched-target-motion",
@@ -257,6 +294,17 @@
             "internal/inference"
           ],
           "rationale": "Only for a measured recurring route, qualified reader, repair, smaller parent or compatible specialist with positive savings after build, verification and invalidation. Measure break-even calls. Index changing facts. Compare simple and covariance folds, components, explicit route, combination, ablations and zero change. Require full gate, retention, packed reload and break-even at observed volume. Bind parents, artifact, format and expiry."
+        },
+        {
+          "id": "test-stage-reach",
+          "title": "Hold the gate's test stage by executed reach, as the lanes already are.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestTheTestStageRunsWhatTheChangeReaches$'",
+          "files": [
+            "internal/landing",
+            "internal/processcontrol",
+            "cmd/validate"
+          ],
+          "rationale": "Start only if the stage grows: 17 to 37 s of gates of 31 to 149 s over five landings on 12-25. It reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit, while lanes hold results by function-level executed reach. Two mechanisms for one question: hold the test stage by the lanes' reach and delete the byte path."
         }
       ]
     },
@@ -282,7 +330,7 @@
             "internal/agentloop",
             "internal/pilot"
           ],
-          "rationale": "Only if wave 1 met its bar. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p\u003c0.05. Report the 18 local-credit lessons (SQA-998) and tasks shown a file-sharing lesson apart. Repeat the search for noise. Pin worker, document and cut.",
+          "rationale": "Its command reads wave 1's receipt and refuses the sealed wave unless cited gained four more than it lost. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p\u003c0.05. Report the 18 local-credit lessons (SQA-998) apart. Repeat the search.",
           "depends_on": [
             "repair-memory/retrieval-wave1"
           ]
@@ -359,18 +407,5 @@
       ]
     }
   ],
-  "decisions": [
-    {
-      "id": "push-origin",
-      "question": "Trunk is 546 commits ahead of origin's main, the default branch and the target of every earlier push; origin's master has not moved since 2026-09-18. go run ./cmd/loop -push refuses a worker's session. Once confidence/readme lands, who hands origin that commit, and to which branch? A local audit of the 546 found no credential, no new blob over 10 MB and one author identity. The repository is public (gh repo view, 12-24): a push publishes the whole range. SECURITY.md still calls it private and gives the owner's personal address; correcting it waits on this answer.",
-      "options": [
-        "the owner runs go run ./cmd/loop -push \u003ccommit\u003e -confirm-push, to main",
-        "the lead pushes that commit to main, fast-forward only",
-        "hold the push"
-      ],
-      "recommendation": "the owner runs go run ./cmd/loop -push \u003ccommit\u003e -confirm-push, to main",
-      "asked": "2026-12-24",
-      "owners_act": "push"
-    }
-  ]
+  "decisions": []
 }

@@ -24,6 +24,13 @@ func TestABookIsReadAtItsHeadingsAndBlankLines(t *testing.T) {
 	if !reflect.DeepEqual(book, want) {
 		t.Errorf("got %+v", book)
 	}
+	// Editorial markers can stand between speeches. Even a quoted caption
+	// belongs to the illustration. A notice or a character quoting it still counts.
+	marked := testcheck.Must(ReadBook("[Illustration]\n\n[ILLUSTRATION: The intercom announced “At the gate.”]\n\n[Warning! The gate is open.]\n\n“[Illustration],” said Ines."))(t).Chapters[0].Paragraphs
+	if len(marked) != 4 || marked[0].Text != "[Illustration]" || marked[3].Number != 4 || len(marked[0].quotes()) != 0 || len(marked[1].quotes()) != 0 ||
+		len(marked[2].quotes()) != 1 || len(marked[3].quotes()) != 1 || strings.Contains(numbered(marked[:2]), " NOTICE") {
+		t.Fatalf("illustrations changed the book or its speech: %s", numbered(marked))
+	}
 	lines := testcheck.Must(ReadBook("Every line\nis a paragraph\nhere."))(t)
 	if c := lines.Chapters[0]; len(c.Paragraphs) != 3 || c.Title != "Chapter 1" || len(c.parts(4)) != 2 {
 		t.Errorf("got %+v in %d parts", c, len(c.parts(4)))

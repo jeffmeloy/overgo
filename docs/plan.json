@@ -12,15 +12,6 @@
       "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
       "steps": [
         {
-          "id": "illustrations",
-          "title": "Keep illustration markers and captions out of spoken notices and book dialogue.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestABookIsReadAtItsHeadingsAndBlankLines$'",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "The 81-shot v4 script a54dcc73 against source 0cf789b8 produced a false mismatch on paragraph 132. A bracketed illustration is editorial matter. Preserve the source and paragraph numbers, quoted speech and real announcements. Replay the unedited script against all three chapters as a diagnostic only."
-        },
-        {
           "id": "source",
           "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",

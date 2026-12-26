@@ -31,6 +31,9 @@ type talkAnswer struct {
 
 // quotes are where a paragraph has words that are said: its quotations, or all of a notice that has none.
 func (p Paragraph) quotes() [][]int {
+	if illustration.MatchString(p.Text) {
+		return nil
+	}
 	found := quoted.FindAllStringIndex(p.Text, -1)
 	if found == nil && isNotice(p.Text) {
 		return [][]int{{0, len(p.Text)}}

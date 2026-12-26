@@ -101,7 +101,7 @@ func numbered(paragraphs []Paragraph) string {
 	var out strings.Builder
 	for _, p := range paragraphs {
 		mark := ""
-		if isNotice(p.Text) || machine.MatchString(p.Text) {
+		if !illustration.MatchString(p.Text) && (isNotice(p.Text) || machine.MatchString(p.Text)) {
 			mark = " NOTICE"
 		}
 		fmt.Fprintf(&out, "[%d%s] %s\n", p.Number, mark, p.Text)

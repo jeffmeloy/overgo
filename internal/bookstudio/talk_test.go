@@ -350,4 +350,41 @@ func TestMovieDialogueAgainstStoredBook(t *testing.T) {
 			t.Errorf("first %v, second %v: want %q, got %+v", tc.first, tc.second, tc.want, got)
 		}
 	}
+	// The outliner judged a ship's name unspoken. Keep that judgement
+	// visible after saving and compare the dialogue that follows it.
+	const passage = "The “Seagull” came in. “Wait,” said Tomas. “Wait,” said Ines."
+	book := testcheck.Must(ReadBook(passage))(t)
+	f := river()
+	answers := &model{t: t, answers: map[string][]string{opening(talkRules): {
+		`{"quotes":[{"quote":1,"who":""}]}`,
+	}}}
+	o := outliner{script: &f.Script, ask: answers.ask, say: func(string) {}, talk: map[int][]Talk{}}
+	testcheck.NoError(t, o.hear(ctx, book.Chapters[0].Paragraphs))
+	f.Script.Scenes = f.Script.Scenes[:1]
+	for i, b := range []Beat{tomas, ines} {
+		shot := &f.Script.Scenes[0].Shots[i]
+		shot.Beats, shot.Talk = []Beat{b}, o.talk[1][i:i+1]
+	}
+	for _, tc := range []struct{ text, mismatch string }{
+		{passage, ""},
+		{strings.Replace(passage, "Seagull", "Kestrel", 1), "Kestrel"},
+		{strings.Replace(passage, "came in.", "said Tomas.", 1), "Seagull"},
+		{passage + " “Come back,” said Ines.", "Come back"},
+	} {
+		id := testcheck.Must(m.Create(ctx, f, tc.text))(t).ID
+		state := testcheck.Must(m.State(ctx, id))(t)
+		var excluded, changed []string
+		for _, finding := range state.Found {
+			switch finding.Code {
+			case "unspoken_quote":
+				excluded = append(excluded, finding.Detail)
+			case "book_dialogue":
+				changed = append(changed, finding.Detail)
+			}
+		}
+		if tc.text == passage && (len(excluded) != 1 || !strings.Contains(excluded[0], "Seagull")) ||
+			tc.mismatch == "" && len(changed) != 0 || tc.mismatch != "" && (len(changed) != 1 || !strings.Contains(changed[0], tc.mismatch)) {
+			t.Errorf("%q: exclusions %v, changes %v, want %q", tc.text, excluded, changed, tc.mismatch)
+		}
+	}
 }

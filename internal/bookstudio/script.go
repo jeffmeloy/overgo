@@ -12,16 +12,17 @@ import (
 
 // Script is a film as it is written: who and what is in it, and its shots in the order they are seen.
 type Script struct {
-	Title      string       `json:"title"`
-	Look       Look         `json:"look"`
-	Notes      string       `json:"notes,omitzero"` // what the director wants, above every rule of the language model
-	Characters []Character  `json:"characters"`
-	Voices     []Voice      `json:"voices"`
-	Places     []Place      `json:"places"`
-	Props      []Prop       `json:"props,omitzero"`
-	Points     []StoryPoint `json:"points,omitzero"`
-	Chapters   []string     `json:"chapters"` // their titles
-	Scenes     []Scene      `json:"scenes"`
+	Title      string          `json:"title"`
+	Look       Look            `json:"look"`
+	Notes      string          `json:"notes,omitzero"` // what the director wants, above every rule of the language model
+	Characters []Character     `json:"characters"`
+	Voices     []Voice         `json:"voices"`
+	Places     []Place         `json:"places"`
+	Props      []Prop          `json:"props,omitzero"`
+	Points     []StoryPoint    `json:"points,omitzero"`
+	Unspoken   []UnspokenQuote `json:"unspoken,omitzero"`
+	Chapters   []string        `json:"chapters"` // their titles
+	Scenes     []Scene         `json:"scenes"`
 }
 
 // Character is someone who is seen.

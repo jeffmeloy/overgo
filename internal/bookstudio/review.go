@@ -244,13 +244,27 @@ func (s *Script) reviewBook(book Book) []Finding {
 		text, quote        string
 		speaker            string
 	}
+	// The writer may leave a title or a quoted term unsaid. Surface every
+	// such decision, even when another line differs earlier in the book.
+	var found []Finding
+	unspoken := make(map[UnspokenQuote]bool, len(s.Unspoken))
+	for _, q := range s.Unspoken {
+		unspoken[q] = true
+		found = append(found, Finding{Code: "unspoken_quote",
+			Detail: fmt.Sprintf("The writer marked quotation %d in paragraph %d as unspoken: %s", q.Number, q.Paragraph, q.Text),
+			Fix:    "Check the original paragraph and restore the line if someone says it aloud."})
+	}
 	names := s.speakerNames()
 	next, stop := iter.Pull(func(yield func(word) bool) {
 		for i, ch := range book.Chapters {
 			for _, p := range ch.Paragraphs {
-				for _, at := range p.quotes() {
+				for n, at := range p.quotes() {
 					q := p.Text[at[0]:at[1]]
-					named := names[p.saidAs(at)]
+					name := p.saidAs(at)
+					if name == "" && unspoken[UnspokenQuote{p.Number, n + 1, q}] {
+						continue
+					}
+					named := names[name]
 					for w := range strings.FieldsSeq(plainWords(spokenLine(q))) {
 						if !yield(word{i + 1, p.Number, w, q, named}) {
 							return
@@ -286,16 +300,16 @@ func (s *Script) reviewBook(book Book) []Finding {
 						f.Detail = fmt.Sprintf("In paragraph %d %s says %s, given to %s in the film", want.paragraph, s.name(want.speaker), want.quote, s.name(who))
 					}
 					if f.Detail != "" {
-						return []Finding{f}
+						return append(found, f)
 					}
 				}
 			}
 		}
 	}
 	if want, ok := next(); ok {
-		return []Finding{{Code: "book_dialogue", Fix: fix, Detail: fmt.Sprintf("The film's dialogue ends before %s in paragraph %d", want.quote, want.paragraph)}}
+		return append(found, Finding{Code: "book_dialogue", Fix: fix, Detail: fmt.Sprintf("The film's dialogue ends before %s in paragraph %d", want.quote, want.paragraph)})
 	}
-	return nil
+	return found
 }
 
 // Report the first difference only. One missing line can shift all later beats.

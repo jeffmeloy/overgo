@@ -22,6 +22,14 @@ type Talk struct {
 
 func (t Talk) speaker() string { return cmp.Or(t.Who, t.Voice) }
 
+// UnspokenQuote records a writer's decision that a quotation was not said
+// aloud. Both numbers count from one, with paragraphs numbered book-wide.
+type UnspokenQuote struct {
+	Paragraph int    `json:"paragraph"`
+	Number    int    `json:"number"`
+	Text      string `json:"text"`
+}
+
 type talkAnswer struct {
 	Quotes []struct {
 		Quote int    `json:"quote" in:"quotes"`
@@ -150,6 +158,7 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 			line := strings.Trim(p.Text[at[0]:at[1]], "\"“”[]<>*_ ")
 			switch last := len(said) - 1; {
 			case id == "":
+				s.Unspoken = append(s.Unspoken, UnspokenQuote{p.Number, n + 1, p.Text[at[0]:at[1]]})
 			case last >= 0 && said[last].speaker() == id:
 				said[last].Line += " " + line
 			case s.character(id) == nil:

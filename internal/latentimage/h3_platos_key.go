@@ -345,7 +345,7 @@ func (k *H3PlatosKey) input(ctx context.Context, session *graphruntime.ResidentS
 	}
 	if prompt != nil {
 		stream := h3QwenStream{session: session, source: k.donor.source.Tensors, path: k.donor.root, adapters: k.donor.adapters, factors: k.donor.factors}
-		err = stream.vision(ctx, matched, prompt.images, embedding, nil, h3DonorVision)
+		err = stream.vision(ctx, prompt.images, embedding, nil, h3DonorVision)
 		// The language model reads the tower's rows at BF16, as Transformers hands them on; the token rows are BF16.
 		for i, v := range embedding {
 			embedding[i] = dtype.RoundBF16(v)

@@ -81,7 +81,8 @@ func h3QwenVocab(dir string, extra []string) (*tokens.Vocab, error) {
 }
 
 type h3QwenSpan struct {
-	start, height, width int // Merged patch grid, excluding both vision delimiters.
+	start, height, width int         // Merged patch grid, excluding both vision delimiters.
+	first, second        image.Image // A nil second frame repeats the first.
 }
 
 // H3QwenPrompt holds the expanded text and patch rows in decoder order.
@@ -123,6 +124,7 @@ type h3Presentation struct {
 	keyframes, ref2va bool
 	realita           bool // literal prompt text, without ComfyUI's escape processing
 	audio             int
+	videos            []H3QwenVideo
 	// donor, where set, presents the prompt as ComfyUI-H3-Text-Encoders' Plato's Key loader presents it to Qwen3.5-4B
 	// (H3PlatosKey.Encode): the donor's tokenizer reads each text between two pictures' marks whole, so the audio labels
 	// and the prompt are one text read as written, its own ids mark the pictures and its processor's pixel bounds size
@@ -143,6 +145,9 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, fo
 	}
 	if format.audio < 0 || format.audio > H3Ref2VASounds {
 		return nil, fmt.Errorf("H3 Ref2VA: %d audio labels, not 0 to %d", format.audio, H3Ref2VASounds)
+	}
+	if len(format.videos) > 3 {
+		return nil, errors.New("H3 Ref2VA: at most three reference videos")
 	}
 	p := &H3QwenPrompt{}
 	encode := func(s string) ([]tokens.TokenID, error) {
@@ -196,21 +201,18 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, fo
 	if !format.keyframes && format.donor == nil && !format.realita {
 		prompt = strings.NewReplacer(`\(`, "(", `\)`, ")").Replace(prompt)
 	}
-	for i, pic := range pictures {
-		if pic == nil {
-			return nil, errors.New("H3: missing picture")
+	vision := func(first, second image.Image) error {
+		if first == nil {
+			return errors.New("H3: missing picture")
 		}
-		size := pic.Bounds().Size()
+		size := first.Bounds().Size()
 		h, w, err := media.ResizeAligned(size.Y, size.X, 32, least, most)
 		if err != nil {
-			return nil, err
-		}
-		if err := text(fmt.Sprintf(label, i+1)); err != nil {
-			return nil, err
+			return err
 		}
 		appendRow(marks[0], 0, 0, 0)
 		position++
-		span := h3QwenSpan{len(p.IDs), h / 32, w / 32}
+		span := h3QwenSpan{len(p.IDs), h / 32, w / 32, first, second}
 		p.images = append(p.images, span)
 		for y := range span.height {
 			for x := range span.width {
@@ -220,10 +222,55 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, fo
 		position += uint32(max(span.height, span.width))
 		appendRow(marks[2], 0, 0, 0)
 		position++
+		return nil
+	}
+	for i, pic := range pictures {
+		if err := text(fmt.Sprintf(label, i+1)); err != nil {
+			return nil, err
+		}
+		if err := vision(pic, nil); err != nil {
+			return nil, err
+		}
+	}
+	// ComfyUI 892d255e7, MiniMaxH3ReferenceToVideo and MiniMaxH3Tokenizer:
+	// each temporal pair has a separate t=1 grid and midpoint in seconds.
+	// An unpaired sample repeats at its own time. Each video starts at zero.
+	audio := 0
+	for i, video := range format.videos {
+		if len(video.Frames) == 0 {
+			return nil, fmt.Errorf("H3 Ref2VA: video %d has no frames", i+1)
+		}
+		for j, frame := range video.Frames {
+			if frame == nil || frame.Bounds().Empty() || frame.Bounds().Size() != video.Frames[0].Bounds().Size() {
+				return nil, fmt.Errorf("H3 Ref2VA: video %d frame %d is empty or changes size", i+1, j+1)
+			}
+		}
+		if video.Audio {
+			audio++
+			if err := text(fmt.Sprintf("<Audio %d>: ", audio)); err != nil {
+				return nil, err
+			}
+		}
+		if err := text(fmt.Sprintf("<Video %d>: ", i+1)); err != nil {
+			return nil, err
+		}
+		for j := 0; j < len(video.Frames); j += 2 {
+			next := min(j+1, len(video.Frames)-1)
+			if err := text(fmt.Sprintf("<%.1f seconds>", float64(j+next)/4)); err != nil {
+				return nil, err
+			}
+			var second image.Image
+			if next != j {
+				second = video.Frames[next]
+			}
+			if err := vision(video.Frames[j], second); err != nil {
+				return nil, err
+			}
+		}
 	}
 	labels := ""
 	for i := range format.audio {
-		labels += fmt.Sprintf("<Audio %d>: ", i+1)
+		labels += fmt.Sprintf("<Audio %d>: ", audio+i+1)
 		if format.donor != nil {
 			continue
 		}

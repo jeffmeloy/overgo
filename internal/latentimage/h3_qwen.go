@@ -27,14 +27,21 @@ const (
 // H3Ref2VASounds is how many standalone audio references a Ref2VA prompt labels, as BookStudio's graph wires them.
 const H3Ref2VASounds = 3
 
-// H3Ref2VACondition encodes BookStudio's ordered pictures followed by
-// standalone audio labels. Only the audio VAE consumes the waveforms.
-func H3Ref2VACondition(ctx context.Context, files PackedFiles, r Request, pictures []image.Image, audio int) ([]int32, []float32, []int32, error) {
+// H3QwenVideo holds a reference sampled at 2 fps on its own canvas.
+// Audio requests a soundtrack label immediately before the video.
+type H3QwenVideo struct {
+	Frames []image.Image
+	Audio  bool
+}
+
+// H3Ref2VACondition encodes pictures followed by timestamped
+// videos and standalone audio labels. The labels count excludes soundtracks.
+func H3Ref2VACondition(ctx context.Context, files PackedFiles, r Request, pictures []image.Image, videos []H3QwenVideo, labels int) ([]int32, []float32, []int32, error) {
 	vision, err := h3MatchPictures(r, pictures)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return h3Condition(ctx, files.TextEncoder, files.Tokenizer, r.Prompt, vision, h3Presentation{ref2va: true, audio: audio})
+	return h3Condition(ctx, files.TextEncoder, files.Tokenizer, r.Prompt, vision, h3Presentation{ref2va: true, videos: videos, audio: labels})
 }
 
 // H3Ref2VAPictures encodes each reference picture at its matched size with the H3 video VAE at path, the latent the
@@ -153,7 +160,7 @@ func h3Conditions(ctx context.Context, path, tokenizerPath string, format h3Pres
 		if err != nil {
 			return err
 		}
-		if err := stream.vision(ctx, q.pictures, q.images, q.hidden, &q.deep, h3ImageVision); err != nil {
+		if err := stream.vision(ctx, q.images, q.hidden, &q.deep, h3ImageVision); err != nil {
 			return err
 		}
 		defer func() { err = errors.Join(err, q.rows.Release()) }()

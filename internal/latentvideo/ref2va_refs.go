@@ -63,6 +63,7 @@ func (s *Ref2VASession) Load(store artifact.Repository, root string, program rec
 type ref2vaSources struct {
 	pictures, sounds []artifact.ID
 	last             *ref2vaPack
+	frameLimit       int
 }
 
 type ref2vaText struct {
@@ -80,6 +81,7 @@ type ref2vaPack struct {
 	pictureIDs, soundIDs []artifact.ID
 	conditions           map[image.Point]*ref2vaCondition
 	sounds               []ref2vaSound
+	videos               []latentimage.H3AVVideoReference
 }
 
 // The donor shards, adapter and sink are pinned even on a hit. Bind the tokenizer, repository config and actual
@@ -160,7 +162,9 @@ func (p Ref2VAPrompt) reuse(root string, canvases []image.Point, refs ref2vaSour
 		if old == nil {
 			continue
 		}
-		if next.text == last.text {
+		// Video references are not addressed by the serving cache. Never
+		// borrow their text states or reuse still-only states for a video.
+		if next.text == last.text && len(p.Videos) == 0 && len(last.videos) == 0 {
 			c.ref2vaText = old.ref2vaText
 		}
 		if next.video == last.video {
@@ -178,9 +182,24 @@ func (p Ref2VAPrompt) pack(ctx context.Context, root string, canvases []image.Po
 	if err := context.Cause(ctx); err != nil {
 		return ref2vaPack{}, err
 	}
+	if len(p.Videos) > 3 || len(p.Videos) > 0 && p.PlatosKey {
+		return ref2vaPack{}, errors.New("Ref2VA: up to three reference videos require the native Qwen3-VL encoder")
+	}
 	next, err := p.reuse(root, canvases, refs)
 	if err != nil {
 		return ref2vaPack{}, err
+	}
+	limit := refs.frameLimit
+	if limit == 0 {
+		limit = 15 * refFPS
+	}
+	videos := make([]latentimage.H3QwenVideo, len(p.Videos))
+	next.videos = make([]latentimage.H3AVVideoReference, len(p.Videos))
+	for i, v := range p.Videos {
+		next.videos[i], videos[i], err = v.encode(ctx, root, limit)
+		if err != nil {
+			return ref2vaPack{}, err
+		}
 	}
 	for i, sound := range p.Sounds {
 		s := &next.sounds[i]
@@ -200,7 +219,7 @@ func (p Ref2VAPrompt) pack(ctx context.Context, root string, canvases []image.Po
 		}
 	}
 	if len(missing) != 0 {
-		if err := p.encode(ctx, root, missing, next.conditions); err != nil {
+		if err := p.encode(ctx, root, missing, next.conditions, videos); err != nil {
 			return ref2vaPack{}, err
 		}
 	}
@@ -221,7 +240,7 @@ func (p Ref2VAPrompt) pack(ctx context.Context, root string, canvases []image.Po
 	return next, context.Cause(ctx)
 }
 
-func (p Ref2VAPrompt) encode(ctx context.Context, root string, requests []latentimage.Request, conditions map[image.Point]*ref2vaCondition) error {
+func (p Ref2VAPrompt) encode(ctx context.Context, root string, requests []latentimage.Request, conditions map[image.Point]*ref2vaCondition, videos []latentimage.H3QwenVideo) error {
 	var texts []latentimage.H3PlatosKeyText
 	if p.PlatosKey {
 		key, err := latentimage.OpenH3PlatosKey(latentimage.H3PlatosKeyFileset(root))
@@ -246,7 +265,7 @@ func (p Ref2VAPrompt) encode(ctx context.Context, root string, requests []latent
 			c.ref2vaText = ref2vaText{tokens: texts[i].Rows, tags: texts[i].Tags, hidden: texts[i].Hidden}
 		} else {
 			var err error
-			c.tokens, c.hidden, c.tags, err = latentimage.H3Ref2VACondition(ctx, files, request, p.Pictures, p.Labels)
+			c.tokens, c.hidden, c.tags, err = latentimage.H3Ref2VACondition(ctx, files, request, p.Pictures, videos, p.Labels)
 			if err != nil {
 				return err
 			}
@@ -271,6 +290,7 @@ func (shot Ref2VADraw) conditions(ctx context.Context, root string) (ref2vaPack,
 	if shot.Draft {
 		canvases = canvases[:1]
 	}
+	shot.refs.frameLimit = shot.Frames
 	pack, err := shot.pack(ctx, root, canvases, shot.refs)
 	return pack, driving, err
 }

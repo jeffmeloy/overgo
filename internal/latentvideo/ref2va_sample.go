@@ -54,7 +54,7 @@ const ref2vaFinished = "finished"
 // Ref2VASample is one sampling pass of the reference-to-video model.
 type Ref2VASample struct {
 	// Condition holds the Qwen3-VL states (conditioning [1,N,5120]), each token's modality (tags [N]) and the encoded
-	// references in the prompt's order (picture.1 … [24,1,h,w] and audio.1 … [32,2,t]).
+	// references in the prompt's order (picture.1 … [24,1,h,w] video.1 … [24,t,h,w], paired video.1.audio and audio.1 … [32,2,ticks]).
 	Condition string
 	// Start, where given, is the clip a refinement starts from in place of an empty one.
 	Start string
@@ -270,6 +270,28 @@ func readRef2VACondition(path string, r *latentimage.H3AVRequest) (err error) {
 		}
 		r.Pictures = append(r.Pictures, latentimage.H3AVReference{Latent: latent, Height: int(shape[2]), Width: int(shape[3])})
 	}
+	paired := 0
+	for i := 1; ; i++ {
+		name := fmt.Sprintf("video.%d", i)
+		if _, ok := file.Tensors[name]; !ok {
+			break
+		}
+		latent, shape, err := read(name, fl2vaChannels, 0, 0, 0)
+		if err != nil {
+			return err
+		}
+		v := latentimage.H3AVVideoReference{Latent: latent, Frames: int(shape[1]), Height: int(shape[2]), Width: int(shape[3])}
+		if i > 3 || v.Frames < 2 || (v.Frames-2)%fl2vaAdvance != 0 || v.Height%2 != 0 || v.Width%2 != 0 {
+			return fmt.Errorf("Ref2VA: video reference %d off the H3 grid", i)
+		}
+		if _, ok := file.Tensors[name+".audio"]; ok {
+			if v.Audio, _, err = read(name+".audio", audioChannels, audioStreams, 0); err != nil {
+				return err
+			}
+			paired++
+		}
+		r.Videos = append(r.Videos, v)
+	}
 	for i := 1; ; i++ {
 		name := fmt.Sprintf("audio.%d", i)
 		if _, ok := file.Tensors[name]; !ok {
@@ -281,7 +303,7 @@ func readRef2VACondition(path string, r *latentimage.H3AVRequest) (err error) {
 		}
 		r.Sounds = append(r.Sounds, latent)
 	}
-	if len(file.Tensors) != 2+len(r.Pictures)+len(r.Sounds) {
+	if len(file.Tensors) != 2+len(r.Pictures)+len(r.Sounds)+len(r.Videos)+paired {
 		return errors.New("Ref2VA: condition holds tensors other than conditioning, tags and numbered references")
 	}
 	return nil

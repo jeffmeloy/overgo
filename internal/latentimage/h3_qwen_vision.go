@@ -54,19 +54,32 @@ func h3PatchGrid(span h3QwenSpan) (ys, xs []uint32) {
 	return ys, xs
 }
 
-func (v h3VisionSpec) patches(pic image.Image, span h3QwenSpan, table []float32) ([]float32, []float32, error) {
+func (span h3QwenSpan) pixels(pic image.Image) ([]float32, error) {
 	size := pic.Bounds().Size()
 	pixels, err := media.ScaleBilinearLikeComfyUI(pic, size.X, size.Y)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	height, width := span.height*32, span.width*32
 	if height != size.Y || width != size.X {
-		pixels, err = media.BilinearLikeComfyUI(pixels, size.Y, size.X, 3, height, width)
+		return media.BilinearLikeComfyUI(pixels, size.Y, size.X, 3, height, width)
+	}
+	return pixels, nil
+}
+
+func (v h3VisionSpec) patches(span h3QwenSpan, table []float32) ([]float32, []float32, error) {
+	first, err := span.pixels(span.first)
+	if err != nil {
+		return nil, nil, err
+	}
+	second := first
+	if span.second != nil {
+		second, err = span.pixels(span.second)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
+	width := span.width * 32
 	ys, xs := h3PatchGrid(span)
 	patches := make([]float32, len(ys)*h3VisionPatch)
 	channels := int(v.width)
@@ -78,10 +91,10 @@ func (v h3VisionSpec) patches(pic image.Image, span h3QwenSpan, table []float32)
 			for dx := range 16 {
 				at := ((y*16+dy)*width + x*16 + dx) * 3
 				for c := range 3 {
-					v := pixels[at+c]*2 - 1
-					// Conv3d reads [channel, frame, y, x] with the still repeated twice.
+					// Conv3d reads [channel, frame, y, x].
 					offset := c*512 + dy*16 + dx
-					patch[offset], patch[offset+256] = v, v
+					patch[offset] = first[at+c]*2 - 1
+					patch[offset+256] = second[at+c]*2 - 1
 				}
 			}
 		}
@@ -186,23 +199,23 @@ func (v h3VisionSpec) graph(span h3QwenSpan, adapters map[string]encoderAdapter)
 }
 
 // A grid fixes the patch positions and attention geometry. Bind the
-// tower once for adjacent pictures on that grid, keeping attention
-// independent and scattering each picture to its own prompt span.
-func (s *h3QwenStream) vision(ctx context.Context, pictures []image.Image, spans []h3QwenSpan, embedding []float32, deep *[3][]float32, v h3VisionSpec) error {
+// tower once for adjacent pictures or frame pairs on that grid, keeping
+// attention independent and scattering each result to its own prompt span.
+func (s *h3QwenStream) vision(ctx context.Context, spans []h3QwenSpan, embedding []float32, deep *[3][]float32, v h3VisionSpec) error {
 	for len(spans) > 0 {
 		n := 1
 		for n < len(spans) && spans[n].height == spans[0].height && spans[n].width == spans[0].width {
 			n++
 		}
-		if err := s.visionGrid(ctx, pictures[:n], spans[:n], embedding, deep, v); err != nil {
+		if err := s.visionGrid(ctx, spans[:n], embedding, deep, v); err != nil {
 			return err
 		}
-		pictures, spans = pictures[n:], spans[n:]
+		spans = spans[n:]
 	}
 	return nil
 }
 
-func (s *h3QwenStream) visionGrid(ctx context.Context, pictures []image.Image, spans []h3QwenSpan, embedding []float32, deep *[3][]float32, v h3VisionSpec) (err error) {
+func (s *h3QwenStream) visionGrid(ctx context.Context, spans []h3QwenSpan, embedding []float32, deep *[3][]float32, v h3VisionSpec) (err error) {
 	weight := s.source.Tensors[v.prefix+"pos_embed.weight"]
 	if weight.DType != "BF16" || !slices.Equal(weight.Shape, []uint64{2304, v.width}) {
 		return errors.New("H3: invalid vision position table")
@@ -220,8 +233,8 @@ func (s *h3QwenStream) visionGrid(ctx context.Context, pictures []image.Image, s
 		return err
 	}
 	defer func() { err = errors.Join(err, s.session.Release(program), s.session.ReleaseStageMemory()) }()
-	for i, span := range spans {
-		pixels, positions, err := v.patches(pictures[i], span, table)
+	for _, span := range spans {
+		pixels, positions, err := v.patches(span, table)
 		if err != nil {
 			return err
 		}
@@ -250,6 +263,10 @@ func (p *H3QwenPrompt) KeyframeVision(ctx context.Context, session *graphruntime
 		return deep, errors.New("H3: keyframes and embedding do not match the prompt")
 	}
 	stream := h3QwenStream{session: session, source: source, path: path}
-	err = stream.vision(ctx, pictures, p.images, embedding, &deep, h3VideoVision)
+	spans := slices.Clone(p.images)
+	for i, pic := range pictures {
+		spans[i].first, spans[i].second = pic, nil
+	}
+	err = stream.vision(ctx, spans, embedding, &deep, h3VideoVision)
 	return deep, err
 }

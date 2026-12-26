@@ -115,6 +115,7 @@ func IsRef2VA(root string) bool {
 type Ref2VAPrompt struct {
 	Prompt    string
 	Pictures  []image.Image
+	Videos    []Ref2VAReferenceClip
 	Labels    int
 	Sounds    []media.DecodedAudio
 	PlatosKey bool
@@ -138,6 +139,13 @@ func (p ref2vaPack) write(output string, canvas image.Point) error {
 	for i, latent := range c.pictures {
 		name := fmt.Sprintf("picture.%d", i+1)
 		tensors[name], shapes[name] = latent.Latent, []int{len(latent.Latent) / (latent.Height * latent.Width), 1, latent.Height, latent.Width}
+	}
+	for i, video := range p.videos {
+		name := fmt.Sprintf("video.%d", i+1)
+		tensors[name], shapes[name] = video.Latent, []int{fl2vaChannels, video.Frames, video.Height, video.Width}
+		if video.Audio != nil {
+			tensors[name+".audio"], shapes[name+".audio"] = video.Audio, []int{audioChannels, audioStreams, len(video.Audio) / (audioChannels * audioStreams)}
+		}
 	}
 	for i, sound := range p.sounds {
 		name := fmt.Sprintf("audio.%d", i+1)

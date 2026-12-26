@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/gguf"
@@ -16,13 +17,19 @@ import (
 	tokens "overgo/internal/tokenizer"
 )
 
-func TestH3QwenPictureTokens(t *testing.T) {
-	vocab := testcheck.Must(tokens.Load(&gguf.File{Metadata: []gguf.Metadata{
+func h3TestVocab(t *testing.T) *tokens.Vocab {
+	t.Helper()
+	return testcheck.Must(tokens.Load(&gguf.File{Metadata: []gguf.Metadata{
 		gguf.StringMetadata("tokenizer.ggml.model", "gpt2"),
 		gguf.StringMetadata("tokenizer.ggml.pre", "qwen2"),
-		gguf.ArrayMetadata("tokenizer.ggml.tokens", gguf.ValueTypeString, []string{"P", "i", "c", "t", "u", "r", "e", "Ġ", "1", "2", ":", "a", "<", ">", "A", "d", "o"}),
-		gguf.ArrayMetadata("tokenizer.ggml.merges", gguf.ValueTypeString, []string{}),
+		// A label's trailing space must stay separate from the next segment.
+		gguf.ArrayMetadata("tokenizer.ggml.tokens", gguf.ValueTypeString, append(strings.Split("PictureĠ12:a<>AdoVsn.0345", ""), "Ġ<")),
+		gguf.ArrayMetadata("tokenizer.ggml.merges", gguf.ValueTypeString, []string{"Ġ <"}),
 	}}))(t)
+}
+
+func TestH3QwenPictureTokens(t *testing.T) {
+	vocab := h3TestVocab(t)
 	empty := testcheck.Must(h3QwenTokens(vocab, "", nil, h3Presentation{}))(t)
 	if !slices.Equal(empty.IDs, []int32{151643}) || !slices.Equal(empty.Tags, []int32{1}) {
 		t.Fatal(empty)
@@ -31,10 +38,11 @@ func TestH3QwenPictureTokens(t *testing.T) {
 	if !slices.Equal(plain.IDs, []int32{11}) || !slices.Equal(plain.Tags, []int32{1}) {
 		t.Fatal(plain)
 	}
-	p := testcheck.Must(h3QwenTokens(vocab, "a", []image.Image{
+	pictures := []image.Image{
 		image.NewRGBA(image.Rect(0, 0, 96, 64)), image.NewRGBA(image.Rect(0, 0, 64, 96)),
-	}, h3Presentation{}))(t)
-	if !slices.Equal(p.images, []h3QwenSpan{{12, 2, 3}, {31, 3, 2}}) || len(p.IDs) != 39 || p.IDs[8] != 8 || p.IDs[27] != 9 || p.IDs[38] != 11 {
+	}
+	p := testcheck.Must(h3QwenTokens(vocab, "a", pictures, h3Presentation{}))(t)
+	if !slices.Equal(p.images, []h3QwenSpan{{12, 2, 3, pictures[0], nil}, {31, 3, 2, pictures[1], nil}}) || len(p.IDs) != 39 || p.IDs[8] != 8 || p.IDs[27] != 9 || p.IDs[38] != 11 {
 		t.Fatal(p.IDs, p.images)
 	}
 	for i := range p.IDs {
@@ -85,15 +93,97 @@ func TestH3QwenPictureTokens(t *testing.T) {
 	}
 }
 
+func TestH3QwenTimestampedVideos(t *testing.T) {
+	vocab := h3TestVocab(t)
+	pic := image.NewGray(image.Rect(0, 0, 64, 64))
+	a := image.NewGray(image.Rect(0, 0, 96, 64))
+	b := image.NewGray(image.Rect(3, 4, 99, 68))
+	videos := []H3QwenVideo{
+		{Frames: []image.Image{a, b, b, a}, Audio: true},
+		{Frames: []image.Image{b, a, b}},
+		{Frames: []image.Image{pic}, Audio: true},
+	}
+	p := testcheck.Must(h3QwenTokens(vocab, "a", []image.Image{pic}, h3Presentation{ref2va: true, videos: videos, audio: 3}))(t)
+	// ComfyUI 892d255e7 presents each pair as an independent image.
+	// Quarter-second midpoints round to even at one decimal place.
+	var sequence strings.Builder
+	for i, id := range p.IDs {
+		if p.Tags[i] == 1 {
+			piece := testcheck.Must(vocab.DecodePiece(tokens.TokenID(id), false))(t)
+			if piece == " <" {
+				t.Fatal("label merged into the next segment")
+			}
+			sequence.WriteString(piece)
+			continue
+		}
+		if p.Tags[i] != 0 {
+			t.Fatalf("invalid tag %d at %d", p.Tags[i], i)
+		}
+		switch id {
+		case h3VisionStart:
+			sequence.WriteByte('[')
+		case h3ImagePad:
+			sequence.WriteByte('*')
+		case h3VisionEnd:
+			sequence.WriteByte(']')
+		default:
+			t.Fatalf("unexpected vision token %d at %d", id, i)
+		}
+	}
+	want := "<Picture 1>: [****]<Audio 1>: <Video 1>: <0.2 seconds>[******]<1.2 seconds>[******]" +
+		"<Video 2>: <0.2 seconds>[******]<1.0 seconds>[******]<Audio 2>: <Video 3>: <0.0 seconds>[****]" +
+		"<Audio 3>: <Audio 4>: <Audio 5>: a"
+	if sequence.String() != want {
+		t.Fatal(sequence.String())
+	}
+	if !slices.Equal(p.images, []h3QwenSpan{
+		{14, 2, 2, pic, nil}, {55, 2, 3, a, b}, {76, 2, 3, b, a},
+		{108, 2, 3, b, a}, {129, 2, 3, b, nil}, {172, 2, 2, pic, nil},
+	}) {
+		t.Fatal(p.images)
+	}
+	for row, want := range map[int][4]uint32{60: {53, 54, 55, 53}, 61: {56, 56, 56, 56}, 76: {71, 71, 71, 71}, 172: {158, 158, 158, 158}} {
+		for axis, v := range want {
+			if p.Positions[axis][row] != v {
+				t.Fatalf("axis %d row %d got %d want %d", axis, row, p.Positions[axis][row], v)
+			}
+		}
+	}
+}
+
+func TestH3QwenInvalidVideos(t *testing.T) {
+	vocab := h3TestVocab(t)
+	a := image.NewGray(image.Rect(0, 0, 64, 64))
+	b := image.NewGray(image.Rect(0, 0, 32, 64))
+	video := H3QwenVideo{Frames: []image.Image{a}}
+	for _, videos := range [][]H3QwenVideo{
+		{{}}, {{Frames: []image.Image{a, nil}}}, {{Frames: []image.Image{a, a, b}}},
+		{video, video, video, video},
+	} {
+		if _, err := h3QwenTokens(vocab, "a", nil, h3Presentation{ref2va: true, videos: videos}); err == nil {
+			t.Fatal("accepted invalid video references", videos)
+		}
+	}
+}
+
 func TestH3QwenVisionPatches(t *testing.T) {
 	pic := image.NewNRGBA(image.Rect(5, 8, 101, 72))
 	pic.SetNRGBA(5+16, 8, color.NRGBA{R: 255, G: 128, A: 255})
 	table := make([]float32, 48*48*h3VisionWidth)
 	table[0], table[len(table)-1] = 2, 3
-	patches, pos, err := h3ImageVision.patches(pic, h3QwenSpan{width: 3, height: 2}, table)
+	span := h3QwenSpan{width: 3, height: 2, first: pic}
+	patches, pos, err := h3ImageVision.patches(span, table)
 	testcheck.NoError(t, err)
 	if pos[0] != 2 || pos[len(pos)-1] != 3 || patches[0] != -1 || patches[1536] != 1 || patches[1536+256] != 1 || patches[1536+512] != float32(128)/255*2-1 || patches[1536+1024] != -1 {
 		t.Fatal("patch order, temporal duplication, RGB channels or position endpoints changed")
+	}
+	second := image.NewNRGBA(image.Rect(0, 0, 96, 64))
+	second.SetNRGBA(16, 0, color.NRGBA{B: 255, A: 255})
+	span.second = second
+	pair, positions, err := h3ImageVision.patches(span, table)
+	testcheck.NoError(t, err)
+	if !slices.Equal(pos, positions) || pair[1536] != 1 || pair[1536+256] != -1 || pair[1536+512+256] != -1 || pair[1536+1024+256] != 1 {
+		t.Fatal("frame pair changed spatial positions or lost [channel, frame, y, x] order")
 	}
 	b := tensor.NewBuilder()
 	in := b.Input("x", dtype.F32, tensor.MustShape(72, 16, 1))

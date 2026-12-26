@@ -15,6 +15,7 @@
           "id": "qualified-candidate",
           "title": "Freeze one independently qualified candidate before sealed evaluation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedRepairCandidate$'",
+          "requires_win": true,
           "files": [
             "cmd/evaluate",
             "internal/agentloop"
@@ -25,6 +26,7 @@
           "id": "confirm",
           "title": "Use the 58 sealed repairs once to confirm one frozen R³ finalist.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorTransfer$'",
+          "requires_win": true,
           "files": [
             "cmd/evaluate",
             "internal/agentloop"
@@ -38,6 +40,7 @@
           "id": "qualified-edit",
           "title": "Demonstrate a solver edit that beats the prompt and matched controls before L2.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedSolverEdit$'",
+          "requires_win": true,
           "files": [
             "cmd/evaluate",
             "internal/inference"
@@ -127,6 +130,7 @@
           "id": "matched-target-image",
           "title": "Judge a one-draw MOSS placement intervention on unseen real families against native and best-of-k at matched cost.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetImageIntervention$'",
+          "requires_win": true,
           "files": [
             "cmd/evaluate",
             "internal/latentimage"

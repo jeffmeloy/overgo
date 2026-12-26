@@ -12,16 +12,6 @@
       "title": "Create, edit and animate stills without leaving the project.",
       "steps": [
         {
-          "id": "generate",
-          "title": "Generate and compare variations from text, references and saved looks.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageVariations$'",
-          "files": [
-            "internal/server",
-            "internal/mediacapability"
-          ],
-          "rationale": "Reuse Generation controls, seed history, aspect presets and depth previews. Show a contact sheet as results arrive. Pin identity, composition or style references separately when supported. Put a selected variation into a shot or use it as a presenter by ID. Replaying a request restores all controls and drops unrelated settings from the previous model."
-        },
-        {
           "id": "mask",
           "title": "Paint, erase, feather and invert a selection in source image coordinates.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageMask$'",
@@ -29,10 +19,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Reuse the tracked selection tools for a single frame. Support zoom, pan, undo and a visible protected area. Test a scaled high-DPI canvas and a rotated source. Save and reopen the mask, compare exact source coordinates and reject stale masks after a crop. Show the source and replacement reference together as in LocAvatar.",
-          "depends_on": [
-            "studio-canvas/generate"
-          ]
+          "rationale": "Reuse the tracked selection tools for a single frame. Support zoom, pan, undo and a visible protected area. Test a scaled high-DPI canvas and a rotated source. Save and reopen the mask, compare exact source coordinates and reject stale masks after a crop. Show the source and replacement reference together as in LocAvatar."
         },
         {
           "id": "region",

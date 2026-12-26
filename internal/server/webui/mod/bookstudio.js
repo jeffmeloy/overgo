@@ -301,6 +301,12 @@
         Array.isArray(media) && media.some(r => r.recipe === id && !r.refusal && r.controls?.some(c => c.name === "prompt")) });
       const { mixedTimeline } = await import("/mixed_timeline.js");
       const timeline = mixedTimeline(overgo, { part, card, grid, pick, button, act, output, direct, edit });
+      const { studioCanvas } = await import("/studio_canvas.js");
+      const canvas = part((id, picture, look, shots, avatar) => studioCanvas(overgo, {
+        media, looks: listing.looks, button, pick, id, picture, look,
+        insert: shots && (image => selectFilm(id, "", image)),
+        present: avatar && (image => presenter.portrait(image))
+      }));
       const { scriptReader } = await import("/script_reader.js");
       const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask, direct });
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
@@ -329,6 +335,8 @@
         if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production, film.lines, cutaway);
         if (cutaway && timeline.host.hidden) trouble.append(overgo.refused("Choose a project with a timeline before placing a picture."));
         storyboard.hidden = film.production.mode !== "movie";
+        canvas.show(film.id, film.production.still, script.look, !timeline.host.hidden, storyboard.hidden);
+        canvas.host.hidden = false;
         presenter.host.hidden = !storyboard.hidden;
         if (storyboard.hidden) presenter.show(film.id, film.production, film.preview, film.revision, film.run.running);
         output.host.hidden = !film.output;
@@ -402,7 +410,7 @@
         input.addEventListener("change", () => { name.textContent = [...input.files].map(file => file.name).join(" → "); });
         const host = el("div", { class: "row my-s2" }, input, action("secondary", { text: (saved[key] ? "Replace " : "Choose ") + label.toLowerCase(),
           disabled: blocked, onclick: () => input.click() }), name, blocked && overgo.refused("This server does not accept " + accept + " files."));
-        return { host, input, key, accept };
+        return { host, input, key, accept, name };
       }
 
       const formats = "audio/wav,audio/flac,audio/mpeg,audio/mp4,audio/ogg,audio/webm,video/mp4,video/webm,.m4b,.m4a";
@@ -768,11 +776,13 @@
         function editCard() {
           const p = speakers.find(p => p.id === speaker.value) || {};
           const identity = input("Presenter ID", { type: "string" }, p.id);
-          const appearance = input("Portrait source", pick([...cast, ["upload", "Upload a portrait"], ["generate", "Generate a portrait"]]),
+          const appearance = input("Portrait source", pick([...cast, ["upload", "Use a portrait"], ["generate", "Generate a portrait"]]),
             p.character ? outfitKey(p.character, p.outfit) : p.portrait ? "upload" : "generate");
           const portrait = source(p, "portrait", "Portrait", "image/png,image/jpeg");
+          let chosen = p.portrait;
+          const thumbnail = el("div");
           const likeness = input("Permission to use this portrait", { type: "check" }, p.likeness_consent);
-          const upload = el("div", {}, portrait.host, named(likeness));
+          const upload = el("div", {}, thumbnail, portrait.host, named(likeness));
           const description = input("Portrait description", prose, p.description);
           const draw = input("Portrait recipe", offered("portrait", "image-gen", p.draw), p.draw || models["image-gen"]?.[0]?.[0]);
           const describe = named(description);
@@ -799,7 +809,17 @@
           };
           appearance.addEventListener("change", show);
           voice.addEventListener("change", show);
-          portrait.input.addEventListener("change", () => { likeness.checked = false; });
+          presenter.portrait = image => {
+            appearance.value = "upload";
+            portrait.input.value = "";
+            portrait.name.textContent = "Variation · " + overgo.fmt.shortID(image);
+            chosen = image;
+            thumbnail.replaceChildren(el("img", { class: "picture-thumb", src: contentURL(image), alt: "Selected variation" }));
+            likeness.checked = false;
+            show();
+            likeness.focus();
+          };
+          portrait.input.addEventListener("change", () => { thumbnail.replaceChildren(); likeness.checked = false; });
           sample.input.addEventListener("change", () => { consent.checked = false; });
           show();
           const save = button("Save presenter", async () => {
@@ -814,11 +834,12 @@
             if (appearance.value.startsWith("picture/")) [, next.character, next.outfit] = appearance.value.split("/");
             if (upload.hidden) { delete next.portrait; delete next.likeness_consent; }
             else {
-              if (!likeness.checked || !(portrait.input.files.length || p.portrait)) {
+              if (!likeness.checked || !(portrait.input.files.length || chosen)) {
                 message.textContent = "Choose a portrait and confirm permission to use it.";
                 return;
               }
               next.likeness_consent = true;
+              next.portrait = chosen;
               files.push(portrait);
             }
             if (!generate.hidden) {
@@ -999,7 +1020,7 @@
         return el("div", { class: "row my-s2" }, book, button("Add a book", () => book.click()));
       });
       const incoming = el("div", { role: "region", "aria-label": "Studio source" });
-      panel.append(incoming, chosen.host, trouble, view, said);
+      panel.append(incoming, chosen.host, canvas.host, trouble, view, said);
       // Opening a shared URL only reads the source. Creating a project is an explicit edit.
       const { studioLibrary, studioSource } = await import("/studio_source.js");
       let cutaway = "";
@@ -1011,6 +1032,7 @@
       }, page => {
         incoming.replaceChildren();
         if (!page) return;
+        if (overgo.mediaKind(page.item.descriptor.media_type) === "image") canvas.show("", page.item.descriptor.id);
         incoming.append(studioSource(overgo, page, {
           button, pick, models, media, formats, films: listing.films,
           async create(start, title, production, files) {
@@ -1034,6 +1056,8 @@
         asset = source;
         cutaway = picture;
         open = id;
+        canvas.host.hidden = !!id;
+        if (!id) canvas.show("");
         shot = watched = "";
         if (id) overgo.showView("bookstudio", "bookstudio?" + new URLSearchParams({ film: id, ...(picture ? { picture } : {}) }));
         chosen.show(listing.films, open);
@@ -1084,6 +1108,7 @@
       }
       models.chat = ((served || {}).data || []).map((each) => [each.id, each.id]);
       await list();
+      if (!open && !asset) canvas.show("");
       overgo.listen(window, "hashchange", followAddress);
       if (listing.choices.modes) view.before(overgo.fold("New Project", !listing.films.length && !asset, projectForm()));
     },

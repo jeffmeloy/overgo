@@ -184,9 +184,8 @@
   // promptsUsed: what a run's output was made from, each value offered back to the form: for a picture, the prompt and
   // negative prompt its run published beside it (moss-prompts-used, moss-prompt-mode); for a clip, its recorded
   // request's prompt, pictures or source clip, seed and preset (video-page/made-from).
-  function promptsUsed(host, used, overgo, capability) {
+  function promptsUsed(panel, used, overgo, capability) {
     const { el, contentURL } = overgo;
-    const panel = host.closest(".panel") || document.getElementById("panel-generation");
     const field = (name) => [...panel.querySelectorAll("label.control")]
       .find((label) => label.querySelector("span")?.textContent === name)?.querySelector("input,select,textarea");
     const set = (input, value) => {
@@ -427,7 +426,7 @@
       if (slot) buttons.push(overgo.action("secondary", { text, title: slot.label, onclick: () => chooseSlot(workbench, slot, id) }));
     };
     const same = slots.filter(slot => slot.capability.task === kind + "-gen");
-    offer("Edit", same.find(slot => slot.control.role === "source") || same[0]);
+    if (!workbench.studio) offer("Edit", same.find(slot => slot.control.role === "source") || same[0]);
     if (kind === "image") offer("Animate", inpTarget(workbench) || slots.find(slot => slot.capability.task === "video-gen"));
     const seed = capability?.controls?.find(c => c.role === "seed" || c.name === "seed");
     if (Object.keys(recorded).length && seed && media(capability)) buttons.push(overgo.action("secondary", { text: "Make another", title: "Repeat with a new seed", onclick: () => {
@@ -441,7 +440,8 @@
 
   // Use the run list's ordering, not artifact creation order. Two runs with
   // different settings can produce identical bytes.
-  function setup(workbench, overgo) {
+  function setup(workbench, overgo, studio) {
+    workbench.studio = studio;
     const { capabilities, evidence, controls, status, run } = workbench;
     const { el, api, signal, fmt } = overgo;
     const models = new Map(capabilities.filter(media).map(cap => [cap.recipe, cap]));
@@ -456,7 +456,7 @@
     function mark(id) {
       for (const item of strip.querySelectorAll("[data-run]")) item.setAttribute("aria-pressed", String(item.dataset.run === id));
     }
-    async function recall(detail, button) {
+    async function recall(detail, button, picture) {
       if (run.disabled) return;
       const mine = ++selection;
       const current = () => mine === selection && !run.disabled && !signal.aborted;
@@ -467,7 +467,7 @@
         if (!values) { status.textContent = "The request for this run was not retained."; return; }
         const capability = models.get(detail.recipe);
         const result = el("div");
-        const completed = { task: capability.task, run: detail.id, outputs: detail.outputs, detail, recorded: values };
+        const completed = { task: capability.task, run: detail.id, outputs: detail.outputs, detail, recorded: values, picture };
         await shown(result, completed, overgo, values, capability, workbench);
         if (!current()) return;
         const focused = document.activeElement === button;
@@ -488,8 +488,8 @@
           const cap = models.get(detail.recipe);
           const name = (cap.name || fmt.shortID(cap.recipe)) + " · " + fmt.shortID(detail.id);
           const button = overgo.action("plain", { class: "intake-thumb", "data-run": detail.id, title: name,
-            "aria-label": "Restore " + name, onclick: () => recall(detail, button) },
-            cap.task === "image-gen" ? el("img", { src: overgo.contentURL(detail.outputs[0]), alt: "" }) : el("span", { text: "Clip · " + fmt.shortID(detail.id) }));
+            "aria-label": "Restore " + name, onclick: event => recall(detail, button, event.target.dataset.picture) },
+            studio ? studio.contact(detail) : cap.task === "image-gen" ? el("img", { src: overgo.contentURL(detail.outputs[0]), alt: "" }) : el("span", { text: "Clip · " + fmt.shortID(detail.id) }));
           return button;
         });
         if (cursor) strip.lastElementChild.remove();
@@ -836,7 +836,7 @@
       const beforeClip = priorClips.find(compatible);
       const compareA = sourceMatch || (beforeClip && beforeClip.id);
       const compare = compareA && last ? abCompare(overgo, compareA, last.id, "video") : null;
-      const made = promptsUsed(host, input, overgo, capability || { task: "video-gen", controls: [] });
+      const made = promptsUsed(workbench.controls, input, overgo, capability || { task: "video-gen", controls: [] });
       const held = heldClipsSection(overgo, workbench);
       const heldPics = heldPicturesSection(overgo, workbench);
       host.replaceChildren(...parts, ...(made ? [made] : []), ...(compare ? [compare] : []), ...(held ? [held] : []), ...(heldPics ? [heldPics] : []), el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id))));
@@ -870,14 +870,16 @@
     for (const id of started) remember(id, "started from · " + fmt.shortID(id), "image");
     // A sharpened run's outputs are its picture as drawn, then sharpened (moss-sharpened-pair).
     const paired = outputs.length === 2;
-    const roles = paired ? ["drawn · ", "sharpened · "] : ["", ""];
+    // Stored run records sort IDs, so only the live pair has a known finishing order.
+    const roles = paired && !completed.detail ? ["drawn · ", "sharpened · "] : ["", ""];
     for (const [index, id] of [...outputs.entries()].reverse()) remember(id, roles[index] + "run " + fmt.shortID(completed.run || id) + " · " + fmt.shortID(id), "image");
     const a = paired ? outputs[0] : started[0] || (before && before.id);
     const heldPics = heldPicturesSection(overgo, workbench);
     host.replaceChildren(
       el("div", { class: "workbench-outputs" }, ...outputs.map((id) => picture(overgo, id, "Generated picture"))),
+      ...(outputs.length && workbench.studio ? [workbench.studio.imageActions(outputs, recorded, capability, completed.picture)] : []),
       ...(outputs.length ? [resultActions(overgo, workbench, capability, "image", outputs.at(-1), recorded)] : []),
-      ...(used ? [promptsUsed(host, used, overgo)] : []),
+      ...(used ? [promptsUsed(workbench.controls, used, overgo)] : []),
       ...(a && outputs.length ? [abCompare(overgo, a, outputs[outputs.length - 1])] : []),
       ...(heldPics ? [heldPics] : []));
   }

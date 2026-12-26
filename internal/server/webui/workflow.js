@@ -211,10 +211,11 @@
     if (panel) panel.dispatchEvent(new CustomEvent("overgo-draft", { detail: { recipe, values } }));
   };
 
-  window.overgo.workflowWorkspace = function (definition) {
+  window.overgo.workflowWorkspace = function (tab) {
     window.overgo.registerTab({
-      id: definition.id,
-      async mount(panel, overgo) {
+      id: tab.id,
+      async mount(panel, overgo, embedded) {
+        const definition = embedded ? { ...tab, ...embedded } : tab;
         const { api, el, clear, fmt } = overgo;
         clear(panel);
         const capabilitySelect = overgo.controlInput({ type: "pick", label: "capability", attrs: { class: "text" } });
@@ -248,7 +249,7 @@
               el("div", { class: "row" }, progress, remaining), trends, metrics, evidence)));
 
         let capabilities;
-        try { capabilities = await api.get("/" + definition.scope + "/capabilities"); }
+        try { capabilities = definition.capabilities || await api.get("/" + definition.scope + "/capabilities"); }
         catch (err) { status.replaceChildren(overgo.failure(err)); run.disabled = true; return; }
         // A task is served by every model activated for it: the recipe is the
         // identity, the model's name the label, and a refused one says why.
@@ -321,7 +322,7 @@
           },
         };
         renderControls();
-        definition.setup?.(workbench, overgo);
+        definition.setup?.(workbench, overgo, embedded);
         // Reuse starts from a fresh form. A remembered optional field must not leak into a stored request.
         function restoreDraft({ recipe, values }) {
           const capability = capabilities.find(item => item.recipe === recipe);
@@ -453,6 +454,8 @@
         }
         // The tab follows the run it submitted while it goes. A tab that kept none follows the only run of its models
         // still going; with several it follows none, offering Cancel for none, until the person chooses one (SQA-486).
+        // An embedded form only follows work it submitted. A matching model can be running in another project.
+        if (embedded && !keptOperation.get(definition.id)) return;
         liveOperations((item) => !terminal(item.state) && capabilities.some((capability) => capability.recipe === item.recipe)).then((live) => {
           if (!live.length || operation || overgo.signal.aborted) return;
           const kept = keptOperation.get(definition.id);

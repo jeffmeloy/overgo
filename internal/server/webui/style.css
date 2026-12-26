@@ -884,3 +884,9 @@ table.grid th::first-letter { text-transform:uppercase; }
   .studio-library { display:flex; align-items:center; max-width:100%; }
   .studio-library > * { flex:none; }
 }
+
+.variation-tools { grid-column:1/-1; }
+.studio-canvas .generation-history { flex-wrap:wrap; }
+.studio-canvas .generation-history .intake-thumb { display:flex; flex-wrap:wrap; max-width:100%; }
+.studio-canvas .generation-history img { width:6rem; height:6rem; object-fit:contain; }
+.studio-canvas .generation-history img:hover { outline:2px solid var(--ink); }

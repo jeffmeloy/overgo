@@ -244,6 +244,19 @@
           "rationale": "Reuse existing activity and diarization results when available. Keep manual casting usable even with no detections. Split, merge, reassign, label overlaps and retain manual edits on reanalysis. Exercise a podcast, background noise, an unknown voice and a duet. Support simultaneous performers via separate aligned guides and picture layers. Never guess identities from a voice."
         },
         {
+          "id": "audition",
+          "title": "Audition the aligned shared or personal voice guide against the original recording.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioGuideAudition$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "Switch on the same sample interval using the exact guide supplied to the model. Check offset changes, speaker priority, removal, and restore the mix on normal playback. This is a local stem workflow. Automatic separation and downstream quality remain in guide.",
+          "depends_on": [
+            "studio-performance/speakers"
+          ]
+        },
+        {
           "id": "guide",
           "title": "Derive an optional isolated voice guide while retaining the full original mix.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",
@@ -378,6 +391,36 @@
             "studio-release/access",
             "studio-production/export",
             "studio-edits/replace"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-connect",
+      "title": "Check a running Overgo server and configure coding agents without replacing existing settings.",
+      "steps": [
+        {
+          "id": "check",
+          "title": "Probe served context and structured tool use for Claude Code, opencode and Codex.",
+          "verify": "go test -count=1 ./cmd/server -run '^TestServerCheck$'",
+          "files": [
+            "cmd/server",
+            "internal/server",
+            "internal/apimanifest"
+          ],
+          "rationale": "Use native Go. Read the live model ID, served context and output cap. Distinguish published limits from client needs. Exercise forced tool selection, a result round trip and a choice among plausible tools through the actual OpenAI and Anthropic protocols. Limit total probe time. Test with httptest including missing endpoints, invalid argument shapes, prose in place of calls and insufficient context. Run no suggested command."
+        },
+        {
+          "id": "connect",
+          "title": "Preview, apply and undo local agent configuration against the advertised server.",
+          "verify": "go test -count=1 ./cmd/server -run '^TestServerConnect$'",
+          "files": [
+            "cmd/server",
+            "internal/apimanifest"
+          ],
+          "rationale": "Share check discovery. Preview by default and require explicit write and destination before modifying any agent settings. Preserve unrelated values, permissions and exact previous bytes. Never print credentials. Undo offline, including removal of a file created by connect, and refuse if either the update or its backup changed. Verify each agent with temporary files only.",
+          "depends_on": [
+            "agent-connect/check"
           ]
         }
       ]

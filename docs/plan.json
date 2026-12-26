@@ -186,7 +186,7 @@
         },
         {
           "id": "overlap-and-precision",
-          "title": "Overlap video decode with the next chunk only where this improves playback alongside chat and speech.",
+          "title": "Cut time to first playback and sustain speech-driven video alongside chat and speech.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarSchedulingTradeoff$'",
           "files": [
             "internal/latentvideo",
@@ -197,7 +197,7 @@
             "kernels/manifest.json",
             "cmd/evaluate"
           ],
-          "rationale": "Profile Ada first. Try low-priority decode during the next denoise chunk with bounded buffers and CUDA events. For measured transfer stalls try hot device weights then double-buffer pinned uploads only for overflow. Test existing INT8 before W4A8 on SM89. Compare one change at a time with reference outputs, sync, identity and cancellation intact. Charge first chunk, transfers, peak memory and chat latency. Confirm winners in the shared conversation trial.",
+          "rationale": "Measure cold and warm turns on Ada. Reuse unchanged portrait and prompt conditioning and avoid repeated audio work first. Test low-priority decode overlap with bounded buffers and CUDA events only where it helps. For measured transfer stalls keep weights hot, double-buffer pinned overflow only. Test INT8 before W4A8 on SM89. Compare one change at a time on output, sync, identity, cancellation, first chunk, transfers, peak memory and chat latency. Confirm gains in the conversation trial.",
           "depends_on": [
             "avatar-live/causal-video"
           ]

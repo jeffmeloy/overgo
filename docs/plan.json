@@ -8,6 +8,31 @@
   },
   "items": [
     {
+      "id": "verification",
+      "title": "Keep playback and trial checks accurate under concurrent work.",
+      "steps": [
+        {
+          "id": "playback-clock",
+          "title": "Check browser playback on the sample clock and live conversation against presentation deadlines.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^Test(WebUIBrowser(AvatarPlaybackClock|LongAvatarPlayback)|AvatarPlaybackDeadlines)$'",
+          "files": [
+            "internal/server/avatar_playback_test.go"
+          ],
+          "rationale": "SQA-1042. Concurrent host work can delay a canvas callback beyond one frame. Preserve exact PCM, sample cadence, unique ordered pictures, bounded scheduling and interruption checks. Exercise both Chromium players under load and retain strict wall deadlines for synthetic and live model checks."
+        },
+        {
+          "id": "trial-outcome",
+          "title": "Keep dependent work blocked when a trial stops or fails to qualify.",
+          "verify": "go test -count=1 ./internal/plan ./internal/landing -run '^Test(DependencyTrialOutcome|LandingTrialOutcome)$'",
+          "files": [
+            "internal/plan",
+            "internal/landing"
+          ],
+          "rationale": "SQA-1038. A completed experiment can still leave a prerequisite unmet. Carry the result through landing and concurrent plan edits. Check negative, stopped and positive outcomes and allow independent work to continue."
+        }
+      ]
+    },
+    {
       "id": "repair-advice",
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
